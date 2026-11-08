@@ -9,7 +9,7 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { p256 } from "@noble/curves/p256"
 import { sha256 } from "@noble/hashes/sha2"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   AccountMetadataRegistryAbi,
   CANONICAL_ENTRY_POINT_V08,
@@ -283,29 +283,31 @@ export async function prepareBackupRotation(
   }
 }
 
-/** A block tag, or the hash of the block to read at. */
-export type AccountStateAt = "latest" | "finalized" | Hex
+/** The latest block, or the number or hash of the block to read at. */
+export type AccountStateAt = "latest" | bigint | Hex
+
+/** The block `L1_SETTLED_DEPTH` behind `head`, floored at the genesis block. */
+export const settledBlockNumber = (head: bigint): bigint =>
+  head > L1_SETTLED_DEPTH ? head - L1_SETTLED_DEPTH : 0n
 
 /** The block read at was replaced while its state was read: the snapshot would mix two blocks. */
 export class AccountStateReorgedError extends Error {
-  constructor(
-    readonly blockNumber: bigint,
-    readonly expected: Hex,
-    readonly canonical: Hex,
-  ) {
-    super(`block ${blockNumber} changed under the read: expected ${expected}, the chain holds ${canonical}`)
+  constructor(readonly blockNumber: bigint, readonly expected: Hex, readonly canonical: Hex) {
+    super(
+      `block ${blockNumber} changed under the read: expected ${expected}, the chain holds ${canonical}`,
+    )
     this.name = "AccountStateReorgedError"
   }
 }
 
-/** How many times a read at a tag follows the chain to a new block before giving up. */
+/** How many times a read at the latest block follows the chain to a new block before giving up. */
 const ACCOUNT_STATE_ATTEMPTS = 3
 
 /**
  * The account's nonce, keys and record at one block. A contract that did not exist at the block holds
  * nothing: an undeployed account has no keys and no nonce, an undeployed registry no record. The
- * reads go by block number, so the block is read again afterwards: a tag read follows the chain to the
- * new block, a hash read refuses a block the chain no longer holds.
+ * reads go by block number, so the block is read again afterwards: a read at the latest block follows
+ * the chain to the new block, a read at a number or a hash refuses a block the chain no longer holds.
  */
 export interface AccountState {
   blockNumber: bigint
@@ -323,7 +325,11 @@ export async function readAccountState(
   const at = options.at ?? "latest"
   for (let attempt = 1; ; attempt++) {
     const block = await client.getBlock(
-      at.startsWith("0x") ? { blockHash: at as Hex } : { blockTag: at as "latest" | "finalized" },
+      typeof at === "bigint"
+        ? { blockNumber: at }
+        : at === "latest"
+        ? { blockTag: at }
+        : { blockHash: at },
     )
     // A read that fails under a replaced block is the replacement's doing, not the chain's answer.
     const read = await readStateAt(client, owner, options.metadataRegistry, block.number!).then(
@@ -335,7 +341,7 @@ export async function readAccountState(
       if ("error" in read) throw read.error
       return { ...read.state, blockHash: block.hash! }
     }
-    if (at.startsWith("0x") || attempt === ACCOUNT_STATE_ATTEMPTS) {
+    if (at !== "latest" || attempt === ACCOUNT_STATE_ATTEMPTS) {
       throw new AccountStateReorgedError(block.number!, block.hash!, canonical.hash!)
     }
   }
@@ -404,8 +410,8 @@ async function readStateAt(
 /**
  * Whether the signed operation can still run. `superseded`: the factory now clones another add-passkey
  * implementation, and the subsidy deploys only that one, so funding the SIPA would strand the
- * tokens at a clone no sweep creates. `applied` holds at the finalized block; `applied-pending` is
- * applied at the latest block only.
+ * tokens at a clone no sweep creates. `applied` holds at the settled block (`L1_SETTLED_DEPTH` behind
+ * the tip); `applied-pending` is applied at the latest block only.
  */
 export type RotationFundability = "fundable" | "superseded" | "applied" | "applied-pending"
 
@@ -413,9 +419,9 @@ export type RotationFundability = "fundable" | "superseded" | "applied" | "appli
  * The chain against the prepared rotation: fundable while nonce, keys and record are as the intent
  * was built and the factory still clones its implementation; superseded once the factory clones
  * another; applied once this very operation ran; anything else is a conflict. Read before the
- * broadcast and before every funding attempt. A finalized block that predates the account or the
- * registry reads empty, so it never counts as applied: the answer is `applied-pending` until a
- * finalized block shows the operation.
+ * broadcast and before every funding attempt. A settled block that predates the account or the
+ * registry reads empty, so it never counts as applied: the answer is `applied-pending` until the
+ * settled block shows the operation.
  */
 export async function readRotationFundability(
   client: PublicClient,
@@ -423,7 +429,6 @@ export async function readRotationFundability(
     PreparedBackupRotation,
     "rotation" | "expectedKeys" | "builtOver" | "add" | "implementation" | "sipaFactory"
   > & { metadataRegistry: Address },
-  options: { at?: "latest" | "finalized" } = {},
 ): Promise<RotationFundability> {
   const { rotation, expectedKeys, builtOver, add, implementation, sipaFactory } = prepared
   const { intent } = rotation
@@ -454,7 +459,7 @@ export async function readRotationFundability(
     }
     return undefined
   }
-  const readAt = async (at: "latest" | "finalized") => {
+  const readAt = async (at: AccountStateAt) => {
     const state = await readAccountState(client, intent.owner, {
       metadataRegistry: prepared.metadataRegistry,
       at,
@@ -474,18 +479,11 @@ export async function readRotationFundability(
       state.keys,
     )
   }
-  if (options.at === "finalized") {
-    const finalized = await readAt("finalized")
-    if (finalized.verdict === "applied") return "applied"
-    const latest = await readAt("latest")
-    if (!latest.verdict) throw conflict(latest.state)
-    return latest.verdict === "applied" ? "applied-pending" : fundable()
-  }
   const latest = await readAt("latest")
   if (!latest.verdict) throw conflict(latest.state)
   if (latest.verdict === "fundable") return fundable()
-  const finalized = await readAt("finalized")
-  return finalized.verdict === "applied" ? "applied" : "applied-pending"
+  const settled = await readAt(settledBlockNumber(latest.state.blockNumber))
+  return settled.verdict === "applied" ? "applied" : "applied-pending"
 }
 
 /** The rotation as a device keeps it between signing and the sweep. */

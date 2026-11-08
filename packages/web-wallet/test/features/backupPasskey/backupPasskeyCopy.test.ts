@@ -72,11 +72,11 @@ describe("stepDetail", () => {
     expect(stepDetail(at("done"))).toBeUndefined()
   })
 
-  it("gives the signed, landing and funded steps lines of their own, funded's ending on the wait", () => {
-    const lines = [at("signed"), at("published", landing), at("funded")].map(stepDetail)
-    expect(new Set(lines).size).toBe(3)
-    expect(stepDetail(at("swept"))).toBe(stepDetail(at("installed")))
-    expect(stepDetail(at("funded"))!.endsWith(stepDetail(at("swept"))!)).toBe(true)
+  it("gives the signed, landing, funded, swept and installed steps lines of their own, none naming a wait", () => {
+    const phases = ["signed", "funded", "swept", "installed"] as const
+    const lines = [at("published", landing), ...phases.map((phase) => at(phase))].map(stepDetail)
+    expect(new Set(lines).size).toBe(5)
+    for (const line of lines) expect(line).not.toMatch(/minute|finaliz/i)
   })
 
   it("counts the refunds while one has yet to land, ahead of the move", () => {

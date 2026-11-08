@@ -41,6 +41,7 @@ import {
   readTokenBalanceAt,
   RotationRouteNotLiveError,
   rotationUserOpHash,
+  settledBlockNumber,
   UnprofitableSweepError,
   verifyPersistedRotation,
   type BackupPasskeyAdd,
@@ -294,7 +295,12 @@ export async function buildBackupFlowDeps(input: {
   }
   const liveFunding = (proverTip: bigint) =>
     fundingAmount(client, { tuple, plainWithdrawalExecutor, proverTip })
-  const finalizedBlock = () => client.getBlock({ blockTag: "finalized" })
+  /** The block the flow counts on: the settled depth behind the tip, read fresh each time. */
+  const settledBlock = async () => {
+    const head = await client.getBlockNumber()
+    const block = await client.getBlock({ blockNumber: settledBlockNumber(head) })
+    return { number: Number(block.number), hash: block.hash }
+  }
   /** The one-key account under the root passkey alone: the move spends from it after the re-root. */
   let oneKey: Promise<ObsidionAccount> | undefined
   /** The signal of the send in flight: the account is built once, so its key reads it per request. */
@@ -408,12 +414,13 @@ export async function buildBackupFlowDeps(input: {
       session,
     }
   }
-  /** Reads pinned to the finalized block, for the portal's release check. */
-  const finalizedClient = {
-    ...client,
-    readContract: (args: Parameters<PublicClient["readContract"]>[0]) =>
-      client.readContract({ ...args, blockTag: "finalized" } as never),
-  } as PublicClient
+  /** Reads pinned to one block, for the portal's release check at the settled block. */
+  const clientAt = (blockNumber: number) =>
+    ({
+      ...client,
+      readContract: (args: Parameters<PublicClient["readContract"]>[0]) =>
+        client.readContract({ ...args, blockNumber: BigInt(blockNumber) } as never),
+    } as PublicClient)
 
   return {
     store,
@@ -476,16 +483,13 @@ export async function buildBackupFlowDeps(input: {
     },
 
     l1: {
-      finalizedBlock: async () => {
-        const block = await finalizedBlock()
-        return { number: Number(block.number), hash: block.hash }
-      },
-      isFinal: async ({ blockNumber, blockHash }) => {
-        const [at, finalized] = await Promise.all([
+      settledBlock,
+      isSettled: async ({ blockNumber, blockHash }) => {
+        const [at, head] = await Promise.all([
           client.getBlock({ blockNumber: BigInt(blockNumber) }),
-          finalizedBlock(),
+          client.getBlockNumber(),
         ])
-        return at.hash === blockHash && finalized.number >= BigInt(blockNumber)
+        return at.hash === blockHash && settledBlockNumber(head) >= BigInt(blockNumber)
       },
       txBlock: async (hash) => {
         const receipt = await client.getTransactionReceipt({ hash }).catch((err) => {
@@ -494,7 +498,13 @@ export async function buildBackupFlowDeps(input: {
         })
         return receipt && { blockNumber: Number(receipt.blockNumber), blockHash: receipt.blockHash }
       },
-      sipaBalance: (sipa, at = "finalized") => readTokenBalanceAt(client, tuple.token, sipa, at),
+      sipaBalance: async (sipa, at) =>
+        readTokenBalanceAt(
+          client,
+          tuple.token,
+          sipa,
+          at === "latest" ? at : BigInt((at ?? (await settledBlock())).number),
+        ),
       sweep: async (sipa, fromBlock) => {
         const sweep = (await observeDeposit(sipa, fromBlock)).sweeps[0]
         if (!sweep) return undefined
@@ -507,8 +517,8 @@ export async function buildBackupFlowDeps(input: {
       },
       recovery: async (sipa, fromBlock) =>
         (await observeDeposit(sipa, fromBlock)).recoveries.at(-1)?.txHash,
-      releaseFinal: (withdrawalId) =>
-        isWithdrawalSpent(finalizedClient, tuple.portal, withdrawalId as Hex),
+      releaseSettled: (withdrawalId, at) =>
+        isWithdrawalSpent(clientAt(at.number), tuple.portal, withdrawalId as Hex),
     },
     node: walletOutcomeNode(wallet),
     tracker: {

@@ -17,6 +17,8 @@ nullifiers, master keys). For protocol background see the
 This doc is the unified, current source of truth. It links out to two focused deep-dives rather
 than repeating them:
 
+- [`l1-settled-depth.md`](./l1-settled-depth.md) — why the backup passkey add counts an Ethereum block
+  **three blocks behind the tip** as settled, with the reorg data behind the number.
 - [`secret-key.md`](./secret-key.md) — how the MSK is **derived from the passkey's WebAuthn PRF**
   (dual-salt, route-bound slot, cross-device determinism, supported providers). Authoritative
   for the detailed secret-key model; the [MSK section](#the-secret-key-msk) below is its summary.

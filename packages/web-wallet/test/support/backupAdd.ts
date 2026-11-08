@@ -225,8 +225,8 @@ export interface World {
   balance: bigint
   sweep?: SweepSeen
   recovery?: `0x${string}`
-  final: boolean
-  releaseFinal: boolean
+  settled: boolean
+  releaseSettled: boolean
   shape: SpendShape
   /** The most one transfer of the one-key balance moves. */
   cap: bigint
@@ -270,8 +270,8 @@ export function makeFlowDeps(
     finalizedAt: 0,
     rows: new Map(),
     balance: 0n,
-    final: true,
-    releaseFinal: true,
+    settled: true,
+    releaseSettled: true,
     shape: { notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI },
     cap: 2n * DAI,
     hashes: 0,
@@ -293,13 +293,13 @@ export function makeFlowDeps(
     fundability: vi.fn(async () => "fundable" as const),
     route: vi.fn(async () => world.route),
     l1: {
-      finalizedBlock: vi.fn(async () => ({ number: 100, hash: word(0xf1) })),
-      isFinal: vi.fn(async () => world.final),
+      settledBlock: vi.fn(async () => ({ number: 100, hash: word(0xf1) })),
+      isSettled: vi.fn(async () => world.settled),
       txBlock: vi.fn(async () => ({ blockNumber: 70, blockHash: word(0x70) })),
       sipaBalance: vi.fn(async () => world.balance),
       sweep: vi.fn(async () => world.sweep),
       recovery: vi.fn(async () => world.recovery),
-      releaseFinal: vi.fn(async () => world.releaseFinal),
+      releaseSettled: vi.fn(async () => world.releaseSettled),
     },
     node: {
       getTxReceipt: vi.fn(

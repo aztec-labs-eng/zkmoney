@@ -594,7 +594,8 @@ describe("the Fund step's speed", () => {
     expect(sentPlan(made)).toMatchObject(TIPPED)
     expect(stored).toMatchObject({ ...TIPPED, deposited: PLAN.deposited, credited: PLAN.credited })
     expect(current()).toContain("Waiting for the network")
-    expect(text()).toContain("takes about 20 minutes")
+    expect(text()).toContain("Your funding is on its way")
+    expect(text()).not.toMatch(/minute|finaliz/i)
   })
 
   it("sends no tip once Standard is picked, and says how long Standard takes", async () => {

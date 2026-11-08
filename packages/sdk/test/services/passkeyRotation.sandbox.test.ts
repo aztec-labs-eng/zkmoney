@@ -13,7 +13,7 @@ import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   CANONICAL_ENTRY_POINT_V08,
   DepositSubsidyAbi,
@@ -503,10 +503,8 @@ const fundability = (rotation: Rotation) =>
 const verify = (rotation: Rotation) =>
   verifyPersistedRotation(publicClient, rotation.persisted, tuple, rotation.account.truth)
 
-const expectedOnceApplied = async (appliedAt: bigint) =>
-  (await publicClient.getBlock({ blockTag: "finalized" })).number! >= appliedAt
-    ? "applied"
-    : "applied-pending"
+/** Mines the settled depth, so an operation just applied reads `applied`. */
+const settle = () => rpc("anvil_mine", [toHex(L1_SETTLED_DEPTH)])
 
 beforeAll(async () => {
   await requireSandbox()
@@ -724,7 +722,8 @@ describe("backup passkey rotation on the sandbox L1", () => {
       expect(await tokenBalance(prepared.rotation.sipa)).toBe(0n)
       expect((await tokenBalance(relayer)) - relayerBefore).toBe(TIP)
 
-      expect(await fundability(one)).toBe(await expectedOnceApplied(oneApplied.blockNumber))
+      await settle()
+      expect(await fundability(one)).toBe("applied")
       // The snapshot taken before the sweep still reads as it was.
       const pinned = await readAccountState(publicClient, account.owner, {
         metadataRegistry: l1.accountMetadataRegistry,
@@ -1037,7 +1036,8 @@ describe("backup passkey rotation on the sandbox L1", () => {
       )
       expect(run.receipt?.status).toBe("success")
       expect(await getAuthKeys(publicClient, account.owner)).toHaveLength(2)
-      expect(await fundability(two)).toBe(await expectedOnceApplied(run.receipt!.blockNumber))
+      await settle()
+      expect(await fundability(two)).toBe("applied")
 
       // Nothing to sweep yet: the SIPA holds nothing.
       expect(await sweepRevert(two.operation)).toBe("SIPA__EmptyBalance")
@@ -1279,7 +1279,8 @@ describe("backup passkey rotation on the sandbox L1", () => {
       expect(await getAuthKeys(publicClient, stale.account.owner)).toHaveLength(2)
       expect(await tokenBalance(sipa)).toBe(0n)
       expect(portalDeposits(receipt).map((deposit) => deposit.amount)).toEqual([stale.credited])
-      expect(await fundability(stale)).toBe(await expectedOnceApplied(receipt.blockNumber))
+      await settle()
+      expect(await fundability(stale)).toBe("applied")
     },
     TIMEOUT,
   )
