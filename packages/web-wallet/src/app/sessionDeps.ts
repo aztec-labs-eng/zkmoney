@@ -1,6 +1,7 @@
 /** The page's one composition root for sessions: the only place they read config and singletons. */
 import {
   contractServiceFactory,
+  manifestGate,
   openContractService,
   createOxideTeeSignerSource,
   createProver,
@@ -23,7 +24,6 @@ import {
   type Store,
   type PortalCapacityRegistry,
   type QueryFactory,
-  type Resource,
   type Screenings,
   type Service,
   type TeeSignerSource,
@@ -59,7 +59,7 @@ import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
-import { liveSavingsApy, type LiveApy } from "../features/savings/savingsGateway"
+import { liveSavingsApy, type LandingRate } from "../features/savings/savingsGateway"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
@@ -163,6 +163,8 @@ export interface Page extends PageSessions, PageWallet {
   teeSignerSource: TeeSignerSource
   wagmi: Config
   contractService: Service<ContractService>
+  /** Fails on a mainnet manifest the contract service refused. */
+  manifestGate: Service<true>
   capacity: PortalCapacityRegistry
   activeTab: ActiveTabHold
   tokenServices: TokenServices
@@ -201,7 +203,7 @@ export interface Page extends PageSessions, PageWallet {
   /** Who pays each sponsored batch, over the page's auth service. */
   sponsors: PageSponsors
   /** Sky's live rate the landing advertises; the boot starts it. */
-  landingRate: Resource<LiveApy>
+  landingRate: LandingRate
   /** The taps the pre-boot screen took before the wallet's router was up. */
   preBoot: PreBoot
   /** The witness wasm every proof on the page waits for: started once, a failed start again. */
@@ -290,16 +292,17 @@ export function openPage(
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(auth),
-    landingRate: liveSavingsApy({ config, chain }),
+    landingRate: liveSavingsApy(query, { config, chain }),
     preBoot: createPreBoot(),
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
-    ticketOffer: pageTicketOffer(config),
+    ticketOffer: pageTicketOffer(query, config),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource,
     wagmi,
     ...wallet,
     contractService,
+    manifestGate: manifestGate(contractService),
     capacity: capacityRegistry(config, wallet.wallet, query),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),

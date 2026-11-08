@@ -69,11 +69,7 @@ import { fpcRefuels } from "../features/fees/fpcRefuel"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
-import {
-  resolverDeployments,
-  openSipaDiscovery,
-  sipaKeysResource,
-} from "../features/deposit/sipaRail"
+import { resolverDeployments, openSipaDiscovery, openSipaKeys } from "../features/deposit/sipaRail"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { historicImports } from "../features/migration/historicActivityImport"
 import {
@@ -497,7 +493,7 @@ export function sessionTasks(session: Core) {
       ? accountWork(signIn, account, token, contacts, balanceStore)
       : null
   const sipaKeys = account
-    ? sipaKeysResource(deps.page, wallet, account, () => deps.auth.getSecretKey())
+    ? openSipaKeys(deps.page, wallet, account, () => deps.auth.getSecretKey())
     : null
   const sipaDiscovery = openSipaDiscovery(deps.page, wallet, session.contractService)
   const deployments = resolverDeployments(page.query, deps.page)

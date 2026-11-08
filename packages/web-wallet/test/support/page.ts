@@ -7,7 +7,6 @@ import {
   createTurn,
   createClock,
   ensAddresses,
-  fixed,
   memoryStore,
   openDatabase,
   passThroughScreener,
@@ -148,11 +147,13 @@ export function testPage(
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(pageAuth),
-    landingRate: fixed("landingRate", { apy: undefined }),
+    landingRate: query<[], { apy: undefined }>("landingRate", {
+      load: async () => ({ apy: undefined }),
+    })(),
     preBoot: createPreBoot(),
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
-    ticketOffer: pageTicketOffer(config),
+    ticketOffer: pageTicketOffer(query, config),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },
@@ -161,6 +162,7 @@ export function testPage(
     wagmi: testWagmi,
     ...wallet,
     contractService: never("contractService"),
+    manifestGate: never("manifestGate"),
     capacity: capacityRegistry(config, wallet.wallet, query),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),

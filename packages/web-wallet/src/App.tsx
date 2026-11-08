@@ -316,12 +316,12 @@ const failure = (state: ResourceState<unknown>) =>
   state.status === "failed" ? state.error : undefined
 
 export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {
-  const { contractService, manifestGate, device, page } = useSession()
+  const { contractService, device, page } = useSession()
   const [services] = useState(() => createAppServices(activeTab.node, device, page))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
   const serviceFailure = useStore(contractService, failure)
-  const gateFailure = useStore(manifestGate, failure)
+  const gateFailure = useStore(page.manifestGate, failure)
   // The error boundary renders a failed service, or a mainnet manifest the client refused.
   if (serviceFailure) throw serviceFailure
   if (gateFailure) throw gateFailure

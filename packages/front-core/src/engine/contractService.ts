@@ -9,7 +9,7 @@ import {
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
 import { WalletError } from "./errors"
-import { resource, type Backoff, type Resource } from "./resource"
+import type { Backoff } from "./resource"
 import { service, type Service, type ServiceInput } from "./service"
 
 const RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
@@ -64,14 +64,13 @@ export function openContractService(deps: OpenContractServiceDeps): Service<Cont
 /**
  * Fails once the contract service's manifest client refuses a mainnet manifest (wrong schema,
  * missing field or gitSha mismatch), so the wallet never runs on empty registry rows. A failed
- * fetch is not fatal: the client retries it. Builds without starting the service.
+ * fetch is not fatal: the client retries it.
  */
-export function manifestGate(contractService: ServiceInput<ContractService>): Resource<true> {
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  return resource<[ServiceInput<ContractService>], true>(
+export function manifestGate(contractService: ServiceInput<ContractService>): Service<true> {
+  return service(
     "manifestGate",
-    { from: [contractService], backoff: "manual" },
-    async ([cs]) => {
+    { from: [contractService], retry: "manual" },
+    async ([cs]): Promise<true> => {
       const client = cs.getOxideClient()
       if (!client) return true
       await client.initialize()

@@ -8,7 +8,6 @@
 import {
   WalletError,
   openAccount,
-  manifestGate,
   type Loaded,
   type OldVersionWithdrawal,
   type UpgradeActivity,
@@ -57,7 +56,6 @@ import {
   type Store,
   type RecordSet,
   type SipaDeposit,
-  type Resource,
   type Runtime,
   type Service,
   type SavedPreviousAccount,
@@ -400,8 +398,6 @@ export interface Session
     Pick<SessionDeps, "namespace" | "database" | "device" | "sessionLock" | "leaving"> {
   readonly network: Network
   readonly sipaProcessingObserver: SipaProcessingObserver | undefined
-  /** Fails on a mainnet manifest the contract service refused. */
-  manifestGate: Resource<true>
   tasks: Pick<Core, "withdrawalTracker"> & SessionFeatures["named"]
   readonly balances: Balances
   readonly requests: Views["requests"]
@@ -418,7 +414,6 @@ export interface Session
 /** Builds a session from its deps; `switchSession` makes one current. */
 export function openSession(deps: SessionDeps): Session {
   const { namespace, wallet, contractService } = deps
-  const gate = manifestGate(contractService)
   const core = openCore(
     deps,
     (task) => runtime.wake(task),
@@ -483,7 +478,6 @@ export function openSession(deps: SessionDeps): Session {
     milestones,
     wallet,
     contractService,
-    manifestGate: gate,
     /** The withdrawal tracker and the reorg pass run in every session, a visitor's too; the scan in an account's. */
     tasks,
     withdrawalTracker: tracker,
@@ -572,7 +566,6 @@ export function openSession(deps: SessionDeps): Session {
       token?.close()
       account?.close()
       teeSigner.close()
-      gate.close()
       core.ended.abort()
     },
   }

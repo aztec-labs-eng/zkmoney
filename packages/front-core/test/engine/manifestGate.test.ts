@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { Network, type ContractService } from "@obsidion/sdk"
 import { manifestGate } from "../../src/engine/contractService"
-import { fixed, readyValue, resource } from "../../src/engine/resource"
+import { fixed } from "../../src/engine/resource"
 
 const service = (network: Network, failureMode: string | null, tuple: object | null = null) =>
   fixed("contractService", {
@@ -17,7 +17,7 @@ const service = (network: Network, failureMode: string | null, tuple: object | n
 describe("the manifest gate", () => {
   it("fails on a mainnet manifest the client refused", async () => {
     const gate = manifestGate(service(Network.MAINNET, "manifest-incompatible"))
-    await expect(readyValue(gate)).rejects.toMatchObject({ code: "config.invalid" })
+    await expect(gate.ready()).rejects.toMatchObject({ code: "config.invalid" })
   })
 
   it("passes a failed fetch, an applied tuple, and every other network", async () => {
@@ -27,16 +27,6 @@ describe("the manifest gate", () => {
       service(Network.TESTNET, "manifest-incompatible"),
       fixed("contractService", { getOxideClient: () => null } as unknown as ContractService),
     ])
-      await expect(readyValue(manifestGate(cs))).resolves.toBe(true)
-  })
-
-  it("waits for the service without starting it", () => {
-    let built = false
-    const lazy = resource("contractService", { from: [], lazy: true, backoff: "manual" }, () => {
-      built = true
-      return new Promise<never>(() => {})
-    })
-    expect(manifestGate(lazy).get().status).toBe("pending")
-    expect(built).toBe(false)
+      await expect(manifestGate(cs).ready()).resolves.toBe(true)
   })
 })

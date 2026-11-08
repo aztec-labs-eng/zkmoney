@@ -33,7 +33,6 @@ import {
   type Database,
   type Milestones,
   type ReadonlyStore,
-  type Resource,
   type SipaClaimResult,
   type SipaDeposit,
   type SipaDeposits,
@@ -117,7 +116,7 @@ export interface SipaPipelineDeps {
   registrations: Registrations
   db: Pick<Database, "get" | "write">
   wallet: ServiceInput<ObsidionWallet>
-  keys: Resource<SipaKeys>
+  keys: Service<SipaKeys>
   discovery: () => Service<SipaDiscovery>
   deployments: ResolverDeployments
   account: ServiceInput<ObsidionAccount>
