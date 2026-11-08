@@ -8,7 +8,8 @@ import {
   upsertSavedL1WalletContact,
   useStore,
   withdrawalMaxNet,
-  useResource,
+  NO_SERVICE,
+  serviceStatus,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -104,15 +105,15 @@ export function WithdrawToWalletModal({
 }) {
   const txAmountCap = useTxAmountCap()
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
-  const obsidionAccount = useResource(session.account)
-  const tokenService = useResource(session.token)
+  const statuses = [
+    useStore(session.wallet, serviceStatus),
+    useStore(session.account ?? NO_SERVICE, serviceStatus),
+    useStore(session.token ?? NO_SERVICE, serviceStatus),
+    useStore(session.contractService, serviceStatus),
+  ]
   const { balances, contacts, burnDurations } = session
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
   const wallet = useStore(balances.view)
-  const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
+  const decimals = useStore(session.mainToken)?.decimals ?? DEFAULT_DECIMALS
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
 
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
@@ -148,7 +149,6 @@ export function WithdrawToWalletModal({
   // Kept through the working phase, so a failed or cancelled burn comes back to the same choice.
   const speed = useSpeedChoice({
     active: phase !== "amount",
-    node: obsidionWallet?.node,
     amount: sendAtomic,
   })
   // A swap simulation nets its own fees off its input, so it is priced on the burn.
@@ -228,7 +228,7 @@ export function WithdrawToWalletModal({
   // The fee on screen was priced with the tip the burn will carry.
   const confirmable =
     (receiveOption.direct || swapCommit !== undefined) && quote.fee?.proverTip === proverTip
-  const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
+  const ready = statuses.every((status) => status === "ready")
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
   // What the recipient should receive, in the burned asset; a swap route swaps it.

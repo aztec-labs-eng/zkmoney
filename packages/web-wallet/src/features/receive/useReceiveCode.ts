@@ -7,8 +7,9 @@ import {
   payerForPaidLink,
   type ContactRow,
   type ReceiveCode,
-  useResource,
   useStore,
+  NO_SERVICE,
+  serviceStatus,
 } from "@obsidion/front-core"
 import { useContactDirectory } from "../../session/contacts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -113,14 +114,12 @@ export function watchRequestPayment(
 export function useReceiveCode(enabled: boolean) {
   const identity = useStore(useSession().identity).value
   const tag = identity?.handle
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(useSession().wallet)
-  const rollupAddress = obsidionWallet?.networkId
-  const tokenService = useResource(useSession().token)
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
-  const { requests, sipaDeposits, sipaAddresses, receiveCodes } = session
+  const rollupAddress = useStore(session.page.networkId)
+  const { requests, sipaDeposits, sipaAddresses, receiveCodes, token } = session
+  const contracts = useStore(session.contractService, serviceStatus)
+  const tokenStatus = useStore(token ?? NO_SERVICE, serviceStatus)
+  const built = contracts === "ready" && tokenStatus === "ready"
   /** The code this visit resolved, as committed; a saved code shows only once it is resolved. */
   const [code, setCode] = useState<ReceiveCode>()
   const [paidWith, setPayment] = useState<PaidCode>()
@@ -138,16 +137,7 @@ export function useReceiveCode(enabled: boolean) {
   }, [paidWith, payerContact])
 
   const walletDeps = useMemo((): CodeDeps | null => {
-    if (
-      !enabled ||
-      !tag ||
-      !rollupAddress ||
-      !obsidionWallet ||
-      !contractService ||
-      !tokenService ||
-      !sipaAddresses ||
-      !receiveCodes
-    )
+    if (!enabled || !tag || !rollupAddress || !built || !token || !sipaAddresses || !receiveCodes)
       return null
     return {
       codes: receiveCodes,
@@ -159,16 +149,16 @@ export function useReceiveCode(enabled: boolean) {
           return null
         }),
       mint: async (args) => {
-        const token = await tokenService.fetchTokenInformation()
+        const info = await (await token.ready()).fetchTokenInformation()
         return createAndStoreRequestLink(
           {
             requestId: randomCodeRequestId(),
             compact: true,
             requesterTag: tag,
             requesterAddress: identity?.address,
-            tokenAddress: token.address,
-            tokenDecimals: token.decimals,
-            tokenSymbol: token.symbol,
+            tokenAddress: info.address,
+            tokenDecimals: info.decimals,
+            tokenSymbol: info.symbol,
             networkId: rollupAddress,
             baseUrl: requestLinkOrigin(session.network),
             ...args,
@@ -190,9 +180,8 @@ export function useReceiveCode(enabled: boolean) {
     enabled,
     tag,
     rollupAddress,
-    obsidionWallet,
-    contractService,
-    tokenService,
+    built,
+    token,
     identity?.address,
     requests,
     sipaDeposits,

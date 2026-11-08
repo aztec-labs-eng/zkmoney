@@ -3,7 +3,6 @@
  * choice, prices its fee with `pricedTip`, then settles the tip it burns against what it can afford.
  */
 import { useState } from "react"
-import type { WithdrawalSpeedupNode } from "@obsidion/front-core"
 import {
   fasterIsWorthIt,
   useFasterWithdrawal,
@@ -49,7 +48,6 @@ export const opensOnFaster = (offer: FasterWithdrawal, amount: bigint) =>
 
 export function useSpeedChoice({
   active,
-  node,
   amount,
   initialSpeed,
   answerWithinMs,
@@ -57,7 +55,6 @@ export function useSpeedChoice({
   held,
 }: {
   active: boolean
-  node?: WithdrawalSpeedupNode
   /** What the burn moves, in the tip's token; the opening choice weighs the tip against it. */
   amount?: bigint
   /** Overrides the opening choice, which is otherwise decided once by {@link opensOnFaster}. */
@@ -67,7 +64,7 @@ export function useSpeedChoice({
   held?: FasterWithdrawal
 }): SpeedChoice {
   const [chosen, setSpeed] = useState<WithdrawalSpeed | undefined>(initialSpeed)
-  const live = useFasterWithdrawal({ active, node, answerWithinMs, load })
+  const live = useFasterWithdrawal({ active, answerWithinMs, load })
   const offer = held ?? live.offer
   // Fixed by the first offer, so re-quotes around the limit never flip it; reopened with the flow.
   const [opening, setOpening] = useState<WithdrawalSpeed>()

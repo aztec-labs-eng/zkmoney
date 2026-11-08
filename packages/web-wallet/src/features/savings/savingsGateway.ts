@@ -44,6 +44,8 @@ import {
   useStore,
   type QueryEntry,
   type QueryFactory,
+  type QueryState,
+  memoryStore,
 } from "@obsidion/front-core"
 import { formatUnits, type Address, type Hex } from "viem"
 import { usdAtomicFloor } from "../../ui/format"
@@ -192,6 +194,16 @@ async function knownSkyExecutors(
     [sky?.deployments.skyExecutor, ...listed].flatMap((a) => (a ? [a.toLowerCase()] : [])),
   )
   return { executors, complete }
+}
+
+const savingsAsset = (s: QueryState<OxideEnvTuple | null>) =>
+  s.status === "ready" ? (s.value ? s.value.underlying ?? s.value.token : null) : undefined
+const NO_TUPLE = memoryStore<QueryState<never>>({ status: "pending" }).readonly
+
+/** The session's Savings asset once the deployment is read; null where it has none. */
+export function useSavingsAsset(): string | null | undefined {
+  const { savings, page } = useSession()
+  return useStore(savings ? page.chain.savingsTuple : NO_TUPLE, savingsAsset)
 }
 
 /** Whether Sky savings has been found for this profile: what shows the Savings surfaces. */

@@ -13,7 +13,6 @@ import {
   useStore,
   type Contact,
   type SipaDeposit,
-  useResource,
 } from "@obsidion/front-core"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -95,9 +94,8 @@ function ContactDetail() {
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
-  const tokenService = useResource(session.token)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const networkId = useResource(session.wallet)?.networkId
+  const tokenAddress = useStore(session.mainToken)?.address
+  const networkId = useStore(session.page.networkId)
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
   const book = contactBook(session)
   const stored = useStore(book, (b) => findContactEntry(b.records, idOrTag ?? ""))
@@ -308,7 +306,6 @@ function ContactDetail() {
       setRequestDraft(undefined)
       const broadcaster = getRequestBroadcaster()
       const requesterTag = session.identity.get().value?.handle
-      const tokenAddress = tokenService?.tokenAddress?.toString()
       if (!broadcaster || !requesterTag || !tokenAddress || !networkId) return
       void announceOutgoingRequest(row, {
         broadcaster,
@@ -345,7 +342,7 @@ function ContactDetail() {
     )
   }
 
-  const { remind, stateOf: remindStateOf } = useRemind(tokenService?.tokenAddress?.toString())
+  const { remind, stateOf: remindStateOf } = useRemind(tokenAddress)
 
   // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {

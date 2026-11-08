@@ -47,8 +47,8 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type Transaction,
-  useResource,
   WalletError,
+  serviceStatus,
 } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "../../../features/actionGate"
@@ -233,10 +233,9 @@ export function ActivityDetailHost({
   const guard = useActionGuard()
   const pauseForMove = useBalanceMovingPause()
   const session = useSession()
-  const tokenService = useResource(session.token)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
-  const obsidionAccount = useResource(session.account)
+  const tokenAddress = useStore(session.mainToken)?.address
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
+  const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
@@ -277,8 +276,8 @@ export function ActivityDetailHost({
     registration: registrationDeposit
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
       : undefined,
-    chainNode: paylinkDeps && obsidionWallet?.node,
-    account: paylinkDeps && obsidionAccount?.getAddress().toString(),
+    chainTime: !!paylinkDeps,
+    account: paylinkDeps && accountAddress,
     rows,
     txHash: openTxHash ?? shownHash,
   })
@@ -312,7 +311,7 @@ export function ActivityDetailHost({
     copiedTimer.current = setTimeout(() => setCopiedLinkId(null), 2000)
   }, [])
 
-  const { remind, stateOf } = useRemind(tokenService?.tokenAddress?.toString())
+  const { remind, stateOf } = useRemind(tokenAddress)
   const requests = feed.csv.requests
   const requestById = (id: string) => requests.find((r) => r.id === id)
   const send = (request: PaymentRequest) =>
@@ -755,7 +754,7 @@ export function ActivityDetailHost({
           <WithdrawalExitModal
             record={sheet.record}
             deployment={
-              sheet.savings && obsidionWallet
+              sheet.savings && walletBuilt
                 ? () => savingsFinalizeDeployment(session, sheet.record)
                 : undefined
             }

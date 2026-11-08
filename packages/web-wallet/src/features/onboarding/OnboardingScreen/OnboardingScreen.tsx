@@ -7,7 +7,6 @@ import {
   normalizeTag,
   pendingRecordState,
   selectPendingEntry,
-  useResource,
   useStore,
 } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -197,8 +196,6 @@ export function OnboardingScreen({
   const rendered = useSession()
   const { config } = rendered.page
   const { pastUser, device } = rendered
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(rendered.wallet)
   const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
   // The paylink's hooks below fill in the ticket signup's hold and speed.
   const inputs: SignupInputs = {
@@ -345,7 +342,6 @@ export function OnboardingScreen({
   const ticketWithdrawalFee = useActiveWithdrawalFee(!mock && ticketStash !== null)
   const ticketSpeed = useRegistrationSpeed({
     active: !mock && ticketStash !== null,
-    node: obsidionWallet?.node,
     noteAmount: ticketStash?.amount !== undefined ? BigInt(ticketStash.amount) : undefined,
     schedule: ticketSchedule,
     withdrawalFee: ticketWithdrawalFee,

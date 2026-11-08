@@ -12,7 +12,6 @@ import {
   fundsIn,
   registrationRecoveryNeeded,
   selectSipaDeposit,
-  useResource,
   useStore,
   type SipaProcessingState,
 } from "@obsidion/front-core"
@@ -164,14 +163,12 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const claims = useStore(session.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)
   const operations = useStore(session.operations.view, (view) => view.records)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const node = useResource(session.wallet)?.node
-  const chainNow = usePolledChainSeconds(stashedLink === null ? undefined : node)
+  const chainNow = usePolledChainSeconds(stashedLink !== null)
   const opensAt = stashedLink?.claimableFrom ?? undefined
   const countdown = useClaimCountdown(
     claimWaitSeconds(opensAt, chainNow),
     chainNow,
-    node,
+    session.wallet,
     session.page.seconds,
   )
   const claimOpen = useActionVerdict("claim") === "open"

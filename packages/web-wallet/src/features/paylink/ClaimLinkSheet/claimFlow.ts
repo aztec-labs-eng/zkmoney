@@ -348,9 +348,9 @@ export function openClaimFlow(
       void bestEffort(
         "unknown",
 
-        session.wallet.ready(signal).then((wallet) => {
+        session.wallet.ready(signal).then(() => {
           if (signal.aborted) return
-          const stop = io.chainSeconds(session.page.chainClock(wallet.node), (seconds) => {
+          const stop = io.chainSeconds(session.page.chainClock, (seconds) => {
             ticked = seconds
             react()
           })

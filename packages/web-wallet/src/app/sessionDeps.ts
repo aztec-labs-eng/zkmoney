@@ -89,7 +89,7 @@ import { createPageWallet, type PageWallet } from "../platform/wallet"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import { pageTokenServices, type TokenServices } from "../features/token/tokenServices"
-import { chainClocks, type ChainClock } from "../features/paylink/chainClock"
+import { chainClock, type ChainClock } from "../features/paylink/chainClock"
 import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
 import { highFees, type HighFees } from "../features/fees/highFees"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
@@ -168,7 +168,7 @@ export interface Page extends PageSessions, PageWallet {
   capacity: PortalCapacityRegistry
   activeTab: ActiveTabHold
   tokenServices: TokenServices
-  /** The chain seconds the page's views gate on, one clock per node. */
+  /** The chain seconds the page's views gate on. */
   chainClock: ChainClock
   /** Whether a node's network has proven a checkpoint. */
   networkReady: NetworkReady
@@ -306,9 +306,9 @@ export function openPage(
     capacity: capacityRegistry(config, wallet.wallet, query),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
-    chainClock: chainClocks(query),
-    networkReady: networkReadiness(query),
-    highFees: highFees(query, config),
+    chainClock: chainClock(query, wallet.wallet),
+    networkReady: networkReadiness(query, wallet.wallet),
+    highFees: highFees(query, config, wallet.wallet),
     l1Balance: l1Balances(query, (account, token) =>
       readL1DepositTokenBalance(account, token, { config, chain }),
     ),

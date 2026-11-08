@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createPace } from "@obsidion/core/cadence"
-import { memoryStore, queries } from "@obsidion/front-core"
-import { chainClocks } from "../../../src/features/paylink/chainClock"
+import { fixed, memoryStore, queries } from "@obsidion/front-core"
+import { chainClock } from "../../../src/features/paylink/chainClock"
 
 const TIP = { block: 31, seconds: 1_794_004_842 }
 
@@ -39,10 +39,10 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 function clockOf(node: ReturnType<typeof fakeNode>, now = () => Date.now()) {
   const pace = createPace({ signalled: true })
   const query = queries({ pace, visible: memoryStore(true).readonly, now })
-  return { pace, clock: chainClocks(query)(node as unknown as AztecNode) }
+  return { pace, clock: chainClock(query, fixed("wallet", { node: node as unknown as AztecNode })) }
 }
 
-describe("chainClocks", () => {
+describe("chainClock", () => {
   it("reads again for a subscriber that arrives while an earlier read is still out", async () => {
     const node = fakeNode()
     node.held = true

@@ -1,4 +1,4 @@
-import { fixed, type Balances } from "@obsidion/front-core"
+import { fixed, memoryStore, type Balances } from "@obsidion/front-core"
 import { activeNamespace, switchSession, type Session } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
@@ -19,6 +19,8 @@ export interface SessionValues {
   teeSigner?: unknown
   savings?: unknown
   balances?: Pick<Balances, "view" | "records">
+  /** Main's token row, a store. */
+  mainToken?: unknown
   sipaProcessingObserver?: unknown
   sipaAddresses?: unknown
   fundDeposit?: unknown
@@ -38,6 +40,7 @@ export interface SessionValues {
 const PLAIN = new Set([
   "auth",
   "balances",
+  "mainToken",
   "sipaProcessingObserver",
   "sipaAddresses",
   "fundDeposit",
@@ -88,5 +91,12 @@ export function openTestSession(values: SessionValues = {}): Session {
           : fixed(name, value),
     })
   }
+  // A wallet given as a value names the page's rollup, as the built wallet does.
+  const networkId = (values.wallet as { networkId?: unknown } | undefined)?.networkId
+  if (typeof networkId === "string")
+    Object.defineProperty(session, "page", {
+      configurable: true,
+      value: { ...session.page, networkId: memoryStore(networkId).readonly },
+    })
   return session
 }

@@ -5,6 +5,7 @@ import {
   type QueryEntry,
   type QueryFactory,
   type ReadonlyStore,
+  type Service,
 } from "@obsidion/front-core"
 
 /**
@@ -18,8 +19,8 @@ import {
  */
 export const CHAIN_POLL_MS = 5000
 
-/** A node's chain seconds, polled while subscribed; undefined until a read lands. */
-export type ChainClock = (node: AztecNode) => ReadonlyStore<number | undefined>
+/** The wallet node's chain seconds, polled while subscribed; undefined until a read lands. */
+export type ChainClock = ReadonlyStore<number | undefined>
 
 interface Tip {
   block: number
@@ -27,26 +28,27 @@ interface Tip {
 }
 
 /**
- * The page's clocks, one per node, so N mounted surfaces cost one poll rather than N. Keyed weakly:
- * switching network builds a new client, and its clock replaces this one rather than accumulating
- * beside it.
+ * The page's clock over its wallet's node, so N mounted surfaces cost one poll rather than N. A
+ * read waits for the wallet, so a view subscribes once the wallet is built.
  */
-export function chainClocks(query: QueryFactory): ChainClock {
-  const clocks = new WeakMap<AztecNode, ReadonlyStore<number | undefined>>()
-  return (node) => {
-    let clock = clocks.get(node)
-    if (!clock) clocks.set(node, (clock = subscribedSeconds(nodeTip(node, query))))
-    return clock
-  }
+export function chainClock(
+  query: QueryFactory,
+  wallet: Pick<Service<{ node: AztecNode }>, "ready">,
+): ChainClock {
+  return subscribedSeconds(nodeTip(query, async (signal) => (await wallet.ready(signal)).node))
 }
 
-function nodeTip(node: AztecNode, query: QueryFactory): QueryEntry<Tip> {
-  const tip: QueryEntry<Tip> = query("chainClock", {
+function nodeTip(
+  query: QueryFactory,
+  nodeOf: (signal: AbortSignal) => Promise<AztecNode>,
+): QueryEntry<Tip> {
+  const tip: QueryEntry<Tip> = query<[], Tip>("chainClock", {
     /**
      * A block number is ~26x smaller on the wire than block data, so the tip is what gets polled
      * and the header is fetched only when it moves.
      */
-    async load() {
+    async load(signal) {
+      const node = await nodeOf(signal)
       const block = Number(await node.getBlockNumber())
       const held = tip.get()
       // A new object, so a subscriber can tell this read from a failed one that kept the value.

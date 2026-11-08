@@ -7,6 +7,7 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import {
+  derived,
   memoryStore,
   service,
   WalletError,
@@ -152,6 +153,8 @@ async function boot(
 export interface PageWallet {
   /** Pending until the page wants it over an opened store: demo mode opens none. `ready()` wants it. */
   wallet: Service<ObsidionWallet>
+  /** The rollup address the wallet is pinned to, once it is built. */
+  networkId: ReadonlyStore<string | undefined>
   /** The page wants the wallet; the PXE boots while it holds. */
   walletWanted: ReadonlyStore<boolean>
   /** The boot asks for the wallet. Before `openWallet` it asks for nothing. */
@@ -177,6 +180,7 @@ export function createPageWallet(contractService: ContractServiceFactory): PageW
   return {
     // A flow that waits for the wallet asks for it, as a boot screen does.
     wallet: { ...wallet, ready: (signal) => (wantWallet(), wallet.ready(signal)) },
+    networkId: derived([wallet], (s) => (s.status === "ready" ? s.value.networkId : undefined)),
     walletWanted: wanted.readonly,
     wantWallet,
     openWallet(node, target, create) {

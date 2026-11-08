@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react"
 import {
   service,
+  serviceStatus,
+  useStore,
   WithdrawalSpeedupEstimator,
   type BurnDurations,
   type Service,
   type ServiceInput,
   type WithdrawalSpeedupEstimate,
-  type WithdrawalSpeedupNode,
 } from "@obsidion/front-core"
 import { quoteWithdrawalProverTip, type ObsidionWallet, type ProverTipQuote } from "@obsidion/sdk"
 import type { Address } from "viem"
@@ -34,9 +35,10 @@ export interface FasterWithdrawal {
 export const fasterIsWorthIt = (offer: FasterWithdrawal) =>
   offer.worstSpeedupSeconds >= FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS
 
-export type LoadFasterWithdrawal = (
-  node: WithdrawalSpeedupNode,
-) => Promise<{ estimate: WithdrawalSpeedupEstimate; quote: ProverTipQuote }>
+export type LoadFasterWithdrawal = () => Promise<{
+  estimate: WithdrawalSpeedupEstimate
+  quote: ProverTipQuote
+}>
 
 /** The offer one load makes; none when the tip is zero or the burn may land past the tip cutoff. */
 export function fasterWithdrawalOffer({
@@ -96,28 +98,27 @@ export interface FasterWithdrawalState {
  */
 export function useFasterWithdrawal({
   active,
-  node,
   load,
   refreshMs = SWAP_QUOTE_REFRESH_MS,
   answerWithinMs,
 }: {
   active: boolean
-  node?: WithdrawalSpeedupNode
   load?: LoadFasterWithdrawal
   refreshMs?: number
   /** Stop loading after this long without a first answer; a later answer still lands. */
   answerWithinMs?: number
 }): FasterWithdrawalState {
-  const { burnDurations, page } = useSession()
+  const { burnDurations, page, wallet } = useSession()
+  const built = useStore(wallet, serviceStatus) === "ready"
   const [offer, setOffer] = useState<FasterWithdrawal | undefined>(undefined)
   const [answered, setAnswered] = useState(false)
-  const on = active && node !== undefined
+  const on = active && built
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     setOffer(undefined)
     setAnswered(false)
-    if (!active || !node) return
+    if (!on) return
     let live = true
     let inFlight = false
     let loadedAt = Date.now()
@@ -132,7 +133,7 @@ export function useFasterWithdrawal({
       }
       inFlight = true
       try {
-        const loaded = await (load ? load(node) : loadFasterWithdrawal(burnDurations, page))
+        const loaded = await (load ? load() : loadFasterWithdrawal(burnDurations, page))
         if (!live) return
         loadedAt = Date.now()
         setOffer(fasterWithdrawalOffer(loaded))
@@ -156,7 +157,7 @@ export function useFasterWithdrawal({
       window.clearInterval(interval)
       window.clearTimeout(giveUp)
     }
-  }, [active, node, load, burnDurations, page, refreshMs, answerWithinMs])
+  }, [on, load, burnDurations, page, refreshMs, answerWithinMs])
 
   return on ? { offer, loading: !answered } : { loading: false }
 }

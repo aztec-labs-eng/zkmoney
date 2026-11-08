@@ -41,7 +41,7 @@ import { rollupMigrationStores } from "../../src/features/migration/rollupMigrat
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { createPageWallet } from "../../src/platform/wallet"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
-import { chainClocks } from "../../src/features/paylink/chainClock"
+import { chainClock } from "../../src/features/paylink/chainClock"
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
 import { highFees } from "../../src/features/fees/highFees"
 import { l1Balances } from "../../src/features/deposit/l1Balances"
@@ -166,9 +166,9 @@ export function testPage(
     capacity: capacityRegistry(config, wallet.wallet, query),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
-    chainClock: chainClocks(query),
-    networkReady: networkReadiness(query),
-    highFees: highFees(query, config),
+    chainClock: chainClock(query, wallet.wallet),
+    networkReady: networkReadiness(query, wallet.wallet),
+    highFees: highFees(query, config, wallet.wallet),
     // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
     screening: screenings(query, passThroughScreener),

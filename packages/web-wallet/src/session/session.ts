@@ -400,6 +400,7 @@ export interface Session
   readonly sipaProcessingObserver: SipaProcessingObserver | undefined
   tasks: Pick<Core, "withdrawalTracker"> & SessionFeatures["named"]
   readonly balances: Balances
+  readonly mainToken: ReadonlyStore<Token | null>
   readonly requests: Views["requests"]
   readonly feedBase: Views["base"]
   readonly reads: Views["reads"]
@@ -421,6 +422,11 @@ export function openSession(deps: SessionDeps): Session {
   )
   const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = core
   const { teeSigner, accountRecord, account, token, withdrawalTracker: tracker } = core
+  const activeToken = token
+    ? derived([token], (s) =>
+        s.status === "ready" ? s.value.tokenAddressOrNull?.toString() ?? null : null,
+      )
+    : memoryStore(null).readonly
   let balances: Balances | undefined
   const features = deps.features(core)
   const tasks = { withdrawalTracker: tracker, ...features.named }
@@ -506,6 +512,11 @@ export function openSession(deps: SessionDeps): Session {
     balanceStore: core.balanceStore,
     /** The account's token rows; a visitor has none. */
     tokenRows: core.tokenRows,
+    /** Main's token row once the token is built; null before, and for a visitor. */
+    mainToken: derived(
+      [core.tokenRows?.view ?? NO_RECORDS, activeToken],
+      (rows, active): Token | null => rows.records.find((row) => row.address === active) ?? null,
+    ),
     /** Null for a visitor. */
     account,
     /** Null for a visitor; built once a route that needs assets sets `assetsWanted`. */
@@ -520,11 +531,7 @@ export function openSession(deps: SessionDeps): Session {
           network: deps.page.config.network,
           account: accountRecord?.view ?? NOTHING_STORED,
           tokens: core.tokenRows?.view ?? NO_RECORDS,
-          activeToken: token
-            ? derived([token], (s) =>
-                s.status === "ready" ? s.value.tokenAddressOrNull?.toString() ?? null : null,
-              )
-            : memoryStore(null).readonly,
+          activeToken,
         },
         milestones.sync,
       ))
@@ -724,16 +731,16 @@ export const chainOf = async (session: ChainSession) => ({
 })
 export type Chain = Awaited<ReturnType<typeof chainOf>>
 
+/** An account session's wallet, contracts and account, once each is ready. */
+export async function signerKitOf(session: ChainSession & Pick<Session, "account">) {
+  if (!session.account) throw new WalletError("wallet.notReady", "no account session")
+  return { ...(await chainOf(session)), account: await session.account.ready() }
+}
+
 /** An account session's wallet, contracts, account and token, once each is ready. */
 export async function accountKitOf(session: ChainSession & Pick<Session, "account" | "token">) {
-  if (!session.account || !session.token)
-    throw new WalletError("wallet.notReady", "no account session")
-  const chain = await chainOf(session)
-  return {
-    ...chain,
-    account: await session.account.ready(),
-    tokenService: await session.token.ready(),
-  }
+  if (!session.token) throw new WalletError("wallet.notReady", "no account session")
+  return { ...(await signerKitOf(session)), tokenService: await session.token.ready() }
 }
 export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 

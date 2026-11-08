@@ -9,7 +9,7 @@ import {
   type QueryState,
   type SavingsMoveEta,
   type SavingsMoveTiming,
-  useResource,
+  serviceStatus,
   useStore,
 } from "@obsidion/front-core"
 import { loadArrivalGrid } from "../deposit/depositArrival"
@@ -52,7 +52,7 @@ const UNREAD = memoryStore<QueryState<SavingsMoveTiming>>({ status: "pending" })
 /** The shared timing once the wallet is up; undefined while it loads or where a read failed. */
 export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {
   const { page, wallet } = useSession()
-  const up = useResource(wallet) !== undefined
+  const up = useStore(wallet, serviceStatus) === "ready"
   const timing = useStore(up ? page.savingsMoveTiming() : UNREAD)
   return timing.status === "ready" ? timing.value : undefined
 }

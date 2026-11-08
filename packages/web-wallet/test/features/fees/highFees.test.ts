@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
-import { memoryStore, queries } from "@obsidion/front-core"
+import { fixed, memoryStore, queries } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { highFees } from "../../../src/features/fees/highFees"
 import type { WebWalletConfig } from "../../../src/config/env"
@@ -13,14 +13,16 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 describe("highFees", () => {
   it("reads the fee cap on each poll while subscribed, and stops when the last subscriber leaves", async () => {
     const pace = createPace({ signalled: true })
-    const fees = highFees(queries({ pace, visible: memoryStore(true).readonly }), {
-      network: Network.SANDBOX,
-    } as WebWalletConfig)
     let reads = 0
     const wallet = {
       sponsoredFeesAboveCap: async () => (reads++, true),
     } as unknown as ObsidionWallet
-    const cap = fees.aboveCap(wallet)
+    const fees = highFees(
+      queries({ pace, visible: memoryStore(true).readonly }),
+      { network: Network.SANDBOX } as WebWalletConfig,
+      fixed("wallet", wallet),
+    )
+    const cap = fees.aboveCap
     const off = cap.subscribe(() => {})
     await settle()
     pace.wake()

@@ -13,6 +13,18 @@ import { memoryStore, type ReadonlyStore } from "./store"
 
 export type ServiceState<T> = ResourceState<T>
 
+/** What a view may read of a service: whether it is built, never its value. */
+export type ServiceStatus = "loading" | "ready" | "failed"
+
+/** A view's selector over a service's state. */
+export const serviceStatus = (state: ServiceState<unknown>): ServiceStatus =>
+  state.status === "pending" ? "loading" : state.status
+
+/** The state of a service a session does not have, such as a visitor's account: never built. */
+export const NO_SERVICE: ReadonlyStore<ServiceState<never>> = memoryStore<ServiceState<never>>({
+  status: "pending",
+}).readonly
+
 /**
  * What a service or a task builds from. A query is none: its value is read in the build or the run
  * with `read(signal)`.

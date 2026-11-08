@@ -2,7 +2,7 @@
 /** The network's readiness polls only while subscribed, and stops for good once proven. */
 import { describe, expect, it } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
-import { memoryStore, queries } from "@obsidion/front-core"
+import { fixed, memoryStore, queries } from "@obsidion/front-core"
 import { networkReadiness } from "../../../src/features/cutover/networkReadiness"
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -17,7 +17,10 @@ function setup() {
     },
   }
   const pace = createPace({ signalled: true })
-  const entry = networkReadiness(queries({ pace, visible: memoryStore(true).readonly }))(node)
+  const entry = networkReadiness(
+    queries({ pace, visible: memoryStore(true).readonly }),
+    fixed("wallet", { node }),
+  )
   const ready = () => {
     const s = entry.get()
     return s.status === "ready" && s.value

@@ -9,6 +9,7 @@ import {
   createSavingsMoves,
   memoryBackend,
   memoryStore,
+  fixed,
   openDatabase,
   recordOf,
   type PaylinkTransaction,
@@ -91,12 +92,10 @@ const rebuilt: PaylinkTransaction = {
   refundableUntil: NOW + 86_400,
 } as PaylinkTransaction
 
-const wallet = {} as never
-const contractService = {} as never
 let entry: ReturnType<typeof useBackupEntryFacts> | undefined
 let facts: ReturnType<typeof useBackupEntryFacts>["facts"] | undefined
 function Probe() {
-  entry = useBackupEntryFacts(wallet, contractService, true)
+  entry = useBackupEntryFacts(true)
   facts = entry.facts
   return null
 }
@@ -121,6 +120,8 @@ beforeEach(async () => {
     feeTokenBridgeTuple: async () => ({}),
   })
   Object.assign(open, {
+    wallet: fixed("wallet", {}),
+    contractService: fixed("contractService", {}),
     paylinkSweep: {
       rescanned: rescanned.readonly,
       checking: memoryStore(false).readonly,
