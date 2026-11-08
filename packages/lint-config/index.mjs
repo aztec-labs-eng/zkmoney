@@ -151,9 +151,8 @@ const PAGE_READS = {
 }
 // The page's static instance, through any import of the class.
 const PAGE_STATICS = { "^@obsidion/(sdk|contracts)(?:/.*)?$": { ContractService: "getInstance" } }
-// A view holds no service handle: the flow it starts awaits the handle with ready().
-const HELD_SERVICE = "Hand the session to the flow, and let the flow await this service with ready() (ZKM-1852)."
-const SERVICES = /^(wallet|contractService)$/
+// A view reads a service's status, never its value: the flow it starts awaits the value.
+const HELD_SERVICE = "Read the service's status with serviceStatus, and let the flow await its value with ready()."
 const RESOURCE_HOOK = /^@obsidion\/front-core(\/.*)?$|\/useResource(\.[jt]sx?)?$/
 const EFFECT = "Move this effect's work into a screen flow, a runtime task or a store (ZKM-1720)."
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect", "useInsertionEffect"]
@@ -385,7 +384,7 @@ const local = {
         }
       },
     },
-    // Each `useResource(x.wallet)` or `useResource(x.contractService)`, through any import of the hook.
+    // Each call of `useResource`, through any import of the hook.
     "held-service": {
       meta: { type: "problem", schema: [], messages: { held: HELD_SERVICE } },
       create: (context) => ({
@@ -401,15 +400,8 @@ const local = {
                 : id
               if (!hook) continue
               // An alias of the hook would hide its calls.
-              if (hook.parent.type !== "CallExpression" || hook.parent.callee !== hook) {
-                context.report({ node: hook, messageId: "held" })
-                continue
-              }
-              let arg = hook.parent.arguments[0]
-              while (/^(ChainExpression|TSNonNullExpression|TSAsExpression)$/.test(arg?.type ?? ""))
-                arg = arg.expression
-              if (arg?.type === "MemberExpression" && SERVICES.test(memberKey(arg) ?? ""))
-                context.report({ node: hook.parent, messageId: "held" })
+              const called = hook.parent.type === "CallExpression" && hook.parent.callee === hook
+              context.report({ node: called ? hook.parent : hook, messageId: "held" })
             }
           }
         },

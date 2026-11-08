@@ -118,22 +118,24 @@ test("the contract service's static instance is a page singleton through any imp
 })
 
 const held = async (code) => count(await lint(code), "local/held-service")
-test("a view's useResource of the wallet or contract service is debt, through any import", async () => {
+test("each useResource call or alias is debt, through any import of the hook", async () => {
   for (const code of [
     'import { useResource } from "@obsidion/front-core"\nexport const a = (s: any) => useResource(s.wallet)\n',
+    'import { useResource } from "@obsidion/front-core"\nexport const a = (s: any) => useResource(s.token)\n',
     'import { useResource as r } from "@obsidion/front-core/hooks"\nexport const a = (s: any) => r(s?.contractService)\n',
-    'import * as fc from "@obsidion/front-core"\nexport const a = (s: any) => fc.useResource(s.wallet!)\n',
-    'import { useResource } from "../hooks/useResource"\nexport const a = () => useResource(useS()["wallet"])\n',
+    'import * as fc from "@obsidion/front-core"\nexport const a = (s: any) => fc.useResource(s.savings)\n',
+    'import { useResource } from "../hooks/useResource"\nexport const a = (wallet: any) => useResource(wallet)\n',
     'import { useResource } from "@obsidion/front-core"\nexport const read = useResource\n',
   ])
     assert.equal(await held(code), 1, code)
+  const twice = 'import { useResource } from "@obsidion/front-core"\nexport const a = (s: any) => [useResource(s.a), useResource(s.b)]\n'
+  assert.equal(await held(twice), 2)
 })
 
-test("useResource of another session resource is no held service", async () => {
+test("another module's useResource, or a type of the hook, is no held service", async () => {
   for (const code of [
-    'import { useResource } from "@obsidion/front-core"\nexport const a = (s: any) => useResource(s.token)\n',
     'import { useResource } from "./other"\nexport const a = (s: any) => useResource(s.wallet)\n',
-    'import { useResource } from "@obsidion/front-core"\nexport const a = (wallet: any) => useResource(wallet)\n',
+    'import type { useResource } from "@obsidion/front-core"\nexport type R = typeof useResource\n',
   ])
     assert.equal(await held(code), 0, code)
 })
