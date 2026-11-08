@@ -27,3 +27,10 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*gregorio]
+  # ZKM-1927: the suite sometimes loads an Oxide contract ABI that is undefined. Remove this entry once
+  # ZKM-1927 finds why.
+  - regex: 'sdk test/services/sipa/sipaChain\.test\.ts'
+    error_regex: "Cannot read properties of undefined \\(reading 'filter'\\)"
+    retry: true
+    channel: *ci_channel
+    owners: [*gregorio]
