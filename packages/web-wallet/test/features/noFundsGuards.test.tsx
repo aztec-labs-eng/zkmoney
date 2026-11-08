@@ -263,7 +263,7 @@ beforeEach(async () => {
     teeSigner: {},
     balances: liveBalances(() => ({
       main: balance.walletAsset?.balanceAtomic,
-      live: assetsLoaded,
+      readThisSession: assetsLoaded,
     })),
   })
 })

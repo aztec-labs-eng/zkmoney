@@ -72,7 +72,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
 
     const db = openDatabase(memoryBackend())
     transactions = createTransfers({ db })
-    const paying = transactions.query("request", {})
+    const paying = transactions.where("request", {})
     requests = createRequests({
       db: openDatabase(memoryBackend()),
       payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),

@@ -27,7 +27,7 @@ export interface VerifyInputs {
   connect(): Promise<void>
 }
 
-export function openVerifyPastUserFlow(deps: VerifyDeps, live: () => VerifyInputs) {
+export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInputs) {
   const { session, wagmi } = deps
   const isPastUser = deps.lookup ?? ((a: Hex) => lookupPastUser(session.page.config, a))
   const { pastUser } = session
@@ -58,7 +58,7 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, live: () => VerifyInput
   const check = (old: Hex) => void pastUser.check(old, account())
   const connecting = (next: "fill" | "sign") => {
     pending = next
-    void live().connect()
+    void latest().connect()
   }
 
   return {

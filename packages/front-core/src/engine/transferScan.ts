@@ -101,7 +101,7 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
       return { balances, readAt }
     })
     detach?.()
-    detach = disposed ? undefined : coordinator.attach({ wake, live })
+    detach = disposed ? undefined : coordinator.attach({ wake, canRun: live })
     return (built = { token, coordinator, wake })
   }
 

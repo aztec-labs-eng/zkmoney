@@ -70,9 +70,9 @@ export function activityReads(
   operations: Pick<Operations, "view">,
 ): ActivityReads {
   return {
-    pending: transfers.query("pending", PENDING),
-    open: paylinks.query("open", OPEN),
-    paying: transfers.query("request", {}),
+    pending: transfers.where("pending", PENDING),
+    open: paylinks.where("open", OPEN),
+    paying: transfers.where("request", {}),
     transfers: transferRows(operations),
   }
 }
@@ -173,13 +173,13 @@ export function feedSources(
 
 /** The rows exchanged with these L2 addresses, this device's sends to them among them. */
 export function peerRows(
-  transfers: Pick<Transfers, "query">,
+  transfers: Pick<Transfers, "where">,
   operations: Pick<Operations, "view">,
   addresses: readonly string[],
 ): ReadonlyStore<RecordSet<Transaction>> {
   const peers = new Set(addresses.map((address) => address.toLowerCase()))
   return mergedRows([
-    ...[...peers].map((address) => transfers.query("peer", address)),
+    ...[...peers].map((address) => transfers.where("peer", address)),
     transferRows(operations, (op) => op.kind === "send" && peers.has(op.payload.to.toLowerCase())),
   ])
 }
@@ -195,7 +195,7 @@ export function contactActivity(
   withdrawals: Withdrawals,
   sipaDeposits: SipaDeposits,
 ): ReadonlyStore<ContactActivitySources> {
-  const recent = transfers.query("time", { reverse: true, limit: RECENT_PEOPLE_ROWS })
+  const recent = transfers.where("time", { reverse: true, limit: RECENT_PEOPLE_ROWS })
   return derived(
     [
       mergedRows([recent, reads.transfers]),

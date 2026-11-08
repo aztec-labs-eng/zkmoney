@@ -108,7 +108,7 @@ export interface BalanceView {
    */
   main: { atomic: bigint } | null
   /** A read from this session landed. Spend checks trust only this, never the cache. */
-  live: boolean
+  readThisSession: boolean
   /**
    * The figure may replace the placeholder: a live read, even of nothing, or a cached figure whose
    * row is clear. Never an ambiguous cache, which would show a confident $0. While the boot sync
@@ -188,7 +188,7 @@ export function selectBalanceView(
   const live = !!wallet?.tokens.length && scoped.some((e) => (e.updatedAt ?? 0) >= sessionStart)
   return {
     main,
-    live,
+    readThisSession: live,
     known: live || (!sync.syncing && main !== null),
     syncing: sync.syncing,
     progress: sync.progress,
@@ -198,7 +198,7 @@ export function selectBalanceView(
 
 /** An amount the live balance cannot cover. Unknown until a read from this session lands. */
 export function exceedsBalance(view: BalanceView, amount: bigint | undefined): boolean {
-  return view.live && amount !== undefined && amount > (view.main?.atomic ?? 0n)
+  return view.readThisSession && amount !== undefined && amount > (view.main?.atomic ?? 0n)
 }
 
 /**
@@ -219,7 +219,7 @@ export function selectHomeMain(
   return {
     shown: lock.held ? lock.main : (view.main?.atomic ?? 0n) + home.arriving,
     known,
-    updating: known && !lock.held && !view.live,
+    updating: known && !lock.held && !view.readThisSession,
   }
 }
 
@@ -234,7 +234,7 @@ const sameWallet = (a: WalletTokens | null, b: WalletTokens | null) =>
 
 const sameView = (a: BalanceView, b: BalanceView) =>
   a.main?.atomic === b.main?.atomic &&
-  a.live === b.live &&
+  a.readThisSession === b.readThisSession &&
   a.known === b.known &&
   a.syncing === b.syncing &&
   a.progress === b.progress &&

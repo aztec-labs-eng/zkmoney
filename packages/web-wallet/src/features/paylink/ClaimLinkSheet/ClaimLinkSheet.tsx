@@ -84,7 +84,7 @@ export function ClaimLinkSheet({
     detecting: false,
     funding: null,
   }
-  const flow = useScreenFlow(inputs, (live) => openClaimFlow(session, fragment, live))
+  const flow = useScreenFlow(inputs, (latest) => openClaimFlow(session, fragment, latest))
   const s = useStore(flow.state)
   const link = s.link && withExpiry(s.link, chainNow)
 

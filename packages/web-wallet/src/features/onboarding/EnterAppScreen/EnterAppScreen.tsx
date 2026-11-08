@@ -79,7 +79,7 @@ export function EnterAppScreen() {
   })
   const flow = useScreenFlow(
     { navigate, params, nextRoute, gate: { gate, cancel: cancelGate } },
-    (live) => openSignInFlow({ session: opened, origin: location.origin }, live),
+    (latest) => openSignInFlow({ session: opened, origin: location.origin }, latest),
   )
   const s = useStore(flow.state)
   const { refusal, confirming, reserved, shown: start, busy } = s

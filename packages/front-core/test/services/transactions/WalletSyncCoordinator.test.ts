@@ -103,7 +103,7 @@ function harness(
     pace: createPace(),
   })
   const wake = () => runtime.wake(scan)
-  const detach = coordinator.attach({ wake, live: () => true })
+  const detach = coordinator.attach({ wake, canRun: () => true })
   const stop = () => {
     runtime.stop()
     detach()

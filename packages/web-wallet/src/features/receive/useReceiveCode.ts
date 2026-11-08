@@ -74,7 +74,7 @@ export function watchRequestPayment(
     reading = true
     try {
       const hash = row.fulfillmentTxHash?.toLowerCase()
-      const paying = await loadRecords(transfers.query("request", code.requestId.toLowerCase()))
+      const paying = await loadRecords(transfers.where("request", code.requestId.toLowerCase()))
       const receives = receivesForRequest(paying, code.requestId)
       const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
       if (!tx) {

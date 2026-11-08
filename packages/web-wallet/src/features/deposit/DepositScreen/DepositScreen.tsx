@@ -216,8 +216,8 @@ function DepositScreenBody({
   const addresses = (obsidionWallet && contractService && !claiming && sipaAddresses) || undefined
   const [sheetOpen, setSheetOpen] = useState(false)
   const account = identity?.address
-  const handOut = useScreenFlow({ handle, account, addresses, sheetOpen }, (live) =>
-    openDepositHandOutFlow(live, session.sipaDeposits.view, friendlyError),
+  const handOut = useScreenFlow({ handle, account, addresses, sheetOpen }, (latest) =>
+    openDepositHandOutFlow(latest, session.sipaDeposits.view, friendlyError),
   )
   const { address: deposit, running, capped, failed: resolveFailed } = useStore(handOut.state)
   const generating = !!running

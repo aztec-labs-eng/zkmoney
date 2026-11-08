@@ -115,7 +115,7 @@ beforeEach(() => {
     token: { metadata: { decimals: 18 } },
     balances: liveBalances(() => ({
       main: balance.walletAsset?.balanceAtomic,
-      live: true,
+      readThisSession: true,
       known: true,
     })),
   })

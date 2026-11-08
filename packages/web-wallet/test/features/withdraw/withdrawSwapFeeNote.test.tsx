@@ -101,7 +101,7 @@ beforeEach(() => {
     contractService: {},
     account: {},
     token: { metadata: { decimals: 18 } },
-    balances: balancesOf({ main: 500n * 10n ** 18n, live: true, known: true }),
+    balances: balancesOf({ main: 500n * 10n ** 18n, readThisSession: true, known: true }),
     primed: { tuple: TUPLE },
   })
 })

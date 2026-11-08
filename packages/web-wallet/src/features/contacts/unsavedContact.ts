@@ -52,7 +52,7 @@ export async function lookUpUnsavedContact(
     const { transfers, reads } = session
     // This device's own sends are their operations, beside the chain's rows.
     const rows = [
-      ...(await loadRecords(transfers.query("peer", tag))),
+      ...(await loadRecords(transfers.where("peer", tag))),
       ...(await loadRecords(reads.transfers)),
     ]
     const oldestFirst = rows.sort((a, b) => a.timestamp - b.timestamp)

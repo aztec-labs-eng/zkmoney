@@ -70,8 +70,8 @@ const UNREAD_ROWS: BellRows = { records: [], links: [], loaded: false, failed: f
  * still in escrow. The range is set once the unread notifications load.
  */
 export function bellRows(
-  transfers: Pick<Transfers, "query">,
-  paylinks: Pick<Paylinks, "query">,
+  transfers: Pick<Transfers, "where">,
+  paylinks: Pick<Paylinks, "where">,
   notifications: Pick<Notifications, "unread">,
   open: ReadonlyStore<RecordSet<PaylinkRecord>>,
 ): ReadonlyStore<BellRows> {
@@ -90,8 +90,8 @@ export function bellRows(
         since = Math.min(since, state.firstSeenAt)
     }
     const after = timeKey(since - NOTIFICATION_WINDOW_MS)
-    const links = mergedRows([open, paylinks.query("claimed", { after })])
-    rows = derived([transfers.query("time", { after }), links] as const, (rows, links) => ({
+    const links = mergedRows([open, paylinks.where("claimed", { after })])
+    rows = derived([transfers.where("time", { after }), links] as const, (rows, links) => ({
       ...rows,
       links: links.records,
       loaded: rows.loaded && links.loaded,

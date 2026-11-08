@@ -196,7 +196,7 @@ export function WithdrawToWalletModal({
       })
     : undefined
   const maxAmount =
-    wallet.live && max?.status === "available" && max.atomic >= minimum
+    wallet.readThisSession && max?.status === "available" && max.atomic >= minimum
       ? formatUnits(max.atomic, DEFAULT_DECIMALS)
       : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
@@ -204,7 +204,7 @@ export function WithdrawToWalletModal({
     feeAtomic === undefined ? "$--" : usdFigure(formatUnits(feeAtomic, DEFAULT_DECIMALS))
   // Under the $1 minimum there is nothing to send, and the sheet says why.
   const short =
-    wallet.live &&
+    wallet.readThisSession &&
     wallet.main &&
     feeAtomic !== undefined &&
     balance - (feeAtomic - tipInFee) < minimum
@@ -329,7 +329,7 @@ export function WithdrawToWalletModal({
               <span>{copy.amountToSend}</span>
               <span>
                 {copy.available}{" "}
-                <b className="ww-available" aria-busy={!wallet.live}>
+                <b className="ww-available" aria-busy={!wallet.readThisSession}>
                   {usdFigureGrouped(fixedCents(wallet.main && { ...wallet.main, decimals }))}
                 </b>
               </span>
@@ -429,8 +429,8 @@ export function WithdrawToWalletModal({
             )}
           </div>
           <PrimaryGradientButton
-            title={wallet.live ? copy.review : balanceCopy.checking}
-            isDisabled={!wallet.live || !valid || overspent || !cleared}
+            title={wallet.readThisSession ? copy.review : balanceCopy.checking}
+            isDisabled={!wallet.readThisSession || !valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
           />

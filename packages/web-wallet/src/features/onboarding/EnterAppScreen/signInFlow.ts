@@ -153,7 +153,7 @@ export interface SignInInputs {
   gate: { gate: CeremonyGate; cancel(): void }
 }
 
-export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
+export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   const io = { ...SIGN_IN_IO, ...deps.io }
   const { session } = deps
   const { auth, device } = session
@@ -163,7 +163,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
 
   /** What the URL asks of the screen. */
   const route = () => {
-    const { params, nextRoute } = live()
+    const { params, nextRoute } = latest()
     const handle = normalizeTag(params.get("handle") ?? "") ?? ""
     return {
       handle,
@@ -276,11 +276,11 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
   const end = (cause: "userCancelled" | "superseded" | "unmounted") => {
     attempt?.[cause]()
     op?.abort()
-    live().gate.cancel()
+    latest().gate.cancel()
   }
   const promptGate: CeremonyGate = (options) => {
     dispatch({ type: "prompted" })
-    return live().gate.gate(options)
+    return latest().gate.gate(options)
   }
 
   /** Ends the resolve in flight and the pause that would start one; nothing they answer is taken. */
@@ -294,7 +294,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
 
   const claimRoute = (search: string, boundGrantOwner?: string) => {
     const { next } = route()
-    live().navigate(`/claim${search}`, {
+    latest().navigate(`/claim${search}`, {
       replace: true,
       ...(next || boundGrantOwner
         ? { state: { ...(next ? { next } : {}), ...(boundGrantOwner ? { boundGrantOwner } : {}) } }
@@ -304,7 +304,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
   // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
   // A stashed inbound paylink claims on Home (ClaimLinkModal), not back on /link's split layout.
   const intoWallet = () =>
-    live().navigate(peekClaimStash(tabStash) ? "/" : route().next ?? "/", { replace: true })
+    latest().navigate(peekClaimStash(tabStash) ? "/" : route().next ?? "/", { replace: true })
 
   // The account changed while this screen was open, the page served another account before it, or
   // a commit on this page (e.g. a signed-out page entering an account this browser holds) left the
@@ -321,7 +321,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
    * another passkey.
    */
   const enterAgain = (entry: { tag: string; strict: boolean; named?: string }) => {
-    const carried = new URLSearchParams(live().params)
+    const carried = new URLSearchParams(latest().params)
     for (const flag of ["choose", "avoid", "pick", "next"]) carried.delete(flag)
     const set = (key: string, value?: string) =>
       value ? carried.set(key, value) : carried.delete(key)
@@ -476,7 +476,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
   /** A nameless account's way on: its link's signup, its reservation, else the signup it continues. */
   const settleNameless = async (result: Unclaimed, entry: Entry) => {
     const fragment = stashedSignupLink(result)
-    if (fragment) return live().navigate(`/link#${fragment}`, { replace: true })
+    if (fragment) return latest().navigate(`/link#${fragment}`, { replace: true })
     if (await resumeReservation(result, entry)) return
     refuse({ name: GRANTED_REGISTRATION, message: "" })
   }
@@ -961,8 +961,8 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
       dropResolve()
       const stashed = peekClaimStash(tabStash)
       const { next } = route()
-      if (stashed) live().navigate(`/link#${stashed}`, { replace: true })
-      else if (next) live().navigate(next, { replace: true })
+      if (stashed) latest().navigate(`/link#${stashed}`, { replace: true })
+      else if (next) latest().navigate(next, { replace: true })
       else claimRoute("")
     },
     /** The same for a committed account whose signup may hold a tag, where the signup picks it back up. */

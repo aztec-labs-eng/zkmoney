@@ -208,7 +208,7 @@ export function createNotifications(db: Database): Notifications {
     },
     load: { index: "unread", key: UNREAD },
   })
-  const recent = store.query("seen", { after: timeKey(Date.now() - NOTIFICATION_WINDOW_MS) })
+  const recent = store.where("seen", { after: timeKey(Date.now() - NOTIFICATION_WINDOW_MS) })
   const loaded = derived([store.view, recent] as const, (unread, recent) => {
     const byId = new Map<string, NotificationRecord>()
     for (const record of [...recent.records, ...unread.records]) byId.set(record.id, record)
@@ -274,7 +274,7 @@ export function createNotifications(db: Database): Notifications {
         trimmed = true
         // The limit drops only rows whose records are gone: a fact keeps its row, listed or not, so
         // recording it again never rings.
-        const saved = await loadRecords(store.query("seen", {}))
+        const saved = await loadRecords(store.where("seen", {}))
         const ids = new Set([...saved.map((record) => record.id), ...live])
         const current = await Promise.all([...ids].map((id) => store.get(id, w)))
         const rows = current.flatMap((record) => (record?.state ? [record] : []))
