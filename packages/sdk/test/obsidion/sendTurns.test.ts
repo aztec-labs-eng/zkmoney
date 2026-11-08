@@ -1,7 +1,6 @@
 /** A second send waits for the first to release the anchor pin, instead of failing at once. */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { NO_WAIT } from "@aztec-labs/aztec.js/contracts"
-import { provingProgress } from "@obsidion/proving-progress"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { Gas, GasFees } from "@aztec-labs/stdlib/gas"
 import {
@@ -29,7 +28,6 @@ const flush = () => new Promise((r) => setTimeout(r, 0))
 afterEach(() => {
   vi.restoreAllMocks()
   vi.useRealTimers()
-  provingProgress.removeAllListeners("last-send-wait")
 })
 
 describe("serialTurns", () => {
@@ -83,8 +81,8 @@ describe("ObsidionWallet send turns", () => {
 /**
  * A wallet over a fake PXE and node whose sends each submit a tx that expires `expiresInS` after
  * it is proven. The node holds every tx pending until the test sets `chain.mined`, and fails the
- * next `chain.failedReads` receipt reads; the pace moves
- * the clock by each wait.
+ * next `chain.failedReads` receipt reads; the pace moves the clock by each wait. `waits` records
+ * what the sends report of their wait for the last tx.
  */
 function sendsOverFakeChain(expiresInS = 0) {
   const chain = { mined: false, failedReads: 0 }
@@ -146,7 +144,11 @@ function sendsOverFakeChain(expiresInS = 0) {
   vi.spyOn(BaseWallet.prototype, "createTxExecutionRequestFromPayloadAndFee").mockResolvedValue(
     {} as never,
   )
+  const waits: boolean[] = []
+  const progress = { stage: () => {}, lastSendWait: (waiting: boolean) => void waits.push(waiting) }
+  const turns = serialTurns()
   const wallet = new ObsidionWallet(pxe as never, node as never, "0xrollup", {
+    prover: { turn: (send) => turns.turn(() => send(progress)) },
     pace: {
       wait: async (ms) => {
         vi.setSystemTime(Date.now() + ms)
@@ -160,7 +162,7 @@ function sendsOverFakeChain(expiresInS = 0) {
       payload as never,
       { from: NO_FROM, wait, fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } } } as never,
     )
-  return { chain, sent, syncs, send }
+  return { chain, sent, syncs, waits, send }
 }
 
 describe("ObsidionWallet sends after a send that did not wait", () => {
@@ -215,9 +217,7 @@ describe("ObsidionWallet sends after a send that did not wait", () => {
 
   it("reports the wait for the last send's tx while it lasts", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
-    const { chain, send } = sendsOverFakeChain()
-    const waits: boolean[] = []
-    provingProgress.on("last-send-wait", (e: { waiting: boolean }) => waits.push(e.waiting))
+    const { chain, waits, send } = sendsOverFakeChain()
 
     await send(NO_WAIT)
     expect(waits).toEqual([])
@@ -231,9 +231,7 @@ describe("ObsidionWallet sends after a send that did not wait", () => {
 
   it("leaves nothing to wait for after a send that waited for its own receipt", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
-    const { chain, syncs, send } = sendsOverFakeChain()
-    const waits: boolean[] = []
-    provingProgress.on("last-send-wait", (e: { waiting: boolean }) => waits.push(e.waiting))
+    const { chain, syncs, waits, send } = sendsOverFakeChain()
     chain.mined = true
 
     await send()

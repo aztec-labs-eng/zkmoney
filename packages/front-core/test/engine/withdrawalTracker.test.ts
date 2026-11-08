@@ -6,6 +6,7 @@
  * The burn's withdrawal ids come from an injected fake of `fetchWithdrawalIds`.
  */
 
+import { createProver } from "../../src/engine/prover"
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
@@ -1090,7 +1091,7 @@ describe("trackWithdrawalSubmission's hash stamp", () => {
     const store = createWithdrawals({ db: openDatabase(backend) })
     await store.ready
     await store.create(submittingRecord("w1"))
-    const submission = trackWithdrawalSubmission(store, "w1", "op")
+    const submission = trackWithdrawalSubmission(createProver().progress, store, "w1", "op")
     try {
       await submission.stamp(L2TX_1)
       const reopened = createWithdrawals({ db: openDatabase(backend) })
@@ -1108,7 +1109,7 @@ describe("trackWithdrawalSubmission's hash stamp", () => {
     await store.ready
     await store.create(submittingRecord("w1"))
     backend.failing.commits = true
-    const submission = trackWithdrawalSubmission(store, "w1", "op")
+    const submission = trackWithdrawalSubmission(createProver().progress, store, "w1", "op")
     try {
       await expect(submission.stamp(L2TX_1)).rejects.toMatchObject({ code: "unknown" })
       expect(await submission.recover({ getTxReceipt: vi.fn() } as never)).toBeNull()
@@ -1123,12 +1124,18 @@ describe("trackWithdrawalSubmission's hash stamp", () => {
     const operations = createOperations({ db })
     await Promise.all([store.ready, operations.ready])
     await store.create(submittingRecord("w1"))
-    const orphan = trackWithdrawalSubmission(store, "w1", "op", { db, operations })
+    const orphan = trackWithdrawalSubmission(createProver().progress, store, "w1", "op", {
+      db,
+      operations,
+    })
     await expect(orphan.stamp(L2TX_1)).rejects.toMatchObject({ code: "invariant" })
     orphan.stop()
     expect((await store.get("w1"))?.l2TxHash).toBeUndefined()
     await operations.begin({ operationId: "op", flow: "withdraw", summary: "" })
-    const submission = trackWithdrawalSubmission(store, "w1", "op", { db, operations })
+    const submission = trackWithdrawalSubmission(createProver().progress, store, "w1", "op", {
+      db,
+      operations,
+    })
     await submission.stamp(L2TX_1)
     submission.stop()
     expect((await store.get("w1"))?.l2TxHash).toBe(L2TX_1)

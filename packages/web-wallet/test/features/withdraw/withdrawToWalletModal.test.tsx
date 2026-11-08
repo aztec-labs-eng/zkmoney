@@ -12,10 +12,10 @@ import { liveBalances } from "../../support/balances"
 import { parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { fireEvent } from "../../../src/lib/analytics"
-import { provingProgress } from "@obsidion/proving-progress"
 import { asOperation, endSigningAndHandOff } from "../../support/handOff"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
 import { openTestSession } from "../../support/session"
+import { testSession } from "../../support/operations"
 
 const submit = vi.hoisted(() => vi.fn())
 // The direct route's fee: the withdrawal relayer tip.
@@ -357,7 +357,7 @@ describe("WithdrawToWalletModal", () => {
 
     // The prepare beat holds the user until the ceremony starts, then names what it is waiting on.
     expect(container.textContent).toContain("Preparing transaction…")
-    await act(async () => provingProgress.emitSigningStart())
+    await act(async () => testSession().page.prover.signing.start())
     expect(container.textContent).toContain("Confirm with passkey…")
     expect(onDone).not.toHaveBeenCalled()
 

@@ -1,5 +1,6 @@
 import { isDemoMode } from "../../../src/dev/demoFlag"
-import { provingProgress } from "@obsidion/proving-progress"
+import { ProvingStage } from "@obsidion/core/types"
+import type { Prover } from "@obsidion/front-core"
 import { runOperation, type OperationFlow, type OperationHandle } from "../../../src/features/operations/operations"
 import { activeNamespace, type Session } from "../../../src/session/session"
 import type { Page } from "../../../src/app/sessionDeps"
@@ -34,7 +35,7 @@ export const pause = (ms = 900) => new Promise<void>((resolve) => setTimeout(res
 const attempts = new Map<string, number>()
 
 /** The operation `inOperation` runs; user flows are single-flight, so there is at most one. */
-let current: { operationId: string; operations: Session["operations"] } | undefined
+let current: { operationId: string; operations: Session["operations"]; prover: Prover } | undefined
 let operationSequence = 0
 
 /**
@@ -53,7 +54,7 @@ export function inOperation<T>(
     session,
     { operationId, flow, summary },
     async (op) => {
-      current = { operationId, operations: session.operations }
+      current = { operationId, operations: session.operations, prover: session.page.prover }
       try {
         return await run(op)
       } finally {
@@ -72,6 +73,8 @@ interface OperationOptions {
   onPrepared?: () => void | Promise<void>
   /** Saves the hash on the flow's records; without it the operation alone takes it. */
   onTxHash?: (txHash: string) => Promise<void>
+  /** The session of a flow that runs its own operation, whose prover hears the signature. */
+  session?: Pick<Session, "page">
 }
 
 /** A pending fixture deliberately never settles; closing its context releases its timers. */
@@ -85,15 +88,17 @@ export async function operation(name: string, onStage?: (stage: "proving" | "sub
   }
   onStage?.("proving")
   await options.onPrepared?.()
+  const prover = current?.prover ?? options.session?.page.prover
   if (signing && state !== "no-signing") {
-    provingProgress.emitSigningStart(options.operationId)
+    prover?.signing.start()
     if (state === "signing") await new Promise<void>(() => {})
     await pause(1400)
     const failed = state === "signing-failure" || (state === "signing-retry" && attempt === 1)
-    provingProgress.emitSigningEnd(options.operationId, failed)
+    prover?.signing.end(failed)
     if (failed) throw new Error("The signing request was declined. Try again.")
   }
-  if (current) provingProgress.emitStageStart("proving", current.operationId)
+  const proving = current
+  if (proving) await proving.prover.turn(async ({ stage }) => stage(ProvingStage.Proving, proving.operationId))
   if (state === "pending") await new Promise<void>(() => {})
   await pause(2400)
   if (state === "post-signing-failure") throw new Error("The transaction could not be submitted. Try again.")

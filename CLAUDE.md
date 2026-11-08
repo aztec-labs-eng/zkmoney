@@ -207,7 +207,6 @@ packages/
       mock-oxide-tee/   — Mock Oxide TEE and proxy
       oxide-relayer/    — Sandbox-only executor of broadcast L1 operations (out-of-tree; run.sh; not a pnpm workspace member)
       resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
-  proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + web wallet UI)
   lint-config/       — @obsidion/lint-config: the one ESLint + Prettier criterion for code migrated by the refactor, and `tsconfig.strict.json`, the compiler checks every package extends. Dev dependency of each package with migrated code or a tsconfig.
   e2e-harness/       — Shared-sandbox E2E harness (@obsidion/e2e-harness): suite manifest, fixture coordinator, suite client, provider-neutral runner. Dev dependency of sdk and web-wallet tests.
   web-bench/         — Web benchmarking tool
@@ -284,7 +283,7 @@ moves the code it converts into it:
 - `session/` holds `openSession` and the shared state over it (the account identity, the L1
   wallet, the wallet prompt, the pre-boot taps). It imports no feature. A flow takes the session it
   runs in from whoever starts it: a view's `useSession()`, or the session `sessionTasks.ts` builds a
-  task in. Nothing outside React reads the current session. Page-wide objects (`proving`,
+  task in. Nothing outside React reads the current session. Page-wide objects (`prover`,
   `walletPrompt`, `registrationTurn`, `sponsors`, `preBoot`, `preparedTicket`) are read through
   `session.page`, never copied onto the session.
 - `platform/` holds the browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP). It

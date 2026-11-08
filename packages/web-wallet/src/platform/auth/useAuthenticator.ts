@@ -57,7 +57,7 @@ export type AuthConfig = { network: Network; rpId: string; rpName: string }
  */
 export function createAuthService(
   config: AuthConfig & { backupPasskeySettings: boolean },
-  page: Pick<WebAlphaAuthServiceOptions, "database" | "device" | "sessionLock">,
+  page: Pick<WebAlphaAuthServiceOptions, "database" | "device" | "sessionLock" | "signing">,
   onSessionSaved: () => Promise<void>,
 ): WebAlphaAuthService {
   // The e2e build drives Chromium's virtual authenticators: the hybrid hint can steer the sheet

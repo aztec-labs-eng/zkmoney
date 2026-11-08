@@ -815,7 +815,7 @@ async function createSponsoredLinkFlow(
   })
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
   let link: PaymentLink | undefined
-  const submission = trackSubmission(operationId)
+  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
   try {
     // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
     // proving marker around it (the fine-grained sheet is the passkey prompt itself).
@@ -967,7 +967,7 @@ async function claimSponsoredLinkFlow(
   let txHash: string
   let burn: Awaited<ReturnType<typeof seedRegistrationBurn>> | undefined
   let publish: Awaited<ReturnType<typeof registrationPublish>> | undefined
-  const submission = trackSubmission(operationId)
+  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
   try {
     const slice = await prepare.within(
       registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration)),
@@ -1359,7 +1359,7 @@ async function seedRegistrationBurn(
     deployment: await currentDeployment(tuple),
   })
   // The claim's own write sends the operation.
-  const submission = trackWithdrawalSubmission(store, localId, operationId)
+  const submission = trackWithdrawalSubmission(deps.session.page.prover.progress, store, localId, operationId)
   return {
     /** Saves the burn's hash on its record; rejects when it did not persist. */
     stamp: (hash: string, w?: Write) => submission.stampIn(hash, w),
@@ -1751,7 +1751,7 @@ async function recoverSponsoredLinkFlow(
   )
   onStage?.("proving")
   const account = deps.account.getAddress().toString()
-  const submission = trackSubmission(operationId)
+  const submission = trackSubmission(liveDeps.session.page.prover.progress, operationId)
   let txHash: string
   try {
     txHash = await svc.refundSponsoredPaylink(params, sponsor, {

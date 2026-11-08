@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
-import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import { ProvingStage } from "@obsidion/core/types"
 import {
   TxInFlightError,
   trackSubmission,
@@ -154,7 +154,9 @@ describe("runOperation", () => {
       testSession(),
       { operationId: "op-f", flow: "send", summary: "$1" },
       async () => {
-        provingProgress.emitStageStart(ProvingStage.Simulating, "op-f")
+        await testSession().page.prover.turn(async ({ stage }) =>
+          stage(ProvingStage.Simulating, "op-f"),
+        )
         await flush()
         throw teeDown
       },
@@ -171,7 +173,9 @@ describe("runOperation", () => {
     const fail = (operationId: string, err: Error) =>
       expect(
         runOperation(testSession(), { operationId, flow: "send", summary: "$1" }, async () => {
-          provingProgress.emitStageStart(ProvingStage.Simulating, operationId)
+          await testSession().page.prover.turn(async ({ stage }) =>
+            stage(ProvingStage.Simulating, operationId),
+          )
           await flush()
           throw err
         }),
@@ -246,8 +250,10 @@ describe("runOperation", () => {
       testSession(),
       { operationId: "op-w", flow: "send", summary: "$1" },
       async () => {
-        const submission = trackSubmission("op-w")
-        provingProgress.emitStageStart(ProvingStage.Mining, "op-w", hash)
+        const submission = trackSubmission(testSession().page.prover.progress, "op-w")
+        await testSession().page.prover.turn(async ({ stage }) =>
+          stage(ProvingStage.Mining, "op-w", hash),
+        )
         submission.stop()
         throw new TxInFlightError(hash, new Error("socket closed"))
       },

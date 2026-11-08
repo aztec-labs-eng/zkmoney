@@ -14,9 +14,10 @@ import {
   type OperationKind,
   type OperationRecord,
   type Operations,
+  type ProvingProgress,
+  type ReadonlyStore,
   type RecordSet,
 } from "@obsidion/front-core"
-import { provingProgress, type ProvingProgressEvent } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { openedSession, useSession, type Session } from "../../session/session"
 import { flowCopy } from "./operationCopy"
@@ -208,15 +209,21 @@ async function operate<T>(
 }
 
 /**
- * Marks the session's operations from the prover's events: every proof opens with a `stage-start`
- * under its operation's id, after the passkey signed. Returns the stop.
+ * Marks the session's operations from the prover's stages: every proof reports a stage under its
+ * operation's id, after the passkey signed. Returns the stop.
  */
-export function followProving(operations: Pick<Operations, "apply">): () => void {
-  const proving = (ev: ProvingProgressEvent) =>
-    ev.operationId &&
-    void operations.apply(ev.operationId, { type: "proving", at: ev.startTime }).catch(console.warn)
-  provingProgress.on("stage-start", proving)
-  return () => provingProgress.off("stage-start", proving)
+export function followProving(
+  progress: ReadonlyStore<ProvingProgress>,
+  operations: Pick<Operations, "apply">,
+): () => void {
+  let heard = progress.get().stages
+  return progress.subscribe(() => {
+    const { stages } = progress.get()
+    for (const [operationId, entry] of Object.entries(stages))
+      if (heard[operationId] !== entry)
+        void operations.apply(operationId, { type: "proving", at: entry.at }).catch(console.warn)
+    heard = stages
+  })
 }
 
 const NONE: Pick<Operations, "view" | "live" | "running" | "tabBound"> = {

@@ -69,6 +69,7 @@ import { logger } from "../utils/logger"
 import { makeLimiter } from "../utils/makeLimiter"
 import type { Database, Write } from "./database"
 import type { Operations } from "./operations"
+import type { ProvingProgress } from "./prover"
 import type { ReadonlyStore } from "./store"
 import { bestEffort, WalletError } from "./errors"
 import type { ServiceInput } from "./service"
@@ -117,12 +118,13 @@ export function stampWithdrawal(
 }
 
 export function trackWithdrawalSubmission(
+  progress: ReadonlyStore<ProvingProgress>,
   store: Withdrawals,
   localId: string,
   operationId: string,
   own?: { db: Database; operations: Pick<Operations, "apply"> },
 ) {
-  const submission = trackSubmission(operationId)
+  const submission = trackSubmission(progress, operationId)
   const stampIn = (txHash: string, w?: Write): Promise<void> =>
     stampRecord(store, localId, operationId, own?.operations, txHash, w)
   return {
