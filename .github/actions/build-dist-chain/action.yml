@@ -53,7 +53,6 @@ runs:
         path: |
           packages/core/dist
           packages/contracts/dist
-          packages/proving-progress/dist
           packages/sdk/dist
           packages/e2e-harness/dist
           vendor/oxide/l1-contracts/node_modules
@@ -88,8 +87,6 @@ runs:
           'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
           'packages/contracts/package.json', 'packages/contracts/tsconfig.json',
-          'packages/proving-progress/src/**',
-          'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
           'packages/sdk/src/**',
           'packages/sdk/package.json', 'packages/sdk/tsconfig.json', 'packages/sdk/tsconfig.build.json',
           'packages/e2e-harness/src/**',
@@ -105,8 +102,6 @@ runs:
           'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
           'packages/contracts/package.json', 'packages/contracts/tsconfig.json',
-          'packages/proving-progress/src/**',
-          'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
           'packages/sdk/src/**',
           'packages/sdk/package.json', 'packages/sdk/tsconfig.json', 'packages/sdk/tsconfig.build.json',
           'packages/e2e-harness/src/**',

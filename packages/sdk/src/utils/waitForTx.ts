@@ -14,7 +14,7 @@ const reached = (receipt: TxReceipt, status: TxStatus) =>
  * holds it to aztec.js: docs/conventions/dependency-patches.md.
  */
 export async function waitForTx(
-  node: AztecNode,
+  node: Pick<AztecNode, "getTxReceipt">,
   txHash: TxHash,
   opts: WaitOpts | undefined,
   pace: Pick<Pace, "wait">,

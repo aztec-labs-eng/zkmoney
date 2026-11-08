@@ -151,7 +151,9 @@ import {
 let host: HTMLDivElement
 let root: Root
 beforeEach(() => {
-  openTestSession({ balances: liveBalances(() => ({ main: state.balance, live: true })) })
+  openTestSession({
+    balances: liveBalances(() => ({ main: state.balance, readThisSession: true })),
+  })
   state.position = {
     shares: 100n * 10n ** 18n,
     value: 105n * 10n ** 18n,

@@ -5,8 +5,8 @@ import type { SipaDeposit } from "./sipaDeposits"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
 import type { Database, Reads, Write } from "./database"
-import { bestEffort } from "./errors"
 import { loadRecords, persistentStore } from "./persistentStore"
+import { task, type Task } from "./runtime"
 import { derived, type ReadonlyStore } from "./store"
 import { migrateRequests } from "../storageMigrations/requests"
 
@@ -418,23 +418,21 @@ export interface PayerApprovalDeps {
 
 /**
  * Approves the payer of each request `payersToApprove` names, then records it on the request, on
- * start and on every change of what it reads, so an approval that failed runs again. Returns the
- * stop.
+ * each change of what it reads. A failed approval runs again after 1 s, doubling to a minute.
  */
-export function watchPayerApprovals(deps: PayerApprovalDeps): () => void {
-  const due = derived([deps.requests.view, deps.rows] as const, payersToApprove)
-  const running = new Set<string>()
-  const run = () => {
-    for (const { requestId, payer } of due.get()) {
-      if (running.has(requestId)) continue
-      running.add(requestId)
-      const approval = deps.approve(payer).then(() => deps.requests.markPayerApproved(requestId))
-      void bestEffort("unknown", approval).finally(() => running.delete(requestId))
-    }
-  }
-  const stop = due.subscribe(run)
-  run()
-  return stop
+export function payerApprovals(deps: PayerApprovalDeps): Task {
+  return task("payerApprovals", {
+    needs: {},
+    on: { due: derived([deps.requests.view, deps.rows] as const, payersToApprove) },
+    every: "once",
+    backoff: { baseMs: 1_000, maxMs: 60_000 },
+    run: async ({ due }) => {
+      for (const { requestId, payer } of due) {
+        await deps.approve(payer)
+        await deps.requests.markPayerApproved(requestId)
+      }
+    },
+  })
 }
 
 /** A reminder blocks the next one for this long. */

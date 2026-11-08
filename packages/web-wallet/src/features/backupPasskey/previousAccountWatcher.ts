@@ -12,7 +12,6 @@ import {
   memoryStore,
   movePreviousBalance,
   previousRootKey,
-  readyValue,
   resolveOxideIdentity,
   txOutcome,
   valueOf,
@@ -30,7 +29,6 @@ import {
 import { getWebOxideToken } from "../../config/classArtifacts"
 import type { PreviousAccountParts } from "../../session/session"
 import { usdAtomicFloor } from "../../ui/format"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { loadOxideGenerations } from "../registration/oxideGenerations"
 import { RAIL_REGISTERED } from "../registration/rails"
@@ -248,7 +246,7 @@ export class PreviousAccountWatcher {
     if (!previous) return true
     const account = await this.registered(previous)
     const claims = await life.parts.pipeline?.passFor(previous.address, (l2Token) =>
-      l2TokenService(life.parts.session.page, wallet, account, l2Token),
+      l2TokenService(life.parts.session.page, account, l2Token),
     )
     await this.read(life, previous, account)
     if (life === this.life) this.patch({ claimsIncomplete: !claims?.completed })
@@ -351,10 +349,7 @@ export class PreviousAccountWatcher {
       (
         await tokensOf(previous)
       ).map(async (token): Promise<PreviousHolding> => {
-        const service = await l2TokenService(
-          previous.session.page,
-          previous.wallet,
-          account,
+        const service = await l2TokenService(previous.session.page, account,
           token.l2Token,
         )
         const [amount, dust] = await Promise.all([
@@ -426,7 +421,7 @@ function dustOf(previous: Previous, account: ObsidionAccount, token: HeldToken):
   const key = token.l2Token.toLowerCase()
   let dust = previous.dust.get(key)
   if (!dust) {
-    dust = l2TokenService(previous.session.page, previous.wallet, account, token.l2Token).then(
+    dust = l2TokenService(previous.session.page, account, token.l2Token).then(
       async (service) => dustFloor((await service.fetchTokenInformation()).decimals),
     )
     dust.catch(() => previous.dust.delete(key))
@@ -465,7 +460,7 @@ async function moveDeps(
   if (keys.authProvider !== previous.signer)
     throw new WalletError("aborted", "a new session took over")
   const destination = keys.account.getAddress()
-  const contractService = await readyValue(session.contractService)
+  const contractService = await session.contractService.ready()
   const node = walletOutcomeNode(wallet)
   let named: Promise<boolean> | undefined
   return {
@@ -482,7 +477,7 @@ async function moveDeps(
     dust: await dustOf(previous, account, token),
     send: async (amount, onTxHash, signal) => {
       const [tokenService, sponsor] = await Promise.all([
-        sponsoredTokenService(session.page, wallet, account, token.l2Token),
+        sponsoredTokenService(session.page, account, token.l2Token),
         claimSponsorContext({ session, wallet, account, contractService }, RAIL_REGISTERED),
       ])
       if (signal.aborted) throw new WalletError("aborted", "the move was stopped")
@@ -492,12 +487,7 @@ async function moveDeps(
         onTxHash,
         signal,
       })
-      maybeRefuelFpc({
-        session,
-        wallet,
-        contractService,
-        fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
-      })
+      session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     },
     outcome: (txHash, expiresAtMs) => txOutcome(node, txHash, expiresAtMs),
     destinationOk: async () => {
@@ -519,7 +509,7 @@ async function namedOnL1(
   secretKey: Fr,
   l2Address: string,
 ): Promise<boolean> {
-  const contractService = await readyValue(session.contractService)
+  const contractService = await session.contractService.ready()
   const generations = await loadOxideGenerations(wallet, contractService, session.page)
   const outcome = await resolveOxideIdentity(
     { ...generations, admissibleRollupVersions: new Set([generations.rollupVersion]) },

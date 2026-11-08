@@ -8,7 +8,7 @@ import {
   within,
   type BackupRotations,
   type OperationRecord,
-  type Resource,
+  type Service,
   type Task,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
@@ -120,7 +120,7 @@ export function ticketClaimView(
 }
 
 export type TicketClaimNeeds = {
-  [K in "wallet" | "account" | "tokenService" | "teeSigner" | "contractService"]: Resource<
+  [K in "wallet" | "account" | "tokenService" | "teeSigner" | "contractService"]: Service<
     ReadyPaylinkDeps[K]
   >
 }
@@ -174,7 +174,7 @@ export function ticketClaim(
   io = TICKET_CLAIM_IO,
 ): Task {
   const { claims } = own
-  const prover = own.page.proving.state
+  const prover = own.page.prover.state
   return task("ticketClaim", {
     needs,
     every: TICKET_CLAIM_MS,

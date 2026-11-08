@@ -17,7 +17,6 @@ import type { Hex } from "viem"
 import {
   createOxideL1Reader,
   deriveBootstrapKey,
-  readyValue,
   requireVerifiedIdentity,
   resolveOxideAccountFactory,
   resolveOxideIdentity,
@@ -269,17 +268,8 @@ export async function holdsSubscription(
 /** True when this account has no subscription note for this rail of the live ClaimFPC. */
 async function needsSubscription(deps: SubscriptionReadDeps): Promise<boolean> {
   const key = subscriptionKey(deps.account, deps.fpcAddress, deps.rail.railId)
-  const { subscriptionChecks } = deps.session
-  const cached = subscriptionChecks.get(key)
-  if (cached) return cached
-  const check = readSubscription(deps).then((has) => !has)
-  subscriptionChecks.set(key, check)
-  // Only "subscribed" is worth holding on to. A pending subscribe or a failed read is transient, so
-  // drop that answer and re-read next time rather than pinning the wallet to it. A subscribe noted
-  // while this read ran is newer, so it stays.
-  const drop = () => subscriptionChecks.get(key) === check && subscriptionChecks.delete(key)
-  void check.then((needs) => needs && drop(), drop)
-  return check
+  const check = { toString: () => key, read: () => readSubscription(deps) }
+  return !(await deps.session.subscriptionChecks.held(check).read())
 }
 
 /**
@@ -308,8 +298,7 @@ export function noteSubscribed(
   fpcAddress: AztecAddress,
   railId: number,
 ): void {
-  const key = subscriptionKey(deps.account, fpcAddress, railId)
-  deps.session.subscriptionChecks.set(key, Promise.resolve(false))
+  deps.session.subscriptionChecks.landed(subscriptionKey(deps.account, fpcAddress, railId))
 }
 
 /**
@@ -323,7 +312,7 @@ async function recoverNameClaim(
   { address, tag }: { address: string; tag: string },
   { config, chain }: PageFacts,
 ): Promise<NameClaimRecord | null> {
-  const tuple = await readyValue(chain.oxideTuple)
+  const tuple = await chain.oxideTuple.read()
   const accountFactory = resolveOxideAccountFactory({ tuple })
   const registry = requireTupleField(tuple, "registry") as Hex
   const publicClient = l1PublicClient(config)
@@ -456,7 +445,7 @@ async function registrationSponsor(
   },
 ): Promise<ClaimSponsorContext> {
   const token = AztecAddress.fromStringUnsafe(
-    ctx.tuple?.l2Token ?? (await readyValue(deps.session.page.chain.oxideTuple)).l2Token,
+    ctx.tuple?.l2Token ?? (await deps.session.page.chain.oxideTuple.read()).l2Token,
   )
   const { acting } = ctx.accounts
   // A note already held on the instance the caller asked for rides as it is: the FPC checks the

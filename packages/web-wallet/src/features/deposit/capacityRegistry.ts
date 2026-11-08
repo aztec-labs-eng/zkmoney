@@ -2,11 +2,11 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createNode, Network, readPortalCapacity, type ObsidionWallet } from "@obsidion/sdk"
 import {
-  browserVisibility,
   createPortalCapacityRegistry,
   nodeCapacityReference,
   type PortalCapacityRegistry,
-  type Resource,
+  type QueryFactory,
+  type Service,
   valueOf,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
@@ -15,7 +15,8 @@ import { l1PublicClient } from "../../config/oxideTuple"
 /** Before boot (request landing, registration terms), its node is one built like the app's. */
 export function capacityRegistry(
   config: WebWalletConfig,
-  wallet: Resource<ObsidionWallet>,
+  wallet: Service<ObsidionWallet>,
+  query: QueryFactory,
 ): PortalCapacityRegistry {
   let client: ReturnType<typeof l1PublicClient> | undefined
   let preBootNode: AztecNode | undefined
@@ -29,6 +30,6 @@ export function capacityRegistry(
     ),
     // The sandbox L1 mines on demand, so its head can be old or unchanged while still current.
     policy: config.network === Network.SANDBOX ? { maxHeadAgeMs: Infinity } : undefined,
-    visibility: browserVisibility(),
+    query,
   })
 }

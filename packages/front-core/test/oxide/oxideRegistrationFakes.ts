@@ -132,8 +132,14 @@ export function registrationStore(records: readonly PendingRegistrationRecord[] 
     ),
   )
   const db = openDatabase(backend)
-  const deposits = createSipaDeposits({ db, account: true })
-  const registrations = createRegistrations({ db, legacy: db, deposits, account: true })
+  const deposits = createSipaDeposits({ db, account: true, now: () => Date.now() })
+  const registrations = createRegistrations({
+    db,
+    legacy: db,
+    deposits,
+    account: true,
+    now: () => Date.now(),
+  })
   const at = async (sipa: string) => registrationAt(await loadRecords(registrations.view), sipa)
   return { registrations, sipaDeposits: deposits, at }
 }

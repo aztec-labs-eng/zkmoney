@@ -8,8 +8,9 @@ import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBacken
 import { encodeRecord } from "../../src/engine/persistentStore"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
 import {
+  claimReversalReports,
+  notificationStamps,
   selectNotifications,
-  watchNotifications,
   type NotificationSources,
 } from "../../src/engine/notificationFeed"
 import {
@@ -24,10 +25,27 @@ import {
   type Notifications,
 } from "../../src/engine/notifications"
 import { APP_NOTIFICATION_STORAGE_KEY } from "../../src/storageMigrations/notifications"
-import { memoryStore, derived } from "../../src/engine/store"
+import { startRuntime } from "../../src/engine/runtime"
+import { memoryStore, derived, type ReadonlyStore } from "../../src/engine/store"
 import type { Transaction } from "../../src/types/transactions"
+import { sessions } from "./taskTable"
 
 const NOW = 1_800_000_000_000
+
+/** The bell's writers in a runtime of their own; returns its stop. */
+function writing(
+  sources: ReadonlyStore<NotificationSources>,
+  clock: ReadonlyStore<number>,
+  n: Notifications,
+): () => void {
+  const runtime = sessions(startRuntime)
+  runtime.tasks.push(
+    notificationStamps(sources, clock, n, () => Date.now()),
+    claimReversalReports(sources, n, () => Date.now()),
+  )
+  runtime.start()
+  return runtime.end
+}
 const OLD = NOW - NOTIFICATION_WINDOW_MS - 1
 
 const contact = (address: string, at = NOW): NotificationEvent => ({
@@ -118,7 +136,7 @@ describe("notificationTransition", () => {
 
 /** The store over `backend`, its loaded records watched, once they have loaded. */
 async function open(backend: MemoryBackend = memoryBackend()): Promise<Notifications> {
-  const n = createNotifications(openDatabase(backend))
+  const n = createNotifications({ db: openDatabase(backend), now: () => Date.now() })
   n.state.subscribe(() => {})
   n.events.subscribe(() => {})
   await n.ready
@@ -340,7 +358,7 @@ describe("saving", () => {
   it("saves a report's event and its state row as one record, in one transaction", async () => {
     const backend = memoryBackend()
     const db = openDatabase(backend)
-    const n = createNotifications(db)
+    const n = createNotifications({ db: db, now: () => Date.now() })
     await n.ready
     await n.report(residuals(1))
     await n.observe([{ id: "migration:residuals" }], [], NOW, true)
@@ -379,7 +397,7 @@ describe("saving", () => {
       operations: { ended: [], running: [] },
       loaded: true,
     })
-    const stop = watchNotifications(sources.readonly, memoryStore(NOW).readonly, n)
+    const stop = writing(sources.readonly, memoryStore(NOW).readonly, n)
     backend.failing.commits = true
     await expect(n.record(reclaimable())).rejects.toMatchObject({ code: "unknown" })
     backend.failing.commits = false
@@ -528,7 +546,7 @@ describe("the legacy bell", () => {
   })
 })
 
-describe("watchNotifications", () => {
+describe("notificationStamps and claimReversalReports", () => {
   it("stamps entries as the records and facts change, until unsubscribed", async () => {
     const n = await open()
     const receive = (hash: string) =>
@@ -553,7 +571,7 @@ describe("watchNotifications", () => {
       loaded: true,
     })
     const clock = memoryStore(Date.now())
-    const stop = watchNotifications(sources.readonly, clock.readonly, n)
+    const stop = writing(sources.readonly, clock.readonly, n)
     await vi.waitFor(() => expect(n.state.get().has("transfer:receive:0xa")).toBe(true))
     sources.update((s) => ({ ...s, rows: [...s.rows, receive("0xb")] }))
     await vi.waitFor(() => expect(n.state.get().has("transfer:receive:0xb")).toBe(true))
@@ -597,7 +615,7 @@ describe("watchNotifications", () => {
     await transfers.ready
     const n = await open()
     const sources = derived([transfers.view], (rows) => quiet(rows.records))
-    const stop = watchNotifications(sources, memoryStore(Date.now()).readonly, n)
+    const stop = writing(sources, memoryStore(Date.now()).readonly, n)
     const scan = () =>
       transfers.record(
         scannedRow({
@@ -644,7 +662,7 @@ describe("watchNotifications", () => {
       claimedAt: Date.now(),
     })
     const n = await open()
-    const stop = watchNotifications(
+    const stop = writing(
       derived([paylinks.view], (links) => quiet([], links.records)),
       memoryStore(Date.now()).readonly,
       n,

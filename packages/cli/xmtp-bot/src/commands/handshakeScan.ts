@@ -76,7 +76,7 @@ export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void
   // Persist the peer before the connect-back: the packet is the only channel that ever hands the
   // bot the sharer's tag and L2 address.
   const storage = botStorage(opts.config, opts.tag)
-  await persistScannedContact(createContacts({ db: storage.db }), storage, payload)
+  await persistScannedContact(createContacts({ db: storage.db, now: Date.now }), storage, payload)
 
   log.info("creating XMTP client", { env: opts.config.xmtpEnv, dbPath: identity.dbPath })
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })

@@ -21,8 +21,7 @@ import { waitForTx } from "../utils/waitForTx.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "@obsidion/core/constants"
 import { createAsyncTransaction } from "../utils/helper.js"
-import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
-import type { OriginalFlowKind } from "@obsidion/proving-progress"
+import type { OriginalFlowKind } from "@obsidion/core/types"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { type BuildTeeOperationSendOpts, dedupeByAddressString } from "./tee/teeOperation.js"
 
@@ -30,11 +29,11 @@ export interface BaseServiceMethodOptions {
   sendOptions?: SendInteractionOptions
   /** Log gate counts before sending. */
   profile?: boolean
-  /** Proving-scope op id, so the UI row and proving events share one id. */
+  /** The operation's id, so the UI row and the wallet's stages share one id. */
   operationId?: string
-  /** Proving-progress flow kind. The wallet defaults it to `"send"`. */
+  /** The flow kind. The wallet defaults it to `"send"`. */
   kind?: OriginalFlowKind
-  /** Skip this class's status and proving-progress emits. `wallet.sendTx` still emits its own. */
+  /** Skip this class's status emits. `wallet.sendTx` still reports its stages. */
   silent?: boolean
   /** Holds `wallet.sendTx` until the user confirms. Rejects on dismiss. */
   confirmGate?: Promise<unknown>
@@ -237,10 +236,7 @@ export class ServiceBase extends EventEmitter {
             offchainEffects: offchainEffects,
           }
         } catch (error) {
-          if (!options?.silent) {
-            provingProgress.emitReset()
-            this.emitFailed(undefined)
-          }
+          if (!options?.silent) this.emitFailed(undefined)
           throw error
         }
       },
@@ -253,10 +249,7 @@ export class ServiceBase extends EventEmitter {
             { ...this.wallet.defaultWaitOpts, timeout: TESTNET_TIMEOUT },
             this.wallet.pace,
           )
-          if (!options?.silent) {
-            provingProgress.emitStageComplete(ProvingStage.Mining, options?.operationId)
-            this.emitSuccess(init.txHash)
-          }
+          if (!options?.silent) this.emitSuccess(init.txHash)
           const { interaction, sendOpts, ...rest } = init
           return await buildResult({ ...rest, receipt } as Omit<
             TInit,
@@ -266,10 +259,7 @@ export class ServiceBase extends EventEmitter {
             receipt: TxReceipt
           } & OffchainOutput)
         } catch (error) {
-          if (!options?.silent) {
-            provingProgress.emitReset()
-            this.emitFailed(init.txHash)
-          }
+          if (!options?.silent) this.emitFailed(init.txHash)
           throw error
         }
       },

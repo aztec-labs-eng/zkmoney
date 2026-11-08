@@ -25,6 +25,7 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const { milestones, withdrawals, balances, savings, savingsMoves, page } = useSession()
   const { pace } = page
   const ready = useAfter(milestones, LOOKUP_AFTER)
+  // eslint-disable-next-line local/held-service -- ZKM-1884
   const built = useResource(savings)
   const source = ready && built ? built : null
   const { records } = useStore(savingsMoves.view)

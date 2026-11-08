@@ -3,12 +3,14 @@ import {
   SponsoredAllowanceStore,
   useAllowanceSnapshot,
   type AllowanceSnapshot,
-  useResource,
+  NO_SERVICE,
+  serviceStatus,
+  useStore,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { readSponsoredAllowance } from "./readAllowance"
 import { readAllowanceUsage } from "./readAllowanceUsage"
-import { useSession } from "../../session/session"
+import { signerKitOf, useSession } from "../../session/session"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1629
 const store = new SponsoredAllowanceStore()
@@ -31,27 +33,26 @@ export function useSponsoredAllowance(active = true): {
   refresh: () => void
 } {
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
-  const obsidionAccount = useResource(session.account)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
-  const key = scopeKey(session.page.config, obsidionAccount?.getAddress().toString())
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
+  const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
+  const contracts = useStore(session.contractService, serviceStatus) === "ready"
+  const address = useStore(session.identity, (i) => i.value?.address)
+  const key = scopeKey(session.page.config, unlocked ? address : undefined)
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!active) return
-    if (!key || !obsidionWallet || !obsidionAccount || !contractService) {
+    if (!key || !walletBuilt || !contracts) {
       store.setScope(undefined)
       return
     }
-    const deps = { session, wallet: obsidionWallet, account: obsidionAccount, contractService }
+    const deps = async () => ({ session, ...(await signerKitOf(session)) })
     store.setScope({
       key,
-      read: () => readSponsoredAllowance(deps),
-      readUsage: (read) => readAllowanceUsage(deps, read),
+      read: async () => readSponsoredAllowance(await deps()),
+      readUsage: async (read) => readAllowanceUsage(await deps(), read),
     })
-  }, [active, key, session, obsidionWallet, obsidionAccount, contractService])
+  }, [active, key, session, walletBuilt, contracts])
 
   const snapshot = useAllowanceSnapshot(store)
   const current: AllowanceSnapshot = !key

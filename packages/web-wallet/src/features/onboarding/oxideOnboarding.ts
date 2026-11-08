@@ -42,7 +42,6 @@ import {
   type RegistrationRoute,
   type RegistrationStore,
   type RegistrationTerms,
-  readyValue,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
@@ -423,7 +422,8 @@ export async function redeemLinkedGoldenTicket(
   if (!wallet) throw new WalletError("wallet.notReady")
   const outcome = await redeemGoldenTicketForLink({
     wallet,
-    contractService: await readyValue(session.contractService),
+
+    contractService: await session.contractService.ready(),
     accountService: accountServiceFor(config, keys),
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
@@ -826,7 +826,7 @@ async function enterOnce(
   backup: { facts?: BackupSignInFacts },
 ): Promise<EnterResult> {
   const { config } = page
-  const tuple = await readyValue(page.chain.oxideTuple)
+  const tuple = await page.chain.oxideTuple.read()
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))
   const strict = options.strictTag || options.hints !== undefined
