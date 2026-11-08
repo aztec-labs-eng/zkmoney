@@ -1,5 +1,5 @@
 /**
- * The account's stores, resources and tasks, built once per page and handed down by `useSession`. A
+ * The account's stores, services and tasks, built once per page and handed down by `useSession`. A
  * page serves one account: another account's sign-in reloads the page (`reloadIfSessionSwitched`),
  * so nothing here follows an account change. A page with no account, such as a link's visitor, runs on
  * the anonymous namespace until its first sign-in replaces it; its views and their watchers start
@@ -8,7 +8,6 @@
 import {
   WalletError,
   openAccount,
-  manifestGate,
   type Loaded,
   type OldVersionWithdrawal,
   type UpgradeActivity,
@@ -57,7 +56,6 @@ import {
   type Store,
   type RecordSet,
   type SipaDeposit,
-  type Resource,
   type Runtime,
   type Service,
   type SavedPreviousAccount,
@@ -240,19 +238,21 @@ export function createSubscriptionChecks(query: QueryFactory) {
 }
 
 /**
- * What a session builds before its features: its stores, resources and milestones. `detect` wakes
+ * What a session builds before its features: its stores, services and milestones. `detect` wakes
  * registration detection: a record opened, or its address showed its first funds.
  */
 function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) {
   const { namespace, wallet, contractService, signIn } = deps
+  const { now } = deps.page
   const ended = new AbortController()
   const db = deps.database.scoped(namespace.prefix, ended.signal)
   // First, so their opens queue before the other stores' migrations: the balance is read first.
-  const balanceStore = signIn ? createBalanceStore({ db }) : null
+  const balanceStore = signIn ? createBalanceStore({ db, now }) : null
   const tokenRows = signIn ? createTokenRows({ db }) : null
-  const withdrawals = createWithdrawals({ db })
+  const withdrawals = createWithdrawals({ db, now })
   const sipaDeposits = createSipaDeposits({
     db,
+    now,
     account: namespace.id !== null,
     funded: detect,
     legacy: {
@@ -263,6 +263,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   })
   const registrations = createRegistrations({
     db,
+    now,
     legacy: deps.database,
     deposits: sipaDeposits,
     account: namespace.id !== null,
@@ -272,13 +273,14 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     },
   })
   const nameClaims = createNameClaims({ db })
-  const transfers = createTransfers({ db })
+  const transfers = createTransfers({ db, now })
   const operations = createOperations({
     db,
+    now,
     legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
     transfers,
   })
-  const zkJwtProofs = createZkJwtProofs({ db })
+  const zkJwtProofs = createZkJwtProofs({ db, now })
   /** The account's address as this browser's passkey map records it, at the session's open. */
   const opened = () => {
     const { storageId, passkeyMap, credentialId } = deps.device.get()
@@ -299,8 +301,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   /** Set once a route that needs the token and the TEE signer opens: both build after it. */
   const assetsWanted = memoryStore(false)
   const teeSigner = openTeeSigner(deps.teeSignerSource, assetsWanted.readonly)
-  const accountRecord = signIn ? createAccountRecord({ db }) : null
-  const contacts = signIn ? createContacts({ db }) : null
+  const accountRecord = signIn ? createAccountRecord({ db, now }) : null
+  const contacts = signIn ? createContacts({ db, now }) : null
   const backupRotations = signIn ? createBackupRotations({ db }) : null
   const savingsMoves = createSavingsMoves({ db })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
@@ -347,7 +349,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     unresolvedSends,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
-    notifications: createNotifications(db),
+    notifications: createNotifications({ db, now }),
     savedPreviousAccount: createSavedPreviousAccount(db),
     milestones: createMilestones({ catchUp: deps.catchUp }),
     teeSigner,
@@ -373,8 +375,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       wallet,
       store: withdrawals,
       operations,
-
       rails: () => deps.page.chain.withdrawalRails().ready(),
+      now,
     }),
     wake,
     auth: deps.auth,
@@ -391,7 +393,7 @@ type Core = ReturnType<typeof openCore>
 type Views = ReturnType<SessionFeatures["views"]>
 
 /**
- * An open session: its stores, resources and tasks, and the feature services over them, which
+ * An open session: its stores, services and tasks, and the feature services over them, which
  * `app/sessionTasks.ts` declares. Deps a task builds take a `Pick` of it, which the core it is
  * built over satisfies.
  */
@@ -400,10 +402,9 @@ export interface Session
     Pick<SessionDeps, "namespace" | "database" | "device" | "sessionLock" | "leaving"> {
   readonly network: Network
   readonly sipaProcessingObserver: SipaProcessingObserver | undefined
-  /** Fails on a mainnet manifest the contract service refused. */
-  manifestGate: Resource<true>
   tasks: Pick<Core, "withdrawalTracker"> & SessionFeatures["named"]
   readonly balances: Balances
+  readonly mainToken: ReadonlyStore<Token | null>
   readonly requests: Views["requests"]
   readonly feedBase: Views["base"]
   readonly reads: Views["reads"]
@@ -418,7 +419,6 @@ export interface Session
 /** Builds a session from its deps; `switchSession` makes one current. */
 export function openSession(deps: SessionDeps): Session {
   const { namespace, wallet, contractService } = deps
-  const gate = manifestGate(contractService)
   const core = openCore(
     deps,
     (task) => runtime.wake(task),
@@ -426,6 +426,11 @@ export function openSession(deps: SessionDeps): Session {
   )
   const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = core
   const { teeSigner, accountRecord, account, token, withdrawalTracker: tracker } = core
+  const activeToken = token
+    ? derived([token], (s) =>
+        s.status === "ready" ? s.value.tokenAddressOrNull?.toString() ?? null : null,
+      )
+    : memoryStore(null).readonly
   let balances: Balances | undefined
   const features = deps.features(core)
   const tasks = { withdrawalTracker: tracker, ...features.named }
@@ -434,6 +439,7 @@ export function openSession(deps: SessionDeps): Session {
     milestones,
     visible: deps.visible,
     pace: deps.page.pace,
+    now: deps.page.now,
   })
   features.started()
   return {
@@ -482,7 +488,6 @@ export function openSession(deps: SessionDeps): Session {
     milestones,
     wallet,
     contractService,
-    manifestGate: gate,
     /** The withdrawal tracker and the reorg pass run in every session, a visitor's too; the scan in an account's. */
     tasks,
     withdrawalTracker: tracker,
@@ -511,6 +516,11 @@ export function openSession(deps: SessionDeps): Session {
     balanceStore: core.balanceStore,
     /** The account's token rows; a visitor has none. */
     tokenRows: core.tokenRows,
+    /** Main's token row once the token is built; null before, and for a visitor. */
+    mainToken: derived(
+      [core.tokenRows?.view ?? NO_RECORDS, activeToken],
+      (rows, active): Token | null => rows.records.find((row) => row.address === active) ?? null,
+    ),
     /** Null for a visitor. */
     account,
     /** Null for a visitor; built once a route that needs assets sets `assetsWanted`. */
@@ -525,13 +535,10 @@ export function openSession(deps: SessionDeps): Session {
           network: deps.page.config.network,
           account: accountRecord?.view ?? NOTHING_STORED,
           tokens: core.tokenRows?.view ?? NO_RECORDS,
-          activeToken: token
-            ? derived([token], (s) =>
-                s.status === "ready" ? s.value.tokenAddressOrNull?.toString() ?? null : null,
-              )
-            : memoryStore(null).readonly,
+          activeToken,
         },
         milestones.sync,
+        deps.page.now,
       ))
     },
     get requests() {
@@ -563,7 +570,7 @@ export function openSession(deps: SessionDeps): Session {
     get accountHistory() {
       return features.views().accountHistory
     },
-    /** Stops the session's tasks, watchers and resources; its namespace stops hearing commits. */
+    /** Stops the session's tasks, watchers and services; its namespace stops hearing commits. */
     close: () => {
       runtime.stop()
       milestones.stop()
@@ -571,7 +578,6 @@ export function openSession(deps: SessionDeps): Session {
       token?.close()
       account?.close()
       teeSigner.close()
-      gate.close()
       core.ended.abort()
     },
   }
@@ -709,7 +715,10 @@ export function signedInAccount(session: Session): AccountRecord {
       ? session.accountRecord
       : committed.id === null
       ? null
-      : createAccountRecord({ db: session.database.scoped(committed.prefix) })
+      : createAccountRecord({
+          db: session.database.scoped(committed.prefix),
+          now: session.page.now,
+        })
   if (!record) throw new WalletError("wallet.notReady", "no account session")
   return record
 }
@@ -730,16 +739,16 @@ export const chainOf = async (session: ChainSession) => ({
 })
 export type Chain = Awaited<ReturnType<typeof chainOf>>
 
+/** An account session's wallet, contracts and account, once each is ready. */
+export async function signerKitOf(session: ChainSession & Pick<Session, "account">) {
+  if (!session.account) throw new WalletError("wallet.notReady", "no account session")
+  return { ...(await chainOf(session)), account: await session.account.ready() }
+}
+
 /** An account session's wallet, contracts, account and token, once each is ready. */
 export async function accountKitOf(session: ChainSession & Pick<Session, "account" | "token">) {
-  if (!session.account || !session.token)
-    throw new WalletError("wallet.notReady", "no account session")
-  const chain = await chainOf(session)
-  return {
-    ...chain,
-    account: await session.account.ready(),
-    tokenService: await session.token.ready(),
-  }
+  if (!session.token) throw new WalletError("wallet.notReady", "no account session")
+  return { ...(await signerKitOf(session)), tokenService: await session.token.ready() }
 }
 export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 

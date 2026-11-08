@@ -20,7 +20,6 @@ import {
   type RegistrationRecovery,
   type RegistrationStore,
   type Service,
-  type ServiceInput,
   type SipaDeposit,
   type SipaDeposits,
   type Task,
@@ -52,8 +51,12 @@ const SLOW_MS = 45_000
  * The delay to the next detection tick: fast while the user waits on a deposit that landed, slow
  * for a record the cadence cannot help, and never under the tick's own floor.
  */
-export function detectionCadence(record: PendingRegistrationRecord | null, nextMs: number): number {
-  const fast = record !== null && hasCustody(record) && !isRegistrationEscalated(record)
+export function detectionCadence(
+  record: PendingRegistrationRecord | null,
+  nextMs: number,
+  now: number,
+): number {
+  const fast = record !== null && hasCustody(record) && !isRegistrationEscalated(record, now)
   return Math.max(fast ? FAST_MS : SLOW_MS, nextMs)
 }
 
@@ -64,6 +67,7 @@ export function detectionCadence(record: PendingRegistrationRecord | null, nextM
 export function registrationDetection(
   registrations: Pick<RegistrationStore, "view">,
   reads: () => Service<WebDetectionDeps>,
+  now: () => number,
   tick?: typeof runDetectionTick,
 ): Task {
   return task("registrationDetection", {
@@ -78,7 +82,7 @@ export function registrationDetection(
       const ticked = (tick ?? runDetectionTick)(deps)
       const { nextMs } = await within(ticked, "registrationDetection", { signal })
       const open = currentRegistration(registrations.view.get().records)
-      return { nextMs: detectionCadence(open, nextMs) }
+      return { nextMs: detectionCadence(open, nextMs, now()) }
     },
   })
 }
@@ -101,7 +105,7 @@ async function unlocked(own: RegistrationSeedStores, signal: AbortSignal) {
  * deposit sync watches the ones a fresh device has no record of.
  */
 export function registrationRederive(
-  needs: { wallet: ServiceInput<ObsidionWallet> },
+  needs: { wallet: Service<ObsidionWallet> },
   own: SeedingDeps,
   candidates?: typeof registrationCandidates,
 ): Task {
@@ -126,7 +130,7 @@ export function registrationRederive(
 
 /** Seeds the claim inputs the account's registrations miss on this device. */
 export function registrationHeal(
-  needs: { wallet: ServiceInput<ObsidionWallet> },
+  needs: { wallet: Service<ObsidionWallet> },
   own: SeedingDeps,
   heal?: typeof healRegistrationDeposits,
 ): Task {

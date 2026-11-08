@@ -52,7 +52,8 @@ const readOf =
   <T>(read: (db: RetiredDatabase) => T) =>
     Promise.resolve(dbs.map(read))
 
-const openContacts = () => createContacts({ db: openDatabase(memoryBackend()) })
+const openContacts = () =>
+  createContacts({ db: openDatabase(memoryBackend()), now: () => Date.now() })
 /** The book without its ids. */
 const entries = async (contacts: Contacts) =>
   (await contacts.all()).map(({ id, ...contact }) => (void id, contact))

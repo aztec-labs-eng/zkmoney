@@ -64,7 +64,7 @@ describe("sipaPool", () => {
       ["acct/meta/sipaDeposits", "3"],
     ])
     const db = openDatabase(backend)
-    const store = createSipaDeposits({ db, account: true })
+    const store = createSipaDeposits({ db, account: true, now: () => Date.now() })
     // The fill's first L2 read: it shows the refill started, and holds it there.
     const getBlock = vi.fn(() => new Promise<never>(() => {}))
     const addresses = createSipaAddresses({
@@ -87,6 +87,7 @@ describe("sipaPool", () => {
       milestones: { after: async () => true, reached: () => true },
       visible: memoryStore(true).readonly,
       pace: createPace(),
+      now: () => Date.now(),
     })
     stop = () => runtime.stop()
     // Boot's run finds the pool full and fills nothing.

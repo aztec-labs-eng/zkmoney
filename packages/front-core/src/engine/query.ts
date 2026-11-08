@@ -1,7 +1,7 @@
 import type { Pace } from "@obsidion/core/cadence"
 import { logger } from "../utils/logger"
 import { WalletError } from "./errors"
-import type { Backoff } from "./resource"
+import type { Backoff } from "./service"
 import { subscribedStore } from "./liveStore"
 import type { ReadonlyStore } from "./store"
 
@@ -9,12 +9,14 @@ import type { ReadonlyStore } from "./store"
  * A remote value per key, read once and cached. Subscribing to an entry starts its read when it is
  * pending or stale, and polls it while subscribed. `read()` returns a fresh value,
  * and every reader in the meantime shares one load. A value stays on screen, marked refreshing,
- * while it is read again, and a failed re-read keeps it.
+ * while it is read again. A failed re-read keeps it and sets `error`, which the next good read
+ * clears.
  */
 
 export type QueryState<T> =
   | { status: "pending" }
-  | { status: "ready"; value: T; refreshing: boolean }
+  /** `error`: the last re-read failed, so `value` is from an earlier read. */
+  | { status: "ready"; value: T; refreshing: boolean; error?: unknown }
   /** `retryAt`: a backoff retry is scheduled. */
   | { status: "failed"; error: unknown; retryAt?: number }
 
@@ -47,7 +49,8 @@ export interface QueryDeps {
   pace: Pick<Pace, "after" | "mark">
   /** Polls pause while false. */
   visible: ReadonlyStore<boolean>
-  now?: () => number
+  /** The page's wall time, ms epoch: staleness and backoffs count from it. */
+  now: () => number
 }
 
 export type Query<A extends unknown[], T> = (...args: A) => QueryEntry<T>
@@ -79,7 +82,7 @@ export function queryKey(args: readonly unknown[]): string {
 export type QueryFactory = ReturnType<typeof queries>
 
 /** The page's query constructor, over its pace, visibility and clock. */
-export function queries({ pace, visible, now = Date.now }: QueryDeps) {
+export function queries({ pace, visible, now }: QueryDeps) {
   return function query<A extends unknown[], T>(name: string, spec: QuerySpec<A, T>): Query<A, T> {
     const entries = new Map<string, QueryEntry<T>>()
     const backoff = spec.retry === "onRead" ? undefined : spec.retry
@@ -194,7 +197,7 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
             const held = state.get()
             state.set(
               held.status === "ready"
-                ? { ...held, refreshing: false }
+                ? { ...held, refreshing: false, error }
                 : { status: "failed", error },
             )
             settle(false, error)

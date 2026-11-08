@@ -1,6 +1,7 @@
 /** The page's one composition root for sessions: the only place they read config and singletons. */
 import {
   contractServiceFactory,
+  manifestGate,
   openContractService,
   createOxideTeeSignerSource,
   createProver,
@@ -23,7 +24,6 @@ import {
   type Store,
   type PortalCapacityRegistry,
   type QueryFactory,
-  type Resource,
   type Screenings,
   type Service,
   type TeeSignerSource,
@@ -59,7 +59,7 @@ import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
-import { liveSavingsApy, type LiveApy } from "../features/savings/savingsGateway"
+import { liveSavingsApy, type LandingRate } from "../features/savings/savingsGateway"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
@@ -89,7 +89,7 @@ import { createPageWallet, type PageWallet } from "../platform/wallet"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import { pageTokenServices, type TokenServices } from "../features/token/tokenServices"
-import { chainClocks, type ChainClock } from "../features/paylink/chainClock"
+import { chainClock, type ChainClock } from "../features/paylink/chainClock"
 import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
 import { highFees, type HighFees } from "../features/fees/highFees"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
@@ -141,6 +141,8 @@ export interface Page extends PageSessions, PageWallet {
   pace: Pace
   /** Every remote value of the page, read at its pace while the page is visible. */
   query: QueryFactory
+  /** Wall time, ms epoch: every clock and task of the page reads it. */
+  now: () => number
   /** Wall time each second, ticking while a countdown reads it. */
   seconds: ReadonlyStore<number>
   /** Wall time every 30 s, for selectors: request expiry, stuck clocks, elapsed waits. */
@@ -161,10 +163,12 @@ export interface Page extends PageSessions, PageWallet {
   teeSignerSource: TeeSignerSource
   wagmi: Config
   contractService: Service<ContractService>
+  /** Fails on a mainnet manifest the contract service refused. */
+  manifestGate: Service<true>
   capacity: PortalCapacityRegistry
   activeTab: ActiveTabHold
   tokenServices: TokenServices
-  /** The chain seconds the page's views gate on, one clock per node. */
+  /** The chain seconds the page's views gate on. */
   chainClock: ChainClock
   /** Whether a node's network has proven a checkpoint. */
   networkReady: NetworkReady
@@ -199,7 +203,7 @@ export interface Page extends PageSessions, PageWallet {
   /** Who pays each sponsored batch, over the page's auth service. */
   sponsors: PageSponsors
   /** Sky's live rate the landing advertises; the boot starts it. */
-  landingRate: Resource<LiveApy>
+  landingRate: LandingRate
   /** The taps the pre-boot screen took before the wallet's router was up. */
   preBoot: PreBoot
   /** The witness wasm every proof on the page waits for: started once, a failed start again. */
@@ -226,14 +230,15 @@ export function openPage(
   bindTestDatabase(database)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
   bindPasskeyEnvironment(() => core.device.get().passkeyEnv)
-  const prover = createProver()
+  const now = Date.now
+  const prover = createProver({ now })
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
     { ...core, signing: prover.signing },
     () => followSavedSession(core.device, sessions),
   )
   const pace = pagePace()
-  const query = queries({ pace, visible: documentVisible })
+  const query = queries({ pace, visible: documentVisible, now })
   const chain = createPageChain(
     config,
     { query, database },
@@ -272,8 +277,9 @@ export function openPage(
     visible: documentVisible,
     pace,
     query,
-    seconds: createClock(1000),
-    wallClock: createClock(30_000),
+    now,
+    seconds: createClock(1000, now),
+    wallClock: createClock(30_000, now),
     leaving: memoryStore(false),
     // The gate sets it once the tab is ready; the demo and the tests keep the page start.
     activeSince: memoryStore(performance.timeOrigin),
@@ -286,22 +292,23 @@ export function openPage(
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(auth),
-    landingRate: liveSavingsApy({ config, chain }),
+    landingRate: liveSavingsApy(query, { config, chain }),
     preBoot: createPreBoot(),
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
-    ticketOffer: pageTicketOffer(config),
+    ticketOffer: pageTicketOffer(query, config),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource,
     wagmi,
     ...wallet,
     contractService,
+    manifestGate: manifestGate(contractService),
     capacity: capacityRegistry(config, wallet.wallet, query),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
-    chainClock: chainClocks(query),
-    networkReady: networkReadiness(query),
-    highFees: highFees(query, config),
+    chainClock: chainClock(query, wallet.wallet),
+    networkReady: networkReadiness(query, wallet.wallet),
+    highFees: highFees(query, config, wallet.wallet),
     l1Balance: l1Balances(query, (account, token) =>
       readL1DepositTokenBalance(account, token, { config, chain }),
     ),

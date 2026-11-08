@@ -33,8 +33,6 @@ import {
   type Database,
   type Milestones,
   type ReadonlyStore,
-  type Resource,
-  type ResourceState,
   type SipaClaimResult,
   type SipaDeposit,
   type SipaDeposits,
@@ -42,7 +40,6 @@ import {
   type SipaRow,
   type Task,
   type Service,
-  type ServiceInput,
 } from "@obsidion/front-core"
 import {
   migrationDirectCommitment,
@@ -117,12 +114,12 @@ export interface SipaPipelineDeps {
   store: SipaDeposits
   registrations: Registrations
   db: Pick<Database, "get" | "write">
-  wallet: ServiceInput<ObsidionWallet>
-  keys: Resource<SipaKeys>
+  wallet: Service<ObsidionWallet>
+  keys: Service<SipaKeys>
   discovery: () => Service<SipaDiscovery>
   deployments: ResolverDeployments
-  account: ServiceInput<ObsidionAccount>
-  token: ServiceInput<TokenService>
+  account: Service<ObsidionAccount>
+  token: Service<TokenService>
   milestones: Pick<Milestones, "mark" | "progress">
   visible: ReadonlyStore<boolean>
   catchUp: CatchUp
@@ -153,17 +150,13 @@ async function railInputs(page: PageFacts, store: SipaDeposits, networkId: strin
   return { config, tuple, rows }
 }
 
-const WATCHING: ResourceState<number> = { status: "ready", value: WATCH_MS }
-const IN_CUSTODY: ResourceState<number> = { status: "ready", value: ACTIVE_MS }
-const UNWATCHED: ResourceState<number> = { status: "pending" }
-
 export function sipaPipeline(deps: SipaPipelineDeps) {
   const { store } = deps
   const shown = memoryStore(false)
-  /** Ready, with the pace to read L1 at, while a screen subscribes or signup holds funds. */
-  const shownAddresses = derived([shown.readonly, deps.custody], (screen, custody) =>
-    screen ? WATCHING : custody ? IN_CUSTODY : UNWATCHED,
-  )
+  /** L1 is read while a screen subscribes or signup holds funds. */
+  const watched = derived([shown.readonly, deps.custody], (screen, custody) => screen || custody)
+  /** The interval to read L1 at: a screen's, else custody's. */
+  const l1Interval = derived([shown.readonly], (screen) => (screen ? WATCH_MS : ACTIVE_MS))
   const observedAt = memoryStore<number | undefined>(undefined)
   /** The head's time at the last balance read, ms epoch. */
   const chainTime = memoryStore<number | undefined>(undefined)
@@ -322,12 +315,13 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   }
 
   const check: Task = task("sipaCheck", {
-    needs: { wallet: deps.wallet, keys: deps.keys, pace: shownAddresses },
-    every: WATCH_MS,
+    needs: { wallet: deps.wallet, keys: deps.keys },
+    when: watched,
+    every: l1Interval,
     whenHidden: ACTIVE_MS,
-    // Capped near the pace, so a watched screen never waits out a long backoff.
+    // Capped near the interval, so a watched screen never waits out a long backoff.
     backoff: { baseMs: 12_000, maxMs: 30_000 },
-    async run({ wallet, keys, pace, signal, wake }) {
+    async run({ wallet, keys, signal, wake }) {
       const result: SipaScanResult = await within(
         oneAtATime("sipaCheck", signal, async () => {
           const inputs = await railInputs(deps.page, store, wallet.networkId)
@@ -343,7 +337,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       observed(result)
       // New funds or a new sweep: the full pass, and the claim it wakes, run now.
       if (result.found > 0) void wake(scan)
-      return { nextMs: pace }
     },
   })
 
@@ -400,7 +393,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     claim,
     /**
      * When a pass last read the chain, ms epoch: what a screen shows as last checked. While
-     * subscribed, L1 is read at once and then on the watch cadence.
+     * subscribed, L1 is read on the watch cadence, and at once when the last read is older.
      */
     observedAt: liveStore(observedAt.get(), {
       whileSubscribed(set) {

@@ -96,7 +96,7 @@ const storeNow = () => Date.now() + (checkedAgain && capacityState() === "clears
 
 const stores = new Map<string, PortalCapacityStore>()
 /** The capture page is always shown. */
-const query = queries({ pace: createPace(), visible: memoryStore(true).readonly })
+const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: Date.now })
 
 export const depositCapacityStore: typeof actual.depositCapacityStore = (page, key) => {
   if (!isDemoMode()) return actual.depositCapacityStore(page, key)

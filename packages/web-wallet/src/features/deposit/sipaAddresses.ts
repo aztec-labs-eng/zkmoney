@@ -26,7 +26,6 @@ import {
   deriveSelfSipaKey,
   findOwnSlot,
   loadRecords,
-  readyValue,
   RESOLVER_LOOKBACK_DAYS,
   SELF_SLOTS,
   selfDeployment,
@@ -37,7 +36,6 @@ import {
   type After,
   type IdentityView,
   type ReadonlyStore,
-  type Resource,
   type SipaDeposit,
   type SipaDepositFields,
   type SipaDeposits,
@@ -224,7 +222,7 @@ export interface SipaAddressesDeps {
   page: PageFacts
   store: SipaDeposits
   wallet: Service<ObsidionWallet>
-  keys: Resource<SipaKeys>
+  keys: Service<SipaKeys>
   discovery: () => Service<SipaDiscovery>
   /** Whose pooled addresses a hand-out takes. */
   identity: ReadonlyStore<IdentityView>
@@ -423,8 +421,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
         throw new AddressesPublishingError()
       const [wallet, keys] = await Promise.all([
         deps.wallet.ready(opts?.signal),
-        // eslint-disable-next-line local/legacy-read -- ZKM-1914
-        readyValue(deps.keys, opts?.signal),
+        deps.keys.ready(opts?.signal),
       ])
       opts?.onStage?.("resolving")
       // The address is fully determined by the derivation — the proof and broadcast only tell the
@@ -440,8 +437,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
      * searched offline from the deployment's first day: Settings recovery's search. False when not.
      */
     async recordShown(sipa: Address): Promise<boolean> {
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      const [wallet, keys] = await Promise.all([deps.wallet.ready(), readyValue(deps.keys)])
+      const [wallet, keys] = await Promise.all([deps.wallet.ready(), deps.keys.ready()])
       const tuple = await deps.page.chain.oxideTuple.read()
       const factory = requireTupleField(tuple, "sipaFactory") as Address
       const implementation = await readDepositSIPAImplementation(

@@ -10,14 +10,14 @@ import { createSubscriptionChecks } from "../../src/session/session"
 export const selfPayingSession = (chain?: unknown) => ({
   page: { sponsors: pageSponsors({ accountRecord: async () => undefined } as never), chain },
   subscriptionChecks: createSubscriptionChecks(
-    queries({ pace: createPace(), visible: memoryStore(true).readonly }),
+    queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
   ),
 })
 
 /** A session's subscription checks whose PXE read answers `held` for every key. */
 export function checksHolding(held: boolean) {
   const checks = createSubscriptionChecks(
-    queries({ pace: createPace(), visible: memoryStore(true).readonly }),
+    queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
   )
   return {
     ...checks,

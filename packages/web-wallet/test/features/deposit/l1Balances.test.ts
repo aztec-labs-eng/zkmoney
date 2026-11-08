@@ -13,10 +13,13 @@ function setup() {
   const pace = createPace({ signalled: true })
   const visible = memoryStore(true)
   const reads: bigint[] = []
-  const balance = l1Balances(queries({ pace, visible: visible.readonly }), async () => {
-    reads.push(BigInt(reads.length))
-    return holds(BigInt(reads.length - 1))
-  })("0x1", undefined)
+  const balance = l1Balances(
+    queries({ pace, visible: visible.readonly, now: () => Date.now() }),
+    async () => {
+      reads.push(BigInt(reads.length))
+      return holds(BigInt(reads.length - 1))
+    },
+  )("0x1", undefined)
   return { pace, visible, reads, balance }
 }
 

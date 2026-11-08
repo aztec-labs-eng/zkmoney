@@ -14,9 +14,13 @@ const eslint = new ESLint({
 })
 const lint = async (code) => {
   const [result] = await eslint.lintText(code, { filePath: `${import.meta.dirname}/src/probe.ts` })
-  return result.messages.map((m) => m.message)
+  return result.messages
 }
-const effect = (messages) => messages.filter((m) => m.includes("Effect state (ZKM-1720)"))
+// The messages a rule reports; the disable checks share one rule, so they also match a message id.
+const by = (messages, ruleId, messageId) =>
+  messages.filter((m) => m.ruleId === ruleId && (messageId === undefined || m.messageId === messageId))
+const count = (messages, ruleId, messageId) => by(messages, ruleId, messageId).length
+const effect = (messages) => by(messages, "local/effect-hook")
 
 test("an effect hook through any name of react's module is effect debt", async () => {
   for (const code of [
@@ -36,7 +40,8 @@ test("each effect hook call is its own debt; the import is none", async () => {
   assert.deepEqual(effect(await lint('import { useEffect } from "react"\nexport { useState } from "x"\n')), [])
 })
 
-const ALIAS = "Import React's state and effect hooks from react where they run; do not re-export or alias them."
+const aliased = (messages) =>
+  count(messages, "local/hook-alias") + count(messages, "no-restricted-syntax") > 0
 test("an alias of react or of an effect hook is banned, and its calls stay effect debt", async () => {
   for (const [code, calls] of [
     ['import R from "react"\nconst react = R\nreact.useEffect(() => {}, [])\n', 1],
@@ -46,7 +51,7 @@ test("an alias of react or of an effect hook is banned, and its calls stay effec
     ['import { default as R } from "react"\nconst react = R\nreact.useEffect(() => {}, [])\n', 1],
   ]) {
     const messages = await lint(code)
-    assert.ok(messages.includes(ALIAS), code)
+    assert.ok(aliased(messages), code)
     assert.equal(effect(messages).length, calls, code)
   }
 })
@@ -55,19 +60,18 @@ test("react's other hooks are not effect debt", async () => {
   assert.deepEqual(effect(await lint('import { useState } from "react"\nuseState(0)\n')), [])
 })
 
-const INLINE = "Do not configure rules in a comment."
+const disables = (messages, messageId) => count(messages, "local/tagged-disable", messageId)
 test("a comment that configures rules fails, quoted or not", async () => {
   for (const comment of [
     '/* eslint "no-restricted-syntax": "off", "local/page-singleton": "off" */',
     "/* eslint no-restricted-syntax: 0 */",
     '/*eslint "local/tagged-disable": "warn"*/',
   ])
-    assert.ok((await lint(`${comment}\nexport const a = 1\n`)).includes(INLINE), comment)
+    assert.equal(disables(await lint(`${comment}\nexport const a = 1\n`), "inline"), 1, comment)
 })
 
-const SWALLOWED = "Do not swallow errors."
 const swallows = async (handler) =>
-  (await lint(`export const p = (q: Promise<number>) => q.catch(${handler})\n`)).includes(SWALLOWED)
+  count(await lint(`export const p = (q: Promise<number>) => q.catch(${handler})\n`), "local/no-swallow") > 0
 test("a rejection handler that yields a value without reading its error swallows it", async () => {
   for (const handler of [
     "(err) => undefined",
@@ -84,8 +88,7 @@ test("a rejection handler that reads or rethrows its error passes", async () => 
     assert.equal(await swallows(handler), false, handler)
 })
 
-const MODULE = "Module state: keep it in a store the session builds."
-const moduleState = async (code) => (await lint(code)).filter((m) => m === MODULE).length
+const moduleState = async (code) => count(await lint(code), "no-restricted-syntax")
 test("a top-level class instance or static instance is module state", async () => {
   for (const code of [
     "class Driver {}\nexport const driver = new Driver()\n",
@@ -105,39 +108,38 @@ test("a value builtin or an instance made per call is not module state", async (
     assert.equal(await moduleState(code), 0, code)
 })
 
-const SINGLETON = "A page singleton (ZKM-1778): take it from openPage or openSession."
 test("the contract service's static instance is a page singleton through any import", async () => {
   for (const code of [
     'import { ContractService } from "@obsidion/sdk"\nexport const s = () => ContractService.getInstance()\n',
     'import { ContractService as C } from "@obsidion/sdk"\nexport const s = () => C.getInstance()\n',
     'import * as sdk from "@obsidion/sdk"\nexport const s = () => sdk.ContractService.getInstance()\n',
   ])
-    assert.equal((await lint(code)).filter((m) => m === SINGLETON).length, 1, code)
+    assert.equal(count(await lint(code), "local/page-singleton"), 1, code)
 })
 
-const HELD = "A view holds no wallet or contract service (ZKM-1852): the flow reads it with readyValue."
-const held = async (code) => (await lint(code)).filter((m) => m === HELD).length
-test("a view's useResource of the wallet or contract service is debt, through any import", async () => {
+const held = async (code) => count(await lint(code), "local/held-service")
+test("each useResource call or alias is debt, through any import of the hook", async () => {
   for (const code of [
     'import { useResource } from "@obsidion/front-core"\nexport const a = (s: any) => useResource(s.wallet)\n',
+    'import { useResource } from "@obsidion/front-core"\nexport const a = (s: any) => useResource(s.token)\n',
     'import { useResource as r } from "@obsidion/front-core/hooks"\nexport const a = (s: any) => r(s?.contractService)\n',
-    'import * as fc from "@obsidion/front-core"\nexport const a = (s: any) => fc.useResource(s.wallet!)\n',
-    'import { useResource } from "../hooks/useResource"\nexport const a = () => useResource(useS()["wallet"])\n',
+    'import * as fc from "@obsidion/front-core"\nexport const a = (s: any) => fc.useResource(s.savings)\n',
+    'import { useResource } from "../hooks/useResource"\nexport const a = (wallet: any) => useResource(wallet)\n',
     'import { useResource } from "@obsidion/front-core"\nexport const read = useResource\n',
   ])
     assert.equal(await held(code), 1, code)
+  const twice = 'import { useResource } from "@obsidion/front-core"\nexport const a = (s: any) => [useResource(s.a), useResource(s.b)]\n'
+  assert.equal(await held(twice), 2)
 })
 
-test("useResource of another session resource is no held service", async () => {
+test("another module's useResource, or a type of the hook, is no held service", async () => {
   for (const code of [
-    'import { useResource } from "@obsidion/front-core"\nexport const a = (s: any) => useResource(s.token)\n',
     'import { useResource } from "./other"\nexport const a = (s: any) => useResource(s.wallet)\n',
-    'import { useResource } from "@obsidion/front-core"\nexport const a = (wallet: any) => useResource(wallet)\n',
+    'import type { useResource } from "@obsidion/front-core"\nexport type R = typeof useResource\n',
   ])
     assert.equal(await held(code), 0, code)
 })
 
-const RANGE = "Disable one line, with eslint-disable-next-line."
 test("a block or file-wide disable fails, tagged or not, with or without rules", async () => {
   for (const comment of [
     "/* eslint-disable -- ZKM-1778 */",
@@ -145,7 +147,7 @@ test("a block or file-wide disable fails, tagged or not, with or without rules",
     "/* eslint-disable */",
     "// eslint-disable -- ZKM-1778",
   ])
-    assert.ok((await lint(`${comment}\nexport let held = 1\n`)).includes(RANGE), comment)
+    assert.equal(disables(await lint(`${comment}\nexport let held = 1\n`), "range"), 1, comment)
 })
 
 test("a disable quoted in a string or template is no comment", async () => {
@@ -154,7 +156,7 @@ test("a disable quoted in a string or template is no comment", async () => {
     "export const example = `\n/* eslint-disable */\n// eslint-disable -- ZKM-1778\n`\n",
     "/* eslint-disable */\nexport const example = `/* eslint-disable */`\n",
   ])
-    assert.equal((await lint(code)).filter((m) => m === RANGE).length, code.startsWith("/*") ? 1 : 0, code)
+    assert.equal(disables(await lint(code), "range"), code.startsWith("/*") ? 1 : 0, code)
 })
 
 test("a tagged next-line disable passes", async () => {
@@ -164,11 +166,10 @@ test("a tagged next-line disable passes", async () => {
 
 const lintAt = async (file, code) => {
   const [result] = await eslint.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
-  return result.messages.map((m) => m.message)
+  return result.messages
 }
-const count = (messages, text) => messages.filter((m) => m === text).length
 
-const CURRENT = "Take the session the code runs in, not the current one (openedSession.get(), session())."
+const CURRENT = "local/session-accessor"
 test("code outside React reads no current session, through any import", async () => {
   for (const [code, reads] of [
     ['import { openedSession } from "../session/session"\nexport const a = () => openedSession.get()\n', 1],
@@ -198,22 +199,20 @@ test("a subscription, a type, another module, the defining module and a test rea
     assert.equal(count(await lintAt(file, code), CURRENT), 0, `${file}: ${code}`)
 })
 
-const UNTAGGED = "Name the issue that removes this disable: `-- ZKM-<n>`."
 test("a disable in any package file names its issue and disables one line", async () => {
   for (const file of ["test/view.test.tsx", "scripts/fixture.ts", "e2e/support.ts", "vite.config.ts"]) {
     const untagged = "// eslint-disable-next-line no-restricted-syntax\nexport const a = 1\n"
-    assert.ok((await lintAt(file, untagged)).includes(UNTAGGED), file)
-    assert.ok((await lintAt(file, "/* eslint-disable -- ZKM-1778 */\nexport const a = 1\n")).includes(RANGE), file)
+    assert.equal(disables(await lintAt(file, untagged), "untagged"), 1, file)
+    assert.equal(disables(await lintAt(file, "/* eslint-disable -- ZKM-1778 */\nexport const a = 1\n"), "range"), 1, file)
   }
 })
 
-const RULELESS = "Name the rules this disable turns off."
 test("a same-line disable cannot hide its own missing rules or tag", async () => {
   for (const file of ["src/probe.ts", "test/view.test.tsx"]) {
     const messages = await lintAt(file, "export const a = 1 // eslint-disable-line\n")
-    assert.ok(messages.includes(RULELESS), file)
+    assert.equal(disables(messages, "ruleless"), 1, file)
     const named = await lintAt(file, "export const a = 1 // eslint-disable-line local/tagged-disable\n")
-    assert.ok(named.includes(UNTAGGED), file)
+    assert.equal(disables(named, "untagged"), 1, file)
   }
   const tagged = "export let held = 1 // eslint-disable-line no-restricted-syntax -- ZKM-1778\n"
   assert.deepEqual(await lintAt("src/probe.ts", tagged), [])
@@ -224,8 +223,7 @@ test("no disable hides a missing tag, not even a tagged disable of the tag rule"
     "// eslint-disable-next-line local/tagged-disable -- ZKM-1778\n" +
     "// eslint-disable-next-line no-restricted-syntax\n" +
     "export let held = 1\n"
-  const messages = await lintAt("src/probe.ts", code)
-  assert.ok(messages.includes(UNTAGGED), messages.join("\n"))
+  assert.equal(disables(await lintAt("src/probe.ts", code), "untagged"), 1)
 })
 
 test("an inline config cannot turn the disable checks off", async () => {
@@ -234,12 +232,12 @@ test("an inline config cannot turn the disable checks off", async () => {
     "// eslint-disable-next-line no-restricted-syntax\n" +
     "export let held = 1\n"
   const messages = await lintAt("src/probe.ts", code)
-  assert.ok(messages.includes(UNTAGGED), messages.join("\n"))
-  assert.ok(messages.includes("Do not configure rules in a comment."), messages.join("\n"))
+  assert.equal(disables(messages, "untagged"), 1)
+  assert.equal(disables(messages, "inline"), 1)
 })
 
-const STORAGE = "Read and write through a persistent store on the Database, or the platform storage helpers."
-const touches = (messages) => messages.filter((m) => m.endsWith(STORAGE)).length
+const touches = (messages) =>
+  count(messages, "no-restricted-globals") + count(messages, "no-restricted-properties")
 test("source outside platform storage, migrations and dev touches no browser storage", async () => {
   for (const code of [
     'localStorage.getItem("a")\n',
@@ -253,7 +251,7 @@ test("source outside platform storage, migrations and dev touches no browser sto
   assert.equal(touches(await lintAt("src/feature.ts", none)), 0)
 })
 
-const HEADER = 'Open a storage migration with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
+const HEADER = "local/storage-migration-header"
 test("a storage migration opens with a comment that names it and when it goes", async () => {
   const file = "src/storageMigrations/transfers.ts"
   const stated = "/** Storage migration: the transfer rows. Remove when no device holds them. */"
@@ -289,14 +287,14 @@ test("platform storage and the listed dev code may touch browser storage", async
   const use = 'localStorage.getItem("a")\n'
   const at = async (file) => {
     const [result] = await exempt.lintText(use, { filePath: `${import.meta.dirname}/${file}` })
-    return touches(result.messages.map((m) => m.message))
+    return touches(result.messages)
   }
   assert.equal(await at("src/platform/storage/tabStash.ts"), 0)
   assert.equal(await at("src/dev/configDraft.ts"), 0)
   assert.equal(await at("src/features/foo.ts"), 1)
 })
 
-const TIMER = "No timer or poll in a view or hook: run it as a runtime task, or read the clock store."
+const TIMER = "local/timer-in-view"
 test("a view or a file that defines a hook starts no timer or pace poll", async () => {
   for (const [file, code] of [
     ["src/View.tsx", "export const View = () => { setTimeout(() => {}, 1); return null }\n"],
@@ -319,7 +317,7 @@ test("engine code, a test and another object's every are no view timer", async (
     assert.equal(count(await lintAt(file, code), TIMER), 0, `${file}: ${code}`)
 })
 
-const MESSAGE = "Keep err.message out of a view: keep the error's code and render its copy."
+const MESSAGE = "local/message-in-state"
 test("a view reads no error's message into state or onto the screen", async () => {
   for (const code of [
     "export const f = (set: any) => { try { set(1) } catch (x) { set((x as any).message) } }\n",
@@ -353,10 +351,10 @@ const WALLET = "src/repo/packages/web-wallet/src"
 test("a wallet source file's legacy channel is debt, reported at its first use", async () => {
   const code = 'export const a = 1\nwalletStorage.getItem("k")\nwalletStorage.setItem("k", "v")\n'
   const [result] = await eslint.lintText(code, { filePath: `${import.meta.dirname}/${WALLET}/features/x/store.ts` })
-  const found = result.messages.filter((m) => m.ruleId === "local/legacy-store")
+  const found = by(result.messages, "local/legacy-store")
   assert.deepEqual(
-    found.map((m) => [m.line, m.message]),
-    [[2, "A legacy store (walletStorage): keep its records in a persistent store on the Database."]],
+    found.map((m) => [m.line, m.message.includes("walletStorage")]),
+    [[2, true]],
   )
   const tagged = `// eslint-disable-next-line local/legacy-store -- ZKM-1625\n${code.split("\n").slice(1).join("\n")}`
   assert.deepEqual(await lintAt(`${WALLET}/features/x/store.ts`, tagged), [])
@@ -369,31 +367,31 @@ test("storage migrations, channel implementations and other packages hold no leg
     `${WALLET}/platform/storage/walletStorage.ts`,
     "src/repo/packages/sdk/src/store.ts",
   ])
-    assert.equal((await lintAt(file, code)).filter((m) => m.startsWith("A legacy store")).length, 0, file)
+    assert.equal(count(await lintAt(file, code), "local/legacy-store"), 0, file)
 })
 
-const LEGACY_READ = "A legacy read primitive (ZKM-1914): build a service or a query."
-const legacyReads = async (code) => count(await lint(code), LEGACY_READ)
-test("each use of a legacy read primitive is debt, through any import of its module", async () => {
-  for (const [code, uses] of [
-    ['import { readyValue } from "@obsidion/front-core"\nexport const a = (r: any) => readyValue(r)\n', 1],
-    ['import { readyValue as ready } from "@obsidion/front-core"\nexport const a = (r: any) => ready(r)\n', 1],
-    ['import * as fc from "@obsidion/front-core"\nexport const a = () => fc.resource("k", spec, get)\n', 1],
-    ['import { resource, ON_START } from "../engine"\nexport const r = resource("r", ON_START, get)\n', 2],
-    ['import { resource } from "./resource"\nexport const k = (n: string) => resource(n, spec, get)\n', 1],
-    ['import { createExternalState } from "../lib/externalState"\nexport const s = createExternalState(0)\n', 1],
-    ['import { readyValue } from "@obsidion/front-core"\nexport const ready = readyValue\n', 1],
-  ])
-    assert.equal(await legacyReads(code), uses, code)
-})
 
-test("types, other names and other modules are no legacy read", async () => {
+test("page-time code reads no Date.now: no call, default or fallback; other code may", async () => {
+  const timed = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: migrated({
+      tsconfigRootDir: import.meta.dirname,
+      debt: true,
+      react: ["src/probe.ts"],
+      pageTime: ["src/engine/**"],
+    }),
+  })
+  const clock = async (file, code) => {
+    const [result] = await timed.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+    return count(result.messages, "local/wall-clock")
+  }
   for (const code of [
-    'import type { Resource } from "@obsidion/front-core"\nexport const a = (r: Resource<1>) => r\n',
-    'import { readyValue } from "@obsidion/front-core"\nexport type R = typeof readyValue\n',
-    'import { valueOf } from "@obsidion/front-core"\nexport const a = (r: any) => valueOf(r)\n',
-    'import { resource } from "./other"\nexport const r = resource()\n',
-    'import { useResource } from "../hooks/useResource"\nexport const a = (r: any) => useResource(r)\n',
+    "export const at = () => Date.now()\n",
+    "export const make = (now = Date.now) => now\n",
+    "export const read = (now?: () => number) => (now ?? Date.now)()\n",
   ])
-    assert.equal(await legacyReads(code), 0, code)
+    assert.equal(await clock("src/engine/store.ts", code), 1, code)
+  assert.equal(await clock("src/engine/store.ts", "export const at = (now: () => number) => now()\n"), 0)
+  assert.equal(await clock("src/app/page.ts", "export const now = Date.now\n"), 0)
 })

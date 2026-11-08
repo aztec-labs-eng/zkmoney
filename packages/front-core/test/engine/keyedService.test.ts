@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { valueOf } from "../../src/engine/resource"
+import { valueOf } from "../../src/engine/service"
 import { keyedService } from "../../src/engine/service"
 import { fakeClock, flush, later } from "./taskTable"
 
@@ -15,7 +15,7 @@ function tokens() {
   const at = keyedService(
     "token",
     {
-      from: [wallet.resource],
+      from: [wallet.service],
       retry: "manual",
       key: (account: { address: string }, token: string) => [account.address, token],
       dispose: (value: string) => void disposed.push(value),

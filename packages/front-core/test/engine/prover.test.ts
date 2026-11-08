@@ -10,7 +10,7 @@ import { createProver, provingBusy, userFlowActive, type Prover } from "../../sr
 
 const died = new Error("proof died")
 let prover: Prover
-beforeEach(() => void (prover = createProver()))
+beforeEach(() => void (prover = createProver({ now: () => Date.now() })))
 const flowActive = () => userFlowActive(prover.state.get())
 const flush = () => new Promise((r) => setTimeout(r, 0))
 

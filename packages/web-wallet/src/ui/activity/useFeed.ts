@@ -9,8 +9,8 @@ import {
   type RecordSet,
   type Registrations,
   type Transaction,
-  useResource,
 } from "@obsidion/front-core"
+import { useSavingsAsset } from "../../features/savings/savingsGateway"
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
@@ -33,7 +33,7 @@ export function feedRows(
 /** The feed, from the stores and what the view knows beside them. */
 export function useFeed({
   registration,
-  chainNode,
+  chainTime,
   account,
   rows,
   txHash,
@@ -44,8 +44,8 @@ export function useFeed({
   txHash?: string
   /** The pending registration's own row, while it has one. */
   registration?: { sipaAddress: string; ts: number }
-  /** The node to read chain time from, which gates a creator paylink's recovery offer. */
-  chainNode?: Parameters<typeof usePolledChainSeconds>[0]
+  /** Reads chain time, which gates a creator paylink's recovery offer. */
+  chainTime?: boolean
   /** The session's account, which alone can take back the links it made. */
   account?: string
 } = {}): {
@@ -57,17 +57,16 @@ export function useFeed({
   const session = useSession()
   const records = useStore(session.registrations.view, (view) => view.records)
   const handle = useStore(session.identity, (identity) => identity.value?.handle)
-  const chainNow = usePolledChainSeconds(chainNode)
+  const chainNow = usePolledChainSeconds(chainTime === true)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
   const position = useSavingsPosition().position
   // Pending until the session knows whether Savings has a row; null where it has none.
-  const savings = useResource(session.savings)
-  const savingsToken = savings?.assetAddress
+  const savings = useSavingsAsset()
+  const savingsToken = savings ?? undefined
   const savingsUnknown = savings === undefined
   const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
   const previousAccount = useStore(session.savedPreviousAccount.address)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const activeNetworkId = useResource(useSession().wallet)?.networkId
+  const activeNetworkId = useStore(session.page.networkId)
   const regSipa = registration?.sipaAddress
   const regTs = registration?.ts
   const select = useMemo(() => {

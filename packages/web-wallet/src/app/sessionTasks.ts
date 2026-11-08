@@ -11,10 +11,14 @@ import {
   createCatchUp,
   createRequests,
   createTagForwardResolver,
+  claimReversalReports,
   derived,
+  ensContactNames,
+  liveStore,
   memoryStore,
-  nameL1ContactsByEns,
+  notificationStamps,
   oldVersionWithdrawalTask,
+  payerApprovals,
   previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
@@ -25,11 +29,10 @@ import {
   savingsLookup,
   sipaBroadcasts,
   transferScan,
-  watchNotifications,
-  watchPayerApprovals,
   type BalanceStore,
   type Contacts,
   type Loaded,
+  type NotificationSources,
   type OldVersionWithdrawal,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
@@ -37,7 +40,7 @@ import {
   type ReadonlyStore,
   type SipaBroadcastsDeps,
   type SipaProcessingState,
-  type ServiceInput,
+  type Service,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -66,11 +69,7 @@ import { fpcRefuels } from "../features/fees/fpcRefuel"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
-import {
-  resolverDeployments,
-  openSipaDiscovery,
-  sipaKeysResource,
-} from "../features/deposit/sipaRail"
+import { resolverDeployments, openSipaDiscovery, openSipaKeys } from "../features/deposit/sipaRail"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { historicImports } from "../features/migration/historicActivityImport"
 import {
@@ -79,8 +78,11 @@ import {
   notificationSources,
   recordReorgOutcome,
 } from "../features/notifications/notifications"
-import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
-import { followProving } from "../features/operations/operations"
+import {
+  interruptedSweep,
+  operationsSettle,
+  provingMarks,
+} from "../features/operations/operationsTasks"
 import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
@@ -124,7 +126,7 @@ import {
   feedSources,
   mergedRows,
 } from "../ui/activity/feedSources"
-import { watchWithdrawReports } from "./withdrawReports"
+import { withdrawReports } from "./withdrawReports"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
@@ -136,7 +138,7 @@ const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = 
   hydrated: true,
 }).readonly
 
-/** The stores and resources `openSession` builds the features over. */
+/** The stores and services `openSession` builds the features over. */
 type Core = Parameters<SessionDeps["features"]>[0]
 
 const NO_HISTORY: ReadonlyStore<AccountHistory> = memoryStore<AccountHistory>({
@@ -265,30 +267,55 @@ export function sessionTasks(session: Core) {
       void wake(broadcasts.task)
     }
   }
-  let built: ReturnType<typeof views> | undefined
+  const opened = memoryStore<ReturnType<typeof views> | undefined>(undefined)
   const open = () => {
-    if (built) return built
-    built = views(session)
-    stops.push(watchNotifications(built.sources, page.wallClock, notifications))
-    if (contacts) {
-      stops.push(
-        // The payer of each paid request becomes a full contact.
-        watchPayerApprovals({
-          requests: built.requests,
-          rows: derived([built.reads.paying], (rows) => rows.records),
-          approve: (address) => contacts.approveAutoAdded(address),
-        }),
-        nameL1ContactsByEns(contacts, session.page.chain.ensName),
-      )
-    }
+    const built = opened.get() ?? views(session)
+    opened.set(built)
     return built
   }
-  if (signIn) open()
+  const signedIn = signIn ? open() : undefined
+  /** The views' notification sources: undefined until the views open, a visitor's on first read. */
+  const sources = liveStore<NotificationSources | undefined>(undefined, {
+    whileSubscribed: (set) => {
+      let off: (() => void) | undefined
+      const follow = () => {
+        const built = opened.get()
+        if (!built || off) return
+        const put = () => set(built.sources.get())
+        off = built.sources.subscribe(put)
+        put()
+      }
+      const offOpened = opened.subscribe(follow)
+      follow()
+      return () => {
+        offOpened()
+        off?.()
+      }
+    },
+  })
+  /** They write from the session's own stores, so they run with no wallet. */
+  const writers = [
+    provingMarks(page.prover.progress, session.operations),
+    withdrawReports({ withdrawals, funnel: session.withdrawFunnel, claims: session.owedClaims }),
+    notificationStamps(sources, page.wallClock, notifications, page.now),
+    claimReversalReports(sources, notifications, page.now),
+    ...(signedIn && contacts
+      ? [
+          // The payer of each paid request becomes a full contact.
+          payerApprovals({
+            requests: signedIn.requests,
+            rows: derived([signedIn.reads.paying], (rows) => rows.records),
+            approve: (address) => contacts.approveAutoAdded(address),
+          }),
+          ensContactNames(contacts, page.chain.ensName),
+        ]
+      : []),
+  ]
   /** An account's chain sync, its Savings and the background work over them. */
   const accountWork = (
     signIn: SignInDeps,
-    account: ServiceInput<ObsidionAccount>,
-    token: ServiceInput<TokenService>,
+    account: Service<ObsidionAccount>,
+    token: Service<TokenService>,
     contacts: Contacts,
     balanceStore: BalanceStore,
   ) => {
@@ -307,6 +334,7 @@ export function sessionTasks(session: Core) {
       },
     )
     const scan = transferScan({
+      now: deps.page.now,
       wallet,
       account,
       token,
@@ -407,6 +435,7 @@ export function sessionTasks(session: Core) {
         previousAccountFind({ wallet, account, find: (ready) => previous.locate(ready) }),
         previousAccountHistory({ wallet, account, read: (ready) => previous.readHistory(ready) }),
         previousAccountScan({
+          now: deps.page.now,
           wallet,
           account,
           token,
@@ -466,7 +495,7 @@ export function sessionTasks(session: Core) {
       ? accountWork(signIn, account, token, contacts, balanceStore)
       : null
   const sipaKeys = account
-    ? sipaKeysResource(deps.page, wallet, account, () => deps.auth.getSecretKey())
+    ? openSipaKeys(deps.page, wallet, account, () => deps.auth.getSecretKey())
     : null
   const sipaDiscovery = openSipaDiscovery(deps.page, wallet, session.contractService)
   const deployments = resolverDeployments(page.query, deps.page)
@@ -545,7 +574,11 @@ export function sessionTasks(session: Core) {
   const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
     buildWebDetectionDeps(session.page.config, registrationBroadcasts),
   )
-  const detection = registrationDetection(session.registrations, registrationReads)
+  const detection = registrationDetection(
+    session.registrations,
+    registrationReads,
+    session.page.now,
+  )
   const entering = registrationIdentity({
     registrations: session.registrations,
     sipaDeposits,
@@ -600,6 +633,7 @@ export function sessionTasks(session: Core) {
     store: sipaDeposits,
     operations: session.operations,
     txState: broadcastState,
+    now: session.page.now,
   })
   const { operations } = session
   // They need the page's wallet: demo mode has none, so they never run.
@@ -637,7 +671,7 @@ export function sessionTasks(session: Core) {
     ...(work?.tasks ?? []),
   ]
   return {
-    tasks,
+    tasks: [...tasks, ...writers],
     named: {
       transferScan: work?.scan.task ?? null,
       sipaBroadcasts: broadcasts.task,
@@ -650,16 +684,7 @@ export function sessionTasks(session: Core) {
     },
     /** Called once the session's runtime runs these tasks. */
     started() {
-      stops.push(
-        page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
-        session.owedRefuels.subscribe(() => session.owedRefuels.get().size && void wake(refuels)),
-        followProving(session.page.prover.progress, session.operations),
-        watchWithdrawReports({
-          withdrawals,
-          funnel: session.withdrawFunnel,
-          claims: session.owedClaims,
-        }),
-      )
+      stops.push(page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)))
       // The ticket claim waits on this page's own state as well as the chain's: the signup's burn records, and the
       // user's flows and the background proofs it yields to. It runs as soon as any changes, not on its next pass.
       const claim = work?.claim

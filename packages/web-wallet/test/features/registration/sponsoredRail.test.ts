@@ -18,7 +18,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 /** A rail whose reads answer `answers` in turn, then the last one again. */
 function rail(answers: (RegistrationPending | false)[], read?: typeof sponsoredRailPending) {
   const pace = createPace({ signalled: true })
-  const query = queries({ pace, visible: memoryStore(true).readonly })
+  const query = queries({ pace, visible: memoryStore(true).readonly, now: () => Date.now() })
   let imported = () => {}
   let reads = 0
   const entry = sponsoredRail(

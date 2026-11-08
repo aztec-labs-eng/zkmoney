@@ -1,8 +1,9 @@
-import { useResource, useStore, type QueryState } from "@obsidion/front-core"
+import { serviceStatus, useStore, type QueryState } from "@obsidion/front-core"
 import { formatGwei, parseGwei } from "viem"
 import { fmt } from "../../../lib/fmt"
 import { Warning } from "../../../ui/Warning"
 import { useSession } from "../../../session/session"
+import { UNREAD } from "../highFees"
 import copy from "./HighGasNotice.copy"
 
 const HIGH_GAS = parseGwei("1")
@@ -25,10 +26,9 @@ export function HighGasNotice() {
 
 /** Says the app is unavailable while Aztec fees are above what the ClaimFPC sponsors. */
 export function HighL2FeeNotice() {
-  const { highFees } = useSession().page
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(useSession().wallet)
-  const above = useStore(highFees.aboveCap(obsidionWallet), answer)
+  const { page, wallet } = useSession()
+  const built = useStore(wallet, serviceStatus) === "ready"
+  const above = useStore(built ? page.highFees.aboveCap : UNREAD, answer)
   if (!above) return null
   return (
     <Warning tone="error" title={copy.l2Fees.title} style={{ marginTop: -16, marginBottom: 24 }}>

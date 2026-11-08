@@ -13,7 +13,11 @@ const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 /** A query whose loads the test settles, and a lookup over a key the test types. */
 function typed(stale?: number, lateMs?: number) {
   const reads: { key: string; answer(v: string): void; fail(): void }[] = []
-  const query = queries({ pace: createPace({ signalled: false }), visible: memoryStore(true) })
+  const query = queries({
+    pace: createPace({ signalled: false }),
+    visible: memoryStore(true),
+    now: () => Date.now(),
+  })
   const entry = query("q", {
     load: (key: string) =>
       new Promise<string>((answer, reject) =>

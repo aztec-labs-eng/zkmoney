@@ -3,10 +3,10 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import {
   ScreeningProvider,
-  useResource,
+  serviceStatus,
   useStore,
   type ReadonlyStore,
-  type ResourceState,
+  type ServiceState,
 } from "@obsidion/front-core"
 import {
   BrowserRouter,
@@ -58,7 +58,6 @@ import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount/MigrationDetectionMount"
-import { CutoverLogoutMount } from "./features/cutover/account"
 import { useStartAssets, useSession } from "./session/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
@@ -131,9 +130,8 @@ function createAppServices(
 function useBootReady(): boolean {
   const session = useSession()
   const { bootStatus } = usePxeBoot(session.page)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
-  return bootStatus === "ready" && (Boolean(contractService) || isDemoMode())
+  const contractService = useStore(session.contractService, serviceStatus)
+  return bootStatus === "ready" && (contractService === "ready" || isDemoMode())
 }
 
 /** Holds a surface until the PXE and the contract service are up, starting a boot that waits. */
@@ -226,7 +224,6 @@ function WalletGate() {
         <Outlet />
         {/* Last so the upgrade dialog stacks above route-level sheets. */}
         <MigrationDetectionMount />
-        <CutoverLogoutMount />
       </WebSavingsProvider>
     </UnlockGate>
   )
@@ -312,16 +309,16 @@ function AppRouter({ preBoot, children }: { preBoot: PreBoot; children: ReactNod
   )
 }
 
-const failure = (state: ResourceState<unknown>) =>
+const failure = (state: ServiceState<unknown>) =>
   state.status === "failed" ? state.error : undefined
 
 export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {
-  const { contractService, manifestGate, device, page } = useSession()
+  const { contractService, device, page } = useSession()
   const [services] = useState(() => createAppServices(activeTab.node, device, page))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
   const serviceFailure = useStore(contractService, failure)
-  const gateFailure = useStore(manifestGate, failure)
+  const gateFailure = useStore(page.manifestGate, failure)
   // The error boundary renders a failed service, or a mainnet manifest the client refused.
   if (serviceFailure) throw serviceFailure
   if (gateFailure) throw gateFailure

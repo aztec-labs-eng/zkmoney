@@ -12,7 +12,7 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
-  type ResourceState,
+  service,
   type SipaDeposit,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
@@ -212,12 +212,20 @@ describe("depositHandOutFlow", () => {
 describe("the fake address source", () => {
   /** The real source over an empty store, with the account's keys never ready. */
   async function realSource(): Promise<Source> {
-    const keys = memoryStore<ResourceState<SipaKeys>>({ status: "pending" })
+    const keys = service<[], SipaKeys>(
+      "sipaKeys",
+      { from: [], retry: "manual" },
+      () => new Promise<never>(() => {}),
+    )
     return createSipaAddresses({
       page: { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
-      store: createSipaDeposits({ db: openDatabase(memoryBackend()), account: true }),
+      store: createSipaDeposits({
+        db: openDatabase(memoryBackend()),
+        account: true,
+        now: () => Date.now(),
+      }),
       wallet: fixed("wallet", {} as never),
-      keys: { ...keys.readonly, name: "sipaKeys", start() {}, retry() {}, close() {} },
+      keys,
       discovery: () => fixed("discovery", {} as never),
       identity: memoryStore({
         value: { handle: "alice", address: ACCOUNT, claimedAt: 1 },

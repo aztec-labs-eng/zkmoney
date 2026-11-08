@@ -171,12 +171,11 @@ async function sessionRootKey(session: Pick<Session, "auth">, wallet: ObsidionWa
  */
 export async function buildBackupAddDeps(input: {
   session: Session
-  wallet: ObsidionWallet
   owner: Address
   choice?: BackupAddChoice
 }): Promise<BackupAddDeps> {
   const { auth, identity } = input.session
-  const { keys } = await sessionRootKey(input.session, input.wallet)
+  const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
   const userName = backupUserName(identity.get().value?.handle, input.owner)
   return {
     owner: input.owner,
@@ -244,12 +243,12 @@ export function signedChangeFor(
  */
 export async function buildBackupFlowDeps(input: {
   session: Session
-  wallet: ObsidionWallet
   owner: Address
   /** Hands the page the two-key account once the re-root switched to it. */
   switchAccount?: (account: ObsidionAccount) => void
 }): Promise<BackupFlowDeps> {
-  const { session, wallet, owner } = input
+  const { session, owner } = input
+  const wallet = await session.wallet.ready()
   const store = accountRotations(session)
   const { config, chain } = session.page
   const client = l1PublicClient(config)

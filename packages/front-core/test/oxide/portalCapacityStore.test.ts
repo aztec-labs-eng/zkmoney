@@ -16,7 +16,7 @@ import { queries } from "../../src/engine/query"
 import { memoryStore } from "../../src/engine/store"
 
 const pageQuery = (visible = memoryStore(true)) =>
-  queries({ pace: createPace(), visible: visible.readonly })
+  queries({ pace: createPace(), visible: visible.readonly, now: () => Date.now() })
 
 const T0 = Date.UTC(2026, 8, 25, 12)
 const KEY: PortalCapacityKey = portalCapacityKey({

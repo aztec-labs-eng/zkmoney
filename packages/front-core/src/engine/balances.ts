@@ -43,13 +43,7 @@ export interface BalanceStore {
 const BALANCES = "acct/balances"
 const balanceId = (entry: BalanceEntry) => `${entry.scope}:${entry.token}`
 
-export function createBalanceStore({
-  db,
-  now = Date.now,
-}: {
-  db: Database
-  now?: () => number
-}): BalanceStore {
+export function createBalanceStore({ db, now }: { db: Database; now: () => number }): BalanceStore {
   const spec = { prefix: BALANCES, id: balanceId }
   const store = persistentStore<BalanceEntry>(db, {
     ...spec,
@@ -245,7 +239,7 @@ export function createBalances(
   records: ReadonlyStore<RecordSet<BalanceEntry>>,
   wallet: WalletSources,
   sync: ReadonlyStore<BalanceSync>,
-  now: () => number = Date.now,
+  now: () => number,
 ): Balances {
   const sessionStart = now()
   const main = derived(

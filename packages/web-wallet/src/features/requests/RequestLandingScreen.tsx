@@ -22,8 +22,8 @@ import {
   normalizeTag,
   type RegistryTagResolution,
   type RequestInlinePacket,
-  useResource,
   useStore,
+  serviceStatus,
 } from "@obsidion/front-core"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
@@ -152,11 +152,16 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
   const navigate = useNavigate()
   const location = useLocation()
   // A browser with no account has no contract service; the bundled class still finds the link.
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const classes = useResource(useSession().contractService) ?? bundledLinkLocator
+  const { contractService } = useSession()
+  const contracts = useStore(contractService, serviceStatus) === "ready"
   const resolve = useMemo(
-    () => () => resolveShortRequest(node, classes, seed),
-    [node, classes, seed],
+    () => async () =>
+      resolveShortRequest(
+        node,
+        contracts ? await contractService.ready() : bundledLinkLocator,
+        seed,
+      ),
+    [node, contracts, contractService, seed],
   )
   useShortLinkLookup(resolve, (fragment) =>
     navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),

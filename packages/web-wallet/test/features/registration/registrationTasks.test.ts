@@ -78,7 +78,7 @@ describe("detectionCadence", () => {
     ["no record", null, 0, 45_000],
     ["a tick asking for longer", pendingRecord(funded), 30_000, 30_000],
   ])("waits for %s", (_label, record, nextMs, wait) => {
-    expect(detectionCadence(record, nextMs)).toBe(wait)
+    expect(detectionCadence(record, nextMs, Date.now())).toBe(wait)
   })
 })
 
@@ -89,7 +89,9 @@ describe("registrationDetection", () => {
     // Each call asks for the reads.
     const start = vi.fn(() => fixed("registrationReads", {} as WebDetectionDeps))
     const tick = vi.fn(async () => ({ outcome: "pending" as const, nextMs: 0 }))
-    h.tasks.push(registrationDetection({ view: registrations.readonly }, start, tick))
+    h.tasks.push(
+      registrationDetection({ view: registrations.readonly }, start, () => Date.now(), tick),
+    )
     return { h, registrations, start, tick }
   }
 
@@ -223,7 +225,7 @@ describe("the seeding tasks", () => {
     const own = { identity, auth: { getSecretKey: secret }, config: () => ({}) } as never
     // No candidates for the rederive to seed; the heal's count is unread.
     const work = vi.fn(async () => ({ salts: [], fees: [] } as never))
-    h.tasks.push(factory({ wallet: wallet.resource }, own, work))
+    h.tasks.push(factory({ wallet: wallet.service }, own, work))
     return { h, ready: () => wallet.ready(WALLET), identity, secret, work }
   }
   const FACTORIES = [
@@ -281,6 +283,7 @@ describe("registrationRederive", () => {
     const deposits = createSipaDeposits({
       db: openDatabase(memoryBackend()).scoped("a."),
       account: true,
+      now: () => Date.now(),
     })
     const ENV = { feeToken: "0xf0", l1ChainId: 1, networkId: "0xnet" }
     // A tracked address keeps its progress.
@@ -327,7 +330,7 @@ describe("registrationRederive", () => {
       config: () => ({}),
     } as never
     h.tasks.push(
-      registrationRederive({ wallet: wallet.resource }, own, async () => candidates as never),
+      registrationRederive({ wallet: wallet.service }, own, async () => candidates as never),
     )
     wallet.ready({ networkId: "0xnet" } as ObsidionWallet)
     h.start()

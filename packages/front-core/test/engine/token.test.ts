@@ -4,7 +4,7 @@ import { formatUnits } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { RegisteredTeeSigner, TokenService } from "@obsidion/sdk"
 import { createBalances } from "../../src/engine/balances"
-import { fixed, valueOf, type Resource } from "../../src/engine/resource"
+import { fixed, valueOf, type Service } from "../../src/engine/service"
 import { derived, memoryStore, type Store } from "../../src/engine/store"
 import { openTeeSigner, openToken } from "../../src/engine/token"
 import type { TeeSignerSource } from "../../src/tee/teeSignerSource"
@@ -47,8 +47,8 @@ beforeEach(() => void (wanted = memoryStore(false)))
 const start = () => wanted.set(true)
 
 function setup(
-  teeSigner: Resource<RegisteredTeeSigner> | ReturnType<typeof openTeeSigner>,
-  account: Resource<object> = fixed("account", {}),
+  teeSigner: Service<RegisteredTeeSigner> | ReturnType<typeof openTeeSigner>,
+  account: Service<object> = fixed("account", {}),
 ) {
   const tokens: ReturnType<typeof fakeToken>[] = []
   const create = vi.fn(async () => {
@@ -158,7 +158,7 @@ describe("openTeeSigner", () => {
 
   it("connects with no account behind it: a link's visitor cashing out", async () => {
     const tee = openTeeSigner(fakeSource().source, wanted)
-    const { create } = setup(tee, later<object>("account").resource)
+    const { create } = setup(tee, later<object>("account").service)
     start()
     await flush()
     expect(valueOf(tee)).toBe(SIGNER)
@@ -178,7 +178,7 @@ describe("openToken", () => {
 
   it("builds once a late account arrives, and hands it the signer connected before", async () => {
     const account = later<object>("account")
-    const { token, tokens } = setup(fixed("teeSigner", SIGNER), account.resource)
+    const { token, tokens } = setup(fixed("teeSigner", SIGNER), account.service)
     start()
     await flush()
     expect(token.get().status).toBe("pending")
@@ -191,7 +191,7 @@ describe("openToken", () => {
   it("gives the signer only to the current token", async () => {
     const account = later<object>("account")
     account.ready({})
-    const { tokens } = setup(fixed("teeSigner", SIGNER), account.resource)
+    const { tokens } = setup(fixed("teeSigner", SIGNER), account.service)
     start()
     await flush()
     account.ready({})
@@ -237,6 +237,7 @@ describe("openToken", () => {
         activeToken: derived([token], (s) => (s.status === "ready" ? TOKEN : null)),
       },
       memoryStore({ syncing: false, progress: null }).readonly,
+      () => Date.now(),
     )
     balances.view.subscribe(() => {})
     await flush()

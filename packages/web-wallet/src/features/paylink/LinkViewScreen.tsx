@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { useResource } from "@obsidion/front-core"
+import { serviceStatus, useStore } from "@obsidion/front-core"
 import {
   DEFAULT_CONTRACTS,
   decodeLinkFragment,
@@ -18,13 +18,13 @@ import { BootSplash } from "../../ui/PxeBoot"
 import { stashClaimLink } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
-import { EmailPaylinkUnsupportedError, emitLinkOpened, type ViewLinkDeps } from "./sponsoredPaylink"
+import { EmailPaylinkUnsupportedError, emitLinkOpened } from "./sponsoredPaylink"
 import { seededLink, watchLink } from "./linkStatus"
 import { usePolledChainSeconds } from "./chainTime"
 import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { useShortLinkLookup } from "../shortLinks"
-import { useSession } from "../../session/session"
+import { chainOf, useSession } from "../../session/session"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
@@ -42,18 +42,17 @@ export function LinkViewScreen() {
 
 function ShortLinkView({ seed }: { seed: Uint8Array }) {
   const navigate = useNavigate()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(useSession().wallet)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(useSession().contractService)
-  const node = obsidionWallet?.node
+  const session = useSession()
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
+  const contracts = useStore(session.contractService, serviceStatus) === "ready"
   const resolve = useMemo(() => {
-    if (!node || !contractService) return undefined
+    if (!walletBuilt || !contracts) return undefined
     return async () => {
-      const params = await resolveShortPaylink({ node, contractService }, seed)
+      const { wallet, contractService } = await chainOf(session)
+      const params = await resolveShortPaylink({ node: wallet.node, contractService }, seed)
       return params && encodePaylinkInline(params)
     }
-  }, [node, contractService, seed])
+  }, [session, walletBuilt, contracts, seed])
   const refused = useShortLinkLookup(
     resolve,
     (fragment) => navigate(`/link#${fragment}`, { replace: true }),
@@ -95,11 +94,8 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
 function FullLinkView({ fragment }: { fragment: string }) {
   const navigate = useNavigate()
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
-  const rollupAddress = obsidionWallet?.networkId
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
+  const rollupAddress = useStore(session.page.networkId)
+  const contracts = useStore(session.contractService, serviceStatus) === "ready"
 
   const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {
     try {
@@ -145,15 +141,9 @@ function FullLinkView({ fragment }: { fragment: string }) {
 
   // Status needs only wallet + contracts, no passkey: the visitor page says when the link is
   // already claimed.
-  const statusDeps: ViewLinkDeps | undefined = useMemo(
-    () =>
-      obsidionWallet && contractService
-        ? { session, wallet: obsidionWallet, contractService }
-        : undefined,
-    [session, obsidionWallet, contractService],
-  )
+  const statusReadable = !!rollupAddress && contracts
   const [status, setStatus] = useState<PaymentLink | null>(null)
-  const chainNow = usePolledChainSeconds(obsidionWallet?.node)
+  const chainNow = usePolledChainSeconds()
   // Settled either way: the visitor page's voucher read waits on it, and a failed check must not
   // hold that read forever.
   const [statusSettled, setStatusSettled] = useState(false)
@@ -161,28 +151,37 @@ function FullLinkView({ fragment }: { fragment: string }) {
   const [statusAttempt, setStatusAttempt] = useState(0)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (handoff || !decoded || !statusDeps) return
+    if (handoff || !decoded || !statusReadable) return
     setStatusSettled(false)
     setNoteMissed(false)
-    return watchLink(
-      statusDeps,
-      fragment,
-      setStatus,
-      // Transport failures keep the decoded view but tell the user the status is unverified.
-      (e: unknown) => {
-        showReportableError(e, "paylink:status", {
-          message: `Could not check the link's status: ${
-            // eslint-disable-next-line local/message-in-state -- ZKM-1806
-            e instanceof Error ? e.message : String(e)
-          }`,
-        })
-      },
-      (noteRead) => {
-        setStatusSettled(true)
-        setNoteMissed(!noteRead)
-      },
-    )
-  }, [handoff, decoded, statusDeps, fragment, statusAttempt])
+    let stopped = false
+    let stop: (() => void) | undefined
+    void chainOf(session).then((chain) => {
+      if (stopped) return
+      stop = watchLink(
+        { session, ...chain },
+        fragment,
+        setStatus,
+        // Transport failures keep the decoded view but tell the user the status is unverified.
+        (e: unknown) => {
+          showReportableError(e, "paylink:status", {
+            message: `Could not check the link's status: ${
+              // eslint-disable-next-line local/message-in-state -- ZKM-1806
+              e instanceof Error ? e.message : String(e)
+            }`,
+          })
+        },
+        (noteRead) => {
+          setStatusSettled(true)
+          setNoteMissed(!noteRead)
+        },
+      )
+    })
+    return () => {
+      stopped = true
+      stop?.()
+    }
+  }, [handoff, decoded, statusReadable, session, fragment, statusAttempt])
 
   if (handoff) {
     return (

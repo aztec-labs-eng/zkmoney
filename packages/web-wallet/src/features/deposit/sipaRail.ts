@@ -22,15 +22,15 @@ import {
   deriveStealthKey,
   keyedService,
   readResolverDeployments,
-  resource,
+  service,
   setupSipaDiscovery,
+  WalletError,
   sipaRowFundingTokens,
   sipaRows,
   type KeyedService,
   type QueryFactory,
   type ResolverDeployment,
-  type Resource,
-  type ServiceInput,
+  type Service,
   type SipaRow,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -73,20 +73,20 @@ export const windowKeys = ({ stealthKey, msk, recipient }: SipaKeys) => ({
   recipient,
 })
 
-/** The account's SIPA keys, rebuilt with the account; pending while the key cannot be read. */
-export function sipaKeysResource(
+/** The account's SIPA keys, rebuilt with the account. */
+export function openSipaKeys(
   page: PageFacts,
-  wallet: ServiceInput<ObsidionWallet>,
-  account: ServiceInput<ObsidionAccount>,
+  wallet: Service<ObsidionWallet>,
+  account: Service<ObsidionAccount>,
   secretKey: () => Promise<Fr | null | undefined>,
-): Resource<SipaKeys> {
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  return resource(
+): Service<SipaKeys> {
+  return service(
     "sipaKeys",
-    { from: [wallet, account], backoff: { baseMs: 5_000, maxMs: 60_000 } },
-    async ([, account]) => {
+    { from: [wallet, account], retry: { baseMs: 5_000, maxMs: 60_000 } },
+    async ([, account]): Promise<SipaKeys> => {
       const msk = await secretKey()
-      if (!msk) return undefined
+      // The account unlocks only with the key, so it is held while the account is.
+      if (!msk) throw new WalletError("account.unlockFailed", "no key for the SIPA keys")
       const tuple = await page.chain.oxideTuple.read()
       const recipient = account.getAddress()
       return {
@@ -117,8 +117,8 @@ export interface SipaDiscovery {
  */
 export function openSipaDiscovery(
   { config, chain }: PageFacts,
-  wallet: ServiceInput<ObsidionWallet>,
-  contractService: ServiceInput<ContractService>,
+  wallet: Service<ObsidionWallet>,
+  contractService: Service<ContractService>,
 ): KeyedService<[], SipaDiscovery> {
   return keyedService(
     "sipaDiscovery",

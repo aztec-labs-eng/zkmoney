@@ -2,13 +2,7 @@ import { Modal } from "../../../ui/Modal"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import {
-  exceedsBalance,
-  parseEscrowAmount,
-  TxInFlightError,
-  useStore,
-  useResource,
-} from "@obsidion/front-core"
+import { exceedsBalance, parseEscrowAmount, TxInFlightError, useStore } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -82,7 +76,7 @@ export function NewLinkScreen() {
   const balance = useStore(useSession().balances.view)
   const device = useStore(useSession().device)
   const main = balance.main
-  const decimals = useResource(useSession().token)?.metadata.decimals
+  const decimals = useStore(useSession().mainToken)?.decimals
 
   const [phase, setPhase] = useState<Phase>("amount")
   const previousPhase = PREVIOUS_PHASE[phase]

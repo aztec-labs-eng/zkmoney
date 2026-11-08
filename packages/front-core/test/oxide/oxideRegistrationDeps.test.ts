@@ -31,7 +31,11 @@ import { memoryBackend } from "../../src/engine/memoryBackend"
 import { queries } from "../../src/engine/query"
 import { memoryStore } from "../../src/engine/store"
 
-const QUERY = queries({ pace: createPace(), visible: memoryStore(true).readonly })
+const QUERY = queries({
+  pace: createPace(),
+  visible: memoryStore(true).readonly,
+  now: () => Date.now(),
+})
 
 const FACTORY = "0x0000000000000000000000000000000000000002" as Address
 

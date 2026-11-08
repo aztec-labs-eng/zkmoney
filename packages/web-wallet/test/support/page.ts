@@ -7,7 +7,6 @@ import {
   createTurn,
   createClock,
   ensAddresses,
-  fixed,
   memoryStore,
   openDatabase,
   passThroughScreener,
@@ -42,7 +41,7 @@ import { rollupMigrationStores } from "../../src/features/migration/rollupMigrat
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { createPageWallet } from "../../src/platform/wallet"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
-import { chainClocks } from "../../src/features/paylink/chainClock"
+import { chainClock } from "../../src/features/paylink/chainClock"
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
 import { highFees } from "../../src/features/fees/highFees"
 import { l1Balances } from "../../src/features/deposit/l1Balances"
@@ -51,7 +50,10 @@ import { pageBackupReminder } from "../../src/features/backupPasskey/backupRemin
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
-  screenings(queries({ pace: createPace(), visible: memoryStore(true).readonly }), screener)
+  screenings(
+    queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
+    screener,
+  )
 
 /** A service a suite's page never builds. */
 const never = (name: string) =>
@@ -123,7 +125,8 @@ export function testPage(
   const wallet = createPageWallet({} as never)
   const pace = createPace()
   const visible = memoryStore(true).readonly
-  const query = queries({ pace, visible })
+  const query = queries({ pace, visible, now: () => Date.now() })
+  const now = () => Date.now()
   const page: Page = {
     ...testCore(),
     config,
@@ -133,8 +136,9 @@ export function testPage(
     visible,
     pace,
     query,
-    seconds: createClock(1000, () => Date.now()),
-    wallClock: createClock(30_000, () => Date.now()),
+    now,
+    seconds: createClock(1000, now),
+    wallClock: createClock(30_000, now),
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
@@ -142,15 +146,17 @@ export function testPage(
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),
-    prover: createProver(),
+    prover: createProver({ now: () => Date.now() }),
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(pageAuth),
-    landingRate: fixed("landingRate", { apy: undefined }),
+    landingRate: query<[], { apy: undefined }>("landingRate", {
+      load: async () => ({ apy: undefined }),
+    })(),
     preBoot: createPreBoot(),
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
-    ticketOffer: pageTicketOffer(config),
+    ticketOffer: pageTicketOffer(query, config),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },
@@ -159,12 +165,13 @@ export function testPage(
     wagmi: testWagmi,
     ...wallet,
     contractService: never("contractService"),
+    manifestGate: never("manifestGate"),
     capacity: capacityRegistry(config, wallet.wallet, query),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
-    chainClock: chainClocks(query),
-    networkReady: networkReadiness(query),
-    highFees: highFees(query, config),
+    chainClock: chainClock(query, wallet.wallet),
+    networkReady: networkReadiness(query, wallet.wallet),
+    highFees: highFees(query, config, wallet.wallet),
     // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
     screening: screenings(query, passThroughScreener),

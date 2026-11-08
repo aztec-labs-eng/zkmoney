@@ -66,7 +66,11 @@ describe("fundingTransfers", () => {
       failed: false,
     })
   const query = () =>
-    queries({ pace: createPace({ signalled: false }), visible: memoryStore(true) })
+    queries({
+      pace: createPace({ signalled: false }),
+      visible: memoryStore(true),
+      now: () => Date.now(),
+    })
   const funding = (read: () => Promise<RegistrationFunding | null>, view = deposits()) =>
     fundingTransfers(query(), read, { view } as never)
   const reading = (read: () => Promise<RegistrationFunding | null>, view = deposits()) => {

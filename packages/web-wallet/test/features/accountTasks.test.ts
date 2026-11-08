@@ -51,7 +51,7 @@ describe("savingsMovesReplay", () => {
       wallet: fixed("wallet", WALLET),
       account: fixed("account", ACCOUNT),
       token: fixed("token", TOKEN),
-      savings: savings.resource as never,
+      savings: savings.service as never,
     }
     h.tasks.push(savingsMovesReplay(needs, { mark }, { rescan, savingsToken } as never))
     const ready = () => savings.ready({ settle })
@@ -141,7 +141,7 @@ describe("openSavingsSource", () => {
       [
         fixed("wallet", WALLET),
         fixed("account", ACCOUNT),
-        token.resource,
+        token.service,
         fixed("contractService", CONTRACTS),
       ],
       open,
@@ -168,7 +168,7 @@ describe("the account's one-shot rescans and imports", () => {
         {
           wallet: fixed("wallet", WALLET),
           account: fixed("account", ACCOUNT),
-          token: token.resource,
+          token: token.service,
         },
         rescan,
       ),
@@ -187,7 +187,7 @@ describe("the account's one-shot rescans and imports", () => {
     const contacts = vi.fn<(storageId: string, contacts: unknown) => Promise<number>>(async () => 0)
     const account = { storageId: "acct", contacts: {} as Contacts }
     const own = { ...testCore(), namespace: namespaceOf("acct") }
-    h.tasks.push(...historicImports(wallet.resource, account, own as never, { activity, contacts }))
+    h.tasks.push(...historicImports(wallet.service, account, own as never, { activity, contacts }))
     await table(
       onceSteps(h, () => wallet.ready(WALLET)),
       () => activity.mock.calls.length,

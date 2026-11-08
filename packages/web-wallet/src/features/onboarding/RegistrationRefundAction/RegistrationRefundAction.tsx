@@ -2,8 +2,9 @@ import { useEffect, useState } from "react"
 import {
   type PendingRegistrationRecord,
   type SipaDeposit,
-  useResource,
   WalletError,
+  serviceStatus,
+  useStore,
 } from "@obsidion/front-core"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -41,8 +42,7 @@ export function RegistrationRefundAction({
   holdsFunds?: boolean
 }) {
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const { gate, state, cancel } = useCeremonyGate()
   const recovered = useRegistrationRefunded(record)
   const restart = !holdsFunds && (recovered || unfunded)
@@ -62,7 +62,8 @@ export function RegistrationRefundAction({
     setError(undefined)
     setRefusal(undefined)
     try {
-      if (!obsidionWallet) throw new WalletError("wallet.notReady")
+      if (!walletBuilt) throw new WalletError("wallet.notReady")
+      const obsidionWallet = await session.wallet.ready()
       const keys = await reusePasskeyAccount(
         obsidionWallet,
         { session, accounts: () => signedInAccount(session) },

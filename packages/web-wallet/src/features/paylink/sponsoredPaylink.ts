@@ -1333,7 +1333,7 @@ async function seedRegistrationBurn(
   await store.ready
   const token = await deps.tokenService.fetchTokenInformation()
   const tuple = await deps.session.page.chain.oxideTuple.read()
-  const localId = newWithdrawalLocalId()
+  const localId = newWithdrawalLocalId(deps.session.page.now())
   const startTime = Date.now()
   await store.create({
     localId,

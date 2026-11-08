@@ -22,7 +22,11 @@ afterEach(() => {
 
 function pricing(schedule: RegistrationSchedule = PAID) {
   const reads = { sweepFee: vi.fn(async () => 5n), schedule: vi.fn(async () => schedule) }
-  const query = queries({ pace: createPace({ signalled: false }), visible: memoryStore(true) })
+  const query = queries({
+    pace: createPace({ signalled: false }),
+    visible: memoryStore(true),
+    now: () => Date.now(),
+  })
   const built = registrationPricing(query, reads)
   return { ...built, reads }
 }

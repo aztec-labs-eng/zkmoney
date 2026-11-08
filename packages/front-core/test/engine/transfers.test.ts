@@ -76,7 +76,7 @@ const link = (
 })
 
 function open(backend: DatabaseBackend = memoryBackend()): Transfers {
-  return createTransfers({ db: openDatabase(backend) })
+  return createTransfers({ db: openDatabase(backend), now: () => Date.now() })
 }
 
 const ids = async (transfers: Transfers) => (await transfers.all()).map((row) => row.id).sort()
@@ -246,7 +246,7 @@ describe("activity: lifecycle", () => {
   it("commits writes that share a transaction together, or not at all", async () => {
     const backend = memoryBackend()
     const db = openDatabase(backend)
-    const transfers = createTransfers({ db })
+    const transfers = createTransfers({ db, now: () => Date.now() })
     await transfers.ready
     backend.failing.commits = true
     await expect(

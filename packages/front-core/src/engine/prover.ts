@@ -75,7 +75,7 @@ export const userFlowActive = (s: ProvingState): boolean => s.userFlows > 0
 export const provingBusy = (s: ProvingState): boolean => userFlowActive(s) || s.reserved
 
 /** The page's one prover: every session of the page proves through it. */
-export function createProver(): Prover {
+export function createProver({ now }: { now: () => number }): Prover {
   const state = memoryStore<ProvingState>({ userFlows: 0, reserved: false })
   const sends = serialTurns()
   const progress = memoryStore<ProvingProgress>({
@@ -85,9 +85,9 @@ export function createProver(): Prover {
   })
   const heard: SendProgress = {
     stage(stage, operationId, txHash) {
-      const now = progress.get()
-      const entry = { stage, at: Date.now(), ...(txHash ? { txHash } : {}) }
-      progress.set({ ...now, stages: { ...now.stages, [operationId]: entry } })
+      const current = progress.get()
+      const entry = { stage, at: now(), ...(txHash ? { txHash } : {}) }
+      progress.set({ ...current, stages: { ...current.stages, [operationId]: entry } })
     },
     lastSendWait: (waiting) => progress.set({ ...progress.get(), waitingForLastSend: waiting }),
   }

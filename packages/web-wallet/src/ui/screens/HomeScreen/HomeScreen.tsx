@@ -15,7 +15,6 @@ import {
   selectHomeMain,
   useSavings,
   useStore,
-  useResource,
 } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
@@ -254,8 +253,7 @@ export function HomeScreen() {
 
 function Home() {
   const { identity } = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const networkId = useResource(useSession().wallet)?.networkId
+  const networkId = useStore(useSession().page.networkId)
   const navigate = useNavigate()
   const phone = usePhoneLayout()
   const [inviteOpen, setInviteOpen] = useState(true)

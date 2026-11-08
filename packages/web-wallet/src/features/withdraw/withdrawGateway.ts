@@ -56,7 +56,7 @@ import type {
   FieldLike,
   WithdrawalRecord,
   Withdrawals,
-  ServiceInput,
+  Service,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -168,9 +168,9 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
 /** Rebuilds Main's withdrawals once per session; not retried, as the Savings replay runs it again. */
 export function withdrawalRescan(
   needs: {
-    wallet: ServiceInput<ObsidionWallet>
-    account: ServiceInput<ObsidionAccount>
-    token: ServiceInput<TokenService>
+    wallet: Service<ObsidionWallet>
+    account: Service<ObsidionAccount>
+    token: Service<TokenService>
   },
   rescan: ReturnType<typeof rescanWithdrawals>,
 ): Task {
@@ -325,7 +325,7 @@ export async function runBurn<R extends BurnResult>(
   const wallet = await session.wallet.ready()
   const { withdrawals: store, operations, db } = session
   await store.ready
-  const localId = input.localId ?? newWithdrawalLocalId()
+  const localId = input.localId ?? newWithdrawalLocalId(session.page.now())
   const record = await store.create({
     ...input.record,
     localId,

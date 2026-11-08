@@ -10,7 +10,7 @@ import { createOperations } from "../../src/engine/operations"
 import type { Database } from "../../src/engine/database"
 
 const hash = `0x${"11".repeat(32)}` as const
-const prover = createProver()
+const prover = createProver({ now: () => Date.now() })
 /** The wallet's send reaching Mining with its hash, in its own turn. */
 const mining = (operationId: string, txHash: string) =>
   prover.turn(async (progress) => progress.stage(ProvingStage.Mining, operationId, txHash))
@@ -18,7 +18,7 @@ let db: Database
 let store: Withdrawals
 beforeEach(async () => {
   db = openDatabase(memoryBackend())
-  store = createWithdrawals({ db })
+  store = createWithdrawals({ db, now: () => Date.now() })
   await store.create({
     networkId: "0xnet",
     localId: "test",
@@ -72,7 +72,7 @@ it("keeps an ambiguous transport failure and ignores unrelated operations", asyn
 })
 
 it("saves a burn's hash on its withdrawal and on the operation it names, in one write", async () => {
-  const operations = createOperations({ db })
+  const operations = createOperations({ db, now: () => Date.now() })
   await operations.begin({ operationId: "op", flow: "withdraw", summary: "Backup" })
   await store.apply("test", { type: "patch", fields: { operationId: "op" } })
   await stampWithdrawal({ db, withdrawals: store, operations }, "test", hash)
@@ -81,7 +81,7 @@ it("saves a burn's hash on its withdrawal and on the operation it names, in one 
 })
 
 it("saves no hash when the withdrawal names no operation", async () => {
-  const operations = createOperations({ db })
+  const operations = createOperations({ db, now: () => Date.now() })
   await expect(
     stampWithdrawal({ db, withdrawals: store, operations }, "test", hash),
   ).rejects.toThrow()

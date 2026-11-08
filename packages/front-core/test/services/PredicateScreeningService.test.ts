@@ -134,7 +134,11 @@ describe("screenings", () => {
 
   /** A page's verdicts over the Predicate client. */
   const screener = () => {
-    const query = queries({ pace: createPace({ signalled: false }), visible: memoryStore(true) })
+    const query = queries({
+      pace: createPace({ signalled: false }),
+      visible: memoryStore(true),
+      now: () => Date.now(),
+    })
     return screenerOf(screenings(query, new PredicateScreeningService(CONFIG)))
   }
 

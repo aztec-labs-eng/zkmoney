@@ -208,7 +208,9 @@ export function MigrationDetectionMount() {
   const session = useSession()
   // eslint-disable-next-line local/held-service -- ZKM-1625
   const obsidionWallet = useResource(session.wallet)
+  // eslint-disable-next-line local/held-service -- ZKM-1625
   const obsidionAccount = useResource(session.account)
+  // eslint-disable-next-line local/held-service -- ZKM-1625
   const tokenService = useResource(session.token)
   const { auth, balances, balanceStore, sipaDeposits, registrations, device, namespace, identity } =
     session

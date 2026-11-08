@@ -16,7 +16,11 @@ function deferred<T>() {
 function page({ signalled = false } = {}) {
   const pace = createPace({ signalled })
   const visible = memoryStore(true)
-  return { pace, visible, query: queries({ pace, visible: visible.readonly }) }
+  return {
+    pace,
+    visible,
+    query: queries({ pace, visible: visible.readonly, now: () => Date.now() }),
+  }
 }
 
 /** Loads the test settles one by one, in order. */
@@ -106,20 +110,40 @@ describe("query", () => {
     expect(entry.get()).toEqual({ status: "ready", value: 2, refreshing: false })
   })
 
-  it("keeps the ready value when a read again fails, and rejects that read", async () => {
+  it("keeps the ready value with the error when a read again fails, until a good read", async () => {
     const { query } = page()
     let fail = false
+    let n = 0
     const entry = query("q", {
       load: async () => {
         if (fail) throw new Error("down")
-        return 1
+        return ++n
       },
       stale: 0,
     })()
     await entry.read()
     fail = true
     await expect(entry.read()).rejects.toThrow("down")
-    expect(entry.get()).toEqual({ status: "ready", value: 1, refreshing: false })
+    expect(entry.get()).toEqual({
+      status: "ready",
+      value: 1,
+      refreshing: false,
+      error: expect.any(Error),
+    })
+    fail = false
+    await entry.read()
+    expect(entry.get()).toEqual({ status: "ready", value: 2, refreshing: false })
+  })
+
+  it("fails a first read that fails, with no value", async () => {
+    const { query } = page()
+    const entry = query("q", {
+      load: async (): Promise<number> => {
+        throw new Error("down")
+      },
+    })()
+    await expect(entry.read()).rejects.toThrow("down")
+    expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error) })
   })
 
   it("retries a failed load on a backoff while subscribed, showing when, and stops once unsubscribed", async () => {
@@ -202,7 +226,12 @@ describe("query", () => {
       fail = true
       entry.refresh()
       await flush()
-      expect(entry.get()).toEqual({ status: "ready", value: 1, refreshing: false })
+      expect(entry.get()).toEqual({
+        status: "ready",
+        value: 1,
+        refreshing: false,
+        error: expect.any(Error),
+      })
       fail = false
       if (next === "read") await expect(entry.read()).resolves.toBe(3)
       else subscribe(entry)

@@ -206,7 +206,7 @@ async function syncSipaDeposits(deps: SyncDeps) {
 /** A device's deposit records and its database, in memory. */
 function memoryStore(): Pick<SyncDeps, "store" | "db"> {
   const db = openDatabase(memoryBackend())
-  return { db, store: createSipaDeposits({ db, account: true }) }
+  return { db, store: createSipaDeposits({ db, account: true, now: () => Date.now() }) }
 }
 
 type TestWallet = TestSetupResult["wallet"]

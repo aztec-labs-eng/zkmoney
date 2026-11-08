@@ -22,7 +22,6 @@ import {
   readSavingsApy,
   readSavingsPrice,
   readSavingsVault,
-  readyValue,
   resolveSkySavings,
   savingsSourceExecutor,
   savingsValue,
@@ -42,12 +41,11 @@ import {
   type SkySavings,
   type WithdrawalRecord,
   type Withdrawals,
-  ON_START,
-  resource,
   useStore,
-  type ReadonlyStore,
-  type Resource,
-  type ResourceState,
+  type QueryEntry,
+  type QueryFactory,
+  type QueryState,
+  memoryStore,
 } from "@obsidion/front-core"
 import { formatUnits, type Address, type Hex } from "viem"
 import { usdAtomicFloor } from "../../ui/format"
@@ -123,21 +121,21 @@ export async function readLiveSavingsApy({
 const LIVE_APY_WAIT_MS = 2_000
 
 export type LiveApy = { apy: number | undefined }
-export type LandingRate = ReadonlyStore<ResourceState<LiveApy>>
+export type LandingRate = QueryEntry<LiveApy>
 
 /**
  * Sky's live savings rate, with no account: what the landing advertises. Read once per page,
  * started by the boot as soon as the config is up, so the landing usually has it by the time the
  * PXE is. A failed or slow read settles without a rate.
  */
-export const liveSavingsApy = (page: PageFacts): Resource<LiveApy> =>
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  resource("landingRate", { from: [], lazy: true, backoff: "manual" }, () =>
-    withTimeout(readLiveSavingsApy(page), LIVE_APY_WAIT_MS).then(
-      (apy) => ({ apy }),
-      () => ({ apy: undefined }),
-    ),
-  )
+export const liveSavingsApy = (query: QueryFactory, page: PageFacts): LandingRate =>
+  query<[], LiveApy>("landingRate", {
+    load: () =>
+      withTimeout(readLiveSavingsApy(page), LIVE_APY_WAIT_MS).then(
+        (apy) => ({ apy }),
+        () => ({ apy: undefined }),
+      ),
+  })()
 
 /**
  * The Savings token for the withdrawal rescan and the wallet's sync, with its deployment: a fresh
@@ -196,6 +194,16 @@ async function knownSkyExecutors(
     [sky?.deployments.skyExecutor, ...listed].flatMap((a) => (a ? [a.toLowerCase()] : [])),
   )
   return { executors, complete }
+}
+
+const savingsAsset = (s: QueryState<OxideEnvTuple | null>) =>
+  s.status === "ready" ? (s.value ? s.value.underlying ?? s.value.token : null) : undefined
+const NO_TUPLE = memoryStore<QueryState<never>>({ status: "pending" }).readonly
+
+/** The session's Savings asset once the deployment is read; null where it has none. */
+export function useSavingsAsset(): string | null | undefined {
+  const { savings, page } = useSession()
+  return useStore(savings ? page.chain.savingsTuple : NO_TUPLE, savingsAsset)
 }
 
 /** Whether Sky savings has been found for this profile: what shows the Savings surfaces. */
@@ -290,46 +298,30 @@ export function createSavingsSource(
   savings: OxideEnvTuple,
 ): SavingsSource {
   const { savingsMoves: moves } = deps.session
-  const { config, chain } = deps.session.page
+  const { config, chain, query } = deps.session.page
   const client = l1PublicClient(config)
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const sky = resource("savingsSky", ON_START, async (): Promise<SkySavings> => {
+  const readSky = async (): Promise<SkySavings> => {
     const found = await chain.skySavings.read()
     if (!found || !sameAddress(found.deployments.savings.portal, savings.portal)) {
       throw new Error("Savings isn't available on this network.")
     }
     return found
-  })
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const deployments = resource(
-    "savingsDeployments",
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    ON_START,
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    async (): Promise<SavingsDeployments> => (await readyValue(sky)).deployments,
-  )
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const factory = async () => (await readyValue(sky)).factory
+  }
+  // Read once; a failed read is read again by the next reader.
+  const sky = query<[], SkySavings>("savingsSky", { load: readSky })()
+  const deployments = async (): Promise<SavingsDeployments> => (await sky.read()).deployments
+  const factory = async () => (await sky.read()).factory
   // The page's token services keep it.
   const savingsToken = async (): Promise<TokenService> => {
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    const { savings } = await readyValue(deployments)
+    const { savings } = await deployments()
     return l2TokenService(deps.session.page, deps.account, savings.l2Token)
   }
   // Reads and claims need no co-signer; only a burn out of Savings does, so it connects then. The
   // page's fleet signers keep it, and a failed connect is tried again on the next move out.
-  const savingsSigner = async () =>
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    connectSavingsSigner(chain, (await readyValue(deployments)).savings)
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const vault = resource(
-    "savingsVault",
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    ON_START,
-    async (): Promise<Address> =>
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      readSavingsVault(client, tupleField((await readyValue(deployments)).savings, "portal")),
-  )
+  const savingsSigner = async () => connectSavingsSigner(chain, (await deployments()).savings)
+  const vault = query<[], Address>("savingsVault", {
+    load: async () => readSavingsVault(client, tupleField((await deployments()).savings, "portal")),
+  })()
   const balance = {
     scope: balanceScope(deps.network, deps.account.getCompleteAddress().toString()),
     tokenAddress: AztecAddress.fromStringUnsafe(savings.l2Token).toString(),
@@ -340,10 +332,9 @@ export function createSavingsSource(
   const readPrice = () => {
     const now = Date.now()
     if (lastRead && now - lastRead.at < PRICE_TTL_MS) return lastRead.value
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    const value = readyValue(vault).then((address) =>
-      readSavingsPrice(client, address, { l1ChainId: config.l1ChainId }),
-    )
+    const value = vault
+      .read()
+      .then((address) => readSavingsPrice(client, address, { l1ChainId: config.l1ChainId }))
     lastRead = { at: now, value }
     value.catch(() => {
       if (lastRead?.value === value) lastRead = undefined
@@ -355,8 +346,7 @@ export function createSavingsSource(
   const reviewed = new Map<string, SavingsQuote>()
   const quoteDeps = async () => ({
     client,
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    deployments: await readyValue(deployments),
+    deployments: await deployments(),
     factory: await factory(),
     executorReads: {
       executor: (address, kind) => chain.withdrawalExecutorAt(address, kind).read(),
@@ -376,8 +366,7 @@ export function createSavingsSource(
     onStage: (stage: SavingsMoveStage) => void,
   ): Promise<SavingsMoveRecord> => {
     onStage("building")
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    const deployed = await readyValue(deployments)
+    const deployed = await deployments()
     const { main, savings } = deployed
     // Before anything is signed: the escrow must deposit into the bridges the manifest pairs.
     const { address: factoryAddress } = await factory()
@@ -533,8 +522,7 @@ export function createSavingsSource(
       return
     }
     waitingForKey = false
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    const { main, savings } = await readyValue(deployments)
+    const { main, savings } = await deployments()
     const destination = (tuple: OxideEnvTuple, claimer: () => Promise<TokenService>) => ({
       portal: tupleField(tuple, "portal"),
       token: tupleField(tuple, "token"),
@@ -547,8 +535,7 @@ export function createSavingsSource(
       moves,
       {
         publicClient: client,
-        // eslint-disable-next-line local/legacy-read -- ZKM-1914
-        vault: await readyValue(vault),
+        vault: await vault.read(),
         onVaultUnknown: (move, txHash, reason) =>
           console.warn(
             `[savingsGateway] move ${move.withdrawalLocalId} (${move.direction}) has no exact figures: ${reason}`,

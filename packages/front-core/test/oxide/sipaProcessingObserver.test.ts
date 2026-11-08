@@ -98,7 +98,11 @@ function setup(termsSpec: { stale?: number; poll?: number } = {}) {
     if (value instanceof Error) throw value
     return snapshot(key.portal, value)
   })
-  const query = queries({ pace: createPace(), visible: memoryStore(true).readonly })
+  const query = queries({
+    pace: createPace(),
+    visible: memoryStore(true).readonly,
+    now: () => Date.now(),
+  })
   const registry = createPortalCapacityRegistry({
     read,
     query,

@@ -73,7 +73,11 @@ async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPL
     ]),
     ["acct/meta/sipaDeposits", "3"],
   ])
-  const store = createSipaDeposits({ db: openDatabase(backend), account: true })
+  const store = createSipaDeposits({
+    db: openDatabase(backend),
+    account: true,
+    now: () => Date.now(),
+  })
   const getBlock = vi.fn(async () => {
     throw NODE_DOWN
   })

@@ -31,9 +31,12 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** A session's refuel task over a fake check that ends when `checked` resolves; `failing` fails once. */
-function refuels(failing = new Set<string>()) {
-  const prover = createProver()
+/**
+ * A started session's refuel task, owed nothing yet, over a fake check that ends when `checked`
+ * resolves; `failing` fails once.
+ */
+async function refuels(failing = new Set<string>()) {
+  const prover = createProver({ now: () => Date.now() })
   const owed = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
   const checked = deferred()
   const log: string[] = []
@@ -51,19 +54,19 @@ function refuels(failing = new Set<string>()) {
     milestones: { after: async () => true, reached: () => false },
     visible: memoryStore(true).readonly,
     pace: createPace(),
+    now: () => Date.now(),
   })
   runtime = started
-  /** What a sponsored flow's `oweFpcRefuel` and the session's wake on it do. */
-  const owe = (target = fpc("0xa")) => {
+  /** What a sponsored flow's `oweFpcRefuel` does. */
+  const owe = (target = fpc("0xa")) =>
     owed.set(new Map(owed.get()).set(target.address.toString(), target))
-    void started.wake(task)
-  }
+  await settle()
   return { prover, log, owe, checked, started }
 }
 
 describe("the FPC refuel task", () => {
   it("starts no check while a user flow runs", async () => {
-    const { prover, log, owe } = refuels()
+    const { prover, log, owe } = await refuels()
     const flow = deferred()
     const running = prover.runUserFlow(() => flow.promise)
     owe()
@@ -76,7 +79,7 @@ describe("the FPC refuel task", () => {
   })
 
   it("makes a user flow started during a check wait it out", async () => {
-    const { prover, log, owe, checked } = refuels()
+    const { prover, log, owe, checked } = await refuels()
     owe()
     await settle()
     expect(log).toEqual(["0xa"])
@@ -89,7 +92,7 @@ describe("the FPC refuel task", () => {
   })
 
   it("runs a user flow started during the first of two checks before the second", async () => {
-    const { prover, log, owe, checked } = refuels()
+    const { prover, log, owe, checked } = await refuels()
     owe(fpc("0xa"))
     owe(fpc("0xb"))
     await settle()
@@ -108,7 +111,7 @@ describe("the FPC refuel task", () => {
   })
 
   it("gives two sponsored flows that end in a burst one check", async () => {
-    const { prover, log, owe, checked } = refuels()
+    const { prover, log, owe, checked } = await refuels()
     checked.resolve()
     const second = deferred()
     const first = prover.runUserFlow(async () => owe())
@@ -125,7 +128,7 @@ describe("the FPC refuel task", () => {
   })
 
   it("runs a check owed after the last one only once the cooldown has passed", async () => {
-    const { log, owe, checked } = refuels()
+    const { log, owe, checked } = await refuels()
     checked.resolve()
     owe()
     await settle()
@@ -136,21 +139,22 @@ describe("the FPC refuel task", () => {
     expect(log).toEqual(["0xa", "0xa"])
   })
 
-  it("keeps a failed check's FPC, and the ones after it, owed for the next check", async () => {
-    const { log, owe, checked } = refuels(new Set(["0xa"]))
+  it("keeps a failed check's FPC, and the ones after it, owed for the check the next owe runs", async () => {
+    const { log, owe, checked } = await refuels(new Set(["0xa"]))
     checked.resolve()
     owe(fpc("0xa"))
     owe(fpc("0xb"))
     await settle()
     expect(log).toEqual(["0xa"])
     await vi.advanceTimersByTimeAsync(REFUEL_COOLDOWN_MS)
+    expect(log).toEqual(["0xa"])
     owe(fpc("0xc"))
     await settle()
     expect(log).toEqual(["0xa", "0xa", "0xb", "0xc"])
   })
 
   it("proves nothing for a session stopped while its check waited for a user flow", async () => {
-    const { prover, log, owe, started } = refuels()
+    const { prover, log, owe, started } = await refuels()
     const flow = deferred()
     const running = prover.runUserFlow(() => flow.promise)
     owe()

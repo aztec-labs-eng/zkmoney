@@ -5,7 +5,7 @@ import {
   type AccountRecord,
   type Database,
   WalletError,
-  type ServiceInput,
+  type Service,
 } from "@obsidion/front-core"
 import { Network } from "@obsidion/core/constants"
 import {
@@ -129,7 +129,7 @@ export function walletAuth(
 /** Hands the page's wallet to the auth service once it is up, whichever session the page runs. */
 export function bindWalletAuth(
   service: WebAlphaAuthService,
-  wallet: ServiceInput<ObsidionWallet>,
+  wallet: Service<ObsidionWallet>,
   accounts: AccountsOf,
 ): void {
   const bind = () => {

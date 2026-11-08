@@ -1,23 +1,45 @@
 import { logger } from "../utils/logger"
 import { bestEffort, WalletError } from "./errors"
-import type { Backoff, Resource, ResourceState, Values } from "./resource"
 import { queryKey } from "./query"
 import { memoryStore, type ReadonlyStore } from "./store"
 
 /**
  * An object with a lifetime, such as a PXE or a token service. It is built once every input is
  * ready and `when` holds. An input that changes or leaves ready aborts the build in flight and
- * disposes the value it replaces, and `close()` disposes it too. Its state has the resource shape, so a service is an
- * input of a resource or a task and a resource is an input of a service.
+ * disposes the value it replaces, and `close()` disposes it too.
  */
 
-export type ServiceState<T> = ResourceState<T>
+export interface Backoff {
+  baseMs: number
+  maxMs: number
+}
 
-/**
- * What a service or a task builds from. A query is none: its value is read in the build or the run
- * with `read(signal)`.
- */
-export type ServiceInput<V> = Resource<V> | Service<V>
+export type ServiceState<T> =
+  | { status: "pending" }
+  | { status: "ready"; value: T }
+  | { status: "failed"; error: unknown }
+
+/** What a view may read of a service: whether it is built, never its value. */
+export type ServiceStatus = "loading" | "ready" | "failed"
+
+/** A view's selector over a service's state. */
+export const serviceStatus = (state: ServiceState<unknown>): ServiceStatus =>
+  state.status === "pending" ? "loading" : state.status
+
+/** The state of a service a session does not have, such as a visitor's account: never built. */
+export const NO_SERVICE: ReadonlyStore<ServiceState<never>> = memoryStore<ServiceState<never>>({
+  status: "pending",
+}).readonly
+
+/** What a task builds from: a service, or any store of its state. */
+export type Input<V> = ReadonlyStore<ServiceState<V>>
+
+export type Values<From> = { [K in keyof From]: From[K] extends Input<infer V> ? V : never }
+
+export function valueOf<T>(state: ReadonlyStore<ServiceState<T>>): T | undefined {
+  const now = state.get()
+  return now.status === "ready" ? now.value : undefined
+}
 
 export interface Service<T> extends ReadonlyStore<ServiceState<T>> {
   readonly name: string
@@ -30,7 +52,6 @@ export interface Service<T> extends ReadonlyStore<ServiceState<T>> {
 }
 
 export interface ServiceSpec<From, T> {
-  /** A lazy resource is started. */
   from: From
   /** Builds only while true; false aborts the build in flight and disposes the value. */
   when?: ReadonlyStore<boolean>
@@ -40,9 +61,7 @@ export interface ServiceSpec<From, T> {
   retry: Backoff | "manual"
 }
 
-const startable = (input: ServiceInput<unknown>): input is Resource<unknown> => "start" in input
-
-export function service<const From extends readonly ServiceInput<unknown>[], T>(
+export function service<const From extends readonly Service<unknown>[], T>(
   name: string,
   spec: ServiceSpec<From, T>,
   build: (inputs: Values<From>, signal: AbortSignal) => Promise<T>,
@@ -100,7 +119,7 @@ export function service<const From extends readonly ServiceInput<unknown>[], T>(
         if (spec.retry === "manual") return state.set({ status: "failed", error })
         failures++
         const delay = Math.min(spec.retry.baseMs * 2 ** (failures - 1), spec.retry.maxMs)
-        state.set({ status: "failed", error, retryAt: Date.now() + delay })
+        state.set({ status: "failed", error })
         timer = setTimeout(() => follow(true), delay)
       },
     )
@@ -115,24 +134,16 @@ export function service<const From extends readonly ServiceInput<unknown>[], T>(
     if (force || !same) buildFrom(values)
   }
 
-  const startInputs = () => {
-    for (const input of spec.from) if (startable(input)) input.start()
-  }
-
   const offs = [...spec.from, ...(spec.when ? [spec.when] : [])].map((input) =>
     input.subscribe(() => follow()),
   )
-  startInputs()
   follow()
 
   return {
     ...state.readonly,
     name,
     ready: (signal) => readyOf(state, name, signal),
-    retry() {
-      startInputs()
-      follow(true)
-    },
+    retry: () => follow(true),
     close() {
       if (closed) return
       closed = true
@@ -140,6 +151,13 @@ export function service<const From extends readonly ServiceInput<unknown>[], T>(
       release({ status: "failed", error: new WalletError("aborted", `${name} closed`) })
     },
   }
+}
+
+/** A service ready from the start: a page's fixed input. */
+export function fixed<T>(name: string, value: T): Service<T> {
+  const state = memoryStore<ServiceState<T>>({ status: "ready", value })
+  const ready = (signal?: AbortSignal) => readyOf(state.readonly, name, signal)
+  return { ...state.readonly, name, ready, retry() {}, close() {} }
 }
 
 /** `state`'s value once ready. Rejects when it fails or `signal` aborts. */
@@ -192,7 +210,7 @@ export interface KeyedService<A extends unknown[], T> {
 export function keyedService<
   A extends unknown[],
   T,
-  const From extends readonly ServiceInput<unknown>[] = [],
+  const From extends readonly Service<unknown>[] = [],
 >(
   name: string,
   { key = (...args) => args, from = [] as unknown as From, ...rest }: KeyedServiceSpec<A, From, T>,
