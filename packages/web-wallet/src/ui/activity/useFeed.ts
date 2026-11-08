@@ -1,5 +1,6 @@
 import { useMemo } from "react"
 import {
+  balanceToMove,
   selectFeed,
   useSavingsPosition,
   useStore,
@@ -11,6 +12,7 @@ import {
   type Transaction,
   useResource,
 } from "@obsidion/front-core"
+import { rotationView } from "../../features/backupPasskey/backupRotations"
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
@@ -57,13 +59,23 @@ export function useFeed({
   const session = useSession()
   const records = useStore(session.registrations.view, (view) => view.records)
   const handle = useStore(session.identity, (identity) => identity.value?.handle)
+  const address = useStore(session.identity, (identity) => identity.value?.address)
   const chainNow = usePolledChainSeconds(chainNode)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
+  const mainToken = useStore(session.balances.view, (v) => v.token)
+  const mainAnchor = useStore(session.balances.view, (v) => v.anchor)
   const position = useSavingsPosition().position
   // Pending until the session knows whether Savings has a row; null where it has none.
   const savings = useResource(session.savings)
   const savingsToken = savings?.assetAddress
   const savingsUnknown = savings === undefined
+  const rotations = rotationView(session)
+  const moveMain = useStore(rotations, (set) =>
+    balanceToMove(set.records, address, mainToken, mainAnchor),
+  )
+  const moveShares = useStore(rotations, (set) =>
+    balanceToMove(set.records, address, savings?.balance.tokenAddress, position?.sharesAnchor),
+  )
   const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
   const previousAccount = useStore(session.savedPreviousAccount.address)
   // eslint-disable-next-line local/held-service -- ZKM-1852
@@ -83,6 +95,7 @@ export function useFeed({
       savingsToken,
       savingsUnknown,
       oldVersions: { main: oldMain, savings: oldSavings },
+      backupMove: { main: moveMain, shares: moveShares },
       previousAccount,
     }
     return (sources: Parameters<typeof selectFeed>[0]) => selectFeed(sources, ctx)
@@ -101,6 +114,8 @@ export function useFeed({
     savingsUnknown,
     oldMain,
     oldSavings,
+    moveMain,
+    moveShares,
     activeNetworkId,
     account,
     previousAccount,

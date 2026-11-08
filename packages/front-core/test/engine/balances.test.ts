@@ -51,6 +51,8 @@ const live = (atomic: bigint, over: Partial<BalanceView> = {}): BalanceView => (
   syncing: false,
   progress: null,
   readAt: START,
+  token: MAIN,
+  anchor: undefined,
   ...over,
 })
 
@@ -108,9 +110,13 @@ describe("selectBalanceView", () => {
     expect(view([entry(MAIN, 7n, START)], wallet(null, [])).live).toBe(false)
   })
 
-  it("reports when Main's balance was read, zero balances included", () => {
-    expect(view([entry(MAIN, 0n, 42)], wallet(MAIN)).readAt).toBe(42)
-    expect(view([entry(MAIN, 0n, 42)], wallet(null)).readAt).toBeUndefined()
+  it("reports when and at which block Main's balance was read, zero balances included", () => {
+    const read = [{ ...entry(MAIN, 0n, 42), anchor: 9 }]
+    expect(view(read, wallet(MAIN))).toMatchObject({ readAt: 42, token: MAIN, anchor: 9 })
+    expect(view(read, wallet(null))).toMatchObject({ readAt: undefined, token: MAIN, anchor: 9 })
+    expect(view(read, wallet(null, [OLD, MAIN]))).toMatchObject({ token: null, anchor: undefined })
+    const held = [{ ...entry(MAIN, 7n, 42), anchor: 9 }, entry(OLD, 0n)]
+    expect(view(held, wallet(null, [OLD, MAIN]))).toMatchObject({ token: MAIN, anchor: 9 })
   })
 
   it("is live by when the read was written, and dated by when it resolved", () => {
@@ -228,10 +234,12 @@ describe("createBalances", () => {
     })
   })
 
-  it("dates a stored read by when it resolved", async () => {
+  it("dates a read by when it resolved and follows a newer block of one balance", async () => {
     const { storage, balances } = await setup()
     await storage.write(SCOPE, MAIN, 5n, 10, 7)
-    expect(balances.view.get()).toMatchObject({ live: true, readAt: 7 })
+    expect(balances.view.get()).toMatchObject({ live: true, readAt: 7, anchor: 10 })
+    await storage.write(SCOPE, MAIN, 5n, 11, 7)
+    expect(balances.view.get()).toMatchObject({ main: { atomic: 5n }, anchor: 11 })
   })
 
   it("names Main when the token row is saved after the first balance read", async () => {

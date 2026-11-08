@@ -119,6 +119,13 @@ export interface BalanceView {
   progress: number | null
   /** When Main's balance was last written; funds on their way count until then. */
   readAt: number | undefined
+  /**
+   * Main's token address: the built token's. Before it builds, the row Main shows, else the lone
+   * stored row's.
+   */
+  token: string | null
+  /** The PXE block Main's balance was read at; funds moved in a later block are not in it. */
+  anchor: number | undefined
 }
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -186,13 +193,17 @@ export function selectBalanceView(
     : undefined
   const main = pick ? { atomic: pick.atomic } : null
   const live = !!wallet?.tokens.length && scoped.some((e) => (e.updatedAt ?? 0) >= sessionStart)
+  const token = active ?? pick?.address ?? (wallet?.tokens.length === 1 ? wallet.tokens[0]! : null)
+  const read = token ? scoped.find((e) => sameAddress(e.token, token)) : undefined
   return {
     main,
     live,
     known: live || (!sync.syncing && main !== null),
     syncing: sync.syncing,
     progress: sync.progress,
-    readAt: active ? scoped.find((e) => sameAddress(e.token, active))?.readAt : undefined,
+    readAt: active ? read?.readAt : undefined,
+    token,
+    anchor: read?.anchor,
   }
 }
 
@@ -238,7 +249,9 @@ const sameView = (a: BalanceView, b: BalanceView) =>
   a.known === b.known &&
   a.syncing === b.syncing &&
   a.progress === b.progress &&
-  a.readAt === b.readAt
+  a.readAt === b.readAt &&
+  a.token === b.token &&
+  a.anchor === b.anchor
 
 /** Main's balance over the stored reads, joined with the wallet's rows and the boot sync. */
 export function createBalances(

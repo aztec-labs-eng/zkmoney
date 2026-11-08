@@ -304,7 +304,7 @@ export interface MoveSend<State extends string = MoveChunkState> {
   claim?: { id: string; session: string }
   txHash?: Hex
   expiresAtMs?: number
-  /** The block an `included` send was seen in; re-read until it is `mined`. */
+  /** The block the send was seen in, kept once `mined`; a send first read as final has none. */
   inclusion?: { blockNumber: number; blockHash: string }
   /** An included send whose transaction reverted; nothing moved, re-read like any inclusion. */
   effect?: "reverted"
@@ -743,6 +743,40 @@ export function balanceMoving(
       (record.plan?.address.toLowerCase() === key ||
         record.rotation?.builtOver.l2Address.toLowerCase() === key),
   )
+}
+
+/**
+ * Whether a balance read at PXE block `anchor` holds the chunk. A chunk with no block saved was
+ * final when first read, and is taken as held.
+ */
+const chunkHeld = (chunk: MoveChunkRecord, anchor: number | undefined): boolean =>
+  (chunk.state === "mined" || (chunk.state === "included" && chunk.effect !== "reverted")) &&
+  (!chunk.inclusion || (anchor !== undefined && chunk.inclusion.blockNumber <= anchor))
+
+/**
+ * What a backup passkey add still has to move into the two-key account at `address` in `token`,
+ * beyond what that account's balance read at `anchor` holds. The session runs on the two-key
+ * account from the re-root, so its balance alone leaves the rest out until the move ends. A run is
+ * planned only once the one before is checkpointed, so only the latest counts.
+ */
+export function balanceToMove(
+  records: readonly BackupRotationRecord[],
+  address: string | undefined,
+  token: string | null | undefined,
+  anchor: number | undefined,
+): bigint {
+  if (!address || !token) return 0n
+  const key = address.toLowerCase()
+  const unit = token.toLowerCase()
+  const record = records.find(
+    (r) =>
+      r.plan?.address.toLowerCase() === key &&
+      // A move paused for the user's retry still owes its balance.
+      movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
+  )
+  return (record?.move?.runs.at(-1)?.chunks ?? [])
+    .filter((c) => c.token.toLowerCase() === unit && !chunkHeld(c, anchor))
+    .reduce((total, c) => total + BigInt(c.amount), 0n)
 }
 
 /**

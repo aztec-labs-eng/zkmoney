@@ -20,6 +20,8 @@ const UNKNOWN: BalanceView = {
   syncing: false,
   progress: null,
   readAt: undefined,
+  token: null,
+  anchor: undefined,
 }
 
 /** The session's balances, holding `view`. */

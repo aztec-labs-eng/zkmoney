@@ -152,6 +152,8 @@ export interface FeedContext {
   savingsUnknown?: boolean
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
+  /** What a backup passkey add has yet to move into the account, as `balanceToMove` reads it. */
+  backupMove?: BackupMove
   /**
    * A rotated wallet's previous account. Transfers from it leave the feed, and so do deposits still
    * waiting there, which the Passkeys panel's check finds.
@@ -265,6 +267,12 @@ export interface SavingsItem extends Base {
 export interface ArrivingFunds {
   main: bigint
   savings: bigint
+}
+
+/** Main's atomic units and Savings' shares. */
+export interface BackupMove {
+  main: bigint
+  shares: bigint
 }
 
 export interface Feed {
@@ -798,7 +806,8 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
  * source, at its quote, then at its deposit once the escrow has run, until its destination's
  * balance is read after this device stored the claim. A move rebuilt from
  * a rescan has no quote and counts only from its deposit. An upgrade's own deposits never count:
- * the upgrade lock holds Home's figure until the balance holds them.
+ * the upgrade lock holds Home's figure until the balance holds them. A backup passkey add's move
+ * counts until the balance holds each chunk.
  */
 export function arrivingFunds(input: {
   deposits: readonly SipaDeposit[]
@@ -812,12 +821,15 @@ export function arrivingFunds(input: {
   balanceReadAt?: { main?: number; savings?: number }
   upgradeRecipients?: ReadonlySet<string>
   oldVersions?: ArrivingFunds
+  backupMove?: BackupMove
   previousAccount?: string
 }): ArrivingFunds {
   const { deposits, burns, moves, sharePrice, balanceReadAt = {} } = input
+  const { backupMove = { main: 0n, shares: 0n } } = input
   const upgrades = input.upgradeRecipients ?? new Set<string>()
-  let main = input.oldVersions?.main ?? 0n
+  let main = (input.oldVersions?.main ?? 0n) + backupMove.main
   let savings = input.oldVersions?.savings ?? 0n
+  if (sharePrice !== undefined) savings += savingsValue(backupMove.shares, sharePrice)
   const swept = (record: SipaDeposit) => record.phase === "pendingClaim" && record.netAmount != null
   // A spent deposit is history the balance already holds or spent.
   const spent = (record: SipaDeposit) =>
@@ -1007,6 +1019,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       balanceReadAt: ctx.balanceReadAt,
       upgradeRecipients: sources.upgrades.recipients,
       oldVersions: ctx.oldVersions,
+      backupMove: ctx.backupMove,
       previousAccount: ctx.previousAccount,
     }),
     upgradesLoaded: sources.upgrades.loaded,

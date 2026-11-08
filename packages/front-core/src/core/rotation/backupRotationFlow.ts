@@ -714,20 +714,22 @@ async function readSends<T extends MoveSend<string>>(
       if (!send.txHash || send.state === "mined") return send
       const outcome = await txOutcome(deps.node, send.txHash, send.expiresAtMs, deps.now())
       switch (outcome.kind) {
-        case "included":
+        case "included": {
+          const inclusion = { blockNumber: outcome.blockNumber, blockHash: outcome.blockHash }
           if (outcome.checkpointed) {
             return outcome.effect === "reverted"
               ? replan(send)
-              : { ...send, state: "mined", effect: undefined }
+              : { ...send, state: "mined", inclusion, effect: undefined }
           }
           return {
             ...send,
             state: "included",
-            inclusion: { blockNumber: outcome.blockNumber, blockHash: outcome.blockHash },
+            inclusion,
             ...(outcome.effect === "reverted"
               ? { effect: "reverted" as const }
               : { effect: undefined }),
           }
+        }
         case "mined":
           return { ...send, state: "mined", effect: undefined }
         case "reverted":
@@ -905,12 +907,28 @@ async function sendNextChunk(
     }
     if (!declined && !withdrawn) throw err
   }
+  await readSentChunk(deps, record, at)
   const after = await deps.store.get(record.owner)
   if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
   return {
     record: after,
     wait: withdrawn ? "approval" : moveDeclined(after) ? "declined" : "chunk",
   }
+}
+
+/**
+ * Saves a chunk's block once its send resolves. A balance read can hold the chunk before the
+ * driver's next step reads its receipt, and until its block is saved Home counts it twice.
+ */
+async function readSentChunk(deps: RotationFlowDeps, record: BackupRotationRecord, at: number) {
+  const stored = await deps.store.get(record.owner)
+  const sent = stored?.move?.runs.at(-1)?.chunks[at]
+  if (!stored || sent?.state !== "submitted" || !sent.txHash) return
+  const [seen] = await readSends(deps, [sent], replanChunk)
+  if (!seen || !sendDone(seen)) return
+  await save(deps, stored, (c) =>
+    c.phase === stored.phase && sameRuns(c, stored) ? runsWith(c, at, seen) : null,
+  ).catch(() => undefined)
 }
 
 /** Whether the refunds still read as the snapshot a step decided over. */

@@ -19,6 +19,8 @@ export interface SavingsPosition {
   readAt: number
   /** When the balance store last wrote the shares, ms; a claim counts as on its way until then. */
   sharesReadAt?: number
+  /** The PXE block the shares were read at; shares moved in a later block are not in them. */
+  sharesAnchor?: number
 }
 
 /** The vault's side of a position: what a share redeems for and the rate, read on L1. */
