@@ -107,7 +107,7 @@ export interface PageChain {
   ensClient(): EnsClient | null
   /** ENS primary names over {@link ensClient}, one entry per address. */
   ensName: EnsNames
-  /** Each deployment's start block and operator records, shared by every scan of the page. */
+  /** Each deployment's resolver-operator records, read past a saved cursor. */
   scans: DeploymentScans
 }
 

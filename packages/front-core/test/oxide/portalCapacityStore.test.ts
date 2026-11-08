@@ -840,12 +840,12 @@ describe("policy", () => {
       "referenceMaxAgeMs",
     ] as const) {
       for (const value of [Infinity, NaN, 0, -1, 1.5, 2 ** 31]) {
-        expect(() => createPortalCapacityStore(KEY, { read, query, policy: { [field]: value } })).toThrow(
-          field,
-        )
-        expect(() => createPortalCapacityRegistry({ read, query, policy: { [field]: value } })).toThrow(
-          field,
-        )
+        expect(() =>
+          createPortalCapacityStore(KEY, { read, query, policy: { [field]: value } }),
+        ).toThrow(field)
+        expect(() =>
+          createPortalCapacityRegistry({ read, query, policy: { [field]: value } }),
+        ).toThrow(field)
       }
       expect(() =>
         createPortalCapacityStore(KEY, { read, query, policy: { [field]: 2 ** 31 - 1 } }),
@@ -854,12 +854,12 @@ describe("policy", () => {
     expect(() =>
       createPortalCapacityStore(KEY, { read, query, policy: { maxHeadAgeMs: Infinity } }),
     ).not.toThrow()
-    expect(() => createPortalCapacityStore(KEY, { read, query, policy: { maxHeadAgeMs: NaN } })).toThrow(
-      "maxHeadAgeMs",
-    )
-    expect(() => createPortalCapacityStore(KEY, { read, query, policy: { maxHeadAgeMs: -1 } })).toThrow(
-      "maxHeadAgeMs",
-    )
+    expect(() =>
+      createPortalCapacityStore(KEY, { read, query, policy: { maxHeadAgeMs: NaN } }),
+    ).toThrow("maxHeadAgeMs")
+    expect(() =>
+      createPortalCapacityStore(KEY, { read, query, policy: { maxHeadAgeMs: -1 } }),
+    ).toThrow("maxHeadAgeMs")
   })
 })
 

@@ -8,6 +8,7 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
+  deploymentScanRange,
   type After,
   type CheckSpent,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
@@ -291,7 +292,7 @@ export async function probeAccountResiduals(
       )
     },
     sipaDiscovery: {
-      scanRange: (tuple) => pageChain.scans.range(publicClient, tuple, scanHead),
+      scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
       sources: async (tuple) =>
         sourceSipaSources({
           page: session.page,

@@ -27,7 +27,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 import { Network } from "@obsidion/core/constants"
 import { createPageChain, RESOLVER_OPERATOR_REUSE_MS } from "../../src/app/pageChain"
 import type { WebWalletConfig } from "../../src/config/env"
-import { testQuery } from "../support/query"
+import { testChain } from "../support/query"
 
 const CONFIG = {
   oxideProfile: { manifestUrl: "https://oxide.example/manifest.json", portal: "0xabc" },
@@ -38,7 +38,7 @@ const CONFIG = {
 } as unknown as WebWalletConfig
 
 describe("oxideEnv's resolver operator", () => {
-  const { oxideEnv } = createPageChain(CONFIG, testQuery())
+  const { oxideEnv } = createPageChain(CONFIG, testChain())
   // Each test starts past the previous one's reuse window, so none inherits a selection.
   let clock = Date.now()
   beforeEach(() => {

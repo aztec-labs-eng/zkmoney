@@ -25,6 +25,7 @@ import {
   keyedService,
   loadOxideManifestTuple,
   sipaIntentName,
+  type Database,
   type QueryFactory,
   type RegistryTagResolution,
   type SkySavings,
@@ -53,6 +54,7 @@ import type { PageChain } from "../session/pageChain"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
 import { withTimeout } from "../lib/withTimeout"
+import { CHAIN_READS_PREFIX } from "../platform/storage/storageKeys"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const savings = () => import("../features/savings/savingsGateway")
@@ -83,13 +85,13 @@ export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
  */
 export function createPageChain(
   config: WebWalletConfig,
-  query: QueryFactory,
+  { query, database }: { query: QueryFactory; database: Database },
   resolve?: WebClassArtifactResolver,
   primed?: PrimedReads,
 ): PageChain {
   const { network } = config
   const client = () => l1PublicClient(config)
-  const scans = deploymentScans()
+  const scans = deploymentScans(query, client, database.scoped(CHAIN_READS_PREFIX))
   // After an invalidation each fetch revalidates with the host, so a host `max-age` cannot delay
   // a feature.
   let revalidate = false
@@ -280,7 +282,7 @@ export function createPageChain(
       load: async (signal) => {
         const pinned = await tuple.read(signal)
         const publicClient = client()
-        const record = await fetchSignupResolverRecord(scans, publicClient, pinned, network)
+        const record = await fetchSignupResolverRecord(scans, pinned, network)
         return oxideEnvOf(config, pinned, publicClient, record)
       },
       stale: RESOLVER_OPERATOR_REUSE_MS,

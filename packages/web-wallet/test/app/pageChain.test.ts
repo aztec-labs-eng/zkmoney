@@ -13,7 +13,7 @@ import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtu
 import { createPageWallet } from "../../src/platform/wallet"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { PageChain } from "../../src/session/pageChain"
-import { testQuery } from "../support/query"
+import { testChain } from "../support/query"
 
 const address = (byte: string) => `0x${byte.repeat(20)}` as const
 const PORTAL = address("a1")
@@ -77,7 +77,7 @@ const outcome = (settled: PromiseSettledResult<unknown>) =>
 
 describe("createPageChain", () => {
   it("reads the tuple, the deployment and the fee bridge off one manifest fetch", async () => {
-    const reads = createPageChain(config, testQuery())
+    const reads = createPageChain(config, testChain())
     const [tuple, { pinned }, fee] = await Promise.all([
       reads.oxideTuple.read(),
       reads.oxideDeployment.read(),
@@ -91,7 +91,7 @@ describe("createPageChain", () => {
   it("serves the primed reads with no fetch, and keeps the table for its TTL", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     const deployment = { ...DEMO_OXIDE_DEPLOYMENT.deployment, bridges: [] }
-    const reads = createPageChain(config, testQuery(), undefined, {
+    const reads = createPageChain(config, testChain(), undefined, {
       tuple: DEMO_OXIDE_TUPLE,
       deployment: { ...DEMO_OXIDE_DEPLOYMENT, deployment },
     })
@@ -118,7 +118,7 @@ describe("createPageChain", () => {
       accountMetadataRegistry: address("ae"),
       deployedAtBlock: "1",
     }
-    const reads = createPageChain(config, testQuery(), undefined, {
+    const reads = createPageChain(config, testChain(), undefined, {
       tuple,
       deployment: DEMO_OXIDE_DEPLOYMENT,
     })
@@ -135,7 +135,7 @@ describe("createPageChain", () => {
   })
 
   it("revalidates every manifest fetch after an invalidation, keeps no failed read, and keeps the tuple", async () => {
-    const reads = createPageChain(config, testQuery())
+    const reads = createPageChain(config, testChain())
     const tuple = await reads.oxideTuple.read()
     fetchMock.mockResolvedValueOnce(new Response("", { status: 503 }))
     reads.invalidateDeployment()
@@ -151,7 +151,7 @@ describe("createPageChain", () => {
 
   it("times out a stalled fetch, and reads it again once per portal", async () => {
     vi.useFakeTimers()
-    const reads = createPageChain(config, testQuery())
+    const reads = createPageChain(config, testChain())
     fetchMock.mockReturnValueOnce(new Promise(() => {}))
     const stalled = expect(reads.portalTuple(PORTAL).read()).rejects.toMatchObject({
       code: "timeout",
@@ -166,7 +166,7 @@ describe("createPageChain", () => {
   it("keeps one fleet signer per fleet and portal, and connects a failed one on its next call", async () => {
     vi.useFakeTimers()
     fetchMock.mockRejectedValue(new Error("fleet down"))
-    const reads = createPageChain(config, testQuery())
+    const reads = createPageChain(config, testChain())
     const signer = reads.connectFleetSigner(FLEET, PORTAL)
     expect(reads.connectFleetSigner(FLEET, `0x${PORTAL.slice(2).toUpperCase()}`)).toBe(signer)
     expect(reads.connectFleetSigner(FLEET, FEE_TOKEN)).not.toBe(signer)
@@ -183,7 +183,7 @@ describe("createPageChain", () => {
   it("reads a SIPA's failed terms again every 15 s while subscribed, and stops after", async () => {
     vi.useFakeTimers()
     heldL1().release()
-    const reads = createPageChain(config, testQuery())
+    const reads = createPageChain(config, testChain())
     const terms = reads.sipaPortalTerms({ forwardingTable: address("fb"), intent: 1 }, undefined)
     const retryAt = () => (terms.get() as { retryAt?: number }).retryAt
     const off = terms.subscribe(() => {})
@@ -203,7 +203,7 @@ describe("createPageChain", () => {
     vi.useFakeTimers()
     const { openWallet, walletWanted } = createPageWallet({} as never)
     openWallet({} as never, {} as never, () => Promise.reject(new Error("booted")))
-    const reads = createPageChain(config, testQuery())
+    const reads = createPageChain(config, testChain())
     const services = {
       withdrawalRails: reads.withdrawalRails(),
       swapSimulator: reads.swapSimulator(DEMO_OXIDE_TUPLE),

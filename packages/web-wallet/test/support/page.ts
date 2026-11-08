@@ -118,7 +118,7 @@ export function testPage(
   const page: Page = {
     ...testCore(),
     config,
-    chain: createPageChain(config, query, undefined, primed),
+    chain: createPageChain(config, { query, database: testCore().database }, undefined, primed),
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible,

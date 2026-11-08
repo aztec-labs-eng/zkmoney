@@ -21,7 +21,7 @@ import { Network } from "@obsidion/core/constants"
 import { ASSET_TUPLE_TIMEOUT_MS } from "../../src/config/oxideTuple"
 import { createPageChain } from "../../src/app/pageChain"
 import type { WebWalletConfig } from "../../src/config/env"
-import { testQuery } from "../support/query"
+import { testChain } from "../support/query"
 
 const CONFIG = {
   oxideProfile: { manifestUrl: "https://oxide.example/manifest.json", portal: "0xabc" },
@@ -29,7 +29,7 @@ const CONFIG = {
 } as unknown as WebWalletConfig
 
 describe("retiredRollupSources", () => {
-  const { retiredRollupSources } = createPageChain(CONFIG, testQuery())
+  const { retiredRollupSources } = createPageChain(CONFIG, testChain())
   afterEach(() => {
     vi.useRealTimers()
     h.loadRetiredRollupSources.mockReset()
@@ -74,7 +74,7 @@ describe("otherManifestSources", () => {
       },
     ],
   } as unknown as WebWalletConfig
-  const { otherManifestSources } = createPageChain(WITH_V5, testQuery())
+  const { otherManifestSources } = createPageChain(WITH_V5, testChain())
 
   afterEach(() => {
     vi.useRealTimers()

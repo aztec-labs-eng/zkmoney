@@ -8,6 +8,7 @@
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Address } from "viem"
 import {
+  deploymentScanRange,
   bestEffort,
   claimSipaDeposits,
   createTurn,
@@ -210,7 +211,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         upsertDepositL1WalletContact(deps.contacts, funder),
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
-        (await deps.page.chain.scans.range(publicClient, inputs.tuple, head)).fromBlock,
+        (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
       txAmountCap: (row: SipaRow) => deps.page.chain.txAmountCap(row.portal).read(),
     }
   }
