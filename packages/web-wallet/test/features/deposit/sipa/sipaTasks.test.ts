@@ -46,7 +46,7 @@ function start() {
     wallet: fixed("wallet", { networkId: "0xnet" } as never),
     keys: fixed("keys", {} as never),
     discovery: () => fixed("discovery", {} as never),
-    deployments: fixed("deployments", { at: 0, deployments: [] }),
+    deployments: () => ({ read: async () => [] } as never),
     account: fixed("account", {} as never),
     token: fixed("token", {} as never),
     milestones,

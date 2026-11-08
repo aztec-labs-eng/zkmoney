@@ -2,10 +2,10 @@
 import {
   AccountServiceClient,
   composeWireNameHash,
-  debouncedLookup,
   derived,
-  memoryStore,
+  lookup,
   normalizeTag,
+  type QueryFactory,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
@@ -110,16 +110,26 @@ export interface NameKey {
 
 const UNKNOWN: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
 
+/** What a tag probe reads: the page's facts and its query constructor. */
+export type ProbePage = PageFacts & { query: QueryFactory }
+
 /**
  * The probe of the tag being typed; `key` is undefined while there is nothing to check. `check`
  * reads "checking" from a key's change until its own answer lands, so the debounce and the request
- * show as one spinner. `start` runs the probes until `signal` aborts.
+ * show as one spinner. Each typed tag is probed afresh. `start` probes until `signal` aborts.
  */
-export function nameCheck(page: PageFacts, key: ReadonlyStore<NameKey | undefined>) {
+export function nameCheck(page: ProbePage, key: ReadonlyStore<NameKey | undefined>) {
   const same = (a?: NameKey, b?: NameKey) =>
     a?.handle === b?.handle && a?.grantToken === b?.grantToken
   const stable = derived([key], (k) => k, same)
-  const answer = memoryStore<{ key: NameKey; probe: NameProbe } | undefined>(undefined)
+  const probes = page.query<[string, string | undefined], NameProbe>("nameProbe", {
+    load: (handle, grantToken) => probeNameAvailability(page, handle, grantToken),
+    stale: 0,
+  })
+  const probe = lookup(stable, (k) => probes(k.handle, k.grantToken), { delayMs: DEBOUNCE_MS })
+  const answer = derived([probe], (p) =>
+    p.status === "answered" && p.key ? { key: p.key, probe: p.value } : undefined,
+  )
   const check = derived(
     [stable, answer],
     (k, a): NameCheck =>
@@ -128,16 +138,10 @@ export function nameCheck(page: PageFacts, key: ReadonlyStore<NameKey | undefine
   return {
     check,
     /** The last answer, with the key it answers; unset while a probe is due. */
-    answer: answer.readonly,
+    answer,
     start(signal: AbortSignal) {
-      const lookup = debouncedLookup("nameCheck", stable, DEBOUNCE_MS, (k) =>
-        probeNameAvailability(page, k.handle, k.grantToken),
-      )
-      const off = lookup.subscribe(() => {
-        const [k, state] = [stable.get(), lookup.get()]
-        answer.set(k && state.status === "ready" ? { key: k, probe: state.value } : undefined)
-      })
-      signal.addEventListener("abort", () => (off(), lookup.close()))
+      const off = probe.subscribe(() => {})
+      signal.addEventListener("abort", off)
     },
   }
 }
@@ -150,7 +154,7 @@ export type TagField = NameCheck & { typed: string; handle: string | null; grant
  * tag is probed while `probing` holds of `state`.
  */
 export function tagField<S>(
-  page: PageFacts,
+  page: ProbePage,
   typed: ReadonlyStore<string>,
   { signup, routeHandle }: { signup: Pick<SignupStash, "state">; routeHandle?: string },
   state: ReadonlyStore<S>,

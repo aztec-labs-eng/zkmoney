@@ -13,6 +13,7 @@ import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { FakeSwapControl } from "../../fixtures/fakeSwapSimulator"
 import { openTestSession } from "../../support/session"
+import { testScreenings } from "../../support/page"
 
 const RELAYER_TIP = 3n * 10n ** 18n
 /** The source executor's withdrawal fee. */
@@ -129,7 +130,7 @@ describe("WithdrawToWalletModal — swap floor", () => {
     root = createRoot(container)
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
           <WithdrawToWalletModal
             recipient={RECIPIENT}
             receiveAsset="USDC"

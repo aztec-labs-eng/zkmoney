@@ -14,6 +14,7 @@ import type { WithdrawStage } from "../../../../src/features/withdraw/withdrawGa
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../../support/publicLimit"
 import { openTestSession } from "../../../support/session"
 import { testSession } from "../../../support/operations"
+import { testScreenings } from "../../../support/page"
 
 type Asset = "USDC" | "USDT" | "ETH" | "DAI"
 /** DAI with a gas share rides an escrow on the DAI route, priced apart from direct DAI. */
@@ -166,7 +167,7 @@ describe("WithdrawFreshModal", () => {
     await act(async () => root.render(null))
     await act(async () =>
       root.render(
-        <ScreeningProvider screener={screener}>
+        <ScreeningProvider screenings={testScreenings(screener)}>
           <sheet.WithdrawFreshModal {...props} />
         </ScreeningProvider>,
       ),
@@ -570,7 +571,7 @@ describe("WithdrawFreshModal", () => {
       // The same sheet renders again, as it does when its quotes refresh.
       await act(async () =>
         root.render(
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <sheet.WithdrawFreshModal recipient={RECIPIENT} onClose={vi.fn()} onDone={onDone} />
           </ScreeningProvider>,
         ),

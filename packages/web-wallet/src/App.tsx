@@ -2,9 +2,7 @@ import { setPerfLogFlag, TokenService } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import {
-  PredicateScreeningService,
   ScreeningProvider,
-  passThroughScreener,
   useResource,
   useStore,
   type ReadonlyStore,
@@ -126,14 +124,7 @@ function createAppServices(
   bindAnalyticsConsent(() => device.get().analyticsConsent)
   wireTxTimingAnalytics()
   setPerfLogFlag(proveTxPerfLogsEnabled)
-  return {
-    config,
-    // L1 address screening (withdraw recipient, deposit EOA). Unconfigured builds pass everything.
-    screener: config.predicate
-      ? new PredicateScreeningService(config.predicate)
-      : passThroughScreener,
-    node,
-  }
+  return { config, node }
 }
 
 /** The PXE and the contract service are up. Demo mode never boots a PXE, so it has no service. */
@@ -351,7 +342,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                 <BootStarter wantWallet={page.wantWallet} />
                 {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                 <ScanNavigationProvider>
-                  <ScreeningProvider screener={services.screener}>
+                  <ScreeningProvider screenings={page.screening}>
                     <Routes>
                       <Route
                         element={

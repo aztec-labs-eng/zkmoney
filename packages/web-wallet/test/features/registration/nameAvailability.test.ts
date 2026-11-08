@@ -3,7 +3,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PageFacts, PageChain } from "../../../src/session/pageChain"
+import type { PageChain } from "../../../src/session/pageChain"
 import {
   drawTag,
   nameCheck,
@@ -11,10 +11,11 @@ import {
   tagSubmit,
   type NameAvailability,
   type NameKey,
+  type ProbePage,
   type TagField,
 } from "../../../src/features/registration/nameAvailability"
 import { sandboxConfig } from "../../support/seedBootConfig"
-import { answered } from "../../support/query"
+import { answered, testQuery } from "../../support/query"
 
 const ENS = "obsidion.eth"
 
@@ -23,11 +24,11 @@ const answering = (body: unknown, status = 200) =>
     async () => new Response(JSON.stringify(body), { status }),
   )
 
-let page: PageFacts
+let page: ProbePage
 beforeAll(async () => {
   const tuple = { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple
   const chain = { oxideTuple: answered(tuple) } as unknown as PageChain
-  page = { config: await sandboxConfig(), chain }
+  page = { config: await sandboxConfig(), chain, query: testQuery() }
 })
 afterEach(() => {
   vi.useRealTimers()

@@ -6,11 +6,15 @@ import {
   createProver,
   createTurn,
   createClock,
+  ensAddresses,
   fixed,
   memoryStore,
   openDatabase,
+  passThroughScreener,
   queries,
+  screenings,
   service,
+  type AddressScreener,
   type Database,
 } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
@@ -43,6 +47,10 @@ import { networkReadiness } from "../../src/features/cutover/networkReadiness"
 import { highFees } from "../../src/features/fees/highFees"
 import { l1Balances } from "../../src/features/deposit/l1Balances"
 import { pageTokenServices } from "../../src/features/token/tokenServices"
+
+/** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
+export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
+  screenings(queries({ pace: createPace(), visible: memoryStore(true).readonly }), screener)
 
 /** A service a suite's page never builds. */
 const never = (name: string) =>
@@ -157,8 +165,10 @@ export function testPage(
     highFees: highFees(query, config),
     // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
+    screening: screenings(query, passThroughScreener),
+    ensAddress: ensAddresses(query, () => page.chain.ensClient()),
     speedupEstimator: never("speedupEstimator"),
-    savingsMoveTiming: {},
+    savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
     fpcRefuel: never("fpcRefuel"),
   }
   return page

@@ -67,7 +67,7 @@ import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDep
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
 import {
-  resolverDeploymentsResource,
+  resolverDeployments,
   openSipaDiscovery,
   sipaKeysResource,
 } from "../features/deposit/sipaRail"
@@ -469,7 +469,7 @@ export function sessionTasks(session: Core) {
     ? sipaKeysResource(deps.page, wallet, account, () => deps.auth.getSecretKey())
     : null
   const sipaDiscovery = openSipaDiscovery(deps.page, wallet, session.contractService)
-  const resolverDeployments = sipaKeys && resolverDeploymentsResource(deps.page, sipaKeys)
+  const deployments = resolverDeployments(page.query, deps.page)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const refuels = fpcRefuels({
     owed: session.owedRefuels,
@@ -477,7 +477,7 @@ export function sessionTasks(session: Core) {
     prover: page.prover,
   })
   const pipeline =
-    work && account && token && contacts && sipaKeys && resolverDeployments
+    work && account && token && contacts && sipaKeys
       ? sipaPipeline({
           store: sipaDeposits,
           registrations: session.registrations,
@@ -485,7 +485,7 @@ export function sessionTasks(session: Core) {
           wallet,
           keys: sipaKeys,
           discovery: sipaDiscovery,
-          deployments: resolverDeployments,
+          deployments,
           account,
           token,
           milestones,
@@ -559,8 +559,12 @@ export function sessionTasks(session: Core) {
   const recovery = registrationRecovery(registrationBroadcasts)
   const refunds = registrationRefunds({ ...registrationBroadcasts, recovery })
   // A visitor's claim prices its link's split too.
-  const pricing = registrationPricing(chainPricing(() => session.page))
+  const pricing = registrationPricing(
+    page.query,
+    chainPricing(() => session.page),
+  )
   const funding = fundingTransfers(
+    page.query,
     chainFunding(() => session.page),
     sipaDeposits,
   )
@@ -689,7 +693,7 @@ export function sessionTasks(session: Core) {
       confirmTag,
       registrationRecovery: recovery,
       ...pricing,
-      /** Who funded each registration address, read once a view starts it. */
+      /** Who funded each registration address, read while a view subscribes. */
       fundingTransfers: funding,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending,
@@ -729,11 +733,7 @@ export function sessionTasks(session: Core) {
       work?.savings.close()
       sipaKeys?.close()
       registrationReads.close()
-      pricing.sweepFee.close()
-      pricing.registrationSchedule.close()
-      funding.close()
       sipaDiscovery.close()
-      resolverDeployments?.close()
     },
   }
 }

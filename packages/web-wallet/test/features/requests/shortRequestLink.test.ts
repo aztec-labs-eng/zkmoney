@@ -30,6 +30,7 @@ import { closeSession, type Session } from "../../../src/session/session"
 import { requestAmountLabel } from "../../../src/ui/format"
 import { operationEntry, operationRecord } from "../../support/operations"
 import { openTestSession } from "../../support/session"
+import { checksHolding } from "../../support/sponsors"
 import { sendLikeTheWallet, type WalletSendOptions } from "../../support/submitBoundary"
 
 const FPC = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
@@ -142,7 +143,7 @@ describe("announceCode", () => {
   })
 
   it("sends the announce on the rail's sponsor leg when the account holds a subscription", async () => {
-    session.subscriptionChecks.set(subscriptionKey, Promise.resolve(false))
+    session.subscriptionChecks = checksHolding(true)
     const { wallet, sent } = fakeWallet()
     const op = handle()
     const key = randomLinkKey()
@@ -169,7 +170,7 @@ describe("announceCode", () => {
   })
 
   it("folds the subscribe into the tx when the account holds none, then reads it as held", async () => {
-    session.subscriptionChecks.set(subscriptionKey, Promise.resolve(true))
+    session.subscriptionChecks = checksHolding(false)
     await session.nameClaims.put({
       address: USER.toString(),
       handle: "bo",
@@ -181,11 +182,15 @@ describe("announceCode", () => {
     const { wallet, sent } = fakeWallet()
     await announceCode(depsOver(wallet), randomLinkKey(), bytes, handle())
     expect(sent.map(({ payload }) => payload.calls[0]!.name)).toEqual(["subscribe"])
-    expect(await session.subscriptionChecks.get(subscriptionKey)).toBe(false)
+    expect(
+      await session.subscriptionChecks
+        .held({ toString: () => subscriptionKey, read: async () => false })
+        .read(),
+    ).toBe(true)
   })
 
   it("throws TxInFlightError when a send that failed may still land", async () => {
-    session.subscriptionChecks.set(subscriptionKey, Promise.resolve(false))
+    session.subscriptionChecks = checksHolding(true)
     const refused = new Error("node timeout")
     const { wallet } = fakeWallet(
       landing(() => {
@@ -200,7 +205,7 @@ describe("announceCode", () => {
   })
 
   it("rethrows a send that failed before it went out", async () => {
-    session.subscriptionChecks.set(subscriptionKey, Promise.resolve(false))
+    session.subscriptionChecks = checksHolding(true)
     const refused = new Error("rejected")
     const { wallet } = fakeWallet(() => Promise.reject(refused))
     await expect(announceCode(depsOver(wallet), randomLinkKey(), bytes, handle())).rejects.toBe(
@@ -212,7 +217,7 @@ describe("announceCode", () => {
 describe("publishCode", () => {
   beforeEach(() => {
     session = openTestSession({ auth, primed })
-    session.subscriptionChecks.set(subscriptionKey, Promise.resolve(false))
+    session.subscriptionChecks = checksHolding(true)
   })
 
   const publishOf = (requestId: string) =>
