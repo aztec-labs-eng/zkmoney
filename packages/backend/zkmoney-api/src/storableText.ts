@@ -14,5 +14,6 @@ function holdsUnstorableText(body: unknown): boolean {
 
 export const requireStorableText: RequestHandler = (req, res, next) => {
   if (!holdsUnstorableText(req.body)) return next()
+  console.warn(`[storable-text] 400 ${req.method} ${req.path}`)
   res.status(400).json({ error: "body text has a NUL character or a lone surrogate" })
 }
