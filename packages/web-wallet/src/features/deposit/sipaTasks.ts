@@ -157,8 +157,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   const shown = memoryStore(false)
   /** L1 is read while a screen subscribes or signup holds funds. */
   const watched = derived([shown.readonly, deps.custody], (screen, custody) => screen || custody)
-  /** The pace to read L1 at: a screen's, else custody's. */
-  const l1Pace = derived([shown.readonly], (screen) => (screen ? WATCH_MS : ACTIVE_MS))
+  /** The interval to read L1 at: a screen's, else custody's. */
+  const l1Interval = derived([shown.readonly], (screen) => (screen ? WATCH_MS : ACTIVE_MS))
   const observedAt = memoryStore<number | undefined>(undefined)
   /** The head's time at the last balance read, ms epoch. */
   const chainTime = memoryStore<number | undefined>(undefined)
@@ -319,12 +319,11 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   const check: Task = task("sipaCheck", {
     needs: { wallet: deps.wallet, keys: deps.keys },
     when: watched,
-    on: { pace: l1Pace },
-    every: WATCH_MS,
+    every: l1Interval,
     whenHidden: ACTIVE_MS,
-    // Capped near the pace, so a watched screen never waits out a long backoff.
+    // Capped near the interval, so a watched screen never waits out a long backoff.
     backoff: { baseMs: 12_000, maxMs: 30_000 },
-    async run({ wallet, keys, pace, signal, wake }) {
+    async run({ wallet, keys, signal, wake }) {
       const result: SipaScanResult = await within(
         oneAtATime("sipaCheck", signal, async () => {
           const inputs = await railInputs(deps.page, store, wallet.networkId)
@@ -340,7 +339,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       observed(result)
       // New funds or a new sweep: the full pass, and the claim it wakes, run now.
       if (result.found > 0) void wake(scan)
-      return { nextMs: pace }
     },
   })
 
@@ -397,7 +395,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     claim,
     /**
      * When a pass last read the chain, ms epoch: what a screen shows as last checked. While
-     * subscribed, L1 is read at once and then on the watch cadence.
+     * subscribed, L1 is read on the watch cadence, and at once when the last read is older.
      */
     observedAt: liveStore(observedAt.get(), {
       whileSubscribed(set) {

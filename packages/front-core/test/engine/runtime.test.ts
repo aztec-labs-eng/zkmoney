@@ -25,8 +25,11 @@ function gate() {
 /** A run that lasts until it is aborted. */
 const untilAborted = ({ signal }: { signal: AbortSignal }) =>
   new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()))
-const t = (spec: Omit<TaskSpec<Record<string, never>>, "needs">, name = "t") =>
-  task(name, { needs: {}, ...spec })
+type Spec = TaskSpec<Record<string, never>>
+const t = (
+  spec: Spec extends infer S ? (S extends Spec ? Omit<S, "needs"> : never) : never,
+  name = "t",
+) => task(name, { needs: {}, ...spec })
 
 describe("task runtime", () => {
   let runtime: Runtime | undefined
@@ -238,6 +241,127 @@ describe("task runtime", () => {
     expect(run).toHaveBeenCalledTimes(3)
     await vi.advanceTimersByTimeAsync(1)
     expect(run).toHaveBeenCalledTimes(4)
+  })
+
+  it("runs at its store's interval, and at once when a shorter one has already passed", async () => {
+    const interval = memoryStore(10_000)
+    const run = vi.fn(async () => {})
+    start([t({ every: interval.readonly, run })])
+    await flush()
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(run).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(6_000)
+    interval.set(4_000)
+    await flush()
+    expect(run).toHaveBeenCalledTimes(3)
+    // Not yet passed: the wait in place ends 4 s after the last run.
+    await vi.advanceTimersByTimeAsync(1_000)
+    interval.set(3_000)
+    await vi.advanceTimersByTimeAsync(1_999)
+    expect(run).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(4)
+  })
+
+  it("lengthens the wait in place when its store's interval grows, with no extra run", async () => {
+    const interval = memoryStore(4_000)
+    const run = vi.fn(async () => {})
+    start([t({ every: interval.readonly, run })])
+    await flush()
+    await vi.advanceTimersByTimeAsync(2_000)
+    interval.set(10_000)
+    await vi.advanceTimersByTimeAsync(7_999)
+    expect(run).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+
+  it("lets a run finish when its interval changes during it, then waits the new interval", async () => {
+    const interval = memoryStore(10_000)
+    const runs: ReturnType<typeof gate>[] = []
+    const run = vi.fn(
+      (_: { signal: AbortSignal }) => (runs.push(gate()), runs[runs.length - 1].opened),
+    )
+    start([t({ every: interval.readonly, run })])
+    await vi.advanceTimersByTimeAsync(20_000)
+    interval.set(4_000)
+    await flush()
+    expect([run.mock.calls.length, run.mock.calls[0][0].signal.aborted]).toEqual([1, false])
+    runs[0].open()
+    await vi.advanceTimersByTimeAsync(3_999)
+    expect(run).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+
+  it("stops listening to its interval's store on stop", async () => {
+    const interval = memoryStore(10_000)
+    let listening = 0
+    const every = {
+      get: interval.get,
+      subscribe(listener: () => void) {
+        listening++
+        const off = interval.subscribe(listener)
+        return () => (listening--, off())
+      },
+    }
+    const run = vi.fn(async () => {})
+    const rt = start([t({ every, run })])
+    await flush()
+    expect(listening).toBe(1)
+    rt.stop()
+    interval.set(0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect([listening, run.mock.calls.length]).toEqual([0, 1])
+  })
+
+  it("ignores its interval's store while hidden at a hidden pace, and follows it once shown", async () => {
+    const visible = memoryStore(true)
+    const interval = memoryStore(4_000)
+    const run = vi.fn(async () => {})
+    start([t({ every: interval.readonly, whenHidden: 30_000, run })], { visible: visible.readonly })
+    await flush()
+    visible.set(false)
+    // The wait begun while shown keeps its 4 s; the next one is the hidden 30 s.
+    await vi.advanceTimersByTimeAsync(1_000)
+    interval.set(1_000)
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(run).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(run).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(3)
+    visible.set(true)
+    await flush()
+    expect(run).toHaveBeenCalledTimes(4)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(run).toHaveBeenCalledTimes(5)
+  })
+
+  it("compiles a spec only in a form the runtime runs", () => {
+    const n = memoryStore(1).readonly
+    task("periodic", {
+      needs: {},
+      every: n,
+      whenHidden: 1_000,
+      run: async () => ({ nextMs: 1 }),
+    })
+    task("once", {
+      needs: {},
+      every: "once",
+      on: { n },
+      run: async ({ n }) => void (n satisfies number),
+    })
+    // @ts-expect-error a store change reruns only a once task
+    task("on", { needs: {}, every: 1_000, on: { n }, run: async () => {} })
+    // @ts-expect-error a hidden pace is a periodic task's
+    task("hidden", { needs: {}, every: "once", whenHidden: 1_000, run: async () => {} })
+    // @ts-expect-error a returned delay is a periodic task's
+    task("next", { needs: {}, every: "once", run: async () => ({ nextMs: 1 }) })
   })
 
   it("pauses while hidden, aborting the run in flight, and runs at once on show", async () => {
@@ -570,6 +694,20 @@ describe("task runtime", () => {
       expect(run).toHaveBeenCalledTimes(3)
       await vi.advanceTimersByTimeAsync(60_000)
       expect(run).toHaveBeenCalledTimes(3)
+    })
+
+    it("signalled: a passed interval from its store waits for a wake", async () => {
+      const pace = createPace({ signalled: true })
+      const interval = memoryStore(10_000)
+      const run = vi.fn(async () => {})
+      start([t({ every: interval.readonly, run })], { pace })
+      await vi.advanceTimersByTimeAsync(20_000)
+      interval.set(1_000)
+      await flush()
+      expect(run).toHaveBeenCalledTimes(1)
+      pace.wake()
+      await flush()
+      expect(run).toHaveBeenCalledTimes(2)
     })
 
     it("signalled: a wake runs no hidden, stopped or restarted-in-backoff task", async () => {

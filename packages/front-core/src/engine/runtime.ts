@@ -12,12 +12,13 @@ import type { ReadonlyStore } from "./store"
  * needs first being ready, and runs only while every need is ready and `when` holds, one run at a
  * time: once, or every `every` ms or the `nextMs` a clean run returns, and at once when woken. A
  * need leaving ready or replaced, or `when` turning false, aborts the run in flight; ready again,
- * the task runs, after any backoff. A change to a store it runs `on` lets the run in flight finish;
- * a clean run then runs again on the new value. A failed run backs off, and the backoff outlives a restart; with no backoff, it waits
- * for the next change. Hiding the page aborts a pausing task's run in flight; a task with a hidden
- * pace keeps running at it, and a once task runs on as if shown. Showing the page runs either at
- * once, ahead of any backoff. A wake settles at once when its run is aborted, or when it finds its
- * task hidden, a need not ready or `when` false.
+ * the task runs, after any backoff. A change to a store a once task runs `on` lets the run in
+ * flight finish; a clean run then runs again on the new value. A failed run backs off, and the
+ * backoff outlives a restart; with no backoff, it waits for the next change. Hiding the page aborts
+ * a pausing task's run in flight; a task with a hidden pace keeps running at it, and a once task
+ * runs on as if shown. Showing the page runs either at once, ahead of any backoff. A wake settles
+ * at once when its run is aborted, or when it finds its task hidden, a need not ready or `when`
+ * false.
  */
 
 /**
@@ -52,26 +53,48 @@ export type RunCtx<N extends Needs, O extends Ons = Record<never, never>> = Read
   OnValues<O> &
   RunBase
 
-export interface TaskSpec<N extends Needs, O extends Ons = Record<never, never>> {
+interface SpecBase<N extends Needs> {
   /** Runs only while every one is ready, and receives their values; never starts them. */
   needs: N
   /** Runs only while true; false aborts the run in flight and pauses the task. */
   when?: ReadonlyStore<boolean>
-  /** The run receives their values as they are at its start; a change runs the task again. */
-  on?: O
   after?: After
-  /** Ms between runs; "once": one clean run per runtime. */
-  every: number | "once"
-  /**
-   * A periodic task's. "pause" (default): hiding aborts the run, and showing runs it again. A
-   * number: ms between runs while hidden, or a returned `nextMs` if longer.
-   */
-  whenHidden?: "pause" | number
   /** Kept in the runtime's database. */
   backoff?: Backoff
+}
+
+/** One clean run per runtime, and one more on each change to a store it runs `on`. */
+export interface OnceSpec<N extends Needs, O extends Ons> extends SpecBase<N> {
+  every: "once"
+  /** The run receives their values as they are at its start; a change runs the task again. */
+  on?: O
+  whenHidden?: never
+  run(ctx: RunCtx<N, O>): Promise<void>
+}
+
+/**
+ * A run every `every` ms. `O` stays empty: it gives both forms one `run` context, so `run`'s
+ * parameter is inferred.
+ */
+export interface PeriodicSpec<N extends Needs, O extends Ons> extends SpecBase<N> {
+  /**
+   * Ms between runs, or a store of them. A new value moves the wait in place, counted from the
+   * last run's end, and never aborts a run in flight.
+   */
+  every: number | ReadonlyStore<number>
+  on?: never
+  /**
+   * "pause" (default): hiding aborts the run, and showing runs it again. A number: ms between runs
+   * while hidden, or a returned `nextMs` if longer.
+   */
+  whenHidden?: "pause" | number
   /** `nextMs`: the delay to the next run in place of `every`. A failed run backs off instead. */
   run(ctx: RunCtx<N, O>): Promise<void | { nextMs: number }>
 }
+
+export type TaskSpec<N extends Needs, O extends Ons = Record<never, never>> =
+  | OnceSpec<N, O>
+  | PeriodicSpec<N, O>
 
 /** A task's handle: what a runtime runs and wakes. */
 export interface Task {
@@ -127,6 +150,8 @@ interface Slot {
   woken: boolean
   /** Cancels the next run's wait: a cadence's poll wait, or a backoff's timer. */
   cancel?: () => void
+  /** The wait in place is `every`'s store value: when the last run ended, and its pace mark. */
+  follows?: { endedAt: number; since: number }
   waiters: (() => void)[]
 }
 
@@ -157,6 +182,10 @@ const gates = ({ spec }: Slot): ReadonlyStore<unknown>[] => [
 const onValues = ({ spec }: Slot): unknown[] => Object.values(spec.on ?? {}).map((s) => s.get())
 
 const sameValues = (a: unknown[], b: unknown[]) => a.every((v, i) => Object.is(v, b[i]))
+
+/** A periodic task's ms between runs. */
+const interval = (every: number | ReadonlyStore<number>) =>
+  typeof every === "number" ? every : every.get()
 
 /** Keeps running while hidden, at its own pace. */
 const paced = ({ spec }: Slot) => spec.every !== "once" && typeof spec.whenHidden === "number"
@@ -227,7 +256,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
    */
   const schedule = (slot: Slot, ms: number | undefined, cadence = false, since?: number) => {
     slot.cancel?.()
-    slot.cancel = undefined
+    slot.cancel = slot.follows = undefined
     if (ms === undefined) return
     if (cadence) {
       slot.cancel = deps.pace.after(ms, () => go(slot, false), since)
@@ -268,7 +297,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     }
     const delay =
       shown || typeof spec.whenHidden !== "number"
-        ? next ?? spec.every
+        ? next ?? interval(spec.every)
         : Math.max(next ?? 0, spec.whenHidden)
     // A failed run waits on a timer: what it waits for is not outside state a change would signal.
     return [delay, !failed]
@@ -317,6 +346,8 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     if (!holds(slot)) return
     if (again) return go(slot)
     schedule(slot, delay, cadence, began)
+    if (cadence && next === undefined && shown && typeof spec.every === "object")
+      slot.follows = { endedAt: Date.now(), since: began }
   }
 
   const go = (slot: Slot, woken = true) => {
@@ -410,6 +441,15 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     resume(slot)
   }
 
+  /** `every`'s store changed: the wait in place counts the new value from the last run's end. */
+  const onInterval = (slot: Slot) => {
+    const { follows, spec } = slot
+    if (stopped || !follows || !shown || spec.every === "once") return
+    const left = interval(spec.every) - (Date.now() - follows.endedAt)
+    schedule(slot, Math.max(0, left), true, follows.since)
+    slot.follows = follows
+  }
+
   const onVisibility = () => {
     const now = deps.visible.get()
     if (now === shown) return
@@ -430,6 +470,8 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     for (const input of gates(slot)) offs.push(input.subscribe(() => onNeeds(slot)))
     for (const store of Object.values(slot.spec.on ?? {}))
       offs.push(store.subscribe(() => onStore(slot)))
+    const { every } = slot.spec
+    if (typeof every === "object") offs.push(every.subscribe(() => onInterval(slot)))
     void gate(slot)
   }
 
