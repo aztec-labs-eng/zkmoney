@@ -6,12 +6,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { isRetiredRollupSource } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
-import {
-  readyValue,
-  retiredDatabaseOf,
-  retiredSipaDeposit,
-  type SipaDepositFields,
-} from "@obsidion/front-core"
+import { retiredDatabaseOf, retiredSipaDeposit, type SipaDepositFields } from "@obsidion/front-core"
 import type { Address, PublicClient } from "viem"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import type { PageFacts } from "../../../session/pageChain"
@@ -52,10 +47,8 @@ async function fromSourceGeneration(
   if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
   const publicClient = l1PublicClient(config)
   const [current, sources, scanHead] = await Promise.all([
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(pageChain.oxideTuple),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(pageChain.otherManifestSources),
+    pageChain.oxideTuple.read(),
+    pageChain.otherManifestSources.read(),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   for (const tuple of sources) {

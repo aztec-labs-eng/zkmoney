@@ -5,7 +5,6 @@ import {
   latestRegistration,
   memoryStore,
   normalizeTag,
-  readyValue,
   valueOf,
   WalletError,
 } from "@obsidion/front-core"
@@ -131,8 +130,7 @@ export const SIGN_IN_IO = {
   claimTag: ((...args) => claimTag(...args)) as typeof claimTag,
   collectKeys: collectOnboardingKeys,
   confirmTag,
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  warm: (page: Session["page"]) => readyValue(page.chain.oxideTuple),
+  warm: (page: Session["page"]) => page.chain.oxideTuple.read(),
   retired: listRetiredUsertagCandidates,
   leave: leavePage,
 }

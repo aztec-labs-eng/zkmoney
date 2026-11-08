@@ -430,7 +430,7 @@ describe("selfSweepDeposit", () => {
         query: testQuery(),
         policy: { maxHeadAgeMs: Infinity },
       })
-      const readTerms = vi.fn(async () => ({
+      const readTerms = vi.fn(async (_route: unknown) => ({
         portal: PORTAL,
         token: TUPLE_TOKEN,
         depositFee: FEE,
@@ -439,7 +439,7 @@ describe("selfSweepDeposit", () => {
       const observer = createSipaProcessingObserver({
         deposits: memoryStore({ records: [stored], loaded: true, failed: false }).readonly,
         capacity: (key) => registry.store(key),
-        readTerms,
+        terms: testQuery()("terms", { load: (route) => readTerms(route) }),
         l1ChainId: 11155111,
       })
       const sweep = selfSweepDeposit(stored, {

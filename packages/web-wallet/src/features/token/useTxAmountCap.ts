@@ -1,4 +1,4 @@
-import { readyValue, type Resource } from "@obsidion/front-core"
+import type { QueryEntry } from "@obsidion/front-core"
 import { useEffect, useState } from "react"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Address } from "viem"
@@ -11,7 +11,7 @@ import { useSession } from "../../session/session"
  * failed read, or a deployment that resolves to none, stays undefined. Pass a stable `deployment`.
  */
 export function useTxAmountCap(
-  deployment?: Resource<Pick<OxideEnvTuple, "portal"> | null>,
+  deployment?: QueryEntry<Pick<OxideEnvTuple, "portal"> | null>,
 ): bigint | undefined {
   const { chain } = useSession().page
   const [cap, setCap] = useState<bigint>()
@@ -19,13 +19,10 @@ export function useTxAmountCap(
   useEffect(() => {
     let live = true
     const read = deployment
-      ? // eslint-disable-next-line local/legacy-read -- ZKM-1914
-        readyValue(deployment).then((tuple) =>
-          // eslint-disable-next-line local/legacy-read -- ZKM-1914
-          tuple ? readyValue(chain.txAmountCap(tuple.portal as Address)) : undefined,
-        )
-      : // eslint-disable-next-line local/legacy-read -- ZKM-1914
-        readyValue(chain.currentTxAmountCap)
+      ? deployment
+          .read()
+          .then((tuple) => (tuple ? chain.txAmountCap(tuple.portal as Address).read() : undefined))
+      : chain.currentTxAmountCap.read()
     void bestEffort(
       "unknown",
       read.then((value) => live && setCap(value)),
@@ -52,8 +49,7 @@ export function useRowTxAmountCap(rowToken: string | undefined): bigint | undefi
     void bestEffort(
       "unknown",
       Promise.resolve()
-        // eslint-disable-next-line local/legacy-read -- ZKM-1914
-        .then(() => readyValue(chain.deploymentTable))
+        .then(() => chain.deploymentTable.read())
         .then(
           (table) => live && setCap({ token, cap: tableRowByToken(table, token)?.txAmountCap }),
         ),

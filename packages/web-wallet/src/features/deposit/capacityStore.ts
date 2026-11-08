@@ -7,7 +7,6 @@ import {
   portalCapacityKey,
   type PortalCapacityKey,
   type PortalCapacityStore,
-  readyValue,
 } from "@obsidion/front-core"
 import { bridgeByToken, bridgeUnderlying } from "@obsidion/core/oxide"
 import type { PageFacts } from "../../session/pageChain"
@@ -33,12 +32,10 @@ export async function activeCapacityKey(
   rowToken?: string,
 ): Promise<PortalCapacityKey> {
   if (!rowToken) {
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    const tuple = await readyValue(chain.oxideTuple)
+    const tuple = await chain.oxideTuple.read()
     return portalCapacityKey({ ...tuple, token: bridgeUnderlying(tuple) })
   }
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const bridge = bridgeByToken((await readyValue(chain.oxideDeployment)).deployment, rowToken)
+  const bridge = bridgeByToken((await chain.oxideDeployment.read()).deployment, rowToken)
   if (!bridge) throw new Error(`The pinned deployment has no bridge for ${rowToken}`)
   return portalCapacityKey({ ...bridge.tuple, token: bridge.underlying })
 }

@@ -19,12 +19,12 @@ import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   composeWireNameHash,
-  fixed,
   memoryStore,
   registrationCommitments,
   deploymentScans,
 } from "@obsidion/front-core"
 import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
+import { answered } from "../../support/query"
 
 const HEAD = 25_000n
 const HEADER_READ_BUDGET_PER_TUPLE = 16
@@ -180,8 +180,8 @@ const h = vi.hoisted(() => ({
 }))
 
 const pageChain = {
-  otherManifestSources: fixed("o", []),
-  savingsTuple: fixed("s", null),
+  otherManifestSources: answered([]),
+  savingsTuple: answered(null),
   scans: deploymentScans(),
 }
 /** The session the probe runs in. */

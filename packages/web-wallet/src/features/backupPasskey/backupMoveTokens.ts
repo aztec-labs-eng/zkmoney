@@ -1,5 +1,5 @@
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { planMove, readyValue, unreadDeposits } from "@obsidion/front-core"
+import { planMove, unreadDeposits } from "@obsidion/front-core"
 import {
   readSpendShape,
   type ContractService,
@@ -17,20 +17,16 @@ import type { PageChain } from "../../session/pageChain"
  */
 export async function backupMoveTokens(reads: PageChain): Promise<string[]> {
   const [main, savings] = await Promise.all([
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(reads.feeTokenBridgeTuple),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(reads.savingsTuple),
+    reads.feeTokenBridgeTuple.read(),
+    reads.savingsTuple.read(),
   ])
   return (savings ? [main, savings] : [main]).map((tuple) => requireTupleField(tuple, "l2Token"))
 }
 
 /** The most one transfer of `token` moves: its own portal's cap. */
 export async function moveCap(reads: PageChain, token: string): Promise<bigint> {
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const { portal } = await readyValue(reads.bridgeOfToken(token))
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  return readyValue(reads.txAmountCap(portal as Address))
+  const { portal } = await reads.bridgeOfToken(token).read()
+  return reads.txAmountCap(portal as Address).read()
 }
 
 /** A balance the add moves, and the most one transfer of it moves. */

@@ -6,7 +6,6 @@ import {
   fundingFits,
   isSavingsMoveSettled,
   operationIndex,
-  readyValue,
   unreadDeposits,
   useAfter,
   useStore,
@@ -101,8 +100,7 @@ export async function readChainReads(
   if (!keys) throw new WalletError("account.locked", "wallet locked")
   const { config, chain } = session.page
   const client = l1PublicClient(config)
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const envTuple = await readyValue(chain.feeTokenBridgeTuple)
+  const envTuple = await chain.feeTokenBridgeTuple.read()
   const [funding, [main, ...others]] = await Promise.all([
     readBridgeDestination(client, envTuple).then((tuple) =>
       fundingAmount(client, {

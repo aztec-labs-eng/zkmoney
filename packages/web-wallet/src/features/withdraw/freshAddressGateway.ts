@@ -6,7 +6,6 @@
  * with no gas share is a direct withdrawal. The burn is one withdrawal under the per-withdrawal
  * limit, gas share included.
  */
-import { readyValue } from "@obsidion/front-core"
 import { nextOperationId } from "@obsidion/sdk"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import type { Address } from "viem"
@@ -74,11 +73,7 @@ export async function submitFreshAddressWithdrawal(
   const operation = { operationId: nextOperationId("withdraw"), flow: "withdraw" as const, summary }
   const { record } = await runOperation(deps.session, operation, async (op) => {
     onStage("building")
-    assertWithinWithdrawalLimit(
-      amount,
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      await readyValue(deps.session.page.chain.currentTxAmountCap),
-    )
+    assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
     const ctx = await burnContext(kit, recipient)
     const { proverTip = 0n } = quote
     const recoverer = await sessionSwapRecoverer(deps.session, ctx.tuple)

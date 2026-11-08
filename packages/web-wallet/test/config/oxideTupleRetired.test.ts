@@ -3,7 +3,6 @@
  * would otherwise pin every later sign-in attempt on the same stuck promise.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { readyValue } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
   loadRetiredRollupSources: vi.fn(),
@@ -22,6 +21,7 @@ import { Network } from "@obsidion/core/constants"
 import { ASSET_TUPLE_TIMEOUT_MS } from "../../src/config/oxideTuple"
 import { createPageChain } from "../../src/app/pageChain"
 import type { WebWalletConfig } from "../../src/config/env"
+import { testQuery } from "../support/query"
 
 const CONFIG = {
   oxideProfile: { manifestUrl: "https://oxide.example/manifest.json", portal: "0xabc" },
@@ -29,7 +29,7 @@ const CONFIG = {
 } as unknown as WebWalletConfig
 
 describe("retiredRollupSources", () => {
-  const { retiredRollupSources } = createPageChain(CONFIG)
+  const { retiredRollupSources } = createPageChain(CONFIG, testQuery())
   afterEach(() => {
     vi.useRealTimers()
     h.loadRetiredRollupSources.mockReset()
@@ -40,7 +40,7 @@ describe("retiredRollupSources", () => {
     h.loadRetiredRollupSources.mockReturnValue(new Promise(() => {}))
 
     let error: unknown
-    const settled = readyValue(retiredRollupSources).catch((e: unknown) => {
+    const settled = retiredRollupSources.read().catch((e: unknown) => {
       error = e
     })
     await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS - 1)
@@ -53,13 +53,13 @@ describe("retiredRollupSources", () => {
   it("retries on the next call instead of reusing the timed-out promise", async () => {
     vi.useFakeTimers()
     h.loadRetiredRollupSources.mockReturnValueOnce(new Promise(() => {}))
-    const first = expect(readyValue(retiredRollupSources)).rejects.toThrow(/timed out/)
+    const first = expect(retiredRollupSources.read()).rejects.toThrow(/timed out/)
     await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
     await first
 
     vi.useRealTimers()
     h.loadRetiredRollupSources.mockResolvedValueOnce([])
-    await expect(readyValue(retiredRollupSources)).resolves.toEqual([])
+    await expect(retiredRollupSources.read()).resolves.toEqual([])
   })
 })
 
@@ -74,7 +74,7 @@ describe("otherManifestSources", () => {
       },
     ],
   } as unknown as WebWalletConfig
-  const { otherManifestSources } = createPageChain(WITH_V5)
+  const { otherManifestSources } = createPageChain(WITH_V5, testQuery())
 
   afterEach(() => {
     vi.useRealTimers()
@@ -84,12 +84,12 @@ describe("otherManifestSources", () => {
   it("retries a stalled manifest on the next call", async () => {
     vi.useFakeTimers()
     h.loadOxideManifestTuple.mockReturnValueOnce(new Promise(() => {}))
-    const first = expect(readyValue(otherManifestSources)).rejects.toThrow(/timed out/)
+    const first = expect(otherManifestSources.read()).rejects.toThrow(/timed out/)
     await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
     await first
 
     vi.useRealTimers()
     h.loadOxideManifestTuple.mockResolvedValueOnce({ portal: "0xv5" })
-    await expect(readyValue(otherManifestSources)).resolves.toEqual([{ portal: "0xv5" }])
+    await expect(otherManifestSources.read()).resolves.toEqual([{ portal: "0xv5" }])
   })
 })

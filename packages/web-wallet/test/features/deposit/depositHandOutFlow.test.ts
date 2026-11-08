@@ -26,6 +26,7 @@ import {
 import type { SipaKeys } from "../../../src/features/deposit/sipaRail"
 import type { DepositAddress } from "../../../src/features/sipa/depositTarget"
 import { defaultConfig } from "../../support/page"
+import { answered } from "../../support/query"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
 const ADDRESS = "0x00000000000000000000000000000000000000c1" as Address
@@ -213,7 +214,7 @@ describe("the fake address source", () => {
   async function realSource(): Promise<Source> {
     const keys = memoryStore<ResourceState<SipaKeys>>({ status: "pending" })
     return createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: fixed("tuple", TUPLE) } } as never,
+      page: { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
       store: createSipaDeposits({ db: openDatabase(memoryBackend()), account: true }),
       wallet: fixed("wallet", {} as never),
       keys: { ...keys.readonly, name: "sipaKeys", start() {}, retry() {}, close() {} },

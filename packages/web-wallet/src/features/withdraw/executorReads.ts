@@ -5,20 +5,20 @@ import {
   readExecutorSubsidy,
   readWithdrawalExecutor,
   SwapOnWithdrawSimulator,
+  type WithdrawalExecutor,
   type WithdrawalExecutorKind,
 } from "@obsidion/sdk"
 import {
-  keyedResource,
   keyedService,
   findBlockAtTime,
   readSkyFactoryPortals,
   resolveWithdrawalWiring,
+  type QueryFactory,
+  type SkyFactoryPortals,
   type TrackerRails,
 } from "@obsidion/front-core"
-import { getAddress, type Address, type Hex, type PublicClient } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import { requireTupleField } from "../../config/oxideTuple"
-
-const key = (address: Address) => getAddress(address)
 
 /**
  * The tracker's L1 readers over `tuple`; null when the tuple lacks the oxide-rails coordinates,
@@ -48,7 +48,11 @@ export function trackerRails(client: PublicClient, tuple: OxideEnvTuple): Tracke
 }
 
 /** The page's reads of executor and escrow-factory immutables, each read once. */
-export function withdrawalReads(client: () => PublicClient) {
+export function withdrawalReads(client: () => PublicClient, query: QueryFactory) {
+  const executors = query<[Address, WithdrawalExecutorKind], WithdrawalExecutor>(
+    "withdrawalExecutor",
+    { load: (address, kind) => readWithdrawalExecutor(client(), address, kind) },
+  )
   return {
     // Each keeps the deployment reads (escrow implementation, feed, balance slot) across simulations.
     swapSimulator: keyedService(
@@ -68,24 +72,13 @@ export function withdrawalReads(client: () => PublicClient) {
           token: requireTupleField(tuple, "token") as Address,
         }),
     ),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    withdrawalExecutorAt: keyedResource(
-      "withdrawalExecutor",
-      (address: Address, kind: WithdrawalExecutorKind = "plain") =>
-        readWithdrawalExecutor(client(), address, kind),
-      { key: (address, kind = "plain") => `${kind}:${getAddress(address)}` },
-    ),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    executorSubsidyAt: keyedResource(
-      "executorSubsidy",
-      (address: Address) => readExecutorSubsidy(client(), address),
-      { key },
-    ),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    skyFactoryPortalsAt: keyedResource(
-      "skyFactoryPortals",
-      (factory: Address) => readSkyFactoryPortals(client(), factory),
-      { key },
-    ),
+    withdrawalExecutorAt: (address: Address, kind: WithdrawalExecutorKind = "plain") =>
+      executors(address, kind),
+    executorSubsidyAt: query<[Address], Address>("executorSubsidy", {
+      load: (address) => readExecutorSubsidy(client(), address),
+    }),
+    skyFactoryPortalsAt: query<[Address], SkyFactoryPortals>("skyFactoryPortals", {
+      load: (factory) => readSkyFactoryPortals(client(), factory),
+    }),
   }
 }

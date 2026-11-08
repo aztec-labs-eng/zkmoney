@@ -105,7 +105,7 @@ export function nameL1ContactsByEns(
       "unknown",
       Promise.all(
         records.filter(unnamedL1).map(async ({ address, l1Wallet }) => {
-          const name = await names(address as Address)
+          const name = await bestEffort("unknown", names(address as Address).read())
           if (!name) return
           await contacts.nameUnlabeledL1Contact({ address, provider: l1Wallet!.provider }, name)
         }),

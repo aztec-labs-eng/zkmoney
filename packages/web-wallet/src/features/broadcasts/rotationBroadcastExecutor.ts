@@ -17,7 +17,6 @@ import {
   persistedRotation,
   PUBLISH_BOUND,
   publishLanded,
-  readyValue,
   recordPublishHash,
   recordPublishLanded,
   recordPublishSend,
@@ -123,8 +122,7 @@ export function rotationExecutor(
 
       const contractService = await session.contractService.ready()
       const sponsorDeps = { session, wallet, account: keys.account, contractService }
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      const tuple = await readyValue(chain.feeTokenBridgeTuple)
+      const tuple = await chain.feeTokenBridgeTuple.read()
       const sipa = rotation.sipa
       const [sponsor, token, broadcaster, deployed, routes] = await Promise.all([
         claimSponsorContext(sponsorDeps, RAIL_REGISTERED),

@@ -17,6 +17,7 @@ import {
   sipaPoolDeployment,
 } from "../../../../src/features/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
+import { answered } from "../../../support/query"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
 const POOLED = "0x00000000000000000000000000000000000000c1"
@@ -67,7 +68,7 @@ describe("sipaPool", () => {
     // The fill's first L2 read: it shows the refill started, and holds it there.
     const getBlock = vi.fn(() => new Promise<never>(() => {}))
     const addresses = createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: fixed("tuple", TUPLE) } } as never,
+      page: { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
       store,
       wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
       keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),

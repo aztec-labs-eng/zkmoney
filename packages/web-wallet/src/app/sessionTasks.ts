@@ -4,7 +4,6 @@
  */
 import {
   BroadcastDeferred,
-  readyValue,
   TransferEventScanner,
   WalletSyncCoordinator,
   balanceScope,
@@ -364,8 +363,7 @@ export function sessionTasks(session: Core) {
     )
     const rescanDeps: RescanDeps = {
       store: withdrawals,
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      deployment: () => readyValue(session.page.chain.oxideTuple),
+      deployment: () => session.page.chain.oxideTuple.read(),
       l1Symbol: (token) => tokenMetadata(session.page, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
       readExecutor: session.page.chain.withdrawalExecutorAt,
@@ -709,8 +707,7 @@ export function sessionTasks(session: Core) {
         return fundDeposit(params, {
           deposits: sipaDeposits,
           wakeBroadcasts,
-          // eslint-disable-next-line local/legacy-read -- ZKM-1914
-          tuple: () => readyValue(session.page.chain.oxideTuple),
+          tuple: () => session.page.chain.oxideTuple.read(),
           config,
           publicClient: l1PublicClient(config),
           pace: page.pace,

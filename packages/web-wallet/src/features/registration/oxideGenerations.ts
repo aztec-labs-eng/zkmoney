@@ -7,7 +7,6 @@ import {
 } from "@obsidion/sdk"
 import {
   createOxideL1Reader,
-  readyValue,
   retiredIdentityGenerations,
   type OxideIdentityDeps,
 } from "@obsidion/front-core"
@@ -20,12 +19,10 @@ export async function loadOxideGenerations(
   { config, chain }: PageFacts,
 ): Promise<OxideIdentityDeps> {
   const [tuple, identity, bindings, retired] = await Promise.all([
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(chain.oxideTuple),
+    chain.oxideTuple.read(),
     wallet.getNodeIdentity(),
     readClaimFpcIdentityCatalog(wallet, contractService),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    bestEffort("unknown", readyValue(chain.retiredRollupSources)),
+    bestEffort("unknown", chain.retiredRollupSources.read()),
   ])
   const rollupVersion = String(identity.rollupVersion)
   const retiredSources = retired ?? []

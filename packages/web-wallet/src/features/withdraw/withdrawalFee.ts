@@ -1,4 +1,3 @@
-import { readyValue } from "@obsidion/front-core"
 import { useEffect, useState } from "react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -20,13 +19,9 @@ export async function withdrawalExecutor(
   tuple: OxideEnvTuple,
   kind: WithdrawalExecutorKind = "plain",
 ): Promise<WithdrawalExecutor> {
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const executor = await readyValue(
-    reads.withdrawalExecutorAt(
-      requireTupleField(tuple, "plainWithdrawalExecutor") as Address,
-      kind,
-    ),
-  )
+  const executor = await reads
+    .withdrawalExecutorAt(requireTupleField(tuple, "plainWithdrawalExecutor") as Address, kind)
+    .read()
   assertExecutorServesPortal(executor, requireTupleField(tuple, "portal") as Address)
   return executor
 }
@@ -41,8 +36,7 @@ export async function withdrawalExecutorFee(
 
 /** The active deployment's executor. */
 export async function activeWithdrawalExecutor(reads: ActiveReads): Promise<WithdrawalExecutor> {
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  return withdrawalExecutor(reads, await readyValue(reads.oxideTuple))
+  return withdrawalExecutor(reads, await reads.oxideTuple.read())
 }
 
 /** The active deployment's executor fee. */

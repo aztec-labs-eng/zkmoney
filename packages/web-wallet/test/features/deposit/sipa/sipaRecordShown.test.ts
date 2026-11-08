@@ -23,6 +23,7 @@ import { createPageChain } from "../../../../src/app/pageChain"
 import { createSipaAddresses } from "../../../../src/features/deposit/sipaAddresses"
 import { windowKeys, type SipaKeys } from "../../../../src/features/deposit/sipaRail"
 import { defaultConfig } from "../../../support/page"
+import { testQuery } from "../../../support/query"
 
 const DAY_MS = 86_400_000
 const FACTORY = "0x00000000000000000000000000000000000000f1" as Address
@@ -97,7 +98,7 @@ describe("recordShown", () => {
     const addresses = createSipaAddresses({
       page: {
         config: defaultConfig,
-        chain: createPageChain(defaultConfig, undefined, { tuple: TUPLE }),
+        chain: createPageChain(defaultConfig, testQuery(), undefined, { tuple: TUPLE }),
       },
       store,
       wallet: fixed("wallet", {

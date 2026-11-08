@@ -14,12 +14,16 @@ import type { PublicClient } from "viem"
 import { rollupScanFloor } from "../../src/config/oxideTuple"
 import { createPageChain } from "../../src/app/pageChain"
 import type { WebWalletConfig } from "../../src/config/env"
+import { testQuery } from "../support/query"
 
 const reads = (manifestUrl: string) =>
-  createPageChain({
-    oxideProfile: { manifestUrl, portal: "0xabc" },
-    network: Network.TESTNET,
-  } as unknown as WebWalletConfig)
+  createPageChain(
+    {
+      oxideProfile: { manifestUrl, portal: "0xabc" },
+      network: Network.TESTNET,
+    } as unknown as WebWalletConfig,
+    testQuery(),
+  )
 
 const client = { getBlockNumber: async () => 30_000n } as unknown as PublicClient
 

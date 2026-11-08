@@ -9,7 +9,6 @@ import type { SipaPortalTerms } from "@obsidion/sdk"
 import {
   evaluateCapacityEligibility,
   portalCapacityKey,
-  readyValue,
   sipaRecordRoute,
   sipaRequiredCredit,
   sipaRouteKey,
@@ -92,15 +91,17 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     let stale = false
     const load: Promise<Omit<Resolved, "id">> = id.startsWith("active|")
       ? activeCapacityKey(page, activeToken).then((key) => ({ key }))
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      : readyValue(page.chain.sipaPortalTerms(route!, record?.tokenAddress)).then((read) => ({
-          terms: read,
-          key: portalCapacityKey({
-            chainId: config.l1ChainId,
-            portal: read.portal,
-            token: read.token,
-          }),
-        }))
+      : page.chain
+          .sipaPortalTerms(route!, record?.tokenAddress)
+          .read()
+          .then((read) => ({
+            terms: read,
+            key: portalCapacityKey({
+              chainId: config.l1ChainId,
+              portal: read.portal,
+              token: read.token,
+            }),
+          }))
     load.then(
       (next) => {
         if (!stale) setResolved({ id, ...next })

@@ -42,7 +42,6 @@ import {
   type RegistrationRoute,
   type RegistrationStore,
   type RegistrationTerms,
-  readyValue,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
@@ -801,8 +800,7 @@ export async function enterWithPasskey(
   },
 ): Promise<EnterResult> {
   const { config } = page
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const tuple = await readyValue(page.chain.oxideTuple)
+  const tuple = await page.chain.oxideTuple.read()
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))
   const strict = options.strictTag || options.hints !== undefined

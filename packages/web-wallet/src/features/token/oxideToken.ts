@@ -1,5 +1,4 @@
 /** The token's published address-bound values, checked against its L1 portal. */
-import { readyValue } from "@obsidion/front-core"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
@@ -34,8 +33,7 @@ export async function readWithRetry<T>(read: () => Promise<T>): Promise<T> {
 
 const freshBridges = (reads: Pick<PageChain, "manifestBridges">) => {
   reads.manifestBridges.refresh()
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  return readyValue(reads.manifestBridges)
+  return reads.manifestBridges.read()
 }
 
 /** The immutables of the token `portal` binds, checked against those its manifest bridge publishes. */
@@ -46,8 +44,7 @@ export async function readTokenImmutables(
 ): Promise<OxideTokenImmutables> {
   const find = (bridges: OxideEnvTuple[]) =>
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const bridge = find(await readyValue(reads.manifestBridges)) ?? find(await freshBridges(reads))
+  const bridge = find(await reads.manifestBridges.read()) ?? find(await freshBridges(reads))
   const published = bridge?.l2TokenImmutables
   return readWithRetry(async () => {
     const contract = portalContract(client(), portal)
@@ -78,8 +75,7 @@ export async function bridgeOfToken(
 ): Promise<OxideEnvTuple> {
   const key = token.toLowerCase()
   const find = (bridges: OxideEnvTuple[]) => bridges.find((t) => t.l2Token.toLowerCase() === key)
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const bridge = find(await readyValue(reads.manifestBridges)) ?? find(await freshBridges(reads))
+  const bridge = find(await reads.manifestBridges.read()) ?? find(await freshBridges(reads))
   if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
   return bridge
 }
@@ -89,8 +85,6 @@ export async function portalDomainOfToken(
   reads: Pick<PageChain, "tokenImmutablesOf" | "portalDomain">,
   token: AztecAddress | string,
 ): Promise<PortalDomain> {
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const { portal } = await readyValue(reads.tokenImmutablesOf(token.toString()))
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  return readyValue(reads.portalDomain(portal.toString() as Address))
+  const { portal } = await reads.tokenImmutablesOf(token.toString()).read()
+  return reads.portalDomain(portal.toString() as Address).read()
 }

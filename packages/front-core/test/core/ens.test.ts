@@ -1,10 +1,15 @@
 import { BaseError, ContractFunctionRevertedError, encodeErrorResult, parseAbi } from "viem"
 import { describe, expect, it, vi } from "vitest"
+import { createPace } from "@obsidion/core/cadence"
 import { ensNameOf, lookupEnsAddress, ensNames, type EnsClient } from "../../src/core/services/ens"
+import { queries } from "../../src/engine/query"
+import { memoryStore } from "../../src/engine/store"
 
 const addr = (digit: number) => `0x${String(digit).repeat(40)}` as const
 const client = (getEnsName: () => Promise<string | null>) => () =>
   ({ getEnsName } as unknown as EnsClient)
+const names = (getClient: Parameters<typeof ensNames>[1]) =>
+  ensNames(queries({ pace: createPace(), visible: memoryStore(true).readonly }), getClient)
 
 describe("ensNames", () => {
   it.each([
@@ -13,18 +18,23 @@ describe("ensNames", () => {
     ["drops a confusable name", 3, "vіtalik.eth", null],
     ["reads no record as no name", 4, null, null],
   ])("%s", async (_, digit, primary, expected) => {
-    expect(await ensNames(client(async () => primary))(addr(digit))).toBe(expected)
+    expect(await names(client(async () => primary))(addr(digit)).read()).toBe(expected)
   })
 
-  it("reads a failed lookup, or a chain with no ENS registry, as no name", async () => {
-    expect(await ensNames(client(() => Promise.reject(new Error("rpc"))))(addr(5))).toBeNull()
-    expect(await ensNames(() => null)(addr(6))).toBeNull()
+  it("fails a failed lookup and reads it again next time, and reads no registry as no name", async () => {
+    const getEnsName = vi.fn<() => Promise<string | null>>()
+    getEnsName.mockRejectedValueOnce(new Error("rpc")).mockResolvedValue("nick.eth")
+    const lookup = names(client(getEnsName))
+    await expect(lookup(addr(5)).read()).rejects.toThrow("rpc")
+    expect(await lookup(addr(5)).read()).toBe("nick.eth")
+    expect(await names(() => null)(addr(6)).read()).toBeNull()
   })
 
   it("looks an address up once", async () => {
     const getEnsName = vi.fn(async () => "nick.eth")
-    const names = ensNames(client(getEnsName))
-    await Promise.all([1, 2].map(() => names(addr(7))))
+    const lookup = names(client(getEnsName))
+    await Promise.all([1, 2].map(() => lookup(addr(7)).read()))
+    await lookup(addr(7)).read()
     expect(getEnsName).toHaveBeenCalledTimes(1)
   })
 })

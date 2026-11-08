@@ -6,7 +6,6 @@
  */
 
 import {
-  readyValue,
   resolveTagViaRegistry as resolveViaFrontCore,
   TagValidationError,
   type RegistryTagResolution,
@@ -31,12 +30,9 @@ async function resolve(
     portal: config.oxideProfile.portal,
     network: config.network,
     expectedGitSha: config.oxideProfile.expectedGitSha,
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    tuple: cached ? await readyValue(chain.oxideTuple) : undefined,
+    tuple: cached ? await chain.oxideTuple.read() : undefined,
     retiredRollupVersions: signIn
-      ? async () =>
-          // eslint-disable-next-line local/legacy-read -- ZKM-1914
-          (await readyValue(chain.retiredRollupSources)).map((source) => source.rollupVersion)
+      ? async () => (await chain.retiredRollupSources.read()).map((source) => source.rollupVersion)
       : undefined,
   })
 }

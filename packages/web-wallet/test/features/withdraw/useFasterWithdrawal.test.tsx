@@ -14,6 +14,7 @@ import {
   type WithdrawalSpeedupNode,
 } from "@obsidion/front-core"
 import type { ProverTipQuote } from "@obsidion/sdk"
+import { answered } from "../../support/query"
 
 const PROVER_SUBSIDY = `0x${"33".repeat(20)}`
 const sdkQuote = vi.hoisted(() => vi.fn())
@@ -198,7 +199,7 @@ describe("loadFasterWithdrawal", () => {
       createBurnDurations({ db: openDatabase(memoryBackend()) }),
       {
         config: { network: "mainnet", l1ChainId: 1 },
-        chain: { oxideTuple: fixed("oxideTuple", { proverSubsidy: PROVER_SUBSIDY }) },
+        chain: { oxideTuple: answered({ proverSubsidy: PROVER_SUBSIDY }) },
         speedupEstimator: fixed("speedupEstimator", { estimate }),
       } as never,
     )

@@ -17,7 +17,6 @@ import {
   createPortalCapacityStore,
   type CapacityEligibility,
   type RequiredCredit,
-  readyValue,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
@@ -143,7 +142,7 @@ describe("the page chain's sipaPortalTerms", () => {
     const { calls } = node()
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
 
-    const terms = await readyValue(page.chain.sipaPortalTerms(route, DAI))
+    const terms = await page.chain.sipaPortalTerms(route, DAI).read()
 
     expect(terms).toEqual({
       portal: PORTAL,
@@ -155,7 +154,7 @@ describe("the page chain's sipaPortalTerms", () => {
     expect(page.chain.sipaPortalTerms({ ...route }, DAI.toLowerCase())).toBe(
       page.chain.sipaPortalTerms(route, DAI),
     )
-    await readyValue(page.chain.sipaPortalTerms(route, DAI))
+    await page.chain.sipaPortalTerms(route, DAI).read()
     expect(calls).toHaveLength(reads)
   })
 
@@ -163,8 +162,8 @@ describe("the page chain's sipaPortalTerms", () => {
     node()
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
     const [dai, susds] = await Promise.all([
-      readyValue(page.chain.sipaPortalTerms(route, DAI)),
-      readyValue(page.chain.sipaPortalTerms(route, SUSDS)),
+      page.chain.sipaPortalTerms(route, DAI).read(),
+      page.chain.sipaPortalTerms(route, SUSDS).read(),
     ])
     expect(dai).toMatchObject({ portal: PORTAL, token: DAI, depositFee: TIP + BENEFICIARY_FEE })
     expect(susds).toMatchObject({ portal: SUSDS_PORTAL, token: SUSDS, depositFee: BENEFICIARY_FEE })
@@ -172,22 +171,19 @@ describe("the page chain's sipaPortalTerms", () => {
 
   it("settles on the intent's default row while no token is recorded", async () => {
     node()
-    const terms = await readyValue(
-      page.chain.sipaPortalTerms(
-        { forwardingTable: freshTable(), intent: SipaIntent.Deposit },
-        undefined,
-      ),
-    )
+    const terms = await page.chain
+      .sipaPortalTerms({ forwardingTable: freshTable(), intent: SipaIntent.Deposit }, undefined)
+      .read()
     expect(terms.token).toBe(DAI)
   })
 
   it("keeps no failed read, so the next start reads again", async () => {
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
     node(Infinity)
-    await expect(readyValue(page.chain.sipaPortalTerms(route, DAI))).rejects.toThrow()
+    await expect(page.chain.sipaPortalTerms(route, DAI).read()).rejects.toThrow()
 
     node()
-    await expect(readyValue(page.chain.sipaPortalTerms(route, DAI))).resolves.toMatchObject({
+    await expect(page.chain.sipaPortalTerms(route, DAI).read()).resolves.toMatchObject({
       portal: PORTAL,
     })
   })

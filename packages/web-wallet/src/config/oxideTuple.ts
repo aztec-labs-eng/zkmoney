@@ -5,7 +5,6 @@ import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
 import {
   fetchSignupResolverRecord,
   oxideEnvFromTuple,
-  readyValue,
   resolveOxideAccountFactory,
 } from "@obsidion/front-core"
 import {
@@ -57,8 +56,7 @@ export async function rollupScanFloor(
 ): Promise<bigint | undefined> {
   try {
     const [deployments, head] = await Promise.all([
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      readyValue(reads.manifestDeployments),
+      reads.manifestDeployments.read(),
       publicClient.getBlockNumber({ cacheTime: 0 }),
     ])
     const tuples = deployments
