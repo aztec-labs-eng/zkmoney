@@ -34,7 +34,10 @@ const proof: ZkJwtProof = {
 describe("zkJWT proofs under the MSK-derived key", () => {
   it("round-trip through AES-GCM, hold no plaintext, and open under no other key", async () => {
     const backend = memoryBackend()
-    const proofs = createZkJwtProofs({ db: openDatabase(backend).scoped("ns.") })
+    const proofs = createZkJwtProofs({
+      db: openDatabase(backend).scoped("ns."),
+      now: () => Date.now(),
+    })
     const sealer = new MskWebCryptoProvider(keyed(1), "zkjwt-store")
     await proofs.save(sealer, proof)
 

@@ -7,10 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
 
 import { BackupReminderLine } from "../../../src/features/backupPasskey/BackupReminderLine/BackupReminderLine"
-import {
-  backupReminderDismissed,
-  backupSeenOnChain,
-} from "../../../src/features/backupPasskey/backupReminder"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { memoryBackend, type BackupRotations } from "@obsidion/front-core"
 import { OWNER, signedRecord, testRotations } from "../../support/backupAdd"
@@ -52,8 +48,6 @@ describe("BackupReminderLine", () => {
     localStorage.clear()
     rotations = testRotations()
     openTestSession({ backupRotations: rotations })
-    backupReminderDismissed.set(false)
-    backupSeenOnChain.set(false)
   })
 
   afterEach(async () => {

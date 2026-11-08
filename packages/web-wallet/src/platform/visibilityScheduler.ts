@@ -65,19 +65,3 @@ export const pauseWhenHidden: IntervalScheduler = {
     entry.handle = null
   },
 }
-
-/**
- * For a loop that owns its own start/stop rather than an interval — a service told to run, a
- * watcher that re-reads on return. Both handlers see the current state immediately, so a caller
- * does not also have to ask.
- */
-export function whenVisibilityChanges(handlers: {
-  onShow?: () => void
-  onHide?: () => void
-}): () => void {
-  const fire = () => (isHidden() ? handlers.onHide?.() : handlers.onShow?.())
-  fire()
-  if (typeof document === "undefined") return () => {}
-  document.addEventListener("visibilitychange", fire)
-  return () => document.removeEventListener("visibilitychange", fire)
-}

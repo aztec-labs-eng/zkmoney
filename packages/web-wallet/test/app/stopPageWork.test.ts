@@ -36,7 +36,7 @@ async function openPage() {
       return { node: {}, pxe } as never
     })
     pageWallet.openWallet({} as AztecNode, pxeBoot, create)
-    pageWallet.wallet.demand()
+    pageWallet.wantWallet()
     await vi.waitFor(() => expect(create).toHaveBeenCalled())
     return pageWallet.wallet
   }

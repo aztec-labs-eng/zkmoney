@@ -14,7 +14,6 @@ import {
   createOxideL1Reader,
   deriveSkyEscrowSalts,
   deriveSwapEscrowRecoverySalt,
-  readyValue,
   runSkyEscrow,
   runSkyEscrowRecovery,
   runSwapEscrowExecute,
@@ -51,7 +50,7 @@ export interface SwapExitOptions {
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
   /** The session whose burn this is. */
-  session: Pick<Session, "withdrawals" | "auth" | "page" | "pace">
+  session: Pick<Session, "withdrawals" | "auth" | "page">
 }
 
 /**
@@ -68,7 +67,7 @@ async function swapExitChannel(
   const { config } = opts.session.page
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, {
-      pace: opts.session.pace,
+      pace: opts.session.page.pace,
       wagmi: opts.wagmi,
       from: opts.from,
       onStage: opts.onStage,
@@ -87,14 +86,14 @@ async function swapExitChannel(
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
-    pace: opts.session.pace,
+    pace: opts.session.page.pace,
   })
 }
 
 async function escrowReader(
   page: PageFacts,
 ): Promise<{ reader: L1SwapEscrowReader; dai: Address }> {
-  const dai = requireTupleField(await readyValue(page.chain.oxideTuple), "token") as Address
+  const dai = requireTupleField(await page.chain.oxideTuple.read(), "token") as Address
   return { reader: new L1SwapEscrowReader(l1PublicClient(page.config), { dai }), dai }
 }
 
@@ -238,7 +237,7 @@ async function walletRecoverer(
   const { config, chain } = session.page
   const keys = await session.auth.sessionKeys()
   if (!keys) throw new Error("Unlock your wallet with your passkey and try again.")
-  const tuple = await readyValue(chain.oxideTuple)
+  const tuple = await chain.oxideTuple.read()
   const { account, secret } = await sessionSwapRecoverer(session, tuple, keys.secretKey)
   const passkey = await oxideAccountPasskey(keys.authProvider)
   const reader = createOxideL1Reader(l1)

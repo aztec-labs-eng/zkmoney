@@ -47,7 +47,7 @@ export interface Operations {
    * this page runs, or one already `sent` or `settled`, is refused; a `failed` or stale record
    * under the id is replaced.
    */
-  begin(input: OperationInput, now?: number): Promise<void>
+  begin(input: OperationInput, at?: number): Promise<void>
   /** Applies `event` through `operationTransition`. An ending releases it. */
   apply(operationId: string, event: OperationEvent, w?: Write): Promise<OperationRecord | undefined>
   /** Its owner runs a resumable record again in this page. */
@@ -63,14 +63,14 @@ export interface Operations {
    * record, which fails quietly. A resumable one waits for its owner. Ended records past retention
    * go too, except a transfer's and a failure with a hash. One write.
    */
-  sweep(activeSince: number, now?: number): Promise<void>
+  sweep(activeSince: number, at?: number): Promise<void>
   /**
    * Settles `sent` records no running flow owns and no owner resumes, from their receipts: included
    * settles, dropped or reverted fails, anything else waits. An unreachable node changes nothing.
    */
-  resolveSent(node: Pick<AztecNode, "getTxReceipt">, now?: number): Promise<void>
+  resolveSent(node: Pick<AztecNode, "getTxReceipt">, at?: number): Promise<void>
   /** Clears every ending from the notifications panel; running operations stay. */
-  dismissEnded(now?: number): Promise<void>
+  dismissEnded(at?: number): Promise<void>
 }
 
 /** A record's funding: its operation's state, or as the record's own hash shows it. */
@@ -182,8 +182,10 @@ export function createOperations({
   db,
   legacy,
   transfers,
+  now,
 }: {
   db: Database
+  now: () => number
   legacy?: { db: Pick<Database, "get">; scope: string | null }
   /** The transfers open imports the rows the legacy carry reads hashes from: this one waits for it. */
   transfers?: { ready: Promise<void> }
@@ -224,7 +226,7 @@ export function createOperations({
       await store.ready
       return db.write((w) => store.get(operationId, w))
     },
-    async begin(input, now = Date.now()) {
+    async begin(input, at = now()) {
       // The tab binding reads the view: a flow begun before its first load waits for it, and one
       // whose view cannot load starts nothing.
       await loadRecords(store.view)
@@ -236,7 +238,7 @@ export function createOperations({
         throw new WalletError("operation.sent", operationId)
       beginning.add(operationId)
       try {
-        await store.put({ ...input, state: "local", startedAt: now })
+        await store.put({ ...input, state: "local", startedAt: at })
       } finally {
         beginning.delete(operationId)
       }
@@ -255,11 +257,11 @@ export function createOperations({
       own(operationId, false)
       await store.remove(operationId)
     },
-    async sweep(activeSince, now = Date.now()) {
+    async sweep(activeSince, at = now()) {
       const records = await loadRecords(store.view)
       await db.write(async (w) => {
         for (const r of records) {
-          if (r.endedAt !== undefined && now - r.endedAt > ENDED_RETENTION_MS) {
+          if (r.endedAt !== undefined && at - r.endedAt > ENDED_RETENTION_MS) {
             // A failure with a hash is the one record that its transfer never landed.
             if (!r.kind && !(r.state === "failed" && r.txHash)) await store.remove(r.operationId, w)
           } else if (r.state === "local" && r.startedAt <= activeSince && !r.resumable) {
@@ -269,7 +271,7 @@ export function createOperations({
               const failed = {
                 type: "failed",
                 cause: "interrupted",
-                at: now,
+                at,
                 quiet: !lost,
               } as const
               await store.apply(r.operationId, (s) => s && operationTransition(s, failed), w)
@@ -278,7 +280,7 @@ export function createOperations({
         }
       })
     },
-    async resolveSent(node, now = Date.now()) {
+    async resolveSent(node, at = now()) {
       const records = await loadRecords(store.view)
       const owned = live.get()
       for (const r of records) {
@@ -287,18 +289,18 @@ export function createOperations({
         const receipt = await bestEffort("unknown", node.getTxReceipt(TxHash.fromString(r.txHash)))
         if (!receipt) continue
         if (isFailedSubmission(receipt))
-          await apply(r.operationId, { type: "failed", cause: "dropped", at: now })
+          await apply(r.operationId, { type: "failed", cause: "dropped", at })
         else if (receipt.blockNumber !== undefined)
-          await apply(r.operationId, { type: "settled", txHash: r.txHash, at: now })
+          await apply(r.operationId, { type: "settled", txHash: r.txHash, at })
       }
     },
-    async dismissEnded(now = Date.now()) {
+    async dismissEnded(at = now()) {
       const records = await loadRecords(store.view)
       await db.write(async (w) => {
         for (const r of records)
           await store.apply(
             r.operationId,
-            (s) => s && operationTransition(s, { type: "dismissed", at: now }),
+            (s) => s && operationTransition(s, { type: "dismissed", at }),
             w,
           )
       })

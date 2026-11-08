@@ -112,7 +112,7 @@ describe("selfFinalizeWithdrawal", () => {
     vi.clearAllMocks()
     channel.sendTransaction.mockResolvedValue(L1_TX)
     channel.waitForReceipt.mockResolvedValue(true)
-    store = createWithdrawals({ db: openDatabase(memoryBackend()) })
+    store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     await seed(record())
   })
 
@@ -183,9 +183,9 @@ describe("selfFinalizeWithdrawal", () => {
 
 /** The session whose burns these are. */
 const session = {
-  withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()) }),
-  pace,
+  withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() }),
   page: {
+    pace,
     config: { l1ChainId: 11155111 },
     chain: fakeReads({
       oxideTuple: async () => ({

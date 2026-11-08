@@ -12,7 +12,6 @@ import {
   fundsIn,
   registrationRecoveryNeeded,
   selectSipaDeposit,
-  useResource,
   useStore,
   type SipaProcessingState,
 } from "@obsidion/front-core"
@@ -57,7 +56,6 @@ import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { useSession } from "../../../session/session"
-import { wallClock } from "../../../lib/clock"
 import { fmt } from "../../../lib/fmt"
 import copy from "./SecureNameNoticeCard.copy"
 
@@ -140,6 +138,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const session = useSession()
   const { config } = session.page
   const escalated = useRegistrationEscalated()
+  const { wallClock } = useSession().page
   const nowMs = useStore(wallClock)
   const open = useOpenRegistration()
   const record = open?.record ?? null
@@ -164,11 +163,14 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const claims = useStore(session.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)
   const operations = useStore(session.operations.view, (view) => view.records)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const node = useResource(session.wallet)?.node
-  const chainNow = usePolledChainSeconds(stashedLink === null ? undefined : node)
+  const chainNow = usePolledChainSeconds(stashedLink !== null)
   const opensAt = stashedLink?.claimableFrom ?? undefined
-  const countdown = useClaimCountdown(claimWaitSeconds(opensAt, chainNow), chainNow, node)
+  const countdown = useClaimCountdown(
+    claimWaitSeconds(opensAt, chainNow),
+    chainNow,
+    session.wallet,
+    session.page.seconds,
+  )
   const claimOpen = useActionVerdict("claim") === "open"
   const linkFunding = claims.funding
   const terms = useRegistrationTerms(record?.account, record?.tag)

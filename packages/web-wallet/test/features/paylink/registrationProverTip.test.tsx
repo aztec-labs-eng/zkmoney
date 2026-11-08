@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import type { WithdrawalSpeedupEstimate, WithdrawalSpeedupNode } from "@obsidion/front-core"
+import type { WithdrawalSpeedupEstimate } from "@obsidion/front-core"
 import type { ProverTipQuote } from "@obsidion/sdk"
 import {
   afterGate,
@@ -14,12 +14,10 @@ import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
-const NODE = {} as WithdrawalSpeedupNode
 const TICKET = { fee: dai(0.5), min: 0n }
 /** The source executor's withdrawal fee. */
 const FEE = dai(0.1)
@@ -48,7 +46,6 @@ describe("useRegistrationSpeed", () => {
   function Harness(props: Partial<Parameters<typeof useRegistrationSpeed>[0]>) {
     seen = useRegistrationSpeed({
       active: true,
-      node: NODE,
       noteAmount: dai(4),
       schedule: TICKET,
       withdrawalFee: FEE,
@@ -63,7 +60,7 @@ describe("useRegistrationSpeed", () => {
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    openTestSession()
+    openTestSession({ wallet: {} })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

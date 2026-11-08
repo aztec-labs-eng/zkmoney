@@ -1,0 +1,73 @@
+# Sends one record per CI run attempt and per job to the shared OTLP collector, which feeds the
+# shared Grafana. See docs/ci-metrics.md.
+#
+# workflow_run runs this file from the default branch with access to secrets, so it checks out
+# only the default branch's exporter and passes event fields through env. It never checks out the
+# triggering run's commit.
+name: CI — Metrics export
+
+on:
+  workflow_run:
+    workflows: [CI3]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Workflow run ID to export"
+        required: true
+        type: string
+      run_attempt:
+        description: "Attempt of that run"
+        required: true
+        default: "1"
+        type: string
+      dry_run:
+        description: "Print the records without sending them"
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  export:
+    name: Export run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wait for the run to complete
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          RUN_ATTEMPT: ${{ inputs.run_attempt }}
+        run: |
+          until [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT" --jq .status)" = completed ]; do
+            sleep 10
+          done
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: packages/tooling/ci-exporter
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Export
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt || inputs.run_attempt }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+          CI_OTEL_TOKEN: ${{ secrets.CI_OTEL_TOKEN }}
+          CI_OTEL_ENDPOINT: ${{ vars.CI_OTEL_ENDPOINT }}
+          CI_OTEL_PROJECT: ${{ vars.CI_OTEL_PROJECT }}
+        run: |
+          node packages/tooling/ci-exporter/src/main.mjs \
+            --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT" $DRY_RUN

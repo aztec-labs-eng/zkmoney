@@ -60,7 +60,10 @@ const notes = vi.hoisted(() => ({
 vi.mock("../../../src/session/session", async () => {
   const core = await import("@obsidion/front-core")
   const { notificationText } = await import("../../../src/ui/notificationText")
-  const bell = core.createNotifications(core.openDatabase(core.memoryBackend()))
+  const bell = core.createNotifications({
+    db: core.openDatabase(core.memoryBackend()),
+    now: () => Date.now(),
+  })
   // Watched, as the session's are, so its loaded records follow its writes.
   bell.state.subscribe(() => {})
   bell.events.subscribe(() => {})
@@ -116,14 +119,25 @@ vi.mock("../../../src/session/session", async () => {
     },
   }
   entered.store = core.memoryStore<IdentityView>({ value: null, loaded: true, failed: false })
-  const operations = core.createOperations({ db: core.openDatabase(core.memoryBackend()) })
-  stored.balances = core.createBalanceStore({ db: core.openDatabase(core.memoryBackend()) })
+  const operations = core.createOperations({
+    db: core.openDatabase(core.memoryBackend()),
+    now: () => Date.now(),
+  })
+  stored.balances = core.createBalanceStore({
+    db: core.openDatabase(core.memoryBackend()),
+    now: () => Date.now(),
+  })
   // Stable, like the session's; the page's wallet, the account, the token and the balances are
   // read at each render.
   const session = {
     identity: entered.store,
     operations,
-    page: { proving: core.createProvingGate(), config: h.config, liveProfilePortal: h.live },
+    page: {
+      prover: core.createProver({ now: () => Date.now() }),
+      config: h.config,
+      liveProfilePortal: h.live,
+      pace: (await import("@obsidion/core/cadence")).createPace(),
+    },
     notifications: bell,
     milestones,
     get wallet() {
@@ -141,7 +155,6 @@ vi.mock("../../../src/session/session", async () => {
     },
     balanceStore: stored.balances,
     registrations,
-    pace: (await import("@obsidion/core/cadence")).createPace(),
   }
   return {
     openedSession: core.memoryStore({ operations }).readonly,

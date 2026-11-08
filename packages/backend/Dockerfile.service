@@ -23,13 +23,14 @@
 #   5. `runtime`  — the deploy tree on the bare base. tsx executes the service
 #                   entry point directly; no transpile step at container boot.
 #
-# Base: Node 22 on trixie-slim, pinned to a patch release so a rebuild never
-# changes Node unseen. Alpine is out — musl can't load bb.js's glibc-linked
+# Base: the .nvmrc Node.js release on trixie-slim, pinned by digest so a rebuild
+# never changes the base unseen. .github/scripts/node-version.test.mjs fails when
+# the tag and .nvmrc differ. Alpine is out — musl can't load bb.js's glibc-linked
 # nodejs_module.node, which needs up to GLIBC_2.34 and statically links libstdc++.
 #
 # Requires BuildKit (default in Docker 20.10+).
 
-ARG NODE_IMAGE=node:22.23.4-trixie-slim
+ARG NODE_IMAGE=node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d
 
 # ── Stage 0: manifests ───────────────────────────────────────────────────────
 # vendor/oxide/yarn-project/* are listed in pnpm-workspace.yaml; their

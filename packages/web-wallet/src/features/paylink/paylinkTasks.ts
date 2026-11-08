@@ -14,8 +14,8 @@ import {
   type After,
   type Database,
   type ReadonlyStore,
-  type Resource,
   type Task,
+  type Service,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -57,12 +57,14 @@ export interface SweepPass {
 }
 
 export type SweepNeeds = {
-  wallet: Resource<ObsidionWallet>
-  account: Resource<ObsidionAccount>
-  token: Resource<TokenService>
-  contractService: Resource<ContractService>
+  wallet: Service<ObsidionWallet>
+  account: Service<ObsidionAccount>
+  token: Service<TokenService>
+  contractService: Service<ContractService>
 }
-type NeedValues = { [K in keyof SweepNeeds]: SweepNeeds[K] extends Resource<infer V> ? V : never }
+type NeedValues = {
+  [K in keyof SweepNeeds]: SweepNeeds[K] extends Service<infer V> ? V : never
+}
 
 /**
  * Creator-side link upkeep: rebuilds the sent links this browser never had, then sweeps them

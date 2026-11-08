@@ -77,12 +77,12 @@ export function pickedAmount(
 }
 
 /** The registration pay row of one mount. A payment outlives the row: its saves land after it goes. */
-export function openRegistrationPayFlow(session: Session, live: () => PayInputs, io = PAY_IO) {
+export function openRegistrationPayFlow(session: Session, latest: () => PayInputs, io = PAY_IO) {
   const state = memoryStore<PayState>({ confirming: false })
   const set = (patch: Partial<PayState>) => state.set({ ...state.get(), ...patch })
 
   const pay = async () => {
-    const i = live()
+    const i = latest()
     const { address, chainId, total, ask = total, overLimit, funding, account, cleared, pick } = i
     const { run } = state.get()
     const record = registrationAt(session.registrations.view.get().records, address)
@@ -171,7 +171,7 @@ export function openRegistrationPayFlow(session: Session, live: () => PayInputs,
       set({ run: { stage: "confirming", hash }, confirming: false })
       const receipt = await publicClient.waitForTransactionReceipt({
         hash,
-        pollingInterval: session.pace.foreignMs(L1_RECEIPT_POLL_MS),
+        pollingInterval: session.page.pace.foreignMs(L1_RECEIPT_POLL_MS),
         onReplaced: ({ reason, transaction }) => {
           hash = transaction.hash
           failed = reason !== "repriced"

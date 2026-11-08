@@ -7,8 +7,9 @@ import {
   payerForPaidLink,
   type ContactRow,
   type ReceiveCode,
-  useResource,
   useStore,
+  NO_SERVICE,
+  serviceStatus,
 } from "@obsidion/front-core"
 import { useContactDirectory } from "../../session/contacts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -74,7 +75,7 @@ export function watchRequestPayment(
     reading = true
     try {
       const hash = row.fulfillmentTxHash?.toLowerCase()
-      const paying = await loadRecords(transfers.query("request", code.requestId.toLowerCase()))
+      const paying = await loadRecords(transfers.where("request", code.requestId.toLowerCase()))
       const receives = receivesForRequest(paying, code.requestId)
       const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
       if (!tx) {
@@ -113,14 +114,12 @@ export function watchRequestPayment(
 export function useReceiveCode(enabled: boolean) {
   const identity = useStore(useSession().identity).value
   const tag = identity?.handle
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(useSession().wallet)
-  const rollupAddress = obsidionWallet?.networkId
-  const tokenService = useResource(useSession().token)
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
-  const { requests, sipaDeposits, sipaAddresses, receiveCodes } = session
+  const rollupAddress = useStore(session.page.networkId)
+  const { requests, sipaDeposits, sipaAddresses, receiveCodes, token } = session
+  const contracts = useStore(session.contractService, serviceStatus)
+  const tokenStatus = useStore(token ?? NO_SERVICE, serviceStatus)
+  const built = contracts === "ready" && tokenStatus === "ready"
   /** The code this visit resolved, as committed; a saved code shows only once it is resolved. */
   const [code, setCode] = useState<ReceiveCode>()
   const [paidWith, setPayment] = useState<PaidCode>()
@@ -138,16 +137,7 @@ export function useReceiveCode(enabled: boolean) {
   }, [paidWith, payerContact])
 
   const walletDeps = useMemo((): CodeDeps | null => {
-    if (
-      !enabled ||
-      !tag ||
-      !rollupAddress ||
-      !obsidionWallet ||
-      !contractService ||
-      !tokenService ||
-      !sipaAddresses ||
-      !receiveCodes
-    )
+    if (!enabled || !tag || !rollupAddress || !built || !token || !sipaAddresses || !receiveCodes)
       return null
     return {
       codes: receiveCodes,
@@ -159,16 +149,16 @@ export function useReceiveCode(enabled: boolean) {
           return null
         }),
       mint: async (args) => {
-        const token = await tokenService.fetchTokenInformation()
+        const info = await (await token.ready()).fetchTokenInformation()
         return createAndStoreRequestLink(
           {
             requestId: randomCodeRequestId(),
             compact: true,
             requesterTag: tag,
             requesterAddress: identity?.address,
-            tokenAddress: token.address,
-            tokenDecimals: token.decimals,
-            tokenSymbol: token.symbol,
+            tokenAddress: info.address,
+            tokenDecimals: info.decimals,
+            tokenSymbol: info.symbol,
             networkId: rollupAddress,
             baseUrl: requestLinkOrigin(session.network),
             ...args,
@@ -190,9 +180,8 @@ export function useReceiveCode(enabled: boolean) {
     enabled,
     tag,
     rollupAddress,
-    obsidionWallet,
-    contractService,
-    tokenService,
+    built,
+    token,
     identity?.address,
     requests,
     sipaDeposits,
@@ -242,6 +231,7 @@ export function useReceiveCode(enabled: boolean) {
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!failed || code) return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(() => load(openCode), POLL_MS)
     return () => clearTimeout(timer)
   }, [failed, code, load])
@@ -260,6 +250,7 @@ export function useReceiveCode(enabled: boolean) {
           .then(setCode)
           .catch((err) => {
             console.warn("[receive] next code not minted, retrying:", err)
+            // eslint-disable-next-line local/timer-in-view -- ZKM-1806
             retry.current = setTimeout(replace, POLL_MS)
           })
       replace()
@@ -284,8 +275,9 @@ export function useReceiveCode(enabled: boolean) {
     const replaceStale = () => {
       if (!code.address || codeIsStale(code, Date.now(), deps?.requester)) refresh()
     }
-    return session.pace.every(POLL_MS, replaceStale) // slice-check-ignore: ZKM-1707
-  }, [code, payment, demo, refresh, deps?.requester, session.pace])
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1707
+    return session.page.pace.every(POLL_MS, replaceStale)
+  }, [code, payment, demo, refresh, deps?.requester, session.page.pace])
 
   // Private: a receive carrying the code's request id pays it.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806

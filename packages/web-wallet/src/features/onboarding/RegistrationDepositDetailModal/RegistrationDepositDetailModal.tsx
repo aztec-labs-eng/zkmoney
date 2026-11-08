@@ -14,7 +14,8 @@ import {
   useScreener,
   type PendingRegistrationRecord,
   type RegistrationStage,
-  useResource,
+  serviceStatus,
+  useStore,
 } from "@obsidion/front-core"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { useRegistrationStage } from "../../registration/openRegistration"
@@ -401,8 +402,7 @@ export function ManualSweepAction({
 }) {
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
   // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to
@@ -451,7 +451,7 @@ export function ManualSweepAction({
       void l1.connect()
       return
     }
-    if (!obsidionWallet) {
+    if (!walletBuilt) {
       setError(copy.walletStarting)
       return
     }
@@ -473,6 +473,7 @@ export function ManualSweepAction({
       const signal = op.current.signal
       const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
       attempt.current = signIn
+      const obsidionWallet = await session.wallet.ready(signal)
       const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
           obsidionWallet,
@@ -492,7 +493,7 @@ export function ManualSweepAction({
         wagmi: l1.wagmi,
         keys,
         ...opts,
-        pace: session.pace,
+        pace: session.page.pace,
         screen: (a) => screener.screen(a),
         onStage,
         onNotice: setNotice,

@@ -27,7 +27,6 @@ import {
   isStuckSweep,
   deriveBootstrapKey,
   createOxideL1Reader,
-  readyValue,
   signAccountDigest,
   runSipaRecovery,
   STUCK_SWEEP_MS,
@@ -229,7 +228,7 @@ export async function recoverDeposit(
   const { config, chain } = opts.session.page
   if (record.l1ChainId !== config.l1ChainId) throw new WalletError("recovery.wrongChain")
   const publicClient = l1PublicClient(config)
-  const tuple = await readyValue(chain.oxideTuple)
+  const tuple = await chain.oxideTuple.read()
   const token = requireTupleField(tuple, "token") as Address
 
   let channel: L1ExitChannel
@@ -260,11 +259,11 @@ export async function recoverDeposit(
       },
       onHelperOpened: opts.onHelperOpened,
       onStage: opts.onStage,
-      pace: opts.session.pace,
+      pace: opts.session.page.pace,
     })
   } else {
     channel = await injectedWalletChannel(config, {
-      pace: opts.session.pace,
+      pace: opts.session.page.pace,
       wagmi: opts.wagmi,
       from: opts.from,
       onStage: opts.onStage,
@@ -399,7 +398,7 @@ async function registrationCandidate(
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
   const msk = await session.auth.getSecretKey()
   if (!msk) throw new WalletError("account.unlockWithPasskey")
-  const { tuple, env, publicClient } = await readyValue(session.page.chain.oxideEnv)
+  const { tuple, env, publicClient } = await session.page.chain.oxideEnv.read()
   const derive = createRegistrationSipaDeriver({
     publicClient,
     env,

@@ -26,7 +26,6 @@ import {
   deriveSelfSipaKey,
   findOwnSlot,
   loadRecords,
-  readyValue,
   RESOLVER_LOOKBACK_DAYS,
   SELF_SLOTS,
   selfDeployment,
@@ -37,16 +36,16 @@ import {
   type After,
   type IdentityView,
   type ReadonlyStore,
-  type Resource,
   type SipaDeposit,
   type SipaDepositFields,
   type SipaDeposits,
   type Task,
+  type Service,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { RegistrationPendingError } from "../registration/registrationRail"
-import type { RailPending } from "../registration/sponsoredRailReadiness"
+import { railPendingOf, type RailQuery } from "../registration/sponsoredRailReadiness"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { pinnedToken, windowKeys, type SipaDiscovery, type SipaKeys } from "./sipaRail"
 import type { DepositAddress } from "../sipa/depositTarget"
@@ -222,13 +221,13 @@ export async function deriveSipa(
 export interface SipaAddressesDeps {
   page: PageFacts
   store: SipaDeposits
-  wallet: Resource<ObsidionWallet>
-  keys: Resource<SipaKeys>
-  discovery: Resource<SipaDiscovery>
+  wallet: Service<ObsidionWallet>
+  keys: Service<SipaKeys>
+  discovery: () => Service<SipaDiscovery>
   /** Whose pooled addresses a hand-out takes. */
   identity: ReadonlyStore<IdentityView>
   /** Why the account cannot ride the sponsored rail yet. */
-  railPending: ReadonlyStore<RailPending>
+  railPending: RailQuery
   /** Runs the broadcasts task now: something it owes changed. */
   wakeBroadcasts(): void
   wake(task: Task): Promise<void>
@@ -250,7 +249,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
    * its funds for {@link RESOLVER_LOOKBACK_DAYS} chain days, and Settings recovery after that.
    */
   const eventSalts = async (wallet: ObsidionWallet, tuple: OxideEnvTuple, keys: SipaKeys) => {
-    await readyValue(deps.discovery)
+    await deps.discovery().ready()
     const events = await fetchSipaEvents(
       wallet,
       AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
@@ -343,7 +342,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     keys: SipaKeys,
     maxAgeMs: number = SIPA_POOL_MAX_AGE_MS,
   ) => {
-    const tuple = await readyValue(deps.page.chain.oxideTuple)
+    const tuple = await deps.page.chain.oxideTuple.read()
     const oldestDay = (Date.now() - maxAgeMs) / DAY_MS
     const account = keys.recipient.toString()
     const pooled = (await loadRecords(store.view)).filter((r) =>
@@ -367,7 +366,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       if (job.state === "landed") return null
       if (job.state !== "queued") return undefined
       if (job.wait === "registration")
-        return new RegistrationPendingError(deps.railPending.get() || { pending: "message" })
+        return new RegistrationPendingError(
+          railPendingOf(deps.railPending.get()) || { pending: "message" },
+        )
       if (job.failures > failures)
         return new WalletError(job.failure?.code ?? "deposit.broadcastFailed")
       return undefined
@@ -402,7 +403,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
         signal?: AbortSignal
       },
     ): Promise<DepositAddress> {
-      const tuple = await readyValue(deps.page.chain.oxideTuple)
+      const tuple = await deps.page.chain.oxideTuple.read()
       const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
       const account = deps.identity.get().value?.address
       const pooled = account && (await handOutPooled(account, tuple, SIPA_POOL_MAX_AGE_MS, true))
@@ -419,8 +420,8 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       )
         throw new AddressesPublishingError()
       const [wallet, keys] = await Promise.all([
-        readyValue(deps.wallet, opts?.signal),
-        readyValue(deps.keys, opts?.signal),
+        deps.wallet.ready(opts?.signal),
+        deps.keys.ready(opts?.signal),
       ])
       opts?.onStage?.("resolving")
       // The address is fully determined by the derivation — the proof and broadcast only tell the
@@ -436,8 +437,8 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
      * searched offline from the deployment's first day: Settings recovery's search. False when not.
      */
     async recordShown(sipa: Address): Promise<boolean> {
-      const [wallet, keys] = await Promise.all([readyValue(deps.wallet), readyValue(deps.keys)])
-      const tuple = await readyValue(deps.page.chain.oxideTuple)
+      const [wallet, keys] = await Promise.all([deps.wallet.ready(), deps.keys.ready()])
+      const tuple = await deps.page.chain.oxideTuple.read()
       const factory = requireTupleField(tuple, "sipaFactory") as Address
       const implementation = await readDepositSIPAImplementation(
         l1PublicClient(deps.page.config),
@@ -470,7 +471,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     async readyAddress(maxAgeMs: number): Promise<{ address: Address; day: number } | null> {
       const account = deps.identity.get().value?.address
       if (!account) return null
-      const tuple = await readyValue(deps.page.chain.oxideTuple)
+      const tuple = await deps.page.chain.oxideTuple.read()
       const pooled = await handOutPooled(account, tuple, maxAgeMs, false)
       wanted = Math.min(wanted ?? maxAgeMs, maxAgeMs)
       void deps.wake(pool)

@@ -106,15 +106,44 @@ Labels: `ci-full` (also every push to `main`), `ci-skip`, `ci-no-fail-fast`, `no
 runs only with `ci-draft`. `.test_patterns.yml` lists tests CI3 skips or retries. The same run on
 this machine: `./bootstrap.sh && ./bootstrap.sh test` (`./bootstrap.sh` is `make build`).
 
+## Flaky tests
+
+A test command that matches a `.test_patterns.yml` entry with `retry: true` runs once more when it
+fails, and passing then makes it a flake, which does not fail the build. A command that matches no
+such entry fails on its first failure. On `main`, CI3 posts each flake to the entry's `channel` and
+tags its `owners`.
+
+When a test flakes, add a retry entry, in the PR where it flaked or in a PR of its own. Give it a
+`regex` for the command, an `error_regex` for the failure when you know it, `retry: true`,
+`channel: *ci_channel`, and yourself under `owners`. Link the flake's Linear issue in the PR body
+with "Part of ZKM-<n>". `.github/workflows/label-flaky-test.yml` labels each PR that adds a retry
+entry `flaky-test`. When that PR merges, LabsBox starts a session that finds the flake's cause and
+opens a draft PR that fixes it and removes the entry.
+
+When a CI3 run on `main` fails, `.github/scripts/file-main-failures.mjs` files each failed test command in
+Linear ZKM, from the `ci/<command>` failure statuses that CI3 posts. Each command has one open
+issue, found by the command's key at the end of its description, and a later failure adds a comment
+to it. A new issue is labeled `test-failure` and assigned to the commit's author, who is pinged in
+#obsidion-ci. `.github/ci-people.json` maps GitHub logins to Slack member ids and Linear users. Add
+yourself there to be tagged and assigned. The failed run also starts a LabsBox session, which tells
+a flake from a real break. For a flake it opens a retry entry PR, and for a break a fix PR that
+says "Fixes ZKM-<n>". When LabsBox opens a PR that fixes an issue,
+`.github/workflows/request-fix-review.yml` requests a review from the issue's assignee.
+
 ## The commands
 
 `scripts/test-cmds.sh` lists every test as a bash command, one per line, each runnable on its own
 from the repository root: `scripts/run_test.sh` with a package and a test file or package script,
 such as `scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts` or
 `scripts/run_test.sh packages/core typecheck`, or with one of the repository's own checks
-(`graph-check`, `tf-check`, `stand-ins-only`). A file runs under the package's vitest and a script
-through pnpm, unless the package has a `scripts/run_test.sh` of its own: the few with needs of
-their own (a config per kind of file, a database) do, and pass on what they do not handle.
+(`graph-check`, `debt-check`, `tf-check`, `stand-ins-only`). `debt-check` checks the refactor's
+debt rules over what HEAD adds since its merge base with the target branch (CI3's `TARGET_BRANCH`,
+else `main`), or since HEAD's parent on that branch. CI3's clone holds one commit, so the check
+fetches the branch and deepens both histories until they meet. Its result depends on that branch,
+not only on the tree, so its line carries `disabled-cache` and CI3 never serves it from its test
+cache. It runs its own tests first (`scripts/debtTags.test.mjs` and the others it uses). A file runs under the package's vitest and a script through pnpm, unless the package
+has a `scripts/run_test.sh` of its own: the few with needs of their own (a config per kind of file,
+a database) do, and pass on what they do not handle.
 `scripts/run_vitest.sh` holds the flags every vitest file runs with. `test-all.sh` runs the commands
 with GNU parallel, slowest kinds first, and writes each command's output and exit code under
 `.test-all/<run>/`.

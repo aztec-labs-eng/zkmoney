@@ -6,7 +6,6 @@ import {
   fundingFits,
   isSavingsMoveSettled,
   operationIndex,
-  readyValue,
   unreadDeposits,
   useAfter,
   useStore,
@@ -21,20 +20,17 @@ import {
   type RecordSet,
   type SavingsMoveRecord,
   type WithdrawalRecord,
-  useResource,
+  serviceStatus,
 } from "@obsidion/front-core"
 import {
-  type ContractService,
   fundingAmount,
   readBridgeDestination,
   RotationRouteNotLiveError,
   type FundingAmount,
-  type ObsidionWallet,
   type SpendShape,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { wallClock } from "../../lib/clock"
 import { useSession, type Session } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
@@ -93,15 +89,17 @@ export function chainFacts(
 
 /** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
 export async function readChainReads(
-  session: Pick<Session, "auth" | "page">,
-  wallet: ObsidionWallet,
-  contractService: ContractService,
+  session: Pick<Session, "auth" | "page" | "wallet" | "contractService">,
 ): Promise<ChainReads & { token: string }> {
+  const [wallet, contractService] = await Promise.all([
+    session.wallet.ready(),
+    session.contractService.ready(),
+  ])
   const keys = await unlockedSessionKeys(session, wallet)
   if (!keys) throw new WalletError("account.locked", "wallet locked")
   const { config, chain } = session.page
   const client = l1PublicClient(config)
-  const envTuple = await readyValue(chain.feeTokenBridgeTuple)
+  const envTuple = await chain.feeTokenBridgeTuple.read()
   const [funding, [main, ...others]] = await Promise.all([
     readBridgeDestination(client, envTuple).then((tuple) =>
       fundingAmount(client, {
@@ -142,12 +140,12 @@ function useBackupLinks(
   token: string | undefined,
 ): { open: PaylinkRecord[]; hold?: BackupLinkHold } | "unreadable" | undefined {
   const rescanned = useStore(useSession().paylinkSweep.rescanned)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const network = useResource(useSession().wallet)?.networkId
+  const network = useStore(useSession().page.networkId)
   // The links still in escrow, once loaded: a link not yet read is not "none".
   const links = useStore(useSession().reads.open)
   const ops = useStore(useSession().operations.view)
   // Ticks, so an expiry or a closing cancel window changes the hold while the sheet stays open.
+  const { wallClock } = useSession().page
   const nowSec = Math.floor(useStore(wallClock) / 1000)
   return useMemo(
     () => selectBackupLinks(rescanned, links, ops, { account, network, token, nowSec }),
@@ -197,18 +195,20 @@ const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
  * switch, unclaimed; `refresh` also starts a paylink rescan. Saved Savings moves that do not read stay
  * unreadable until the page reloads.
  */
-export function useBackupEntryFacts(
-  wallet: ObsidionWallet | undefined,
-  contractService: ContractService | null,
-  active: boolean,
-): { facts: "checking" | "unreadable" | EntryFacts; refresh: () => void } {
+export function useBackupEntryFacts(active: boolean): {
+  facts: "checking" | "unreadable" | EntryFacts
+  refresh: () => void
+} {
   const [chain, setChain] = useState<"checking" | "unreadable" | (ChainReads & { token: string })>(
     "checking",
   )
   const [run, setRun] = useState(0)
   const withdrawals = useWithdrawals()
   const holdings = useOldVersionHoldings()
-  const { auth, page } = useSession()
+  const session = useSession()
+  const wallet = useStore(session.wallet, serviceStatus)
+  const contracts = useStore(session.contractService, serviceStatus)
+  const built = wallet === "ready" && contracts === "ready"
   const identity = useStore(useSession().identity, (s) => s.value?.address)
   const upgrade = useUpgradeLock(identity).state
   const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
@@ -217,10 +217,10 @@ export function useBackupEntryFacts(
   const replayed = useSavingsMovesReplayed(identity)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!active || !wallet || !contractService || !synced) return
+    if (!active || !built || !synced) return
     let stale = false
     setChain("checking")
-    readChainReads({ auth, page }, wallet, contractService).then(
+    readChainReads(session).then(
       (facts) => {
         if (!stale) setChain(facts)
       },
@@ -232,7 +232,7 @@ export function useBackupEntryFacts(
     return () => {
       stale = true
     }
-  }, [active, auth, page, wallet, contractService, synced, run])
+  }, [active, session, built, synced, run])
   const sweep = useSession().paylinkSweep
   const refresh = useCallback(() => {
     setRun((n) => n + 1)

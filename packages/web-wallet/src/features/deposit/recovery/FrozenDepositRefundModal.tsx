@@ -29,8 +29,7 @@ export function FrozenDepositRefundModal({
   onClose: () => void
 }) {
   const session = useSession()
-  const { pace } = session
-  const { config } = session.page
+  const { config, pace } = session.page
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const [typed, setTyped] = useState("")

@@ -1,8 +1,15 @@
 import { useEffect } from "react"
-import { useAddressScreening, useScreener } from "@obsidion/front-core"
+import { useLookup, useScreener, useScreenings, type ScreeningReason } from "@obsidion/front-core"
 import { fireEvent } from "../lib/analytics"
 
-export type ScreeningVerdict = ReturnType<typeof useAddressScreening>["lastScreened"]
+/** `error` means the verdict is unknown: gate flows on "compliant", never on "not blocked". */
+export type ScreeningVerdict = {
+  /** Lowercased, so callers compare against `input.toLowerCase()`. */
+  address: string
+  status: "screening" | "compliant" | "blocked" | "error"
+  /** Set only when blocked and the policy attached one. */
+  reason?: ScreeningReason
+} | null
 
 /**
  * Screen one L1 address (the current field or account value) and hold the verdict only while it
@@ -15,20 +22,15 @@ export function useScreenedAddress(
   opts: { debounceMs?: number } = {},
 ) {
   const screener = useScreener()
-  const { lastScreened, screen } = useAddressScreening(screener)
-  const debounceMs = opts.debounceMs ?? 0
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!address) {
-      void screen("")
-      return
-    }
-    const timer = setTimeout(() => void screen(address), debounceMs)
-    return () => clearTimeout(timer)
-  }, [address, debounceMs, screen])
-
-  const verdict =
-    address && lastScreened?.address === address.toLowerCase() ? lastScreened : null
+  const asked = address?.trim().toLowerCase() || undefined
+  const lookup = useLookup(asked, useScreenings(), { delayMs: opts.debounceMs ?? 0 })
+  const verdict: ScreeningVerdict = !asked
+    ? null
+    : lookup.status === "answered"
+    ? lookup.value.compliant
+      ? { address: asked, status: "compliant" }
+      : { address: asked, status: "blocked", reason: lookup.value.reason }
+    : { address: asked, status: lookup.status === "failed" ? "error" : "screening" }
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (verdict?.status === "blocked") fireEvent("screening_blocked", { flow })
@@ -38,9 +40,7 @@ export function useScreenedAddress(
     screener,
     verdict,
     cleared: verdict?.status === "compliant",
-    rescreen: () => {
-      if (address) void screen(address)
-    },
+    rescreen: lookup.retry,
   }
 }
 

@@ -29,7 +29,6 @@ import {
 } from "@obsidion/sdk"
 import {
   isEscrowBurn,
-  readyValue,
   resolveWithdrawalWiring,
   withdrawalRecipients,
   type WithdrawalRecord,
@@ -183,7 +182,7 @@ export interface SelfFinalizeOptions {
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
   /** The session whose burn this is. */
-  session: Pick<Session, "withdrawals" | "page" | "pace">
+  session: Pick<Session, "withdrawals" | "page">
 }
 
 /**
@@ -207,7 +206,7 @@ export async function finalizeChannel(params: {
   const { config, record, opts } = params
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, {
-      pace: opts.session.pace,
+      pace: opts.session.page.pace,
       wagmi: opts.wagmi,
       from: opts.from,
       onStage: opts.onStage,
@@ -227,7 +226,7 @@ export async function finalizeChannel(params: {
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
-    pace: opts.session.pace,
+    pace: opts.session.page.pace,
   })
 }
 
@@ -254,10 +253,7 @@ export async function selfFinalize(
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const wiring =
     recordWiring(record) ??
-    legacyWiring(
-      record,
-      resolveWithdrawalWiring(opts.tuple ?? (await readyValue(chain.oxideTuple))),
-    )
+    legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await chain.oxideTuple.read())))
   if (!wiring) {
     throw new Error("Finalizing by hand isn't available on this network.")
   }
@@ -268,7 +264,7 @@ export async function selfFinalize(
   const build =
     (await demoBuilder(wiring.portal)) ??
     walletFinalizationBuilder(needWallet(wallet), {
-      portal: await readyValue(chain.portalDomain(wiring.portal)),
+      portal: await chain.portalDomain(wiring.portal).read(),
       executor: wiring.plainWithdrawalExecutor,
       l1: publicClient,
     })
