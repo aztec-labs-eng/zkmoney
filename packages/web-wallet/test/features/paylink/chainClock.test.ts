@@ -93,6 +93,23 @@ describe("chainClock", () => {
     offAgain()
   })
 
+  it("withholds the tip once a poll fails, until a read lands", async () => {
+    const node = fakeNode()
+    const { pace, clock } = clockOf(node)
+    const off = clock.subscribe(() => {})
+    await settle()
+    expect(clock.get()).toBe(TIP.seconds)
+    node.down = true
+    pace.wake()
+    await settle()
+    expect(clock.get()).toBeUndefined()
+    node.down = false
+    pace.wake()
+    await settle()
+    expect(clock.get()).toBe(TIP.seconds)
+    off()
+  })
+
   it("polls the node while subscribed and stops when the last subscriber leaves", async () => {
     const node = fakeNode()
     const { pace, clock } = clockOf(node)

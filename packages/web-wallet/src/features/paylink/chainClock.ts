@@ -83,7 +83,8 @@ function subscribedSeconds(tip: QueryEntry<Tip>): ReadonlyStore<number | undefin
         const s = tip.get()
         if (s.status === "ready" && s.refreshing && !landed) held = s.value
         if (s.status === "ready" && !s.refreshing && s.value !== held) landed = true
-        set(landed && s.status === "ready" ? s.value.seconds : undefined)
+        // A failed read again withholds the kept tip, as a failed first read does.
+        set(landed && s.status === "ready" && s.error === undefined ? s.value.seconds : undefined)
       }
       const off = tip.subscribe(show)
       show()
