@@ -88,6 +88,8 @@ export interface SandboxProfileInputs {
   retired?: ConfigProfile
   /** Immutable local snapshot of `retired`. */
   retiredProfileUrl?: string
+  /** False omits `expiresAt`: a profile baked into a cached build must not expire with the clock. */
+  expires?: boolean
   now?: () => Date
   warn?: (message: string) => void
 }
@@ -249,7 +251,9 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     profileId: SANDBOX_PROFILE_ID,
     network: Network.SANDBOX,
     publishedAt: new Date(publishedAt).toISOString(),
-    expiresAt: new Date(publishedAt + LIFESPAN_MS).toISOString(),
+    ...(input.expires === false
+      ? {}
+      : { expiresAt: new Date(publishedAt + LIFESPAN_MS).toISOString() }),
     shared: {
       l1ChainId: NETWORK_L1_CHAIN_IDS.sandbox,
       // "local" would point messaging at an address no launcher binds.
