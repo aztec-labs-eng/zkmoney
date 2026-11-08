@@ -78,7 +78,7 @@ describe("detectionCadence", () => {
     ["no record", null, 0, 45_000],
     ["a tick asking for longer", pendingRecord(funded), 30_000, 30_000],
   ])("waits for %s", (_label, record, nextMs, wait) => {
-    expect(detectionCadence(record, nextMs)).toBe(wait)
+    expect(detectionCadence(record, nextMs, Date.now())).toBe(wait)
   })
 })
 
@@ -89,7 +89,9 @@ describe("registrationDetection", () => {
     // Each call asks for the reads.
     const start = vi.fn(() => fixed("registrationReads", {} as WebDetectionDeps))
     const tick = vi.fn(async () => ({ outcome: "pending" as const, nextMs: 0 }))
-    h.tasks.push(registrationDetection({ view: registrations.readonly }, start, tick))
+    h.tasks.push(
+      registrationDetection({ view: registrations.readonly }, start, () => Date.now(), tick),
+    )
     return { h, registrations, start, tick }
   }
 
@@ -281,6 +283,7 @@ describe("registrationRederive", () => {
     const deposits = createSipaDeposits({
       db: openDatabase(memoryBackend()).scoped("a."),
       account: true,
+      now: () => Date.now(),
     })
     const ENV = { feeToken: "0xf0", l1ChainId: 1, networkId: "0xnet" }
     // A tracked address keeps its progress.

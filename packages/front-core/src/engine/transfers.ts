@@ -40,6 +40,7 @@ export type Recorded<T extends Transaction> =
 export interface TransfersDeps {
   /** The account's database. */
   db: Database
+  now: () => number
 }
 
 /**
@@ -228,7 +229,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
         if (!row) return { matched: false }
         const next = await apply(
           row.id,
-          { type: "demoted", at: Date.now(), terminal: opts.terminal },
+          { type: "demoted", at: deps.now(), terminal: opts.terminal },
           w,
         )
         return { matched: true, reorgEpoch: (next ?? row).reorgEpoch }

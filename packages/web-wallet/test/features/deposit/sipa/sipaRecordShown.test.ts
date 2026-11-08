@@ -94,7 +94,11 @@ describe("recordShown", () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(CHAIN_DAY * DAY_MS - 60_000)
     const timestamp = BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000)
-    const store = createSipaDeposits({ db: openDatabase(memoryBackend()), account: true })
+    const store = createSipaDeposits({
+      db: openDatabase(memoryBackend()),
+      account: true,
+      now: () => Date.now(),
+    })
     const addresses = createSipaAddresses({
       page: {
         config: defaultConfig,

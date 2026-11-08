@@ -140,7 +140,10 @@ describe("createAccountRecord", () => {
     signKeyConfig: { type: AUTH_TYPE.WEB_AUTHN, webauthnData: { credentialId: "c", pubkey: "p" } },
   }
   const open = (entries: Record<string, string>) =>
-    createAccountRecord({ db: openDatabase(memoryBackend(new Map(Object.entries(entries)))) })
+    createAccountRecord({
+      db: openDatabase(memoryBackend(new Map(Object.entries(entries)))),
+      now: () => Date.now(),
+    })
 
   it.each([
     ["carries the blob without its name", { obsidion_accounts: JSON.stringify(LEGACY) }, false],
@@ -158,7 +161,7 @@ describe("createAccountRecord", () => {
     "fails the open over an invalid blob %s, and keeps its bytes",
     async (blob) => {
       const backend = memoryBackend(new Map([["obsidion_accounts", blob]]))
-      const record = createAccountRecord({ db: openDatabase(backend) })
+      const record = createAccountRecord({ db: openDatabase(backend), now: () => Date.now() })
       await expect(record.get()).rejects.toThrow()
       expect(record.view.get()).toMatchObject({ value: undefined, failed: true })
       expect(backend.entries.get("obsidion_accounts")).toBe(blob)
@@ -177,14 +180,14 @@ describe("createAccountRecord", () => {
   it("stays failed after a sign-in replaces an unreadable blob, which the next open reads", async () => {
     const blob = "not json"
     const backend = memoryBackend(new Map([["obsidion_accounts", blob]]))
-    const record = createAccountRecord({ db: openDatabase(backend) })
+    const record = createAccountRecord({ db: openDatabase(backend), now: () => Date.now() })
     await expect(record.get()).rejects.toThrow()
     await expect(entered(record)).rejects.toThrow()
     expect(await record.apply(SAVED)).toEqual(saved)
     await new Promise((r) => setTimeout(r))
     await expect(record.get()).rejects.toThrow()
     expect(record.view.get()).toMatchObject({ value: undefined, failed: true })
-    const next = createAccountRecord({ db: openDatabase(backend) })
+    const next = createAccountRecord({ db: openDatabase(backend), now: () => Date.now() })
     expect(await next.get()).toEqual(saved)
     expect(await entered(next)).toBe(true)
     expect(backend.entries.get("obsidion_accounts")).toBe(blob)
@@ -195,7 +198,10 @@ describe("createAccountRecord", () => {
       ["acct/meta/account", "2"],
       ["acct/account/current", "{}"],
     ])
-    const record = createAccountRecord({ db: openDatabase(memoryBackend(entries)) })
+    const record = createAccountRecord({
+      db: openDatabase(memoryBackend(entries)),
+      now: () => Date.now(),
+    })
     await expect(record.apply(SAVED)).rejects.toThrow()
     expect(entries.get("acct/account/current")).toBe("{}")
   })
@@ -216,11 +222,11 @@ describe("createAccountRecord", () => {
 
   it("reads the same account after a reload, and a repeated write changes no byte", async () => {
     const backend = memoryBackend()
-    const first = createAccountRecord({ db: openDatabase(backend) })
+    const first = createAccountRecord({ db: openDatabase(backend), now: () => Date.now() })
     await first.apply(SAVED)
     await entered(first)
     const before = new Map(backend.entries)
-    const reloaded = createAccountRecord({ db: openDatabase(backend) })
+    const reloaded = createAccountRecord({ db: openDatabase(backend), now: () => Date.now() })
     expect(await reloaded.get()).toEqual(await first.get())
     await reloaded.apply(SAVED)
     expect(await entered(reloaded)).toBe(false)

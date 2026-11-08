@@ -325,7 +325,7 @@ export async function runBurn<R extends BurnResult>(
   const wallet = await session.wallet.ready()
   const { withdrawals: store, operations, db } = session
   await store.ready
-  const localId = input.localId ?? newWithdrawalLocalId()
+  const localId = input.localId ?? newWithdrawalLocalId(session.page.now())
   const record = await store.create({
     ...input.record,
     localId,

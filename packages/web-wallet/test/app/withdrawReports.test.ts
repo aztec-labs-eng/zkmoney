@@ -32,7 +32,7 @@ describe("withdrawReports", () => {
   it("reports the session's withdrawals once read, and again as they change", async () => {
     const backend = memoryBackend()
     const db = openDatabase(backend)
-    const withdrawals = createWithdrawals({ db })
+    const withdrawals = createWithdrawals({ db, now: () => Date.now() })
     const claims = createOwedClaims({ db })
     await withdrawals.create(burn("w1"))
     await claims.owe({

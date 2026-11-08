@@ -570,7 +570,7 @@ describe("payerApprovals", () => {
 
   it("approves only from a saved payment: a receive whose save failed names no one until saved", async () => {
     const backend = memoryBackend()
-    const transfers = createTransfers({ db: openDatabase(backend) })
+    const transfers = createTransfers({ db: openDatabase(backend), now: () => Date.now() })
     const paying = transfers.where("request", {})
     const payments = derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] }))
     const requests = createRequests({ db: openDatabase(memoryBackend()), payments })

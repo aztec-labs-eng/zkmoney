@@ -190,7 +190,13 @@ export interface Notifications {
 const PREFIX = "acct/notifications"
 const UNREAD = "1"
 
-export function createNotifications(db: Database): Notifications {
+export function createNotifications({
+  db,
+  now,
+}: {
+  db: Database
+  now: () => number
+}): Notifications {
   const store = persistentStore<NotificationRecord, "seen" | "unread">(db, {
     prefix: PREFIX,
     version: 1,
@@ -208,7 +214,7 @@ export function createNotifications(db: Database): Notifications {
     },
     load: { index: "unread", key: UNREAD },
   })
-  const recent = store.where("seen", { after: timeKey(Date.now() - NOTIFICATION_WINDOW_MS) })
+  const recent = store.where("seen", { after: timeKey(now() - NOTIFICATION_WINDOW_MS) })
   const loaded = derived([store.view, recent] as const, (unread, recent) => {
     const byId = new Map<string, NotificationRecord>()
     for (const record of [...recent.records, ...unread.records]) byId.set(record.id, record)
@@ -252,8 +258,8 @@ export function createNotifications(db: Database): Notifications {
     stamped: stamped.readonly,
     ready: store.ready,
     has: async (id) => !!(await store.get(id))?.event,
-    markRead: (ids, at = Date.now()) => each(ids, { type: "read", at }),
-    dismiss: (ids, at = Date.now()) => each(ids, { type: "dismissed", at }),
+    markRead: (ids, at = now()) => each(ids, { type: "read", at }),
+    dismiss: (ids, at = now()) => each(ids, { type: "dismissed", at }),
     record: (event) => each([event.id], { type: "recorded", event }),
     report: (event) => each([event.id], { type: "reported", event }),
     retract: (id) => each([id], { type: "retracted" }),

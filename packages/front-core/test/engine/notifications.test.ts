@@ -39,7 +39,10 @@ function writing(
   n: Notifications,
 ): () => void {
   const runtime = sessions(startRuntime)
-  runtime.tasks.push(notificationStamps(sources, clock, n), claimReversalReports(sources, n))
+  runtime.tasks.push(
+    notificationStamps(sources, clock, n, () => Date.now()),
+    claimReversalReports(sources, n, () => Date.now()),
+  )
   runtime.start()
   return runtime.end
 }
@@ -133,7 +136,7 @@ describe("notificationTransition", () => {
 
 /** The store over `backend`, its loaded records watched, once they have loaded. */
 async function open(backend: MemoryBackend = memoryBackend()): Promise<Notifications> {
-  const n = createNotifications(openDatabase(backend))
+  const n = createNotifications({ db: openDatabase(backend), now: () => Date.now() })
   n.state.subscribe(() => {})
   n.events.subscribe(() => {})
   await n.ready
@@ -355,7 +358,7 @@ describe("saving", () => {
   it("saves a report's event and its state row as one record, in one transaction", async () => {
     const backend = memoryBackend()
     const db = openDatabase(backend)
-    const n = createNotifications(db)
+    const n = createNotifications({ db: db, now: () => Date.now() })
     await n.ready
     await n.report(residuals(1))
     await n.observe([{ id: "migration:residuals" }], [], NOW, true)

@@ -16,7 +16,8 @@ import { memoryStore } from "../../src/engine/store"
 import { startRuntime } from "../../src/engine/runtime"
 import { sessions } from "./taskTable"
 
-const testQueries = () => queries({ pace: createPace(), visible: memoryStore(true).readonly })
+const testQueries = () =>
+  queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
 
 const ADDR = "0xabcdef0123456789abcdef0123456789abcdef01"
 const COLD = "Cold wallet"
@@ -30,7 +31,7 @@ let held = backend()
 
 beforeEach(() => {
   held = backend()
-  contacts = createContacts({ db: openDatabase(held) })
+  contacts = createContacts({ db: openDatabase(held), now: () => Date.now() })
 })
 
 describe("upsertDepositL1WalletContact", () => {

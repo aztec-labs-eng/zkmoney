@@ -7,7 +7,7 @@ afterEach(() => vi.useRealTimers())
 describe("createClock", () => {
   it("ticks on the period while read, and stops once nothing reads it", () => {
     vi.useFakeTimers({ now: 1_000 })
-    const clock = createClock(1_000)
+    const clock = createClock(1_000, () => Date.now())
     const seen: number[] = []
     const off = clock.subscribe(() => seen.push(clock.get()))
     vi.advanceTimersByTime(2_500)

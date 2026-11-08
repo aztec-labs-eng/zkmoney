@@ -48,7 +48,7 @@ import { memoryStore } from "../../src/engine/store"
 
 /** Each test's scans start empty. */
 let scans = deploymentScans(
-  queries({ pace: createPace(), visible: memoryStore(true).readonly }),
+  queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
   () => CLIENT,
   openDatabase(memoryBackend()),
 )
@@ -103,7 +103,7 @@ function makeNode(instance: unknown = INSTANCE) {
 
 beforeEach(() => {
   scans = deploymentScans(
-    queries({ pace: createPace(), visible: memoryStore(true).readonly }),
+    queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
     () => CLIENT,
     openDatabase(memoryBackend()),
   )

@@ -85,7 +85,10 @@ const row = (backend: MemoryBackend, id: string, prefix = "acct/transfers") =>
   decodeRecord(backend.entries.get(`${NS}${prefix}/${id}`)!) as Record<string, unknown>
 /** The session's two stores: activity's open moves the links, and paylinks opens after it. */
 const openStores = (backend: MemoryBackend) =>
-  createPaylinks({ db: db(backend), transfers: createTransfers({ db: db(backend) }) })
+  createPaylinks({
+    db: db(backend),
+    transfers: createTransfers({ db: db(backend), now: () => Date.now() }),
+  })
 /** What an activity migration does with the rows it holds. */
 const activityMoves = (backend: MemoryBackend, ids: string[]) =>
   db(backend).write((w) => moveLinksOut(w, ids))
@@ -110,7 +113,7 @@ const urlOn = (rollupVersion: number) =>
 describe("a link's key", () => {
   it("keeps two rollups' links with one secret apart through a historic import", async () => {
     const backend = seed([linkRow({ paylink: urlOn(1), txHash: "0xone" })], null)
-    const transfers = createTransfers({ db: db(backend) })
+    const transfers = createTransfers({ db: db(backend), now: () => Date.now() })
     await transfers.ready
     const other = linkRow({ id: "op-2", operationId: "op-2", paylink: urlOn(2), txHash: "0xtwo" })
     expect(await transfers.importHistoricRows([other])).toBe(1)

@@ -8,7 +8,7 @@ import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
 import type { Transaction } from "../../src/types/transactions"
 
 /** An activity store over `db`. */
-export const openActivity = (db: Database) => createTransfers({ db })
+export const openActivity = (db: Database) => createTransfers({ db, now: () => Date.now() })
 
 const LINK_EVENTS = new Set<string>([
   "funded",

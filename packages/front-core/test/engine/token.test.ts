@@ -237,6 +237,7 @@ describe("openToken", () => {
         activeToken: derived([token], (s) => (s.status === "ready" ? TOKEN : null)),
       },
       memoryStore({ syncing: false, progress: null }).readonly,
+      () => Date.now(),
     )
     balances.view.subscribe(() => {})
     await flush()

@@ -208,6 +208,8 @@ const HEADER = 'Start the file with "/** Storage migration: <what it carries>. R
 const MIGRATIONS = ["src/**/storageMigrations/**/*.{ts,tsx,js,mjs}"]
 const TIMER = "Move this timer or poll into a runtime task, or read the Page clock instead."
 const MESSAGE = "Keep the error's code and render its copy, instead of showing err.message."
+const WALL_CLOCK =
+  'Take the time from the `now` in deps or an argument, not Date.now (docs/conventions/wallet-architecture.md, "The engine").'
 // A view is a component file or a file named for a hook.
 const isView = (file) => /\.tsx$/.test(file) || /(^|[\\/])use[A-Z]\w*\.ts$/.test(file)
 const isHookName = (id) => id?.type === "Identifier" && /^use[A-Z]/.test(id.name)
@@ -533,6 +535,14 @@ const local = {
         }
       },
     },
+    // Each read of `Date.now`: a call, a default or a fallback.
+    "wall-clock": {
+      meta: { type: "problem", schema: [], messages: { clock: WALL_CLOCK } },
+      create: (context) => ({
+        "MemberExpression[object.name='Date'][property.name='now']": (node) =>
+          context.report({ node, messageId: "clock" }),
+      }),
+    },
     "storage-migration-header": {
       meta: { type: "problem", schema: [], messages: { header: HEADER } },
       create: (context) => ({
@@ -646,6 +656,7 @@ const NO_JSX_COPY = [
  * @param {boolean} [migrated.debt] the debt rules cover all of `src/`, and the tagged disables every package file
  * @param {string[]} [migrated.domEffects] the useDomEffect wrappers, which may import React's effect hooks
  * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
+ * @param {string[]} [migrated.pageTime] code that takes the time as an input: no Date.now
  */
 export function migrated({
   tsconfigRootDir,
@@ -660,6 +671,7 @@ export function migrated({
   debt = false,
   domEffects = [],
   effectPrimitives = [],
+  pageTime = [],
 }) {
   const all = [...engine, ...react, ...views, ...tests]
   const debtSyntax = debt ? DEBT_SYNTAX : []
@@ -800,6 +812,7 @@ export function migrated({
         ],
       },
     },
+    pageTime.length > 0 && { files: pageTime, plugins: { local }, rules: { "local/wall-clock": "error" } },
     // The wrappers call React's effect hooks with their callers' deps, which the callers check.
     domEffects.length > 0 && {
       files: domEffects,

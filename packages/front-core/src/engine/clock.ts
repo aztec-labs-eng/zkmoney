@@ -6,7 +6,7 @@ import type { ReadonlyStore } from "./store"
  * take `now` as an input instead of running timers of their own. A reading lags by at most one
  * period.
  */
-export function createClock(periodMs: number, now: () => number = Date.now): ReadonlyStore<number> {
+export function createClock(periodMs: number, now: () => number): ReadonlyStore<number> {
   const at = () => Math.floor(now() / periodMs) * periodMs
   let ticking = false
   const ticks = liveStore(at(), {

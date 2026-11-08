@@ -72,6 +72,7 @@ describe("transferScan task", () => {
           readBalanceCoalesced,
         }
       },
+      now: () => Date.now(),
     })
     const lookup = async () => {
       lookups()
@@ -209,6 +210,7 @@ describe("previousAccountScan task", () => {
           steps.push(`burns:${address}`)
           if (!complete.burns) throw new WalletError("scan.incomplete")
         },
+        now: () => Date.now(),
       }),
     )
     ends.push(h.end)

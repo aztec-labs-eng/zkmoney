@@ -47,7 +47,8 @@ export interface QueryDeps {
   pace: Pick<Pace, "after" | "mark">
   /** Polls pause while false. */
   visible: ReadonlyStore<boolean>
-  now?: () => number
+  /** The page's wall time, ms epoch: staleness and backoffs count from it. */
+  now: () => number
 }
 
 export type Query<A extends unknown[], T> = (...args: A) => QueryEntry<T>
@@ -79,7 +80,7 @@ export function queryKey(args: readonly unknown[]): string {
 export type QueryFactory = ReturnType<typeof queries>
 
 /** The page's query constructor, over its pace, visibility and clock. */
-export function queries({ pace, visible, now = Date.now }: QueryDeps) {
+export function queries({ pace, visible, now }: QueryDeps) {
   return function query<A extends unknown[], T>(name: string, spec: QuerySpec<A, T>): Query<A, T> {
     const entries = new Map<string, QueryEntry<T>>()
     const backoff = spec.retry === "onRead" ? undefined : spec.retry

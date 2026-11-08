@@ -194,11 +194,12 @@ describe("createBalances", () => {
     seed: { account?: boolean; row?: boolean; symbol?: string; active?: string | null } = {},
   ) {
     const db = openDatabase(memoryBackend())
-    if (seed.account ?? true) await createAccountRecord({ db }).apply(ACCOUNT)
+    if (seed.account ?? true)
+      await createAccountRecord({ db, now: () => Date.now() }).apply(ACCOUNT)
     if (seed.row ?? true)
       await createTokenRows({ db }).put({ ...ROW, symbol: seed.symbol ?? ROW.symbol })
-    const storage = createBalanceStore({ db })
-    const accounts = createAccountRecord({ db })
+    const storage = createBalanceStore({ db, now: () => Date.now() })
+    const accounts = createAccountRecord({ db, now: () => Date.now() })
     const tokens = createTokenRows({ db })
     const sync = memoryStore<BalanceSync>(SETTLED)
     const active = memoryStore<string | null>(seed.active === undefined ? MAIN : seed.active)

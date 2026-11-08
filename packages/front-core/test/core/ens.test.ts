@@ -15,7 +15,10 @@ const addr = (digit: number) => `0x${String(digit).repeat(40)}` as const
 const client = (getEnsName: () => Promise<string | null>) => () =>
   ({ getEnsName } as unknown as EnsClient)
 const names = (getClient: Parameters<typeof ensNames>[1]) =>
-  ensNames(queries({ pace: createPace(), visible: memoryStore(true).readonly }), getClient)
+  ensNames(
+    queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
+    getClient,
+  )
 
 describe("ensNames", () => {
   it.each([
@@ -95,7 +98,11 @@ describe("lookupEnsAddress", () => {
 describe("ensAddresses", () => {
   it("looks a name up again on every read, so a stealth name never reuses an address", async () => {
     let n = 0
-    const query = queries({ pace: createPace({ signalled: false }), visible: memoryStore(true) })
+    const query = queries({
+      pace: createPace({ signalled: false }),
+      visible: memoryStore(true),
+      now: () => Date.now(),
+    })
     const addresses = ensAddresses(
       query,
       forward(async () => addr(++n)),

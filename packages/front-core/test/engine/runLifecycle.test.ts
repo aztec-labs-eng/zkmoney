@@ -72,6 +72,7 @@ function harness() {
         boot: { notesSynced: () => {}, historyReplayed: () => {} },
         catchUp,
       })),
+    now: () => Date.now(),
   })
   return {
     visible,

@@ -103,7 +103,11 @@ const record = (operations: Operations, id: string) =>
   operations.view.get().records.find((r) => r.operationId === id)
 
 const open = (on: DatabaseBackend | Database = backend) =>
-  createSipaDeposits({ db: "write" in on ? on : openDatabase(on), account: true })
+  createSipaDeposits({
+    db: "write" in on ? on : openDatabase(on),
+    account: true,
+    now: () => Date.now(),
+  })
 
 /** The shared database, its records read a moment after the store opens. */
 const slowRecords = (): DatabaseBackend => ({
@@ -123,7 +127,7 @@ function page(
   } = {},
 ) {
   const db = openDatabase(opts.backend ?? backend)
-  const operations = createOperations({ db })
+  const operations = createOperations({ db, now: () => Date.now() })
   const store = open(db)
   const prover = new FakeProver(chain, async () => open())
   const broadcasts = sipaBroadcasts<object>({

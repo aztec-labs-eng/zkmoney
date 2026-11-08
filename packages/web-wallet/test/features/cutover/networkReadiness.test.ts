@@ -18,7 +18,7 @@ function setup() {
   }
   const pace = createPace({ signalled: true })
   const entry = networkReadiness(
-    queries({ pace, visible: memoryStore(true).readonly }),
+    queries({ pace, visible: memoryStore(true).readonly, now: () => Date.now() }),
     fixed("wallet", { node }),
   )
   const ready = () => {

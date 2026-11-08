@@ -65,7 +65,7 @@ const dbOf = new WeakMap<Transfers, Database>()
 /** A fresh activity store over memory. */
 async function freshTxStorage(_storage: IStorageAdapter): Promise<Transfers> {
   const db = openDatabase(memoryBackend())
-  const transfers = createTransfers({ db })
+  const transfers = createTransfers({ db, now: () => Date.now() })
   dbOf.set(transfers, db)
   return transfers
 }

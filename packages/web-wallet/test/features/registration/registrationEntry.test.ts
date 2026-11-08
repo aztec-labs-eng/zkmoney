@@ -35,7 +35,11 @@ fakeClock()
 function later<T>(name: string) {
   let land!: (value: T) => void
   const value = new Promise<T>((resolve) => (land = resolve))
-  const query = queries({ pace: createPace({ signalled: false }), visible: memoryStore(true) })
+  const query = queries({
+    pace: createPace({ signalled: false }),
+    visible: memoryStore(true),
+    now: () => Date.now(),
+  })
   return { entry: query<[], T>(name, { load: () => value })(), ready: (v: T) => land(v) }
 }
 
@@ -56,12 +60,13 @@ const PAID_TAG = { fee: String(PAID.fee), route: "paid", terms: signed(PAID) } a
 
 async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
   const db = openDatabase(memoryBackend()).scoped("a.")
-  const sipaDeposits = createSipaDeposits({ db, account: true })
+  const sipaDeposits = createSipaDeposits({ db, account: true, now: () => Date.now() })
   const registrations = createRegistrations({
     db,
     legacy: openDatabase(memoryBackend()),
     deposits: sipaDeposits,
     account: true,
+    now: () => Date.now(),
   })
   const open = async (record: Partial<PendingRegistrationRecord>) => {
     const { phase, broadcast, retries, startTime, terms, route, ...start } = pendingRecord(record)

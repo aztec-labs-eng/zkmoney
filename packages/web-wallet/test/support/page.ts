@@ -50,7 +50,10 @@ import { pageBackupReminder } from "../../src/features/backupPasskey/backupRemin
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
-  screenings(queries({ pace: createPace(), visible: memoryStore(true).readonly }), screener)
+  screenings(
+    queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
+    screener,
+  )
 
 /** A service a suite's page never builds. */
 const never = (name: string) =>
@@ -122,7 +125,7 @@ export function testPage(
   const wallet = createPageWallet({} as never)
   const pace = createPace()
   const visible = memoryStore(true).readonly
-  const query = queries({ pace, visible })
+  const query = queries({ pace, visible, now: () => Date.now() })
   const now = () => Date.now()
   const page: Page = {
     ...testCore(),
@@ -143,7 +146,7 @@ export function testPage(
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),
-    prover: createProver(),
+    prover: createProver({ now: () => Date.now() }),
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(pageAuth),

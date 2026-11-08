@@ -106,7 +106,7 @@ describe("service", () => {
     await expect(waiting).rejects.toMatchObject({ code: "aborted" })
   })
 
-  it("retries a failed build with a doubling backoff, capped, and shows when", async () => {
+  it("retries a failed build with a doubling backoff, capped", async () => {
     let fails = 3
     const build = vi.fn(async () => {
       if (fails-- > 0) throw new Error("down")
@@ -114,9 +114,12 @@ describe("service", () => {
     })
     const svc = service("svc", { from: [], retry: { baseMs: 1_000, maxMs: 1_500 } }, build)
     await flush()
-    expect(svc.get()).toMatchObject({ status: "failed", retryAt: Date.now() + 1_000 })
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect(svc.get()).toMatchObject({ status: "failed", retryAt: Date.now() + 1_500 })
+    expect(svc.get().status).toBe("failed")
+    await vi.advanceTimersByTimeAsync(999)
+    expect(build).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(build).toHaveBeenCalledTimes(2)
+    expect(svc.get().status).toBe("failed")
     await vi.advanceTimersByTimeAsync(1_499)
     expect(build).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(1)

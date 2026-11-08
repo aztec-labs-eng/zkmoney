@@ -117,7 +117,11 @@ describe("the unpublished slot cap", () => {
   })
 
   it(`refuses a new address while ${SELF_SLOTS.lookahead} slots are unpublished`, async () => {
-    const store = createSipaDeposits({ db: openDatabase(memoryBackend()), account: true })
+    const store = createSipaDeposits({
+      db: openDatabase(memoryBackend()),
+      account: true,
+      now: () => Date.now(),
+    })
     // The derivation's first L2 read: past the cap, the derivation is under way.
     const getBlock = vi.fn(() => new Promise<never>(() => {}))
     const addresses = createSipaAddresses({

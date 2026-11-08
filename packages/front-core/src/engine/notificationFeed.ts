@@ -484,19 +484,20 @@ export function notificationStamps(
   sources: ReadonlyStore<NotificationSources | undefined>,
   clock: ReadonlyStore<number>,
   notifications: Notifications,
+  now: () => number,
 ): Task {
   return task("notificationStamps", {
     needs: {},
     when: opened(sources),
-    on: { sources, now: clock, events: notifications.events },
+    on: { sources, tick: clock, events: notifications.events },
     every: "once",
     backoff: WRITE_BACKOFF,
-    run: async ({ sources, now, events }) => {
+    run: async ({ sources, tick, events }) => {
       if (!sources) return
       await notifications.observe(
-        deriveNotifications(sources, events, now),
+        deriveNotifications(sources, events, tick),
         retiredNotifications(sources),
-        Date.now(),
+        now(),
         sources.loaded,
       )
     },
@@ -507,6 +508,7 @@ export function notificationStamps(
 export function claimReversalReports(
   sources: ReadonlyStore<NotificationSources | undefined>,
   notifications: Notifications,
+  now: () => number,
 ): Task {
   return task("claimReversalReports", {
     needs: {},
@@ -519,7 +521,7 @@ export function claimReversalReports(
       for (const txHash of claimReversals(sources.links, state, events)) {
         const event = {
           id: claimReversedId(txHash),
-          at: Date.now(),
+          at: now(),
           kind: "claimReversed" as const,
         }
         await notifications.record({ ...event, data: { txHash } })

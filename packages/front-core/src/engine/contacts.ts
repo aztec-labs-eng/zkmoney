@@ -858,11 +858,11 @@ const PREFIX = "acct/contacts"
 
 export function createContacts({
   db,
-  now = Date.now,
+  now,
 }: {
   /** The account's database. */
   db: Database
-  now?: () => number
+  now: () => number
 }): Contacts {
   const store = persistentStore<StoredContact>(db, {
     prefix: PREFIX,

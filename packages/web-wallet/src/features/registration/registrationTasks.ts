@@ -52,8 +52,12 @@ const SLOW_MS = 45_000
  * The delay to the next detection tick: fast while the user waits on a deposit that landed, slow
  * for a record the cadence cannot help, and never under the tick's own floor.
  */
-export function detectionCadence(record: PendingRegistrationRecord | null, nextMs: number): number {
-  const fast = record !== null && hasCustody(record) && !isRegistrationEscalated(record)
+export function detectionCadence(
+  record: PendingRegistrationRecord | null,
+  nextMs: number,
+  now: number,
+): number {
+  const fast = record !== null && hasCustody(record) && !isRegistrationEscalated(record, now)
   return Math.max(fast ? FAST_MS : SLOW_MS, nextMs)
 }
 
@@ -64,6 +68,7 @@ export function detectionCadence(record: PendingRegistrationRecord | null, nextM
 export function registrationDetection(
   registrations: Pick<RegistrationStore, "view">,
   reads: () => Service<WebDetectionDeps>,
+  now: () => number,
   tick?: typeof runDetectionTick,
 ): Task {
   return task("registrationDetection", {
@@ -78,7 +83,7 @@ export function registrationDetection(
       const ticked = (tick ?? runDetectionTick)(deps)
       const { nextMs } = await within(ticked, "registrationDetection", { signal })
       const open = currentRegistration(registrations.view.get().records)
-      return { nextMs: detectionCadence(open, nextMs) }
+      return { nextMs: detectionCadence(open, nextMs, now()) }
     },
   })
 }

@@ -120,7 +120,6 @@ describe("openContractService", () => {
     expect(built.get()).toMatchObject({
       status: "failed",
       error: expect.objectContaining({ code: "invariant" }),
-      retryAt: expect.any(Number),
     })
   })
 })

@@ -44,7 +44,7 @@ const DEADLINE = 1_800_003_600n
 const RECOVERY_NONCE = `0x${"07".repeat(32)}` as const
 
 async function makeDeps(overrides: Record<string, unknown> = {}) {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()) })
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   const reader = {
     daiBalance: vi.fn(async () => 95n * 10n ** 18n),
     isDeployed: vi.fn(async () => false),

@@ -17,7 +17,7 @@ export interface Backoff {
 export type ServiceState<T> =
   | { status: "pending" }
   | { status: "ready"; value: T }
-  | { status: "failed"; error: unknown; retryAt?: number }
+  | { status: "failed"; error: unknown }
 
 /** What a view may read of a service: whether it is built, never its value. */
 export type ServiceStatus = "loading" | "ready" | "failed"
@@ -125,7 +125,7 @@ export function service<const From extends readonly ServiceInput<unknown>[], T>(
         if (spec.retry === "manual") return state.set({ status: "failed", error })
         failures++
         const delay = Math.min(spec.retry.baseMs * 2 ** (failures - 1), spec.retry.maxMs)
-        state.set({ status: "failed", error, retryAt: Date.now() + delay })
+        state.set({ status: "failed", error })
         timer = setTimeout(() => follow(true), delay)
       },
     )

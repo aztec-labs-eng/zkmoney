@@ -59,7 +59,7 @@ it("sweeps once the wallet is ready, up to when the tab became active, and once 
   h.tasks.push(
     interruptedSweep({
       wallet: h.wallet,
-      withdrawals: createWithdrawals({ db }),
+      withdrawals: createWithdrawals({ db, now: () => Date.now() }),
       operations: store,
       activeSince: () => 5_000,
     }),

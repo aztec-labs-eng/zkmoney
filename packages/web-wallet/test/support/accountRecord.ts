@@ -12,7 +12,7 @@ export async function giveAccountRecord(
   event?: AccountEvent,
   session: Session = openTestSession(),
 ) {
-  const record = createAccountRecord({ db: openDatabase(memoryBackend()) })
+  const record = createAccountRecord({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   if (event) await record.apply(event)
   Object.defineProperty(session, "accountRecord", { configurable: true, value: record })
   return record
@@ -20,7 +20,7 @@ export async function giveAccountRecord(
 
 /** A sign-in's account record over its own database; each write waits on `seen` before it lands. */
 export function recordingAccounts(seen: (event: AccountEvent) => unknown = () => {}) {
-  const record = createAccountRecord({ db: openDatabase(memoryBackend()) })
+  const record = createAccountRecord({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   const apply = record.apply
   record.apply = async (event) => {
     await seen(event)

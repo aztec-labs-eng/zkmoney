@@ -71,7 +71,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     tokenDecimals = (await tokenService.fetchTokenInformation()).decimals
 
     const db = openDatabase(memoryBackend())
-    transactions = createTransfers({ db })
+    transactions = createTransfers({ db, now: () => Date.now() })
     const paying = transactions.where("request", {})
     requests = createRequests({
       db: openDatabase(memoryBackend()),

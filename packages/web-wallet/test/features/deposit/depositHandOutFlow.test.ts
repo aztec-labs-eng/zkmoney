@@ -219,7 +219,11 @@ describe("the fake address source", () => {
     )
     return createSipaAddresses({
       page: { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
-      store: createSipaDeposits({ db: openDatabase(memoryBackend()), account: true }),
+      store: createSipaDeposits({
+        db: openDatabase(memoryBackend()),
+        account: true,
+        now: () => Date.now(),
+      }),
       wallet: fixed("wallet", {} as never),
       keys,
       discovery: () => fixed("discovery", {} as never),

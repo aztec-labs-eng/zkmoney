@@ -18,7 +18,7 @@ describe("highFees", () => {
       sponsoredFeesAboveCap: async () => (reads++, true),
     } as unknown as ObsidionWallet
     const fees = highFees(
-      queries({ pace, visible: memoryStore(true).readonly }),
+      queries({ pace, visible: memoryStore(true).readonly, now: () => Date.now() }),
       { network: Network.SANDBOX } as WebWalletConfig,
       fixed("wallet", wallet),
     )

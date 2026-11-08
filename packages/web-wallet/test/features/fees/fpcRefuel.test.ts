@@ -36,7 +36,7 @@ afterEach(() => {
  * resolves; `failing` fails once.
  */
 async function refuels(failing = new Set<string>()) {
-  const prover = createProver()
+  const prover = createProver({ now: () => Date.now() })
   const owed = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
   const checked = deferred()
   const log: string[] = []

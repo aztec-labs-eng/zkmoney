@@ -230,14 +230,15 @@ export function openPage(
   bindTestDatabase(database)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
   bindPasskeyEnvironment(() => core.device.get().passkeyEnv)
-  const prover = createProver()
+  const now = Date.now
+  const prover = createProver({ now })
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
     { ...core, signing: prover.signing },
     () => followSavedSession(core.device, sessions),
   )
   const pace = pagePace()
-  const query = queries({ pace, visible: documentVisible })
+  const query = queries({ pace, visible: documentVisible, now })
   const chain = createPageChain(
     config,
     { query, database },
@@ -267,7 +268,6 @@ export function openPage(
   })
   const wagmi = wagmiConfig(config)
   const noirWasm = pageNoirWasm()
-  const now = Date.now
   const page: Page = {
     config,
     chain,

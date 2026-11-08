@@ -82,7 +82,7 @@ export async function upsertSavedL1WalletContact(
       walletName: displayName,
       provenance: "saved-recipient",
       userLabeled: labeled || undefined,
-      lastUsedAt: lastUsedAt ?? Date.now(),
+      lastUsedAt,
     }),
   )
 }

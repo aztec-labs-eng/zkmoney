@@ -28,7 +28,7 @@ const h = { wallet: undefined as unknown }
 const { bindWalletAuth } = await import("../../../src/platform/auth/useAuthenticator")
 const { WebPasskeyIdentityMap } = await import("../../../src/platform/auth/WebPasskeyIdentityMap")
 /** A fresh device database each test, as the page's is. */
-let accounts = createAccountRecord({ db: openDatabase(memoryBackend()) })
+let accounts = createAccountRecord({ db: openDatabase(memoryBackend()), now: () => Date.now() })
 const accountsOf = () => accounts
 const { storageIdFromSecret, cachedMsk } = await import(
   "../../../src/platform/storage/activeStorage"
@@ -60,7 +60,7 @@ const seedAccount = () =>
   })
 
 beforeEach(async () => {
-  accounts = createAccountRecord({ db: openDatabase(memoryBackend()) })
+  accounts = createAccountRecord({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   localStorage.clear()
   page.auth.clear()
   h.wallet = undefined

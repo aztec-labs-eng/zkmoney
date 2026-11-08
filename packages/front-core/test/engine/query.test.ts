@@ -16,7 +16,11 @@ function deferred<T>() {
 function page({ signalled = false } = {}) {
   const pace = createPace({ signalled })
   const visible = memoryStore(true)
-  return { pace, visible, query: queries({ pace, visible: visible.readonly }) }
+  return {
+    pace,
+    visible,
+    query: queries({ pace, visible: visible.readonly, now: () => Date.now() }),
+  }
 }
 
 /** Loads the test settles one by one, in order. */

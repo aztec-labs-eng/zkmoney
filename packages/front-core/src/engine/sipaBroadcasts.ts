@@ -160,7 +160,7 @@ export interface SipaBroadcastsDeps<W> {
   busy?(): boolean
   /** The operation a job's attempts run as; none for a job nobody has seen. */
   describe(job: BroadcastJob): { flow: string; summary: string; background?: boolean } | undefined
-  now?(): number
+  now(): number
 }
 
 export interface SipaBroadcastsTask {
@@ -174,7 +174,7 @@ export interface SipaBroadcastsTask {
 
 export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTask {
   const { store, operations } = deps
-  const now = deps.now ?? Date.now
+  const { now } = deps
   const held = new Map<string, number>()
 
   const jobs = () => broadcastJobs(store.view.get().records).filter((job) => !held.has(job.address))

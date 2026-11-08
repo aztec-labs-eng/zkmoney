@@ -11,7 +11,11 @@ function checks() {
   const reads: boolean[] = []
   const answers: boolean[] = []
   const subscriptions = createSubscriptionChecks(
-    queries({ pace: createPace({ signalled: false }), visible: memoryStore(true).readonly }),
+    queries({
+      pace: createPace({ signalled: false }),
+      visible: memoryStore(true).readonly,
+      now: () => Date.now(),
+    }),
   )
   const held = () =>
     subscriptions

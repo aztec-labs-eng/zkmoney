@@ -230,7 +230,7 @@ function rebuiltSettledAt(record: WithdrawalRecord): number | undefined {
 export function withdrawalStepper(
   store: Withdrawals,
   wiring: TrackerWiring,
-  now: () => number = Date.now,
+  now: () => number,
 ): () => Promise<void> {
   const {
     node,
@@ -484,7 +484,7 @@ export interface WithdrawalTrackerDeps {
   operations: Pick<Operations, "live">
   /** The manifest's withdrawal rails; null where it has none. */
   rails(): Promise<TrackerRails | null>
-  now?: () => number
+  now: () => number
 }
 
 /**

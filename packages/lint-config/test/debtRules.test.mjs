@@ -370,3 +370,28 @@ test("storage migrations, channel implementations and other packages hold no leg
     assert.equal(count(await lintAt(file, code), "local/legacy-store"), 0, file)
 })
 
+
+test("page-time code reads no Date.now: no call, default or fallback; other code may", async () => {
+  const timed = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: migrated({
+      tsconfigRootDir: import.meta.dirname,
+      debt: true,
+      react: ["src/probe.ts"],
+      pageTime: ["src/engine/**"],
+    }),
+  })
+  const clock = async (file, code) => {
+    const [result] = await timed.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+    return count(result.messages, "local/wall-clock")
+  }
+  for (const code of [
+    "export const at = () => Date.now()\n",
+    "export const make = (now = Date.now) => now\n",
+    "export const read = (now?: () => number) => (now ?? Date.now)()\n",
+  ])
+    assert.equal(await clock("src/engine/store.ts", code), 1, code)
+  assert.equal(await clock("src/engine/store.ts", "export const at = (now: () => number) => now()\n"), 0)
+  assert.equal(await clock("src/app/page.ts", "export const now = Date.now\n"), 0)
+})

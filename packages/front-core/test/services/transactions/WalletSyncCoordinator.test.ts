@@ -264,7 +264,7 @@ describe("WalletSyncCoordinator", () => {
       return late.promise
     })
     h.readBalance.mockResolvedValue(20n)
-    const storage = createBalanceStore({ db: openDatabase(memoryBackend()) })
+    const storage = createBalanceStore({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     h.balanceStore.write.mockImplementation(storage.write)
     const stored = () => selectEntry(storage.view.get(), "net:me", "0xtok")?.atomic
     const started = h.start()

@@ -34,7 +34,7 @@ afterEach(() => {
 function start() {
   const backend = memoryBackend()
   const db = openDatabase(backend)
-  const store = createSipaDeposits({ db, account: true })
+  const store = createSipaDeposits({ db, account: true, now: () => Date.now() })
   const catchUp = createCatchUp()
   const milestones = createMilestones({ catchUp })
   const visible = memoryStore(true).readonly

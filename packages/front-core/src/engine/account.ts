@@ -130,7 +130,13 @@ const KEY = `acct/account/${CURRENT}`
  * A failed open stays failed. A sign-in's save over an unreadable blob writes a replacement, which
  * the next session's open reads.
  */
-export function createAccountRecord({ db }: { db: Database }): AccountRecord {
+export function createAccountRecord({
+  db,
+  now,
+}: {
+  db: Database
+  now: () => number
+}): AccountRecord {
   const store = persistentStore<AccountState>(db, {
     prefix: "acct/account",
     version: 1,
@@ -150,9 +156,9 @@ export function createAccountRecord({ db }: { db: Database }): AccountRecord {
         () => undefined,
         (error: unknown) => ({ error }),
       )
-      if (!failed) return store.apply(CURRENT, (s) => accountTransition(s, event, Date.now()))
+      if (!failed) return store.apply(CURRENT, (s) => accountTransition(s, event, now()))
       if (event.type !== "saved") throw failed.error
-      const replacement = accountTransition(undefined, event, Date.now())
+      const replacement = accountTransition(undefined, event, now())
       // Only an unreadable blob leaves no record; a newer build's record stays.
       await db.write(async (w) => {
         if ((await w.get(KEY)) !== undefined) throw failed.error

@@ -156,8 +156,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   const { wallet, xmtp, storage, config, hooks } = opts
   const resolveTag = makeResolveTag(config)
 
-  const contacts = createContacts({ db: storage.db })
-  const transactions = createTransfers({ db: storage.db })
+  const contacts = createContacts({ db: storage.db, now: Date.now })
+  const transactions = createTransfers({ db: storage.db, now: Date.now })
   const bot = botRequests(storage.db, transactions)
   const { requests } = bot
   if (hooks?.onRequestStatus) watchRequestStatus(bot, hooks.onRequestStatus)

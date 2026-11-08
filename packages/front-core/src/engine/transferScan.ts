@@ -54,6 +54,7 @@ type Ready = {
 }
 
 export type TransferScanDeps = { [K in keyof Ready]: ServiceInput<Ready[K]> } & {
+  now: () => number
   /** The account's display tag; a nameless account shows its address. */
   tag(): string | undefined
   endpointScope?(): string | undefined
@@ -90,7 +91,7 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
       // Each token is stamped when its read resolves: a Savings claim stored after it is missing.
       const stamp = (address: string, atomic: bigint) => {
         balances[address] = atomic
-        readAt[address] = Date.now()
+        readAt[address] = deps.now()
       }
       stamp(token.metadata.address, await token.readBalanceAssumingSynced(account))
       // Another token's failed read leaves Main's standing; the next pass reads it again.
@@ -172,6 +173,7 @@ const PREVIOUS_ACCOUNT_SCAN_AFTER: After = {
 type Scanner = Pick<TransferEventScanner, "pass">
 
 export type PreviousAccountScanDeps = { [K in keyof Ready]: ServiceInput<Ready[K]> } & {
+  now: () => number
   /** The previous account once the PXE can read its events; undefined while there is none. */
   previousAccount(wallet: ObsidionWallet): Promise<string | undefined>
   /** The account's display tag; a nameless account shows its address. */
@@ -210,7 +212,7 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
     backoff: { baseMs: 60_000, maxMs: PREVIOUS_ACCOUNT_SCAN_MS },
     async run(ctx) {
       const { signal, woken } = ctx
-      const fresh = passedAt !== undefined && Date.now() - passedAt < PREVIOUS_ACCOUNT_SCAN_MS
+      const fresh = passedAt !== undefined && deps.now() - passedAt < PREVIOUS_ACCOUNT_SCAN_MS
       if (woken && fresh && built?.token === ctx.token) return
       passedAt = undefined
       const previous = await within(deps.previousAccount(ctx.wallet), "previousAccount", {
@@ -233,7 +235,7 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
         throw new WalletError("scan.incomplete")
       if (!(await built.scanner.pass(context, { full: woken, signal })))
         throw new WalletError("scan.incomplete")
-      passedAt = Date.now()
+      passedAt = deps.now()
     },
   })
 }

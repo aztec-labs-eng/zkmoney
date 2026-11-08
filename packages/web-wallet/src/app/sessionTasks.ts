@@ -297,8 +297,8 @@ export function sessionTasks(session: Core) {
   const writers = [
     provingMarks(page.prover.progress, session.operations),
     withdrawReports({ withdrawals, funnel: session.withdrawFunnel, claims: session.owedClaims }),
-    notificationStamps(sources, page.wallClock, notifications),
-    claimReversalReports(sources, notifications),
+    notificationStamps(sources, page.wallClock, notifications, page.now),
+    claimReversalReports(sources, notifications, page.now),
     ...(signedIn && contacts
       ? [
           // The payer of each paid request becomes a full contact.
@@ -334,6 +334,7 @@ export function sessionTasks(session: Core) {
       },
     )
     const scan = transferScan({
+      now: deps.page.now,
       wallet,
       account,
       token,
@@ -434,6 +435,7 @@ export function sessionTasks(session: Core) {
         previousAccountFind({ wallet, account, find: (ready) => previous.locate(ready) }),
         previousAccountHistory({ wallet, account, read: (ready) => previous.readHistory(ready) }),
         previousAccountScan({
+          now: deps.page.now,
           wallet,
           account,
           token,
@@ -572,7 +574,11 @@ export function sessionTasks(session: Core) {
   const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
     buildWebDetectionDeps(session.page.config, registrationBroadcasts),
   )
-  const detection = registrationDetection(session.registrations, registrationReads)
+  const detection = registrationDetection(
+    session.registrations,
+    registrationReads,
+    session.page.now,
+  )
   const entering = registrationIdentity({
     registrations: session.registrations,
     sipaDeposits,
@@ -627,6 +633,7 @@ export function sessionTasks(session: Core) {
     store: sipaDeposits,
     operations: session.operations,
     txState: broadcastState,
+    now: session.page.now,
   })
   const { operations } = session
   // They need the page's wallet: demo mode has none, so they never run.

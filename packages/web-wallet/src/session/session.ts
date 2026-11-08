@@ -243,14 +243,16 @@ export function createSubscriptionChecks(query: QueryFactory) {
  */
 function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) {
   const { namespace, wallet, contractService, signIn } = deps
+  const { now } = deps.page
   const ended = new AbortController()
   const db = deps.database.scoped(namespace.prefix, ended.signal)
   // First, so their opens queue before the other stores' migrations: the balance is read first.
-  const balanceStore = signIn ? createBalanceStore({ db }) : null
+  const balanceStore = signIn ? createBalanceStore({ db, now }) : null
   const tokenRows = signIn ? createTokenRows({ db }) : null
-  const withdrawals = createWithdrawals({ db })
+  const withdrawals = createWithdrawals({ db, now })
   const sipaDeposits = createSipaDeposits({
     db,
+    now,
     account: namespace.id !== null,
     funded: detect,
     legacy: {
@@ -261,6 +263,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   })
   const registrations = createRegistrations({
     db,
+    now,
     legacy: deps.database,
     deposits: sipaDeposits,
     account: namespace.id !== null,
@@ -270,13 +273,14 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     },
   })
   const nameClaims = createNameClaims({ db })
-  const transfers = createTransfers({ db })
+  const transfers = createTransfers({ db, now })
   const operations = createOperations({
     db,
+    now,
     legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
     transfers,
   })
-  const zkJwtProofs = createZkJwtProofs({ db })
+  const zkJwtProofs = createZkJwtProofs({ db, now })
   /** The account's address as this browser's passkey map records it, at the session's open. */
   const opened = () => {
     const { storageId, passkeyMap, credentialId } = deps.device.get()
@@ -297,8 +301,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   /** Set once a route that needs the token and the TEE signer opens: both build after it. */
   const assetsWanted = memoryStore(false)
   const teeSigner = openTeeSigner(deps.teeSignerSource, assetsWanted.readonly)
-  const accountRecord = signIn ? createAccountRecord({ db }) : null
-  const contacts = signIn ? createContacts({ db }) : null
+  const accountRecord = signIn ? createAccountRecord({ db, now }) : null
+  const contacts = signIn ? createContacts({ db, now }) : null
   const backupRotations = signIn ? createBackupRotations({ db }) : null
   const savingsMoves = createSavingsMoves({ db })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
@@ -345,7 +349,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     unresolvedSends,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
-    notifications: createNotifications(db),
+    notifications: createNotifications({ db, now }),
     savedPreviousAccount: createSavedPreviousAccount(db),
     milestones: createMilestones({ catchUp: deps.catchUp }),
     teeSigner,
@@ -371,8 +375,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       wallet,
       store: withdrawals,
       operations,
-
       rails: () => deps.page.chain.withdrawalRails().ready(),
+      now,
     }),
     wake,
     auth: deps.auth,
@@ -534,6 +538,7 @@ export function openSession(deps: SessionDeps): Session {
           activeToken,
         },
         milestones.sync,
+        deps.page.now,
       ))
     },
     get requests() {
@@ -710,7 +715,10 @@ export function signedInAccount(session: Session): AccountRecord {
       ? session.accountRecord
       : committed.id === null
       ? null
-      : createAccountRecord({ db: session.database.scoped(committed.prefix) })
+      : createAccountRecord({
+          db: session.database.scoped(committed.prefix),
+          now: session.page.now,
+        })
   if (!record) throw new WalletError("wallet.notReady", "no account session")
   return record
 }
