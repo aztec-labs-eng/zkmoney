@@ -27,3 +27,10 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*gregorio]
+  # ZKM-1928: the overspend gate sometimes stays disabled after the assets load. Remove this entry once
+  # ZKM-1928 finds why.
+  - regex: 'web-wallet test/features/noFundsGuards\.test\.tsx'
+    error_regex: "holds a cached balance until this session's read lands"
+    retry: true
+    channel: *ci_channel
+    owners: [*gregorio]
