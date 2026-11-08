@@ -17,6 +17,11 @@
       "selector": "html[data-backup-screen=done]"
     },
     {
+      "action": "waitFor",
+      "selector": ".ww-passkeys__head",
+      "state": "detached"
+    },
+    {
       "action": "screenshot",
       "file": "a7-done.png",
       "state": "A7: backup passkey added"
