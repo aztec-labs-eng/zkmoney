@@ -141,6 +141,8 @@ export interface Page extends PageSessions, PageWallet {
   pace: Pace
   /** Every remote value of the page, read at its pace while the page is visible. */
   query: QueryFactory
+  /** Wall time, ms epoch: every clock and task of the page reads it. */
+  now: () => number
   /** Wall time each second, ticking while a countdown reads it. */
   seconds: ReadonlyStore<number>
   /** Wall time every 30 s, for selectors: request expiry, stuck clocks, elapsed waits. */
@@ -263,6 +265,7 @@ export function openPage(
   })
   const wagmi = wagmiConfig(config)
   const noirWasm = pageNoirWasm()
+  const now = Date.now
   const page: Page = {
     config,
     chain,
@@ -272,8 +275,9 @@ export function openPage(
     visible: documentVisible,
     pace,
     query,
-    seconds: createClock(1000),
-    wallClock: createClock(30_000),
+    now,
+    seconds: createClock(1000, now),
+    wallClock: createClock(30_000, now),
     leaving: memoryStore(false),
     // The gate sets it once the tab is ready; the demo and the tests keep the page start.
     activeSince: memoryStore(performance.timeOrigin),

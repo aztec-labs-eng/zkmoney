@@ -19,6 +19,7 @@ type Start = (
     milestones: Milestones
     visible: ReadonlyStore<boolean>
     pace: Pace
+    now: () => number
   },
 ) => { stop(): void }
 
@@ -60,7 +61,9 @@ export function sessions(start: Start, milestones = reachedAll) {
     tasks,
     visible,
     start: () =>
-      void started.push(start(tasks, { db, milestones, visible: visible.readonly, pace })),
+      void started.push(
+        start(tasks, { db, milestones, visible: visible.readonly, pace, now: () => Date.now() }),
+      ),
     stop: () => started.at(-1)?.stop(),
     hide: () => visible.set(false),
     show: () => visible.set(true),

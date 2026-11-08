@@ -91,6 +91,7 @@ function run(h: Harness, backend: MemoryBackend = memoryBackend()) {
     milestones: { after: async () => true, reached: () => false },
     visible: h.visible.readonly,
     pace: createPace(),
+    now: () => Date.now(),
   })
   running.push({ runtime, scan: h.scan })
   return runtime

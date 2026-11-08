@@ -172,6 +172,7 @@ describe("service", () => {
         milestones: createMilestones({ catchUp: createCatchUp() }),
         visible: memoryStore(true).readonly,
         pace: createPace(),
+        now: () => Date.now(),
       },
     )
     input.ready(1)

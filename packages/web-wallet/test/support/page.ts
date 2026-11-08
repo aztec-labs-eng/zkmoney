@@ -124,6 +124,7 @@ export function testPage(
   const pace = createPace()
   const visible = memoryStore(true).readonly
   const query = queries({ pace, visible })
+  const now = () => Date.now()
   const page: Page = {
     ...testCore(),
     config,
@@ -133,8 +134,9 @@ export function testPage(
     visible,
     pace,
     query,
-    seconds: createClock(1000, () => Date.now()),
-    wallClock: createClock(30_000, () => Date.now()),
+    now,
+    seconds: createClock(1000, now),
+    wallClock: createClock(30_000, now),
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),

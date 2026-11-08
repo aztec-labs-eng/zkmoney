@@ -101,6 +101,7 @@ function harness(
     milestones: { after: async () => true, reached: () => false },
     visible: memoryStore(true).readonly,
     pace: createPace(),
+    now: () => Date.now(),
   })
   const wake = () => runtime.wake(scan)
   const detach = coordinator.attach({ wake, canRun: () => true })

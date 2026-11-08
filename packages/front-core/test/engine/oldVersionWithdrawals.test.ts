@@ -55,6 +55,7 @@ describe("oldVersionWithdrawals task", () => {
       milestones: { after: async () => (await opts.stage, true), reached: () => false },
       visible: visible.readonly,
       pace: createPace(),
+      now: () => Date.now(),
     })
     runtimes.push(runtime)
     return { visible, records, checked, runtime }

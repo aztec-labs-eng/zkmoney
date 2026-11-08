@@ -434,6 +434,7 @@ export function openSession(deps: SessionDeps): Session {
     milestones,
     visible: deps.visible,
     pace: deps.page.pace,
+    now: deps.page.now,
   })
   features.started()
   return {

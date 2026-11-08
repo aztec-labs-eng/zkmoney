@@ -144,6 +144,7 @@ function page(
     milestones: { after: opts.after ?? (async () => true), reached: () => true },
     visible: memoryStore(true).readonly,
     pace: createPace(),
+    now: () => Date.now(),
   })
   runtimes.push(runtime)
   const job = (n: number) => broadcastJob(store.view.get().records, address(n))

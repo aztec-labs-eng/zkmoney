@@ -54,6 +54,7 @@ async function refuels(failing = new Set<string>()) {
     milestones: { after: async () => true, reached: () => false },
     visible: memoryStore(true).readonly,
     pace: createPace(),
+    now: () => Date.now(),
   })
   runtime = started
   /** What a sponsored flow's `oweFpcRefuel` does. */

@@ -135,6 +135,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     milestones: createMilestones({ catchUp: createCatchUp() }),
     visible: memoryStore(true).readonly,
     pace: createPace(),
+    now: Date.now,
   })
   await runtime.wake(scan)
   await status("ready")

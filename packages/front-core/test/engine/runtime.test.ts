@@ -44,6 +44,7 @@ describe("task runtime", () => {
       milestones: createMilestones({ catchUp: createCatchUp() }),
       visible: memoryStore(true).readonly,
       pace: createPace(),
+      now: () => Date.now(),
       ...deps,
     }))
 
@@ -147,6 +148,20 @@ describe("task runtime", () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(run).toHaveBeenCalledTimes(3)
     expect([...backend.entries.keys()]).toEqual([])
+  })
+
+  it("counts a saved backoff on the time it is given", async () => {
+    const db = openDatabase(memoryBackend())
+    const run = vi.fn(async () => {
+      throw new Error("down")
+    })
+    const task = t({ every: "once", backoff: { baseMs: 10_000, maxMs: 10_000 }, run })
+    const rt = start([task], { db })
+    await flush()
+    rt.stop()
+    start([task], { db, now: () => Date.now() + 10_000 })
+    await flush()
+    expect(run).toHaveBeenCalledTimes(2)
   })
 
   it("reads a restart's backoff once the failed run's save has landed", async () => {

@@ -87,6 +87,7 @@ describe("sipaPool", () => {
       milestones: { after: async () => true, reached: () => true },
       visible: memoryStore(true).readonly,
       pace: createPace(),
+      now: () => Date.now(),
     })
     stop = () => runtime.stop()
     // Boot's run finds the pool full and fills nothing.

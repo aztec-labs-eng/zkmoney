@@ -64,6 +64,7 @@ function start() {
     milestones,
     visible,
     pace: createPace(),
+    now: () => Date.now(),
   })
   stops.push(
     () => runtime.stop(),

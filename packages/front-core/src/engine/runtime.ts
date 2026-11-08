@@ -120,6 +120,8 @@ export interface RuntimeDeps {
   visible: ReadonlyStore<boolean>
   /** The page's: a task's cadence waits on it, as every poll does. */
   pace: Pick<Pace, "after" | "mark">
+  /** The page's wall time, ms epoch: backoffs and cadence waits count from it. */
+  now: () => number
 }
 
 export interface Runtime {
@@ -276,7 +278,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     if (failed && spec.backoff) {
       slot.failures++
       const delay = Math.min(spec.backoff.baseMs * 2 ** (slot.failures - 1), spec.backoff.maxMs)
-      slot.retryAt = Date.now() + delay
+      slot.retryAt = deps.now() + delay
       const saved = `${slot.failures} ${slot.retryAt}`
       void bestEffort(
         "unknown",
@@ -347,7 +349,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     if (again) return go(slot)
     schedule(slot, delay, cadence, began)
     if (cadence && next === undefined && shown && typeof spec.every === "object")
-      slot.follows = { endedAt: Date.now(), since: began }
+      slot.follows = { endedAt: deps.now(), since: began }
   }
 
   const go = (slot: Slot, woken = true) => {
@@ -362,7 +364,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
 
   /** Runs now, or once the backoff in place ends. */
   const resume = (slot: Slot) => {
-    const wait = (slot.retryAt ?? 0) - Date.now()
+    const wait = (slot.retryAt ?? 0) - deps.now()
     if (wait > 0) schedule(slot, wait)
     else go(slot)
   }
@@ -445,7 +447,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
   const onInterval = (slot: Slot) => {
     const { follows, spec } = slot
     if (stopped || !follows || !shown || spec.every === "once") return
-    const left = interval(spec.every) - (Date.now() - follows.endedAt)
+    const left = interval(spec.every) - (deps.now() - follows.endedAt)
     schedule(slot, Math.max(0, left), true, follows.since)
     slot.follows = follows
   }

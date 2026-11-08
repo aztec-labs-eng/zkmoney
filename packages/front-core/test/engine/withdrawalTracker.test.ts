@@ -1228,6 +1228,7 @@ describe("withdrawalTracker task", () => {
         milestones: { after: async () => true, reached: () => false },
         visible: visible.readonly,
         pace: createPace(),
+        now: () => Date.now(),
       })
       runtimes.push(runtime)
       return runtime
