@@ -5,10 +5,9 @@
  * deployment the profile pins.
  */
 import { useSyncExternalStore } from "react"
-import { UpgradeActivity, type MetadataMigrationRecord } from "@obsidion/front-core"
+import { UpgradeActivity, type MetadataMigrationRecord, memoryStore } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
-import { createExternalState } from "../../lib/externalState"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { useSession } from "../../session/session"
@@ -27,11 +26,11 @@ const pin = (config: WebWalletConfig) => config.oxideProfile.portal.toLowerCase(
 const sourceReadKey = (config: WebWalletConfig, account: string, source: string) =>
   `webwallet.retiredSourceRead.v2/${pin(config)}/${source.toLowerCase()}/${account.toLowerCase()}`
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-const changes = createExternalState(0)
+const changes = memoryStore(0)
 const changed = () => changes.set(changes.get() + 1)
 // Accounts whose saved runs were read this page, so the lock can be trusted.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-const checked = createExternalState<ReadonlySet<string>>(new Set())
+const checked = memoryStore<ReadonlySet<string>>(new Set())
 // Storage shows a write before it is saved: a release reads as held until it is, and a failed one stays held.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const releasing = new Map<string, { lock: UpgradeLock; saved: Promise<void> }>()

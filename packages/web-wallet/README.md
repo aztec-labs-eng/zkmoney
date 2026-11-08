@@ -401,12 +401,12 @@ without the flag carries none of it. Caveats and how to read a report:
    fee entrypoint was rejected — it can't constrain what it pays for). Eligibility = NameClaim +
    user bootstrap-key L2 binding; zero backend changes; migration-recoverable from the master
    secret + public L1.
-3. **Aztec version:** v5.1.0 across the repo (the plan to develop on v4.3.0 and flip at release
-   completed).
+3. **Aztec version:** `@aztec-labs/*` 6.0.0 across the repo, the vendored Oxide pin.
 4. **Web origin:** `wallet.zk.money`, with production passkeys under `auth.zk.money` through the related-origins document. Physical-provider checks are part of the rollout.
 5. **Stack:** React + Vite 8 (minimal config, measured polyfills), design-system CSS consumed from
-   source, OPFS-sqlite storage, the MSK cached in the clear in `localStorage` beside the session
-   pointers (an accepted risk; see `docs/account/secret-key.md`).
+   source, OPFS-sqlite storage, the MSK cached in the clear as a device key in the wallet
+   **Database** (`webwallet.msk`) beside the session pointers (an accepted risk; see
+   `docs/account/secret-key.md`).
 
 ## External dependencies (tracked in roadmap §3)
 

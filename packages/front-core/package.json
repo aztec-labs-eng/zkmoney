@@ -44,7 +44,6 @@
     "@aztec-labs/simulator": "v6.0.0",
     "@noble/curves": "^1.7.0",
     "@obsidion/core": "workspace:*",
-    "@obsidion/proving-progress": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@oxide/experiments": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",

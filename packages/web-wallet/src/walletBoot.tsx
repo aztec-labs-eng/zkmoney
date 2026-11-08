@@ -50,7 +50,7 @@ async function resolveAndSeed(profileFetch?: typeof fetch): Promise<PageBoot> {
 /** The landing's rate needs only the config, so its read starts with it rather than with the app. */
 async function resolveAndPrefetch(profileFetch?: typeof fetch): Promise<PageBoot> {
   const resolved = await resolveAndSeed(profileFetch)
-  resolved.page.landingRate.start()
+  void resolved.page.landingRate.read()
   return resolved
 }
 

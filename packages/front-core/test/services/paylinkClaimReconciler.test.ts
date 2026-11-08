@@ -53,7 +53,7 @@ const spentCheck = (spent: string[]) =>
 const sweep = (
   storage: ReturnType<typeof makeStorage>,
   checkSpent: CheckSpent,
-  operations: Operations = createOperations({ db: storage.db }),
+  operations: Operations = createOperations({ db: storage.db, now: () => Date.now() }),
   signal?: AbortSignal,
 ) =>
   sweepLinks({ checkSpent, links: storage.paylinks, operations, transfers: storage }, NET, signal)
@@ -85,7 +85,7 @@ describe("PaylinkClaimReconciler", () => {
 
   it("P0: a mid-flight self-refund (spent, isRefunded false, in-flight) is not a claim", async () => {
     const storage = makeStorage([row()])
-    const operations = createOperations({ db: storage.db })
+    const operations = createOperations({ db: storage.db, now: () => Date.now() })
     const [link] = await loadRecords(storage.paylinks.view)
     await operations.begin({ operationId: "refund", flow: "paylink-reclaim", summary: "" })
     const token = { address: "0xt", name: "DAI", symbol: "DAI", decimals: 6, logo: "", amount: 1 }
@@ -313,7 +313,7 @@ describe("PaylinkClaimReconciler — refund submitted before a reload", () => {
     ["sent", undefined, "0xrefund"],
   ] as const)("settles the link off its refund's %s operation", async (state, refunded, hash) => {
     const storage = makeStorage([row({ refundTxHash: "0xrefund", refundKind: "cancel" })])
-    const ops = createOperations({ db: storage.db })
+    const ops = createOperations({ db: storage.db, now: () => Date.now() })
     await ops.begin({ operationId: "op-r", flow: "paylink-reclaim", summary: "" })
     await ops.apply("op-r", { type: "sent", txHash: "0xrefund" })
     if (state !== "sent") await ops.apply("op-r", { type: state, at: 1 })

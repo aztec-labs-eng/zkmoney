@@ -23,7 +23,6 @@ import {
   createOxideL1Reader,
   createRegistrationSipaDeriver,
   deriveRecordedRegistrationSipa,
-  readyValue,
   signAccountDigest,
   deriveBootstrapKey,
   consentDigest,
@@ -132,7 +131,7 @@ export async function manualRegistrationSweep(
   opts: ManualRegistrationSweepOptions,
 ): Promise<Hex> {
   const { config, chain } = session.page
-  const { tuple, env, publicClient } = await readyValue(chain.oxideEnv)
+  const { tuple, env, publicClient } = await chain.oxideEnv.read()
   return runRegistrationSweep(
     {
       env,
@@ -143,9 +142,9 @@ export async function manualRegistrationSweep(
       claim: (...args) => requireNameClaim(session, ...args),
       schedule: () => readRegistrationSchedule(session.page),
       cap: () =>
-        readyValue(chain.feeTokenBridgeTuple).then((fee) =>
-          readyValue(chain.txAmountCap(requireTupleField(fee, "portal") as Address, publicClient)),
-        ),
+        chain.feeTokenBridgeTuple
+          .read()
+          .then((fee) => chain.txAmountCap(requireTupleField(fee, "portal") as Address).read()),
       tokens: () => sipaFundingTokens(session.page, record.depositToken as Address, "registration"),
       capacity: (live) =>
         session.sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??

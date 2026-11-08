@@ -99,7 +99,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
         l1.row(t.address, intent, { portal: row.portal, sweepTip: FEE })
   }
   const db = openDatabase(memoryBackend())
-  const store = createSipaDeposits({ db, account: true })
+  const store = createSipaDeposits({ db, account: true, now: () => Date.now() })
   const stealth = deriveStealthKey(MSK)
 
   /** The address an event announces, derived as discovery derives it. */

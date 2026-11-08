@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Checks the lines a refactor slice adds against the preamble rules that lint does not cover
-// (docs/proposals/web-wallet-refactor-preamble.md). Usage:
+// Checks the lines a refactor slice adds against the wallet rules that lint does not cover (the
+// checks table in docs/proposals/web-wallet-refactor-preamble.md). Usage:
 //   node scripts/debt-check.mjs [base] [--write-layout-baseline]
 // A line ending in `// debt-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
 // The lines count from the merge base with the target branch, main unless CI3 names another
@@ -57,25 +57,32 @@ const mockSpec = (text, next) => {
   return SPEC.exec(call)?.[1] ?? (call.trim() === "" ? SPEC.exec(next ?? "")?.[1] : undefined)
 }
 
+// A hit names its rule, then says what is wrong and how to fix it, with the guideline behind it.
+const GUIDE = "docs/conventions/wallet-architecture.md"
+const why = (fix, heading) => (heading ? `${fix} (${GUIDE}, "${heading}").` : `${fix}.`)
 const RULES = [
   // Outside the lint lists, which check whole files.
   {
     name: "throw-error",
+    why: why("Throw a WalletError with a code from the closed set, not new Error(...)", "Error handling"),
     applies: (f) => !isTest(f) && !onList(f, SOURCE_LISTS),
     match: /\bthrow new Error\(/,
   },
   {
     name: "jsx-text",
+    why: why("Move this text into the component's Foo.copy.ts and render it from there", "Component structure"),
     applies: (f) => isComponent(f) && !onList(f, ["views"]),
     match: /(?<![=-])>\s*[A-Za-z][^<{}]*<[/A-Za-z]/,
   },
   {
     name: "jsx-attr-literal",
+    why: why("Move this attribute's text into the component's Foo.copy.ts", "Component structure"),
     applies: (f) => isComponent(f) && !onList(f, ["views"]),
     match: /\b(title|label|placeholder|aria-label|alt)="[^"]*[A-Za-z]/,
   },
   {
     name: "copy-assertion",
+    why: why("Assert through the constant or error code that owns this copy, not a literal", "Testing strategy"),
     applies: isTest,
     match:
       /(toThrow|toBe|toEqual|toContain|toMatch|toHaveTextContent)\(\s*["'`][^"'`]*\s[^"'`]*["'`]/,
@@ -84,6 +91,7 @@ const RULES = [
   // or a module that took code from one the test already mocked.
   {
     name: "vi-mock",
+    why: why("Pass an in-memory fake of the module's public interface instead of mocking it", "Testing strategy"),
     applies: isTest,
     match: /\bvi\.mock\(/,
     edit: (f, text, next) => {
@@ -116,7 +124,7 @@ const fail = (message) => {
 function countFrom() {
   if (base !== remote) {
     if (tryGit("merge-base", "--is-ancestor", base, "HEAD") === undefined)
-      fail(`${base} is missing or not an ancestor of HEAD. Rebase onto it, or omit it.`)
+      fail(`${base} is missing or is not an ancestor of HEAD. Rebase onto it, or run without a base.`)
     return git("rev-parse", base)
   }
   const head = git("rev-parse", "HEAD").trim()
@@ -125,7 +133,7 @@ function countFrom() {
   const fetch = (...args) => {
     const refs = [...(shallow() ? [head] : []), `+refs/heads/${TARGET}:refs/remotes/${remote}`]
     if (tryGit("fetch", "--quiet", ...args, "origin", ...refs) === undefined)
-      fail(`cannot fetch ${TARGET} from origin.`)
+      fail(`Cannot fetch ${TARGET} from origin. Check the remote and the network, then run again.`)
   }
   if (tryGit("rev-parse", "--verify", "--quiet", `${remote}^{commit}`) === undefined)
     fetch(...(shallow() ? ["--depth=1"] : []))
@@ -136,7 +144,8 @@ function countFrom() {
       if (tryGit("rev-parse", "--verify", "--quiet", "HEAD^") === undefined) fetch("--deepen=1")
       return git("rev-parse", "HEAD^")
     }
-    if (!shallow() || depth > 25_600) fail(`HEAD and ${remote} share no history.`)
+    if (!shallow() || depth > 25_600)
+      fail(`HEAD and ${remote} share no history. Pass a base commit that HEAD descends from.`)
     fetch(`--deepen=${depth}`)
   }
 }
@@ -219,14 +228,18 @@ function tookMockedCode(file, target) {
 }
 
 const hits = []
+// `where slug: why`, then the offending line when there is one.
+const hit = (where, slug, reason, text) =>
+  hits.push(`${where} ${slug}: ${reason}${text === undefined ? "" : `\n    ${text.trim()}`}`)
+const NO_REASON = why(`Say why this line is exempt, after "// ${NAME}-ignore:"`)
 for (const [i, { file, line, text }] of added.entries()) {
   const ignore = IGNORE.exec(text)
-  if (ignore && !ignore[2]) hits.push(`${file}:${line} ignore-without-reason ${text.trim()}`)
+  if (ignore && !ignore[2]) hit(`${file}:${line}`, "ignore-without-reason", NO_REASON, text)
   if (ignore) continue
   const next = added[i + 1]?.file === file ? added[i + 1].text : undefined
   for (const rule of RULES) {
     if (!/\.tsx?$/.test(file) || !rule.applies(file) || !rule.match.test(text)) continue
-    if (!rule.edit?.(file, text, next)) hits.push(`${file}:${line} ${rule.name} ${text.trim()}`)
+    if (!rule.edit?.(file, text, next)) hit(`${file}:${line}`, rule.name, rule.why, text)
   }
 }
 
@@ -368,14 +381,31 @@ function unlisted(file, entries, write, flag) {
     )
   const gone = [...baseline].filter((entry) => !entries.has(entry)).length
   if (gone > 0)
-    console.log(`${NAME}: ${gone} entries in ${file} no longer occur; prune them with ${flag}`)
+    console.log(`${NAME}: ${gone} entries in ${file} no longer occur. Prune them with ${flag}.`)
   return [...entries].sort().filter((entry) => !baseline.has(entry))
 }
 
-for (const name of unranked) hits.push(`${SRC}/features/${name} layout-unranked not in ${PREAMBLE}`)
+// Why each kind of layout entry fails; a folder entry's kind is its last word.
+const STRUCTURE = "Repository structure"
+const LAYOUT_WHY = {
+  rank: why("Move the imported code into a feature ranked below the importer", STRUCTURE),
+  session: why("Move the code session/ needs into session/, or have app/ pass it in", STRUCTURE),
+  platform: why("Move the code platform/ needs into platform/, or have its caller pass it in", STRUCTURE),
+  dev: why("Move the imported code out of dev/, since production imports only dev/demoFlag.ts", STRUCTURE),
+  cycle: why("Move the code both features share into the lower-ranked one", STRUCTURE),
+  engine: why("Move this store, selector, transition or task out of ui/ and component folders", "Component structure"),
+  "no-folder": why("Move the component into a folder named after it", "Component structure"),
+  "no-copy": why("Move the component's text into a Foo.copy.ts beside it", "Component structure"),
+  "no-css": why("Move the component's own styles into a Foo.module.css beside it", "Component structure"),
+}
+const UNRANKED = why(`Add the feature to "The order:" in ${PREAMBLE}, or move its code into a ranked feature`)
+for (const name of unranked) hit(`${SRC}/features/${name}`, "layout-unranked", UNRANKED)
 const layoutFlag = "--write-layout-baseline"
-for (const entry of unlisted(LAYOUT_BASELINE, layout, writeLayoutBaseline, layoutFlag))
-  hits.push(`${SRC} layout-${entry}`)
+for (const entry of unlisted(LAYOUT_BASELINE, layout, writeLayoutBaseline, layoutFlag)) {
+  const words = entry.split(" ")
+  const kind = words[0] === "folder" ? words.at(-1) : words[0]
+  hit(SRC, `layout-${entry}`, LAYOUT_WHY[kind])
+}
 
 // Debt disables (preamble "Lint and format"): each `eslint-disable… <rules> -- ZKM-<n>` comment
 // counts once per rule for each issue it names, and no issue's count may rise over the merge base.
@@ -388,12 +418,20 @@ const disableSources = (rev) =>
 const changes = changesIn(git("diff", "-U0", "-M", `${mergeBase}..HEAD`, "--", "packages"))
 const { before, after } = ratchetCounts(disableSources(mergeBase), disableSources("HEAD"), changes)
 for (const issue of [...new Set([...before.keys(), ...after.keys()])].sort())
-  console.log(`${NAME}: debt disables ${issue} ${before.get(issue) ?? 0} -> ${after.get(issue) ?? 0}`)
+  console.log(
+    `${NAME}: ${issue} tagged disables: ${before.get(issue) ?? 0} at the base, ${after.get(issue) ?? 0} at HEAD`,
+  )
 const tagged = git("show", `${mergeBase}:packages/lint-config/index.mjs`).includes("tagged-disable")
 if (tagged)
   for (const [issue, was, now] of rises(before, after))
-    hits.push(`debt-disables ${issue} rose from ${was} to ${now}`)
+    hit(
+      `debt-disables ${issue}`,
+      `rose from ${was} to ${now}`,
+      why("Fix the code the new disables silence, so the count does not rise", "Removing debt"),
+    )
 
-for (const hit of hits) console.log(hit)
-console.log(hits.length === 0 ? `${NAME}: no hits` : `${NAME}: ${hits.length} hit(s)`)
+for (const line of hits) console.log(line)
+console.log(
+  hits.length === 0 ? `${NAME}: no hits.` : `${NAME}: ${hits.length} hit(s). Each one says what to fix.`,
+)
 process.exit(hits.length === 0 ? 0 : 1)

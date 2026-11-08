@@ -4,10 +4,10 @@
  * screen holds. A count, so one holder's release never frees another's.
  */
 import { useLayoutEffect, useSyncExternalStore } from "react"
-import { createExternalState } from "../lib/externalState"
+import { memoryStore } from "@obsidion/front-core"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const holders = createExternalState(0)
+const holders = memoryStore(0)
 
 export function endpointsHeld(): boolean {
   return holders.get() > 0

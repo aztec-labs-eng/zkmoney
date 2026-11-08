@@ -1,6 +1,6 @@
 import { vi } from "vitest"
 import type { Address } from "viem"
-import { memoryStore, type Task } from "@obsidion/front-core"
+import { liveStore, memoryStore, type Task } from "@obsidion/front-core"
 import { openTestSession } from "./session"
 import { patchSipaDeposit, seedSipaDeposit, testSipaDeposits } from "./sipaDeposits"
 
@@ -10,8 +10,8 @@ const CHECK_MS = 4_000
 /**
  * Stands in for the session's check task: each pass writes what `held` answers, in fee-token
  * units, onto the record of each address `addresses` names. A pass that sees nothing new writes
- * nothing, as the task's does. A watch runs a pass at once, then on the check pace. Call it once the
- * test session is open.
+ * nothing, as the task's does. A subscriber to `observedAt` runs a pass at once, then on the check
+ * pace. Call it once the test session is open.
  */
 export function provideFakeDepositRail(opts: {
   addresses: () => readonly (string | undefined)[]
@@ -52,12 +52,17 @@ export function provideFakeDepositRail(opts: {
   define("tasks", { ...open.tasks, sipaCheck: task })
   define("wake", (target: Task) => (target === task ? check() : wake(target)))
   define("sipaPipeline", {
-    observedAt: observedAt.readonly,
-    watch() {
-      void check()
-      const timer = setInterval(() => void check(), CHECK_MS)
-      return () => clearInterval(timer)
-    },
+    observedAt: liveStore(observedAt.get(), {
+      whileSubscribed(set) {
+        const off = observedAt.subscribe(() => set(observedAt.get()))
+        void check()
+        const timer = setInterval(() => void check(), CHECK_MS)
+        return () => {
+          off()
+          clearInterval(timer)
+        }
+      },
+    }),
   })
   return check
 }

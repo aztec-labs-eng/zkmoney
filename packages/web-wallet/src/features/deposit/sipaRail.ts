@@ -1,7 +1,6 @@
 /**
- * What every part of the browser's SIPA rail reads: the pinned deployment, its table's rows, and
- * three session resources, the account's SIPA keys, the PXE's SIPA discovery setup and the
- * resolver's deployments.
+ * What every part of the browser's SIPA rail reads: the pinned deployment, its table's rows, the
+ * account's SIPA keys, the PXE's SIPA discovery setup and the resolver's deployments.
  */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -21,14 +20,17 @@ import {
   deriveBootstrapKey,
   deriveSelfSipaKey,
   deriveStealthKey,
+  keyedService,
   readResolverDeployments,
-  readyValue,
-  resource,
+  service,
   setupSipaDiscovery,
+  WalletError,
   sipaRowFundingTokens,
   sipaRows,
+  type KeyedService,
+  type QueryFactory,
   type ResolverDeployment,
-  type Resource,
+  type Service,
   type SipaRow,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -46,7 +48,7 @@ export async function pinnedToken(
 
 /** The pinned table's rows the pipeline claims through, each token's metadata read off L1. */
 export async function railRows({ config, chain }: PageFacts): Promise<SipaRow[]> {
-  const table = await readyValue(chain.deploymentTable)
+  const table = await chain.deploymentTable.read()
   return sipaRows(table, config.l1ChainId, (token) => tokenMetadata({ chain }, token))
 }
 
@@ -60,6 +62,8 @@ export interface SipaKeys {
   nullifierHidingKey: GrumpkinScalar
   /** The account the recovery commitment of every self-derived address binds. */
   recoveryAccount: Address
+  /** The account's address: a query reads keys by it. */
+  toString(): string
 }
 
 /** The keys the resolver's and the account's own address windows derive with. */
@@ -69,23 +73,26 @@ export const windowKeys = ({ stealthKey, msk, recipient }: SipaKeys) => ({
   recipient,
 })
 
-/** The account's SIPA keys, rebuilt with the account; pending while the key cannot be read. */
-export function sipaKeysResource(
+/** The account's SIPA keys, rebuilt with the account. */
+export function openSipaKeys(
   page: PageFacts,
-  wallet: Resource<ObsidionWallet>,
-  account: Resource<ObsidionAccount>,
+  wallet: Service<ObsidionWallet>,
+  account: Service<ObsidionAccount>,
   secretKey: () => Promise<Fr | null | undefined>,
-): Resource<SipaKeys> {
-  return resource(
+): Service<SipaKeys> {
+  return service(
     "sipaKeys",
-    { from: [wallet, account], backoff: { baseMs: 5_000, maxMs: 60_000 } },
-    async ([, account]) => {
+    { from: [wallet, account], retry: { baseMs: 5_000, maxMs: 60_000 } },
+    async ([, account]): Promise<SipaKeys> => {
       const msk = await secretKey()
-      if (!msk) return undefined
-      const tuple = await readyValue(page.chain.oxideTuple)
+      // The account unlocks only with the key, so it is held while the account is.
+      if (!msk) throw new WalletError("account.unlockFailed", "no key for the SIPA keys")
+      const tuple = await page.chain.oxideTuple.read()
+      const recipient = account.getAddress()
       return {
         account,
-        recipient: account.getAddress(),
+        recipient,
+        toString: () => recipient.toString(),
         msk,
         stealthKey: deriveStealthKey(msk),
         nullifierHidingKey: await sipaNullifierHidingKey(account),
@@ -106,18 +113,18 @@ export interface SipaDiscovery {
 /**
  * Registers the broadcaster contract, the resolver and the sponsor senders in the PXE. The tagging
  * pass needs their preimages to read this wallet's own `SIPA` events, so a broadcast needs it too.
- * Built on its first start.
+ * Built once something asks for it.
  */
-export function sipaDiscoveryResource(
+export function openSipaDiscovery(
   { config, chain }: PageFacts,
-  wallet: Resource<ObsidionWallet>,
-  contractService: Resource<ContractService>,
-): Resource<SipaDiscovery> {
-  return resource(
+  wallet: Service<ObsidionWallet>,
+  contractService: Service<ContractService>,
+): KeyedService<[], SipaDiscovery> {
+  return keyedService(
     "sipaDiscovery",
-    { from: [wallet, contractService], lazy: true, backoff: { baseMs: 5_000, maxMs: 300_000 } },
-    async ([wallet, contractService]) => {
-      const tuple = await readyValue(chain.oxideTuple)
+    { from: [wallet, contractService], retry: { baseMs: 5_000, maxMs: 300_000 } },
+    async (_, [wallet, contractService]) => {
+      const tuple = await chain.oxideTuple.read()
       const { address: sponsorFpc } = await contractService.getContractRecord(
         DEFAULT_CONTRACTS.claimFpc,
       )
@@ -143,25 +150,17 @@ export function sipaDiscoveryResource(
   )
 }
 
-/** The resolver's deployments for the account's keys, and when they were read, ms epoch. */
-export interface ResolverDeploymentsRead {
-  at: number
-  deployments: ResolverDeployment[]
-}
+/** How long one read of the resolver deployments serves the window. */
+const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
 
-/** Read on its first start. Its reader rebuilds it once stale or failed: `retry()`. */
-export function resolverDeploymentsResource(
-  page: PageFacts,
-  keys: Resource<SipaKeys>,
-): Resource<ResolverDeploymentsRead> {
+/** The resolver's deployments for the account's keys, read again once stale or after a failure. */
+export function resolverDeployments(query: QueryFactory, page: PageFacts) {
   const { config, chain } = page
-  return resource(
-    "resolverDeployments",
-    { from: [keys], lazy: true, backoff: "manual" },
-    async ([keys]) => {
-      const tuple = await readyValue(chain.oxideTuple)
+  return query<[SipaKeys], ResolverDeployment[]>("resolverDeployments", {
+    load: async (keys) => {
+      const tuple = await chain.oxideTuple.read()
       const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
-      const deployments = await readResolverDeployments({
+      return readResolverDeployments({
         publicClient: l1PublicClient(config),
         sources: [
           {
@@ -178,7 +177,9 @@ export function resolverDeploymentsResource(
         recipient: keys.recipient,
         stealthPublicKey: keys.stealthKey.publicKey,
       })
-      return { at: Date.now(), deployments }
     },
-  )
+    stale: RESOLVER_DEPLOYMENTS_TTL_MS,
+  })
 }
+
+export type ResolverDeployments = ReturnType<typeof resolverDeployments>

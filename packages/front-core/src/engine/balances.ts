@@ -43,13 +43,7 @@ export interface BalanceStore {
 const BALANCES = "acct/balances"
 const balanceId = (entry: BalanceEntry) => `${entry.scope}:${entry.token}`
 
-export function createBalanceStore({
-  db,
-  now = Date.now,
-}: {
-  db: Database
-  now?: () => number
-}): BalanceStore {
+export function createBalanceStore({ db, now }: { db: Database; now: () => number }): BalanceStore {
   const spec = { prefix: BALANCES, id: balanceId }
   const store = persistentStore<BalanceEntry>(db, {
     ...spec,
@@ -108,7 +102,7 @@ export interface BalanceView {
    */
   main: { atomic: bigint } | null
   /** A read from this session landed. Spend checks trust only this, never the cache. */
-  live: boolean
+  readThisSession: boolean
   /**
    * The figure may replace the placeholder: a live read, even of nothing, or a cached figure whose
    * row is clear. Never an ambiguous cache, which would show a confident $0. While the boot sync
@@ -197,7 +191,7 @@ export function selectBalanceView(
   const read = token ? scoped.find((e) => sameAddress(e.token, token)) : undefined
   return {
     main,
-    live,
+    readThisSession: live,
     known: live || (!sync.syncing && main !== null),
     syncing: sync.syncing,
     progress: sync.progress,
@@ -209,7 +203,7 @@ export function selectBalanceView(
 
 /** An amount the live balance cannot cover. Unknown until a read from this session lands. */
 export function exceedsBalance(view: BalanceView, amount: bigint | undefined): boolean {
-  return view.live && amount !== undefined && amount > (view.main?.atomic ?? 0n)
+  return view.readThisSession && amount !== undefined && amount > (view.main?.atomic ?? 0n)
 }
 
 /**
@@ -230,7 +224,7 @@ export function selectHomeMain(
   return {
     shown: lock.held ? lock.main : (view.main?.atomic ?? 0n) + home.arriving,
     known,
-    updating: known && !lock.held && !view.live,
+    updating: known && !lock.held && !view.readThisSession,
   }
 }
 
@@ -245,7 +239,7 @@ const sameWallet = (a: WalletTokens | null, b: WalletTokens | null) =>
 
 const sameView = (a: BalanceView, b: BalanceView) =>
   a.main?.atomic === b.main?.atomic &&
-  a.live === b.live &&
+  a.readThisSession === b.readThisSession &&
   a.known === b.known &&
   a.syncing === b.syncing &&
   a.progress === b.progress &&
@@ -258,7 +252,7 @@ export function createBalances(
   records: ReadonlyStore<RecordSet<BalanceEntry>>,
   wallet: WalletSources,
   sync: ReadonlyStore<BalanceSync>,
-  now: () => number = Date.now,
+  now: () => number,
 ): Balances {
   const sessionStart = now()
   const main = derived(

@@ -30,6 +30,7 @@ import { extractSharedAddresses } from "./sharedAddresses.js"
 import {
   DEFAULT_AZTEC_NODE_URL,
   DEFAULT_L1_RPC_URL,
+  anvilPublicClient,
   atomicWrite,
   deployLocalOxideSandbox,
   ensureResolverL2AccountDeployed,
@@ -151,6 +152,8 @@ Wait until Home shows the notes, then run this.`)
   )
   console.log(`Wrote historic relayer manifest: ${historicPath}`)
 
+  // A wallet scan starts at the deployment's block, so it is read before anything deploys.
+  const deployedAtBlock = String(await anvilPublicClient(l1RpcUrl).getBlockNumber())
   const adoptShared = extractSharedAddresses(live, retiringPortal)
   // B's TeeRegistry admits the image the live enclave attests to. B is a DAI deployment: Sky savings stays on A's,
   // whose escrow factory is bound to A's DAI portal.
@@ -176,6 +179,7 @@ Wait until Home shows the notes, then run this.`)
 
   const [rolledIn] = sandboxDeployment(outputs, {
     label: nextSandboxLabel(live),
+    deployedAtBlock,
     enclaveUrl: retiringTuple.enclaveUrl,
     pcr0: retiringTuple.pcr0,
     chainId: str(retiring.chainId),

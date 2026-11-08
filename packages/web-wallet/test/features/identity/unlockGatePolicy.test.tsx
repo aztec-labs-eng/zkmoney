@@ -68,7 +68,7 @@ const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
  * with `h.unlockError`, and each retry runs `h.retryUnlock` first.
  */
 async function openLockedSession() {
-  const { resource } = await import("@obsidion/front-core")
+  const { service } = await import("@obsidion/front-core")
   const { openTestSession } = await import("../../support/session")
   const { giveAccountRecord } = await import("../../support/accountRecord")
   const auth = {
@@ -84,7 +84,7 @@ async function openLockedSession() {
     session,
   )
   let builds = 0
-  const account = resource("account", { from: [], backoff: "manual" }, async () => {
+  const account = service("account", { from: [], retry: "manual" }, async () => {
     if (builds++ > 0) await h.retryUnlock()
     throw new Error(h.unlockError)
   })
