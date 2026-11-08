@@ -1,4 +1,4 @@
-// The one criterion for code migrated to the refactor's rules (docs/proposals/web-wallet-refactor-preamble.md):
+// The one criterion for code migrated to the wallet's rules (docs/conventions/wallet-architecture.md):
 // ESLint rules plus the repo's Prettier format, reported by one `eslint` run. Each package passes the paths it has
 // migrated; a slice grows those lists and never weakens the rules.
 import js from "@eslint/js"
@@ -101,7 +101,7 @@ const NO_HOOK_REEXPORT = [
   hookBan(`VariableDeclarator > MemberExpression.init[property.name=${HOOKS}]`),
   hookBan(`VariableDeclarator[init.type='Identifier'] > ObjectPattern.id > Property[key.name=${HOOKS}]`),
 ]
-// Style the preamble does not ask for.
+// Style the wallet guidelines do not ask for.
 const STYLE_OFF = Object.fromEntries(
   ["no-useless-escape", "no-var", "prefer-const", "prefer-rest-params", "prefer-spread"].map((rule) => [
     rule,
