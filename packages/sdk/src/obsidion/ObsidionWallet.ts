@@ -12,7 +12,13 @@ import {
   type ContractName,
 } from "@obsidion/contracts"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
-import { SimulationOverrides, type ContractOverrides } from "@aztec-labs/stdlib/tx"
+import {
+  SimulationOverrides,
+  TxStatus,
+  type ContractOverrides,
+  type TxHash,
+  type TxReceipt,
+} from "@aztec-labs/stdlib/tx"
 import { StubAlphaAuthProvider } from "./alpha/auth/StubAlphaAuthProvider.js"
 import { ObsidionAccountEntrypoint } from "./alpha/account/ObsidionAccountEntrypoint.js"
 import { BaseAccount } from "@aztec-labs/aztec.js/account"
@@ -109,6 +115,7 @@ import {
 import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
 import type { SendOptions } from "@aztec-labs/aztec.js/wallet"
 import { createPace, type Pace } from "@obsidion/core/cadence"
+import { serialTurns, type SendTurns } from "./sendTurns.js"
 import { waitForTx } from "../utils/waitForTx.js"
 import { displayDebugLogs } from "@aztec-labs/pxe/client/lazy"
 import { inspect } from "util"
@@ -149,7 +156,30 @@ export interface ObsidionWalletOptions {
   pace?: Pick<Pace, "wait">
   /** Builds the wallet's contract service on its first read. */
   contractService?: ContractServiceFactory
+  /** The page's prover: every send waits its turn on it. Turns in call order when absent. */
+  prover?: SendTurns
 }
+
+/** `sendTx`'s options beside upstream's. */
+export type SendTxOptions<W extends InteractionWaitOptions> = SendOptions<W> & {
+    operationId?: string
+    /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
+    kind?: OriginalFlowKind
+    /**
+     * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
+     * finalizer's payload is what gets proven and persisted. Gas limits become
+     * `estimate(pre-sim) + gasDelta`, checked against the proven tx before submit. Producer:
+     * `buildTeeOperation`.
+     */
+    finalize?: PayloadFinalizer
+    /**
+     * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
+     * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
+     * blocks on it. Reject with an AbortError to abort before signing.
+     */
+    confirmGate?: Promise<unknown>
+    onTxHash?: TxHashCallback
+  }
 
 /** A wallet's contract service, over the wallet's node and PXE. */
 export type ContractServiceFactory = (node: AztecNode, pxe: PXE) => ContractService
@@ -214,6 +244,12 @@ export async function readNetworkId(
 /** Reads of one snapshot before it gives up on an anchor that keeps moving. */
 const SNAPSHOT_READ_ATTEMPTS = 3
 
+/** The longest a send waits for the last send's tx. If it lands later, the chain rejects the send. */
+const LAST_SEND_WAIT_CAP_MS = 5 * 60_000
+
+/** How long a failed receipt read of the last send's tx waits before it reads again. */
+const RECEIPT_RETRY_MS = 1_000
+
 /** Wallet for the alpha (non-modular) account system. Auth is handled by AlphaAuthProvider. */
 export class ObsidionWallet extends BaseWallet {
   public accounts: Map<string, Account> = new Map()
@@ -235,6 +271,8 @@ export class ObsidionWallet extends BaseWallet {
 
   /** What every receipt wait reads on. */
   public readonly pace: Pick<Pace, "wait">
+  /** Grants the anchor pin to one send at a time. */
+  private readonly prover: SendTurns
 
   /** The rollup's L1 address: the network the wallet's records belong to. */
   constructor(
@@ -247,6 +285,7 @@ export class ObsidionWallet extends BaseWallet {
     this.pendingTxStore = opts?.pendingTxStore ?? new InMemoryPendingTxStore()
     this.pinnedChainInfo = opts?.chainInfo
     this.pace = opts?.pace ?? createPace()
+    this.prover = opts?.prover ?? serialTurns()
     this.contractServiceFactory = opts?.contractService
   }
 
@@ -655,7 +694,7 @@ export class ObsidionWallet extends BaseWallet {
   // hold reads' syncs the same way, so no read moves the anchor a snapshot checks.
   // ────────────────────────────────────────────────────────────────────────
 
-  /** In-flight `sendTx` count. A depth only as re-entrancy hygiene; sends are single-flight. */
+  /** In-flight `sendTx` count: 0 or 1, since the prover grants one send at a time. */
   private anchorPinDepth = 0
   /** A snapshot is reading. Unlike a send's pin, it never blocks a send. */
   private snapshotHeld = false
@@ -760,47 +799,73 @@ export class ObsidionWallet extends BaseWallet {
   /**
    * Drives provingProgress events around the upstream send.
    *
-   * Emits: reset on entry; Simulating right before `pxe.proveTx` (inside `proveTxWithProgress`;
-   * Witgen/Proving come only from an injected prover that emits them); Mining after
-   * `toTx()` and right before `aztecNode.sendTx`.
+   * Emits: the last-send wait while it waits for the last send's tx; reset on entry; Simulating
+   * right before `pxe.proveTx` (inside `proveTxWithProgress`; Witgen/Proving come only from an
+   * injected prover that emits them); Mining after `toTx()` and right before `aztecNode.sendTx`.
    *
    * Builds, proves and submits inside `withProvingScope`. Persist happens after a successful
    * submit, so a submit error has nothing to clean up.
+   *
+   * Waits its turn on the prover, which holds the anchor pin for the send's whole life. A second
+   * send that started inside that window would re-select the notes the first is spending, and the
+   * chain would reject it with "Existing nullifier". A send must not start another send.
    */
-  override async sendTx<W extends InteractionWaitOptions = undefined>(
+  override sendTx<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
-    opts: SendOptions<W> & {
-      operationId?: string
-      /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
-      kind?: OriginalFlowKind
-      /**
-       * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
-       * finalizer's payload is what gets proven and persisted. Gas limits become
-       * `estimate(pre-sim) + gasDelta`, checked against the proven tx before submit. Producer:
-       * `buildTeeOperation`.
-       */
-      finalize?: PayloadFinalizer
-      /**
-       * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
-       * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
-       * blocks on it. Reject with an AbortError to abort before signing.
-       */
-      confirmGate?: Promise<unknown>
-      onTxHash?: TxHashCallback
-    },
+    opts: SendTxOptions<W>,
+  ): Promise<SendReturn<W>> {
+    return this.prover.turn(async () => {
+      await this.lastSendIncluded()
+      return this.sendPinned(executionPayload, opts)
+    })
+  }
+
+  /** The tx the last send submitted and when it expires, until a block or the next send sees it. */
+  private submitted: { txHash: TxHash; expiresAtMs: number } | undefined
+
+  /**
+   * The PXE sees a note spent only once a block holds its nullifier, so a send that syncs while the
+   * last send's tx is pending selects the same notes. A `NO_WAIT` send ends at submit. Waits for a
+   * proposed block, the tip the PXE syncs to, until the tx is dropped or expires, or the cap passes.
+   * A failed receipt read is no answer, so it is read again.
+   */
+  private async lastSendIncluded(): Promise<void> {
+    const last = this.submitted
+    const waitMs = last ? Math.min(last.expiresAtMs - Date.now(), LAST_SEND_WAIT_CAP_MS) : 0
+    if (last && waitMs > 0) {
+      const deadline = Date.now() + waitMs
+      provingProgress.emitLastSendWait(true)
+      await waitForTx(
+        { getTxReceipt: (txHash) => this.receiptBy(txHash, deadline) },
+        last.txHash,
+        { waitForStatus: TxStatus.PROPOSED, timeout: waitMs / 1000 },
+        this.pace,
+      ).catch(() => undefined)
+      provingProgress.emitLastSendWait(false)
+    }
+    this.submitted = undefined
+  }
+
+  /** `txHash`'s receipt. A failed read is read again on the page's cadence until `deadline`. */
+  private async receiptBy(txHash: TxHash, deadline: number): Promise<TxReceipt> {
+    for (;;) {
+      try {
+        return await this.aztecNode.getTxReceipt(txHash)
+      } catch (err) {
+        const left = deadline - Date.now()
+        if (left <= 0) throw err
+        this.log.warn(`Receipt read of ${txHash} failed; reading again`, err)
+        await this.pace.wait(Math.min(RECEIPT_RETRY_MS, left))
+      }
+    }
+  }
+
+  private async sendPinned<W extends InteractionWaitOptions = undefined>(
+    executionPayload: ExecutionPayload,
+    opts: SendTxOptions<W>,
   ): Promise<SendReturn<W>> {
     // Read before the entry sync: the sync is the first timed phase.
     const timingBench = readTimingBenchFlag()
-
-    // Single-flight for the pin's whole lifetime. A second send that starts here re-selects the
-    // notes the first is spending; the chain then rejects it with "Existing nullifier".
-    // withProvingScope cannot close that window — it is entered only after sync, simulation,
-    // finalize, and confirmGate.
-    if (this.anchorPinDepth > 0) {
-      const err = new Error("Another transaction is still in progress")
-      err.name = "LocalProvingInFlight"
-      throw err
-    }
 
     // Pin before the entry sync so no unpinned await exists in the send. Released exactly once on
     // every exit path.
@@ -1091,9 +1156,8 @@ export class ObsidionWallet extends BaseWallet {
           if (await this.aztecNode.getTxEffect(txHash)) {
             throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
           }
-          await opts.onTxHash?.(txHash.toString(), {
-            expiresAtMs: txExpiresAtMs(provenTx.publicInputs.expirationTimestamp),
-          })
+          const expiresAtMs = txExpiresAtMs(provenTx.publicInputs.expirationTimestamp)
+          await opts.onTxHash?.(txHash.toString(), { expiresAtMs })
 
           // The op id and the client-side txHash let the caller stamp the real hash on its row
           // before submit (`trackSubmission`), without waiting for the post-mining patch.
@@ -1103,6 +1167,7 @@ export class ObsidionWallet extends BaseWallet {
           await this.aztecNode.sendTx(tx).catch((err) => {
             throw this.contextualizeError(err, inspect(tx))
           })
+          this.submitted = { txHash, expiresAtMs }
           this.log.info(`Sent transaction ${txHash}`)
 
           // Only after a successful submit (a persist-error tx is still on-chain, so before the
@@ -1173,6 +1238,7 @@ export class ObsidionWallet extends BaseWallet {
         { ...this.defaultWaitOpts, ...waitOpts },
         this.pace,
       )
+      this.submitted = undefined
       provingProgress.emitStageComplete(ProvingStage.Mining, opId)
 
       if (receipt.isMined() && receipt.debugLogs?.length) {

@@ -1,21 +1,17 @@
 /**
- * The proving gate is what keeps a background SIPA broadcast or upgrade step from making a user's
- * send/withdraw, or another background proof, throw `LocalProvingInFlight`: background proofs run
- * one at a time and must not start while a user flow runs, and a user flow must wait out a proof
- * already in flight rather than collide with it.
+ * The page's prover keeps a background SIPA broadcast or upgrade step from colliding with a user's
+ * send or with another background proof: background proofs run one at a time and must not start
+ * while a user flow runs, a user flow waits out a proof already in flight, and each send waits for
+ * the one before it to release the wallet's anchor pin.
  */
 import { beforeEach, describe, expect, it } from "vitest"
-import {
-  createProvingGate,
-  provingBusy,
-  userFlowActive,
-  type ProvingGate,
-} from "../../src/engine/provingGate"
+import { createProver, provingBusy, userFlowActive, type Prover } from "../../src/engine/prover"
 
 const died = new Error("proof died")
-let prover: ProvingGate
-beforeEach(() => void (prover = createProvingGate()))
+let prover: Prover
+beforeEach(() => void (prover = createProver()))
 const flowActive = () => userFlowActive(prover.state.get())
+const flush = () => new Promise((r) => setTimeout(r, 0))
 
 function deferred(): { promise: Promise<void>; resolve: () => void; reject: (e: Error) => void } {
   let resolve!: () => void
@@ -27,7 +23,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void; reject: (e: 
   return { promise, resolve, reject }
 }
 
-describe("provingGate", () => {
+describe("prover", () => {
   it("raises the flag synchronously and lowers it when the flow settles", async () => {
     expect(flowActive()).toBe(false)
     const gate = deferred()
@@ -134,5 +130,24 @@ describe("provingGate", () => {
     await expect(tracked).rejects.toBe(died)
     // ...and the user flow sails through.
     await expect(prover.runUserFlow(async () => "ok")).resolves.toBe("ok")
+  })
+
+  it("gives the sends of two user flows one turn each: the second waits, and neither fails", async () => {
+    const first = deferred()
+    /** Each send's start, then its end: send n starts as 10n and ends as 10n + 1. */
+    const steps: number[] = []
+    const send = (n: number, held?: Promise<void>) =>
+      prover.turn(async () => {
+        steps.push(10 * n)
+        await held
+        steps.push(10 * n + 1)
+      })
+    const a = prover.runUserFlow(() => send(1, first.promise))
+    const b = prover.runUserFlow(() => send(2))
+    await flush()
+    expect(steps).toEqual([10])
+    first.resolve()
+    await Promise.all([a, b])
+    expect(steps).toEqual([10, 11, 20, 21])
   })
 })

@@ -42,7 +42,6 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
@@ -190,10 +189,7 @@ export function rotationExecutor(
         fee: claimFpcSponsoredFee(policy, innerCalls),
       })
       if (subscribe) noteSubscribed({ session, account: keys.account }, fpcAddress, railId)
-      maybeRefuelFpc({
-        session,
-        fpc: { address: fpcAddress, artifact: fpcArtifact },
-      })
+      session.oweFpcRefuel({ address: fpcAddress, artifact: fpcArtifact })
       return receipt.txHash.toString()
     },
     // The landing's block is what a republish is judged against; a receipt that no longer shows the

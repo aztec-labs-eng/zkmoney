@@ -48,7 +48,6 @@ import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import { predictSipaCandidate } from "../deposit/sipaPredict"
 import { deriveSipa, sipaPoolDeployment } from "../deposit/sipaAddresses"
 import type { SipaDiscovery, SipaKeys } from "../deposit/sipaRail"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RegistrationPendingError } from "../registration/registrationRail"
 import { RAIL_REGISTERED } from "../registration/rails"
@@ -174,7 +173,10 @@ async function broadcastSipa(
   record: SipaDeposit,
   slot: { day: number; nonce: number } | undefined,
   opts: {
-    session: Pick<SlotSession, "sipaDiscovery" | "subscriptionChecks" | "page" | "contractService">
+    session: Pick<
+      SlotSession,
+      "sipaDiscovery" | "subscriptionChecks" | "page" | "contractService" | "oweFpcRefuel"
+    >
     sponsor: ClaimSponsorContext
     operationId?: string
     onTxHash?: (txHash: string) => Promise<void>
@@ -274,10 +276,7 @@ async function broadcastSipa(
     ...(opts.onTxHash ? { onTxHash: opts.onTxHash } : {}),
   })
   if (subscribe) noteSubscribed({ ...opts, account: keys.account }, fpcAddress, railId)
-  maybeRefuelFpc({
-    session: opts.session,
-    fpc: { address: fpcAddress, artifact: fpcArtifact },
-  })
+  opts.session.oweFpcRefuel({ address: fpcAddress, artifact: fpcArtifact })
   return receipt.txHash.toString()
 }
 

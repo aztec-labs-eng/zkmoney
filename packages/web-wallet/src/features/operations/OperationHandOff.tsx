@@ -19,6 +19,7 @@ import type { OperationRecord } from "@obsidion/front-core"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { flowCopy } from "./operationCopy"
+import copy from "./OperationHandOff.copy"
 import { useSession } from "../../session/session"
 import { currentOperation } from "./operations"
 
@@ -63,6 +64,7 @@ export function OperationHandOff({
   ref,
 }: OperationHandOffProps) {
   const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
+  const [lastSendWait, setLastSendWait] = useState(false)
   const [, refresh] = useReducer((n: number) => n + 1, 0)
   const { operations } = useSession()
   const rootId = useRef<string | undefined>(undefined)
@@ -121,11 +123,14 @@ export function OperationHandOff({
       if (until === "handoff") leave()
       else setBeat("proving")
     }
+    const onLastSendWait = (e: { waiting: boolean }) => setLastSendWait(e.waiting)
     provingProgress.on("signing-start", onStart)
     provingProgress.on("signing-end", onEnd)
+    provingProgress.on("last-send-wait", onLastSendWait)
     return () => {
       provingProgress.off("signing-start", onStart)
       provingProgress.off("signing-end", onEnd)
+      provingProgress.off("last-send-wait", onLastSendWait)
     }
   }, [leave, until])
 
@@ -134,7 +139,11 @@ export function OperationHandOff({
   const child = root
     ? operations.view.get().records.find((r) => r.parent === root && live.has(r.operationId))
     : undefined
-  const label = child ? flowCopy(child.flow).live : undefined
+  const label = lastSendWait
+    ? copy.waitingForLastPayment
+    : child
+    ? flowCopy(child.flow).live
+    : undefined
   // Up from the first beat: the browser's sheet is modal, so the line should be up before it.
   const hint = beat === "proving" ? undefined : <LocalPasskeyHint />
   return renderWorking ? (

@@ -104,7 +104,6 @@ vi.mock("../../../src/features/registration/claimSponsorship", async (importOrig
   ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
   claimSponsorContext: async () => fakes.sponsor,
 }))
-vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: fakes.recover,
   linkRefundable: fakes.linkRefundable,

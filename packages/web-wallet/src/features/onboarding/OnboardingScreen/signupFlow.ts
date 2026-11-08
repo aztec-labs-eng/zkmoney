@@ -1448,7 +1448,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
         "timeout",
         within(broadcastSettled(view, owed.address), "replace", { ms: REPLACE_SETTLE_MS }),
       )
-    return session.page.proving.runUserFlow(async () => {
+    return session.page.prover.runUserFlow(async () => {
       if (inFlight()) throw new WalletError("registration.replaceWaiting")
       const current = latestRegistration(loadedRegistrations(session.registrations), rec.account)
       if (!current) return

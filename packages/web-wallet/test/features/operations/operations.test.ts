@@ -308,11 +308,11 @@ describe("runOperation", () => {
       testSession(),
       { operationId: "op-g", flow: "send", summary: "$1" },
       async () => {
-        gated = userFlowActive(testSession().page.proving.state.get())
+        gated = userFlowActive(testSession().page.prover.state.get())
       },
     )
     expect(gated).toBe(true)
-    expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
+    expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
   })
 })
 
@@ -379,7 +379,7 @@ describe("runBackgroundOperation", () => {
     )
     await flush()
     expect(operationRecord("op-step")).toMatchObject({ state: "local", background: true })
-    expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
+    expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
     expect(!!testOperations().tabBound.get()).toBe(false)
     let sent = false
     const user = runOperation(
@@ -421,14 +421,14 @@ describe("runListedOperation", () => {
       testSession(),
       { operationId: "op-listed", flow: "migration", summary: "Upgrade" },
       async () => {
-        expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
+        expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
         expect(operationRecord("op-listed")).toMatchObject({ state: "local" })
         expect(operationRecord("op-listed")?.background).toBeFalsy()
         expect(!!testOperations().tabBound.get()).toBe(true)
         await runBackgroundOperation(
           testSession(),
           { operationId: "op-step", flow: "migration", summary: "Upgrade" },
-          async () => void steps.push(userFlowActive(testSession().page.proving.state.get())),
+          async () => void steps.push(userFlowActive(testSession().page.prover.state.get())),
         )
       },
     )

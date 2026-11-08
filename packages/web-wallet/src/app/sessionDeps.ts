@@ -3,7 +3,7 @@ import {
   contractServiceFactory,
   openContractService,
   createOxideTeeSignerSource,
-  createProvingGate,
+  createProver,
   createTurn,
   openDatabase,
   queries,
@@ -11,7 +11,7 @@ import {
   syncCatchUp,
   type Database,
   type PersistentStore,
-  type ProvingGate,
+  type Prover,
   type Turn,
   createClock,
   memoryStore,
@@ -175,8 +175,8 @@ export interface Page extends PageSessions, PageWallet {
   demoDepositAddress?: (tag: string) => ShownAddress
   /** Every session of the page reads these. */
   rollup: RollupMigrationStores
-  /** The one prover every session of the page shares: user flows go before background proofs. */
-  proving: ProvingGate
+  /** The one prover every proof of the page goes through: user flows go before background proofs. */
+  prover: Prover
   /** The one request a connected wallet holds for the page, whichever sheet asked. */
   walletPrompt: WalletPrompt
   /** Every registration session and tick of the page's sessions, one at a time. */
@@ -260,7 +260,7 @@ export function openPage(
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),
-    proving: createProvingGate(),
+    prover: createProver(),
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(auth),
@@ -285,7 +285,7 @@ export function openPage(
     ),
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
     savingsMoveTiming: {},
-    fpcRefuel: pageFpcRefuel(wallet.wallet, contractService, config),
+    fpcRefuel: pageFpcRefuel(wallet.wallet, config),
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...dev,
   }

@@ -62,7 +62,6 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { saveIdentity } from "../../session/account"
 import { markCreatedHere } from "../migration/upgradeLock"
 import { claimSponsorContext } from "../registration/claimSponsorship"
@@ -743,10 +742,7 @@ export async function buildBackupFlowDeps(input: {
             useRawAmount: true,
             onTxHash,
           })
-          maybeRefuelFpc({
-            session,
-            fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
-          })
+          session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
         } finally {
           sending = undefined
         }

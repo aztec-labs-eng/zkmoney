@@ -174,7 +174,7 @@ export function ticketClaim(
   io = TICKET_CLAIM_IO,
 ): Task {
   const { claims } = own
-  const prover = own.page.proving.state
+  const prover = own.page.prover.state
   return task("ticketClaim", {
     needs,
     every: TICKET_CLAIM_MS,

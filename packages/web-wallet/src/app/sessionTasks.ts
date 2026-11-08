@@ -34,7 +34,7 @@ import {
   type OldVersionWithdrawal,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
-  type ProvingGate,
+  type Prover,
   type ReadonlyStore,
   type SipaBroadcastsDeps,
   type SipaProcessingState,
@@ -63,6 +63,7 @@ import {
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
+import { fpcRefuels } from "../features/fees/fpcRefuel"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
@@ -227,7 +228,7 @@ function views(session: Core) {
  * local proving is single-flight, so an attempt never starts under another proof.
  */
 const broadcastGate = (
-  proving: ProvingGate,
+  proving: Prover,
 ): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.
@@ -472,6 +473,11 @@ export function sessionTasks(session: Core) {
   const sipaDiscovery = openSipaDiscovery(deps.page, wallet, session.contractService)
   const resolverDeployments = sipaKeys && resolverDeploymentsResource(deps.page, sipaKeys)
   const wakeBroadcasts = () => void wake(broadcasts.task)
+  const refuels = fpcRefuels({
+    owed: session.owedRefuels,
+    refuel: page.fpcRefuel,
+    prover: page.prover,
+  })
   const pipeline =
     work && account && token && contacts && sipaKeys && resolverDeployments
       ? sipaPipeline({
@@ -536,6 +542,7 @@ export function sessionTasks(session: Core) {
     signup: page.signup,
     page,
     subscriptionChecks: session.subscriptionChecks,
+    oweFpcRefuel: session.oweFpcRefuel,
   }
   const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
     buildWebDetectionDeps(session.page.config, registrationBroadcasts),
@@ -573,7 +580,7 @@ export function sessionTasks(session: Core) {
     linkFunds: (record) => claimPublishesAddress(record),
     confirmTag,
   })
-  const gate = broadcastGate(page.proving)
+  const gate = broadcastGate(page.prover)
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...gate,
     executors: (wallet) => ({
@@ -596,6 +603,7 @@ export function sessionTasks(session: Core) {
   // They need the page's wallet: demo mode has none, so they never run.
   const tasks = [
     broadcasts.task,
+    refuels,
     detection,
     entering,
     refunds,
@@ -641,7 +649,8 @@ export function sessionTasks(session: Core) {
     /** Called once the session's runtime runs these tasks. */
     started() {
       stops.push(
-        page.proving.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
+        page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
+        session.owedRefuels.subscribe(() => session.owedRefuels.get().size && void wake(refuels)),
         followProving(session.operations),
         watchWithdrawReports({
           withdrawals,
@@ -655,7 +664,7 @@ export function sessionTasks(session: Core) {
       if (claim) {
         const wakeClaim = () => void wake(claim)
         stops.push(
-          page.proving.state.subscribe(wakeClaim),
+          page.prover.state.subscribe(wakeClaim),
           withdrawals.list.subscribe(wakeClaim),
           page.claims.state.subscribe(wakeClaim),
         )

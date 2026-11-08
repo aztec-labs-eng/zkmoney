@@ -96,7 +96,7 @@ export function runOperation<T>(
   const begun = operations.begin(input)
   // Awaited inside the gate; this only keeps a failed write from reading as unhandled meanwhile.
   void bestEffort("unknown", begun)
-  return page.proving.runUserFlow(async () => {
+  return page.prover.runUserFlow(async () => {
     await begun
     return operate(operations, input.operationId, run, txHashOf, opts)
   })
@@ -130,7 +130,7 @@ export function runBackgroundOperation<T>(
   run: (op: OperationHandle) => Promise<T>,
 ): Promise<T> {
   const { operations, page } = session
-  return page.proving.runBackground(async () => {
+  return page.prover.runBackground(async () => {
     await operations.begin({ ...input, background: true })
     return operate(operations, input.operationId, run)
   })
@@ -244,7 +244,7 @@ export function useTabBoundOperation(): OperationRecord | undefined {
 
 /** Whether a user flow runs: transaction buttons disable instead of letting `sendTx` throw. */
 export const useUserFlowActive = (): boolean =>
-  useStore(useSession().page.proving.state, userFlowActive)
+  useStore(useSession().page.prover.state, userFlowActive)
 
 export function useLeavingLosesTransaction(): boolean {
   return !!useTabBoundOperation()

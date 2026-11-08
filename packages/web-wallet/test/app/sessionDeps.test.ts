@@ -8,7 +8,7 @@ describe("a page's sessions", () => {
     const deps = pageSessionDeps(testPage())
     const visitor = openSession(deps(namespaceOf(null)))
     const account = openSession(deps(namespaceOf("account-a")))
-    expect(account.page.proving).toBe(visitor.page.proving)
+    expect(account.page.prover).toBe(visitor.page.prover)
     expect(account.page.walletPrompt).toBe(visitor.page.walletPrompt)
     expect(account.page.registrationTurn).toBe(visitor.page.registrationTurn)
     expect(account.page.sponsors).toBe(visitor.page.sponsors)
