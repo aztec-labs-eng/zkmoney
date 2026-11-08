@@ -13,7 +13,7 @@ const HANDLERS = [
   "CallExpression[callee.property.name='catch'] > :matches(ArrowFunctionExpression, FunctionExpression)",
   "CallExpression[callee.property.name='then'] > :matches(ArrowFunctionExpression, FunctionExpression):nth-child(2)",
 ]
-const SWALLOWED = "Do not swallow errors."
+const SWALLOWED = "Convert, show or rethrow the error, or log it with bestEffort, instead of dropping it."
 const VALUE = /^(Literal|Identifier|MemberExpression|ObjectExpression|ArrayExpression|TemplateLiteral)$/
 const NO_SWALLOW = [
   ...HANDLERS.map((handler) => ({
@@ -23,10 +23,10 @@ const NO_SWALLOW = [
   // `no-empty` lets a comment fill a catch.
   {
     selector: "CatchClause > BlockStatement.body[body.length=0]",
-    message: "Do not swallow errors: log them through bestEffort or bestEffortSync.",
+    message: "Log the error with bestEffort or bestEffortSync, instead of leaving the catch empty.",
   },
 ]
-const THROWN = 'Throw WalletError(code) instead of new Error("…")'
+const THROWN = "Throw a WalletError with a code from the closed set, not a built-in Error."
 const BUILTIN_ERRORS =
   "/^(Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError|DOMException)$/"
 // A throw, or a rejection through `Promise.reject` or a `reject` callback.
@@ -42,7 +42,7 @@ const NO_THROW = [
 )
 const NO_MODULE_MOCKS = {
   selector: "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock)$/]",
-  message: "Inject an in-memory fake of the public interface instead of mocking modules.",
+  message: "Pass an in-memory fake of the module's public interface, instead of mocking the module.",
 }
 // A negated matcher asserts absence, as a privacy check does, so it pins no wording.
 const MATCHER =
@@ -55,7 +55,7 @@ const copy = (target) => ({
   selector: [MATCHER, ASYMMETRIC]
     .flatMap((m) => [`${m} > ${target}`, `${m} > :matches(ObjectExpression, ArrayExpression) ${target}`])
     .join(", "),
-  message: "Assert copy through the constant or error that owns it, not a literal.",
+  message: "Assert through the constant or error code that owns this copy, not a literal string.",
 })
 // Prose is a literal with a space.
 const NO_COPY = [
@@ -65,7 +65,7 @@ const NO_COPY = [
 ]
 const COPY_ATTR = "JSXAttribute[name.name=/^(title|label|placeholder|aria-label|alt)$/]"
 // Preamble "Storage": only platform storage touches browser storage or walletStorage's copy.
-const STORAGE = "Read and write through a persistent store on the Database, or the platform storage helpers."
+const STORAGE = "Keep this data in a persistent store on the Database, or use the platform storage helpers."
 const STORAGE_GLOBALS = ["localStorage", "sessionStorage", "indexedDB"]
 const STORAGE_IMPORTS = {
   group: ["**/walletStorage", "**/walletStorage.js"],
@@ -87,7 +87,7 @@ const STORAGE_RULES = {
 const HOOKS = "/^(useState|useReducer|useEffect|useLayoutEffect|useInsertionEffect)$/"
 // A local binding handed on: a hook, or React itself under its usual name.
 const HANDED_ON = "/^(React|useState|useReducer|useEffect|useLayoutEffect|useInsertionEffect)$/"
-const HOOK_ALIAS = "Import React's state and effect hooks from react where they run; do not re-export or alias them."
+const HOOK_ALIAS = "Import React's state and effect hooks from react where you call them, and never re-export or alias them."
 const hookBan = (selector) => ({
   selector,
   message: HOOK_ALIAS,
@@ -113,7 +113,7 @@ const SOURCE = ["src/**/*.{ts,tsx,js,mjs}"]
 
 // Debt the slices remove (preamble "Lint and format"). Each existing case carries
 // `// eslint-disable-next-line <rule> -- ZKM-<n>` naming the issue that removes it.
-const SINGLETON = "A page singleton (ZKM-1778): take it from openPage or openSession."
+const SINGLETON = "Take this page-wide value from the Page or Session you were given, not from its module (ZKM-1778)."
 // A module by its file name, through any relative path.
 const relative = (name) => `^\\.\\.?/(?:.*/)?${name}(?:\\.[jt]sx?)?$`
 const frontCore = (dir, name) =>
@@ -152,13 +152,13 @@ const PAGE_READS = {
 // The page's static instance, through any import of the class.
 const PAGE_STATICS = { "^@obsidion/(sdk|contracts)(?:/.*)?$": { ContractService: "getInstance" } }
 // A view holds no service handle: the flow it starts awaits the handle with ready().
-const HELD_SERVICE = "A view holds no wallet or contract service (ZKM-1852): the flow awaits it with ready()."
+const HELD_SERVICE = "Hand the session to the flow, and let the flow await this service with ready() (ZKM-1852)."
 const SERVICES = /^(wallet|contractService)$/
 const RESOURCE_HOOK = /^@obsidion\/front-core(\/.*)?$|\/useResource(\.[jt]sx?)?$/
-const EFFECT = "Effect state (ZKM-1720): run the work in a screen flow, a runtime task or a store."
+const EFFECT = "Move this effect's work into a screen flow, a runtime task or a store (ZKM-1720)."
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect", "useInsertionEffect"]
 const DOM_EFFECTS = "^(useDomEffect|useDomLayoutEffect)$"
-const MODULE = "Module state: keep it in a store the session builds."
+const MODULE = "Keep this state in a store that the Page or the Session builds, not at module level."
 const TOP = ["Program", "Program > ExportNamedDeclaration"]
 const DEFAULT = "Program > ExportDefaultDeclaration"
 // A collection, a store, or an instance of a class that holds state: not a value builtin.
@@ -203,12 +203,12 @@ const OUTPUT = [
   ...["dist", "dest", ".vercel", "coverage", "storybook-static"],
   ...["test-results", "playwright-report", "test-artifacts"],
 ].map((dir) => `${dir}/**`)
-const CURRENT = "Take the session the code runs in, not the current one (openedSession.get(), session())."
-const STORE = "A legacy store ({{channel}}): keep its records in a persistent store on the Database."
-const HEADER = 'Open a storage migration with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
+const CURRENT = "Pass in the session this code runs in, instead of reading the current one with session() or openedSession.get()."
+const STORE = "Move the records kept in {{channel}} into a persistent store on the Database."
+const HEADER = 'Start the file with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
 const MIGRATIONS = ["src/**/storageMigrations/**/*.{ts,tsx,js,mjs}"]
-const TIMER = "No timer or poll in a view or hook: run it as a runtime task, or read the clock store."
-const MESSAGE = "Keep err.message out of a view: keep the error's code and render its copy."
+const TIMER = "Move this timer or poll into a runtime task, or read the Page clock instead."
+const MESSAGE = "Keep the error's code and render its copy, instead of showing err.message."
 // A view is a component file or a file named for a hook.
 const isView = (file) => /\.tsx$/.test(file) || /(^|[\\/])use[A-Z]\w*\.ts$/.test(file)
 const isHookName = (id) => id?.type === "Identifier" && /^use[A-Z]/.test(id.name)
@@ -304,10 +304,10 @@ function reactBindings(context, node, pick) {
   }
   return found
 }
-const RANGE = "Disable one line, with eslint-disable-next-line."
-const UNTAGGED = "Name the issue that removes this disable: `-- ZKM-<n>`."
-const RULELESS = "Name the rules this disable turns off."
-const INLINE = "Do not configure rules in a comment."
+const RANGE = "Disable one line at a time, with eslint-disable-next-line."
+const UNTAGGED = "End the disable with `-- ZKM-<n>`, the issue that removes it."
+const RULELESS = "List the rules this disable turns off."
+const INLINE = "Configure rules in eslint.config.mjs, not in a comment."
 // Each comment that disables or configures rules and breaks the rules above.
 function disableProblems(text, filename) {
   let comments
@@ -320,14 +320,14 @@ function disableProblems(text, filename) {
   const problems = []
   for (const comment of comments) {
     const [head, reason = ""] = comment.value.trim().split(/\s--+\s/, 2)
-    const report = (message) => problems.push({ loc: comment.loc, message })
+    const report = (messageId, message) => problems.push({ loc: comment.loc, messageId, message })
     // No comment reconfigures a rule, quoted or not.
-    if (/^eslint\s/.test(head)) report(INLINE)
+    if (/^eslint\s/.test(head)) report("inline", INLINE)
     const disable = /^eslint-disable(-next-line|-line)?(?:\s+(\S.*))?$/s.exec(head)
     if (!disable) continue
-    if (!disable[1]) report(RANGE)
-    else if (!disable[2]) report(RULELESS)
-    else if (!/^ZKM-\d+\b/.test(reason.trim())) report(UNTAGGED)
+    if (!disable[1]) report("range", RANGE)
+    else if (!disable[2]) report("ruleless", RULELESS)
+    else if (!/^ZKM-\d+\b/.test(reason.trim())) report("untagged", UNTAGGED)
   }
   return problems
 }
@@ -343,8 +343,9 @@ const disableChecks = {
     return [text]
   },
   postprocess([messages], filename) {
-    const found = disableProblems(sources.get(filename) ?? "", filename).map(({ loc: { start }, message }) => ({
+    const found = disableProblems(sources.get(filename) ?? "", filename).map(({ loc: { start }, messageId, message }) => ({
       ruleId: "local/tagged-disable",
+      messageId,
       severity: 2,
       message,
       line: start.line,
@@ -625,7 +626,10 @@ const local = {
     },
   },
 }
-const jsxCopy = (selector) => ({ selector, message: "Render copy from the component's Foo.copy.ts." })
+const jsxCopy = (selector) => ({
+  selector,
+  message: "Move this text into the component's Foo.copy.ts and render it from there.",
+})
 const WORDS = ["Literal[value=/[A-Za-z]/]", "TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]/])"]
 // Words in a child or copy attribute's `{…}`, directly or as a branch of `?:`, `&&`, `||` or `??`.
 const NO_JSX_COPY = [
@@ -765,8 +769,8 @@ export function migrated({
     ...exempting(engine, "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW])),
     ...exempting(engine, "no-restricted-imports", (storage) =>
       imports(
-        { group: ["react", "react-dom", "react/*"], message: "The engine runs without React." },
-        { group: ["eventemitter3", "**/GlobalEventEmitter"], message: "State changes go through stores." },
+        { group: ["react", "react-dom", "react/*"], message: "Keep React out of engine code, and move this into a hook or a view." },
+        { group: ["eventemitter3", "**/GlobalEventEmitter"], message: "Replace the event emitter with a store that readers subscribe to." },
         ...(storage ? [STORAGE_IMPORTS] : []),
       ),
     ),
