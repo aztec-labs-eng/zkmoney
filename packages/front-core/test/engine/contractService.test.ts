@@ -9,8 +9,8 @@ import {
 } from "@obsidion/sdk"
 import {
   contractServiceFactory,
-  contractServiceResource,
-  type ContractServiceResourceDeps,
+  openContractService,
+  type OpenContractServiceDeps,
 } from "../../src/engine/contractService"
 import { fixed, resource, valueOf } from "../../src/engine/resource"
 
@@ -34,8 +34,8 @@ function fakeService() {
 
 let service: ReturnType<typeof fakeService>
 
-function build(o: Partial<ContractServiceResourceDeps> = {}) {
-  return contractServiceResource({
+function build(o: Partial<OpenContractServiceDeps> = {}) {
+  return openContractService({
     wallet: fixed(
       "wallet",
       walletOver(() => service as never),
@@ -45,7 +45,7 @@ function build(o: Partial<ContractServiceResourceDeps> = {}) {
   })
 }
 
-describe("contractServiceResource", () => {
+describe("openContractService", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.spyOn(console, "warn").mockImplementation(() => {})

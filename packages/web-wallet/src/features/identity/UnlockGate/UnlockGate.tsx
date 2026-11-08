@@ -5,8 +5,8 @@ import {
   memoryStore,
   useResource,
   useStore,
-  type Resource,
   type ResourceState,
+  type Service,
 } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { isDemoMode } from "../../../dev/demoFlag"
@@ -146,7 +146,7 @@ const existence = (stored: { value: unknown; loaded: boolean }) =>
   stored.loaded ? stored.value !== undefined : undefined
 
 /** Unlocks the account again; resolves once it is unlocked or has failed. */
-function retryUnlock(account: Resource<ObsidionAccount> | null): Promise<void> {
+function retryUnlock(account: Service<ObsidionAccount> | null): Promise<void> {
   if (!account) return Promise.resolve()
   return new Promise((resolve) => {
     const off = account.subscribe(() => {

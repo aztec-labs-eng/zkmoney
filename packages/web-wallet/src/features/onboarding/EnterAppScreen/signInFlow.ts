@@ -781,8 +781,8 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   const arrive = async (signal: AbortSignal) => {
     // eslint-disable-next-line local/legacy-read -- ZKM-1914
     await readyValue(session.wallet, signal)
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    await readyValue(session.contractService, signal)
+
+    await session.contractService.ready(signal)
     const { chooser, pick } = route()
     if (!chooser && !pick) return signIn({ kind: "probe" })
     showScreen(true)

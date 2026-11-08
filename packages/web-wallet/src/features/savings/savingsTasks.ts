@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from "react"
 import {
-  resource,
+  service,
   task,
   within,
   type Milestones,
-  type Resource,
   type SavingsSource,
+  type ServiceInput,
   type Task,
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
@@ -17,21 +17,15 @@ import type { savingsRescanToken } from "./savingsGateway"
 export const SAVINGS_RETRY_MS = 30_000
 const RETRY = { baseMs: SAVINGS_RETRY_MS, maxMs: SAVINGS_RETRY_MS }
 
-type Inputs = {
-  wallet: Resource<ObsidionWallet>
-  account: Resource<ObsidionAccount>
-  token: Resource<TokenService>
-}
 type Ready = [ObsidionWallet, ObsidionAccount, TokenService, ContractService]
-type Resources<T> = { [K in keyof T]: Resource<T[K]> }
+type Inputs<T> = { [K in keyof T]: ServiceInput<T[K]> }
 
 /** Savings over the account and Main's token; null where the profile has no sUSDS deployment. */
-export const savingsResource = (
-  from: Resources<Ready>,
+export const openSavingsSource = (
+  from: Inputs<Ready>,
   open: (...ready: Ready) => Promise<SavingsSource | null>,
 ) =>
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  resource("savings", { from, backoff: RETRY }, (ready, { signal }) =>
+  service("savings", { from, retry: RETRY }, (ready, signal) =>
     within(open(...ready), "savings", { signal }),
   )
 
@@ -58,7 +52,12 @@ export function useSavingsMovesReplayed(account: string | undefined): boolean | 
  * pass stores their deposits, which can be unspent. A catching-up balance waits for the first try.
  */
 export function savingsMovesReplay(
-  needs: Inputs & { savings: Resource<SavingsSource | null> },
+  needs: Inputs<{
+    wallet: ObsidionWallet
+    account: ObsidionAccount
+    token: TokenService
+    savings: SavingsSource | null
+  }>,
   milestones: Pick<Milestones, "mark">,
   chain: {
     rescan: ReturnType<typeof rescanWithdrawals>

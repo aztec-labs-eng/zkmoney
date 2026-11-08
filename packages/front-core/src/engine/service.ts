@@ -1,6 +1,7 @@
 import { logger } from "../utils/logger"
 import { bestEffort, WalletError } from "./errors"
 import type { Backoff, Resource, ResourceState, Values } from "./resource"
+import { queryKey } from "./query"
 import { memoryStore, type ReadonlyStore } from "./store"
 
 /**
@@ -127,27 +128,7 @@ export function service<const From extends readonly ServiceInput<unknown>[], T>(
   return {
     ...state.readonly,
     name,
-    ready: (signal) =>
-      new Promise<T>((resolve, reject) => {
-        let done = false
-        const end = (settle: () => void) => {
-          done = true
-          off()
-          signal?.removeEventListener("abort", aborted)
-          settle()
-        }
-        const aborted = () => end(() => reject(new WalletError("aborted", `${name} aborted`)))
-        const check = () => {
-          if (done) return
-          const now = state.get()
-          if (now.status === "ready") end(() => resolve(now.value))
-          else if (now.status === "failed") end(() => reject(now.error))
-        }
-        const off = state.subscribe(check)
-        if (signal?.aborted) return aborted()
-        signal?.addEventListener("abort", aborted)
-        check()
-      }),
+    ready: (signal) => readyOf(state, name, signal),
     retry() {
       startInputs()
       follow(true)
@@ -159,4 +140,75 @@ export function service<const From extends readonly ServiceInput<unknown>[], T>(
       release({ status: "failed", error: new WalletError("aborted", `${name} closed`) })
     },
   }
+}
+
+/** `state`'s value once ready. Rejects when it fails or `signal` aborts. */
+export function readyOf<T>(
+  state: ReadonlyStore<ServiceState<T>>,
+  name: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let done = false
+    const end = (settle: () => void) => {
+      done = true
+      off()
+      signal?.removeEventListener("abort", aborted)
+      settle()
+    }
+    const aborted = () => end(() => reject(new WalletError("aborted", `${name} aborted`)))
+    const check = () => {
+      if (done) return
+      const now = state.get()
+      if (now.status === "ready") end(() => resolve(now.value))
+      else if (now.status === "failed") end(() => reject(now.error))
+    }
+    const off = state.subscribe(check)
+    if (signal?.aborted) return aborted()
+    signal?.addEventListener("abort", aborted)
+    check()
+  })
+}
+
+export interface KeyedServiceSpec<A extends unknown[], From, T>
+  extends Omit<ServiceSpec<From, T>, "from"> {
+  /** None by default. */
+  from?: From
+  /** The parts of the arguments that tell two services apart, keyed as a query's are. All by default. */
+  key?: (...args: A) => readonly unknown[]
+}
+
+export interface KeyedService<A extends unknown[], T> {
+  (...args: A): Service<T>
+  /** Closes every service it built. */
+  close(): void
+}
+
+/**
+ * One service per key, built on the first call for that key from the key's arguments and `from`.
+ * With no arguments it is one service that exists once something asks for it. A "manual" one that
+ * failed builds again on its next call.
+ */
+export function keyedService<
+  A extends unknown[],
+  T,
+  const From extends readonly ServiceInput<unknown>[] = [],
+>(
+  name: string,
+  { key = (...args) => args, from = [] as unknown as From, ...rest }: KeyedServiceSpec<A, From, T>,
+  build: (args: A, inputs: Values<From>, signal: AbortSignal) => Promise<T>,
+): KeyedService<A, T> {
+  const spec = { ...rest, from }
+  const services = new Map<string, Service<T>>()
+  const at = (...args: A) => {
+    const k = queryKey(key(...args))
+    let entry = services.get(k)
+    if (!entry) {
+      const entryName = args.length ? `${name}:${k}` : name
+      entry = service(entryName, spec, (inputs, signal) => build(args, inputs, signal))
+      services.set(k, entry)
+    } else if (spec.retry === "manual" && entry.get().status === "failed") entry.retry()
+    return entry
+  }
+  return Object.assign(at, { close: () => services.forEach((s) => s.close()) })
 }

@@ -17,6 +17,7 @@ import {
   fixed,
   fleetSignerConnector,
   keyedResource,
+  keyedService,
   ON_START,
   loadOxideManifestTuple,
   readyValue,
@@ -303,38 +304,31 @@ export function createPageChain(
     bridgeOfToken: keyedResource("bridgeOfToken", (token: string) => bridgeOfToken(reads, token), {
       keep: 0,
     }),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    withdrawalRails: resource("withdrawalRails", ON_START, async () =>
+    withdrawalRails: keyedService("withdrawalRails", { retry: "manual" }, async () =>
       // eslint-disable-next-line local/legacy-read -- ZKM-1914
       trackerRails(client(), await readyValue(tuple)),
     ),
     ...withdrawalReads(client),
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    teeSignerOfToken: keyedResource(
-      "teeSignerOfToken",
-      async (token: string) => {
-        const [bridge, { portal }] = await Promise.all([
-          // eslint-disable-next-line local/legacy-read -- ZKM-1914
-          readyValue(reads.bridgeOfToken(token)),
-          // eslint-disable-next-line local/legacy-read -- ZKM-1914
-          readyValue(reads.tokenImmutablesOf(token)),
-        ])
+    async teeSignerOfToken(token) {
+      const [bridge, { portal }] = await Promise.all([
         // eslint-disable-next-line local/legacy-read -- ZKM-1914
-        return readyValue(
-          reads.connectFleetSigner(fleetUrl(config, bridge), portal.toString() as Address),
-        )
-      },
-      { keep: 0 },
-    ),
-    /** One signer per fleet and portal domain: a `FleetSigner` re-pins itself when its enclave goes. */
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    connectFleetSigner: keyedResource(
+        readyValue(reads.bridgeOfToken(token)),
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
+        readyValue(reads.tokenImmutablesOf(token)),
+      ])
+      return reads
+        .connectFleetSigner(fleetUrl(config, bridge), portal.toString() as Address)
+        .ready()
+    },
+    /**
+     * One signer per fleet and portal domain. A `FleetSigner` re-pins itself when its enclave goes
+     * and holds nothing to release, so it has no dispose.
+     */
+    connectFleetSigner: keyedService(
       "fleetSigner",
-      (fleet: string, portal: Hex) => connect(fleet, portal),
-      {
-        key: (fleet, portal) => `${fleet}|${lower(portal)}`,
-      },
+      { retry: "manual" },
+      ([fleet, portal]: [string, Hex]) => connect(fleet, portal),
     ),
     // Loaded on first read, so building the reads loads no Savings code.
     // eslint-disable-next-line local/legacy-read -- ZKM-1914

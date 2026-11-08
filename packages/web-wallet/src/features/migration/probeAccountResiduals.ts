@@ -271,8 +271,7 @@ export async function probeAccountResiduals(
           escrows: async () =>
             sourceFrozenEscrows({
               chain,
-              // eslint-disable-next-line local/legacy-read -- ZKM-1914
-              contractService: await readyValue(session.contractService),
+              contractService: await session.contractService.ready(),
               tuple,
               masterSecret: msk,
               rows: await paylinkRows(),

@@ -49,6 +49,9 @@ const PLAIN = new Set([
   "railPending",
 ])
 
+/** Services the session builds once something asks: a value stands as the one each builds. */
+const ASKED = new Set(["sipaDiscovery"])
+
 const isResource = (value: unknown) => typeof value === "object" && !!value && "start" in value
 
 /**
@@ -76,7 +79,12 @@ export function openTestSession(values: SessionValues = {}): Session {
     if (value === undefined || name === "config" || name === "primed") continue
     Object.defineProperty(session, name, {
       configurable: true,
-      value: PLAIN.has(name) || isResource(value) ? value : fixed(name, value),
+      value:
+        PLAIN.has(name) || isResource(value)
+          ? value
+          : ASKED.has(name)
+          ? () => fixed(name, value)
+          : fixed(name, value),
     })
   }
   return session

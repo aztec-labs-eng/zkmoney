@@ -42,6 +42,7 @@ import {
   type SipaDepositFields,
   type SipaDeposits,
   type Task,
+  type Service,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
@@ -224,7 +225,7 @@ export interface SipaAddressesDeps {
   store: SipaDeposits
   wallet: Resource<ObsidionWallet>
   keys: Resource<SipaKeys>
-  discovery: Resource<SipaDiscovery>
+  discovery: () => Service<SipaDiscovery>
   /** Whose pooled addresses a hand-out takes. */
   identity: ReadonlyStore<IdentityView>
   /** Why the account cannot ride the sponsored rail yet. */
@@ -250,8 +251,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
    * its funds for {@link RESOLVER_LOOKBACK_DAYS} chain days, and Settings recovery after that.
    */
   const eventSalts = async (wallet: ObsidionWallet, tuple: OxideEnvTuple, keys: SipaKeys) => {
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    await readyValue(deps.discovery)
+    await deps.discovery().ready()
     const events = await fetchSipaEvents(
       wallet,
       AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),

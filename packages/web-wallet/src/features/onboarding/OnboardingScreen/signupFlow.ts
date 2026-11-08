@@ -1649,8 +1649,8 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
           const chain = {
             // eslint-disable-next-line local/legacy-read -- ZKM-1914
             wallet: await readyValue(session.wallet, signal),
-            // eslint-disable-next-line local/legacy-read -- ZKM-1914
-            contractService: await readyValue(session.contractService, signal),
+
+            contractService: await session.contractService.ready(signal),
           }
           if (!peekTicketSignup(tabStash)?.paid)
             prewarmGoldenTicket(session.page.preparedTicket, chain, ticketFragment)
@@ -1664,8 +1664,8 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
         const yielded = async () => {
           // eslint-disable-next-line local/legacy-read -- ZKM-1914
           await readyValue(session.wallet, signal)
-          // eslint-disable-next-line local/legacy-read -- ZKM-1914
-          await readyValue(session.contractService, signal)
+
+          await session.contractService.ready(signal)
           const linked = await stashedLinkOpen()
           if (signal.aborted || !linked) return
           toLinkSignup(linked)

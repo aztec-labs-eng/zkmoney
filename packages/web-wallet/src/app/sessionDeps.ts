@@ -1,13 +1,12 @@
 /** The page's one composition root for sessions: the only place they read config and singletons. */
 import {
   contractServiceFactory,
-  contractServiceResource,
+  openContractService,
   createOxideTeeSignerSource,
   createProvingGate,
   createTurn,
   openDatabase,
   queries,
-  readyValue,
   resolveAssetConstants,
   syncCatchUp,
   type Database,
@@ -21,7 +20,9 @@ import {
   type PortalCapacityRegistry,
   type QueryFactory,
   type Resource,
+  type Service,
   type TeeSignerSource,
+  type WithdrawalSpeedupEstimator,
   valueOf,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
@@ -29,6 +30,7 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   TokenService,
   type ContractService,
+  type FpcRefuelService,
   type Network,
   type Token,
   type ObsidionAccount,
@@ -80,15 +82,15 @@ import { pagePace } from "../platform/pagePace"
 import { createPageWallet, type PageWallet } from "../platform/wallet"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { capacityRegistry } from "../features/deposit/capacityRegistry"
-import type { TokenServices } from "../features/token/l2TokenService"
+import { pageTokenServices, type TokenServices } from "../features/token/tokenServices"
 import { chainClocks, type ChainClock } from "../features/paylink/chainClock"
 import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
 import { highFees, type HighFees } from "../features/fees/highFees"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
-import type { SpeedupEstimators } from "../features/withdraw/useFasterWithdrawal"
+import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
 import type { SavingsMoveTimingLoad } from "../features/savings/savingsMoveTiming"
-import type { FpcRefuel } from "../features/fees/fpcRefuel"
+import { pageFpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
 import { createPageChain, type PrimedReads } from "./pageChain"
@@ -150,7 +152,7 @@ export interface Page extends PageSessions, PageWallet {
   verifyTag: (tag: string) => ReturnType<typeof verifyTag>
   teeSignerSource: TeeSignerSource
   wagmi: Config
-  contractService: Resource<ContractService>
+  contractService: Service<ContractService>
   capacity: PortalCapacityRegistry
   activeTab: ActiveTabHold
   tokenServices: TokenServices
@@ -162,9 +164,9 @@ export interface Page extends PageSessions, PageWallet {
   highFees: HighFees
   /** The connected L1 wallet's balances the deposit form reads. */
   l1Balance: L1Balances
-  speedupEstimators: SpeedupEstimators
+  speedupEstimator: Service<WithdrawalSpeedupEstimator>
   savingsMoveTiming: SavingsMoveTimingLoad
-  fpcRefuel: FpcRefuel
+  fpcRefuel: Service<FpcRefuelService>
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
   /** A dev build's onboarding preview, read when the signup screen opens. */
@@ -215,17 +217,14 @@ export function openPage(
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(config, contractServiceOptions.resolveClassArtifact, primed)
-  // The Main token's co-signer, built on its first start; it shares every token's fleet signers.
-  let oxideSource: TeeSignerSource | undefined
-  const oxideSigner = (): TeeSignerSource =>
-    (oxideSource ??= createOxideTeeSignerSource({
-      l1RpcUrl: config.l1RpcUrl,
-      l1Chain: config.l1Chain,
-      transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      connect: (fleet, portal) => readyValue(chain.connectFleetSigner(fleet, portal)),
-      oxideClient: () => valueOf(contractService)?.getOxideClient(),
-    }))
+  // The Main token's co-signer; it shares every token's fleet signers.
+  const teeSignerSource = createOxideTeeSignerSource({
+    l1RpcUrl: config.l1RpcUrl,
+    l1Chain: config.l1Chain,
+    transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
+    connect: (fleet, portal) => chain.connectFleetSigner(fleet, portal).ready(),
+    oxideClient: () => valueOf(contractService)?.getOxideClient(),
+  })
   const wallet = createPageWallet(
     contractServiceFactory({
       network: config.network,
@@ -233,7 +232,7 @@ export function openPage(
       options: contractServiceOptions,
     }),
   )
-  const contractService = contractServiceResource({
+  const contractService = openContractService({
     wallet: wallet.wallet,
     options: contractServiceOptions,
     // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
@@ -271,29 +270,22 @@ export function openPage(
     preparedTicket: createPreparedTicket(noirWasm),
     ticketOffer: pageTicketOffer(config),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
-    teeSignerSource: {
-      get label() {
-        return oxideSigner().label
-      },
-      load: () => oxideSigner().load(),
-      subscribe: (onChange) => oxideSigner().subscribe?.(onChange) ?? (() => {}),
-      refresh: () => oxideSigner().refresh?.(),
-    },
+    teeSignerSource,
     wagmi,
     ...wallet,
     contractService,
     capacity: capacityRegistry(config, wallet.wallet, query),
     activeTab: { attempts: 0 },
-    tokenServices: new WeakMap(),
+    tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClocks(query),
     networkReady: networkReadiness(query),
     highFees: highFees(query, config),
     l1Balance: l1Balances(query, (account, token) =>
       readL1DepositTokenBalance(account, token, { config, chain }),
     ),
-    speedupEstimators: new WeakMap(),
+    speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
     savingsMoveTiming: {},
-    fpcRefuel: {},
+    fpcRefuel: pageFpcRefuel(wallet.wallet, contractService, config),
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...dev,
   }

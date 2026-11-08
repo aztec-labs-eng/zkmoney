@@ -5,6 +5,7 @@ import type { MockInstance } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   createIdentity,
+  fixed,
   createSipaDeposits,
   loadRecords,
   memoryBackend,
@@ -85,13 +86,10 @@ describe("registrationDetection", () => {
   function detection(records: PendingRegistrationRecord[] = [pendingRecord()]) {
     const h = harness()
     const registrations = view(records)
-    const reads = later<WebDetectionDeps>("registrationReads")
-    const start = vi.fn()
+    // Each call asks for the reads.
+    const start = vi.fn(() => fixed("registrationReads", {} as WebDetectionDeps))
     const tick = vi.fn(async () => ({ outcome: "pending" as const, nextMs: 0 }))
-    reads.ready({} as WebDetectionDeps)
-    h.tasks.push(
-      registrationDetection({ view: registrations.readonly }, { ...reads.resource, start }, tick),
-    )
+    h.tasks.push(registrationDetection({ view: registrations.readonly }, start, tick))
     return { h, registrations, start, tick }
   }
 

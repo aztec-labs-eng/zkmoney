@@ -159,18 +159,18 @@ describe("createPageChain", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it("keeps one fleet signer per fleet and portal, and connects a failed one again", async () => {
+  it("keeps one fleet signer per fleet and portal, and connects a failed one on its next call", async () => {
     vi.useFakeTimers()
     fetchMock.mockRejectedValue(new Error("fleet down"))
     const reads = createPageChain(config)
     const signer = reads.connectFleetSigner(FLEET, PORTAL)
     expect(reads.connectFleetSigner(FLEET, `0x${PORTAL.slice(2).toUpperCase()}`)).toBe(signer)
     expect(reads.connectFleetSigner(FLEET, FEE_TOKEN)).not.toBe(signer)
-    const failed = expect(readyValue(signer)).rejects.toThrow()
+    const failed = expect(signer.ready()).rejects.toThrow()
     await vi.advanceTimersByTimeAsync(10 * ASSET_TUPLE_TIMEOUT_MS)
     await failed
     const calls = fetchMock.mock.calls.length
-    const again = expect(readyValue(signer)).rejects.toThrow()
+    const again = expect(reads.connectFleetSigner(FLEET, PORTAL).ready()).rejects.toThrow()
     await vi.advanceTimersByTimeAsync(10 * ASSET_TUPLE_TIMEOUT_MS)
     await again
     expect(fetchMock.mock.calls.length).toBeGreaterThan(calls)
@@ -181,6 +181,11 @@ describe("createPageChain", () => {
     const { openWallet, walletStarted } = createPageWallet({} as never)
     openWallet({} as never, {} as never, () => Promise.reject(new Error("booted")))
     const reads = createPageChain(config)
+    const services = {
+      withdrawalRails: reads.withdrawalRails(),
+      swapSimulator: reads.swapSimulator(DEMO_OXIDE_TUPLE),
+      connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),
+    }
     const every = {
       oxideTuple: reads.oxideTuple,
       oxideDeployment: reads.oxideDeployment,
@@ -203,24 +208,28 @@ describe("createPageChain", () => {
       bridgeOfToken: reads.bridgeOfToken(FEE_TOKEN),
       withdrawalExecutorAt: reads.withdrawalExecutorAt(PORTAL),
       executorSubsidyAt: reads.executorSubsidyAt(PORTAL),
-      withdrawalRails: reads.withdrawalRails,
-      swapSimulator: reads.swapSimulator(DEMO_OXIDE_TUPLE),
       skyFactoryPortalsAt: reads.skyFactoryPortalsAt(PORTAL),
-      teeSignerOfToken: reads.teeSignerOfToken(FEE_TOKEN),
-      connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),
       skySavings: reads.skySavings,
       savingsTuple: reads.savingsTuple,
       tagResolution: reads.tagResolution("alice"),
     } satisfies Record<
       Exclude<
         keyof PageChain,
-        "invalidateDeployment" | "broadcasterArtifact" | "ensClient" | "ensName" | "scans"
+        | "invalidateDeployment"
+        | "broadcasterArtifact"
+        | "ensClient"
+        | "ensName"
+        | "scans"
+        | keyof typeof services
+        | "teeSignerOfToken"
       >,
       Resource<unknown>
     >
-    const settled = Promise.allSettled(
-      Object.values(every).map((read: Resource<unknown>) => readyValue(read)),
-    )
+    const settled = Promise.allSettled([
+      ...Object.values(every).map((read: Resource<unknown>) => readyValue(read)),
+      ...Object.values(services).map((built) => built.ready()),
+      reads.teeSignerOfToken(FEE_TOKEN),
+    ])
     await vi.advanceTimersByTimeAsync(10 * ASSET_TUPLE_TIMEOUT_MS)
     await settled
     expect(walletStarted.get()).toBe(false)

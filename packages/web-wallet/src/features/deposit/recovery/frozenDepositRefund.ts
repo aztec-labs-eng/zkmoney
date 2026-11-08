@@ -79,16 +79,13 @@ export async function findFrozenDeposit(
           createWebMetadataMigration({
             // eslint-disable-next-line local/legacy-read -- ZKM-1914
             wallet: await readyValue(wallet),
-            // eslint-disable-next-line local/legacy-read -- ZKM-1914
-            account: await readyValue(account),
+            account: await account.ready(),
             deposits: sipaDeposits,
             auth,
             own: session,
             handle: session.identity.get().value?.handle,
-            // eslint-disable-next-line local/legacy-read -- ZKM-1914
-            contractService: await readyValue(contractService),
-            // eslint-disable-next-line local/legacy-read -- ZKM-1914
-            toTokenService: await readyValue(token),
+            contractService: await contractService.ready(),
+            toTokenService: await token.ready(),
             historic: tuple,
             current,
             withdrawal: true,

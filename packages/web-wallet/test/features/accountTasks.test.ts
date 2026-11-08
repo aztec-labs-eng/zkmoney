@@ -11,7 +11,7 @@ import {
   SAVINGS_RETRY_MS,
   savingsMovesReplay,
   savingsMovesReplayed,
-  savingsResource,
+  openSavingsSource,
 } from "../../src/features/savings/savingsTasks"
 import { withdrawalRescan } from "../../src/features/withdraw/withdrawGateway"
 import { later, onceSteps, sessions, table } from "../../../front-core/test/engine/taskTable"
@@ -129,7 +129,7 @@ describe("savingsMovesReplay", () => {
   })
 })
 
-describe("savingsResource", () => {
+describe("openSavingsSource", () => {
   it("opens Savings once Main's token is ready, and reads it again after a failed read", async () => {
     const token = later<TokenService>("token")
     const source = { settle: async () => {} }
@@ -137,7 +137,7 @@ describe("savingsResource", () => {
       .fn()
       .mockRejectedValueOnce(new Error("manifest unreachable"))
       .mockResolvedValue(source)
-    const savings = savingsResource(
+    const savings = openSavingsSource(
       [
         fixed("wallet", WALLET),
         fixed("account", ACCOUNT),

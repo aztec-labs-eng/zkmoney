@@ -121,8 +121,8 @@ export function rotationExecutor(
       const keys = await unlockedSessionKeys(session, wallet)
       if (!keys) throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
       const { config, chain } = session.page
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      const contractService = await readyValue(session.contractService)
+
+      const contractService = await session.contractService.ready()
       const sponsorDeps = { session, wallet, account: keys.account, contractService }
       // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const tuple = await readyValue(chain.feeTokenBridgeTuple)
@@ -192,8 +192,6 @@ export function rotationExecutor(
       if (subscribe) noteSubscribed({ session, account: keys.account }, fpcAddress, railId)
       maybeRefuelFpc({
         session,
-        wallet,
-        contractService,
         fpc: { address: fpcAddress, artifact: fpcArtifact },
       })
       return receipt.txHash.toString()

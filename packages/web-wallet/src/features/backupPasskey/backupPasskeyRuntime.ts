@@ -127,15 +127,13 @@ export function sweepFunding(live: FundingAmount, saved: string | undefined): bi
 /** The token's service for `account` with the co-signer its sponsored sends go through. */
 export async function sponsoredTokenService(
   page: Pick<Session["page"], "chain" | "tokenServices">,
-  wallet: ObsidionWallet,
   account: ObsidionAccount,
   token: string,
 ) {
   const { chain } = page
   const [service, signer] = await Promise.all([
-    l2TokenService(page, wallet, account, token),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(chain.teeSignerOfToken(token)),
+    l2TokenService(page, account, token),
+    chain.teeSignerOfToken(token),
   ])
   service.setTeeSigner(signer)
   return service
@@ -271,8 +269,7 @@ export async function buildBackupFlowDeps(input: {
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const contractService = await readyValue(session.contractService)
+  const contractService = await session.contractService.ready()
   const sponsorDeps = { session, wallet, account: keys.account, contractService }
 
   const userOpHash = (rotation: Pick<PersistedRotation, "intent">) =>
@@ -392,9 +389,8 @@ export async function buildBackupFlowDeps(input: {
   const linkDeps = async (): Promise<SponsoredPaylinkDeps> => {
     const account = await oneKeyAccount((await signedChange()).source)
     const [tokenService, teeSigner] = await Promise.all([
-      l2TokenService(session.page, wallet, account, l2Token),
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      readyValue(chain.teeSignerOfToken(l2Token)),
+      l2TokenService(session.page, account, l2Token),
+      chain.teeSignerOfToken(l2Token),
     ])
     tokenService.setTeeSigner(teeSigner)
     return {
@@ -625,7 +621,7 @@ export async function buildBackupFlowDeps(input: {
       const sipa = record.rotation?.sipa
       if (!plan || !sipa) throw new Error("nothing signed to fund")
       const amount = BigInt(plan.fundingAmount)
-      const tokenService = await sponsoredTokenService(session.page, wallet, keys.account, l2Token)
+      const tokenService = await sponsoredTokenService(session.page, keys.account, l2Token)
       const [token, sponsor, deployment, withdrawalFee] = await Promise.all([
         tokenService.fetchTokenInformation(),
         claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
@@ -739,7 +735,7 @@ export async function buildBackupFlowDeps(input: {
           const { source, destination } = await signedChange()
           const acting = await oneKeyAccount(source)
           const [tokenService, sponsor] = await Promise.all([
-            sponsoredTokenService(session.page, wallet, acting, token),
+            sponsoredTokenService(session.page, acting, token),
             claimSponsorContext({ ...sponsorDeps, account: acting }, RAIL_REGISTERED),
           ])
           await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
@@ -749,8 +745,6 @@ export async function buildBackupFlowDeps(input: {
           })
           maybeRefuelFpc({
             session,
-            wallet,
-            contractService,
             fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
           })
         } finally {

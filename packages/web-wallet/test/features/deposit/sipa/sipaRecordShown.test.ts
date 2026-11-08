@@ -106,7 +106,7 @@ describe("recordShown", () => {
         getPrivateEvents: async () => [],
       } as never),
       keys: fixed("keys", KEYS),
-      discovery: fixed("discovery", {} as never),
+      discovery: () => fixed("discovery", {} as never),
       identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
       railPending: memoryStore({ status: "pending" } as const).readonly,
       wakeBroadcasts: () => {},

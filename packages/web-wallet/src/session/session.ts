@@ -7,7 +7,7 @@
  */
 import {
   WalletError,
-  accountResource,
+  openAccount,
   manifestGate,
   type Loaded,
   type OldVersionWithdrawal,
@@ -43,11 +43,11 @@ import {
   memoryStore,
   readyValue,
   startRuntime,
-  teeSignerResource,
-  tokenResource,
+  openTeeSigner,
+  openToken,
   useStore,
   withdrawalTracker,
-  type AccountResource,
+  type AccountService,
   type Balances,
   type CatchUp,
   type Database,
@@ -60,6 +60,7 @@ import {
   type SipaDeposit,
   type Resource,
   type Runtime,
+  type Service,
   type SavedPreviousAccount,
   type SavingsSource,
   type SipaProcessingObserver,
@@ -111,7 +112,7 @@ export interface PreviousAccountParts {
     historyFor(recipient: AztecAddress): Promise<{ completed: boolean }>
   } | null
   /** Prices Savings' shares; null where the session has none. */
-  savings: Resource<SavingsSource | null> | null
+  savings: Service<SavingsSource | null> | null
 }
 
 /** What an account's session reads beside what every session does. */
@@ -150,7 +151,7 @@ export interface SessionDeps {
   /** The page's: it outlives every session. */
   wallet: Resource<ObsidionWallet>
   /** The page's, over `wallet`. */
-  contractService: Resource<ContractService>
+  contractService: Service<ContractService>
   visible: ReadonlyStore<boolean>
   catchUp: CatchUp
   teeSignerSource: TeeSignerSource
@@ -269,7 +270,9 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     },
   })
   let observer: SipaProcessingObserver | undefined
-  const teeSigner = teeSignerResource(deps.teeSignerSource)
+  /** Set once a route that needs the token and the TEE signer opens: both build after it. */
+  const assetsWanted = memoryStore(false)
+  const teeSigner = openTeeSigner(deps.teeSignerSource, assetsWanted.readonly)
   const accountRecord = signIn ? createAccountRecord({ db }) : null
   const contacts = signIn ? createContacts({ db }) : null
   const backupRotations = signIn ? createBackupRotations({ db }) : null
@@ -277,9 +280,9 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
   const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
-  const account: AccountResource | null =
+  const account: AccountService | null =
     signIn && accountRecord
-      ? accountResource({
+      ? openAccount({
           wallet,
           contractService,
           accounts: accountRecord,
@@ -287,13 +290,14 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
           handoff: signIn.handoff,
         })
       : null
-  const token: Resource<TokenService> | null =
+  const token: Service<TokenService> | null =
     signIn && account && tokenRows
-      ? tokenResource({
+      ? openToken({
           wallet,
           account,
           contractService,
           teeSigner,
+          when: assetsWanted.readonly,
           create: (wallet, account) => signIn.createToken(wallet, account, tokenRows),
         })
       : null
@@ -319,6 +323,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     savedPreviousAccount: createSavedPreviousAccount(db),
     milestones: createMilestones({ catchUp: deps.catchUp }),
     teeSigner,
+    assetsWanted,
     accountRecord,
     contacts,
     backupRotations,
@@ -341,8 +346,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       wallet,
       store: withdrawals,
       operations,
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      rails: () => readyValue(deps.page.chain.withdrawalRails),
+
+      rails: () => deps.page.chain.withdrawalRails().ready(),
     }),
     wake,
     auth: deps.auth,
@@ -475,9 +480,10 @@ export function openSession(deps: SessionDeps): Session {
     tokenRows: core.tokenRows,
     /** Null for a visitor. */
     account,
-    /** Null for a visitor; built once a route that needs assets starts it. */
+    /** Null for a visitor; built once a route that needs assets sets `assetsWanted`. */
     token,
     teeSigner,
+    assetsWanted: core.assetsWanted,
     /** Main's balance: cached until the token is built, then live. */
     get balances() {
       return (balances ??= createBalances(
@@ -688,8 +694,7 @@ export type ChainSession = Pick<Session, "wallet" | "contractService">
 export const chainOf = async (session: ChainSession) => ({
   // eslint-disable-next-line local/legacy-read -- ZKM-1914
   wallet: await readyValue(session.wallet),
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  contractService: await readyValue(session.contractService),
+  contractService: await session.contractService.ready(),
 })
 export type Chain = Awaited<ReturnType<typeof chainOf>>
 
@@ -700,21 +705,17 @@ export async function accountKitOf(session: ChainSession & Pick<Session, "accoun
   const chain = await chainOf(session)
   return {
     ...chain,
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    account: await readyValue(session.account),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    tokenService: await readyValue(session.token),
+    account: await session.account.ready(),
+    tokenService: await session.token.ready(),
   }
 }
 export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 
-/** Starts the session's token and TEE signer once `ready`; they stay up for the session. */
+/** Builds the session's token and TEE signer once `ready`; they stay up for the session. */
 export function useStartAssets(ready: boolean): void {
-  const { token, teeSigner } = useSession()
+  const { assetsWanted } = useSession()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!ready) return
-    token?.start()
-    teeSigner.start()
-  }, [ready, token, teeSigner])
+    if (ready) assetsWanted.set(true)
+  }, [ready, assetsWanted])
 }

@@ -198,13 +198,10 @@ export type ReadyPaylinkDeps = Required<SponsoredPaylinkDeps> & Chain
 
 export async function readyPaylinkDeps(deps: SponsoredPaylinkDeps): Promise<ReadyPaylinkDeps> {
   const { session } = deps
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const account = deps.account ?? (session.account && (await readyValue(session.account)))
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const tokenService = deps.tokenService ?? (session.token && (await readyValue(session.token)))
+  const account = deps.account ?? (session.account && (await session.account.ready()))
+  const tokenService = deps.tokenService ?? (session.token && (await session.token.ready()))
   if (!account || !tokenService) throw new WalletError("wallet.notReady", "no account session")
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const teeSigner = deps.teeSigner ?? (await readyValue(session.teeSigner))
+  const teeSigner = deps.teeSigner ?? (await session.teeSigner.ready())
   return { ...deps, ...(await chainOf(session)), account, tokenService, teeSigner }
 }
 

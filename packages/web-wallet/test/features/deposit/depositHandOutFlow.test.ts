@@ -217,7 +217,7 @@ describe("the fake address source", () => {
       store: createSipaDeposits({ db: openDatabase(memoryBackend()), account: true }),
       wallet: fixed("wallet", {} as never),
       keys: { ...keys.readonly, name: "sipaKeys", start() {}, retry() {}, close() {} },
-      discovery: fixed("discovery", {} as never),
+      discovery: () => fixed("discovery", {} as never),
       identity: memoryStore({
         value: { handle: "alice", address: ACCOUNT, claimedAt: 1 },
         loaded: true,

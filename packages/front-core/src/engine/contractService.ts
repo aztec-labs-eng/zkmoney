@@ -10,6 +10,7 @@ import {
 import { logger } from "../utils/logger"
 import { WalletError } from "./errors"
 import { resource, type Backoff, type Resource } from "./resource"
+import { service, type Service, type ServiceInput } from "./service"
 
 const RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
 
@@ -43,23 +44,20 @@ export function contractServiceFactory({
   }
 }
 
-export interface ContractServiceResourceDeps {
-  wallet: Resource<ObsidionWallet>
+export interface OpenContractServiceDeps {
+  wallet: ServiceInput<ObsidionWallet>
   options: Pick<ContractServiceOptions, "onL1AddressesLoaded">
   /** Registers the sponsor FPC with the PXE. A host that pays no fee through it skips the work, which
    *  otherwise queues on the PXE ahead of the host's first reads. */
   registerSponsorFpc?: boolean
 }
 
-/** The page's contract service: the wallet's, built once the wallet is. */
-export function contractServiceResource(
-  deps: ContractServiceResourceDeps,
-): Resource<ContractService> {
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  return resource("contractService", { from: [deps.wallet], backoff: RETRY }, async ([wallet]) => {
-    const service = wallet.contractService
-    void prepare(service, deps)
-    return service
+/** The page's contract service: the wallet's, built once the wallet is. The wallet owns it. */
+export function openContractService(deps: OpenContractServiceDeps): Service<ContractService> {
+  return service("contractService", { from: [deps.wallet], retry: RETRY }, async ([wallet]) => {
+    const contracts = wallet.contractService
+    void prepare(contracts, deps)
+    return contracts
   })
 }
 
@@ -68,9 +66,9 @@ export function contractServiceResource(
  * missing field or gitSha mismatch), so the wallet never runs on empty registry rows. A failed
  * fetch is not fatal: the client retries it. Builds without starting the service.
  */
-export function manifestGate(contractService: Resource<ContractService>): Resource<true> {
+export function manifestGate(contractService: ServiceInput<ContractService>): Resource<true> {
   // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  return resource<[Resource<ContractService>], true>(
+  return resource<[ServiceInput<ContractService>], true>(
     "manifestGate",
     { from: [contractService], backoff: "manual" },
     async ([cs]) => {
@@ -92,7 +90,7 @@ export function manifestGate(contractService: Resource<ContractService>): Resour
   )
 }
 
-async function prepare(service: ContractService, deps: ContractServiceResourceDeps) {
+async function prepare(service: ContractService, deps: OpenContractServiceDeps) {
   if (deps.registerSponsorFpc ?? true) await initFPC(service)
   try {
     const l1Addresses = await service.getL1Addresses()

@@ -1,5 +1,5 @@
 import { logger } from "../utils/logger"
-import { WalletError } from "./errors"
+import { readyOf, type Service } from "./service"
 import { memoryStore, type ReadonlyStore } from "./store"
 
 /**
@@ -73,35 +73,17 @@ export function valueOf<T>(r: ReadonlyStore<ResourceState<T>>): T | undefined {
  */
 export function readyValue<T>(r: Resource<T>, signal?: AbortSignal): Promise<T> {
   r.start()
-  return new Promise((resolve, reject) => {
-    let done = false
-    const end = (settle: () => void) => {
-      done = true
-      off()
-      signal?.removeEventListener("abort", aborted)
-      settle()
-    }
-    const aborted = () => end(() => reject(new WalletError("aborted", `${r.name} aborted`)))
-    const check = () => {
-      if (done) return
-      const state = r.get()
-      if (state.status === "ready") end(() => resolve(state.value))
-      else if (state.status === "failed") end(() => reject(state.error))
-    }
-    const off = r.subscribe(check)
-    if (signal?.aborted) return aborted()
-    signal?.addEventListener("abort", aborted)
-    check()
-  })
+  return readyOf(r, r.name, signal)
 }
 
 /** A lazy resource with no inputs, built on its first start and on a later one once it failed. */
 export const ON_START = { from: [], lazy: true, retry: "onStart" } as const
 
-/** A resource ready from the start: a page's fixed input. */
-export function fixed<T>(name: string, value: T): Resource<T> {
+/** A resource or a service ready from the start: a page's fixed input. */
+export function fixed<T>(name: string, value: T): Resource<T> & Pick<Service<T>, "ready"> {
   const state = memoryStore<ResourceState<T>>({ status: "ready", value })
-  return { ...state.readonly, name, start() {}, retry() {}, close() {} }
+  const ready = (signal?: AbortSignal) => readyOf(state.readonly, name, signal)
+  return { ...state.readonly, name, ready, start() {}, retry() {}, close() {} }
 }
 
 /** A build that resolves undefined stays pending until an input changes or `changes` fires. */

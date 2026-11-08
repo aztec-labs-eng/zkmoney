@@ -7,7 +7,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { accountResource, createAccountRecord, type AccountRecord } from "../../src/engine/account"
+import { openAccount, createAccountRecord, type AccountRecord } from "../../src/engine/account"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { fixed, valueOf } from "../../src/engine/resource"
@@ -42,14 +42,14 @@ function setup(o: { stored?: Partial<AccountState> | null; key?: boolean } = {})
   }
 }
 
-describe("accountResource", () => {
+describe("openAccount", () => {
   fakeClock()
   beforeEach(() => void vi.spyOn(CompleteAddress, "fromString").mockResolvedValue(PARSED))
 
   it("unlocks once a late wallet arrives", async () => {
     const { wallet, deps } = setup()
     const late = later<ObsidionWallet>("wallet")
-    const account = accountResource({ ...deps, wallet: late.resource })
+    const account = openAccount({ ...deps, wallet: late.resource })
     await flush()
     expect(account.get().status).toBe("pending")
     late.ready(wallet as unknown as ObsidionWallet)
@@ -60,7 +60,7 @@ describe("accountResource", () => {
   it("unlocks once the contract service arrives after the wallet, with no retry", async () => {
     const { wallet, deps } = setup()
     const late = later<ContractService>("contractService")
-    const account = accountResource({
+    const account = openAccount({
       ...deps,
       wallet: fixed("wallet", wallet as never),
       contractService: late.resource,
@@ -73,17 +73,21 @@ describe("accountResource", () => {
     expect(valueOf(account)).toBe(built)
   })
 
-  it("stays pending with no stored account", async () => {
+  it("stays pending with no stored account, and ready() waits for a sign-in's hand-off", async () => {
     const { wallet, deps } = setup({ stored: null })
-    const account = accountResource({ ...deps, wallet: fixed("wallet", wallet as never) })
+    const account = openAccount({ ...deps, wallet: fixed("wallet", wallet as never) })
     await flush()
     expect(account.get().status).toBe("pending")
     expect(wallet.getObsidionAccountWallet).not.toHaveBeenCalled()
+    const ready = account.ready()
+    const signedIn = {} as ObsidionAccount
+    account.handOff(signedIn)
+    expect(await ready).toBe(signedIn)
   })
 
   it("waits for a retry when no key is cached, then unlocks", async () => {
     const { wallet, deps, cacheKey } = setup({ key: false })
-    const account = accountResource({ ...deps, wallet: fixed("wallet", wallet as never) })
+    const account = openAccount({ ...deps, wallet: fixed("wallet", wallet as never) })
     await flush()
     expect(account.get()).toMatchObject({
       status: "failed",
@@ -99,7 +103,7 @@ describe("accountResource", () => {
 
   it("unlocks the stored address", async () => {
     const { wallet, deps } = setup()
-    accountResource({ ...deps, wallet: fixed("wallet", wallet as never) })
+    openAccount({ ...deps, wallet: fixed("wallet", wallet as never) })
     await flush()
     expect(CompleteAddress.fromString).toHaveBeenCalledWith(STORED)
     expect(wallet.getObsidionAccountWallet).toHaveBeenCalledWith(
@@ -112,7 +116,7 @@ describe("accountResource", () => {
   it("returns a sign-in's account as is, and installs a later one in place", async () => {
     const { wallet, deps } = setup()
     const handed = {} as ObsidionAccount
-    const account = accountResource({
+    const account = openAccount({
       ...deps,
       wallet: fixed("wallet", wallet as never),
       handoff: handed,
