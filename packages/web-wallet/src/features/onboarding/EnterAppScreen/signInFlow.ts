@@ -779,8 +779,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
 
   /** Once the wallet is ready: the chooser and `pick` show the screen; anything else probes. */
   const arrive = async (signal: AbortSignal) => {
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    await readyValue(session.wallet, signal)
+    await session.wallet.ready(signal)
 
     await session.contractService.ready(signal)
     const { chooser, pick } = route()

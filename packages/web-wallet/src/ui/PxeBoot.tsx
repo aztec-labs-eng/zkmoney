@@ -20,7 +20,6 @@ import type { Hex } from "viem"
 import { useLocation } from "react-router-dom"
 import {
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -71,17 +70,17 @@ const PxeBootContext = createContext<PxeBootTarget | undefined>(undefined)
 
 const retryBoot = () => void reloadPage()
 
-export type BootPage = Pick<Session["page"], "config" | "wallet" | "walletStarted">
+export type BootPage = Pick<Session["page"], "config" | "wallet" | "walletWanted" | "wantWallet">
 
 /**
  * The page wallet's boot, as the screens show it. Demo mode boots none and reads as ready. Outside
  * the provider, before the active tab opens a store (the pre-boot layer), it reads as booting.
  */
-export function usePxeBoot({ config, wallet, walletStarted }: BootPage): PxeBootState {
+export function usePxeBoot({ config, wallet, walletWanted, wantWallet }: BootPage): PxeBootState {
   const target = useContext(PxeBootContext)
   const state = useStore(wallet)
-  const started = useStore(walletStarted)
-  const startBoot = useCallback(() => wallet.start(), [wallet])
+  const started = useStore(walletWanted)
+  const startBoot = wantWallet
   const identity = useStore(useOpenIdentity())
   const bootError = useMemo(
     () => (state.status === "failed" ? describeBootError(state.error, config) : undefined),
@@ -367,14 +366,14 @@ export function PxeBootProvider({
 }
 
 /** Inside the router: starts the boot on any route where it does not wait. */
-export function BootStarter({ wallet }: Pick<BootPage, "wallet">) {
+export function BootStarter({ wantWallet }: Pick<BootPage, "wantWallet">) {
   const { pathname } = useLocation()
   const identity = useOpenIdentity()
   // On a route change only: an identity saved on a pay page waits for the screen that needs it.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!bootWaitsForStart(identity.get(), pathname)) wallet.start()
-  }, [identity, pathname, wallet])
+    if (!bootWaitsForStart(identity.get(), pathname)) wantWallet()
+  }, [identity, pathname, wantWallet])
   return null
 }
 

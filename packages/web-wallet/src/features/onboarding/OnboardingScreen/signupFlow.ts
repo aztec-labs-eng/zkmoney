@@ -1647,8 +1647,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       if (fromPaylink && ticketFragment && !mock && (step === "tag" || step === "terms")) {
         const warm = async () => {
           const chain = {
-            // eslint-disable-next-line local/legacy-read -- ZKM-1914
-            wallet: await readyValue(session.wallet, signal),
+            wallet: await session.wallet.ready(signal),
 
             contractService: await session.contractService.ready(signal),
           }
@@ -1662,8 +1661,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       // A tag drawn before a link was stashed gives way to the link's signup.
       if (draftTag && !mock) {
         const yielded = async () => {
-          // eslint-disable-next-line local/legacy-read -- ZKM-1914
-          await readyValue(session.wallet, signal)
+          await session.wallet.ready(signal)
 
           await session.contractService.ready(signal)
           const linked = await stashedLinkOpen()

@@ -11,7 +11,6 @@ import {
   readyValue,
   selectPendingEntry,
   selectSipaDeposit,
-  service,
   task,
   valueOf,
   within,
@@ -104,7 +103,7 @@ async function unlocked(own: RegistrationSeedStores, signal: AbortSignal) {
  * deposit sync watches the ones a fresh device has no record of.
  */
 export function registrationRederive(
-  needs: { wallet: Resource<ObsidionWallet> },
+  needs: { wallet: ServiceInput<ObsidionWallet> },
   own: SeedingDeps,
   candidates?: typeof registrationCandidates,
 ): Task {
@@ -129,7 +128,7 @@ export function registrationRederive(
 
 /** Seeds the claim inputs the account's registrations miss on this device. */
 export function registrationHeal(
-  needs: { wallet: Resource<ObsidionWallet> },
+  needs: { wallet: ServiceInput<ObsidionWallet> },
   own: SeedingDeps,
   heal?: typeof healRegistrationDeposits,
 ): Task {
@@ -290,28 +289,24 @@ const RAIL_RECHECK_MS = 12_000
 /**
  * The one reader of whether the account can ride the sponsored rail: the route gate and the upgrade
  * subscribe to it. Asked again while pending and subscribed, so a held screen opens on its own; a
- * message the rollup has yet to import is waited on through the node, then asked again. Its inputs
- * are released when the session ends.
+ * message the rollup has yet to import is waited on through the node, then asked again.
  */
 export function sponsoredRail(
   needs: {
-    wallet: Resource<ObsidionWallet>
-    account: ServiceInput<ObsidionAccount>
-    contractService: ServiceInput<ContractService>
+    wallet: Service<ObsidionWallet>
+    account: Service<ObsidionAccount>
+    contractService: Service<ContractService>
   },
   session: ClaimSponsorDeps["session"],
-  ended: AbortSignal,
   rail = { read: sponsoredRailPending, imported: waitForRegistrationMessage },
 ): QueryEntry<RegistrationPending | false> {
-  const inputs = service(
-    "sponsoredRailInputs",
-    { from: [needs.wallet, needs.account, needs.contractService], retry: "manual" },
-    async (ready) => ready,
-  )
-  ended.addEventListener("abort", () => inputs.close(), { once: true })
   return session.page.query<[], RegistrationPending | false>("sponsoredRail", {
     async load(signal) {
-      const [wallet, account, contractService] = await inputs.ready(signal)
+      const [wallet, account, contractService] = await Promise.all([
+        needs.wallet.ready(signal),
+        needs.account.ready(signal),
+        needs.contractService.ready(signal),
+      ])
       const read = () =>
         within(rail.read({ session, wallet, account, contractService }), "sponsoredRail", {
           signal,

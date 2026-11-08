@@ -77,8 +77,7 @@ export async function findFrozenDeposit(
         source: tuple,
         open: async (tipRecipient) =>
           createWebMetadataMigration({
-            // eslint-disable-next-line local/legacy-read -- ZKM-1914
-            wallet: await readyValue(wallet),
+            wallet: await wallet.ready(),
             account: await account.ready(),
             deposits: sipaDeposits,
             auth,

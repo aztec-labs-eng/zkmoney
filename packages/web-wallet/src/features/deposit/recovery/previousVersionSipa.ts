@@ -34,8 +34,7 @@ export async function findPreviousVersionDeposit(session: Session, sipa: Address
     (await fromSourceGeneration(
       session.page,
       sipa,
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      { wallet: await readyValue(wallet), account: await account.ready() },
+      { wallet: await wallet.ready(), account: await account.ready() },
       auth,
       identity.get().value?.handle,
     ))

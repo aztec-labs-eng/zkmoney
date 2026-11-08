@@ -14,7 +14,6 @@ import {
   type After,
   type Database,
   type ReadonlyStore,
-  type Resource,
   type Task,
   type ServiceInput,
 } from "@obsidion/front-core"
@@ -58,7 +57,7 @@ export interface SweepPass {
 }
 
 export type SweepNeeds = {
-  wallet: Resource<ObsidionWallet>
+  wallet: ServiceInput<ObsidionWallet>
   account: ServiceInput<ObsidionAccount>
   token: ServiceInput<TokenService>
   contractService: ServiceInput<ContractService>

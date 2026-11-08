@@ -71,7 +71,7 @@ import type { Database, Write } from "./database"
 import type { Operations } from "./operations"
 import type { ReadonlyStore } from "./store"
 import { bestEffort, WalletError } from "./errors"
-import type { Resource } from "./resource"
+import type { ServiceInput } from "./service"
 import { task, within, type Task } from "./runtime"
 import type { Withdrawals } from "./withdrawals"
 import type { WithdrawalPatch } from "./withdrawalTransition"
@@ -477,7 +477,7 @@ export function withdrawalStepper(
 }
 
 export interface WithdrawalTrackerDeps {
-  wallet: Resource<Pick<ObsidionWallet, "node">>
+  wallet: ServiceInput<Pick<ObsidionWallet, "node">>
   store: Withdrawals
   operations: Pick<Operations, "live">
   /** The manifest's withdrawal rails; null where it has none. */

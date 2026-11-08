@@ -350,7 +350,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
             )}
             <PxeBootProvider pxeBoot={activeTab.pxeBoot} page={page}>
               <AppRouter preBoot={boot.page.preBoot}>
-                <BootStarter wallet={page.wallet} />
+                <BootStarter wantWallet={page.wantWallet} />
                 {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                 <ScanNavigationProvider>
                   <ScreeningProvider screener={services.screener}>

@@ -41,7 +41,6 @@ import {
   createWithdrawals,
   derived,
   memoryStore,
-  readyValue,
   startRuntime,
   openTeeSigner,
   openToken,
@@ -149,7 +148,7 @@ export interface SessionDeps {
   sessionLock: SessionLock
   leaving: Store<boolean>
   /** The page's: it outlives every session. */
-  wallet: Resource<ObsidionWallet>
+  wallet: Service<ObsidionWallet>
   /** The page's, over `wallet`. */
   contractService: Service<ContractService>
   visible: ReadonlyStore<boolean>
@@ -692,8 +691,7 @@ export type ChainSession = Pick<Session, "wallet" | "contractService">
 
 /** The page's wallet and contracts, once both are ready. */
 export const chainOf = async (session: ChainSession) => ({
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  wallet: await readyValue(session.wallet),
+  wallet: await session.wallet.ready(),
   contractService: await session.contractService.ready(),
 })
 export type Chain = Awaited<ReturnType<typeof chainOf>>

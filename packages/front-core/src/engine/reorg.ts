@@ -8,11 +8,11 @@ import {
   type ReorgTransactionStore,
   type ReorgWithdrawalStore,
 } from "../core/services/coordination/ReorgMonitor"
-import type { Resource } from "./resource"
+import type { ServiceInput } from "./service"
 import { task, within, type Task } from "./runtime"
 
 export interface ReorgDeps {
-  wallet: Resource<Pick<ObsidionWallet, "node" | "pxe" | "networkId">>
+  wallet: ServiceInput<Pick<ObsidionWallet, "node" | "pxe" | "networkId">>
   transfers: ReorgTransactionStore
   withdrawals: ReorgWithdrawalStore
   operations: ReorgOperationStore

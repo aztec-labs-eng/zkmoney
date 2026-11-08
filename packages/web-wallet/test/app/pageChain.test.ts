@@ -178,7 +178,7 @@ describe("createPageChain", () => {
 
   it("starts no wallet, whatever read a page starts", async () => {
     vi.useFakeTimers()
-    const { openWallet, walletStarted } = createPageWallet({} as never)
+    const { openWallet, walletWanted } = createPageWallet({} as never)
     openWallet({} as never, {} as never, () => Promise.reject(new Error("booted")))
     const reads = createPageChain(config)
     const services = {
@@ -232,6 +232,6 @@ describe("createPageChain", () => {
     ])
     await vi.advanceTimersByTimeAsync(10 * ASSET_TUPLE_TIMEOUT_MS)
     await settled
-    expect(walletStarted.get()).toBe(false)
+    expect(walletWanted.get()).toBe(false)
   })
 })
