@@ -223,7 +223,7 @@ describe("the fake address source", () => {
         loaded: true,
         failed: false,
       }).readonly,
-      railPending: memoryStore(undefined).readonly,
+      railPending: memoryStore({ status: "pending" } as const).readonly,
       wakeBroadcasts: () => {},
       wake: async () => {},
     })

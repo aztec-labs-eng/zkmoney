@@ -33,6 +33,7 @@ import {
 import { PAID, RANDOM, RANDOM_ASK } from "../../support/registrationPrices"
 import { viewedSipaDeposit } from "../../support/sipaDeposits"
 import { FakeTransferNode } from "../../../../front-core/test/engine/fakeTransferNode"
+import { testQuery } from "../../support/query"
 
 /** When the saved sweeps were sent. */
 const SENT = Date.now()
@@ -206,7 +207,7 @@ function portalWithRoom(availableAtomic: bigint) {
       availableAtomic,
       txAmountCapAtomic: 10_000n * DAI,
     }),
-    visibility: { isVisible: () => true, onResume: () => () => {} },
+    query: testQuery(),
     policy: { maxHeadAgeMs: Infinity },
   })
   const observer = createSipaProcessingObserver({

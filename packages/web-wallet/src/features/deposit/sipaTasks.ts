@@ -25,6 +25,7 @@ import {
   type UpgradeActivity,
   upsertDepositL1WalletContact,
   within,
+  liveStore,
   memoryStore,
   type CatchUp,
   type Contacts,
@@ -159,17 +160,11 @@ const UNWATCHED: ResourceState<number> = { status: "pending" }
 
 export function sipaPipeline(deps: SipaPipelineDeps) {
   const { store } = deps
-  const watchers = memoryStore(0)
-  /** Ready, with the pace to read L1 at, while a screen watches or signup holds funds. */
-  const shownAddresses: Resource<number> = {
-    ...derived([watchers.readonly, deps.custody], (n, custody) =>
-      n > 0 ? WATCHING : custody ? IN_CUSTODY : UNWATCHED,
-    ),
-    name: "sipaShownAddresses",
-    start() {},
-    retry() {},
-    close() {},
-  }
+  const shown = memoryStore(false)
+  /** Ready, with the pace to read L1 at, while a screen subscribes or signup holds funds. */
+  const shownAddresses = derived([shown.readonly, deps.custody], (screen, custody) =>
+    screen ? WATCHING : custody ? IN_CUSTODY : UNWATCHED,
+  )
   const observedAt = memoryStore<number | undefined>(undefined)
   /** The head's time at the last balance read, ms epoch. */
   const chainTime = memoryStore<number | undefined>(undefined)
@@ -414,18 +409,21 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     check,
     scan,
     claim,
-    /** When a pass last read the chain, ms epoch: what a watching screen shows as last checked. */
-    observedAt: observedAt.readonly,
-    /** L1 is read at once, then on the watch cadence while any watch is held. Returns the release. */
-    watch(): () => void {
-      watchers.set(watchers.get() + 1)
-      let released = false
-      return () => {
-        if (released) return
-        released = true
-        watchers.set(watchers.get() - 1)
-      }
-    },
+    /**
+     * When a pass last read the chain, ms epoch: what a screen shows as last checked. While
+     * subscribed, L1 is read at once and then on the watch cadence.
+     */
+    observedAt: liveStore(observedAt.get(), {
+      whileSubscribed(set) {
+        shown.set(true)
+        const off = observedAt.subscribe(() => set(observedAt.get()))
+        set(observedAt.get())
+        return () => {
+          off()
+          shown.set(false)
+        }
+      },
+    }),
     /**
      * One scan and claim pass over `recipient`, another account of the session's key, claimed
      * through `tokenServiceFor`. It stays out of the session's catch-up. `completed` is false while

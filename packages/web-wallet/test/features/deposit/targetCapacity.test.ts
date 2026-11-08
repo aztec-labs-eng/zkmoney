@@ -26,6 +26,7 @@ import {
   type TargetCapacity,
 } from "../../../src/features/deposit/targetCapacity"
 import { defaultConfig, testPage } from "../../support/page"
+import { testQuery } from "../../support/query"
 
 const DAI = getAddress(`0x${"da".repeat(20)}`)
 const SUSDS = getAddress(`0x${"5d".repeat(20)}`)
@@ -222,7 +223,10 @@ describe("targetEligibility", () => {
   })
 
   it("is checking until the bucket has a state", () => {
-    const store = createPortalCapacityStore(KEY, { read: async () => snapshot(0n) })
+    const store = createPortalCapacityStore(KEY, {
+      read: async () => snapshot(0n),
+      query: testQuery(),
+    })
     expect(targetEligibility(capacity({}), known(1n))).toEqual({ kind: "checking" })
     expect(targetEligibility(capacity({ store }), known(1n))).toEqual({ kind: "checking" })
   })
@@ -230,7 +234,7 @@ describe("targetEligibility", () => {
   it("evaluates the amount against the bucket's state", async () => {
     const store = createPortalCapacityStore(KEY, {
       read: async () => snapshot(500n * 10n ** 18n),
-      visibility: { isVisible: () => true, onResume: () => () => {} },
+      query: testQuery(),
     })
     await store.refresh()
     const target = capacity({ store, state: store.getState() })

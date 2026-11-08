@@ -93,11 +93,11 @@ describe("sipaPipeline tasks", () => {
     expect(h.failures("sipaScan")).toBe(3)
   })
 
-  it("reads L1 only while a screen watches an address or signup holds funds", async () => {
+  it("reads L1 only while a screen subscribes to an address or signup holds funds", async () => {
     const h = start()
     await advance(60_000)
     expect(h.failures("sipaCheck")).toBe(0)
-    const release = h.pipeline.watch()
+    const release = h.pipeline.observedAt.subscribe(() => {})
     await advance(0)
     expect(h.failures("sipaCheck")).toBe(1)
     release()
@@ -111,16 +111,16 @@ describe("sipaPipeline tasks", () => {
     expect(h.failures("sipaCheck")).toBe(2)
   })
 
-  it("reads within 30 s for a watch that starts during a long run of failed reads", async () => {
+  it("reads within 30 s for a subscriber that arrives during a long run of failed reads", async () => {
     const h = start()
-    const release = h.pipeline.watch()
+    const release = h.pipeline.observedAt.subscribe(() => {})
     await advance(0)
     // Backoffs of 12, 24 and then 30 s: uncapped, the next would be 96 s.
     for (const ms of [12_000, 24_000, 30_000]) await advance(ms)
     expect(h.failures("sipaCheck")).toBe(4)
     release()
     await advance(1_000)
-    h.pipeline.watch()
+    h.pipeline.observedAt.subscribe(() => {})
     await advance(29_000 - 1)
     expect(h.failures("sipaCheck")).toBe(4)
     await advance(1)

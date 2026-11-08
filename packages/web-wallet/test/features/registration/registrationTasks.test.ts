@@ -6,7 +6,6 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   createIdentity,
   createSipaDeposits,
-  fixed,
   loadRecords,
   memoryBackend,
   memoryStore,
@@ -17,20 +16,9 @@ import {
   type IdentityView,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
-import type {
-  ContractService,
-  ObsidionAccount,
-  ObsidionWallet,
-  waitForRegistrationMessage,
-} from "@obsidion/sdk"
+import type { ObsidionWallet } from "@obsidion/sdk"
 import type { Hex } from "viem"
-import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
-import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
 import { makeRegistrationDepositSeeder } from "../../../src/features/registration/registrationDepositSeed"
-import {
-  sponsoredRailPending,
-  type RailPending,
-} from "../../../src/features/registration/sponsoredRailReadiness"
 import {
   detectionCadence,
   registrationDetection,
@@ -38,7 +26,6 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-  sponsoredRail,
 } from "../../../src/features/registration/registrationTasks"
 import type { WebDetectionDeps } from "../../../src/features/registration/webRegistration"
 import { sessionTasks } from "../../../src/app/sessionTasks"
@@ -52,7 +39,6 @@ import {
   flush,
   later,
   onceSteps,
-  periodicSteps,
   sessions,
   table,
   type Step,
@@ -446,74 +432,5 @@ describe("registrationRefunds", () => {
     expect(r.reconcile).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(1)
     expect(r.reconcile).toHaveBeenCalledTimes(3)
-  })
-})
-
-describe("sponsoredRail", () => {
-  const MESSAGE: RegistrationPending = { pending: "message" }
-  const IMPORT: RegistrationPending = { pending: "import", messageHash: Fr.ONE }
-  function rail() {
-    const read = vi.fn<typeof sponsoredRailPending>(async () => MESSAGE)
-    const h = harness()
-    const account = later<ObsidionAccount>("account")
-    const railPending = memoryStore<RailPending>(undefined)
-    const imported = vi.fn<typeof waitForRegistrationMessage>(() => new Promise(() => {}))
-    const needs = {
-      wallet: fixed("wallet", { node: {} } as ObsidionWallet),
-      account: account.resource,
-      contractService: fixed("contractService", {} as ContractService),
-    }
-    h.tasks.push(
-      sponsoredRail(needs, railPending, {} as ClaimSponsorDeps["session"], { read, imported }),
-    )
-    const ready = () => account.ready({} as ObsidionAccount)
-    return { h, account, railPending, read, imported, ready }
-  }
-
-  it("asks every 12 s while pending, and pauses while hidden", async () => {
-    const r = rail()
-    await table(periodicSteps(r.h, r.ready, 12_000), () => r.read.mock.calls.length)
-    expect(r.railPending.get()).toEqual(MESSAGE)
-  })
-
-  it("stops asking once the account can ride the rail", async () => {
-    const r = rail()
-    r.read.mockResolvedValueOnce(MESSAGE).mockResolvedValue(false)
-    r.ready()
-    r.h.start()
-    await vi.advanceTimersByTimeAsync(12_000)
-    expect(r.railPending.get()).toBe(false)
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(r.read).toHaveBeenCalledTimes(2)
-  })
-
-  it("keeps a read that cannot answer as read-error", async () => {
-    const r = rail()
-    r.read.mockImplementation(sponsoredRailPending)
-    r.ready()
-    r.h.start()
-    await flush()
-    expect(r.railPending.get()).toEqual({ pending: "read-error" })
-  })
-
-  it("asks again once the message imports, and ends its wait with the run", async () => {
-    const r = rail()
-    r.read.mockResolvedValue(IMPORT)
-    let imported!: () => void
-    r.imported.mockReturnValueOnce(
-      new Promise<boolean>((resolve) => (imported = () => resolve(true))),
-    )
-    r.ready()
-    r.h.start()
-    await flush()
-    expect(r.read).toHaveBeenCalledTimes(1)
-    imported()
-    await flush()
-    expect(r.read).toHaveBeenCalledTimes(2)
-    // The second wait never ends on its own: losing the account ends it.
-    r.account.lose()
-    r.ready()
-    await flush()
-    expect(r.read).toHaveBeenCalledTimes(3)
   })
 })

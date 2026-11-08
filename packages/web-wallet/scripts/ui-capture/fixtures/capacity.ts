@@ -1,7 +1,10 @@
 import * as actual from "../../../src/features/deposit/capacityStore"
+import { createPace } from "@obsidion/core/cadence"
 import {
   createPortalCapacityStore,
+  memoryStore,
   portalCapacityKey,
+  queries,
   type PortalCapacityKey,
   type PortalCapacityStore,
 } from "@obsidion/front-core"
@@ -92,13 +95,15 @@ function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
 const storeNow = () => Date.now() + (checkedAgain && capacityState() === "clears" ? 1_000 : 0)
 
 const stores = new Map<string, PortalCapacityStore>()
+/** The capture page is always shown. */
+const query = queries({ pace: createPace(), visible: memoryStore(true).readonly })
 
 export const depositCapacityStore: typeof actual.depositCapacityStore = (page, key) => {
   if (!isDemoMode()) return actual.depositCapacityStore(page, key)
   const id = `${key.chainId}|${key.portal.toLowerCase()}|${key.token.toLowerCase()}`
   let store = stores.get(id)
   if (!store) {
-    store = createPortalCapacityStore(key, { read, now: storeNow })
+    store = createPortalCapacityStore(key, { read, now: storeNow, query })
     stores.set(id, store)
   }
   return store

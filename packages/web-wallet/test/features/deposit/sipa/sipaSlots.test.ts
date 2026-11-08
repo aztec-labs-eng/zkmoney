@@ -126,7 +126,7 @@ describe("the unpublished slot cap", () => {
       keys: fixed("keys", { recipient: { toString: () => USER } } as never),
       discovery: fixed("discovery", {} as never),
       identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
-      railPending: memoryStore(undefined).readonly,
+      railPending: memoryStore({ status: "pending" } as const).readonly,
       wakeBroadcasts: () => {},
       wake: async () => {},
     })

@@ -1,8 +1,11 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
-import type { Pace } from "@obsidion/core/cadence"
-import { bestEffort } from "@obsidion/core/errors"
-import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
+import {
+  liveStore,
+  WalletError,
+  type QueryEntry,
+  type QueryFactory,
+  type ReadonlyStore,
+} from "@obsidion/front-core"
 
 /**
  * Chain timestamps move per block, not per wall-clock second — poll the tip so time gates stay
@@ -15,88 +18,77 @@ import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
  */
 export const CHAIN_POLL_MS = 5000
 
-/** A node's chain seconds, polled while watched; undefined until a read lands. */
+/** A node's chain seconds, polled while subscribed; undefined until a read lands. */
 export type ChainClock = (node: AztecNode) => ReadonlyStore<number | undefined>
+
+interface Tip {
+  block: number
+  seconds: number
+}
 
 /**
  * The page's clocks, one per node, so N mounted surfaces cost one poll rather than N. Keyed weakly:
  * switching network builds a new client, and its clock replaces this one rather than accumulating
  * beside it.
  */
-export function chainClocks(pace: Pick<Pace, "every">): ChainClock {
+export function chainClocks(query: QueryFactory): ChainClock {
   const clocks = new WeakMap<AztecNode, ReadonlyStore<number | undefined>>()
   return (node) => {
     let clock = clocks.get(node)
-    if (!clock) clocks.set(node, (clock = nodeClock(node, pace)))
+    if (!clock) clocks.set(node, (clock = subscribedSeconds(nodeTip(node, query))))
     return clock
   }
 }
 
-function nodeClock(node: AztecNode, pace: Pick<Pace, "every">): ReadonlyStore<number | undefined> {
-  // Held only while watched: an idle clock may hold any age, and callers withhold time-gated
-  // actions on `undefined` rather than acting on a timestamp that could be arbitrarily stale.
-  const seconds = memoryStore<number | undefined>(undefined)
-  /** Block `seconds` was read from; `null` until the first header lands. */
-  let block: number | null = null
-  let reading = false
-  let watchers = 0
-  let stop = () => {}
-
-  /**
-   * A block number is ~26x smaller on the wire than block data, so the tip is what gets polled and
-   * the header is fetched only when it moves. Nothing is held across a change, so a fast chain
-   * (several blocks per checkpoint) is reported as promptly as a slow one.
-   */
-  const readTip = async () => {
-    // A node slower than the tick must not accumulate overlapping reads.
-    if (reading) return
-    reading = true
-    // A failed read is transient; the next tick retries.
-    await bestEffort(
-      "unknown",
-      (async () => {
-        if (Number(await node.getBlockNumber()) === block) return
-        const header = (await node.getBlockData("latest"))?.header
-        if (!header || watchers === 0) return
-        // The header's own number, not the one probed above: a block landing between the two
-        // reads would otherwise leave the clock claiming a tip it never read.
-        block = Number(header.globalVariables.blockNumber)
-        seconds.set(Number(header.globalVariables.timestamp))
-      })(),
-    )
-    reading = false
-  }
-
-  const start = () => {
-    // Start cold: forgetting the block makes the first read fetch the header, so the value arrives
-    // without waiting for the chain to move.
-    block = null
-    void readTip()
-    // Paused while the tab is hidden: the value's only consumer is a label on screen, and a read
-    // on return means nothing renders against a stale tip.
-    const hidden = () => document.visibilityState === "hidden"
-    const stopPolling = pace.every(CHAIN_POLL_MS, () => (hidden() ? undefined : readTip()))
-    // The handler also runs at once with the current state, which the read above already covers.
-    let returning = false
-    const stopWatching = whenVisibilityChanges({ onShow: () => void (returning && readTip()) })
-    returning = true
-    stop = () => {
-      stopPolling()
-      stopWatching()
-    }
-  }
-
-  return {
-    get: seconds.get,
-    subscribe(listener) {
-      const off = seconds.subscribe(listener)
-      if (watchers++ === 0) start()
-      return () => {
-        off()
-        if (--watchers > 0) return
-        stop()
-        seconds.set(undefined)
+function nodeTip(node: AztecNode, query: QueryFactory): QueryEntry<Tip> {
+  const tip: QueryEntry<Tip> = query("chainClock", {
+    /**
+     * A block number is ~26x smaller on the wire than block data, so the tip is what gets polled
+     * and the header is fetched only when it moves.
+     */
+    async load() {
+      const block = Number(await node.getBlockNumber())
+      const held = tip.get()
+      // A new object, so a subscriber can tell this read from a failed one that kept the value.
+      if (held.status === "ready" && held.value.block === block) return { ...held.value }
+      const header = (await node.getBlockData("latest"))?.header
+      if (!header) throw new WalletError("unknown", "no L2 block")
+      // The header's own number, not the one probed above: a block landing between the two reads
+      // would otherwise leave the clock claiming a tip it never read.
+      return {
+        block: Number(header.globalVariables.blockNumber),
+        seconds: Number(header.globalVariables.timestamp),
       }
     },
-  }
+    poll: CHAIN_POLL_MS,
+    // A subscriber after a gap reads at once.
+    stale: CHAIN_POLL_MS,
+  })()
+  return tip
+}
+
+/**
+ * The tip's seconds once a read lands for the current subscribers. An idle clock may hold any age,
+ * and callers withhold time-gated actions on `undefined` rather than acting on it.
+ */
+function subscribedSeconds(tip: QueryEntry<Tip>): ReadonlyStore<number | undefined> {
+  return liveStore<number | undefined>(undefined, {
+    whileSubscribed(set) {
+      /** The value held when this subscription's first read began: a failed read keeps it. */
+      let held: Tip | undefined
+      let landed = false
+      const show = () => {
+        const s = tip.get()
+        if (s.status === "ready" && s.refreshing && !landed) held = s.value
+        if (s.status === "ready" && !s.refreshing && s.value !== held) landed = true
+        set(landed && s.status === "ready" ? s.value.seconds : undefined)
+      }
+      const off = tip.subscribe(show)
+      show()
+      return () => {
+        off()
+        set(undefined)
+      }
+    },
+  })
 }

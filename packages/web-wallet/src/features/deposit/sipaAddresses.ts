@@ -46,7 +46,7 @@ import {
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { RegistrationPendingError } from "../registration/registrationRail"
-import type { RailPending } from "../registration/sponsoredRailReadiness"
+import { railPendingOf, type RailQuery } from "../registration/sponsoredRailReadiness"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { pinnedToken, windowKeys, type SipaDiscovery, type SipaKeys } from "./sipaRail"
 import type { DepositAddress } from "../sipa/depositTarget"
@@ -228,7 +228,7 @@ export interface SipaAddressesDeps {
   /** Whose pooled addresses a hand-out takes. */
   identity: ReadonlyStore<IdentityView>
   /** Why the account cannot ride the sponsored rail yet. */
-  railPending: ReadonlyStore<RailPending>
+  railPending: RailQuery
   /** Runs the broadcasts task now: something it owes changed. */
   wakeBroadcasts(): void
   wake(task: Task): Promise<void>
@@ -369,7 +369,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       if (job.state === "landed") return null
       if (job.state !== "queued") return undefined
       if (job.wait === "registration")
-        return new RegistrationPendingError(deps.railPending.get() || { pending: "message" })
+        return new RegistrationPendingError(
+          railPendingOf(deps.railPending.get()) || { pending: "message" },
+        )
       if (job.failures > failures)
         return new WalletError(job.failure?.code ?? "deposit.broadcastFailed")
       return undefined

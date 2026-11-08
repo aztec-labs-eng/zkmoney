@@ -13,6 +13,7 @@ describe("createClock", () => {
     vi.advanceTimersByTime(2_500)
     expect(seen).toEqual([2_000, 3_000])
     off()
+    expect(vi.getTimerCount()).toBe(0)
     vi.advanceTimersByTime(5_000)
     expect(seen).toEqual([2_000, 3_000])
     expect(clock.get()).toBe(8_000)
