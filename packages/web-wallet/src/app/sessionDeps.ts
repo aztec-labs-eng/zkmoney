@@ -94,6 +94,8 @@ import { highFees, type HighFees } from "../features/fees/highFees"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
+import { swapQuotes, type SwapQuotes } from "../features/withdraw/swapQuotes"
+import { simulateSwapForTuple } from "../features/withdraw/withdrawQuote"
 import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
 import { pageFpcRefuel } from "../features/fees/fpcRefuel"
@@ -179,6 +181,8 @@ export interface Page extends PageSessions, PageWallet {
   /** ENS names' addresses, looked up again on every read. */
   ensAddress: ReturnType<typeof ensAddresses>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
+  /** The swap simulations a withdrawal prices its route with, keyed by its inputs. */
+  swapQuote: SwapQuotes
   savingsMoveTiming: SavingsMoveTimings
   /** The clock the Savings figure ticks on while it shows. */
   savingsEstimateClock: ReadonlyStore<number>
@@ -324,6 +328,12 @@ export function openPage(
     ensAddress: ensAddresses(query, () => chain.ensClient()),
     notificationsOpen: memoryStore(false),
     backupReminder: pageBackupReminder(),
+    swapQuote: swapQuotes(query, {
+      active: (signal) => chain.oxideTuple.read(signal),
+      token: async (token) =>
+        (await import("../features/paylink/paylinkSource")).paylinkTuple({ config, chain }, token),
+      simulate: (args, tuple) => simulateSwapForTuple(args, tuple, { config, chain }),
+    }),
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, documentVisible),

@@ -3,12 +3,7 @@
  * choice, prices its fee with `pricedTip`, then settles the tip it burns against what it can afford.
  */
 import { useState } from "react"
-import {
-  fasterIsWorthIt,
-  useFasterWithdrawal,
-  type FasterWithdrawal,
-  type LoadFasterWithdrawal,
-} from "./useFasterWithdrawal"
+import { fasterIsWorthIt, useFasterWithdrawal, type FasterWithdrawal } from "./useFasterWithdrawal"
 import {
   WithdrawalSpeedChecking,
   WithdrawalSpeedPicker,
@@ -51,7 +46,6 @@ export function useSpeedChoice({
   amount,
   initialSpeed,
   answerWithinMs,
-  load,
   held,
 }: {
   active: boolean
@@ -60,17 +54,18 @@ export function useSpeedChoice({
   /** Overrides the opening choice, which is otherwise decided once by {@link opensOnFaster}. */
   initialSpeed?: WithdrawalSpeed
   answerWithinMs?: number
-  load?: LoadFasterWithdrawal
   held?: FasterWithdrawal
 }): SpeedChoice {
   const [chosen, setSpeed] = useState<WithdrawalSpeed | undefined>(initialSpeed)
-  const live = useFasterWithdrawal({ active, answerWithinMs, load })
+  const live = useFasterWithdrawal({ active, answerWithinMs })
   const offer = held ?? live.offer
-  // Fixed by the first offer, so re-quotes around the limit never flip it; reopened with the flow.
+  // Fixed by the first settled offer, so re-quotes around the limit never flip it; reopened with
+  // the flow.
   const [opening, setOpening] = useState<WithdrawalSpeed>()
+  const settledOffer = held ?? (live.current ? live.offer : undefined)
   if (!active && opening !== undefined) setOpening(undefined)
-  if (active && opening === undefined && offer && amount !== undefined) {
-    setOpening(opensOnFaster(offer, amount) ? "faster" : "standard")
+  if (active && opening === undefined && settledOffer && amount !== undefined) {
+    setOpening(opensOnFaster(settledOffer, amount) ? "faster" : "standard")
   }
   const speed = chosen ?? opening ?? "standard"
   const settled = !held && !!offer && !fasterIsWorthIt(offer)
