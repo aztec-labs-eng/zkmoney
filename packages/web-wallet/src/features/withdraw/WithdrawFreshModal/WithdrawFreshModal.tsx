@@ -272,7 +272,7 @@ export function WithdrawFreshModal({
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
-      // The confirm CTA gates on `ready`, so the session's resources are ready here.
+      // The confirm CTA gates on `ready`, so the session's services are ready here.
       const record = await submitFreshAddressWithdrawal(
         { screener, session },
         {

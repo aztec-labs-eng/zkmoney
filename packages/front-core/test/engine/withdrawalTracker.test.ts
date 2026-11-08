@@ -16,7 +16,7 @@ import type { SwapEscrowReader, WithdrawalFinalizationReader } from "@obsidion/s
 import { openDatabase } from "../../src/engine/database"
 import { createOperations } from "../../src/engine/operations"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import type { ResourceState } from "../../src/engine/resource"
+import type { ServiceState } from "../../src/engine/service"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
 import { memoryStore } from "../../src/engine/store"
 import { createWithdrawals, type Withdrawals } from "../../src/engine/withdrawals"
@@ -1210,7 +1210,7 @@ describe("withdrawalTracker task", () => {
   })
 
   function harness(rails: () => Promise<TrackerRails | null>, store?: Withdrawals) {
-    const wallet = memoryStore<ResourceState<{ node: WithdrawalTrackerNode }>>({
+    const wallet = memoryStore<ServiceState<{ node: WithdrawalTrackerNode }>>({
       status: "pending",
     })
     const visible = memoryStore(true)

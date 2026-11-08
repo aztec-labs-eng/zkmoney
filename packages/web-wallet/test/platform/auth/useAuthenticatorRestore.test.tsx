@@ -9,7 +9,7 @@ import {
   fixed,
   memoryBackend,
   openDatabase,
-  resource,
+  service,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -73,10 +73,10 @@ const render = async () =>
     page.auth,
     h.wallet
       ? fixed("wallet", h.wallet as never)
-      : resource<[], ObsidionWallet>(
+      : service<[], ObsidionWallet>(
           "wallet",
-          { from: [], backoff: "manual" },
-          async () => undefined,
+          { from: [], retry: "manual" },
+          () => new Promise<never>(() => {}),
         ),
     accountsOf,
   )

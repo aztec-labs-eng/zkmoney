@@ -36,7 +36,7 @@ export interface SessionValues {
   railPending?: unknown
 }
 
-/** Values the session holds as they are, not as resources. */
+/** Values the session holds as they are, not as services. */
 const PLAIN = new Set([
   "auth",
   "balances",
@@ -55,8 +55,7 @@ const PLAIN = new Set([
 /** Services the session builds once something asks: a value stands as the one each builds. */
 const ASKED = new Set(["sipaDiscovery"])
 
-const isResource = (value: unknown) =>
-  typeof value === "object" && !!value && ("start" in value || "ready" in value)
+const isService = (value: unknown) => typeof value === "object" && !!value && "ready" in value
 
 /**
  * A test page, `over` in place, whose `switchTo` opens real sessions. `testPage` stubs it, so it
@@ -73,8 +72,8 @@ export function sessionPage(auth?: unknown, over: Partial<Page> = {}, primed?: P
 
 /**
  * Makes the committed namespace's real session current, with each given value in place of its
- * resource, ready from the start; a resource given stands as it is. A value left out keeps the
- * session's own resource.
+ * service, ready from the start; a service given stands as it is. A value left out keeps the
+ * session's own service.
  */
 export function openTestSession(values: SessionValues = {}): Session {
   const page = sessionPage(values.auth, values.config && { config: values.config }, values.primed)
@@ -84,7 +83,7 @@ export function openTestSession(values: SessionValues = {}): Session {
     Object.defineProperty(session, name, {
       configurable: true,
       value:
-        PLAIN.has(name) || isResource(value)
+        PLAIN.has(name) || isService(value)
           ? value
           : ASKED.has(name)
           ? () => fixed(name, value)

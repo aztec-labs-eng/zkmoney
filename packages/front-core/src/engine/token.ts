@@ -7,9 +7,15 @@ import type {
 } from "@obsidion/sdk"
 import type { TeeSignerSource } from "../tee/teeSignerSource"
 import { logger } from "../utils/logger"
-import { valueOf, type Backoff } from "./resource"
 import { within } from "./runtime"
-import { service, type Service, type ServiceInput, type ServiceState } from "./service"
+import {
+  service,
+  valueOf,
+  type Backoff,
+  type Service,
+  type ServiceInput,
+  type ServiceState,
+} from "./service"
 import type { ReadonlyStore } from "./store"
 
 const RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }

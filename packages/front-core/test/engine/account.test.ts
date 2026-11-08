@@ -10,7 +10,7 @@ import {
 import { openAccount, createAccountRecord, type AccountRecord } from "../../src/engine/account"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import { fixed, valueOf } from "../../src/engine/resource"
+import { fixed, valueOf } from "../../src/engine/service"
 import type { AccountState } from "../../src/types"
 import { fakeClock, flush, later } from "./taskTable"
 
@@ -49,7 +49,7 @@ describe("openAccount", () => {
   it("unlocks once a late wallet arrives", async () => {
     const { wallet, deps } = setup()
     const late = later<ObsidionWallet>("wallet")
-    const account = openAccount({ ...deps, wallet: late.resource })
+    const account = openAccount({ ...deps, wallet: late.service })
     await flush()
     expect(account.get().status).toBe("pending")
     late.ready(wallet as unknown as ObsidionWallet)
@@ -63,7 +63,7 @@ describe("openAccount", () => {
     const account = openAccount({
       ...deps,
       wallet: fixed("wallet", wallet as never),
-      contractService: late.resource,
+      contractService: late.service,
     })
     await flush()
     expect(account.get().status).toBe("pending")

@@ -3,8 +3,7 @@ import { logger } from "../utils/logger"
 import type { Database } from "./database"
 import { bestEffort, WalletError } from "./errors"
 import type { After, Milestone, Milestones } from "./milestones"
-import type { Backoff, Input } from "./resource"
-import type { ServiceInput } from "./service"
+import type { Backoff, Input, ServiceInput } from "./service"
 import type { ReadonlyStore } from "./store"
 
 /**
@@ -22,7 +21,7 @@ import type { ReadonlyStore } from "./store"
  */
 
 /**
- * A service or a resource. A store that gates a task is its `when`, and a store whose value it
+ * A service. A store that gates a task is its `when`, and a store whose value it
  * reads is `on`. A query entry is none: a run reads it with `read(signal)`, so no task keeps its
  * poll running.
  */

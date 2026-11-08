@@ -9,8 +9,7 @@ import {
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
 import { WalletError } from "./errors"
-import type { Backoff } from "./resource"
-import { service, type Service, type ServiceInput } from "./service"
+import { service, type Backoff, type Service, type ServiceInput } from "./service"
 
 const RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
 

@@ -1,7 +1,7 @@
 import type { Pace } from "@obsidion/core/cadence"
 import { logger } from "../utils/logger"
 import { WalletError } from "./errors"
-import type { Backoff } from "./resource"
+import type { Backoff } from "./service"
 import { subscribedStore } from "./liveStore"
 import type { ReadonlyStore } from "./store"
 

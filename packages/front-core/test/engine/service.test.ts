@@ -5,9 +5,8 @@ import { createCatchUp } from "../../src/engine/catchUp"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { createMilestones } from "../../src/engine/milestones"
-import { readyValue, resource, valueOf } from "../../src/engine/resource"
 import { startRuntime, task } from "../../src/engine/runtime"
-import { service } from "../../src/engine/service"
+import { service, valueOf } from "../../src/engine/service"
 import { memoryStore } from "../../src/engine/store"
 import { fakeClock, flush, later } from "./taskTable"
 
@@ -25,7 +24,7 @@ function controlled() {
   const disposed: string[] = []
   const svc = service(
     "svc",
-    { from: [input.resource], dispose: (v: string) => void disposed.push(v), retry: "manual" },
+    { from: [input.service], dispose: (v: string) => void disposed.push(v), retry: "manual" },
     ([n], signal) => {
       const done = deferred<string>()
       builds.push({ n, signal, done })
@@ -38,16 +37,12 @@ function controlled() {
 describe("service", () => {
   fakeClock()
 
-  it("builds once every input is ready, whether a resource or a service", async () => {
+  it("builds once every input is ready", async () => {
     const a = later<number>("a")
-    const doubled = service(
-      "doubled",
-      { from: [a.resource], retry: "manual" },
-      async ([n]) => n * 2,
-    )
+    const doubled = service("doubled", { from: [a.service], retry: "manual" }, async ([n]) => n * 2)
     const sum = service(
       "sum",
-      { from: [a.resource, doubled], retry: "manual" },
+      { from: [a.service, doubled], retry: "manual" },
       async ([n, d]) => n + d,
     )
     await flush()
@@ -151,17 +146,6 @@ describe("service", () => {
     await expect(waiting).rejects.toMatchObject({ code: "aborted" })
   })
 
-  it("starts a lazy resource input, and is itself an input of a resource", async () => {
-    const lazy = resource("lazy", { from: [], lazy: true, retry: "onStart" }, async () => 2)
-    const svc = service("svc", { from: [lazy], retry: "manual" }, async ([n]) => n * 10)
-    const downstream = resource(
-      "down",
-      { from: [svc], lazy: true, backoff: "manual" },
-      async ([n]) => n + 1,
-    )
-    await expect(readyValue(downstream)).resolves.toBe(21)
-  })
-
   it("is a task's need: the task runs on its value and stops once it is disposed", async () => {
     const { input, builds, svc } = controlled()
     const seen: string[] = []
@@ -191,7 +175,7 @@ describe("service", () => {
     const disposed: string[] = []
     const pxe = service(
       "pxe",
-      { from: [input.resource], when, dispose: (v) => void disposed.push(v), retry: "manual" },
+      { from: [input.service], when, dispose: (v) => void disposed.push(v), retry: "manual" },
       (_, signal) => {
         const done = deferred<string>()
         builds.push({ signal, done })
@@ -227,7 +211,7 @@ describe("service", () => {
       const builds: string[] = []
       const svc = service(
         "svc",
-        { from: [input.resource], when, retry: "manual" },
+        { from: [input.service], when, retry: "manual" },
         async ([n]) => (builds.push(`b${n}`), `v${n}`),
       )
       input.ready(1)

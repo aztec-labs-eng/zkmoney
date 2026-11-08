@@ -4,8 +4,8 @@ import { loadTeeSigner, type ContractService, type RegisteredTeeSigner } from "@
 import { logger } from "../utils/logger"
 
 /**
- * A resolvable source of a `RegisteredTeeSigner`, injected into the `teeSigner` resource so it
- * stays environment-agnostic. The resource calls `load()`, the token takes the result, and
+ * A resolvable source of a `RegisteredTeeSigner`, injected into the `teeSigner` service so it
+ * stays environment-agnostic. The service calls `load()`, the token takes the result, and
  * `load()` runs again whenever `subscribe` fires. Which concrete source is wired (attested oxide enclave vs. sandbox
  * dev relayer) is decided by the environment-aware app layer.
  */

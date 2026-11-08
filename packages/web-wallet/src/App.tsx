@@ -6,7 +6,7 @@ import {
   serviceStatus,
   useStore,
   type ReadonlyStore,
-  type ResourceState,
+  type ServiceState,
 } from "@obsidion/front-core"
 import {
   BrowserRouter,
@@ -309,7 +309,7 @@ function AppRouter({ preBoot, children }: { preBoot: PreBoot; children: ReactNod
   )
 }
 
-const failure = (state: ResourceState<unknown>) =>
+const failure = (state: ServiceState<unknown>) =>
   state.status === "failed" ? state.error : undefined
 
 export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {

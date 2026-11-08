@@ -36,7 +36,7 @@ function later<T>(name: string) {
   let land!: (value: T) => void
   const value = new Promise<T>((resolve) => (land = resolve))
   const query = queries({ pace: createPace({ signalled: false }), visible: memoryStore(true) })
-  return { resource: query<[], T>(name, { load: () => value })(), ready: (v: T) => land(v) }
+  return { entry: query<[], T>(name, { load: () => value })(), ready: (v: T) => land(v) }
 }
 
 const ends: (() => void)[] = []
@@ -83,8 +83,8 @@ async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
       sipaDeposits,
       withdrawals: { list: memoryStore({ records: [], hydrated: true }).readonly } as never,
       registrationRecovery: { refunded: () => false },
-      sweepFee: fee.resource,
-      registrationSchedule: schedule.resource,
+      sweepFee: fee.entry,
+      registrationSchedule: schedule.entry,
       linkFunds,
       confirmTag,
     }),

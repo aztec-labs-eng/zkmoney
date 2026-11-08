@@ -12,7 +12,7 @@ import {
   openContractService,
   type OpenContractServiceDeps,
 } from "../../src/engine/contractService"
-import { fixed, resource, valueOf } from "../../src/engine/resource"
+import { fixed, service as buildService, valueOf } from "../../src/engine/service"
 
 const flush = () => vi.advanceTimersByTimeAsync(0)
 
@@ -59,9 +59,9 @@ describe("openContractService", () => {
 
   it("takes the wallet's service once a late wallet arrives", async () => {
     let ready!: (w: ObsidionWallet) => void
-    const late = resource(
+    const late = buildService(
       "wallet",
-      { from: [], backoff: "manual" },
+      { from: [], retry: "manual" },
       () => new Promise<ObsidionWallet>((r) => (ready = r)),
     )
     const built = build({ wallet: late })

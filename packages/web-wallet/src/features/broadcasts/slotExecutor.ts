@@ -277,7 +277,7 @@ async function broadcastSipa(
   return receipt.txHash.toString()
 }
 
-/** The session's stores and SIPA resources: a visitor has no keys. */
+/** The session's stores and SIPA services: a visitor has no keys. */
 // Spelled out: a `Pick<Session, "sipaKeys">` here types the services by the tasks that build them.
 type SlotSession = ExecutorSession & {
   sipaKeys: Service<SipaKeys> | null

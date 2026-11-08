@@ -33,7 +33,7 @@ function harness() {
   const wallet = later<{ node: never }>("wallet")
   const h = sessions(startRuntime)
   ends.push(h.end)
-  return { ...h, wallet: wallet.resource, ready: () => wallet.ready({ node: "node" as never }) }
+  return { ...h, wallet: wallet.service, ready: () => wallet.ready({ node: "node" as never }) }
 }
 
 it("settles sent operations once the wallet is ready, every 10 s while visible, at once on show", async () => {

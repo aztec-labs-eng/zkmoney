@@ -1,5 +1,5 @@
 /**
- * The account's stores, resources and tasks, built once per page and handed down by `useSession`. A
+ * The account's stores, services and tasks, built once per page and handed down by `useSession`. A
  * page serves one account: another account's sign-in reloads the page (`reloadIfSessionSwitched`),
  * so nothing here follows an account change. A page with no account, such as a link's visitor, runs on
  * the anonymous namespace until its first sign-in replaces it; its views and their watchers start
@@ -238,7 +238,7 @@ export function createSubscriptionChecks(query: QueryFactory) {
 }
 
 /**
- * What a session builds before its features: its stores, resources and milestones. `detect` wakes
+ * What a session builds before its features: its stores, services and milestones. `detect` wakes
  * registration detection: a record opened, or its address showed its first funds.
  */
 function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) {
@@ -389,7 +389,7 @@ type Core = ReturnType<typeof openCore>
 type Views = ReturnType<SessionFeatures["views"]>
 
 /**
- * An open session: its stores, resources and tasks, and the feature services over them, which
+ * An open session: its stores, services and tasks, and the feature services over them, which
  * `app/sessionTasks.ts` declares. Deps a task builds take a `Pick` of it, which the core it is
  * built over satisfies.
  */
@@ -565,7 +565,7 @@ export function openSession(deps: SessionDeps): Session {
     get accountHistory() {
       return features.views().accountHistory
     },
-    /** Stops the session's tasks, watchers and resources; its namespace stops hearing commits. */
+    /** Stops the session's tasks, watchers and services; its namespace stops hearing commits. */
     close: () => {
       runtime.stop()
       milestones.stop()

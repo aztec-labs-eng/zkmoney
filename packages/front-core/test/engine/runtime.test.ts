@@ -80,7 +80,7 @@ describe("task runtime", () => {
     const run = vi.fn(async () => {})
     start([
       task("t", {
-        needs: { wallet: wallet.resource },
+        needs: { wallet: wallet.service },
         after: { firstBalance: 60_000 },
         every: "once",
         run,
@@ -444,12 +444,11 @@ describe("task runtime", () => {
     expect(woken).toBe(true)
   })
 
-  it("runs once its needs are ready, with their values, and never starts them", async () => {
+  it("runs once its needs are ready, with their values", async () => {
     const wallet = later<string>("wallet")
-    const started = vi.spyOn(wallet.resource, "start")
     const seen: string[] = []
     const needing = task("t", {
-      needs: { wallet: wallet.resource },
+      needs: { wallet: wallet.service },
       every: 5_000,
       run: async (ctx) => void seen.push(ctx.wallet),
     })
@@ -460,7 +459,6 @@ describe("task runtime", () => {
     wallet.ready("w1")
     await flush()
     expect(seen).toEqual(["w1"])
-    expect(started).not.toHaveBeenCalled()
   })
 
   it("aborts the run in flight when a need is lost or replaced, and runs with its value once back; a once task runs clean once per value", async () => {
@@ -470,8 +468,8 @@ describe("task runtime", () => {
     const once = vi.fn(async (ctx: { wallet: string }) => void seen.push(ctx.wallet))
     const run = vi.fn<(ctx: { signal: AbortSignal; wallet: string }) => Promise<void>>(untilAborted)
     start([
-      task("periodic", { needs: { wallet: wallet.resource }, every: 5_000, run }),
-      task("once", { needs: { wallet: wallet.resource }, every: "once", run: once }),
+      task("periodic", { needs: { wallet: wallet.service }, every: 5_000, run }),
+      task("once", { needs: { wallet: wallet.service }, every: "once", run: once }),
     ])
     await flush()
     wallet.lose()

@@ -11,7 +11,7 @@ import type { TransferScanContext } from "../../src/core/services/transactions/T
 import { createCatchUp } from "../../src/engine/catchUp"
 import { WalletError } from "../../src/engine/errors"
 import { createMilestones } from "../../src/engine/milestones"
-import { fixed } from "../../src/engine/resource"
+import { fixed } from "../../src/engine/service"
 import { startRuntime } from "../../src/engine/runtime"
 import {
   PREVIOUS_ACCOUNT_SCAN_MS,
@@ -53,8 +53,8 @@ describe("transferScan task", () => {
     const h = sessions(startRuntime)
     const scan = transferScan({
       wallet,
-      account: account.resource,
-      token: token.resource,
+      account: account.service,
+      token: token.service,
       contractService: fixed("contractService", {} as ContractService),
       tag: () => opts.tag,
       endpointScope: () => "edge",
@@ -78,7 +78,7 @@ describe("transferScan task", () => {
       if (lookupFails-- > 0) throw new Error("no deployment")
       return { tokenService: { tokenAddress: "0xshares", ...reader(shares) } }
     }
-    h.tasks.push(scan.task, savingsLookup({ wallet, account: account.resource, lookup, scan }))
+    h.tasks.push(scan.task, savingsLookup({ wallet, account: account.service, lookup, scan }))
     ends.push(h.end, scan.dispose)
     const read = () => readBalances()
     return { h, token, account, events, contexts, shares, lookups, readBalanceCoalesced, read }
@@ -186,7 +186,7 @@ describe("previousAccountScan task", () => {
       previousAccountScan({
         wallet: fixed("wallet", { networkId: "net" } as ObsidionWallet),
         account: fixed("account", ME),
-        token: token.resource,
+        token: token.service,
         contractService: fixed("contractService", {} as ContractService),
         previousAccount: async () => previous(),
         tag: () => "me",

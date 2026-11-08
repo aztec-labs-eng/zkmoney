@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { Network, type ContractService } from "@obsidion/sdk"
 import { manifestGate } from "../../src/engine/contractService"
-import { fixed } from "../../src/engine/resource"
+import { fixed } from "../../src/engine/service"
 
 const service = (network: Network, failureMode: string | null, tuple: object | null = null) =>
   fixed("contractService", {

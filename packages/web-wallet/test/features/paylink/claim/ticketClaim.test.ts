@@ -208,11 +208,11 @@ async function harness(
   h.tasks.push(
     ticketClaim(
       {
-        wallet: needs.wallet.resource,
-        account: needs.account.resource,
-        tokenService: needs.tokenService.resource,
-        teeSigner: needs.teeSigner.resource,
-        contractService: needs.contractService.resource,
+        wallet: needs.wallet.service,
+        account: needs.account.service,
+        tokenService: needs.tokenService.service,
+        teeSigner: needs.teeSigner.service,
+        contractService: needs.contractService.service,
       },
       // The session's own stores, with the test's claims and burns.
       Object.assign(Object.create(session), {

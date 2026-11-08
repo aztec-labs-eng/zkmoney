@@ -4,7 +4,7 @@ import { createPace, type Pace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, expect, vi } from "vitest"
 import { openDatabase, type Database } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import type { Resource, ResourceState } from "../../src/engine/resource"
+import { readyOf, type Service, type ServiceState } from "../../src/engine/service"
 import { memoryStore, type ReadonlyStore } from "../../src/engine/store"
 
 type Task = { readonly name: string }
@@ -37,12 +37,13 @@ export function fakeClock() {
   })
 }
 
-/** A resource pending until the test makes it ready, replaces its value, or loses it. */
+/** A service pending until the test makes it ready, replaces its value, or loses it. */
 export function later<T>(name: string) {
-  const state = memoryStore<ResourceState<T>>({ status: "pending" })
-  const resource: Resource<T> = { ...state.readonly, name, start() {}, retry() {}, close() {} }
+  const state = memoryStore<ServiceState<T>>({ status: "pending" })
+  const ready = (signal?: AbortSignal) => readyOf(state.readonly, name, signal)
+  const service: Service<T> = { ...state.readonly, name, ready, retry() {}, close() {} }
   return {
-    resource,
+    service,
     ready: (value: T) => state.set({ status: "ready", value }),
     lose: () => state.set({ status: "pending" }),
   }

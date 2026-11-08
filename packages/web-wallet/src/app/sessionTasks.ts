@@ -138,7 +138,7 @@ const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = 
   hydrated: true,
 }).readonly
 
-/** The stores and resources `openSession` builds the features over. */
+/** The stores and services `openSession` builds the features over. */
 type Core = Parameters<SessionDeps["features"]>[0]
 
 const NO_HISTORY: ReadonlyStore<AccountHistory> = memoryStore<AccountHistory>({
