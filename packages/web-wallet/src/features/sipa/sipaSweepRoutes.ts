@@ -28,6 +28,7 @@ export async function getSipaSweepRoutes(
       },
     ]
   }
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const table = await readyValue(page.chain.sipaDeploymentTable(sipaArgs.forwardingTable))
   return sipaSweepRoutes(table, page.config.l1ChainId, intent, sipaFactory)
 }

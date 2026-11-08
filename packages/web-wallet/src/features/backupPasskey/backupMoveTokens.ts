@@ -17,7 +17,9 @@ import type { PageChain } from "../../session/pageChain"
  */
 export async function backupMoveTokens(reads: PageChain): Promise<string[]> {
   const [main, savings] = await Promise.all([
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(reads.feeTokenBridgeTuple),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(reads.savingsTuple),
   ])
   return (savings ? [main, savings] : [main]).map((tuple) => requireTupleField(tuple, "l2Token"))
@@ -25,7 +27,9 @@ export async function backupMoveTokens(reads: PageChain): Promise<string[]> {
 
 /** The most one transfer of `token` moves: its own portal's cap. */
 export async function moveCap(reads: PageChain, token: string): Promise<bigint> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const { portal } = await readyValue(reads.bridgeOfToken(token))
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return readyValue(reads.txAmountCap(portal as Address))
 }
 

@@ -94,6 +94,7 @@ async function swapExitChannel(
 async function escrowReader(
   page: PageFacts,
 ): Promise<{ reader: L1SwapEscrowReader; dai: Address }> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const dai = requireTupleField(await readyValue(page.chain.oxideTuple), "token") as Address
   return { reader: new L1SwapEscrowReader(l1PublicClient(page.config), { dai }), dai }
 }
@@ -238,6 +239,7 @@ async function walletRecoverer(
   const { config, chain } = session.page
   const keys = await session.auth.sessionKeys()
   if (!keys) throw new Error("Unlock your wallet with your passkey and try again.")
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(chain.oxideTuple)
   const { account, secret } = await sessionSwapRecoverer(session, tuple, keys.secretKey)
   const passkey = await oxideAccountPasskey(keys.authProvider)

@@ -92,6 +92,7 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     let stale = false
     const load: Promise<Omit<Resolved, "id">> = id.startsWith("active|")
       ? activeCapacityKey(page, activeToken).then((key) => ({ key }))
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       : readyValue(page.chain.sipaPortalTerms(route!, record?.tokenAddress)).then((read) => ({
           terms: read,
           key: portalCapacityKey({

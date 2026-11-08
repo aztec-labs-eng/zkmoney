@@ -6,7 +6,7 @@
 import { useLayoutEffect, useSyncExternalStore } from "react"
 import { createExternalState } from "../lib/externalState"
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1778 ZKM-1914
 const holders = createExternalState(0)
 
 export function endpointsHeld(): boolean {

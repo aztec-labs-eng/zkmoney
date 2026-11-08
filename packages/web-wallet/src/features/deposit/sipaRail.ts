@@ -46,6 +46,7 @@ export async function pinnedToken(
 
 /** The pinned table's rows the pipeline claims through, each token's metadata read off L1. */
 export async function railRows({ config, chain }: PageFacts): Promise<SipaRow[]> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const table = await readyValue(chain.deploymentTable)
   return sipaRows(table, config.l1ChainId, (token) => tokenMetadata({ chain }, token))
 }
@@ -76,12 +77,14 @@ export function sipaKeysResource(
   account: Resource<ObsidionAccount>,
   secretKey: () => Promise<Fr | null | undefined>,
 ): Resource<SipaKeys> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return resource(
     "sipaKeys",
     { from: [wallet, account], backoff: { baseMs: 5_000, maxMs: 60_000 } },
     async ([, account]) => {
       const msk = await secretKey()
       if (!msk) return undefined
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const tuple = await readyValue(page.chain.oxideTuple)
       return {
         account,
@@ -113,10 +116,12 @@ export function sipaDiscoveryResource(
   wallet: Resource<ObsidionWallet>,
   contractService: Resource<ContractService>,
 ): Resource<SipaDiscovery> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return resource(
     "sipaDiscovery",
     { from: [wallet, contractService], lazy: true, backoff: { baseMs: 5_000, maxMs: 300_000 } },
     async ([wallet, contractService]) => {
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const tuple = await readyValue(chain.oxideTuple)
       const { address: sponsorFpc } = await contractService.getContractRecord(
         DEFAULT_CONTRACTS.claimFpc,
@@ -155,10 +160,12 @@ export function resolverDeploymentsResource(
   keys: Resource<SipaKeys>,
 ): Resource<ResolverDeploymentsRead> {
   const { config, chain } = page
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return resource(
     "resolverDeployments",
     { from: [keys], lazy: true, backoff: "manual" },
     async ([keys]) => {
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const tuple = await readyValue(chain.oxideTuple)
       const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
       const deployments = await readResolverDeployments({

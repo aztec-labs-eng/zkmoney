@@ -34,6 +34,7 @@ export async function findPreviousVersionDeposit(session: Session, sipa: Address
     (await fromSourceGeneration(
       session.page,
       sipa,
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       { wallet: await readyValue(wallet), account: await readyValue(account) },
       auth,
       identity.get().value?.handle,
@@ -52,7 +53,9 @@ async function fromSourceGeneration(
   if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
   const publicClient = l1PublicClient(config)
   const [current, sources, scanHead] = await Promise.all([
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(pageChain.oxideTuple),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(pageChain.otherManifestSources),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])

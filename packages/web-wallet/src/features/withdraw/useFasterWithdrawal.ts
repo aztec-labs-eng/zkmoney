@@ -75,6 +75,7 @@ export const loadFasterWithdrawal = async (
   page: Pick<Session["page"], "config" | "chain" | "speedupEstimators">,
 ): ReturnType<LoadFasterWithdrawal> => {
   const { config, chain } = page
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(chain.oxideTuple)
   const publicClient = l1PublicClient(config)
   const estimate = await speedupEstimator(page, node, publicClient).estimate(

@@ -20,6 +20,7 @@ export async function withdrawalExecutor(
   tuple: OxideEnvTuple,
   kind: WithdrawalExecutorKind = "plain",
 ): Promise<WithdrawalExecutor> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const executor = await readyValue(
     reads.withdrawalExecutorAt(
       requireTupleField(tuple, "plainWithdrawalExecutor") as Address,
@@ -40,6 +41,7 @@ export async function withdrawalExecutorFee(
 
 /** The active deployment's executor. */
 export async function activeWithdrawalExecutor(reads: ActiveReads): Promise<WithdrawalExecutor> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return withdrawalExecutor(reads, await readyValue(reads.oxideTuple))
 }
 

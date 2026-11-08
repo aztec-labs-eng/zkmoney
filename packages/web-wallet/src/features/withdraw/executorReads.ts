@@ -49,6 +49,7 @@ export function trackerRails(client: PublicClient, tuple: OxideEnvTuple): Tracke
 /** The page's reads of executor and escrow-factory immutables, each read once. */
 export function withdrawalReads(client: () => PublicClient) {
   // Each keeps the deployment reads (escrow implementation, feed, balance slot) across simulations.
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const simulators = keyedResource(
     "swapSimulator",
     async (_key: string, tuple: OxideEnvTuple) =>
@@ -64,17 +65,20 @@ export function withdrawalReads(client: () => PublicClient) {
         [tuple.swapEscrowFactoryV2, tuple.operationExecutor, tuple.token].join("|"),
         tuple,
       ),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     withdrawalExecutorAt: keyedResource(
       "withdrawalExecutor",
       (address: Address, kind: WithdrawalExecutorKind = "plain") =>
         readWithdrawalExecutor(client(), address, kind),
       { key: (address, kind = "plain") => `${kind}:${getAddress(address)}` },
     ),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     executorSubsidyAt: keyedResource(
       "executorSubsidy",
       (address: Address) => readExecutorSubsidy(client(), address),
       { key },
     ),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     skyFactoryPortalsAt: keyedResource(
       "skyFactoryPortals",
       (factory: Address) => readSkyFactoryPortals(client(), factory),

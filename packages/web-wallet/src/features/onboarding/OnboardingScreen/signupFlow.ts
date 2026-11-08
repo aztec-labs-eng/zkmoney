@@ -1647,11 +1647,14 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       if (fromPaylink && ticketFragment && !mock && (step === "tag" || step === "terms")) {
         const warm = async () => {
           const chain = {
+            // eslint-disable-next-line local/legacy-read -- ZKM-1914
             wallet: await readyValue(session.wallet, signal),
+            // eslint-disable-next-line local/legacy-read -- ZKM-1914
             contractService: await readyValue(session.contractService, signal),
           }
           if (!peekTicketSignup(tabStash)?.paid)
             prewarmGoldenTicket(session.page.preparedTicket, chain, ticketFragment)
+          // eslint-disable-next-line local/legacy-read -- ZKM-1914
           await readyValue(session.page.chain.oxideEnv)
         }
         void bestEffort("unknown", warm())
@@ -1659,7 +1662,9 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       // A tag drawn before a link was stashed gives way to the link's signup.
       if (draftTag && !mock) {
         const yielded = async () => {
+          // eslint-disable-next-line local/legacy-read -- ZKM-1914
           await readyValue(session.wallet, signal)
+          // eslint-disable-next-line local/legacy-read -- ZKM-1914
           await readyValue(session.contractService, signal)
           const linked = await stashedLinkOpen()
           if (signal.aborted || !linked) return

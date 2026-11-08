@@ -146,6 +146,7 @@ export interface PageWallet {
 export function createPageWallet(contractService: ContractServiceFactory): PageWallet {
   const started = memoryStore(false)
   let opened: (() => Promise<ObsidionWallet | undefined>) | undefined
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const built = resource("wallet", { from: [], lazy: true, backoff: "manual" }, async () =>
     opened?.(),
   )

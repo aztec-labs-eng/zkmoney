@@ -38,12 +38,12 @@ export function backupReminderApplies(facts: BackupReminderFacts): boolean {
 }
 
 /** "Not now" hides the reminder until the page loads again, the next session. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1710
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1710 ZKM-1914
 export const backupReminderDismissed = createExternalState(false)
 
 /**
  * Set when the Passkeys sheet reads more than one key on the account. Held for the page, which
  * serves one account; the next sign-in here writes the chain's key set to the record.
  */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1710
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1710 ZKM-1914
 export const backupSeenOnChain = createExternalState(false)

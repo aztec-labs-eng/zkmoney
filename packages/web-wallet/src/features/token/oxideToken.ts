@@ -34,6 +34,7 @@ export async function readWithRetry<T>(read: () => Promise<T>): Promise<T> {
 
 const freshBridges = (reads: Pick<PageChain, "manifestBridges">) => {
   reads.manifestBridges.refresh()
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return readyValue(reads.manifestBridges)
 }
 
@@ -45,6 +46,7 @@ export async function readTokenImmutables(
 ): Promise<OxideTokenImmutables> {
   const find = (bridges: OxideEnvTuple[]) =>
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const bridge = find(await readyValue(reads.manifestBridges)) ?? find(await freshBridges(reads))
   const published = bridge?.l2TokenImmutables
   return readWithRetry(async () => {
@@ -76,6 +78,7 @@ export async function bridgeOfToken(
 ): Promise<OxideEnvTuple> {
   const key = token.toLowerCase()
   const find = (bridges: OxideEnvTuple[]) => bridges.find((t) => t.l2Token.toLowerCase() === key)
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const bridge = find(await readyValue(reads.manifestBridges)) ?? find(await freshBridges(reads))
   if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
   return bridge
@@ -86,6 +89,8 @@ export async function portalDomainOfToken(
   reads: Pick<PageChain, "tokenImmutablesOf" | "portalDomain">,
   token: AztecAddress | string,
 ): Promise<PortalDomain> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const { portal } = await readyValue(reads.tokenImmutablesOf(token.toString()))
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return readyValue(reads.portalDomain(portal.toString() as Address))
 }

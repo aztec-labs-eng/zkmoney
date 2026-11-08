@@ -83,10 +83,13 @@ const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(
 export function readSkySavings({ config, chain }: PageFacts): Promise<SkySavings | undefined> {
   const read = async () => {
     const [{ deployment }, pinned] = await Promise.all([
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       readyValue(chain.oxideDeployment),
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       readyValue(chain.oxideTuple),
     ])
     const found = await resolveSkySavings(l1PublicClient(config), deployment, () =>
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       readyValue(chain.manifestDeployments),
     )
     if (!found) return undefined
@@ -105,10 +108,12 @@ export function readSkySavings({ config, chain }: PageFacts): Promise<SkySavings
 export async function savingsTuple(
   reads: Pick<PageChain, "skySavings">,
 ): Promise<OxideEnvTuple | null> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return (await readyValue(reads.skySavings))?.deployments.savings ?? null
 }
 
 export async function readLiveSavingsApy({ config, chain }: PageFacts): Promise<number | undefined> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(chain.savingsTuple)
   if (!tuple) return undefined
   const client = l1PublicClient(config)
@@ -128,6 +133,7 @@ export type LandingRate = ReadonlyStore<ResourceState<LiveApy>>
  * PXE is. A failed or slow read settles without a rate.
  */
 export const liveSavingsApy = (page: PageFacts): Resource<LiveApy> =>
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   resource("landingRate", { from: [], lazy: true, backoff: "manual" }, () =>
     withTimeout(readLiveSavingsApy(page), LIVE_APY_WAIT_MS).then(
       (apy) => ({ apy }),
@@ -147,6 +153,7 @@ export const savingsRescanToken =
     wallet: ObsidionWallet,
     account: ObsidionAccount,
   ): Promise<(RescanToken & { tokenService: TokenService }) | undefined> => {
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const tuple = await readyValue(page.chain.savingsTuple)
     if (!tuple) return undefined
     const [tokenService, skyExecutors] = await Promise.all([
@@ -171,7 +178,9 @@ async function knownSkyExecutors(
 ): Promise<{ executors: Set<string>; complete: boolean }> {
   let complete = true
   const [sky, deployments] = await Promise.all([
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(chain.skySavings),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(chain.manifestDeployments).catch((err: unknown) => {
       console.warn(
         "[savingsGateway] manifest read failed; the rescan knows today's Sky executor only",
@@ -211,6 +220,7 @@ export interface SavingsDeps {
 }
 
 export async function openSavings(deps: SavingsDeps): Promise<SavingsSource | null> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(deps.session.page.chain.savingsTuple)
   return tuple
     ? createSavingsSource({ ...deps, ...(await accountKitOf(deps.session)) }, tuple)
@@ -259,6 +269,7 @@ export async function connectSavingsSigner(
   savings: OxideEnvTuple,
 ): Promise<RegisteredTeeSigner> {
   try {
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     return await readyValue(chain.teeSignerOfToken(savings.l2Token))
   } catch (cause) {
     throw new Error("The Savings co-signer isn't reachable. Try again in a moment.", { cause })
@@ -270,11 +281,13 @@ export async function savingsFinalizeDeployment(
   { page: { chain } }: Pick<Session, "page">,
   burn: Pick<WithdrawalRecord, "deployment">,
 ): Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const current = await readyValue(chain.savingsTuple)
   // The burn's own deployment, which an older move keeps after Savings moves to a new portal.
   const portal = burn.deployment?.portal
   const tuple =
     portal && portal.toLowerCase() !== current?.portal.toLowerCase()
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       ? await readyValue(chain.portalTuple(portal))
       : current
   if (!tuple) throw new Error("Savings isn't available on this network.")
@@ -288,32 +301,45 @@ export function createSavingsSource(
   const { savingsMoves: moves } = deps.session
   const { config, chain } = deps.session.page
   const client = l1PublicClient(config)
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const sky = resource("savingsSky", ON_START, async (): Promise<SkySavings> => {
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const found = await readyValue(chain.skySavings)
     if (!found || !sameAddress(found.deployments.savings.portal, savings.portal)) {
       throw new Error("Savings isn't available on this network.")
     }
     return found
   })
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const deployments = resource(
     "savingsDeployments",
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     ON_START,
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     async (): Promise<SavingsDeployments> => (await readyValue(sky)).deployments,
   )
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const factory = async () => (await readyValue(sky)).factory
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const savingsToken = resource("savingsToken", ON_START, async (): Promise<TokenService> => {
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const { savings } = await readyValue(deployments)
     return l2TokenService(deps.session.page, deps.wallet, deps.account, savings.l2Token)
   })
   // Reads and claims need no co-signer; only a burn out of Savings does, so it connects then, and
   // a failed connect is tried again on the next move out.
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const savingsSigner = resource("savingsSigner", ON_START, async () =>
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     connectSavingsSigner(chain, (await readyValue(deployments)).savings),
   )
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const vault = resource(
     "savingsVault",
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     ON_START,
     async (): Promise<Address> =>
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       readSavingsVault(client, tupleField((await readyValue(deployments)).savings, "portal")),
   )
   const balance = {
@@ -326,6 +352,7 @@ export function createSavingsSource(
   const readPrice = () => {
     const now = Date.now()
     if (lastRead && now - lastRead.at < PRICE_TTL_MS) return lastRead.value
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const value = readyValue(vault).then((address) =>
       readSavingsPrice(client, address, { l1ChainId: config.l1ChainId }),
     )
@@ -340,10 +367,13 @@ export function createSavingsSource(
   const reviewed = new Map<string, SavingsQuote>()
   const quoteDeps = async () => ({
     client,
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     deployments: await readyValue(deployments),
     factory: await factory(),
     executorReads: {
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       executor: (address, kind) => readyValue(chain.withdrawalExecutorAt(address, kind)),
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       subsidy: (address) => readyValue(chain.executorSubsidyAt(address)),
     } satisfies SavingsExecutorReads,
   })
@@ -360,18 +390,23 @@ export function createSavingsSource(
     onStage: (stage: SavingsMoveStage) => void,
   ): Promise<SavingsMoveRecord> => {
     onStage("building")
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const deployed = await readyValue(deployments)
     const { main, savings } = deployed
     // Before anything is signed: the escrow must deposit into the bridges the manifest pairs.
     const { address: factoryAddress } = await factory()
     assertSkyFactoryPortals(
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       await readyValue(chain.skyFactoryPortalsAt(factoryAddress)),
       deployed,
       factoryAddress,
     )
     const source = direction === "in" ? main : savings
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const sourceToken = direction === "in" ? deps.tokenService : await readyValue(savingsToken)
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     if (direction === "out") sourceToken.setTeeSigner(await readyValue(savingsSigner))
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const cap = await readyValue(chain.txAmountCap(source.portal as Address, client))
     if (direction === "in") assertWithinWithdrawalLimit(amount, cap)
     else if (sharesBurnLimitProblem(amount, cap))
@@ -516,6 +551,7 @@ export function createSavingsSource(
       return
     }
     waitingForKey = false
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const { main, savings } = await readyValue(deployments)
     const destination = (tuple: OxideEnvTuple, claimer: () => Promise<TokenService>) => ({
       portal: tupleField(tuple, "portal"),
@@ -529,6 +565,7 @@ export function createSavingsSource(
       moves,
       {
         publicClient: client,
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         vault: await readyValue(vault),
         onVaultUnknown: (move, txHash, reason) =>
           console.warn(
@@ -539,16 +576,19 @@ export function createSavingsSource(
         recipient: deps.account.getAddress(),
         refreshBalance: deps.refreshBalance,
         main: destination(main, async () => deps.tokenService),
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         savings: destination(savings, () => readyValue(savingsToken)),
         destinationFor: async (move) => {
           const current =
             move.direction === "in"
+              // eslint-disable-next-line local/legacy-read -- ZKM-1914
               ? destination(savings, () => readyValue(savingsToken))
               : destination(main, async () => deps.tokenService)
           if (sameAddress(move.factory, (await factory()).address)) return current
           // A read that fails or stalls fails this move's search; the pass settles the others.
           const bridges = await skyBridgesOfFactory(
             client,
+            // eslint-disable-next-line local/legacy-read -- ZKM-1914
             await readyValue(chain.manifestDeployments),
             move.factory,
           )

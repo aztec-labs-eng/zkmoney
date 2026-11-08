@@ -371,3 +371,29 @@ test("storage migrations, channel implementations and other packages hold no leg
   ])
     assert.equal((await lintAt(file, code)).filter((m) => m.startsWith("A legacy store")).length, 0, file)
 })
+
+const LEGACY_READ = "A legacy read primitive (ZKM-1914): build a service or a query."
+const legacyReads = async (code) => count(await lint(code), LEGACY_READ)
+test("each use of a legacy read primitive is debt, through any import of its module", async () => {
+  for (const [code, uses] of [
+    ['import { readyValue } from "@obsidion/front-core"\nexport const a = (r: any) => readyValue(r)\n', 1],
+    ['import { readyValue as ready } from "@obsidion/front-core"\nexport const a = (r: any) => ready(r)\n', 1],
+    ['import * as fc from "@obsidion/front-core"\nexport const a = () => fc.keyedResource("k", get)\n', 1],
+    ['import { resource, ON_START } from "../engine"\nexport const r = resource("r", ON_START, get)\n', 2],
+    ['import { resource } from "./resource"\nexport const k = (n: string) => resource(n, spec, get)\n', 1],
+    ['import { createExternalState } from "../lib/externalState"\nexport const s = createExternalState(0)\n', 1],
+    ['import { readyValue } from "@obsidion/front-core"\nexport const ready = readyValue\n', 1],
+  ])
+    assert.equal(await legacyReads(code), uses, code)
+})
+
+test("types, other names and other modules are no legacy read", async () => {
+  for (const code of [
+    'import type { Resource } from "@obsidion/front-core"\nexport const a = (r: Resource<1>) => r\n',
+    'import { readyValue } from "@obsidion/front-core"\nexport type R = typeof readyValue\n',
+    'import { valueOf } from "@obsidion/front-core"\nexport const a = (r: any) => valueOf(r)\n',
+    'import { resource } from "./other"\nexport const r = resource()\n',
+    'import { useResource } from "../hooks/useResource"\nexport const a = (r: any) => useResource(r)\n',
+  ])
+    assert.equal(await legacyReads(code), 0, code)
+})

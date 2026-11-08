@@ -76,6 +76,7 @@ export async function submitFreshAddressWithdrawal(
     onStage("building")
     assertWithinWithdrawalLimit(
       amount,
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       await readyValue(deps.session.page.chain.currentTxAmountCap),
     )
     const ctx = await burnContext(kit, recipient)

@@ -208,6 +208,7 @@ export function openPage(
       l1RpcUrl: config.l1RpcUrl,
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       connect: (fleet, portal) => readyValue(chain.connectFleetSigner(fleet, portal)),
       oxideClient: () => valueOf(contractService)?.getOxideClient(),
     }))

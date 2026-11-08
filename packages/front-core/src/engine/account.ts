@@ -36,6 +36,7 @@ export interface AccountResource extends Resource<ObsidionAccount> {
  */
 export function accountResource(deps: AccountDeps): AccountResource {
   const handed = memoryStore(deps.handoff)
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const unlocked = resource(
     "account",
     { from: [deps.wallet, deps.contractService], backoff: "manual" },

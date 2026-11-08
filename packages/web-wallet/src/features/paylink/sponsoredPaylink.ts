@@ -198,9 +198,12 @@ export type ReadyPaylinkDeps = Required<SponsoredPaylinkDeps> & Chain
 
 export async function readyPaylinkDeps(deps: SponsoredPaylinkDeps): Promise<ReadyPaylinkDeps> {
   const { session } = deps
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const account = deps.account ?? (session.account && (await readyValue(session.account)))
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tokenService = deps.tokenService ?? (session.token && (await readyValue(session.token)))
   if (!account || !tokenService) throw new WalletError("wallet.notReady", "no account session")
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const teeSigner = deps.teeSigner ?? (await readyValue(session.teeSigner))
   return { ...deps, ...(await chainOf(session)), account, tokenService, teeSigner }
 }
@@ -1177,6 +1180,7 @@ export async function registrationSlice(
   if (noteAmount === undefined) {
     throw new RegistrationFundingError("unpriced", "the link's amount is unknown")
   }
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(deps.session.page.chain.oxideTuple)
   const unpriced = (what: string, err: unknown) =>
     new RegistrationFundingError(
@@ -1333,6 +1337,7 @@ async function seedRegistrationBurn(
   const store = deps.session.withdrawals
   await store.ready
   const token = await deps.tokenService.fetchTokenInformation()
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(deps.session.page.chain.oxideTuple)
   const localId = newWithdrawalLocalId()
   const startTime = Date.now()
@@ -1519,6 +1524,7 @@ async function claimLinkToL1Flow(
   const decimals = tokenDecimalsForNetwork(config.network)
   assertWithinWithdrawalLimit(
     amount,
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     await readyValue(chain.txAmountCap(tuple.portal as Address)),
     "link",
     decimals,

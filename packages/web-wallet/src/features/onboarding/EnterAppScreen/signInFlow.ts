@@ -131,6 +131,7 @@ export const SIGN_IN_IO = {
   claimTag: ((...args) => claimTag(...args)) as typeof claimTag,
   collectKeys: collectOnboardingKeys,
   confirmTag,
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   warm: (page: Session["page"]) => readyValue(page.chain.oxideTuple),
   retired: listRetiredUsertagCandidates,
   leave: leavePage,
@@ -778,7 +779,9 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
 
   /** Once the wallet is ready: the chooser and `pick` show the screen; anything else probes. */
   const arrive = async (signal: AbortSignal) => {
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     await readyValue(session.wallet, signal)
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     await readyValue(session.contractService, signal)
     const { chooser, pick } = route()
     if (!chooser && !pick) return signIn({ kind: "probe" })

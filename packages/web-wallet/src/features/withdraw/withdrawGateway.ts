@@ -209,6 +209,7 @@ async function rescanToken(
       accountAddress: owner,
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         readyValue(deps.readExecutor(address, executorKind(address))).catch((err: unknown) => {
           forget()
           throw err
@@ -319,6 +320,7 @@ export async function runBurn<R extends BurnResult>(
   input: BurnInput<R>,
 ): Promise<{ record: WithdrawalRecord; result?: R }> {
   const { op, session } = input
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const wallet = await readyValue(session.wallet)
   const { withdrawals: store, operations, db } = session
   await store.ready
@@ -434,6 +436,7 @@ export async function planSwapLeg(
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = source ?? (await readyValue(reads.oxideTuple))
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
@@ -524,6 +527,7 @@ async function submitSponsoredWithdrawalFlow(
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
   const { decimals } = await kit.tokenService.fetchTokenInformation()
   const amount = parseUnits(amountDisplay, decimals)
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   assertWithinWithdrawalLimit(amount, await readyValue(deps.session.page.chain.currentTxAmountCap))
   const ctx = await burnContext(kit, recipient)
   const swap = await planSwapLeg(
@@ -556,6 +560,7 @@ export async function burnContext(deps: WithdrawKit, recipient: Address) {
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
   const { chain } = deps.session.page
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(chain.oxideTuple)
   const unit = await tokenMetadata({ chain }, bridgeUnderlying(tuple) as Address)
   return {

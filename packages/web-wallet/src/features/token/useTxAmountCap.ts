@@ -19,10 +19,13 @@ export function useTxAmountCap(
   useEffect(() => {
     let live = true
     const read = deployment
-      ? readyValue(deployment).then((tuple) =>
+      ? // eslint-disable-next-line local/legacy-read -- ZKM-1914
+        readyValue(deployment).then((tuple) =>
+          // eslint-disable-next-line local/legacy-read -- ZKM-1914
           tuple ? readyValue(chain.txAmountCap(tuple.portal as Address)) : undefined,
         )
-      : readyValue(chain.currentTxAmountCap)
+      : // eslint-disable-next-line local/legacy-read -- ZKM-1914
+        readyValue(chain.currentTxAmountCap)
     void bestEffort(
       "unknown",
       read.then((value) => live && setCap(value)),
@@ -49,6 +52,7 @@ export function useRowTxAmountCap(rowToken: string | undefined): bigint | undefi
     void bestEffort(
       "unknown",
       Promise.resolve()
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         .then(() => readyValue(chain.deploymentTable))
         .then(
           (table) => live && setCap({ token, cap: tableRowByToken(table, token)?.txAmountCap }),

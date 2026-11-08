@@ -229,6 +229,7 @@ export async function recoverDeposit(
   const { config, chain } = opts.session.page
   if (record.l1ChainId !== config.l1ChainId) throw new WalletError("recovery.wrongChain")
   const publicClient = l1PublicClient(config)
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(chain.oxideTuple)
   const token = requireTupleField(tuple, "token") as Address
 
@@ -399,6 +400,7 @@ async function registrationCandidate(
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
   const msk = await session.auth.getSecretKey()
   if (!msk) throw new WalletError("account.unlockWithPasskey")
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const { tuple, env, publicClient } = await readyValue(session.page.chain.oxideEnv)
   const derive = createRegistrationSipaDeriver({
     publicClient,

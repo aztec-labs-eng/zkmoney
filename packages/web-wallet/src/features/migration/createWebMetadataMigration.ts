@@ -55,7 +55,9 @@ export async function webAccountRecordStale(
   const { config, chain: pageChain } = session.page
   const [keys, current, metadataCurrent] = await Promise.all([
     collectOnboardingKeys(session, account),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(pageChain.oxideTuple),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(pageChain.feeTokenBridgeTuple),
   ])
   return accountRecordStale({
@@ -134,6 +136,7 @@ export async function createWebMetadataMigration(params: {
       sourceSweptDeposits(scan),
       sourceSavingsDeposits({
         ...scan,
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         sourceTuples: [params.historic, ...(await readyValue(pageChain.retiredRollupSources))],
       }),
     ])
@@ -146,6 +149,7 @@ export async function createWebMetadataMigration(params: {
    * reads as none: that source cannot move yet, and no other source is blocked.
    */
   const usableRoute = async (destinationPortal: Address, operationExecutor: Address) => {
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const { deployment } = await readyValue(pageChain.oxideDeployment).catch((error) => {
       throw new ManifestUnavailableError(error)
     })
@@ -184,6 +188,7 @@ export async function createWebMetadataMigration(params: {
     contracts: params.contractService,
     tokenService: params.toTokenService,
     current: params.current,
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     metadataCurrent: await readyValue(pageChain.feeTokenBridgeTuple).catch((error) => {
       throw new ManifestUnavailableError(error)
     }),

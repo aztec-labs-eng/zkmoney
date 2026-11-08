@@ -32,6 +32,7 @@ export function generationAddresses(page: PageFacts, publicKeyHex: string) {
 
 /** The configured node of a retired rollup, by rollup version. */
 async function retiredNodeOf({ config, chain }: PageFacts, rollupVersion: string) {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const retired = (await readyValue(chain.retiredRollupSources)).find(
     (tuple) => tuple.rollupVersion === rollupVersion,
   )

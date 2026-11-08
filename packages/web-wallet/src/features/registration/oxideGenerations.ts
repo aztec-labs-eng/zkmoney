@@ -20,9 +20,11 @@ export async function loadOxideGenerations(
   { config, chain }: PageFacts,
 ): Promise<OxideIdentityDeps> {
   const [tuple, identity, bindings, retired] = await Promise.all([
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(chain.oxideTuple),
     wallet.getNodeIdentity(),
     readClaimFpcIdentityCatalog(wallet, contractService),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     bestEffort("unknown", readyValue(chain.retiredRollupSources)),
   ])
   const rollupVersion = String(identity.rollupVersion)

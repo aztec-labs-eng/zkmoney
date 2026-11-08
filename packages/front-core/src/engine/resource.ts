@@ -36,7 +36,10 @@ export interface BuildCtx {
   follow<V>(source: Resource<V>, use: (value: V | undefined) => void): void
 }
 
-export type ResourceSpec<From extends readonly Resource<unknown>[]> = {
+/** What a resource, a service or a task builds from: any of them, or any store of this state. */
+export type Input<V> = ReadonlyStore<ResourceState<V>>
+
+export type ResourceSpec<From extends readonly Input<unknown>[]> = {
   from: From
   /** Builds nothing until `start()`. */
   lazy?: boolean
@@ -57,7 +60,7 @@ export type ResourceSpec<From extends readonly Resource<unknown>[]> = {
     }
 )
 
-export type Values<From> = { [K in keyof From]: From[K] extends Resource<infer V> ? V : never }
+export type Values<From> = { [K in keyof From]: From[K] extends Input<infer V> ? V : never }
 
 export function valueOf<T>(r: ReadonlyStore<ResourceState<T>>): T | undefined {
   const state = r.get()
@@ -102,7 +105,7 @@ export function fixed<T>(name: string, value: T): Resource<T> {
 }
 
 /** A build that resolves undefined stays pending until an input changes or `changes` fires. */
-export function resource<const From extends readonly Resource<unknown>[], T>(
+export function resource<const From extends readonly Input<unknown>[], T>(
   name: string,
   spec: ResourceSpec<From>,
   build: (inputs: Values<From>, ctx: BuildCtx) => Promise<T | undefined>,
@@ -185,7 +188,7 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
     ...state.readonly,
     name,
     start() {
-      for (const r of spec.from) r.start()
+      for (const r of spec.from) if ("start" in r) (r as Resource<unknown>).start()
       if (!started) {
         started = true
         hearChanges()

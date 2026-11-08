@@ -165,6 +165,7 @@ export function registrationExecutor(
       const broadcast = createWebRegistrationBroadcaster({
         wallet,
         account,
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         contractService: await readyValue(contractService),
         config,
         handle: record.tag,

@@ -256,6 +256,7 @@ export async function selfFinalize(
     recordWiring(record) ??
     legacyWiring(
       record,
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       resolveWithdrawalWiring(opts.tuple ?? (await readyValue(chain.oxideTuple))),
     )
   if (!wiring) {
@@ -268,6 +269,7 @@ export async function selfFinalize(
   const build =
     (await demoBuilder(wiring.portal)) ??
     walletFinalizationBuilder(needWallet(wallet), {
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       portal: await readyValue(chain.portalDomain(wiring.portal)),
       executor: wiring.plainWithdrawalExecutor,
       l1: publicClient,

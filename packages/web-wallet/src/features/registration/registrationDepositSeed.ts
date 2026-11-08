@@ -108,6 +108,7 @@ export async function healRegistrationDeposits(
   )
   if (candidates.length === 0) return 0
 
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const { tuple, env, publicClient } = await readyValue(page.chain.oxideEnv)
   const derive = createRegistrationSipaDeriver({
     publicClient,

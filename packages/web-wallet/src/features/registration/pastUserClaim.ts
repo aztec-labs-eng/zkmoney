@@ -61,6 +61,7 @@ export async function grantPastUser(
   proven: PastUserProof,
   tag: string,
 ): Promise<string> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(chain.oxideTuple)
   const nameHash = composeWireNameHash(tag, requireTupleField(tuple, "ensDomain"))
   try {

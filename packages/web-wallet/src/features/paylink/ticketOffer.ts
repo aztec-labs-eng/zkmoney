@@ -37,6 +37,7 @@ async function fetchGoldenTicketOffer(config: WebWalletConfig): Promise<GoldenTi
  * it, and every later read fetches the offer again.
  */
 export function pageTicketOffer(config: WebWalletConfig) {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const early = resource("goldenTicketOffer", ON_START, () => fetchGoldenTicketOffer(config))
   let taken = false
   return {
@@ -48,6 +49,7 @@ export function pageTicketOffer(config: WebWalletConfig) {
       if (taken) return undefined
       taken = true
       const state = early.get()
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       return state.status === "failed" ? Promise.reject(state.error) : readyValue(early)
     },
     fetch: () => fetchGoldenTicketOffer(config),

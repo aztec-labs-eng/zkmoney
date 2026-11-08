@@ -77,6 +77,7 @@ export function fundingTransfers(read: FundingRead, deposits: Pick<SipaDeposits,
       const sipa = record.sipaAddress.toLowerCase()
       let r = reads.get(sipa)
       if (r) return r
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       r = resource(
         "fundingTransfer",
         {

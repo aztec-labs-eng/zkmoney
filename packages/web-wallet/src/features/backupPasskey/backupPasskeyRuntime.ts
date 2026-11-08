@@ -134,6 +134,7 @@ export async function sponsoredTokenService(
   const { chain } = page
   const [service, signer] = await Promise.all([
     l2TokenService(page, wallet, account, token),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(chain.teeSignerOfToken(token)),
   ])
   service.setTeeSigner(signer)
@@ -261,13 +262,16 @@ export async function buildBackupFlowDeps(input: {
   if (!credentialId) throw new Error("wallet locked")
   const rootKey = await sessionRootKey(session, wallet)
   const { keys, rootPubkeyHex } = rootKey
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const envTuple = await readyValue(chain.feeTokenBridgeTuple)
   const [tuple, env] = await Promise.all([
     readBridgeDestination(client, envTuple),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(chain.oxideEnv),
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const contractService = await readyValue(session.contractService)
   const sponsorDeps = { session, wallet, account: keys.account, contractService }
 
@@ -389,6 +393,7 @@ export async function buildBackupFlowDeps(input: {
     const account = await oneKeyAccount((await signedChange()).source)
     const [tokenService, teeSigner] = await Promise.all([
       l2TokenService(session.page, wallet, account, l2Token),
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       readyValue(chain.teeSignerOfToken(l2Token)),
     ])
     tokenService.setTeeSigner(teeSigner)

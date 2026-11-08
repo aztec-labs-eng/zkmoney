@@ -55,6 +55,7 @@ export interface ContractServiceResourceDeps {
 export function contractServiceResource(
   deps: ContractServiceResourceDeps,
 ): Resource<ContractService> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return resource("contractService", { from: [deps.wallet], backoff: RETRY }, async ([wallet]) => {
     const service = wallet.contractService
     void prepare(service, deps)
@@ -68,6 +69,7 @@ export function contractServiceResource(
  * fetch is not fatal: the client retries it. Builds without starting the service.
  */
 export function manifestGate(contractService: Resource<ContractService>): Resource<true> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return resource<[Resource<ContractService>], true>(
     "manifestGate",
     { from: [contractService], backoff: "manual" },

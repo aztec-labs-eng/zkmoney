@@ -408,6 +408,7 @@ export async function recordedSweepRow(
 export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Promise<Hex> {
   const { config, chain } = opts.session.page
   const publicClient = createPublicClient({ transport: l1Transport(config) })
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(chain.oxideTuple)
   // A record that predates token tracking holds the pinned bridge's row token.
   const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }

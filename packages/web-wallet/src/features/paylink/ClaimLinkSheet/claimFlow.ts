@@ -342,11 +342,13 @@ export function openClaimFlow(
       // The claim funnel's top on Home: /link redirects a signed-in visitor here without it.
       void bestEffort(
         "unknown",
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         readyValue(session.wallet, signal).then((wallet) => io.opened(wallet.networkId, fragment)),
       )
       // A link can close on a chain tick with no store moving: each tick reacts.
       void bestEffort(
         "unknown",
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         readyValue(session.wallet, signal).then((wallet) => {
           if (signal.aborted) return
           const stop = io.chainSeconds(session.page.chainClock(wallet.node), (seconds) => {

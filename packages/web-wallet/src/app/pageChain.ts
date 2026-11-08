@@ -82,6 +82,7 @@ export function createPageChain(
   // After an invalidation each fetch revalidates with the host, so a host `max-age` cannot delay
   // a feature.
   let revalidate = false
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const deployment = resource("oxideDeployment", ON_START, async () =>
     !revalidate && primed?.deployment
       ? primed.deployment
@@ -93,14 +94,20 @@ export function createPageChain(
   )
   const tuple = primed
     ? fixed("oxideTuple", primed.tuple)
-    : resource("oxideTuple", ON_START, async () =>
+    : // eslint-disable-next-line local/legacy-read -- ZKM-1914
+      resource("oxideTuple", ON_START, async () =>
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         withRegistryController(config, (await readyValue(deployment)).pinned.tuple),
       )
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const table = resource(
     "deploymentTable",
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     { ...ON_START, keep: DEPLOYMENT_TABLE_TTL_MS },
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     async () => readDeploymentTable(client(), (await readyValue(deployment)).deployment),
   )
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const otherManifestSources = resource("otherManifestSources", ON_START, () => {
     const pins = (config.sourceRollups ?? []).flatMap((rollup) =>
       rollup.manifestUrl === config.oxideProfile.manifestUrl
@@ -114,11 +121,13 @@ export function createPageChain(
   })
   // A list missing another manifest's bridges is not kept.
   let complete = true
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const bridges = resource("manifestBridges", ON_START, async (_, { signal }) => {
     let listedAll = true
     const [listed, others] = await withTimeout(
       Promise.all([
         loadManifestBridges(config.oxideProfile.manifestUrl),
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         readyValue(otherManifestSources).catch(() => {
           listedAll = false
           return []
@@ -129,10 +138,12 @@ export function createPageChain(
     if (!signal.aborted) complete = listedAll
     return [...listed, ...others]
   })
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const txAmountCap = keyedResource("txAmountCap", (portal: Address, publicClient?: PublicClient) =>
     readWithRetry(() => portalContract(publicClient ?? client(), portal).getTxAmountCap()),
   )
   const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const portalTerms = keyedResource(
     "sipaPortalTerms",
     async (_row: string, route: SipaRecordRoute, token: string | undefined) => {
@@ -158,9 +169,12 @@ export function createPageChain(
       deployment.retry()
     },
     /** The fee token's bridge, or the pinned one's own entry, which carries its overlay. */
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     feeTokenBridgeTuple: resource("feeTokenBridgeTuple", { ...ON_START, keep: 0 }, async () => {
       const [pinned, { deployment: current }] = await Promise.all([
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         readyValue(tuple),
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         readyValue(deployment),
       ])
       const fee = feeTokenBridge(current)
@@ -172,14 +186,18 @@ export function createPageChain(
      * to. That table may route a token to a bridge the pinned deployment has since replaced or
      * dropped, so every bridge the manifests list is a candidate.
      */
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     sipaDeploymentTable: keyedResource(
       "sipaDeploymentTable",
       async (forwardingTable: string) => {
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         const { deployment: current } = await readyValue(deployment)
         if (current.forwardingTable?.toLowerCase() === lower(forwardingTable)) {
+          // eslint-disable-next-line local/legacy-read -- ZKM-1914
           return readyValue(table)
         }
         const pinnedPortals = new Set(current.bridges.map(({ portal }) => lower(portal)))
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         const others = (await readyValue(reads.manifestBridges))
           .filter(({ portal }) => !pinnedPortals.has(lower(portal)))
           .map(bridgeOfTuple)
@@ -196,13 +214,16 @@ export function createPageChain(
      * accepts a passkey still bound to a rollup this profile has cut over from. A failed read stops
      * sign-in from concluding a passkey has no account, so it waits as long as a portal tuple.
      */
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     retiredRollupSources: resource("retiredRollupSources", ON_START, () =>
       withTimeout(
         Promise.all([
           loadRetiredRollupSources({ ...config.oxideProfile, network }),
+          // eslint-disable-next-line local/legacy-read -- ZKM-1914
           readyValue(otherManifestSources),
         ]).then(async ([listed, others]) => {
           if (!others.length) return listed
+          // eslint-disable-next-line local/legacy-read -- ZKM-1914
           const pinned = await readyValue(tuple)
           return [...listed, ...others.filter((source) => isRetiredRollupSource(source, pinned))]
         }),
@@ -217,9 +238,11 @@ export function createPageChain(
         !complete && bridges.get().status === "ready" ? bridges.retry() : bridges.start(),
       refresh: () => bridges.retry(),
     },
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     manifestDeployments: resource("manifestDeployments", ON_START, () =>
       withTimeout(loadManifestDeployments(config), ASSET_TUPLE_TIMEOUT_MS),
     ),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     portalTuple: keyedResource("portalTuple", (portal: string, expectedGitSha?: string) =>
       withTimeout(
         loadOxideManifestTuple({
@@ -232,25 +255,32 @@ export function createPageChain(
       ),
     ),
     /** Kept for {@link RESOLVER_OPERATOR_REUSE_MS}: the resolver operator is reused that long. */
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     oxideEnv: resource("oxideEnv", { ...ON_START, keep: RESOLVER_OPERATOR_REUSE_MS }, async () => {
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const pinned = await readyValue(tuple)
       const publicClient = client()
       const record = await fetchSignupResolverRecord(scans, publicClient, pinned, network)
       return oxideEnvOf(config, pinned, publicClient, record)
     }),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     tokenImmutables: keyedResource("tokenImmutables", (portal: Address) =>
       readTokenImmutables(reads, client, portal),
     ),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     tokenImmutablesOf: keyedResource(
       "tokenImmutablesOf",
       async (token: string) => {
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         const { portal } = await readyValue(reads.bridgeOfToken(token))
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         return readyValue(reads.tokenImmutables(portal as Address))
       },
       { keep: 0 },
     ),
     sipaPortalTerms: (route, token) =>
       portalTerms(`${sipaRouteKey(route)}|${token?.toLowerCase() ?? ""}`, route, token),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     tokenMetadata: keyedResource("tokenMetadata", async (token: Address) => {
       const publicClient = client()
       const [symbol, decimals] = await Promise.all([
@@ -260,27 +290,37 @@ export function createPageChain(
       return { symbol, decimals }
     }),
     txAmountCap,
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     currentTxAmountCap: resource("currentTxAmountCap", ON_START, async () =>
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       readyValue(txAmountCap(requireTupleField(await readyValue(tuple), "portal") as Address)),
     ),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     portalDomain: keyedResource("portalDomain", (portal: Address) =>
       portalContract(client(), portal).getPortalDomain(),
     ),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     bridgeOfToken: keyedResource("bridgeOfToken", (token: string) => bridgeOfToken(reads, token), {
       keep: 0,
     }),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     withdrawalRails: resource("withdrawalRails", ON_START, async () =>
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       trackerRails(client(), await readyValue(tuple)),
     ),
     ...withdrawalReads(client),
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     teeSignerOfToken: keyedResource(
       "teeSignerOfToken",
       async (token: string) => {
         const [bridge, { portal }] = await Promise.all([
+          // eslint-disable-next-line local/legacy-read -- ZKM-1914
           readyValue(reads.bridgeOfToken(token)),
+          // eslint-disable-next-line local/legacy-read -- ZKM-1914
           readyValue(reads.tokenImmutablesOf(token)),
         ])
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         return readyValue(
           reads.connectFleetSigner(fleetUrl(config, bridge), portal.toString() as Address),
         )
@@ -288,6 +328,7 @@ export function createPageChain(
       { keep: 0 },
     ),
     /** One signer per fleet and portal domain: a `FleetSigner` re-pins itself when its enclave goes. */
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     connectFleetSigner: keyedResource(
       "fleetSigner",
       (fleet: string, portal: Hex) => connect(fleet, portal),
@@ -296,14 +337,18 @@ export function createPageChain(
       },
     ),
     // Loaded on first read, so building the reads loads no Savings code.
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     skySavings: resource(
       "skySavings",
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       ON_START,
       async () => (await (await savings()).readSkySavings({ config, chain: reads })) ?? null,
     ),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     savingsTuple: resource("savingsTuple", ON_START, async () =>
       (await savings()).savingsTuple(reads),
     ),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     tagResolution: keyedResource(
       "tagResolution",
       (tag: string) => resolveTagViaRegistry({ config, chain: reads }, tag),

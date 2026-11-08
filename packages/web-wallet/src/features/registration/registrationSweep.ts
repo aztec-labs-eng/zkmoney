@@ -132,6 +132,7 @@ export async function manualRegistrationSweep(
   opts: ManualRegistrationSweepOptions,
 ): Promise<Hex> {
   const { config, chain } = session.page
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const { tuple, env, publicClient } = await readyValue(chain.oxideEnv)
   return runRegistrationSweep(
     {
@@ -143,7 +144,9 @@ export async function manualRegistrationSweep(
       claim: (...args) => requireNameClaim(session, ...args),
       schedule: () => readRegistrationSchedule(session.page),
       cap: () =>
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         readyValue(chain.feeTokenBridgeTuple).then((fee) =>
+          // eslint-disable-next-line local/legacy-read -- ZKM-1914
           readyValue(chain.txAmountCap(requireTupleField(fee, "portal") as Address, publicClient)),
         ),
       tokens: () => sipaFundingTokens(session.page, record.depositToken as Address, "registration"),

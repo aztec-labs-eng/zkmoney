@@ -13,6 +13,7 @@ export function debouncedLookup<K, V>(
   read: (key: K, signal: AbortSignal) => Promise<V>,
 ): Resource<V> {
   const changes = (on: () => void) => key.subscribe(on)
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return resource(name, { from: [], backoff: "manual", changes }, async (_, { signal }) => {
     const current = key.get()
     if (current === undefined) return undefined

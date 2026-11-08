@@ -10,7 +10,7 @@ import { useSession } from "../../session/session"
 
 const POLL_MS = 30_000
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1625 ZKM-1914
 const ready = createExternalState(false)
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let polling = false

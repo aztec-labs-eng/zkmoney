@@ -45,11 +45,11 @@ const NO_BALANCES = memoryStore<RecordSet<BalanceEntry>>({
 
 const readKey = (config: WebWalletConfig, account: string) =>
   `webwallet.oldHoldingsRead/${pin(config)}/${account.toLowerCase()}`
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1625 ZKM-1914
 const changes = createExternalState(0)
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1625 ZKM-1914
 const released = createExternalState(false)
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1625 ZKM-1914
 const savingsSources = createExternalState<ReadonlySet<string> | undefined>(undefined)
 const savingsSourcesKey = (config: WebWalletConfig) => `webwallet.oldSavingsSources/${pin(config)}`
 

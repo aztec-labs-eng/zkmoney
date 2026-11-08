@@ -40,6 +40,7 @@ export async function readL1DepositTokenBalance(
   token: Address | undefined,
   { config, chain }: PageFacts,
 ): Promise<L1TokenBalance> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   token ??= requireTupleField(await readyValue(chain.oxideTuple), "token") as Address
   const [raw, { decimals, symbol }] = await Promise.all([
     l1PublicClient(config).readContract({

@@ -382,7 +382,7 @@ const mountedSplashes: { inShell: boolean; covers: boolean }[] = []
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let bootScreenShown = false
 /** The app has drawn its first screen, so a screen standing in for it must go. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1778 ZKM-1914
 const firstScreen = createExternalState(false)
 
 export function useFirstScreenShown(): boolean {

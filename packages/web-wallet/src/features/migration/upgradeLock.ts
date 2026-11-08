@@ -26,11 +26,11 @@ const pin = (config: WebWalletConfig) => config.oxideProfile.portal.toLowerCase(
 // v2: a read settled before registration commitments were scanned is read again.
 const sourceReadKey = (config: WebWalletConfig, account: string, source: string) =>
   `webwallet.retiredSourceRead.v2/${pin(config)}/${source.toLowerCase()}/${account.toLowerCase()}`
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1625 ZKM-1914
 const changes = createExternalState(0)
 const changed = () => changes.set(changes.get() + 1)
 // Accounts whose saved runs were read this page, so the lock can be trusted.
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1625 ZKM-1914
 const checked = createExternalState<ReadonlySet<string>>(new Set())
 // Storage shows a write before it is saved: a release reads as held until it is, and a failed one stays held.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625

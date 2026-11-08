@@ -58,6 +58,7 @@ export function settlementOf(tokens: DepositTokens, token: DepositTokenOption): 
 
 /** A token's ERC-20 symbol and decimals, off the page's read. */
 export const tokenMetadata = ({ chain }: Pick<PageFacts, "chain">, token: Address) =>
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   readyValue(chain.tokenMetadata(token))
 
 /** The chain whose SIPA swap rule applies. A dev demo shows the mainnet shape on any chain. */
@@ -75,7 +76,9 @@ export async function loadDepositTokens(
   intent: SipaIntentName = "deposit",
 ): Promise<DepositTokens> {
   const [{ pinned }, table] = await Promise.all([
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(chain.oxideDeployment),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(chain.deploymentTable),
   ])
   const routes = depositTokenRoutes(table, swapChainId(config), intent)
@@ -269,6 +272,7 @@ export async function loadDepositDisplayFacts(
   token?: Pick<DepositTokenOption, "settlesIn">,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositDisplayFacts> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const { deployment, pinned } = await readyValue(chain.oxideDeployment)
   const settlesIn = (token?.settlesIn ?? pinned.underlying) as Address
   const bridge = bridgeByToken(deployment, settlesIn)
