@@ -15,7 +15,6 @@ import {
   openDatabase,
   type Database,
 } from "@obsidion/front-core"
-import { provingProgress } from "@obsidion/proving-progress"
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
@@ -81,6 +80,7 @@ function makeService({
     ...pageOver(storage),
     rpId: "localhost",
     ceremony,
+    signing: { start: () => void signaturesStarted++, end: () => {} },
     posture: () => posture,
     misreportsCrossDevice: () => misreportsCrossDevice,
     trustsAttachmentLabel: () => trustsAttachmentLabel,
@@ -88,6 +88,9 @@ function makeService({
   })
   return { service, ceremony, storage }
 }
+
+/** Signatures the services' signers began, across the file. */
+let signaturesStarted = 0
 
 /** A laptop whose ceremonies a phone answers over the cross-device route. */
 const laptop = (opts: ServiceOptions = {}) =>
@@ -4330,13 +4333,10 @@ describe("WebAlphaAuthService providerFor", () => {
     expect(ceremony.assertRequests.at(-1)!.signal).toBe(screen.signal)
 
     const asked = ceremony.assertRequests.length
-    let started = false
-    const onStart = () => void (started = true)
-    provingProgress.on("signing-start", onStart)
+    const started = signaturesStarted
     screen.abort()
     await expect(signWith(provider)).rejects.toBe(screen.signal.reason)
-    provingProgress.off("signing-start", onStart)
     expect(ceremony.assertRequests).toHaveLength(asked)
-    expect(started).toBe(false)
+    expect(signaturesStarted).toBe(started)
   })
 })

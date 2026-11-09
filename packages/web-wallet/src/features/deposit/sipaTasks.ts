@@ -8,6 +8,7 @@
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Address } from "viem"
 import {
+  deploymentScanRange,
   bestEffort,
   claimSipaDeposits,
   createTurn,
@@ -16,7 +17,6 @@ import {
   ensureDirectMigrationDepositRecords,
   loadRecords,
   scanSipaDeposits,
-  readyValue,
   RESOLVER_SLOTS,
   SELF_SLOTS,
   selfSipaResolverKeys,
@@ -25,6 +25,7 @@ import {
   type UpgradeActivity,
   upsertDepositL1WalletContact,
   within,
+  liveStore,
   memoryStore,
   type CatchUp,
   type Contacts,
@@ -32,14 +33,13 @@ import {
   type Database,
   type Milestones,
   type ReadonlyStore,
-  type Resource,
-  type ResourceState,
   type SipaClaimResult,
   type SipaDeposit,
   type SipaDeposits,
   type SipaScanResult,
   type SipaRow,
   type Task,
+  type Service,
 } from "@obsidion/front-core"
 import {
   migrationDirectCommitment,
@@ -59,7 +59,7 @@ import {
   pinnedToken,
   railRows,
   windowKeys,
-  type ResolverDeploymentsRead,
+  type ResolverDeployments,
   type SipaDiscovery,
   type SipaKeys,
 } from "./sipaRail"
@@ -70,8 +70,6 @@ const WATCH_MS = 4_000
 const ACTIVE_MS = 12_000
 /** A full pass once nothing is expected to change soon. */
 const IDLE_MS = 60_000
-/** How long one read of the resolver deployments serves the window. */
-const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
 
 /**
  * Reports each address's first claim once, and only one that settled from `since` on: records load
@@ -116,12 +114,12 @@ export interface SipaPipelineDeps {
   store: SipaDeposits
   registrations: Registrations
   db: Pick<Database, "get" | "write">
-  wallet: Resource<ObsidionWallet>
-  keys: Resource<SipaKeys>
-  discovery: Resource<SipaDiscovery>
-  deployments: Resource<ResolverDeploymentsRead>
-  account: Resource<ObsidionAccount>
-  token: Resource<TokenService>
+  wallet: Service<ObsidionWallet>
+  keys: Service<SipaKeys>
+  discovery: () => Service<SipaDiscovery>
+  deployments: ResolverDeployments
+  account: Service<ObsidionAccount>
+  token: Service<TokenService>
   milestones: Pick<Milestones, "mark" | "progress">
   visible: ReadonlyStore<boolean>
   catchUp: CatchUp
@@ -141,7 +139,7 @@ export interface SipaPipelineDeps {
 /** A pass's inputs read once per run. */
 async function railInputs(page: PageFacts, store: SipaDeposits, networkId: string) {
   const { config } = page
-  const tuple = await readyValue(page.chain.oxideTuple)
+  const tuple = await page.chain.oxideTuple.read()
   const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
   // Every sweep recorded before rows was claimed through the pinned bridge.
   await store.stampSweepRows(networkId, {
@@ -152,23 +150,13 @@ async function railInputs(page: PageFacts, store: SipaDeposits, networkId: strin
   return { config, tuple, rows }
 }
 
-const WATCHING: ResourceState<number> = { status: "ready", value: WATCH_MS }
-const IN_CUSTODY: ResourceState<number> = { status: "ready", value: ACTIVE_MS }
-const UNWATCHED: ResourceState<number> = { status: "pending" }
-
 export function sipaPipeline(deps: SipaPipelineDeps) {
   const { store } = deps
-  const watchers = memoryStore(0)
-  /** Ready, with the pace to read L1 at, while a screen watches or signup holds funds. */
-  const shownAddresses: Resource<number> = {
-    ...derived([watchers.readonly, deps.custody], (n, custody) =>
-      n > 0 ? WATCHING : custody ? IN_CUSTODY : UNWATCHED,
-    ),
-    name: "sipaShownAddresses",
-    demand() {},
-    retry() {},
-    close() {},
-  }
+  const shown = memoryStore(false)
+  /** L1 is read while a screen subscribes or signup holds funds. */
+  const watched = derived([shown.readonly, deps.custody], (screen, custody) => screen || custody)
+  /** The interval to read L1 at: a screen's, else custody's. */
+  const l1Interval = derived([shown.readonly], (screen) => (screen ? WATCH_MS : ACTIVE_MS))
   const observedAt = memoryStore<number | undefined>(undefined)
   /** The head's time at the last balance read, ms epoch. */
   const chainTime = memoryStore<number | undefined>(undefined)
@@ -213,9 +201,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         upsertDepositL1WalletContact(deps.contacts, funder),
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
-        (await deps.page.chain.scans.range(publicClient, inputs.tuple, head)).fromBlock,
-      txAmountCap: (row: SipaRow) =>
-        readyValue(deps.page.chain.txAmountCap(row.portal, publicClient)),
+        (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
+      txAmountCap: (row: SipaRow) => deps.page.chain.txAmountCap(row.portal).read(),
     }
   }
 
@@ -235,15 +222,9 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
 
   /** The resolver's addresses with no record yet, read while the page is shown. */
   const resolverCandidates = async (keys: SipaKeys, signal: AbortSignal) => {
-    const read = deps.deployments.get()
-    if (
-      read.status === "failed" ||
-      (read.status === "ready" && Date.now() - read.value.at > RESOLVER_DEPLOYMENTS_TTL_MS)
-    )
-      deps.deployments.retry()
     return window(
       windowKeys(keys),
-      (await readyValue(deps.deployments, signal)).deployments,
+      await deps.deployments(keys).read(signal),
       await loadRecords(store.view),
       chainNow(),
     )
@@ -296,7 +277,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
             ...claimDeps(wallet, keys.recipient, inputs, (l2Token) =>
               l2Token.toLowerCase() === pinnedL2Token
                 ? Promise.resolve(token)
-                : l2TokenService(deps.page, wallet, account, l2Token),
+                : l2TokenService(deps.page, account, l2Token),
             ),
             refreshBalance: deps.refreshBalance,
             onProgress: (done, total) => deps.milestones.progress("deposits", done, total),
@@ -334,12 +315,13 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   }
 
   const check: Task = task("sipaCheck", {
-    needs: { wallet: deps.wallet, keys: deps.keys, pace: shownAddresses },
-    every: WATCH_MS,
+    needs: { wallet: deps.wallet, keys: deps.keys },
+    when: watched,
+    every: l1Interval,
     whenHidden: ACTIVE_MS,
-    // Capped near the pace, so a watched screen never waits out a long backoff.
+    // Capped near the interval, so a watched screen never waits out a long backoff.
     backoff: { baseMs: 12_000, maxMs: 30_000 },
-    async run({ wallet, keys, pace, signal, wake }) {
+    async run({ wallet, keys, signal, wake }) {
       const result: SipaScanResult = await within(
         oneAtATime("sipaCheck", signal, async () => {
           const inputs = await railInputs(deps.page, store, wallet.networkId)
@@ -355,7 +337,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       observed(result)
       // New funds or a new sweep: the full pass, and the claim it wakes, run now.
       if (result.found > 0) void wake(scan)
-      return { nextMs: pace }
     },
   })
 
@@ -367,7 +348,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     whenHidden: ACTIVE_MS,
     backoff: { baseMs: 12_000, maxMs: 300_000 },
     async run({ wallet, keys, signal, wake }) {
-      await readyValue(deps.discovery, signal)
+      await deps.discovery().ready(signal)
       const result: SipaScanResult = await within(
         oneAtATime("sipaScan", signal, async () => {
           const inputs = await railInputs(deps.page, store, wallet.networkId)
@@ -410,18 +391,21 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     check,
     scan,
     claim,
-    /** When a pass last read the chain, ms epoch: what a watching screen shows as last checked. */
-    observedAt: observedAt.readonly,
-    /** L1 is read at once, then on the watch cadence while any watch is held. Returns the release. */
-    watch(): () => void {
-      watchers.set(watchers.get() + 1)
-      let released = false
-      return () => {
-        if (released) return
-        released = true
-        watchers.set(watchers.get() - 1)
-      }
-    },
+    /**
+     * When a pass last read the chain, ms epoch: what a screen shows as last checked. While
+     * subscribed, L1 is read on the watch cadence, and at once when the last read is older.
+     */
+    observedAt: liveStore(observedAt.get(), {
+      whileSubscribed(set) {
+        shown.set(true)
+        const off = observedAt.subscribe(() => set(observedAt.get()))
+        set(observedAt.get())
+        return () => {
+          off()
+          shown.set(false)
+        }
+      },
+    }),
     /**
      * One scan and claim pass over `recipient`, another account of the session's key, claimed
      * through `tokenServiceFor`. It stays out of the session's catch-up. `completed` is false while
@@ -434,7 +418,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       const wallet = deps.wallet.get()
       const keys = deps.keys.get()
       if (wallet.status !== "ready" || keys.status !== "ready") return { completed: false }
-      await readyValue(deps.discovery)
+
+      await deps.discovery().ready()
       return oneAtATime("passFor", undefined, async () => {
         const inputs = await railInputs(deps.page, store, wallet.value.networkId)
         const scanned = await scanPass({
@@ -456,7 +441,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       const wallet = deps.wallet.get()
       const keys = deps.keys.get()
       if (wallet.status !== "ready" || keys.status !== "ready") return { completed: false }
-      await readyValue(deps.discovery)
+
+      await deps.discovery().ready()
       return oneAtATime("historyFor", undefined, async () => {
         const inputs = await railInputs(deps.page, store, wallet.value.networkId)
         const scanned = await scanSipaDeposits({

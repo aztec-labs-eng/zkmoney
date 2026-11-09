@@ -1,5 +1,12 @@
 import * as actual from "../../../src/features/deposit/sipaProcessingObserver"
-import { createSipaProcessingObserver, derived, type SipaDeposit } from "@obsidion/front-core"
+import { createPace } from "@obsidion/core/cadence"
+import {
+  createSipaProcessingObserver,
+  derived,
+  memoryStore,
+  queries,
+  type SipaDeposit,
+} from "@obsidion/front-core"
 import { depositCapacityStore } from "./capacity"
 import { fixtureState } from "./control"
 import { DEMO_ORIGIN, captureSipaPortalTerms } from "./processing-origin"
@@ -23,7 +30,10 @@ export const sipaProcessingObserver: typeof actual.sipaProcessingObserver = (pag
   return createSipaProcessingObserver({
     deposits: derived([deposits], (set) => ({ ...set, records: set.records.map(asDemo) })),
     capacity: (key) => depositCapacityStore(page, key),
-    readTerms: captureSipaPortalTerms,
+    terms: queries({ pace: createPace(), visible: memoryStore(true).readonly, now: Date.now })(
+      "captureSipaPortalTerms",
+      { load: captureSipaPortalTerms },
+    ),
     l1ChainId,
   })
 }

@@ -43,11 +43,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { bootstrapKeyProof } from "@obsidion/sdk"
-import { deriveBootstrapKey, deriveBootstrapScalar, fixed } from "@obsidion/front-core"
+import { deriveBootstrapKey, deriveBootstrapScalar } from "@obsidion/front-core"
 import { claimSponsorContext } from "../../../../src/features/registration/claimSponsorship"
 import { registrationGateWitness } from "../../../../src/features/registration/registrationRail"
 import { RAIL_REGISTERED } from "../../../../src/features/registration/rails"
 import { selfPayingSession } from "../../../support/sponsors"
+import { answered } from "../../../support/query"
 
 const REGISTRY = "0x1111111111111111111111111111111111111111"
 const INBOX = "0x2222222222222222222222222222222222222222"
@@ -230,7 +231,7 @@ describe("the registration message a sponsored subscribe rides on", () => {
 
     const sponsor = await claimSponsorContext(
       {
-        session: selfPayingSession({ oxideTuple: fixed("oxideTuple", CURRENT_TUPLE) }),
+        session: selfPayingSession({ oxideTuple: answered(CURRENT_TUPLE) }),
         wallet: { pxe: {}, node },
         account: { getAddress: () => AztecAddress.fromNumberUnsafe(15) },
         contractService: { getArtifactForContract: vi.fn().mockResolvedValue({}) },

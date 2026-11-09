@@ -1,9 +1,9 @@
 /** An address committed to an earlier table still finds a bridge the pinned deployment has since replaced. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { readyValue } from "@obsidion/front-core"
 import { Network } from "@obsidion/core/constants"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { WebWalletConfig } from "../../src/config/env"
+import { testChain } from "../support/query"
 
 const h = vi.hoisted(() => ({ readDeploymentTable: vi.fn() }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -25,7 +25,11 @@ const bridge = (token: string, portal: string) => ({
   portal,
   l2Token: `0x${portal.slice(2, 4).repeat(32)}`,
 })
-const deployment = (label: string, forwardingTable: string, bridges: ReturnType<typeof bridge>[]) => ({
+const deployment = (
+  label: string,
+  forwardingTable: string,
+  bridges: ReturnType<typeof bridge>[],
+) => ({
   label,
   updatedAt: "2026-10-20T00:00:00Z",
   deployedAt: "2026-10-01T00:00:00Z",
@@ -51,14 +55,17 @@ const config = {
 } as unknown as WebWalletConfig
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(manifest))))
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(JSON.stringify(manifest))),
+  )
   h.readDeploymentTable.mockReset().mockResolvedValue({ rows: [] })
 })
 afterEach(() => vi.unstubAllGlobals())
 
 describe("sipaDeploymentTable", () => {
   it("reads an earlier table over the pinned bridges, then every other bridge the manifest lists", async () => {
-    await readyValue(createPageChain(config).sipaDeploymentTable(EARLIER_TABLE))
+    await createPageChain(config, testChain()).sipaDeploymentTable(EARLIER_TABLE).read()
 
     const [, read] = h.readDeploymentTable.mock.calls[0] as [unknown, OxideDeployment]
     expect(read.forwardingTable).toBe(EARLIER_TABLE)

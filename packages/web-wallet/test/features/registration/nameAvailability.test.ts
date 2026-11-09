@@ -1,9 +1,9 @@
 // @vitest-environment node
 /** The tag probe over the real account-service client, with `fetch` standing in for the service. */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import { fixed, memoryStore } from "@obsidion/front-core"
+import { memoryStore } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PageFacts, PageChain } from "../../../src/session/pageChain"
+import type { PageChain } from "../../../src/session/pageChain"
 import {
   drawTag,
   nameCheck,
@@ -11,9 +11,11 @@ import {
   tagSubmit,
   type NameAvailability,
   type NameKey,
+  type ProbePage,
   type TagField,
 } from "../../../src/features/registration/nameAvailability"
 import { sandboxConfig } from "../../support/seedBootConfig"
+import { answered, testQuery } from "../../support/query"
 
 const ENS = "obsidion.eth"
 
@@ -22,11 +24,11 @@ const answering = (body: unknown, status = 200) =>
     async () => new Response(JSON.stringify(body), { status }),
   )
 
-let page: PageFacts
+let page: ProbePage
 beforeAll(async () => {
   const tuple = { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple
-  const chain = { oxideTuple: fixed("oxideTuple", tuple) } as PageChain
-  page = { config: await sandboxConfig(), chain }
+  const chain = { oxideTuple: answered(tuple) } as unknown as PageChain
+  page = { config: await sandboxConfig(), chain, query: testQuery() }
 })
 afterEach(() => {
   vi.useRealTimers()

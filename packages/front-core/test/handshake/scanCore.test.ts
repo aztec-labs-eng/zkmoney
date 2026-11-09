@@ -535,7 +535,7 @@ describe("buildScannedContact / navigateIdFor", () => {
 })
 
 describe("runQRHandshakeScan over the contact book: a sender the wallet added from a transfer", () => {
-  const store = () => createContacts({ db: openDatabase(memoryBackend()) })
+  const store = () => createContacts({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   const book = async (contacts: ReturnType<typeof store>) =>
     (await contacts.all()).map(({ id, ...contact }) => (void id, contact))
 

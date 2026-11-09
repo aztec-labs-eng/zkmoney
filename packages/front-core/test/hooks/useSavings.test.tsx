@@ -52,7 +52,7 @@ const wrap =
     )
 
 beforeEach(() => {
-  storage = createBalanceStore({ db: openDatabase(memoryBackend()) })
+  storage = createBalanceStore({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   balances = createBalances(
     storage.view,
     {
@@ -62,6 +62,7 @@ beforeEach(() => {
       activeToken: memoryStore(null),
     },
     memoryStore({ syncing: false, progress: null }).readonly,
+    () => Date.now(),
   )
 })
 

@@ -26,6 +26,7 @@ const SECRET = new Fr(7n)
 const ACCOUNT = `0x${"0e".repeat(32)}` as const
 const TUPLE = {
   portal: "0xabc",
+  deployedAtBlock: "1",
   accountMetadataRegistry: "0x" + "0a".repeat(20),
   registrationSIPAImplementation: "0x" + "0b".repeat(20),
   ensDomain: "zkmoney.eth",
@@ -39,7 +40,6 @@ const scan = (announced: unknown[]) => {
     params: {
       page: {
         config: { network: "sandbox" },
-        chain: { scans: { range: async () => ({ fromBlock: 1n, toBlock: 42n }) } },
       } as never,
       chain: { kind: "generation", session: { address: ACCOUNT, sipaSources } } as never,
       tuple: TUPLE as never,

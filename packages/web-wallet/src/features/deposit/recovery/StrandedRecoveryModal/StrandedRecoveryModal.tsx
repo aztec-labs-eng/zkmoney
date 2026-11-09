@@ -7,7 +7,7 @@ import {
   SettingsRow,
   TextField,
 } from "@obsidion/web-ds"
-import { useResource } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core"
 import { useSession } from "../../../../session/session"
 import { Modal } from "../../../../ui/Modal"
 import { DepositExitModal } from "../../DepositExitModal/DepositExitModal"
@@ -28,8 +28,7 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string>()
   const [found, setFound] = useState<Awaited<ReturnType<typeof readStrandedToken>>>()
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const networkId = useResource(session.wallet)?.networkId
+  const networkId = useStore(session.page.networkId)
 
   if (found && "frozen" in found)
     return <FrozenDepositRefundModal found={found} onClose={onClose} />

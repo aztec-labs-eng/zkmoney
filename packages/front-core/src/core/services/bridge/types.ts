@@ -56,13 +56,13 @@ export interface WithdrawalRecord {
   localId: string
 
   /**
-   * Op-id minted at submit so proving-progress stage events can correlate to
+   * Op-id minted at submit so the stages the send reports can correlate to
    * this row before the L2 tx hash is known.
    */
   operationId?: string
 
   /**
-   * Pre-mine in-flight status mirrored from proving-progress: SIMULATING →
+   * Pre-mine in-flight status mirrored from the reported stages: SIMULATING →
    * PROVING → MINING. Drives the activity-row in-flight bubble copy. Cleared
    * once the row reaches a terminal phase.
    */

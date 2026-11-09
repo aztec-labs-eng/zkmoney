@@ -59,6 +59,7 @@ export function useSavingsEstimate(
   useEffect(() => {
     if (!ticking) return
     setNow(Date.now())
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const id = pauseWhenHidden.setInterval(() => setNow(Date.now()), SAVINGS_ESTIMATE_TICK_MS)
     return () => pauseWhenHidden.clearInterval(id)
   }, [ticking])

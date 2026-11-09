@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { type WithdrawalRecord, useResource } from "@obsidion/front-core"
+import { NO_SERVICE, serviceStatus, useStore, type WithdrawalRecord } from "@obsidion/front-core"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 import { linkWithdrawalIdentity, linkVoucherUses, type PaylinkExitDeps } from "./paylinkExit"
 import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
@@ -15,18 +15,16 @@ export type PaylinkKit = Omit<SponsoredPaylinkDeps, "account">
  */
 export function usePaylinkKit(): PaylinkKit | undefined {
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
-  const rollupAddress = obsidionWallet?.networkId
-  const tokenService = useResource(session.token)
-  const teeSigner = useResource(session.teeSigner)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
-  const ready = !!(obsidionWallet && tokenService && teeSigner && contractService && rollupAddress)
-  // A rebuilt resource gives new deps, so whatever read them reads again.
+  const rollupAddress = useStore(session.page.networkId)
+  const token = useStore(session.token ?? NO_SERVICE, serviceStatus)
+  const teeSigner = useStore(session.teeSigner, serviceStatus)
+  const contracts = useStore(session.contractService, serviceStatus)
+  const ready =
+    !!rollupAddress && token === "ready" && teeSigner === "ready" && contracts === "ready"
+  // A rebuilt service passes through loading, so whatever read the deps reads again.
   return useMemo(
     () => (ready ? { rollupAddress, session } : undefined),
-    [ready, rollupAddress, session, obsidionWallet, tokenService, teeSigner, contractService],
+    [ready, rollupAddress, session],
   )
 }
 
@@ -36,8 +34,8 @@ export function usePaylinkKit(): PaylinkKit | undefined {
  */
 export function usePaylinkDeps(): SponsoredPaylinkDeps | undefined {
   const kit = usePaylinkKit()
-  const obsidionAccount = useResource(useSession().account)
-  return useMemo(() => (kit && obsidionAccount ? { ...kit } : undefined), [kit, obsidionAccount])
+  const unlocked = useStore(useSession().account ?? NO_SERVICE, serviceStatus) === "ready"
+  return useMemo(() => (kit && unlocked ? { ...kit } : undefined), [kit, unlocked])
 }
 
 /**
@@ -46,13 +44,10 @@ export function usePaylinkDeps(): SponsoredPaylinkDeps | undefined {
  */
 export function useLinkExitDeps(): PaylinkExitDeps | undefined {
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
-  const rollupAddress = obsidionWallet?.networkId
-  const teeSigner = useResource(session.teeSigner)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
-  const ready = !!(obsidionWallet && teeSigner && contractService)
+  const rollupAddress = useStore(session.page.networkId)
+  const teeSigner = useStore(session.teeSigner, serviceStatus)
+  const contracts = useStore(session.contractService, serviceStatus)
+  const ready = !!rollupAddress && teeSigner === "ready" && contracts === "ready"
   return useMemo(
     () => (ready ? { rollupAddress, session } : undefined),
     [ready, rollupAddress, session],
@@ -83,10 +78,8 @@ export function useLinkVoucher(
   const deps = useLinkExitDeps()
   const session = useSession()
   // Checking funding requires neither an account nor the signer used for the eventual burn.
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const wallet = useResource(session.wallet)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
+  const contracts = useStore(session.contractService, serviceStatus) === "ready"
   const [uses, setUses] = useState<number>()
   const [error, setError] = useState<string>()
   const [attempt, setAttempt] = useState(0)
@@ -108,7 +101,8 @@ export function useLinkVoucher(
       setError("We couldn't check Ethereum withdrawal availability. Please try again.")
     }
     // The deadline bounds the chain read, not the wallet boot that precedes it.
-    if (!wallet || !contractService) return
+    if (!walletBuilt || !contracts) return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(fail, VOUCHER_ANSWER_MS)
     void linkVoucherUses(session, fragment, token.current).then(
       (n) => {
@@ -125,7 +119,7 @@ export function useLinkVoucher(
       stale = true
       clearTimeout(timer)
     }
-  }, [eligible, enabled, wallet, contractService, session, fragment, attempt])
+  }, [eligible, enabled, walletBuilt, contracts, session, fragment, attempt])
   return { uses: eligible ? uses : 0, deps, error: eligible ? error : undefined, retry }
 }
 

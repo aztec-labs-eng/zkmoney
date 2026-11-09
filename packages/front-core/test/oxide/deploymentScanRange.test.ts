@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PublicClient } from "viem"
-import { findBlockAtTime } from "../../src/oxide/deploymentScanRange"
-import { deploymentScans } from "../../src/oxide/resolverOperatorRecords"
+import { deploymentScanRange, findBlockAtTime } from "../../src/oxide/deploymentScanRange"
 
 const GENESIS_SEC = 1_700_000_000n
 const BLOCK_SEC = 12n
@@ -18,14 +17,12 @@ function chain(head = 25_000n) {
   return { client: { getBlock, getBlockNumber } as unknown as PublicClient, getBlock }
 }
 
-/** The search cache outlives one test, so each tuple takes its own chain unless it says otherwise. */
-const { range } = deploymentScans()
-let chains = 0
+const range = deploymentScanRange
 const tuple = (over: Partial<OxideEnvTuple> = {}): OxideEnvTuple =>
   ({
     portal: "0x" + "aa".repeat(20),
-    chainId: String(++chains),
     deployedAt: iso(12_000n),
+    deployedAtBlock: "12000",
     timestamp: iso(24_000n),
     ...over,
   } as OxideEnvTuple)
@@ -92,14 +89,6 @@ describe("deploymentScanRange", () => {
     })
   })
 
-  it("falls back to the block of deployedAt, not of the later updatedAt", async () => {
-    const { client } = chain()
-    await expect(range(client, tuple(), 25_000n)).resolves.toEqual({
-      fromBlock: 12_000n,
-      toBlock: 25_000n,
-    })
-  })
-
   it("reads the head itself when the caller has none", async () => {
     const { client } = chain()
     await expect(range(client, tuple())).resolves.toMatchObject({
@@ -107,41 +96,13 @@ describe("deploymentScanRange", () => {
     })
   })
 
-  it("searches once per chain and deployment, across separate clients", async () => {
-    const shared = tuple()
-    const first = chain()
-    await range(first.client, shared, 25_000n)
-    expect(first.getBlock.mock.calls.length).toBeGreaterThan(0)
-
-    const second = chain()
-    await expect(range(second.client, shared, 25_000n)).resolves.toMatchObject({
-      fromBlock: 12_000n,
-    })
-    expect(second.getBlock).not.toHaveBeenCalled()
-  })
-
-  it("does not cache a failed search", async () => {
-    const shared = tuple()
+  it("fails with a config error, and reads nothing, for an entry naming no deployedAtBlock", async () => {
     const { client, getBlock } = chain()
-    getBlock.mockImplementationOnce(async () => Promise.reject(new Error("rate limited")))
-    await expect(range(client, shared, 25_000n)).rejects.toThrow(/rate limited/)
-    await expect(range(client, shared, 25_000n)).resolves.toMatchObject({
-      fromBlock: 12_000n,
+    await expect(
+      range(client, tuple({ deployedAtBlock: undefined }), 25_000n),
+    ).rejects.toMatchObject({
+      code: "config.invalid",
     })
-  })
-
-  it("holds only the head while no block has reached deployedAt, and re-searches once one has", async () => {
-    const unborn = tuple({ deployedAt: iso(30_000n) })
-    const early = chain()
-    await expect(range(early.client, unborn, 25_000n)).resolves.toEqual({
-      fromBlock: 25_000n,
-      toBlock: 25_000n,
-    })
-
-    const later = chain(35_000n)
-    await expect(range(later.client, unborn)).resolves.toEqual({
-      fromBlock: 30_000n,
-      toBlock: 35_000n,
-    })
+    expect(getBlock).not.toHaveBeenCalled()
   })
 })

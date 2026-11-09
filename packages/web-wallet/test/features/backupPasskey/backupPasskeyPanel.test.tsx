@@ -136,7 +136,7 @@ function Host({
         count: 1,
       }}
       saved={record}
-      contractService={null}
+      walletBuilt={false}
       flow={{ state: "ready", deps, retry: () => {} }}
       onReadKeys={onFinished}
     />
@@ -201,9 +201,7 @@ async function render(made: Made, strict: boolean, pollMs = 0, approver?: string
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  const host = (
-    <Host deps={made.deps} approver={approver} onFinished={onFinished} />
-  )
+  const host = <Host deps={made.deps} approver={approver} onFinished={onFinished} />
   await act(async () => {
     root.render(strict ? <StrictMode>{host}</StrictMode> : host)
   })

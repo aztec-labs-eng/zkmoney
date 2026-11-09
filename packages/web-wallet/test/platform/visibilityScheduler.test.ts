@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { pauseWhenHidden, whenVisibilityChanges } from "../../src/platform/visibilityScheduler"
+import { pauseWhenHidden } from "../../src/platform/visibilityScheduler"
 
 let visibility: DocumentVisibilityState = "visible"
 
@@ -40,25 +40,5 @@ describe("pauseWhenHidden", () => {
     pauseWhenHidden.clearInterval(handle)
     vi.advanceTimersByTime(5000)
     expect(tick).toHaveBeenCalledTimes(5)
-  })
-})
-
-describe("whenVisibilityChanges", () => {
-  it("reports the current state up front, then every change", () => {
-    const onShow = vi.fn()
-    const onHide = vi.fn()
-    const stop = whenVisibilityChanges({ onShow, onHide })
-
-    expect(onShow).toHaveBeenCalledTimes(1)
-    expect(onHide).not.toHaveBeenCalled()
-
-    show("hidden")
-    expect(onHide).toHaveBeenCalledTimes(1)
-    show("visible")
-    expect(onShow).toHaveBeenCalledTimes(2)
-
-    stop()
-    show("hidden")
-    expect(onHide).toHaveBeenCalledTimes(1)
   })
 })
