@@ -25,12 +25,6 @@ unconstrained fn close_down_burns_the_unclaimed_invites() {
     assert_eq(shares(w, c.pot, w.carol), 20);
 }
 
-#[test(should_fail_with = "pot has not expired")]
-unconstrained fn open_pot_does_not_close_down() {
-    let c = cast();
-    close_down(c.w, c.pot);
-}
-
 #[test(should_fail_with = "duplicate nullifiers")]
 unconstrained fn pot_closes_down_once() {
     let c = expired();

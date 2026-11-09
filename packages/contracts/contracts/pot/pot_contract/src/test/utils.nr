@@ -458,10 +458,6 @@ pub unconstrained fn state(w: World, pot: AztecAddress) -> PotState {
     PotState { members, closed_down, shares: held, balance }
 }
 
-pub unconstrained fn pot_invites(w: World, pot: AztecAddress) -> [Field; MAX_MEMBERS] {
-    w.env.execute_utility(Pot::at(pot).get_invites())
-}
-
 pub unconstrained fn is_member(w: World, pot: AztecAddress, account: AztecAddress) -> bool {
     w.env.execute_utility(Pot::at(pot).is_member(account))
 }

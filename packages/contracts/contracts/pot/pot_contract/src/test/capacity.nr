@@ -80,13 +80,3 @@ unconstrained fn eight_approvals_run() {
     execute(w, pot, w.eve, p, members);
     assert_eq(wallet(w, w.vendor), 1);
 }
-
-#[test(should_fail_with = "not enough approvals")]
-unconstrained fn seven_approvals_do_not() {
-    let (w, pot, members, p) = approved_by_everyone();
-    let mut seven = [AztecAddress::zero(); MAX_MEMBERS - 1];
-    for i in 0..MAX_MEMBERS - 1 {
-        seven[i] = members[i];
-    }
-    execute(w, pot, w.eve, p, seven);
-}

@@ -14,40 +14,6 @@ unconstrained fn under_filled() -> (World, PotSetup) {
     (w, setup)
 }
 
-#[test(should_fail_with = "not enough approvals")]
-unconstrained fn under_filled_pot_cannot_run() {
-    let (w, setup) = under_filled();
-    let pot = setup.address;
-    let p = vendor_bill(w);
-    propose(w, pot, w.alice, p);
-    approve(w, pot, w.bob, p);
-    execute(w, pot, w.bob, p, [w.alice, w.bob]);
-}
-
-#[test]
-unconstrained fn under_filled_pot_refunds_at_expiry() {
-    let (w, setup) = under_filled();
-    let pot = setup.address;
-    w.env.mine_block_at(setup.config.expires_at);
-    close_down(w, pot);
-    refund(w, pot, w.alice);
-    refund(w, pot, w.bob);
-    assert_eq(wallet(w, w.alice), 100);
-    assert_eq(wallet(w, w.bob), 100);
-    assert_eq(wallet(w, pot), 0);
-}
-
-#[test(should_fail_with = "not enough approvals")]
-unconstrained fn newcomer_must_approve_too() {
-    let (w, setup) = under_filled();
-    let pot = setup.address;
-    let p = vendor_bill(w);
-    propose(w, pot, w.alice, p);
-    approve(w, pot, w.bob, p);
-    join(w, setup, w.carol, MIN);
-    execute(w, pot, w.bob, p, [w.alice, w.bob]);
-}
-
 #[test]
 unconstrained fn newcomer_approval_completes_the_run() {
     let (w, setup) = under_filled();

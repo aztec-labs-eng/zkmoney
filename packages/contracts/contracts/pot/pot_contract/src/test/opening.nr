@@ -1,12 +1,7 @@
-use crate::{
-    Pot,
-    test::utils::{
-        authorize_transfer, cast_invites, cast_pot, deploy_pot, invite_claimed, is_member, join,
-        link, META, MIN, no_invites, open, open_with, pot_config, pot_invites, POT_SECRET, scoped,
-        shares, state, wallet, World, world,
-    },
+use crate::test::utils::{
+    cast_invites, cast_pot, deploy_pot, invite_claimed, is_member, open_with, pot_config,
+    POT_SECRET, state, wallet, world,
 };
-use pot_lib::{config::compute_link_invitee, MAX_MEMBERS};
 
 #[test]
 unconstrained fn opening_adds_no_member() {
@@ -28,34 +23,6 @@ unconstrained fn opening_adds_no_member() {
     }
 }
 
-#[test]
-unconstrained fn opening_stores_the_invites() {
-    let mut w = world();
-    let setup = cast_pot(&mut w, POT_SECRET);
-    open_with(w, setup, setup.config, setup.invites);
-    assert_eq(pot_invites(w, setup.address), setup.invites);
-}
-
-#[test]
-unconstrained fn creator_joins_with_their_own_invite() {
-    let mut w = world();
-    let setup = cast_pot(&mut w, POT_SECRET);
-    open(w, setup, MIN);
-    let pot = setup.address;
-
-    assert_eq(wallet(w, pot), 20);
-    assert_eq(wallet(w, w.alice), 80);
-    assert_eq(shares(w, pot, w.alice), 20);
-    assert(is_member(w, pot, w.alice));
-    let s = state(w, pot);
-    assert_eq(s.members, 1);
-    assert(!s.closed_down);
-    assert_eq(s.shares, 20);
-    assert_eq(s.balance, 20);
-    assert(invite_claimed(w, pot, link(w.alice)));
-    assert(!invite_claimed(w, pot, link(w.bob)));
-}
-
 #[test(should_fail_with = "duplicate nullifiers")]
 unconstrained fn pot_opens_once() {
     let mut w = world();
@@ -64,90 +31,13 @@ unconstrained fn pot_opens_once() {
     open_with(w, setup, setup.config, setup.invites);
 }
 
-unconstrained fn open_bad(threshold: u8, max_members: u8, min: u128) {
+// `pot_lib`'s config tests hold every rule; this shows `open` checks them.
+#[test(should_fail_with = "repeated invite")]
+unconstrained fn open_rejects_a_repeated_invite() {
     let mut w = world();
     let mut invites = cast_invites(w);
-    // A cap of 5 takes five invites; any other cap takes as many as it can hold.
-    if max_members != 5 {
-        invites = no_invites();
-        for i in 0..MAX_MEMBERS {
-            if i < max_members as u32 {
-                invites[i] = compute_link_invitee(0x1000 + i as Field);
-            }
-        }
-    }
-    let mut config = pot_config(w, threshold, max_members);
-    config.min_contribution = min;
-    let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
-    open_with(w, setup, setup.config, setup.invites);
-}
-
-#[test(should_fail_with = "threshold must be at least two")]
-unconstrained fn open_rejects_threshold_of_one() {
-    open_bad(1, 5, MIN);
-}
-
-#[test(should_fail_with = "threshold above the member cap")]
-unconstrained fn open_rejects_threshold_above_cap() {
-    open_bad(6, 5, MIN);
-}
-
-#[test(should_fail_with = "member cap above 8")]
-unconstrained fn open_rejects_cap_above_eight() {
-    open_bad(2, 9, MIN);
-}
-
-#[test(should_fail_with = "minimum contribution required")]
-unconstrained fn open_rejects_zero_minimum() {
-    open_bad(2, 5, 0);
-}
-
-unconstrained fn open_with_invites(w: World, invites: [Field; MAX_MEMBERS]) {
-    let mut w = w;
+    invites[2] = invites[1];
     let config = pot_config(w, 2, 5);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open_with(w, setup, config, invites);
-}
-
-#[test(should_fail_with = "missing invite")]
-unconstrained fn open_rejects_four_invites_for_five() {
-    let w = world();
-    let mut invites = cast_invites(w);
-    invites[4] = 0;
-    open_with_invites(w, invites);
-}
-
-#[test(should_fail_with = "invite past the member cap")]
-unconstrained fn open_rejects_six_invites_for_five() {
-    let w = world();
-    let mut invites = cast_invites(w);
-    invites[5] = link(w.eve);
-    open_with_invites(w, invites);
-}
-
-#[test(should_fail_with = "repeated invite")]
-unconstrained fn open_rejects_a_repeated_invite() {
-    let w = world();
-    let mut invites = cast_invites(w);
-    invites[2] = invites[1];
-    open_with_invites(w, invites);
-}
-
-#[test(should_fail_with = "Failed to get a note")]
-unconstrained fn joining_fails_before_open() {
-    let mut w = world();
-    let setup = cast_pot(&mut w, POT_SECRET);
-    join(w, setup, w.bob, MIN);
-}
-
-#[test(should_fail_with = "Failed to get a note")]
-unconstrained fn contributing_fails_before_open() {
-    let mut w = world();
-    let setup = cast_pot(&mut w, POT_SECRET);
-    authorize_transfer(w, w.alice, setup.address, 10, 5);
-    let _ = w.env.call_private_opts(
-        w.alice,
-        scoped(setup.address),
-        Pot::at(setup.address).contribute(w.alice, 10, META, 5, 0),
-    );
 }

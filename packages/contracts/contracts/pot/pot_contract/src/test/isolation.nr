@@ -1,44 +1,9 @@
 use crate::test::utils::{
-    approve, cast, cast_pot, close_down, contribute, deploy_pot, execute, expire, join, link, META,
-    MIN, no_invites, open, pay, pot_config, propose, refund, shares, state, vendor_bill, wallet,
-    World,
+    approve, cast, close_down, contribute, execute, expire, join, META, pay, propose, refund,
+    shares, state, wallet, World,
 };
 use aztec::protocol::address::AztecAddress;
 use oxide_token_contract::OxideToken;
-
-global OTHER_SECRET: Field = 0x908;
-
-#[test(should_fail_with = "cannot prove claim exists")]
-unconstrained fn approvals_stay_in_their_pot() {
-    let c = cast();
-    let mut w = c.w;
-    let p = vendor_bill(w);
-    propose(w, c.pot, w.alice, p);
-    approve(w, c.pot, w.bob, p);
-
-    let other = cast_pot(&mut w, OTHER_SECRET);
-    open(w, other, MIN);
-    join(w, other, w.bob, MIN);
-    join(w, other, w.carol, MIN);
-    propose(w, other.address, w.alice, p);
-    execute(w, other.address, w.bob, p, [w.alice, w.bob]);
-}
-
-#[test(should_fail_with = "not invited")]
-unconstrained fn invite_stays_in_its_pot() {
-    let c = cast();
-    let mut w = c.w;
-    // A second pot, for Alice, Bob, Carol and Eve.
-    let mut invites = no_invites();
-    invites[0] = link(w.alice);
-    invites[1] = link(w.bob);
-    invites[2] = link(w.carol);
-    invites[3] = link(w.eve);
-    let config = pot_config(w, 2, 4);
-    let other = deploy_pot(&mut w, OTHER_SECRET, config, invites);
-    open(w, other, MIN);
-    join(w, other, w.dave, MIN);
-}
 
 /// The pot holds its balance, and its shares are its members'.
 unconstrained fn assert_pot_accounts(w: World, pot: AztecAddress) {

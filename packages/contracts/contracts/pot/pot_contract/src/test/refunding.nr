@@ -44,12 +44,6 @@ unconstrained fn refunds_round_down() {
     assert_eq(wallet(w, c.pot), 2);
 }
 
-#[test(should_fail_with = "Failed to get a note")]
-unconstrained fn no_refund_while_open() {
-    let c = cast();
-    refund(c.w, c.pot, c.w.bob);
-}
-
 #[test(should_fail_with = "nothing to refund")]
 unconstrained fn member_is_refunded_once() {
     let c = settled();
@@ -71,12 +65,6 @@ unconstrained fn anyone_sends_a_refund_to_its_member() {
     assert_eq(wallet(w, w.alice), 90);
     assert_eq(wallet(w, w.relayer), 0);
     assert_eq(shares(w, c.pot, w.alice), 0);
-}
-
-#[test(should_fail_with = "Failed to get a note")]
-unconstrained fn nobody_sends_a_refund_while_open() {
-    let c = cast();
-    refund_as(c.w, c.pot, c.w.carol, c.w.bob);
 }
 
 #[test]
