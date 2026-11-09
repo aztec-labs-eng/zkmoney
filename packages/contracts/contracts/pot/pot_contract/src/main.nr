@@ -32,6 +32,9 @@ mod test;
 /// different notes land in parallel.
 #[aztec]
 pub contract Pot {
+    // Tests that run the function bodies, which are private to this module.
+    mod lying_hints;
+
     use aztec::{
         context::PrivateContext,
         macros::{
