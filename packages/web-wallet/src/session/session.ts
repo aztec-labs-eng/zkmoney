@@ -701,7 +701,9 @@ export const accountsOfSession = () => current.get()?.accountRecord ?? null
  * The committed account's record. A sign-in commits before the page switches to it, so a commit
  * of another account than `session`'s writes to that account's own namespace.
  */
-export function signedInAccount(session: Session): AccountRecord {
+export function signedInAccount(
+  session: Pick<Session, "device" | "namespace" | "accountRecord" | "database" | "page">,
+): AccountRecord {
   const committed = activeNamespace(session.device)
   const record =
     session.namespace.prefix === committed.prefix
