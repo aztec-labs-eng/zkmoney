@@ -1,5 +1,5 @@
 /**
- * The deployment manifest's contracts slice — the shape publish-manifest.sh embeds under
+ * The deployment manifest's contracts slice — the shape compose_contracts_slice.sh embeds under
  * versions[].contracts / versions[].vkeys — plus the envelope the deploy hands it.
  *
  * A class id is a pure function of an artifact, so the deploy computes it from the artifact it
