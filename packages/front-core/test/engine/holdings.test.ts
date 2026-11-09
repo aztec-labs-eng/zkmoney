@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import type { Holding, OxideBridge, OxideEnvTuple } from "@obsidion/core/oxide"
+import type { Holding, OxideBridge } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { BalanceEntry } from "../../src/engine/balances"
 import { selectHoldings } from "../../src/engine/holdings"
 import type { RecordSet } from "../../src/engine/persistentStore"
