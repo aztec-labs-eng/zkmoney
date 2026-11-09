@@ -6,10 +6,12 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 import { privateKeyToAccount } from "viem/accounts"
 import type { Address, Hex, PublicClient } from "viem"
 import { SipaIntent } from "@oxide/l1-contracts"
-import { SipaSelfResolver } from "../../src/services/sipaSelfResolve.js"
+import { perDaySelfSipaNonce, SipaSelfResolver } from "../../src/services/sipaSelfResolve.js"
 import {
+  MAX_NONCE,
   deriveRecoveryPrivateKey,
   deriveSelfSipaSecret,
+  deriveSequentialSelfSipaSecret,
   deriveSharedSecret,
 } from "../../src/services/sipaStealth.js"
 
@@ -105,4 +107,31 @@ it("replays the salt an address was derived with before the self key, in place o
   expect(replayed.messageSecret.equals(earlier)).toBe(true)
   const own = await resolver.resolve(user, 123, 4, recovery)
   expect(replayed.recipientHash.equals(own.recipientHash)).toBe(false)
+})
+
+it("salts a deposit address from its sequential nonce alone", async () => {
+  const selfSipaKey = new Fr(789n)
+  const resolver = new SipaSelfResolver({ stealthScalar: 123n, selfSipaKey })
+  const user = AztecAddress.fromBigIntUnsafe(10n)
+  const recovery = EthAddress.fromString(`0x${"33".repeat(20)}`)
+  const sequential = await resolver.resolveSequential(user, 4, recovery)
+  expect(sequential.nonce).toBe(4)
+  expect(sequential.messageSecret.equals(deriveSequentialSelfSipaSecret(selfSipaKey, 4))).toBe(true)
+  const coordinate = await resolver.resolve(user, 123, 4, recovery)
+  expect(sequential.recipientHash.equals(coordinate.recipientHash)).toBe(false)
+})
+
+it("still derives a per-day deposit address, apart from the sequential one at the same nonce", async () => {
+  const selfSipaKey = new Fr(789n)
+  const resolver = new SipaSelfResolver({ stealthScalar: 123n, selfSipaKey })
+  const user = AztecAddress.fromBigIntUnsafe(10n)
+  const recovery = EthAddress.fromString(`0x${"33".repeat(20)}`)
+  expect(perDaySelfSipaNonce(0)).toBe(MAX_NONCE - 1)
+  expect(perDaySelfSipaNonce(2)).toBe(MAX_NONCE - 3)
+  expect(() => perDaySelfSipaNonce(MAX_NONCE)).toThrow(/out of range/)
+  const nonce = perDaySelfSipaNonce(0)
+  const perDay = await resolver.resolve(user, 20662, nonce, recovery)
+  expect(perDay.messageSecret.equals(deriveSelfSipaSecret(selfSipaKey, 20662, nonce))).toBe(true)
+  const sequential = await resolver.resolveSequential(user, nonce, recovery)
+  expect(sequential.messageSecret.equals(perDay.messageSecret)).toBe(false)
 })

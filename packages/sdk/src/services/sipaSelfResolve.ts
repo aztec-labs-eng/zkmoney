@@ -1,7 +1,7 @@
 import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
 /**
  * SIPA self-resolution — the recipient derives its own deposit address from a key only it holds
- * (`deriveSelfSipaSecret`). Pure derivation — no gateway, no RPC — except `resolveAddress`, which
+ * (`deriveSequentialSelfSipaSecret`, or `deriveSelfSipaSecret` for registration and migration coordinates). Pure derivation — no gateway, no RPC — except `resolveAddress`, which
  * adds the one Registry CREATE2-predict read on top. A self-resolved address is announced on L2
  * through a ClaimFPC-sponsored `OxideToken.notify_sipa_recipient`, with no user signature and no
  * resolver involvement — eligibility is the sponsoring entrypoint's subscription.
@@ -23,6 +23,7 @@ import {
   MAX_NONCE,
   computeStealthRecipientHash,
   deriveSelfSipaSecret,
+  deriveSequentialSelfSipaSecret,
   deriveRecoveryAddress,
   type SipaK1Point,
 } from "./sipaStealth.js"
@@ -34,9 +35,17 @@ import {
  */
 export const SELF_BROADCAST_RESWEEPABLE = true
 
-export interface SipaSelfResolution {
-  day: number
-  nonce: number
+/**
+ * Where a self-resolution's salt comes from. A deposit address takes the account's next sequential `nonce`, counting
+ * up from 0 for the account's life, so a fresh device finds the next free one by deriving from 0 up against its own
+ * SIPA events. Registration, migration and per-day deposit addresses ({@link perDaySelfSipaNonce}) keep their
+ * `(day, nonce)` coordinates.
+ */
+export type SipaSelfCoordinates =
+  | { day?: undefined; nonce: number }
+  | { day: number; nonce: number }
+
+export type SipaSelfResolution<C extends SipaSelfCoordinates = SipaSelfCoordinates> = C & {
   /** The SIPA event's `shared_secret_salt`. */
   messageSecret: Fr
   recipientHash: Fr
@@ -45,12 +54,11 @@ export interface SipaSelfResolution {
 }
 
 /**
- * The nonce for a wallet's `slot`-th self-resolution of a day, counting DOWN from `MAX_NONCE - 1`.
- * The resolver hands out nonces counting up from 0 per user-day, so a `(day, nonce)` names one
- * address per side. Sequential slots make a wallet's self-resolved SIPAs recoverable on any device:
- * per day, derive from slot 0 down until the first slot with no on-chain SIPA.
+ * The per-day nonce of the `slot`-th self deposit address of a day, counting down from `MAX_NONCE - 1`, salted at
+ * `(day, nonce)` by `deriveSelfSipaSecret`. The scheme v5 wallets and v6 wallets before sequential nonces derived their
+ * deposit addresses with; it re-derives those addresses.
  */
-export function selfSipaNonce(slot: number): number {
+export function perDaySelfSipaNonce(slot: number): number {
   if (!Number.isInteger(slot) || slot < 0 || slot >= MAX_NONCE) {
     throw new Error(`self SIPA slot out of range: ${slot}`)
   }
@@ -87,10 +95,22 @@ export class SipaSelfResolver {
     nonce: number,
     recoveryAccount: EthAddress,
     messageSecret: Fr = deriveSelfSipaSecret(this.selfSipaKey, day, nonce),
-  ): Promise<SipaSelfResolution> {
+  ): Promise<SipaSelfResolution<{ day: number; nonce: number }>> {
+    return { day, nonce, ...(await this.commitments(user, messageSecret, recoveryAccount)) }
+  }
+
+  /** The SIPA parameters of the account's deposit address at sequential `nonce`, with `user` as the L2 recipient. */
+  async resolveSequential(
+    user: AztecAddress,
+    nonce: number,
+    recoveryAccount: EthAddress,
+  ): Promise<SipaSelfResolution<{ nonce: number }>> {
+    const messageSecret = deriveSequentialSelfSipaSecret(this.selfSipaKey, nonce)
+    return { nonce, ...(await this.commitments(user, messageSecret, recoveryAccount)) }
+  }
+
+  private async commitments(user: AztecAddress, messageSecret: Fr, recoveryAccount: EthAddress) {
     return {
-      day,
-      nonce,
       messageSecret,
       recipientHash: await computeStealthRecipientHash(messageSecret, user),
       recoveryCommitment: deriveRecoveryCommitment(messageSecret, recoveryAccount),
@@ -101,29 +121,27 @@ export class SipaSelfResolver {
   /**
    * {@link resolve} + the SIPAFactory's CREATE2 prediction in one step — the standard self-generated
    * deposit address, shaped exactly as `OxideToken.notify_sipa_recipient` announces it (resweepable,
-   * account recovery commitment). The one method here that reads L1. Deterministic in `(day, nonce)`,
+   * account recovery commitment). The one method here that reads L1. Deterministic in its coordinates,
    * so callers re-derive rather than persisting the secret.
    */
-  async resolveAddress(args: {
-    user: AztecAddress
-    recoveryAccount: Address
-    protocol?: "legacy-eoa" | "account"
-    day: number
-    /** See {@link selfSipaNonce}. */
-    nonce: number
-    publicClient: PublicClient
-    /** The permanent CREATE2 deployer every SIPA address commits to. */
-    sipaFactory: Address
-    /** The deployment's ForwardingTable: it routes the SIPA's sweeps to the portal. */
-    forwardingTable: Address
-    rollupVersion: bigint
-  }): Promise<SelfResolvedSipa> {
-    const resolution = await this.resolve(
-      args.user,
-      args.day,
-      args.nonce,
-      EthAddress.fromString(args.recoveryAccount),
-    )
+  async resolveAddress(
+    args: SipaSelfCoordinates & {
+      user: AztecAddress
+      recoveryAccount: Address
+      protocol?: "legacy-eoa" | "account"
+      publicClient: PublicClient
+      /** The permanent CREATE2 deployer every SIPA address commits to. */
+      sipaFactory: Address
+      /** The deployment's ForwardingTable: it routes the SIPA's sweeps to the portal. */
+      forwardingTable: Address
+      rollupVersion: bigint
+    },
+  ): Promise<SelfResolvedSipa> {
+    const recoveryAccount = EthAddress.fromString(args.recoveryAccount)
+    const resolution =
+      args.day === undefined
+        ? await this.resolveSequential(args.user, args.nonce, recoveryAccount)
+        : await this.resolve(args.user, args.day, args.nonce, recoveryAccount)
     // A self-broadcast deposit is the deposit intent; its clone delegates to the deposit impl.
     const implementation = await readDepositSIPAImplementation(args.publicClient, args.sipaFactory)
     const intent = buildDepositIntent({

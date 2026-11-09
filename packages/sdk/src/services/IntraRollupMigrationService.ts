@@ -25,7 +25,6 @@ import type { OxideEnvTuple, SIPADepositPhase, WithdrawalPhase } from "@obsidion
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 
 import type { DepositSpendMetadataResolver } from "../oxide/index.js"
-import { epochDay } from "../utils/helper.js"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import type { ClaimSponsorContext } from "./claimSponsor.js"
 import { readSipaPortalTerms } from "../oxide/sipaPortalTerms.js"
@@ -47,7 +46,7 @@ export interface IntraRollupMigrationDeps {
   /**
    * Self-resolution for the deployment-B SIPA: the account's stealth scalar plus its self-SIPA key
    * (same construction as the receive flow's deposit-address derivation).
-   * `(day, nonce)` regenerate everything, and the derived address is broadcastable for the
+   * Its sequential `nonce` regenerates everything, and the derived address is broadcastable for the
    * standard deposit-tracking rail.
    */
   selfResolver: SipaSelfResolver
@@ -68,12 +67,11 @@ export interface IntraRollupMigrationDeps {
 
 export interface IntraRollupMigrationResult {
   sipaAddress: Address
-  /** CREATE2 preimage. Recoverable from `(day, nonce)` + the self-resolver's keys. */
+  /** CREATE2 preimage. Recoverable from `nonce` + the self-resolver's keys. */
   sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
-  /** Self-resolution coordinates — regenerate the message secret and recovery key. */
-  day: number
+  /** The sequential self-resolution nonce — regenerates the message secret and recovery key. */
   nonce: number
-  /** The salt (the claim's `sharedSecretSalt`). Re-derivable from `(day, nonce)`. */
+  /** The salt (the claim's `sharedSecretSalt`). Re-derivable from `nonce`. */
   messageSecret: Fr
   burnTxHash: string
   grossAmount: bigint
@@ -84,7 +82,7 @@ export interface IntraRollupMigrationResult {
 
 type ExitState = Pick<
   IntraRollupMigrationResult,
-  "sipaAddress" | "sipaArgs" | "day" | "nonce" | "messageSecret" | "burnTxHash" | "grossAmount"
+  "sipaAddress" | "sipaArgs" | "nonce" | "messageSecret" | "burnTxHash" | "grossAmount"
 >
 
 /**
@@ -97,7 +95,7 @@ export type IntraRollupMigrationPhase = WithdrawalPhase | SIPADepositPhase
 /**
  * A failure after the burn landed. `phase` is where the flow died; `exitState` carries the
  * self-resolution coordinates and the SIPA's CREATE2 preimage — everything re-derivable from
- * `(day, nonce)` plus the self-resolver's keys, so surface it for diagnostics and retry.
+ * `nonce` plus the self-resolver's keys, so surface it for diagnostics and retry.
  */
 export class IntraRollupMigrationError extends Error {
   constructor(
@@ -131,8 +129,8 @@ export interface IntraRollupMigrationArgs {
   account: Account
   /** Raw amount to migrate. Default: the account's full balance on the retiring token. */
   amount?: bigint
-  /** The self-resolution nonce for the L2 day the migration lands on (see `selfSipaNonce`). */
-  nonceForDay: (day: number) => number | Promise<number>
+  /** The account's next sequential self-resolution nonce, shared with its deposit addresses. */
+  nextNonce: () => number | Promise<number>
   /**
    * Publish the derived SIPA so the relayer learns it exists — in production the receive
    * flow's ClaimFPC-sponsored SIPA notification and L1-operation broadcast.
@@ -178,7 +176,6 @@ export interface PreparedMigrationExit {
   amount: bigint
   /** The ERC20 both portals escrow. */
   underlying: Address
-  day: number
   resolved: SelfResolvedSipa
 }
 
@@ -359,10 +356,10 @@ export class IntraRollupMigrationService {
    * address itself before the relayer can sweep it. Nothing moves.
    */
   async prepareExit(
-    args: Pick<IntraRollupMigrationArgs, "account" | "amount" | "nonceForDay"> &
+    args: Pick<IntraRollupMigrationArgs, "account" | "amount" | "nextNonce"> &
       Partial<Pick<IntraRollupMigrationArgs, "broadcastSipa">>,
   ): Promise<PreparedMigrationExit> {
-    const { node, fromTokenService, to, publicClient, selfResolver } = this.deps
+    const { fromTokenService, to, publicClient, selfResolver } = this.deps
 
     const amount = args.amount ?? (await fromTokenService.getBalance(args.account))
     const portalRollupVersion = await (publicClient as unknown as PublicClient).readContract({
@@ -384,15 +381,11 @@ export class IntraRollupMigrationService {
     // addresses, so the address is standard-shaped: derived message secret, derived recovery
     // key, and the resweepable flag self-broadcast commits to. It commits to B's table, whose
     // deposit row names portal B, so funds arriving there can only enter portal B.
-    const block = await node.getBlock("latest" as never)
-    if (!block) throw new Error("IntraRollupMigrationService: no L2 block — is the node running?")
-    const day = epochDay(block.header.globalVariables.timestamp)
     const resolved = await selfResolver.resolveAddress({
       protocol: to.recoveryProtocol,
       user: args.account.getAddress(),
       recoveryAccount: this.deps.recoveryAccount,
-      day,
-      nonce: await args.nonceForDay(day),
+      nonce: await args.nextNonce(),
       publicClient,
       sipaFactory: to.sipaFactory as Address,
       forwardingTable: to.forwardingTable as Address,
@@ -401,7 +394,7 @@ export class IntraRollupMigrationService {
 
     // Publish the address so the relayer will sweep it once funded.
     await args.broadcastSipa?.(resolved)
-    return { amount, underlying, day, resolved }
+    return { amount, underlying, resolved }
   }
 
   /**
@@ -416,7 +409,7 @@ export class IntraRollupMigrationService {
     >,
   ): Promise<MigrationExit> {
     const { fromTokenService, publicClient } = this.deps
-    const { amount, day, resolved } = prepared
+    const { amount, resolved } = prepared
     const { sipaAddress, sipaArgs, resolution } = resolved
     const exitOptions = {
       userAccount: args.account,
@@ -448,7 +441,6 @@ export class IntraRollupMigrationService {
     return {
       sipaAddress,
       sipaArgs,
-      day,
       nonce: resolution.nonce,
       messageSecret: resolution.messageSecret,
       burnTxHash: settled.txHash,
