@@ -23,8 +23,8 @@ export default {
   logOut: "Log out",
   /** The theme control names the theme it switches to. */
   theme: {
-    light: "Light theme",
-    dark: "Dark theme",
+    light: "Switch to light theme",
+    dark: "Switch to dark theme",
   },
   accountSettings: "Account settings, {identity}",
   quickNav: "Quick navigation",

@@ -1,4 +1,4 @@
-import { GradientInitialAvatar, Icon, ZkMoneyRoot } from "@obsidion/web-ds"
+import { GradientInitialAvatar, Icon, ZkMoneyRoot, type IconName } from "@obsidion/web-ds"
 import { useCallback, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
@@ -15,7 +15,7 @@ import {
 } from "../../features/registration/webRegistration"
 import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
-import { nextTheme } from "../../platform/storage/theme"
+import { nextTheme, type Theme } from "../../platform/storage/theme"
 import { ScannerModal } from "../../features/scan/ScannerModal"
 import { scanPayload } from "../../features/scan/scanPayload"
 import { useScanNavigation } from "../../features/scan/ScanNavigation"
@@ -65,6 +65,9 @@ export function ShellRoot({ children }: { children: ReactNode }) {
 }
 
 type NavItem = { label: string; icon: PhoneIconName; path: string }
+
+/** The theme control shows the theme it switches to. */
+const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
 
 const NAV_MAIN: NavItem[] = [
   { label: copy.nav.home, icon: "home", path: "/" },
@@ -344,6 +347,18 @@ export function SidebarLayout({
     </div>
   )
 
+  // The phone keeps it in the menu's head, which leaves the top bar's search its width.
+  const themeButton = (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
+      aria-label={copy.theme[nextTheme(theme)]}
+      onClick={() => session.page.theme.set(nextTheme(theme))}
+    >
+      <Icon name={THEME_ICONS[nextTheme(theme)]} size={22} />
+    </button>
+  )
+
   const navigation = (
     <nav
       className={phone ? "ww-sidebar ww-sidebar--open" : "ww-sidebar"}
@@ -352,6 +367,7 @@ export function SidebarLayout({
       <div className={styles.sidebarHead}>
         {drawerAccount || <BrandLockup />}
         <div className={styles.sidebarHeadActions}>
+          {phone && themeButton}
           {!drawerAccount && !unpicked && (
             <button
               type="button"
@@ -390,14 +406,6 @@ export function SidebarLayout({
         <hr className="ww-divider" />
         {navButton(NAV_SETTINGS)}
       </div>
-      <button
-        type="button"
-        className="zkm-btn-reset ww-nav-item"
-        onClick={() => session.page.theme.set(nextTheme(theme))}
-      >
-        <Icon name="diamond" size={24} />
-        <span>{copy.theme[nextTheme(theme)]}</span>
-      </button>
       <button
         type="button"
         className="zkm-btn-reset ww-nav-item"
@@ -481,6 +489,7 @@ export function SidebarLayout({
                   )}
                   {phone && !unlocked && <BrandLockup />}
                   <div className={styles.topbarActions}>
+                    {!phone && themeButton}
                     {unlocked && <NotificationsBell />}
                     {!phone && !unpicked && (
                       <button

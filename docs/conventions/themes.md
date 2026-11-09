@@ -21,7 +21,7 @@ Do not write a color literal for something that should change with the theme. A 
 1. Add `<name>` to `THEMES` in `packages/web-wallet/src/platform/storage/theme.ts`.
 2. Add `packages/design-system/src/styles/theme-<name>.css` with a `:root[data-theme="<name>"]` block that sets `color-scheme` and the color tokens, and import it at the top of `styles.css`. `theme-light.css` is the example.
 3. Add a `:root[data-theme="<name>"]` block of `--boot-*` colors to `packages/web-wallet/index.html`. The boot screen paints before the app's styles load.
-4. Add the theme's name to the `theme` copy in `AppShell.copy.ts`. The sidebar control steps through `THEMES`.
+4. Give the theme a label in the `theme` copy in `AppShell.copy.ts` and an icon in `THEME_ICONS` in `AppShell.tsx`. The theme button, in the top bar or a phone's menu, steps through `THEMES`.
 5. If the theme needs background art, add `packages/web-wallet/src/ui/theme-<name>.css` and import it at the top of `shell.css`.
 
 The saved choice lives in `localStorage` under `webwallet.theme`, one of `DEVICE_STORAGE_KEYS`, because `index.html` reads it before any database opens.
