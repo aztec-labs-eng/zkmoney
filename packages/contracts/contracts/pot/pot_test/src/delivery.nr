@@ -1,6 +1,6 @@
 // Every key holder can send as the pot, so the pot never tags a constrained message from itself:
 // whoever made a pot-to-pot handshake alone could advance its sequence.
-use crate::test::utils::{cast, close_down, contribute, expire, refund, run, vendor_bill, World};
+use crate::utils::{cast, close_down, contribute, expire, refund, run, vendor_bill, World};
 use aztec::{
     context::UtilityCall,
     messages::delivery::handshake::{AppSiloedHandshakeSecrets, GET_APP_SILOED_SECRETS_SELECTOR},

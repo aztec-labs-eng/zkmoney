@@ -1,4 +1,4 @@
-use crate::test::utils::{
+use crate::utils::{
     approve, cast, close_down, contribute, execute, expire, join, META, pay, propose, refund,
     shares, state, wallet, World,
 };

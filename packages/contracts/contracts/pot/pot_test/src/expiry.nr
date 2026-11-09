@@ -1,4 +1,4 @@
-use crate::test::utils::{
+use crate::utils::{
     approve, Cast, cast, cast_pot, close_down, contribute, execute, join, MIN, open, POT_SECRET,
     propose, refund, vendor_bill, world,
 };

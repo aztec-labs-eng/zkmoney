@@ -1,4 +1,4 @@
-use crate::test::utils::{
+use crate::utils::{
     cast_invites, cast_pot, deploy_pot, invite_claimed, is_member, open_with, pot_config,
     POT_SECRET, state, wallet, world,
 };

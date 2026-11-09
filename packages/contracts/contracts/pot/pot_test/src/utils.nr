@@ -2,7 +2,6 @@
 //! it through the Oxide interface (same `transfer` selector), and the tests reach its own functions
 //! by selector, since a crate cannot import both tokens' interfaces.
 
-use crate::Pot;
 use aztec::{
     context::{PrivateCall, PublicCall, UtilityCall},
     protocol::{abis::function_selector::FunctionSelector, address::AztecAddress, traits::ToField},
@@ -12,6 +11,7 @@ use aztec::{
     },
 };
 use oxide_token_contract::OxideToken;
+use pot_contract::Pot;
 use pot_lib::{
     config::{compute_link_invitee, PotConfig},
     MAX_MEMBERS,
@@ -178,8 +178,10 @@ pub unconstrained fn deploy_pot(
     config: PotConfig,
     invites: [Field; MAX_MEMBERS],
 ) -> PotSetup {
-    let address =
-        w.env.deploy_opts(DeployOptions::new().with_secret(secret), "Pot").without_initializer();
+    let address = w
+        .env
+        .deploy_opts(DeployOptions::new().with_secret(secret), "../pot_contract@pot_contract/Pot")
+        .without_initializer();
     let setup = PotSetup { address, config, invites };
     w.pots.push(setup);
     setup

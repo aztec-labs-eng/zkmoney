@@ -1,7 +1,5 @@
 use aztec::macros::aztec;
 
-mod test;
-
 /// A private escrow a group of friends pays into. Nothing is set up on chain but `open`. Each
 /// friend claims an invite by joining with at least the minimum contribution, and every unit
 /// contributed is one share. A proposal pays from the pot as a whole once `threshold` members

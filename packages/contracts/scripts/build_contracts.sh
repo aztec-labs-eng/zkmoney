@@ -219,6 +219,11 @@ PACKAGE_DIRS=()
 for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
 
+  # A library, such as a contract's test crate, has nothing to compile.
+  if [[ "$(get_nargo_type "$NARGO_FILE")" == "lib" ]]; then
+    continue
+  fi
+
   if [[ -n "${PIN_REBUILD:-}" ]]; then
     [[ " $PIN_REBUILD " == *" $(basename "$CONTRACT_DIR") "* ]] && PACKAGE_DIRS+=("$CONTRACT_DIR")
     continue

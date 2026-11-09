@@ -1,11 +1,9 @@
-use crate::{
-    Pot,
-    test::utils::{
-        authorize_transfer, cast, contribute, META, relay_contribute, shares, state, TRANSFER_CAP,
-        wallet,
-    },
+use crate::utils::{
+    authorize_transfer, cast, contribute, META, relay_contribute, shares, state, TRANSFER_CAP,
+    wallet,
 };
 use aztec::test::helpers::test_environment::CallPrivateOptions;
+use pot_contract::Pot;
 
 #[test]
 unconstrained fn member_tops_up() {

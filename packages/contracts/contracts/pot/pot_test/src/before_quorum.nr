@@ -1,5 +1,5 @@
 // A 3-of-5 pot holds only Alice and Bob.
-use crate::test::utils::{
+use crate::utils::{
     approve, cast_invites, close_down, deploy_pot, execute, join, link, MIN, no_invites, open,
     pot_config, POT_SECRET, PotSetup, propose, refund, shares, vendor_bill, wallet, World, world,
 };

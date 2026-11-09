@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the pot's Noir tests: the pure rules in pot/lib, then the TXE tests in pot/pot_contract.
+# Runs the pot's Noir tests: the pure rules in pot/lib, then the TXE tests in pot/pot_test.
 # The TXE deploys compiled artifacts from each crate's target/, so TestToken and the pot are compiled
 # in place first (SKIP_COMPILE=1 reuses them). Extra arguments go to `aztec-nargo test`, e.g. a
 # test name filter. Needs the pinned Aztec toolchain (`aztec`, `aztec-nargo`, `aztec-txe`) and nc.
@@ -42,5 +42,5 @@ until nc -z 127.0.0.1 "$port" >/dev/null 2>&1; do
 done
 
 export NARGO_FOREIGN_CALL_TIMEOUT=300000
-cd "$CONTRACTS_DIR/pot/pot_contract"
+cd "$CONTRACTS_DIR/pot/pot_test"
 aztec-nargo test --silence-warnings --oracle-resolver "http://127.0.0.1:$port" "$@"

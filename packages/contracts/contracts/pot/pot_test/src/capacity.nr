@@ -1,4 +1,4 @@
-use crate::test::utils::{
+use crate::utils::{
     approve, close_down, deploy_pot, execute, expire, invite_claimed, join, link, MIN, new_member,
     no_invites, open, open_with, pay, pot_config, POT_SECRET, propose, refund, wallet, World, world,
 };

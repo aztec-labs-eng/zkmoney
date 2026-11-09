@@ -1,5 +1,5 @@
 // Refunds split what is left by shares, so each share bears the same part of every payout.
-use crate::test::utils::{
+use crate::utils::{
     cast, close_down, contribute, expire, join, MIN, pay, refund, run, state, wallet,
 };
 

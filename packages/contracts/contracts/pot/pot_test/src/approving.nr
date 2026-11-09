@@ -1,12 +1,10 @@
 // The vendor bill: pay the vendor 30.
-use crate::{
-    Pot,
-    test::utils::{
-        approve, Cast, cast, contribute, execute, pay, propose, relay_approve, run, shares, state,
-        vendor_bill, wallet,
-    },
+use crate::utils::{
+    approve, Cast, cast, contribute, execute, pay, propose, relay_approve, run, shares, state,
+    vendor_bill, wallet,
 };
 use aztec::test::helpers::test_environment::CallPrivateOptions;
+use pot_contract::Pot;
 use pot_lib::proposal::Proposal;
 
 #[test]

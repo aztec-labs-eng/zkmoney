@@ -1,11 +1,9 @@
-use crate::{
-    Pot,
-    test::utils::{
-        authorize_transfer, cast, invite_claimed, is_member, join, join_with, link, members, META,
-        MIN, relay_join, secret, shares, state, TAG, TRANSFER_CAP, wallet,
-    },
+use crate::utils::{
+    authorize_transfer, cast, invite_claimed, is_member, join, join_with, link, members, META, MIN,
+    relay_join, secret, shares, state, TAG, TRANSFER_CAP, wallet,
 };
 use aztec::test::helpers::test_environment::CallPrivateOptions;
+use pot_contract::Pot;
 
 #[test]
 unconstrained fn friend_claims_invite() {

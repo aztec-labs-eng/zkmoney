@@ -1,5 +1,5 @@
 // `close_down` counts every member's shares and burns every unclaimed invite.
-use crate::test::utils::{
+use crate::utils::{
     Cast, cast, close_down, expire, invite_claimed, link, run, shares, state, vendor_bill,
 };
 

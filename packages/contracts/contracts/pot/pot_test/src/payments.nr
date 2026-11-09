@@ -1,4 +1,4 @@
-use crate::test::utils::{cast, pay, propose, run, shares, state, wallet};
+use crate::utils::{cast, pay, propose, run, shares, state, wallet};
 
 #[test]
 unconstrained fn pays_one_proposal_after_another() {
