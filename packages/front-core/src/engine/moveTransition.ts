@@ -161,8 +161,8 @@ const quoteFigures = (quote: MoveQuote): MoveQuote => ({
  * `migrated` alone create one, and never over one. A migrated record keeps a terminal phase and
  * takes `migrated` over any other, since nothing on this rollup can finish it. Terminal phases take
  * nothing. Only a move not yet released can fail or be recovered: after the release its funds sit
- * in the destination portal, and only their claim remains. The search cursor only moves forward,
- * and stops once the deposit is seen.
+ * in the destination portal, and only their claim remains. Limits apply in the order they were
+ * read. The search cursor only moves forward, and stops once the deposit is seen.
  */
 export function moveTransition(
   record: MoveRecord | undefined,
@@ -214,6 +214,7 @@ export function moveTransition(
       return { ...record, phase: "claimed", endTime: event.at }
     case "observed":
       if (!BEFORE_RELEASE.has(record.phase)) return undefined
+      if (record.observed && event.at <= record.observed.at) return undefined
       return {
         ...record,
         observed: {

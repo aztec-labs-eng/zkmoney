@@ -109,6 +109,15 @@ describe("moveTransition", () => {
     expect(moveTransition(record("burned"), event)).toBeUndefined()
   })
 
+  it("keeps the newest limits when an older read lands after a newer one", () => {
+    const read = (at: number, maxRedeem: bigint) =>
+      ({ type: "observed", limits: { maxDeposit: 1n, maxRedeem }, at } as const)
+    const newer = moveTransition(record("burned"), read(NOW, 5n))
+    expect(moveTransition(newer, read(NOW - 1, 0n))).toBeUndefined()
+    expect(moveTransition(newer, read(NOW, 0n))).toBeUndefined()
+    expect(moveTransition(newer, read(NOW + 1, 0n))?.observed?.maxRedeem).toBe(0n)
+  })
+
   it("moves the search cursor forward only", () => {
     const scanned = moveTransition(record("released"), EVENTS.scanned)
     expect(scanned?.scannedTo).toBe(9n)
