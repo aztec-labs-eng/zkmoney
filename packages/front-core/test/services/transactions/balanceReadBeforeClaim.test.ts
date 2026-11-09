@@ -71,7 +71,7 @@ describe("a balance read in flight across a claim", () => {
 
     const entry = selectEntry(storage.view.get(), "net:me", SHARES)!
     expect(entry.atomic).toBe(6n * E18)
-    // What the balances and useSavingsContext report as the read time.
+    // What the balances and the Savings holding report as the read time.
     expect(entry.readAt).toBeLessThan(storedAt)
   })
 })

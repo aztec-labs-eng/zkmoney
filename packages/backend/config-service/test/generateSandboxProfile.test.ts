@@ -155,6 +155,12 @@ describe("sandbox profile document", () => {
     expect(profile.expiresAt).toBe("2026-08-13T09:00:00.000Z")
   })
 
+  it("never expires when built with expires: false", async () => {
+    const profile = await build({ expires: false })
+    expect(profile.expiresAt).toBeUndefined()
+    expect(() => parseConfigProfile(JSON.parse(JSON.stringify(profile)))).not.toThrow()
+  })
+
   it("names its sole version as current", async () => {
     const profile = await build()
     expect(profile.current).toBe(SANDBOX_VERSION_ID)
