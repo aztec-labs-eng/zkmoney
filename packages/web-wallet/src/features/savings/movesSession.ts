@@ -59,7 +59,6 @@ export type MovesSession = BurnSession &
 /** The account's moves ports, once its wallet is up. A locked key fails the build, which retries. */
 export function movesPorts(
   session: MovesSession & { account: Service<ObsidionAccount>; token: Service<TokenService> },
-  refreshBalance: () => Promise<void>,
 ): Service<MovePorts> {
   const { wallet, account, token, contractService, page } = session
   return service(
@@ -85,7 +84,6 @@ export function movesPorts(
           { session, wallet, account, main, contractService, sky, recoveryAccount },
           secret,
           pinned.portal,
-          refreshBalance,
         ),
       }
     },
@@ -107,7 +105,6 @@ function browserAccount(
   parts: AccountParts,
   secret: Parameters<typeof deriveSkyEscrowSalts>[0],
   mainPortal: string,
-  refreshBalance: () => Promise<void>,
 ): MovesAccount {
   const { session, wallet, account, main, sky } = parts
   const { page } = session
@@ -235,7 +232,6 @@ function browserAccount(
         recipient: account.getAddress(),
         sharedSecretSalt: deposit.secret,
       })
-      await refreshBalance()
     },
     async moveBurns(bridge, rail) {
       if (rail !== "skyEscrow") return { burns: [], unindexed: false }

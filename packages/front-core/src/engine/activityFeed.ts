@@ -795,8 +795,9 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
  * when funds arrive. A deposit counts in the balance its row credits once its sweep fixes the net,
  * Savings' at the share price. A migration or a holding move counts once its burn has left the
  * source, at its quote, then at its deposit once the route has run, until its destination's
- * balance is read after the claim. A replayed move has no quote and counts only from its deposit. An upgrade's own deposits never count:
- * the upgrade lock holds Home's figure until the balance holds them.
+ * balance is read after the claim. A replayed move never counts: another device may have claimed
+ * its deposit into the balance already. An upgrade's own deposits never count: the upgrade lock
+ * holds Home's figure until the balance holds them.
  */
 export function arrivingFunds(input: {
   deposits: readonly SipaDeposit[]
@@ -855,12 +856,12 @@ export function arrivingFunds(input: {
   }
   const burnById = new Map(burns.map((burn) => [burn.localId, burn] as const))
   for (const move of moves) {
+    if (move.replayedFrom !== undefined) continue
     const into = move.direction === "in"
     const claimedAt = move.phase === "claimed" ? move.endTime : undefined
     const unread =
       claimedAt !== undefined && (balanceReadAt[into ? "savings" : "main"] ?? 0) < claimedAt
     if (isMoveSettled(move) && !unread) continue
-    // A replayed move's burn was mined on another device.
     const local = move.withdrawalLocalId
     if (local !== undefined && !left(burnById.get(local))) continue
     const landed = move.deposit?.amount

@@ -414,12 +414,10 @@ export function sessionTasks(session: Core) {
           milestones,
         }),
     })
-    const ports = movesPorts({ ...session, auth: deps.auth, account, token }, () =>
-      scan.refreshBalance(),
-    )
+    const ports = movesPorts({ ...session, auth: deps.auth, account, token })
     const movesDeps = { db, moves: session.moves, withdrawals, now: page.now, ports }
     const moves = openMoves(movesDeps)
-    const settle = settleMoves(movesDeps)
+    const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
     const holding = savingsLine(session, account, balanceStore)
     const paylinks = paylinkSweep(
       { wallet, account, token, contractService },

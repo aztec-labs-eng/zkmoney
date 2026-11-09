@@ -20,7 +20,7 @@ afterEach(() => {
 function run(world: MoveWorld, marked: Milestone[]) {
   const ports = fixed("ports", world.ports)
   const milestones = { mark: (m: Milestone) => void marked.push(m) }
-  const settle = settleMoves({ ...world.deps, ports })
+  const settle = settleMoves({ ...world.deps, refreshBalance: async () => undefined, ports })
   const replay = replayMoves({ ...world.deps, ports, milestones, settle })
   const runtime = startRuntime([replay, settle], {
     db: openDatabase(memoryBackend()),

@@ -167,7 +167,7 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: [migration("submitting")] }).main).toBe(0n)
   })
 
-  it("counts a replayed move, which has no quote, only from its deposit", () => {
+  it("never counts a replayed move, whose deposit another device may have claimed already", () => {
     const out = move({
       direction: "out",
       amount: 100n * E18,
@@ -175,9 +175,11 @@ describe("arrivingFunds", () => {
       withdrawalLocalId: undefined,
       replayedFrom: "0xburn",
     })
-    expect(arrivingFunds({ ...none, moves: [out] }).main).toBe(0n)
     const found = { ...out, phase: "depositSeen" as const, deposit: deposited(103n * E18) }
-    expect(arrivingFunds({ ...none, moves: [found] }).main).toBe(103n * E18)
+    const claimed = { ...found, phase: "claimed" as const, endTime: 2_000 }
+    const read = { main: 1_000 }
+    for (const moves of [[out], [found], [claimed]])
+      expect(arrivingFunds({ ...none, moves, balanceReadAt: read }).main).toBe(0n)
   })
 
   it("keeps a claim on its way until its balance is read after it", () => {

@@ -48,6 +48,16 @@ describe("settlePass", () => {
     expect(await account.balance(SKY_HOLDING.base)).toBe(994n)
   })
 
+  it("reads the balance again only once the claim is recorded, so its funds count once", async () => {
+    const world = await moveWorld()
+    const move = await world.service.add(SKY, 100n, "op-1")
+    await runRoute(world, move, { assets: 97n, deposit: 90n })
+    const seen: string[] = []
+    const refreshBalance = async () => void seen.push((await world.read(move.id)).phase)
+    await settlePass({ ...world.deps, refreshBalance }, world.ports, new AbortController().signal)
+    expect(seen).toEqual(["claimed"])
+  })
+
   it("finds a deposit a reorg moved behind the last head, since the cursor keeps the margin", async () => {
     let hidden = true
     const world = await moveWorld({
@@ -84,7 +94,7 @@ describe("settlePass", () => {
       apply: (id, event, w) =>
         event.type === "scanned" ? Promise.reject(new Error("crash")) : moves.apply(id, event, w),
     }
-    const crashed = { ...world.deps, moves: crashing }
+    const crashed = { ...world.deps, refreshBalance: async () => undefined, moves: crashing }
     await expect(settlePass(crashed, world.ports, new AbortController().signal)).rejects.toThrow()
     expect(await world.read(move.id)).toMatchObject({ phase: "burned" })
     expect((await world.read(move.id)).scannedTo).toBeUndefined()
