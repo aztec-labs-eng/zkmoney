@@ -14,7 +14,6 @@ export interface SavingsState {
   position: SavingsPosition | null
   /** True once the first read has answered, with a figure or not. */
   hydrated: boolean
-  refresh(): Promise<void>
   quote(direction: SavingsDirection, amount: bigint): Promise<SavingsQuote>
   move(
     direction: SavingsDirection,
@@ -26,7 +25,7 @@ export interface SavingsState {
 /** The Savings position over the composed source, and its moves. */
 export function useSavings(): SavingsState {
   const source = useSavingsSource()
-  const { position, hydrated, refresh } = useSavingsPosition()
+  const { position, hydrated } = useSavingsPosition()
   const quote = useCallback<SavingsState["quote"]>(
     (direction, amount) => {
       if (!source) throw new Error("Savings is not available")
@@ -35,13 +34,11 @@ export function useSavings(): SavingsState {
     [source],
   )
   const move = useCallback<SavingsState["move"]>(
-    async (direction, amount, onStage) => {
+    (direction, amount, onStage) => {
       if (!source) throw new Error("Savings is not available")
-      const record = await source.move(direction, amount, onStage)
-      void refresh()
-      return record
+      return source.move(direction, amount, onStage)
     },
-    [source, refresh],
+    [source],
   )
-  return { available: source !== null, position, hydrated, refresh, quote, move }
+  return { available: source !== null, position, hydrated, quote, move }
 }

@@ -100,6 +100,8 @@ export interface PageChain {
   skySavings: QueryEntry<SkySavings | null>
   /** The Savings bridge; null where the pinned deployment has none. */
   savingsTuple: QueryEntry<OxideEnvTuple | null>
+  /** The ERC-4626 vault the Savings bridge at `portal` holds. */
+  savingsVault(portal: Address): QueryEntry<Address>
   broadcasterArtifact: ReturnType<typeof webBroadcasterArtifact>
   /** `tag`'s Registry resolution; a read once it settles reads again. */
   tagResolution(tag: string): QueryEntry<RegistryTagResolution>

@@ -96,6 +96,7 @@ import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
 import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
+import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
 import { pageFpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
@@ -185,6 +186,8 @@ export interface Page extends PageSessions, PageWallet {
   ensAddress: ReturnType<typeof ensAddresses>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
   savingsMoveTiming: SavingsMoveTimings
+  /** The clock the Savings figure ticks on while it shows. */
+  savingsEstimateClock: ReadonlyStore<number>
   fpcRefuel: Service<FpcRefuelService>
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
@@ -321,6 +324,7 @@ export function openPage(
     backupReminder: pageBackupReminder(),
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
+    savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, documentVisible),
     fpcRefuel: pageFpcRefuel(wallet.wallet, config),
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...dev,

@@ -1,15 +1,26 @@
 import { useSyncExternalStore } from "react"
 import {
+  bestEffort,
+  readSavingsPrice,
   service,
   task,
+  tupleField,
   within,
   type Milestones,
+  type QueryEntry,
+  type QueryFactory,
+  type QueryState,
+  type ReadonlyStore,
+  type SavingsPrice,
   type SavingsSource,
   type Service,
   type Task,
   memoryStore,
 } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/core/errors"
 import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
+import { l1PublicClient } from "../../config/oxideTuple"
+import type { PageFacts } from "../../session/pageChain"
 import type { rescanWithdrawals } from "../withdraw/withdrawGateway"
 import type { savingsRescanToken } from "./savingsGateway"
 
@@ -28,6 +39,48 @@ export const openSavingsSource = (
   service("savings", { from, retry: RETRY }, (ready, signal) =>
     within(open(...ready), "savings", { signal }),
   )
+
+/** How often the vault's share price is read while something shows it. */
+export const SAVINGS_PRICE_INTERVAL_MS = 60_000
+
+/** The vault's share price on L1; null where the profile has no Savings. */
+export async function readChainSavingsPrice(
+  { config, chain }: PageFacts,
+  signal: AbortSignal,
+): Promise<SavingsPrice | null> {
+  const tuple = await chain.savingsTuple.read(signal)
+  if (!tuple) return null
+  const vault = await chain.savingsVault(tupleField(tuple, "portal")).read(signal)
+  return readSavingsPrice(l1PublicClient(config), vault, { l1ChainId: config.l1ChainId })
+}
+
+/**
+ * The vault's share price: read after the first balance, then every minute while subscribed and
+ * the page shows. A read finds it stale after a minute. A failed read keeps the last price.
+ */
+export const savingsPrices = (
+  query: QueryFactory,
+  milestones: Pick<Milestones, "after">,
+  read: (signal: AbortSignal) => Promise<SavingsPrice | null>,
+) =>
+  query<[], SavingsPrice | null>("savingsPrice", {
+    poll: SAVINGS_PRICE_INTERVAL_MS,
+    load: async (signal) => {
+      if (!(await milestones.after({ firstBalance: true }, signal)))
+        throw new WalletError("aborted", "the session ended before its first balance")
+      return read(signal)
+    },
+    stale: SAVINGS_PRICE_INTERVAL_MS,
+  })()
+
+/** The share price a move out's tray line names; a failed read is logged and names none. */
+export const exitSharePrice = async (price: Pick<QueryEntry<SavingsPrice | null>, "read">) =>
+  (await bestEffort("unknown", price.read()))?.sharePrice
+
+/** A visitor's: it holds no Savings. */
+export const NO_PRICE: ReadonlyStore<QueryState<SavingsPrice | null>> = memoryStore<
+  QueryState<SavingsPrice | null>
+>({ status: "ready", value: null, refreshing: false }).readonly
 
 /** The latest replay on this page: the account it ran for and whether it ended clean. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1629

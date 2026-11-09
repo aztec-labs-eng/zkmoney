@@ -41,7 +41,6 @@ export default migrated({
     "test/services/transactions/WalletSyncCoordinator.test.ts",
     "test/services/transactions/balanceReadBeforeClaim.test.ts",
     "test/services/paylinkRescan.test.ts",
-    "test/hooks/useSavings.test.tsx",
     "test/utils/transferFixture.ts",
     "test/services/pendingPaylinkMigration.test.ts",
     "test/oxide/pipeline/*.ts",
