@@ -12,6 +12,7 @@ import type {
 
 const NOW = 5_000
 const TX = `0x${"de".repeat(32)}` as Hash
+const TO = `0x${"42".repeat(20)}` as const
 const DEPOSIT = { inboxIndex: 3n, amount: 98n, messageKey: `0x${"4d".repeat(32)}` as Hex }
 
 const built: BuiltMove = {
@@ -56,7 +57,7 @@ const EVENTS: Record<Changing, MoveEvent> = {
   claimed: { type: "claimed", at: NOW },
   observed: { type: "observed", limits: { maxDeposit: 1n, maxRedeem: 1n }, at: NOW },
   failed: { type: "failed", failure: { code: "withdrawal.dropped" }, at: NOW },
-  recovered: { type: "recovered", txHash: TX, at: NOW },
+  recovered: { type: "recovered", txHash: TX, to: TO, at: NOW },
 }
 
 /** The phase each event leaves each phase in; `null` where it changes nothing. */
@@ -209,6 +210,7 @@ describe("moveTransition", () => {
     const seen = moveTransition(record("released"), EVENTS.depositSeen)
     expect(moveTransition(seen, EVENTS.claimed)?.endTime).toBe(NOW)
     expect(moveTransition(record("burned"), EVENTS.recovered)).toMatchObject({
+      recoveredTo: TO,
       l1: { recoveryTx: TX },
       endTime: NOW,
     })

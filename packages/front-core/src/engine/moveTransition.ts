@@ -85,6 +85,8 @@ interface MoveFields {
   observed?: { at: number } & MoveLimits
   l1?: { releaseTx?: Hash; depositTx?: Hash; recoveryTx?: Hash }
   deposit?: MoveDeposit
+  /** Where a recovered move's funds went. */
+  recoveredTo?: Address
   failure?: Failure
   /** The burn's L2 tx, on a move rebuilt from the burn's recovery data. */
   replayedFrom?: string
@@ -136,8 +138,8 @@ export type MoveEvent =
   | { type: "claimed"; at: number }
   | { type: "observed"; limits: MoveLimits; at: number }
   | { type: "failed"; failure: Failure; at: number }
-  /** The funds went back to L1 before the route ran. */
-  | { type: "recovered"; txHash: Hash; at: number }
+  /** The funds went back to `to` on L1 before the route ran. */
+  | { type: "recovered"; txHash: Hash; to: Address; at: number }
 
 const TERMINAL: ReadonlySet<MovePhase> = new Set(["claimed", "failed", "recovered", "migrated"])
 const BEFORE_RELEASE: ReadonlySet<MovePhase> = new Set(["burning", "burned"])
@@ -226,6 +228,7 @@ export function moveTransition(
       return {
         ...record,
         phase: "recovered",
+        recoveredTo: event.to,
         l1: { ...record.l1, recoveryTx: event.txHash },
         endTime: event.at,
       }
