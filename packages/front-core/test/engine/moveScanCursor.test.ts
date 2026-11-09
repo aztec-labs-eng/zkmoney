@@ -1,0 +1,37 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest"
+import {
+  MOVE_SCAN_MARGIN,
+  MOVE_SCAN_SPAN,
+  scannedTo,
+  scanRange,
+} from "../../src/engine/moveScanCursor"
+
+describe("scanRange", () => {
+  it("covers one span from the cursor, cut at the head", () => {
+    expect(scanRange(100n, 1_000_000n)).toEqual({ from: 100n, to: 100n + MOVE_SCAN_SPAN - 1n })
+    expect(scanRange(100n, 150n)).toEqual({ from: 100n, to: 150n })
+    expect(scanRange(150n, 150n)).toEqual({ from: 150n, to: 150n })
+  })
+
+  it("searches nothing while the cursor is past the head", () => {
+    expect(scanRange(151n, 150n)).toBeUndefined()
+  })
+})
+
+describe("scannedTo", () => {
+  it("keeps the whole range when the search stopped short of the head", () => {
+    expect(scannedTo(100n, 500n, 1_000n)).toBe(500n)
+  })
+
+  it("leaves the margin behind the head to search again", () => {
+    expect(scannedTo(100n, 1_000n, 1_000n)).toBe(1_000n - MOVE_SCAN_MARGIN)
+  })
+
+  it("records nothing while the search has not passed the move's first block", () => {
+    expect(scannedTo(100n, 100n + MOVE_SCAN_MARGIN - 1n, 100n + MOVE_SCAN_MARGIN - 1n)).toBe(
+      undefined,
+    )
+    expect(scannedTo(100n, 100n + MOVE_SCAN_MARGIN, 100n + MOVE_SCAN_MARGIN)).toBe(100n)
+  })
+})
