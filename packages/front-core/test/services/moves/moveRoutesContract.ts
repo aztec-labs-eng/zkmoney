@@ -273,7 +273,7 @@ export function moveRoutesContract<
   })
 
   it.runIf(isEscrowRail)(
-    "recovers an unrun escrow's source token to an address either way, which its outcome reads",
+    "recovers an unrun escrow's base token to an address either way, which its outcome reads",
     async () => {
       for (const direction of DIRECTIONS) {
         const { l1, routes, route } = await open()
@@ -288,8 +288,7 @@ export function moveRoutesContract<
         if (outcome?.kind !== "recovered") throw new Error(`the outcome is ${outcome?.kind}`)
         expect(outcome).toMatchObject({ txHash: sent.txHash, blockNumber: sent.blockNumber })
         expect(isAddressEqual(outcome.to, RECIPIENT)).toBe(true)
-        const token = sides(route, direction).source.token
-        expect(isAddressEqual(outcome.token, token)).toBe(true)
+        expect(isAddressEqual(outcome.token, route.base.token)).toBe(true)
         const before = { from: 0n, to: sent.blockNumber - 1n }
         expect(await routes.outcome(route, mine.built, before)).toBeUndefined()
       }
