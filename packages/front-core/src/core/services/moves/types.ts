@@ -206,10 +206,34 @@ export interface MovesAccount {
   moveBurns: (bridge: OxideBridge, rail: MoveRail) => Promise<MoveBurn[]>
 }
 
-/** What moves run through: each rail's port, the account, and every holding a move may name. */
+/** One rail's port and the holdings it serves, in the port's own types. */
+export interface RailPorts<
+  H extends RouteHolding = RouteHolding,
+  R extends MoveRoute = MoveRoute,
+  Q extends MoveQuote = MoveQuote,
+> {
+  routes: MoveRoutes<H, R, Q>
+  holdings: readonly H[]
+}
+
+/**
+ * A rail's port bound to its holdings. A port's types are its own, so ports of different rails
+ * share no type: `use` receives each as it declares them.
+ */
+export type BoundRail = <T>(
+  use: <H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+    rail: RailPorts<H, R, Q>,
+  ) => T,
+) => T
+
+export function bindRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+  rail: RailPorts<H, R, Q>,
+): BoundRail {
+  return (use) => use(rail)
+}
+
+/** What moves run through: each bound rail, and the account. */
 export interface MovePorts {
-  /** A rail the front binds no port for has none. */
-  routes: Partial<Record<MoveRail, MoveRoutes>>
+  rails: readonly BoundRail[]
   account: MovesAccount
-  holdings: readonly RouteHolding[]
 }

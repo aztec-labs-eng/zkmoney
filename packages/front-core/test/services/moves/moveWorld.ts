@@ -4,7 +4,12 @@ import type { Address } from "viem"
 import { openMoves } from "../../../src/core/services/moves/openMoves"
 import { replayPass } from "../../../src/core/services/moves/replayMoves"
 import { settlePass, type MovesDeps } from "../../../src/core/services/moves/settleMoves"
-import type { MovePorts, MoveRoutes, MovesAccount } from "../../../src/core/services/moves/types"
+import {
+  bindRail,
+  type MovePorts,
+  type MoveRoutes,
+  type MovesAccount,
+} from "../../../src/core/services/moves/types"
 import { openDatabase } from "../../../src/engine/database"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
 import { createMoveStore } from "../../../src/engine/moves"
@@ -18,8 +23,13 @@ import {
   fakeL1,
   frontAccount,
   SKY_HOLDING,
+  type FakeEscrowHolding,
+  type FakeEscrowQuote,
+  type FakeEscrowRoute,
   type FakeL1,
 } from "./fixtures"
+
+type EscrowRoutes = MoveRoutes<FakeEscrowHolding, FakeEscrowRoute, FakeEscrowQuote>
 
 export const L1_START = { number: 7n, timeMs: 1_700_000_000_000 }
 
@@ -29,7 +39,7 @@ export interface WorldOptions {
   account?: MovesAccount
   burns?: "sent" | "refused" | "failed"
   /** Wraps the escrow port, to count or hide its reads. */
-  routes?: (routes: MoveRoutes) => MoveRoutes
+  routes?: (routes: EscrowRoutes) => EscrowRoutes
 }
 
 export async function moveWorld(opts: WorldOptions = {}) {
@@ -41,10 +51,10 @@ export async function moveWorld(opts: WorldOptions = {}) {
   const withdrawals = createWithdrawals({ db, now })
   const account = opts.account ?? fakeAccount(l1, { [DAI_PORTAL]: 1_000n }, now)
   const escrow = fakeEscrowRoutes(l1)
+  const routes = opts.routes ? opts.routes(escrow) : escrow
   const ports: MovePorts = {
-    routes: { skyEscrow: opts.routes ? opts.routes(escrow) : escrow },
+    rails: [bindRail({ routes, holdings: [SKY_HOLDING] })],
     account: frontAccount(account, withdrawals, now, opts.burns),
-    holdings: [SKY_HOLDING],
   }
   const deps: MovesDeps = { db, moves, withdrawals, now }
   const service = await openMoves({ ...deps, ports: fixed("ports", ports) }).ready()

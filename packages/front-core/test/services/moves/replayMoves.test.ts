@@ -38,6 +38,21 @@ describe("replayPass", () => {
     expect(await fresh.replay()).toBe(0)
   })
 
+  it("reads a burn the node had not indexed on a later pass, and keeps a move it omits", async () => {
+    const { first, fresh } = await devices()
+    const made = await first.service.add(SKY, 100n, "op-1")
+    const hash = (await first.withdrawals.get(made.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
+    first.l1.unindexed.add(hash)
+    expect(await fresh.replay()).toBe(0)
+
+    first.l1.unindexed.delete(hash)
+    expect(await fresh.replay()).toBe(1)
+    const [move] = (await fresh.moves.view.get()).records
+    first.l1.unindexed.add(hash)
+    expect(await fresh.replay()).toBe(0)
+    expect((await fresh.moves.view.get()).records).toEqual([move])
+  })
+
   it("rebuilds a run move with its deposit and the vault's figure, which keeps it earning", async () => {
     const { first, fresh } = await devices()
     const made = await first.service.add(SKY, 100n, "op-1")
