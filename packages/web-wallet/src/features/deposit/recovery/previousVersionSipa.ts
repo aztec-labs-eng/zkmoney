@@ -131,10 +131,7 @@ async function registrationDeposit(o: {
   return retiredSipaDeposit(retiredDatabaseOf(tuple.rollupVersion, items), o.sipa)
 }
 
-/**
- * `sipa` as an address `tuple`'s resolver handed out on any day of the deployment. That resolver
- * announced an address only once it saw the payment, so a payment after it stopped has no event.
- */
+/** `sipa` as a resolver address from any day of the deployment. */
 async function resolverDeposit(o: {
   page: PageFacts
   session: SourceGenerationSession
@@ -144,7 +141,6 @@ async function resolverDeposit(o: {
   sipa: Address
 }): Promise<SipaDepositFields | null> {
   const { tuple, publicClient } = o
-  // Without an ENS name no sender could resolve to the deployment's addresses.
   if (
     !tuple.ensDomain ||
     tuple.sipaRecoveryProtocol !== "account" ||

@@ -104,17 +104,10 @@ const seedRegistration = (
     return Object.fromEntries(items)
   })
 
-/**
- * Nonces searched per day. The gateway spends one per resolve, paid or not, so a day can pass v5's
- * watch window of {@link RESOLVER_MAX_NONCES_PER_DAY}.
- */
+/** A day can use more nonces than v5 watched: each resolve spends one, paid or not. */
 const RESOLVER_SEARCH_NONCES_PER_DAY = 4 * RESOLVER_MAX_NONCES_PER_DAY
 
-/**
- * v5's resolver payment watch for one address, over every resolver key and every chain day from
- * `fromDay` to `toDay`. v5 watched only today and yesterday, and its resolver announced an address
- * only once it saw the payment, so a later payment has no record and no `SIPA` event.
- */
+/** Finds `sipa` among the account's resolver addresses: a late payment has no `SIPA` event. */
 export async function resolverDeposit(
   o: {
     client: PublicClient
@@ -147,7 +140,6 @@ export async function resolverDeposit(
   }
   const token = { address: tuple.token as Address, symbol: WALLET_TOKEN_SYMBOL, decimals: 18 }
   const target = sipa.toLowerCase()
-  // Newest day first: a stale address is most often a recent one.
   for (let day = toDay; day >= fromDay; day--)
     for (const key of resolvers) {
       const deployment = {

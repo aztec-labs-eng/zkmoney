@@ -194,15 +194,11 @@ export interface SourceGenerationSession {
     /** Every source resolver operator with a key it published, decimal coordinates. */
     resolvers: { operator: string; publicKey: { x: string; y: string } }[]
   }): Promise<Record<string, string>>
-  /**
-   * `sipa`'s deposit record, as the source wallet seeds an address a resolver handed out on chain
-   * day `fromDay` to `toDay`: the store's entries, empty when no candidate is `sipa`. Covers a
-   * payment that reached the address after the source resolver stopped watching it.
-   */
+  /** `sipa`'s record if a resolver handed it out on days `fromDay`..`toDay`, else empty. */
   resolverDeposit(o: {
     tuple: OxideEnvTuple
     sipa: string
-    /** Every published resolver key, decimal coordinates. */
+    /** Decimal coordinates. */
     resolvers: { x: string; y: string }[]
     fromDay: number
     toDay: number
