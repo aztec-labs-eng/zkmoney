@@ -38,16 +38,17 @@ async function assignee(env, team) {
 /** How many more times the ping reads the channel for the card, 10 seconds apart. */
 const CARD_RETRIES = 6
 
-/** The top-level message that links prUrl and was posted at or after `since` (Unix seconds). */
-const cardFor = (messages, prUrl, since) => {
-  const link = new RegExp(`${prUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\d)`)
-  return messages.find(
+/**
+ * LabsBox's card for the PR: a top-level message posted at or after `since` (Unix seconds) whose text
+ * holds the "Deflaking <pr url|" header from LabsBox's deflake trigger.
+ */
+const cardFor = (messages, prUrl, since) =>
+  messages.find(
     (message) =>
       (!message.thread_ts || message.thread_ts === message.ts) &&
       Number(message.ts) >= since &&
-      link.test(JSON.stringify(message)),
+      message.text?.includes(`Deflaking <${prUrl}|`),
   )
-}
 
 export async function ping(env, slack, wait) {
   const team = people()

@@ -55,15 +55,13 @@ test("replies in the thread of the LabsBox card that links the PR", async () => 
   assertOnePing(posts, "2.0")
 })
 
-test("finds a card whose link is only in its blocks", async () => {
-  const card = {
-    ts: "2.0",
-    text: "",
-    blocks: [{ type: "section", text: { text: `<${PR_URL}|#37>` } }],
-  }
-  const { posts, slack } = channel([card])
+test("skips messages that link the PR but are not the LabsBox card", async () => {
+  const { posts, slack } = channel([
+    { ts: "4.0", text: `can someone look at ${PR_URL}?` },
+    { ts: "3.0", text: `someone: LabsBox should be deflaking <${PR_URL}|#37 ci: retry>, but ...` },
+  ])
   await ping(env, slack, noWait)
-  assertOnePing(posts, "2.0")
+  assertChannelPing(posts)
 })
 
 test("waits for a card that LabsBox posts after the ping starts", async () => {
