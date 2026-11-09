@@ -2,8 +2,7 @@
 // derived under, so the wallet keeps every set: the entry's own, then the ones its `revisions` record.
 
 import type { OxideEnvTuple, SipaGeneration } from "../types/index.js"
-
-const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
+import { L1_ADDRESS } from "./address.js"
 
 const FIELDS = [
   "sipaFactory",
