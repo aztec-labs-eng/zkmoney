@@ -6,6 +6,7 @@ import {
   deriveBootstrapKey,
   deriveStealthKey,
   FUNDING_STATUS,
+  fundingFits,
   loadRecords,
   observeSipas,
   operationIndex,
@@ -40,6 +41,7 @@ import {
   readSpendShape,
   readTokenBalanceAt,
   rotationUserOpHash,
+  settledBlockNumber,
   verifyPersistedRotation,
   type BackupPasskeyAdd,
   type FundingAmount,
@@ -56,6 +58,7 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
+import { withTimeout } from "../../lib/withTimeout"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
@@ -191,10 +194,19 @@ export async function buildBackupAddDeps(input: {
   }
 }
 
+/** How long the Fund step's fit read may take before it counts as failed. */
+const FIT_ANSWER_WITHIN_MS = 15_000
+
 /** The flow's dependencies plus the reads the panel runs before signing and before a recovery. */
 export interface BackupFlowDeps extends RotationFlowDeps {
   /** The change for the record's backup, priced and planned over the chain now. */
   prepare(record: BackupRotationRecord): Promise<SignInput>
+  /**
+   * Whether the one-key account funds an amount in one transfer of the funding token, over its
+   * balance as read now: the Fund step's check before it offers a tip on top. Rejects when the read
+   * fails or runs past its bound.
+   */
+  fundable(): Promise<(amount: bigint) => boolean>
   /**
    * Writes the recovery origin on the deposit address's rail record if it lacks one, then reads the
    * fee token held there, for the Settings recovery sheet.
@@ -280,8 +292,14 @@ export async function buildBackupFlowDeps(input: {
       userOpHash: userOpHash(rotation),
     }
   }
-  const liveFunding = () => fundingAmount(client, { tuple, plainWithdrawalExecutor, proverTip: 0n })
-  const finalizedBlock = () => client.getBlock({ blockTag: "finalized" })
+  const liveFunding = (proverTip: bigint) =>
+    fundingAmount(client, { tuple, plainWithdrawalExecutor, proverTip })
+  /** The block the flow counts on: the settled depth behind the tip, read fresh each time. */
+  const settledBlock = async () => {
+    const head = await client.getBlockNumber()
+    const block = await client.getBlock({ blockNumber: settledBlockNumber(head) })
+    return { number: Number(block.number), hash: block.hash }
+  }
   /** The one-key account under the root passkey alone: the move spends from it after the re-root. */
   let oneKey: Promise<ObsidionAccount> | undefined
   /** The signal of the send in flight: the account is built once, so its key reads it per request. */
@@ -395,12 +413,13 @@ export async function buildBackupFlowDeps(input: {
       session,
     }
   }
-  /** Reads pinned to the finalized block, for the portal's release check. */
-  const finalizedClient = {
-    ...client,
-    readContract: (args: Parameters<PublicClient["readContract"]>[0]) =>
-      client.readContract({ ...args, blockTag: "finalized" } as never),
-  } as PublicClient
+  /** Reads pinned to one block, for the portal's release check at the settled block. */
+  const clientAt = (blockNumber: number) =>
+    ({
+      ...client,
+      readContract: (args: Parameters<PublicClient["readContract"]>[0]) =>
+        client.readContract({ ...args, blockNumber: BigInt(blockNumber) } as never),
+    } as PublicClient)
 
   return {
     store,
@@ -429,11 +448,12 @@ export async function buildBackupFlowDeps(input: {
         metadataRegistry: tuple.metadataRegistry,
       }),
     // The sweep is quoted over what the deposit address holds once the saved funding is released,
-    // against the route's charges read live.
+    // against the route's charges read live, with the tip the funding carried.
     route: async (rotation) => {
       try {
-        const live = await liveFunding()
-        const funding = sweepFunding(live, (await store.get(owner))?.plan?.fundingAmount)
+        const plan = (await store.get(owner))?.plan
+        const live = await liveFunding(BigInt(plan?.proverTip ?? 0))
+        const funding = sweepFunding(live, plan?.fundingAmount)
         if (funding === undefined) return "route"
         const operation = await buildBackupSweep(
           client,
@@ -456,16 +476,13 @@ export async function buildBackupFlowDeps(input: {
     },
 
     l1: {
-      finalizedBlock: async () => {
-        const block = await finalizedBlock()
-        return { number: Number(block.number), hash: block.hash }
-      },
-      isFinal: async ({ blockNumber, blockHash }) => {
-        const [at, finalized] = await Promise.all([
+      settledBlock,
+      isSettled: async ({ blockNumber, blockHash }) => {
+        const [at, head] = await Promise.all([
           client.getBlock({ blockNumber: BigInt(blockNumber) }),
-          finalizedBlock(),
+          client.getBlockNumber(),
         ])
-        return at.hash === blockHash && finalized.number >= BigInt(blockNumber)
+        return at.hash === blockHash && settledBlockNumber(head) >= BigInt(blockNumber)
       },
       txBlock: async (hash) => {
         const receipt = await client.getTransactionReceipt({ hash }).catch((err) => {
@@ -474,7 +491,13 @@ export async function buildBackupFlowDeps(input: {
         })
         return receipt && { blockNumber: Number(receipt.blockNumber), blockHash: receipt.blockHash }
       },
-      sipaBalance: (sipa, at = "finalized") => readTokenBalanceAt(client, tuple.token, sipa, at),
+      sipaBalance: async (sipa, at) =>
+        readTokenBalanceAt(
+          client,
+          tuple.token,
+          sipa,
+          at === "latest" ? at : BigInt((at ?? (await settledBlock())).number),
+        ),
       sweep: async (sipa, fromBlock) => {
         const sweep = (await observeDeposit(sipa, fromBlock)).sweeps[0]
         if (!sweep) return undefined
@@ -487,8 +510,8 @@ export async function buildBackupFlowDeps(input: {
       },
       recovery: async (sipa, fromBlock) =>
         (await observeDeposit(sipa, fromBlock)).recoveries.at(-1)?.txHash,
-      releaseFinal: (withdrawalId) =>
-        isWithdrawalSpent(finalizedClient, tuple.portal, withdrawalId as Hex),
+      releaseSettled: (withdrawalId, at) =>
+        isWithdrawalSpent(clientAt(at.number), tuple.portal, withdrawalId as Hex),
     },
     node: walletOutcomeNode(wallet),
     tracker: {
@@ -535,7 +558,7 @@ export async function buildBackupFlowDeps(input: {
           add,
           recipient,
         }),
-        liveFunding(),
+        liveFunding(0n),
         readMoveBalances(chain, wallet, contractService, keys.account.getAddress()),
         client.getBlockNumber(),
         linksOf(keys.account.getAddress().toString()).then(({ open }) => open),
@@ -570,6 +593,19 @@ export async function buildBackupFlowDeps(input: {
         fromBlock: Number(head),
       }
     },
+    fundable: () =>
+      withTimeout(
+        Promise.all([
+          getWebOxideToken(wallet, contractService, l2Token).then((oxide) =>
+            readSpendShape(wallet, oxide, keys.account.getAddress()),
+          ),
+          moveCap(chain, l2Token),
+        ]).then(([shape, cap]) => {
+          const deposits = unreadDeposits(shape)
+          return (amount: bigint) => fundingFits(amount, cap, shape, deposits).kind === "fits"
+        }),
+        FIT_ANSWER_WITHIN_MS,
+      ),
     sign: async (prepared) => {
       const passkey = await oxideAccountPasskey(keys.authProvider)
       if (!passkey) throw new Error("the session key is not a passkey")
@@ -609,6 +645,7 @@ export async function buildBackupFlowDeps(input: {
       const sipa = record.rotation?.sipa
       if (!plan || !sipa) throw new Error("nothing signed to fund")
       const amount = BigInt(plan.fundingAmount)
+      const proverTip = BigInt(plan.proverTip ?? 0)
       const tokenService = await sponsoredTokenService(session.page, keys.account, l2Token)
       const [token, sponsor, deployment, withdrawalFee] = await Promise.all([
         tokenService.fetchTokenInformation(),
@@ -637,6 +674,7 @@ export async function buildBackupFlowDeps(input: {
               relayerTip: WITHDRAW_RELAYER_TIP.toString(),
               // What the add's cost is checked against: the release is the gross less these.
               withdrawalFee: withdrawalFee.toString(),
+              ...(proverTip ? { proverTip: proverTip.toString() } : {}),
               tokenSymbol: token.symbol,
               tokenDecimals: token.decimals,
               phase: "submitting",
@@ -652,7 +690,7 @@ export async function buildBackupFlowDeps(input: {
                   userAccount: keys.account,
                   useRawAmount: true,
                   withdrawal: withdrawalOptions(config, envTuple),
-                  proverTip: 0n,
+                  proverTip,
                   operationId: op.operationId,
                   onTxHash,
                 },

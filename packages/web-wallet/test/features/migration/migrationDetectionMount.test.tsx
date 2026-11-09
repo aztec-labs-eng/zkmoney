@@ -67,14 +67,14 @@ vi.mock("../../../src/session/session", async () => {
   // Watched, as the session's are, so its loaded records follow its writes.
   bell.state.subscribe(() => {})
   bell.events.subscribe(() => {})
-  const none = { records: [], hydrated: true }
   const sources = {
     rows: [],
     links: [],
     oldVersionWithdrawals: [],
     deposits: { records: [], loaded: true, failed: false },
-    withdrawals: none,
+    withdrawals: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+    upgradePricing: { settled: true },
     processing: new Map(),
     registrations: [],
     operations: { ended: [], running: [] },
@@ -155,6 +155,7 @@ vi.mock("../../../src/session/session", async () => {
     },
     balanceStore: stored.balances,
     registrations,
+    savingsHolding: { get: () => h.savings, subscribe: () => () => {} },
   }
   return {
     openedSession: core.memoryStore({ operations }).readonly,
@@ -169,7 +170,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     WalletSyncCoordinator: Object.assign(Object.create(real.WalletSyncCoordinator), {
       refresh: () => h.asset.current.loadAssets(),
     }),
-    useSavingsPosition: () => h.savings,
     checkSpentViaPaylinkService: () => async () => new Map(),
     runMetadataMigration: h.runMetadata,
     readSavingsVault: async () => "0x" + "0e".repeat(20),

@@ -32,6 +32,7 @@ export function operationEntry(record: OperationRecord) {
       deposits: { records: [], loaded: true, failed: false },
       withdrawals: none,
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+      upgradePricing: { settled: true },
       processing: new Map(),
       registrations: [],
       operations: { ended: [record], running: [] },

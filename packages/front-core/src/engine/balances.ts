@@ -1,18 +1,17 @@
-import type { Token } from "@obsidion/sdk"
 import { migrateBalances } from "../storageMigrations/balances"
-import { migrateTokens } from "../storageMigrations/tokens"
 import { balanceTransition } from "./balanceTransition"
 import type { Database } from "./database"
 import type { BalanceSync } from "./milestones"
 import { isWalletTokenSymbol } from "../utils/tokenIdentity"
 import type { Sourced } from "./legacyStore"
-import { persistentStore, type PersistentStore, type RecordSet } from "./persistentStore"
+import { persistentStore, type RecordSet } from "./persistentStore"
 import { derived, type ReadonlyStore } from "./store"
 
 /**
  * One stored balance. `scope` is `balanceScope(network, accountCompleteAddress)`, so a stored value
  * never surfaces for another network or account. `anchor` is the PXE block it was read at;
- * `readAt` is wall-clock ms the read resolved, `updatedAt` of the write.
+ * `readAt` is wall-clock ms the read resolved, `updatedAt` of the write. `symbol` names Main's
+ * read, so a cached figure shows before the token builds.
  */
 export interface BalanceEntry {
   scope: string
@@ -21,6 +20,7 @@ export interface BalanceEntry {
   anchor?: number
   readAt?: number
   updatedAt?: number
+  symbol?: string
 }
 
 export const balanceScope = (network: string | undefined, accountCompleteAddress: string) =>
@@ -37,6 +37,7 @@ export interface BalanceStore {
     atomic: bigint,
     anchor?: number,
     readAt?: number,
+    symbol?: string,
   ): Promise<boolean>
 }
 
@@ -54,7 +55,7 @@ export function createBalanceStore({ db, now }: { db: Database; now: () => numbe
   return {
     ready: store.ready,
     view: store.view,
-    async write(scope, token, atomic, anchor, readAt) {
+    async write(scope, token, atomic, anchor, readAt, symbol) {
       const at = now()
       const next: BalanceEntry = {
         scope,
@@ -63,6 +64,7 @@ export function createBalanceStore({ db, now }: { db: Database; now: () => numbe
         anchor,
         readAt: readAt ?? at,
         updatedAt: at,
+        ...(symbol ? { symbol } : {}),
       }
       const wrote = await store.apply(balanceId(next), (current) =>
         balanceTransition(current, next),
@@ -72,22 +74,9 @@ export function createBalanceStore({ db, now }: { db: Database; now: () => numbe
   }
 }
 
-const TOKENS = "acct/tokens"
-
-/** The token rows this account stored, by address: what names Main's balance before the token builds. */
-export function createTokenRows({ db }: { db: Database }): PersistentStore<Token> {
-  return persistentStore<Token>(db, {
-    prefix: TOKENS,
-    version: 1,
-    id: (token) => token.address,
-    migrate: (from, w) => migrateTokens(from, w, TOKENS),
-    load: "all",
-  })
-}
-
 /**
  * Which records are Main's: the live scope and the token's address once the token is built. Before
- * that, the stored rows with the wallet token's symbol are the candidates.
+ * that, the scope's reads named with the wallet token's symbol are the candidates.
  */
 export interface WalletTokens {
   scope: string
@@ -118,14 +107,12 @@ export interface BalanceView {
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 type AccountRow = { completeAddress: string } | undefined
-type TokenRow = { address: string; symbol: string }
 
 /** What names Main's records. */
 export interface WalletSources {
   /** The session's network type; null before it is known. */
   network: string | null
   account: ReadonlyStore<Sourced<AccountRow>>
-  tokens: ReadonlyStore<RecordSet<TokenRow>>
   /** The token's address, or null before the token is built. */
   activeToken: ReadonlyStore<string | null>
 }
@@ -143,19 +130,22 @@ export function selectEntry(
   return records.records.find((e) => e.scope === scope && e.token === token)
 }
 
-/** Main's records, once the account and the token, or its stored rows, are read. */
+/** Main's records, once the account and the token, or its named reads, are read. */
 export function selectWallet(
   network: string | null,
   account: Sourced<AccountRow>,
-  tokens: RecordSet<TokenRow>,
+  balances: RecordSet<BalanceEntry>,
   active: string | null,
 ): WalletTokens | null {
-  if (!network || !account.value || (!active && !tokens.loaded)) return null
+  if (!network || !account.value || (!active && !balances.loaded)) return null
+  const scope = balanceScope(network, account.value.completeAddress)
   return {
-    scope: balanceScope(network, account.value.completeAddress),
+    scope,
     tokens: active
       ? [active]
-      : tokens.records.filter((t) => isWalletTokenSymbol(t.symbol)).map((t) => t.address),
+      : balances.records
+          .filter((e) => e.scope === scope && isWalletTokenSymbol(e.symbol))
+          .map((e) => e.token),
     active,
   }
 }
@@ -234,7 +224,7 @@ const sameView = (a: BalanceView, b: BalanceView) =>
   a.progress === b.progress &&
   a.readAt === b.readAt
 
-/** Main's balance over the stored reads, joined with the wallet's rows and the boot sync. */
+/** Main's balance over the stored reads, joined with the account, the token and the boot sync. */
 export function createBalances(
   records: ReadonlyStore<RecordSet<BalanceEntry>>,
   wallet: WalletSources,
@@ -243,8 +233,8 @@ export function createBalances(
 ): Balances {
   const sessionStart = now()
   const main = derived(
-    [wallet.account, wallet.tokens, wallet.activeToken],
-    (account, tokens, active) => selectWallet(wallet.network, account, tokens, active),
+    [wallet.account, records, wallet.activeToken],
+    (account, balances, active) => selectWallet(wallet.network, account, balances, active),
     sameWallet,
   )
   return {

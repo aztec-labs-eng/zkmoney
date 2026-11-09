@@ -73,6 +73,8 @@ describe("the page's ticket offer", () => {
     expect(shown(entry)).toEqual(OFFER)
     expect(fetch).toHaveBeenCalledOnce()
     first()
+    // With no view open, the earlier read is already not shown: the next view reads it again.
+    expect(shown(entry)).toBeUndefined()
 
     fetch.mockResolvedValueOnce(answer({ ...OFFER, threshold: "4" }))
     const later = open(entry)
