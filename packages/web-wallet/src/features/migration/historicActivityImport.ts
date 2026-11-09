@@ -15,6 +15,7 @@ import type {
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { Session, SessionDeps } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
+import { savingsHolding } from "../savings/savingsLine"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const imports = new Map<string, Promise<HistoricActivityImported | null>>()
@@ -26,7 +27,7 @@ export interface HistoricSource {
 }
 
 type ImportSession = Pick<SessionDeps, "device" | "namespace" | "sessionLock"> &
-  Pick<Session, "transfers" | "sipaDeposits" | "withdrawals" | "savingsMoves">
+  Pick<Session, "transfers" | "sipaDeposits" | "withdrawals" | "moves" | "page">
 
 /** This browser's retired databases, or `from` in their place. */
 export function importHistoricActivityOnce(
@@ -37,19 +38,26 @@ export function importHistoricActivityOnce(
   const memo = `${from?.key ?? ""}\n${storageId}`
   let run = imports.get(memo)
   if (!run) {
-    run = importHistoricActivity({
-      storage: webStorage,
-      key: from?.key,
-      readOtherDatabases: from
-        ? async (read) => [read(await from.read())]
-        : (read) => webStorage.readOtherDatabases(read),
-      transactions: session.transfers,
-      sipaDeposits: session.sipaDeposits,
-      withdrawals: session.withdrawals,
-      savingsMoves: session.savingsMoves,
-      ownsStorage: () => stillCommitted(session),
-      holdSession: session.sessionLock,
-    })
+    run = (async () => {
+      // A retired move counts in the current Sky holding's ledger: the upgrade carried its shares.
+      const holdings = await session.page.chain.holdings.read()
+      const sky = savingsHolding(holdings, session.page.config.holdings)
+      return importHistoricActivity({
+        storage: webStorage,
+        key: from?.key,
+        readOtherDatabases: from
+          ? async (read) => [read(await from.read())]
+          : (read) => webStorage.readOtherDatabases(read),
+        transactions: session.transfers,
+        sipaDeposits: session.sipaDeposits,
+        withdrawals: session.withdrawals,
+        moves: session.moves,
+        ...(sky ? { skyHoldingId: sky.id } : {}),
+        now: session.page.now,
+        ownsStorage: () => stillCommitted(session),
+        holdSession: session.sessionLock,
+      })
+    })()
     imports.set(memo, run)
     run.catch(() => {
       if (imports.get(memo) === run) imports.delete(memo)

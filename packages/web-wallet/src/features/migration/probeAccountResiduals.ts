@@ -169,11 +169,13 @@ export async function probeAccountResiduals(
   const otherSources = await pageChain.otherManifestSources.read().catch((error) => {
     throw new ManifestUnavailableError(error)
   })
-  const savings = await pageChain.savingsTuple.read().catch((error) => {
+  const holdings = await pageChain.holdings.read().catch((error: unknown) => {
     console.warn("[migration] the Savings deployment failed to load:", error)
     return undefined
   })
-  const products = savings ? [{ tuple: savings, symbol: "sUSDS" }] : []
+  const products = (holdings?.holdings ?? [])
+    .filter((h) => h.rail === "skyEscrow")
+    .map((h) => ({ tuple: h.held.tuple, symbol: "sUSDS" }))
   const detected = await detectHistoricDeployments({
     ...config.oxideProfile,
     network: config.network,

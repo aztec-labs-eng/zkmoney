@@ -262,10 +262,9 @@ describe("createPageChain", () => {
       executorSubsidyAt: reads.executorSubsidyAt(PORTAL),
       activeWithdrawalExecutor: reads.activeWithdrawalExecutor,
       paylinkExecutor: reads.paylinkExecutor(FEE_TOKEN),
-      skyFactoryPortalsAt: reads.skyFactoryPortalsAt(PORTAL),
-      skySavings: reads.skySavings,
-      savingsTuple: reads.savingsTuple,
-      savingsVault: reads.savingsVault(PORTAL),
+      holdings: reads.holdings,
+      holdingPrice: reads.holdingPrice({ held: DEMO_OXIDE_DEPLOYMENT.pinned }),
+      savingsPrice: reads.savingsPrice,
       tagResolution: reads.tagResolution("alice"),
       retiredRollupMajor: reads.retiredRollupMajor(PORTAL),
     } satisfies Record<

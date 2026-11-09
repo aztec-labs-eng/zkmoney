@@ -1,21 +1,25 @@
 // @vitest-environment node
-// The landing's live Savings rate: the pinned deployment's Sky vault, read over L1 once per page.
+// The landing's live Savings rate: the pinned deployment's Sky vault's share price growth, read over
+// L1 once per page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { apyFromSsr } from "@obsidion/front-core"
-import { encodeAbiParameters, toFunctionSelector, type Hex } from "viem"
+import { RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/front-core"
+import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
 import { PORTAL } from "../../fixtures/sandboxProfile"
 import { createPageChain } from "../../../src/app/pageChain"
+import { landingRate } from "../../../src/features/savings/landingRate"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { testChain, testQuery } from "../../support/query"
 
 const MANIFEST_URL = "http://profile-oxide.test/sandbox.json"
 const L1_URL = "http://profile-l1.test"
 const SKY_PORTAL = `0x${"bb".repeat(20)}`
-const VAULT: Hex = `0x${"cc".repeat(20)}`
-/** A per-second rate a little over one ray. */
-const SSR = 10n ** 27n + 1_234_567_890_000_000_000n
-const UNDERLYING = toFunctionSelector("UNDERLYING()")
-const SSR_CALL = toFunctionSelector("ssr()")
+const HEAD = 2n * RATE_WINDOW_BLOCKS
+/** What one share redeems for now, and a window before the head. */
+const PRICE_NOW = 1_050_000_000_000_000_000n
+const PRICE_THEN = 1_049_000_000_000_000_000n
+const DECIMALS = toFunctionSelector("decimals()")
+const CONVERT = toFunctionSelector("convertToAssets(uint256)")
+const uint = (value: bigint | number) => encodeAbiParameters([{ type: "uint256" }], [BigInt(value)])
 
 const bridge = (key: string, token: string, portal: string, byte: string) => ({
   key,
@@ -58,7 +62,7 @@ const manifest = (sky: boolean) => ({
   ],
 })
 
-type Call = { id: number; method: string; params: [{ to: string; data: string }] }
+type Call = { id: number; method: string; params: [{ to: string; data: string }, string?] }
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } })
 
@@ -69,16 +73,17 @@ let config: Awaited<ReturnType<typeof sandboxConfig>>
 let l1Down: boolean
 let l1Asked: number
 
-/** The answer an L1 node gives each read: the Sky portal's vault, and the vault's rate. */
+/** The answer an L1 node gives each read: the head, and the vault's decimals and share price. */
 function answer({ id, method, params }: Call) {
+  const result = (value: string) => ({ jsonrpc: "2.0", id, result: value })
+  calls.push(method)
+  if (method === "eth_blockNumber") return result(toHex(HEAD))
   if (method !== "eth_call") throw new Error(`unexpected L1 method: ${method}`)
-  const { to, data } = params[0]
-  calls.push(data.slice(0, 10))
-  if (data.startsWith(UNDERLYING) && to.toLowerCase() === SKY_PORTAL)
-    return { jsonrpc: "2.0", id, result: encodeAbiParameters([{ type: "address" }], [VAULT]) }
-  if (data.startsWith(SSR_CALL) && to.toLowerCase() === VAULT)
-    return { jsonrpc: "2.0", id, result: encodeAbiParameters([{ type: "uint256" }], [SSR]) }
-  throw new Error(`unexpected read of ${to}: ${data}`)
+  const [{ data }, block] = params
+  if (data.startsWith(DECIMALS)) return result(uint(18))
+  if (!data.startsWith(CONVERT)) throw new Error(`unexpected read: ${data}`)
+  const pinned = block !== undefined && block !== "latest"
+  return result(uint(pinned ? PRICE_THEN : PRICE_NOW))
 }
 
 beforeEach(async () => {
@@ -94,8 +99,6 @@ beforeEach(async () => {
     const body = JSON.parse(String(init?.body)) as Call | Call[]
     return json(Array.isArray(body) ? body.map(answer) : answer(body))
   })
-  // A fresh module per test: its caches and its one read per page start empty.
-  vi.resetModules()
   config = await sandboxConfig()
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -103,40 +106,29 @@ afterEach(() => vi.unstubAllGlobals())
 /** A page over the sandbox config, with chain reads of its own. */
 const page = () => ({ config, chain: createPageChain(config, testChain()) })
 
-const gateway = () => import("../../../src/features/savings/savingsGateway")
+describe("landingRate", () => {
+  it("reads the rate once per page, however often it is asked", async () => {
+    const rate = landingRate(testQuery(), page())
+    await rate.read()
+    const asked = calls.length
+    await rate.read()
+    expect(asked).toBeGreaterThan(0)
+    expect(calls).toHaveLength(asked)
+  })
 
-describe("readLiveSavingsApy", () => {
-  it("is the yearly rate of the vault behind the pinned deployment's Sky portal", async () => {
-    const { readLiveSavingsApy } = await gateway()
-    await expect(readLiveSavingsApy(page())).resolves.toBe(apyFromSsr(SSR))
-    expect(calls).toEqual([UNDERLYING, SSR_CALL])
+  it("settles with the vault's yearly rate, or with none when the read fails", async () => {
+    await expect(landingRate(testQuery(), page()).read()).resolves.toEqual({
+      rate: yearlyRate(PRICE_NOW, PRICE_THEN),
+    })
+    l1Down = true
+    l1Asked = 0
+    await expect(landingRate(testQuery(), page()).read()).resolves.toEqual({ rate: undefined })
+    expect(l1Asked).toBeGreaterThan(0)
   })
 
   it("is nothing, with no L1 read, where the deployment names no Sky savings", async () => {
     sky = false
-    const { readLiveSavingsApy } = await gateway()
-    await expect(readLiveSavingsApy(page())).resolves.toBeUndefined()
+    await expect(landingRate(testQuery(), page()).read()).resolves.toEqual({ rate: undefined })
     expect(calls).toEqual([])
-  })
-})
-
-describe("liveSavingsApy", () => {
-  it("reads the rate once per page, however often it is asked", async () => {
-    const rate = (await gateway()).liveSavingsApy(testQuery(), page())
-    await rate.read()
-    await rate.read()
-    expect(calls).toEqual([UNDERLYING, SSR_CALL])
-  })
-
-  it("settles with the rate it read, or with none when the read fails", async () => {
-    const { liveSavingsApy } = await gateway()
-    await expect(liveSavingsApy(testQuery(), page()).read()).resolves.toEqual({
-      apy: apyFromSsr(SSR),
-    })
-    l1Down = true
-    l1Asked = 0
-    // The L1 client retries before the read fails.
-    await expect(liveSavingsApy(testQuery(), page()).read()).resolves.toEqual({ apy: undefined })
-    expect(l1Asked).toBeGreaterThan(0)
   })
 })

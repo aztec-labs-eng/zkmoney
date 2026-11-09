@@ -8,7 +8,7 @@ import type { Pace } from "@obsidion/core/cadence"
 import { toHex, type Address, type Hex } from "viem"
 import type { Config } from "wagmi"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { OldVersionRefund, OldVersionWithdrawal, SavingsMoves } from "@obsidion/front-core"
+import type { OldVersionRefund, OldVersionWithdrawal } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -135,7 +135,6 @@ async function refundChannel(
 /** Send `refund` of `record` over whichever channel this build has. Resolves to the L1 tx hash. */
 export async function selfRefundOldVersion(
   config: WebWalletConfig,
-  moves: SavingsMoves,
   record: OldVersionWithdrawal,
   refund: OldVersionRefund,
   opts: SelfRefundOptions,
@@ -146,8 +145,8 @@ export async function selfRefundOldVersion(
   const hash = await selfRefundOldVersionWithdrawal(record, refund, {
     channel: await refundChannel(config, record, refund, opts),
     open: (tipRecipient) => openOldVersionExit(config, source, tipRecipient),
-    settle: (id) => settleOldVersionWithdrawal(config, moves, id),
-    saveRun: (id, run, hash) => noteSelfRefunded(moves, id, run, hash),
+    settle: (id) => settleOldVersionWithdrawal(config, id),
+    saveRun: (id, run, hash) => noteSelfRefunded(id, run, hash),
   })
   // The old version holds less now: Home and Withdraw read it again.
   noteOldVersionWithdrawn()

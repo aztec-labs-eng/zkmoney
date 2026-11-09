@@ -58,18 +58,19 @@ export const holdingValue = (shares: bigint, price: HoldingPrice): bigint =>
  */
 export function holdingPrices(
   query: QueryFactory,
-  l1: HoldingsL1,
+  /** Opened on the first read, so building the reads opens no client. */
+  l1: () => HoldingsL1,
   now: () => number,
 ): (holding: Pick<Holding, "held">) => QueryEntry<HoldingPrice> {
   const limit = makeLimiter(HOLDINGS_AT_ONCE)
   // Half the price's period, so every price of one pass shares a head and the next pass reads anew.
   const head = query<[], bigint>("holdingsHead", {
-    load: () => l1.getBlockNumber({ cacheTime: 0 }),
+    load: () => l1().getBlockNumber({ cacheTime: 0 }),
     stale: HOLDING_PRICE_EVERY_MS / 2,
   })()
   const decimals = query<[vault: string], number>("holdingShareDecimals", {
     load: (vault) =>
-      l1.readContract({ address: vault as Address, abi: erc20Abi, functionName: "decimals" }),
+      l1().readContract({ address: vault as Address, abi: erc20Abi, functionName: "decimals" }),
   })
   const price = query<[vault: string], HoldingPrice>("holdingPrice", {
     load: (vault, signal) =>
@@ -80,7 +81,7 @@ export function holdingPrices(
         ])
         const unit = 10n ** BigInt(shareDecimals)
         const priceAt = (blockNumber?: bigint) =>
-          l1.readContract({
+          l1().readContract({
             address: vault as Address,
             abi: erc4626Abi,
             functionName: "convertToAssets",

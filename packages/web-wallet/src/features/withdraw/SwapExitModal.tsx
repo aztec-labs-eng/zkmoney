@@ -11,7 +11,12 @@
 import type { Pace } from "@obsidion/core/cadence"
 import { useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
-import { truncateMiddle, type SavingsMoveRecord, type WithdrawalRecord } from "@obsidion/front-core"
+import {
+  truncateMiddle,
+  WalletError,
+  type MoveRecord,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   ConfirmationSheetDetailRow,
@@ -43,12 +48,7 @@ import {
 import type { WalletPromptToken } from "../../session/walletPrompt"
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
-import {
-  executeSwapWithdrawal,
-  recoverSkyEscrowMove,
-  recoverSwapWithdrawal,
-  runSkyEscrowMove,
-} from "./swapRecovery"
+import { executeSwapWithdrawal, recoverSwapWithdrawal } from "./swapRecovery"
 import type { SwapExitReason } from "@obsidion/front-core"
 import { unswappableCopy } from "./unswappableCopy"
 
@@ -73,10 +73,8 @@ const EXECUTE_COPY =
 
 const RECOVER_SECONDARY_COPY = "Or send the DAI to an Ethereum address instead of swapping it."
 
-const moveExecuteCopy = (to: string) =>
-  `No relayer has run this move. You can run it yourself: the funds go on to ${to}, the tip this move set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.`
-
-const MOVE_RECOVER_SECONDARY_COPY = "Or send the DAI to an Ethereum address instead of moving it."
+const MOVE_RECOVER_COPY =
+  "No relayer has run this move, and none will. Send the DAI to an Ethereum address instead."
 
 export function SwapExitModal({
   record,
@@ -90,8 +88,8 @@ export function SwapExitModal({
   reason: SwapExitReason
   /** A paylink visitor's cash-out: the recipient's wallet signs the recovery. */
   linkFragment?: string
-  /** A Savings move whose escrow `record`'s release funded: its run goes on to the move's destination. */
-  move?: SavingsMoveRecord
+  /** A Savings move whose release the relayer dropped: its escrow's DAI goes back to L1. */
+  move?: MoveRecord
   /** The page's: the L1 receipt wait polls at its interval. */
   pace: Pick<Pace, "foreignMs">
   onClose: () => void
@@ -103,9 +101,11 @@ export function SwapExitModal({
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const { copied, copy } = useCopy()
   // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.
-  const canExecute = move ? true : reason === "stuck" && record.phase === "swapping"
+  const canExecute = !move && reason === "stuck" && record.phase === "swapping"
   // A move's burn paid its escrow, so there is no recipient of its own to recover to.
   const moveTo = move?.direction === "in" ? "Savings" : "Main Account"
+  const moveValue = move && (move.direction === "in" ? move.amount : move.quote?.expectedOut)
+  const moveEscrow = move?.rail === "skyEscrow" ? move.escrow.address : undefined
 
   const [destination, setDestination] = useState<string>(move ? "" : record.recipient)
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
@@ -128,14 +128,22 @@ export function SwapExitModal({
   // The recovered-to address is screened like the recipient was at withdraw time.
   const { verdict, cleared, rescreen } = useScreenedAddress(target, "withdraw")
   const amount = move
-    ? move.value
-      ? usdAtomicFloor(BigInt(move.value))
+    ? moveValue !== undefined
+      ? usdAtomicFloor(moveValue)
       : "the move's funds"
     : `${record.amount} ${record.tokenSymbol}`
   const connected = bridgeMode || (!!l1.account && !l1.wrongChain)
   const readyToExecute = connected
   const readyToRecover = connected && !!target && cleared
   const enteredAt = record.phaseEnteredAt ?? record.startTime
+
+  /** The move's recovery, signed with the account's recovery keys; it opens its own L1 channel. */
+  const recoverMove = async (record: MoveRecord, to: Address | null) => {
+    if (!to) throw new WalletError("invariant", "a recovery needs an address")
+    const moves = await session.moveCommands?.ready()
+    if (!moves) throw new WalletError("account.locked", "moves need a signed-in account")
+    return moves.recover(record.id, to)
+  }
 
   const submit = async (next: ExitAction) => {
     if (prompt.openElsewhere) {
@@ -166,9 +174,7 @@ export function SwapExitModal({
     try {
       request = prompt.begin()
       const hash = move
-        ? next === "recover"
-          ? await recoverSkyEscrowMove(session.savingsMoves, move, record, opts)
-          : await runSkyEscrowMove(move, record, opts)
+        ? await recoverMove(move, target)
         : next === "recover"
         ? await recoverSwapWithdrawal(record, opts)
         : await executeSwapWithdrawal(record, opts)
@@ -200,9 +206,7 @@ export function SwapExitModal({
 
   const title = move
     ? phase === "done"
-      ? action === "execute"
-        ? "Move sent on"
-        : "Move recovered"
+      ? "Move recovered"
       : "Move taking too long"
     : phase === "done"
     ? action === "execute"
@@ -232,7 +236,7 @@ export function SwapExitModal({
         {phase === "form" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              {move ? moveExecuteCopy(moveTo) : canExecute ? EXECUTE_COPY : unswappableCopy(record)}
+              {move ? MOVE_RECOVER_COPY : canExecute ? EXECUTE_COPY : unswappableCopy(record)}
             </p>
 
             {!bridgeMode && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
@@ -249,10 +253,10 @@ export function SwapExitModal({
                 label="Waiting"
                 value={waitedLabel(Date.now() - enteredAt)}
               />
-              {(move?.escrow ?? record.swapEscrow) && (
+              {(moveEscrow ?? record.swapEscrow) && (
                 <ConfirmationSheetDetailRow
                   label="Escrow"
-                  value={shortL1Addr(move?.escrow ?? record.swapEscrow!)}
+                  value={shortL1Addr(moveEscrow ?? record.swapEscrow!)}
                 />
               )}
               {move ? (
@@ -273,7 +277,7 @@ export function SwapExitModal({
 
             {canExecute && (
               <PrimaryGradientButton
-                title={move ? "Run the move now" : "Run the swap now"}
+                title="Run the swap now"
                 isDisabled={!readyToExecute}
                 onClick={() => void submit("execute")}
               />
@@ -283,7 +287,7 @@ export function SwapExitModal({
               <p
                 style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}
               >
-                {move ? MOVE_RECOVER_SECONDARY_COPY : RECOVER_SECONDARY_COPY}
+                {RECOVER_SECONDARY_COPY}
               </p>
             )}
             <TextField
@@ -360,9 +364,7 @@ export function SwapExitModal({
                   margin: "12px 0 0",
                 }}
               >
-                {action === "execute" && move
-                  ? `Sent on to ${moveTo}. It shows there once it is claimed.`
-                  : action === "execute"
+                {action === "execute"
                   ? `Swapped to ${record.swapOutput} and sent to ${
                       record.recipientAlias ?? truncateMiddle(record.recipient, 12)
                     }.`

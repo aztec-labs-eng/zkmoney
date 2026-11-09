@@ -9,7 +9,7 @@ import {
   type Registrations,
   type Transaction,
 } from "@obsidion/front-core"
-import { useSavingsAsset } from "../../features/savings/savingsGateway"
+import { useSavingsAsset } from "../../features/savings/useSavings"
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
@@ -59,7 +59,7 @@ export function useFeed({
   const address = useStore(session.identity, (identity) => identity.value?.address)
   const chainNow = usePolledChainSeconds(chainTime === true)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
-  const position = useStore(session.savingsHolding).position
+  const position = useStore(session.savingsLine).position
   // Pending until the session knows whether Savings has a row; null where it has none.
   const savings = useSavingsAsset()
   const savingsToken = savings ?? undefined

@@ -21,7 +21,7 @@ export function OldVersionRefundExitModal({
   refund: OldVersionRefund
   onClose: () => void
 }) {
-  const { savingsMoves, page } = useSession()
+  const { page } = useSession()
   const { config } = page
   const amount = usdAtomicFloor(BigInt(refund.usd))
   const recipient = shortL1Addr(record.to)
@@ -39,7 +39,7 @@ export function OldVersionRefundExitModal({
         </>
       }
       buttonTitle="Process manually"
-      run={(opts) => selfRefundOldVersion(config, savingsMoves, record, refund, opts)}
+      run={(opts) => selfRefundOldVersion(config, record, refund, opts)}
       onError={(e) => {
         fireEvent("action_failed", {
           action: "withdraw:old-version-self-refund",

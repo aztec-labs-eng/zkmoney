@@ -134,7 +134,8 @@ export type WebWalletConfig = {
    */
   predicate?: PredicateScreeningConfig
   /** The version's assets, the wallet token among them. Empty where the profile lists none. */
-  assets: ProfileAsset[]
+  assets: ProfileAsset[] /** The holding features the wallet shows, in order. Empty where the profile lists none. */
+  holdings: readonly string[]
 }
 
 /** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
@@ -301,6 +302,7 @@ export type BaseWebWalletConfig = Omit<
   | "profileRollupVersion"
   | "assets"
   | "xmtpEnv"
+  | "holdings"
 >
 
 export function loadConfig(
@@ -448,6 +450,7 @@ function mergeProfileConfig(
     sourceRollupIssues: boot.sourceRollupIssues,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
+    holdings: boot.version.holdings ?? [],
   }
 }
 

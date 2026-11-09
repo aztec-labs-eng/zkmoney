@@ -113,7 +113,7 @@ export const pickFrozenDeposits = (
 
 /** Refunds `found` to `recipient` in a frozen exit's batches. The submitter pays the gas. */
 export async function refundFrozenDeposit(
-  session: Pick<Session, "page" | "savingsMoves">,
+  session: Pick<Session, "page">,
   found: FrozenDeposit,
   recipient: Address,
   channel: L1ExitChannel,
@@ -132,7 +132,6 @@ export async function refundFrozenDeposit(
     // Settings offers any source, so an upgrade may hold it while this runs as a user flow.
     const result = await exit.lockNow(() =>
       runFrozenExit(
-        session.savingsMoves,
         runtime,
         channel,
         (progress) => {

@@ -48,7 +48,6 @@ export default {
     recover: "Recover",
     runSwap: "Run swap manually",
     finalize: "Finalize manually",
-    runMove: "Run move manually",
     processManually: "Process manually",
     reclaim: "Reclaim funds",
     cancelLink: "Cancel link",

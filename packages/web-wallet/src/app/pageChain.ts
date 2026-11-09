@@ -3,10 +3,12 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   bridgeOfTuple,
+  deploymentHoldings,
   feeTokenBridge,
   isRetiredRollupSource,
   loadOxideDeployment,
   loadRetiredRollupSources,
+  type DeploymentHoldings,
   type OxideDeployment,
   type OxideDeploymentTable,
   type PinnedOxideDeployment,
@@ -26,15 +28,15 @@ import {
   deploymentScans,
   fetchSignupResolverRecord,
   fleetSignerConnector,
+  HOLDING_PRICE_EVERY_MS,
+  holdingPrices,
   keyedService,
   loadOxideManifestTuple,
-  readSavingsVault,
   sipaIntentName,
   type Database,
   type PortalCapacityKey,
   type QueryFactory,
   type RegistryTagResolution,
-  type SkySavings,
   type SipaRecordRoute,
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
@@ -56,17 +58,16 @@ import {
   readTokenImmutables,
   readWithRetry,
 } from "../features/token/oxideToken"
-import type { PageChain, PageFacts } from "../session/pageChain"
+import type { PageChain, PageFacts, SavingsPrice } from "../session/pageChain"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
+import { savingsHolding } from "../features/savings/savingsLine"
 import { activeCapacityKey } from "../features/deposit/capacityStore"
 import { withTimeout } from "../lib/withTimeout"
 import { CHAIN_READS_PREFIX } from "../platform/storage/storageKeys"
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const savings = () => import("../features/savings/savingsGateway")
 const depositFacts = () => import("../features/sipa/loadDepositFacts")
 const paylinkSource = () => import("../features/paylink/paylinkSource")
 const withdrawalFee = () => import("../features/withdraw/withdrawalFee")
@@ -122,7 +123,7 @@ export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
  */
 export function createPageChain(
   config: WebWalletConfig,
-  { query, database }: { query: QueryFactory; database: Database },
+  { query, database, now }: { query: QueryFactory; database: Database; now: () => number },
   resolve?: WebClassArtifactResolver,
   primed?: PrimedReads,
 ): PageChain {
@@ -142,6 +143,10 @@ export function createPageChain(
             ...(revalidate ? { cache: "no-cache" as const } : {}),
           }),
   })()
+  const holdings = query<[], DeploymentHoldings>("holdings", {
+    load: async (signal) => deploymentHoldings((await deployment.read(signal)).deployment),
+  })()
+  const holdingPrice = holdingPrices(query, client, now)
   const tuple = query<[], OxideEnvTuple>("oxideTuple", {
     load: async (signal) =>
       primed
@@ -400,16 +405,16 @@ export function createPageChain(
       { retry: "manual" },
       ([fleet, portal]: [string, Hex]) => connect(fleet, portal),
     ),
-    // Loaded on first read, so building the reads loads no Savings code.
-    skySavings: query<[], SkySavings | null>("skySavings", {
-      load: async () => (await (await savings()).readSkySavings({ config, chain: reads })) ?? null,
+    holdings,
+    holdingPrice,
+    savingsPrice: query<[], SavingsPrice | null>("savingsPrice", {
+      load: async (signal) => {
+        const sky = savingsHolding(await holdings.read(signal), config.holdings)
+        return sky ? { ...(await holdingPrice(sky).read(signal)), holding: sky } : null
+      },
+      poll: HOLDING_PRICE_EVERY_MS,
+      stale: HOLDING_PRICE_EVERY_MS,
     })(),
-    savingsTuple: query<[], OxideEnvTuple | null>("savingsTuple", {
-      load: async () => (await savings()).savingsTuple(reads),
-    })(),
-    savingsVault: query<[Address], Address>("savingsVault", {
-      load: (portal) => readSavingsVault(client(), portal),
-    }),
     tagResolution: (tag) => tagResolutions(tag.toLowerCase()),
     retiredRollupMajor: retiredMajors,
     broadcasterArtifact: webBroadcasterArtifact(resolve),

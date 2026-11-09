@@ -12,17 +12,11 @@ import type { Config } from "wagmi"
 import { decodePaylinkInline, L1SwapEscrowReader } from "@obsidion/sdk"
 import {
   createOxideL1Reader,
-  deriveSkyEscrowSalts,
   deriveSwapEscrowRecoverySalt,
-  runSkyEscrow,
-  runSkyEscrowRecovery,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
   signAccountDigestWithPasskey,
-  skyEscrowTarget,
   swapEscrowTarget,
-  type SavingsMoveRecord,
-  type SavingsMoves,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -157,80 +151,26 @@ export async function recoverSwapWithdrawal(
   })
 }
 
-/** A Savings move's escrow, rebuilt from its burn's Sky meta. */
-function moveEscrow(move: SavingsMoveRecord, burn: WithdrawalRecord) {
-  const target = skyEscrowTarget(move, burn)
-  if (!target) {
-    throw new Error("This move's escrow details weren't stored, so this wallet can't act on it.")
-  }
-  return target
-}
-
-/** Run a Savings move's escrow yourself: its deposit lands and the tip comes back. Resolves to the L1 tx hash. */
-export async function runSkyEscrowMove(
-  move: SavingsMoveRecord,
-  burn: WithdrawalRecord,
-  opts: SwapExitOptions,
-): Promise<Hex> {
-  const target = moveEscrow(move, burn)
-  const { reader } = await escrowReader(opts.session.page)
-  const channel = await swapExitChannel(
-    burn,
-    { label: "Escrow", address: target.escrow },
-    "Run your zk.money move",
-    opts,
-  )
-  return await runSkyEscrow({ target, channel, reader })
-}
-
-/**
- * Send a Savings move's escrowed DAI to `opts.destination`, signed by the account's installed
- * passkey, and mark the move recovered.
- */
-export async function recoverSkyEscrowMove(
-  moves: Pick<SavingsMoves, "update">,
-  move: SavingsMoveRecord,
-  burn: WithdrawalRecord,
-  opts: SwapExitOptions,
-): Promise<Hex> {
-  const to = opts.destination
-  if (!to || !isAddress(to)) {
-    throw new Error("Enter the Ethereum address that should receive the recovered funds.")
-  }
-  const target = moveEscrow(move, burn)
-  const { config } = opts.session.page
-  const l1 = l1PublicClient(config)
-  const { account, secret, signAccount } = await walletRecoverer(opts.session, l1)
-  const { reader, dai } = await escrowReader(opts.session.page)
-  const channel = await swapExitChannel(
-    burn,
-    { label: "Recovered to", address: to },
-    "Recover your zk.money move",
-    opts,
-  )
-  const hash = await runSkyEscrowRecovery(
-    {
-      target,
-      channel,
-      reader,
-      recovery: { account, salt: deriveSkyEscrowSalts(secret, move.nonce).recovery },
-      signAccount,
-      dai,
-      chainId: config.l1ChainId,
-      chainNow: async () => (await l1.getBlock()).timestamp,
-    },
-    to,
-  )
-  await moves.update(move.withdrawalLocalId, (current) => ({
-    ...(current ?? move),
-    recovered: { to, txHashes: [hash] },
-  }))
-  return hash
+/** The L1 channel a recovery to `to` is signed and sent through, titled `title`. */
+export async function l1ExitChannel(
+  session: Pick<Session, "page">,
+  title: string,
+  to: Address,
+): Promise<L1ExitChannel> {
+  const { config, pace, wagmi } = session.page
+  if (!isDesktopL1SubmitActive()) return await injectedWalletChannel(config, { pace, wagmi })
+  return desktopBridgeChannel({
+    destination: to,
+    chainId: config.l1ChainId,
+    publicClient: l1PublicClient(config),
+    display: { title, lines: [["Recovered to", to]] },
+    pace,
+  })
 }
 
 type Recoverer = SwapRecoverer & { signAccount: (account: Address, digest: Hex) => Promise<Hex> }
 
-async function walletRecoverer(
+export async function walletRecoverer(
   session: Pick<Session, "auth" | "page">,
   l1: ReturnType<typeof l1PublicClient>,
 ): Promise<Recoverer> {
