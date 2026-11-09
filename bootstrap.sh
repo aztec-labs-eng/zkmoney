@@ -312,14 +312,25 @@ function v5_deps_patterns {
   printf '%s\n' "${roots[@]}" '^packages/generation-v5/' '^packages/core/src/types/sourceGeneration\.ts$'
 }
 # A push that changes the bundle inputs starts ci-generation-v5 beside this run, and it publishes the new bundle about
-# 12 minutes in. So a push run (no PR_NUMBER) waits up to 30 minutes for the bundle; fetch.mjs exits 2 while it is
-# absent. A PR run never gets a published bundle, so it fails at once.
+# 12 minutes in. So a push run (no PR_NUMBER) waits, up to 30 minutes, while that commit's ci-generation-v5 run is
+# unfinished; fetch.mjs exits 2 while the bundle is absent. A PR run never gets a published bundle, so it fails at once.
+function v5_bundle_building {
+  curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/ci-generation-v5.yml/runs?head_sha=$(git rev-parse HEAD)" |
+    node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () =>
+      process.exit(JSON.parse(s).workflow_runs.some((r) => r.status !== "completed") ? 0 : 1))'
+}
 function fetch_v5_bundle {
-  local deadline=$((SECONDS + 1800)) code
+  local deadline=$((SECONDS + 1800)) code building
   while true; do
+    # Checked before the fetch, so a run that finishes in between still has its bundle fetched.
+    building=0
+    if [ "${CI:-0}" = 1 ] && [ -z "${PR_NUMBER:-}" ] && [ "$SECONDS" -lt "$deadline" ] && v5_bundle_building; then
+      building=1
+    fi
     code=0
     (cd packages/generation-v5 && node scripts/fetch.mjs) || code=$?
-    if [ "$code" -ne 2 ] || [ "${CI:-0}" != 1 ] || [ -n "${PR_NUMBER:-}" ] || [ "$SECONDS" -ge "$deadline" ]; then
+    if [ "$code" -ne 2 ] || [ "$building" = 0 ]; then
       return "$code"
     fi
     echo_stderr "Waiting for ci-generation-v5 to publish the bundle..."
