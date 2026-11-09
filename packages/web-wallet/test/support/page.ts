@@ -23,7 +23,14 @@ import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
 import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
-import { createPageChain, createPageReads, type PrimedReads } from "../../src/app/pageChain"
+import {
+  createPageChain,
+  createPageReads,
+  depositTokenReads,
+  slotGrids,
+  type PrimedReads,
+} from "../../src/app/pageChain"
+import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -175,6 +182,11 @@ export function testPage(
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),
+    // A suite's page reads no slot grid.
+    slotGrid: slotGrids(query, () => ({ getL1Constants: () => new Promise<never>(() => {}) })),
+    depositTokens: depositTokenReads(query, { config, chain }),
+    userAgent: userAgentClaims(query),
+    phoneReach: phoneReach(query, pageAuth),
     networkReady: networkReadiness(query, wallet.wallet),
     highFees: highFees(query, config, wallet.wallet),
     // A suite's page reads no L1 balance.

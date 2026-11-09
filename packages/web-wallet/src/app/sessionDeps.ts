@@ -22,6 +22,7 @@ import {
   type ReadonlyStore,
   type Store,
   type PortalCapacityRegistry,
+  type QueryEntry,
   type QueryFactory,
   type Screenings,
   type Service,
@@ -31,6 +32,7 @@ import {
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
+  createNode,
   TokenService,
   type ContractService,
   type FpcRefuelService,
@@ -38,6 +40,9 @@ import {
 } from "@obsidion/sdk"
 import type { Config } from "wagmi"
 import type { Address } from "viem"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { SipaIntentName } from "@obsidion/core/oxide"
+import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
 import type { WebBootConfig, WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl } from "../config/oxideTuple"
@@ -100,17 +105,23 @@ import type { PageChain } from "../session/pageChain"
 import {
   createPageChain,
   createPageReads,
+  depositTokenReads,
+  slotGrids,
   type PageLoaders,
   type PageReads,
   type PrimedReads,
 } from "./pageChain"
+import type { ArrivalGrid } from "../features/deposit/depositArrival"
+import type { DepositTokens } from "../features/sipa/loadDepositFacts"
+import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "../features/deposit/depositStart"
 import type { WithdrawStart } from "../features/withdraw/WithdrawFlow/withdrawStart"
 import type { PayStart } from "../features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 
-const documentVisible: ReadonlyStore<boolean> = {
+/** Whether the tab is shown: the page's polls pause while it is not. */
+export const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",
   subscribe(listener) {
     document.addEventListener("visibilitychange", listener)
@@ -162,6 +173,14 @@ export interface Page extends PageSessions, PageWallet, PageReads {
   tokenServices: TokenServices
   /** The chain seconds the page's views gate on. */
   chainClock: ChainClock
+  /** The rollup's slot grid. */
+  slotGrid: QueryEntry<ArrivalGrid>
+  /** What a SIPA of the pinned table accepts for each intent. */
+  depositTokens: (intent: SipaIntentName) => QueryEntry<DepositTokens>
+  /** This browser's claims, probed when a view first reads them. */
+  userAgent: ReadonlyStore<UserAgentInfo | undefined>
+  /** Whether this laptop can reach a phone for a passkey. */
+  phoneReach: QueryEntry<PhoneReach>
   /** Whether a node's network has proven a checkpoint. */
   networkReady: NetworkReady
   /** The fee reads Home warns on. */
@@ -224,12 +243,15 @@ export function openPage(
   { config, contractServiceOptions, liveProfilePortal }: WebBootConfig,
   {
     primed,
+    pace = pagePace(),
     l1Wallet: devL1Wallet,
     bridgeInProvider,
     loaders,
     ...dev
   }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
     primed?: PrimedReads
+    /** The boot's, so the configuration read and the page's polls wait on one pace. */
+    pace?: Pace
     /** A demo page's bridge in place of the profile's. */
     bridgeInProvider?: BridgeInProvider
     /** A demo page's reads in place of the remote ones. */
@@ -249,7 +271,6 @@ export function openPage(
     { ...core, signing: prover.signing },
     () => followSavedSession(core.device, sessions),
   )
-  const pace = pagePace()
   const query = queries({ pace, visible: documentVisible, now })
   const chain = createPageChain(
     config,
@@ -279,6 +300,8 @@ export function openPage(
     registerSponsorFpc: false,
   })
   const wagmi = wagmiConfig(config)
+  // The page's own node client, for reads a view starts before or without the wallet.
+  let node: AztecNode | undefined
   const noirWasm = pageNoirWasm()
   const page: Page = {
     config,
@@ -320,6 +343,12 @@ export function openPage(
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),
+    slotGrid: loaders?.slotGrid
+      ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
+      : slotGrids(query, () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))),
+    depositTokens: depositTokenReads(query, { config, chain }),
+    userAgent: userAgentClaims(query),
+    phoneReach: phoneReach(query, auth),
     networkReady: networkReadiness(query, wallet.wallet),
     highFees: highFees(query, config, wallet.wallet),
     l1Balance: l1Balances(query, (account, token) =>

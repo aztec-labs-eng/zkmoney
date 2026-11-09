@@ -19,7 +19,8 @@ import {
   type BridgeOutChain,
 } from "../../../src/features/withdraw/bridgeOutQuote"
 import type { WithdrawStage } from "../../../src/features/withdraw/withdrawGateway"
-import type { WithdrawalQuoteState } from "../../../src/features/withdraw/withdrawQuote"
+import type { SwapQuote, WithdrawalQuoteState } from "../../../src/features/withdraw/withdrawQuote"
+import type { SwapKey } from "../../../src/features/withdraw/swapQuotes"
 import {
   selectWithdrawQuote,
   type WithdrawPlan,
@@ -159,9 +160,11 @@ function harness(initial: WithdrawState, over: Partial<WithdrawFlowDeps> = {}) {
     recordBurn: async () => {},
     l1Wallet: openL1Wallet({ wagmi: testWagmi }),
     bridgeOutQuote: bridge.query,
-    simulate: async () => {
-      throw new WalletError("unknown", "no swap here")
-    },
+    swapQuote: testQuery()<[SwapKey], SwapQuote>("swapQuote", {
+      load: async () => {
+        throw new WalletError("unknown", "no swap here")
+      },
+    }),
     ...over,
   }
   const balance = { wallet: WALLET }

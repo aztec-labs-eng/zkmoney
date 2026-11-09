@@ -1,6 +1,8 @@
 cycle features/allowance -> features/broadcasts  # ZKM-1881
+cycle features/backupPasskey -> features/allowance  # ZKM-1881
 cycle features/backupPasskey -> features/broadcasts  # ZKM-1881
 cycle features/backupPasskey -> features/deposit  # ZKM-1881
+cycle features/backupPasskey -> features/identity  # ZKM-1881
 cycle features/backupPasskey -> features/migration  # ZKM-1881
 cycle features/backupPasskey -> features/operations  # ZKM-1881
 cycle features/backupPasskey -> features/paylink  # ZKM-1881

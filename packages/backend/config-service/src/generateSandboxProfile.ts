@@ -8,7 +8,12 @@ import {
   SERVICE_PORTS,
   WALLET_TOKEN_SYMBOL,
 } from "@obsidion/core/constants"
-import { feeTokenBridge, oxideManifestGroups, pinnedOxideDeployment } from "@obsidion/core/oxide"
+import {
+  deploymentHoldings,
+  feeTokenBridge,
+  oxideManifestGroups,
+  pinnedOxideDeployment,
+} from "@obsidion/core/oxide"
 import {
   type ConfigContractEntry,
   type ConfigProfile,
@@ -239,6 +244,11 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )),
   ]
 
+  const { holdings, rejected } = deploymentHoldings(deployment)
+  for (const { id, code, detail } of rejected) {
+    warn(`sandbox profile: leaving out the holding ${id} (${code}: ${detail})`)
+  }
+
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   if (input.retired && !input.retiredProfileUrl) {
     throw new Error("a retired sandbox profile requires its immutable profile URL")
@@ -280,6 +290,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
           ...(expectedGitSha ? { expectedGitSha } : {}),
         },
         assets,
+        ...(holdings.length > 0 ? { holdings: holdings.map(({ id }) => id) } : {}),
         contracts,
         vkeys: envelope.vkeys,
       },

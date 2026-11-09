@@ -42,7 +42,6 @@ const DECIMALS: Record<string, number> = { USDC: 6, USDT: 6, DAI: 18 }
 export const decimalsOf = (symbol: string) => DECIMALS[symbol] ?? 18
 /** The fake bridge takes 0.1%: $0.50 on 500. */
 const BRIDGE_FEE_PER_MILLE = 1n
-const ARRIVAL_MINUTES = 2
 
 export type BridgeStatus = BridgeInRecord["status"]
 
@@ -363,7 +362,11 @@ export function depositMock(
   return {
     connected: !!def.connected,
     bridgeInProvider: mockBridgeIn(config, Date.now),
-    loaders: { ...originLoaders(config), arrivalMinutes: async () => ARRIVAL_MINUTES },
+    // One-second slots: the arrival is the fixed pickup, sync and proof time.
+    loaders: {
+      ...originLoaders(config),
+      slotGrid: async () => ({ l1GenesisTime: 0, slotDuration: 1 }),
+    },
     async seed(session) {
       const { page } = session
       const now = page.now()

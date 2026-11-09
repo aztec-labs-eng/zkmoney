@@ -1,14 +1,10 @@
-import { useEffect, useState } from "react"
+import { UNREAD, useStore } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { useSession } from "../../session/session"
 
 /** The manifest tuple: `undefined` while pending or disabled, `null` when it cannot be read. */
 export function useOxideTuple(enabled = true): OxideEnvTuple | null | undefined {
   const { chain } = useSession().page
-  const [tuple, set] = useState<OxideEnvTuple | null>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (enabled) void chain.oxideTuple.read().then(set, () => set(null))
-  }, [enabled, chain])
-  return tuple
+  const state = useStore(enabled ? chain.oxideTuple : UNREAD)
+  return state.status === "ready" ? state.value : state.status === "failed" ? null : undefined
 }

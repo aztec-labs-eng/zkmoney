@@ -22,6 +22,7 @@ import {
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import type { Pace } from "@obsidion/core/cadence"
 import type { WebBootConfig } from "../config/env"
 import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
@@ -236,13 +237,14 @@ function urlMock(config: WebWalletConfig): DemoMock | undefined {
 }
 
 /**
- * Seeds the scenario on a page it builds, its reads `primed`, and a `/dev/mock/` URL's mock over
- * it; null when this origin holds a real wallet and was left untouched.
+ * Seeds the scenario on a page it builds over the boot's `pace`, its reads `primed`, and a
+ * `/dev/mock/` URL's mock over it; null when this origin holds a real wallet and was left untouched.
  */
 export async function seedDemo(
   scenario: DemoScenario,
   boot: WebBootConfig,
   primed: PrimedReads = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT },
+  pace?: Pace,
 ): Promise<Page | null> {
   const { config } = boot
   const mock = urlMock(config)
@@ -252,6 +254,7 @@ export async function seedDemo(
     onboardingMock,
     demoDepositAddress,
     primed,
+    pace,
     ...(mock && { screens }),
     bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(Date.now),
     loaders: { bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask), ...mock?.loaders },

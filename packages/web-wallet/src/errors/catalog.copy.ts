@@ -7,6 +7,8 @@ export default {
     "This device already has a wallet. Recovering a different security key here would replace it — " +
     "confirm 'replace this device's wallet' to proceed.",
   "account.locked": "the wallet is locked",
+  "account.outdated":
+    "This page is running an outdated account for your wallet. Refresh the page to continue.",
   "account.noPasskeyCredential":
     "no passkey credential id for the current account — cannot install the r1 key on registration",
   "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
@@ -60,7 +62,8 @@ export default {
     "This wallet is still looking up this deposit's details. Try again once it has them.",
   "recovery.strandedEmpty": "This deposit address no longer holds any {symbol}.",
   "recovery.noEth": "This deposit address holds no ETH. It may already have been recovered.",
-  "recovery.ethUnsupported": "This deposit address cannot recover ETH. Contact support to move it.",
+  "recovery.ethUnsupported":
+    "This deposit address can't recover ETH. The ETH stays at the address.",
   "recovery.wrongChain": "Switch to the deposit's original chain before recovery",
   "recovery.destinationMissing":
     "Enter the Ethereum address that should receive the recovered funds.",

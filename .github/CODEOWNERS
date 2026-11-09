@@ -35,6 +35,7 @@
 /packages/passkey-web/ @porco-rosso-j @madztheo
 /packages/sdk/ @porco-rosso-j
 /packages/tooling/ @porco-rosso-j
+/packages/tooling/deployctl/ @randyquaye
 /packages/web-bench/ @porco-rosso-j
 /packages/web-faucet/ @michaelelliot @porco-rosso-j
 /packages/web-wallet/ @Thunkar @Cheetah0x @porco-rosso-j @madztheo

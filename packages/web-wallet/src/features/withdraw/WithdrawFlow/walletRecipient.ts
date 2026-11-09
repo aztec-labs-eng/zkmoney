@@ -35,3 +35,15 @@ export function walletPillName(
   if (!wallet.saved && !connected) return undefined
   return wallet.savedName ?? (connected ? wallet.walletName : undefined) ?? wallet.fallback
 }
+
+/** Whether the address step asks a name: for a parsed address no saved wallet answers to. */
+export const asksName = (search: string, target: string | null, saved: boolean) =>
+  !!search && !!target && !saved
+
+/** The address step's name for its recipient: the typed one where asked, else saved, else ENS. */
+export const addressName = (
+  asked: boolean,
+  typedName: string,
+  savedName: string | undefined,
+  ensName: string | undefined,
+): string | undefined => (asked && typedName.trim()) || savedName || ensName || undefined

@@ -13,7 +13,6 @@ import {
   type SpeedChoice,
   type SpeedOutcome,
 } from "../withdraw/speedChoice"
-import type { LoadFasterWithdrawal } from "../withdraw/useFasterWithdrawal"
 import type { WithdrawalSpeed } from "../withdraw/WithdrawalSpeedPicker"
 
 /** A registration waits this long for its first quote, then goes ahead without a tip. */
@@ -58,7 +57,6 @@ export function useRegistrationSpeed({
   schedule,
   withdrawalFee,
   initialSpeed,
-  load,
 }: {
   active: boolean
   noteAmount?: bigint
@@ -66,14 +64,12 @@ export function useRegistrationSpeed({
   /** The source executor's withdrawal fee. */
   withdrawalFee?: bigint
   initialSpeed?: WithdrawalSpeed
-  load?: LoadFasterWithdrawal
 }): RegistrationSpeed {
   const choice = useSpeedChoice({
     active,
     amount: noteAmount,
     initialSpeed,
     answerWithinMs: REGISTRATION_OFFER_TIMEOUT_MS,
-    load,
   })
   const offer = choice.offer
   const covers =

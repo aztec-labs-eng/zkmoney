@@ -60,7 +60,7 @@ The public root `package.json` is generated from the private root manifest by `p
 
 ## Workflow rule: bootstrap a fresh worktree with `pnpm bootstrap`
 
-A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, and no compiled contract artifacts, so a plain `pnpm i` followed by any `pnpm build:*` fails. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and read code while it runs, then wait for the task's completion notice. Do not wait with a `pgrep` or `ps` loop: its pattern also matches the loop's own command line, so the loop never ends. It checks out the submodule before installing, puts Foundry and the pinned Aztec toolchain (`~/.aztec/versions/<pin>`) on `PATH`, reuses compiled contract artifacts and Oxide forge output from `~/.cache/obsidion-wallet` when their sources match, fails when the regenerated contract bindings differ from the commit, and runs `build:web-deps`. Pass other root targets to build those instead, for example `pnpm bootstrap build:sdk`. The deploys prepare through the same script: `OXIDE_REFUND_CIRCUITS=required` compiles Oxide's refund circuits, and `REQUIRE_SOURCE_GENERATIONS=true` also puts the v5 bundle in place (it needs `GH_TOKEN`). Do not copy artifacts from a sibling worktree; they may come from other sources.
+A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, and no compiled contract artifacts, so a plain `pnpm i` followed by any `pnpm build:*` fails. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and read code while it runs, then wait for the task's completion notice. Do not wait with a `pgrep` or `ps` loop: its pattern also matches the loop's own command line, so the loop never ends. It checks out the submodule before installing, puts Foundry and the pinned Aztec toolchain (`~/.aztec/versions/<pin>`) on `PATH`, reuses compiled contract artifacts and Oxide forge output from `~/.cache/obsidion-wallet` when their sources match, fails when the regenerated contract bindings differ from the commit, and runs `build:web-deps`. Pass other root targets to build those instead, for example `pnpm bootstrap build:sdk`. The deploys prepare through the same script: `OXIDE_REFUND_CIRCUITS=required` requires Oxide's pinned refund circuits, and `REQUIRE_SOURCE_GENERATIONS=true` also puts the v5 bundle in place (it needs `GH_TOKEN`). Do not copy artifacts from a sibling worktree; they may come from other sources.
 
 ## Workflow rule: run the narrow tests first and the full suite once
 
@@ -128,7 +128,8 @@ pnpm codegen               # Re-run codegen alone
 ```shell
 cd packages/core && pnpm build                 # Build dependency-free shared foundations (fast; no upstream)
 pnpm build:contracts                            # From a clean checkout: build core → contracts
-pnpm --filter @obsidion/oxide-build build:refund-circuits  # Compile Oxide's refund circuits (pinned Aztec toolchain; frozen-source refunds)
+pnpm --filter @obsidion/contracts pin:contracts <pkg>  # Re-pin a Noir package's committed artifact (deployed ones get a new class id; docs/conventions/pinned-contracts.md)
+pnpm --filter @obsidion/oxide-build build:refund-circuits  # Extract Oxide's pinned refund circuits; fails without the pins (frozen-source refunds)
 cd packages/contracts && pnpm test             # Contract tests (Vitest)
 pnpm build:sdk                                  # From a clean checkout: build the complete SDK closure
 cd packages/sdk && pnpm test                   # SDK sandbox-free unit tests

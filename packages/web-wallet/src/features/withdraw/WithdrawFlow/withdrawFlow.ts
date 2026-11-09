@@ -6,6 +6,7 @@ import {
   upsertSavedL1WalletContact,
   type AddressScreener,
   type QueryEntry,
+  type QueryState,
   type ReadonlyStore,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -35,7 +36,8 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "../withdrawGateway"
-import type { SimulateSwap, SwapQuote } from "../withdrawQuote"
+import type { SwapQuote } from "../withdrawQuote"
+import { ACTIVE_SOURCE, type SwapKey } from "../swapQuotes"
 import {
   CENT,
   bridgeFee,
@@ -59,9 +61,6 @@ import { withdrawTransition, type WithdrawEvent, type WithdrawState } from "./wi
 /** What a submitted withdrawal's record tells the flow. */
 export type SentRecord = Pick<WithdrawalRecord, "localId" | "phase" | "rawAmount" | "tokenDecimals">
 
-/** A swap simulation for the arguments a live quote or the solve reads. */
-export type Simulate = (args: Parameters<SimulateSwap>[0]) => Promise<SwapQuote>
-
 export interface WithdrawFlowDeps {
   initial: WithdrawState
   /** A start's passkey prompt, in place of a live burn's hand-off. */
@@ -79,7 +78,7 @@ export interface WithdrawFlowDeps {
   recordBurn(ms: number): Promise<unknown>
   l1Wallet: Pick<L1Wallet, "connectAnother" | "view">
   bridgeOutQuote: (ask: BridgeOutAsk) => QueryEntry<BridgeOutAnswer>
-  simulate: Simulate
+  swapQuote: (key: SwapKey) => QueryEntry<SwapQuote>
 }
 
 /** What the flow reads from the latest render. */
@@ -175,7 +174,6 @@ export function sendPlan(session: Session) {
 export function withdrawFlowDeps(
   session: Session,
   initial: WithdrawState,
-  simulate: Simulate,
   signing?: ReadonlyStore<boolean>,
 ): WithdrawFlowDeps {
   const { contacts, page } = session
@@ -198,7 +196,7 @@ export function withdrawFlowDeps(
     recordBurn: (ms) => recordBurnDuration(session.burnDurations, ms),
     l1Wallet: page.l1Wallet,
     bridgeOutQuote: page.bridgeOutQuote,
-    simulate,
+    swapQuote: page.swapQuote,
   }
 }
 
@@ -255,12 +253,16 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       const fee = view.feeAtomic
       return fee === undefined || from <= fee ? undefined : { received: from - fee, fee }
     }
-    const quote = await deps.simulate({
-      output: coin,
-      amountAtomic: from,
-      recipient: s().chosen?.recipient,
-      proverTip: pricedTip,
-    })
+    const quote = await deps
+      .swapQuote({
+        source: ACTIVE_SOURCE,
+        output: coin,
+        amountAtomic: from,
+        recipient: s().chosen?.recipient,
+        proverTip: pricedTip,
+        daiForGas: 0n,
+      })
+      .read(signal)
     return quote.estimate && { received: quote.estimate.amountOut, fee: quote.fee.floorAtomic }
   }
 
@@ -306,6 +308,18 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     }
   }
   const solve = () => void bestEffort("unknown", solveTo())
+
+  const observed = new WeakMap<QueryEntry<SwapQuote>, ReadonlyStore<QueryState<SwapQuote>>>()
+  /** A live swap quote answered on `output`'s route. */
+  const swapPriced = (output: WithdrawalReceiveAsset, fee: bigint) => {
+    const { view, quotes } = latest()
+    dispatch({
+      type: "priced",
+      fee,
+      ...(view.gasAtomic === 0n && { lastFee: { route: feeRoute(quotes.l1ChainId, output), fee } }),
+    })
+    resolveIfMoved(fee)
+  }
 
   /** The connected wallet, as the recipient on the amount step. */
   const land = (account: string, walletName: string | null) => {
@@ -360,20 +374,30 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       }
     },
 
-    /** The burn's live swap quote: its fee is what the review checks. */
-    async simulate(args: Parameters<Simulate>[0]): Promise<SwapQuote> {
-      const quote = await deps.simulate(args)
-      const { view, quotes } = latest()
-      const fee = quote.fee.floorAtomic
-      dispatch({
-        type: "priced",
-        fee,
-        ...(view.gasAtomic === 0n && {
-          lastFee: { route: feeRoute(quotes.l1ChainId, args.output), fee },
-        }),
-      })
-      resolveIfMoved(fee)
-      return quote
+    /** The burn's live swap quote a view reads: each answer's fee is what the review checks. */
+    swapQuote(key: SwapKey): ReadonlyStore<QueryState<SwapQuote>> {
+      const entry = deps.swapQuote(key)
+      const known = observed.get(entry)
+      if (known) return known
+      const store: ReadonlyStore<QueryState<SwapQuote>> = {
+        get: () => entry.get(),
+        subscribe(listener) {
+          let seen: SwapQuote | undefined
+          const check = () => {
+            const state = entry.get()
+            if (state.status !== "ready" || state.value === seen) return
+            seen = state.value
+            swapPriced(key.output, state.value.fee.floorAtomic)
+          }
+          check()
+          return entry.subscribe(() => {
+            check()
+            listener()
+          })
+        },
+      }
+      observed.set(entry, store)
+      return store
     },
 
     go(step: WithdrawStep) {
@@ -410,8 +434,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         then: "amount",
       })
     },
-    /** The plain swap simulation, for the quote that only prices. */
-    simulateQuietly: deps.simulate,
     typed(text: string, side: "from" | "to") {
       dispatch({ type: "typed", text, side })
       if (side === "to") solve()

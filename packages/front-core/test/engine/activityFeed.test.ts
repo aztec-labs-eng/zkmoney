@@ -562,6 +562,21 @@ describe("selectFeed", () => {
     expect(ids()).toEqual(["0xm", "0xo", "0xs", "0xt"])
   })
 
+  it("leaves out the move a device filed as the previous account's send to this one", () => {
+    const previous = `0x${"0d".repeat(32)}`
+    const account = `0x${"0e".repeat(32)}`
+    const send = (txHash: string, recipientL2Address: string) =>
+      tx({ action: "send", txHash, senderL2Address: previous, recipientL2Address })
+    const rows = [send("0xmove", account.toUpperCase()), send("0xpaid", addr("0a"))]
+    const ids = (ctx?: Partial<FeedContext>) =>
+      feedOf({ rows }, ctx)
+        .items.map((i) => i.id)
+        .sort()
+    expect(ids({ previousAccount: previous, account })).toEqual(["0xpaid"])
+    expect(ids({ previousAccount: previous })).toEqual(["0xmove", "0xpaid"])
+    expect(ids({ account })).toEqual(["0xmove", "0xpaid"])
+  })
+
   it("holds the skeleton while a chain scan rebuilds history", () => {
     expect(feedOf({ catchingUp: true }).hydrated).toBe(false)
     expect(feedOf().hydrated).toBe(true)

@@ -76,6 +76,7 @@ import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecut
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { fpcRefuels } from "../features/fees/fpcRefuel"
+import { movedAccountCatchUp } from "./movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
@@ -98,6 +99,8 @@ import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTa
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
+import { fasterOffers } from "../features/withdraw/fasterOffers"
+import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
 import {
   chainPricing,
   registrationPricing,
@@ -144,6 +147,7 @@ import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
 import { profileBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"
+import { contractAddresses } from "../session/contractAddresses"
 import type { Page } from "./sessionDeps"
 import type { SessionDeps, SignInDeps } from "../session/session"
 import {
@@ -485,6 +489,20 @@ export function sessionTasks(session: Core) {
       ),
       paylinks.task,
       claim,
+      movedAccountCatchUp({
+        session: {
+          ...session,
+          auth: deps.auth,
+          device: deps.device,
+          database: deps.database,
+          sessionLock: deps.sessionLock,
+          namespace,
+          page,
+        },
+        wallet,
+        account,
+        contractService,
+      }),
     ]
     const previous = signIn.previousAccount
     if (previous) {
@@ -761,6 +779,12 @@ export function sessionTasks(session: Core) {
     }),
     ...(work?.tasks ?? []),
   ]
+  const fasterOffer = fasterOffers(
+    page.query,
+    page.loaders.fasterOffer ??
+      ((signal) => loadFasterWithdrawal(session.burnDurations, session.page, signal)),
+    page.now,
+  )
   return {
     tasks: [...tasks, ...writers],
     named: {
@@ -816,6 +840,8 @@ export function sessionTasks(session: Core) {
       fundingTransfers: funding,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending,
+      /** The contracts the settings list, read while a view subscribes. */
+      contractAddresses: contractAddresses(page.query, { contractService, wallet }),
       /** The account's SIPA keys; null for a visitor. */
       sipaKeys,
       /** The PXE's SIPA discovery setup, built once something asks for it. */
@@ -841,6 +867,8 @@ export function sessionTasks(session: Core) {
           desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
         })
       },
+      /** The faster withdrawal's tip. */
+      fasterOffer,
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
       /** The Savings shares at the vault's price; a visitor holds none. */
@@ -888,11 +916,13 @@ declare module "../session/session" {
     registrationRecovery: Services["registrationRecovery"]
     fundingTransfers: Services["fundingTransfers"]
     railPending: Services["railPending"]
+    contractAddresses: Services["contractAddresses"]
     sipaKeys: Services["sipaKeys"]
     sipaDiscovery: Services["sipaDiscovery"]
     sipaAddresses: Services["sipaAddresses"]
     sipaPipeline: Services["sipaPipeline"]
     fundDeposit: Services["fundDeposit"]
+    fasterOffer: Services["fasterOffer"]
     savings: Services["savings"]
     savingsHolding: Services["savingsHolding"]
     savingsReplayed: Services["savingsReplayed"]

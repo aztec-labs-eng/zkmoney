@@ -31,11 +31,13 @@ export interface SessionValues {
   accountRecord?: unknown
   contacts?: unknown
   backupRotations?: unknown
+  backupNudges?: unknown
   sweepFee?: unknown
   registrationSchedule?: unknown
   receiveCodes?: unknown
   railPending?: unknown
   sponsoredAllowance?: unknown
+  fasterOffer?: unknown
 }
 
 /** Values the session holds as they are, not as services. */
@@ -51,9 +53,11 @@ const PLAIN = new Set([
   "accountRecord",
   "contacts",
   "backupRotations",
+  "backupNudges",
   "receiveCodes",
   "railPending",
   "sponsoredAllowance",
+  "fasterOffer",
 ])
 
 /** Services the session builds once something asks: a value stands as the one each builds. */

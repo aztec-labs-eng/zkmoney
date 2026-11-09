@@ -101,13 +101,13 @@ import { ratePrivacy } from "../useWalletPrivacy"
 import { etaLabel } from "../WithdrawalSpeedPicker"
 import { isEtherfiContact, useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
-import { FEE_UNAVAILABLE_COPY, simulateSwap, useSwapSimulation } from "../withdrawQuote"
+import { FEE_UNAVAILABLE_COPY, useSwapSimulation } from "../withdrawQuote"
 import { tokenName } from "../../token/tokenName"
 import { WITHDRAWAL_RECEIVE_ASSETS, withdrawalReceiveAsset } from "../withdrawAssets"
 import type { WithdrawalReceiveAsset } from "../withdrawAssets"
 import { breakdown, FeeInfoButton } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import type { FeeRow } from "../../../ui/FeeBreakdown/FeeBreakdown"
-import { connectedRecipient, walletPillName } from "./walletRecipient"
+import { addressName, asksName, connectedRecipient, walletPillName } from "./walletRecipient"
 import { openWithdrawFlow, withdrawFlowDeps, withdrawInitial } from "./withdrawFlow"
 import type { WithdrawInputs } from "./withdrawFlow"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
@@ -222,14 +222,8 @@ export function WithdrawFlow({
   const flow = useScreenFlow(
     () => inputs!,
     (latest) => {
-      const simulate = page.loaders.swapQuote?.simulate ?? simulateSwap
       const initial = withdrawInitial(entry, l1ChainId, start)
-      const deps = withdrawFlowDeps(
-        session,
-        initial,
-        (args) => simulate(args, page),
-        start?.signing,
-      )
+      const deps = withdrawFlowDeps(session, initial, start?.signing)
       return openWithdrawFlow(deps, () => latest()())
     },
   )
@@ -271,7 +265,8 @@ export function WithdrawFlow({
     (!!entry.etherfi && same(entry.recipient, recipient)) ||
     (!!chosen?.etherfi && same(chosen.recipient, recipient)) ||
     (!!match && isEtherfiContact(match.entry))
-  const fieldName = typedName.trim() || match?.name || ens.name || undefined
+  const typed = asksName(search, target, !!match)
+  const fieldName = addressName(typed, typedName, match?.name, ens.name)
 
   const screened = useScreenedAddress(recipient, "withdraw", {
     debounceMs: 300,
@@ -350,12 +345,8 @@ export function WithdrawFlow({
   const balance = { wallet, txAmountCap }
   const asks = withdrawAsks(s, ctx, balance)
   const quoteArgs = { recipient: recipient ?? undefined, network: config.network }
-  const quote = useSwapSimulation({ ...asks.swapAsk, ...quoteArgs, simulate: flow.simulate })
-  const gaslessSimulated = useSwapSimulation({
-    ...asks.gaslessAsk,
-    ...quoteArgs,
-    simulate: flow.simulateQuietly,
-  })
+  const quote = useSwapSimulation({ ...asks.swapAsk, ...quoteArgs, quotes: flow.swapQuote })
+  const gaslessSimulated = useSwapSimulation({ ...asks.gaslessAsk, ...quoteArgs })
   const gaslessQuote = asks.gaslessLive ? gaslessSimulated : quote
   const ask = bridgeAsk(asks, asks.onL1 ? undefined : quote.fee?.floorAtomic, wallet)
   const { provider, l2Token, chainId: askChain, token: askToken } = ask ?? {}
@@ -493,7 +484,10 @@ export function WithdrawFlow({
       {children}
     </FlowCard>
   )
-  const type = (value: string) => setQuery(value)
+  const type = (value: string) => {
+    setQuery(value)
+    setTypedName("")
+  }
   const paste = () =>
     void bestEffort(
       "unknown",
@@ -660,16 +654,18 @@ export function WithdrawFlow({
               )}
             </div>
           )}
-          <label className="ww-withdraw__field">
-            <span>{copy.address.name}</span>
-            <span className="ww-withdraw__box">
-              <input
-                placeholder={copy.address.namePlaceholder}
-                value={typedName}
-                onChange={(e) => setTypedName(e.target.value)}
-              />
-            </span>
-          </label>
+          {typed && (
+            <label className="ww-withdraw__field">
+              <span>{copy.address.name}</span>
+              <span className="ww-withdraw__box">
+                <input
+                  placeholder={copy.address.namePlaceholder}
+                  value={typedName}
+                  onChange={(e) => setTypedName(e.target.value)}
+                />
+              </span>
+            </label>
+          )}
         </div>
         <PrimaryGradientButton
           title={copy.continue}

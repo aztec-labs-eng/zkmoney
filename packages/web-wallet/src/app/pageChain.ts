@@ -1,5 +1,6 @@
 import { createPublicClient, erc20Abi, type Address, type Hex } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   bridgeOfTuple,
   feeTokenBridge,
@@ -9,15 +10,19 @@ import {
   type OxideDeployment,
   type OxideDeploymentTable,
   type PinnedOxideDeployment,
+  type SipaIntentName,
 } from "@obsidion/core/oxide"
 import {
   readDeploymentTable,
   readSipaPortalTerms,
+  type BridgeOutProviderId,
   type OxideTokenImmutables,
   type PortalDomain,
   type SipaPortalTerms,
+  type WithdrawalExecutor,
 } from "@obsidion/sdk"
 import {
+  DEFAULT_PORTAL_CAPACITY_POLICY,
   ensNames,
   deploymentScans,
   fetchSignupResolverRecord,
@@ -34,6 +39,8 @@ import {
   type RequestInlinePacket,
   type ScreeningVerdict,
   type Database,
+  type PortalCapacityKey,
+  type QueryEntry,
   type QueryFactory,
   type RegistryTagResolution,
   type SkySavings,
@@ -73,25 +80,60 @@ import {
   type BridgeOutPriced,
   type WebBridgeOut,
 } from "../features/withdraw/bridgeOutQuote"
-import type { BridgeOutProviderId } from "@obsidion/sdk"
+import { l1AddressActivities, type L1AddressActivity } from "../features/withdraw/addressFacts"
+import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
+import {
+  simulateSwapForTuple,
+  type ExecutorTerms,
+  type SwapArgs,
+  type SwapQuote,
+} from "../features/withdraw/withdrawQuote"
+import { swapQuotes } from "../features/withdraw/swapQuotes"
+import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
+import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
+import { profileBridge } from "../session/walletChains"
+import type { ArrivalGrid } from "../features/deposit/depositArrival"
+import type { DepositTokens } from "../features/sipa/loadDepositFacts"
+import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
+import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
+import { activeCapacityKey } from "../features/deposit/capacityStore"
+import { withTimeout } from "../lib/withTimeout"
+import { CHAIN_READS_PREFIX } from "../platform/storage/storageKeys"
 
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
 export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
-import { l1AddressActivities, type L1AddressActivity } from "../features/withdraw/addressFacts"
-import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
-import type { ExecutorTerms, SimulateSwap } from "../features/withdraw/withdrawQuote"
-import type { LoadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
-import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
-import { paylinkTuple } from "../features/paylink/paylinkSource"
-import { profileBridge } from "../session/walletChains"
-import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
-import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
-import { withTimeout } from "../lib/withTimeout"
-import { CHAIN_READS_PREFIX } from "../platform/storage/storageKeys"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const savings = () => import("../features/savings/savingsGateway")
 const depositFacts = () => import("../features/sipa/loadDepositFacts")
+const paylinkSource = () => import("../features/paylink/paylinkSource")
+const withdrawalFee = () => import("../features/withdraw/withdrawalFee")
+const sourceGeneration = () => import("../platform/sourceGeneration")
+const depositArrival = () => import("../features/deposit/depositArrival")
+
+/** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
+export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>
+  query<[], ArrivalGrid>("slotGrid", {
+    load: async () => (await depositArrival()).loadArrivalGrid(node()),
+  })()
+
+/** How long the accepted tokens wait before a failed read is read again, doubling to 5 min. */
+export const DEPOSIT_TOKENS_RETRY_MS = 5_000
+
+/**
+ * What a SIPA of the pinned table accepts for each intent. A failure retries while a screen shows
+ * them, and a read after the table's reuse window reads it again, so a changed route shows.
+ */
+export const depositTokenReads = (
+  query: QueryFactory,
+  page: PageFacts,
+  load = async (intent: SipaIntentName) => (await depositFacts()).loadDepositTokens(page, intent),
+) =>
+  query<[SipaIntentName], DepositTokens>("depositTokens", {
+    load,
+    stale: DEPLOYMENT_TABLE_TTL_MS,
+    retry: { baseMs: DEPOSIT_TOKENS_RETRY_MS, maxMs: 300_000 },
+  })
 
 /** What a page's reads start from in place of the manifest: the demo's fixtures. */
 export interface PrimedReads {
@@ -254,12 +296,32 @@ export function createPageChain(
       ),
   })
 
+  // A failed key retries on the capacity poll's interval, doubling to 5 min, so a failed manifest
+  // fetch does not stick until a reload.
+  const capacityKeys = query<[string | undefined], PortalCapacityKey>("capacityKey", {
+    load: (rowToken) => activeCapacityKey({ config, chain: reads }, rowToken),
+    retry: { baseMs: DEFAULT_PORTAL_CAPACITY_POLICY.refreshMs, maxMs: 300_000 },
+  })
+  const paylinkExecutors = query<[string], WithdrawalExecutor>("paylinkExecutor", {
+    load: async (token) => {
+      const [{ paylinkTuple }, { withdrawalExecutor }] = await Promise.all([
+        paylinkSource(),
+        withdrawalFee(),
+      ])
+      return withdrawalExecutor(reads, await paylinkTuple({ config, chain: reads }, token))
+    },
+  })
+  const retiredMajors = query<[string], string | null>("retiredRollupMajor", {
+    load: async (address) =>
+      (await (await sourceGeneration()).retiredRollupMajor(config, address)) ?? null,
+  })
+
   let across: WebBridgeOut | undefined
   const bridgeOut: BridgeOutBuilder = (provider) => {
     if (provider !== "across" || profileBridge(config)?.provider !== "across") return null
     const facts = { config, chain: reads }
     across ??= acrossBridgeOut(facts, {
-      tupleOf: (token) => paylinkTuple(facts, token),
+      tupleOf: async (token) => (await paylinkSource()).paylinkTuple(facts, token),
       client: bridgeChainClient,
     })
     return across
@@ -351,6 +413,7 @@ export function createPageChain(
       load: async (signal) =>
         txAmountCap(requireTupleField(await tuple.read(signal), "portal") as Address).read(signal),
     })(),
+    capacityKey: (rowToken) => capacityKeys(rowToken),
     portalDomain: query<[Address], PortalDomain>("portalDomain", {
       load: (portal) => portalContract(client(), portal).getPortalDomain(),
     }),
@@ -364,6 +427,13 @@ export function createPageChain(
       async (_args, _inputs, signal) => trackerRails(client(), await tuple.read(signal), bridgeOut),
     ),
     ...withdrawalReads(client, query),
+    activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
+      load: async (signal) => {
+        const { withdrawalExecutor } = await withdrawalFee()
+        return withdrawalExecutor(reads, await tuple.read(signal))
+      },
+    })(),
+    paylinkExecutor: paylinkExecutors,
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */
     async teeSignerOfToken(token) {
       const [bridge, { portal }] = await Promise.all([
@@ -394,6 +464,7 @@ export function createPageChain(
       load: (portal) => readSavingsVault(client(), portal),
     }),
     tagResolution: (tag) => tagResolutions(tag.toLowerCase()),
+    retiredRollupMajor: retiredMajors,
     broadcasterArtifact: webBroadcasterArtifact(resolve),
     ensClient: () => {
       const chain = l1ChainFor(config.l1ChainId)
@@ -417,11 +488,15 @@ export interface PageLoaders {
   etherfiVerdict: (address: Address) => Promise<EtherfiAddressVerdict>
   screening: (address: string) => Promise<ScreeningVerdict>
   ensAddress: (name: string) => Promise<Address | null>
-  /** A swap route's price and the executor's terms the direct route prices. */
-  swapQuote: { simulate: SimulateSwap; executor: (reads: PageChain) => Promise<ExecutorTerms> }
-  fasterOffer: LoadFasterWithdrawal
-  /** Minutes until a deposit spotted now credits the balance. */
-  arrivalMinutes: () => Promise<number>
+  /** A swap route's price, and the active executor's terms the direct route prices. */
+  swapQuote: {
+    simulate: (args: SwapArgs) => Promise<SwapQuote>
+    executor: () => Promise<ExecutorTerms>
+  }
+  /** One quote of the faster withdrawal's reads. */
+  fasterOffer: (signal: AbortSignal) => Promise<FasterWithdrawalQuote>
+  /** The rollup's slot grid, which the deposit arrival time follows. */
+  slotGrid: () => Promise<ArrivalGrid>
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
 }
@@ -460,6 +535,10 @@ export function createPageReads(
   )
   const bridgeInProvider = fixed("bridgeInProvider", source.provider)
   const bridgeInDeposits = fixed("bridgeInDeposits", source.deposits)
+  const swapStub = loaders.swapQuote
+  const activeExecutorTerms: QueryEntry<ExecutorTerms> = swapStub
+    ? query<[], ExecutorTerms>("activeExecutorTerms", { load: () => swapStub.executor() })()
+    : chain.activeWithdrawalExecutor
   return {
     /** The profile's bridge-in provider; null where it names none. */
     bridgeInProvider,
@@ -495,6 +574,16 @@ export function createPageReads(
           stale: 0,
         })
       : etherfiVerdicts(query, config),
+    /** The swap simulations a withdrawal prices its route with, keyed by its inputs. */
+    swapQuote: swapQuotes(query, {
+      active: (signal) => chain.oxideTuple.read(signal),
+      token: async (token) => (await paylinkSource()).paylinkTuple(facts, token),
+      simulate: swapStub
+        ? (args) => swapStub.simulate(args)
+        : (args, tuple) => simulateSwapForTuple(args, tuple, facts),
+    }),
+    /** The active executor's fee and beneficiary, which the direct route prices. */
+    activeExecutorTerms,
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,
   }

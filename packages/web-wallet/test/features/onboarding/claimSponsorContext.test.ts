@@ -33,26 +33,34 @@ vi.mock("../../../src/features/registration/registrationDeps", () => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   deriveBootstrapKey: () => ({ address: "0x" + "11".repeat(20) }),
-  resolveOxideIdentity: async () => ({
-    kind: "verified",
-    identity: {
-      account: "0x" + "22".repeat(20),
-      nameHash: "0x" + "33".repeat(32),
-      generations: [
-        currentFpc,
-        "0x00000000000000000000000000000000000000000000000000000000000001f4",
-      ].map((fpcAddress) => ({ fpcAddress, namePortal: "0x" + "44".repeat(20) })),
-    },
-  }),
+  resolveOxideIdentity: async () =>
+    unverifiedAccounts
+      ? { kind: "unverified", accounts: unverifiedAccounts }
+      : {
+          kind: "verified",
+          identity: {
+            account: "0x" + "22".repeat(20),
+            nameHash: "0x" + "33".repeat(32),
+            generations: [
+              currentFpc,
+              "0x00000000000000000000000000000000000000000000000000000000000001f4",
+            ].map((fpcAddress) => ({ fpcAddress, namePortal: "0x" + "44".repeat(20) })),
+          },
+        },
 }))
 
 vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({}),
 }))
 let currentFpc = ""
+/** The L1 accounts the name's record names instead of the session's; the identity verifies without them. */
+let unverifiedAccounts: string[] | undefined
 
+import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { UnverifiedOxideIdentityError } from "@obsidion/front-core"
 import { railByName } from "@obsidion/sdk"
+import { errorMessage } from "../../../src/errors/catalog"
 import { claimSponsorContext } from "../../../src/features/registration/claimSponsorship"
 import {
   RAIL_REGISTRATION_BROADCAST,
@@ -149,6 +157,7 @@ afterEach(closeSession)
 async function manifestDeps(fpc: string, account: string) {
   vi.clearAllMocks()
   currentFpc = fpc
+  unverifiedAccounts = undefined
   loadClaimFpcPolicy.mockImplementation(async (_service: unknown, name: string) => ({
     rail: railByName(DEPLOYED_RAILS as never, name),
     fpcAddress: address(fpc),
@@ -218,6 +227,28 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
     })
     expect(collectOnboardingKeys).not.toHaveBeenCalled()
     expect(registrationGateWitness).not.toHaveBeenCalled()
+  })
+})
+
+describe("an account the name's record has moved past", () => {
+  it("fails the sponsored action with the outdated-account words, the identity error as its cause", async () => {
+    const deps = await manifestDeps(
+      "0x00000000000000000000000000000000000000000000000000000000000001fb",
+      "0xacc8",
+    )
+    unverifiedAccounts = [`0x${"55".repeat(20)}`]
+
+    const failed = await claimSponsorContext(deps, RAIL_REGISTERED).then(
+      () => undefined,
+      (err: unknown) => err,
+    )
+
+    expect(failed).toBeInstanceOf(WalletError)
+    expect(failed).toMatchObject({ code: "account.outdated" })
+    expect((failed as WalletError).cause).toBeInstanceOf(UnverifiedOxideIdentityError)
+    expect(errorMessage(failed)).toBe(
+      "This page is running an outdated account for your wallet. Refresh the page to continue.",
+    )
   })
 })
 

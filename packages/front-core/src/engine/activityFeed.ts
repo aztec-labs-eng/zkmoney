@@ -144,7 +144,10 @@ export interface FeedContext {
   chainNowSec?: number
   /** The active rollup's network: a link made on another is retired here. */
   activeNetworkId?: string
-  /** The session's account: a link another account made offers no creator recovery. */
+  /**
+   * The session's account: a link another account made offers no creator recovery, and a send
+   * from the previous account to it is the wallet's own move.
+   */
   account?: string
   /** When each stored balance's read resolved, ms. */
   balanceReadAt?: { main?: number; savings?: number }
@@ -453,7 +456,7 @@ function txItems(
   directory: TxContactDirectory,
   funded: ReadonlySet<string>,
   nowSec: number,
-  previousAccount: string | undefined,
+  { previousAccount, account }: Pick<FeedContext, "previousAccount" | "account">,
 ): FeedItem[] {
   // A receive that paid a request link shows as the paid link.
   const paidByLink = new Set(
@@ -465,7 +468,7 @@ function txItems(
     .filter(isVisible)
     .filter((tx) => !isLinkFunding(tx, funded))
     .filter((tx) => tx.action !== "receive" || !tx.txHash || !paidByLink.has(lower(tx.txHash)))
-    .filter((tx) => !isMoveFromPrevious(tx, previousAccount))
+    .filter((tx) => !isMoveFromPrevious(tx, previousAccount, account))
     .sort((a, b) => b.timestamp - a.timestamp)
     .map((tx): FeedItem => {
       // A created link's row with no link record: one an older build never finished.
@@ -960,7 +963,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const items: FeedItem[] = [
     ...requestItems(sources.requests, rows, deposits, directory, ctx, now, paidBy),
     ...linkItems(links, ops, statusByHash, { now }, ctx),
-    ...txItems(rows, sources.requests, directory, funded, clockSec, ctx.previousAccount),
+    ...txItems(rows, sources.requests, directory, funded, clockSec, ctx),
     ...upgradeRuns.map(
       (run): FeedItem => ({
         kind: "upgrade",

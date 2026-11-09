@@ -99,7 +99,7 @@ export function PaylinkVisitorScreen({
   // A claim is offered only once the window is known to be open; the chain refuses one before.
   const chainNow = usePolledChainSeconds()
   const claimWait = claimWaitSeconds(link.claimableFrom, chainNow)
-  const countdown = useClaimCountdown(claimWait, chainNow, session.wallet, session.page.seconds)
+  const countdown = useClaimCountdown(claimWait, chainNow, session.page)
   // The status reads stopped without the note, so the cash-out waits on a re-read.
   const unreadable =
     statusSettled && link.status === "unclaimed" && (noteMissed || link.claimableFrom == null)

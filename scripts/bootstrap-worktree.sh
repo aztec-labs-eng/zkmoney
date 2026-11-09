@@ -7,7 +7,7 @@
 # usage: pnpm bootstrap [build-target ...]     e.g. pnpm bootstrap build:sdk
 # env:   OBSIDION_BUILD_CACHE=<dir>            cache root (default ~/.cache/obsidion-wallet); "off" disables
 #        OXIDE_PAT=<token>                     check out Oxide over HTTPS with this token (CI has no SSH key)
-#        OXIDE_REFUND_CIRCUITS=required        compile Oxide's refund circuits instead of stubbing them
+#        OXIDE_REFUND_CIRCUITS=required        extract Oxide's pinned refund circuits; fail without the pins
 #        REQUIRE_SOURCE_GENERATIONS=true       fetch the v5 bundle (GH_TOKEN), building it when none is published
 set -euo pipefail
 
@@ -22,6 +22,8 @@ for d in "$HOME/.foundry/bin" "$HOME/.aztec/current/bin" "$HOME/.aztec/versions/
   PATH=${PATH//":$d:"/:}
   PATH="$d${PATH%:}"
 done
+# A CI job's Noir compile guard (install-noir-compile-guard.sh) stays in front of the toolchain.
+if [ -d "${RUNNER_TEMP:-}/noir-compile-guard" ]; then PATH="$RUNNER_TEMP/noir-compile-guard:$PATH"; fi
 export PATH
 TARGETS=("$@")
 [ ${#TARGETS[@]} -eq 0 ] && TARGETS=(build:web-deps)
@@ -124,11 +126,8 @@ union_args() {
 }
 
 OXIDE_PID=
-# oxide-build reads no Obsidion artifact, so it runs alongside the contract steps. A build that
-# wants Oxide's refund circuits leaves it to the targets' run: they compile with nargo, which shares
-# the host compile's dependency cache.
+# oxide-build reads no Obsidion artifact, so it runs alongside the contract steps.
 start_oxide_build() {
-  [ "${OXIDE_REFUND_CIRCUITS:-}" != required ] || return 0
   OXIDE_LOG=$(mktemp)
   step "oxide-build, in the background (log: $OXIDE_LOG)"
   pnpm --filter @obsidion/oxide-build run build >"$OXIDE_LOG" 2>&1 &
@@ -175,11 +174,9 @@ else
     # The Nix store caches a Nix build; only host builds enter the store that bootstraps without ENABLE_NIX restore.
     [ "${ENABLE_NIX:-0}" = 1 ] || noir_cache save --no-prune
   fi
-  # A hit skips build_contracts.sh's codegen and VK pinning, so redo both from the restored artifacts.
+  # A hit skips build_contracts.sh's VK pinning, so redo it from the restored artifacts.
   if ! grep -qx 'hit-count=0' <<<"$out"; then
-    step "contract artifacts: regenerating bindings and VK pins"
-    pnpm codegen
-    rm -f codegenCache.json
+    step "contract artifacts: regenerating VK pins"
     # The same 15-minute cap as build_contracts.sh: Barretenberg has hung here before.
     to=$(command -v gtimeout || command -v timeout || true)
     for c in golden_ticket eligibility; do
@@ -190,10 +187,25 @@ else
   # build_contracts.sh stamps only an unfiltered build; the desktop build rebuilds every contract without it.
   echo "$NOIR_KEY" > "$NOIR_STAMP"
 fi
+# A build skips codegen for pinned packages, so regenerate the bindings before the check. The stamp holds the inputs
+# and bindings of the last run that matched, so an unchanged tree skips the regeneration.
+CODEGEN_STAMP=packages/contracts/src/artifacts/target/.codegen-key
+CODEGEN_KEY=$({ echo "$NOIR_KEY"; readlink -f "$(command -v aztec)"
+  git hash-object packages/contracts/pinned/pins.json packages/contracts/scripts/{codegen.sh,transform-artifact.cjs}
+  git ls-files -s packages/contracts/src/artifacts; git status --porcelain packages/contracts/src/artifacts
+} | git hash-object --stdin)
+if [ "$(cat "$CODEGEN_STAMP" 2>/dev/null)" != "$CODEGEN_KEY" ]; then
+  step "contract artifacts: regenerating bindings"
+  pnpm codegen
+  rm -f codegenCache.json
+fi
 # A bad cache, a different toolchain or uncommitted contract changes all show up as generated bindings that differ
 # from the commit.
 step "contract artifacts: drift check"
 .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
+echo "$CODEGEN_KEY" > "$CODEGEN_STAMP"
+step "pinned contract class ids"
+node packages/contracts/scripts/pinned-contracts.mjs verify
 
 if [ -n "$OXIDE_PID" ]; then
   step "waiting for oxide-build"

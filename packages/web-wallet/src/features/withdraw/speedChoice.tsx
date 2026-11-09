@@ -7,7 +7,6 @@ import {
   fasterIsWorthIt,
   useFasterWithdrawal,
   type FasterWithdrawal,
-  type LoadFasterWithdrawal,
   type WithdrawalEta,
 } from "./useFasterWithdrawal"
 import {
@@ -55,7 +54,6 @@ export function useSpeedChoice({
   initialSpeed,
   preferFaster = false,
   answerWithinMs,
-  load,
   held,
 }: {
   active: boolean
@@ -66,17 +64,19 @@ export function useSpeedChoice({
   /** Opens on Faster whenever there is an offer, whatever {@link opensOnFaster} says. */
   preferFaster?: boolean
   answerWithinMs?: number
-  load?: LoadFasterWithdrawal
   held?: FasterWithdrawal
 }): SpeedChoice {
   const [chosen, setSpeed] = useState<WithdrawalSpeed | undefined>(initialSpeed)
-  const live = useFasterWithdrawal({ active, answerWithinMs, load })
+  const live = useFasterWithdrawal({ active, answerWithinMs })
   const offer = held ?? live.offer
-  // Fixed by the first offer, so re-quotes around the limit never flip it; reopened with the flow.
+  // Fixed by the first settled offer, so re-quotes around the limit never flip it; reopened with
+  // the flow.
   const [opening, setOpening] = useState<WithdrawalSpeed>()
+  const settledOffer = held ?? (live.current ? live.offer : undefined)
   if (!active && opening !== undefined) setOpening(undefined)
-  if (active && opening === undefined && offer && !preferFaster && amount !== undefined)
-    setOpening(opensOnFaster(offer, amount) ? "faster" : "standard")
+  if (active && opening === undefined && settledOffer && !preferFaster && amount !== undefined) {
+    setOpening(opensOnFaster(settledOffer, amount) ? "faster" : "standard")
+  }
   const speed = chosen ?? (preferFaster && offer ? "faster" : opening) ?? "standard"
   const settled = !held && !!offer && !fasterIsWorthIt(offer)
   const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
@@ -121,7 +121,15 @@ export function useSpeedOutcome(
 }
 
 /** The Speed row: checking while the first quote is out, then the choice; nothing without an offer. */
-export function SpeedRow({ choice, outcome }: { choice: SpeedChoice; outcome: SpeedOutcome }) {
+export function SpeedRow({
+  choice,
+  outcome,
+  disabled,
+}: {
+  choice: SpeedChoice
+  outcome: SpeedOutcome
+  disabled?: boolean
+}) {
   if (!choice.offer) return choice.loading ? <WithdrawalSpeedChecking /> : null
   return (
     <WithdrawalSpeedPicker
@@ -130,6 +138,7 @@ export function SpeedRow({ choice, outcome }: { choice: SpeedChoice; outcome: Sp
       faster={choice.offer}
       settled={choice.settled}
       fasterBlocked={outcome.blocked}
+      disabled={disabled}
     />
   )
 }

@@ -5,6 +5,8 @@
 import { describe, expect, it } from "vitest"
 import { getAddress } from "viem"
 import {
+  addressName,
+  asksName,
   connectedRecipient,
   walletPillName,
 } from "../../../src/features/withdraw/WithdrawFlow/walletRecipient"
@@ -57,5 +59,32 @@ describe("walletPillName", () => {
     expect(
       walletPillName(A, { ...wallet, saved: true, savedName: "ether.fi Cash", etherfi: true }),
     ).toBe(undefined)
+  })
+})
+
+describe("asksName", () => {
+  it("asks only once a new address is in the field", () => {
+    expect(asksName("", null, false)).toBe(false)
+    expect(asksName("0x12", null, false)).toBe(false)
+    expect(asksName(TYPED, TYPED, false)).toBe(true)
+  })
+
+  it("never asks to name a saved address", () => {
+    expect(asksName(TYPED, TYPED, true)).toBe(false)
+  })
+})
+
+describe("addressName", () => {
+  it("names a new address by what was typed, trimmed", () => {
+    expect(addressName(true, " Ledger ", undefined, undefined)).toBe("Ledger")
+  })
+
+  it("keeps a saved address's name over a name typed for another", () => {
+    expect(addressName(false, "Ledger", "Rainbow", undefined)).toBe("Rainbow")
+  })
+
+  it("falls back to the ENS name, and to none", () => {
+    expect(addressName(true, "", undefined, "vitalik.eth")).toBe("vitalik.eth")
+    expect(addressName(false, "", undefined, undefined)).toBeUndefined()
   })
 })

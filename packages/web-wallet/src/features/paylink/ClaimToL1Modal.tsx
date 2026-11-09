@@ -19,7 +19,6 @@ import { useScreenFlow } from "../../ui/useScreenFlow"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
-import type { PageChain } from "../../session/pageChain"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
 import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
@@ -31,13 +30,10 @@ import {
   FEE_UNAVAILABLE_COPY,
   swapFloorAtomic,
   useSwapSimulation,
-  simulateSwapForTuple,
-  type SimulateSwap,
   WithdrawalEstimate,
   withdrawalFeeDisplay,
   type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
-import { withdrawalExecutor } from "../withdraw/withdrawalFee"
 import { paylinkTuple } from "./paylinkSource"
 import { requireTupleField } from "../../config/oxideTuple"
 import { claimWindowRevertCopy } from "./claimWindow"
@@ -264,14 +260,6 @@ export function ClaimToL1Modal({
     if (!link.tokenAddress) throw new Error("The link token is not available yet")
     return paylinkTuple({ config, chain }, link.tokenAddress)
   }, [link.tokenAddress, config, chain])
-  const simulateSourceSwap = useCallback<SimulateSwap>(
-    async (args, page) => simulateSwapForTuple(args, await readSource(), page),
-    [readSource],
-  )
-  const readSourceExecutor = useCallback(
-    async (reads: PageChain) => withdrawalExecutor(reads, await readSource()),
-    [readSource],
-  )
   // The proof binds a tipped leg's escrow, so the leg keeps its tip and offer until the user
   // picks Standard, whatever later quotes say.
   const speedChoice = useSpeedChoice({
@@ -306,9 +294,8 @@ export function ClaimToL1Modal({
     amountAtomic,
     recipient: valid ? getAddress(recipient) : undefined,
     network: config.network,
-    sourceKey: link.tokenAddress ?? "unresolved-paylink",
-    simulate: simulateSourceSwap,
-    readExecutor: readSourceExecutor,
+    sourceKey: link.tokenAddress ?? null,
+    executor: link.tokenAddress ? chain.paylinkExecutor(link.tokenAddress) : null,
     proverTip: speedChoice.pricedTip,
   })
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that

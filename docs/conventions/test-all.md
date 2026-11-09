@@ -89,9 +89,10 @@ instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's 
 | `wallet-dist` | the wallet built against the world | the world's inputs and the wallet |
 
 Each step's output is a CI3 cache entry named by a hash of its inputs (`bootstrap.sh`, never a test
-file or a doc); a hit restores it, a miss builds and uploads it. The Aztec toolchain is installed
-only to compile what the `contracts`, `oxide-build` or `e2e-runtime` cache lacks: the zkJWT suites execute the
-cached circuit with `noir_js`.
+file or a doc); a hit restores it, a miss builds and uploads it. No step compiles Noir: `contracts`,
+`oxide-build` and `e2e-runtime` extract the pinned artifacts ([pinned contracts](pinned-contracts.md)), and the zkJWT
+suites execute the pinned circuit with `noir_js`. The Aztec toolchain is installed only for a contract the pins lack
+and for the v5 suite's local network.
 
 Only the target that owns an output writes it, and nothing after it rebuilds or deletes it. A test
 writes nothing another test or step reads: its PXE stores, proofs and reports go to directories of
@@ -117,14 +118,17 @@ When a test flakes, add a retry entry, in the PR where it flaked or in a PR of i
 `regex` for the command, an `error_regex` for the failure when you know it, `retry: true`,
 `channel: *ci_channel`, and yourself under `owners`. Link the flake's Linear issue in the PR body
 with "Part of ZKM-<n>". `.github/workflows/label-flaky-test.yml` labels each PR that adds a retry
-entry `flaky-test`. When that PR merges, LabsBox starts a session that finds the flake's cause and
-opens a draft PR that fixes it and removes the entry.
+entry `flaky-test`, and removes the label when a later push leaves the PR adding none. When that
+PR merges, LabsBox starts a session that finds the flake's cause and
+opens a draft PR that fixes it and removes the entry. `.github/workflows/ping-deflake.yml` pings a person in
+#obsidion-ci when the session starts.
 
 When a CI3 run on `main` fails, `.github/scripts/file-main-failures.mjs` files each failed test command in
 Linear ZKM, from the `ci/<command>` failure statuses that CI3 posts. Each command has one open
 issue, found by the command's key at the end of its description, and a later failure adds a comment
 to it. A new issue is labeled `test-failure` and assigned to the commit's author, who is pinged in
-#obsidion-ci. `.github/ci-people.json` maps GitHub logins to Slack member ids and Linear users. Add
+#obsidion-ci. When the command names a test file, the new issue is related to the open ZKM issues
+that name the same file, and the ping lists them. `.github/ci-people.json` maps GitHub logins to Slack member ids and Linear users. Add
 yourself there to be tagged and assigned. The failed run also starts a LabsBox session, which tells
 a flake from a real break. For a flake it opens a retry entry PR, and for a break a fix PR that
 says "Fixes ZKM-<n>". When LabsBox opens a PR that fixes an issue,
