@@ -186,11 +186,18 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     },
     spentOn: (portal: Address, withdrawalId: Hex) =>
       spent.some((s) => isAddressEqual(s.portal, portal) && s.withdrawalId === withdrawalId),
-    escrowOutcome: (escrow: Address, range: BlockRange): MoveOutcome | undefined => {
+    escrowOutcome: (
+      escrow: Address,
+      token: Address,
+      range: BlockRange,
+    ): MoveOutcome | undefined => {
       const ran = runs.some((r) => isAddressEqual(r.escrow, escrow) && within(r.blockNumber, range))
       if (ran) return { kind: "ran" }
       const back = recoveries.find(
-        (r) => isAddressEqual(r.escrow, escrow) && within(r.blockNumber, range),
+        (r) =>
+          isAddressEqual(r.escrow, escrow) &&
+          isAddressEqual(r.token, token) &&
+          within(r.blockNumber, range),
       )
       return back && { kind: "recovered", ...back }
     },
@@ -281,14 +288,15 @@ export function fakeEscrowRoutes(
       l1.depositIn(sides(route, direction).destination.portal, recipientCommitment, range),
     withdrawalSpent: async (route, direction, withdrawalId) =>
       l1.spentOn(sides(route, direction).source.portal, withdrawalId),
-    outcome: async (_route, move, range) => l1.escrowOutcome(move.escrow.address, range),
+    outcome: async (route, move, range) =>
+      l1.escrowOutcome(move.escrow.address, sides(route, move.direction).source.token, range),
     owns: (route, burn): burn is MoveBurn<"skyEscrow"> =>
       burn.rail === "skyEscrow" && isAddressEqual(burn.escrow.factory, route.factory),
     recover: async (route, move, _keys, to) =>
       l1.recoveryCall({
         escrow: l1.escrowFor(move.nonce),
         to,
-        token: route.base.token,
+        token: sides(route, move.direction).source.token,
       }),
     limits: async () => l1.limits,
     assetsOf: async (_route, amount) => (amount * l1.price.assets) / l1.price.shares,

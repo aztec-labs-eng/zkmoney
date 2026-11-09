@@ -11,7 +11,7 @@ import {
   SKY_HOLDING,
   SUSDS_PORTAL,
 } from "./fixtures"
-import { moveRoutesContract, NONCE } from "./moveRoutesContract"
+import { moveRoutesContract, NONCE, sides } from "./moveRoutesContract"
 import { movesAccountContract } from "./movesAccountContract"
 
 const BURNED_AT_MS = 1_700_000_123_000
@@ -26,6 +26,7 @@ describe("fakeEscrowRoutes keeps the MoveRoutes contract", () => {
     limits: LIMITS,
     keys: RECOVERY_KEYS,
     escrowTip: (quote) => quote.escrowTip,
+    recoveredToken: (route, direction) => sides(route, direction).source.token,
   })
 })
 

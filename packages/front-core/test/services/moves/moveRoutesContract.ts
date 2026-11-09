@@ -65,6 +65,8 @@ export interface MoveRoutesSubject<
   keys: RecoveryKeys
   /** The escrow tip `quote` prices; undefined for a rail without an escrow. */
   escrowTip: (quote: Q) => bigint | undefined
+  /** The token an unrun escrow's recovery returns for a move in `direction`. */
+  recoveredToken: (route: R, direction: MoveDirection) => Address
 }
 
 export const NONCE = `0x${"3e".repeat(32)}` as Hex
@@ -137,15 +139,16 @@ export function moveRoutesContract<
       recipientCommitment: await routes.commitment(new Fr(1n), from),
       recovery: { salt: keys.salt, account: keys.account },
     }
-    return { built: routes.build(route, args, quote), args, quote }
+    const built = routes.build(route, args, quote)
+    return { built, args, quote, move: moveOf(built, args, holding) }
   }
   const recovery = async (
     routes: MoveRoutes<H, R, Q>,
     route: R,
-    { built, args }: Awaited<ReturnType<typeof build>>,
+    { move }: Awaited<ReturnType<typeof build>>,
   ) => {
     if (!routes.recover) throw new Error("the escrow rail recovers")
-    return routes.recover(route, moveOf(built, args, holding), keys, RECIPIENT)
+    return routes.recover(route, move, keys, RECIPIENT)
   }
 
   it("reads the portal and L1 token of the holding's two bridges", async () => {
@@ -256,25 +259,25 @@ export function moveRoutesContract<
 
   it.runIf(isEscrowRail)("reads an escrow's run only over the blocks that hold it", async () => {
     const { l1, routes, route } = await open()
-    const { built } = await build(routes, route, "in")
+    const { built, move } = await build(routes, route, "in")
     const other = await build(routes, route, "in", OTHER_NONCE)
     const head = await routes.head()
-    expect(await routes.outcome(route, built, { from: 0n, to: head })).toBeUndefined()
+    expect(await routes.outcome(route, move, { from: 0n, to: head })).toBeUndefined()
     const otherRan = await l1.run(escrowBurn(other.built))
     const atOther = { from: otherRan.blockNumber, to: otherRan.blockNumber }
-    expect(await routes.outcome(route, built, atOther)).toBeUndefined()
+    expect(await routes.outcome(route, move, atOther)).toBeUndefined()
     const ran = await l1.run(escrowBurn(built))
     const after = await l1.mine()
     const at = { from: ran.blockNumber, to: ran.blockNumber }
-    expect(await routes.outcome(route, built, at)).toEqual({ kind: "ran" })
+    expect(await routes.outcome(route, move, at)).toEqual({ kind: "ran" })
     const before = { from: 0n, to: ran.blockNumber - 1n }
-    expect(await routes.outcome(route, built, before)).toBeUndefined()
+    expect(await routes.outcome(route, move, before)).toBeUndefined()
     const later = { from: ran.blockNumber + 1n, to: after.number }
-    expect(await routes.outcome(route, built, later)).toBeUndefined()
+    expect(await routes.outcome(route, move, later)).toBeUndefined()
   })
 
   it.runIf(isEscrowRail)(
-    "recovers an unrun escrow's base token to an address either way, which its outcome reads",
+    "recovers an unrun escrow's token to an address either way, which its outcome reads",
     async () => {
       for (const direction of DIRECTIONS) {
         const { l1, routes, route } = await open()
@@ -282,16 +285,17 @@ export function moveRoutesContract<
         const other = await build(routes, route, direction, OTHER_NONCE)
         const otherSent = await l1.send(await recovery(routes, route, other))
         const atOther = { from: otherSent.blockNumber, to: otherSent.blockNumber }
-        expect(await routes.outcome(route, mine.built, atOther)).toBeUndefined()
+        expect(await routes.outcome(route, mine.move, atOther)).toBeUndefined()
         const sent = await l1.send(await recovery(routes, route, mine))
         const at = { from: sent.blockNumber, to: sent.blockNumber }
-        const outcome = await routes.outcome(route, mine.built, at)
+        const outcome = await routes.outcome(route, mine.move, at)
         if (outcome?.kind !== "recovered") throw new Error(`the outcome is ${outcome?.kind}`)
         expect(outcome).toMatchObject({ txHash: sent.txHash, blockNumber: sent.blockNumber })
         expect(isAddressEqual(outcome.to, RECIPIENT)).toBe(true)
-        expect(isAddressEqual(outcome.token, route.base.token)).toBe(true)
+        const token = subject.recoveredToken(route, direction)
+        expect(isAddressEqual(outcome.token, token)).toBe(true)
         const before = { from: 0n, to: sent.blockNumber - 1n }
-        expect(await routes.outcome(route, mine.built, before)).toBeUndefined()
+        expect(await routes.outcome(route, mine.move, before)).toBeUndefined()
       }
     },
   )
@@ -300,12 +304,12 @@ export function moveRoutesContract<
     "reads a run over a recovery of the same escrow in one range",
     async () => {
       const { l1, routes, route } = await open()
-      const move = await build(routes, route, "in")
-      const call = await recovery(routes, route, move)
-      const ran = await l1.run(escrowBurn(move.built))
+      const made = await build(routes, route, "in")
+      const call = await recovery(routes, route, made)
+      const ran = await l1.run(escrowBurn(made.built))
       const sent = await l1.send(call)
       const range = { from: ran.blockNumber, to: sent.blockNumber }
-      expect(await routes.outcome(route, move.built, range)).toEqual({ kind: "ran" })
+      expect(await routes.outcome(route, made.move, range)).toEqual({ kind: "ran" })
     },
   )
 
