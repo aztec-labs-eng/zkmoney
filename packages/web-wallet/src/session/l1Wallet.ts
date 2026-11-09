@@ -120,6 +120,15 @@ async function requestAccountPermissions(wagmi: Config): Promise<Hex[]> {
   return accounts
 }
 
+/**
+ * The account a picker run selects. One just granted need not come first, and with none added the
+ * wallet's first account is its active one.
+ */
+export function switchedAccount(before: readonly Hex[], granted: readonly Hex[]): Hex | undefined {
+  const held = new Set(before.map((a) => a.toLowerCase()))
+  return granted.find((a) => !held.has(a.toLowerCase())) ?? granted[0]
+}
+
 interface L1Clients {
   walletClient: WalletClient
   account: Hex
@@ -216,14 +225,11 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     }
   }, [expectedChainId, switchChainAsync])
 
-  // An account just granted need not come first. With none added, the wallet's first account is
-  // its active one.
   const switchAccount = useCallback(async () => {
     setBusy(true)
     try {
-      const before = new Set((addresses ?? []).map((a) => a.toLowerCase()))
       const granted = await requestAccountPermissions(wagmi)
-      setSelected(granted.find((a) => !before.has(a.toLowerCase())) ?? granted[0])
+      setSelected(switchedAccount(addresses ?? [], granted) ?? null)
     } catch (e) {
       if (!isWalletRejection(e)) showReportableError(e, "l1-wallet:account-switch")
     } finally {

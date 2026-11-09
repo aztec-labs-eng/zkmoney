@@ -95,7 +95,6 @@ folder features/deposit/recovery/FrozenDepositRefundModal.tsx no-folder  # ZKM-1
 folder features/onboarding/ActivationHome/ActivationHome.tsx no-css  # ZKM-1881
 folder features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal.tsx no-css  # ZKM-1881
 folder features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.tsx no-css  # ZKM-1881
-folder features/onboarding/steps/DepositAddress/DepositAddress.tsx no-css  # ZKM-1881
 folder features/registration/PastUserAddressInput/PastUserAddressInput.tsx no-css  # ZKM-1881
 folder features/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css  # ZKM-1881
 folder features/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css  # ZKM-1881
