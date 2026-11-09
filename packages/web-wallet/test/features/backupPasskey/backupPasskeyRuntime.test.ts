@@ -136,18 +136,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     floor: fakes.sweepFloor,
   }),
 }))
-async function l1ContractsMock(
-  importOriginal: () => Promise<typeof import("@oxide/l1-contracts")>,
-) {
-  return { ...(await importOriginal()), getUserOpHash: async () => `0x${"99".repeat(32)}` }
-}
-vi.mock("@oxide/l1-contracts", l1ContractsMock) // slice-check-ignore: unmigrated runtime
-// The funding reads the executor's fee off L1; the fake client has no contract reads.
-vi.mock("../../../src/features/withdraw/withdrawalFee", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/withdraw/withdrawalFee")>()),
-  withdrawalExecutorFee: async () => 0n,
-}))
-
 const {
   backupUserName,
   buildBackupAddDeps,
@@ -165,6 +153,13 @@ const READS = fakeReads({
     plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
     l2Token: `0x${"2a".repeat(32)}`,
     portal: `0x${"b0".repeat(20)}`,
+  }),
+  // The funding's executor charges nothing.
+  withdrawalExecutorAt: async () => ({
+    kind: "plain",
+    address: `0x${"e8".repeat(20)}`,
+    portal: `0x${"b0".repeat(20)}`,
+    fee: 0n,
   }),
   oxideEnv: async () => ({
     resolver: { owner: `0x${"0d".repeat(20)}` },

@@ -68,7 +68,11 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
 
 import { BackupPasskeyPanel } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
 import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
-import { fundCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import {
+  fundCopy,
+  panelCopy,
+  rotationSteps,
+} from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/features/withdraw/speedChoice"
 import {
   FASTER_WITHDRAWAL_CHECKING,
@@ -593,8 +597,8 @@ describe("the Fund step's speed", () => {
     const stored = await fund(made)
     expect(sentPlan(made)).toMatchObject(TIPPED)
     expect(stored).toMatchObject({ ...TIPPED, deposited: PLAN.deposited, credited: PLAN.credited })
-    expect(current()).toContain("Waiting for the network")
-    expect(text()).toContain("Your funding is on its way")
+    expect(current()).toContain(rotationSteps[3])
+    expect(text()).toContain(panelCopy.fundingOnItsWay)
     expect(text()).not.toMatch(/minute|finaliz/i)
   })
 
