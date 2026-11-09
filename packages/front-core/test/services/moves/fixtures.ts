@@ -142,7 +142,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   const commitmentKey = (secret: Fr, recipient: AztecAddress) =>
     `${secret.toString()}:${recipient.toString()}`
   const spent: { portal: Address; withdrawalId: Hex }[] = []
-  const runs: (L1Tx & { factory: Address; escrow: Address; assets: bigint })[] = []
+  const runs: (L1Tx & { escrow: Address; assets: bigint })[] = []
   const recoveries: (Recovery & L1Tx)[] = []
   const built = new Map<Hex, Recovery>()
   const escrows = new Map<Hex, Address>()
@@ -238,7 +238,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     /** `assets` stands in for the vault's figure on the run's receipt. */
     run: async (burn: BuiltBurn<"skyEscrow">, assets = 1n) => {
       const tx = mined()
-      runs.push({ factory: burn.escrow.factory, escrow: burn.escrow.address, ...tx, assets })
+      runs.push({ escrow: burn.escrow.address, ...tx, assets })
       return { ...tx, assets }
     },
     send: async (call: L1Call) => {
@@ -329,7 +329,7 @@ interface FakeChain {
   head(): { number: bigint; timeMs: number }
   blockOf(number: bigint): { number: bigint; timeMs: number }
   deposits: readonly (FoundDeposit & { portal: Address; recipientCommitment: Hex })[]
-  runs: readonly (L1Tx & { factory: Address; escrow: Address })[]
+  runs: readonly (L1Tx & { escrow: Address; assets: bigint })[]
   recoveries: readonly (Recovery & L1Tx)[]
 }
 
@@ -465,10 +465,17 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
             }),
           )
       }
-      case "EscrowExecuted":
+      case "SkyEscrowExecuted":
         return chain.runs
-          .filter((r) => listed(r.factory) && same(r.escrow, args.escrow as Address) && within(r))
-          .map((r) => log(r, r.factory, { escrow: r.escrow, tipRecipient: zeroAddress }))
+          .filter((r) => listed(r.escrow) && within(r))
+          .map((r) =>
+            log(r, r.escrow, {
+              route: 0,
+              tipRecipient: zeroAddress,
+              daiAmount: r.assets,
+              deposited: r.assets,
+            }),
+          )
       case "EscrowRecovered":
         return chain.recoveries
           .filter((r) => listed(r.escrow) && within(r))
