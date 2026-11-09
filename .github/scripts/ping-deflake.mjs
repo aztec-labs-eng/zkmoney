@@ -5,9 +5,7 @@
  */
 
 import { pathToFileURL } from "node:url"
-import { linear, people } from "./ci-linear.mjs"
-
-const CHANNEL = "C0CFDNFTTEE" // #obsidion-ci
+import { linear, people, postToCiChannel } from "./ci-linear.mjs"
 
 /** The ZKM issues a PR body links. */
 export const linkedIssues = (body) => [
@@ -42,17 +40,7 @@ async function ping(env) {
   const text =
     `${who}: LabsBox is deflaking <${env.PR_URL}|#${env.PR_NUMBER} ${slackEscape(env.PR_TITLE)}>. ` +
     "Follow its thread in this channel."
-  const response = await fetch("https://slack.com/api/chat.postMessage", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${env.SLACK_BOT_TOKEN}`,
-      "Content-Type": "application/json; charset=utf-8",
-    },
-    body: JSON.stringify({ channel: CHANNEL, text }),
-    signal: AbortSignal.timeout(20_000),
-  })
-  const reply = await response.json()
-  if (!reply.ok) throw new Error(`slack: ${reply.error}`)
+  await postToCiChannel(env, text)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

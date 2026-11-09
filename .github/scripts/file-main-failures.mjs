@@ -8,9 +8,8 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { pathToFileURL } from "node:url"
-import { TEAM_ID, linear, people } from "./ci-linear.mjs"
+import { TEAM_ID, linear, people, postToCiChannel } from "./ci-linear.mjs"
 
-const CHANNEL = "C0CFDNFTTEE" // #obsidion-ci
 const LABEL = "test-failure"
 const OPEN = {
   state: { type: { nin: ["completed", "canceled", "duplicate"] } },
@@ -116,17 +115,7 @@ async function fileFailures(env) {
     10,
   )} (${run}). LabsBox is looking into it. Assigned to you:\n${filed.join("\n")}`
   if (!env.SLACK_BOT_TOKEN) return console.log(`slack (no token): ${text}`)
-  const response = await fetch("https://slack.com/api/chat.postMessage", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${env.SLACK_BOT_TOKEN}`,
-      "Content-Type": "application/json; charset=utf-8",
-    },
-    body: JSON.stringify({ channel: CHANNEL, text }),
-    signal: AbortSignal.timeout(20_000),
-  })
-  const reply = await response.json()
-  if (!reply.ok) throw new Error(`slack: ${reply.error}`)
+  await postToCiChannel(env, text)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
