@@ -133,6 +133,8 @@ export type ErrorCode =
   | "holding.unknownBridge"
   /** A contract a holding feature needs is missing, malformed or zero; `detail` names it. */
   | "holding.unusableAddress"
+  /** A holding's yearly rate could not be read; its figures show without one. */
+  | "holding.rateUnread"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
