@@ -6,6 +6,7 @@ import {
   settleSavingsMove,
   type SavingsMoveSettleDeps,
 } from "../../../oxide/savingsMoves"
+import { WalletError } from "../../../engine/errors"
 import { logger } from "../../../utils/logger"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { SavingsMoves } from "../../../engine/savingsMoves"
@@ -64,28 +65,18 @@ function scanRange(current: ScanRange, pass: ScanRange): ScanRange {
 export interface SavingsSettlePassDeps extends SavingsMoveSettleDeps {
   /** Re-reads the balances, so a claim stored now shows in its destination's balance. */
   refreshBalance?: () => Promise<void>
+  /** Stops the pass before its next move. */
+  signal?: AbortSignal
 }
-
-type PassArgs = Parameters<typeof settlePass> extends [SavingsMoves, ...infer Rest]
-  ? Rest
-  : never
-
-/** The pass running on each store, and the one queued behind it with the latest caller's inputs. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
-const running = new WeakMap<SavingsMoves, Promise<void>>()
-type QueuedPass = { args: PassArgs; promise: Promise<void> }
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
-const queued = new WeakMap<SavingsMoves, QueuedPass>()
 
 /**
  * One pass over every pending move: adopt the ones only the burn records know, then find and claim
  * each one's deposit. A burn that failed is left alone; it funded nothing. Each pass leaves what it
  * found on the record, so a row can say why the move still waits. A claim stored now keeps when, and
  * the balances are read at once; until its destination's balance is read after it, the move still
- * counts as funds on their way. One pass runs per store at a time; a caller during a pass gets the
- * next one, which runs on the latest caller's withdrawals, so a burn rebuilt mid-pass is adopted.
+ * counts as funds on their way. The session's settle task runs one pass at a time.
  */
-export function settleSavingsMoves(
+export async function settleSavingsMoves(
   store: SavingsMoves,
   deps: SavingsSettlePassDeps,
   withdrawals: WithdrawalRecord[] = [],
@@ -93,42 +84,9 @@ export function settleSavingsMoves(
   onClaimError: (move: SavingsMoveRecord, error: unknown) => void = () => {},
   now: () => number = Date.now,
 ): Promise<void> {
-  const args: PassArgs = [deps, withdrawals, onClaimError, now]
-  const next = queued.get(store)
-  if (next) {
-    next.args = args
-    return next.promise
+  const stopIfAborted = () => {
+    if (deps.signal?.aborted) throw new WalletError("aborted", "savings settle pass aborted")
   }
-  const current = running.get(store)
-  if (!current) return run(store, args)
-  const pass: QueuedPass = {
-    args,
-    promise: current
-      .catch(() => {})
-      .then((): Promise<void> => {
-        queued.delete(store)
-        return run(store, pass.args)
-      }),
-  }
-  queued.set(store, pass)
-  return pass.promise
-}
-
-function run(store: SavingsMoves, args: PassArgs): Promise<void> {
-  const pass = settlePass(store, ...args).finally(() => {
-    if (running.get(store) === pass) running.delete(store)
-  })
-  running.set(store, pass)
-  return pass
-}
-
-async function settlePass(
-  store: SavingsMoves,
-  deps: SavingsSettlePassDeps,
-  withdrawals: WithdrawalRecord[],
-  onClaimError: (move: SavingsMoveRecord, error: unknown) => void,
-  now: () => number,
-): Promise<void> {
   // A move list that does not read rejects here: the pass settles nothing over it.
   await adoptSavingsMoves(store, withdrawals)
   // A rebuilt burn whose block time could not be read carries the rebuild's clock, which is after
@@ -148,6 +106,7 @@ async function settlePass(
   // claim. A move out's release is the tracker's hash, else found by the DAI paid to its escrow.
   if (deps.vault)
     for (const record of (await store.all()).filter(needsVaultFigures)) {
+      stopIfAborted()
       const burn = withdrawals.find((w) => w.localId === record.withdrawalLocalId)
       const { move, error } = await backfillSavingsMoveFigures(
         withFactory(record),
@@ -186,6 +145,7 @@ async function settlePass(
     }
   for (const record of await store.all()) {
     if (!isSavingsMovePending(record)) continue
+    stopIfAborted()
     const burn = withdrawals.find((w) => w.localId === record.withdrawalLocalId)
     const startedAt = startedAtOf(record)
     if (burn?.phase === "failed") continue

@@ -124,15 +124,16 @@ describe("query", () => {
     await entry.read()
     fail = true
     await expect(entry.read()).rejects.toThrow("down")
+    // Stale at once, so with no subscriber it shows as refreshing; the error stays beside the value.
     expect(entry.get()).toEqual({
       status: "ready",
       value: 1,
-      refreshing: false,
+      refreshing: true,
       error: expect.any(Error),
     })
     fail = false
     await entry.read()
-    expect(entry.get()).toEqual({ status: "ready", value: 2, refreshing: false })
+    expect(entry.get()).toStrictEqual({ status: "ready", value: 2, refreshing: true })
   })
 
   it("fails a first read that fails, with no value", async () => {
@@ -144,6 +145,23 @@ describe("query", () => {
     })()
     await expect(entry.read()).rejects.toThrow("down")
     expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error) })
+  })
+
+  it("shows a stale value as refreshing from the first get, before a subscribe reads it again", async () => {
+    const { query } = page()
+    const { calls, load } = loads<number>()
+    const entry = query("q", { load, stale: 0 })()
+    const first = entry.read()
+    calls[0].done.resolve(1)
+    await first
+    const shown = entry.get()
+    expect(shown).toEqual({ status: "ready", value: 1, refreshing: true })
+    expect(entry.get()).toBe(shown)
+    const off = subscribe(entry)
+    calls[1].done.resolve(2)
+    await flush()
+    expect(entry.get()).toEqual({ status: "ready", value: 2, refreshing: false })
+    off()
   })
 
   it("retries a failed load on a backoff while subscribed, showing when, and stops once unsubscribed", async () => {
@@ -226,10 +244,11 @@ describe("query", () => {
       fail = true
       entry.refresh()
       await flush()
+      // Refreshing from the first get: the next read or subscribe loads it again.
       expect(entry.get()).toEqual({
         status: "ready",
         value: 1,
-        refreshing: false,
+        refreshing: true,
         error: expect.any(Error),
       })
       fail = false
