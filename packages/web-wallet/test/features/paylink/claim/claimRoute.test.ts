@@ -129,6 +129,28 @@ describe("claim to another chain", () => {
     expect(bridge(below.read).quote).toBeUndefined()
   })
 
+  it("burns the quote priced again at confirm when it lands within the tolerance", async () => {
+    const { flow, answer, view, bridge } = setup()
+    const { read } = view(TIP)
+    await answer(priced(TIP))
+    const fresh = { ...priced(TIP), minReceived: 24_400_000n }
+    const sending = flow.sendable(ask(TIP), priced(TIP))
+    await answer(fresh)
+    expect(await sending).toEqual(fresh)
+    expect(bridge(read).quote).toEqual(fresh)
+  })
+
+  it("burns nothing when the confirm's quote lands worse, and the review shows that quote", async () => {
+    const { flow, answer, view, bridge } = setup()
+    const { read } = view(TIP)
+    await answer(priced(TIP))
+    const worse = { ...priced(TIP), minReceived: 24_000_000n }
+    const sending = flow.sendable(ask(TIP), priced(TIP))
+    await answer(worse)
+    expect(await sending).toBeUndefined()
+    expect(bridge(read).quote).toEqual(worse)
+  })
+
   it("lets Faster's tip ride only when the amount covers the withdrawal with it", async () => {
     const { answer, view, bridge } = setup()
     const { read } = view(0n)

@@ -10,6 +10,10 @@ import {
   type BridgeOutAsk,
   type BridgeOutPriced,
 } from "../../../src/features/withdraw/bridgeOutQuote"
+import {
+  SWAP_QUOTE_MAX_AGE_MS,
+  SWAP_QUOTE_REFRESH_MS,
+} from "../../../src/features/withdraw/swapQuotes"
 import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { defaultConfig } from "../../support/page"
 import { testQuery } from "../../support/query"
@@ -47,12 +51,37 @@ describe("bridgeOutQuote", () => {
     expect(entry.get()).toMatchObject({ status: "failed", error: failed })
   })
 
-  it("prices again on every read", async () => {
-    const quote = vi.fn(async () => priced as never)
-    const { bridgeOutQuote } = queries(quote)
-    await bridgeOutQuote(ASK).read()
-    await bridgeOutQuote({ ...ASK }).read()
-    expect(quote).toHaveBeenCalledTimes(2)
+  it("prices again once the quote is past its max age", async () => {
+    vi.useFakeTimers()
+    try {
+      const quote = vi.fn(async () => priced as never)
+      const { bridgeOutQuote } = queries(quote)
+      await bridgeOutQuote(ASK).read()
+      await bridgeOutQuote({ ...ASK }).read()
+      expect(quote).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(SWAP_QUOTE_MAX_AGE_MS)
+      await bridgeOutQuote(ASK).read()
+      expect(quote).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("prices again every refresh while a view shows it", async () => {
+    vi.useFakeTimers()
+    try {
+      const quote = vi.fn(async () => priced as never)
+      const off = queries(quote)
+        .bridgeOutQuote(ASK)
+        .subscribe(() => {})
+      await vi.advanceTimersByTimeAsync(0)
+      expect(quote).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(SWAP_QUOTE_REFRESH_MS)
+      expect(quote).toHaveBeenCalledTimes(2)
+      off()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

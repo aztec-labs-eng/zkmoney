@@ -15,7 +15,8 @@ import type { WebWalletConfig } from "../config/env"
 import type { DepositStart, FundStart } from "../features/deposit/depositStart"
 import type { DepositFlowStep } from "../features/deposit/DepositFlow/DepositFlow"
 import type { SentDeposit } from "../features/deposit/DepositFromWalletModal/DepositFromWalletModal"
-import { bridgeLanding, profileBridge, tokenAddress } from "../features/deposit/bridgeChains"
+import { bridgeLanding, tokenAddress } from "../features/deposit/bridgeChains"
+import { profileBridge } from "../session/walletChains"
 import {
   loadDepositTokens,
   settlementDecimals,

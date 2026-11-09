@@ -58,6 +58,7 @@ const SWAP_V2 = record({
 })
 
 const BRIDGE_OUT = {
+  provider: "across" as const,
   chainId: 8453,
   chainName: "Base",
   minReceived: "98000000",
@@ -110,8 +111,8 @@ describe("escrowLeg", () => {
       { kind: "swap", args: { layout: "v2", args: V2_ARGS } },
     ],
     [
-      "an Across bridge-out, with or without its provider",
-      record({ ...BRIDGE, bridgeOut: { ...BRIDGE_OUT, provider: "across" } }),
+      "an Across bridge-out",
+      record({ ...BRIDGE, bridgeOut: BRIDGE_OUT }),
       {
         kind: "bridge",
         provider: "across",

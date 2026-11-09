@@ -548,7 +548,6 @@ export function createPageReads(
       client: chain.bridgeChainClient,
       origin: chain.originChain,
       provider: bridgeInProvider,
-      deposits: bridgeInDeposits,
       loaders,
     }),
     /** The deposit fee of the row for `token`, decimal in its token, read again on every read. */

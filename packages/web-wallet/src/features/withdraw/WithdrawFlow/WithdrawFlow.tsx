@@ -8,6 +8,7 @@ import { bestEffort } from "@obsidion/core/errors"
 import {
   ACROSS_INPUT_DECIMALS,
   NO_SERVICE,
+  UNREAD,
   serviceStatus,
   useEnsAddress,
   useLookup,
@@ -368,6 +369,8 @@ export function WithdrawFlow({
     [provider, l2Token, askChain, askToken, askAmount, askTip],
   )
   const bridgeLookup = useLookup(heldAsk, flow.bridgeQuote, { delayMs: 400 })
+  // The review keeps its bridge quote current.
+  useStore(step === "review" && heldAsk ? flow.bridgeReview(heldAsk) : UNREAD)
   const quotes = { ...ctx, swap: quote, gasless: gaslessSimulated, bridge: bridgeLookup }
   const v = selectWithdrawQuote(s, quotes, balance)
   const { onL1, coin, asset, fundsAtomic, receivedAtomic, toDecimals } = v

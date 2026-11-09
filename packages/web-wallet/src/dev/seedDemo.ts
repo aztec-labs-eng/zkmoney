@@ -41,7 +41,7 @@ import {
   DEMO_SCENARIOS,
   type DemoScenario,
 } from "./demoFlag"
-import { profileBridge } from "../features/deposit/bridgeChains"
+import { profileBridge } from "../session/walletChains"
 import {
   activityDeposits,
   demoBridgeIns,

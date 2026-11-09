@@ -92,7 +92,8 @@ import { IconStack } from "../../../ui/IconStack/IconStack"
 import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
-import { bridgeRoutes, profileBridge } from "../bridgeChains"
+import { bridgeRoutes } from "../bridgeChains"
+import { profileBridge } from "../../../session/walletChains"
 import {
   DepositFlow,
   type DepositFlowNav,

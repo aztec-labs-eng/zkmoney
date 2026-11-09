@@ -25,6 +25,7 @@ import { submitBridgeOut } from "../bridgeOut"
 import {
   answerFloor,
   bridgeOutDecimals,
+  bridgeOutSendable,
   type BridgeOutAnswer,
   type BridgeOutAsk,
 } from "../bridgeOutQuote"
@@ -309,6 +310,61 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
   }
   const solve = () => void bestEffort("unknown", solveTo())
 
+  /** A bridge answer for `ask`, kept with its floor, and its fee when it prices From itself. */
+  const bridgePriced = (ask: BridgeOutAsk, answer: BridgeOutAnswer) => {
+    const { view } = latest()
+    const decimals = bridgeOutDecimals(ask.token, ask.chainId)
+    // A probe under the fixed fees only names the floor.
+    const own = answer.quote && ask.amount === view.fundsAtomic
+    const fee = own ? bridgeFee(ask.amount, answer.quote, decimals) : undefined
+    dispatch({
+      type: "priced",
+      bridge: {
+        key: bridgeKey(ask),
+        floorRoute: floorRoute(ask.chainId, ask.token, ask.proverTip),
+        floor: answerFloor(answer),
+        answer,
+        ...(fee !== undefined && { fee: { route: feeRoute(ask.chainId, ask.token), fee } }),
+      },
+      fee,
+    })
+    if (fee !== undefined) resolveIfMoved(fee)
+  }
+  const reviewed = new WeakMap<
+    QueryEntry<BridgeOutAnswer>,
+    ReadonlyStore<QueryState<BridgeOutAnswer>>
+  >()
+
+  /**
+   * The plan a send burns: a bridge-out's quote read again now. A worse one goes back to the review
+   * with its figures, and nothing is burned.
+   */
+  const sendable = async (
+    plan: WithdrawPlan,
+    view: WithdrawQuoteView,
+    signal: AbortSignal,
+  ): Promise<WithdrawPlan | undefined> => {
+    const { route } = plan
+    if (route.kind !== "bridge" || !view.route) return plan
+    const { choice } = route
+    const ask: BridgeOutAsk = {
+      provider: view.route.provider,
+      l2Token: view.route.l2Token,
+      chainId: choice.chain.chainId,
+      token: choice.token,
+      amount: plan.burnAtomic,
+      proverTip: plan.proverTip,
+    }
+    const entry = deps.bridgeOutQuote(ask)
+    entry.refresh()
+    const fresh = await entry.read(signal)
+    const quote = bridgeOutSendable(choice.quote, fresh)
+    if (quote) return { ...plan, route: { kind: "bridge", choice: { ...choice, quote } } }
+    dispatch({ type: "cancelled" })
+    bridgePriced(ask, fresh)
+    return undefined
+  }
+
   const observed = new WeakMap<QueryEntry<SwapQuote>, ReadonlyStore<QueryState<SwapQuote>>>()
   /** A live swap quote answered on `output`'s route. */
   const swapPriced = (output: WithdrawalReceiveAsset, fee: bigint) => {
@@ -352,26 +408,36 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         ...entry,
         read: async (readSignal) => {
           const answer = await entry.read(readSignal)
-          const { view } = latest()
-          const decimals = bridgeOutDecimals(ask.token, ask.chainId)
-          // A probe under the fixed fees only names the floor.
-          const own = answer.quote && ask.amount === view.fundsAtomic
-          const fee = own ? bridgeFee(ask.amount, answer.quote, decimals) : undefined
-          dispatch({
-            type: "priced",
-            bridge: {
-              key: bridgeKey(ask),
-              floorRoute: floorRoute(ask.chainId, ask.token, ask.proverTip),
-              floor: answerFloor(answer),
-              answer,
-              ...(fee !== undefined && { fee: { route: feeRoute(ask.chainId, ask.token), fee } }),
-            },
-            fee,
-          })
-          if (fee !== undefined) resolveIfMoved(fee)
+          bridgePriced(ask, answer)
           return answer
         },
       }
+    },
+
+    /** The review's bridge quote: each answer its poll brings is kept through `priced`. */
+    bridgeReview(ask: BridgeOutAsk): ReadonlyStore<QueryState<BridgeOutAnswer>> {
+      const entry = deps.bridgeOutQuote(ask)
+      const known = reviewed.get(entry)
+      if (known) return known
+      const store: ReadonlyStore<QueryState<BridgeOutAnswer>> = {
+        get: () => entry.get(),
+        subscribe(listener) {
+          let seen: BridgeOutAnswer | undefined
+          const check = () => {
+            const state = entry.get()
+            if (state.status !== "ready" || state.value === seen) return
+            seen = state.value
+            bridgePriced(ask, state.value)
+          }
+          check()
+          return entry.subscribe(() => {
+            check()
+            listener()
+          })
+        },
+      }
+      reviewed.set(entry, store)
+      return store
     },
 
     /** The burn's live swap quote a view reads: each answer's fee is what the review checks. */
@@ -493,7 +559,8 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
 
     /** Burns the review's plan: the signing window, the gateway, then the contact save. */
     async submit() {
-      const plan = latest().view.plan()
+      const { view } = latest()
+      const plan = view.plan()
       if (!plan || s().stage) return
       const { screener, network, etherfiCash, outcome } = latest()
       const unsaved = !!s().chosen?.unsaved
@@ -511,7 +578,12 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         dispatch({ type: "staged", stage })
       }
       try {
-        const record = await deps.send(plan, screener, onStage)
+        const burning = await sendable(plan, view, cancelled.signal)
+        if (!burning) {
+          outcome.cancel()
+          return
+        }
+        const record = await deps.send(burning, screener, onStage)
         outcome.finish()
         // `submitting`: sent, receipt pending. Only a mined burn's duration spans confirm to mine.
         const mined = record.phase !== "submitting"

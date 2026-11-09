@@ -69,7 +69,7 @@ export async function runSkyEscrow(deps: SkyEscrowExitDeps): Promise<Hex> {
   return send(deps, escrowRunCall(deps.leg), "escrow run")
 }
 
-/** Send the escrow's DAI to `deps.target`, signed by the move's recovery account. */
+/** Send the escrow's DAI to `to`, signed by the move's recovery account. */
 export async function runSkyEscrowRecovery(
   deps: SkyEscrowExitDeps & Omit<EscrowRecoverySigning, "reader" | "channel" | "target">,
   to: Address,

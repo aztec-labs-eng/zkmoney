@@ -15,32 +15,18 @@ import daiIcon from "../../../assets/deposit/dai.svg"
 import { OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import { bridgeCredit } from "../bridgeChains"
+import { bridgeInPhase } from "../bridgeInView"
 import sendCopy from "../sendFromWallet.copy"
 import copy from "./BridgeInStatus.copy"
 import {
   RING_TOKEN_SIZE,
   RingStage,
   ringStageSheet,
-  type RingPhase,
   type RingStageBlock,
 } from "../../../ui/flow/RingStage/RingStage"
 
 /** The status sheet's spacing, for the card that shows it. */
 export const bridgeInStatusSheet = ringStageSheet
-
-/** A bridge-in's figures: the origin token's, and the L1 coin it lands as. */
-export interface BridgeInUnits {
-  inDecimals: number
-  outDecimals: number
-  outSymbol: string
-}
-
-/** The units a record was sent in, where it names them; `fallback` for the rest. */
-export const bridgeInUnits = (record: BridgeInRecord, fallback: BridgeInUnits): BridgeInUnits => ({
-  inDecimals: record.inputDecimals ?? fallback.inDecimals,
-  outDecimals: record.outputDecimals ?? fallback.outDecimals,
-  outSymbol: record.outputSymbol ?? fallback.outSymbol,
-})
 
 /**
  * A sent bridge-in: bridging, arriving once filled on L1, arrived once its deposit address's sweeps
@@ -48,7 +34,6 @@ export const bridgeInUnits = (record: BridgeInRecord, fallback: BridgeInUnits): 
  */
 export function BridgeInStatus({
   record,
-  units,
   coins,
   chainName,
   l1ChainName,
@@ -60,7 +45,6 @@ export function BridgeInStatus({
   onClose,
 }: {
   record: BridgeInRecord
-  units: BridgeInUnits
   /** The offered coins, for the origin and landing icons. */
   coins: readonly DepositTokenOption[]
   chainName: string
@@ -79,23 +63,16 @@ export function BridgeInStatus({
   const landed = useStore(useSession().sipaDeposits.view, (set) =>
     sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
   )
-  const phase: RingPhase =
-    record.status === "pending"
-      ? "bridging"
-      : record.status === "filled"
-      ? landed
-        ? "arrived"
-        : "arriving"
-      : "failed"
-  const amount = coinFigure(BigInt(record.inputAmount), units.inDecimals, record.symbol)
+  const phase = bridgeInPhase(record, landed)
+  const amount = coinFigure(BigInt(record.inputAmount), record.inputDecimals, record.symbol)
   // Named as the coin it credits; the amount stays the landing's.
   const credit = bridgeCredit(
     coins,
-    coins.find((c) => c.symbol === units.outSymbol),
+    coins.find((c) => c.symbol === record.outputSymbol),
   )
   const figure = tokenFigure(
-    formatUnits(BigInt(record.outputAmount), units.outDecimals),
-    credit?.coin.symbol ?? units.outSymbol,
+    formatUnits(BigInt(record.outputAmount), record.outputDecimals),
+    credit?.coin.symbol ?? record.outputSymbol,
   )
   const landing =
     arriving ?? (credit?.approx ? fmt(sendCopy.arrived.approx, { amount: figure }) : figure)

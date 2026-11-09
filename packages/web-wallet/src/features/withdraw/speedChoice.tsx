@@ -52,7 +52,6 @@ export function useSpeedChoice({
   active,
   amount,
   initialSpeed,
-  preferFaster = false,
   answerWithinMs,
   held,
 }: {
@@ -61,8 +60,6 @@ export function useSpeedChoice({
   amount?: bigint
   /** Overrides the opening choice, which is otherwise decided once by {@link opensOnFaster}. */
   initialSpeed?: WithdrawalSpeed
-  /** Opens on Faster whenever there is an offer, whatever {@link opensOnFaster} says. */
-  preferFaster?: boolean
   answerWithinMs?: number
   held?: FasterWithdrawal
 }): SpeedChoice {
@@ -74,10 +71,10 @@ export function useSpeedChoice({
   const [opening, setOpening] = useState<WithdrawalSpeed>()
   const settledOffer = held ?? (live.current ? live.offer : undefined)
   if (!active && opening !== undefined) setOpening(undefined)
-  if (active && opening === undefined && settledOffer && !preferFaster && amount !== undefined) {
+  if (active && opening === undefined && settledOffer && amount !== undefined) {
     setOpening(opensOnFaster(settledOffer, amount) ? "faster" : "standard")
   }
-  const speed = chosen ?? (preferFaster && offer ? "faster" : opening) ?? "standard"
+  const speed = chosen ?? opening ?? "standard"
   const settled = !held && !!offer && !fasterIsWorthIt(offer)
   const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
   return {

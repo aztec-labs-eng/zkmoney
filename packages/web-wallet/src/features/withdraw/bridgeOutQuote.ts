@@ -21,6 +21,7 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { profileBridge } from "../../session/walletChains"
 import type { PageFacts } from "../../session/pageChain"
 import { fillReader } from "../deposit/bridgeChains"
+import { SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "./swapQuotes"
 import { withdrawalExecutor } from "./withdrawalFee"
 
 type BridgeConfig = Pick<WebWalletConfig, "bridge">
@@ -197,6 +198,22 @@ export const answerFloor = (answer: BridgeOutAnswer): bigint =>
         answer.quote.tip.relayerTip + answer.quote.acrossFee * ACROSS_INPUT_TO_DAI,
       )
 
+/** How far a send's fresh quote may land below the review's before the review shows it. */
+export const BRIDGE_OUT_REPRICE_PERCENT = 1n
+
+/**
+ * The quote a send burns: `fresh`, read at the send, unless it refuses or lands less than
+ * `reviewed` beyond {@link BRIDGE_OUT_REPRICE_PERCENT}.
+ */
+export const bridgeOutSendable = (
+  reviewed: Pick<BridgeOutQuote, "minReceived">,
+  fresh: BridgeOutAnswer,
+): BridgeOutPriced | undefined =>
+  fresh.quote &&
+  fresh.quote.minReceived * 100n >= reviewed.minReceived * (100n - BRIDGE_OUT_REPRICE_PERCENT)
+    ? fresh.quote
+    : undefined
+
 /** A bridge-out provider as the web wallet prices and lists it. */
 export type WebBridgeOut = BridgeOutProvider<BridgeOutChain, BridgeOutAsk, BridgeOutPriced>
 
@@ -265,7 +282,7 @@ export function bridgeOutQueries(
       return (await Promise.all(providers.map((p) => p.routes(token)))).flat()
     })
   return {
-    /** Read again on every read; a refusal of too small an amount is an answer, not an error. */
+    /** Polled while shown; a refusal of too small an amount is an answer, not an error. */
     bridgeOutQuote: query<[BridgeOutAsk], BridgeOutAnswer>("bridgeOutQuote", {
       load: (ask) =>
         quote(facts, ask).then(
@@ -275,7 +292,8 @@ export function bridgeOutQueries(
             throw e
           },
         ),
-      stale: 0,
+      poll: SWAP_QUOTE_REFRESH_MS,
+      stale: SWAP_QUOTE_MAX_AGE_MS,
     }),
     /** The bridge-out routes of the deployment that holds `token`. */
     bridgeOutRoutes: query<[string], BridgeOutChain[]>("bridgeOutRoutes", { load: routes }),

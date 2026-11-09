@@ -741,6 +741,7 @@ export function sessionTasks(session: Core) {
       provider: () => acrossDeposits,
       origin,
       listedSymbol: (chainId, token) => listedBridgeSymbol(config, chainId, token),
+      landingDecimals: async (token) => (await tokenMetadata(session.page, token)).decimals,
     }),
   }
   const tasks = [

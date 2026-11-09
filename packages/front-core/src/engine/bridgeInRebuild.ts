@@ -1,4 +1,3 @@
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { Address, Hex } from "viem"
 import type { AcrossFill } from "../core/services/crossChain/acrossFill"
 import type { BridgeInDepositLookup, BridgeInRecord } from "../core/services/crossChain/types"
@@ -26,6 +25,8 @@ export interface BridgeInRebuildDeps {
   origin: Pick<OriginChain, "token">
   /** The symbol the profile lists for `token` on a bridge chain. */
   listedSymbol(chainId: number, token: Address): string | undefined
+  /** The decimals of `token` on L1, where the fill lands. Throws when the read fails. */
+  landingDecimals(token: Address): Promise<number>
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -59,10 +60,10 @@ export async function rebuildBridgeIn(
   if (!provider) return undefined
   const found = await provider.statusById(chainId, depositId)
   if (found?.status.status !== "filled" || !same(found.status.fillTxHash, hash)) return undefined
-  const token =
-    (await provider.token(chainId, fill.inputToken)) ??
-    (await deps.origin.token(chainId, fill.inputToken))
-  const outputDecimals = deposit.tokenDecimals ?? DEFAULT_DECIMALS
+  // The origin chain's RPC names the input token; the provider's listing is never trusted for it.
+  const token = await deps.origin.token(chainId, fill.inputToken)
+  // The deposit's own decimals are the row token's once swept, not the fill's.
+  const outputDecimals = await deps.landingDecimals(fill.token)
   const fee = fill.inputAmount - rescale(fill.value, outputDecimals, token.decimals)
   return deps.bridgeIns.rebuild({
     originTxHash: found.originTxHash,

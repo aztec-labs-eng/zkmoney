@@ -226,8 +226,9 @@ describe("ExternalWalletPayModal limits", () => {
     expect(buttonNamed("Copy")?.disabled).toBe(false)
     expect(document.querySelector("[data-testid='request-over-limit']")).toBeNull()
     expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe(
-      `$${grouped(LIMIT - 0.25, true)}`,
+      `$${grouped(LIMIT, true)}`,
     )
+    expect(document.querySelector("[data-testid='request-fee']")).not.toBeNull()
   })
 
   it("holds copy and scan for a request over the limit, and keeps its address and amount", async () => {
@@ -244,7 +245,7 @@ describe("ExternalWalletPayModal limits", () => {
     )
     // The amount is shown as asked plus the fee, never reduced to fit.
     expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe(
-      `$${grouped(LIMIT, true)}`,
+      `$${grouped(LIMIT + 0.25, true)}`,
     )
   })
 
@@ -350,7 +351,7 @@ describe("ExternalWalletPayModal limits", () => {
       expect(buttonNamed("Copy")?.disabled).toBe(true)
       expect(buttonNamed("Show")?.disabled).toBe(true)
       expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
-      expect(document.body.textContent).toContain("$100.00")
+      expect(document.body.textContent).toContain("$100.25")
     })
 
     it("asks again on each copy inside the QR while capacity is unconfirmed", async () => {

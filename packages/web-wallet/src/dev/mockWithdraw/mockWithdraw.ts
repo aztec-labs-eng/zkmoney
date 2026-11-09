@@ -288,6 +288,7 @@ function sentRecord({ plan }: WithdrawSent, phase: WithdrawalPhase): WithdrawalR
     ...(route.kind !== "direct" && { swapOutput: plan.coin, swapEscrow: ESCROW }),
     ...(route.kind === "bridge" && {
       bridgeOut: {
+        provider: "across" as const,
         chainId: plan.chainId,
         chainName: route.choice.chain.name,
         minReceived: route.choice.quote.minReceived.toString(),

@@ -231,7 +231,7 @@ async function cashOutLinkFlow(
     : withdrawalOptions(config, tuple, swap)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
-  op.describe(`$${net} to Ethereum`)
+  op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
   if (deps.rollupAddress) {
     await owePaylinkClaim(deps.session.owedClaims, paylinkId, {

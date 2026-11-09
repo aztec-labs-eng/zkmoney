@@ -179,8 +179,8 @@ export interface WithdrawalRecord {
    * the DAI into `swapOutput` and deposits it to Across for `recipient` on `chainId`.
    */
   bridgeOut?: {
-    /** The bridge that carries it. Absent on records that predate a second provider: Across. */
-    provider?: BridgeOutProviderId
+    /** The bridge that carries it. */
+    provider: BridgeOutProviderId
     chainId: number
     chainName: string
     /** Output-token units the recipient receives at the swap floor (bigint as string). */

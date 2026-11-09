@@ -4,7 +4,6 @@ import { zeroAddress, type Address } from "viem"
 import {
   fixed,
   WalletError,
-  type BridgeInDepositLookup,
   type BridgeInProvider,
   type BridgeInQuoteRequest,
 } from "@obsidion/front-core"
@@ -25,7 +24,6 @@ const client = () => ({
 const reads = (
   over: {
     provider?: BridgeInProvider | null
-    deposits?: BridgeInDepositLookup | null
     rpcToken?: () => Promise<{ symbol: string; decimals: number }>
   } = {},
 ) => {
@@ -34,7 +32,6 @@ const reads = (
     client: () => rpc as never,
     origin: { token: over.rpcToken ?? (async () => ({ symbol: "RPC", decimals: 9 })) },
     provider: fixed("bridgeInProvider", over.provider ?? null),
-    deposits: fixed("bridgeInDeposits", over.deposits ?? null),
   })
   return { rpc, ...queries }
 }
@@ -50,11 +47,6 @@ describe("originBalance", () => {
 })
 
 describe("originToken", () => {
-  const listing = (found?: { symbol: string; decimals: number }): BridgeInDepositLookup => ({
-    statusById: async () => undefined,
-    token: async () => found,
-  })
-
   it("names the chain's gas token by the chain", async () => {
     expect(await reads().originToken(56, zeroAddress).read()).toEqual({
       symbol: "BNB",
@@ -62,15 +54,9 @@ describe("originToken", () => {
     })
   })
 
-  it("takes the provider's listing first, else the RPC's, and keeps it", async () => {
-    const listed = { symbol: "USDC", decimals: 6 }
-    expect(
-      await reads({ deposits: listing(listed) })
-        .originToken(8453, USDC)
-        .read(),
-    ).toEqual(listed)
+  it("reads a token's decimals from its chain, and keeps them", async () => {
     const rpcToken = vi.fn(async () => ({ symbol: "RPC", decimals: 9 }))
-    const { originToken } = reads({ deposits: listing(), rpcToken })
+    const { originToken } = reads({ rpcToken })
     expect(await originToken(8453, USDC).read()).toEqual({ symbol: "RPC", decimals: 9 })
     await originToken(8453, USDC).read()
     expect(rpcToken).toHaveBeenCalledOnce()

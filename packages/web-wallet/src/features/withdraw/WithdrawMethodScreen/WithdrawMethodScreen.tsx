@@ -122,10 +122,9 @@ function useReportPickerOpened() {
   }, [atPicker])
 }
 
-/** Router state that opens `/withdraw` on the flow, preselected. */
-/** `.ww-privacy__pop`'s distance from the row's center, and the room it keeps from the edge. */
 const NO_ROUTES: BridgeOutChain[] = []
 
+/** `.ww-privacy__pop`'s distance from the row's center, and the room it keeps from the edge. */
 const POP_GAP = 17
 const POP_MARGIN = 8
 

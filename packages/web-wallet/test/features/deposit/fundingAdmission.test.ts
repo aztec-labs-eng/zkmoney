@@ -249,7 +249,7 @@ async function sendFromBridge(ask: Ask) {
     recipient: async () => ADDRESS,
     units: { symbol: "USDC", inputDecimals: 6, outputSymbol: "DAI", outputDecimals: 18 },
     feeUsd: () => undefined,
-    admission: admitted(ask, "bridge"),
+    admit: () => admitted(ask, "bridge"),
     capacity: bucket(ask.available),
     depositFee: { shown: SHOWN_FEE, row: DAI },
   })

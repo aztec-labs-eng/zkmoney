@@ -11,7 +11,7 @@ import type { PageScreens } from "../app/sessionDeps"
 import type { PageLoaders } from "../app/pageChain"
 import type { Session } from "../session/session"
 import type { SavedL1Wallet } from "../session/savedL1Wallets"
-import { profileBridge } from "../features/deposit/bridgeChains"
+import { profileBridge } from "../session/walletChains"
 
 export interface DemoMock {
   loaders: Partial<PageLoaders>

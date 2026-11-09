@@ -32,6 +32,7 @@ import { contactDisplayName } from "../../../features/contacts/contactsView"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow"
 import { paylinkRowShareUrl } from "../../../features/shortLinks"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
+import { bridgeInPaid } from "../../../features/deposit/bridgeInView"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import {
   oldVersionRefundOffer,
@@ -499,7 +500,7 @@ function BridgeInRow({ item }: { item: Of<"bridgeIn"> }) {
               formatUnits(BigInt(record.outputAmount), record.outputDecimals),
             )}`
       }
-      statusLabel={BRIDGE_IN_LABEL[record.status]}
+      statusLabel={bridgeInPaid(record) ? copy.status.paid : BRIDGE_IN_LABEL[record.status]}
       avatar={
         <BridgeAvatar
           chainId={record.originChainId}

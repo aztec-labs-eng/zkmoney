@@ -29,6 +29,7 @@ const WID_1 = ("0x" + "ab".repeat(32)) as Hex
 const FACTORY = `0x${"fa".repeat(20)}` as Address
 const RECIPIENT = "0x1234567890abcdef1234567890abcdef12345678" as Address
 const BRIDGE_OUT = {
+  provider: "across" as const,
   chainId: 8453,
   chainName: "Base",
   minReceived: "499000000",

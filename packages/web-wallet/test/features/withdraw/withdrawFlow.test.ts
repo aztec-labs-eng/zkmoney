@@ -81,13 +81,15 @@ const QUOTES: WithdrawQuotes = {
 /** The bridge quote: what lands is the amount less {@link BRIDGE_COST}, in USDC. */
 const bridgeQuotes = () => {
   const asked: bigint[] = []
+  /** What the next quote costs. */
+  const market = { cost: BRIDGE_COST }
   const query = testQuery()<[BridgeOutAsk], BridgeOutAnswer>("bridgeOutQuote", {
     load: async (ask) => {
       asked.push(ask.amount)
       return {
         quote: {
           acrossFee: 0n,
-          minReceived: (ask.amount - BRIDGE_COST) / 10n ** BigInt(18 - USDC),
+          minReceived: (ask.amount - market.cost) / 10n ** BigInt(18 - USDC),
           tip: {
             relayerTip: 0n,
             minPayout: 0n,
@@ -104,7 +106,7 @@ const bridgeQuotes = () => {
     },
     stale: 0,
   })
-  return { query, asked }
+  return { query, asked, market }
 }
 
 /** A gateway that records what it burned once past `proving`, or throws what `fail` names. */
@@ -244,6 +246,49 @@ describe("openWithdrawFlow: submit", () => {
     expect(gateway.burned).toEqual([])
     expect(flow.state.get()).toMatchObject({ closed: true, stage: undefined })
     expect(closed()).toBe(1)
+    expect(auth.open.size).toBe(0)
+  })
+})
+
+/** At the review of 20 DAI to RECIPIENT on Base in USDC, its bridge quote read. */
+async function atBridgeReview(over: Partial<WithdrawFlowDeps> = {}) {
+  const initial: WithdrawState = {
+    ...atReview(),
+    route: { chainId: BASE, coin: "USDC" },
+    review: { feeAtomic: undefined, changed: false },
+  }
+  const h = harness(initial, over)
+  const ask = selectWithdrawQuote(initial, QUOTES, { wallet: WALLET }).bridgeAsk!
+  const reviewed = await h.flow.bridgeQuote(ask).read()
+  return { ...h, reviewed: reviewed.quote! }
+}
+
+/** What lands in USDC when `cost` DAI of 20 goes to the bridge. */
+const landed = (cost: bigint) => (dai("20") - cost) / 10n ** BigInt(18 - USDC)
+
+describe("openWithdrawFlow: bridge-out send", () => {
+  it("burns the quote read at the send when it lands within the tolerance", async () => {
+    const gateway = fakeGateway()
+    const { flow, bridge, reviewed } = await atBridgeReview({ send: gateway.send })
+    expect(reviewed.minReceived).toBe(landed(BRIDGE_COST))
+    bridge.market.cost = dai("0.65")
+    await flow.submit()
+    const burned = gateway.burned[0]?.route
+    expect(burned?.kind === "bridge" && burned.choice.quote.minReceived).toBe(landed(dai("0.65")))
+    expect(flow.state.get().history.at(-1)).toBe("status")
+  })
+
+  it("burns nothing when the send's quote lands worse, and the review shows it as a changed fee", async () => {
+    const gateway = fakeGateway()
+    const { flow, bridge, auth } = await atBridgeReview({ send: gateway.send })
+    bridge.market.cost = dai("1")
+    await flow.submit()
+    const s = flow.state.get()
+    expect(gateway.burned).toEqual([])
+    expect(s.history.at(-1)).toBe("review")
+    expect(s.review).toMatchObject({ feeAtomic: dai("1"), changed: true })
+    expect(s.bridge?.answer.quote?.minReceived).toBe(landed(dai("1")))
+    expect(s.failure).toBeUndefined()
     expect(auth.open.size).toBe(0)
   })
 })

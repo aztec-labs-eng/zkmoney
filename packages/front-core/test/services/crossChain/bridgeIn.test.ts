@@ -151,41 +151,6 @@ describe("AcrossBridgeIn", () => {
   })
 })
 
-describe("AcrossBridgeIn token list", () => {
-  const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
-  const list = [
-    { symbol: "USDC", chainId: 8453, address: USDC, decimals: 6, name: "USD Coin", isNative: false },
-    { symbol: "WETH", chainId: 8453, address: "0x4200000000000000000000000000000000000006", decimals: 18 },
-    { symbol: "USDC", chainId: 1, address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", decimals: 6 },
-  ]
-
-  it("reads a token from Across's list, once per instance, without case", async () => {
-    const fetchImpl = respond(200, list)
-    const across = new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, fetchImpl)
-    expect(await across.token(8453, USDC)).toEqual({ symbol: "USDC", decimals: 6 })
-    expect(await across.token(8453, USDC.toLowerCase() as Hex)).toEqual({ symbol: "USDC", decimals: 6 })
-    expect(fetchImpl).toHaveBeenCalledTimes(1)
-    expect(new URL(vi.mocked(fetchImpl).mock.calls[0][0] as string).pathname).toBe("/token-list")
-  })
-
-  it("knows no token Across does not list on that chain", async () => {
-    const across = new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, respond(200, list))
-    expect(await across.token(8453, `0x${"ee".repeat(20)}`)).toBeUndefined()
-    expect(await across.token(10, USDC)).toBeUndefined()
-  })
-
-  it("fetches the list again after a failed fetch", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 429 }))
-      .mockResolvedValue(new Response(JSON.stringify(list), { status: 200 })) as unknown as typeof fetch
-    const across = new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, fetchImpl)
-    await expect(across.token(8453, USDC)).rejects.toThrow("429")
-    expect(await across.token(8453, USDC)).toEqual({ symbol: "USDC", decimals: 6 })
-    expect(fetchImpl).toHaveBeenCalledTimes(2)
-  })
-})
-
 describe("AcrossBridgeIn quote refusals", () => {
   const codeOf = (fetchImpl: typeof fetch) =>
     new AcrossBridgeIn("https://a", CONTRACTS, DECIMALS, fetchImpl).quote(request).then(

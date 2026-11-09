@@ -66,11 +66,6 @@ export interface BridgeInDeposit {
 export interface BridgeInDepositLookup {
   /** `undefined` until the provider sees the deposit. */
   statusById(originChainId: number, depositId: string): Promise<BridgeInDeposit | undefined>
-  /** A token the provider lists on `chainId`; undefined when it lists none there. */
-  token(
-    chainId: number,
-    address: Address,
-  ): Promise<{ symbol: string; decimals: number } | undefined>
 }
 
 /** Who a bridge-in pays where it is not this wallet's deposit: a request's payee. */
@@ -97,7 +92,7 @@ export interface BridgeInRecord {
   inputAmount: string
   outputAmount: string
   fee: string
-  /** The fee in dollars, decimal, as quoted. Unset on records saved without it. */
+  /** The fee in dollars, decimal, as quoted; unset when the quote had none. */
   feeUsd?: string
   /** `inputAmount` and `fee` are in the origin token's decimals, `outputAmount` in `outputSymbol`'s. */
   inputDecimals: number

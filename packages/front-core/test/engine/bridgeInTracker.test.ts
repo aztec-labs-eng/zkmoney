@@ -21,6 +21,7 @@ import {
   bridgeInTracker,
   readBridgeIn,
   readSigning,
+  SENT_EXPIRY_GRACE_MS as GRACE,
 } from "../../src/engine/bridgeInTracker"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
@@ -129,6 +130,15 @@ describe("bridgeInTracker task", () => {
     expect(h.provider.status).toHaveBeenCalledWith(8453, TX_1)
     expect(await sentAs(store, TX_1)).toMatchObject({ status: "expired", endTime: 50 })
     expect((await sentAs(store, TX_2))?.endTime).toBe(5)
+  })
+
+  it("reads an expired record until the provider reports its refund", async () => {
+    const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
+    await save(store, record(TX_1, { status: "expired", endTime: 5 }))
+    const h = harness(async () => ({ status: "refunded" }), store)
+    await h.runtime.wake(h.tracker)
+
+    expect(await sentAs(store, TX_1)).toMatchObject({ status: "refunded", endTime: 50 })
   })
 
   it("reads a few records a pass, one at a time, taking up where the last pass stopped", async () => {
@@ -319,11 +329,11 @@ describe("bridgeInTracker signing and payments", () => {
     const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
     const { id } = await store.start(signing({}, 1_000))
     const chain = fakeChain()
-    chain.state.time = 1_000
+    chain.state.time = 1_000 + GRACE
     const wake = run(store, chain)
     await wake()
     expect((await store.get(id))?.status).toBe("signing")
-    chain.state.time = 1_001
+    chain.state.time = 1_001 + GRACE
     await wake()
     expect(await store.get(id)).toMatchObject({ status: "failed", endTime: 50 })
   })
@@ -388,12 +398,14 @@ describe("readSigning", () => {
 
   it("drops a call once its quote expired on the origin chain's clock, unless it mined", async () => {
     const chain = fakeChain()
-    chain.state.time = 2_000
+    chain.state.time = 2_000 + GRACE
     expect(await read(chain, { nonceHint: 0, quoteExpiresAt: 1_999 })).toEqual({
       type: "dropped",
       at: 9,
     })
     expect(await read(chain, { nonceHint: 0, quoteExpiresAt: 2_000 })).toBeUndefined()
+    // A minute past expiry, the call may still be propagating.
+    expect(await read(chain, { nonceHint: 0, quoteExpiresAt: GRACE - 58_000 })).toBeUndefined()
     chain.mine([{ hash: SPED_UP, nonce: 0, ...CALL }])
     expect(await read(chain, { nonceHint: 0, quoteExpiresAt: 1_999 })).toMatchObject({
       type: "sent",
@@ -510,13 +522,13 @@ describe("readBridgeIn", () => {
     const chain = fakeChain()
     chain.mine([{ hash: CANCEL, nonce: 0, to: DEPOSITOR, input: "0x" }])
     chain.mine([{ hash: TX_2, nonce: 1, input: "0xdead" }])
-    chain.state.time = 1_000
+    chain.state.time = 1_000 + GRACE
     const over = { call: CALL, nonceHint: 0, quoteExpiresAt: 1_000 }
-    // Not yet past expiry: the hint is kept for the next read.
+    // Not yet past expiry and its grace: the hint is kept for the next read.
     const early = await read(chain, over)
     expect(early.status).toEqual({ status: "pending" })
     expect(early.record.nonceHint).toBe(0)
-    chain.state.time = 1_001
+    chain.state.time = 1_001 + GRACE
     expect((await read(chain, over)).status).toEqual({ status: "failed" })
   })
 
@@ -525,16 +537,22 @@ describe("readBridgeIn", () => {
     chain.history(2)
     chain.state.time = 5_000
     // Unknown to the RPC, its nonce learned on an earlier read and still unused.
-    expect((await read(chain, { call: CALL, nonce: 2, quoteExpiresAt: 4_999 })).status).toEqual({
+    expect(
+      (await read(chain, { call: CALL, nonce: 2, quoteExpiresAt: 4_999 - GRACE })).status,
+    ).toEqual({
       status: "failed",
     })
-    expect((await read(chain, { call: CALL, nonce: 2, quoteExpiresAt: 5_000 })).status).toEqual({
+    expect(
+      (await read(chain, { call: CALL, nonce: 2, quoteExpiresAt: 5_000 - GRACE })).status,
+    ).toEqual({
       status: "pending",
     })
     expect((await read(chain, { call: CALL, nonce: 2 })).status).toEqual({ status: "pending" })
     // The RPC still holds it: it either mines and reverts, or is dropped.
     chain.send(TX_1, 2)
-    expect((await read(chain, { call: CALL, nonce: 2, quoteExpiresAt: 4_999 })).status).toEqual({
+    expect(
+      (await read(chain, { call: CALL, nonce: 2, quoteExpiresAt: 4_999 - GRACE })).status,
+    ).toEqual({
       status: "pending",
     })
     // A send-time hint the chain has not reached counts the same.
@@ -542,8 +560,21 @@ describe("readBridgeIn", () => {
     hinted.history(2)
     hinted.state.time = 5_000
     expect(
-      (await read(hinted, { call: CALL, nonceHint: 2, quoteExpiresAt: 4_999 })).status,
+      (await read(hinted, { call: CALL, nonceHint: 2, quoteExpiresAt: 4_999 - GRACE })).status,
     ).toEqual({ status: "failed" })
+  })
+
+  it("keeps a call the RPC has not seen pending until its quote is past expiry and grace", async () => {
+    const chain = fakeChain()
+    chain.history(2)
+    chain.state.time = GRACE + 60_000
+    const sent = { call: CALL, nonce: 2 }
+    expect((await read(chain, { ...sent, quoteExpiresAt: GRACE })).status).toEqual({
+      status: "pending",
+    })
+    expect((await read(chain, { ...sent, quoteExpiresAt: 59_999 })).status).toEqual({
+      status: "failed",
+    })
   })
 
   it("keeps the provider's word over an expired quote", async () => {

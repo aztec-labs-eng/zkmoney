@@ -53,6 +53,18 @@ describe("bridge-out notifications", () => {
     expect(done.description).toContain("Base")
     expect(done.description).toContain("$25")
   })
+
+  it.each(["l2_mined", "awaiting_proven", "finalizing_l1"] as const)(
+    "names the destination chain while %s releases it",
+    (phase) => {
+      const live = text({
+        kind: "bridgeLive",
+        item: { kind: "bridge.withdrawal", record: record(phase) },
+        migration: false,
+      })
+      expect(live.description).toContain("Base")
+    },
+  )
 })
 
 describe("bridge-in notifications", () => {

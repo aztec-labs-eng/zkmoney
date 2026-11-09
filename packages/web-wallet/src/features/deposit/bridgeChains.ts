@@ -40,8 +40,6 @@ import { groupedCents } from "../../ui/groupedCents"
 import { bridgeChainFor, profileBridge } from "../../session/walletChains"
 import type { DepositTokenOption } from "../sipa/loadDepositFacts"
 
-export { bridgeChainFor, profileBridge }
-
 export type OriginToken = ConfigBridgeChain["in"][number]
 
 /** A chain a wallet can bridge in from, with the tokens it lists there. */
@@ -244,7 +242,8 @@ export function bridgeSize({
   fixedAmount?: string
   maxed: boolean
   balance?: bigint
-  inDecimals: number
+  /** The origin token's decimals; unknown, nothing is quoted. */
+  inDecimals?: number
   outDecimals: number
   /** What must land for `amount` to reach the private balance; unknown until the fee is. */
   needed?: (amount: bigint) => bigint | undefined
@@ -258,8 +257,8 @@ export function bridgeSize({
   const exactOutput = fixedAmount !== undefined || (toTyped && !originSwap)
   const sendsAll = maxed && !inLanding && balance !== undefined
   const decimals = inLanding ? outDecimals : inDecimals
-  const error = amountError(amount, decimals)
-  const atomic = amount && !error ? parseUnits(amount, decimals) : 0n
+  const error = decimals === undefined ? undefined : amountError(amount, decimals)
+  const atomic = amount && decimals !== undefined && !error ? parseUnits(amount, decimals) : 0n
   const typed = sendsAll ? balance : atomic > 0n ? atomic : undefined
   const output = toTyped && typed && needed ? needed(typed) : typed
   const input = !inLanding
@@ -268,16 +267,19 @@ export function bridgeSize({
     ? undefined
     : rate
     ? bridgeInputFor(rate, output)
-    : rateProbe(inDecimals, balance)
-  const request = !typed
-    ? undefined
-    : exactOutput
-    ? output
-      ? { outputAmount: output }
-      : undefined
-    : input
-    ? { inputAmount: input }
+    : inDecimals !== undefined
+    ? rateProbe(inDecimals, balance)
     : undefined
+  const request =
+    !typed || inDecimals === undefined
+      ? undefined
+      : exactOutput
+      ? output
+        ? { outputAmount: output }
+        : undefined
+      : input
+      ? { inputAmount: input }
+      : undefined
   return { toTyped, exactOutput, sendsAll, error, typed, output, request }
 }
 
@@ -434,7 +436,6 @@ export function bridgeInQueries(
     client: (chainId: number) => PublicClient<Transport, Chain>
     origin: Pick<OriginChain, "token">
     provider: Service<BridgeInProvider | null>
-    deposits: Service<BridgeInDepositLookup | null>
     /** A demo page's reads in place of these. */
     loaders?: {
       originBalance?: (chainId: number, token: Address, account: Address) => Promise<bigint>
@@ -443,7 +444,7 @@ export function bridgeInQueries(
     }
   },
 ) {
-  const { client, origin, provider, deposits, loaders = {} } = deps
+  const { client, origin, provider, loaders = {} } = deps
   return {
     /** A wallet's balance of a token on an origin chain, read again on every read. */
     originBalance: query<[number, Address, Address], bigint>("originBalance", {
@@ -460,16 +461,15 @@ export function bridgeInQueries(
             }),
       stale: 0,
     }),
-    /** A token on an origin chain: the chain's gas token, the provider's listing, else its RPC. */
+    /** A token on an origin chain, as the chain itself has it: its gas token, else the contract. */
     originToken: query<[number, Address], OriginTokenFacts>("originToken", {
-      load: async (chainId, token, signal) => {
+      load: async (chainId, token) => {
         if (loaders.originToken) return loaders.originToken(chainId, token)
         if (isNativeToken(token)) {
           const { symbol, decimals } = client(chainId).chain.nativeCurrency
           return { symbol, decimals }
         }
-        const listed = await (await deposits.ready(signal))?.token(chainId, token)
-        return listed ?? origin.token(chainId, token)
+        return origin.token(chainId, token)
       },
     }),
     /** The provider's quote per request, read again on every read. A refusal is the entry's `error`. */

@@ -51,13 +51,6 @@ interface AcrossSwapApproval {
   swapTx: AcrossTx
 }
 
-interface AcrossToken {
-  chainId: number
-  address: string
-  symbol: string
-  decimals: number
-}
-
 interface AcrossDepositStatus {
   status: "pending" | "slowFillRequested" | "filled" | "expired" | "refunded"
   depositTxHash?: Hex | null
@@ -378,8 +371,6 @@ interface AcrossError {
 
 /** Across's Swap API. A quote's `outputAmount` is the least the recipient receives. */
 export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
-  private tokens?: Promise<AcrossToken[]>
-
   constructor(
     private readonly apiUrl: string,
     private readonly contracts: AcrossContracts,
@@ -458,22 +449,6 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
     if (!body.depositTxHash)
       throw new WalletError("invariant", "Across reports a deposit with no origin transaction")
     return { originTxHash: body.depositTxHash, status: statusOf(body) }
-  }
-
-  async token(
-    chainId: number,
-    address: Address,
-  ): Promise<{ symbol: string; decimals: number } | undefined> {
-    this.tokens ??= (this.get("/token-list", "token list") as Promise<AcrossToken[]>).catch(
-      (e: unknown) => {
-        this.tokens = undefined
-        throw e
-      },
-    )
-    const found = (await this.tokens).find(
-      (t) => t.chainId === chainId && t.address.toLowerCase() === address.toLowerCase(),
-    )
-    return found && { symbol: found.symbol, decimals: found.decimals }
   }
 
   /** `undefined` on 404, which Across answers for a deposit it has not indexed yet. */

@@ -215,6 +215,7 @@ describe("swapWithdrawalAmounts", () => {
       swapOutput: "USDC" as const,
       swapOutputDecimals: 6,
       bridgeOut: {
+        provider: "across" as const,
         chainId: 8453,
         chainName: "Base",
         minReceived: "99000000",

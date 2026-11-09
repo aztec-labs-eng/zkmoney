@@ -655,6 +655,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       swapEscrow: address("5e"),
       swapExecuteTxHash: hash("e4") as Hex,
       bridgeOut: {
+        provider: "across",
         chainId: 8453,
         chainName: "Base",
         minReceived: "59400000",

@@ -36,7 +36,8 @@ import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { BridgeInModal } from "../deposit/BridgeInModal/BridgeInModal"
-import { bridgeRoutes, profileBridge } from "../deposit/bridgeChains"
+import { bridgeRoutes } from "../deposit/bridgeChains"
+import { profileBridge } from "../../session/walletChains"
 import {
   DepositFlow,
   type DepositFlowNav,
@@ -71,6 +72,7 @@ import { formatPublicLimit } from "../limits/publicLimit"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "./requestLink"
 import { clearPayment, holdPayment, paymentHeld } from "./unresolvedPayment"
+import { bridgePaymentHold } from "./bridgePaymentHold"
 import { useRowTxAmountCap } from "../token/useTxAmountCap"
 import type { PayStart } from "./payStart"
 import { openPayFlow } from "./payFlow"
@@ -127,8 +129,13 @@ export function ExternalWalletPayModal({
   const bridge = profileBridge(config)
   const bridgeIn = valueOf(page.bridgeInProvider) ?? undefined
   // A payment from this browser that nothing here can show settled: paying again could pay twice.
-  const { database, device } = useSession()
-  const held = useStore(device, (state) => paymentHeld(state, config.network, payee))
+  const { database, device, bridgeIns } = useSession()
+  const deviceHeld = useStore(device, (state) => paymentHeld(state, config.network, payee))
+  // A bridge payment holds from its saved record: the tab may close before its hash comes back.
+  const bridgeHeld = useStore(bridgeIns.list, ({ records }) => bridgePaymentHold(records, payee))
+  // The bridge payment the payer chose to pay again over.
+  const [payingAgain, setPayingAgain] = useState<string>()
+  const held = deviceHeld || (bridgeHeld !== undefined && bridgeHeld !== payingAgain)
   const [infoOpen, setInfoOpen] = useState(false)
 
   const listed = depositTokens?.offered.find(
@@ -276,8 +283,13 @@ export function ExternalWalletPayModal({
           amountDisplay ? "" : " ww-paylink-summary__amount--open"
         }`}
       >
-        {amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
+        {total ? usdBalance(total) : amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
       </span>
+      {total && (
+        <span className="ww-paylink-summary__note" data-testid="request-fee">
+          Includes a {tokenFigure(fee, token.symbol)} deposit fee
+        </span>
+      )}
       {packet.note && <span className="ww-paylink-summary__note">{packet.note}</span>}
     </div>
   )
@@ -302,6 +314,7 @@ export function ExternalWalletPayModal({
         buttonStyle="dark"
         onClick={() => {
           void bestEffort("unknown", clearPayment(database, config.network, payee))
+          setPayingAgain(bridgeHeld)
           flow.dispatch({ type: "again" })
         }}
       />

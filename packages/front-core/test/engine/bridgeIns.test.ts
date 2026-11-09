@@ -14,7 +14,6 @@ import {
 } from "../../src/engine/bridgeIns"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import { encodeRecord } from "../../src/engine/persistentStore"
 
 const PAID = `0x${"d1".repeat(20)}` as Hex
 const TX_1 = `0x${"b1".repeat(32)}` as Hex
@@ -154,6 +153,16 @@ describe("bridgeInTransition", () => {
     })
   })
 
+  it("moves an expired bridge-in only to refunded", () => {
+    const expired = bridged({ status: "expired", endTime: 5 })
+    expect(bridgeInTransition(expired, reported({ status: "refunded" }))).toMatchObject({
+      status: "refunded",
+      endTime: 9,
+    })
+    for (const status of ["pending", "expired", "failed"] as const)
+      expect(bridgeInTransition(expired, reported({ status }))).toBeUndefined()
+  })
+
   it("leaves an ended, signing or missing bridge-in as a report or read finds it", () => {
     const read = { type: "read", nonce: 3 } as const
     for (const current of [bridged(), signing, undefined]) {
@@ -219,18 +228,5 @@ describe("createBridgeIns", () => {
     expect(await store.rebuild(rebuilt)).toMatchObject({ id, status: "filled", replayed: true })
     expect(await store.rebuild({ ...rebuilt, status: "refunded" })).toBeUndefined()
     expect(await store.all()).toHaveLength(1)
-  })
-
-  it("gives each record an earlier build keyed by its hash an id", async () => {
-    const backend = memoryBackend()
-    const db = openDatabase(backend)
-    const { id: _, ...old } = bridged({ originTxHash: TX_1.toUpperCase() as Hex })
-    await db.write(async (w) => {
-      w.put("acct/meta/bridgeIns", "1")
-      w.put(`acct/bridgeIns/${TX_1}`, encodeRecord(old))
-    })
-    const store = createBridgeIns({ db })
-    expect(await store.all()).toEqual([{ ...old, id: `bridge-in:${TX_1}` }])
-    expect(await db.get(`acct/bridgeIns/${TX_1}`)).toBeUndefined()
   })
 })

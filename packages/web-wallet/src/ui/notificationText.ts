@@ -17,6 +17,7 @@ import {
   type NotificationEntry,
   type PaylinkRecord,
   type TokenTransaction,
+  type WithdrawalPhase,
 } from "@obsidion/front-core"
 import type { ConfigBridge } from "@obsidion/config-client"
 import { itemNote } from "../features/migration/residualNotes"
@@ -85,6 +86,20 @@ function bridgeAmount(item: BridgeActivityItem): string {
     : dollarsOf(figure)
 }
 
+/** The phases a withdrawal spends releasing its burn on Ethereum. */
+const RELEASING_PHASES: ReadonlySet<WithdrawalPhase> = new Set([
+  "l2_mined",
+  "awaiting_proven",
+  "finalizing_l1",
+])
+
+/** The shared table's releasing line names Ethereum; a bridge-out names its destination. */
+function withdrawalLive(phase: WithdrawalPhase, destination: string | undefined): string {
+  return destination !== undefined && RELEASING_PHASES.has(phase)
+    ? fmt(copy.bridge.releasingTo, { chain: destination })
+    : WITHDRAWAL_PHASE_COPY[phase].live ?? ""
+}
+
 function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): NotificationText {
   const { item, migration, reason } = about
   const savings = savingsOf(item)
@@ -106,7 +121,7 @@ function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): 
   const label = reason
     ? SIPA_PROCESSING_COPY[reason].short
     : item.kind === "bridge.withdrawal"
-    ? WITHDRAWAL_PHASE_COPY[item.record.phase].live ?? ""
+    ? withdrawalLive(item.record.phase, bridgeOut?.chainName)
     : depositPhaseCopy(item.record).live ?? ""
   return { title, description: fmt(copy.bridge.live, { amount, label }) }
 }

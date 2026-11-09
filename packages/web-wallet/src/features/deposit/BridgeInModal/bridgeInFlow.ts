@@ -89,8 +89,8 @@ export interface BridgeInSend {
   /** Set when the bridge pays someone else's deposit address. */
   pays?: BridgeInPays
   walletName?: string
-  /** The portal's answer for the reviewed quote: a refused one sends nothing. */
-  admission: DepositAdmission
+  /** The portal's answer for a quote: a refused one sends nothing. */
+  admit: (quote: BridgeInQuote) => DepositAdmission
   /** The landing row's capacity bucket, once its key is known. */
   capacity?: PortalCapacityStore
   /** The deposit fee the review showed, decimal, and the row token it is read for. */
@@ -201,7 +201,8 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
     async send(send) {
       const { reviewed, request, fixed, balance } = send
       const account = request.depositor
-      if (bridged || state.get().sending || send.admission.problem) return
+      const admission = send.admit(reviewed)
+      if (bridged || state.get().sending || admission.problem) return
       dispatch({ type: "sending", from: account })
       let started: string | undefined
       let failure: BridgeInFailure | undefined
@@ -209,7 +210,7 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
         // A new capacity read and fee before an address is taken or the wallet is asked.
         await runFundingPreflight({
           store: send.capacity,
-          required: send.admission.required,
+          required: admission.required,
           unknownCapacity: UNKNOWN_CAPACITY,
           shownFee: send.depositFee.shown,
           freshFee: await deps.depositFee(send.depositFee.row),
@@ -231,7 +232,9 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
             : { inputAmount: reviewed.inputAmount }),
         }
         const quoteSend = () => deps.quote(sendRequest).read(ended)
+        // A fresh quote the portal refuses goes back to the review, which says why.
         const worse = (q: BridgeInQuote) =>
+          !!send.admit(q).problem ||
           q.maxInputAmount * 100n > charged * (100n + REPRICE_PERCENT) ||
           (!fixed && q.outputAmount * 100n < reviewed.outputAmount * (100n - REPRICE_PERCENT)) ||
           (balance !== undefined && q.maxInputAmount > balance)

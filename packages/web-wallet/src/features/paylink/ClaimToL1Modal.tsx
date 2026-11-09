@@ -51,6 +51,7 @@ import { ChainIcon } from "../../ui/ChainIcon/ChainIcon"
 import { PickerList } from "../../ui/PickerList/PickerList"
 import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import claimCopy from "./ClaimToL1Modal.copy"
+import withdrawCopy from "../withdraw/WithdrawFlow/WithdrawFlow.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"
 import type { BridgeOutChoice } from "../withdraw/bridgeOut"
@@ -142,6 +143,8 @@ export function ClaimToL1Modal({
   const receiveAsset: WithdrawalReceiveAsset = route.kind === "ethereum" ? route.asset : "DAI"
   const [phase, setPhase] = useState<"recipient" | "confirm" | "working">("recipient")
   const [stage, setStage] = useState<WithdrawStage>("building")
+  /** The confirm's fresh bridge quote came back worse: the review shows it. */
+  const [repriced, setRepriced] = useState(false)
   const cancelled = useRef(false)
   const left = useRef(false)
   const submitting = useRef(false)
@@ -438,9 +441,23 @@ export function ClaimToL1Modal({
     outcome.start("building")
     setPhase("working")
     setStage("building")
+    setRepriced(false)
     const cancellation = new Error("Cancelled")
     cancelled.current = false
     try {
+      const bridgeQuote =
+        bridgeChoice && bridgeAsk
+          ? await routeFlow.sendable(
+              { ...bridgeAsk, proverTip: bridgeChoice.proverTip },
+              bridgeChoice.quote,
+            )
+          : undefined
+      if (bridgeChoice && !bridgeQuote) {
+        outcome.cancel()
+        setRepriced(true)
+        setPhase("confirm")
+        return
+      }
       await onConfirm(
         {
           recipient: getAddress(recipient),
@@ -451,11 +468,12 @@ export function ClaimToL1Modal({
           zkProof,
           swap: bridgeChoice ? undefined : swapLeg?.leg,
           proverTip: bridgeChoice?.proverTip ?? burnTip,
-          bridge: bridgeChoice && {
-            chain: bridgeChoice.chain,
-            token: bridgeChoice.token,
-            quote: bridgeChoice.quote,
-          },
+          bridge: bridgeChoice &&
+            bridgeQuote && {
+              chain: bridgeChoice.chain,
+              token: bridgeChoice.token,
+              quote: bridgeQuote,
+            },
         },
         (s) => {
           if (s === "proving" && cancelled.current) throw cancellation
@@ -502,6 +520,7 @@ export function ClaimToL1Modal({
     setZkProof(undefined)
     setEmailStage(undefined)
     setEmailError(undefined)
+    setRepriced(false)
     setPhase("recipient")
   }
 
@@ -663,6 +682,9 @@ export function ClaimToL1Modal({
       </div>
       {receiveOption.direct && displayQuote.status === "unavailable" && (
         <Warning title={FEE_UNAVAILABLE_COPY} />
+      )}
+      {phase === "confirm" && repriced && (
+        <Warning title={withdrawCopy.review.feeChanged} testId="claim-fee-changed" />
       )}
     </div>
   )

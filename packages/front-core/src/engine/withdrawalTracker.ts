@@ -421,7 +421,7 @@ export function withdrawalStepper(
   /** A bridge-out's deposit, once its escrow ran: filled on the other chain, or refunded to the escrow. */
   const stepBridge = async (record: WithdrawalRecord): Promise<void> => {
     if (!record.swapExecuteTxHash || !record.bridgeOut) return
-    const provider = bridgeOut?.(record.bridgeOut.provider ?? "across")
+    const provider = bridgeOut?.(record.bridgeOut.provider)
     if (!provider) return
     const status = await provider.status(record.swapExecuteTxHash)
     if (status?.status === "filled") {

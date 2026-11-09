@@ -26,6 +26,8 @@ const FUNDING = `0x${"f1".repeat(32)}` as Hex
 const ORIGIN = `0x${"0a".repeat(32)}` as Hex
 const USDC = `0x${"c0".repeat(20)}` as Address
 const E18 = 10n ** 18n
+const L1_DAI = `0x${"da".repeat(20)}` as Address
+const L1_USDC = `0x${"c1".repeat(20)}` as Address
 
 const replayed = (over: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
@@ -47,7 +49,7 @@ const FILL: AcrossFill = {
   depositor: `0x${"a1".repeat(20)}`,
   inputToken: USDC,
   inputAmount: 20_500_000n,
-  token: `0x${"da".repeat(20)}`,
+  token: L1_DAI,
   value: 20n * E18,
 }
 
@@ -60,9 +62,6 @@ function harness(deposits: SipaDeposit[] = [replayed()], bridge = true) {
   const db = openDatabase(memoryBackend())
   const across = {
     statusById: vi.fn(async () => filled() as BridgeInDeposit | undefined),
-    token: vi.fn(async (chainId: number, token: Address) =>
-      chainId === 8453 && token === USDC ? { symbol: "USDC.e", decimals: 6 } : undefined,
-    ),
   }
   const store = memoryStore<RecordSet<SipaDeposit>>({
     records: deposits,
@@ -87,6 +86,7 @@ function harness(deposits: SipaDeposit[] = [replayed()], bridge = true) {
     origin: { token: vi.fn(async () => ({ symbol: "USDbC", decimals: 6 })) },
     listedSymbol: (chainId: number, token: Address) =>
       chainId === 8453 && token === USDC ? "USDC" : undefined,
+    landingDecimals: vi.fn(async (token: Address) => ({ [L1_DAI]: 18, [L1_USDC]: 6 }[token]!)),
   } satisfies BridgeInRebuildDeps
   return { db, deps, across, store }
 }
@@ -132,16 +132,37 @@ describe("rebuildBridgeIn", () => {
     expect(record).toEqual(expected)
     expect(await h.deps.bridgeIns.get("bridge-in:r1")).toEqual(expected)
     expect(h.across.statusById).toHaveBeenCalledWith(8453, "77")
-    expect(h.across.token).toHaveBeenCalledWith(8453, USDC)
-    expect(h.deps.origin.token).not.toHaveBeenCalled()
+    expect(h.deps.origin.token).toHaveBeenCalledWith(8453, USDC)
     expect(h.store.get().records[0]).toMatchObject({ funding: "bridge", phase: "claimed" })
   })
 
-  it("takes the provider's symbol for a token the profile does not list", async () => {
+  it("counts a fill in its landing token's decimals, not the swept deposit's", async () => {
+    const h = harness()
+    h.deps.fills.fill.mockResolvedValue({ ...FILL, token: L1_USDC, value: 20_000_000n })
+    const record = await rebuildBridgeIn(
+      replayed({ fundingTokenSymbol: "USDC", tokenDecimals: 18 }),
+      h.deps,
+    )
+    expect(record).toMatchObject({
+      outputSymbol: "USDC",
+      outputAmount: "20000000",
+      outputDecimals: 6,
+      fee: "500000",
+    })
+  })
+
+  it("saves nothing while the landing token's decimals cannot be read", async () => {
+    const h = harness()
+    const down = new Error("rpc down")
+    h.deps.landingDecimals.mockRejectedValueOnce(down)
+    await expect(rebuildBridgeIn(replayed(), h.deps)).rejects.toBe(down)
+    expect(await h.deps.bridgeIns.all()).toEqual([])
+  })
+
+  it("takes the chain's symbol for a token the profile does not list", async () => {
     const h = harness()
     h.deps.listedSymbol = () => undefined
-    expect(await rebuildBridgeIn(replayed(), h.deps)).toMatchObject({ symbol: "USDC.e" })
-    expect(h.deps.origin.token).not.toHaveBeenCalled()
+    expect(await rebuildBridgeIn(replayed(), h.deps)).toMatchObject({ symbol: "USDbC" })
   })
 
   it("reads a token the provider does not list on its chain, and charges no fee below zero", async () => {

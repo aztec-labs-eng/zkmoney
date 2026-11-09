@@ -6,7 +6,6 @@ import {
   type BridgeInRecord,
   type BridgeInStatus,
 } from "../core/services/crossChain/types"
-import { migrateBridgeIns } from "../storageMigrations/bridgeIns"
 import type { Database } from "./database"
 import { WalletError } from "./errors"
 import { loadRecords, persistentStore } from "./persistentStore"
@@ -114,7 +113,10 @@ export function bridgeInTransition(
     }
     case "reported": {
       const { status, at } = event
-      if (current?.status !== "pending" || status.status === current.status) return undefined
+      // Across refunds an expired deposit later.
+      const refund = current?.status === "expired" && status.status === "refunded"
+      if (!refund && (current?.status !== "pending" || status.status === current.status))
+        return undefined
       return { ...current, ...status, ...(isBridgeInPending(status) ? {} : { endTime: at }) }
     }
     case "dropped":
@@ -170,9 +172,8 @@ export function createBridgeIns({
 }): BridgeIns {
   const store = persistentStore<BridgeInRecord>(db, {
     prefix: PREFIX,
-    version: 2,
+    version: 1,
     id: (record) => record.id,
-    migrate: (from, w) => migrateBridgeIns(from, w, { db, prefix: PREFIX }),
     load: "all",
   })
   const list = derived([store.view], ({ records, loaded, failed }) => ({

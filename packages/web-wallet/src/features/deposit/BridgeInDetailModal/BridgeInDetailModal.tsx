@@ -3,12 +3,8 @@ import { useStore } from "@obsidion/front-core"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
-import {
-  BridgeInStatus,
-  bridgeInStatusSheet,
-  bridgeInUnits,
-} from "../BridgeInStatus/BridgeInStatus"
-import { bridgeLanding, profileBridge } from "../bridgeChains"
+import { BridgeInStatus, bridgeInStatusSheet } from "../BridgeInStatus/BridgeInStatus"
+import { profileBridge } from "../../../session/walletChains"
 import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import copy from "../sendFromWallet.copy"
 
@@ -19,8 +15,8 @@ export function BridgeInDetailModal({ id, onClose }: { id: string; onClose: () =
   const record = useStore(bridgeIns.list, ({ records }) => records.find((r) => r.id === id))
   const coins = useDepositTokens()?.offered ?? []
   if (!record) return null
-  const landing = bridgeLanding(coins, record.symbol)
   const { l1Chain } = page.config
+  const { pays } = record
   const chain = profileBridge(page.config)?.chains.find((c) => c.chainId === record.originChainId)
   return (
     <Modal
@@ -34,17 +30,16 @@ export function BridgeInDetailModal({ id, onClose }: { id: string; onClose: () =
       </div>
       <BridgeInStatus
         record={record}
-        units={bridgeInUnits(record, {
-          inDecimals: 6,
-          outDecimals: landing?.decimals ?? 18,
-          outSymbol: landing?.symbol ?? "",
-        })}
         coins={coins}
         chainName={chain?.name ?? ""}
         l1ChainName={l1Chain.name}
+        payee={pays?.payee}
         onTryAgain={() => {
           onClose()
-          navigate("/deposit", { state: { startDeposit: true } })
+          // A payment starts over on its payee's pay page, with the wallet-pay sheet.
+          if (pays)
+            navigate(`/pay/${encodeURIComponent(pays.payee)}`, { state: { external: true } })
+          else navigate("/deposit", { state: { startDeposit: true } })
         }}
         onClose={onClose}
       />

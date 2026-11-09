@@ -23,13 +23,9 @@ import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../../ui/flow/AmountStep/AmountStep.copy"
 import { DepositReview } from "../DepositReview/DepositReview"
 import { breakdown, FeeInfoButton } from "../../../ui/FeeBreakdown/FeeBreakdown"
+import { BridgeInStatus, bridgeInStatusSheet } from "../BridgeInStatus/BridgeInStatus"
+import { bridgeChainFor } from "../../../session/walletChains"
 import {
-  BridgeInStatus,
-  bridgeInStatusSheet,
-  bridgeInUnits,
-} from "../BridgeInStatus/BridgeInStatus"
-import {
-  bridgeChainFor,
   bridgeCharged,
   bridgeCredit,
   bridgeDepositFee,
@@ -232,14 +228,18 @@ export function BridgeInModal({
       : undefined
 
   // The quote's input and fee are in the origin token's units; what lands is in the landing's.
-  const inDecimals = originDecimals ?? originCoin?.decimals ?? 6
+  // Nothing is quoted or sent until the origin chain answers with its decimals.
+  const inDecimals = originDecimals
   const outDecimals = landing?.decimals ?? 18
   const fromPlaces = displayDecimals(symbol ?? "")
   // Swapped on the origin chain: quoted from what is sent, To only follows.
   const originSwap = !!origin && !!landing && origin.symbol !== landing.symbol
   const feeOrigin = route && originAddress && `${route.chain.chainId}:${originAddress}`
   // MAX shows the balance to the coin's display decimals and sends all of it.
-  const maxText = balance !== undefined ? floorTo(balance, inDecimals, fromPlaces) : undefined
+  const maxText =
+    balance !== undefined && inDecimals !== undefined
+      ? floorTo(balance, inDecimals, fromPlaces)
+      : undefined
   const size = bridgeSize({
     amount: s.amount.text,
     side,
@@ -312,20 +312,22 @@ export function BridgeInModal({
   const landingValuation =
     landing &&
     depositTokenValuation({ accepted: coins.map((c) => c.address), token: landing.address })
-  const admission =
-    quote && landing && sweepFee
-      ? admitDeposit(
-          { token: landing, depositFeeAtomic: sweepFee.atomic, txAmountCap, minimumAtomic },
-          {
-            landedAtomic: quote.expectedOutputAmount,
-            gross: {
-              atomic: bridgeCharged(quote, fixed),
-              decimals: inDecimals,
-              valuation: bridgeValuation(quote, landingValuation, inDecimals, outDecimals),
+  const admit =
+    landing && sweepFee && inDecimals !== undefined
+      ? (q: BridgeInQuote) =>
+          admitDeposit(
+            { token: landing, depositFeeAtomic: sweepFee.atomic, txAmountCap, minimumAtomic },
+            {
+              landedAtomic: q.expectedOutputAmount,
+              gross: {
+                atomic: bridgeCharged(q, fixed),
+                decimals: inDecimals,
+                valuation: bridgeValuation(q, landingValuation, inDecimals, outDecimals),
+              },
             },
-          },
-        )
+          )
       : undefined
+  const admission = quote && admit?.(quote)
   const capacity = useFundingCapacity({
     rowToken: landing?.settlesIn,
     amountAtomic: admission?.creditAtomic,
@@ -374,8 +376,8 @@ export function BridgeInModal({
     })
   }
   const send = () => {
-    if (!quote || !quoteRequest || !quoteKey || !origin || !landing || !admission) return
-    if (depositFee === undefined) return
+    if (!quote || !quoteRequest || !quoteKey || !origin || !landing || !admit) return
+    if (depositFee === undefined || inDecimals === undefined) return
     void flow.send({
       key: quoteKey,
       reviewed: quote,
@@ -394,31 +396,36 @@ export function BridgeInModal({
         pays: { payee: toLabel, ...(requestId !== undefined && { requestId }) },
       }),
       walletName: l1?.walletName ?? undefined,
-      admission,
+      admit,
       capacity: capacity.store,
       depositFee: { shown: depositFee, row: landing.settlesIn },
     })
   }
 
-  const inFigure = (atomic: bigint) => coinFigure(atomic, inDecimals, symbol ?? "")
+  const inFigure = (atomic: bigint) =>
+    inDecimals === undefined ? undefined : coinFigure(atomic, inDecimals, symbol ?? "")
   // A dollar coin reads in dollars; ETH or BTC reads in its own units.
   const dollars = coins.some((c) => c.symbol === symbol)
   /** The bridge's fee in dollars, decimal: a dollar coin's loss to what lands, else its price. */
   const fees = (q: BridgeInQuote) =>
-    bridgeInFees(q, {
-      fixed: fixedAmount !== undefined,
-      dollars,
-      inDecimals,
-      outDecimals,
-      depositFee,
-    })
+    inDecimals === undefined
+      ? {}
+      : bridgeInFees(q, {
+          fixed: fixedAmount !== undefined,
+          dollars,
+          inDecimals,
+          outDecimals,
+          depositFee,
+        })
   const feeDollars = (q: BridgeInQuote) => fees(q).bridge
   /** The whole fee in dollars, decimal: the bridge's plus the deposit fee, a dollar coin's. */
   const wholeDollars = (q: BridgeInQuote) => fees(q).whole
   const totalValue = (q: BridgeInQuote) => {
-    const usd = dollars
+    const usd = !dollars
+      ? bridgeUsdValue(q, charged(q), outDecimals)
+      : inDecimals !== undefined
       ? formatUnits(charged(q), inDecimals)
-      : bridgeUsdValue(q, charged(q), outDecimals)
+      : undefined
     return usd !== undefined ? usdFigure(usd) : inFigure(charged(q))
   }
   /** The whole fee; unpriced, nothing lands and the bridge's fee alone shows, in the origin coin. */
@@ -465,7 +472,7 @@ export function BridgeInModal({
   const typeFrom = (next: string) => typed("from", next)
   const typeTo = (next: string) => typed("to", next)
   const fromShown = toTyped
-    ? quote
+    ? quote && inDecimals !== undefined
       ? floorTo(charged(quote), inDecimals, fromPlaces)
       : ""
     : amount
@@ -480,18 +487,21 @@ export function BridgeInModal({
     quote ?? (quoting && lastQuote && lastQuote.origin === feeOrigin ? lastQuote.quote : undefined)
   const feeShown = feeQuote && feeValue(feeQuote)
 
-  const refusedFee = bridgeRefusedFee({
-    refused: refusal?.below,
-    typed: exactOutput ? typedAtomic : inputAmount,
-    output: outputAtomic,
-    exactOutput,
-    dollars,
-    inDecimals,
-    outDecimals,
-    rate: lastQuote?.quote,
-    symbol: symbol ?? "",
-    depositFee: depositFee ?? "0",
-  })
+  const refusedFee =
+    inDecimals === undefined
+      ? undefined
+      : bridgeRefusedFee({
+          refused: refusal?.below,
+          typed: exactOutput ? typedAtomic : inputAmount,
+          output: outputAtomic,
+          exactOutput,
+          dollars,
+          inDecimals,
+          outDecimals,
+          rate: lastQuote?.quote,
+          symbol: symbol ?? "",
+          depositFee: depositFee ?? "0",
+        })
   // The amount cannot cover the whole fee: nothing reaches the private funds, or Across says so.
   const belowFee =
     (!!quote && quote.outputAmount <= (sweepFee?.atomic ?? 0n)) || refusedFee !== undefined
@@ -501,6 +511,16 @@ export function BridgeInModal({
     belowFee || admission?.problem === "minimum" ? undefined : admission?.problem
   const belowMinimum = !belowFee && admission?.problem === "minimum"
   const admitted = !!admission && !admission.problem && capacity.view.canFund
+  const limitNotice = (onUseMaximum?: () => void) =>
+    problem && (
+      <LimitNotice
+        operation="deposit"
+        problem={problem}
+        maximum={problem === "public" && maxReceive ? usdFigureGrouped(maxReceive) : undefined}
+        onUseMaximum={onUseMaximum}
+        onAboutLimits={() => setAboutLimits(true)}
+      />
+    )
   const amountStep = route && origin && (
     <AmountStep
       title={title}
@@ -518,10 +538,15 @@ export function BridgeInModal({
         onChange: fixed ? undefined : typeFrom,
         balance: account
           ? {
-              figure: inFigure(
-                balance === undefined ? 0n : floorAtomic(balance, inDecimals, fromPlaces),
-              ),
-              loading: balance === undefined,
+              figure:
+                balance !== undefined && inDecimals !== undefined
+                  ? coinFigure(
+                      floorAtomic(balance, inDecimals, fromPlaces),
+                      inDecimals,
+                      symbol ?? "",
+                    )
+                  : coinFigure(0n, 0, symbol ?? ""),
+              loading: balance === undefined || inDecimals === undefined,
             }
           : undefined,
         max:
@@ -529,7 +554,7 @@ export function BridgeInModal({
             ? {
                 disabled: maxText === undefined,
                 onClick: () => {
-                  if (maxText === undefined) return
+                  if (maxText === undefined || inDecimals === undefined) return
                   if (balance !== undefined && maxInput !== undefined && maxInput < balance)
                     return typed("from", floorTo(maxInput, inDecimals, fromPlaces))
                   typed("from", maxText, true)
@@ -585,17 +610,7 @@ export function BridgeInModal({
       }
       notices={
         <>
-          {problem && (
-            <LimitNotice
-              operation="deposit"
-              problem={problem}
-              maximum={
-                problem === "public" && maxReceive ? usdFigureGrouped(maxReceive) : undefined
-              }
-              onUseMaximum={maxReceive && !fixed ? () => typeTo(maxReceive) : undefined}
-              onAboutLimits={() => setAboutLimits(true)}
-            />
-          )}
+          {limitNotice(maxReceive && !fixed ? () => typeTo(maxReceive) : undefined)}
           <FundingCapacityPanel
             view={capacity.view}
             onRetry={capacity.retry}
@@ -645,12 +660,12 @@ export function BridgeInModal({
               },
             ]),
       ]}
-      send={inFigure(charged(quote))}
+      send={inFigure(charged(quote)) ?? bridgeCopy.pending}
       // The review marks Receive as approximate itself.
       receive={receivedFigure(quote) ?? bridgeCopy.pending}
       feeUsd={feeValue(quote) ?? bridgeCopy.pending}
       feeInfo={feeInfo(quote)}
-      totalUsd={totalValue(quote)}
+      totalUsd={totalValue(quote) ?? bridgeCopy.pending}
       network={{
         hops: [chainName, l1ChainName],
         arrivesInMinutes: Math.max(1, Math.ceil(quote.fillSeconds / 60) + (depositMinutes ?? 0)),
@@ -658,6 +673,7 @@ export function BridgeInModal({
       callout={sending ? copy.approve : undefined}
       notices={
         <>
+          {limitNotice()}
           {repriced && (
             <p className="ww-deposit-sheet__note" role="status" data-testid="bridge-in-repriced">
               {copy.progress.repriced}
@@ -690,11 +706,6 @@ export function BridgeInModal({
   const statusStep = record && (
     <BridgeInStatus
       record={record}
-      units={bridgeInUnits(record, {
-        inDecimals,
-        outDecimals,
-        outSymbol: landing?.symbol ?? "",
-      })}
       coins={coins}
       chainName={recordChain?.name ?? chainName}
       l1ChainName={l1ChainName}

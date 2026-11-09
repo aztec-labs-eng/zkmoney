@@ -4,6 +4,7 @@ export default {
     paylinkWithdrawalLive: "Paylink withdrawal in progress",
     withdrawalLive: "Withdrawal in progress",
     bridgeOutLive: "Bridging to {chain}",
+    releasingTo: "Releasing to {chain}",
     depositLive: "Deposit in progress",
     live: "{amount} · {label}",
     upgradeComplete: "Upgrade complete",

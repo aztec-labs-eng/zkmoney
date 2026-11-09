@@ -69,6 +69,7 @@ const REFUNDED_BRIDGE = {
   swapEscrowFactory: FACTORY,
   swapExecuteTxHash: HASH,
   bridgeOut: {
+    provider: "across" as const,
     chainId: 8453,
     chainName: "Base",
     minReceived: "98000000",

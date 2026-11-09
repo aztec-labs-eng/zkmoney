@@ -62,7 +62,7 @@ function recordKind(record: WithdrawalRecord): EscrowKind<EscrowLeg> | undefined
   const kind = record.skyMove
     ? KINDS.sky
     : record.bridgeOut
-    ? KINDS.bridge[record.bridgeOut.provider ?? "across"]
+    ? KINDS.bridge[record.bridgeOut.provider]
     : record.swapOutput
     ? KINDS.swap
     : undefined
