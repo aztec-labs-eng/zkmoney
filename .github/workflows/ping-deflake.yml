@@ -1,5 +1,6 @@
-# A merged flaky-test PR starts a LabsBox deflake session. This tells a person straight away
-# (.github/scripts/ping-deflake.mjs). The job checks out only the base commit, so nothing from the PR runs.
+# A merged flaky-test PR starts a LabsBox deflake session. This tags a person in the thread of the
+# session's card (.github/scripts/ping-deflake.mjs). The job checks out only the base commit, so nothing
+# from the PR runs.
 name: Ping about a deflake
 
 on:
