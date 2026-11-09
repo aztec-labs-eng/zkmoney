@@ -426,19 +426,36 @@ export const SIGN_UP_SHEET_COPY = {
   },
 } as const
 
+/** The managers a phone's backup is admitted in over QR; any other is refused by name. */
+const QR_BACKUP_MANAGERS = "iCloud Keychain, Google Password Manager or 1Password"
+
 /** The settings sheet's backup picker; `backupAddOptionsFor` picks among these and the sign-up's. */
 export const BACKUP_ADD_SHEET_COPY = {
-  pickerLabel: "Where should your backup passkey live?",
+  pickerLabel: "Where should your backup live?",
+  /** A backup on the device that holds the other passkey is lost with it. */
+  pickerLead: {
+    mac: "Pick something other than this Mac. That way, losing one device won't lock you out.",
+    computer:
+      "Pick something other than this computer. That way, losing one device won't lock you out.",
+  },
+  recommended: "Recommended",
+  /** To the help page's list of the passkeys that work; each front supplies the URL. */
+  managersLink: {
+    label: "Which passkey managers work?",
+    anchor: PHONE_STEPS_COPY.local.docs.anchor,
+  },
   /** The destination, not the script: on some browsers the extension hands the request back. */
   onePassword: { description: "Saved in 1Password" },
   proton: { label: "Proton Pass", description: "Saved in Proton Pass" },
-  computer: { description: "Saved by your browser's own passkey prompt" },
-  phone: {
-    /** The managers admitted over QR; any other on the phone is refused by name. */
-    managers:
-      "On your phone, save it in iCloud Keychain, Google Password Manager or 1Password. Other " +
-      "passkey managers can't hold a backup over QR.",
+  computer: {
+    macDescription: "Only works if this Mac syncs passkeys to your other devices.",
+    description: "Only works if this computer syncs passkeys to your other devices.",
   },
+  phone: { description: `Scan a QR code and save it to ${QR_BACKUP_MANAGERS}.` },
+  phoneOrKey: {
+    description: `Scan a QR code and save it to ${QR_BACKUP_MANAGERS}, or use a security key.`,
+  },
+  key: { description: "A YubiKey 5 or newer. Some older keys can't hold a backup." },
   /** A key keeps the only copy of the backup; the wallet's other passkey still opens it. */
   keyWarning: {
     label: PHONE_STEPS_COPY.noPhone.detailsLabel,

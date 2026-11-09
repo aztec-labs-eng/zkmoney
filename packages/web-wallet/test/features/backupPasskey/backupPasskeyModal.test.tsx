@@ -1,5 +1,5 @@
 /** Guards: only a one-key account whose reads allow it starts an add, and a pending one stays. */
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
@@ -11,56 +11,19 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
-  TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
-    <button aria-label="Close" onClick={onClick} />
-  ),
-  PrimaryGradientButton: ({
-    title,
-    onClick,
-    testId,
-  }: {
+  PrimaryGradientButton: (p: {
     title: string
     onClick?: () => void
+    isDisabled?: boolean
+    isLoading?: boolean
     testId?: string
   }) => (
-    <button onClick={onClick} data-testid={testId}>
-      {title}
-    </button>
-  ),
-  IconCircle: () => null,
-  RowChevron: () => null,
-  GlassCircleButton: ({
-    onClick,
-    ariaLabel,
-    testId,
-    children,
-  }: {
-    onClick?: () => void
-    ariaLabel?: string
-    testId?: string
-    children: React.ReactNode
-  }) => (
-    <button aria-label={ariaLabel} data-testid={testId} onClick={onClick}>
-      {children}
-    </button>
-  ),
-  StatusPill: ({ label }: { label: string }) => <span>{label}</span>,
-  SettingsRow: ({
-    className,
-    label,
-    description,
-    trailing,
-  }: {
-    className?: string
-    label: string
-    description?: React.ReactNode
-    trailing?: React.ReactNode
-  }) => (
-    <div className={className}>
-      <span data-label>{label}</span>
-      {description && <span data-description>{description}</span>}
-      {trailing}
-    </div>
+    <button
+      disabled={p.isDisabled || p.isLoading}
+      onClick={p.onClick}
+      data-testid={p.testId}
+      children={p.title}
+    />
   ),
 }))
 
@@ -157,6 +120,10 @@ import {
   testRotations,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
+import introCopy from "../../../src/features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
+import keysCopy from "../../../src/features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
+import { fmt } from "../../../src/lib/fmt"
+import { usdAtomic } from "../../../src/ui/format"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 
 const BOOTSTRAP = `0x${"b0".repeat(20)}`
@@ -215,12 +182,24 @@ async function mount() {
 }
 
 const text = () => container.textContent ?? ""
-const entry = () => container.querySelector<HTMLButtonElement>('[data-testid="backup-add"]')
-const entryLine = () => container.querySelector('[data-testid="backup-entry-line"]')?.textContent
+const byTestId = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)
+/** A1's button. */
+const start = () => byTestId("backup-start")
+/** A2's button. */
+const proceed = () => byTestId("backup-continue")
+/** A3's button, which creates the backup. */
+const save = () => byTestId("backup-add")
+const radios = () => [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')]
 const panel = () => container.querySelector('[data-testid="backup-panel"]')
-const approveButton = () =>
-  container.querySelector<HTMLButtonElement>('[data-testid="backup-approve"]')
-const choice = () => container.querySelector<HTMLButtonElement>('[data-testid="backup-add-choice"]')
+const approveButton = () => byTestId("backup-approve")
+/** The modal's own key list, which A1 replaces. */
+const rename = () => byTestId("passkey-rename")
+
+/** A1, then A2, then A3 where the device has a picker. */
+async function walkTo(screen: "intro" | "place") {
+  await act(async () => start()!.click())
+  if (screen === "place") await act(async () => proceed()!.click())
+}
 
 function listKeys(count: number) {
   h.readAuthKeysCounted.mockResolvedValue({
@@ -285,7 +264,49 @@ afterEach(async () => {
   vi.clearAllMocks()
 })
 
-describe("the Passkeys modal's backup picker", () => {
+describe("the Passkeys modal's start screens", () => {
+  it("lists the key with the backup missing, and walks A1, A2 and A3 to the add", async () => {
+    await mount()
+    expect(text()).toContain(keysCopy.title)
+    expect(text()).toContain(keysCopy.current)
+    expect(text()).toContain(keysCopy.notAdded)
+    expect(rename()).toBeNull()
+    await walkTo("place")
+    expect(radios().find((r) => r.checked)?.value).toBe("phone")
+    await act(async () =>
+      radios()
+        .find((r) => r.value === "key")!
+        .click(),
+    )
+    await act(async () => save()!.click())
+    await flush(2)
+    expect(h.addInputs).toMatchObject([{ choice: "key" }])
+  })
+
+  it("quotes the cost and time on A2", async () => {
+    const quote = {
+      total: (7n * DAI) / 10n,
+      fixed: DAI / 2n,
+      network: DAI / 5n,
+      takesMs: 45 * 60_000,
+    }
+    h.facts = { ...FACTS, quote }
+    await mount()
+    await walkTo("intro")
+    expect(text()).toContain(fmt(introCopy.costValue, { amount: usdAtomic(quote.total) }))
+    expect(text()).toContain(fmt(introCopy.timeValue, { minutes: 45 }))
+  })
+
+  it("starts the add from A2 on a phone, which has no picker", async () => {
+    page.posture = "phone"
+    await mount()
+    await walkTo("intro")
+    await act(async () => proceed()!.click())
+    await flush(2)
+    expect(h.addInputs).toHaveLength(1)
+    expect(h.addInputs[0]).not.toHaveProperty("choice")
+  })
+
   it("holds the picker while the add runs, and closing the sheet ends the creation", async () => {
     const seen: { signal?: AbortSignal } = {}
     h.deps = makeBackupAddDeps({
@@ -296,10 +317,11 @@ describe("the Passkeys modal's backup picker", () => {
       },
     }).deps
     await mount()
-    await act(async () => entry()!.click())
+    await walkTo("place")
+    await act(async () => save()!.click())
     await flush(2)
-    expect(choice()?.disabled).toBe(true)
-    expect(entry()?.disabled).toBe(true)
+    expect(radios().every((r) => r.disabled)).toBe(true)
+    expect(save()?.disabled).toBe(true)
     expect(seen.signal?.aborted).toBe(false)
     await act(async () => root.unmount())
     container.remove()
@@ -312,77 +334,71 @@ describe("the Passkeys modal's add entry", () => {
   it("shows nothing of the add on a two-key account", async () => {
     listKeys(2)
     await mount()
-    expect(entry()).toBeNull()
-    expect(text()).not.toContain("Google Password Manager")
+    expect(start()).toBeNull()
+    expect(rename()).not.toBeNull()
+    expect(text()).not.toContain(keysCopy.title)
   })
 
-  it("asks for the first passkey when the session signs with a key the account does not list", async () => {
+  it("sends A1's button to what holds the add instead of A2", async () => {
+    // The session signs with a key the account does not list.
     h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(key(0x40)) })
     await mount()
-    expect(entry()?.disabled).toBe(true)
-    expect(entryLine()).toBe("Use your first passkey to add a backup")
+    await walkTo("intro")
+    expect(start()).toBeNull()
+    expect(proceed()).toBeNull()
   })
 
   it("opens on an account with no subscription yet, whose first allowance covers the flow", async () => {
     // The publish, the funding and two moves.
     setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 4, renews: true } })
     await mount()
-    expect(entry()?.disabled).toBe(false)
-    expect(entryLine()).toBeUndefined()
+    await walkTo("intro")
+    expect(proceed()?.disabled).toBe(false)
     await act(async () => root.unmount())
     container.remove()
     setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 3, renews: true } })
     await mount()
-    expect(entryLine()).toBe("Not enough sponsored transactions left this period")
+    await walkTo("intro")
+    expect(proceed()).toBeNull()
   })
 
   it("waits while the sign-up registration is still reaching the rollup", async () => {
     setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } })
     rail.set(answer({ pending: "message" }))
     await mount()
-    expect(entry()?.disabled).toBe(true)
-    expect(entryLine()).toBe("Your registration is still finishing. Try again in a moment.")
+    await walkTo("intro")
+    expect(proceed()).toBeNull()
     await act(async () => root.unmount())
     container.remove()
     rail.set({ status: "pending" })
     await mount()
-    expect(entryLine()).toBe("Checking…")
-    await act(async () => root.unmount())
-    container.remove()
-    rail.set(answer({ pending: "read-error" }))
-    await mount()
-    expect(entryLine()).toBe("Could not check, try again")
+    expect(start()?.disabled).toBe(true)
   })
 
   it("says the add cancels the open payment links, and counts their refunds against the allowance", async () => {
     h.facts = { ...FACTS, links: 2 }
     await mount()
-    expect(entry()?.disabled).toBe(false)
-    expect(container.querySelector('[data-testid="backup-add-links"]')?.textContent).toBe(
-      "Your 2 open payment links will be cancelled. Their funds move with your balance.",
-    )
+    await walkTo("intro")
+    expect(text()).toContain(fmt(introCopy.links.many, { count: 2 }))
     await act(async () => root.unmount())
     container.remove()
     // The publish, the funding, two refunds and two moves: one more than five uses.
     setAllowance({ ...ready, state: { kind: "available", available: 5 } })
     await mount()
-    expect(entryLine()).toBe("Not enough sponsored transactions left this period")
-    expect(container.querySelector('[data-testid="backup-add-links"]')).toBeNull()
+    await walkTo("intro")
+    expect(proceed()).toBeNull()
   })
 
-  it("says it is checking while a read is pending, and to try again when one failed", async () => {
+  it("holds A1's button while a read is pending", async () => {
     setAllowance({ status: "loading" })
     await mount()
-    expect(entry()?.disabled).toBe(true)
-    expect(entryLine()).toBe("Checking…")
+    expect(start()?.disabled).toBe(true)
     await act(async () => root.unmount())
     container.remove()
     setAllowance({ status: "unavailable", error: new Error("rpc") })
     await mount()
-    expect(entryLine()).toBe("Could not check, try again")
-    const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-entry-retry"]')
-    await act(async () => retry!.click())
-    expect(h.refresh).toHaveBeenCalledTimes(1)
+    await walkTo("intro")
+    expect(proceed()).toBeNull()
   })
 
   it("an attempt abandoned by closing the modal while its record is being written saves nothing", async () => {
@@ -396,7 +412,8 @@ describe("the Passkeys modal's add entry", () => {
       return apply(ops)
     }
     await mount()
-    await act(async () => entry()!.click())
+    await walkTo("place")
+    await act(async () => save()!.click())
     await flush(3)
     expect(writes).toBe(1)
     await act(async () => root.unmount())
@@ -407,7 +424,7 @@ describe("the Passkeys modal's add entry", () => {
     expect(await loadRecords(rotations.view)).toEqual([])
     backend.apply = apply
     await mount()
-    expect(entry()?.disabled).toBe(false)
+    expect(start()?.disabled).toBe(false)
   })
 
   it("a closed prompt raises its sheet, whose Try again asks for the passkey again", async () => {
@@ -420,14 +437,15 @@ describe("the Passkeys modal's add entry", () => {
       },
     }).deps
     await mount()
-    await act(async () => entry()!.click())
+    await walkTo("place")
+    await act(async () => save()!.click())
     await flush(3)
     expect(panel()).toBeNull()
-    expect(entry()).toBeNull()
-    const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-failed-retry"]')
-    await act(async () => retry!.click())
+    expect(save()).toBeNull()
+    await act(async () => byTestId("backup-failed-retry")!.click())
     await flush(3)
     expect(asked).toBe(2)
+    expect(h.addInputs).toMatchObject([{ choice: "phone" }, { choice: "phone" }])
     expect(await rotations.get(OWNER)).toBeNull()
   })
 
@@ -437,7 +455,9 @@ describe("the Passkeys modal's add entry", () => {
     await mount()
     await flush(2)
     expect(panel()).not.toBeNull()
-    expect(entry()).toBeNull()
+    expect(start()).toBeNull()
+    // The attempt's sheet stands alone, under no title or key list of the modal's.
+    expect(rename()).toBeNull()
   })
 
   it("shows the pending panel when the account's keys cannot be read", async () => {
@@ -447,7 +467,7 @@ describe("the Passkeys modal's add entry", () => {
     await flush(2)
     expect(text()).toContain("Couldn't read the account's keys.")
     expect(panel()).not.toBeNull()
-    expect(entry()).toBeNull()
+    expect(start()).toBeNull()
     expect(approveButton()?.textContent).toBe("Approve with your current passkey")
   })
 
@@ -457,7 +477,7 @@ describe("the Passkeys modal's add entry", () => {
     await mount()
     await flush(2)
     expect(panel()).not.toBeNull()
-    expect(entry()).toBeNull()
+    expect(start()).toBeNull()
   })
 
   it("blocks the add while a saved record does not read, and offers the reload", async () => {
@@ -470,7 +490,7 @@ describe("the Passkeys modal's add entry", () => {
     h.deps = makeBackupAddDeps({ store: rotations }).deps
     await mount()
     await flush(2)
-    expect(entry()).toBeNull()
+    expect(start()).toBeNull()
     expect(panel()).toBeNull()
     const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-store-retry"]')
     expect(retry?.textContent).toBe("Try again")
@@ -490,7 +510,7 @@ describe("the Passkeys modal's add entry", () => {
     settle({ kind: "verified", identity: { account: OWNER, nameHash: "0x", generations: [] } })
     await flush(3)
     expect(panel()).toBeNull()
-    expect(entry()?.disabled).toBe(false)
+    expect(start()?.disabled).toBe(false)
     expect(h.depsBuilt).toBe(0)
     expect((await rotations.get(other))?.phase).toBe("funded")
   })
@@ -501,11 +521,11 @@ describe("the Passkeys modal's add entry", () => {
     await flush(2)
     expect(text()).toContain("Couldn't read the account's keys.")
     expect(text()).not.toContain("not registered yet")
-    expect(entry()).toBeNull()
+    expect(start()).toBeNull()
     const retry = container.querySelector<HTMLButtonElement>('[data-testid="keys-retry"]')
     await act(async () => retry!.click())
     await flush(3)
-    expect(entry()?.disabled).toBe(false)
+    expect(start()?.disabled).toBe(false)
   })
 
   it("offers a retry when the pending record's dependencies cannot be built", async () => {
