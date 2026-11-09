@@ -1,33 +1,41 @@
 use aztec::macros::aztec;
 
-/// A private escrow a group of friends pays into. Nothing is set up on chain but `open`. Each
-/// friend claims an invite by joining with at least the minimum contribution, and every unit
-/// contributed is one share. A proposal pays from the pot as a whole once `threshold` members
-/// approve, each in their own transaction. The funds stay in until the pot expires; then anyone can
-/// close it down, which counts every member's shares, and refund a member their shares' part of
-/// what is left.
+/// A private escrow a group of friends pays into that then works like a multi sig where N of M members need to sign for
+/// a proposal to pass. The sole action a proposal can approve is a payout.
 ///
-/// A member who joins or contributes accepts the payouts already made. A share costs one unit
-/// whatever the pot has spent, so every share bears the same part of every payout, including
-/// payouts made before it existed.
+/// # Description of Pot lifecycle
+/// A friend claims an invite by joining with at least the minimum contribution, and every unit contributed is one share
+/// (these shares are then used for refunds and are not used for voting (1 member has 1 vote)). Any member can create a
+/// proposal and the proposal pays from the pot once `threshold` members approve. The funds stay in until the pot
+/// expires; then anyone can close it down, which counts every member's shares, and refund a member their shares' part
+/// of what is left.
 ///
-/// An invite's link is all it takes to join, with any account. So whoever made the links, or anyone
-/// a link leaks to, can join accounts of their own until they reach `threshold` alone, then pay
-/// the pot to themselves. Every holder of the pot's keys sees which invites are claimed and by
-/// which account, but not who holds the rest: a member is safe from this only once every invite is
-/// claimed by someone they know.
+/// This refund mechanism was implemented because we need the Pot to close down before a migration happens. If this does
+/// not happen then anyone who knows the Pot keys could steal all the funds by migrating.
 ///
-/// Every member holds the pot's privacy keys, and its address commits to a message-signing key no
-/// one holds (`potKeys.ts` in `@obsidion/sdk`). A constrained note is found through the handshake
-/// its tag comes from. An interactive handshake announces nothing, so only whoever signed it as the
-/// recipient finds its notes: a member who could sign as the pot could hide a note the pot needs
-/// from the rest, and then no one could close it down. With no signing key, every handshake to the
-/// pot is announced, so every holder of its keys finds every note.
+/// An invite's link is all it takes to join, with any account. So whoever made the links, or anyone a link leaks to,
+/// can join accounts of their own until they reach `threshold` alone, then pay the pot to themselves. Addressing this
+/// vulnerability is tracked by
+/// https://linear.app/aztec-labs/issue/OX-2426/pot-stop-the-creator-from-taking-over-a-pot-by-claiming-its-invite
 ///
-/// Every constrained message goes out on its sender's own delivery sequence, never the pot's. Only
-/// whoever made a handshake can advance its sequence, and every key holder can send as the pot, so
-/// one could replace the pot's own handshake and lock every other wallet out. Calls that touch
-/// different notes land in parallel.
+/// # How constrained delivery stays secure with the Pot keys being shared
+///
+/// ## The pot is setup without signing key to prevent interactive handshaking
+/// Members share the pot's privacy keys, but its address commits to a message-signing key no one holds (`potKeys.ts` in
+/// `@obsidion/sdk`). Only whoever signs an interactive handshake as its recipient finds the notes tagged through it, so
+/// a member who could sign as the pot could hide from the rest a note the pot needs to close. Without the key, every
+/// handshake to the pot is announced and every key holder finds every note.
+///
+/// ## Messages use the (user, pot) sequence
+/// Every constrained message to the pot goes out on its sender's (user, pot) delivery sequence, never on the (pot, pot)
+/// sequence. Every key holder can send as the pot, so any member could make a new (pot, pot) handshake that replaces
+/// the one in use. Only whoever made a handshake can advance its sequence, so every other wallet would then be locked
+/// out of (pot, pot). Separate (user, pot) sequences also let calls that touch different notes land in parallel.
+///
+/// # On DA
+/// XMTP is not good enough for data availability and for this reason, any information needed for the UI of this
+/// feature is stored in this contract (e.g. we are emitting tag in the Joined event even though it's not needed for
+/// the core functioning of the contract).
 #[aztec]
 pub contract Pot {
     use aztec::{
@@ -91,8 +99,6 @@ pub contract Pot {
         pub amount: u128,
     }
 
-    /// Every note is the pot's. Everything else is a claim: a nullifier keyed by the pot's own
-    /// key, pushed once and later proven to exist.
     #[storage]
     struct Storage<Context> {
         config: SinglePrivateImmutable<PotConfig, Context>,
@@ -117,9 +123,10 @@ pub contract Pot {
         MessageDelivery::onchain_constrained()
     }
 
-    /// Tagged from the pot's address keys, so every holder of them finds it with no handshake. A
-    /// sender can withhold such a message but not alter one, so nothing the pot needs is sent this
-    /// way: an approver approves the hash of what it was shown.
+    /// Tagged from the pot's address keys, so every holder of them finds it with no handshake.
+    ///
+    /// A sender can withhold such a message but not alter one, so nothing the pot needs is sent this way: an approver
+    /// approves the hash of what it was shown.
     #[contract_library_method]
     fn to_pot_unconstrained(pot: AztecAddress) -> OnchainUnconstrainedDelivery {
         MessageDelivery::onchain_unconstrained().with_sender(pot).via_address_derived_secret()
@@ -141,13 +148,11 @@ pub contract Pot {
     // OPEN AND JOIN
     // =============================================
 
-    /// Checks the config and the invites and stores them. It adds no member: the creator joins
-    /// with their own invite like everyone else. Anyone can send it, so the creator sends it before
-    /// sharing the pot: until it lands, anyone holding the instance can open it on other terms.
+    /// Opens the Pot.
     ///
-    /// Not an `#[initializer]`: every other function already proves `open` ran, by reading the
-    /// config note or a member claim, so the macro's init check would be a redundant nullifier
-    /// read. Initializing `config` and `state` already makes `open` run once.
+    /// Not an `#[initializer]`: every other function already proves `open` ran, by reading the config note or a member
+    /// claim, so the macro's init check would be a redundant nullifier read. Initializing `config` and `state`
+    /// guarantees `open` can run once only.
     #[external("private")]
     fn open(config: PotConfig, invites: [Field; MAX_MEMBERS]) {
         check_config(config, invites);
@@ -158,10 +163,9 @@ pub contract Pot {
         self.storage.state.initialize(StateNote { paid: 0 }, self.address).deliver(from_sender());
     }
 
-    /// Claims the invite whose link carries `invite_secret` for `account`, with at least the
-    /// minimum contribution. The account's authwit is the consent, so a sponsoring FPC can send
-    /// it. The pot gives none, so it is never a member. An account joins once, so it holds at most
-    /// one invite.
+    /// Claims the invite whose link carries `invite_secret` for `account`, with at least the minimum contribution.
+    ///
+    /// The account's authwit is the consent, so a sponsoring FPC can send it.
     #[authorize_once("account", "join_authwit_nonce")]
     #[external("private")]
     fn join(
@@ -261,7 +265,7 @@ pub contract Pot {
     // PROPOSE, APPROVE, EXECUTE
     // =============================================
 
-    /// Publishes a proposal and records it as the proposer's approval.
+    /// Publishes a proposal and mark it as approved by the proposer.
     #[authorize_once("member", "authwit_nonce")]
     #[external("private")]
     fn propose(member: AztecAddress, proposal: Proposal, authwit_nonce: Field) {
@@ -284,7 +288,7 @@ pub contract Pot {
             .deliver_to(self.address, to_pot_unconstrained(self.address));
     }
 
-    /// An approval cannot be withdrawn; an unwanted proposal dies at its `valid_until`.
+    // An approval cannot be withdrawn; an unwanted proposal dies at its `valid_until`.
     #[authorize_once("member", "authwit_nonce")]
     #[external("private")]
     fn approve(member: AztecAddress, proposal_hash: Field, authwit_nonce: Field) {
