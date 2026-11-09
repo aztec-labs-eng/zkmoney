@@ -499,7 +499,7 @@ Consenting browsers only (`features/migration/migrationFunnel.ts`); the L1 value
 | `migration_resumed` | `stage`, `gap_ms` | A later start |
 | `migration_completed` | `duration_ms`, `legs`, `sessions` | The end |
 
-Panels: the funnel by `source`, prompt answers by `action`, median and p90 duration, median time to each stage, failures by `step`, `kind` and `code`, and restarts.
+Panels: the funnel, prompt answers by `action`, median and p90 duration, median time to each stage, failures by `step`, `kind` and `code`, and restarts.
 
 ### 10. Marketing site
 
