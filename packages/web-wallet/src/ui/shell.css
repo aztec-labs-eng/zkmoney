@@ -45,7 +45,8 @@
     .ww-cutover__badge,
     .ww-cutover__stamp,
     .ww-cutover__next-num,
-    .ww-tiprow__tip
+    .ww-tiprow__tip,
+    .ww-ticket-intro
   ) {
   --ink-rgb: var(--on-brand-ink-rgb);
   --ink: rgb(var(--ink-rgb));

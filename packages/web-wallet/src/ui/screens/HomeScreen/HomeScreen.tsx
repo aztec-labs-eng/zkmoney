@@ -122,7 +122,7 @@ function QuickActions() {
                 ? copy.quick.savings.title
                 : fmt(copy.quick.savings.titleApy, { apy: apyPercent(apy) }),
             body: copy.quick.savings.body,
-            className: `${styles.quickSlideSavings} zkm-on-brand`,
+            className: styles.quickSlideSavings,
             art: earnCoin,
             path: "/savings",
           },
