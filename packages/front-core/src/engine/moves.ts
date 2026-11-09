@@ -1,5 +1,5 @@
-import { migrateMoves } from "../storageMigrations/moves"
 import type { Database, Write } from "./database"
+import { WalletError } from "./errors"
 import { isMoveSettled, moveTransition, type MoveEvent, type MoveRecord } from "./moveTransition"
 import { loadRecords, persistentStore, type RecordSet } from "./persistentStore"
 import type { ReadonlyStore } from "./store"
@@ -24,10 +24,12 @@ const PREFIX = "acct/moves"
 export function createMoveStore(db: Database): MoveStore {
   const store = persistentStore<MoveRecord>(db, {
     prefix: PREFIX,
-    version: 2,
+    version: 1,
     id: (record) => record.id,
-    migrate: (from, w) => migrateMoves(from, w, { db, prefix: PREFIX }),
     load: "all",
+    async migrate(from) {
+      if (from !== undefined) throw new WalletError("invariant", `moves: unknown version ${from}`)
+    },
   })
   return {
     ready: store.ready,

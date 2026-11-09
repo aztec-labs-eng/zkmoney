@@ -34,22 +34,8 @@ const seeded = (entries: Record<string, string>) => {
 }
 
 describe("createMoveStore: versions", () => {
-  it("drops version 1 records and moves to version 2", async () => {
-    const { backend, db } = seeded({
-      "acct/meta/moves": "1",
-      "acct/moves/wdraw_old": "{}",
-      "acct/withdrawals/wdraw_old": "{}",
-    })
-    const moves = createMoveStore(db)
-    await moves.ready
-    expect(await moves.get("wdraw_old")).toBeUndefined()
-    expect(backend.entries.has("acct/moves/wdraw_old")).toBe(false)
-    expect(backend.entries.has("acct/withdrawals/wdraw_old")).toBe(true)
-    expect(backend.entries.get("acct/meta/moves")).toBe("2")
-  })
-
   it("refuses a version it does not know, leaving its records as they are", async () => {
-    const saved = { "acct/meta/moves": "7", "acct/moves/wdraw_new": "{}" }
+    const saved = { "acct/meta/moves": "2", "acct/moves/wdraw_new": "{}" }
     const { backend, db } = seeded(saved)
     await expect(createMoveStore(db).ready).rejects.toMatchObject({ code: "invariant" })
     expect(Object.fromEntries(backend.entries)).toEqual(saved)
@@ -63,6 +49,7 @@ describe("createMoveStore", () => {
     expect((await moves.apply(built.id, BUILT))?.phase).toBe("burning")
     expect((await moves.apply(built.id, { type: "burnMined" }))?.phase).toBe("burned")
     expect(backend.entries.get("acct/moves/wdraw_a")).toContain(`"${built.amount}"`)
+    expect(backend.entries.get("acct/meta/moves")).toBe("1")
 
     const reopened = createMoveStore(openDatabase(backend))
     expect(await reopened.get(built.id)).toMatchObject({
