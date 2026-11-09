@@ -20,20 +20,28 @@ before(() => {
     chmodSync(join(realDir, tool), 0o755)
   }
   const githubPath = join(root, "github_path")
+  const githubEnv = join(root, "github_env")
   writeFileSync(githubPath, "")
+  writeFileSync(githubEnv, "")
   const install = spawnSync("bash", [join(scripts, "install-noir-compile-guard.sh")], {
     encoding: "utf8",
-    env: { PATH: process.env.PATH, GITHUB_PATH: githubPath, RUNNER_TEMP: root },
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_PATH: githubPath,
+      GITHUB_ENV: githubEnv,
+      RUNNER_TEMP: root,
+    },
   })
   assert.equal(install.status, 0, install.stderr)
   guardDir = readFileSync(githubPath, "utf8").trim()
+  assert.equal(readFileSync(githubEnv, "utf8"), `NOIR_COMPILE_GUARD_DIR=${guardDir}\n`)
 })
 after(() => rmSync(root, { recursive: true, force: true }))
 
-const run = (tool, args, env = {}) =>
+const run = (tool, args) =>
   spawnSync(tool, args, {
     encoding: "utf8",
-    env: { PATH: `${guardDir}:${realDir}:${process.env.PATH}`, ...env },
+    env: { PATH: `${guardDir}:${realDir}:${process.env.PATH}` },
   })
 
 for (const [tool, args] of [
@@ -65,9 +73,3 @@ for (const [tool, args] of [
     assert.equal(result.stdout, `real ${tool} ${args.join(" ")}\n`)
   })
 }
-
-test("lets a step compile with NOIR_COMPILE_GUARD=off", () => {
-  const result = run("aztec", ["compile"], { NOIR_COMPILE_GUARD: "off" })
-  assert.equal(result.status, 0, result.stderr)
-  assert.equal(result.stdout, "real aztec compile\n")
-})

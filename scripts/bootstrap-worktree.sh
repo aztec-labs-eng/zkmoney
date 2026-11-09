@@ -245,7 +245,7 @@ if [ "${REQUIRE_SOURCE_GENERATIONS:-}" = true ]; then
       "$HOME/.aztec/bin/aztec-up" use "$AZTEC_VERSION"
     fi
     # Its v5 checkout pulls its own Oxide submodule.
-    NOIR_COMPILE_GUARD=off ${oxide_git[@]+"${oxide_git[@]}"} pnpm --filter @obsidion/generation-v5 build:bundle
+    ${oxide_git[@]+"${oxide_git[@]}"} pnpm --filter @obsidion/generation-v5 build:bundle
   elif [ "$v5" != 0 ]; then
     exit "$v5"
   fi
