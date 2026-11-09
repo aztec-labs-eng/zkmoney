@@ -215,6 +215,8 @@ export function BackupPasskeyScreens({
     if (record && deps) void run(step, () => action(deps, record), record.attemptId)
   }
   const driver = getRotationDriver()
+  /** The tip the last funding was sent with. */
+  const lastTip = useRef(0n)
   const retryRead = (read: BackupRead) => {
     if (read === "keys") onReadKeys()
     else if (read === "records") void reloadPage()
@@ -239,7 +241,10 @@ export function BackupPasskeyScreens({
       onRecord("approve", async (deps, record) =>
         signRotation(deps, record, await deps.prepare(record)),
       ),
-    fund: (proverTip) => onRecord("fund", (deps, record) => fundRotation(deps, record, proverTip)),
+    fund: (proverTip = lastTip.current) => {
+      lastTip.current = proverTip
+      onRecord("fund", (deps, record) => fundRotation(deps, record, proverTip))
+    },
     approveMove: () =>
       onRecord("move", (_, record) => driver.approve(record.owner, open.current?.signal)),
     retryMove: () =>

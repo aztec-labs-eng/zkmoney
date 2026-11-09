@@ -252,8 +252,11 @@ export interface BackupActions {
   /** Moves through the start screens; undefined is the key list. */
   start(to?: "intro" | "place"): void
   approve(): void
-  /** Sends the funding with the chosen speed's tip inside it. */
-  fund(proverTip: bigint): void
+  /**
+   * Sends the funding with the chosen speed's tip inside it; without one, the last send's, which a
+   * failure's retry repeats.
+   */
+  fund(proverTip?: bigint): void
   approveMove(): void
   retryMove(): void
   /** Asks the driver about the record again now. */
