@@ -16,7 +16,7 @@ const faster = vi.hoisted(() => ({
 }))
 vi.mock("../../../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/withdraw/useFasterWithdrawal")>()),
-  useFasterWithdrawal: () => ({ offer: faster.offer, loading: faster.loading }),
+  useFasterWithdrawal: () => ({ offer: faster.offer, current: true, loading: faster.loading }),
 }))
 
 const { useSpeedChoice, useSpeedOutcome } = await import(

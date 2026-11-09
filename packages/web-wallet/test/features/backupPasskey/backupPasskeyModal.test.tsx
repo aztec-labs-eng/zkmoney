@@ -54,7 +54,6 @@ const h = vi.hoisted(() => ({
   probePhoneReach: vi.fn(),
   addInputs: [] as unknown[],
   refresh: vi.fn(),
-  allowance: { status: "loading", scope: "s" } as unknown,
   deps: undefined as unknown,
   flowDeps: undefined as unknown,
   facts: undefined as unknown,
@@ -80,9 +79,6 @@ vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOrigina
   authenticatorFor: (_map: string | null, pubkeyHex: string) => h.authenticators[pubkeyHex],
 }))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys, probePhoneReach: h.probePhoneReach })
-vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
-  useSponsoredAllowance: () => ({ snapshot: h.allowance, refresh: h.refresh }),
-}))
 vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
   buildBackupAddDeps: async (input: unknown) => {
     h.addInputs.push(input)
@@ -106,6 +102,7 @@ import {
   loadRecords,
   memoryBackend,
   memoryStore,
+  type AllowanceSnapshot,
   type BackupRotations,
   type MemoryBackend,
   type QueryState,
@@ -144,11 +141,13 @@ const ROOT_KEY = key(0x10)
 const ROOT_METADATA = credentialIdToMetadata("root-credential-id-000001")
 const ready = {
   status: "ready",
-  scope: "s",
   read: {},
   state: { kind: "available", available: 10 },
   refreshing: false,
 }
+/** The session's sponsored allowance, as each test sets it. */
+const allowance = memoryStore<AllowanceSnapshot>({ status: "loading" })
+const setAllowance = (snapshot: object) => allowance.set(snapshot as AllowanceSnapshot)
 const DAI = 10n ** 18n
 const FACTS = {
   routeLive: true,
@@ -229,6 +228,7 @@ beforeEach(async () => {
     ...chain(),
     backupRotations: rotations,
     railPending: rail.readonly,
+    sponsoredAllowance: { snapshot: allowance.readonly, refresh: h.refresh },
   })
   localStorage.clear()
   page.extension = "none"
@@ -243,7 +243,7 @@ beforeEach(async () => {
   h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(ROOT_KEY) })
   h.depsFailures = 0
   h.depsBuilt = 0
-  h.allowance = ready
+  setAllowance(ready)
   h.facts = FACTS
   h.factsRefresh.mockReset()
   h.resolveOxideIdentity.mockResolvedValue({
@@ -350,20 +350,20 @@ describe("the Passkeys modal's add entry", () => {
 
   it("opens on an account with no subscription yet, whose first allowance covers the flow", async () => {
     // The publish, the funding and two moves.
-    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 4, renews: true } }
+    setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 4, renews: true } })
     await mount()
     await walkTo("intro")
     expect(proceed()?.disabled).toBe(false)
     await act(async () => root.unmount())
     container.remove()
-    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 3, renews: true } }
+    setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 3, renews: true } })
     await mount()
     await walkTo("intro")
     expect(proceed()).toBeNull()
   })
 
   it("waits while the sign-up registration is still reaching the rollup", async () => {
-    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } }
+    setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } })
     rail.set(answer({ pending: "message" }))
     await mount()
     await walkTo("intro")
@@ -383,19 +383,19 @@ describe("the Passkeys modal's add entry", () => {
     await act(async () => root.unmount())
     container.remove()
     // The publish, the funding, two refunds and two moves: one more than five uses.
-    h.allowance = { ...ready, state: { kind: "available", available: 5 } }
+    setAllowance({ ...ready, state: { kind: "available", available: 5 } })
     await mount()
     await walkTo("intro")
     expect(proceed()).toBeNull()
   })
 
   it("holds A1's button while a read is pending", async () => {
-    h.allowance = { status: "loading", scope: "s" }
+    setAllowance({ status: "loading" })
     await mount()
     expect(start()?.disabled).toBe(true)
     await act(async () => root.unmount())
     container.remove()
-    h.allowance = { status: "unavailable", scope: "s", error: new Error("rpc") }
+    setAllowance({ status: "unavailable", error: new Error("rpc") })
     await mount()
     await walkTo("intro")
     expect(proceed()).toBeNull()

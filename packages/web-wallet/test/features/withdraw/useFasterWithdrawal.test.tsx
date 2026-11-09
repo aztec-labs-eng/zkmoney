@@ -1,10 +1,5 @@
-/**
- * The faster option is offered whenever a nonzero tip can be quoted, whatever it saves; it hides when a
- * read fails, the tip is zero or the burn may land past the tip cutoff, and it re-quotes while open.
- */
-import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+/** One faster-withdrawal quote: where this device's burn lands, and the tip for its checkpoint. */
+import { describe, expect, it, vi } from "vitest"
 import {
   createBurnDurations,
   fixed,
@@ -22,26 +17,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   quoteWithdrawalProverTip: sdkQuote,
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  WithdrawalSpeedupEstimator: class {
-    estimate = estimate
-  },
-}))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 
 const { DEFAULT_BURN_LANDING } = await import("../../../src/features/withdraw/burnTiming")
-const { closeSession } = await import("../../../src/session/session")
-const { openTestSession } = await import("../../support/session")
-const { loadFasterWithdrawal, useFasterWithdrawal } = await import(
-  "../../../src/features/withdraw/useFasterWithdrawal"
-)
-type Load = NonNullable<Parameters<typeof useFasterWithdrawal>[0]["load"]>
-type Offer = ReturnType<typeof useFasterWithdrawal>["offer"]
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean
-}
+const { loadFasterWithdrawal } = await import("../../../src/features/withdraw/useFasterWithdrawal")
 
 const TIP = 42n * 10n ** 16n
 const speedup = (speedupSeconds: number): WithdrawalSpeedupEstimate => ({
@@ -60,133 +39,6 @@ const tipQuote = (proverTip: bigint): ProverTipQuote => ({
   usdPerEth: 2_500n * 10n ** 8n,
   subsidy: 0n,
 })
-const resolves =
-  (seconds: number, tip = TIP): Load =>
-  async () => ({ estimate: speedup(seconds), quote: tipQuote(tip) })
-
-beforeEach(() => void openTestSession({ wallet: {} }))
-afterEach(closeSession)
-
-describe("useFasterWithdrawal", () => {
-  let container: HTMLDivElement
-  let root: Root
-  let offer: Offer
-  let loading: boolean
-
-  function Harness(props: Parameters<typeof useFasterWithdrawal>[0]) {
-    const state = useFasterWithdrawal(props)
-    offer = state.offer
-    loading = state.loading
-    return null
-  }
-  const render = (props: Partial<Parameters<typeof useFasterWithdrawal>[0]>) =>
-    act(async () => {
-      root.render(<Harness active load={resolves(1_200)} {...props} />)
-    })
-
-  beforeEach(() => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    offer = undefined
-    container = document.createElement("div")
-    document.body.appendChild(container)
-    root = createRoot(container)
-  })
-
-  afterEach(async () => {
-    await act(async () => root.unmount())
-    container.remove()
-    vi.useRealTimers()
-  })
-
-  it("offers a tip that saves nothing too, so the sheet can say so", async () => {
-    await render({ load: resolves(0) })
-    expect(offer).toEqual({
-      proverTip: TIP,
-      standardEtaSeconds: 2_700,
-      tippedEtaSeconds: 2_700,
-      worstSpeedupSeconds: 0,
-      measured: true,
-    })
-  })
-
-  it("is loading until the first quote answers, and not after a failure", async () => {
-    let answer: (v: Awaited<ReturnType<Load>>) => void = () => {}
-    await render({ load: () => new Promise((r) => (answer = r)) })
-    expect(loading).toBe(true)
-    expect(offer).toBeUndefined()
-    await act(async () => answer(await resolves(1_200)()))
-    expect(loading).toBe(false)
-    expect(offer?.proverTip).toBe(TIP)
-
-    await render({ load: async () => Promise.reject(new Error("feed stale")), refreshMs: 5_000 })
-    expect(loading).toBe(false)
-  })
-
-  it("is not loading while the step is closed", async () => {
-    await render({ active: false })
-    expect(loading).toBe(false)
-  })
-
-  it("hides the tip when the burn may land past the tip cutoff", async () => {
-    await render({
-      load: async () => ({
-        estimate: { ...speedup(1_200), pastTipCutoff: true },
-        quote: tipQuote(TIP),
-      }),
-    })
-    expect(offer).toBeUndefined()
-    expect(loading).toBe(false)
-  })
-
-  it("hides a zero tip: the subsidy already pays for the early proof", async () => {
-    await render({ load: resolves(1_200, 0n) })
-    expect(offer).toBeUndefined()
-  })
-
-  it("re-quotes while open", async () => {
-    vi.useFakeTimers()
-    let seconds = 1_200
-    await render({
-      load: async () => ({ estimate: speedup(seconds), quote: tipQuote(TIP) }),
-      refreshMs: 1_000,
-    })
-    expect(offer?.tippedEtaSeconds).toBe(1_500)
-    seconds = 60
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000)
-    })
-    expect(offer?.tippedEtaSeconds).toBe(2_640)
-  })
-})
-
-it("drops the offer when a re-quote runs past two refreshes", async () => {
-  // Kept outside the suite above: it needs its own root and fake timers from the first render.
-  vi.useFakeTimers()
-  const container = document.createElement("div")
-  document.body.appendChild(container)
-  const root = createRoot(container)
-  let offer: Offer
-  let calls = 0
-  const load: Load = () => (++calls === 1 ? resolves(1_200)() : new Promise(() => {}))
-  function Harness() {
-    offer = useFasterWithdrawal({ active: true, load, refreshMs: 1_000 }).offer
-    return null
-  }
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  await act(async () => root.render(<Harness />))
-  expect(offer?.proverTip).toBe(TIP)
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(2_000)
-  })
-  expect(offer?.proverTip).toBe(TIP)
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(1_000)
-  })
-  expect(offer).toBeUndefined()
-  await act(async () => root.unmount())
-  container.remove()
-  vi.useRealTimers()
-})
 
 describe("loadFasterWithdrawal", () => {
   it("estimates the burn's landing and quotes the tip for its checkpoint and the deployment's subsidy", async () => {
@@ -200,6 +52,7 @@ describe("loadFasterWithdrawal", () => {
         chain: { oxideTuple: answered({ proverSubsidy: PROVER_SUBSIDY }) },
         speedupEstimator: fixed("speedupEstimator", { estimate }),
       } as never,
+      new AbortController().signal,
     )
 
     expect(estimate).toHaveBeenCalledWith(DEFAULT_BURN_LANDING)

@@ -81,9 +81,12 @@ function fakeClient(
 const client = (fake: ReturnType<typeof fakeClient>) => fake as unknown as PublicClient
 
 describe("readSweepRouteLiveness", () => {
-  it("names the first reason the route is dead", async () => {
+  it("names the first reason a deposit route is dead", async () => {
     const dead = async (fake: ReturnType<typeof fakeClient>) => {
-      const liveness = await readSweepRouteLiveness(client(fake), ROUTE)
+      const liveness = await readSweepRouteLiveness(client(fake), {
+        ...ROUTE,
+        intent: SipaIntent.Deposit,
+      })
       return liveness.live ? "live" : liveness.reason
     }
     expect(await dead(fakeClient({ row: null, balance: 0n }))).toBe(
@@ -99,6 +102,17 @@ describe("readSweepRouteLiveness", () => {
       "the subsidy's cap is zero",
     )
     expect(await dead(fakeClient({ balance: 0n }))).toBe("the subsidy holds none of the token")
+  })
+
+  it("gates an add-passkey route on its row and tip alone: the subsidy pays nothing for it", async () => {
+    const unfunded = fakeClient({ config: [0n, 0n, ONE_ETH], balance: 0n })
+    expect(await readSweepRouteLiveness(client(unfunded), ROUTE)).toMatchObject({ live: true })
+
+    const untipped = fakeClient({ row: [PORTAL, BENEFICIARY, 0n, 0n] })
+    expect(await readSweepRouteLiveness(client(untipped), ROUTE)).toEqual({
+      live: false,
+      reason: "the row's tip is zero, so no relayer is paid",
+    })
   })
 })
 

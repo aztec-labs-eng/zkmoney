@@ -278,6 +278,7 @@ export type SweepRouteDeadReason =
   | "the forwarding table has no row for the token and intent"
   | "the subsidy pays no relayer profit"
   | "the row's tip is zero, so the subsidy pays no relayer profit"
+  | "the row's tip is zero, so no relayer is paid"
   | "the subsidy's cap is zero"
   | "the subsidy holds none of the token"
 
@@ -287,8 +288,9 @@ export type SweepRouteLiveness =
 
 /**
  * Whether a sweep of `token` for `intent` is configured to pay a relayer: the row exists, the
- * subsidy pays a profit on top of the gas, and it can pay. Configuration only; a quote says
- * whether it pays enough.
+ * subsidy pays a profit on top of the gas, and it can pay. An add-passkey sweep is paid by the
+ * row's tip alone (the subsidy's ceiling for it is 0), so only the row and its tip gate it.
+ * Configuration only; a quote says whether it pays enough.
  */
 export async function readSweepRouteLiveness(
   publicClient: PublicClient,
@@ -311,6 +313,12 @@ export async function readSweepRouteLiveness(
   ])
   if (!row)
     return { live: false, reason: "the forwarding table has no row for the token and intent" }
+  if (args.intent === OxideSipaIntent.AddPasskey) {
+    if (row.sweepTip === 0n) {
+      return { live: false, reason: "the row's tip is zero, so no relayer is paid" }
+    }
+    return { live: true, row, config, balance }
+  }
   if (config.targetRelayerProfit === 0n) {
     return { live: false, reason: "the subsidy pays no relayer profit" }
   }

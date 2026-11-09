@@ -29,7 +29,6 @@ import {
   createOperations,
   createPaylinks,
   createBalances,
-  createTokenRows,
   createMilestones,
   createNotifications,
   createNameClaims,
@@ -50,7 +49,6 @@ import {
   type Balances,
   type CatchUp,
   type Database,
-  type PersistentStore,
   type PendingRegistrationRecord,
   type RegistrationChange,
   type ReadonlyStore,
@@ -120,12 +118,7 @@ export interface PreviousAccountParts {
 export interface SignInDeps {
   storageId: string
   auth(wallet: ObsidionWallet): AlphaAuthService
-  /** Seeds the wallet token's row in `rows`. */
-  createToken(
-    wallet: ObsidionWallet,
-    account: ObsidionAccount,
-    rows: PersistentStore<Token>,
-  ): Promise<TokenService>
+  createToken(wallet: ObsidionWallet, account: ObsidionAccount): Promise<TokenService>
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
   /** A rotated wallet's previous account, whose history its own scans read. */
@@ -250,7 +243,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const db = deps.database.scoped(namespace.prefix, ended.signal)
   // First, so their opens queue before the other stores' migrations: the balance is read first.
   const balanceStore = signIn ? createBalanceStore({ db, now }) : null
-  const tokenRows = signIn ? createTokenRows({ db }) : null
   const withdrawals = createWithdrawals({ db, now })
   const sipaDeposits = createSipaDeposits({
     db,
@@ -322,14 +314,14 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
         })
       : null
   const token: Service<TokenService> | null =
-    signIn && account && tokenRows
+    signIn && account
       ? openToken({
           wallet,
           account,
           contractService,
           teeSigner,
           when: assetsWanted.readonly,
-          create: (wallet, account) => signIn.createToken(wallet, account, tokenRows),
+          create: (wallet, account) => signIn.createToken(wallet, account),
         })
       : null
   /** The FPCs this session's sponsored flows owe a refuel check, by address. */
@@ -370,7 +362,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     burnDurations: createBurnDurations({ db }),
     rollup: deps.rollup,
     balanceStore,
-    tokenRows,
     account,
     token,
     page: deps.page,
@@ -520,13 +511,10 @@ export function openSession(deps: SessionDeps): Session {
     burnDurations: core.burnDurations,
     /** The account's last balance reads; a visitor has none. */
     balanceStore: core.balanceStore,
-    /** The account's token rows; a visitor has none. */
-    tokenRows: core.tokenRows,
-    /** Main's token row once the token is built; null before, and for a visitor. */
-    mainToken: derived(
-      [core.tokenRows?.view ?? NO_RECORDS, activeToken],
-      (rows, active): Token | null => rows.records.find((row) => row.address === active) ?? null,
-    ),
+    /** Main's token once it is built; null before, and for a visitor. */
+    mainToken: token
+      ? derived([token], (s): Token | null => (s.status === "ready" ? s.value.metadata : null))
+      : memoryStore<Token | null>(null).readonly,
     /** Null for a visitor. */
     account,
     /** Null for a visitor; built once a route that needs assets sets `assetsWanted`. */
@@ -540,7 +528,6 @@ export function openSession(deps: SessionDeps): Session {
         {
           network: deps.page.config.network,
           account: accountRecord?.view ?? NOTHING_STORED,
-          tokens: core.tokenRows?.view ?? NO_RECORDS,
           activeToken,
         },
         milestones.sync,
@@ -739,16 +726,19 @@ export function useSession(): Session {
 export type ChainSession = Pick<Session, "wallet" | "contractService">
 
 /** The page's wallet and contracts, once both are ready. */
-export const chainOf = async (session: ChainSession) => ({
-  wallet: await session.wallet.ready(),
-  contractService: await session.contractService.ready(),
+export const chainOf = async (session: ChainSession, signal?: AbortSignal) => ({
+  wallet: await session.wallet.ready(signal),
+  contractService: await session.contractService.ready(signal),
 })
 export type Chain = Awaited<ReturnType<typeof chainOf>>
 
 /** An account session's wallet, contracts and account, once each is ready. */
-export async function signerKitOf(session: ChainSession & Pick<Session, "account">) {
+export async function signerKitOf(
+  session: ChainSession & Pick<Session, "account">,
+  signal?: AbortSignal,
+) {
   if (!session.account) throw new WalletError("wallet.notReady", "no account session")
-  return { ...(await chainOf(session)), account: await session.account.ready() }
+  return { ...(await chainOf(session, signal)), account: await session.account.ready(signal) }
 }
 
 /** An account session's wallet, contracts, account and token, once each is ready. */
