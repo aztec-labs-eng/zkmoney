@@ -182,9 +182,8 @@ function desktop_deps {
   cached desktop-deps "${DESKTOP_DEPS_HASH:-$(hash_of desktop_deps_patterns)}" build_desktop_deps desktop_deps_outputs
 }
 
-# The Aztec toolchain, only to compile what a cache lacks: a contract (contracts), the oxide refund circuits (a web-deps
-# miss) or the two oxide test contracts (an E2E runtime miss). No test needs it. Under a lock, as those steps run side
-# by side.
+# The Aztec toolchain: for a contract the pins lack (contracts) and the v5 suite's local network (v5-deps). Under a
+# lock, as those steps run side by side.
 function toolchain {
   (
     flock 9
@@ -226,9 +225,7 @@ function oxide_build_outputs {
   done
 }
 function build_oxide_build {
-  # The frozen-source refund circuits compiled, as a release builds them, not stubbed: the two-rollup migration suite
-  # proves with them.
-  toolchain
+  # The frozen-source refund circuits from Oxide's pins, not stubbed: the two-rollup migration suite proves with them.
   OXIDE_REFUND_CIRCUITS=required pnpm --filter @obsidion/oxide-build build
 }
 function oxide_build {
@@ -248,7 +245,7 @@ function web_deps {
 }
 
 # What the E2E world and its tests run: the vendored @oxide/noir-contracts.js and the two oxide test contracts it
-# compiles, and the resolver's and relayer's runtime copies (scripts/e2e-world/prepare.sh).
+# extracts from Oxide's pins, and the resolver's and relayer's runtime copies (scripts/e2e-world/prepare.sh).
 function e2e_runtime_outputs {
   local njs=vendor/oxide/yarn-project/noir-contracts.js
   # Everything its codegen writes: the artifacts dest imports, the generated sources and the cache, not just dest.
@@ -261,7 +258,6 @@ function e2e_runtime_outputs {
   echo packages/tooling/sandbox-env/resolver-service/runtime packages/tooling/sandbox-env/oxide-relayer/runtime
 }
 function build_e2e_runtime {
-  toolchain
   packages/tooling/sandbox-env/scripts/e2e-world/prepare.sh
 }
 function e2e_runtime {

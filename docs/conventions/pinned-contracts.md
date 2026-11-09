@@ -10,6 +10,8 @@ The compiled artifacts of every Noir package the wallet builds are committed und
 
 `pins.json` lists them, and `pinnedContracts.test.ts` fails when a compilable package is missing. Circuits have no class id, so their entries record only a sha256. The verification keys of `golden_ticket` and `eligibility` stay in `@obsidion/core/constants`.
 
+The Oxide token and broadcaster are `upstream` entries. They record the sha256 and class id of Oxide's pin, `vendor/oxide/noir-projects/pinned-noir-artifacts.tar.gz`, and the wallet keeps no copy. `packages/oxide-build/scripts/oxide-pins.mjs` extracts Oxide's other pins, the three refund circuits and two test contracts, into the vendor tree without a check.
+
 A new Noir package must be pinned before CI passes. `.github/scripts/noir-cache.mjs` still caches an unpinned package that a branch adds.
 
 ## What is checked
@@ -28,6 +30,8 @@ A build never re-pins by itself. It fails and names the fix:
 
 - **"`<package>`: `<dir>` differs from the source it was pinned from".** You edited a pinned package's source, a local dependency of it or its compile flags. Revert the edit, or re-pin.
 - **`pinnedContracts.test.ts` fails.** You added a Noir package. Pin it.
+- **"`<package>/<file>`: Oxide re-pinned it".** A `vendor/oxide` bump brought a new Oxide pin. See [Oxide re-pins](#oxide-re-pins).
+- **"vendor/oxide/noir-projects has no pinned-noir-artifacts.tar.gz and .json".** The submodule is at the wrong commit. Run `git submodule update vendor/oxide`. Do not re-pin.
 - **"bytes differ from pins.json".** A committed archive changed without its entry. Restore `packages/contracts/pinned/` from git. Do not re-pin.
 
 A dependency change, such as an aztec-nr fix, reaches a deployed artifact only after a re-pin.
@@ -40,7 +44,17 @@ A contract re-pin deploys a new class: an account migration, an FPC redeploy, a 
 2. Run `pnpm --filter @obsidion/contracts pin:contracts <package...>`. It compiles only those packages, regenerates their TS wrappers, and rewrites their archives and `pins.json` entries. For `golden_ticket` and `eligibility` it also rewrites the key in `@obsidion/core/constants`. For `zkJWT`, first run `pnpm --filter @obsidion/contracts recompile:paylinks`, which rewrites its key, then pin `zkJWT paylink_email paylink_direct`.
 3. Review the class ids it prints. Commit `packages/contracts/pinned/` and any changed constants.
 
+For an `upstream` entry, the command compiles nothing and records Oxide's new pin. Run `pnpm codegen` afterwards.
+
 Re-pinning unchanged output gives identical bytes.
+
+## Oxide re-pins
+
+Oxide re-pins with its `noir-projects/pin.sh`, and a `vendor/oxide` bump brings the new pin here.
+
+- **Token or broadcaster.** Re-pin the entry and compare the class id it prints with `pins.json`. A new class id needs a deploy decision with Oxide. Then run `pnpm codegen`.
+- **Refund circuit.** It is extracted without a check. A new verification key no longer matches the verifiers of deployed portals, so ask Oxide before you bump past it.
+- **Test contract.** No action is needed.
 
 ## Aztec bumps
 

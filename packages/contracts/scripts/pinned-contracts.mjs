@@ -2,7 +2,8 @@
 // Committed compiled artifacts of every Noir package the wallet builds. Builds extract them instead
 // of compiling, so an Aztec bump (compiler, aztec-nr, PXE) never moves a deployed class id or a
 // circuit's verification key. A change to a pinned package's own source fails until someone re-pins
-// it.
+// it. An `upstream` pin names a package in Oxide's pinned archive; Oxide checks that pin against
+// its source, and the wallet checks only the bytes and the class id.
 // See docs/conventions/pinned-contracts.md.
 //
 // Usage:
@@ -30,6 +31,11 @@ import {
   sha,
   sourceDigest,
 } from "./noir-source.mjs"
+import {
+  oxidePinFiles,
+  readOxidePin,
+  requireOxidePin,
+} from "../../oxide-build/scripts/oxide-pins.mjs"
 
 const PIN_DIR = path.join(repoRoot, "packages/contracts/pinned")
 const PINS = path.join(PIN_DIR, "pins.json")
@@ -79,6 +85,7 @@ export function toolchainDrift(pins = readPins()) {
   const tree = treeAztecVersion()
   const notes = []
   for (const [name, pin] of Object.entries(pins)) {
+    if (pin.upstream) continue
     const changes = []
     if (pin.aztecVersion !== tree) changes.push(`Aztec ${pin.aztecVersion} -> ${tree}`)
     const tag = (g) => g.slice(g.lastIndexOf("@") + 1).split(":")[0]
@@ -101,7 +108,7 @@ export function toolchainDrift(pins = readPins()) {
 const repin = (name, pin) => {
   const effect =
     packageType(path.join(repoRoot, pin.dir)) === "contract"
-      ? "this deploys a new class"
+      ? "a new class id deploys a new class"
       : "this changes the circuit's verification key"
   // The zkJWT key lives in @obsidion/core/constants, which only recompile:paylinks refreshes.
   const steps =
@@ -112,20 +119,30 @@ const repin = (name, pin) => {
   return `run ${run} to re-pin it (${effect}; see docs/conventions/pinned-contracts.md)`
 }
 
+const pinnedBytes = (name, pin, file) => {
+  if (!pin.upstream) return gunzipSync(readFileSync(path.join(PIN_DIR, name, `${file}.gz`)))
+  requireOxidePin()
+  if (!oxidePinFiles(pin.upstream)[file]) {
+    throw new Error(`${name}: Oxide pins no ${file}; ${repin(name, pin)}`)
+  }
+  return readOxidePin(pin.upstream, file)
+}
+
 // Every pinned artifact as bytes, after checking its source key and its sha256.
 function* checkedArtifacts(pins = readPins()) {
   for (const [name, pin] of Object.entries(pins)) {
-    if (sourceKey(pin.dir) !== pin.source) {
+    if (!pin.upstream && sourceKey(pin.dir) !== pin.source) {
       throw new Error(
         `${name}: ${pin.dir} differs from the source it was pinned from; ${repin(name, pin)}`,
       )
     }
     for (const [file, { sha256 }] of Object.entries(pin.artifacts)) {
-      const json = gunzipSync(readFileSync(path.join(PIN_DIR, name, `${file}.gz`)))
+      const json = pinnedBytes(name, pin, file)
       if (sha(json) !== sha256) {
-        throw new Error(
-          `${name}/${file}: bytes differ from pins.json; restore packages/contracts/pinned/ from git`,
-        )
+        const why = pin.upstream
+          ? `Oxide re-pinned it; ${repin(name, pin)}`
+          : "bytes differ from pins.json; restore packages/contracts/pinned/ from git"
+        throw new Error(`${name}/${file}: ${why}`)
       }
       yield { name, file, json }
     }
@@ -211,18 +228,34 @@ async function pin(names) {
   const selected = names.length ? names : Object.keys(pins)
   for (const name of selected) {
     if (!dirs.has(name)) throw new Error(`${name}: no compilable Noir package has that name`)
-    rmSync(path.join(TARGET, name), { recursive: true, force: true })
   }
-  execFileSync("bash", ["packages/contracts/scripts/build_contracts.sh"], {
-    cwd: repoRoot,
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      PATH: `${toolchainBin()}${path.delimiter}${process.env.PATH}`,
-      PIN_REBUILD: selected.join(" "),
-    },
-  })
-  for (const name of selected) {
+  for (const name of selected.filter((n) => pins[n]?.upstream)) {
+    const { upstream } = pins[name]
+    const artifacts = {}
+    requireOxidePin()
+    const files = Object.keys(oxidePinFiles(upstream)).filter((f) => f.endsWith(".json"))
+    if (!files.length) throw new Error(`${name}: Oxide pins no artifact for ${upstream}`)
+    for (const file of files) {
+      const json = readOxidePin(upstream, file)
+      artifacts[file] = { sha256: sha(json), classId: await classIdOf(json) }
+      console.log(`pinned ${name}/${file} from Oxide, class ${artifacts[file].classId}`)
+    }
+    pins[name] = { dir: dirs.get(name), upstream, artifacts }
+  }
+  const compiled = selected.filter((n) => !pins[n]?.upstream)
+  for (const name of compiled) rmSync(path.join(TARGET, name), { recursive: true, force: true })
+  if (compiled.length) {
+    execFileSync("bash", ["packages/contracts/scripts/build_contracts.sh"], {
+      cwd: repoRoot,
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        PATH: `${toolchainBin()}${path.delimiter}${process.env.PATH}`,
+        PIN_REBUILD: compiled.join(" "),
+      },
+    })
+  }
+  for (const name of compiled) {
     const files = readdirSync(path.join(TARGET, name))
       .filter((f) => f.endsWith(".json"))
       .sort()
@@ -249,6 +282,8 @@ async function pin(names) {
   }
   const sorted = Object.fromEntries(Object.entries(pins).sort(([a], [b]) => a.localeCompare(b)))
   writeFileSync(PINS, `${JSON.stringify(sorted, null, 2)}\n`)
+  // codegen reads target/, so an upstream re-pin refreshes it.
+  if (compiled.length < selected.length) extract()
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

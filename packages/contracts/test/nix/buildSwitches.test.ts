@@ -53,11 +53,12 @@ describe("build_contracts.sh", () => {
       JSON.stringify({ scripts: { "update-versions": "x --newVersion v1.2.3" } }),
     )
     write("packages/contracts/scripts/transform-artifact.cjs", "")
-    for (const name of ["pinned-contracts.mjs", "noir-source.mjs"]) {
-      write(
-        `packages/contracts/scripts/${name}`,
-        readFileSync(join(repo, "packages/contracts/scripts", name), "utf8"),
-      )
+    for (const script of [
+      "packages/contracts/scripts/pinned-contracts.mjs",
+      "packages/contracts/scripts/noir-source.mjs",
+      "packages/oxide-build/scripts/oxide-pins.mjs",
+    ]) {
+      write(script, readFileSync(join(repo, script), "utf8"))
     }
     write(pins, "{}")
     write(
@@ -219,6 +220,48 @@ describe("build_contracts.sh", () => {
       expect(result.stderr).toContain(
         "app: packages/contracts/contracts/app differs from the source",
       )
+      expect(result.calls).toEqual([])
+    })
+  })
+
+  describe("with the Oxide token pinned upstream", () => {
+    const noirProjects = "vendor/oxide/noir-projects"
+    const file = "oxide_token_contract-OxideToken.json"
+    const sha256 = createHash("sha256").update('{"oxide":true}').digest("hex")
+    const pin = (sha256: string) =>
+      write(
+        pins,
+        JSON.stringify({
+          oxide_token_contract: {
+            dir: `${noirProjects}/oxide_token_contract`,
+            upstream: "oxide_token_contract",
+            artifacts: { [file]: { sha256, classId: "0x1" } },
+          },
+        }),
+      )
+
+    // Oxide's layout: one archive of <package>/<file>, and a manifest of each file's sha256.
+    beforeAll(() => {
+      write(`pin-src/oxide_token_contract/${file}`, '{"oxide":true}')
+      run(["-c", `tar -czf ${noirProjects}/pinned-noir-artifacts.tar.gz -C pin-src .`], fixture)
+      rmSync(join(fixture, "pin-src"), { recursive: true, force: true })
+      write(
+        `${noirProjects}/pinned-noir-artifacts.json`,
+        JSON.stringify({ [`oxide_token_contract/${file}`]: { sha256 } }),
+      )
+    })
+    afterAll(() => {
+      write(pins, "{}")
+      for (const f of ["pinned-noir-artifacts.tar.gz", "pinned-noir-artifacts.json"]) {
+        rmSync(join(fixture, noirProjects, f), { force: true })
+      }
+    })
+
+    it("refuses to build when Oxide re-pinned it", () => {
+      pin("stale")
+      const result = build({})
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain(`oxide_token_contract/${file}: Oxide re-pinned it`)
       expect(result.calls).toEqual([])
     })
   })
