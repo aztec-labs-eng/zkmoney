@@ -124,7 +124,6 @@ export function deploymentHoldings(deployment: OxideDeployment): DeploymentHoldi
   return { holdings, rejected }
 }
 
-/** Of two holdings on one token, the one whose rail ranks lower takes the line. */
 const RAIL_RANK = { executor: 0, skyEscrow: 1 } as const
 
 /**
