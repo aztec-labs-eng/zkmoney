@@ -141,7 +141,10 @@ export type ErrorCode =
   | "move.noRecovery"
   /** A move route's escrow factory or executor serves other portals than its holding's bridges. */
   | "move.routeMismatch"
-  /** A move's tips leave nothing of its amount; `data.tips` is them, in the burned token. */
+  /**
+   * A move's costs leave nothing of its amount. `data.tips` is the bridge fee plus both tips,
+   * in the burned token.
+   */
   | "move.tipsExceedAmount"
   /** The recovery keys do not open the move's escrow. */
   | "move.recoveryKeysMismatch"
