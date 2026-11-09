@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react"
+import type { ReactNode } from "react"
 import type { SignInRoute } from "@obsidion/core/types"
 import {
   APPLE_FLOOR_COPY,
@@ -13,9 +13,6 @@ import {
   MAC_UPDATE_COPY,
   MAC_WRONG_KEY_COPY,
   MISMATCH_COPY,
-  type MacUpdateAdvice,
-  currentUserAgentInfo,
-  currentUserAgentInfoSync,
   macUpdateAdviceFor,
   PHONE_STEPS_COPY,
   type PhoneReach,
@@ -24,6 +21,8 @@ import {
   refusalFor as sharedRefusalFor,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { useStore } from "@obsidion/front-core"
+import { useSession } from "../../session/session"
 import { showReportableError } from "../../errors/errorModal"
 import { PASSKEYS_DOCS_URL } from "../../lib/links"
 import type { MismatchVerdict } from "../../platform/auth/WebAlphaAuthService"
@@ -58,36 +57,10 @@ export type RouteRefusal = RefusalState & {
   macUpdate?: boolean
 }
 
-/** How long the update line waits for the macOS version before taking the wording that needs none. */
-const MAC_VERSION_WAIT_MS = 1_000
-
 /** The update line, worded by the macOS version Client Hints report; a late answer still counts. */
 function MacUpdateLine() {
-  const [advice, setAdvice] = useState<MacUpdateAdvice>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    let live = true
-    let answered = false
-    const fromUserAgent = () => macUpdateAdviceFor(currentUserAgentInfoSync())
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
-    const wait = setTimeout(() => {
-      if (live && !answered) setAdvice(fromUserAgent())
-    }, MAC_VERSION_WAIT_MS)
-    currentUserAgentInfo().then(
-      (ua) => {
-        answered = true
-        if (live) setAdvice(macUpdateAdviceFor(ua))
-      },
-      () => {
-        answered = true
-        if (live) setAdvice(fromUserAgent())
-      },
-    )
-    return () => {
-      live = false
-      clearTimeout(wait)
-    }
-  }, [])
+  const info = useStore(useSession().page.userAgent)
+  const advice = info && macUpdateAdviceFor(info)
   if (!advice) return null
   return (
     <p

@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   DepositSubsidyAbi,
   ForwardingTableAbi,
@@ -144,7 +144,6 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
   const forks = new Map<number, number>()
   const hashOf = (n: number) => keccak256(toHex(n + 1_000 * (forks.get(n) ?? 0)))
   const state = {
-    finalized: 0,
     /** Watches every contract read; a test replaces a block from here. */
     onRead: undefined as ((functionName: string) => void) | undefined,
     /** The first block the account, registry and entry point have code at. */
@@ -170,8 +169,6 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
         ? history.findIndex((_, i) => hashOf(i) === params.blockHash)
         : params.blockNumber !== undefined
         ? Number(params.blockNumber)
-        : params.blockTag === "finalized"
-        ? state.finalized
         : history.length - 1
       if (n < 0 || n >= history.length) throw new Error("unknown block")
       return { number: BigInt(n), hash: hashOf(n), timestamp: 0n, baseFeePerGas: 7n }
@@ -282,6 +279,11 @@ const applied = (prepared: PreparedBackupRotation): Partial<Snapshot> => ({
   keys: [...prepared.expectedKeys, backupKeyEntry(prepared.add)],
   record: prepared.rotation.newRecord,
 })
+
+/** Mines the settled depth, so the latest block's state is what the settled read shows. */
+const settle = (chain: ReturnType<typeof fakeChain>) => {
+  for (let i = 0n; i < L1_SETTLED_DEPTH; i++) chain.advance({})
+}
 
 const persisted = (prepared: PreparedBackupRotation, signature: Hex): PersistedRotation => ({
   owner: OWNER,
@@ -402,38 +404,28 @@ describe("readRotationFundability", () => {
   it("is fundable while the account is as the intent was built", async () => {
     const { chain, prepared } = await preparedAndSigned()
     expect(await readRotationFundability(chain.client, prepared)).toBe("fundable")
-    expect(await readRotationFundability(chain.client, prepared, { at: "finalized" })).toBe(
-      "fundable",
-    )
   })
 
-  it("is applied-pending once the operation ran at the latest block, applied once finalized", async () => {
+  it("is applied-pending once the operation ran at the latest block, applied once settled", async () => {
     const { chain, prepared } = await preparedAndSigned()
     chain.advance(applied(prepared))
-
     expect(await readRotationFundability(chain.client, prepared)).toBe("applied-pending")
-    expect(await readRotationFundability(chain.client, prepared, { at: "finalized" })).toBe(
-      "applied-pending",
-    )
 
-    chain.state.finalized = 1
+    // The settled read floors at the genesis block while the chain is shallower than the depth.
+    for (let i = 1n; i < L1_SETTLED_DEPTH; i++) chain.advance({})
+    expect(await readRotationFundability(chain.client, prepared)).toBe("applied-pending")
+
+    chain.advance({})
     expect(await readRotationFundability(chain.client, prepared)).toBe("applied")
-    expect(await readRotationFundability(chain.client, prepared, { at: "finalized" })).toBe(
-      "applied",
-    )
   })
 
-  it("stays applied-pending while the finalized block predates the account and registry", async () => {
+  it("stays applied-pending while the settled block predates the account and registry", async () => {
     const { chain, prepared } = await preparedAndSigned()
     chain.state.deployedAt = 1
     chain.advance(applied(prepared))
-
     expect(await readRotationFundability(chain.client, prepared)).toBe("applied-pending")
-    expect(await readRotationFundability(chain.client, prepared, { at: "finalized" })).toBe(
-      "applied-pending",
-    )
 
-    chain.state.finalized = 1
+    settle(chain)
     expect(await readRotationFundability(chain.client, prepared)).toBe("applied")
   })
 
@@ -468,19 +460,16 @@ describe("readRotationFundability", () => {
     const { chain, prepared } = await preparedAndSigned()
     chain.state.implementationFor = OTHER_IMPL
     expect(await readRotationFundability(chain.client, prepared)).toBe("superseded")
-    expect(await readRotationFundability(chain.client, prepared, { at: "finalized" })).toBe(
-      "superseded",
-    )
 
     chain.advance(applied(prepared))
     expect(await readRotationFundability(chain.client, prepared)).toBe("applied-pending")
-    chain.state.finalized = 1
+    settle(chain)
     expect(await readRotationFundability(chain.client, prepared)).toBe("applied")
   })
 })
 
 describe("readAccountState", () => {
-  it("reads nonce, keys and record at the latest block, a tag, or a block hash", async () => {
+  it("reads nonce, keys and record at the latest block, a block number, or a block hash", async () => {
     const chain = fakeChain()
     const before = await readAccountState(chain.client, OWNER, { metadataRegistry: REGISTRY })
     expect(before).toEqual({
@@ -501,11 +490,11 @@ describe("readAccountState", () => {
       at: before.blockHash,
     })
     expect(pinned).toEqual(before)
-    const finalized = await readAccountState(chain.client, OWNER, {
+    const numbered = await readAccountState(chain.client, OWNER, {
       metadataRegistry: REGISTRY,
-      at: "finalized",
+      at: 0n,
     })
-    expect(finalized).toEqual(before)
+    expect(numbered).toEqual(before)
   })
 
   it("reads a block before the account and registry existed as empty", async () => {
@@ -513,7 +502,7 @@ describe("readAccountState", () => {
     chain.state.deployedAt = 1
     chain.advance({ nonce: 4n })
     expect(
-      await readAccountState(chain.client, OWNER, { metadataRegistry: REGISTRY, at: "finalized" }),
+      await readAccountState(chain.client, OWNER, { metadataRegistry: REGISTRY, at: 0n }),
     ).toEqual({
       blockNumber: 0n,
       blockHash: chain.hashOf(0),
@@ -541,7 +530,22 @@ describe("readAccountState", () => {
     expect(refusal).toMatchObject({ blockNumber: 1n, expected: named, canonical: chain.hashOf(1) })
   })
 
-  it("follows a tag to the block that replaced the one it started reading", async () => {
+  it("refuses a number whose block the chain replaced while it read", async () => {
+    const chain = fakeChain()
+    chain.advance({ nonce: 4n })
+    const named = chain.hashOf(1)
+    chain.state.onRead = (functionName) => {
+      if (functionName === "getNonce") chain.replace(1, { nonce: 8n })
+    }
+    const refusal = await readAccountState(chain.client, OWNER, {
+      metadataRegistry: REGISTRY,
+      at: 1n,
+    }).catch((e: unknown) => e)
+    expect(refusal).toBeInstanceOf(AccountStateReorgedError)
+    expect(refusal).toMatchObject({ blockNumber: 1n, expected: named, canonical: chain.hashOf(1) })
+  })
+
+  it("follows the latest block to the one that replaced it mid-read", async () => {
     const chain = fakeChain()
     chain.advance({ nonce: 4n })
     let replaced = false
@@ -555,7 +559,7 @@ describe("readAccountState", () => {
     ).toMatchObject({ blockNumber: 1n, blockHash: chain.hashOf(1), nonce: 8n })
   })
 
-  it("follows a tag when the read failed under the block that replaced it", async () => {
+  it("follows the latest block when the read failed under the one that replaced it", async () => {
     const chain = fakeChain()
     chain.advance({ nonce: 4n })
     let replaced = false
@@ -1064,11 +1068,16 @@ describe("fundingAmount", () => {
     const noRow = fakeChain()
     noRow.state.row = undefined
     expect(await dead(noRow)).toBe("the forwarding table has no row for the token and intent")
-    const unfunded = fakeChain()
-    unfunded.state.subsidyBalance = 0n
-    expect(await dead(unfunded)).toBe("the subsidy holds none of the token")
-    const capped = fakeChain()
-    capped.state.config = [TIP, 0n, ONE_ETH]
-    expect(await dead(capped)).toBe("the subsidy's cap is zero")
+    const untipped = fakeChain()
+    untipped.state.row = [PORTAL, BENEFICIARY, 0n, 0n]
+    expect(await dead(untipped)).toBe("the row's tip is zero, so no relayer is paid")
+  })
+
+  it("prices the add without a funded subsidy: the sweep tip pays the relayer", async () => {
+    const chain = fakeChain()
+    chain.state.config = [0n, 0n, ONE_ETH]
+    chain.state.subsidyBalance = 0n
+    const funding = await fundingAmount(chain.client, args)
+    expect(funding.breakdown.sweepTip).toBe(TIP)
   })
 })

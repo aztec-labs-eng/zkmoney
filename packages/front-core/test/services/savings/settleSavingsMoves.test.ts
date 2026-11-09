@@ -144,6 +144,20 @@ describe("settleSavingsMoves", () => {
     })
   })
 
+  it("stops before its next move once its signal aborts", async () => {
+    const { store, deps } = harness()
+    await store.ready
+    await store.put(move())
+    const stop = new AbortController()
+    stop.abort()
+    await expect(settleSavingsMoves(store, { ...deps, signal: stop.signal })).rejects.toMatchObject(
+      {
+        code: "aborted",
+      },
+    )
+    expect(await store.get("w1")).toEqual(move())
+  })
+
   it("stamps a claim stored now, then reads the balances once per claim", async () => {
     const { store, deps } = harness()
     await store.ready
@@ -292,37 +306,6 @@ describe("settleSavingsMoves", () => {
     // The next pass claims without searching again.
     await settleSavingsMoves(store, deps, [], refused)
     expect(publicClient.getContractEvents).toHaveBeenCalledTimes(1)
-  })
-
-  it("runs one pass at a time: callers during a pass share one more, on the latest withdrawals", async () => {
-    const { store, deps, claims } = harness()
-    let release!: () => void
-    const gate = new Promise<void>((resolve) => (release = resolve))
-    deps.savings.claimer = async () => ({
-      claimSweptDeposit: async (params: unknown) => {
-        claims.savings(params)
-        await gate
-      },
-    })
-    await store.ready
-    await store.put(move())
-    const first = settleSavingsMoves(store, deps)
-    const second = settleSavingsMoves(store, deps)
-    // A burn rebuilt while the first pass runs: the queued pass adopts it.
-    const third = settleSavingsMoves(store, deps, [burn({ localId: "w2" })])
-    expect(second).not.toBe(first)
-    expect(third).toBe(second)
-    expect(await store.get("w2")).toBeNull()
-    release()
-    await Promise.all([first, second, third])
-    expect(claims.savings).toHaveBeenCalledTimes(1)
-    expect((await store.get("w1"))?.deposit?.claimed).toBe(true)
-    expect(claims.main).toHaveBeenCalledTimes(1)
-    expect((await store.get("w2"))?.deposit?.claimed).toBe(true)
-    // The next call after the passes is a new pass.
-    await store.put(move({ withdrawalLocalId: "w3" }))
-    await settleSavingsMoves(store, deps)
-    expect(claims.savings).toHaveBeenCalledTimes(2)
   })
 
   it("never writes a claim back to unclaimed when another writer recorded it during the pass", async () => {
