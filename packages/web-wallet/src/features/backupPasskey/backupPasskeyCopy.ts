@@ -152,7 +152,7 @@ export const fundCopy = {
   takes: "Takes",
   // Proposed: the chosen speed's ETA, worded as the speed picker words it.
   /** The chosen speed's ETA line, or the withdrawal's own bound when no speed is offered. */
-  takesValue: (eta?: string) => eta ?? "Up to 40 minutes",
+  takesValue: "Up to 40 minutes",
   afterSend: "Once sent, the funding cannot be cancelled. You can close this tab while it waits.",
   fund: "Fund and continue",
 }

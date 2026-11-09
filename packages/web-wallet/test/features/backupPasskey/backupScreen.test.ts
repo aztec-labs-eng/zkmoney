@@ -158,7 +158,6 @@ describe("selectBackupScreen, a saved rotation", () => {
         sent: 2n * DAI,
         fees: { withdrawal: DAI / 5n, accountChange: (4n * DAI) / 10n },
         credited: (14n * DAI) / 10n,
-        cost: (6n * DAI) / 10n,
         takesMs: BACKUP_ADD_TAKES_MS,
         approvals: 1,
         refunds: 0,
