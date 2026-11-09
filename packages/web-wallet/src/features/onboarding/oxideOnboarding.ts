@@ -18,6 +18,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
+  MAX_PASSKEY_CANDIDATES,
   composeWireNameHash,
   matchWireNameHash,
   createOxideL1Reader,
@@ -65,6 +66,7 @@ import {
   currentDevicePosture,
 } from "@obsidion/passkey-web"
 import { GateCancelledError, type CeremonyGate, isGateCancelled } from "../identity/ceremonyGate"
+import { markMovedAccount, movedAccount, type MovedAccount } from "../identity/movedAccount"
 import {
   PasskeyMismatchError,
   adoptRecoveredAccount,
@@ -90,6 +92,7 @@ import {
   type Observation,
   type UnsettledRecovery,
   type WebAlphaAuthService,
+  type WebRecoverResult,
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
@@ -916,8 +919,27 @@ async function enterOnce(
     : usertagFor(auth.device.get().passkeyMap, config.rpId, recovered.credentialId) ??
       recovered.usertag
 
-  const derived = await deriver.derive(msk)
+  let derived = await deriver.derive(msk)
+  // A record the chain's list has moved past (a backup added on another browser): the entry derives
+  // under the chain's set and rewrites the record to it. Any miss or failure leaves the refusal.
+  const movedPast = async (err: UnverifiedOxideIdentityError) => {
+    if (recovered.expectedAddress === undefined || recovered.staleSet) return undefined
+    try {
+      return await movedAccount({
+        generations,
+        bootstrap: deriveBootstrapKey(msk).address,
+        accounts: err.accounts,
+        record: { pubkey: recovered.pubkey, passkeySet: recovered.passkeys },
+        msk,
+        readAuthKeys: (account) => l1.readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
+        derive: (msk, passkeys) => deriveAddressWith(wallet, passkeys)(msk),
+      })
+    } catch {
+      return undefined
+    }
+  }
   let identity: ReturnType<typeof requireVerifiedIdentity>
+  let moved: MovedAccount | undefined
   try {
     identity = requireVerifiedIdentity(
       await resolveOxideIdentity(
@@ -932,7 +954,10 @@ async function enterOnce(
     // derives an address the key alone cannot, so the tag-first sign-in is the way in.
     const setUnread = isUnsettled(begun) && installedKey === undefined
     if (err instanceof UnverifiedOxideIdentityError && setUnread) throw new PasskeySetUnreadError()
-    throw err
+    moved = err instanceof UnverifiedOxideIdentityError ? await movedPast(err) : undefined
+    if (!moved) throw err
+    identity = moved.identity
+    derived = moved.address
   }
   throwIfEnded()
   // A tag named the account: the key must open that account and no other. Nothing is written for
@@ -944,11 +969,24 @@ async function enterOnce(
     if (recovered.backupFacts) noteBackupSignIn("refused", recovered.backupFacts)
     return { entered: false, reason: "unknown", ...evidence(), storedAddressMismatch, verdict }
   }
+  // A moved record signs over the chain's set; its own set picked the key and is rewritten.
+  const entry: WebRecoverResult = moved
+    ? {
+        ...recovered,
+        passkeys: moved.passkeys,
+        staleSet: keySetOf(recovered),
+        authProvider: auth.providerFor({
+          credentialId: recovered.credentialId,
+          pubkeyHex: recovered.pubkey,
+          passkeys: moved.passkeys,
+        }),
+      }
+    : recovered
   const adopt = async () => {
     const adopted = await adoptRecoveredAccount(
       wallet,
       options.signIn,
-      recovered,
+      entry,
       msk,
       slot,
       derived,
@@ -956,6 +994,7 @@ async function enterOnce(
       undefined,
       active,
     )
+    if (moved) markMovedAccount(derived)
     // The commit stands, but a scope that ended while the account was persisted hands nothing back:
     // no result reaches a screen the user left.
     throwIfEnded()

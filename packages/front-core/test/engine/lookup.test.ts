@@ -2,7 +2,7 @@
 /** A lookup reads a typed key's query entry once the key holds, and drops what a newer key replaces. */
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it, vi } from "vitest"
-import { lookup, type LookupState } from "../../src/engine/lookup"
+import { debounced, lookup, type LookupState } from "../../src/engine/lookup"
 import { queries } from "../../src/engine/query"
 import { memoryStore } from "../../src/engine/store"
 import { fakeClock, flush } from "./taskTable"
@@ -110,6 +110,20 @@ describe("lookup", () => {
     expect(last()).toMatchObject({ status: "answered", value: "back" })
   })
 
+  it("answers a key typed back to the one it read, with no second wait", async () => {
+    const { key, reads, last } = typed()
+    key.set("a")
+    await wait(DELAY)
+    key.set("ab")
+    await wait(DELAY - 1)
+    key.set("a")
+    reads[0].answer("a!")
+    await flush()
+    expect(last()).toEqual({ key: "a", status: "answered", value: "a!" })
+    await wait(DELAY)
+    expect(reads.map((r) => r.key)).toEqual(["a"])
+  })
+
   it("reads nothing once its last subscriber leaves", async () => {
     const { key, reads, off } = typed()
     key.set("a")
@@ -118,5 +132,37 @@ describe("lookup", () => {
     key.set("b")
     await wait(DELAY * 4)
     expect(reads).toHaveLength(0)
+  })
+})
+
+describe("debounced", () => {
+  fakeClock()
+
+  it("holds the first key at once, and a new key once it has held, beside the one before", async () => {
+    const key = memoryStore("a")
+    const keys = debounced(key.readonly, DELAY)
+    const off = keys.subscribe(() => {})
+    expect(keys.get()).toEqual({ key: "a" })
+    key.set("ab")
+    await wait(DELAY - 1)
+    key.set("abc")
+    await wait(DELAY - 1)
+    expect(keys.get()).toEqual({ key: "a" })
+    await wait(1)
+    expect(keys.get()).toEqual({ key: "abc", before: "a" })
+    off()
+    key.set("x")
+    await wait(DELAY)
+    expect(keys.get()).toEqual({ key: "abc", before: "a" })
+  })
+
+  it("holds the first key only once it has held, from the start key", async () => {
+    const keys = debounced(memoryStore<string | undefined>("a").readonly, DELAY, {
+      from: undefined,
+    })
+    keys.subscribe(() => {})
+    expect(keys.get()).toEqual({ key: undefined })
+    await wait(DELAY)
+    expect(keys.get()).toEqual({ key: "a", before: undefined })
   })
 })

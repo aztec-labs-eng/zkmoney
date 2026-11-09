@@ -14,6 +14,8 @@ import {
   recoveryState,
   RotationFlowError,
   signRotation,
+  untippedFunding,
+  useStore,
   type BackupRotationRecord,
   type FlowRefusal,
   type RecoveryState,
@@ -22,13 +24,26 @@ import { BackupPasskeyRefusedError, passkeyWritten } from "@obsidion/passkey-web
 import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
 import { errorMessage } from "../../errors/catalog"
+import { fmt } from "../../lib/fmt"
+import { useSession } from "../../session/session"
 import { useL1Links, whenLabel } from "../../ui/detailRows"
 import { shortAddr, tokenFigure, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
+import { useScreenFlow } from "../../ui/useScreenFlow"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { DepositExitModal } from "../deposit/DepositExitModal/DepositExitModal"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import type { StrandedToken } from "../deposit/recovery/sipaRecovery"
+import {
+  BALANCE_TIP_BLOCKED_COPY,
+  SpeedRow,
+  useSpeedChoice,
+  useSpeedOutcome,
+  type SpeedChoice,
+  type SpeedOutcome,
+} from "../withdraw/speedChoice"
+import { etaLabel } from "../withdraw/WithdrawalSpeedPicker"
+import speedCopy from "../withdraw/WithdrawalSpeedPicker.copy"
 import { BackupStepError, LeftoverPasskeyError, passkeyDeclined } from "./backupPasskeyAdd"
 import {
   approveCopy,
@@ -45,6 +60,7 @@ import {
   type NamedLine,
 } from "./backupPasskeyCopy"
 import type { BackupFlowDeps } from "./backupPasskeyRuntime"
+import { openFundFitFlow } from "./fundFitFlow"
 import { getRotationDriver, useRotationDrive } from "./rotationDrive"
 import "./backupPasskey.css"
 
@@ -166,19 +182,59 @@ function Steps({
   )
 }
 
+/** How long the first quote may take before the step goes on without it. */
+const QUOTE_ANSWER_WITHIN_MS = 15_000
+
+/**
+ * The Fund step: the funding with a Standard/Faster choice that opens on Faster, since the tip is
+ * small next to the wait it saves and the funding has to settle before the key is installed. The
+ * tip rides inside the funding, so Faster is refused when the one-key account cannot fund both in
+ * one transfer; a fit read that fails lets the tip through unchecked. While the funding goes out
+ * the rows keep the choice it was priced with, so what they show is what the burn carries.
+ */
 function FundScreen({
   record,
+  deps,
   busy,
   onFund,
   onCancel,
 }: {
   record: BackupRotationRecord
+  deps: BackupFlowDeps
   busy: boolean
-  onFund: () => void
+  onFund: (proverTip: bigint) => void
   onCancel: () => void
 }) {
   const plan = record.plan!
-  const { sent, fees, credited } = backupFundingQuote(plan)
+  const base = untippedFunding(plan)
+  const session = useSession()
+  const live = useSpeedChoice({
+    active: !busy,
+    amount: base,
+    initialSpeed: "faster",
+    answerWithinMs: QUOTE_ANSWER_WITHIN_MS,
+  })
+  const fitFlow = useScreenFlow({ deps, balances: session.balances.view }, (inputs) =>
+    openFundFitFlow(inputs()),
+  )
+  const fit = useStore(fitFlow.state)
+  const covers = live.offer && fit.fits ? fit.fits(base + live.offer.proverTip) : undefined
+  const liveOutcome = useSpeedOutcome(live, covers, BALANCE_TIP_BLOCKED_COPY)
+  // The choice the send was priced with, shown until the funding is out or the send failed.
+  const [sent, setSent] = useState<{ choice: SpeedChoice; outcome: SpeedOutcome }>()
+  const { choice, outcome } = busy && sent ? sent : { choice: live, outcome: liveOutcome }
+  const { offer } = choice
+  const { proverTip } = outcome
+  const etaSeconds = offer
+    ? proverTip > 0n
+      ? offer.tippedEtaSeconds
+      : offer.standardEtaSeconds
+    : undefined
+  const eta =
+    etaSeconds === undefined ? undefined : fmt(speedCopy.eta, { eta: etaLabel(etaSeconds) })
+  const waiting = choice.loading || (proverTip > 0n && !fit.done)
+  // The chosen speed's tip rides in the withdrawal, so the quote is priced with it.
+  const quote = backupFundingQuote({ ...plan, fundingAmount: (base + proverTip).toString() })
   // Dollars, as the funding's Activity row and the balance show them.
   const usd = (atomic: bigint) => usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
   return (
@@ -188,41 +244,53 @@ function FundScreen({
           <b>{shortAddr(plan.address)}</b>
         </DepositFact>
         <DepositFact label={costCopy.sent}>
-          <b>{usd(sent)}</b>
+          <b>{usd(quote.sent)}</b>
         </DepositFact>
-        {typeof fees === "bigint" ? (
+        {typeof quote.fees === "bigint" ? (
           <DepositFact label={costCopy.fees}>
-            <b>-{usd(fees)}</b>
+            <b>-{usd(quote.fees)}</b>
           </DepositFact>
         ) : (
           <>
             <DepositFact label={costCopy.withdrawalFee}>
-              <b>-{usd(fees.withdrawal)}</b>
+              <b>-{usd(quote.fees.withdrawal)}</b>
             </DepositFact>
             <DepositFact label={costCopy.accountChangeFee}>
-              <b>-{usd(fees.accountChange)}</b>
+              <b>-{usd(quote.fees.accountChange)}</b>
             </DepositFact>
           </>
         )}
         <DepositFact label={fundCopy.approvals}>
           <b>{fundCopy.approvalsValue(plan.approvals, plan.moves, plan.refunds)}</b>
         </DepositFact>
+        <SpeedRow choice={choice} outcome={outcome} disabled={busy} />
         <DepositFact label={fundCopy.takes}>
-          <b>{fundCopy.takesValue}</b>
+          <b>{fundCopy.takesValue(eta)}</b>
         </DepositFact>
         <hr className="ww-divider" />
         <DepositFact label={fundCopy.receive}>
-          <b>{usd(credited)}</b>
+          <b>{usd(quote.credited)}</b>
         </DepositFact>
       </div>
       <div className="ww-backup__actions">
         <PrimaryGradientButton
           title={fundCopy.fund}
           isLoading={busy}
-          onClick={onFund}
+          isDisabled={waiting}
+          onClick={() => {
+            setSent({ choice, outcome })
+            onFund(proverTip)
+          }}
           testId="backup-fund-continue"
         />
-        <SecondaryButton label={panelCopy.cancel} onClick={onCancel} disabled={busy} />
+        <SecondaryButton
+          label={panelCopy.cancel}
+          onClick={() => {
+            setSent(undefined)
+            onCancel()
+          }}
+          disabled={busy}
+        />
       </div>
       <p className="ww-sheet__note ww-backup__fine">{fundCopy.afterSend}</p>
     </div>
@@ -561,8 +629,9 @@ export function BackupPasskeyPanel({
       body = (
         <FundScreen
           record={record}
+          deps={deps}
           busy={busy}
-          onFund={() => run(() => fundRotation(deps, record))}
+          onFund={(proverTip) => run(() => fundRotation(deps, record, proverTip))}
           onCancel={cancel}
         />
       )

@@ -1,7 +1,6 @@
 import { useMemo } from "react"
 import {
   selectFeed,
-  useSavingsPosition,
   useStore,
   type Feed,
   type FeedSources,
@@ -57,9 +56,10 @@ export function useFeed({
   const session = useSession()
   const records = useStore(session.registrations.view, (view) => view.records)
   const handle = useStore(session.identity, (identity) => identity.value?.handle)
+  const address = useStore(session.identity, (identity) => identity.value?.address)
   const chainNow = usePolledChainSeconds(chainTime === true)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
-  const position = useSavingsPosition().position
+  const position = useStore(session.savingsHolding).position
   // Pending until the session knows whether Savings has a row; null where it has none.
   const savings = useSavingsAsset()
   const savingsToken = savings ?? undefined
@@ -76,7 +76,7 @@ export function useFeed({
       registration: regSipa !== undefined ? { sipaAddress: regSipa, ts: regTs! } : undefined,
       chainNowSec: chainNow,
       activeNetworkId,
-      account,
+      account: account ?? address,
       balanceReadAt: { main: mainReadAt, savings: position?.sharesReadAt },
       sharePrice: position?.sharePrice,
       savingsToken,
@@ -102,6 +102,7 @@ export function useFeed({
     oldSavings,
     activeNetworkId,
     account,
+    address,
     previousAccount,
   ])
   const sources = useMemo(() => feedRows(session, rows, txHash), [session, rows, txHash])

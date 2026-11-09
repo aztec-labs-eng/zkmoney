@@ -2,11 +2,13 @@ import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
 import {
   createBackupRotations,
+  fundingFits,
   fundingLocalId,
   memoryBackend,
   openDatabase,
   moveProgress,
   persistedRotation,
+  unreadDeposits,
   type BackupRotationRecord,
   type BackupRotations,
   type BackupRotationStored,
@@ -14,6 +16,7 @@ import {
   type FundingRow,
   type SipaDeposit,
   type SweepSeen,
+  type WithdrawalSpeedupEstimate,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import type { PersistedRotationVerdict, SpendShape } from "@obsidion/sdk"
@@ -21,6 +24,10 @@ import type { Address } from "viem"
 import { vi } from "vitest"
 import type { BackupAddDeps } from "../../src/features/backupPasskey/backupPasskeyAdd"
 import type { BackupFlowDeps } from "../../src/features/backupPasskey/backupPasskeyRuntime"
+import type {
+  FasterWithdrawal,
+  FasterWithdrawalQuote,
+} from "../../src/features/withdraw/useFasterWithdrawal"
 import type { BackupCreationDriver } from "../../src/platform/auth/backupCreation"
 import { FakePasskeyCeremony } from "./fakePasskeyCeremony"
 
@@ -218,15 +225,37 @@ export interface World {
   balance: bigint
   sweep?: SweepSeen
   recovery?: `0x${string}`
-  final: boolean
-  releaseFinal: boolean
+  settled: boolean
+  releaseSettled: boolean
   shape: SpendShape
+  /** The most one transfer of the one-key balance moves. */
+  cap: bigint
+  /** The Faster offer the Fund step's quote makes; none without one. */
+  faster?: FasterWithdrawal
   hashes: number
   route: "ok" | "route"
   verdict: PersistedRotationVerdict
 }
 
 const VERIFIED = { verdict: "verified" } as unknown as PersistedRotationVerdict
+
+/** The burn timing and tip reads that make `offer`; without one, a zero tip that offers nothing. */
+export function fasterQuote(offer?: FasterWithdrawal): FasterWithdrawalQuote {
+  const eta = offer ?? { standardEtaSeconds: 1800, tippedEtaSeconds: 1800, worstSpeedupSeconds: 0 }
+  return {
+    estimate: {
+      epoch: 1 as WithdrawalSpeedupEstimate["epoch"],
+      checkpointIndex: 1,
+      standardEtaSeconds: eta.standardEtaSeconds,
+      tippedEtaSeconds: eta.tippedEtaSeconds,
+      speedupSeconds: eta.worstSpeedupSeconds,
+      worstSpeedupSeconds: eta.worstSpeedupSeconds,
+      confidence: offer?.measured === false ? "fallback" : "measured",
+      pastTipCutoff: false,
+    },
+    quote: { proverTip: offer?.proverTip ?? 0n, gasPriceWei: 1n, usdPerEth: 1n, subsidy: 0n },
+  }
+}
 
 /**
  * Flow dependencies over an in-memory world: the sign, publish and fund steps record what they were
@@ -241,9 +270,10 @@ export function makeFlowDeps(
     finalizedAt: 0,
     rows: new Map(),
     balance: 0n,
-    final: true,
-    releaseFinal: true,
+    settled: true,
+    releaseSettled: true,
     shape: { notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI },
+    cap: 2n * DAI,
     hashes: 0,
     route: "ok",
     verdict: VERIFIED,
@@ -263,13 +293,13 @@ export function makeFlowDeps(
     fundability: vi.fn(async () => "fundable" as const),
     route: vi.fn(async () => world.route),
     l1: {
-      finalizedBlock: vi.fn(async () => ({ number: 100, hash: word(0xf1) })),
-      isFinal: vi.fn(async () => world.final),
+      settledBlock: vi.fn(async () => ({ number: 100, hash: word(0xf1) })),
+      isSettled: vi.fn(async () => world.settled),
       txBlock: vi.fn(async () => ({ blockNumber: 70, blockHash: word(0x70) })),
       sipaBalance: vi.fn(async () => world.balance),
       sweep: vi.fn(async () => world.sweep),
       recovery: vi.fn(async () => world.recovery),
-      releaseFinal: vi.fn(async () => world.releaseFinal),
+      releaseSettled: vi.fn(async () => world.releaseSettled),
     },
     node: {
       getTxReceipt: vi.fn(
@@ -285,6 +315,11 @@ export function makeFlowDeps(
       }),
     },
     prepare: vi.fn(async () => ({ prepared, plan: PLAN, fromBlock: 50 })),
+    fundable: vi.fn(async () => {
+      const { shape, cap } = world
+      return (amount: bigint) =>
+        fundingFits(amount, cap, shape, unreadDeposits(shape)).kind === "fits"
+    }),
     strandedDeposit: vi.fn(async () => ({
       record: { sipaAddress: SIPA } as SipaDeposit,
       token: { address: SIPA, symbol: "DAI", decimals: 18 },
@@ -304,7 +339,7 @@ export function makeFlowDeps(
       tokens: vi.fn(async () => ["tok"]),
       shape: vi.fn(async () => world.shape),
       deposits: vi.fn(async () => ({ kind: "exact" as const, amounts: [] })),
-      cap: vi.fn(async () => 2n * DAI),
+      cap: vi.fn(async () => world.cap),
       usesLeft: vi.fn(async () => true),
       links: vi.fn(async () => []),
       refundable: vi.fn(async () => "now" as const),
@@ -320,5 +355,7 @@ export function makeFlowDeps(
       declined: vi.fn(isPasskeyCancelled),
     },
   }
-  return { deps, world, store, backend }
+  /** What the session's faster option quotes: the world's offer. */
+  const quoteFaster = vi.fn(async () => fasterQuote(world.faster))
+  return { deps, world, store, backend, quoteFaster }
 }

@@ -1,5 +1,5 @@
 import { leavePage } from "../../platform/storage/walletStorage"
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   ComingSoonPill,
@@ -95,11 +95,6 @@ export function SettingsScreen() {
   const allowance = useSponsoredAllowance()
   const backupRotation = useBackupRotation()
   const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    // Uses change with every sponsored batch, so each visit reads again.
-    allowance.refresh()
-  }, [])
 
   return (
     <div className="ww-panel ww-panel--settings">

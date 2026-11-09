@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import {
   service,
   serviceStatus,
+  UNREAD,
   useStore,
+  type QueryState,
   WithdrawalSpeedupEstimator,
   type BurnDurations,
   type Service,
@@ -12,7 +14,7 @@ import { quoteWithdrawalProverTip, type ObsidionWallet, type ProverTipQuote } fr
 import type { Address } from "viem"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { SWAP_QUOTE_REFRESH_MS } from "./withdrawQuote"
+import { SWAP_QUOTE_MAX_AGE_MS } from "./swapQuotes"
 import { burnLanding } from "./burnTiming"
 import { useSession, type Session } from "../../session/session"
 
@@ -34,16 +36,17 @@ export interface FasterWithdrawal {
 export const fasterIsWorthIt = (offer: FasterWithdrawal) =>
   offer.worstSpeedupSeconds >= FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS
 
-export type LoadFasterWithdrawal = () => Promise<{
+/** One quote's reads: where the burn lands in its epoch, and the tip for its checkpoint. */
+export interface FasterWithdrawalQuote {
   estimate: WithdrawalSpeedupEstimate
   quote: ProverTipQuote
-}>
+}
 
 /** The offer one load makes; none when the tip is zero or the burn may land past the tip cutoff. */
 export function fasterWithdrawalOffer({
   estimate,
   quote,
-}: Awaited<ReturnType<LoadFasterWithdrawal>>): FasterWithdrawal | undefined {
+}: FasterWithdrawalQuote): FasterWithdrawal | undefined {
   return quote.proverTip > 0n && !estimate.pastTipCutoff
     ? {
         proverTip: quote.proverTip,
@@ -71,11 +74,12 @@ export const pageSpeedupEstimator = (
 export const loadFasterWithdrawal = async (
   durations: BurnDurations,
   page: Pick<Session["page"], "config" | "chain" | "speedupEstimator">,
-): ReturnType<LoadFasterWithdrawal> => {
+  signal: AbortSignal,
+): Promise<FasterWithdrawalQuote> => {
   const { config, chain } = page
-  const tuple = await chain.oxideTuple.read()
+  const tuple = await chain.oxideTuple.read(signal)
   const publicClient = l1PublicClient(config)
-  const estimator = await page.speedupEstimator.ready()
+  const estimator = await page.speedupEstimator.ready(signal)
   const estimate = await estimator.estimate(await burnLanding(durations))
   const quote = await quoteWithdrawalProverTip(publicClient, {
     chainId: BigInt(config.l1ChainId),
@@ -85,78 +89,62 @@ export const loadFasterWithdrawal = async (
   return { estimate, quote }
 }
 
+/** One quote's offer, stamped with when it was asked, or none, stamped with when it failed or gave up. */
+export interface QuotedOffer {
+  offer?: FasterWithdrawal
+  quotedAt: number
+}
+
 /** The faster option, and whether its first quote is still being worked out. */
 export interface FasterWithdrawalState {
   offer?: FasterWithdrawal
+  /** The offer is from a quote that has settled, with no newer one out. */
+  current: boolean
   loading: boolean
 }
 
 /**
- * The faster option while `active`, re-quoted every {@link SWAP_QUOTE_REFRESH_MS}: waiting moves the burn
- * later in its epoch. No offer while loading, when a read fails, and when the tip is zero.
+ * The offer as a view shows it at `now`: none once two refreshes old, and current only while no
+ * quote is out. It loads until a quote answers, or until the view's own wait ends at `waitEndsAt`.
+ */
+export function shownOffer(
+  state: QueryState<QuotedOffer>,
+  now: number,
+  waitEndsAt?: number,
+): FasterWithdrawalState {
+  const value = state.status === "ready" ? state.value : undefined
+  const young = value !== undefined && now - value.quotedAt < SWAP_QUOTE_MAX_AGE_MS
+  const offer = young ? value.offer : undefined
+  return {
+    offer,
+    current: offer !== undefined && state.status === "ready" && !state.refreshing,
+    loading: !young && !(waitEndsAt !== undefined && now >= waitEndsAt),
+  }
+}
+
+/**
+ * The faster option while `active` and the wallet's node is up; none while loading or at a zero tip.
+ * It loads until a quote answers or gives up, or until `answerWithinMs` after the view opened.
  */
 export function useFasterWithdrawal({
   active,
-  load,
-  refreshMs = SWAP_QUOTE_REFRESH_MS,
   answerWithinMs,
 }: {
   active: boolean
-  load?: LoadFasterWithdrawal
-  refreshMs?: number
-  /** Stop loading after this long without a first answer; a later answer still lands. */
+  /** A shorter wait of the view's own for its first quote. */
   answerWithinMs?: number
 }): FasterWithdrawalState {
-  const { burnDurations, page, wallet } = useSession()
+  const { fasterOffer, page, wallet } = useSession()
   const built = useStore(wallet, serviceStatus) === "ready"
-  const [offer, setOffer] = useState<FasterWithdrawal | undefined>(undefined)
-  const [answered, setAnswered] = useState(false)
   const on = active && built
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    setOffer(undefined)
-    setAnswered(false)
-    if (!on) return
-    let live = true
-    let inFlight = false
-    let loadedAt = Date.now()
-    const run = async () => {
-      if (inFlight) {
-        // A read slower than two refreshes leaves an offer for a burn that would now land later.
-        if (Date.now() - loadedAt > 2 * refreshMs) {
-          setOffer(undefined)
-          setAnswered(true)
-        }
-        return
-      }
-      inFlight = true
-      try {
-        const loaded = await (load ? load() : loadFasterWithdrawal(burnDurations, page))
-        if (!live) return
-        loadedAt = Date.now()
-        setOffer(fasterWithdrawalOffer(loaded))
-      } catch {
-        if (live) setOffer(undefined)
-      } finally {
-        inFlight = false
-        if (live) setAnswered(true)
-      }
-    }
-    void run()
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
-    const interval = window.setInterval(() => void run(), refreshMs)
-    const giveUp =
-      answerWithinMs === undefined
-        ? undefined
-        : // eslint-disable-next-line local/timer-in-view -- ZKM-1806
-          window.setTimeout(() => live && setAnswered(true), answerWithinMs)
-    return () => {
-      live = false
-      window.clearInterval(interval)
-      window.clearTimeout(giveUp)
-    }
-  }, [on, load, burnDurations, page, refreshMs, answerWithinMs])
-
-  return on ? { offer, loading: !answered } : { loading: false }
+  const [openedAt, setOpenedAt] = useState<number>()
+  if (on !== (openedAt !== undefined)) setOpenedAt(on ? page.now() : undefined)
+  const state = useStore(on ? fasterOffer : UNREAD)
+  const now = useStore(page.seconds)
+  if (!on || openedAt === undefined) return { current: false, loading: false }
+  return shownOffer(
+    state,
+    now,
+    answerWithinMs === undefined ? undefined : openedAt + answerWithinMs,
+  )
 }

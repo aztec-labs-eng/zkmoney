@@ -22,7 +22,13 @@ import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
 import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
-import { createPageChain, type PrimedReads } from "../../src/app/pageChain"
+import {
+  createPageChain,
+  depositTokenReads,
+  slotGrids,
+  type PrimedReads,
+} from "../../src/app/pageChain"
+import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -42,11 +48,15 @@ import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { createPageWallet } from "../../src/platform/wallet"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
 import { chainClock } from "../../src/features/paylink/chainClock"
+import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
 import { highFees } from "../../src/features/fees/highFees"
 import { l1Balances } from "../../src/features/deposit/l1Balances"
 import { pageTokenServices } from "../../src/features/token/tokenServices"
 import { pageBackupReminder } from "../../src/features/backupPasskey/backupReminder"
+import { swapQuotes } from "../../src/features/withdraw/swapQuotes"
+import { simulateSwapForTuple } from "../../src/features/withdraw/withdrawQuote"
+import { paylinkTuple } from "../../src/features/paylink/paylinkSource"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
@@ -127,10 +137,11 @@ export function testPage(
   const visible = memoryStore(true).readonly
   const query = queries({ pace, visible, now: () => Date.now() })
   const now = () => Date.now()
+  const chain = createPageChain(config, { query, database: testCore().database }, undefined, primed)
   const page: Page = {
     ...testCore(),
     config,
-    chain: createPageChain(config, { query, database: testCore().database }, undefined, primed),
+    chain,
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible,
@@ -170,6 +181,11 @@ export function testPage(
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),
+    // A suite's page reads no slot grid.
+    slotGrid: slotGrids(query, () => ({ getL1Constants: () => new Promise<never>(() => {}) })),
+    depositTokens: depositTokenReads(query, { config, chain }),
+    userAgent: userAgentClaims(query),
+    phoneReach: phoneReach(query, pageAuth),
     networkReady: networkReadiness(query, wallet.wallet),
     highFees: highFees(query, config, wallet.wallet),
     // A suite's page reads no L1 balance.
@@ -178,8 +194,14 @@ export function testPage(
     ensAddress: ensAddresses(query, () => page.chain.ensClient()),
     notificationsOpen: memoryStore(false),
     backupReminder: pageBackupReminder(),
+    swapQuote: swapQuotes(query, {
+      active: (signal) => chain.oxideTuple.read(signal),
+      token: (token) => paylinkTuple({ config, chain }, token),
+      simulate: (args, tuple) => simulateSwapForTuple(args, tuple, { config, chain }),
+    }),
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
+    savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     fpcRefuel: never("fpcRefuel"),
   }
   return page

@@ -67,9 +67,6 @@ vi.mock("../../../src/session/l1Wallet", () => ({
     disconnect: vi.fn(),
   }),
 }))
-vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
-  useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
-}))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const noClaim = () => async () => {}
