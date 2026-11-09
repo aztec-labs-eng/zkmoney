@@ -58,7 +58,7 @@ describe("contactActivity", () => {
     ["withdrawals load", { ...all, burns: false }, false],
   ])("hydrated while %s", (_, state, hydrated) => {
     const sources = contactActivity(
-      { query: () => memoryStore<RecordSet<Transaction>>(state.transfers) } as unknown as Transfers,
+      { where: () => memoryStore<RecordSet<Transaction>>(state.transfers) } as unknown as Transfers,
       { transfers: memoryStore<RecordSet<Transaction>>(state.own) },
       {
         view: memoryStore([]),
