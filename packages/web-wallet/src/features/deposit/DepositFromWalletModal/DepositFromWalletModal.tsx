@@ -495,6 +495,16 @@ export function DepositFromWalletModal({
                     })}
               </GradientText>
               <div className="ww-fund__addr">{l1.account ? shortL1Addr(l1.account) : ""}</div>
+              {!bridgeMode && l1.account && l1.canSwitchAccount && (
+                <button
+                  type="button"
+                  className={`zkm-btn-reset ${styles.switchAccount}`}
+                  disabled={l1.connecting}
+                  onClick={() => void l1.switchAccount()}
+                >
+                  {copy.switchAccount}
+                </button>
+              )}
             </div>
             <div className="ww-fund__fields">
               <div className={styles.labelRow}>

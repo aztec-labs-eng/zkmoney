@@ -18,6 +18,7 @@ export default {
   youSend: "You send",
   fee: "Fee",
   switching: "Switching…",
+  switchAccount: "Switch account",
   switchTo: "Switch to {network}",
   sandboxNetwork: "the sandbox network",
   continue: "Continue",
