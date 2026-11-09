@@ -117,7 +117,7 @@ export function moveRoutesContract<L1 extends MoveL1>(subject: MoveRoutesSubject
     expect(isAddressEqual(route.held.token, holding.held.underlying as Address)).toBe(true)
   })
 
-  it("quotes either way a route that keeps less than the burn, held to floors below its figures", async () => {
+  it("quotes either way less than the burn, with floors at or below its figures", async () => {
     const { routes, route } = await open()
     for (const direction of ["in", "out"] as const) {
       const quote = await routes.quote(route, direction, amount)
@@ -128,7 +128,7 @@ export function moveRoutesContract<L1 extends MoveL1>(subject: MoveRoutesSubject
     }
   })
 
-  it("builds a burn of the holding's rail; an escrow move's pays its escrow, which its withdrawal names", async () => {
+  it("builds a burn of its rail; an escrow burn pays the escrow its withdrawal names", async () => {
     const { routes, route } = await open()
     const built = await build(routes, route, "in")
     expect(built.rail).toBe(holding.rail)
@@ -139,15 +139,18 @@ export function moveRoutesContract<L1 extends MoveL1>(subject: MoveRoutesSubject
     )
   })
 
-  it("commits a deposit to one 32-byte field, the same for the same secret and recipient", async () => {
+  it("commits a deposit to a 32-byte field, one per secret and recipient", async () => {
     const { routes } = await open()
     const recipient = AztecAddress.fromBigIntUnsafe(1n)
     const commitment = await routes.commitment(new Fr(1n), recipient)
     expect(commitment).toMatch(/^0x[0-9a-f]{64}$/)
     expect(await routes.commitment(new Fr(1n), recipient)).toBe(commitment)
+    expect(await routes.commitment(new Fr(2n), recipient)).not.toBe(commitment)
+    const other = AztecAddress.fromBigIntUnsafe(2n)
+    expect(await routes.commitment(new Fr(1n), other)).not.toBe(commitment)
   })
 
-  it("finds a deposit by its commitment on the destination portal, only over the blocks that hold it", async () => {
+  it("finds a deposit by commitment on the destination portal, only in its block", async () => {
     const { l1, routes, route } = await open()
     const commitment = `0x00${"5c".repeat(31)}` as Hex
     const made = await l1.deposit(portals(holding, "in").destination, commitment, 98n)
@@ -242,7 +245,7 @@ export function moveRoutesContract<L1 extends MoveL1>(subject: MoveRoutesSubject
     expect(await routes.token(address)).toEqual({ symbol, decimals })
   })
 
-  it("finds the first block at or after a time, and the head for a time L1 has not reached", async () => {
+  it("finds the first block at or after a time, or the head before L1 reaches it", async () => {
     const { l1, routes } = await open()
     const first = await l1.mine()
     const second = await l1.mine()
