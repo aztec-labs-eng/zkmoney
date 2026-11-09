@@ -4,8 +4,8 @@
  */
 import {
   allowanceCovers,
-  BACKUP_ADD_TAKES_MS,
   backupAddCharged,
+  backupAddEta,
   backupAddTiming,
   backupFundingQuote,
   cancellable,
@@ -16,7 +16,9 @@ import {
   refundProgress,
   type AllowanceSnapshot,
   type BackupAddQuote,
+  type BackupAddRelease,
   type BackupFunding,
+  type BackupFundingRow,
   type BackupFundingQuote,
   type BackupRotationPhase,
   type BackupRotationPlan,
@@ -49,6 +51,7 @@ import {
 import type { EntryFacts } from "./backupPasskeyFacts"
 import type { BackupRotationState } from "./backupRotations"
 import type { FundFit } from "./fundFitFlow"
+import { fasterIsWorthIt, type FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
 
 /** A passkey on the account, as the key list read it. */
 export interface BackupKey {
@@ -93,6 +96,15 @@ export interface BackupScreenInput {
   entry?: EntryInput
   /** Whether one transfer funds the add; read only while the funding waits on the user. */
   fit?: FundFit
+  /** The attempt's funding as the withdrawal tracker has it, once sent. */
+  funding?: BackupFundingRow
+  /** When the funding is released; read only while a screen shows the add's time. */
+  release?: BackupAddRelease
+  /**
+   * The faster option, read while the start screens show: the intro's time is for the speed the pay
+   * step opens on.
+   */
+  offer?: FasterWithdrawal
   /** A new add may start from this build. */
   addable: boolean
   laptop: boolean
@@ -141,8 +153,8 @@ export type BackupDelay = "route" | "uses" | "late"
 export interface BackupPayFacts extends BackupFundingQuote {
   plan: BackupRotationPlan
   fit?: FundFit
-  /** The most the add takes once paid. */
-  takesMs: number
+  /** The add's wait at either speed, once the release is read. */
+  eta?: BackupEtas
   /** The two-key account the funds move to. */
   address: string
   /** Prompts now, then one per paylink taken back and per part of the balance moved. */
@@ -171,9 +183,14 @@ export type BackupRead = "keys" | "records" | "deps" | "entry"
 /** Where the new backup was saved, as far as its creation said. */
 export type BackupSaved = { securityKey: true } | { manager: string }
 
-/** A paid add's quoted time and what is left of it. */
+/** The add's whole wait on the network from paying, in seconds, at either speed. */
+export interface BackupEtas {
+  standard: number
+  tipped: number
+}
+
+/** What is left of a paid add's wait, as estimated from its funding's progress. */
 export interface BackupTiming {
-  takesMs: number
   leftMs: number
 }
 
@@ -215,6 +232,8 @@ export type BackupScreen =
       id: "intro"
       links: number
       quote?: BackupAddQuote
+      /** The add's wait in seconds at the speed the pay step opens on, once the release is read. */
+      eta?: number
       picker: boolean
       device?: UserAgentInfo
       busy: boolean
@@ -390,6 +409,25 @@ export const entryShows = ({ addable, keys, saved }: BackupScreenInput): boolean
   (keys === "unverified" || (typeof keys === "object" && keys.count === 1)) &&
   saved === null
 
+/** The phases whose screens show the add's time: the pay step and the wait after paying. */
+const TIMED: ReadonlySet<BackupRotationPhase> = new Set<BackupRotationPhase>([
+  "published",
+  "funded",
+  "swept",
+  "installed",
+])
+
+/** Whether the add's time shows: on a start screen, the pay step or the wait after paying. */
+export const timeShows = ({
+  keys,
+  saved,
+  start,
+}: Pick<BackupScreenInput, "keys" | "saved" | "start">): boolean => {
+  const record = pendingRecord(keys, saved)
+  if (!record) return saved === null && start !== undefined
+  return record.phase === "attention" ? record.attention === "route" : TIMED.has(record.phase)
+}
+
 /** What the user last found the deposit address empty under: the attempt and its recovery. */
 export const recoveryKey = (record: BackupRotationRecord): string =>
   `${record.attemptId}:${record.recovery?.txHash ?? "held"}`
@@ -446,10 +484,12 @@ function startScreen(
     return { id: "place", place, ...(device && { device }), busy: input.busy }
   const facts = input.entry?.facts
   const quote = typeof facts === "object" ? facts.quote : undefined
+  const eta = introEta(input)
   return {
     id: "intro",
     links: add.links,
     ...(quote && { quote }),
+    ...(eta !== undefined && { eta }),
     picker: place !== undefined,
     ...(device && { device }),
     busy: input.busy,
@@ -611,7 +651,7 @@ function recordScreen(
   const waiting = (phase: TrackedPhase): Extract<BackupScreen, { id: "adding" }> => ({
     id: "adding",
     ...at(phase),
-    ...timingOf(record, input.now, answer.answered),
+    ...timingOf(record, input, answer.answered),
   })
   const failed = (kind: "changed" | "route" | "corrupt"): RotationScreen => ({
     id: "failed",
@@ -633,7 +673,7 @@ function recordScreen(
         id: "approve",
         ...at("published"),
         ...((answer.wait === "funding" || paying(record)) &&
-          record.plan && { pay: payFacts(record.plan, input.fit) }),
+          record.plan && { pay: payFacts(record.plan, input) }),
         ...(paying(record) && { sending: true as const }),
       }
     case "funded":
@@ -715,37 +755,61 @@ function savedOf({ backup }: BackupRotationRecord): BackupSaved | undefined {
 }
 
 /**
- * A paid add's time against its quote, delayed once well past it. A sheet reopened long after
- * paying waits for the driver's first answer: the chain may have moved on meanwhile.
+ * A paid add's time left, by its funding's progress and the release read for it; delayed once well
+ * past the time it quoted. A sheet reopened long after paying waits for the driver's first answer:
+ * the chain may have moved on meanwhile.
  */
 function timingOf(
   record: BackupRotationRecord,
-  now: number,
+  input: BackupScreenInput,
   answered: boolean,
 ): { timing?: BackupTiming; delay?: BackupDelay } {
-  const timing = backupAddTiming(record, now)
-  if (!timing) return {}
-  const takesMs = takesOf(record.plan)
+  const quoted = backupAddTiming(record, input.now)
+  if (!quoted) return {}
+  const eta =
+    input.release &&
+    backupAddEta(record, input.funding, input.release, input.now, { tipped: tipped(record.plan) })
   return {
-    timing: { takesMs, leftMs: Math.min(timing.leftMs, takesMs) },
-    ...(timing.delayed && answered && { delay: "late" as const }),
+    ...(eta?.remaining && { timing: { leftMs: eta.seconds * 1000 } }),
+    ...(quoted.delayed && answered && { delay: "late" as const }),
   }
 }
 
-const takesOf = (plan?: BackupRotationPlan) => plan?.takesMs ?? BACKUP_ADD_TAKES_MS
+/** The funding carries a prover tip: its release is the faster one. */
+const tipped = (plan?: BackupRotationPlan) => BigInt(plan?.proverTip ?? 0) > 0n
+
+/**
+ * A send's wait at either speed, from the release read for it; none until read. An earlier funding's
+ * row has no say: it may have failed, or carry the tip of a speed no longer chosen.
+ */
+function addEtas({ release, now }: BackupScreenInput): BackupEtas | undefined {
+  if (!release) return undefined
+  // Without a row there is always a wait to quote.
+  const at = (tipped: boolean) => backupAddEta(undefined, undefined, release, now, { tipped })!
+  return { standard: at(false).seconds, tipped: at(true).seconds }
+}
+
+/** The intro's time: at the speed the pay step opens on, Faster where the offer is worth it. */
+function introEta(input: BackupScreenInput): number | undefined {
+  const etas = addEtas(input)
+  return etas && (input.offer && fasterIsWorthIt(input.offer) ? etas.tipped : etas.standard)
+}
 
 const hexKey = (hex: string) => hex.toLowerCase().replace(/^0x/, "")
 
-const payFacts = (plan: BackupRotationPlan, fit?: FundFit): BackupPayFacts => ({
-  ...backupFundingQuote(plan),
-  plan,
-  ...(fit && { fit }),
-  takesMs: takesOf(plan),
-  address: plan.address,
-  approvals: plan.approvals,
-  refunds: plan.refunds ?? 0,
-  moves: plan.moves,
-})
+function payFacts(plan: BackupRotationPlan, input: BackupScreenInput): BackupPayFacts {
+  const eta = addEtas(input)
+  return {
+    ...backupFundingQuote(plan),
+    plan,
+    ...(input.fit && { fit: input.fit }),
+    ...(eta && { eta }),
+    address: plan.address,
+    approvals: plan.approvals,
+    refunds: plan.refunds ?? 0,
+    moves: plan.moves,
+  }
+}
 
 /** The record's place on the tracker, at `phase`: its own, or the one a parked record left. */
 function progressAt(record: BackupRotationRecord, phase: TrackedPhase): BackupProgress {

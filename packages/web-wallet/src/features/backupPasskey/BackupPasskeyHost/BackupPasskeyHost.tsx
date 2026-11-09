@@ -9,6 +9,7 @@ import {
   UNREAD,
   useStore,
   type BackupRotationRecord,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
 import type { Address } from "viem"
@@ -25,6 +26,7 @@ import {
   useSponsoredRailReadFailed,
 } from "../../registration/sponsoredRailReadiness"
 import { backupAddSheetOptions } from "../backupAddOptions"
+import { fundingBlock, useBackupAddRelease } from "../backupAddTime"
 import { warnFailure, type BackupStep } from "../backupFailure"
 import { startBackupAdd } from "../backupPasskeyAdd"
 import type { EntryAction } from "../backupPasskeyEntry"
@@ -36,11 +38,13 @@ import {
 } from "../backupPasskeyRuntime"
 import { useBackupRotation, type BackupRotationState } from "../backupRotations"
 import { openFundFitFlow, type FundFit } from "../fundFitFlow"
+import { useFasterWithdrawal } from "../../withdraw/useFasterWithdrawal"
 import {
   entryShows,
   pendingRecord,
   recoveryKey,
   selectBackupScreen,
+  timeShows,
   type BackupActions,
   type BackupRead,
   type BackupScreen,
@@ -177,6 +181,10 @@ export function BackupPasskeyScreens({
   const [cancelled, setCancelled] = useState(false)
   const [start, setStart] = useState<"intro" | "place">()
   const [picked, setPicked] = useState<BackupAddChoice>()
+  const funding = useFundingRow(record)
+  const release = useBackupAddRelease(timeShows({ keys, saved, start }), fundingBlock(funding))
+  // The intro's time is for the speed the pay step opens on, so it reads the same offer.
+  const { offer } = useFasterWithdrawal({ active: !record && start !== undefined })
   // What the taps found belongs to the attempt they ran on: another attempt, or none, starts clean.
   const attempt = record?.attemptId ?? null
   const [shown, setShown] = useState(attempt)
@@ -289,6 +297,9 @@ export function BackupPasskeyScreens({
     saved,
     deps: flow.state,
     ...(drive && { drive }),
+    ...(funding && { funding }),
+    ...(release && { release }),
+    ...(offer && { offer }),
     addable: backupPasskeySettingsEnabled,
     laptop,
     ...(start && { start }),
@@ -334,6 +345,14 @@ export function BackupPasskeyScreens({
       )}
     </>
   )
+}
+
+/** The attempt's funding as the withdrawal tracker has it; each send writes the same row. */
+function useFundingRow(record: BackupRotationRecord | null): WithdrawalRecord | undefined {
+  const session = useSession()
+  const { records } = useStore(session.withdrawals.list)
+  const localId = record?.fundings.at(-1)?.localId
+  return localId === undefined ? undefined : records.find((row) => row.localId === localId)
 }
 
 /**

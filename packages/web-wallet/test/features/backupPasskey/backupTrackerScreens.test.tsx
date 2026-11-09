@@ -42,7 +42,6 @@ const PAY = {
   sent: 2n * DAI,
   fees: (6n * DAI) / 10n,
   credited: (14n * DAI) / 10n,
-  takesMs: 40 * 60_000,
   address: "0x2b",
   approvals: 1,
   refunds: 0,
@@ -113,7 +112,7 @@ describe("the tracker screens", () => {
     ],
     [
       "A5 closes",
-      { id: "adding", ...at(3, "funded"), timing: { takesMs: 1, leftMs: 1 } },
+      { id: "adding", ...at(3, "funded"), timing: { leftMs: 1 } },
       "backup-close",
       "close",
     ],

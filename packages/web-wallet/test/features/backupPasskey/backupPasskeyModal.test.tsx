@@ -98,13 +98,16 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyFacts", () => ({
   useBackupEntryFacts: () => ({ facts: h.facts, refresh: h.factsRefresh }),
 }))
 
+import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import {
   credentialIdToMetadata,
   loadRecords,
   memoryBackend,
   memoryStore,
   RootPasskeyRequiredError,
+  SWEEP_PICKUP_SECONDS,
   type AllowanceSnapshot,
+  type BackupAddRelease,
   type BackupRotations,
   type MemoryBackend,
   type QueryState,
@@ -221,6 +224,8 @@ function listKeys(count: number) {
 let backend: MemoryBackend
 let rotations: BackupRotations
 let rail: Store<QueryState<RegistrationPending | false>>
+/** The release read for the add's funding; pending until a test answers it. */
+let release: Store<QueryState<BackupAddRelease>>
 /** The sponsored-rail query's answer. */
 const answer = (value: RegistrationPending | false) =>
   ({ status: "ready", value, refreshing: false } as const)
@@ -230,12 +235,14 @@ beforeEach(async () => {
   backend = memoryBackend()
   rotations = testRotations(backend)
   rail = memoryStore<QueryState<RegistrationPending | false>>(answer(false))
+  release = memoryStore<QueryState<BackupAddRelease>>({ status: "pending" })
   openTestSession({
     auth: fakeAuth(),
     ...chain(),
     backupRotations: rotations,
     railPending: rail.readonly,
     sponsoredAllowance: { snapshot: allowance.readonly, refresh: h.refresh },
+    backupAddRelease: () => release.readonly,
   })
   localStorage.clear()
   page.extension = "none"
@@ -290,18 +297,27 @@ describe("the Passkeys modal's start screens", () => {
     expect(h.addInputs).toMatchObject([{ choice: "key" }])
   })
 
-  it("quotes the cost and time on A2", async () => {
-    const quote = {
-      total: (7n * DAI) / 10n,
-      fixed: DAI / 2n,
-      network: DAI / 5n,
-      takesMs: 45 * 60_000,
-    }
+  it("quotes the cost on A2, and the time once the release is read", async () => {
+    const quote = { total: (7n * DAI) / 10n, fixed: DAI / 2n, network: DAI / 5n }
     h.facts = { ...FACTS, quote }
     await mount()
     await walkTo("intro")
     expect(text()).toContain(fmt(introCopy.costValue, { amount: usdAtomic(quote.total) }))
-    expect(text()).toContain(fmt(introCopy.timeValue, { minutes: 45 }))
+    // A minute to land, a 10 minute release, then two relayer pickups and the sweep's settle.
+    const value = {
+      landingSeconds: 60,
+      standardEtaSeconds: 600,
+      tippedEtaSeconds: 180,
+      l1SlotSeconds: 12,
+    }
+    await act(async () => release.set({ status: "ready", value, refreshing: false }))
+    const tail = 2 * SWEEP_PICKUP_SECONDS + Number(L1_SETTLED_DEPTH) * 12
+    const minutes = Math.ceil((60 + 600 + tail) / 60)
+    expect(text()).toContain(fmt(introCopy.timeValue, { minutes }))
+    // A wait counted from now goes once its refresh fails.
+    const failed = { status: "ready", value, refreshing: false, error: new Error("rpc") } as const
+    await act(async () => release.set(failed))
+    expect(text()).not.toContain(fmt(introCopy.timeValue, { minutes }))
   })
 
   it("starts the add from A2 on a phone, which has no picker", async () => {
