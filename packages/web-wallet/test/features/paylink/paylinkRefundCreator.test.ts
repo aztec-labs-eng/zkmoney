@@ -26,12 +26,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     secret: { toString: () => SECRET },
   }),
 }))
-await (await import("../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
 }))
-vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 
 const { recoverSponsoredLink } = await import("../../../src/features/paylink/sponsoredPaylink")
 const { activeNamespace, closeSession, switchSession } = await import("../../../src/session/session")

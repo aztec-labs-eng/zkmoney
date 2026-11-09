@@ -1,5 +1,5 @@
 import type { QueueStatus } from "@obsidion/sdk"
-import type { OriginalFlowKind } from "@obsidion/proving-progress"
+import type { OriginalFlowKind } from "@obsidion/core/types"
 import type { TokenAction, TokenInTxService, PaylinkAction } from "./tokens"
 import type { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Failure } from "../engine/errors"
@@ -22,7 +22,7 @@ export type BaseTransaction = {
   timestamp: number
   status: TransactionStatus
   txHash: string
-  /** The user operation that wrote this row; proving-progress events carry the same id. */
+  /** The user operation that wrote this row; the stages its send reports carry the same id. */
   operationId?: string
   detailedStatus?: QueueStatus
   progress?: number

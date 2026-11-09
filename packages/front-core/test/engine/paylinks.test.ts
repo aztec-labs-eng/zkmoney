@@ -85,7 +85,10 @@ const row = (backend: MemoryBackend, id: string, prefix = "acct/transfers") =>
   decodeRecord(backend.entries.get(`${NS}${prefix}/${id}`)!) as Record<string, unknown>
 /** The session's two stores: activity's open moves the links, and paylinks opens after it. */
 const openStores = (backend: MemoryBackend) =>
-  createPaylinks({ db: db(backend), transfers: createTransfers({ db: db(backend) }) })
+  createPaylinks({
+    db: db(backend),
+    transfers: createTransfers({ db: db(backend), now: () => Date.now() }),
+  })
 /** What an activity migration does with the rows it holds. */
 const activityMoves = (backend: MemoryBackend, ids: string[]) =>
   db(backend).write((w) => moveLinksOut(w, ids))
@@ -110,7 +113,7 @@ const urlOn = (rollupVersion: number) =>
 describe("a link's key", () => {
   it("keeps two rollups' links with one secret apart through a historic import", async () => {
     const backend = seed([linkRow({ paylink: urlOn(1), txHash: "0xone" })], null)
-    const transfers = createTransfers({ db: db(backend) })
+    const transfers = createTransfers({ db: db(backend), now: () => Date.now() })
     await transfers.ready
     const other = linkRow({ id: "op-2", operationId: "op-2", paylink: urlOn(2), txHash: "0xtwo" })
     expect(await transfers.importHistoricRows([other])).toBe(1)
@@ -430,8 +433,8 @@ describe("createPaylinks: the open order", () => {
     const paylinks = openStores(backend)
     await paylinks.ready
     expect((await loadRecords(paylinks.view)).map((l) => l.id)).toEqual([ID])
-    expect((await loadRecords(paylinks.query("hash", "0xfund"))).map((l) => l.id)).toEqual([ID])
-    expect((await loadRecords(paylinks.query("operation", "op-1"))).map((l) => l.id)).toEqual([ID])
+    expect((await loadRecords(paylinks.where("hash", "0xfund"))).map((l) => l.id)).toEqual([ID])
+    expect((await loadRecords(paylinks.where("operation", "op-1"))).map((l) => l.id)).toEqual([ID])
   })
 
   it("a crash between the two opens loses nothing, and a later run changes nothing", async () => {
@@ -472,7 +475,7 @@ describe("createPaylinks: records", () => {
       operationId: "op-9",
     })
     await paylinks.apply(id, { type: "sent", txHash: "0xsecond" })
-    const escrowed = () => loadRecords(paylinks.query("open", OPEN))
+    const escrowed = () => loadRecords(paylinks.where("open", OPEN))
     expect((await escrowed()).map((l) => l.id).sort()).toEqual([ID, id].sort())
 
     await paylinks.apply(ID, {
@@ -489,7 +492,7 @@ describe("createPaylinks: records", () => {
       refundTxHash: "0xrefund",
       refundKind: "cancel",
     })
-    expect((await loadRecords(paylinks.query("hash", "0xrefund"))).map((l) => l.id)).toEqual([id])
+    expect((await loadRecords(paylinks.where("hash", "0xrefund"))).map((l) => l.id)).toEqual([id])
     expect((await paylinks.byHash("0xREFUND"))?.id).toBe(id)
   })
 

@@ -4,20 +4,19 @@
  * the read drops the import, and the next boot tries again; the writes hold the session lock, so no
  * switch lands between them.
  */
-import {
-  importHistoricActivity,
-  importHistoricContacts,
-  task,
-  type Contacts,
-  type HistoricActivityImported,
-  type Resource,
-  type RetiredDatabase,
-  type Task,
+import { importHistoricActivity, importHistoricContacts, task } from "@obsidion/front-core"
+import type {
+  Contacts,
+  HistoricActivityImported,
+  RetiredDatabase,
+  Task,
+  Service,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { Session, SessionDeps } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const imports = new Map<string, Promise<HistoricActivityImported | null>>()
 
 /** A database from elsewhere, read only when its own marker is absent. */
@@ -64,7 +63,7 @@ export function importHistoricActivityOnce(
  * a failed import is tried again next boot. They wait for the wallet: the rows carry its network.
  */
 export function historicImports(
-  wallet: Resource<unknown>,
+  wallet: Service<unknown>,
   { storageId, contacts }: { storageId: string; contacts: Contacts },
   own: ImportSession,
   imports = {

@@ -132,10 +132,11 @@ export interface SipaDeposit {
   /** The resolved name (self-initiated flow), e.g. "alice.oxidestaging.eth". */
   resolvedName?: string
   /**
-   * Set when the SIPA is not a plain deposit — the intent its address commits to. `user-op` is a
-   * backup passkey rotation's funding, paid to the SIPA that runs the account's user operation.
+   * Set when the SIPA is not a plain deposit — the intent its address commits to. `add-passkey`
+   * is a backup passkey rotation's funding, paid to the SIPA that runs the account's user
+   * operation.
    */
-  intent?: "registration" | "user-op"
+  intent?: "registration" | "add-passkey"
   /**
    * Set when no SIPA exists: an upgrade's migration executor deposited straight into the portal under
    * `recipientCommitment`. The record's key is then {@link directDepositKey}, not an L1 address.
@@ -188,7 +189,10 @@ export interface SipaDeposit {
   claimLanded?: { inboxIndex: string; at: number }
   /** Sweeps seen and not yet claimed, in inbox order. */
   pendingSweeps?: SIPAPendingSweep[]
-  /** ms epoch the rail last asked for this funded, overdue SIPA to be published again. */
+  /**
+   * ms epoch the rail last asked for this SIPA to be published again, once paid again or overdue.
+   * The stuck clock runs from it.
+   */
   republishAskedAt?: number
   /**
    * The largest balance the rail last observed at the SIPA across its accepted tokens, raw units of
@@ -340,7 +344,7 @@ export function directDepositSettled(record: SipaDeposit | null | undefined): bo
  * funding. The wallet reports it as the account's own move.
  */
 export function isAccountMoveSipa(record: Pick<SipaDeposit, "intent">): boolean {
-  return record.intent === "user-op"
+  return record.intent === "add-passkey"
 }
 
 const PREFIX = "acct/sipaDeposits"
@@ -390,6 +394,7 @@ export interface SipaDepositsDeps {
   account: boolean
   /** Hears a registration address show its first funds, once the write that shows them commits. */
   funded?(): void
+  now: () => number
 }
 
 /** The address holds funds, or a sweep took them. */
@@ -458,7 +463,7 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
   const applyAll: SipaDeposits["applyAll"] = (events, w) =>
     writing(w, async (w) => {
       const changed: SipaDeposit[] = []
-      const now = Date.now()
+      const now = deps.now()
       for (const [address, event] of events) {
         if (!deps.account && event.type === "seeded")
           throw new WalletError(
@@ -482,7 +487,7 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
     view: store.view,
     ready: store.ready,
     get: (address, w) => store.get(sipaDepositId(address), w),
-    byRecipient: (recipient) => loadRecords(store.query("recipient", recipient.toLowerCase())),
+    byRecipient: (recipient) => loadRecords(store.where("recipient", recipient.toLowerCase())),
     applyAll,
     async apply(address, event, w) {
       const [next] = await applyAll([[address, event]], w)
@@ -496,7 +501,7 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
       }),
     async oweBroadcast(address, owed) {
       const [next] = await applyAll([
-        [address, { type: "broadcastOwed", address, owed, at: Date.now() }],
+        [address, { type: "broadcastOwed", address, owed, at: deps.now() }],
       ])
       return next
     },

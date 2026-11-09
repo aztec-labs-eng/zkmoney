@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react"
+import { useRef } from "react"
 import type { TransferPages, FeedItem, Transaction } from "@obsidion/front-core"
+import { useDomEffect } from "../../useDomEffect"
 
 /** Calls `onReach` whenever the end of the list scrolls into view. */
 export function PageEnd({ onReach }: { onReach: () => void }) {
   const end = useRef<HTMLDivElement>(null)
-  useEffect(() => {
+  useDomEffect(() => {
     const el = end.current
     if (!el || typeof IntersectionObserver === "undefined") return
     const observer = new IntersectionObserver((seen) => {

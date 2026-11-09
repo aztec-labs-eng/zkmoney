@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { formatUnits, type Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
@@ -20,7 +20,6 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { getConfig } from "../../../../config/env"
 import { shortL1Addr } from "../../../../ui/format"
 import { Blockie, L1AddressText } from "../../../../ui/L1AddressText"
 import { useCopy } from "../../../../ui/hooks"
@@ -168,9 +167,7 @@ export function DepositAddressRow({
   const [warning, setWarning] = useState(false)
   const held = overLimit ?? hold
   // An address that becomes known not to fit is no longer offered: an open warning closes.
-  useEffect(() => {
-    if (held) setWarning(false)
-  }, [held])
+  if (held && warning) setWarning(false)
   return (
     <>
       <div className="ww-send-to">
@@ -265,7 +262,7 @@ function ConnectedWalletPay(target: PayTarget) {
   const feeToken = registrationTokens?.settlement ?? {
     address: token,
     symbol: "",
-    decimals: tokenDecimalsForNetwork(getConfig().network),
+    decimals: tokenDecimalsForNetwork(session.page.config.network),
     icon: ethIcon,
     settlesIn: token,
     swapped: false,
@@ -287,7 +284,7 @@ function ConnectedWalletPay(target: PayTarget) {
     tokens,
     pick,
   }
-  const flow = useScreenFlow(inputs, (live) => openRegistrationPayFlow(session, live))
+  const flow = useScreenFlow(inputs, (latest) => openRegistrationPayFlow(session, latest))
   const { run, refusal, confirming } = useStore(flow.state)
   const record = useStore(session.registrations.view, (v) => registrationAt(v.records, address))
   const hold = unresolvedSendState(useStore(session.unresolvedSends.view))

@@ -10,7 +10,7 @@
 import SCENARIO_HELP from "./demoScenarios.json"
 import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
+import { EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
   WalletError,
   fundingOf,
@@ -22,8 +22,8 @@ import {
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { getConfig } from "../config/env"
-import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
+import type { Pace } from "@obsidion/core/cadence"
+import type { WebBootConfig } from "../config/env"
 import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
@@ -31,6 +31,7 @@ import { writeDeviceKeys } from "../platform/storage/deviceKeys"
 import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, type Page } from "../app/sessionDeps"
+import type { PrimedReads } from "../app/pageChain"
 import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
 import type { Session } from "../session/session"
 import {
@@ -73,6 +74,7 @@ import { demoDepositAddress } from "./demoDeposit"
 async function resetWalletStorage(): Promise<void> {
   // Both prefixes: front-core's stores go through the adapter, while the identity record and the
   // session are written directly.
+  // eslint-disable-next-line local/legacy-store -- ZKM-1625
   await walletStorage.commitRemoveUnder(WEB_STORAGE_PREFIX)
   await walletStorage.commitRemoveUnder("webwallet.")
 }
@@ -97,31 +99,23 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
     pubkey: DEMO_PASSKEY_PUBKEY_HEX,
     isMskRoot: true,
   })
-  await signedInAccount(committed.session).save({
+  await signedInAccount(committed.session).apply({
+    type: "saved",
     completeAddress: DEMO_COMPLETE_ADDRESS,
-    signKeyConfig: {
-      type: AUTH_TYPE.WEB_AUTHN,
-      webauthnData: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
-    },
+    signer: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
   })
   await saveIdentity(page, { handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
   return committed.session
 }
 
-/** Token row + scoped balance record — the pair the balances store reads the home figure from. */
+/** The scoped balance record, named, that the balances store reads the home figure from. */
 async function seedBalance(session: Session, networkType: string, balance: bigint): Promise<void> {
   // The fixture has no sync: a balance written once the session's balances start is its read.
   void session.balances
-  const { balanceStore, tokenRows } = session
-  if (!balanceStore || !tokenRows)
-    throw new WalletError("wallet.notReady", "the demo seeds an account session")
-  await tokenRows.put({
-    address: DEMO_L2_TOKEN,
-    name: WALLET_TOKEN_SYMBOL,
-    symbol: WALLET_TOKEN_SYMBOL,
-    decimals: 18,
-  })
-  await balanceStore.write(`${networkType}:${DEMO_COMPLETE_ADDRESS}`, DEMO_L2_TOKEN, balance)
+  const { balanceStore } = session
+  if (!balanceStore) throw new WalletError("wallet.notReady", "the demo seeds an account session")
+  const scope = `${networkType}:${DEMO_COMPLETE_ADDRESS}`
+  await balanceStore.write(scope, DEMO_L2_TOKEN, balance, undefined, undefined, WALLET_TOKEN_SYMBOL)
 }
 
 async function seedDeposits(session: Session, records: SipaDeposit[]): Promise<void> {
@@ -216,12 +210,17 @@ function demoHelp(): string {
 }
 
 /**
- * Seeds the scenario on a page it builds; null when this origin holds a real wallet and was left
- * untouched.
+ * Seeds the scenario on a page it builds over the boot's `pace`, its reads `primed`; null when this
+ * origin holds a real wallet and was left untouched.
  */
-export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
-  const config = getConfig()
-  const page = openPage(config, { onboardingMock, demoDepositAddress })
+export async function seedDemo(
+  scenario: DemoScenario,
+  boot: WebBootConfig,
+  primed: PrimedReads = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT },
+  pace?: Pace,
+): Promise<Page | null> {
+  const { config } = boot
+  const page = openPage(boot, { onboardingMock, demoDepositAddress, primed, pace })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
   const foreign = await foreignWalletState(page, config.rpId)
@@ -245,8 +244,6 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
   await page.device.load()
   // A hidden-balance pref the load carried in would blank the seeded figure.
   await writeDeviceKeys(page.database, { hideBalances: "false" })
-  primeOxideTuple(config, DEMO_OXIDE_TUPLE)
-  primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
   await sessionLoaded(page.switchTo(activeNamespace(page.device)))
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.

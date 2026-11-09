@@ -4,6 +4,7 @@
  * for real, so the target and calldata assertions are byte-exact against the SIPA-intents encoder
  * (the local mirror until it vendors).
  */
+import { createPace } from "@obsidion/core/cadence"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Config } from "wagmi"
 import {
@@ -24,6 +25,8 @@ import {
   type SipaDepositEvent,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { testQuery } from "../../../support/query"
+const pace = createPace()
 
 const SIPA = `0x${"11".repeat(20)}` as Address
 const OTHER_SIPA = `0x${"99".repeat(20)}` as Address
@@ -424,10 +427,10 @@ describe("selfSweepDeposit", () => {
       }))
       const registry = createPortalCapacityRegistry({
         read,
-        visibility: { isVisible: () => true, onResume: () => () => {} },
+        query: testQuery(),
         policy: { maxHeadAgeMs: Infinity },
       })
-      const readTerms = vi.fn(async () => ({
+      const readTerms = vi.fn(async (_route: unknown) => ({
         portal: PORTAL,
         token: TUPLE_TOKEN,
         depositFee: FEE,
@@ -436,7 +439,7 @@ describe("selfSweepDeposit", () => {
       const observer = createSipaProcessingObserver({
         deposits: memoryStore({ records: [stored], loaded: true, failed: false }).readonly,
         capacity: (key) => registry.store(key),
-        readTerms,
+        terms: testQuery()("terms", { load: (route) => readTerms(route) }),
         l1ChainId: 11155111,
       })
       const sweep = selfSweepDeposit(stored, {
@@ -514,7 +517,7 @@ describe("sweepChannel", () => {
       config,
       record: record(),
       publicClient: {} as never,
-      opts: { wagmi: WAGMI, from: WALLET },
+      opts: { pace, wagmi: WAGMI, from: WALLET },
     })
     expect(channel.target).toBe(WALLET)
     expect(l1Clients.getL1Clients).toHaveBeenCalledWith(WAGMI, 11155111, WALLET)
@@ -528,7 +531,7 @@ describe("sweepChannel", () => {
       config,
       record: record(),
       publicClient: { waitForTransactionReceipt } as never,
-      opts: { wagmi: WAGMI, destination: TYPED },
+      opts: { pace, wagmi: WAGMI, destination: TYPED },
     })
 
     expect(channel.target).toBe(TYPED)
@@ -546,14 +549,19 @@ describe("sweepChannel", () => {
   it("refuses bridge mode without a valid address to tip", async () => {
     bridge.isDesktopL1SubmitActive.mockReturnValue(true)
     await expect(
-      sweepChannel({ config, record: record(), publicClient: {} as never, opts: { wagmi: WAGMI } }),
+      sweepChannel({
+        config,
+        record: record(),
+        publicClient: {} as never,
+        opts: { pace, wagmi: WAGMI },
+      }),
     ).rejects.toMatchObject({ code: "sweep.tipDestinationMissing" })
     await expect(
       sweepChannel({
         config,
         record: record(),
         publicClient: {} as never,
-        opts: { wagmi: WAGMI, destination: "0xnope" as Address },
+        opts: { pace, wagmi: WAGMI, destination: "0xnope" as Address },
       }),
     ).rejects.toMatchObject({ code: "sweep.tipDestinationMissing" })
   })

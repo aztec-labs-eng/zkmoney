@@ -24,7 +24,7 @@ import {
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import { getConfig } from "../../config/env"
+import { useSession } from "../../session/session"
 import { costCopy, recoveryCopy } from "../../features/backupPasskey/backupPasskeyCopy"
 import { migrationAmounts } from "@obsidion/front-core"
 import { TabLine } from "../../features/operations/TabLine"
@@ -36,7 +36,7 @@ import {
 } from "../../features/withdraw/withdrawAssets"
 import { l2TxUrl } from "../../lib/explorer"
 import rowCopy from "../activity/ActivityRow.copy"
-import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
+import { l1Links, whenLabel } from "../detailRows"
 import copy from "./WithdrawalDetailModal.copy"
 import { tokenAmount, usdFigure } from "../format"
 import { L1AddressLabel } from "../L1AddressLabel"
@@ -144,7 +144,8 @@ export function WithdrawalDetailModal({
   onOpenPasskeys?: () => void
   onClose: () => void
 }) {
-  const config = getConfig()
+  const { config } = useSession().page
+  const { l1TxUrl, l1AddressUrl } = l1Links(config)
   const note = recovery ? recoveryCopy.activity.line[recovery.state] : waitingNote(record)
   const recoveryLabel = recovery && recoveryCopy.badge[recovery.state]
   const deposited = recovery?.deposited

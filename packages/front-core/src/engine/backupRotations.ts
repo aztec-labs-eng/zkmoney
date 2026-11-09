@@ -14,7 +14,7 @@ import { strictRecords, type StrictRecords } from "./strictRecords"
 /**
  * Where a backup-passkey rotation stands: the backup is created and sealed (`created`), the account
  * change is signed (`signed`), its deposit address is published to the relayer (`published`), a
- * funding is on its way (`funded`), the sweep that runs the change is final (`swept`), the wallet
+ * funding is on its way (`funded`), the sweep that runs the change is settled (`swept`), the wallet
  * runs on the two-key account (`rerooted`), the balance has moved (`moved`) and the backup is ready
  * (`done`). `installed`: the change ran without this wallet's funding; it joins at `swept`.
  * `conflict`: the account's keys changed elsewhere. `recovered`: stranded funding was recovered.
@@ -70,28 +70,27 @@ export interface BackupRotationPlan {
    */
   deposited?: string
   credited: string
+  /** The prover tip inside `fundingAmount`, written when the funding is sent; absent when none. */
+  proverTip?: string
   /** Prompts now, then prompts to take back open paylinks and to move the balance. */
   approvals: number
   /** A record planned before the add took back paylinks has none. */
   refunds?: number
   moves: number
+  /** The add's time, as quoted when planned. */
+  takesMs?: number
 }
 
-export interface StoredCondition {
-  target: Address
-  data: Hex
-  resultHash: Hex
-}
-
-export interface StoredUserOpIntent {
+export interface StoredAddPasskeyIntent {
   rollupVersion: string
-  precondition: StoredCondition
-  postcondition: StoredCondition
   recipientCommitment: Hex
   owner: Address
   nonce: string
-  callData: Hex
   accountGasLimits: Hex
+  record: StoredUserRecord
+  namePortalRecipient: Hex
+  key: StoredKey
+  metadata: Hex
 }
 
 export interface StoredUserRecord {
@@ -127,7 +126,7 @@ export interface StoredDeployArgs {
  */
 export interface BackupRotationStored {
   owner: Address
-  intent: StoredUserOpIntent
+  intent: StoredAddPasskeyIntent
   sharedSecretSalt?: Hex
   nonce: string
   builtOver: StoredUserRecord
@@ -145,13 +144,22 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
     owner: rotation.owner,
     intent: {
       rollupVersion: intent.rollupVersion.toString(),
-      precondition: { ...intent.precondition },
-      postcondition: { ...intent.postcondition },
       recipientCommitment: intent.recipientCommitment,
       owner: intent.owner,
       nonce: intent.nonce.toString(),
-      callData: intent.callData,
       accountGasLimits: intent.accountGasLimits,
+      record: {
+        l2Address: intent.record.l2Address,
+        rollupVersion: intent.record.rollupVersion.toString(),
+        publicKey: {
+          x: intent.record.publicKey.x.toString(),
+          y: intent.record.publicKey.y.toString(),
+        },
+        resolverOperator: intent.record.resolverOperator,
+      },
+      namePortalRecipient: intent.namePortalRecipient,
+      key: { qx: intent.key.qx, qy: intent.key.qy },
+      metadata: intent.metadata,
     },
     sharedSecretSalt: rotation.sharedSecretSalt.toString() as Hex,
     nonce: rotation.nonce.toString(),
@@ -178,8 +186,9 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
 }
 
 /**
- * The deposit address's CREATE2 origin, as its recovery needs it: the args that deploy the user-op
- * clone when no sweep has, and the account whose signature, with the salt, the clone accepts.
+ * The deposit address's CREATE2 origin, as its recovery needs it: the args that deploy the
+ * add-passkey clone when no sweep has, and the account whose signature, with the salt, the clone
+ * accepts.
  */
 export function rotationDepositOrigin(
   rotation: Pick<BackupRotationStored, "owner" | "deployArgs">,
@@ -217,13 +226,19 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
     owner: stored.owner,
     intent: {
       rollupVersion: BigInt(intent.rollupVersion),
-      precondition: { ...intent.precondition },
-      postcondition: { ...intent.postcondition },
       recipientCommitment: intent.recipientCommitment,
       owner: intent.owner,
       nonce: BigInt(intent.nonce),
-      callData: intent.callData,
       accountGasLimits: intent.accountGasLimits,
+      record: {
+        l2Address: intent.record.l2Address,
+        rollupVersion: BigInt(intent.record.rollupVersion),
+        publicKey: { x: BigInt(intent.record.publicKey.x), y: BigInt(intent.record.publicKey.y) },
+        resolverOperator: intent.record.resolverOperator,
+      },
+      namePortalRecipient: intent.namePortalRecipient,
+      key: { ...intent.key },
+      metadata: intent.metadata,
     },
     sharedSecretSalt: Fr.fromHexString(stored.sharedSecretSalt),
     nonce: BigInt(stored.nonce),
@@ -247,7 +262,7 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
 }
 
 /**
- * What became of one funding send. `pending` until its transaction is final or past its expiry;
+ * What became of one funding send. `pending` until its transaction is finalized on L2 or past its expiry;
  * `never-sent` when the send was aborted before the node took it; `swept` once its withdrawal
  * reached the deposit address and a sweep took the money.
  */
@@ -351,9 +366,9 @@ export interface BackupRotationRecord {
   fromBlock?: number
   publish?: BackupPublish
   fundings: BackupFunding[]
-  /** The change ran without this wallet's funding, read so at this finalized block. */
+  /** The change ran without this wallet's funding, read so at this settled block. */
   installed?: { blockHash: Hex }
-  /** The sweep that ran the change, counted once its block is final. */
+  /** The sweep that ran the change, counted once its block is settled. */
   sweep?: { index: string; blockHash: Hex; credited: string }
   /** Money held at the deposit address when the change ran without a sweep: reported as stranded once the attempt ends, the salt kept for its recovery. */
   unswept?: true
@@ -426,28 +441,29 @@ function isPlan(v: unknown): v is BackupRotationPlan {
     isDecimal(v.fundingAmount) &&
     optional(v.deposited, isDecimal) &&
     isDecimal(v.credited) &&
+    optional(v.proverTip, isDecimal) &&
     isNum(v.approvals) &&
     optional(v.refunds, isNum) &&
-    isNum(v.moves)
+    isNum(v.moves) &&
+    optional(v.takesMs, isNum)
   )
 }
 
-const isCondition = (v: unknown): v is StoredCondition =>
-  isObj(v) && isAddress(v.target) && isHex(v.data) && isWord(v.resultHash)
 const isKey = (v: unknown): v is StoredKey => isObj(v) && isWord(v.qx) && isWord(v.qy)
 const isAuthKey = (v: unknown): v is StoredAuthKey => isObj(v) && isKey(v.key) && isHex(v.metadata)
 
-function isIntent(v: unknown): v is StoredUserOpIntent {
+function isIntent(v: unknown): v is StoredAddPasskeyIntent {
   return (
     isObj(v) &&
     isDecimal(v.rollupVersion) &&
-    isCondition(v.precondition) &&
-    isCondition(v.postcondition) &&
     isWord(v.recipientCommitment) &&
     isAddress(v.owner) &&
     isDecimal(v.nonce) &&
-    isHex(v.callData) &&
-    isWord(v.accountGasLimits)
+    isWord(v.accountGasLimits) &&
+    isUserRecord(v.record) &&
+    isWord(v.namePortalRecipient) &&
+    isKey(v.key) &&
+    isHex(v.metadata)
   )
 }
 
@@ -603,7 +619,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
 /** Whether a funding can still land: sent, or seeded and not yet known to be aborted. */
 export const fundingOpen = (funding: BackupFunding): boolean => funding.outcome === "pending"
 
-/** Whether a funding's money may reach the deposit address with no sweep to take it: open, or final on L2 and not swept. */
+/** Whether a funding's money may reach the deposit address with no sweep to take it: open, or on L2 and not swept. */
 export const fundingLanding = (funding: BackupFunding): boolean =>
   fundingOpen(funding) || funding.outcome === "mined"
 
@@ -689,12 +705,10 @@ export function movesBalance(record: Pick<BackupRotationRecord, "phase" | "reroo
  * the same function.
  */
 export function stripSettled(record: BackupRotationRecord): BackupRotationRecord {
-  /* eslint-disable @typescript-eslint/no-unused-vars -- the fields a settled record drops */
   const { envelopeHex: _envelope, ...backup } = record.backup
   if (!record.rotation) return { ...record, backup }
   const { signature: _signature, sharedSecretSalt, add, ...rest } = record.rotation
   const { envelope: _sealed, ...addRest } = add
-  /* eslint-enable @typescript-eslint/no-unused-vars */
   const rotation: BackupRotationStored = { ...rest, add: addRest }
   if ((record.fundings.some(fundingLanding) || record.unswept) && sharedSecretSalt) {
     rotation.sharedSecretSalt = sharedSecretSalt

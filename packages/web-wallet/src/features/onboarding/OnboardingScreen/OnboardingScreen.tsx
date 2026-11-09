@@ -7,14 +7,12 @@ import {
   normalizeTag,
   pendingRecordState,
   selectPendingEntry,
-  useResource,
   useStore,
 } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { getConfig } from "../../../config/env"
 import { errorMessage } from "../../../errors/catalog"
-import { useHoldEndpoints } from "../../../ui/endpointsHold"
+import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import { openCreationProbe, useCeremonyGate } from "../../identity/ceremonyGate"
@@ -40,7 +38,7 @@ import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
 import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticketThreshold"
-import { type SignupStage } from "../oxideOnboarding"
+import type { SignupStage } from "../oxideOnboarding"
 import { registrationAddressPublished } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
@@ -99,7 +97,6 @@ import { retryChoiceFor } from "./createFailure"
 import { openSignupFlow, type SignupInputs } from "./signupFlow"
 import type { InviteNote } from "./signupTransition"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { wallClock } from "../../../lib/clock"
 
 // Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
@@ -196,10 +193,9 @@ export function OnboardingScreen({
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const next = useNextRoute()
-  const config = getConfig()
   const rendered = useSession()
+  const { config } = rendered.page
   const { pastUser, device } = rendered
-  const obsidionWallet = useResource(rendered.wallet)
   const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
   // The paylink's hooks below fill in the ticket signup's hold and speed.
   const inputs: SignupInputs = {
@@ -216,8 +212,8 @@ export function OnboardingScreen({
     next,
     boundGrantOwner: (location as { boundGrantOwner?: string } | null)?.boundGrantOwner,
   }
-  const flow = useScreenFlow(inputs, (live) =>
-    openSignupFlow({ session: rendered, mock: rendered.onboardingMock?.() }, live),
+  const flow = useScreenFlow(inputs, (latest) =>
+    openSignupFlow({ session: rendered, mock: rendered.onboardingMock?.() }, latest),
   )
   const { fromPaylink, freshStart, mock, resuming } = flow
   const s = useStore(flow.state)
@@ -234,6 +230,7 @@ export function OnboardingScreen({
   const identityView = useStore(rendered.identity)
   const { passkeyMap } = useStore(device)
   const record = flow.record()
+  const { wallClock } = useSession().page
   const nowMs = useStore(wallClock)
   const { ticketAttempt } = s
   const resumingTicket = ticketAttempt !== null && !isTicketSignupCreating(ticketAttempt)
@@ -263,7 +260,7 @@ export function OnboardingScreen({
    * must never land on the invitation, which is the signup for someone with no account: that is the
    * loop where a passkey is touched, the sheet appears, and closing it returns to /claim.
    */
-  const alreadyEntered = enteredIdentity(identityView, passkeyMap) !== null
+  const alreadyEntered = enteredIdentity(identityView, passkeyMap, config.rpId) !== null
   const stage = useRegistrationStage(record)
   // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
   const { shown: sweepHold } = useSipaProcessing(record?.sipaAddress)
@@ -345,7 +342,6 @@ export function OnboardingScreen({
   const ticketWithdrawalFee = useActiveWithdrawalFee(!mock && ticketStash !== null)
   const ticketSpeed = useRegistrationSpeed({
     active: !mock && ticketStash !== null,
-    node: obsidionWallet?.node,
     noteAmount: ticketStash?.amount !== undefined ? BigInt(ticketStash.amount) : undefined,
     schedule: ticketSchedule,
     withdrawalFee: ticketWithdrawalFee,
@@ -1180,8 +1176,9 @@ export function OnboardingScreen({
       </>
     )
   }
+  const landing = freshStart && !draftTag
   return (
-    <InvitationChrome bare={freshStart && !draftTag} landing={freshStart && !draftTag}>
+    <InvitationChrome bare={landing} landing={landing} page={rendered.page}>
       {invitation}
       {modals}
     </InvitationChrome>

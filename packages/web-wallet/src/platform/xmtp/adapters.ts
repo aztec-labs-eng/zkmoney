@@ -5,6 +5,7 @@
  * chain-native (the `transferScan` task), not an XMTP port.
  */
 
+import { bestEffort } from "@obsidion/core/errors"
 import {
   approvedContactTags,
   contactRowFromEntry,
@@ -19,7 +20,6 @@ import {
   type RequestStoreWrites,
   type RequestTagBindingResolver,
 } from "@obsidion/front-core"
-import { verifyTag } from "../../features/contacts/registryResolution"
 
 /** The book, read once. */
 type ContactReads = { all(): Promise<readonly Contact[]> }
@@ -54,7 +54,7 @@ export function createContactsByL2(
       // A stranger who claims a tag the user is mid-handshake with could otherwise take over that
       // contact by sending dust: the merge REPLACES a pending row on a tag/name collision.
       const needle = tag.toLowerCase()
-      const entries = await contacts.all().catch((): readonly Contact[] => [])
+      const entries: readonly Contact[] = (await bestEffort("unknown", contacts.all())) ?? []
       const collidesWithPending = entries.some(
         (e) =>
           (e.addressKind as string | undefined) === "pending-handshake" &&
@@ -79,7 +79,7 @@ export function createContactsByL2(
  * manifest. Tag not resolvable → null (skip); transport throw propagates so the receiver defers.
  */
 export function createRequestBindingResolver(
-  verify: (tag: string) => Promise<{ xmtpAddress?: string } | null> = verifyTag,
+  verify: (tag: string) => Promise<{ xmtpAddress?: string } | null>,
 ): RequestTagBindingResolver {
   return {
     async resolveXmtpBinding(tag: string): Promise<string | null> {
@@ -104,11 +104,14 @@ export function createRequestSenderPolicy(
 }
 
 /** Receiver writes over the requests store, via the shared row mapping. */
-export function createRequestStoreWrites(store: Requests): RequestStoreWrites {
+export function createRequestStoreWrites(
+  store: Requests,
+  now: () => number = Date.now,
+): RequestStoreWrites {
   return {
     findById: async (requestId: string) => (await store.get(requestId)) ?? null,
     addIncomingRequest: (input: IncomingRequestInput) =>
-      store.addIfAbsent(incomingRequestToRow(input)),
+      store.addIfAbsent(incomingRequestToRow(input, now())),
     decline: (requestId) => store.decline(requestId),
   }
 }

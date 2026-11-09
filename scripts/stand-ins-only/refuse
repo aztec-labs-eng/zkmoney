@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Shared by the stubs in this directory: refuses the real infrastructure a test asked for (scripts/stand-ins-only.sh).
+name=${STUB_NAME:-$(basename "$0")}
+echo "stand-ins only: this test ran '$name $*'. Tests run on in-process stand-ins (the light node, the L1 sim, the" \
+  "E2E world); a real network needs an isolated ci-full command (ISOLATE=1). See docs/conventions/test-all.md#goals." >&2
+exit 127

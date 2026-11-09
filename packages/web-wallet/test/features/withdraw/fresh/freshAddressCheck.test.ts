@@ -15,7 +15,6 @@ const h = vi.hoisted(() => ({
   getEntries: vi.fn(),
 }))
 
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => h.client }))
 
 const { checkFreshAddress, useFreshAddressVerdict } = await import(

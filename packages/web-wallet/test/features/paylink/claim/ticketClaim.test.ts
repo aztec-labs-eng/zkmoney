@@ -43,8 +43,6 @@ import {
 import { PAYLINK_FRAGMENT } from "../../../fixtures/scanPayloads"
 import { later, sessions, table } from "../../../../../front-core/test/engine/taskTable"
 
-await (await import("../../../support/seedBootConfig")).seedBootConfig()
-
 const OPENS = 1_000
 const link = (over: Partial<PaymentLink> = {}): PaymentLink => ({
   url: "u",
@@ -210,11 +208,11 @@ async function harness(
   h.tasks.push(
     ticketClaim(
       {
-        wallet: needs.wallet.resource,
-        account: needs.account.resource,
-        tokenService: needs.tokenService.resource,
-        teeSigner: needs.teeSigner.resource,
-        contractService: needs.contractService.resource,
+        wallet: needs.wallet.service,
+        account: needs.account.service,
+        tokenService: needs.tokenService.service,
+        teeSigner: needs.teeSigner.service,
+        contractService: needs.contractService.service,
       },
       // The session's own stores, with the test's claims and burns.
       Object.assign(Object.create(session), {
@@ -378,7 +376,7 @@ it("stops after one try on a link that does not match its escrow, and stays stop
 it("waits for a transaction the user runs, then claims on a later pass", async () => {
   vi.useFakeTimers()
   let finish: () => void = () => {}
-  const send = openTestSession().page.proving.runUserFlow(
+  const send = openTestSession().page.prover.runUserFlow(
     () => new Promise<void>((resolve) => (finish = resolve)),
   )
   const h = await harness()

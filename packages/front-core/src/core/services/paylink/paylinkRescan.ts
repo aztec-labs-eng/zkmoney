@@ -14,7 +14,11 @@
  */
 
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
+import {
+  PAYLINK_MIN_CLAIM_WINDOW_SECONDS,
+  PaylinkActionEnum,
+  TokenActionEnum,
+} from "@obsidion/core/constants"
 import type {
   PaylinkService,
   RecoveredPaylinkParams,
@@ -142,6 +146,13 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
     const outcome = spent ? spentOutcome(event, payout) : undefined
     const timestamp = await blockTime(deps, event.blockNumber)
     const claimedAt = outcome === "claimed" ? await blockTime(deps, claimBlock!) : undefined
+    const refundKind =
+      outcome === "refunded"
+        ? refundKindOf(
+            await deps.source.blockTimestampMs(event.blockNumber),
+            await deps.source.blockTimestampMs(payout!.blockNumber),
+          )
+        : undefined
     if (deps.signal?.aborted) break
     const paylink = await deps.linkFor(params)
     if (deps.signal?.aborted) break
@@ -167,7 +178,9 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
       ...(outcome === "claimed"
         ? { isClaimed: true, claimedAt, claimedBy: payout ? ("self" as const) : ("chain" as const) }
         : {}),
-      ...(outcome === "refunded" ? { isRefunded: true, refundTxHash: payout!.txHash } : {}),
+      ...(outcome === "refunded"
+        ? { isRefunded: true, refundTxHash: payout!.txHash, ...(refundKind ? { refundKind } : {}) }
+        : {}),
     })
     // Keyed by the link's own params: a claimed or refunded link holds no URL to read them from.
     const link = recordOf({ ...row, networkId: row.networkId.toLowerCase() }, linkIdFor(params))
@@ -248,6 +261,8 @@ async function settlePayout(
   const outcome = spentOutcome(funding, payout)
   const writePayoutRow = await writePayout(deps, funding, payout, outcome)
   const at = await blockTime(deps, payout.blockNumber)
+  const refundedAt =
+    outcome === "refunded" ? await deps.source.blockTimestampMs(payout.blockNumber) : undefined
   const epoch = (await deps.links.byHash(funding.txHash))?.reorgEpoch
   return async (w) => {
     const link = await deps.links.byHash(funding.txHash, w)
@@ -255,13 +270,41 @@ async function settlePayout(
       await deps.links.apply(
         link.id,
         outcome === "refunded"
-          ? { type: "refunded", refundTxHash: payout.txHash }
+          ? {
+              type: "refunded",
+              refundTxHash: payout.txHash,
+              refundKind: refundKindOf(link.timestamp, refundedAt, link.untilClaimable),
+            }
           : { type: "claimed", at, epoch, refundInFlight: false, by: "self" },
         w,
       )
     }
     await writePayoutRow(w)
   }
+}
+
+/**
+ * An hour short of the shortest claim window, because a window starts at a chain time read before
+ * its funding is proven and mined.
+ */
+const SURELY_CANCELLED_MS = Number(PAYLINK_MIN_CLAIM_WINDOW_SECONDS - 3_600n) * 1_000
+
+/**
+ * Which refund paid the creator back: a cancel before the link expired, a reclaim after. A spent
+ * link's expiry can no longer be read, but none expires sooner than a day, so a refund sooner than
+ * that was a cancel, and a later one stays unnamed. So does one whose block times the node can't
+ * give: the clock standing in for them would misname it.
+ */
+function refundKindOf(
+  fundedAt: number | undefined,
+  refundedAt: number | undefined,
+  untilClaimable?: number,
+): PaylinkTransaction["refundKind"] {
+  if (refundedAt === undefined) return undefined
+  if (untilClaimable !== undefined)
+    return refundedAt > untilClaimable * 1_000 ? "reclaim" : "cancel"
+  if (fundedAt === undefined || refundedAt < fundedAt) return undefined
+  return refundedAt - fundedAt < SURELY_CANCELLED_MS ? "cancel" : undefined
 }
 
 async function writePayout(

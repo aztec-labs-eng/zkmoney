@@ -16,10 +16,13 @@ export type ErrorCode =
   | "sponsorship.paused"
   | "sponsorship.feesTooHigh"
   | "sponsorship.allowanceExhausted"
+  | "sponsorship.unconfirmed"
   | "account.unlockFailed"
   | "account.creationCancelled"
   | "account.replaceUnconfirmed"
   | "account.locked"
+  /** The page runs an account the tag's record has moved past; a reload opens the current one. */
+  | "account.outdated"
   | "account.noPasskeyCredential"
   | "wallet.notReady"
   | "wallet.missing"
@@ -122,7 +125,16 @@ export type ErrorCode =
   | "refund.receiptUnread"
   | "paylink.voucherUnread"
   | "paylink.termsMismatch"
+  | "backupPasskey.changeMismatch"
   | "config.invalid"
+  /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
+  | "holding.missingRole"
+  /** A holding feature binds a bridge its deployment does not list. */
+  | "holding.unknownBridge"
+  /** A contract a holding feature needs is missing, malformed or zero; `detail` names it. */
+  | "holding.unusableAddress"
+  /** A holding's yearly rate could not be read; its figures show without one. */
+  | "holding.rateUnread"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
@@ -163,5 +175,15 @@ export async function bestEffort<T>(code: ErrorCode, work: Promise<T>): Promise<
   } catch (e) {
     console.warn(`[${code}]`, e)
     return undefined
+  }
+}
+
+/** `bestEffort` for synchronous work: a throw is logged and `fallback` returned. */
+export function bestEffortSync<T>(fn: () => T, fallback: T): T {
+  try {
+    return fn()
+  } catch (e) {
+    console.warn("[bestEffort]", e)
+    return fallback
   }
 }

@@ -237,7 +237,7 @@ describe("a signed schedule above the standard ask", () => {
       report.mockRestore()
     }
   }
-  const floorReport = [expect.stringContaining("does not cover this deployment's floor")]
+  const floorReport = [expect.stringContaining("VITE_REGISTRATION_ASK_DEPOSIT_TOTAL")]
 
   it("reports itself as a re-issued claim brings it", async () => {
     const write = (r: PendingRegistrationRecord) =>

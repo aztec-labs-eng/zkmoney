@@ -2,9 +2,14 @@ import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { FeedContext, FeedItem } from "../../src/engine/activityFeed"
-import { selectActivity, selectHome, selectRequests } from "../../src/engine/activityFeed"
+import {
+  nonContactInbox,
+  selectActivity,
+  selectHome,
+  selectRequests,
+} from "../../src/engine/activityFeed"
 import { resolveRequests } from "../../src/engine/requests"
-import type { SIPADepositPhase } from "../../src/engine/sipaDeposits"
+import type { SIPADepositPhase, SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { OperationRecord } from "../../src/engine/operationTransition"
 import {
   ada,
@@ -247,6 +252,20 @@ describe("selectFeed", () => {
     expect(tag).toMatchObject({ kind: "tagPurchase", ts: row.ts - 1, direction: "out" })
   })
 
+  // Activity adds up to the balance: the registration row reads what landed plus the tag's price.
+  it("gives a registration row the price its tag purchase row takes back off", () => {
+    const record = deposit({ registrationFee: (3n * E18).toString() } as never)
+    const registrations = {
+      records: [{ sipaAddress: record.sipaAddress, tag: "ada", phase: "confirmed" } as never],
+    }
+    const items = (d: SipaDeposit) => feedOf({ deposits: [d] }, { registrations }).items
+    const [row, tag] = items(record)
+    expect(tag).toMatchObject({ kind: "tagPurchase", price: (5n * E18) / 2n })
+    expect(row).toMatchObject({ kind: "deposit", tagPrice: (5n * E18) / 2n })
+    // No purchase row until the deposit is claimed, so nothing to add back.
+    expect(items({ ...record, phase: "pendingClaim" })[0]).not.toHaveProperty("tagPrice")
+  })
+
   it("keeps the registration row unless a burn from this wallet paid it", () => {
     const registration = { sipaAddress: addr("0b"), ts: NOW }
     expect(kinds(feedOf({}, { registration }).items)).toEqual(["registration:registration-deposit"])
@@ -382,6 +401,21 @@ describe("selectFeed", () => {
     expect(ids()).toEqual(["0xm", "0xo", "0xs", "0xt"])
   })
 
+  it("leaves out the move a device filed as the previous account's send to this one", () => {
+    const previous = `0x${"0d".repeat(32)}`
+    const account = `0x${"0e".repeat(32)}`
+    const send = (txHash: string, recipientL2Address: string) =>
+      tx({ action: "send", txHash, senderL2Address: previous, recipientL2Address })
+    const rows = [send("0xmove", account.toUpperCase()), send("0xpaid", addr("0a"))]
+    const ids = (ctx?: Partial<FeedContext>) =>
+      feedOf({ rows }, ctx)
+        .items.map((i) => i.id)
+        .sort()
+    expect(ids({ previousAccount: previous, account })).toEqual(["0xpaid"])
+    expect(ids({ previousAccount: previous })).toEqual(["0xmove", "0xpaid"])
+    expect(ids({ account })).toEqual(["0xmove", "0xpaid"])
+  })
+
   it("holds the skeleton while a chain scan rebuilds history", () => {
     expect(feedOf({ catchingUp: true }).hydrated).toBe(false)
     expect(feedOf().hydrated).toBe(true)
@@ -412,6 +446,28 @@ describe("selectors over the feed", () => {
       ["request:mine"],
       ["request:req"],
       3,
+    ])
+  })
+})
+
+describe("nonContactInbox", () => {
+  it("lists pending, unexpired requests from non-contacts, newest first", () => {
+    const requests = [
+      request({ id: "old", contactTag: "mina", createdAt: NOW - 3 * HOUR }),
+      request({ id: "new", contactTag: "mina", createdAt: NOW - HOUR }),
+      request({ id: "contact", contactTag: "ADA" }),
+      request({ id: "auto", contactTag: "bo" }),
+      request({ id: "mine", contactTag: "mina", direction: "outgoing" }),
+      request({ id: "paid", contactTag: "mina", status: "fulfilled" }),
+      request({ id: "expired", contactTag: "mina", expiresAt: NOW - 1 }),
+      request({ id: "open", contactTag: "mina", expiresAt: NOW + 1, createdAt: NOW - 4 * HOUR }),
+    ]
+    const contacts = [ada, { ...ada, id: "bo", tag: "bo", autoAdded: true }]
+    expect(nonContactInbox(requests, contacts, NOW).map((r) => r.id)).toEqual([
+      "new",
+      "auto",
+      "old",
+      "open",
     ])
   })
 })

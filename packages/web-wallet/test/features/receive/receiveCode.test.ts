@@ -128,8 +128,9 @@ describe("receive code", () => {
   it("puts an amount on the code, then opens on a plain code with the same address", async () => {
     const { deps, cancelled } = harness([{ address: addr(5), day: TODAY }])
     await currentCode(deps, NOW)
-    const priced = await setCodeAmount(deps, { amountInput: "12.5", noteInput: "Lunch" }, NOW)
-    expect(priced).toMatchObject({ address: addr(5), amount: 12.5, note: "Lunch" })
+    const note = "Lunch"
+    const priced = await setCodeAmount(deps, { amountInput: "12.5", noteInput: note }, NOW)
+    expect(priced).toMatchObject({ address: addr(5), amount: 12.5, note })
     const opened = await openCode(deps, NOW)
     expect(opened).toMatchObject({ address: addr(5), amount: 0, note: undefined })
     expect(cancelled).toContain(priced.requestId)

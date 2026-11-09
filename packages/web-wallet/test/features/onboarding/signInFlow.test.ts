@@ -1,11 +1,10 @@
 // The sign-in flow on /enter: its arrival, the tag field, the completion writes and the reload guard.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { resource } from "@obsidion/front-core"
+import { service } from "@obsidion/front-core"
 import { RESOLVE_DEBOUNCE_MS } from "../../../src/features/onboarding/EnterAppScreen/signInFlow"
 import { closeSession } from "../../../src/session/session"
 import { savedIdentity } from "../../support/identity"
 import { committed, seedDeviceKeys } from "../../support/page"
-import { seedBootConfigWith } from "../../support/seedBootConfig"
 import {
   ceremonyRequired,
   confirmResult,
@@ -25,10 +24,7 @@ const open = async (...args: Parameters<typeof openSignIn>) => {
   return flow
 }
 
-beforeEach(async () => {
-  await seedBootConfigWith({ VITE_ACCOUNT_SERVICE_TEST_MODE: "false" })
-  sessionStorage.clear()
-})
+beforeEach(() => sessionStorage.clear())
 afterEach(() => {
   for (const { ended } of opened) ended.abort()
   opened = []
@@ -174,9 +170,9 @@ describe("the flow's lifecycle", () => {
 
   it("waits for the wallet: nothing runs before it is ready, and leaving first runs nothing", async () => {
     let ready!: (wallet: object) => void
-    const wallet = resource(
+    const wallet = service(
       "wallet",
-      { from: [], backoff: "manual" },
+      { from: [], retry: "manual" },
       () => new Promise<object>((r) => (ready = r)),
     )
     const { io, ended } = await open("", { wallet })
@@ -185,9 +181,9 @@ describe("the flow's lifecycle", () => {
     await flush()
     expect(io.enterWithPasskey).toHaveBeenCalledTimes(1)
 
-    const late = resource(
+    const late = service(
       "wallet",
-      { from: [], backoff: "manual" },
+      { from: [], retry: "manual" },
       () => new Promise<object>(() => {}),
     )
     const left = await open("", { wallet: late })

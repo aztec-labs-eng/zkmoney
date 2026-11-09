@@ -9,7 +9,6 @@ import {
   formatDateLabel,
   savingsCsv,
   selectActivity,
-  useResource,
   useStore,
   type ActivityCsvToken,
   type ActivityFilter,
@@ -61,7 +60,7 @@ const DEMO_WALLET_TOKEN: ActivityCsvToken = {
 
 /** The Main token the exports report in, once its metadata is read; under the wallet token's symbol. */
 function useWalletToken(): ActivityCsvToken | undefined {
-  const decimals = useResource(useSession().token)?.metadata.decimals
+  const decimals = useStore(useSession().mainToken)?.decimals
   return decimals === undefined ? undefined : { symbol: WALLET_TOKEN_SYMBOL, decimals }
 }
 

@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs"
-import { dirname, join, resolve } from "path"
+import { dirname, join, relative, resolve } from "path"
 import { fileURLToPath } from "url"
 import { z } from "zod"
 import {
@@ -8,7 +8,12 @@ import {
   SERVICE_PORTS,
   WALLET_TOKEN_SYMBOL,
 } from "@obsidion/core/constants"
-import { feeTokenBridge, oxideManifestGroups, pinnedOxideDeployment } from "@obsidion/core/oxide"
+import {
+  deploymentHoldings,
+  feeTokenBridge,
+  oxideManifestGroups,
+  pinnedOxideDeployment,
+} from "@obsidion/core/oxide"
 import {
   type ConfigContractEntry,
   type ConfigProfile,
@@ -28,9 +33,18 @@ import { parseManifestEnvelope } from "./manifestSliceSchema.js"
 const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const BACKEND_DIR = resolve(PACKAGE_ROOT, "..")
 
-export const DEFAULT_MANIFEST_PATH = join(PACKAGE_ROOT, "generated/oxide/sandbox.json")
-export const DEFAULT_ACCOUNT_SERVICE_ENV = join(BACKEND_DIR, "account-service/.env.sandbox")
-export const DEFAULT_OUTPUT_DIR = join(PACKAGE_ROOT, "generated")
+/** In the checkout, or at the same place under SANDBOX_STATE_ROOT (sandbox-env's sandboxPaths.ts) when it is set. */
+const generatedPath = (path: string) =>
+  process.env.SANDBOX_STATE_ROOT
+    ? resolve(process.env.SANDBOX_STATE_ROOT, relative(resolve(BACKEND_DIR, "../.."), path))
+    : path
+export const DEFAULT_MANIFEST_PATH = generatedPath(
+  join(PACKAGE_ROOT, "generated/oxide/sandbox.json"),
+)
+export const DEFAULT_ACCOUNT_SERVICE_ENV = generatedPath(
+  join(BACKEND_DIR, "account-service/.env.sandbox"),
+)
+export const DEFAULT_OUTPUT_DIR = generatedPath(join(PACKAGE_ROOT, "generated"))
 
 export const SANDBOX_PROFILE_ID = "sandbox"
 /** A regenerated sandbox always starts over, so its one deployment is always the first. */
@@ -79,6 +93,8 @@ export interface SandboxProfileInputs {
   retired?: ConfigProfile
   /** Immutable local snapshot of `retired`. */
   retiredProfileUrl?: string
+  /** False omits `expiresAt`: a profile baked into a cached build must not expire with the clock. */
+  expires?: boolean
   now?: () => Date
   warn?: (message: string) => void
 }
@@ -228,6 +244,11 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )),
   ]
 
+  const { holdings, rejected } = deploymentHoldings(deployment)
+  for (const { id, code, detail } of rejected) {
+    warn(`sandbox profile: leaving out the holding ${id} (${code}: ${detail})`)
+  }
+
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   if (input.retired && !input.retiredProfileUrl) {
     throw new Error("a retired sandbox profile requires its immutable profile URL")
@@ -240,7 +261,9 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     profileId: SANDBOX_PROFILE_ID,
     network: Network.SANDBOX,
     publishedAt: new Date(publishedAt).toISOString(),
-    expiresAt: new Date(publishedAt + LIFESPAN_MS).toISOString(),
+    ...(input.expires === false
+      ? {}
+      : { expiresAt: new Date(publishedAt + LIFESPAN_MS).toISOString() }),
     shared: {
       l1ChainId: NETWORK_L1_CHAIN_IDS.sandbox,
       // "local" would point messaging at an address no launcher binds.
@@ -267,6 +290,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
           ...(expectedGitSha ? { expectedGitSha } : {}),
         },
         assets,
+        ...(holdings.length > 0 ? { holdings: holdings.map(({ id }) => id) } : {}),
         contracts,
         vkeys: envelope.vkeys,
       },

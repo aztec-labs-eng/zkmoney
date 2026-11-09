@@ -9,7 +9,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fixed } from "@obsidion/front-core"
 
-await (await import("../../../support/seedBootConfig")).seedBootConfig()
 const { claimSponsorRail } = vi.hoisted(() => ({
   claimSponsorRail: vi.fn(async (_deps: unknown, rail: string) => ({
     sponsor: { fpcAddress: {}, fpcArtifact: {}, railId: rail === "voucher" ? 2 : 1 },
@@ -31,7 +30,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { voucherAvailable } = await import("../../../../src/features/paylink/sponsoredPaylink")
 
-/** The session's resources, each ready. */
+/** The session's services, each ready. */
 const deps = {
   session: {
     wallet: fixed("wallet", {}),

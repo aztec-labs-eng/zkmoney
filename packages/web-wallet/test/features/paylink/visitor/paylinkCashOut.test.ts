@@ -4,6 +4,7 @@
  * owns, in the same store as the wallet's own, so the tracker finalizes it like any other.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../../support/fakeReads"
 import { testPage, testCore } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -35,19 +36,13 @@ const L1 = { l1: true }
 
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox", l1ChainId: 11155111 }),
   l1Transport: () => ({}),
 }))
 // The portal alone resolves no withdrawal wiring, so the record carries no deployment and the chain
 // watcher is skipped — the assertions here are about what the burn writes, not about finalization.
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => SOURCE,
   l1PublicClient: () => L1,
-}))
-vi.mock("../../../../src/features/token/oxideToken", () => ({
-  txAmountCap: async () => 5166n * 10n ** 18n,
-  oxideTokenImmutablesOf: async () => ({ symbol: "DAI", decimals: 18 }),
 }))
 vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
   withdrawalExecutorFee: async () => FEE,
@@ -77,7 +72,7 @@ vi.mock("../../../../src/lib/analytics", async (importOriginal) => ({
 const SWAP_ESCROW = `0x${"ee".repeat(20)}` as Address
 const COMMITMENT = `0x${"c0".repeat(32)}` as Hex
 const { planSwapLeg, linkSecret } = vi.hoisted(() => ({
-  planSwapLeg: vi.fn(async (_wallet: unknown, receiveAsset: string) =>
+  planSwapLeg: vi.fn(async (_reads: unknown, _recoverer: unknown, receiveAsset: string) =>
     receiveAsset === "DAI"
       ? undefined
       : {
@@ -140,7 +135,13 @@ const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 let claims: OwedClaims
 beforeEach(() => {
   claims = createOwedClaims({ db: openDatabase(memoryBackend()) })
-  switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth())))
+  const page = testPage(fakeAuth())
+  assignReads(page.chain, {
+    oxideTuple: async () => SOURCE,
+    txAmountCap: async () => 5166n * 10n ** 18n,
+    tokenImmutablesOf: async () => ({ symbol: "DAI", decimals: 18 }),
+  })
+  switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
 afterEach(closeSession)
 const withdrawals = () => openTestSession().withdrawals
@@ -185,6 +186,7 @@ describe("cashOutLink", () => {
     const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
     // A bearer has no account: recovery commits to the destination, salted from the link secret.
     expect(planSwapLeg).toHaveBeenCalledWith(
+      expect.anything(),
       expect.any(Function),
       "USDC",
       RECIPIENT,
@@ -193,7 +195,10 @@ describe("cashOutLink", () => {
       SOURCE,
     )
     // The bearer recovers with the link's secret, whatever the deployment.
-    const [recoverer] = vi.mocked(planSwapLeg).mock.calls[0] as unknown as [() => Promise<unknown>]
+    const [, recoverer] = vi.mocked(planSwapLeg).mock.calls[0] as unknown as [
+      unknown,
+      () => Promise<unknown>,
+    ]
     await expect(recoverer()).resolves.toEqual({
       account: RECIPIENT,
       secret: linkSecret,

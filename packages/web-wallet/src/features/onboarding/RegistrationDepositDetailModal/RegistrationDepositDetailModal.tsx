@@ -14,7 +14,8 @@ import {
   useScreener,
   type PendingRegistrationRecord,
   type RegistrationStage,
-  useResource,
+  serviceStatus,
+  useStore,
 } from "@obsidion/front-core"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { useRegistrationStage } from "../../registration/openRegistration"
@@ -25,13 +26,12 @@ import {
   TopNavIconButton,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
-import { getConfig } from "../../../config/env"
 import {
   AddressRow,
   CopyableValue,
   DetectingRow,
   HashRow,
-  l1TxUrl,
+  useL1Links,
   whenLabel,
 } from "../../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -153,6 +153,7 @@ export function RegistrationDepositDetailModal({
   }
   onClose: () => void
 }) {
+  const { l1TxUrl } = useL1Links()
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const depositAdmitted = useDepositAdmission(record)
   const seen = useDepositShown(record)
@@ -323,7 +324,7 @@ function PayAtAddress({
     terms?: DepositTerms
   }
 }) {
-  const { network } = getConfig()
+  const { network } = useSession().page.config
   const decimals = tokenDecimalsForNetwork(network)
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? pay.tokenSymbol
   const overLimit = registrationOverLimit({
@@ -401,13 +402,14 @@ export function ManualSweepAction({
 }) {
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const session = useSession()
-  const obsidionWallet = useResource(session.wallet)
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
   // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to
   // sweep, whether it is at a prompt or adopting the key this tab already holds. The close has
   // already marked that cancel; any other removal is only an unmount.
   const op = useRef<AbortController | undefined>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(
     () => () => {
       attempt.current?.unmounted()
@@ -449,7 +451,7 @@ export function ManualSweepAction({
       void l1.connect()
       return
     }
-    if (!obsidionWallet) {
+    if (!walletBuilt) {
       setError(copy.walletStarting)
       return
     }
@@ -471,6 +473,7 @@ export function ManualSweepAction({
       const signal = op.current.signal
       const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
       attempt.current = signIn
+      const obsidionWallet = await session.wallet.ready(signal)
       const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
           obsidionWallet,
@@ -490,6 +493,7 @@ export function ManualSweepAction({
         wagmi: l1.wagmi,
         keys,
         ...opts,
+        pace: session.page.pace,
         screen: (a) => screener.screen(a),
         onStage,
         onNotice: setNotice,

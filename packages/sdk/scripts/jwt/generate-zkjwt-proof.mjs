@@ -4,6 +4,10 @@
  *
  * Inputs: uses existing Prover.toml in packages/contracts/circuits/zkJWT/.
  *
+ * ZKJWT_INPUTS names a JSON file of the same inputs (test/utils/jwt/zkjwtProverToml.ts writes both): with it and a
+ * compiled target/zkJWT.json already in place, the witness comes from noir_js and no nargo runs at all, so a test
+ * needs no Aztec toolchain.
+ *
  * Usage (from repo root or packages/sdk):
  *   node packages/sdk/scripts/jwt/generate-zkjwt-proof.mjs
  *   node packages/sdk/scripts/jwt/generate-zkjwt-proof.mjs --prove
@@ -25,9 +29,12 @@ import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { execSync } from "child_process"
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
+import { Noir } from "@aztec-foundation/noir-noir_js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const CIRCUIT_DIR = join(__dirname, "../../../contracts/circuits/zkJWT")
+// ZKJWT_CIRCUIT_DIR: a private copy of the circuit (a sibling, so its relative deps resolve), for proofs side by side.
+const CIRCUIT_DIR =
+  process.env.ZKJWT_CIRCUIT_DIR ?? join(__dirname, "../../../contracts/circuits/zkJWT")
 const PACKAGE_NAME = "zkJWT"
 
 const NARGO = process.env.NARGO ?? "nargo"
@@ -113,11 +120,21 @@ async function main() {
   console.log(`Circuit: ${CIRCUIT_DIR}`)
   console.log(`Mode: compile + execute${prove ? " + prove + verify (bb.js)" : ""}\n`)
 
-  console.log(`nargo compile… (${NARGO})`)
-  execSync(`${NARGO} compile`, { cwd: CIRCUIT_DIR, stdio: "inherit", timeout: 600_000 })
+  const compiled = join(targetDir, `${PACKAGE_NAME}.json`)
+  const inputs = process.env.ZKJWT_INPUTS
+  if (inputs && existsSync(compiled)) {
+    console.log(`noir_js execute over ${compiled}…`)
+    const { witness } = await new Noir(JSON.parse(readFileSync(compiled, "utf-8"))).execute(
+      JSON.parse(readFileSync(inputs, "utf-8")),
+    )
+    writeFileSync(join(targetDir, `${PACKAGE_NAME}.gz`), witness)
+  } else {
+    console.log(`nargo compile… (${NARGO})`)
+    execSync(`${NARGO} compile`, { cwd: CIRCUIT_DIR, stdio: "inherit", timeout: 600_000 })
 
-  console.log(`\nnargo execute… (${NARGO})`)
-  execSync(`${NARGO} execute`, { cwd: CIRCUIT_DIR, stdio: "inherit", timeout: 600_000 })
+    console.log(`\nnargo execute… (${NARGO})`)
+    execSync(`${NARGO} execute`, { cwd: CIRCUIT_DIR, stdio: "inherit", timeout: 600_000 })
+  }
 
   if (!prove) {
     console.log(`\nWitness: ${join(targetDir, `${PACKAGE_NAME}.gz`)}`)

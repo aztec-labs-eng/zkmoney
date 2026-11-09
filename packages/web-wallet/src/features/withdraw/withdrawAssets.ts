@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { SwapEscrowOutput } from "@obsidion/sdk"
 import daiIcon from "../../assets/deposit/dai.svg"
@@ -42,6 +43,6 @@ export function withdrawalReceiveAssets(
 
 export function withdrawalReceiveAsset(id: WithdrawalReceiveAsset): WithdrawalReceiveAssetOption {
   const option = WITHDRAWAL_RECEIVE_ASSETS.find((candidate) => candidate.id === id)
-  if (!option) throw new Error(`Unknown withdrawal receive asset: ${id}`)
+  if (!option) throw new WalletError("invariant", `Unknown withdrawal receive asset: ${id}`)
   return option
 }

@@ -1,4 +1,4 @@
-/** The non-contact inbox lists a request, and so offers to pay it, only once its payments are read. */
+// Guard: a request is not offered for payment before its payments load.
 import { act } from "react"
 import { testPage, testCore } from "../../support/page"
 import { createRoot } from "react-dom/client"

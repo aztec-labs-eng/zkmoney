@@ -42,6 +42,7 @@ else if (args[0] === "ssm" && args[1] === "get-parameter") {
       RDS_MASTER_SECRET_ARN: "test-secret",
       CAPTURE: join(root, "ssm"),
       SQL_CAPTURE: join(root, "sql"),
+      DEPLOY_TARGETS_DIR: join(root, "targets"),
     }
     const script = resolve(import.meta.dirname, "../../../../iac/scripts/rds-bootstrap.sh")
     for (const deployment of ["abcdefgh", "migr-b"]) {

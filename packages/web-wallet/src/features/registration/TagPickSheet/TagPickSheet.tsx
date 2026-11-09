@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { useStore } from "@obsidion/front-core"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
+import { useSession } from "../../../session/session"
 import { Modal } from "../../../ui/Modal"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { TagAvailabilityNotes } from "../TagAvailabilityNotes/TagAvailabilityNotes"
@@ -15,7 +16,7 @@ type View = ReturnType<Flow["view"]["get"]> & { pick: Flow["pick"]; errorNote: R
 
 /** A tag pick over `tagPickFlow`; each host brings its words, its pick and its actions. */
 export function TagPickSheet(props: {
-  flow: Omit<TagPickDeps, "fire">
+  flow: Omit<TagPickDeps, "fire" | "page">
   className: string
   label: string
   /** Above the title, inside the sheet. */
@@ -31,7 +32,8 @@ export function TagPickSheet(props: {
   onClose: () => void
   children: (view: View) => ReactNode
 }) {
-  const flow = useScreenFlow(undefined, () => openTagPickFlow(props.flow))
+  const { page } = useSession()
+  const flow = useScreenFlow(undefined, () => openTagPickFlow({ ...props.flow, page }))
   const state = useStore(flow.view)
   const { typed, name, status, checking, available, busy, error } = state
   const errorNote = error !== undefined && (

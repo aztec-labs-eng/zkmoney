@@ -17,9 +17,9 @@ import {
   sipaSweepAllowed,
   type SipaDeposit,
   type SipaFundingToken,
-  useResource,
   useStore,
   WalletError,
+  serviceStatus,
 } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -29,13 +29,13 @@ import {
   TextField,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { getConfig, l1ChainFor } from "../../../config/env"
+import { l1ChainFor } from "../../../config/env"
 import { showErrorModal, showReportableError } from "../../../errors/errorModal"
 import { errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
-import { HashRow, l1TxUrl, whenLabel } from "../../../ui/detailRows"
+import { HashRow, l1Links, whenLabel } from "../../../ui/detailRows"
 import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
@@ -126,14 +126,15 @@ export function DepositExitModal({
   onRecovered?: (hash: Hex) => void
   onClose: () => void
 }) {
-  const config = getConfig()
+  const { config } = useSession().page
+  const { l1TxUrl } = l1Links(config)
   const depositTokens = useDepositTokens()
   const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const session = useSession()
-  const obsidionWallet = useResource(session.wallet)
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const { copied, copy: copyLink } = useCopy()
   // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ. The
   // submit reads the records again, and holds while they cannot be read.
@@ -149,6 +150,7 @@ export function DepositExitModal({
   // sweeps, and closes the passkey attempt it was reported as.
   const attemptRef = useRef<PasskeyAttemptHandle | undefined>(undefined)
   const op = useRef<AbortController | undefined>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(
     () => () => {
       attemptRef.current?.unmounted()
@@ -182,11 +184,9 @@ export function DepositExitModal({
   const sweepBlocked = !sipaSweepAllowed(processingState)
   // Only a live state with no blocker counts; a swept or settled deposit has no state at all.
   const sweepCleared = sweepable && processingState !== undefined && !sweepBlocked
-  const recoveryStarted = useRef(false)
+  const [recoveryStarted, setRecoveryStarted] = useState(false)
   const [revealed, setRevealed] = useState(false)
-  useEffect(() => {
-    if (sweepCleared && phase === "form" && !recoveryStarted.current) setRevealed(true)
-  }, [sweepCleared, phase])
+  if (!revealed && sweepCleared && phase === "form" && !recoveryStarted) setRevealed(true)
   const canSweep = offered || revealed
 
   const typedValid = isAddress(destination)
@@ -228,7 +228,7 @@ export function DepositExitModal({
       setRefused(prompt.openElsewhere)
       return
     }
-    if (next === "recover") recoveryStarted.current = true
+    if (next === "recover") setRecoveryStarted(true)
     setAction(next)
     setRefusal(undefined)
     setRefused(undefined)
@@ -244,6 +244,7 @@ export function DepositExitModal({
       destination: bridgeMode ? (destination as Address) : undefined,
       from: l1.account ?? undefined,
       onHelperOpened: setSubmitUrl,
+      pace: session.page.pace,
       // Confirming means the wallet answered; the slot frees before the receipt lands.
       onStage: (next: L1ExitStage) => {
         setStage(next)
@@ -255,7 +256,8 @@ export function DepositExitModal({
     // The registration is re-read at submit: the detection tick can settle it (swept, failed_taken)
     // while the sheet is open, and a stale record would sign a doomed sweep.
     const runRegistrationSweep = async () => {
-      if (!obsidionWallet) throw new WalletError("wallet.notReady")
+      if (!walletBuilt) throw new WalletError("wallet.notReady")
+      const obsidionWallet = await session.wallet.ready()
       const reg = registrationRecordForSipa(session.registrations, record.sipaAddress)
       if (!reg || !canManualRegistrationSweep(reg))
         throw new WalletError("deposit.registrationMoved")
@@ -300,6 +302,7 @@ export function DepositExitModal({
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletPromptOpenError) {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setRefused(e.message)
         return
       }
@@ -308,6 +311,7 @@ export function DepositExitModal({
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
       if (isPasskeyPolicyError(e)) {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setRefusal({ name: e.name, message: e.message })
         return
       }

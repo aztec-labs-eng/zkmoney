@@ -17,7 +17,6 @@ import {
   type Contacts,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
-import { getConfig } from "../../config/env"
 import { runOperation, type OperationHandle } from "../operations/operations"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
 import { accountContacts } from "../../session/contacts"
@@ -26,7 +25,6 @@ import {
   getXmtpUiState,
   xmtpUnavailableCode,
 } from "../../platform/xmtp/xmtpLifecycle"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
@@ -48,16 +46,19 @@ export class RecipientNotUpgradedError extends Error {
  * Whether `tag` has upgraded, read from the cached manifest before the user enters an amount. A
  * failed read answers true: the commit-time resolution is the guard.
  */
-export async function recipientUpgraded(tag: string): Promise<boolean> {
+export async function recipientUpgraded(
+  session: Pick<Session, "page">,
+  tag: string,
+): Promise<boolean> {
   try {
-    return (await resolveTagViaRegistry(tag)).status !== "staleRollup"
+    return (await resolveTagViaRegistry(session.page, tag)).status !== "staleRollup"
   } catch {
     return true
   }
 }
 
-async function resolveContact(tag: string) {
-  const resolved = await resolveTagForCommit(tag)
+async function resolveContact(session: Pick<Session, "page">, tag: string) {
+  const resolved = await resolveTagForCommit(session.page, tag)
   if (resolved.status === "staleRollup") throw new RecipientNotUpgradedError(tag)
   if (resolved.status !== "resolved")
     throw new WalletError("contact.unregistered", `@${tag}`, { data: { tag } })
@@ -121,7 +122,7 @@ async function sendToContactFlow(
 ): Promise<{ txHash: string }> {
   onStage("resolving")
   const deps = { ...(await accountKitOf(session)), session, contacts: accountContacts(session) }
-  const resolved = await resolveContact(args.tag)
+  const resolved = await resolveContact(session, args.tag)
   // The tag must still name the account the request was made for, or the funds go to its new one.
   if (
     args.requesterPin &&
@@ -160,7 +161,7 @@ async function sendResolved(
 
   onStage("proving")
   const { operationId } = op
-  const walletAsset = resolveAssetConstants(getConfig().network).DAI
+  const walletAsset = resolveAssetConstants(deps.session.network).DAI
   await op.transfer({
     kind: "send",
     payload: {
@@ -182,7 +183,7 @@ async function sendResolved(
       ...(args.requestId ? { requestId: args.requestId } : {}),
     },
   })
-  const submission = trackSubmission(operationId)
+  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
 
   // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
   // so there is no pre-mine handle to broadcast against.
@@ -214,7 +215,7 @@ async function sendResolved(
     submission.stop()
   }
   if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-  maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
+  deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
   const txHash = result.txHash
   onStage("submitting")
   // Paying someone makes them a contact whose requests show as a contact's.
@@ -232,7 +233,7 @@ export async function requestFromContact(
   if (!xmtp) {
     throw new WalletError(xmtpUnavailableCode(getXmtpUiState()))
   }
-  const resolved = await resolveContact(args.tag)
+  const resolved = await resolveContact(session, args.tag)
   const { tokenService, wallet } = await accountKitOf(session)
   const token = await tokenService.fetchTokenInformation()
   // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.

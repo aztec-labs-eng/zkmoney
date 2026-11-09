@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page } from "../support/test"
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import {
   addVirtualAuthenticator,
@@ -50,7 +50,6 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   await navigateTo(page, "Withdraw")
   const sheet = await startExistingWithdrawal(page)
   await sheet.getByLabel("Address", { exact: true }).fill(L1_RECIPIENT)
-  await sheet.getByRole("button", { name: "New address" }).click()
   await sheet.getByPlaceholder("e.g. Rainbow").fill(WALLET_NAME)
   await continueToAmount(page, sheet)
 

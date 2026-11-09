@@ -41,22 +41,16 @@ export async function initBench(boot: BenchBootConfig): Promise<BenchContext> {
   console.log("[bench] initializing...")
 
   const node = createNode(boot.nodeUrl, AZTEC_NODE_API_KEY)
-  const wallet = await ObsidionWallet.create(node, { proverEnabled: true })
-
-  // Reset ContractService singleton in case of a hot reload — then seed it from the profile
-  // snapshot. No registry fetch: the addresses arrived with the document.
-  ContractService.resetInstance()
+  // Seeded from the profile snapshot. No registry fetch: the addresses arrived with the document.
   const storage = new NodeContractServiceStorage(Network.SANDBOX)
-  const contractService = ContractService.getInstance(
-    storage,
-    wallet.node,
-    wallet.pxe,
-    Network.SANDBOX,
-    {
-      source: "profile",
-      config: boot.snapshot,
-    },
-  )
+  const wallet = await ObsidionWallet.create(node, { proverEnabled: true }, undefined, {
+    contractService: (node, pxe) =>
+      new ContractService(storage, node, pxe, Network.SANDBOX, {
+        source: "profile",
+        config: boot.snapshot,
+      }),
+  })
+  const contractService = wallet.contractService
 
   // Register the contracts we'll actually touch with the PXE.
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)

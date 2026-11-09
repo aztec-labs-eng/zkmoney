@@ -1,3 +1,5 @@
+/** Guards: with the flag off, no add shows, a funded rotation drives on, a bad record reloads. */
+import { createPace } from "@obsidion/core/cadence"
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -7,7 +9,8 @@ import { setIdentity } from "../../support/identity"
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "false"))
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   IconCircle: () => null,
@@ -28,9 +31,15 @@ vi.mock("@obsidion/web-ds", () => ({
       {title}
     </button>
   ),
-  GlassCircleButton: ({ ariaLabel, onClick }: { ariaLabel?: string; onClick?: () => void }) => (
-    <button aria-label={ariaLabel} onClick={onClick} />
-  ),
+  GlassCircleButton: ({
+    ariaLabel,
+    onClick,
+    testId,
+  }: {
+    ariaLabel?: string
+    onClick?: () => void
+    testId?: string
+  }) => <button aria-label={ariaLabel} onClick={onClick} data-testid={testId} />,
   StatusPill: ({ label }: { label: string }) => <span>{label}</span>,
   SettingsRow: ({ label, trailing }: { label: string; trailing?: React.ReactNode }) => (
     <div>
@@ -47,17 +56,14 @@ const h = vi.hoisted(() => ({
   buildBackupAddDeps: vi.fn(),
   flowDeps: undefined as unknown,
   depsBuilt: 0,
-  contractService: {},
   obsidionWallet: {},
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: h.contractService }),
   createOxideL1Reader: () => ({ readAuthKeysCounted: h.readAuthKeysCounted }),
   resolveOxideIdentity: h.resolveOxideIdentity,
   deriveBootstrapKey: () => ({ address: `0x${"b0".repeat(20)}` }),
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({ kind: "generations" }),
@@ -74,10 +80,11 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
   },
 }))
 
-import { memoryBackend, type BackupRotations } from "@obsidion/front-core"
+import { memoryBackend, RootPasskeyRequiredError, type BackupRotations } from "@obsidion/front-core"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import {
   OWNER,
+  createdRecord,
   makeFlowDeps,
   receipt,
   sent,
@@ -95,6 +102,7 @@ let root: Root
 let container: HTMLDivElement
 let flow: ReturnType<typeof makeFlowDeps>
 let rotations: BackupRotations
+const chain = () => ({ wallet: h.obsidionWallet, contractService: {} })
 
 const flush = async (rounds = 1) => {
   for (let i = 0; i < rounds; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
@@ -108,15 +116,17 @@ async function render(node: React.ReactNode) {
   await flush(3)
 }
 
-const text = () => container.textContent ?? ""
 const byTestId = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)
-const panel = () => byTestId("backup-panel")
+const text = () => container.textContent ?? ""
+/** A saved attempt's step tracker. */
+const panel = () => container.querySelector('[aria-current="step"]')
 const entry = () => byTestId("backup-add")
-const press = (id: string) => act(async () => byTestId(id)!.click())
+/** The modal's own key list. */
+const rename = () => byTestId("passkey-rename")
 
 beforeEach(() => {
   rotations = testRotations()
-  openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet, backupRotations: rotations })
+  openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations })
   localStorage.clear()
   h.depsBuilt = 0
   h.resolveOxideIdentity.mockResolvedValue({
@@ -168,24 +178,25 @@ describe("the Passkeys modal with the backup flag off", () => {
       store: rotations,
       deps: async () => flow.deps,
       owns: () => true,
+      pace: createPace(),
     })
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).not.toBeNull()
+    expect(rename()).not.toBeNull()
     expect(entry()).toBeNull()
     expect(h.depsBuilt).toBe(1)
     expect(flow.deps.node.getTxReceipt).toHaveBeenCalledWith(word(0x101))
     expect((await rotations.get(OWNER))?.phase).toBe("funded")
   })
 
-  it("shows a finished rotation until Done drops it, and offers no add after", async () => {
-    await rotations.put(signedRecord({ phase: "done", ...sent(5, { outcome: "swept" }) }))
+  it("keeps today's panel when only the first passkey can approve", async () => {
+    await rotations.put(createdRecord())
+    vi.mocked(flow.deps.prepare).mockRejectedValueOnce(new RootPasskeyRequiredError())
     await render(<PasskeysModal onClose={() => {}} />)
-    expect(text()).toContain("Your backup passkey is ready.")
-    await press("backup-done")
+    await act(async () => byTestId("backup-approve")!.click())
     await flush(3)
-    expect(await rotations.get(OWNER)).toBeNull()
-    expect(panel()).toBeNull()
-    expect(entry()).toBeNull()
+    expect(panel()).not.toBeNull()
+    expect(byTestId("backup-first-passkey-sign-out")).toBeNull()
   })
 
   it("offers the reload while a saved record does not read, and shows no rotation", async () => {
@@ -195,10 +206,11 @@ describe("the Passkeys modal with the backup flag off", () => {
       JSON.stringify({ ...FUNDED(), phase: "typo" }),
     )
     rotations = testRotations(backend)
-    openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet, backupRotations: rotations })
+    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations })
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).toBeNull()
     expect(entry()).toBeNull()
+    expect(rename()).not.toBeNull()
     expect(byTestId("backup-store-retry")).not.toBeNull()
   })
 })

@@ -34,18 +34,13 @@ import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
 import { scheduleSource, signedSchedule } from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"
 
-import {
-  getOxideTuple,
-  l1PublicClient,
-  oxideEnvFor,
-  requireTupleField,
-} from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
-import { getConfig, type WebWalletConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
+import type { PageFacts, PageChain } from "../../session/pageChain"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { useSession, type Session, type SessionDeps } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
-import { wallClock } from "../../lib/clock"
 import type { SignupStash } from "./signupStash"
 
 /** A session's registrations, as the reads below take them. */
@@ -117,11 +112,11 @@ export function registrationScheduleForSipa(
 /** Maps an on-chain nameHash back to a locally-known plaintext tag (adoption gate). */
 export async function resolveLocalTag(
   nameHash: Hex,
-  config: WebWalletConfig,
+  chain: Pick<PageChain, "oxideTuple">,
   identity: WalletIdentity | null,
 ): Promise<string | null> {
   if (!identity) return null
-  const tuple = await getOxideTuple(config)
+  const tuple = await chain.oxideTuple.read()
   const ensDomain = requireTupleField(tuple, "ensDomain")
   return matchWireNameHash(identity.handle, ensDomain, nameHash)
 }
@@ -130,8 +125,9 @@ export async function resolveLocalTag(
 export interface WebDetectionDeps extends OxideResumeDeps {
   publicClient: PublicClient
   nameClaims: NameClaimCache
-  /** The page's database, where the passkey's tag is remembered, and its device keys. */
+  /** The page's database and rpId, where the passkey's tag is remembered, and its device keys. */
   database: Session["database"]
+  rpId: string
   device: Session["device"]
   identity: Session["identity"]
   signup: DetectionStores["signup"]
@@ -155,19 +151,20 @@ export async function buildWebDetectionDeps(
   session: DetectionStores,
   extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
 ): Promise<WebDetectionDeps> {
-  const { tuple, env, publicClient } = await oxideEnvFor(config)
+  const { tuple, env, publicClient } = await session.page.chain.oxideEnv.read()
   const { registrations, sipaDeposits, identity } = session
   return {
     env,
     l1: createOxideL1Reader(publicClient),
     publicClient,
+    pace: session.page.pace,
     deposits: createRegistrationDepositReader({
       publicClient,
       registrationRoute: deploymentSipaRoute(tuple, OxideSipaIntent.Registration),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.
-      registrationController: await scheduleSource(config, publicClient as never),
+      registrationController: await scheduleSource(session.page, publicClient as never),
       store: sipaDeposits,
       // The record holds no bearer material; the saved terms carry the signed amounts. The record
       // names the tag those terms priced, which one device's shared account cannot.
@@ -184,10 +181,12 @@ export async function buildWebDetectionDeps(
     close: (record, event) => closeRegistration(session, record, event),
     nameClaims: session.nameClaims,
     database: session.database,
+    rpId: config.rpId,
     device: session.device,
     identity,
     signup: session.signup,
-    resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config, identity.get().value),
+    resolveLocalTag: (nameHash) =>
+      resolveLocalTag(nameHash, session.page.chain, identity.get().value),
     sweepSent: async (sipa, txHash) =>
       void (await sipaDeposits.apply(sipa, { type: "sweepSent", txHash })),
     oweBroadcast: session.oweRegistrationBroadcast,
@@ -300,11 +299,11 @@ export async function cacheNameClaimFromLog(
  */
 export function cacheConfirmedNameClaim(
   nameClaims: NameClaimCache,
-  config: WebWalletConfig,
+  { config, chain }: PageFacts,
   subject: ConfirmedClaimSubject,
 ): void {
   void (async () => {
-    const tuple = await getOxideTuple(config)
+    const tuple = await chain.oxideTuple.read()
     const registry = requireTupleField(tuple, "registry") as Address
     await cacheNameClaimFromLog(nameClaims, l1PublicClient(config), registry, subject)
   })().catch(warnCacheFailure)
@@ -314,19 +313,17 @@ export function cacheConfirmedNameClaim(
 function settleConfirmedTag(
   {
     database,
+    rpId,
     device,
     identity,
     signup,
-  }: Pick<WebDetectionDeps, "database" | "device" | "identity" | "signup">,
+  }: Pick<WebDetectionDeps, "database" | "rpId" | "device" | "identity" | "signup">,
   record: PendingRegistrationRecord,
 ): void {
   if (!isIdentityRecord(identity.get().value, record)) return
   const { credentialId } = device.get()
   if (credentialId) {
-    void bestEffort(
-      "unknown",
-      rememberUsertag(database, getConfig().rpId, credentialId, record.tag),
-    )
+    void bestEffort("unknown", rememberUsertag(database, rpId, credentialId, record.tag))
   }
   signup.clearGrant(record.tag)
 }
@@ -390,6 +387,7 @@ export function useTagPresentationPending(): boolean {
  */
 export function useRegistrationEscalated(): boolean {
   const registrations = useRegistrationReads()
+  const { wallClock } = useSession().page
   const now = useStore(wallClock)
   return (
     registrationUiState(currentRegistration(loadedRegistrations(registrations)), now) ===

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../../support/fakeReads"
 import type { Config } from "wagmi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
@@ -24,18 +25,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   deriveStealthKey: () => ({ scalar: 1n, publicKey: { x: 1n, y: 2n } }),
   runSipaRecovery: h.run,
 }))
-vi.mock("../../../../src/config/env", () => ({
-  getConfig: () => ({ l1ChainId: 31337, network: "sandbox" }),
-}))
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ readContract: h.readContract }),
-  getOxideTuple: async () => h.tuple,
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
-  oxideEnvFor: async () => ({
-    tuple: h.tuple,
-    env: {},
-    publicClient: { readContract: h.readContract },
-  }),
 }))
 vi.mock("../../../../src/features/registration/webRegistration", () => ({
   registrationRecordForSipa: () => h.pending,
@@ -57,7 +49,14 @@ const { recoverDeposit } = await import("../../../../src/features/deposit/recove
 const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 let session: ReturnType<typeof openTestSession>
-beforeEach(() => void (session = openTestSession({ auth: fakeAuth() })))
+const env = { tuple: h.tuple, env: {}, publicClient: { readContract: h.readContract } }
+beforeEach(() => {
+  session = openTestSession({ auth: fakeAuth() })
+  assignReads(session.page.chain, {
+    oxideTuple: async () => h.tuple,
+    oxideEnv: async () => env,
+  })
+})
 afterEach(closeSession)
 const sipa = `0x${"33".repeat(20)}` as Address
 const owner = `0x${"44".repeat(20)}` as Address

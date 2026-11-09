@@ -34,7 +34,7 @@ import type { PrivateKeyAccount } from "viem/accounts"
 import {
   deriveBootstrapKey,
   type FieldLike,
-  type HistorySyncPort,
+  type DeviceSyncPort,
   type IXmtpSender,
   type InboxConversation,
   type InboxMessage,
@@ -259,7 +259,7 @@ async function coldStart(
   return client
 }
 
-export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, HistorySyncPort {
+export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, DeviceSyncPort {
   private constructor(
     private readonly client: NativeClient,
     /** This wallet's messaging address: the bootstrap EOA, the inbox's only identity. */
@@ -444,10 +444,6 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Histor
 
   async processSyncArchive(pin?: string): Promise<void> {
     await this.client.processSyncArchive(pin)
-  }
-
-  async listSyncArchivePins(): Promise<string[]> {
-    return (await this.client.listAvailableArchives(7)).map((archive) => archive.pin)
   }
 
   async syncAllDeviceSyncGroups(): Promise<unknown> {

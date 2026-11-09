@@ -112,7 +112,6 @@ export function claimHarness(session: Session, tag = "demo") {
         readUserAddress: h.registeredOwner,
         readNameOf: h.heldName,
         readAccountMetadataRegistry: h.metadataRegistry,
-        getUserOpHash: async () => HASH,
         readR1InstallGas: async () => ({
           verification: 50_000n,
           callBase: 85_000n,

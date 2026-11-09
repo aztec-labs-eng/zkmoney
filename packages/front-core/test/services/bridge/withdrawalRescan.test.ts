@@ -70,7 +70,7 @@ function makeSource(
 }
 
 async function newStore(): Promise<Withdrawals> {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()) })
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   await store.ready
   return store
 }
@@ -352,6 +352,20 @@ describe("rebuildWithdrawals", () => {
       final: ESCROW,
       viaEscrow: false,
     })
+  })
+
+  it("rebuilds only the burns it keeps", async () => {
+    const store = await newStore()
+    const created = await rebuildWithdrawals({
+      networkId: "0xnet",
+      source: makeSource(),
+      store,
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      keep: (event) => event.txHash !== ESCROW_TX,
+    })
+    expect(created.map((r) => r.l2TxHash)).toEqual([DIRECT_TX, KNOWN_TX])
+    expect(await store.byHash(ESCROW_TX)).toBeUndefined()
   })
 
   it("rebuilds no move from a plain burn", async () => {

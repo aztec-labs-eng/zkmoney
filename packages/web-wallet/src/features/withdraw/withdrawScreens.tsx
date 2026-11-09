@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
-import { l1TxUrl } from "../../ui/detailRows"
+import { useL1Links } from "../../ui/detailRows"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { useCutoverAccount } from "../cutover/account"
 import {
@@ -278,6 +278,7 @@ export function WithdrawDone(props: {
   hashes: Hex[]
   onClose: () => void
 }) {
+  const { l1TxUrl } = useL1Links()
   const [shown] = useState(useCutoverAccount())
   const where = props.wallet ? `${props.wallet} (${shortL1Addr(props.to)})` : shortL1Addr(props.to)
   const open = (hash: Hex) => window.open(l1TxUrl(hash), "_blank", "noopener")

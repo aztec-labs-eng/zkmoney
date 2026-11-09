@@ -102,11 +102,12 @@ export async function signInWithGoogleIdToken(
     channel.onmessage = ({ data }: MessageEvent<GoogleRelayResult>) => {
       const { idToken, error } = data
       if (data.state !== state) return
-      if (error) settle(() => reject(new Error(`Google sign-in failed: ${error}`)))
+      if (error) settle(() => reject(new WalletError("aborted", `Google sign-in failed: ${error}`)))
       else if (idToken) settle(() => resolve(idToken))
     }
     const timeout = setTimeout(
-      () => settle(() => reject(new Error("Google sign-in timed out — try again"))),
+      () =>
+        settle(() => reject(new WalletError("aborted", "Google sign-in timed out — try again"))),
       SIGNIN_TIMEOUT_MS,
     )
     signal?.addEventListener("abort", abort, { once: true })

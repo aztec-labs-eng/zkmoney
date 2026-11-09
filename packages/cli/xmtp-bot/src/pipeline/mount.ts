@@ -22,10 +22,11 @@ import { createTransfers, type Transfers } from "@obsidion/front-core/dist/engin
 import { createXmtpCursors } from "@obsidion/front-core/dist/engine/xmtpCursors.js"
 import {
   createRequests,
-  watchPayerApprovals,
+  payerApprovals,
   type RequestStatus,
   type Requests,
 } from "@obsidion/front-core/dist/engine/requests.js"
+import type { Task } from "@obsidion/front-core/dist/engine/runtime.js"
 import { derived, type ReadonlyStore } from "@obsidion/front-core/dist/engine/store.js"
 import type { RecordSet } from "@obsidion/front-core/dist/engine/persistentStore.js"
 import type { Database } from "@obsidion/front-core/dist/engine/database.js"
@@ -56,6 +57,8 @@ export interface InboxPipeline {
   contacts: Contacts
   transactions: Transfers
   requests: Requests
+  /** Makes the payer of each paid request a full contact; the bot's runtime runs it. */
+  payerApprovals: Task
   resolveTag(tag: string): Promise<RegistryTagResolution>
 }
 
@@ -102,7 +105,7 @@ export function botRequests(
   db: Database,
   transfers: Transfers,
 ): { requests: Requests; paying: ReadonlyStore<RecordSet<Transaction>> } {
-  const paying = transfers.query("request", {})
+  const paying = transfers.where("request", {})
   const requests = createRequests({
     db,
     payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
@@ -153,15 +156,10 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   const { wallet, xmtp, storage, config, hooks } = opts
   const resolveTag = makeResolveTag(config)
 
-  const contacts = createContacts({ db: storage.db })
-  const transactions = createTransfers({ db: storage.db })
+  const contacts = createContacts({ db: storage.db, now: Date.now })
+  const transactions = createTransfers({ db: storage.db, now: Date.now })
   const bot = botRequests(storage.db, transactions)
   const { requests } = bot
-  watchPayerApprovals({
-    requests,
-    rows: derived([bot.paying], (rows) => rows.records),
-    approve: (address) => contacts.approveAutoAdded(address),
-  })
   if (hooks?.onRequestStatus) watchRequestStatus(bot, hooks.onRequestStatus)
 
   // Chain-native transfer ingest: scan the bot's own private Transfer events; the sender's
@@ -245,6 +243,11 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     contacts,
     transactions,
     requests,
+    payerApprovals: payerApprovals({
+      requests,
+      rows: derived([bot.paying], (rows) => rows.records),
+      approve: (address) => contacts.approveAutoAdded(address),
+    }),
     resolveTag,
   }
 }

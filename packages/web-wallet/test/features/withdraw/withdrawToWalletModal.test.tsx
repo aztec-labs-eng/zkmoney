@@ -12,10 +12,11 @@ import { liveBalances } from "../../support/balances"
 import { parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { fireEvent } from "../../../src/lib/analytics"
-import { provingProgress } from "@obsidion/proving-progress"
 import { asOperation, endSigningAndHandOff } from "../../support/handOff"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
 import { openTestSession } from "../../support/session"
+import { testSession } from "../../support/operations"
+import { testScreenings } from "../../support/page"
 
 const submit = vi.hoisted(() => vi.fn())
 // The direct route's fee: the withdrawal relayer tip.
@@ -28,19 +29,15 @@ vi.mock("../../../src/features/withdraw/withdrawalFee", () => ({
   activeWithdrawalFee: async () => 0n,
   activeWithdrawalExecutor: async () => ({ fee: 0n }),
   withdrawalExecutor: async () => ({ fee: 0n }),
-  withdrawalExecutorAt: async () => ({ fee: 0n }),
   useActiveWithdrawalFee: () => 0n,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
   upsertSavedL1WalletContact: vi.fn(),
 }))
 vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
   submitSponsoredWithdrawal: submit,
 }))
-// Config resolves only after boot; the sandbox network is what the quote path below expects.
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
 }))
@@ -93,7 +90,7 @@ const faster = vi.hoisted(() => ({
 vi.mock("../../../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/withdraw/useFasterWithdrawal")>()),
   useFasterWithdrawal: ({ active }: { active: boolean }) =>
-    active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
+    active ? { offer: faster.offer, current: true, loading: faster.loading } : { loading: false },
 }))
 
 const { WithdrawToWalletModal } = await import(
@@ -101,7 +98,6 @@ const { WithdrawToWalletModal } = await import(
 )
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
@@ -114,12 +110,15 @@ function typeInto(input: HTMLInputElement, value: string) {
 
 beforeEach(() => {
   openTestSession({
+    // The executor read takes the pinned tuple first.
+    primed: { tuple: {} as never },
     wallet: {},
+    contractService: {},
     account: {},
     token: { metadata: { decimals: 18 } },
     balances: liveBalances(() => ({
       main: balance.walletAsset?.balanceAtomic,
-      live: true,
+      readThisSession: true,
       known: true,
     })),
   })
@@ -163,7 +162,7 @@ describe("WithdrawToWalletModal", () => {
     root = createRoot(container)
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
           <WithdrawToWalletModal
             recipient={RECIPIENT}
             walletName="Rainbow"
@@ -250,7 +249,7 @@ describe("WithdrawToWalletModal", () => {
       // The tree the sheet was opened with, so it re-renders in place instead of remounting.
       await act(async () => {
         root.render(
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <WithdrawToWalletModal
               recipient={RECIPIENT}
               walletName="Rainbow"
@@ -361,7 +360,7 @@ describe("WithdrawToWalletModal", () => {
 
     // The prepare beat holds the user until the ceremony starts, then names what it is waiting on.
     expect(container.textContent).toContain("Preparing transaction…")
-    await act(async () => provingProgress.emitSigningStart())
+    await act(async () => testSession().page.prover.signing.start())
     expect(container.textContent).toContain("Confirm with passkey…")
     expect(onDone).not.toHaveBeenCalled()
 

@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page } from "../support/test"
 import {
   addVirtualAuthenticator,
   assertionCount,
@@ -11,7 +11,7 @@ import {
   readWalletKey,
   writeWalletKey,
 } from "../support/browser"
-import { expectRegistrationSheet, onboard } from "../support/onboarding"
+import { expectRegistrationSheet, FIRST_LOAD_MS, onboard } from "../support/onboarding"
 
 /**
  * Laptop creation on a real Chromium ceremony. A Windows laptop whose Chrome answers Client Hints
@@ -43,7 +43,9 @@ async function activeRecord(page: Page) {
 /** The claim wizard up to the creation sheet, on a laptop the policy lets create here. */
 async function toCreationSheet(page: Page, handle: string): Promise<void> {
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+    timeout: FIRST_LOAD_MS,
+  })
   await page.getByTestId("unlock-access").click()
   await expectRegistrationSheet(page, handle)
   await page.getByRole("button", { name: /^Deposit/ }).click()

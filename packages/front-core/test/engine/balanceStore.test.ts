@@ -1,32 +1,20 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import {
-  createBalanceStore,
-  createTokenRows,
-  selectEntry,
-  type BalanceEntry,
-} from "../../src/engine/balances"
+import { createBalanceStore, selectEntry, type BalanceEntry } from "../../src/engine/balances"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { loadRecords } from "../../src/engine/persistentStore"
 import { BALANCE_RECORDS_KEY } from "../../src/storageMigrations/balances"
-import { TOKENS_STORAGE_KEY } from "../../src/storageMigrations/tokens"
 
 const NS = "obsidion.acct."
 const SCOPE = "sandbox:0xacct"
 const OTHER = "0xportal/old/0xsource:0xacct"
 const TOKEN = "0xtok"
-const ROW = { address: TOKEN, name: "Main", symbol: WALLET_TOKEN_SYMBOL, decimals: 18 }
 
 const db = (entries: Map<string, string>) => openDatabase(memoryBackend(entries)).scoped(NS)
 const balancesOver = (entries = new Map<string, string>()) => ({
   entries,
   store: createBalanceStore({ db: db(entries), now: () => 50 }),
-})
-const tokensOver = (entries: Map<string, string>) => ({
-  entries,
-  rows: createTokenRows({ db: db(entries) }),
 })
 
 describe("the balance anchor fence", () => {
@@ -138,32 +126,5 @@ describe("the balances storage migration", () => {
     const again = balancesOver(entries).store
     expect((await loadRecords(again.view)).map((e) => e.atomic)).toEqual([9n])
     expect(entries).toEqual(first)
-  })
-})
-
-describe("the tokens storage migration", () => {
-  const BLOB = NS + TOKENS_STORAGE_KEY
-  const seeded = (blob: string) => new Map([[BLOB, blob]])
-
-  it("carries the rows by address, the last of one address winning", async () => {
-    const renamed = { ...ROW, name: "Renamed" }
-    const blob = JSON.stringify([
-      [TOKEN, ROW],
-      [TOKEN, renamed],
-    ])
-    const { rows, entries } = tokensOver(seeded(blob))
-    expect(await loadRecords(rows.view)).toEqual([renamed])
-    expect(entries.get(BLOB)).toBe(blob)
-  })
-
-  it.each([
-    ["does not parse", "{not-json"],
-    ["is not a list", "null"],
-    ["holds a pair keyed by another address", JSON.stringify([["0xother", ROW]])],
-    ["holds a row with negative decimals", JSON.stringify([[TOKEN, { ...ROW, decimals: -1 }]])],
-  ])("loads empty and keeps the bytes when the blob %s", async (_, blob) => {
-    const { rows, entries } = tokensOver(seeded(blob))
-    expect(await loadRecords(rows.view)).toEqual([])
-    expect(entries.get(BLOB)).toBe(blob)
   })
 })

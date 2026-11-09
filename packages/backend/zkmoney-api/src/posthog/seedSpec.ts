@@ -98,6 +98,10 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "deposit_self_swept",
   "deposit_recovered",
   "paylink_landing_view",
+  "marketing_landing_view",
+  "marketing_cta_clicked",
+  "marketing_film_opened",
+  "marketing_section_viewed",
   // Campaign crossing + registration deposit (ULT-777).
   "registration_terms_accepted",
   "registration_deposit_shown",
@@ -180,6 +184,8 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "choice",
   "claim_status",
   "code",
+  "cta",
+  "section",
   "custody_to_confirmed_ms",
   "deposit_intent",
   "duration_ms",
@@ -333,6 +339,7 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   "request_link",
   "pay_page",
   "invite",
+  "site",
   "none",
   "x-post",
   "x-ads",
@@ -729,7 +736,7 @@ group by week order by week desc`,
     {
       name: "Accounts by link type",
       description:
-        "Accounts with a new passkey per week, by the link the visit landed on: paylink, ticket (a payment link that paid for the account), request_link, pay_page, invite, or none.",
+        "Accounts with a new passkey per week, by the link the visit landed on: paylink, ticket (a payment link that paid for the account), request_link, pay_page, invite, site (a link on zk.money's website), or none (no link, or a build from before links were recorded).",
       query: hogql(
         `
 select toStartOfWeek(timestamp) as week,
@@ -738,8 +745,8 @@ select toStartOfWeek(timestamp) as week,
   countIf(channel = 'request_link') as request_link,
   countIf(channel = 'pay_page') as pay_page,
   countIf(channel = 'invite') as invite,
-  countIf(channel = 'none') as none,
-  countIf(channel = 'unknown') as unknown
+  countIf(channel = 'site') as site,
+  countIf(channel in ('none', 'unknown')) as none
 from (${ACQUISITION_ROWS})
 where event = 'onboarding_account_created' and mode = 'create'
 group by week order by week`,
@@ -747,7 +754,7 @@ group by week order by week`,
         {
           display: "stackedBar",
           x: "week",
-          y: ["paylink", "ticket", "request_link", "pay_page", "invite", "none", "unknown"],
+          y: ["paylink", "ticket", "request_link", "pay_page", "invite", "site", "none"],
         },
       ),
     },
@@ -3098,6 +3105,42 @@ from (
           ],
           { breakdown: ["stage"] },
         ),
+      },
+    ],
+  },
+  {
+    name: "Marketing site",
+    description:
+      "zk.money page views, outbound clicks, film opens and sections reached (docs/analytics/dashboards.md, Marketing site). The page sends no identifier and asks no consent: every panel counts events, never people.",
+    insights: [
+      {
+        name: "Page views by source",
+        description:
+          "zk.money page loads by where the visit came from: a known utm_source, else the referrer's site, in the wallet's source values. Loads, not visitors: a reload counts again.",
+        query: trends([ev("marketing_landing_view", { label: "Page views" })], {
+          breakdown: ["source"],
+        }),
+      },
+      {
+        name: "Clicks by call to action",
+        description:
+          "Clicks on the page's wallet, docs, desktop and GitHub links, by the link's place on the page. The wallet reports the arrival under the visit's original source, not as zk.money.",
+        query: trends([ev("marketing_cta_clicked", { label: "Clicks" })], {
+          breakdown: ["cta"],
+        }),
+      },
+      {
+        name: "Film opens",
+        description: 'Opens of the "Watch with sound" film dialog.',
+        query: trends([ev("marketing_film_opened", { label: "Film opens" })]),
+      },
+      {
+        name: "Sections reached",
+        description:
+          "Page loads that showed each section, top to bottom: how far down the page visitors get. A section counts once per load, when half of it is on screen or it fills half the screen.",
+        query: trends([ev("marketing_section_viewed", { label: "Sections reached" })], {
+          breakdown: ["section"],
+        }),
       },
     ],
   },
