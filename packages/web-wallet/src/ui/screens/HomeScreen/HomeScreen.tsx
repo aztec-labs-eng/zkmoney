@@ -58,6 +58,7 @@ import gift from "../../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../../features/migration/UpgradeIntro"
 import { BackupReminderLine } from "../../../features/backupPasskey/BackupReminderLine/BackupReminderLine"
 import { RotationApprovalLine } from "../../../features/backupPasskey/RotationApprovalLine"
+import { MovedAccountLine } from "../../../features/identity/MovedAccountLine/MovedAccountLine"
 import { useOldVersionHoldings } from "../../../features/migration/oldVersionBalance"
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
 import { oldVersionLeftovers } from "../../../features/migration/oldVersionLeftovers"
@@ -555,6 +556,7 @@ function Home() {
       <UpgradeBanner />
       <RotationApprovalLine />
       <BackupReminderLine />
+      <MovedAccountLine />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
         savingsHydrated && savingsItems.length === 0 ? (
