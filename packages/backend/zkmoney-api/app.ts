@@ -22,6 +22,7 @@ import { SERVICE_PORTS } from "@obsidion/core/constants"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
 
 import { resolveAnalyticsPepper, resolvePepperVersion } from "./src/analyticsPepper.js"
+import { errorHandler } from "./src/errorHandler.js"
 import { requireMetricsKey, resolveMetricsKey } from "./src/metricsKey.js"
 import { createPool } from "./src/db/pool.js"
 import { createPosthogForwarder } from "./src/posthog/forwarder.js"
@@ -93,6 +94,8 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
       res.status(503).json({ status: "db unreachable" })
     }
   })
+
+  app.use(errorHandler)
 
   return {
     app,
