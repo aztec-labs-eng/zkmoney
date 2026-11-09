@@ -10,6 +10,10 @@ on:
 
 permissions: {}
 
+# One run at a time per PR, so the last push's run decides the label.
+concurrency:
+  group: label-flaky-test-${{ github.event.pull_request.number }}
+
 jobs:
   label:
     runs-on: ubuntu-latest
@@ -21,12 +25,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'flaky-test') }}
         run: |
           patch=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
             --jq '.[] | select(.filename == ".test_patterns.yml") | .patch')
           if grep -qE '^\+[^#]*\bretry: *true' <<<"$patch"; then
             gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f 'labels[]=flaky-test'
-          elif [ "$LABELED" = true ]; then
+          elif [ "$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" \
+            --jq 'any(.[]; .name == "flaky-test")')" = true ]; then
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/flaky-test"
           fi
