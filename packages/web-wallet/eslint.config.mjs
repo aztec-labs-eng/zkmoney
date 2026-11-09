@@ -88,6 +88,7 @@ export default migrated({
     "src/features/withdraw/etherfi.ts",
     "src/platform/xmtp/adapters.ts",
     "src/features/backupPasskey/backupRotations.ts",
+    "src/features/backupPasskey/fundFitFlow.ts",
     "src/features/paylink/paylinkClaimReport.ts",
     "src/features/withdraw/withdrawFunnel.ts",
     "src/features/withdraw/burnTiming.ts",
@@ -484,5 +485,6 @@ export default migrated({
     "test/features/savings/savingsSettle.test.ts",
     "test/features/backupPasskey/backupEntryGate.test.ts",
     "test/features/migration/upgrade/upgradePricing.test.ts",
+    "test/features/backupPasskey/fundFitFlow.test.ts",
   ],
 })
