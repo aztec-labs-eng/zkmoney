@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { memoryStore, type PortalCapacityState } from "@obsidion/front-core"
+import { testQuery } from "../../../support/query"
 
 const config = vi.hoisted(() => ({
   network: "testnet",
@@ -63,6 +64,7 @@ const load = async () =>
   (await import("../../../../src/features/deposit/capacityRegistry")).capacityRegistry(
     config as never,
     memoryStore({ status: "pending" }) as never,
+    testQuery(),
   )
 
 // The first load compiles the SDK bundle, which can take longer than one test's timeout.

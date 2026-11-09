@@ -16,7 +16,7 @@ let book: Contacts
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "xmtp-bot-contacts-"))
   storage = new FileStorageAdapter(join(dir, "store.json"))
-  book = createContacts({ db: storage.db })
+  book = createContacts({ db: storage.db, now: () => Date.now() })
 })
 
 afterEach(() => {

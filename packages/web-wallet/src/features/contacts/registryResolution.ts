@@ -6,7 +6,6 @@
  */
 
 import {
-  readyValue,
   resolveTagViaRegistry as resolveViaFrontCore,
   TagValidationError,
   type RegistryTagResolution,
@@ -31,10 +30,9 @@ async function resolve(
     portal: config.oxideProfile.portal,
     network: config.network,
     expectedGitSha: config.oxideProfile.expectedGitSha,
-    tuple: cached ? await readyValue(chain.oxideTuple) : undefined,
+    tuple: cached ? await chain.oxideTuple.read() : undefined,
     retiredRollupVersions: signIn
-      ? async () =>
-          (await readyValue(chain.retiredRollupSources)).map((source) => source.rollupVersion)
+      ? async () => (await chain.retiredRollupSources.read()).map((source) => source.rollupVersion)
       : undefined,
   })
 }

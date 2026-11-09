@@ -8,7 +8,12 @@ import {
   SERVICE_PORTS,
   WALLET_TOKEN_SYMBOL,
 } from "@obsidion/core/constants"
-import { feeTokenBridge, oxideManifestGroups, pinnedOxideDeployment } from "@obsidion/core/oxide"
+import {
+  deploymentHoldings,
+  feeTokenBridge,
+  oxideManifestGroups,
+  pinnedOxideDeployment,
+} from "@obsidion/core/oxide"
 import {
   type ConfigContractEntry,
   type ConfigProfile,
@@ -88,6 +93,8 @@ export interface SandboxProfileInputs {
   retired?: ConfigProfile
   /** Immutable local snapshot of `retired`. */
   retiredProfileUrl?: string
+  /** False omits `expiresAt`: a profile baked into a cached build must not expire with the clock. */
+  expires?: boolean
   now?: () => Date
   warn?: (message: string) => void
 }
@@ -237,6 +244,11 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )),
   ]
 
+  const { holdings, rejected } = deploymentHoldings(deployment)
+  for (const { id, code, detail } of rejected) {
+    warn(`sandbox profile: leaving out the holding ${id} (${code}: ${detail})`)
+  }
+
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   if (input.retired && !input.retiredProfileUrl) {
     throw new Error("a retired sandbox profile requires its immutable profile URL")
@@ -249,7 +261,9 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     profileId: SANDBOX_PROFILE_ID,
     network: Network.SANDBOX,
     publishedAt: new Date(publishedAt).toISOString(),
-    expiresAt: new Date(publishedAt + LIFESPAN_MS).toISOString(),
+    ...(input.expires === false
+      ? {}
+      : { expiresAt: new Date(publishedAt + LIFESPAN_MS).toISOString() }),
     shared: {
       l1ChainId: NETWORK_L1_CHAIN_IDS.sandbox,
       // "local" would point messaging at an address no launcher binds.
@@ -276,6 +290,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
           ...(expectedGitSha ? { expectedGitSha } : {}),
         },
         assets,
+        ...(holdings.length > 0 ? { holdings: holdings.map(({ id }) => id) } : {}),
         contracts,
         vkeys: envelope.vkeys,
       },

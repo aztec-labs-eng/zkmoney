@@ -10,7 +10,7 @@ import { bestEffort, WalletError, toFailure } from "./errors"
 import type { Database } from "./database"
 import type { Operations } from "./operations"
 import { loadRecords, type RecordSet } from "./persistentStore"
-import type { Resource } from "./resource"
+import type { Service } from "./service"
 import { task, within, type Task } from "./runtime"
 import type {
   BroadcastJob,
@@ -146,7 +146,7 @@ export function watchJob<T>(
 }
 
 export interface SipaBroadcastsDeps<W> {
-  wallet: Resource<W>
+  wallet: Service<W>
   /** The session's database: a landing and its operation's settle commit together. */
   db: Pick<Database, "write">
   store: Pick<SipaDeposits, "view" | "ready" | "apply">
@@ -160,7 +160,7 @@ export interface SipaBroadcastsDeps<W> {
   busy?(): boolean
   /** The operation a job's attempts run as; none for a job nobody has seen. */
   describe(job: BroadcastJob): { flow: string; summary: string; background?: boolean } | undefined
-  now?(): number
+  now(): number
 }
 
 export interface SipaBroadcastsTask {
@@ -174,7 +174,7 @@ export interface SipaBroadcastsTask {
 
 export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTask {
   const { store, operations } = deps
-  const now = deps.now ?? Date.now
+  const { now } = deps
   const held = new Map<string, number>()
 
   const jobs = () => broadcastJobs(store.view.get().records).filter((job) => !held.has(job.address))

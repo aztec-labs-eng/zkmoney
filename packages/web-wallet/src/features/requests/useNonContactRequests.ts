@@ -1,7 +1,6 @@
 import { useMemo } from "react"
 import { nonContactInbox, useStore, type PaymentRequest } from "@obsidion/front-core"
 import { useContactDirectory } from "../../session/contacts"
-import { wallClock } from "../../lib/clock"
 import { saveSetting } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
 
@@ -18,6 +17,7 @@ export function useNonContactRequests(): {
   const { contacts, hydrated, failed } = useContactDirectory()
   const all = useStore(store.view)
   const loaded = useStore(store.loaded)
+  const { wallClock } = useSession().page
   const now = useStore(wallClock)
   // Without a current read of the contacts a requester can be classified wrongly, and without the
   // payments a paid request reads as pending.

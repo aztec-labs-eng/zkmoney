@@ -3223,6 +3223,11 @@
   justify-content: space-between;
   height: 24px;
 }
+/* The speed pill with its list anchored under it, wherever the pill sits. */
+.ww-speed-choice {
+  position: relative;
+  display: inline-flex;
+}
 .ww-deposit__picker {
   position: absolute;
   top: 32px;

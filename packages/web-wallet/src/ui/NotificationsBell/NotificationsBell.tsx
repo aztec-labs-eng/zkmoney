@@ -79,7 +79,7 @@ export function NotificationsBell({
   const opener = openEntry ?? byRoute
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
-  const { entries, hydrated, unreadCount, opened, markAllRead } = useNotificationList(scope)
+  const { entries, state, hydrated, unreadCount, opened, markAllRead } = useNotificationList(scope)
   const inScope = (op: { operationId: string } | undefined) =>
     !!op && (!scope || scope.operation(op.operationId))
   // Every unfinished operation, including a sent one this page no longer runs.
@@ -101,14 +101,15 @@ export function NotificationsBell({
   // holds once it is first complete (`hydrated`), stays behind the bell. An id leaves the queue once
   // its toast has shown.
   const [since] = useState(Date.now)
-  const [toasts, setToasts] = useState<Toasts>({ seen: null, queue: [], open })
-  const next = nextToasts(toasts, { entries, hydrated, open, since })
+  const [toasts, setToasts] = useState<Toasts>({ seen: null, backlog: new Map(), queue: [], open })
+  const next = nextToasts(toasts, { entries, state, hydrated, open, since })
   if (next !== toasts) setToasts(next)
   const toast = next.queue[0] ?? null
   const dropToast = useCallback(() => setToasts((t) => ({ ...t, queue: t.queue.slice(1) })), [])
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!toast) return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const t = setTimeout(dropToast, 8000)
     return () => clearTimeout(t)
   }, [toast, dropToast])

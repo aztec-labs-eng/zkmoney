@@ -184,7 +184,7 @@ describe("reorg e2e (light node)", () => {
     const info = await node.getNodeInfo()
     rollupAddress = String(info.l1ContractAddresses.rollupAddress)
 
-    storage = createTransfers({ db: openDatabase(memoryBackend()) })
+    storage = createTransfers({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   })
 
   afterEach(async () => {

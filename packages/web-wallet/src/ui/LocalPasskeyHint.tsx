@@ -7,7 +7,6 @@ import {
   isPhysicalOnly,
   providerSlugFor,
 } from "@obsidion/passkey-web"
-import { provingProgress } from "@obsidion/proving-progress"
 import { type AnswerRecord, answerRecordFor } from "../platform/auth/WebPasskeyIdentityMap"
 import { bestEffort } from "@obsidion/core/errors"
 import { countHintShowing, savePrefs, type DeviceState } from "../platform/storage/deviceKeys"
@@ -62,7 +61,7 @@ export const localPasskeyHintCopy = (osFamily: OsFamily) =>
  * sits beside is one showing; it stays through the last one.
  */
 export function LocalPasskeyHint() {
-  const { database, device } = useSession()
+  const { database, device, page } = useSession()
   const [show, setShow] = useState(() => {
     try {
       return localPasskeyHintApplies(liveHintReaders(device.get()))
@@ -74,15 +73,16 @@ export function LocalPasskeyHint() {
   useEffect(() => {
     if (!show) return
     // Each attempt counts one showing; once they are spent the line goes.
-    const onAttempt = () =>
+    const { progress } = page.prover
+    let started = progress.get().signing.started
+    return progress.subscribe(() => {
+      if (progress.get().signing.started === started) return
+      started = progress.get().signing.started
       void bestEffort("unknown", countHintShowing(database, MAX_SHOWN)).then((shown) => {
         if (shown !== undefined && shown >= MAX_SHOWN) setShow(false)
       })
-    provingProgress.on("signing-start", onAttempt)
-    return () => {
-      provingProgress.off("signing-start", onAttempt)
-    }
-  }, [show, database])
+    })
+  }, [show, database, page])
 
   if (!show) return null
   return (

@@ -7,11 +7,12 @@ import { WalletError } from "@obsidion/core/errors"
 import { isRetiredRollupSource } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
 import {
-  readyValue,
+  deploymentScanRange,
   retiredDatabaseOf,
   retiredSipaDeposit,
   type SipaDepositFields,
 } from "@obsidion/front-core"
+import { epochDay } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import type { PageFacts } from "../../../session/pageChain"
@@ -34,7 +35,7 @@ export async function findPreviousVersionDeposit(session: Session, sipa: Address
     (await fromSourceGeneration(
       session.page,
       sipa,
-      { wallet: await readyValue(wallet), account: await readyValue(account) },
+      { wallet: await wallet.ready(), account: await account.ready() },
       auth,
       identity.get().value?.handle,
     ))
@@ -52,8 +53,8 @@ async function fromSourceGeneration(
   if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
   const publicClient = l1PublicClient(config)
   const [current, sources, scanHead] = await Promise.all([
-    readyValue(pageChain.oxideTuple),
-    readyValue(pageChain.otherManifestSources),
+    pageChain.oxideTuple.read(),
+    pageChain.otherManifestSources.read(),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   for (const tuple of sources) {
@@ -88,7 +89,16 @@ async function fromSourceGeneration(
       handle,
       deployments: sources.filter((t) => t.rollupVersion === tuple.rollupVersion),
     })
-    const record = retiredSipaDeposit(db, sipa)
+    const record =
+      retiredSipaDeposit(db, sipa) ??
+      (await resolverDeposit({
+        page: { config, chain: pageChain },
+        session: chain.session,
+        tuple,
+        publicClient,
+        scanHead,
+        sipa,
+      }))
     if (record) return record
     if (registrationFailure) throw registrationFailure
   }
@@ -117,6 +127,44 @@ async function registrationDeposit(o: {
       operator: owner,
       publicKey: { x: key.x.toString(), y: key.y.toString() },
     })),
+  })
+  return retiredSipaDeposit(retiredDatabaseOf(tuple.rollupVersion, items), o.sipa)
+}
+
+/** `sipa` as a resolver address from any day of the deployment. */
+async function resolverDeposit(o: {
+  page: PageFacts
+  session: SourceGenerationSession
+  tuple: OxideEnvTuple
+  publicClient: PublicClient
+  scanHead: bigint
+  sipa: Address
+}): Promise<SipaDepositFields | null> {
+  const { tuple, publicClient } = o
+  if (
+    !tuple.ensDomain ||
+    tuple.sipaRecoveryProtocol !== "account" ||
+    !tuple.depositSIPAImplementation
+  )
+    return null
+  const { fromBlock, toBlock } = await deploymentScanRange(publicClient, tuple, o.scanHead)
+  const [first, last, resolvers] = await Promise.all([
+    publicClient.getBlock({ blockNumber: fromBlock }),
+    publicClient.getBlock({ blockNumber: toBlock }),
+    sourceResolverKeys(o),
+  ])
+  const keys = new Map(
+    resolvers.map(({ resolverPublicKey: k }) => [
+      `${k.x}:${k.y}`,
+      { x: k.x.toString(), y: k.y.toString() },
+    ]),
+  )
+  const items = await o.session.resolverDeposit({
+    tuple,
+    sipa: o.sipa,
+    resolvers: [...keys.values()],
+    fromDay: epochDay(first.timestamp),
+    toDay: epochDay(last.timestamp),
   })
   return retiredSipaDeposit(retiredDatabaseOf(tuple.rollupVersion, items), o.sipa)
 }
