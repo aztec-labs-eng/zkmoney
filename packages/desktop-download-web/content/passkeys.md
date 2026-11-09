@@ -347,7 +347,7 @@ Desktop.
 - Otherwise, a password manager's browser extension may have blocked the request. Turn off the
   extension's passkey option for this site, or use another browser. If the message names Bitwarden,
   add the address it gives to Bitwarden's excluded domains. An out-of-date browser can also refuse,
-  so update it. If it still fails, contact support.
+  so update it.
 
 ## <span id="backup-problems"></span>Problems adding a backup passkey
 
