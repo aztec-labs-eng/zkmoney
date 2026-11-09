@@ -268,7 +268,6 @@ export function skyEscrowRoutes(
     // Only a recovery of the DAI `recover` takes back is the move's.
     outcome: async (route, move, range) => {
       const found = await readSkyEscrowOutcome(l1, {
-        factory: move.escrow.factory,
         escrow: move.escrow.address,
         fromBlock: range.from,
         toBlock: range.to,
