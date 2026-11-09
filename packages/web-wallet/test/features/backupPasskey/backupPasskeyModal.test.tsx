@@ -113,6 +113,7 @@ import {
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import unreadableCopy from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
 import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
+import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import type { AuthenticatorRecord } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import {
   OWNER,
@@ -195,7 +196,8 @@ const proceed = () => byTestId("backup-continue")
 /** A3's button, which creates the backup. */
 const save = () => byTestId("backup-add")
 const radios = () => [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')]
-const panel = () => container.querySelector('[data-testid="backup-panel"]')
+/** A saved attempt's step tracker. */
+const panel = () => container.querySelector('[aria-current="step"]')
 const approveButton = () => byTestId("backup-approve")
 /** The modal's own key list, which A1 replaces. */
 const rename = () => byTestId("passkey-rename")
@@ -465,6 +467,16 @@ describe("the Passkeys modal's add entry", () => {
     expect(rename()).toBeNull()
   })
 
+  it("closes the sheet from a paid add's Close, and the add goes on", async () => {
+    await rotations.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
+    await mount()
+    await flush(2)
+    const close = container.querySelector<HTMLButtonElement>('[data-testid="backup-close"]')
+    await act(async () => close!.click())
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect((await rotations.get(OWNER))?.phase).toBe("funded")
+  })
+
   it("shows the pending panel when the account's keys cannot be read", async () => {
     h.readAuthKeysCounted.mockRejectedValue(new Error("rpc"))
     await rotations.put(createdRecord())
@@ -474,7 +486,9 @@ describe("the Passkeys modal's add entry", () => {
     expect(text()).not.toContain(unreadableCopy.title.keys)
     expect(panel()).not.toBeNull()
     expect(start()).toBeNull()
-    expect(approveButton()?.textContent).toBe("Approve with your current passkey")
+    expect(approveButton()?.textContent).toBe(
+      fmt(trackerCopy.approve, { approver: trackerCopy.yourPasskey }),
+    )
   })
 
   it("shows the pending panel when the account does not verify", async () => {

@@ -1,13 +1,14 @@
 // @vitest-environment node
 /** Which screen each saved rotation, driver answer, entry read and failure picks, and its props. */
 import {
+  BACKUP_ADD_TAKES_MS,
   RootPasskeyRequiredError,
   RotationFlowError,
   type AllowanceSnapshot,
   type BackupRotationRecord,
   type ResumeAnswer,
 } from "@obsidion/front-core"
-import type { BackupAddOptions, UserAgentInfo } from "@obsidion/passkey-web"
+import { providerNameFor, type BackupAddOptions, type UserAgentInfo } from "@obsidion/passkey-web"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import type { BackupStep } from "../../../src/features/backupPasskey/backupFailure"
@@ -23,6 +24,8 @@ import {
 import { createdRecord, PLAN, sent, signedRecord, SIPA, word } from "../../support/backupAdd"
 
 const DAI = 10n ** 18n
+const MIN = 60_000
+const BITWARDEN = "d548826e-79b4-db40-a3d8-11116f7e8349"
 const PROVIDER = "iCloud Keychain"
 const KEYS: KeysRead = {
   keys: [{ pubkeyHex: "aa", role: "sign-up", signsHere: true, provider: PROVIDER }],
@@ -82,6 +85,7 @@ const select = (over: Partial<BackupScreenInput> = {}): BackupScreen =>
     laptop: false,
     busy: false,
     cancelled: false,
+    now: 0,
     ...over,
   })
 /** The screen for `record` once the driver answered `resume` for it; null before it answers. */
@@ -154,6 +158,7 @@ describe("selectBackupScreen, a saved rotation", () => {
         sent: 2n * DAI,
         fees: { withdrawal: DAI / 5n, accountChange: (4n * DAI) / 10n },
         credited: (14n * DAI) / 10n,
+        takesMs: BACKUP_ADD_TAKES_MS,
         approvals: 1,
         refunds: 0,
         moves: 2,
@@ -225,8 +230,104 @@ describe("selectBackupScreen, a saved rotation", () => {
     expect(at(record, null)).toMatchObject({ declined: false, checking: true })
   })
 
-  it("shows the added backup with the keys, and an answer for another attempt is not shown", () => {
-    expect(at(signedRecord({ phase: "done" }))).toEqual({ id: "done", keys: KEYS.keys })
+  it("names where the backup was saved, and what the add charged once paid", () => {
+    expect(at(createdRecord())).not.toHaveProperty("savedIn")
+    expect(at(createdRecord(), null)).not.toHaveProperty("paid")
+    const key = createdRecord({ backup: { ...createdRecord().backup, securityKey: true } })
+    expect(at(key, null)).toMatchObject({ savedIn: { securityKey: true } })
+    const manager = createdRecord({ backup: { ...createdRecord().backup, prfAaguid: BITWARDEN } })
+    expect(at(manager, null)).toMatchObject({ savedIn: { manager: providerNameFor(BITWARDEN) } })
+    expect(at(signedRecord({ phase: "funded", ...landing }))).toMatchObject({
+      paid: (6n * DAI) / 10n,
+    })
+  })
+
+  it("counts the time left from the funding against the add's quote, late well past it", () => {
+    const record = signedRecord({
+      phase: "funded",
+      ...sent(0),
+      plan: { ...PLAN, takesMs: 40 * MIN },
+    })
+    expect(at(record, {}, { now: 15 * MIN })).toMatchObject({
+      timing: { takesMs: 40 * MIN, leftMs: 25 * MIN },
+    })
+    expect(at(record, {}, { now: 15 * MIN })).not.toHaveProperty("delay")
+    expect(at(record, {}, { now: 60 * MIN })).toMatchObject({
+      timing: { leftMs: 0 },
+      delay: "late",
+    })
+    // Reopened long after paying: the driver's first answer may find the add done.
+    expect(at(record, null, { now: 60 * MIN })).not.toHaveProperty("delay")
+    // A phase the add moved to keeps the delay the page already knew of.
+    const swept = { ...record, phase: "swept" as const }
+    expect(
+      select({
+        saved: swept,
+        drive: { record: swept, approving: false, checkedAt: 0 },
+        now: 60 * MIN,
+      }),
+    ).toMatchObject({ delay: "late" })
+    // The user's recheck keeps the sheet it was tapped on, spinning.
+    const rechecking = { record, resume: {}, approving: false, rechecking: true as const }
+    expect(select({ saved: record, drive: rechecking, now: 60 * MIN })).toMatchObject({
+      delay: "late",
+      checking: true,
+    })
+    // A funding sent before the clock's tick never reads as more than the quote.
+    expect(at(record, {}, { now: -MIN })).toMatchObject({ timing: { leftMs: 40 * MIN } })
+    expect(at(signedRecord({ phase: "published", ...landing }))).not.toHaveProperty("timing")
+  })
+
+  it("keeps the pay step while the funding's prompt or proof is out, with nothing paid", () => {
+    const unsent = sent(5)
+    const paying = signedRecord({
+      phase: "published",
+      fundings: unsent.fundings.map(({ txHash: _, ...f }) => f),
+    })
+    const screen = at(paying, null)
+    expect(screen).toMatchObject({
+      id: "approve",
+      progress: { step: 2, stage: "pay" },
+      sending: true,
+    })
+    expect(screen).toHaveProperty("pay")
+    expect(screen).not.toHaveProperty("paid")
+    // An earlier funding that was sent and reverted charged nothing either.
+    const reverted = sent(5, { outcome: "reverted" }).fundings
+    expect(at({ ...paying, fundings: [...reverted, ...paying.fundings] }, null)).not.toHaveProperty(
+      "paid",
+    )
+  })
+
+  it("says how long ago the driver last read the chain for the attempt", () => {
+    const record = signedRecord({ phase: "funded", ...landing })
+    expect(at(record)).not.toHaveProperty("checkedAgoMs")
+    const checked = (checkedAt: number) =>
+      select({
+        saved: record,
+        drive: { record, resume: {}, approving: false, checkedAt },
+        now: 3 * MIN,
+      })
+    expect(checked(MIN)).toMatchObject({ checkedAgoMs: 2 * MIN })
+    expect(checked(3 * MIN + 10)).toMatchObject({ checkedAgoMs: 0 })
+  })
+
+  it("shows the added backup with the keys, named from the attempt while the read predates it", () => {
+    const done = signedRecord({ phase: "done", ...sent(5, { outcome: "swept" }) })
+    const backup = { pubkeyHex: `0x${done.backup.pubkeyHex.toUpperCase()}`, signsHere: false }
+    const both = { keys: [...KEYS.keys, { ...backup, role: "backup" as const }], count: 2 }
+    expect(at(done, {}, { keys: both })).toEqual({
+      id: "done",
+      keys: both.keys,
+      paid: (6n * DAI) / 10n,
+    })
+    expect(at(signedRecord({ phase: "done" }))).toEqual({
+      id: "done",
+      keys: KEYS.keys,
+      unlisted: {},
+    })
+    const onKey = { ...done, backup: { ...done.backup, securityKey: true } }
+    expect(at(onKey)).toMatchObject({ unlisted: { savedIn: { securityKey: true } } })
     const record = signedRecord({ phase: "published" })
     const other = { ...record, attemptId: "attempt-0" }
     expect(

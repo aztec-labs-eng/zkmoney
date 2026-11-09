@@ -4,6 +4,9 @@
  */
 import {
   allowanceCovers,
+  BACKUP_ADD_TAKES_MS,
+  backupAddCharged,
+  backupAddTiming,
   backupFundingQuote,
   cancellable,
   fundingLanding,
@@ -13,6 +16,7 @@ import {
   refundProgress,
   type AllowanceSnapshot,
   type BackupAddQuote,
+  type BackupFunding,
   type BackupFundingQuote,
   type BackupRotationPhase,
   type BackupRotationPlan,
@@ -21,7 +25,12 @@ import {
   type RecoveryState,
   type RotationDrive,
 } from "@obsidion/front-core"
-import type { BackupAddChoice, BackupAddOptions, UserAgentInfo } from "@obsidion/passkey-web"
+import {
+  providerNameFor,
+  type BackupAddChoice,
+  type BackupAddOptions,
+  type UserAgentInfo,
+} from "@obsidion/passkey-web"
 import type { Hex } from "viem"
 import {
   backupFailure,
@@ -98,6 +107,8 @@ export interface BackupScreenInput {
   emptyUnder?: string
   /** The user dropped an attempt since the sheet opened. */
   cancelled: boolean
+  /** Wall time, epoch ms. */
+  now: number
 }
 
 /**
@@ -123,13 +134,15 @@ export interface BackupProgress {
   moved?: { included: number; total: number }
 }
 
-/** Why a step is slower than it should be (C6). */
-export type BackupDelay = "route" | "uses"
+/** Why a step is slower than it should be (C6); `late` is past the time the add quoted. */
+export type BackupDelay = "route" | "uses" | "late"
 
 /** The funding's figures, priced without a tip; a speed's tip is priced on `plan` over them. */
 export interface BackupPayFacts extends BackupFundingQuote {
   plan: BackupRotationPlan
   fit?: FundFit
+  /** The most the add takes once paid. */
+  takesMs: number
   /** The two-key account the funds move to. */
   address: string
   /** Prompts now, then one per paylink taken back and per part of the balance moved. */
@@ -155,11 +168,25 @@ export type BackupAddState =
 /** The read a `unreadable` screen retries. */
 export type BackupRead = "keys" | "records" | "deps" | "entry"
 
+/** Where the new backup was saved, as far as its creation said. */
+export type BackupSaved = { securityKey: true } | { manager: string }
+
+/** A paid add's quoted time and what is left of it. */
+export interface BackupTiming {
+  takesMs: number
+  leftMs: number
+}
+
 /** What the attempt's tracker screens share. */
 export interface Tracked {
   progress: BackupProgress
   /** The approving passkey's name, where it has one. */
   approver?: string
+  savedIn?: BackupSaved
+  /** What the add charged, once a funding went out. */
+  paid?: bigint
+  /** How long ago the driver last read the chain for the attempt in full. */
+  checkedAgoMs?: number
   busy: boolean
   /** The driver has yet to answer for the record as it stands. */
   checking: boolean
@@ -207,10 +234,17 @@ export type BackupScreen =
       under?: BackupScreen
       failure?: BackupFailure
     }
-  /** A4, the pay step and C3. `pay` once the driver waits for the funding. */
-  | ({ id: "approve"; pay?: BackupPayFacts; sipa?: string } & Tracked)
-  /** A5 and C6. */
-  | ({ id: "adding"; delay?: BackupDelay } & Tracked)
+  /**
+   * A4, the pay step and C3. `pay` once the driver waits for the funding, and while a funding's
+   * prompt or proof is out, which `sending` marks.
+   */
+  | ({ id: "approve"; pay?: BackupPayFacts; sending?: true; sipa?: string } & Tracked)
+  /** A5 and C6. `timing` while the add waits on the chain after paying. */
+  | ({
+      id: "adding"
+      timing?: BackupTiming
+      delay?: BackupDelay
+    } & Tracked)
   /** A6 and C7. `paused` when part of the balance could not move. */
   | ({
       id: "finish"
@@ -223,8 +257,14 @@ export type BackupScreen =
       linkExpiring: boolean
       delay?: BackupDelay
     } & Tracked)
-  /** A7: the backup is added. */
-  | { id: "done"; keys: readonly BackupKey[]; failure?: BackupFailure }
+  /** A7: the backup is added. `unlisted` while the key read predates it. */
+  | {
+      id: "done"
+      keys: readonly BackupKey[]
+      unlisted?: { savedIn?: BackupSaved }
+      paid?: bigint
+      failure?: BackupFailure
+    }
   /** Funding held at the deposit address, on its way back, or back. */
   | {
       id: "recovery"
@@ -288,6 +328,8 @@ export interface BackupActions {
   retryRead(read: BackupRead): void
   /** Opens what clears an entry block. */
   act?(action: EntryAction): void
+  /** Closes the sheet; the add goes on without it. */
+  close?(): void
 }
 
 export interface BackupScreenProps<Id extends BackupScreenId> {
@@ -326,7 +368,12 @@ type TrackedPhase = (typeof TRACKED)[number]
 const tracked = (phase: BackupRotationPhase | undefined): phase is TrackedPhase =>
   (TRACKED as readonly (BackupRotationPhase | undefined)[]).includes(phase)
 
-const landing = (record: BackupRotationRecord) => record.fundings.some(fundingLanding)
+/** A funding is sent once it has a hash; before that its passkey prompt or proof is still out. */
+const sent = (f: BackupFunding) => f.txHash !== undefined
+const landing = (record: BackupRotationRecord) =>
+  record.fundings.some((f) => sent(f) && fundingLanding(f))
+const paying = (record: BackupRotationRecord) =>
+  record.fundings.some((f) => !sent(f) && fundingLanding(f))
 
 const rowsOf = (keys: KeysRead) => (typeof keys === "object" ? keys.keys : [])
 
@@ -464,7 +511,14 @@ function placeOf({ entry, picked }: BackupScreenInput): BackupAddOptions | undef
 type Context = Pick<Tracked, "busy" | "checking" | "canCancel">
 
 /** What the driver answered for this attempt; an answer for another attempt is not shown. */
-type Answer = { wait?: FlowWait; approving: boolean; declined: boolean }
+type Answer = {
+  wait?: FlowWait
+  /** The driver answered for the attempt since the page loaded. */
+  answered: boolean
+  approving: boolean
+  declined: boolean
+  checkedAt?: number
+}
 
 function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput): BackupScreen {
   // Without a wallet neither the flow nor the key read runs; the key read's sheet has the retry.
@@ -478,13 +532,15 @@ function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput):
   const resume = drive?.resume
   const answer: Answer = {
     ...(resume?.wait && { wait: resume.wait }),
+    answered: resume !== undefined || drive?.checkedAt !== undefined,
     approving: drive?.approving ?? false,
     // Only once the driver answers `declined`: an earlier chunk in flight comes first.
     declined: moveDeclined(record) && resume?.wait === "declined",
+    ...(drive?.checkedAt !== undefined && { checkedAt: drive.checkedAt }),
   }
   const context: Context = {
     busy: input.busy,
-    checking: record.phase !== "created" && resume === undefined,
+    checking: record.phase !== "created" && (resume === undefined || drive?.rechecking === true),
     canCancel: cancellable(record),
   }
   const screen = recordScreen(record, input, answer, context)
@@ -534,10 +590,28 @@ function recordScreen(
   const recovery = recoveryState(record)
   if (recovery) return recoveryScreen(record, recovery, input)
   const approver = keyName(rowsOf(input.keys).find((key) => key.signsHere))
+  const savedIn = savedOf(record)
+  const amount = record.fundings.some(
+    (f) => sent(f) && (fundingLanding(f) || f.outcome === "swept"),
+  )
+    ? backupAddCharged(record)
+    : undefined
+  const paid = amount === undefined ? {} : { paid: amount }
   const at = (phase: TrackedPhase): Tracked => ({
     progress: progressAt(record, phase),
     ...(approver && { approver }),
+    ...(savedIn && { savedIn }),
+    ...paid,
+    // The clock is floored to its tick, so a check within the tick reads as now.
+    ...(answer.checkedAt !== undefined && {
+      checkedAgoMs: Math.max(0, input.now - answer.checkedAt),
+    }),
     ...context,
+  })
+  const waiting = (phase: TrackedPhase): Extract<BackupScreen, { id: "adding" }> => ({
+    id: "adding",
+    ...at(phase),
+    ...timingOf(record, input.now, answer.answered),
   })
   const failed = (kind: "changed" | "route" | "corrupt"): RotationScreen => ({
     id: "failed",
@@ -554,21 +628,31 @@ function recordScreen(
         ...(record.rotation && { sipa: record.rotation.sipa }),
       }
     case "published":
-      if (landing(record)) return { id: "adding", ...at("published") }
+      if (landing(record)) return waiting("published")
       return {
         id: "approve",
         ...at("published"),
-        ...(answer.wait === "funding" && record.plan && { pay: payFacts(record.plan, input.fit) }),
+        ...((answer.wait === "funding" || paying(record)) &&
+          record.plan && { pay: payFacts(record.plan, input.fit) }),
+        ...(paying(record) && { sending: true as const }),
       }
     case "funded":
     case "swept":
     case "installed":
-      return { id: "adding", ...at(record.phase) }
+      return waiting(record.phase)
     case "rerooted":
     case "moved":
       return finish(at(record.phase), answer, false)
-    case "done":
-      return { id: "done", keys: rowsOf(input.keys) }
+    case "done": {
+      const keys = rowsOf(input.keys)
+      const listed = keys.some((key) => hexKey(key.pubkeyHex) === hexKey(record.backup.pubkeyHex))
+      return {
+        id: "done",
+        keys,
+        ...(!listed && { unlisted: savedIn ? { savedIn } : {} }),
+        ...paid,
+      }
+    }
     case "conflict":
       return failed("changed")
     case "recovered":
@@ -578,7 +662,7 @@ function recordScreen(
       // Once paid, a route that is not paying is a delay the chain lifts; before, a wait to retry.
       if (record.attention === "route")
         return left && charged(record) === "funding"
-          ? { id: "adding", ...at(left), delay: "route" }
+          ? { ...waiting(left), delay: "route" }
           : failed("route")
       if (record.attention === "move" && left) return finish(at(left), answer, true)
       return failed("corrupt")
@@ -624,10 +708,39 @@ function recoveryScreen(
   }
 }
 
+function savedOf({ backup }: BackupRotationRecord): BackupSaved | undefined {
+  if (backup.securityKey) return { securityKey: true }
+  const manager = providerNameFor(backup.prfAaguid)
+  return manager ? { manager } : undefined
+}
+
+/**
+ * A paid add's time against its quote, delayed once well past it. A sheet reopened long after
+ * paying waits for the driver's first answer: the chain may have moved on meanwhile.
+ */
+function timingOf(
+  record: BackupRotationRecord,
+  now: number,
+  answered: boolean,
+): { timing?: BackupTiming; delay?: BackupDelay } {
+  const timing = backupAddTiming(record, now)
+  if (!timing) return {}
+  const takesMs = takesOf(record.plan)
+  return {
+    timing: { takesMs, leftMs: Math.min(timing.leftMs, takesMs) },
+    ...(timing.delayed && answered && { delay: "late" as const }),
+  }
+}
+
+const takesOf = (plan?: BackupRotationPlan) => plan?.takesMs ?? BACKUP_ADD_TAKES_MS
+
+const hexKey = (hex: string) => hex.toLowerCase().replace(/^0x/, "")
+
 const payFacts = (plan: BackupRotationPlan, fit?: FundFit): BackupPayFacts => ({
   ...backupFundingQuote(plan),
   plan,
   ...(fit && { fit }),
+  takesMs: takesOf(plan),
   address: plan.address,
   approvals: plan.approvals,
   refunds: plan.refunds ?? 0,

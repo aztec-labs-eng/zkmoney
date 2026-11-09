@@ -337,6 +337,7 @@ export function PasskeysModal({
           {...(typeof keys === "object" && { owner: keys.owner })}
           {...(onAction && { onAction })}
           onReadKeys={readAgain}
+          onClose={onClose}
         />
       </div>
     </Modal>
