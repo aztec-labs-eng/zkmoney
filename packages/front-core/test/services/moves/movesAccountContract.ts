@@ -140,7 +140,7 @@ export function movesAccountContract<
     const sent = await Promise.all([burnIn(opened, hold), burnIn(opened, hold, OTHER_NONCE)])
     const hashes = sent.map(({ result }) => result.txHash)
     expect(new Set(hashes).size).toBe(2)
-    const burns = await opened.account.moveBurns(holding.base, holding.rail)
+    const { burns } = await opened.account.moveBurns(holding.base, holding.rail)
     const ids = hashes.map((hash) => ofTx(burns, hash).map((burn) => burn.withdrawalId))
     expect(ids.map((of) => of.length)).toEqual([1, 1])
     expect(new Set(ids.flat()).size).toBe(2)
@@ -151,7 +151,7 @@ export function movesAccountContract<
     const { account, routes, route } = opened
     const { built, recipientCommitment, result } = await burnIn(opened)
     const mine = <B extends { txHash: string }>(burns: readonly B[]) => ofTx(burns, result.txHash)
-    const [burn, ...more] = mine(await account.moveBurns(holding.base, holding.rail))
+    const [burn, ...more] = mine((await account.moveBurns(holding.base, holding.rail)).burns)
     if (!burn) throw new Error("the burn is not read back")
     expect(more).toEqual([])
     expect(burn).toMatchObject({ amount, nonce: NONCE, recipientCommitment, rail: built.rail })
@@ -160,20 +160,24 @@ export function movesAccountContract<
     if (burn.rail === "skyEscrow")
       expect(isAddressEqual(burn.escrow.address, built.target)).toBe(true)
     expect(routes.owns(route, burn)).toBe(true)
-    expect(mine(await account.moveBurns(holding.held, holding.rail))).toEqual([])
-    expect(mine(await account.moveBurns(holding.base, otherRail))).toEqual([])
+    expect(mine((await account.moveBurns(holding.held, holding.rail)).burns)).toEqual([])
+    expect(mine((await account.moveBurns(holding.base, otherRail)).burns)).toEqual([])
   })
 
-  it("omits a burn the node has not indexed, and reads it once it is", async () => {
+  it("omits a burn the node has not indexed and says so, and reads it once it is", async () => {
     const opened = await open()
     const { l1, account } = opened
     const { result } = await burnIn(opened)
     const index = await subject.unindex(l1, result.txHash)
-    const read = async () =>
-      ofTx(await account.moveBurns(holding.base, holding.rail), result.txHash)
-    expect(await read()).toEqual([])
+    const read = async () => {
+      const { burns, unindexed } = await account.moveBurns(holding.base, holding.rail)
+      return { burns: ofTx(burns, result.txHash), unindexed }
+    }
+    expect(await read()).toEqual({ burns: [], unindexed: true })
     await index()
-    expect((await read()).map((burn) => burn.txHash)).toEqual([result.txHash])
+    const { burns, unindexed } = await read()
+    expect(burns.map((burn) => burn.txHash)).toEqual([result.txHash])
+    expect(unindexed).toBe(false)
   })
 
   it("credits a deposit's claim once, however often it is claimed", async () => {

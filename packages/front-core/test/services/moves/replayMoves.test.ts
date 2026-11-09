@@ -22,7 +22,7 @@ describe("replayPass", () => {
     const made = await first.service.add(SKY, 100n, "op-1")
     const burn = await first.withdrawals.get(made.withdrawalLocalId ?? "")
 
-    expect(await fresh.replay()).toBe(1)
+    expect((await fresh.replay()).written).toBe(1)
     const [move] = (await fresh.moves.view.get()).records
     expect(move).toMatchObject({
       phase: "burned",
@@ -35,7 +35,7 @@ describe("replayPass", () => {
       startTime: fresh.clock.now,
       escrow: made.rail === "skyEscrow" ? made.escrow : undefined,
     })
-    expect(await fresh.replay()).toBe(0)
+    expect((await fresh.replay()).written).toBe(0)
   })
 
   it("reads a burn the node had not indexed on a later pass, and keeps a move it omits", async () => {
@@ -43,14 +43,33 @@ describe("replayPass", () => {
     const made = await first.service.add(SKY, 100n, "op-1")
     const hash = (await first.withdrawals.get(made.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
     first.l1.unindexed.add(hash)
-    expect(await fresh.replay()).toBe(0)
+    expect(await fresh.replay()).toEqual({ written: 0, unindexed: true })
 
     first.l1.unindexed.delete(hash)
-    expect(await fresh.replay()).toBe(1)
+    expect(await fresh.replay()).toEqual({ written: 1, unindexed: false })
     const [move] = (await fresh.moves.view.get()).records
     first.l1.unindexed.add(hash)
-    expect(await fresh.replay()).toBe(0)
+    expect((await fresh.replay()).written).toBe(0)
     expect((await fresh.moves.view.get()).records).toEqual([move])
+  })
+
+  it("never saves a second record of a move this device saved during the pass's reads", async () => {
+    let during: (() => Promise<unknown>) | undefined
+    const world = await moveWorld({
+      routes: (routes) => ({
+        ...routes,
+        read: async (holding) => {
+          const run = during
+          during = undefined
+          await run?.()
+          return routes.read(holding)
+        },
+      }),
+    })
+    during = () => world.service.add(SKY, 100n, "op-1")
+
+    expect((await world.replay()).written).toBe(0)
+    expect((await world.moves.view.get()).records).toHaveLength(1)
   })
 
   it("rebuilds a run move with its deposit and the vault's figure, which keeps it earning", async () => {
@@ -80,7 +99,7 @@ describe("replayPass", () => {
     await first.settle()
     const out = await first.service.withdraw(SKY, 90n, "op-out")
 
-    expect(await fresh.replay()).toBe(2)
+    expect((await fresh.replay()).written).toBe(2)
     const directions = (await fresh.moves.view.get()).records.map((m) => [m.nonce, m.direction])
     expect(directions).toEqual(
       expect.arrayContaining([
@@ -113,6 +132,6 @@ describe("replayPass", () => {
       l1: first.l1,
       account: { ...first.account, salts: () => ({ recipient: new Fr(9n), recovery: new Fr(8n) }) },
     })
-    expect(await other.replay()).toBe(0)
+    expect((await other.replay()).written).toBe(0)
   })
 })

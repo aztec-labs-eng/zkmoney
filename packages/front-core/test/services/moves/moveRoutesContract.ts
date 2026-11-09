@@ -30,7 +30,7 @@ export interface L1Tx {
 export interface MoveL1 {
   /** Mines an empty block. */
   mine: () => Promise<{ number: bigint; timeMs: number }>
-  /** A portal deposit of `amount` committed to `recipientCommitment`. */
+  /** A portal deposit of `amount` committed to `recipientCommitment`, with its block's time. */
   deposit: (
     portal: Address,
     recipientCommitment: Hex,
@@ -208,8 +208,11 @@ export function moveRoutesContract<
     const other = `0x00${"6d".repeat(31)}` as Hex
     const destination = sides(route, "in").destination.portal
     await l1.deposit(destination, other, 5n)
+    const prior = await l1.mine()
     const made = await l1.deposit(destination, commitment, 98n)
     const after = await l1.mine()
+    expect(made.deposit.at).toBeGreaterThanOrEqual(prior.timeMs)
+    expect(made.deposit.at).toBeLessThanOrEqual(after.timeMs)
     const at = { from: made.blockNumber, to: made.blockNumber }
     expect(await routes.findDeposit(route, "in", commitment, at)).toEqual({
       txHash: made.txHash,
