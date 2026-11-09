@@ -78,11 +78,15 @@ not_built=('!^packages/([^/]+/)?[^/]+/test/')
 function web_deps_filters {
   node -p 'require("./package.json").scripts["build:web-deps"]' | grep -o -- "--filter '[^']*'" | tr -d "'"
 }
-# The packages pnpm build:web-deps builds.
-function web_deps_dirs {
-  pnpm $(web_deps_filters) list --depth -1 --json | node -e '
+# The directories of the workspace packages pnpm's filter arguments select.
+function pnpm_dirs {
+  pnpm "$@" list --depth -1 --json | node -e '
     const root = process.cwd() + "/"
     for (const p of JSON.parse(require("fs").readFileSync(0, "utf8"))) console.log(p.path.replace(root, ""))'
+}
+# The packages pnpm build:web-deps builds.
+function web_deps_dirs {
+  pnpm_dirs $(web_deps_filters)
 }
 function web_deps_patterns {
   local d
@@ -110,6 +114,24 @@ function wallet_dist_patterns {
   e2e_world_patterns
   printf '%s\n' '^packages/web-wallet/' '!^packages/web-wallet/(e2e|test)/' "${not_inputs[@]}"
 }
+# What a scoped test hash reads besides its packages: the build roots, the test runners and CI's scripts, and the test
+# patterns (a skip or retry). Docs aside, every file is an input: a test's own test files are.
+test_roots=("${roots[@]}" '^scripts/' '^\.github/scripts/' '^\.test_patterns\.yml$')
+# A test package's patterns: the package and every workspace package it depends on, from pnpm's graph.
+function test_patterns {
+  local d
+  printf '%s\n' "${test_roots[@]}"
+  for d in $(pnpm_dirs --filter "$1..."); do echo "^$d/"; done
+  printf '%s\n' "${@:2}" '!^.*\.md$'
+}
+# The v5 migration suite (ci-full): front-core's, and the relayer its migration tests import by path.
+function v5_test_patterns {
+  test_patterns @obsidion/front-core '^packages/tooling/sandbox-env/'
+}
+# The reader provisioner's suites (ci-full): zkmoney-api's, and the iac script they run.
+function provisioner_test_patterns {
+  test_patterns @obsidion/zkmoney-api '^iac/'
+}
 function hash_of {
   local patterns
   mapfile -t patterns < <("$1")
@@ -119,7 +141,7 @@ function hash_of {
 # pattern (a regenerated fixture) would otherwise change a later step's hash, which CI3 refuses mid-run.
 function export_build_hashes {
   export OXIDE_BUILD_HASH WEB_DEPS_HASH E2E_RUNTIME_HASH E2E_HASH WALLET_DIST_HASH DESKTOP_DEPS_HASH V5_DEPS_HASH \
-    APP_BUILDS_HASH
+    APP_BUILDS_HASH V5_TEST_HASH PROVISIONER_TEST_HASH
   DESKTOP_DEPS_HASH=$(hash_of desktop_deps_patterns)
   OXIDE_BUILD_HASH=$(hash_of oxide_build_patterns)
   WEB_DEPS_HASH=$(hash_of web_deps_patterns)
@@ -128,6 +150,8 @@ function export_build_hashes {
   WALLET_DIST_HASH=$(hash_of wallet_dist_patterns)
   V5_DEPS_HASH=$(hash_of v5_deps_patterns)
   APP_BUILDS_HASH=$(hash_of app_builds_patterns)
+  V5_TEST_HASH=$(hash_of v5_test_patterns)
+  PROVISIONER_TEST_HASH=$(hash_of provisioner_test_patterns)
 }
 
 ### BUILD STEPS (Makefile targets) #####################################################################################
@@ -351,12 +375,20 @@ function wallet_dist {
 }
 
 ### TESTS ##############################################################################################################
-# One hash for every test command: a test is rerun whenever anything in the repository changes. Narrower hashes, one
-# per test's own inputs, are the next step. build_and_test takes it once, before any test runs (TEST_HASH).
+# A test command's hash. The ci-full suites hash their own inputs, as no PR run passes them for main to reuse. Every
+# other test takes the repository's (TEST_HASH), rerun whenever anything changes. build_and_test takes each once, before
+# any test runs.
 function test_cmds {
   local hash=${TEST_HASH:-$(cache_content_hash '^')}
+  local v5=${V5_TEST_HASH:-$(hash_of v5_test_patterns)}
+  local provisioner=${PROVISIONER_TEST_HASH:-$(hash_of provisioner_test_patterns)}
   # A line that starts with ':' carries CI3's variables, which go on the hash.
-  scripts/test-cmds.sh "$@" | sed -E "s|^:|$hash:|;t;s|^|$hash |"
+  scripts/test-cmds.sh "$@" | awk -v all="$hash" -v v5="$v5" -v provisioner="$provisioner" '{
+    h = all
+    if ($0 ~ / packages\/front-core v5-migration$/) h = v5
+    else if ($0 ~ / packages\/backend\/zkmoney-api test:provisioner$/) h = provisioner
+    print (substr($0, 1, 1) == ":" ? h $0 : h " " $0)
+  }'
 }
 
 function build {
