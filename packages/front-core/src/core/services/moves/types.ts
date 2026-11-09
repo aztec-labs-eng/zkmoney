@@ -165,13 +165,16 @@ export interface MovesAccount {
   address: AztecAddress
   /** The L1 account a move's recovery opens to. */
   recoveryAccount: Address
-  /** Signs as `recoveryAccount` and sends a recovery's call; absent on a front that cannot. */
-  recovery?: {
+  /** Signs as `recoveryAccount` and sends a recovery's call. */
+  recovery: {
     sign(digest: Hex): Promise<Hex>
     /** Resolves to the tx hash once mined; throws on a revert. */
     send(call: L1Call): Promise<Hash>
   }
-  /** A move's deposit secret and recovery salt from the master secret and nonce, as `rail` does. */
+  /**
+   * A move's deposit secret and recovery salt from the master secret and nonce, as the rail's
+   * derivation defines them.
+   */
   salts(nonce: Hex, rail: MoveRail): { recipient: Fr; recovery: Fr }
   /** The account's private balance on `bridge`. */
   balance(bridge: OxideBridge): Promise<bigint>

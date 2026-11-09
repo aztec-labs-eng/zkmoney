@@ -7,6 +7,7 @@ import {
   fakeAccount,
   fakeEscrowRoutes,
   fakeL1,
+  LIMITS,
   RECOVERY_KEYS,
   SKY_HOLDING,
   SALTS,
@@ -21,6 +22,7 @@ describe("fakeEscrowRoutes keeps the MoveRoutes contract", () => {
     holding: SKY_HOLDING,
     amount: 100n,
     token: { address: DAI, symbol: "DAI", decimals: 18 },
+    limits: LIMITS,
     keys: RECOVERY_KEYS,
   })
 })
