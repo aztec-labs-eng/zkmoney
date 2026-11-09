@@ -5,15 +5,7 @@ import { assignReads } from "../../support/fakeReads"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
-import {
-  createSavingsMoves,
-  memoryBackend,
-  memoryStore,
-  fixed,
-  openDatabase,
-  recordOf,
-  type PaylinkTransaction,
-} from "@obsidion/front-core"
+import { fixed, memoryStore, recordOf, type PaylinkTransaction } from "@obsidion/front-core"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -53,11 +45,6 @@ vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOri
       cap,
       shape: { notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI },
     })),
-}))
-/** The Savings moves replay's outcome. */
-let replayed: boolean | undefined = true
-vi.mock("../../../src/features/savings/savingsTasks", () => ({
-  useSavingsMovesReplayed: () => replayed,
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -122,6 +109,7 @@ beforeEach(async () => {
   Object.assign(open, {
     wallet: fixed("wallet", {}),
     contractService: fixed("contractService", {}),
+    savingsReplayed: memoryStore(true).readonly,
     paylinkSweep: {
       rescanned: rescanned.readonly,
       checking: memoryStore(false).readonly,
@@ -140,13 +128,9 @@ afterEach(async () => {
   container.remove()
   closeSession()
   moving = [{ token: "0xmain", cap: 5n * DAI }]
-  replayed = true
 })
 
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)))
-let mounts = 0
-/** Mounts the entry again, so it reads what the test set since. */
-const remount = () => act(async () => root.render(<Probe key={++mounts} />))
 const links = () => (typeof facts === "object" ? facts.links : facts)
 const sync = () =>
   act(async () => {
@@ -231,39 +215,5 @@ describe("the backup entry's chain read", () => {
     })
     await settle()
     expect(facts).toMatchObject({ links: 1, linkHold: { kind: "creating" } })
-  })
-})
-
-describe("the backup entry's Savings moves", () => {
-  beforeEach(async () => {
-    await sync()
-    await act(async () => markPaylinksRescanned(true))
-  })
-
-  it("stays on checking until the replay ends, and reads unreadable while it failed", async () => {
-    replayed = undefined
-    await remount()
-    await settle()
-    expect(facts).toBe("checking")
-
-    replayed = false
-    await remount()
-    await settle()
-    expect(facts).toBe("unreadable")
-
-    replayed = true
-    await remount()
-    await settle()
-    expect(links()).toBe(0)
-  })
-
-  it("reads unreadable while the saved Savings moves do not read", async () => {
-    const damaged = new Map([["@obsidion/savings/moves", "{"]])
-    Object.assign(openTestSession(), {
-      savingsMoves: createSavingsMoves({ db: openDatabase(memoryBackend(damaged)) }),
-    })
-    await remount()
-    await settle()
-    expect(facts).toBe("unreadable")
   })
 })

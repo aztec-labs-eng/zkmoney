@@ -3,7 +3,7 @@
  * address forwards to. The active deployment is used only for an address derived from it in this
  * session; a recorded SIPA is keyed by its own forwarding-table row's portal; anything else is unknown.
  */
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { useCallback, useMemo, useSyncExternalStore } from "react"
 import { formatUnits } from "viem"
 import type { SipaPortalTerms } from "@obsidion/sdk"
 import {
@@ -11,7 +11,7 @@ import {
   portalCapacityKey,
   sipaRecordRoute,
   sipaRequiredCredit,
-  sipaRouteKey,
+  UNREAD,
   useStore,
   type CapacityEligibility,
   type PortalCapacityKey,
@@ -19,10 +19,9 @@ import {
   type PortalCapacityStore,
   type RequiredCredit,
   type SipaDeposit,
-  type SipaRecordRoute,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
-import { activeCapacityKey, depositCapacityStore } from "./capacityStore"
+import { depositCapacityStore } from "./capacityStore"
 
 export type CapacityTarget =
   /** An address derived from the active deployment in this session, funded with `token`'s row when named. */
@@ -57,66 +56,44 @@ const UNPROVEN: CapacityEligibility = {
   detail: "The portal this address forwards to can't be confirmed.",
 }
 
-/** A recorded SIPA's row: its route, and the token its funds are in, which names the row they settle on. */
-const recordedRowKey = (route: SipaRecordRoute, token: string | undefined) =>
-  `${sipaRouteKey(route)}|${token?.toLowerCase() ?? ""}`
-
 const noSubscribe = () => () => {}
 const noState = () => undefined
 
-type Resolved = { id: string; key?: PortalCapacityKey; terms?: SipaPortalTerms; error?: unknown }
-
 export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
   const { page, sipaDeposits } = useSession()
-  const { config } = page
+  const { config, chain } = page
   const { records, loaded, failed } = useStore(sipaDeposits.view)
   const sipa = target.kind === "recorded" ? target.sipaAddress.toLowerCase() : undefined
   const record = sipa ? records.find((r) => r.sipaAddress.toLowerCase() === sipa) : undefined
   // Until the stored records load, a missing record is not yet evidence of a missing origin.
   const recordLoading = !!sipa && !record && (!loaded || failed)
   const route = useMemo(() => (record ? sipaRecordRoute(record) : undefined), [record])
-  const activeToken = target.kind === "active" ? target.token?.toLowerCase() : undefined
-  const id =
-    target.kind === "active"
-      ? `active|${activeToken ?? ""}`
-      : route
-      ? recordedRowKey(route, record?.tokenAddress)
+  // The active bucket's key, or the recorded row's terms that name it.
+  const keyRead = target.kind === "active" ? chain.capacityKey(target.token) : undefined
+  const termsRead =
+    target.kind !== "active" && route
+      ? chain.sipaPortalTerms(route, record?.tokenAddress)
       : undefined
-
-  const [resolved, setResolved] = useState<Resolved>()
-  const [attempt, setAttempt] = useState(0)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!id) return
-    let stale = false
-    const load: Promise<Omit<Resolved, "id">> = id.startsWith("active|")
-      ? activeCapacityKey(page, activeToken).then((key) => ({ key }))
-      : page.chain
-          .sipaPortalTerms(route!, record?.tokenAddress)
-          .read()
-          .then((read) => ({
-            terms: read,
-            key: portalCapacityKey({
-              chainId: config.l1ChainId,
-              portal: read.portal,
-              token: read.token,
-            }),
-          }))
-    load.then(
-      (next) => {
-        if (!stale) setResolved({ id, ...next })
-      },
-      (error) => {
-        console.warn("[capacity] could not name the address's capacity bucket", error)
-        if (!stale) setResolved({ id, error })
-      },
-    )
-    return () => {
-      stale = true
-    }
-  }, [id, route, activeToken, attempt, config, page])
-
-  const current = resolved?.id === id ? resolved : undefined
+  const read = keyRead ?? termsRead
+  const activeKey = useStore(keyRead ?? UNREAD)
+  const rowTerms = useStore(termsRead ?? UNREAD)
+  const current: { key?: PortalCapacityKey; terms?: SipaPortalTerms; error?: unknown } | undefined =
+    activeKey.status === "ready"
+      ? { key: activeKey.value }
+      : rowTerms.status === "ready"
+      ? {
+          terms: rowTerms.value,
+          key: portalCapacityKey({
+            chainId: config.l1ChainId,
+            portal: rowTerms.value.portal,
+            token: rowTerms.value.token,
+          }),
+        }
+      : activeKey.status === "failed"
+      ? { error: activeKey.error }
+      : rowTerms.status === "failed"
+      ? { error: rowTerms.error }
+      : undefined
   const key = current?.key
   const store = useMemo(() => (key ? depositCapacityStore(page, key) : undefined), [key, page])
   const state: PortalCapacityState | undefined = useSyncExternalStore(
@@ -125,10 +102,10 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
   )
   const retry = useCallback(() => {
     if (store) void store.retry()
-    else setAttempt((n) => n + 1)
-  }, [store])
+    else read?.refresh()
+  }, [store, read])
 
-  const unknown: CapacityEligibility | undefined = !id
+  const unknown: CapacityEligibility | undefined = !read
     ? recordLoading
       ? { kind: "checking" }
       : UNPROVEN
@@ -141,7 +118,7 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     ? { kind: "checking" }
     : undefined
 
-  const resolution = !id
+  const resolution = !read
     ? recordLoading
       ? "pending"
       : "missing"

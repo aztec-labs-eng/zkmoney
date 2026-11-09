@@ -11,11 +11,9 @@ import {
   passThroughScreener,
   PredicateScreeningService,
   queries,
-  resolveAssetConstants,
   screenings,
   syncCatchUp,
   type Database,
-  type PersistentStore,
   type Prover,
   type Turn,
   createClock,
@@ -23,6 +21,7 @@ import {
   type ReadonlyStore,
   type Store,
   type PortalCapacityRegistry,
+  type QueryEntry,
   type QueryFactory,
   type Screenings,
   type Service,
@@ -31,17 +30,17 @@ import {
   valueOf,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
+  createNode,
   TokenService,
   type ContractService,
   type FpcRefuelService,
-  type Network,
-  type Token,
-  type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Config } from "wagmi"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { SipaIntentName } from "@obsidion/core/oxide"
+import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
 import type { WebBootConfig, WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl } from "../config/oxideTuple"
@@ -95,37 +94,27 @@ import { highFees, type HighFees } from "../features/fees/highFees"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
+import { swapQuotes, type SwapQuotes } from "../features/withdraw/swapQuotes"
+import { simulateSwapForTuple } from "../features/withdraw/withdrawQuote"
 import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
+import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
 import { pageFpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
-import { createPageChain, type PrimedReads } from "./pageChain"
+import { createPageChain, depositTokenReads, slotGrids, type PrimedReads } from "./pageChain"
+import type { ArrivalGrid } from "../features/deposit/depositArrival"
+import type { DepositTokens } from "../features/sipa/loadDepositFacts"
+import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 
-const documentVisible: ReadonlyStore<boolean> = {
+/** Whether the tab is shown: the page's polls pause while it is not. */
+export const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",
   subscribe(listener) {
     document.addEventListener("visibilitychange", listener)
     return () => document.removeEventListener("visibilitychange", listener)
   },
-}
-
-const tokenCreator =
-  (config: WebWalletConfig) =>
-  async (wallet: ObsidionWallet, account: ObsidionAccount, rows: PersistentStore<Token>) => {
-    const token = await TokenService.create(wallet, account)
-    await seedTokenRow(config.network, token, rows)
-    return token
-  }
-
-/** The wallet token's row, so the next cold boot names Main's cached balance before the token builds. */
-async function seedTokenRow(network: Network, token: TokenService, rows: PersistentStore<Token>) {
-  const address = token.tokenAddressOrNull?.toString()
-  const entry = resolveAssetConstants(network)[WALLET_TOKEN_SYMBOL]
-  if (!address || !entry) return
-  const row = { address, name: entry.name, symbol: entry.symbol, decimals: entry.decimals }
-  await rows.apply(address, (stored) => (stored ? undefined : row))
 }
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
@@ -170,6 +159,14 @@ export interface Page extends PageSessions, PageWallet {
   tokenServices: TokenServices
   /** The chain seconds the page's views gate on. */
   chainClock: ChainClock
+  /** The rollup's slot grid. */
+  slotGrid: QueryEntry<ArrivalGrid>
+  /** What a SIPA of the pinned table accepts for each intent. */
+  depositTokens: (intent: SipaIntentName) => QueryEntry<DepositTokens>
+  /** This browser's claims, probed when a view first reads them. */
+  userAgent: ReadonlyStore<UserAgentInfo | undefined>
+  /** Whether this laptop can reach a phone for a passkey. */
+  phoneReach: QueryEntry<PhoneReach>
   /** Whether a node's network has proven a checkpoint. */
   networkReady: NetworkReady
   /** The fee reads Home warns on. */
@@ -184,7 +181,11 @@ export interface Page extends PageSessions, PageWallet {
   /** ENS names' addresses, looked up again on every read. */
   ensAddress: ReturnType<typeof ensAddresses>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
+  /** The swap simulations a withdrawal prices its route with, keyed by its inputs. */
+  swapQuote: SwapQuotes
   savingsMoveTiming: SavingsMoveTimings
+  /** The clock the Savings figure ticks on while it shows. */
+  savingsEstimateClock: ReadonlyStore<number>
   fpcRefuel: Service<FpcRefuelService>
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
@@ -221,9 +222,12 @@ export function openPage(
   { config, contractServiceOptions, liveProfilePortal }: WebBootConfig,
   {
     primed,
+    pace = pagePace(),
     ...dev
   }: Pick<Page, "onboardingMock" | "demoDepositAddress"> & {
     primed?: PrimedReads
+    /** The boot's, so the configuration read and the page's polls wait on one pace. */
+    pace?: Pace
   } = {},
 ): Page {
   const database = openDatabase(opfsBackend)
@@ -237,7 +241,6 @@ export function openPage(
     { ...core, signing: prover.signing },
     () => followSavedSession(core.device, sessions),
   )
-  const pace = pagePace()
   const query = queries({ pace, visible: documentVisible, now })
   const chain = createPageChain(
     config,
@@ -267,6 +270,8 @@ export function openPage(
     registerSponsorFpc: false,
   })
   const wagmi = wagmiConfig(config)
+  // The page's own node client, for reads a view starts before or without the wallet.
+  let node: AztecNode | undefined
   const noirWasm = pageNoirWasm()
   const page: Page = {
     config,
@@ -307,6 +312,10 @@ export function openPage(
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),
+    slotGrid: slotGrids(query, () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))),
+    depositTokens: depositTokenReads(query, { config, chain }),
+    userAgent: userAgentClaims(query),
+    phoneReach: phoneReach(query, auth),
     networkReady: networkReadiness(query, wallet.wallet),
     highFees: highFees(query, config, wallet.wallet),
     l1Balance: l1Balances(query, (account, token) =>
@@ -319,8 +328,15 @@ export function openPage(
     ensAddress: ensAddresses(query, () => chain.ensClient()),
     notificationsOpen: memoryStore(false),
     backupReminder: pageBackupReminder(),
+    swapQuote: swapQuotes(query, {
+      active: (signal) => chain.oxideTuple.read(signal),
+      token: async (token) =>
+        (await import("../features/paylink/paylinkSource")).paylinkTuple({ config, chain }, token),
+      simulate: (args, tuple) => simulateSwapForTuple(args, tuple, { config, chain }),
+    }),
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
+    savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, documentVisible),
     fpcRefuel: pageFpcRefuel(wallet.wallet, config),
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...dev,
@@ -355,7 +371,7 @@ export const pageSessionDeps =
             signIn: {
               storageId: namespace.id,
               auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),
-              createToken: tokenCreator(page.config),
+              createToken: (wallet, account) => TokenService.create(wallet, account),
               handoff,
               previousAccount: getPreviousAccountWatcher(),
             },
