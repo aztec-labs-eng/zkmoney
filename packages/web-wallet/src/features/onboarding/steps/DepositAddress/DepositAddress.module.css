@@ -1,0 +1,9 @@
+.walletActions {
+  display: flex;
+  align-self: center;
+  gap: 16px;
+  margin-top: -8px;
+}
+.walletActions :global(.ww-deposit__disconnect) {
+  margin-top: 0;
+}

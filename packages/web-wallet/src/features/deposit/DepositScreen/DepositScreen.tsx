@@ -745,7 +745,19 @@ function DepositScreenBody({
       </button>
       {l1.account && (
         <>
-          {" "}
+          {l1.canSwitchAccount && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="zkm-btn-reset ww-deposit__link"
+                disabled={l1.connecting}
+                onClick={() => void l1.switchAccount()}
+              >
+                {depositCopy.switchAccount}
+              </button>
+            </>
+          )}{" "}
           <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={l1.disconnect}>
             {depositCopy.disconnect}
           </button>

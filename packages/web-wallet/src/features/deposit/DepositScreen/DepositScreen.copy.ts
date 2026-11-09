@@ -36,6 +36,7 @@ export default {
   walletFallback: "wallet",
   fromBrowser: "Or deposit from your browser",
   connectWallet: "Or connect a wallet to fund",
+  switchAccount: "Switch account",
   disconnect: "Disconnect",
   claiming: {
     checkTitle: "Registration needs a check",

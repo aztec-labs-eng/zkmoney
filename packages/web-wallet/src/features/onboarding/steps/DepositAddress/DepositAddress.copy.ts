@@ -40,6 +40,7 @@ export default {
       blocked: "This wallet can't be used to pay. Connect a different one.",
       error: "Couldn't verify your wallet. Check your internet connection or try another wallet.",
     },
+    switchAccount: "Switch account",
     disconnect: "Disconnect",
     from: "{wallet} · {address}",
     fromWallet: "Wallet",

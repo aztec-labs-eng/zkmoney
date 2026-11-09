@@ -55,6 +55,7 @@ import connectIcon from "../../../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../../../assets/deposit/ethereum.webp"
 import { fmt } from "../../../../lib/fmt"
 import copy from "./DepositAddress.copy"
+import styles from "./DepositAddress.module.css"
 import { openRegistrationPayFlow, pickedAmount } from "./registrationPayFlow"
 
 type OverLimit = "public" | "protocol"
@@ -383,13 +384,25 @@ function ConnectedWalletPay(target: PayTarget) {
         </p>
       )}
       {l1.account && state !== "sending" && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit__disconnect"
-          onClick={l1.disconnect}
-        >
-          {copy.pay.disconnect}
-        </button>
+        <div className={styles.walletActions}>
+          {l1.canSwitchAccount && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-deposit__disconnect"
+              disabled={l1.connecting}
+              onClick={() => void l1.switchAccount()}
+            >
+              {copy.pay.switchAccount}
+            </button>
+          )}
+          <button
+            type="button"
+            className="zkm-btn-reset ww-deposit__disconnect"
+            onClick={l1.disconnect}
+          >
+            {copy.pay.disconnect}
+          </button>
+        </div>
       )}
       {/* Once the transfer is broadcast the row tracks it; the modal is only the ask. */}
       {confirming && l1.account && registrationTokens && state in PAY_STAGE_LABEL && (

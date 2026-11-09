@@ -180,7 +180,9 @@ interface L1WalletState {
   switchNetwork: () => Promise<void>
   /** Pick the sending account among the permitted ones. */
   selectAccount: (account: Hex) => void
-  /** Re-open the wallet's permission picker to grant more accounts. */
+  /** True when the wallet can re-open its account picker (an injected wallet, not a phone). */
+  canSwitchAccount: boolean
+  /** Re-open the wallet's account picker and send from the account the user adds. */
   switchAccount: () => Promise<void>
   /** The page's wagmi config, which the exits sign with. */
   wagmi: Config
@@ -214,17 +216,21 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     }
   }, [expectedChainId, switchChainAsync])
 
+  // A wallet lists its accounts in its own order, so the one just granted need not come first.
+  // With nothing added, `account` keeps the selection while it stays permitted.
   const switchAccount = useCallback(async () => {
     setBusy(true)
     try {
-      const [first] = await requestAccountPermissions(wagmi)
-      setSelected(first)
+      const before = new Set((addresses ?? []).map((a) => a.toLowerCase()))
+      const granted = await requestAccountPermissions(wagmi)
+      const added = granted.find((a) => !before.has(a.toLowerCase()))
+      if (added) setSelected(added)
     } catch (e) {
       if (!isWalletRejection(e)) showReportableError(e, "l1-wallet:account-switch")
     } finally {
       setBusy(false)
     }
-  }, [wagmi])
+  }, [wagmi, addresses])
 
   const connect = useCallback(async () => {
     ;(openAccountModal ?? openConnectModal)?.()
@@ -257,6 +263,7 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     disconnect,
     switchNetwork,
     selectAccount: setSelected,
+    canSwitchAccount: connector?.type === "injected" || connector?.type === "metaMask",
     switchAccount,
     wagmi,
   }
