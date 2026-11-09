@@ -76,7 +76,7 @@ const VERDICT_WAIT_MS = 5_000
  * next step on its own once its address clears screening and its history is read.
  */
 export function WithdrawScreen() {
-  const { config, chain } = useSession().page
+  const { config, ensAddress } = useSession().page
   const navigate = useNavigate()
   const close = useBack("/withdraw")
   // Prefill from contact-detail navigation.
@@ -110,7 +110,7 @@ export function WithdrawScreen() {
   }
 
   const search = query.trim()
-  const ens = useEnsAddress(search, chain.ensClient)
+  const ens = useEnsAddress(search, ensAddress)
   const raw = ens.name
     ? ens.address ?? ""
     : search || (picked === "connected" ? connected : picked) || ""

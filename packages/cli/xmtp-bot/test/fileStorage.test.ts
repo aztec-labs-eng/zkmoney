@@ -23,7 +23,7 @@ backendContract("bot file backend", () => new FileStorageAdapter((path = join(di
 describe("bot activity", () => {
   it("knows a stored hash after a restart, so the scan skips what it already filed", async () => {
     const file = join(dir, "activity.json")
-    const open = () => createTransfers({ db: new FileStorageAdapter(file).db })
+    const open = () => createTransfers({ db: new FileStorageAdapter(file).db, now: () => Date.now() })
     await open().record(
       scannedRow({
         txHash: "0xAB",

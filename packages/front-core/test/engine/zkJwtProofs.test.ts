@@ -42,7 +42,8 @@ const proof = (over: Partial<ZkJwtProof["metadata"]> = {}): ZkJwtProof => ({
   },
 })
 
-const open = (backend: MemoryBackend) => createZkJwtProofs({ db: openDatabase(backend).scoped(NS) })
+const open = (backend: MemoryBackend) =>
+  createZkJwtProofs({ db: openDatabase(backend).scoped(NS), now: () => Date.now() })
 const records = (backend: MemoryBackend) =>
   [...backend.entries].filter(([key]) => key.startsWith(`${NS}acct/zkJwtProofs/`))
 

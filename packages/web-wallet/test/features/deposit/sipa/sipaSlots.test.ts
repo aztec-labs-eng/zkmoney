@@ -20,6 +20,7 @@ import {
   unpublishedSlots,
 } from "../../../../src/features/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
+import { answered } from "../../../support/query"
 
 const MAX_NONCE = 1_000_000
 const nonceOf = (slot: number) => MAX_NONCE - 1 - slot
@@ -116,17 +117,21 @@ describe("the unpublished slot cap", () => {
   })
 
   it(`refuses a new address while ${SELF_SLOTS.lookahead} slots are unpublished`, async () => {
-    const store = createSipaDeposits({ db: openDatabase(memoryBackend()), account: true })
+    const store = createSipaDeposits({
+      db: openDatabase(memoryBackend()),
+      account: true,
+      now: () => Date.now(),
+    })
     // The derivation's first L2 read: past the cap, the derivation is under way.
     const getBlock = vi.fn(() => new Promise<never>(() => {}))
     const addresses = createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: fixed("tuple", TUPLE) } } as never,
+      page: { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
       store,
       wallet: fixed("wallet", { node: { getBlock } } as never),
       keys: fixed("keys", { recipient: { toString: () => USER } } as never),
-      discovery: fixed("discovery", {} as never),
+      discovery: () => fixed("discovery", {} as never),
       identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
-      railPending: memoryStore(undefined).readonly,
+      railPending: memoryStore({ status: "pending" } as const).readonly,
       wakeBroadcasts: () => {},
       wake: async () => {},
     })

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
+import { fixed } from "@obsidion/front-core"
 import { fakeReads } from "../../support/fakeReads"
+import { pageTokenServices } from "../../../src/features/token/tokenServices"
 
 const h = vi.hoisted(() => ({ create: vi.fn(), manifestDown: false }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -34,14 +36,14 @@ const rescanToken = savingsRescanToken({
     manifestDeployments: async () =>
       h.manifestDown ? Promise.reject(new Error("manifest down")) : DEPLOYMENTS,
   }),
-  tokenServices: new WeakMap(),
+  tokenServices: pageTokenServices(fixed("wallet", {} as ObsidionWallet)),
 })
 
 const account = (address: string) =>
   ({ getAddress: () => ({ toString: () => address }) } as unknown as ObsidionAccount)
 
 describe("the Savings token service", () => {
-  it("is created once per wallet and account, and again after a failed create", async () => {
+  it("is created once per account, and again after a failed create", async () => {
     const wallet = {} as ObsidionWallet
     const service = { id: "susds" }
     const down = new Error("node down")
@@ -55,8 +57,7 @@ describe("the Savings token service", () => {
     expect(h.create).toHaveBeenCalledTimes(2)
 
     await rescanToken(wallet, account("0xb"))
-    await rescanToken({} as ObsidionWallet, account("0xa"))
-    expect(h.create).toHaveBeenCalledTimes(4)
+    expect(h.create).toHaveBeenCalledTimes(3)
   })
 })
 

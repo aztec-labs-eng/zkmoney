@@ -33,6 +33,7 @@ import {
 import { PAID, RANDOM, RANDOM_ASK } from "../../support/registrationPrices"
 import { viewedSipaDeposit } from "../../support/sipaDeposits"
 import { FakeTransferNode } from "../../../../front-core/test/engine/fakeTransferNode"
+import { testQuery } from "../../support/query"
 
 /** When the saved sweeps were sent. */
 const SENT = Date.now()
@@ -206,17 +207,19 @@ function portalWithRoom(availableAtomic: bigint) {
       availableAtomic,
       txAmountCapAtomic: 10_000n * DAI,
     }),
-    visibility: { isVisible: () => true, onResume: () => () => {} },
+    query: testQuery(),
     policy: { maxHeadAgeMs: Infinity },
   })
   const observer = createSipaProcessingObserver({
     deposits: session.sipaDeposits.view,
     capacity: (key) => registry.store(key),
-    readTerms: async () => ({
-      portal: PORTAL,
-      token: TOKEN,
-      depositFee: DAI / 10n,
-      txAmountCap: 10_000n * DAI,
+    terms: testQuery()("terms", {
+      load: async () => ({
+        portal: PORTAL,
+        token: TOKEN,
+        depositFee: DAI / 10n,
+        txAmountCap: 10_000n * DAI,
+      }),
     }),
     l1ChainId: 11155111,
   })

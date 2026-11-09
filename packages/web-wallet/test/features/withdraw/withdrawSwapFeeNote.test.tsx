@@ -11,12 +11,12 @@ import { balancesOf } from "../../support/balances"
 import { parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import {
-  SWAP_QUOTE_REFRESH_MS,
-  SWAP_UNAVAILABLE_COPY,
-} from "../../../src/features/withdraw/withdrawQuote"
+import { SWAP_UNAVAILABLE_COPY } from "../../../src/features/withdraw/withdrawQuote"
+import { SWAP_QUOTE_REFRESH_MS } from "../../../src/features/withdraw/swapQuotes"
 import type { FakeSwapControl } from "../../fixtures/fakeSwapSimulator"
 import { openTestSession } from "../../support/session"
+import { closeSession } from "../../../src/session/session"
+import { testScreenings } from "../../support/page"
 
 const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n, calls: [] }))
 const submit = vi.hoisted(() => vi.fn())
@@ -83,7 +83,6 @@ const { WithdrawToWalletModal } = await import(
 )
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
@@ -102,10 +101,12 @@ beforeEach(() => {
     contractService: {},
     account: {},
     token: { metadata: { decimals: 18 } },
-    balances: balancesOf({ main: 500n * 10n ** 18n, live: true, known: true }),
+    balances: balancesOf({ main: 500n * 10n ** 18n, readThisSession: true, known: true }),
     primed: { tuple: TUPLE },
   })
 })
+// Each case opens its own page, whose swap quotes start unread.
+afterEach(closeSession)
 
 describe("WithdrawToWalletModal — swap fee note", () => {
   let container: HTMLDivElement
@@ -142,7 +143,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
   ) => {
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
           <WithdrawToWalletModal
             recipient={RECIPIENT}
             receiveAsset="USDC"
@@ -231,7 +232,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
         })
       await act(async () => {
         root.render(
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <WithdrawToWalletModal
               recipient={RECIPIENT}
               receiveAsset="USDC"

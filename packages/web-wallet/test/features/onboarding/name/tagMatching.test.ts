@@ -6,7 +6,7 @@
  */
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest"
-import { composeWireNameHash, fixed } from "@obsidion/front-core"
+import { composeWireNameHash } from "@obsidion/front-core"
 
 import {
   confirmTag,
@@ -15,10 +15,11 @@ import {
   type EnteredClaim,
 } from "../../../../src/features/onboarding/oxideOnboarding"
 import { resolveLocalTag } from "../../../../src/features/registration/webRegistration"
+import { answered } from "../../../support/query"
 
 const DOMAIN = "oxidestaging.eth"
 
-const reads = { oxideTuple: fixed("oxideTuple", { ensDomain: DOMAIN }) } as never
+const reads = { oxideTuple: answered({ ensDomain: DOMAIN }) } as never
 vi.mock("../../../../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],
 }))

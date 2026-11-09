@@ -13,6 +13,8 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import {
   createPublicClient,
   createWalletClient,
+  erc20Abi,
+  erc4626Abi,
   http,
   parseEther,
   zeroAddress,
@@ -37,6 +39,7 @@ import {
   readForwardingTableRow,
   SipaIntent,
 } from "@oxide/l1-contracts"
+import { MockSUsdsAbi, MockSUsdsBytecode } from "@oxide/l1-contracts/abis/MockSUsds.js"
 import {
   readBlessedImplementations,
   readDepositSIPAImplementation,
@@ -68,6 +71,9 @@ let portal: Address
 let implementations: Awaited<ReturnType<typeof deploySIPAImplementations>>
 let firstUserOp: Address
 let laterUserOp: Address
+let vault: Address
+/** The vault's blocks before and after its share price rose. */
+let priced: [bigint, bigint]
 const transfers: `0x${string}`[] = []
 
 const send = async (hash: `0x${string}`) => {
@@ -145,6 +151,23 @@ beforeAll(async () => {
     }),
   )
 
+  vault = await deployContract(wallet, chain, MockSUsdsAbi, MockSUsdsBytecode, [
+    token,
+    deployer.address,
+  ])
+  const before = await chain.getBlockNumber()
+  await send(
+    await wallet.writeContract({
+      account: deployer,
+      chain: foundry,
+      address: vault,
+      abi: MockSUsdsAbi,
+      functionName: "setPricePerShare",
+      args: [parseEther("1.05")],
+    }),
+  )
+  priced = [before, await chain.getBlockNumber()]
+
   // The fake, built from the same inputs.
   fake = new FakeL1({ factory, table, portals: [portal] })
   fake.head = await chain.getBlockNumber()
@@ -168,6 +191,7 @@ beforeAll(async () => {
   fake.transfer(token, deployer.address, OTHER, parseEther("1"))
   fake.transfer(token, deployer.address, SIPA, parseEther("2"))
   fake.setBalance(SIPA, zeroAddress, parseEther("0.01"))
+  fake.vault(vault, 18, (block) => (block < priced[1] ? parseEther("1") : parseEther("1.05")))
 }, 180_000)
 
 afterAll(async () => {
@@ -236,6 +260,25 @@ describe("the fake L1 against the L1 sim", () => {
     )
     expect(faked.balances).toEqual(real.balances)
     expect(typeof faked.timestamp).toBe(typeof real.timestamp)
+  })
+
+  it("answers a vault's decimals, and its share price at each block", async () => {
+    const [real, faked] = await both((c) =>
+      c.readContract({ address: vault, abi: erc20Abi, functionName: "decimals" }),
+    )
+    expect(faked).toBe(real)
+    for (const blockNumber of priced) {
+      const [real, faked] = await both((c) =>
+        c.readContract({
+          address: vault,
+          abi: erc4626Abi,
+          functionName: "convertToAssets",
+          args: [parseEther("1")],
+          blockNumber,
+        }),
+      )
+      expect(faked).toBe(real)
+    }
   })
 
   it("finds no sweep emitter in a plain transfer", async () => {

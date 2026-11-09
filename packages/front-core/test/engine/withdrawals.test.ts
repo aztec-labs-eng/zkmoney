@@ -70,7 +70,7 @@ const FIXTURE_BLOB = JSON.stringify({
 })
 
 const open = (backend: MemoryBackend = memoryBackend()) =>
-  createWithdrawals({ db: openDatabase(backend) })
+  createWithdrawals({ db: openDatabase(backend), now: () => Date.now() })
 
 /** Every record, newest first, once loaded. */
 const listed = async (store: ReturnType<typeof open>) =>
@@ -227,6 +227,17 @@ describe("withdrawals: reads and writes", () => {
     ).toMatchObject({
       failure,
     })
+  })
+
+  it("settles when its first read fails, though it never hydrated", async () => {
+    const backend = memoryBackend()
+    backend.failing.reads = true
+    const store = open(backend)
+    expect(store.settled.get()).toBe(false)
+    await expect(store.ready).rejects.toThrow()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(store.settled.get()).toBe(true)
+    expect(store.list.get().hydrated).toBe(false)
   })
 
   it("a write that does not land rejects and leaves no trace", async () => {

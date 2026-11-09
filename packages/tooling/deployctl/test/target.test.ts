@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { resolveTarget } from "../src/target.ts"
+import { resolveTarget } from "../src/target/resolve_target.ts"
 
 const STAGING = {
   target: "staging",

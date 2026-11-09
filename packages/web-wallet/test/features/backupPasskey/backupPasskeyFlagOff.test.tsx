@@ -9,7 +9,8 @@ import { setIdentity } from "../../support/identity"
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "false"))
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   IconCircle: () => null,
@@ -30,9 +31,15 @@ vi.mock("@obsidion/web-ds", () => ({
       {title}
     </button>
   ),
-  GlassCircleButton: ({ ariaLabel, onClick }: { ariaLabel?: string; onClick?: () => void }) => (
-    <button aria-label={ariaLabel} onClick={onClick} />
-  ),
+  GlassCircleButton: ({
+    ariaLabel,
+    onClick,
+    testId,
+  }: {
+    ariaLabel?: string
+    onClick?: () => void
+    testId?: string
+  }) => <button aria-label={ariaLabel} onClick={onClick} data-testid={testId} />,
   StatusPill: ({ label }: { label: string }) => <span>{label}</span>,
   SettingsRow: ({ label, trailing }: { label: string; trailing?: React.ReactNode }) => (
     <div>
@@ -73,10 +80,11 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
   },
 }))
 
-import { memoryBackend, type BackupRotations } from "@obsidion/front-core"
+import { memoryBackend, RootPasskeyRequiredError, type BackupRotations } from "@obsidion/front-core"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import {
   OWNER,
+  createdRecord,
   makeFlowDeps,
   receipt,
   sent,
@@ -110,8 +118,11 @@ async function render(node: React.ReactNode) {
 
 const byTestId = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)
 const text = () => container.textContent ?? ""
-const panel = () => byTestId("backup-panel")
+/** A saved attempt's step tracker. */
+const panel = () => container.querySelector('[aria-current="step"]')
 const entry = () => byTestId("backup-add")
+/** The modal's own key list. */
+const rename = () => byTestId("passkey-rename")
 
 beforeEach(() => {
   rotations = testRotations()
@@ -171,10 +182,21 @@ describe("the Passkeys modal with the backup flag off", () => {
     })
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).not.toBeNull()
+    expect(rename()).not.toBeNull()
     expect(entry()).toBeNull()
     expect(h.depsBuilt).toBe(1)
     expect(flow.deps.node.getTxReceipt).toHaveBeenCalledWith(word(0x101))
     expect((await rotations.get(OWNER))?.phase).toBe("funded")
+  })
+
+  it("keeps today's panel when only the first passkey can approve", async () => {
+    await rotations.put(createdRecord())
+    vi.mocked(flow.deps.prepare).mockRejectedValueOnce(new RootPasskeyRequiredError())
+    await render(<PasskeysModal onClose={() => {}} />)
+    await act(async () => byTestId("backup-approve")!.click())
+    await flush(3)
+    expect(panel()).not.toBeNull()
+    expect(byTestId("backup-first-passkey-sign-out")).toBeNull()
   })
 
   it("offers the reload while a saved record does not read, and shows no rotation", async () => {
@@ -188,6 +210,7 @@ describe("the Passkeys modal with the backup flag off", () => {
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).toBeNull()
     expect(entry()).toBeNull()
+    expect(rename()).not.toBeNull()
     expect(byTestId("backup-store-retry")).not.toBeNull()
   })
 })
