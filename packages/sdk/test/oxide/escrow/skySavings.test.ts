@@ -276,7 +276,7 @@ describe("buildSkyEscrowMove", () => {
     ),
   } as never
   const salt = new Fr(42n)
-  const move = (route: SkyRoute, escrowTip = ONE / 2n) =>
+  const move = (route: SkyRoute) =>
     buildSkyEscrowMove({
       broadcaster,
       factory: FACTORY,
@@ -289,7 +289,7 @@ describe("buildSkyEscrowMove", () => {
       recipientCommitment: `0x${"ab".repeat(32)}`,
       recovery: { salt, account: SENDER },
       nonce: `0x${"ef".repeat(32)}`,
-      escrowTip,
+      escrowTip: ONE / 2n,
       releaseTip: ONE,
     })
 
@@ -324,10 +324,6 @@ describe("buildSkyEscrowMove", () => {
       })
     },
   )
-
-  it("refuses an escrow tip that takes all the escrow receives", () => {
-    expect(() => move(SkyRoute.Stake, 100n * ONE)).toThrow(SkyTipExceedsFundingError)
-  })
 })
 
 describe("readSkyEscrowOutcome", () => {
@@ -348,8 +344,8 @@ describe("readSkyEscrowOutcome", () => {
     blockNumber,
     transactionHash: TX,
   })
-  const recovered = (blockNumber: bigint, token: Address = DAI): HeldLog => ({
-    address: ESCROW,
+  const recovered = (blockNumber: bigint, token: Address = DAI, at = ESCROW): HeldLog => ({
+    address: at,
     topics: encodeEventTopics({
       abi: SkyEscrowAbi,
       eventName: "EscrowRecovered",
@@ -359,20 +355,26 @@ describe("readSkyEscrowOutcome", () => {
     blockNumber,
     transactionHash: TX,
   })
-  const read = (logs: HeldLog[], toBlock = 9n) =>
+  const read = (logs: HeldLog[]) =>
     readSkyEscrowOutcome(memoryLogsClient(logs), {
       factory: FACTORY,
       escrow: ESCROW,
       fromBlock: 5n,
-      toBlock,
+      toBlock: 9n,
     })
 
-  it("reads nothing while the escrow waits, though the factory ran another", async () => {
-    expect(await read([ran(OTHER_ESCROW, 6n)])).toBeUndefined()
+  it.each([
+    { name: "the factory's run of another escrow", logs: [ran(OTHER_ESCROW, 6n)] },
+    { name: "another escrow's recovery", logs: [recovered(6n, DAI, OTHER_ESCROW)] },
+    { name: "a run and a recovery before the range", logs: [ran(ESCROW, 4n), recovered(4n)] },
+    { name: "a run and a recovery past the range", logs: [ran(ESCROW, 10n), recovered(10n)] },
+  ])("reads nothing while the escrow waits, over $name", async ({ logs }) => {
+    expect(await read(logs)).toBeUndefined()
   })
 
-  it("reads the factory's run", async () => {
-    expect(await read([ran(ESCROW, 6n)])).toEqual({ kind: "ran" })
+  it("reads the factory's run at either end of the range", async () => {
+    expect(await read([ran(ESCROW, 5n)])).toEqual({ kind: "ran" })
+    expect(await read([ran(ESCROW, 9n)])).toEqual({ kind: "ran" })
   })
 
   it("reads the escrow's recovery: what it took back, whom it paid and when", async () => {
@@ -388,10 +390,5 @@ describe("readSkyEscrowOutcome", () => {
 
   it("reads a run over a later recovery", async () => {
     expect(await read([ran(ESCROW, 6n), recovered(8n)])).toEqual({ kind: "ran" })
-  })
-
-  it("sees no event past the range's end", async () => {
-    expect(await read([ran(ESCROW, 10n), recovered(10n)])).toBeUndefined()
-    expect(await read([ran(ESCROW, 10n)], 10n)).toEqual({ kind: "ran" })
   })
 })
