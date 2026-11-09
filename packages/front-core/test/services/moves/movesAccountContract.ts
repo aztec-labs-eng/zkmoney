@@ -19,7 +19,7 @@ export interface MovesAccountSubject<
 > {
   l1: () => L1 | Promise<L1>
   routes: (l1: L1) => MoveRoutes<H, R, Q>
-  /** An account holding at least `amount` on the holding's base bridge. */
+  /** An account holding at least twice `amount` on the holding's base bridge. */
   account: (l1: L1) => MovesAccount | Promise<MovesAccount>
   holding: H
   amount: bigint
@@ -27,6 +27,8 @@ export interface MovesAccountSubject<
   claimable: (l1: L1, account: MovesAccount) => Promise<DepositClaim>
   /** Withholds a burn's tx effect from the node; the returned call indexes it. */
   unindex: (l1: L1, txHash: string) => Promise<() => Promise<void>>
+  /** The time, in ms, the harness's L2 stamped a burn's block with. */
+  burnedAt: (l1: L1, txHash: string) => Promise<number>
 }
 
 const ofTx = <B extends { txHash: string }>(burns: readonly B[], txHash: string) =>
@@ -48,8 +50,9 @@ export function movesAccountContract<
   const burnIn = async (
     { routes, account, route }: Awaited<ReturnType<typeof open>>,
     onTxHash: (txHash: string) => Promise<void> = async () => undefined,
+    nonce = NONCE,
   ) => {
-    const salts = account.salts(NONCE, holding.rail)
+    const salts = account.salts(nonce, holding.rail)
     const recipientCommitment = await routes.commitment(salts.recipient, account.address)
     const quote = await routes.quote(route, "in", amount)
     const built = routes.build(
@@ -58,7 +61,7 @@ export function movesAccountContract<
         direction: "in",
         amount,
         from: account.address,
-        nonce: NONCE,
+        nonce,
         recipientCommitment,
         recovery: { salt: salts.recovery, account: account.recoveryAccount },
       },
@@ -104,6 +107,24 @@ export function movesAccountContract<
     expect(await opened.account.balance(holding.base)).toBe(before - amount)
   })
 
+  it("gives two burns in flight at once their own hash and withdrawal id", async () => {
+    const opened = await open()
+    let entered = 0
+    let release = () => {}
+    const both = new Promise<void>((resolve) => (release = resolve))
+    const hold = async () => {
+      if (++entered === 2) release()
+      await both
+    }
+    const sent = await Promise.all([burnIn(opened, hold), burnIn(opened, hold, OTHER_NONCE)])
+    const hashes = sent.map(({ result }) => result.txHash)
+    expect(new Set(hashes).size).toBe(2)
+    const burns = await opened.account.moveBurns(holding.base, holding.rail)
+    const ids = hashes.map((hash) => ofTx(burns, hash).map((burn) => burn.withdrawalId))
+    expect(ids.map((of) => of.length)).toEqual([1, 1])
+    expect(new Set(ids.flat()).size).toBe(2)
+  })
+
   it("reads back a burn it sent as its rail's, from that bridge, owned by its route", async () => {
     const opened = await open()
     const { account, routes, route } = opened
@@ -114,6 +135,7 @@ export function movesAccountContract<
     expect(more).toEqual([])
     expect(burn).toMatchObject({ amount, nonce: NONCE, recipientCommitment, rail: built.rail })
     expect(burn.withdrawalId).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(burn.timestampMs).toBe(await subject.burnedAt(opened.l1, result.txHash))
     if (burn.rail === "skyEscrow")
       expect(isAddressEqual(burn.escrow.address, built.target)).toBe(true)
     expect(routes.owns(route, burn)).toBe(true)

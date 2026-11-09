@@ -14,6 +14,8 @@ import {
 import { moveRoutesContract, NONCE } from "./moveRoutesContract"
 import { movesAccountContract } from "./movesAccountContract"
 
+const BURNED_AT_MS = 1_700_000_123_000
+
 describe("fakeEscrowRoutes keeps the MoveRoutes contract", () => {
   moveRoutesContract({
     l1: () => fakeL1(),
@@ -31,7 +33,7 @@ describe("fakeAccount keeps the MovesAccount contract", () => {
   movesAccountContract({
     l1: () => fakeL1(),
     routes: fakeEscrowRoutes,
-    account: (l1) => fakeAccount(l1, { [DAI_PORTAL]: 500n }),
+    account: (l1) => fakeAccount(l1, { [DAI_PORTAL]: 500n }, () => BURNED_AT_MS),
     holding: SKY_HOLDING,
     amount: 100n,
     claimable: async (l1, account) => {
@@ -39,6 +41,7 @@ describe("fakeAccount keeps the MovesAccount contract", () => {
       const made = await l1.deposit(SUSDS_PORTAL, l1.commitment(secret, account.address), 98n)
       return { ...made.deposit, secret }
     },
+    burnedAt: async () => BURNED_AT_MS,
     unindex: async (l1, txHash) => {
       l1.unindexed.add(txHash)
       return async () => void l1.unindexed.delete(txHash)
