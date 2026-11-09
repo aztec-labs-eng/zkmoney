@@ -1,3 +1,4 @@
+import { memoryStore, type QueryState } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { DEMO_WITHDRAWAL_FEE, DEMO_WITHDRAWAL_FEE_BENEFICIARY } from "../../../src/dev/fakeL1Rpc"
 import * as actual from "../../../src/features/withdraw/withdrawQuote"
@@ -31,9 +32,10 @@ const simulate: actual.SimulateSwap = async ({ output, amountAtomic, proverTip =
         : { amountOut: swapInput / 10n ** 12n, decimals: 6 },
   }
 }
-const readExecutor = async () => ({
-  fee: DEMO_WITHDRAWAL_FEE,
-  beneficiary: DEMO_WITHDRAWAL_FEE_BENEFICIARY,
-})
+const executor = memoryStore<QueryState<actual.ExecutorTerms>>({
+  status: "ready",
+  value: { fee: DEMO_WITHDRAWAL_FEE, beneficiary: DEMO_WITHDRAWAL_FEE_BENEFICIARY },
+  refreshing: false,
+}).readonly
 export const useSwapSimulation: typeof actual.useSwapSimulation = (opts) =>
-  actual.useSwapSimulation(fixtureState() ? { ...opts, simulate, readExecutor } : opts)
+  actual.useSwapSimulation(fixtureState() ? { ...opts, simulate, executor } : opts)

@@ -14,12 +14,13 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../../src/dev/demoFixtures"
 import { saveIdentity } from "../../../src/session/account"
 export * from "../../../src/dev/seedDemo"
-export const seedDemo: typeof actual = async (scenario, boot) => {
+export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => {
   const tuple = { ...DEMO_OXIDE_TUPLE, l2Token: TOKEN, swapEscrowFactoryV2: SIPA }
   const seeded = await actual(
     scenario,
     boot,
     fixtureState() ? { tuple, deployment: DEMO_OXIDE_DEPLOYMENT } : undefined,
+    pace,
   )
   if (seeded) captureOn(seeded)
   if (!seeded || !isDemoMode() || !fixtureState()) return seeded

@@ -139,6 +139,7 @@ import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/des
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
 import { getL1Clients } from "../session/l1Wallet"
+import { contractAddresses } from "../session/contractAddresses"
 import type { Page } from "./sessionDeps"
 import type { SessionDeps, SignInDeps } from "../session/session"
 import {
@@ -784,6 +785,8 @@ export function sessionTasks(session: Core) {
       fundingTransfers: funding,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending,
+      /** The contracts the settings list, read while a view subscribes. */
+      contractAddresses: contractAddresses(page.query, { contractService, wallet }),
       /** The account's SIPA keys; null for a visitor. */
       sipaKeys,
       /** The PXE's SIPA discovery setup, built once something asks for it. */
@@ -856,6 +859,7 @@ declare module "../session/session" {
     registrationRecovery: Services["registrationRecovery"]
     fundingTransfers: Services["fundingTransfers"]
     railPending: Services["railPending"]
+    contractAddresses: Services["contractAddresses"]
     sipaKeys: Services["sipaKeys"]
     sipaDiscovery: Services["sipaDiscovery"]
     sipaAddresses: Services["sipaAddresses"]
