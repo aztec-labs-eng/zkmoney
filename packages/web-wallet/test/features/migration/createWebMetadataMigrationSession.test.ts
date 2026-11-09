@@ -24,7 +24,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   BROADCASTS_STORAGE_KEY: "broadcasts",
   OPERATIONS_STORAGE_KEY: "operations",
 }))
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   createLocalMetadataMigrationSource: vi.fn(),
   FrozenMetadataMigrationSource: class {},
   frozenRuntimeFromSourceGeneration: vi.fn(),
