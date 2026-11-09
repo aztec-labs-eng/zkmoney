@@ -23,6 +23,7 @@ export class FakeBridgeIn implements BridgeInProvider {
       inputAmount: outputAmount + FAKE_FEE,
       maxInputAmount: outputAmount + FAKE_FEE,
       outputAmount,
+      expectedOutputAmount: outputAmount,
       fee: FAKE_FEE,
       fillSeconds: 5,
       expiresAt: this.now() + 5 * 60_000,

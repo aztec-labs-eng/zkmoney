@@ -200,3 +200,4 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
     return response.json()
   }
 }
+      expectedOutputAmount: BigInt(body.expectedOutputAmount),

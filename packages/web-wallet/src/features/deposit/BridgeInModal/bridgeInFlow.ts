@@ -12,6 +12,8 @@ import {
   type BridgeInQuoteRequest,
   type BridgeIns,
   type Contacts,
+  type DepositAdmission,
+  type PortalCapacityStore,
   type QueryEntry,
   type ReadonlyStore,
 } from "@obsidion/front-core"
@@ -19,11 +21,13 @@ import { showReportableError } from "../../../errors/errorModal"
 import { isWalletRejection, type L1Wallet } from "../../../session/l1Wallet"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
 import { bridgeCharged, isUnreachable } from "../bridgeChains"
+import { FundingPreflightError, runFundingPreflight, UNKNOWN_CAPACITY } from "../fundingPreflight"
 import {
   bridgeInTransition,
   bridgeQuoteKey,
   quoteRefusal,
   type BridgeInEvent,
+  type BridgeInFailure,
   type BridgeInState,
   type BridgeInStep,
 } from "./bridgeInTransition"
@@ -39,6 +43,8 @@ export interface BridgeInDeps {
   /** The page's quote per request. */
   quote: (request: BridgeInQuoteRequest) => QueryEntry<BridgeInQuote>
   reader: (chainId: number) => OriginReader
+  /** The deposit fee of the row for `token`, read now, decimal in its token. */
+  depositFee: (token: string) => Promise<string>
   bridgeIns: Pick<BridgeIns, "start" | "markSent" | "apply">
   /** The saved wallets the origin wallet joins; none for a visitor. */
   contacts?: Pick<Contacts, "upsertL1WalletContact"> | null
@@ -83,6 +89,12 @@ export interface BridgeInSend {
   /** Set when the bridge pays someone else's deposit address. */
   pays?: BridgeInPays
   walletName?: string
+  /** The portal's answer for the reviewed quote: a refused one sends nothing. */
+  admission: DepositAdmission
+  /** The landing row's capacity bucket, once its key is known. */
+  capacity?: PortalCapacityStore
+  /** The deposit fee the review showed, decimal, and the row token it is read for. */
+  depositFee: { shown: string; row: string }
 }
 
 export interface BridgeInFlow extends ScreenFlow {
@@ -189,11 +201,19 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
     async send(send) {
       const { reviewed, request, fixed, balance } = send
       const account = request.depositor
-      if (bridged || state.get().sending) return
+      if (bridged || state.get().sending || send.admission.problem) return
       dispatch({ type: "sending", from: account })
       let started: string | undefined
-      let failure: "unreachable" | undefined
+      let failure: BridgeInFailure | undefined
       try {
+        // A new capacity read and fee before an address is taken or the wallet is asked.
+        await runFundingPreflight({
+          store: send.capacity,
+          required: send.admission.required,
+          unknownCapacity: UNKNOWN_CAPACITY,
+          shownFee: send.depositFee.shown,
+          freshFee: await deps.depositFee(send.depositFee.row),
+        })
         const to = await send.recipient()
         if (!to) return
         const charged = bridgeCharged(reviewed, fixed)
@@ -283,7 +303,9 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
         // Nothing left the wallet: the record ends here rather than at its quote's expiry.
         if (started && !bridged && isWalletRejection(e))
           void bestEffort("unknown", bridgeIns.apply(started, [{ type: "dropped", at: now() }]))
-        if (isUnreachable(e)) failure = "unreachable"
+        if (e instanceof FundingPreflightError)
+          failure = e.reason === "capacity" ? "capacity" : "fee-changed"
+        else if (isUnreachable(e)) failure = "unreachable"
         else if (!isWalletRejection(e) && !ended.aborted) report(e, "deposit:bridge-in")
       } finally {
         dispatch({ type: "stopped", failure })

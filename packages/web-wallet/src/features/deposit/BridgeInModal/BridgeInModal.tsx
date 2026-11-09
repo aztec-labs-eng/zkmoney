@@ -1,6 +1,8 @@
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import {
+  admitDeposit,
+  depositTokenValuation,
   useLookup,
   useStore,
   type BridgeInQuote,
@@ -29,11 +31,13 @@ import {
   bridgeChainFor,
   bridgeCharged,
   bridgeDepositFee,
+  bridgeInputFor,
   bridgeLanding,
   bridgeRefusedFee,
   bridgeSize,
   bridgeUsdValue,
   bridgeRoutes,
+  bridgeValuation,
   isNativeToken,
   tokenAddress,
 } from "../bridgeChains"
@@ -50,6 +54,13 @@ import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { openBridgeInFlow } from "./bridgeInFlow"
 import { bridgeInStart, bridgeQuoteKey, type BridgeInStep } from "./bridgeInTransition"
 import { bridgeInFees, selectQuote } from "../bridgeInQuoteView"
+import { loadDepositDisplayFacts } from "../../sipa/loadDepositFacts"
+import { useRowTxAmountCap } from "../../token/useTxAmountCap"
+import { useFundingCapacity } from "../useFundingCapacity"
+import { FundingCapacityPanel } from "../FundingCapacityPanel"
+import { UNKNOWN_CAPACITY } from "../fundingPreflight"
+import { LimitNotice, usdFigureGrouped, type LimitProblem } from "../../limits/publicLimit"
+import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<BridgeInStep, number> = {
@@ -154,6 +165,8 @@ export function BridgeInModal({
         l1Wallet: page.l1Wallet,
         quote: page.bridgeInQuote,
         reader: page.chain.bridgeChainClient,
+        depositFee: async (token) =>
+          (await loadDepositDisplayFacts(page, { settlesIn: token as Address })).fee,
         bridgeIns: session.bridgeIns,
         contacts: session.contacts,
         track: () => void session.wake(session.tasks.bridgeInTracker),
@@ -267,6 +280,47 @@ export function BridgeInModal({
   const lands = exactOutput ? outputAtomic : quote?.outputAmount
   const landed = sweepFee && lands ? sweepFee.arriving(lands) : undefined
   const settled = coins.find((c) => c.symbol === (landed?.symbol ?? landing?.symbol)) ?? coins[0]
+  const fixed = fixedAmount !== undefined
+  // The portal's say on the quote: what most lands against the cap and capacity, what is sent
+  // against the published limit at the quote's own rate.
+  const txAmountCap = useRowTxAmountCap(landing?.settlesIn)
+  const minimumAtomic = fixed || !landing ? 0n : parseUnits("1", landing.decimals)
+  const landingValuation =
+    landing &&
+    depositTokenValuation({ accepted: coins.map((c) => c.address), token: landing.address })
+  const admission =
+    quote && landing && sweepFee
+      ? admitDeposit(
+          { token: landing, depositFeeAtomic: sweepFee.atomic, txAmountCap, minimumAtomic },
+          {
+            landedAtomic: quote.expectedOutputAmount,
+            gross: {
+              atomic: bridgeCharged(quote, fixed),
+              decimals: inDecimals,
+              valuation: bridgeValuation(quote, landingValuation, inDecimals, outDecimals),
+            },
+          },
+        )
+      : undefined
+  const capacity = useFundingCapacity({
+    rowToken: landing?.settlesIn,
+    amountAtomic: admission?.creditAtomic,
+    decimals: outDecimals,
+    exactCredit: !landing?.swapped,
+    mode: "editable",
+    symbol: landing?.symbol ?? "",
+    sentSymbol: landing?.symbol ?? "",
+    minimumAtomic,
+    unknownCapacity: UNKNOWN_CAPACITY,
+  })
+  const [aboutLimits, setAboutLimits] = useState(false)
+  // MAX within both limits: the most that may land, back in origin units at the quote's rate.
+  const maxLanded = admission?.maxLandedAtomic
+  const maxInput = quote && maxLanded !== undefined ? bridgeInputFor(quote, maxLanded) : undefined
+  const maxReceive =
+    maxLanded !== undefined && sweepFee && maxLanded > sweepFee.atomic
+      ? floorTo(maxLanded - sweepFee.atomic, outDecimals, displayDecimals(landing?.symbol ?? ""))
+      : undefined
   const landedText = (atomic: bigint) => {
     const next = sweepFee?.arriving(atomic)
     return next ? `${next.amount} ${next.symbol}` : undefined
@@ -282,7 +336,8 @@ export function BridgeInModal({
     })
   }
   const send = () => {
-    if (!quote || !quoteRequest || !quoteKey || !origin || !landing) return
+    if (!quote || !quoteRequest || !quoteKey || !origin || !landing || !admission) return
+    if (depositFee === undefined) return
     void flow.send({
       key: quoteKey,
       reviewed: quote,
@@ -301,6 +356,9 @@ export function BridgeInModal({
         pays: { payee: toLabel, ...(requestId !== undefined && { requestId }) },
       }),
       walletName: l1?.walletName ?? undefined,
+      admission,
+      capacity: capacity.store,
+      depositFee: { shown: depositFee, row: landing.settlesIn },
     })
   }
 
@@ -385,7 +443,6 @@ export function BridgeInModal({
     quote ?? (quoting && lastQuote && lastQuote.origin === feeOrigin ? lastQuote.quote : undefined)
   const feeShown = feeQuote && feeValue(feeQuote)
 
-  const fixed = fixedAmount !== undefined
   const refusedFee = bridgeRefusedFee({
     refused: refusal?.below,
     typed: typedAtomic,
@@ -402,6 +459,11 @@ export function BridgeInModal({
   const belowFee =
     (!!quote && quote.outputAmount <= (sweepFee?.atomic ?? 0n)) || refusedFee !== undefined
   const belowFeeFigure = refusedFee ?? (quote && feeValue(quote))
+  // A quote that cannot cover its fee says so on its own.
+  const problem: LimitProblem | undefined =
+    belowFee || admission?.problem === "minimum" ? undefined : admission?.problem
+  const belowMinimum = !belowFee && admission?.problem === "minimum"
+  const admitted = !!admission && !admission.problem && capacity.view.canFund
   const amountStep = route && origin && (
     <AmountStep
       title={title}
@@ -431,6 +493,8 @@ export function BridgeInModal({
                 disabled: maxText === undefined,
                 onClick: () => {
                   if (maxText === undefined) return
+                  if (balance !== undefined && maxInput !== undefined && maxInput < balance)
+                    return typed("from", floorTo(maxInput, inDecimals, fromPlaces))
                   typed("from", maxText, true)
                 },
               }
@@ -474,12 +538,43 @@ export function BridgeInModal({
       }}
       errors={[typedError, short && copy.short].filter((e): e is string => !!e)}
       disabledHint={
-        belowFee && belowFeeFigure ? fmt(amountCopy.belowFee, { fee: belowFeeFigure }) : undefined
+        belowFee && belowFeeFigure
+          ? fmt(amountCopy.belowFee, { fee: belowFeeFigure })
+          : belowMinimum && landing
+          ? fmt(copy.belowMinimum, {
+              min: usdFigureGrouped(formatUnits(minimumAtomic, landing.decimals)),
+            })
+          : undefined
+      }
+      notices={
+        <>
+          {problem && (
+            <LimitNotice
+              operation="deposit"
+              problem={problem}
+              maximum={
+                problem === "public" && maxReceive ? usdFigureGrouped(maxReceive) : undefined
+              }
+              onUseMaximum={maxReceive && !fixed ? () => typeTo(maxReceive) : undefined}
+            />
+          )}
+          <FundingCapacityPanel
+            view={capacity.view}
+            onRetry={capacity.retry}
+            onUseAvailable={fixed ? undefined : typeTo}
+            onAboutLimits={() => setAboutLimits(true)}
+          />
+          {s.failure === "capacity" && (
+            <p className="ww-capacity__reason" data-testid="funding-action-reason">
+              {copy.progress.capacityChanged}
+            </p>
+          )}
+        </>
       }
       button={{
         title: copy.review,
         testId: "bridge-in-review",
-        disabled: !quote || short || belowFee,
+        disabled: !quote || short || belowFee || !admitted,
         loading: reviewing,
         onClick: review,
       }}
@@ -529,6 +624,11 @@ export function BridgeInModal({
               {copy.progress.repriced}
             </p>
           )}
+          {s.failure === "fee-changed" && (
+            <p className="ww-deposit-sheet__note" role="status" data-testid="funding-action-reason">
+              {copy.progress.feeChanged}
+            </p>
+          )}
           {s.failure === "unreachable" && (
             <p className="ww-deposit-sheet__note" role="status" data-testid="bridge-in-unreachable">
               {fmt(copy.progress.unreachable, { network: chainName })}
@@ -540,6 +640,8 @@ export function BridgeInModal({
         title: toLabel ? copy.payButton : copy.bridgeButton,
         testId: "bridge-in-send",
         loading: sending,
+        // Capacity is read again when sent: a refusal goes back to the amount and says why.
+        disabled: !admission || !!admission.problem,
         onClick: send,
       }}
     />
@@ -652,6 +754,14 @@ export function BridgeInModal({
       )}
       {step === "progress" && progressStep}
       {step === "status" && statusStep}
+      {aboutLimits && (
+        <WalletAboutLimitsSheet
+          topic="capacity"
+          capacity={{ kind: "active", token: landing?.settlesIn }}
+          settlementSymbol={landing?.symbol ?? ""}
+          onClose={() => setAboutLimits(false)}
+        />
+      )}
     </Modal>
   )
 }

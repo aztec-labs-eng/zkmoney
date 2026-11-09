@@ -14,6 +14,9 @@ import {
   type UnknownCapacityPolicy,
 } from "./fundingCapacity"
 
+/** Only capacity known not to take the deposit holds it: an unread bucket or an unknown conversion credit does not. */
+export const UNKNOWN_CAPACITY: UnknownCapacityPolicy = "proceed"
+
 /**
  * Under `proceed`, how long the check waits for its read before it uses the store's current state instead. It stays
  * inside the desktop helper's recheck budget, so a slow read cannot refuse a send by running out of time.

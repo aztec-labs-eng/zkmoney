@@ -7,13 +7,16 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { formatUnits } from "viem"
 import type { SipaPortalTerms } from "@obsidion/sdk"
 import {
+  admitDeposit,
   evaluateCapacityEligibility,
+  NOMINAL_USD_VALUATION,
   portalCapacityKey,
   sipaRecordRoute,
   sipaRequiredCredit,
   sipaRouteKey,
   useStore,
   type CapacityEligibility,
+  type DepositAdmission,
   type PortalCapacityKey,
   type PortalCapacityState,
   type PortalCapacityStore,
@@ -170,20 +173,33 @@ export function targetEligibility(
 }
 
 /**
- * What the portal would credit for a registration ask sent to a recorded SIPA: the ask less the
- * record's signed registration fee. Unknown until it is read.
+ * The portal's answer for a registration ask sent to a recorded SIPA: the sweep keeps the record's
+ * signed registration fee, as the SIPA's processing reads it, and credits the rest. Undefined until
+ * that credit is known.
  */
-export function registrationRequiredCredit(
+export function registrationAdmission(
   capacity: TargetCapacity,
   askAtomic: bigint | undefined,
-  decimals: number,
-): RequiredCredit {
+  token: { symbol: string; decimals: number },
+): DepositAdmission | undefined {
   const { record, terms: read } = capacity
-  if (!record || !read || askAtomic === undefined) return { status: "unknown" }
-  const tokenDecimals = record.tokenDecimals ?? decimals
-  return sipaRequiredCredit(
-    { ...record, tokenDecimals, amount: formatUnits(askAtomic, tokenDecimals) },
+  if (!record || !read || askAtomic === undefined) return undefined
+  const decimals = record.tokenDecimals ?? token.decimals
+  const credit = sipaRequiredCredit(
+    { ...record, tokenDecimals: decimals, amount: formatUnits(askAtomic, decimals) },
     read,
+  )
+  if (credit.status !== "known") return undefined
+  return admitDeposit(
+    {
+      token: { symbol: token.symbol, decimals, settlesIn: credit.token, swapped: false },
+      depositFeeAtomic: askAtomic - credit.atomic,
+      minimumAtomic: 0n,
+    },
+    {
+      landedAtomic: askAtomic,
+      gross: { atomic: askAtomic, decimals, valuation: NOMINAL_USD_VALUATION },
+    },
   )
 }
 

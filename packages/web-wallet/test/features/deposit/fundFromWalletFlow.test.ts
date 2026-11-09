@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
-import { memoryStore } from "@obsidion/front-core"
+import { admitDeposit, memoryStore, NOMINAL_USD_VALUATION } from "@obsidion/front-core"
 import type { L1WalletView } from "../../../src/session/l1Wallet"
 import { createWalletPrompt } from "../../../src/session/walletPrompt"
 import {
@@ -36,6 +36,14 @@ const token = {
   settlesIn: TOKEN,
   swapped: false,
 } as DepositTokenOption
+/** 2 DAI to receive at a 0.25 fee, within every limit. */
+const admission = admitDeposit(
+  { token, depositFeeAtomic: 25n * 10n ** 16n, minimumAtomic: 10n ** 18n },
+  {
+    landedAtomic: 225n * 10n ** 16n,
+    gross: { atomic: 225n * 10n ** 16n, decimals: 18, valuation: NOMINAL_USD_VALUATION },
+  },
+)
 const balance = { raw: 10n ** 18n, value: 1, decimals: 18, symbol: "DAI", display: "1" }
 
 function world(fundDeposit: (params: FundDepositParams) => Promise<unknown>, chainId = 1) {
@@ -62,7 +70,7 @@ function world(fundDeposit: (params: FundDepositParams) => Promise<unknown>, cha
   const inputs = (): FundInputs => ({
     canSubmit: view.get().chainId === 1,
     wrongChain: view.get().chainId !== 1,
-    transfer: { charged: "2.25", amountAtomic: 2n * 10n ** 18n },
+    transfer: { charged: "2.25", amountAtomic: 2n * 10n ** 18n, admission },
     account: ACCOUNT,
     walletName: "Rabby",
     balance,
@@ -71,7 +79,6 @@ function world(fundDeposit: (params: FundDepositParams) => Promise<unknown>, cha
     fee: "0.25",
     payee: undefined,
     mint: false,
-    capacity: { required: { kind: "unknown" } as unknown as FundInputs["capacity"]["required"] },
     ...callbacks,
   })
   const flow = openFundFlow(

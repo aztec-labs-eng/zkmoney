@@ -7,6 +7,12 @@ import type { BridgeInStart } from "../depositStart"
 
 export type BridgeInStep = "amount" | "chain" | "token" | "progress" | "status"
 
+/**
+ * Why a send stopped before the wallet was asked: an RPC that refused or never answered, capacity
+ * known not to take the deposit, or a deposit fee that moved since the review.
+ */
+export type BridgeInFailure = "unreachable" | "capacity" | "fee-changed"
+
 /** What was typed, and in which field: the other follows from the quote. MAX sticks until edited. */
 export interface BridgeInAmount {
   text: string
@@ -45,8 +51,8 @@ export interface BridgeInState {
   sentFrom?: Address
   /** The bridge-in this sheet sent: its `bridgeIns` record. */
   sent?: string
-  /** The send stopped on a chain read the RPC refused or never answered. */
-  failure?: "unreachable"
+  /** Why the last send stopped; shown until the amount changes. */
+  failure?: BridgeInFailure
 }
 
 export type BridgeInEvent =
@@ -64,7 +70,7 @@ export type BridgeInEvent =
   /** The send's fresh quote is worse than the review: the review shows it. */
   | { type: "repriced"; key: string; quote: BridgeInQuote }
   | { type: "sent"; id: string }
-  | { type: "stopped"; failure?: "unreachable" }
+  | { type: "stopped"; failure?: BridgeInFailure }
   /** Another depositor needs its own quote and balance: a review goes back to the amount. */
   | { type: "depositor" }
 
@@ -103,7 +109,11 @@ export function bridgeInTransition(s: BridgeInState, e: BridgeInEvent): BridgeIn
     case "go":
       return { ...s, step: e.step }
     case "typed":
-      return { ...s, amount: { text: e.text, side: e.side, maxed: e.maxed ?? false } }
+      return {
+        ...s,
+        amount: { text: e.text, side: e.side, maxed: e.maxed ?? false },
+        failure: undefined,
+      }
     case "chain":
       return { ...s, chain: e.chain, token: e.token ?? s.token, step: "token" }
     case "token":
@@ -134,12 +144,14 @@ export function bridgeInTransition(s: BridgeInState, e: BridgeInEvent): BridgeIn
     case "sent":
       return { ...s, sent: e.id, step: "status" }
     case "stopped":
-      // Never bridged: the wallet the sheet sends from is the connected one again.
+      // Never bridged: the wallet the sheet sends from is the connected one again. Changed
+      // capacity is reviewed on the amount step.
       return {
         ...s,
         sending: false,
         failure: e.failure,
         sentFrom: s.sent ? s.sentFrom : undefined,
+        ...(e.failure === "capacity" && !s.sent && { step: "amount" }),
       }
     case "depositor":
       return s.step === "progress" && !s.sending && !s.sent ? { ...s, step: "amount" } : s

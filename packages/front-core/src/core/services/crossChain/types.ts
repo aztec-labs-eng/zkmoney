@@ -21,12 +21,14 @@ export type BridgeInQuoteRequest = {
   recipient: Address
 } & ({ outputAmount: bigint; inputAmount?: never } | { inputAmount: bigint; outputAmount?: never })
 
-/** Base units of the input token, except `outputAmount`, the least that lands. */
+/** Base units of the input token, except `outputAmount` and `expectedOutputAmount`, what lands. */
 export interface BridgeInQuote {
   inputAmount: bigint
   /** The most the bridge call may pull, slippage included: what the approvals grant. */
   maxInputAmount: bigint
   outputAmount: bigint
+  /** The most that lands: what the portal's limits are checked against. */
+  expectedOutputAmount: bigint
   /** The most the bridge keeps, the one that leaves `outputAmount` landing. */
   fee: bigint
   /** `fee` in dollars, decimal, where the provider prices it. */

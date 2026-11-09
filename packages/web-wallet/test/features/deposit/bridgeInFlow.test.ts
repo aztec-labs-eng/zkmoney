@@ -7,10 +7,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import {
+  admitDeposit,
   createBridgeIns,
   createContacts,
   memoryBackend,
   memoryStore,
+  NOMINAL_USD_VALUATION,
   openDatabase,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
@@ -39,10 +41,12 @@ const DEPOSIT = `0x${"02".repeat(32)}` as Hex
 /** Across's shape: 0.5 USDC of fee, the rest lands in DAI. */
 const priced = async (request: BridgeInQuoteRequest): Promise<BridgeInQuote> => {
   const input = request.inputAmount ?? request.outputAmount! / 10n ** 12n + 500_000n
+  const output = request.outputAmount ?? (input - 500_000n) * 10n ** 12n
   return {
     inputAmount: input,
     maxInputAmount: input,
-    outputAmount: request.outputAmount ?? (input - 500_000n) * 10n ** 12n,
+    outputAmount: output,
+    expectedOutputAmount: output,
     fee: 500_000n,
     fillSeconds: 10,
     expiresAt: 60_000,
@@ -63,6 +67,20 @@ const request = (amount: { inputAmount: bigint } | { outputAmount: bigint }) =>
     recipient: ACCOUNT,
     ...amount,
   } as BridgeInQuoteRequest)
+
+/** A bridge-in of 20 USDC that the portal takes. */
+const admission = admitDeposit(
+  {
+    token: { symbol: "DAI", decimals: 18, settlesIn: L1_DAI, swapped: false },
+    depositFeeAtomic: 4n * 10n ** 17n,
+    minimumAtomic: 10n ** 18n,
+  },
+  {
+    landedAtomic: 195n * 10n ** 17n,
+    gross: { atomic: 20_000_000n, decimals: 6, valuation: NOMINAL_USD_VALUATION },
+  },
+)
+const DEPOSIT_FEE = { shown: "0.4", row: L1_DAI }
 
 let provider: ReturnType<typeof vi.fn<(r: BridgeInQuoteRequest) => Promise<BridgeInQuote>>>
 let sent: { to: string; data: string }[]
@@ -107,6 +125,7 @@ function world({ markSent }: { markSent?: BridgeIns["markSent"] } = {}) {
         }),
       },
       quote,
+      depositFee: async () => "0.4",
       reader: () => ({
         waitForTransactionReceipt: (async ({ hash }: { hash: Hex }) => {
           waited.push(hash)
@@ -149,6 +168,8 @@ async function reviewAndSend(
     units: { symbol: "USDC", inputDecimals: 6, outputSymbol: "DAI", outputDecimals: 18 },
     feeUsd: () => "0.5",
     walletName: "Rabby",
+    admission,
+    depositFee: DEPOSIT_FEE,
     ...more,
   })
 }
@@ -247,6 +268,8 @@ describe("bridging in", () => {
       recipient: async () => FRESH,
       units: { symbol: "USDC", inputDecimals: 6, outputSymbol: "DAI", outputDecimals: 18 },
       feeUsd: () => undefined,
+      admission,
+      depositFee: DEPOSIT_FEE,
     })
     expect(sent).toHaveLength(2)
   })

@@ -4,9 +4,9 @@ import type { Pace } from "@obsidion/core/cadence"
 import {
   isHoldRefusal,
   memoryStore,
+  type DepositAdmission,
   type PortalCapacityStore,
   type ReadonlyStore,
-  type RequiredCredit,
 } from "@obsidion/front-core"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
@@ -26,8 +26,7 @@ import type { ScreenFlow } from "../../../ui/useScreenFlow"
 import type { DepositAddress, DepositTarget } from "../../sipa/depositTarget"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import { browserSubmission, holdEnds, type FundDepositParams } from "../fundDeposit"
-import { FundingPreflightError, runFundingPreflight } from "../fundingPreflight"
-import type { UnknownCapacityPolicy } from "../fundingCapacity"
+import { FundingPreflightError, runFundingPreflight, UNKNOWN_CAPACITY } from "../fundingPreflight"
 import { InsufficientL1BalanceError, type L1TokenBalance } from "../l1DepositTokenBalance"
 import type { SentDeposit } from "./DepositFromWalletModal"
 import {
@@ -41,15 +40,14 @@ import type { FundStart } from "../depositStart"
 /** How long a wallet that said it switched chains has to report the new chain. */
 export const SWITCH_WAIT_MS = 60_000
 
-/** Only capacity known not to take the deposit holds it: an unread bucket or an unknown conversion credit does not. */
-export const UNKNOWN_CAPACITY: UnknownCapacityPolicy = "proceed"
-
 /** What one Send transfers, as the latest render has it. */
 export interface FundTransfer {
   /** What leaves the wallet, display units, fee included. */
   charged: string
   /** What lands, base units. */
   amountAtomic: bigint
+  /** The portal's answer for this amount: a refused one sends nothing. */
+  admission: DepositAdmission
 }
 
 export interface FundInputs {
@@ -69,7 +67,8 @@ export interface FundInputs {
   payee?: string
   /** Sandbox mints from the token's faucet first. */
   mint: boolean
-  capacity: { store?: PortalCapacityStore; required: RequiredCredit }
+  /** The row's capacity bucket, once its key is known. */
+  capacity?: PortalCapacityStore
   onApproving: (submission: string) => Promise<void>
   onNotApproved: (submission: string) => void
   onSent: (sent: SentDeposit) => void
@@ -131,7 +130,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
   const run = async () => {
     const inputs = latest()
     const { canSubmit, transfer, deposit, token, payee, capacity } = inputs
-    if (!canSubmit || !transfer) return
+    if (!canSubmit || !transfer || transfer.admission.problem) return
     if (prompt.openElsewhere()) {
       return dispatch({ type: "failed", at: "ready", note: { error: new WalletPromptOpenError() } })
     }
@@ -167,8 +166,8 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
           : undefined,
         preflight: (fresh) =>
           runFundingPreflight({
-            store: capacity.store,
-            required: capacity.required,
+            store: capacity,
+            required: transfer.admission.required,
             unknownCapacity: UNKNOWN_CAPACITY,
             shownFee: inputs.fee,
             freshFee: inputs.target ? inputs.fee : fresh.feeDisplay,

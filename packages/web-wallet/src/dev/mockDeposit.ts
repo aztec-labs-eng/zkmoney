@@ -260,10 +260,12 @@ export function mockBridgeIn(
         : undefined
       const inputAmount = request.inputAmount ?? (outAsIn! * (1000n + BRIDGE_FEE_PER_MILLE)) / 1000n
       const fee = outAsIn !== undefined ? inputAmount - outAsIn : inputAmount / 1000n
+      const outputAmount = request.outputAmount ?? scale(inputAmount - fee, inDecimals, outDecimals)
       return {
         inputAmount,
         maxInputAmount: inputAmount,
-        outputAmount: request.outputAmount ?? scale(inputAmount - fee, inDecimals, outDecimals),
+        outputAmount,
+        expectedOutputAmount: outputAmount,
         fee,
         fillSeconds: 420,
         expiresAt: now() + 5 * 60_000,

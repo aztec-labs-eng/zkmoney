@@ -68,10 +68,11 @@ vi.mock("../../../src/ui/screening", () => ({
 }))
 
 const DAI = 10n ** 18n
+/** The DAI row's bucket: its token is the one the sheet's credit is metered in. */
 const KEY = {
   chainId: 11155111,
   portal: "0x1111111111111111111111111111111111111111",
-  token: "0x2222222222222222222222222222222222222222",
+  token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
 } as const
 /** What the fake portal reports; each read takes the current values. */
 const capacity = vi.hoisted(() => ({
@@ -90,7 +91,7 @@ vi.mock("../../../src/features/deposit/capacityStore", () => ({
     return {
       chainId: 11155111,
       portal: "0x1111111111111111111111111111111111111111",
-      token: "0x2222222222222222222222222222222222222222",
+      token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
     }
   },
   depositCapacityStore: () => capacity.store,

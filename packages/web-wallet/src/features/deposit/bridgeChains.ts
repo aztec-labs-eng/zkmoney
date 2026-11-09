@@ -27,6 +27,7 @@ import {
   type OriginChain,
   type QueryFactory,
   type Service,
+  type UsdValuation,
 } from "@obsidion/front-core"
 import type { ConfigBridge, ConfigBridgeChain } from "@obsidion/config-client"
 import type { WebWalletConfig } from "../../config/env"
@@ -103,6 +104,38 @@ export function bridgeUsdValue(
   const sent = bridged.inputAmount - bridged.fee
   if (sent <= 0n) return undefined
   return formatUnits((atomic * bridged.outputAmount) / sent, outputDecimals)
+}
+
+/**
+ * A bridge-in's origin coin priced at the quote's own rate into the landing coin, so the published
+ * limit counts what is sent. Undefined without the landing's price or when the quote sends nothing.
+ */
+export function bridgeValuation(
+  quote: Pick<BridgeInQuote, "fee" | "inputAmount" | "outputAmount">,
+  landing: UsdValuation | undefined,
+  inDecimals: number,
+  outDecimals: number,
+): UsdValuation | undefined {
+  const sent = quote.inputAmount - quote.fee
+  if (!landing || sent <= 0n || quote.outputAmount <= 0n) return undefined
+  const { numerator, denominator } = landing.usdPerToken
+  return {
+    source: `bridge-quote:${landing.source}`,
+    usdPerToken: {
+      numerator: numerator * quote.outputAmount * 10n ** BigInt(inDecimals),
+      denominator: denominator * sent * 10n ** BigInt(outDecimals),
+    },
+  }
+}
+
+/** The origin amount that lands `landed` at `quote`'s rate, its fee on top. */
+export function bridgeInputFor(
+  quote: Pick<BridgeInQuote, "fee" | "inputAmount" | "expectedOutputAmount">,
+  landed: bigint,
+): bigint | undefined {
+  const sent = quote.inputAmount - quote.fee
+  if (sent <= 0n || quote.expectedOutputAmount <= 0n) return undefined
+  return (landed * sent) / quote.expectedOutputAmount + quote.fee
 }
 
 /**

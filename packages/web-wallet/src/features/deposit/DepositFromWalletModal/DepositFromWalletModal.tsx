@@ -5,7 +5,13 @@ import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
 import { WalletError } from "@obsidion/core/errors"
 import { errorMessage } from "../../../errors/catalog"
-import { depositLimits, useStore, type UsdValuation } from "@obsidion/front-core"
+import {
+  admitDeposit,
+  floorToTypeable,
+  useStore,
+  type DepositLanding,
+  type UsdValuation,
+} from "@obsidion/front-core"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import {
   amountError,
@@ -49,7 +55,8 @@ import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import type { FundStart } from "../depositStart"
 import type { CarriedAmount } from "../DepositScreen/depositScreenTransition"
-import { openFundFlow, UNKNOWN_CAPACITY, type FundInputs } from "./fundFromWalletFlow"
+import { UNKNOWN_CAPACITY } from "../fundingPreflight"
+import { openFundFlow, type FundInputs } from "./fundFromWalletFlow"
 import type { FundNote } from "./fundFromWalletTransition"
 import { selectFeeChanged, selectShortfall } from "../fundFromWalletView"
 
@@ -233,20 +240,36 @@ export function DepositFromWalletModal({
   const minimum = formatUnits(minimumAtomic, token.decimals)
   // ponytail: sandbox always mints from the token's open faucet, so any connected account can deposit.
   const ceiling = selectShortfall(s, balance) ?? balance
+  const feeAtomic = fee != null ? parseUnits(fee, token.decimals) : undefined
+  const landing: DepositLanding | undefined =
+    feeAtomic !== undefined
+      ? { token, depositFeeAtomic: feeAtomic, txAmountCap, minimumAtomic }
+      : undefined
+  // The typed amount is what lands less the fee; the wallet sends exactly what lands.
+  const admit = (receiveAtomic: bigint) => {
+    if (!landing || feeAtomic === undefined) return undefined
+    const sendAtomic = receiveAtomic + feeAtomic
+    const admission = admitDeposit(landing, {
+      landedAtomic: sendAtomic,
+      gross: { atomic: sendAtomic, decimals: token.decimals, valuation },
+    })
+    return { sendAtomic, admission }
+  }
+  // The most that may land, less the fee: the largest amount to receive within both limits.
+  const maxLanded = admit(0n)?.admission.maxLandedAtomic
+  const maxReceiveAtomic =
+    maxLanded !== undefined && feeAtomic !== undefined
+      ? maxLanded > feeAtomic
+        ? floorToTypeable(maxLanded - feeAtomic, token.decimals)
+        : 0n
+      : undefined
   // The most the wallet can deposit: its exact balance less the fee, within the published limit.
   const maxToReceive = (() => {
-    if (isSandbox || bridgeMode || fixedAmount || !ceiling || fee == null) return undefined
-    const feeAtomic = parseUnits(fee, token.decimals)
+    if (isSandbox || bridgeMode || fixedAmount || !ceiling || feeAtomic === undefined)
+      return undefined
     const spendable = ceiling.raw > feeAtomic ? ceiling.raw - feeAtomic : 0n
-    const cap = depositLimits({
-      receiveAtomic: 0n,
-      feeAtomic,
-      decimals: token.decimals,
-      valuation,
-      settlementCreditAtomic: token.swapped ? undefined : 0n,
-      txAmountCap,
-    }).maxReceiveAtomic
-    const atomic = cap !== undefined && cap < spendable ? cap : spendable
+    const atomic =
+      maxReceiveAtomic !== undefined && maxReceiveAtomic < spendable ? maxReceiveAtomic : spendable
     return atomic > 0n ? formatUnits(atomic, token.decimals) : undefined
   })()
   // A typed From amount sets what lands, at the current fee.
@@ -261,32 +284,17 @@ export function DepositFromWalletModal({
   // Any precision the token has: a MAX balance keeps its dust.
   const amountOk = !!amount && !amountError(amount, token.decimals)
   const amountAtomic = amountOk ? parseUnits(amount, token.decimals) : undefined
-  // The typed amount is what lands; the wallet sends that plus the fee. The published limit counts
-  // the send; the protocol ceiling counts the credit, which only the settlement token states up front.
-  const limits =
-    amountAtomic !== undefined && fee != null
-      ? depositLimits({
-          receiveAtomic: amountAtomic,
-          feeAtomic: parseUnits(fee, token.decimals),
-          decimals: token.decimals,
-          valuation,
-          settlementCreditAtomic: token.swapped ? undefined : amountAtomic,
-          txAmountCap,
-        })
-      : undefined
+  const limits = amountAtomic !== undefined ? admit(amountAtomic) : undefined
+  const admitted = limits?.admission
   const problem: LimitProblem | undefined = !valuation
     ? "valuation"
-    : limits?.publicLimit === "over"
-    ? "public"
-    : limits?.protocolCeiling === "over"
-    ? "protocol"
-    : undefined
+    : admitted?.problem === "minimum"
+    ? undefined
+    : admitted?.problem
   const maximum =
-    limits?.maxReceiveAtomic !== undefined
-      ? formatUnits(limits.maxReceiveAtomic, token.decimals)
-      : undefined
-  const belowMinimum = amountAtomic !== undefined && amountAtomic < minimumAtomic
-  const valid = amountAtomic !== undefined && !belowMinimum && !!limits && !problem
+    maxReceiveAtomic !== undefined ? formatUnits(maxReceiveAtomic, token.decimals) : undefined
+  const belowMinimum = admitted?.problem === "minimum"
+  const valid = !!limits && !limits.admission.problem
   const charged = valid ? formatUnits(limits.sendAtomic, token.decimals) : undefined
   const overspent =
     !isSandbox && !bridgeMode && !!charged && !!ceiling && amountExceedsBalance(charged, ceiling)
@@ -325,7 +333,10 @@ export function DepositFromWalletModal({
   const latest: FundInputs = {
     canSubmit,
     wrongChain: !bridgeMode && l1.wrongChain,
-    transfer: charged && amountAtomic !== undefined ? { charged, amountAtomic } : undefined,
+    transfer:
+      charged && amountAtomic !== undefined && admitted
+        ? { charged, amountAtomic, admission: admitted }
+        : undefined,
     account: l1.account,
     walletName: l1.walletName,
     balance,
@@ -335,7 +346,7 @@ export function DepositFromWalletModal({
     target,
     payee,
     mint: isSandbox && !bridgeMode,
-    capacity: { store: capacity.store, required: capacity.required },
+    capacity: capacity.store,
     onApproving,
     onNotApproved,
     onSent,

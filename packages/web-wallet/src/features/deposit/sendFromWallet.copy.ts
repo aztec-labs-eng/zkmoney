@@ -29,6 +29,7 @@ export default {
     repriced: "The bridge price changed. Check the new amounts.",
     unreachable: "Couldn't reach {network}. Try again in a few minutes.",
     feeChanged: "The fee changed. Check the new amounts before sending.",
+    capacityChanged: "Network capacity changed. Review your deposit.",
   },
   fees: {
     bridging: "Bridging fee",
