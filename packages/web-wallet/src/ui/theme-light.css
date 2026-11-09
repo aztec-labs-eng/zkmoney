@@ -1,5 +1,4 @@
-/* The light theme's background art: a pale wash in place of the dark theme's raster glow. Colors
-   come from the design system's theme tokens. */
+/* The light theme's background art: a pale wash in place of the dark theme's raster glow. */
 :root[data-theme="light"] .ww-shell__glow {
   transform: translateX(-50%);
   opacity: 1;

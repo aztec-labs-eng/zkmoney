@@ -3,7 +3,7 @@ import { bestEffortSync } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 import { deviceStorage } from "./rollupStorage"
 
-/** Each theme but the default has a theme-<name>.css token file and a boot block in index.html. */
+/** docs/conventions/themes.md lists what a new theme needs. */
 export const THEMES = ["dark", "light"] as const
 export type Theme = (typeof THEMES)[number]
 const DEFAULT_THEME: Theme = "dark"
