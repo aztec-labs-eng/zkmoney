@@ -76,7 +76,7 @@ function FreshAddressHowTo() {
       </button>
       {open && (
         <div id={bodyId} className="ww-deposit__fields">
-          <div className="zkm-amount-chips" role="tablist" aria-label="Wallet">
+          <div className="zkm-amount-chips" role="tablist" aria-label={copy.walletGuides}>
             {WALLET_GUIDES.map((g) => (
               <button
                 key={g.name}
@@ -378,8 +378,8 @@ export function WithdrawMethodScreen({
             {etherfi && (
               <MethodOption
                 icon={<Icon name="bank" size={22} color="#fff" />}
-                title="Withdraw to ether.fi"
-                body="Fund your ether.fi Cash balance from the address it gives you."
+                title={copy.etherfi.title}
+                body={copy.etherfi.body}
                 onOpen={() => open("etherfi", { start: "etherfi" })}
               >
                 <span className="ww-withdraw__tags">

@@ -8,6 +8,11 @@ export default {
     title: "Bridge out privately",
     body: "Exit to another chain. Choose the token and the network it lands on.",
   },
+  etherfi: {
+    title: "Withdraw to ether.fi",
+    body: "Fund your ether.fi Cash balance from the address it gives you.",
+  },
+  walletGuides: "Wallet",
   savedWallets: "Saved wallets",
   savedFailed: "Couldn't load your saved wallets.",
   newAddress: "Withdraw to a new address",
