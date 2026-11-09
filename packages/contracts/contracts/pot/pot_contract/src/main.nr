@@ -26,10 +26,10 @@ mod test;
 /// from the rest, and then no one could close it down. With no signing key, every handshake to the
 /// pot is announced, so every holder of its keys finds every note.
 ///
-/// A join or contribution touches only the member's own note, sent on the member's own delivery
-/// sequence, so members join in parallel. Runs, `close_down` and refunds send on the pot's own
-/// sequence, so they land one per block per pot.
-/// `approve` and `propose` touch neither.
+/// Every constrained message goes out on its sender's own delivery sequence, never the pot's. Only
+/// whoever made a handshake can advance its sequence, and every key holder can send as the pot, so
+/// one could replace the pot's own handshake and lock every other wallet out. Calls that touch
+/// different notes land in parallel.
 #[aztec]
 pub contract Pot {
     use aztec::{
@@ -113,23 +113,18 @@ pub contract Pot {
         executed: Map<Field, Owned<SingleUseClaim<Context>, Context>, Context>,
     }
 
-    /// The pot delivers to itself, tagged from itself, so every holder of its keys finds it.
-    #[contract_library_method]
-    fn to_pot(pot: AztecAddress) -> OnchainConstrainedDelivery {
-        MessageDelivery::onchain_constrained().with_sender(pot)
-    }
-
-    /// To the pot on the sender's own sequence, so senders never wait on each other.
+    /// To the pot on the sender's own sequence.
     #[contract_library_method]
     fn from_sender() -> OnchainConstrainedDelivery {
         MessageDelivery::onchain_constrained()
     }
 
-    /// Off the constrained sequence. A sender can withhold such a message but not alter one, so
-    /// nothing the pot needs is sent this way: an approver approves the hash of what it was shown.
+    /// Tagged from the pot's address keys, so every holder of them finds it with no handshake. A
+    /// sender can withhold such a message but not alter one, so nothing the pot needs is sent this
+    /// way: an approver approves the hash of what it was shown.
     #[contract_library_method]
     fn to_pot_unconstrained(pot: AztecAddress) -> OnchainUnconstrainedDelivery {
-        MessageDelivery::onchain_unconstrained().with_sender(pot)
+        MessageDelivery::onchain_unconstrained().with_sender(pot).via_address_derived_secret()
     }
 
     #[contract_library_method]
@@ -160,13 +155,9 @@ pub contract Pot {
         check_config(config, invites);
         before_expiry(self.context, config.expires_at);
 
-        self.storage.config.initialize(config).deliver(to_pot(self.address));
-        self.storage.invites.initialize(InvitesNote { invitees: invites }).deliver(to_pot(
-            self.address,
-        ));
-        self.storage.state.initialize(StateNote { paid: 0 }, self.address).deliver(to_pot(
-            self.address,
-        ));
+        self.storage.config.initialize(config).deliver(from_sender());
+        self.storage.invites.initialize(InvitesNote { invitees: invites }).deliver(from_sender());
+        self.storage.state.initialize(StateNote { paid: 0 }, self.address).deliver(from_sender());
     }
 
     /// Claims the invite whose link carries `invite_secret` for `account`, with at least the
@@ -338,7 +329,7 @@ pub contract Pot {
             .storage
             .state
             .replace(|state: StateNote| StateNote { paid: state.paid + amount }, self.address)
-            .deliver(to_pot(self.address));
+            .deliver(from_sender());
         self.storage.executed.at(proposal_hash).at(self.address).claim();
 
         self.call(OxideToken::at(config.token).transfer(
@@ -349,7 +340,7 @@ pub contract Pot {
             0,
         ));
 
-        self.emit(Executed { proposal_hash }).deliver_to(self.address, to_pot(self.address));
+        self.emit(Executed { proposal_hash }).deliver_to(self.address, from_sender());
     }
 
     // =============================================
@@ -364,14 +355,13 @@ pub contract Pot {
 
         let state = self.storage.state.get_note();
         let paid = state.get_note().paid;
-        state.deliver(to_pot(self.address));
+        state.deliver(from_sender());
 
         let total = self.call_self.count_shares();
 
         let balance = if paid < total { total - paid } else { 0 };
-        self.storage.refunds.initialize(RefundNote { shares: total, balance }).deliver(to_pot(
-            self.address,
-        ));
+        let refunds = RefundNote { shares: total, balance };
+        self.storage.refunds.initialize(refunds).deliver(from_sender());
     }
 
     /// Reads each claimed invite's note and burns each unclaimed invite. Its own call: inlined,
@@ -389,7 +379,7 @@ pub contract Pot {
             if members[i].is_some() {
                 let share = self.storage.shares.at(invitee).get_note();
                 total += share.get_note().shares;
-                share.deliver(to_pot(self.address));
+                share.deliver(from_sender());
             } else if invitee != 0 {
                 self.storage.claimed_invites.at(invitee).at(self.address).claim();
             }
@@ -420,7 +410,7 @@ pub contract Pot {
                 },
                 self.address,
             )
-            .deliver(to_pot(self.address));
+            .deliver(from_sender());
         let shares = held;
         assert(shares > 0, "nothing to refund");
 
@@ -436,10 +426,7 @@ pub contract Pot {
                 0,
             ));
         }
-        self.emit(Refunded { account, shares, amount }).deliver_to(
-            self.address,
-            to_pot(self.address),
-        );
+        self.emit(Refunded { account, shares, amount }).deliver_to(self.address, from_sender());
     }
 
     // =============================================
