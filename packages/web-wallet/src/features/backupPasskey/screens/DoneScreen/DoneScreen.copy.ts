@@ -6,11 +6,11 @@ export default {
   backup: "Backup passkey",
   other: "Passkey",
   separator: " · ",
-  // Proposed: a listed key with no name or manager on record.
+  // A listed key with no name or manager on record.
   unnamed: "Passkey",
-  // Proposed: the new backup, before the key read lists it.
+  // The new backup, before the key read lists it.
   added: "Just added",
-  // Proposed: the sign-up passkey when the account's keys could not be read.
+  // The sign-up passkey when the account's keys could not be read.
   first: "Your first passkey",
   securityKey: "Security key",
   cost: "Cost",
