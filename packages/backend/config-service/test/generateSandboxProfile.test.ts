@@ -491,7 +491,7 @@ describe("assets", () => {
     expect(version.contracts.skyEscrowFactory).toEqual({ address: SKY_FACTORY })
   })
 
-  const withSkyHolding = (featureId: string) => {
+  it("lists a usable Sky feature as a holding, whatever id the deployer gave it", async () => {
     const manifest = twoBridges()
     const [deployment] = manifest.deployments
     const [sky, dai] = deployment!.bridges
@@ -499,7 +499,7 @@ describe("assets", () => {
       { ...sky!, bridgeId: "brg-susds-v4" },
       { ...dai!, bridgeId: "brg-dai-v4" },
     ] as typeof deployment.bridges
-    deployment!.features[featureId] = {
+    deployment!.features["savings"] = {
       project: "sky",
       bridges: { sUsds: "brg-susds-v4", dai: "brg-dai-v4" },
       contracts: {
@@ -507,16 +507,6 @@ describe("assets", () => {
         skyWithdrawalExecutor: "0x5555555555555555555555555555555555555555",
       },
     } as (typeof deployment.features)[string]
-    return manifest
-  }
-
-  it("lists the Sky holding where the manifest has a usable Sky feature", async () => {
-    const manifest = withSkyHolding("fea-sky-v4")
-    expect(liveVersion(await build({ manifest, readSymbol })).holdings).toEqual(["fea-sky-v4"])
-  })
-
-  it("lists a Sky holding whose feature id the deployer overrode", async () => {
-    const manifest = withSkyHolding("savings")
     expect(liveVersion(await build({ manifest, readSymbol })).holdings).toEqual(["savings"])
   })
 

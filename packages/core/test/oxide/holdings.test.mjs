@@ -119,7 +119,7 @@ test("a Sky feature it cannot use is rejected with its reason", () => {
   }
 })
 
-test("every usable Sky feature is a holding named by its id; the catalog shows one per token", () => {
+test("every usable Sky feature is a holding named by its id, beside the ones it rejects", () => {
   const factoryV7 = "0x00000000000000000000000000000000000000fb"
   const d = deployment({
     "fea-sky-v5": skyFeature({ bridges: { sUsds: "brg-susds-v6" } }),
@@ -140,28 +140,18 @@ test("every usable Sky feature is a holding named by its id; the catalog shows o
       ["savings", "savings", l2("b2"), FACTORY],
     ],
   )
-  assert.deepEqual(holdingCatalog(holdings, ["fea-sky-usds-v7", "fea-sky-v6"]), {
-    holdings: [holdings[1]],
-  })
 })
 
-test("the catalog holds the listed holdings in the profile's order, and nothing it does not list", () => {
+test("the catalog holds the listed holdings in profile order, the first listed per token in any hex case", () => {
   const sky = skyHolding()
   const other = { ...sky, id: "fea-sky-v5", l2Token: l2("c3") }
-
-  assert.deepEqual(holdingCatalog([sky, other], ["fea-sky-v5", "fea-gone-v6", "fea-sky-v6"]), {
-    holdings: [other, sky],
-  })
-  assert.deepEqual(holdingCatalog([sky, other], []), { holdings: [] })
-})
-
-test("the catalog matches L2 tokens whatever their hex case", () => {
-  const sky = skyHolding()
   const upper = { ...sky, id: "fea-sky-v7", l2Token: `0x${"B2".repeat(32)}` }
+  const all = [sky, other, upper]
 
-  assert.deepEqual(holdingCatalog([sky, upper], ["fea-sky-v7", "fea-sky-v6"]), {
-    holdings: [upper],
+  assert.deepEqual(holdingCatalog(all, ["fea-sky-v5", "fea-gone-v6", "fea-sky-v7", "fea-sky-v6"]), {
+    holdings: [other, upper],
   })
+  assert.deepEqual(holdingCatalog(all, []), { holdings: [] })
 })
 
 test("an executor holding takes its token's line from an escrow one, in either order", () => {
