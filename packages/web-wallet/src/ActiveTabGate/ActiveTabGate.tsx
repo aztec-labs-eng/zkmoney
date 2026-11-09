@@ -16,7 +16,7 @@ import { isDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
 import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
 import { bindSavedConsent } from "../lib/bootConsent"
-import { warmBarretenberg } from "../platform/bbWasm"
+import { warmSyncBackend } from "../platform/barretenberg"
 import { bindWalletAuth } from "../platform/auth/useAuthenticator"
 import { accountsOfSession, activeNamespace, sessionLoaded } from "../session/session"
 import type { Page, PageBoot } from "../app/sessionDeps"
@@ -95,7 +95,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   // The genesis block and hashing WASM the PXE starts with.
   const warmPxe = () => {
     void node.getBlock(BlockNumber.ZERO)
-    void warmBarretenberg()
+    void warmSyncBackend()
   }
   return {
     locks: (navigator as Navigator & { locks?: LockManager }).locks,
