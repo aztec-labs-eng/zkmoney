@@ -165,6 +165,26 @@ describe("createContactsByL2", () => {
 })
 
 describe("createRequestStoreWrites", () => {
+  it("dates an incoming request by its send time, never later than now", async () => {
+    const now = 1_700_000_000_000
+    const requests = memRequests()
+    const receiver = new RequestReceiver(createRequestStoreWrites(requests, () => now))
+    const content = {
+      kind: "request" as const,
+      requestId: "req-sent",
+      requesterTag: "alice",
+      amountAtomic: "1",
+      decimals: 6,
+      token: TOKEN,
+      networkId: "aztec-dev",
+    }
+    await receiver.process({ content, sentAt: now - 3_600_000 })
+    await receiver.process({ content: { ...content, requestId: "req-future" }, sentAt: now + 1 })
+    const byId = new Map(requests.view.get().map((r) => [r.id, r.createdAt]))
+    expect(byId.get("req-sent")).toBe(now - 3_600_000)
+    expect(byId.get("req-future")).toBe(now)
+  })
+
   it("lands an incoming request in the requests store and applies a decline", async () => {
     const requests = memRequests()
     const receiver = new RequestReceiver(createRequestStoreWrites(requests))

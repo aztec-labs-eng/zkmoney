@@ -104,11 +104,14 @@ export function createRequestSenderPolicy(
 }
 
 /** Receiver writes over the requests store, via the shared row mapping. */
-export function createRequestStoreWrites(store: Requests): RequestStoreWrites {
+export function createRequestStoreWrites(
+  store: Requests,
+  now: () => number = Date.now,
+): RequestStoreWrites {
   return {
     findById: async (requestId: string) => (await store.get(requestId)) ?? null,
     addIncomingRequest: (input: IncomingRequestInput) =>
-      store.addIfAbsent(incomingRequestToRow(input)),
+      store.addIfAbsent(incomingRequestToRow(input, now())),
     decline: (requestId) => store.decline(requestId),
   }
 }
