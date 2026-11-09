@@ -1,7 +1,7 @@
 export default {
   tabs: {
     transactions: "Transactions",
-    pending: "Pending",
+    pending: "Pending payments",
   },
   viewAll: "View all",
   emptyPending: "Nothing pending.",
