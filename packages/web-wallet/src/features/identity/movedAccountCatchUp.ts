@@ -10,7 +10,7 @@ import {
   rerootPending,
   resolveOxideIdentity,
   task,
-  type Resource,
+  type Service,
   type Task,
 } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
@@ -60,9 +60,9 @@ export type CatchUpSession = Pick<
  */
 export function movedAccountCatchUp(deps: {
   session: CatchUpSession
-  wallet: Resource<ObsidionWallet>
-  account: Resource<ObsidionAccount>
-  contractService: Resource<ContractService>
+  wallet: Service<ObsidionWallet>
+  account: Service<ObsidionAccount>
+  contractService: Service<ContractService>
 }): Task {
   return task("movedAccountCatchUp", {
     needs: { wallet: deps.wallet, account: deps.account, contractService: deps.contractService },

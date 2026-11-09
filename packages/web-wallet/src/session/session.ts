@@ -696,7 +696,7 @@ export const accountsOfSession = () => current.get()?.accountRecord ?? null
  * of another account than `session`'s writes to that account's own namespace.
  */
 export function signedInAccount(
-  session: Pick<Session, "device" | "namespace" | "accountRecord" | "database">,
+  session: Pick<Session, "device" | "namespace" | "accountRecord" | "database" | "page">,
 ): AccountRecord {
   const committed = activeNamespace(session.device)
   const record =

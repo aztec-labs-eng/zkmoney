@@ -516,9 +516,9 @@ describe("movedAccountCatchUp", () => {
       [
         movedAccountCatchUp({
           session,
-          wallet: needs.wallet.resource as never,
-          account: needs.account.resource as never,
-          contractService: needs.contractService.resource as never,
+          wallet: needs.wallet.service as never,
+          account: needs.account.service as never,
+          contractService: needs.contractService.service as never,
         }),
       ],
       {
@@ -526,6 +526,7 @@ describe("movedAccountCatchUp", () => {
         milestones: { after: async () => true, reached: () => false },
         visible: memoryStore(true).readonly,
         pace: createPace(),
+        now: () => Date.now(),
       },
     )
     try {
