@@ -284,12 +284,16 @@ export function fakeEscrowRoutes(
       }
     },
     commitment: async (secret, recipient) => l1.commitment(secret, recipient),
-    findDeposit: async (route, direction, recipientCommitment, range) =>
-      l1.depositIn(sides(route, direction).destination.portal, recipientCommitment, range),
+    findDeposit: async (route, direction, recipientCommitment, range, signal) => {
+      signal?.throwIfAborted()
+      return l1.depositIn(sides(route, direction).destination.portal, recipientCommitment, range)
+    },
     withdrawalSpent: async (route, direction, withdrawalId) =>
       l1.spentOn(sides(route, direction).source.portal, withdrawalId),
-    outcome: async (route, move, range) =>
-      l1.escrowOutcome(move.escrow.address, sides(route, move.direction).source.token, range),
+    outcome: async (route, move, range, signal) => {
+      signal?.throwIfAborted()
+      return l1.escrowOutcome(move.escrow.address, sides(route, move.direction).source.token, range)
+    },
     owns: (route, burn): burn is MoveBurn<"skyEscrow"> =>
       burn.rail === "skyEscrow" && isAddressEqual(burn.escrow.factory, route.factory),
     recover: async (route, move, _keys, to) =>
@@ -346,10 +350,9 @@ export function fakeAccount(
       return stubbed
     },
     balance: async (b) => held.get(key(b)) ?? 0n,
-    burn: async (request, onTxHash) => {
+    burn: async (request) => {
       const n = ++sent
       const txHash = stub(0xbb, n, 32)
-      await onTxHash(txHash)
       credit(request.source, -request.amount)
       const memo = request.withdrawal.escrow?.memo
       if (memo && "sky" in memo) {
@@ -371,7 +374,8 @@ export function fakeAccount(
       }
       return { txHash, blockNumber: n }
     },
-    claim: async (b, deposit) => {
+    claim: async (b, deposit, signal) => {
+      signal?.throwIfAborted()
       const made = l1.depositAt(b.portal as Address, deposit.inboxIndex)
       const matches =
         made?.deposit.messageKey === deposit.messageKey &&

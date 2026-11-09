@@ -313,6 +313,19 @@ export function moveRoutesContract<
     },
   )
 
+  it("rejects a deposit search or an outcome read whose signal has aborted", async () => {
+    const { routes, route } = await open()
+    const { move } = await build(routes, route, "in")
+    const range = { from: 0n, to: await routes.head() }
+    const signal = AbortSignal.abort()
+    const aborted = { name: "AbortError" }
+    const commitment = move.recipientCommitment
+    await expect(routes.findDeposit(route, "in", commitment, range, signal)).rejects.toMatchObject(
+      aborted,
+    )
+    await expect(routes.outcome(route, move, range, signal)).rejects.toMatchObject(aborted)
+  })
+
   it("reads the terms' limits, and redeems shares at the vault's price, rounded down", async () => {
     const { l1, routes, route } = await open()
     expect(await routes.limits(route)).toEqual(subject.limits)

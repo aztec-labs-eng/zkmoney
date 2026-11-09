@@ -97,7 +97,8 @@ export type MoveBurn<Rail extends MoveRail = MoveRail> = RailFields<Rail> & {
 
 /**
  * The L1 side of one rail's moves, for holdings of type `H`. A port's route and quote types are its
- * own; the engine reads only what `MoveRoute` and `MoveQuote` declare.
+ * own; the engine reads only what `MoveRoute` and `MoveQuote` declare. A `signal` aborts a read in
+ * flight.
  */
 export interface MoveRoutes<
   H extends RouteHolding = RouteHolding,
@@ -117,6 +118,7 @@ export interface MoveRoutes<
     direction: MoveDirection,
     recipientCommitment: Hex,
     range: BlockRange,
+    signal?: AbortSignal,
   ) => Promise<FoundDeposit | undefined>
   /**
    * Whether `direction`'s source portal spent the withdrawal. The record's `released` phase follows
@@ -132,6 +134,7 @@ export interface MoveRoutes<
     route: R,
     move: RailFields<H["rail"]> & Pick<MoveRecord, "direction">,
     range: BlockRange,
+    signal?: AbortSignal,
   ) => Promise<MoveOutcome | undefined>
   /** Whether `burn` is one of `route`'s moves. */
   owns: (route: R, burn: MoveBurn) => burn is MoveBurn<H["rail"]>
@@ -188,12 +191,15 @@ export interface MovesAccount {
   /** The account's private balance on `bridge`. */
   balance: (bridge: OxideBridge) => Promise<bigint>
   /**
-   * Signs, proves and sends the burn; resolves on its L2 receipt. Awaits `onTxHash` before the node
-   * takes it.
+   * Signs, proves and sends the burn, writing its withdrawal record before the node takes it;
+   * resolves on its L2 receipt.
    */
-  burn: (request: BurnRequest, onTxHash: (txHash: string) => Promise<void>) => Promise<BurnResult>
-  /** Waits for the deposit's L1→L2 message and claims it; resolves too when it was claimed. */
-  claim: (bridge: OxideBridge, deposit: DepositClaim) => Promise<void>
+  burn: (request: BurnRequest) => Promise<BurnResult>
+  /**
+   * Waits for the deposit's L1→L2 message and claims it; resolves too when it was claimed. A
+   * `signal` aborts the wait.
+   */
+  claim: (bridge: OxideBridge, deposit: DepositClaim, signal?: AbortSignal) => Promise<void>
   /**
    * The account's burns from `bridge` that are `rail`'s moves. Omits a burn whose tx effect the
    * node has not indexed yet; the next replay pass reads it.
