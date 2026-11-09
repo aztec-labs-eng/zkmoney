@@ -23,6 +23,7 @@ import {
   twoRowTokens,
 } from "../../support/depositTokens"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
+import { testQuery } from "../../support/query"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
 const balance: { current: L1TokenBalance | undefined } = { current: undefined }
@@ -101,9 +102,6 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() 
 vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
   mockLoadDepositFacts(importOriginal, () => (rowCap.twoRows ? twoRowTokens() : mainnetTokens())),
 )
-vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
-  useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
-}))
 const fireEvent = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/lib/analytics", () => ({
   fireEvent,
@@ -245,7 +243,7 @@ beforeEach(() => {
       if (capacity.fail) return Promise.reject(new Error("rpc down"))
       return Promise.resolve(snapshot())
     },
-    visibility: { isVisible: () => true, onResume: () => () => {} },
+    query: testQuery(),
   })
 })
 afterEach(async () => {

@@ -18,7 +18,7 @@ import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  type DeploymentScans,
+  deploymentScanRange,
   deploymentSipaRoute,
   type RegistryTagResolution,
   sipaDeploymentTag,
@@ -122,7 +122,6 @@ export async function resolveAccountlessRequest(
   deps: {
     tuple: OxideEnvTuple
     publicClient: PublicClient
-    scans: DeploymentScans
     resolveRequester(tag: string): Promise<RegistryTagResolution>
     chainId: number
     /** Every token a SIPA of the table accepts, so a payment in any of them marks its address used. */
@@ -267,7 +266,6 @@ async function pinRequester(
   deps: {
     tuple: OxideEnvTuple
     publicClient: PublicClient
-    scans: DeploymentScans
     resolveRequester(tag: string): Promise<RegistryTagResolution>
   },
 ): Promise<TagWarning | undefined> {
@@ -301,7 +299,7 @@ export const MISMATCH_REASON_TIMEOUT_MS = 8_000
  * A failed or slow read still refuses: the mismatch is known, only its cause is not.
  */
 async function mismatchReason(
-  deps: { tuple: OxideEnvTuple; publicClient: PublicClient; scans: DeploymentScans },
+  deps: { tuple: OxideEnvTuple; publicClient: PublicClient },
   account: Address,
   pin: string,
 ): Promise<RequesterMismatch> {
@@ -310,7 +308,7 @@ async function mismatchReason(
       deps.publicClient,
       requireTupleField(deps.tuple, "accountMetadataRegistry") as Address,
       account,
-      await deps.scans.range(deps.publicClient, deps.tuple),
+      await deploymentScanRange(deps.publicClient, deps.tuple),
     )
   const history = await bestEffort(
     "contact.requestMismatch",

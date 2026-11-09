@@ -2,7 +2,7 @@ import { bestEffort } from "@obsidion/core/errors"
 import { useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { useResource, useStore } from "@obsidion/front-core"
+import { useStore, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
 import { useInvite } from "../../invite/useInvite"
@@ -45,9 +45,8 @@ export function ChooseNameSheet({
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const session = useSession()
-  const obsidionAccount = useResource(session.account)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
+  const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [route, setRoute] = useState<"invite" | "past-user" | "pay">("pay")
   const verified = usePastUserCheck().state.step === "confirmed"
   const verifying = useStore(session.pastUser.state, (s) => s.open)
@@ -59,7 +58,11 @@ export function ChooseNameSheet({
   }
 
   const claimAs = (earned: boolean) => async (name: string) => {
-    if (!obsidionAccount || !obsidionWallet) return
+    if (!unlocked || !walletBuilt || !session.account) return
+    const [obsidionWallet, obsidionAccount] = await Promise.all([
+      session.wallet.ready(),
+      session.account.ready(),
+    ])
     const over = claimName(session, obsidionWallet, earned, REGISTRATION_ROUTES[route])
     await chooseOwnName(session, name, obsidionAccount, over)
     fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })

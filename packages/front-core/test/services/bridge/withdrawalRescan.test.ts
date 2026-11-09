@@ -70,7 +70,7 @@ function makeSource(
 }
 
 async function newStore(): Promise<Withdrawals> {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()) })
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   await store.ready
   return store
 }

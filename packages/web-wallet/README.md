@@ -180,7 +180,7 @@ To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtur
 `.github/workflows/deploy-new-version.yml` builds this package and publishes `dist/` to the tier's
 S3 + CloudFront host (`iac/modules/app-tier/modules/web-wallet`, stood up behind the
 `enable_web_wallet` tier flag). A merge to `main` publishes staging; production ships only from a
-release tag through `Deploy zkMoney` with `web_wallet: true`, or `pnpm deployctl all deploy --web`
+release tag through `Deploy zkMoney` with `web_wallet: true`, or `pnpm deployctl deploy --web`
 / `pnpm deployctl web deploy` from a workstation; labelled PRs get previews (below). The build always runs on GitHub runners or a
 workstation — the host never builds (it can't clone the private `vendor/oxide` submodule or run
 the Aztec/Foundry toolchains the statically-imported contract artifacts need).
@@ -191,7 +191,7 @@ The CDN implements the serving contract (spelled out in
 `vite.config.ts`), the SPA rewrite in a viewer-request CloudFront Function for extension-less
 non-`/assets/` paths only (a missing asset 404s — `index.html` served where `sqlite3.wasm` was
 expected hangs the PXE boot), no CSP, and per-file-class cache headers set at upload by
-`.github/scripts/web-wallet-publish.sh`.
+`packages/tooling/deployctl/bash/web/publish_wallet_bundle.sh`.
 
 Every build writes `dist/build-target.json`: the profile pair it was built against and, under
 `bakedProfile`, the document it baked (`profileId`, `network`, `current`, `publishedAt`, the
@@ -401,12 +401,12 @@ without the flag carries none of it. Caveats and how to read a report:
    fee entrypoint was rejected — it can't constrain what it pays for). Eligibility = NameClaim +
    user bootstrap-key L2 binding; zero backend changes; migration-recoverable from the master
    secret + public L1.
-3. **Aztec version:** v5.1.0 across the repo (the plan to develop on v4.3.0 and flip at release
-   completed).
+3. **Aztec version:** `@aztec-labs/*` 6.0.0 across the repo, the vendored Oxide pin.
 4. **Web origin:** `wallet.zk.money`, with production passkeys under `auth.zk.money` through the related-origins document. Physical-provider checks are part of the rollout.
 5. **Stack:** React + Vite 8 (minimal config, measured polyfills), design-system CSS consumed from
-   source, OPFS-sqlite storage, the MSK cached in the clear in `localStorage` beside the session
-   pointers (an accepted risk; see `docs/account/secret-key.md`).
+   source, OPFS-sqlite storage, the MSK cached in the clear as a device key in the wallet
+   **Database** (`webwallet.msk`) beside the session pointers (an accepted risk; see
+   `docs/account/secret-key.md`).
 
 ## External dependencies (tracked in roadmap §3)
 

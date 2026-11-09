@@ -183,7 +183,7 @@ A new container service touches the package, the image recipe, Terraform, secret
 6. **First deploy.** The task family does not exist yet, so the image lookup fails on the first apply. Build the image first, then apply once with the tag pinned and tracking off, then deploy normally:
 
    ```sh
-   pnpm deployctl backend deploy --target $ENV --services <name> --build-only
+   pnpm deployctl backend prepare --target $ENV --services <name>
    iac/scripts/tf.sh $ENV zkmoney-app apply \
      -var '<name_underscored>_image_tag=<full git sha>' \
      -var '<name_underscored>_track_deployed_image=false'

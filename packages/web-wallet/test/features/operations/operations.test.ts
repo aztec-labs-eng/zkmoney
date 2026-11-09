@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
-import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import { ProvingStage } from "@obsidion/core/types"
 import {
   TxInFlightError,
   trackSubmission,
@@ -154,7 +154,9 @@ describe("runOperation", () => {
       testSession(),
       { operationId: "op-f", flow: "send", summary: "$1" },
       async () => {
-        provingProgress.emitStageStart(ProvingStage.Simulating, "op-f")
+        await testSession().page.prover.turn(async ({ stage }) =>
+          stage(ProvingStage.Simulating, "op-f"),
+        )
         await flush()
         throw teeDown
       },
@@ -171,7 +173,9 @@ describe("runOperation", () => {
     const fail = (operationId: string, err: Error) =>
       expect(
         runOperation(testSession(), { operationId, flow: "send", summary: "$1" }, async () => {
-          provingProgress.emitStageStart(ProvingStage.Simulating, operationId)
+          await testSession().page.prover.turn(async ({ stage }) =>
+            stage(ProvingStage.Simulating, operationId),
+          )
           await flush()
           throw err
         }),
@@ -246,8 +250,10 @@ describe("runOperation", () => {
       testSession(),
       { operationId: "op-w", flow: "send", summary: "$1" },
       async () => {
-        const submission = trackSubmission("op-w")
-        provingProgress.emitStageStart(ProvingStage.Mining, "op-w", hash)
+        const submission = trackSubmission(testSession().page.prover.progress, "op-w")
+        await testSession().page.prover.turn(async ({ stage }) =>
+          stage(ProvingStage.Mining, "op-w", hash),
+        )
         submission.stop()
         throw new TxInFlightError(hash, new Error("socket closed"))
       },
@@ -308,11 +314,11 @@ describe("runOperation", () => {
       testSession(),
       { operationId: "op-g", flow: "send", summary: "$1" },
       async () => {
-        gated = userFlowActive(testSession().page.proving.state.get())
+        gated = userFlowActive(testSession().page.prover.state.get())
       },
     )
     expect(gated).toBe(true)
-    expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
+    expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
   })
 })
 
@@ -379,7 +385,7 @@ describe("runBackgroundOperation", () => {
     )
     await flush()
     expect(operationRecord("op-step")).toMatchObject({ state: "local", background: true })
-    expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
+    expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
     expect(!!testOperations().tabBound.get()).toBe(false)
     let sent = false
     const user = runOperation(
@@ -421,14 +427,14 @@ describe("runListedOperation", () => {
       testSession(),
       { operationId: "op-listed", flow: "migration", summary: "Upgrade" },
       async () => {
-        expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
+        expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
         expect(operationRecord("op-listed")).toMatchObject({ state: "local" })
         expect(operationRecord("op-listed")?.background).toBeFalsy()
         expect(!!testOperations().tabBound.get()).toBe(true)
         await runBackgroundOperation(
           testSession(),
           { operationId: "op-step", flow: "migration", summary: "Upgrade" },
-          async () => void steps.push(userFlowActive(testSession().page.proving.state.get())),
+          async () => void steps.push(userFlowActive(testSession().page.prover.state.get())),
         )
       },
     )

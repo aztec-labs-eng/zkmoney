@@ -88,7 +88,6 @@ describe("BackupRotationMount", () => {
     await flush(3)
     expect(buildBackupFlowDeps).toHaveBeenCalledWith({
       session: expect.objectContaining({ backupRotations: boot.made.store }),
-      wallet: { tag: "wallet" },
       owner: OWNER,
       switchAccount: expect.any(Function),
     })

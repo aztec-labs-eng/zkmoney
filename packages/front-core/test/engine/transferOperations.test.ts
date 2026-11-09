@@ -144,7 +144,14 @@ function open(entries = new Map<string, string>()) {
   const backend = memoryBackend(entries)
   const page = openDatabase(backend)
   const db = page.scoped("ns.")
-  return { db, operations: createOperations({ db, legacy: { db: page, scope: "acct" } }) }
+  return {
+    db,
+    operations: createOperations({
+      db,
+      legacy: { db: page, scope: "acct" },
+      now: () => Date.now(),
+    }),
+  }
 }
 
 describe("the operations store: transfers", () => {
@@ -222,8 +229,9 @@ describe("the operations store: transfers", () => {
       db,
       legacy: { db: page, scope: "acct" },
       transfers: { ready },
+      now: () => Date.now(),
     })
-    const transfers = createTransfers({ db })
+    const transfers = createTransfers({ db, now: () => Date.now() })
     await transfers.ready
     opened()
     expect(await operations.get("a")).toMatchObject({ state: "sent", txHash: HASH })
@@ -260,7 +268,7 @@ describe("the transfer scan: a hash an operation holds", () => {
   const event = { txHash: HASH, from: "0xme", to: "0xbob", amount: "2000000", blockNumber: 10 }
   async function scan(memo?: string, view?: Operations["view"]) {
     const transfers = seededActivity([])
-    const operations = createOperations({ db: transfers.db })
+    const operations = createOperations({ db: transfers.db, now: () => Date.now() })
     await operations.begin(
       op({ operationId: "c", kind: "paylink-claim", payload: claim } as Partial<OperationRecord>),
     )

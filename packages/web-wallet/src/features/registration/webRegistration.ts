@@ -15,7 +15,6 @@ import {
   isRegistrationEscalated,
   isTerminalRegistrationPhase,
   deploymentSipaRoute,
-  readyValue,
   registrationAt,
   registrationUiState,
   resumeOxideRegistration,
@@ -42,7 +41,6 @@ import type { PageFacts, PageChain } from "../../session/pageChain"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { useSession, type Session, type SessionDeps } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
-import { wallClock } from "../../lib/clock"
 import type { SignupStash } from "./signupStash"
 
 /** A session's registrations, as the reads below take them. */
@@ -118,7 +116,7 @@ export async function resolveLocalTag(
   identity: WalletIdentity | null,
 ): Promise<string | null> {
   if (!identity) return null
-  const tuple = await readyValue(chain.oxideTuple)
+  const tuple = await chain.oxideTuple.read()
   const ensDomain = requireTupleField(tuple, "ensDomain")
   return matchWireNameHash(identity.handle, ensDomain, nameHash)
 }
@@ -153,7 +151,7 @@ export async function buildWebDetectionDeps(
   session: DetectionStores,
   extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
 ): Promise<WebDetectionDeps> {
-  const { tuple, env, publicClient } = await readyValue(session.page.chain.oxideEnv)
+  const { tuple, env, publicClient } = await session.page.chain.oxideEnv.read()
   const { registrations, sipaDeposits, identity } = session
   return {
     env,
@@ -305,7 +303,7 @@ export function cacheConfirmedNameClaim(
   subject: ConfirmedClaimSubject,
 ): void {
   void (async () => {
-    const tuple = await readyValue(chain.oxideTuple)
+    const tuple = await chain.oxideTuple.read()
     const registry = requireTupleField(tuple, "registry") as Address
     await cacheNameClaimFromLog(nameClaims, l1PublicClient(config), registry, subject)
   })().catch(warnCacheFailure)
@@ -389,6 +387,7 @@ export function useTagPresentationPending(): boolean {
  */
 export function useRegistrationEscalated(): boolean {
   const registrations = useRegistrationReads()
+  const { wallClock } = useSession().page
   const now = useStore(wallClock)
   return (
     registrationUiState(currentRegistration(loadedRegistrations(registrations)), now) ===

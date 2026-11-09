@@ -47,8 +47,9 @@ function load(entries: Map<string, string>) {
   const registrations = createRegistrations({
     db,
     legacy: page,
-    deposits: createSipaDeposits({ db, account: true }),
+    deposits: createSipaDeposits({ db, account: true, now: () => Date.now() }),
     account: true,
+    now: () => Date.now(),
   })
   const holds = createUnresolvedSends({ page, namespace: NS })
   /** The row's state as a fresh sheet reads it, with no run of its own. */

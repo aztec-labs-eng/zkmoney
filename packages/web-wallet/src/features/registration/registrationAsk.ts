@@ -5,7 +5,7 @@
  * deposit the chain takes.
  *
  * A schedule reaching these functions is either the figures or undefined: none signed, or the read
- * still out. The `registrationSchedule` resource adds a third state, null, for a deployment that
+ * still out. The `registrationSchedule` query adds a third state, null, for a deployment that
  * prices no registration at all. `registrationScheduleForSipa` answers the SIPA deposit lane with
  * its own states, named on `RegistrationScheduleAnswer`.
  *

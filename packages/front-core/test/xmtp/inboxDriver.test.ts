@@ -251,7 +251,7 @@ function connectBackMsg(id: string, sentNs: number): FakeMessage {
   return { id, sentNs, contentTypeId: CONNECT_BACK_TYPE, contentValue: { version: 1, uuid: "u1" } }
 }
 
-type RequestReceiveInput = { content: any; senderXmtpAddresses: string[] }
+type RequestReceiveInput = { content: any; senderXmtpAddresses: string[]; sentAt?: number }
 
 /** Accepting request receiver; call log lives on the vi.fn mock. */
 function acceptingRequestReceiver() {
@@ -326,6 +326,16 @@ describe("XmtpInboxReceiverDriver", () => {
   })
 
   describe("happy path", () => {
+    it("hands the receiver each request's send time in ms", async () => {
+      const sentMs = 1_700_000_000_123
+      const xmtp = buildFakeXmtp({
+        conversations: [{ id: "convA", messages: [requestMsg("m1", BigInt(sentMs) * 1_000_000n)] }],
+      })
+      const receiver = acceptingRequestReceiver()
+      await buildDriver({ xmtp, requestReceiver: receiver }).pollOnce()
+      expect(receiver.process.mock.calls[0][0]).toMatchObject({ sentAt: sentMs })
+    })
+
     it("processes payment-request messages and advances cursors per conversation", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [

@@ -3,6 +3,7 @@
  * the user's own L1 address. The user's L1 wallet submits each refund and pays its gas, so no relayer
  * and no sponsorship on this version is needed.
  */
+import { memoryStore } from "@obsidion/front-core"
 import { useSyncExternalStore } from "react"
 import { erc20Abi, type Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
@@ -10,7 +11,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { FrozenMetadataMigrationSource } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { createExternalState } from "../../lib/externalState"
 import type { FrozenExitRuntime } from "../withdraw/frozenExitRun"
 import type { createWebMetadataMigration } from "./createWebMetadataMigration"
 
@@ -26,7 +26,7 @@ export interface WithdrawableSource {
 }
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-const withdrawable = createExternalState<readonly WithdrawableSource[]>([])
+const withdrawable = memoryStore<readonly WithdrawableSource[]>([])
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let published: readonly WithdrawableSource[] = []
 // Portals whose funds no refund batch can take, such as a note above the portal's cap. A page serves
@@ -61,7 +61,7 @@ export function useWithdrawableSources(): readonly WithdrawableSource[] {
 }
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-const withdrawals = createExternalState(0)
+const withdrawals = memoryStore(0)
 
 /** A withdrawal ended: the migration check reads the old versions again. */
 export function noteOldVersionWithdrawn(): void {

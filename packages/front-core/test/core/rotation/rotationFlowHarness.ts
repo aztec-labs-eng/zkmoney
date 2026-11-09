@@ -35,10 +35,10 @@ export const receipt = (status: TxStatus, reverted = false, block = 9) => ({
   blockHash: `0xb${block}`,
 })
 
-/** The deposit address's balance per block tag, for the reads that take one. */
-export const balances = (deps: RotationFlowDeps, latest: bigint, finalized: bigint) =>
+/** The deposit address's balance at the latest block and at the settled one. */
+export const balances = (deps: RotationFlowDeps, latest: bigint, settled: bigint) =>
   (deps.l1.sipaBalance as ReturnType<typeof vi.fn>).mockImplementation(
-    async (_sipa: string, at?: string) => (at === "latest" ? latest : finalized),
+    async (_sipa: string, at?: unknown) => (at === "latest" ? latest : settled),
   )
 
 export interface World {
@@ -51,10 +51,10 @@ export interface World {
   recovery?: `0x${string}`
   /** The L1 block a recovery landed in. */
   recoveryBlock: number
-  /** The finalized L1 block: a block above it is not final. */
-  l1Finalized: number
-  final: boolean
-  releaseFinal: boolean
+  /** The settled L1 block: a block above it is not settled. */
+  l1Settled: number
+  settled: boolean
+  releaseSettled: boolean
   shape: SpendShape
   hashes: number
   /** The open paylinks the one-key account made. */
@@ -70,9 +70,9 @@ export function harness(over: Partial<World> = {}) {
     rows: new Map(),
     balance: 0n,
     recoveryBlock: 70,
-    l1Finalized: 100,
-    final: true,
-    releaseFinal: true,
+    l1Settled: 100,
+    settled: true,
+    releaseSettled: true,
     shape: { notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI },
     hashes: 0,
     links: [],
@@ -93,13 +93,13 @@ export function harness(over: Partial<World> = {}) {
     fundability: vi.fn(async () => "fundable" as const),
     route: vi.fn(async () => "ok" as const),
     l1: {
-      finalizedBlock: vi.fn(async () => ({ number: world.l1Finalized, hash: word(0xf1) })),
-      isFinal: vi.fn(async ({ blockNumber }) => world.final && blockNumber <= world.l1Finalized),
+      settledBlock: vi.fn(async () => ({ number: world.l1Settled, hash: word(0xf1) })),
+      isSettled: vi.fn(async ({ blockNumber }) => world.settled && blockNumber <= world.l1Settled),
       txBlock: vi.fn(async () => ({ blockNumber: world.recoveryBlock, blockHash: word(0x70) })),
       sipaBalance: vi.fn(async () => world.balance),
       sweep: vi.fn(async () => world.sweep),
       recovery: vi.fn(async () => world.recovery),
-      releaseFinal: vi.fn(async () => world.releaseFinal),
+      releaseSettled: vi.fn(async () => world.releaseSettled),
     },
     node: {
       getTxReceipt: vi.fn(async (hash: string) => {
