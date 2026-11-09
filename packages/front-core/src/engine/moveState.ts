@@ -22,6 +22,7 @@ export type MoveState =
   | { kind: "done" }
   | { kind: "failed"; failure?: Failure }
   | { kind: "recovered" }
+  | { kind: "dropped" }
 
 const PENDING: MoveState = { kind: "pending" }
 
@@ -51,6 +52,7 @@ export function selectMoveState(
   if (move.phase === "claimed" || move.phase === "migrated") return { kind: "done" }
   if (move.phase === "failed") return { kind: "failed", failure: move.failure }
   if (move.phase === "recovered") return { kind: "recovered" }
+  if (move.phase === "dropped") return { kind: "dropped" }
   // Released: the deposit's claim follows.
   if (move.phase !== "burning" && move.phase !== "burned") return PENDING
   if (!withdrawal) {

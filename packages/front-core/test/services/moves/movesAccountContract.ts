@@ -66,7 +66,13 @@ export function movesAccountContract<
       },
       quote,
     )
-    const request = { ...built, operationId: `op-${nonce}`, source: holding.base, amount }
+    const request = {
+      ...built,
+      operationId: `op-${nonce}`,
+      withdrawalLocalId: `wdraw-${nonce}`,
+      source: holding.base,
+      amount,
+    }
     return { built, recipientCommitment, request }
   }
   const burnIn = async (opened: Awaited<ReturnType<typeof open>>) => {
