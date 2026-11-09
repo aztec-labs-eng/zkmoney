@@ -160,7 +160,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
         depositSubsidy: o.current.depositSubsidy as Address,
       }
     : destination
-  const records = await o.scans.operatorRecords(o.client, destination.metadataRegistry, o.current)
+  const records = await o.scans.operatorRecords(destination.metadataRegistry, o.current).read()
   const resolver = selectManifestResolverOperator(records, {
     forwardingTable: destination.forwardingTable,
     resolverGatewayUrl: o.current.resolverGatewayUrl,

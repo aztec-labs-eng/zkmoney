@@ -158,7 +158,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
         stageIdentity(w, activeNamespace(page.device).prefix, null),
       )
       await page.auth.findRetiredSession()
-      page.openWallet(opened.node, opened.pxeBoot, createWallet(config, page.pace))
+      page.openWallet(opened.node, opened.pxeBoot, createWallet(config, page.pace, page.prover))
       bindWalletAuth(page.auth, page.wallet, accountsOfSession)
       const session = page.switchTo(activeNamespace(page.device))
       // The tag's pending state derives from these stores, and the first render reads them. A

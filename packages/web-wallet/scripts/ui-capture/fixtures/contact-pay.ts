@@ -25,6 +25,7 @@ export const runContactPay: typeof actual.runContactPay = async (args, onStage) 
   const send = async (op: OperationHandle) => {
     await operation("send", onStage, true, {
       operationId: op.operationId,
+      session: args.session,
       onPrepared: () => op.transfer({ kind: "send", payload: {
         networkId: ROLLUP, token: { ...TOKEN_INFO, amount: Number(args.amountDisplay), price: 1, logo: "" },
         amountAtomic: parseUnits(args.amountDisplay, 18).toString(),

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { BrandLockup } from "../../ui/BrandLockup"
 import { EndpointsModal, customEndpointsLabel } from "../../ui/EndpointsModal"
-import { useEndpointsHeld } from "../../ui/endpointsHold"
+import { useEndpointsHeld } from "../../session/endpointsHold"
 import { usePxeBoot, type BootPage } from "../../ui/PxeBoot"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import inviteGradient from "../../assets/onboarding/invite-gradient.svg"

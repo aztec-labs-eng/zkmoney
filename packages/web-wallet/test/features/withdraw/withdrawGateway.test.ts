@@ -83,7 +83,6 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
 }))
-vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 // The L1 token a burn's amount counts; its symbol differs from the L2 token's.
 const SUSDS = `0x${"5d".repeat(20)}`
 const l1Symbol = async (token: string) => (token === SUSDS ? "sUSDS" : "DAI")

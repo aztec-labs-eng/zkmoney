@@ -1,4 +1,3 @@
-import { readyValue } from "@obsidion/front-core"
 import { useEffect, useState } from "react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { useSession } from "../../session/session"
@@ -9,7 +8,7 @@ export function useOxideTuple(enabled = true): OxideEnvTuple | null | undefined 
   const [tuple, set] = useState<OxideEnvTuple | null>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (enabled) void readyValue(chain.oxideTuple).then(set, () => set(null))
+    if (enabled) void chain.oxideTuple.read().then(set, () => set(null))
   }, [enabled, chain])
   return tuple
 }

@@ -108,7 +108,7 @@ const setTier = async (txHash: string, tier: TxStatus) =>
 function setup() {
   resetSingletons()
   const adapter = new InMemoryStorageAdapter()
-  transfers = createTransfers({ db: openDatabase(memoryBackend()) })
+  transfers = createTransfers({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   const chain = makeNode()
   const outcomes: ConfirmationOutcome[] = []
   const deps: Deps = {
@@ -493,7 +493,10 @@ describe("ReorgMonitor withdrawal burns", () => {
   /** One mined withdrawal and a monitor over it on a hand-driven clock. */
   async function setupWithdrawal(opts: { networkId?: string } = {}) {
     const base = setup()
-    const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })
+    const withdrawals = createWithdrawals({
+      db: openDatabase(memoryBackend()),
+      now: () => Date.now(),
+    })
     await withdrawals.create({
       localId: "wdraw_1",
       recipient: "0x" + "11".repeat(20),
@@ -812,12 +815,16 @@ describe("ReorgMonitor withdrawal burns", () => {
     })
     await withdrawals.apply("wdraw_1", { type: "demoted", droppedBurn: true })
     chain.script(BURN, INCLUDED)
-    const pass = withdrawalStepper(withdrawals, {
-      node: { getTxReceipt: async () => INCLUDED } as unknown as WithdrawalTrackerNode,
-      finalizationReader: { isSpent: async () => false, resolveL1TxHash: async () => undefined },
-      deployment: { portal: `0x${"aa".repeat(20)}`, l2Token: `0x${"bb".repeat(32)}` },
-      live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
-    })
+    const pass = withdrawalStepper(
+      withdrawals,
+      {
+        node: { getTxReceipt: async () => INCLUDED } as unknown as WithdrawalTrackerNode,
+        finalizationReader: { isSpent: async () => false, resolveL1TxHash: async () => undefined },
+        deployment: { portal: `0x${"aa".repeat(20)}`, l2Token: `0x${"bb".repeat(32)}` },
+        live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
+      },
+      () => Date.now(),
+    )
     await pass() // while the only record is failed
 
     await monitor.runPass()

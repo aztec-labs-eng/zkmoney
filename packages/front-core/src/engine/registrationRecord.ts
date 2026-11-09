@@ -120,7 +120,7 @@ export function isTerminalRegistrationPhase(phase: PendingRegistrationPhase): bo
 /** Whether the registration is past either escalation bound. */
 export function isRegistrationEscalated(
   record: Pick<PendingRegistrationRecord, "retries" | "startTime">,
-  nowMs: number = Date.now(),
+  nowMs: number,
 ): boolean {
   return (
     record.retries >= ESCALATION_MAX_RETRIES || nowMs - record.startTime > ESCALATION_MAX_AGE_MS
@@ -130,7 +130,7 @@ export function isRegistrationEscalated(
 /** The badge state a record projects to; failure states persist until the user re-enters claiming. */
 export function registrationUiState(
   record: PendingRegistrationRecord | null,
-  nowMs: number = Date.now(),
+  nowMs: number,
 ): RegistrationUiState {
   if (!record) return "none"
   if (record.phase === "confirmed" || record.phase === "replaced") return "none"

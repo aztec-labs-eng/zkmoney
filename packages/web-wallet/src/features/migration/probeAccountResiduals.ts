@@ -8,13 +8,13 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
+  deploymentScanRange,
   type After,
   type CheckSpent,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   linkedActivity,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
-  readyValue,
 } from "@obsidion/front-core"
 import {
   detectHistoricDeployments,
@@ -120,7 +120,7 @@ export interface FeatureWait {
  */
 export async function migrationFeatureListed(reads: PageChain, waiting: readonly FeatureWait[]) {
   reads.invalidateDeployment()
-  const { deployment } = await readyValue(reads.oxideDeployment)
+  const { deployment } = await reads.oxideDeployment.read()
   return waiting.some(({ source, destination }) =>
     hasMigrationRoute(deployment, source, destination),
   )
@@ -166,10 +166,10 @@ export async function probeAccountResiduals(
   const publicClient = l1MulticallClient(config)
   const storageId = session.namespace.id
   // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
-  const otherSources = await readyValue(pageChain.otherManifestSources).catch((error) => {
+  const otherSources = await pageChain.otherManifestSources.read().catch((error) => {
     throw new ManifestUnavailableError(error)
   })
-  const savings = await readyValue(pageChain.savingsTuple).catch((error) => {
+  const savings = await pageChain.savingsTuple.read().catch((error) => {
     console.warn("[migration] the Savings deployment failed to load:", error)
     return undefined
   })
@@ -268,7 +268,7 @@ export async function probeAccountResiduals(
           escrows: async () =>
             sourceFrozenEscrows({
               chain,
-              contractService: await readyValue(session.contractService),
+              contractService: await session.contractService.ready(),
               tuple,
               masterSecret: msk,
               rows: await paylinkRows(),
@@ -292,7 +292,7 @@ export async function probeAccountResiduals(
       )
     },
     sipaDiscovery: {
-      scanRange: (tuple) => pageChain.scans.range(publicClient, tuple, scanHead),
+      scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
       sources: async (tuple) =>
         sourceSipaSources({
           page: session.page,
@@ -388,7 +388,7 @@ export async function probeAccountResiduals(
   let pinned: Promise<Parameters<typeof hasMigrationRoute>[0]> | undefined
   const pinnedDeployment = () =>
     (pinned ??= Promise.resolve()
-      .then(() => readyValue(pageChain.oxideDeployment))
+      .then(() => pageChain.oxideDeployment.read())
       .then(({ deployment }) => deployment)
       .catch((error) => {
         throw new ManifestUnavailableError(error)

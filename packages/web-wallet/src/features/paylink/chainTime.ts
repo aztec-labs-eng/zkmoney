@@ -1,5 +1,5 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { memoryStore, useStore, type ReadonlyStore } from "@obsidion/front-core"
+import { memoryStore, serviceStatus, useStore, type ReadonlyStore } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 
 /**
@@ -30,10 +30,12 @@ export function subscribeToChainSeconds(
 const UNWATCHED = memoryStore<number | undefined>(undefined).readonly
 
 /**
- * Polled chain seconds for a mounted surface. `undefined` until the first read lands (and while
- * `node` is absent) — callers withhold time-gated actions rather than falling back to `Date.now()`.
+ * Polled chain seconds for a mounted surface while `on`. `undefined` until the first read lands (and
+ * while the wallet is not built) — callers withhold time-gated actions rather than falling back to
+ * `Date.now()`.
  */
-export function usePolledChainSeconds(node: AztecNode | undefined): number | undefined {
-  const { chainClock } = useSession().page
-  return useStore(node ? chainClock(node) : UNWATCHED)
+export function usePolledChainSeconds(on = true): number | undefined {
+  const { page, wallet } = useSession()
+  const built = useStore(wallet, serviceStatus) === "ready"
+  return useStore(on && built ? page.chainClock : UNWATCHED)
 }

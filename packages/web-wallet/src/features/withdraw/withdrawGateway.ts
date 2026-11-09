@@ -43,19 +43,20 @@ import {
   trackWithdrawalSubmission,
   withdrawalRecipients,
   bestEffort,
-  readyValue,
   task,
   within,
   WalletError,
   withdrawalFailure,
-  type Resource,
-  type Task,
-  type WithdrawalDeployment,
-  type WithdrawalRescanDeps,
-  type AddressScreener,
-  type FieldLike,
-  type WithdrawalRecord,
-  type Withdrawals,
+} from "@obsidion/front-core"
+import type {
+  Task,
+  WithdrawalDeployment,
+  WithdrawalRescanDeps,
+  AddressScreener,
+  FieldLike,
+  WithdrawalRecord,
+  Withdrawals,
+  Service,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -64,7 +65,6 @@ import { portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
@@ -168,9 +168,9 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
 /** Rebuilds Main's withdrawals once per session; not retried, as the Savings replay runs it again. */
 export function withdrawalRescan(
   needs: {
-    wallet: Resource<ObsidionWallet>
-    account: Resource<ObsidionAccount>
-    token: Resource<TokenService>
+    wallet: Service<ObsidionWallet>
+    account: Service<ObsidionAccount>
+    token: Service<TokenService>
   },
   rescan: ReturnType<typeof rescanWithdrawals>,
 ): Task {
@@ -209,10 +209,13 @@ async function rescanToken(
       accountAddress: owner,
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
-        readyValue(deps.readExecutor(address, executorKind(address))).catch((err: unknown) => {
-          forget()
-          throw err
-        }),
+        deps
+          .readExecutor(address, executorKind(address))
+          .read()
+          .catch((err: unknown) => {
+            forget()
+            throw err
+          }),
     }),
     store: deps.store,
     keep: deps.keep,
@@ -283,7 +286,7 @@ export interface BurnResult {
 /** What a burn writes in the session it runs in. */
 export type BurnSession = Pick<
   Session,
-  "withdrawals" | "operations" | "db" | "wake" | "withdrawalTracker" | "wallet"
+  "withdrawals" | "operations" | "db" | "wake" | "withdrawalTracker" | "wallet" | "page"
 >
 
 export interface BurnInput<R extends BurnResult> {
@@ -319,17 +322,26 @@ export async function runBurn<R extends BurnResult>(
   input: BurnInput<R>,
 ): Promise<{ record: WithdrawalRecord; result?: R }> {
   const { op, session } = input
-  const wallet = await readyValue(session.wallet)
+  const wallet = await session.wallet.ready()
   const { withdrawals: store, operations, db } = session
   await store.ready
-  const localId = input.localId ?? newWithdrawalLocalId()
+  const localId = input.localId ?? newWithdrawalLocalId(session.page.now())
   const record = await store.create({
     ...input.record,
     localId,
     operationId: op.operationId,
     networkId: wallet.networkId,
   })
-  const submission = trackWithdrawalSubmission(store, localId, op.operationId, { db, operations })
+  const submission = trackWithdrawalSubmission(
+    session.page.prover.progress,
+    store,
+    localId,
+    op.operationId,
+    {
+      db,
+      operations,
+    },
+  )
   let result: R
   try {
     await input.onSeeded?.(record)
@@ -434,7 +446,7 @@ export async function planSwapLeg(
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
-  const tuple = source ?? (await readyValue(reads.oxideTuple))
+  const tuple = source ?? (await reads.oxideTuple.read())
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
   const nonce = Fr.random().toString() as Hex
@@ -524,7 +536,7 @@ async function submitSponsoredWithdrawalFlow(
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
   const { decimals } = await kit.tokenService.fetchTokenInformation()
   const amount = parseUnits(amountDisplay, decimals)
-  assertWithinWithdrawalLimit(amount, await readyValue(deps.session.page.chain.currentTxAmountCap))
+  assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
   const ctx = await burnContext(kit, recipient)
   const swap = await planSwapLeg(
     deps.session.page.chain,
@@ -556,7 +568,7 @@ export async function burnContext(deps: WithdrawKit, recipient: Address) {
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
   const { chain } = deps.session.page
-  const tuple = await readyValue(chain.oxideTuple)
+  const tuple = await chain.oxideTuple.read()
   const unit = await tokenMetadata({ chain }, bridgeUnderlying(tuple) as Address)
   return {
     tokenSymbol: unit.symbol,
@@ -662,13 +674,13 @@ export async function runSponsoredBurn(
 /** A sponsored burn mined: the subscription and the FPC's fuel are noted; nothing after the mine fails the burn. */
 export function noteSponsoredMine(
   deps: Parameters<typeof noteSubscribed>[0] &
-    Pick<AccountKit, "wallet" | "contractService"> & { session: Pick<Session, "page"> },
+    Pick<AccountKit, "wallet" | "contractService"> & { session: Pick<Session, "oweFpcRefuel"> },
   sponsor: Awaited<ReturnType<typeof claimSponsorContext>>,
   what: string,
 ): void {
   try {
     if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
+    deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
   } catch (err) {
     console.warn(`[withdrawGateway] ${what} mined; sponsor bookkeeping failed:`, err)
   }

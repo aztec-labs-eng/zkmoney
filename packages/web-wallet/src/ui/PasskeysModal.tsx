@@ -8,7 +8,6 @@ import {
   SettingsRow,
   StatusPill,
 } from "@obsidion/web-ds"
-import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import {
   MAX_PASSKEY_CANDIDATES,
   allowanceCovers,
@@ -19,9 +18,8 @@ import {
   parseKeyMetadata,
   resolveOxideIdentity,
   type ParsedKeyMetadata,
-  type ReadonlyStore,
-  useResource,
   useStore,
+  serviceStatus,
 } from "@obsidion/front-core"
 import {
   BACKUP_ADD_SHEET_COPY,
@@ -35,7 +33,6 @@ import {
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
-import type { PageFacts } from "../session/pageChain"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { useSponsoredAllowance } from "../features/allowance/useSponsoredAllowance"
@@ -64,7 +61,6 @@ import {
   buildBackupFlowDeps,
   type BackupFlowDeps,
 } from "../features/backupPasskey/backupPasskeyRuntime"
-import { backupSeenOnChain } from "../features/backupPasskey/backupReminder"
 import { useBackupRotation } from "../features/backupPasskey/backupRotations"
 import { KeyWarningLine, StepsNote } from "../features/identity/PhoneSteps"
 import { SignUpChoiceSelect } from "../features/identity/SignUpChoiceSelect"
@@ -74,13 +70,11 @@ import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
 } from "../features/registration/sponsoredRailReadiness"
-import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
-import type { DeviceState } from "../platform/storage/deviceKeys"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { authenticatorFor, type AuthenticatorRecord } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
-import { handOffAccount, useSession } from "../session/session"
+import { handOffAccount, useSession, type Session } from "../session/session"
 
 type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
 
@@ -114,15 +108,16 @@ export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
 }
 
 async function readAccountKeys(
-  page: PageFacts,
-  auth: WebAlphaAuthService,
-  device: ReadonlyStore<DeviceState>,
-  wallet: ObsidionWallet,
-  contractService: ContractService,
+  own: Pick<Session, "page" | "auth" | "device" | "wallet" | "contractService">,
   address: string | undefined,
 ): Promise<AccountKeys | "unverified"> {
+  const { page, auth, device } = own
   const keys = await auth.sessionKeys()
   if (!keys || !address) throw new Error("wallet locked")
+  const [wallet, contractService] = await Promise.all([
+    own.wallet.ready(),
+    own.contractService.ready(),
+  ])
   const generations = await loadOxideGenerations(wallet, contractService, page)
   const bootstrap = deriveBootstrapKey(keys.secretKey).address
   const session = (await keys.authProvider.getPubkeys())
@@ -184,22 +179,18 @@ const FIXED_USES = 2
  */
 function BackupEntry({
   keys,
-  wallet,
-  contractService,
   attempt,
   onStarted,
   onAction,
 }: {
   keys: AccountKeys | "unverified"
-  wallet: ObsidionWallet
-  contractService: ContractService | null
   /** The modal's slot for the add in flight; the modal aborts it when it closes. */
   attempt: { current: AbortController | undefined }
   onStarted: () => void
   onAction?: (action: EntryAction) => void
 }) {
   const allowance = useSponsoredAllowance()
-  const chain = useBackupEntryFacts(wallet, contractService, keys !== "unverified")
+  const chain = useBackupEntryFacts(keys !== "unverified")
   const registering = useSponsoredRailPending()
   const railFailed = useSponsoredRailReadFailed()
   const [busy, setBusy] = useState(false)
@@ -289,7 +280,6 @@ function BackupEntry({
     try {
       const deps = await buildBackupAddDeps({
         session,
-        wallet,
         owner: keys.owner,
         ...(option ? { choice: option.id } : {}),
       })
@@ -539,11 +529,9 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
-  const { auth, database, device, identity, backupRotations, page } = session
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
+  const contracts = useStore(session.contractService, serviceStatus)
+  const { database, device, identity, backupRotations, page } = session
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
   const names = useStore(device, (s) => s.passkeyNames)
   const [reads, setReads] = useState(0)
@@ -564,23 +552,17 @@ export function PasskeysModal({
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!contractService || !obsidionWallet) {
+    if (contracts !== "ready" || !walletBuilt) {
       setKeys("unreadable")
       return
     }
     let cancelled = false
-    readAccountKeys(
-      page,
-      auth,
-      device,
-      obsidionWallet,
-      contractService,
-      identity.get().value?.address,
-    ).then(
+    readAccountKeys(session, identity.get().value?.address).then(
       (read) => {
         if (cancelled) return
         setKeys(read)
-        if (typeof read === "object" && read.authKeyCount > 1) backupSeenOnChain.set(true)
+        if (typeof read === "object" && read.authKeyCount > 1)
+          page.backupReminder.seenOnChain.set(true)
       },
       () => {
         if (!cancelled) setKeys("unreadable")
@@ -589,7 +571,7 @@ export function PasskeysModal({
     return () => {
       cancelled = true
     }
-  }, [page, auth, device, identity, contractService, obsidionWallet, reads])
+  }, [session, page, identity, contracts, walletBuilt, reads])
 
   const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -597,13 +579,12 @@ export function PasskeysModal({
   // record and the session, so the panel stands whether or not the key list was read.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!record || !obsidionWallet) return
+    if (!record || !walletBuilt) return
     if (deps.current && sameOwner(deps.current.owner, record.owner)) return
     let stale = false
     setDepsFailed(false)
     buildBackupFlowDeps({
       session,
-      wallet: obsidionWallet,
       owner: record.owner as Address,
       switchAccount: (account) => handOffAccount(session, account),
     }).then(
@@ -620,14 +601,14 @@ export function PasskeysModal({
     return () => {
       stale = true
     }
-  }, [record, obsidionWallet, depsRun, backupRotations, session])
+  }, [record, walletBuilt, depsRun, backupRotations, session])
 
   // A pending record shows whatever the account's key count is, and whether or not the keys could
   // be read, so it can always be finished or dropped. A new add starts only on a one-key account
   // whose saved records were read; an unregistered account gets the row with that condition named.
   const showEntry =
     backupPasskeySettingsEnabled &&
-    obsidionWallet &&
+    walletBuilt &&
     (keys === "unverified" || (typeof keys === "object" && keys.authKeyCount === 1)) &&
     pending === null
   const panelDeps =
@@ -689,7 +670,7 @@ export function PasskeysModal({
             )}
           </section>
         )}
-        {obsidionWallet && record && panelDeps && (
+        {walletBuilt && record && panelDeps && (
           <BackupPasskeyPanel
             record={record}
             deps={panelDeps}
@@ -701,7 +682,7 @@ export function PasskeysModal({
             }}
           />
         )}
-        {obsidionWallet && record && !panelDeps && (
+        {walletBuilt && record && !panelDeps && (
           <p className="ww-sheet__note" aria-live="polite">
             {depsFailed ? (
               <>
@@ -741,8 +722,6 @@ export function PasskeysModal({
         {showEntry && (
           <BackupEntry
             keys={keys}
-            wallet={obsidionWallet}
-            contractService={contractService ?? null}
             attempt={attempt}
             onStarted={() => setCancelled(false)}
             onAction={onAction}

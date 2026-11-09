@@ -159,6 +159,8 @@ export type OxideSandboxOutputs = {
 
 interface SandboxDeploymentMeta {
   label?: string
+  /** The block the deployment started at: every bridge that names no later one starts here. */
+  deployedAtBlock: string
   enclaveUrl: string
   pcr0: string
   chainId: string
@@ -301,7 +303,7 @@ export function sandboxDeployment(
     portal: bridge.portal,
     ...shared,
     bridgeId: bridgeId(bridge.key, label),
-    ...optional("deployedAtBlock", bridge.deployedAtBlock),
+    deployedAtBlock: bridge.deployedAtBlock ?? meta.deployedAtBlock,
     token: bridge.token,
     underlying: bridge.token,
     l2Token: bridge.l2Token,

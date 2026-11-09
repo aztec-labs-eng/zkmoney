@@ -102,6 +102,7 @@ const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+const { pageTokenServices } = await import("../../../src/features/token/tokenServices")
 /** The session each test opens. */
 let session: Session
 beforeEach(() => {
@@ -150,6 +151,7 @@ const source = () =>
         wallet: fixed("wallet", {}),
         page: {
           ...session.page,
+          tokenServices: pageTokenServices(fixed("wallet", {} as never)),
           chain: {
             ...session.page.chain,
             ...fakeReads({ skyFactoryPortalsAt: h.factoryPortals }),

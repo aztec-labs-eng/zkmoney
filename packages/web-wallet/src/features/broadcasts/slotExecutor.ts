@@ -29,14 +29,13 @@ import {
   balanceMovingNow,
   BROADCAST_WAIT_MS,
   BroadcastDeferred,
-  readyValue,
   sipaDeployArgCandidates,
-  type Resource,
   WalletError,
   type BroadcastExecutor,
   type BroadcastJobOf,
   type SipaDeposit,
   type SipaRecoverCandidate,
+  type Service,
 } from "@obsidion/front-core"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import type { WebWalletConfig } from "../../config/env"
@@ -47,7 +46,6 @@ import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import { predictSipaCandidate } from "../deposit/sipaPredict"
 import { deriveSipa, sipaPoolDeployment } from "../deposit/sipaAddresses"
 import type { SipaDiscovery, SipaKeys } from "../deposit/sipaRail"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RegistrationPendingError } from "../registration/registrationRail"
 import { RAIL_REGISTERED } from "../registration/rails"
@@ -144,8 +142,9 @@ async function broadcastLanded(
   const keys = sipaKeys?.get()
   const salt = record?.messageSecret
   if (!salt || keys?.status !== "ready") return false
-  await readyValue(sipaDiscovery)
-  const tuple = await readyValue(session.page.chain.oxideTuple)
+
+  await sipaDiscovery().ready()
+  const tuple = await session.page.chain.oxideTuple.read()
   const events = await fetchSipaEvents(
     wallet,
     AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
@@ -171,7 +170,10 @@ async function broadcastSipa(
   record: SipaDeposit,
   slot: { day: number; nonce: number } | undefined,
   opts: {
-    session: Pick<SlotSession, "sipaDiscovery" | "subscriptionChecks" | "page" | "contractService">
+    session: Pick<
+      SlotSession,
+      "sipaDiscovery" | "subscriptionChecks" | "page" | "contractService" | "oweFpcRefuel"
+    >
     sponsor: ClaimSponsorContext
     operationId?: string
     onTxHash?: (txHash: string) => Promise<void>
@@ -179,7 +181,8 @@ async function broadcastSipa(
 ): Promise<string> {
   const { config } = opts.session.page
   const publicClient = l1PublicClient(config)
-  const contractService = await readyValue(opts.session.contractService)
+
+  const contractService = await opts.session.contractService.ready()
   const derived =
     slot && (await deriveSipa(opts.session.page, wallet, tuple, keys, slot.day, slot.nonce))
   // The user already holds the address and may have shared it. Broadcasting anything else strands
@@ -223,7 +226,8 @@ async function broadcastSipa(
   const scopes = payer.equals(user) ? [user] : [payer, user]
   // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
   const token = await getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token"))
-  const { broadcaster } = await readyValue(opts.session.sipaDiscovery)
+
+  const { broadcaster } = await opts.session.sipaDiscovery().ready()
   const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
     recipient: user,
     sharedSecretSalt: messageSecret,
@@ -269,20 +273,15 @@ async function broadcastSipa(
     ...(opts.onTxHash ? { onTxHash: opts.onTxHash } : {}),
   })
   if (subscribe) noteSubscribed({ ...opts, account: keys.account }, fpcAddress, railId)
-  maybeRefuelFpc({
-    session: opts.session,
-    wallet,
-    contractService,
-    fpc: { address: fpcAddress, artifact: fpcArtifact },
-  })
+  opts.session.oweFpcRefuel({ address: fpcAddress, artifact: fpcArtifact })
   return receipt.txHash.toString()
 }
 
-/** The session's stores and SIPA resources: a visitor has no keys. */
+/** The session's stores and SIPA services: a visitor has no keys. */
 // Spelled out: a `Pick<Session, "sipaKeys">` here types the services by the tasks that build them.
 type SlotSession = ExecutorSession & {
-  sipaKeys: Resource<SipaKeys> | null
-  sipaDiscovery: Resource<SipaDiscovery>
+  sipaKeys: Service<SipaKeys> | null
+  sipaDiscovery: () => Service<SipaDiscovery>
 }
 
 /** What the broadcasts task runs for the account's own deposit addresses. */
@@ -302,8 +301,9 @@ export function slotExecutor(
       // The broadcast pays with the note a backup passkey's balance move spends.
       if (await balanceMovingNow(session.backupRotations, keys.value.recipient.toString()))
         throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "balanceMove")
-      const tuple = await readyValue(session.page.chain.oxideTuple)
-      const contractService = await readyValue(session.contractService)
+      const tuple = await session.page.chain.oxideTuple.read()
+
+      const contractService = await session.contractService.ready()
       let sponsor: ClaimSponsorContext
       try {
         sponsor = await claimSponsorContext(
@@ -334,8 +334,9 @@ export async function broadcastTxHashes(
   user: AztecAddress,
   fromBlock: number,
 ): Promise<Set<string>> {
-  const tuple = await readyValue(session.page.chain.oxideTuple)
-  await readyValue(session.sipaDiscovery)
+  const tuple = await session.page.chain.oxideTuple.read()
+
+  await session.sipaDiscovery().ready()
   const token = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token"))
   return readSipaBroadcastTxHashes(wallet, token, user, fromBlock)
 }
