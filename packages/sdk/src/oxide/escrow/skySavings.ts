@@ -293,27 +293,27 @@ export interface SkyEscrowRecovery {
 /**
  * What became of an escrow's DAI: its factory ran it, or its recovery account took tokens back. An
  * Unstake escrow can hold sUSDS and DAI, so a recovery lists every token taken back, in log order.
+ * `assets`: the run's DAI after its tip, which a Stake puts into the vault as USDS.
  */
 export type SkyEscrowOutcome =
-  | { kind: "ran" }
+  | { kind: "ran"; assets: bigint }
   | { kind: "recovered"; recoveries: SkyEscrowRecovery[] }
 
 /**
- * The escrow's outcome in `fromBlock..toBlock`, from the factory's `EscrowExecuted` or the escrow's
- * `EscrowRecovered`; undefined while it waits. The caller bounds the range to what its provider
- * serves. A run wins: a recovery after it took back only what reached the escrow later.
+ * The escrow's outcome in `fromBlock..toBlock`, from its `SkyEscrowExecuted` or `EscrowRecovered`;
+ * undefined while it waits. The caller bounds the range to what its provider serves. A run wins: a
+ * recovery after it took back only what reached the escrow later.
  */
 export async function readSkyEscrowOutcome(
   client: Pick<PublicClient, "getContractEvents">,
-  args: { factory: Address; escrow: Address; fromBlock: bigint; toBlock: bigint },
+  args: { escrow: Address; fromBlock: bigint; toBlock: bigint },
 ): Promise<SkyEscrowOutcome | undefined> {
-  const { factory, escrow, fromBlock, toBlock } = args
+  const { escrow, fromBlock, toBlock } = args
   const [ran, recovered] = await Promise.all([
     client.getContractEvents({
-      address: factory,
-      abi: SkyEscrowFactoryAbi,
-      eventName: "EscrowExecuted",
-      args: { escrow },
+      address: escrow,
+      abi: SkyEscrowAbi,
+      eventName: "SkyEscrowExecuted",
       fromBlock,
       toBlock,
       strict: true,
@@ -327,7 +327,8 @@ export async function readSkyEscrowOutcome(
       strict: true,
     }),
   ])
-  if (ran.length > 0) return { kind: "ran" }
+  const [run] = ran
+  if (run) return { kind: "ran", assets: run.args.daiAmount }
   if (recovered.length === 0) return undefined
   return {
     kind: "recovered",

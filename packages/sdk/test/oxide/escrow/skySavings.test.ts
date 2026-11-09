@@ -329,14 +329,15 @@ describe("readSkyEscrowOutcome", () => {
   const TO = getAddress(`0x${"7a".repeat(20)}`)
   const TX = `0x${"ce".repeat(32)}` as Hex
 
+  const DAI_AMOUNT = 95n
   const ran = (escrow: Address, blockNumber: bigint): HeldLog => ({
-    address: FACTORY,
+    address: escrow,
     topics: encodeEventTopics({
-      abi: SkyEscrowFactoryAbi,
-      eventName: "EscrowExecuted",
-      args: { escrow },
+      abi: SkyEscrowAbi,
+      eventName: "SkyEscrowExecuted",
+      args: { route: SkyRoute.Stake, tipRecipient: SENDER },
     }) as Hex[],
-    data: encodeAbiParameters([{ type: "address" }], [SENDER]),
+    data: encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [DAI_AMOUNT, 90n]),
     blockNumber,
     transactionHash: TX,
   })
@@ -358,14 +359,13 @@ describe("readSkyEscrowOutcome", () => {
   })
   const read = (logs: HeldLog[]) =>
     readSkyEscrowOutcome(memoryLogsClient(logs), {
-      factory: FACTORY,
       escrow: ESCROW,
       fromBlock: 5n,
       toBlock: 9n,
     })
 
   it.each([
-    { name: "the factory's run of another escrow", logs: [ran(OTHER_ESCROW, 6n)] },
+    { name: "another escrow's run", logs: [ran(OTHER_ESCROW, 6n)] },
     { name: "another escrow's recovery", logs: [recovered(6n, DAI, OTHER_ESCROW)] },
     { name: "a run and a recovery before the range", logs: [ran(ESCROW, 4n), recovered(4n)] },
     { name: "a run and a recovery past the range", logs: [ran(ESCROW, 10n), recovered(10n)] },
@@ -373,9 +373,9 @@ describe("readSkyEscrowOutcome", () => {
     expect(await read(logs)).toBeUndefined()
   })
 
-  it("reads the factory's run at either end of the range", async () => {
-    expect(await read([ran(ESCROW, 5n)])).toEqual({ kind: "ran" })
-    expect(await read([ran(ESCROW, 9n)])).toEqual({ kind: "ran" })
+  it("reads the run and its DAI at either end of the range", async () => {
+    expect(await read([ran(ESCROW, 5n)])).toEqual({ kind: "ran", assets: DAI_AMOUNT })
+    expect(await read([ran(ESCROW, 9n)])).toEqual({ kind: "ran", assets: DAI_AMOUNT })
   })
 
   it("reads every recovery in the range, in log order: what each took back, whom it paid and when", async () => {
@@ -389,6 +389,9 @@ describe("readSkyEscrowOutcome", () => {
   })
 
   it("reads a run over a later recovery", async () => {
-    expect(await read([ran(ESCROW, 6n), recovered(8n)])).toEqual({ kind: "ran" })
+    expect(await read([ran(ESCROW, 6n), recovered(8n)])).toEqual({
+      kind: "ran",
+      assets: DAI_AMOUNT,
+    })
   })
 })
