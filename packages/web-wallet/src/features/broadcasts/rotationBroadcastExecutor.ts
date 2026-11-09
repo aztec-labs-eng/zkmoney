@@ -27,8 +27,7 @@ import {
   type BroadcastJobOf,
 } from "@obsidion/front-core"
 import {
-  buildClaimSponsorPayload,
-  buildClaimSubscribePayload,
+  buildClaimPayload,
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
   OxideSipaIntent,
@@ -168,9 +167,7 @@ export function rotationExecutor(
         innerCalls,
         classWitnesses: [],
       }
-      const payload = subscribe
-        ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
-        : await buildClaimSponsorPayload(common)
+      const payload = await buildClaimPayload(common, subscribe?.gate)
 
       // NO_FROM: the entrypoint's subscription is the eligibility. The event is sent to this
       // account, and the two-key account reads it once the wallet runs on it.

@@ -63,7 +63,7 @@ import {
   randomLinkKey,
 } from "../../src/services/paylink/link/linkLocator.js"
 import type { Operation } from "../../src/oxide/index.js"
-import { buildOperationCall } from "../../src/services/paylink/claim/paylinkClaimSubmit.js"
+import { buildOuterCall } from "../../src/services/tee/outerCall.js"
 import { makePaylinkSpendMetadataResolver } from "../../src/services/paylink/claim/paylinkSpendMetadata.js"
 import {
   derivePaylinkKeys,
@@ -299,7 +299,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
               additionalScopes: [instance.address],
             },
           ],
-          buildOperationCall,
+          buildOperationCall: buildOuterCall,
           resolveSpendMetadata: userSpendResolver,
           resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
           operationClassWitnesses: [paylinkWitness],
@@ -362,7 +362,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
               additionalScopes: [instance.address],
             },
           ],
-          buildOperationCall,
+          buildOperationCall: buildOuterCall,
           resolveSpendMetadata: makePaylinkSpendMetadataResolver(
             instance,
             depositTxHash,
@@ -491,7 +491,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
               additionalScopes: [instance.address],
             },
           ],
-          buildOperationCall,
+          buildOperationCall: buildOuterCall,
           resolveSpendMetadata: userSpendResolver,
           resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
           operationClassWitnesses: [emailWitness],
@@ -565,7 +565,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
               additionalScopes: [instance.address],
             },
           ],
-          buildOperationCall,
+          buildOperationCall: buildOuterCall,
           resolveSpendMetadata: makePaylinkSpendMetadataResolver(
             instance,
             depositTxHash,

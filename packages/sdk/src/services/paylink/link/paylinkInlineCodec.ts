@@ -6,20 +6,28 @@
 // in a PXE. Mirrors the connect-packet serverless codec: integer-keyed CBOR map,
 // raw-byte field encoding, base64url output, fail-closed decode behind a hard size cap.
 
-import { encode as cborEncode, decode as cborDecode } from "cbor-x"
+import { encode as cborEncode } from "cbor-x"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Buffer } from "buffer"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { Point } from "@aztec-labs/foundation/curves/grumpkin"
-import { base64UrlToBytes, bytesToBase64Url, LINK_SEED_BYTES } from "./linkLocator.js"
+import { LINK_SEED_BYTES } from "./linkLocator.js"
+import {
+  base64UrlToBytes,
+  bytesToBase64Url,
+  decodeLinkMap,
+  isPositiveInt,
+  LINK_KEY_FORMAT,
+  readField,
+  readPositiveInt,
+} from "../../link/linkPacket.js"
 
 // Bump when the packet layout changes. Decode rejects any other value, so a bump bricks
 // older links (acceptable under the hard-cut, no-back-compat posture). Adding an optional key
 // is not such a change.
 const FORMAT = 2
 
-// Integer map keys (CBOR byte savings come from these vs string keys).
-const KEY_FORMAT = 1
+// Integer map keys (CBOR byte savings come from these vs string keys); key 1 is the format.
 const KEY_TYPE = 2
 const KEY_SECRET = 3
 const KEY_CLASS_ID = 4
@@ -52,10 +60,6 @@ const MAX_FRAGMENT_BYTES = 256 // DoS guard before decode; a full packet is ~220
 const FIELD_BYTES = 32
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
 
-function isPositiveInt(v: unknown): v is number {
-  return typeof v === "number" && Number.isSafeInteger(v) && v > 0
-}
-
 /** Everything a link carries but its secret and seed. */
 function paylinkMap(params: Omit<PaylinkParams, "secret" | "seed">): Map<number, unknown> {
   const typeInt = TYPE_TO_INT[params.paylinkType]
@@ -65,7 +69,7 @@ function paylinkMap(params: Omit<PaylinkParams, "secret" | "seed">): Map<number,
   if (!isPositiveInt(params.rollupVersion)) throw new Error("invalid rollup version")
 
   const m = new Map<number, unknown>()
-  m.set(KEY_FORMAT, FORMAT)
+  m.set(LINK_KEY_FORMAT, FORMAT)
   m.set(KEY_TYPE, typeInt)
   m.set(KEY_CLASS_ID, params.classId.toBuffer())
   m.set(KEY_CHAIN_ID, params.chainId)
@@ -98,9 +102,7 @@ export function encodePaylinkLocatorPayload(
  */
 export function decodePaylinkInline(fragment: string): PaylinkParams {
   try {
-    const raw = Buffer.from(base64UrlToBytes(fragment))
-    if (raw.length === 0 || raw.length > MAX_FRAGMENT_BYTES) throw new Error("size")
-    const m = decodeMap(raw)
+    const m = decodeLinkMap(base64UrlToBytes(fragment), FORMAT, MAX_FRAGMENT_BYTES)
     const seed = m.has(KEY_SEED) ? readSeed(m) : undefined
     return { ...readPaylinkMap(m), secret: readField(m, KEY_SECRET), ...(seed ? { seed } : {}) }
   } catch {
@@ -118,8 +120,7 @@ export function decodePaylinkLocatorPayload(
   seed: Uint8Array,
 ): PaylinkParams {
   try {
-    if (bytes.length === 0 || bytes.length > MAX_FRAGMENT_BYTES) throw new Error("size")
-    const m = decodeMap(bytes)
+    const m = decodeLinkMap(bytes, FORMAT, MAX_FRAGMENT_BYTES)
     if (m.has(KEY_SECRET) || m.has(KEY_SEED)) throw new Error("secret")
     if (!m.has(KEY_TERMS)) throw new Error("terms")
     return { ...readPaylinkMap(m), secret, seed }
@@ -128,22 +129,10 @@ export function decodePaylinkLocatorPayload(
   }
 }
 
-function decodeMap(raw: Uint8Array): Map<number, unknown> {
-  const m = cborDecode(raw)
-  if (!(m instanceof Map)) throw new Error("shape")
-  if (m.get(KEY_FORMAT) !== FORMAT) throw new Error("format")
-  return m
-}
-
 function readPaylinkMap(m: Map<number, unknown>): Omit<PaylinkParams, "secret" | "seed"> {
   const typeInt = m.get(KEY_TYPE)
   const paylinkType = typeof typeInt === "number" ? INT_TO_TYPE[typeInt] : undefined
   if (!paylinkType) throw new Error("type")
-
-  const chainId = m.get(KEY_CHAIN_ID)
-  if (!isPositiveInt(chainId)) throw new Error("chainId")
-  const rollupVersion = m.get(KEY_ROLLUP_VERSION)
-  if (!isPositiveInt(rollupVersion)) throw new Error("rollupVersion")
 
   const escrowTagSecret = m.has(KEY_ESCROW_TAG_SECRET)
     ? readPoint(m, KEY_ESCROW_TAG_SECRET)
@@ -152,9 +141,9 @@ function readPaylinkMap(m: Map<number, unknown>): Omit<PaylinkParams, "secret" |
   return {
     paylinkType,
     classId: readField(m, KEY_CLASS_ID),
-    chainId,
+    chainId: readPositiveInt(m, KEY_CHAIN_ID),
     fallbackKeyHash: readField(m, KEY_FALLBACK_KEY_HASH),
-    rollupVersion,
+    rollupVersion: readPositiveInt(m, KEY_ROLLUP_VERSION),
     escrowTagSecret,
     ...(m.has(KEY_TERMS) ? { terms: readField(m, KEY_TERMS) } : {}),
   }
@@ -164,12 +153,6 @@ function readSeed(m: Map<number, unknown>): Uint8Array {
   const v = m.get(KEY_SEED)
   if (!(v instanceof Uint8Array) || v.length !== LINK_SEED_BYTES) throw new Error("seed")
   return new Uint8Array(v)
-}
-
-function readField(m: Map<number, unknown>, key: number): Fr {
-  const v = m.get(key)
-  if (!(v instanceof Uint8Array) || v.length !== FIELD_BYTES) throw new Error("field")
-  return Fr.fromBuffer(Buffer.from(v))
 }
 
 function readPoint(m: Map<number, unknown>, key: number): Point {

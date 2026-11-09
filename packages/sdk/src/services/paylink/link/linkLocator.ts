@@ -28,6 +28,7 @@ import {
 } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import { escrowInstancesForClasses } from "../escrow/paylinkEscrow.js"
+import { base64UrlToBytes, bytesToBase64Url } from "../../link/linkPacket.js"
 
 export const LINK_SEED_BYTES = 16
 
@@ -153,19 +154,6 @@ export function openLinkPayload(
     return undefined
   }
   return new Uint8Array(data)
-}
-
-// Spelled out: the browser Buffer polyfill has no "base64url" encoding.
-export function bytesToBase64Url(bytes: Uint8Array): string {
-  return Buffer.from(bytes)
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "")
-}
-
-export function base64UrlToBytes(text: string): Uint8Array {
-  return new Uint8Array(Buffer.from(text.replace(/-/g, "+").replace(/_/g, "/"), "base64"))
 }
 
 /** The fragment a short link carries: its kind, then its seed. */

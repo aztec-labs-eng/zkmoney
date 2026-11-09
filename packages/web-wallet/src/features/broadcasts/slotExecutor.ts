@@ -13,8 +13,7 @@ import { sipaGenerationOf } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   assertSubsidySweepsSipa,
-  buildClaimSponsorPayload,
-  buildClaimSubscribePayload,
+  buildClaimPayload,
   buildDepositIntent,
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
@@ -259,9 +258,7 @@ async function broadcastSipa(
     // The broadcast matches by address or the `ByAny` entry — no class witness.
     classWitnesses: [],
   }
-  const payload = subscribe
-    ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
-    : await buildClaimSponsorPayload(common)
+  const payload = await buildClaimPayload(common, subscribe?.gate)
   // NO_FROM: the entrypoint's subscription is the eligibility. The `SIPA` event is sent to this
   // account, so this PXE discovers what it just broadcast. Resolves once mined.
   const { receipt } = await wallet.sendTx(payload, {

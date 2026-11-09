@@ -37,8 +37,7 @@ import type {
 import type { FinalizedPayload, PayloadFinalizer } from "../../obsidion/stagedExecution.js"
 import {
   MAX_SPONSORED_CALLS,
-  buildClaimSponsorPayload,
-  buildClaimSubscribePayload,
+  buildClaimPayload,
   claimFpcSponsoredFee,
   type ClaimFpcGateWitness,
   type ClaimFpcPolicy,
@@ -124,7 +123,7 @@ export interface SponsoredTeeOperationResult {
 }
 
 /** The FPC payload builders and fee rule the batch is handed to. Tests read the assembled batch here. */
-const SPONSOR_DEPS = { buildClaimSponsorPayload, buildClaimSubscribePayload, claimFpcSponsoredFee }
+const SPONSOR_DEPS = { buildClaimPayload, claimFpcSponsoredFee }
 
 export async function buildSponsoredTeeOperation(
   ctx: {
@@ -214,9 +213,7 @@ export async function buildSponsoredTeeOperation(
       combinedAuthWitness: args.combinedAuthWitness,
       extraCapsules: dedupeCapsules([...opCapsules, ...capsules]),
     }
-    const payload = args.gate
-      ? await deps.buildClaimSubscribePayload({ ...common, gate: args.gate })
-      : await deps.buildClaimSponsorPayload(common)
+    const payload = await deps.buildClaimPayload(common, args.gate)
     return { payload, innerCalls }
   }
 

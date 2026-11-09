@@ -7,7 +7,6 @@ import {
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   bundledLinkLocator,
-  bytesToBase64Url,
   decodeLinkFragment,
   encodeLinkFragment,
   LINK_SEED_BYTES,
@@ -21,6 +20,7 @@ import {
   sealLinkPayload,
   shortLinksEnabled,
 } from "../../../../src/services/paylink/link/linkLocator.js"
+import { bytesToBase64Url } from "../../../../src/services/link/linkPacket.js"
 
 const seed = Uint8Array.from({ length: LINK_SEED_BYTES }, (_, i) => i + 1)
 const key = linkKeyFromSecret(Uint8Array.from({ length: 32 }, (_, i) => i + 1))

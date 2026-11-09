@@ -28,7 +28,8 @@ import {
   giftVoucherInteraction,
   linkChainInfo,
 } from "../claimFpc/claimSponsor.js"
-import { buildOperationCall } from "./claim/paylinkClaimSubmit.js"
+import { buildOuterCall } from "../tee/outerCall.js"
+import { sentReceipt } from "../helpers/sentReceipt.js"
 import { buildTokenOperationCall } from "../tee/tokenOperationCall.js"
 import type { Operation } from "../../oxide/index.js"
 import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./claim/paylinkL1Claim.js"
@@ -1455,7 +1456,7 @@ export class PaylinkService extends ServiceBase {
             additionalScopes: [instance.address],
           },
         ],
-        buildOperationCall,
+        buildOperationCall: buildOuterCall,
         resolveSpendMetadata: await account.makeSpendMetadataResolver(),
         // The funding pull may lazily consume the sender's unclaimed deposits.
         resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
@@ -1495,10 +1496,7 @@ export class PaylinkService extends ServiceBase {
       kind: "paylink-create",
       onTxHash: options?.onTxHash,
     })
-    const txHash = (
-      sent as { receipt?: { txHash?: { toString(): string } } }
-    ).receipt?.txHash?.toString()
-    if (!txHash) throw new Error("sponsored paylink create returned no tx hash")
+    const txHash = sentReceipt(sent, "sponsored paylink create").txHash.toString()
 
     return { ...prepared, txHash }
   }
@@ -1848,7 +1846,7 @@ export class PaylinkService extends ServiceBase {
         ],
         buildOperationCall: (op, capsules) =>
           op.kind === "outerCall"
-            ? buildOperationCall(op, capsules)
+            ? buildOuterCall(op, capsules)
             : buildTokenOperationCall(token, op, capsules),
         resolveSpendMetadata: makePaylinkSpendMetadataResolver(instance, depositTxHash, keys),
         operationClassWitnesses: [
@@ -1878,10 +1876,8 @@ export class PaylinkService extends ServiceBase {
       kind: "paylink-claim",
       onTxHash: options?.onTxHash,
     })
-    const receipt = (sent as { receipt?: TxReceipt }).receipt
-    const txHash = receipt?.txHash?.toString()
-    if (!txHash) throw new Error("sponsored paylink claim returned no tx hash")
-    return { txHash, blockNumber: Number(receipt!.blockNumber) }
+    const receipt = sentReceipt(sent, "sponsored paylink claim")
+    return { txHash: receipt.txHash.toString(), blockNumber: Number(receipt.blockNumber) }
   }
 
   /**
@@ -1949,7 +1945,7 @@ export class PaylinkService extends ServiceBase {
             additionalScopes: [instance.address],
           },
         ],
-        buildOperationCall,
+        buildOperationCall: buildOuterCall,
         resolveSpendMetadata: makePaylinkSpendMetadataResolver(instance, depositTxHash, keys),
         operationClassWitnesses: [await contractClassWitness(instance)],
         ...authorized,
@@ -1967,10 +1963,6 @@ export class PaylinkService extends ServiceBase {
       kind: "paylink-refund",
       onTxHash: options?.onTxHash,
     })
-    const txHash = (
-      sent as { receipt?: { txHash?: { toString(): string } } }
-    ).receipt?.txHash?.toString()
-    if (!txHash) throw new Error("sponsored paylink refund returned no tx hash")
-    return txHash
+    return sentReceipt(sent, "sponsored paylink refund").txHash.toString()
   }
 }

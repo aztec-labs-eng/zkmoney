@@ -1,12 +1,12 @@
 /**
  * The pot's rules (`pot/lib` in `@obsidion/contracts`): the hashes its links and proposals
- * commit to, the argument layouts its calls take, and its refund. Domain types are camelCase; each
- * `pot*Args` maps one to the snake_case shape the binding takes.
+ * commit to, the argument layouts its calls take and the results its reads return, and its refund.
+ * Domain types are camelCase; each `pot*Args` maps one to the snake_case shape the binding takes.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { DOM_SEP__POT_LINK, DOM_SEP__POT_PROPOSAL } from "@obsidion/core/constants"
+import { DOM_SEP__POT_LINK, DOM_SEP__POT_PROPOSAL, isWireTag } from "@obsidion/core/constants"
 
 /** One member per invite. */
 export const POT_MAX_MEMBERS = 8
@@ -32,6 +32,12 @@ export interface PotConfigArgs {
   threshold: number
   max_members: number
   expires_at: bigint
+}
+
+/** A config as `get_config` returns it. */
+export interface PotConfigResult extends Omit<PotConfigArgs, "threshold" | "max_members"> {
+  threshold: bigint
+  max_members: bigint
 }
 
 /** A payment out of the pot as a whole. */
@@ -76,6 +82,17 @@ export function potConfigArgs(config: PotConfig): PotConfigArgs {
   }
 }
 
+export function potConfigOf(result: PotConfigResult): PotConfig {
+  return {
+    token: result.token,
+    transferCap: result.transfer_cap,
+    minContribution: result.min_contribution,
+    threshold: Number(result.threshold),
+    maxMembers: Number(result.max_members),
+    expiresAt: result.expires_at,
+  }
+}
+
 export function potProposalArgs(proposal: PotProposal): PotProposalArgs {
   return {
     salt: proposal.salt,
@@ -107,12 +124,10 @@ export function potRefund(shares: bigint, totalShares: bigint, balance: bigint):
   return (shares * balance) / totalShares
 }
 
-const TAG_RE = /^[a-z0-9_-]+$/
-
 /** `join`'s `tag`: the tag's ASCII bytes, big-endian. Zero for none. */
 export function potTagField(tag: string | undefined): Fr {
   if (!tag) return Fr.ZERO
-  if (!TAG_RE.test(tag) || tag.length >= Fr.SIZE_IN_BYTES) throw new Error(`invalid tag ${tag}`)
+  if (!isWireTag(tag)) throw new Error(`invalid tag ${tag}`)
   const bytes = Buffer.alloc(Fr.SIZE_IN_BYTES)
   Buffer.from(tag, "ascii").copy(bytes, Fr.SIZE_IN_BYTES - tag.length)
   return Fr.fromBuffer(bytes)
@@ -122,7 +137,98 @@ export function potTagField(tag: string | undefined): Fr {
 export function potTagOf(field: Fr): string | undefined {
   const bytes = field.toBuffer()
   const tag = bytes.subarray(bytes.findIndex((b) => b !== 0)).toString("ascii")
-  return !field.isZero() && TAG_RE.test(tag) ? tag : undefined
+  return !field.isZero() && isWireTag(tag) ? tag : undefined
+}
+
+/** A share note as `get_members` returns it. Event and utility fields decode as bigints. */
+export interface PotShareNote {
+  account: AztecAddress
+  shares: bigint
+}
+
+export interface PotJoinedEvent {
+  account: AztecAddress
+  amount: bigint
+  tag: bigint
+}
+
+export interface PotProposedEvent {
+  proposal_hash: bigint
+  proposer: AztecAddress
+  salt: bigint
+  valid_until: bigint
+  recipient: AztecAddress
+  amount: bigint
+}
+
+export interface PotMember {
+  /** The invite the member claimed. */
+  invitee: Fr
+  account: AztecAddress
+  /** One per unit paid in; none once refunded. */
+  shares: bigint
+  /** What the member's `Joined` event claims. A reader checks it against the Registry. */
+  tag?: string
+}
+
+/** A proposal as the pot's events tell it. */
+export interface PotProposalSeen extends PotProposal {
+  hash: Fr
+  proposer: AztecAddress
+  executed: boolean
+  /** Not executed, and the anchor is before both its `validUntil` and the pot's expiry. */
+  live: boolean
+}
+
+/** One member per claimed invite, in invite order. `invitees` and `notes` are `open`'s slots. */
+export function potMembers(
+  invitees: Fr[],
+  notes: (PotShareNote | undefined)[],
+  joined: PotJoinedEvent[],
+): PotMember[] {
+  const tags = new Map(
+    joined.map(({ account, tag }) => [account.toString(), potTagOf(new Fr(tag))]),
+  )
+  return notes.flatMap((note, i) =>
+    note
+      ? [
+          {
+            invitee: invitees[i]!,
+            account: note.account,
+            shares: note.shares,
+            tag: tags.get(note.account.toString()),
+          },
+        ]
+      : [],
+  )
+}
+
+/** Each proposal once, the first event found for it, at an anchor of `anchorTime`. */
+export function potProposals(
+  proposed: PotProposedEvent[],
+  executed: bigint[],
+  anchorTime: bigint,
+  expiresAt: bigint,
+): PotProposalSeen[] {
+  const ran = new Set(executed)
+  const seen = new Set<bigint>()
+  return proposed.flatMap((p) => {
+    if (seen.has(p.proposal_hash)) return []
+    seen.add(p.proposal_hash)
+    const isExecuted = ran.has(p.proposal_hash)
+    return [
+      {
+        hash: new Fr(p.proposal_hash),
+        proposer: p.proposer,
+        salt: new Fr(p.salt),
+        validUntil: p.valid_until,
+        recipient: p.recipient,
+        amount: p.amount,
+        executed: isExecuted,
+        live: !isExecuted && anchorTime < p.valid_until && anchorTime < expiresAt,
+      },
+    ]
+  })
 }
 
 function compareFields(a: Fr, b: Fr): number {

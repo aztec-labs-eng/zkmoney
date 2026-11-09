@@ -21,8 +21,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   assertSubsidySweepsSipa,
-  buildClaimSponsorPayload,
-  buildClaimSubscribePayload,
+  buildClaimPayload,
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
   encodeRegistrationProofs,
@@ -215,9 +214,7 @@ export function createWebRegistrationBroadcaster(
       innerCalls: broadcastCalls,
       classWitnesses: [],
     }
-    const txPayload = subscribe
-      ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
-      : await buildClaimSponsorPayload(common)
+    const txPayload = await buildClaimPayload(common, subscribe?.gate)
 
     const { operationId, onTxHash } = attempt
     // NO_FROM: eligibility is the entrypoint's subscription, not a user signature over the

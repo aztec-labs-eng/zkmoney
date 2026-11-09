@@ -1,13 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { encode as cborEncode } from "cbor-x"
-import { bytesToBase64Url } from "../../../src/services/paylink/link/linkLocator.js"
-import {
-  decodePotInvite,
-  encodePotInvite,
-  type PotInvite,
-} from "../../../src/services/pot/potLink.js"
-import { potTagField, potTagOf } from "../../../src/services/pot/potRules.js"
+import { bytesToBase64Url } from "@obsidion/sdk"
+import { decodePotInvite, encodePotInvite, type PotInvite } from "../../src/index.js"
 
 const invite: PotInvite = {
   classId: new Fr(1n),
@@ -48,13 +43,5 @@ describe("pot invite link", () => {
 
   it("refuses a name longer than a link carries", () => {
     expect(() => encodePotInvite({ ...invite, name: "x".repeat(49) })).toThrow()
-  })
-})
-
-describe("pot tag", () => {
-  it("round-trips a tag through the field `join` takes, and reads no tag from zero", () => {
-    expect(potTagOf(potTagField("alice-1"))).toBe("alice-1")
-    expect(potTagField(undefined).isZero()).toBe(true)
-    expect(potTagOf(Fr.ZERO)).toBeUndefined()
   })
 })

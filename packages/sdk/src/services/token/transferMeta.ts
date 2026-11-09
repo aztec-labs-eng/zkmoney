@@ -34,7 +34,7 @@
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { FieldLike } from "@aztec-labs/aztec.js/abi"
-import { MAX_TAG_LENGTH, TRANSFER_META_LEN } from "@obsidion/core/constants"
+import { isWireTag, MAX_TAG_LENGTH, TRANSFER_META_LEN } from "@obsidion/core/constants"
 import { plainText } from "@obsidion/core/text"
 import { metaCapacity, packMetaFields, unpackMetaFields } from "./metaFields.js"
 
@@ -55,9 +55,8 @@ const PAYLINK_FLAVOR_BYTES = { direct: 0x00, email: 0x01 } as const
 const SECRET_LEN = Fr.SIZE_IN_BYTES
 
 const REFERENCE_LEN = Fr.SIZE_IN_BYTES
-// Tags are ASCII (TAG_RE), so the claim-time character cap is also the byte cap.
+// Tags are ASCII (`isWireTag`), so the claim-time character cap is also the byte cap.
 const MAX_TAG_BYTES = MAX_TAG_LENGTH
-const TAG_RE = /^[a-z0-9_-]+$/
 
 /** Memo bytes guaranteed to fit even beside two maximum-length tags and a reference. */
 export const TRANSFER_MEMO_MAX_BYTES =
@@ -188,7 +187,7 @@ export function buildTransferMetaForSend(input: TransferMeta): Fr[] {
 function lenientTag(value: string | undefined): string | undefined {
   if (!value) return undefined
   const tag = value.trim().toLowerCase()
-  return TAG_RE.test(tag) && tag.length <= MAX_TAG_BYTES ? tag : undefined
+  return isWireTag(tag) ? tag : undefined
 }
 
 /** Longest prefix of `value` that fits `maxBytes` UTF-8 bytes, cut at a codepoint boundary. */
@@ -230,14 +229,14 @@ export function decodeTransferMeta(meta: readonly FieldLike[] | undefined): Tran
       }
     } else if (type === TYPE_SENDER_TAG && out.senderTag === undefined && len <= MAX_TAG_BYTES) {
       const tag = decodeText(value)
-      if (tag && TAG_RE.test(tag)) out.senderTag = tag
+      if (tag && isWireTag(tag)) out.senderTag = tag
     } else if (
       type === TYPE_RECIPIENT_TAG &&
       out.recipientTag === undefined &&
       len <= MAX_TAG_BYTES
     ) {
       const tag = decodeText(value)
-      if (tag && TAG_RE.test(tag)) out.recipientTag = tag
+      if (tag && isWireTag(tag)) out.recipientTag = tag
     } else if (type === TYPE_MEMO && out.memo === undefined && len > 0) {
       const memo = decodeText(value)
       if (memo) out.memo = plainText(memo)

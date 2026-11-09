@@ -406,7 +406,7 @@ export const PAYLINK_MIN_CLAIM_WINDOW_SECONDS = SECONDS_IN_A_DAY
 export const TRANSFER_META_LEN = 7
 
 /**
- * Longest claimable tag. Load-bearing in two places that must agree: front-core's `validateTag`
+ * Longest claimable tag. Load-bearing in two places that must agree: front-core's `normalizeTag`
  * decides whether a tag can be claimed at all, and the sdk's `Transfer.meta` encoder sizes the tag
  * lane and the memo budget around it. If they ever drifted apart, a legitimately claimed tag would
  * be silently dropped from the wire.
@@ -415,6 +415,14 @@ export const TRANSFER_META_LEN = 7
  * tag fits in one Field.
  */
 export const MAX_TAG_LENGTH = 31
+
+/**
+ * A tag as a transfer's meta and a pot's `join` carry it: lowercase ASCII letters, digits, `_` and
+ * `-`, at most `MAX_TAG_LENGTH`. Claiming a tag is stricter (front-core's `normalizeTag`).
+ */
+export function isWireTag(tag: string): boolean {
+  return tag.length <= MAX_TAG_LENGTH && /^[a-z0-9_-]+$/.test(tag)
+}
 
 /** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)

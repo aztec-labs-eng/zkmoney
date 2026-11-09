@@ -31,8 +31,7 @@ const feeSpy = vi.fn<(policy: unknown, calls: unknown) => { shape: string }>(() 
   shape: "fee",
 }))
 const deps = {
-  buildClaimSponsorPayload: sponsorSpy,
-  buildClaimSubscribePayload: sponsorSpy,
+  buildClaimPayload: sponsorSpy,
   claimFpcSponsoredFee: feeSpy,
 } as never
 

@@ -1,4 +1,8 @@
-import { nestedWithdrawal, planPayout, type WithdrawalOptions } from "../../withdrawal/plainWithdrawal.js"
+import {
+  nestedWithdrawal,
+  planPayout,
+  type WithdrawalOptions,
+} from "../../withdrawal/plainWithdrawal.js"
 /**
  * A paylink's voucher: the escrow's own single-use subscription on the ClaimFPC voucher rail, gifted
  * by the creator in the create batch and spent by whoever holds the link. These legs take a wallet,
@@ -25,7 +29,8 @@ import {
 import type { PaylinkParams } from "../PaylinkService.js"
 import { buildSponsoredTeeOperation } from "../../tee/sponsoredTeeOperation.js"
 import { TokenService } from "../../token/TokenService.js"
-import { buildOperationCall } from "./paylinkClaimSubmit.js"
+import { buildOuterCall } from "../../tee/outerCall.js"
+import { sentReceipt } from "../../helpers/sentReceipt.js"
 import { registerEscrow, sharedNoteRead } from "../escrow/escrowRegistration.js"
 import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylinkL1Claim.js"
 import {
@@ -162,7 +167,7 @@ export async function exitPaylinkWithVoucher(
           withdrawals: [nestedWithdrawal(payout, { from: instance.address, amount, proverTip })],
         },
       ],
-      buildOperationCall,
+      buildOperationCall: buildOuterCall,
       resolveSpendMetadata: makePaylinkSpendMetadataResolver(
         instance,
         (
@@ -190,9 +195,7 @@ export async function exitPaylinkWithVoucher(
     kind: "paylink-claim",
     onTxHash: args.onTxHash,
   })
-  const receipt = (sent as { receipt?: { txHash?: { toString(): string }; blockNumber?: number } })
-    .receipt
-  if (!receipt?.txHash) throw new Error("sponsored paylink exit returned no tx hash")
+  const receipt = sentReceipt(sent, "sponsored paylink exit")
   return {
     txHash: receipt.txHash.toString(),
     blockNumber: receipt.blockNumber ?? 0,
