@@ -13,6 +13,7 @@ channels:
 names:
   - gregorio: &gregorio "U0689QRCE9L"
   - david: &david "U03T2QRT1NW"
+  - niall: &niall "U99474U9L"
 
 tests:
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
@@ -42,3 +43,9 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*gregorio]
+  # ZKM-1959: the operations test can crash in CI with a segfault (exit 139). Remove this entry once
+  # ZKM-1959 finds the crash's cause.
+  - regex: 'scripts/run_test\.sh packages/web-wallet test/features/operations/operations\.test\.ts'
+    retry: true
+    channel: *ci_channel
+    owners: [*niall]
