@@ -1,6 +1,7 @@
 /**
- * The filters `memoryLogs.ts` must answer as a node does, over logs emitted one per block in order.
- * Each case names the logs it returns by their index.
+ * The filters `memoryLogs.ts` must answer as a node does. Each transaction in `txs` emits its logs
+ * from one address, in its own block. Each case names the logs it returns by their index, and
+ * `logIndex` the index the node gives each.
  */
 import { getAddress, keccak256, toHex, type Address, type Hex } from "viem"
 import type { LogFilter } from "./memoryLogs.js"
@@ -14,7 +15,10 @@ export function logCases(a: Address, b: Address) {
     { address: b, topics: [t0, x], data: word("data1") },
     { address: a, topics: [t1, y, x], data: word("data2") },
     { address: a, topics: [t0, y], data: "0x" as Hex },
+    { address: a, topics: [t1], data: word("data4") },
   ]
+  const txs = [[0], [1], [2], [3, 4]]
+  /** `blocks[i]` is the block of `logs[i]`. */
   const span = (blocks: readonly bigint[], from = blocks[0]!, to = blocks.at(-1)!) => ({
     fromBlock: toHex(from),
     toBlock: toHex(to),
@@ -23,11 +27,12 @@ export function logCases(a: Address, b: Address) {
     name: string
     filter: (blocks: readonly bigint[]) => LogFilter
     expected: number[]
+    logIndex?: number[]
   }[] = [
     {
       name: "the address, in any case",
       filter: (blocks) => ({ address: getAddress(a), ...span(blocks) }),
-      expected: [0, 2, 3],
+      expected: [0, 2, 3, 4],
     },
     {
       name: "both ends of the range",
@@ -35,7 +40,7 @@ export function logCases(a: Address, b: Address) {
         address: a.toLowerCase() as Hex,
         ...span(blocks, blocks[2], blocks[3]),
       }),
-      expected: [2, 3],
+      expected: [2, 3, 4],
     },
     {
       name: "nothing past the range's end",
@@ -62,6 +67,12 @@ export function logCases(a: Address, b: Address) {
       filter: (blocks) => ({ address: a, topics: [x], ...span(blocks) }),
       expected: [],
     },
+    {
+      name: "a log's index as its place in its block, not in the answer",
+      filter: (blocks) => ({ address: a, topics: [t1], ...span(blocks, blocks[4], blocks[4]) }),
+      expected: [4],
+      logIndex: [1],
+    },
   ]
-  return { logs, cases }
+  return { logs, txs, cases }
 }

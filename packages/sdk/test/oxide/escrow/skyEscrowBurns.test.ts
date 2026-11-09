@@ -32,12 +32,18 @@ const burn = (n: number, memo?: SkyWithdrawalMemo): ScannedWithdrawEvent => ({
 
 describe("recoverSkyEscrowBurns", () => {
   it("keeps the burns into an escrow of the factory, and no plain burn or other factory's", async () => {
-    const ours = burn(1, sky(FACTORY))
+    const ours = burn(7, sky(FACTORY))
+    const asked: [number, number][] = []
     const source = {
-      listWithdrawals: async () => [ours, burn(2), burn(3, sky(OTHER_FACTORY))],
+      listWithdrawals: async (fromBlock: number, toBlockExclusive: number) => {
+        asked.push([fromBlock, toBlockExclusive])
+        return [ours, burn(8), burn(9, sky(OTHER_FACTORY))]
+      },
     }
     expect(
-      await recoverSkyEscrowBurns(source, { factory: FACTORY, fromBlock: 1, toBlockExclusive: 4 }),
+      await recoverSkyEscrowBurns(source, { factory: FACTORY, fromBlock: 7, toBlockExclusive: 12 }),
     ).toEqual([ours])
+    // The source reads the account's L2 blocks in exactly the range asked.
+    expect(asked).toEqual([[7, 12]])
   })
 })

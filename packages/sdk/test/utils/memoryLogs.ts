@@ -30,18 +30,23 @@ const topicMatches = (filter: TopicFilter, topic: Hex | undefined) =>
 export function getLogs(logs: readonly HeldLog[], filter: LogFilter) {
   const from = BigInt(filter.fromBlock)
   const to = BigInt(filter.toBlock)
-  return logs
+  // A log's index is its place in its block, whatever the filter keeps.
+  const placed = logs.map((log, i) => ({
+    log,
+    logIndex: logs.slice(0, i).filter((held) => held.blockNumber === log.blockNumber).length,
+  }))
+  return placed
     .filter(
-      (log) =>
+      ({ log }) =>
         log.address.toLowerCase() === filter.address.toLowerCase() &&
         log.blockNumber >= from &&
         log.blockNumber <= to &&
         (filter.topics ?? []).every((topic, i) => topicMatches(topic, log.topics[i])),
     )
-    .map((log, i) => ({
+    .map(({ log, logIndex }) => ({
       ...log,
       blockNumber: numberToHex(log.blockNumber),
-      logIndex: numberToHex(i),
+      logIndex: numberToHex(logIndex),
       blockHash: `0x${"bb".repeat(32)}` as Hex,
       transactionIndex: "0x0",
       removed: false,
