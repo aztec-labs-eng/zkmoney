@@ -2,12 +2,6 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import {
-  savingsEarned,
-  savingsEarningsPending,
-  savingsLedger,
-} from "../../src/core/services/savings/savingsBasis"
-import type { SavingsMoveRecord } from "../../src/core/services/savings/types"
-import {
   holdingEarned,
   holdingEarnedPending,
   holdingLedger,
@@ -19,10 +13,7 @@ const ONE = 10n ** 18n
 /** Shares at a 1.07 share price: what `usds` buys. */
 const sharesFor = (usds: bigint) => (usds * 100n) / 107n
 
-/**
- * One Sky move, written once and built as both a Savings record and a move record. `at`: when a
- * move in's deposit landed, or a move out's burn mined. `claimedAt`: when a move in was claimed.
- */
+/** One Sky move. `at`: when a move in's deposit landed, or a move out's burn mined. */
 interface Step {
   direction: "in" | "out"
   /** Moving in, the shares that landed; moving out, the shares burned. */
@@ -33,7 +24,6 @@ interface Step {
   state: "claimed" | "unclaimed" | "mined" | "sent" | "proving" | "failed"
   startTime: number
   at?: number
-  claimedAt?: number
 }
 
 const into = (cost: bigint, shares: bigint, over: Partial<Step> = {}): Step => ({
@@ -75,29 +65,6 @@ function burnsOf(steps: readonly Step[]): Map<string, WithdrawalRecord> {
   )
 }
 
-const savingsMove = (step: Step, i: number): SavingsMoveRecord =>
-  ({
-    direction: step.direction,
-    withdrawalLocalId: `w${i}`,
-    escrow: "0x00000000000000000000000000000000000000ee",
-    nonce: "0x01",
-    recipientCommitment: "0x02",
-    amount: String(step.direction === "in" ? step.cost! + 3n * ONE : step.shares),
-    startTime: step.startTime,
-    ...(step.claimedAt === undefined ? {} : { endTime: step.claimedAt }),
-    ...(step.direction === "in"
-      ? {
-          net: String(step.cost),
-          deposit: {
-            inboxIndex: String(i),
-            amount: String(step.shares),
-            claimed: step.state === "claimed",
-            ...(step.at === undefined ? {} : { at: step.at }),
-          },
-        }
-      : {}),
-  } as SavingsMoveRecord)
-
 const ledgerMove = (step: Step, i: number): LedgerMove => ({
   id: `m${i}`,
   holdingId: "fea-sky-v6",
@@ -121,39 +88,25 @@ const ledgerMove = (step: Step, i: number): LedgerMove => ({
     : {}),
 })
 
-/** The ledger and earned figure Savings and the holding ledger give for `steps`. */
-function both(steps: readonly Step[], value: bigint, held: bigint) {
-  const burns = burnsOf(steps)
-  const savings = savingsLedger(steps.map(savingsMove), burns)
-  const holding = holdingLedger(steps.map(ledgerMove), burns)
-  const figures = {
-    savings: {
-      basis: savings.basis,
-      shares: savings.shares,
-      counted: savings.counted,
-      excluded: savings.excluded.length,
-      earned: savingsEarned(savings, value, held),
-      pending: savingsEarningsPending(savings),
-    },
-    holding: {
-      basis: holding.basis,
-      shares: holding.shares,
-      counted: holding.counted,
-      excluded: holding.excluded.length,
-      earned: holdingEarned(holding, value, held, 18),
-      pending: holdingEarnedPending(holding),
-    },
+/** The ledger and earned figure for `steps`. */
+function figuresOf(steps: readonly Step[], value: bigint, held: bigint) {
+  const holding = holdingLedger(steps.map(ledgerMove), burnsOf(steps))
+  return {
+    basis: holding.basis,
+    shares: holding.shares,
+    counted: holding.counted,
+    excluded: holding.excluded.length,
+    earned: holdingEarned(holding, value, held, 18),
+    pending: holdingEarnedPending(holding),
   }
-  expect(figures.holding).toEqual(figures.savings)
-  return figures.holding
 }
 
 const HELD = sharesFor(107n * ONE)
 const IN = into(107n * ONE, HELD)
 
-type Figures = Partial<ReturnType<typeof both>>
+type Figures = Partial<ReturnType<typeof figuresOf>>
 
-describe("holdingLedger, against Savings' figures for Sky", () => {
+describe("holdingLedger: Sky's moves", () => {
   it.each<{ case: string; steps: Step[]; reads: [value: bigint, held: bigint, Figures][] }>([
     {
       case: "in only: earnings are the value above what was put in, a loss below zero",
@@ -185,15 +138,6 @@ describe("holdingLedger, against Savings' figures for Sky", () => {
       reads: [[110n * ONE, 100n * ONE, { basis: 110n * ONE, shares: 100n * ONE }]],
     },
     {
-      // A fresh device claims an old deposit after replaying a later move out.
-      case: "orders a move in by its deposit, not by when this device claimed it",
-      steps: [
-        into(100n * ONE, 100n * ONE, { at: 100, claimedAt: 900 }),
-        outOf(40n * ONE, { startTime: 200, at: 200 }),
-      ],
-      reads: [[66n * ONE, 60n * ONE, { basis: 60n * ONE, shares: 60n * ONE, earned: 6n * ONE }]],
-    },
-    {
       case: "counts neither a failed or unsent burn nor an unclaimed move in",
       steps: [
         IN,
@@ -220,7 +164,7 @@ describe("holdingLedger, against Savings' figures for Sky", () => {
     },
   ])("$case", ({ steps, reads }) => {
     for (const [value, held, figures] of reads)
-      expect(both(steps, value, held)).toMatchObject(figures)
+      expect(figuresOf(steps, value, held)).toMatchObject(figures)
   })
 })
 

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { WithdrawalPhase, WithdrawalRecord } from "../../src/core/services/bridge/types"
-import type { SavingsMoveRecord } from "../../src/core/services/savings/types"
+import type { MoveQuote, MoveRecord } from "../../src/engine/moveTransition"
 import type { Transaction } from "../../src/types/transactions"
 import { arrivingFunds } from "../../src/engine/activityFeed"
 
@@ -33,15 +33,30 @@ const migration = (phase: WithdrawalPhase): WithdrawalRecord =>
     startTime: 1_000,
   } as WithdrawalRecord)
 
-const move = (patch: Partial<SavingsMoveRecord>): SavingsMoveRecord =>
+const quote = (out: bigint): MoveQuote => ({
+  routed: out,
+  relayerTip: 0n,
+  conversionOut: out,
+  conversionMinOut: out,
+  expectedOut: out,
+  minOut: out,
+})
+
+const move = (patch: Partial<MoveRecord>): MoveRecord =>
   ({
+    id: "w1",
+    holdingId: "fea-sky",
+    rail: "executor",
     direction: "in",
     withdrawalLocalId: "w1",
-    amount: (800n * E18).toString(),
-    net: ((79_937n * E18) / 100n).toString(),
+    amount: 800n * E18,
+    quote: quote((79_937n * E18) / 100n),
+    phase: "burned",
     startTime: 1_000,
     ...patch,
-  } as SavingsMoveRecord)
+  } as MoveRecord)
+
+const deposited = (amount: bigint) => ({ inboxIndex: 1n, amount, at: 1_000 })
 
 /** A move's burn: 800 DAI, its release tip, and the escrow's tip. */
 const moveBurn = (phase: WithdrawalPhase = "l2_mined"): WithdrawalRecord =>
@@ -127,9 +142,7 @@ describe("arrivingFunds", () => {
       main: 0n,
       savings: quoted,
     })
-    const landed = move({
-      deposit: { inboxIndex: "1", amount: (760n * E18).toString(), claimed: false },
-    })
+    const landed = move({ phase: "depositSeen", deposit: deposited(760n * E18) })
     const price = (105n * E18) / 100n
     expect(
       arrivingFunds({ ...none, burns: mined, moves: [landed], sharePrice: price }).savings,
@@ -138,15 +151,12 @@ describe("arrivingFunds", () => {
   })
 
   it("counts a move back to Main at its quote, then at what it deposited", () => {
-    const out = move({ direction: "out", net: (500n * E18).toString() })
+    const out = move({ direction: "out", quote: quote(500n * E18) })
     expect(arrivingFunds({ ...none, burns: mined, moves: [out] })).toEqual({
       main: 500n * E18,
       savings: 0n,
     })
-    const landed = {
-      ...out,
-      deposit: { inboxIndex: "2", amount: (499n * E18).toString(), claimed: false },
-    }
+    const landed = { ...out, phase: "depositSeen" as const, deposit: deposited(499n * E18) }
     expect(arrivingFunds({ ...none, burns: mined, moves: [landed] }).main).toBe(499n * E18)
   })
 
@@ -157,20 +167,21 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: [migration("submitting")] }).main).toBe(0n)
   })
 
-  it("counts a move rebuilt without a quote only from its deposit, which may already be spent", () => {
-    const out = move({ direction: "out", amount: (100n * E18).toString(), net: undefined })
-    expect(arrivingFunds({ ...none, burns: mined, moves: [out] }).main).toBe(0n)
-    const found = {
-      ...out,
-      deposit: { inboxIndex: "1", amount: (103n * E18).toString(), claimed: false },
-    }
-    expect(arrivingFunds({ ...none, burns: mined, moves: [found] }).main).toBe(103n * E18)
+  it("counts a replayed move, which has no quote, only from its deposit", () => {
+    const out = move({
+      direction: "out",
+      amount: 100n * E18,
+      quote: undefined,
+      withdrawalLocalId: undefined,
+      replayedFrom: "0xburn",
+    })
+    expect(arrivingFunds({ ...none, moves: [out] }).main).toBe(0n)
+    const found = { ...out, phase: "depositSeen" as const, deposit: deposited(103n * E18) }
+    expect(arrivingFunds({ ...none, moves: [found] }).main).toBe(103n * E18)
   })
 
-  it("keeps a claim this device stored on its way until its balance is read after it", () => {
-    const stored = move({
-      deposit: { inboxIndex: "1", amount: (10n * E18).toString(), claimed: true, storedAt: 500 },
-    })
+  it("keeps a claim on its way until its balance is read after it", () => {
+    const stored = move({ phase: "claimed", deposit: deposited(10n * E18), endTime: 500 })
     const at = (savings?: number) =>
       arrivingFunds({
         ...none,
@@ -185,8 +196,8 @@ describe("arrivingFunds", () => {
   })
 
   it("stops counting a move once it is claimed, recovered, or its burn failed", () => {
-    const claimed = move({ deposit: { inboxIndex: "1", amount: "1", claimed: true } })
-    const recovered = move({ recovered: { to: `0x${"ab".repeat(20)}`, txHashes: [] } })
+    const claimed = move({ phase: "claimed", deposit: deposited(1n) })
+    const recovered = move({ phase: "recovered" })
     expect(arrivingFunds({ ...none, burns: mined, moves: [claimed] }).savings).toBe(0n)
     expect(arrivingFunds({ ...none, burns: mined, moves: [recovered] }).savings).toBe(0n)
     expect(arrivingFunds({ ...none, burns: [moveBurn("failed")], moves: [move({})] }).savings).toBe(

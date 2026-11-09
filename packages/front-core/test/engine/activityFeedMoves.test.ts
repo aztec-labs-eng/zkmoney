@@ -27,7 +27,7 @@ describe("selectFeed: holding moves", () => {
     const plain = burn({ localId: "w-plain" })
     const feed = feedOf({
       withdrawals: [own, replayedBurn, plain],
-      holdingMoves: [
+      moves: [
         move(),
         move({
           id: "m2",
@@ -53,5 +53,33 @@ describe("selectFeed: holding moves", () => {
       burn: replayedBurn,
       state: { kind: "done" },
     })
+  })
+
+  it("lists Savings' moves as Savings sees them, and hides a Sky burn no move carries yet", () => {
+    const sky = move({ rail: "skyEscrow", escrow: { factory: "0xf", address: "0xe", tip: 1n } })
+    const orphan = burn({
+      localId: "w-orphan",
+      skyMove: {
+        direction: "in",
+        factory: "0xf",
+        recipientCommitment: "0x0c",
+        recoveryCommitment: "0x0d",
+        relayerTip: "1",
+        nonce: "0x01",
+      },
+    })
+    const feed = feedOf({ withdrawals: [orphan], moves: [sky, move({ id: "m-exec" })] })
+    expect(kinds(feed.items)).toEqual(["move:move:m1", "move:move:m-exec"])
+    expect(feed.savings).toMatchObject({
+      hydrated: true,
+      items: [{ id: "move:m1", direction: "in" }],
+    })
+    expect(feed.savings.items).toHaveLength(1)
+  })
+
+  it("holds Savings' history as loading on a device with no moves until the replay ran", () => {
+    expect(feedOf({ movesReplayed: false }).savings.hydrated).toBe(false)
+    expect(feedOf({ movesReplayed: true }).savings.hydrated).toBe(true)
+    expect(feedOf({ moves: [move()], movesReplayed: false }).savings.hydrated).toBe(true)
   })
 })

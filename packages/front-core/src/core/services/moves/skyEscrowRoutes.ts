@@ -18,7 +18,11 @@ import {
   SkyTipExceedsFundingError,
 } from "@obsidion/sdk"
 import type { SkyEscrowMoveArgs, WithdrawalExecutor, WithdrawEventSource } from "@obsidion/sdk"
-import { predictSkyEscrowAddressLocally, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import {
+  predictSkyEscrowAddressLocally,
+  SkyEscrowFactoryAbi,
+  SkyRoute,
+} from "@oxide/experiments/sky/sky_savings.js"
 import type { SkyEscrowArgs } from "@oxide/experiments/sky/sky_savings.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
@@ -28,7 +32,6 @@ import { WalletError } from "../../../engine/errors"
 import type { MoveDirection, MoveQuote } from "../../../engine/moveTransition"
 import { findBlockAtTime } from "../../../oxide/deploymentScanRange"
 import { signEscrowERC20Recovery } from "../../../oxide/swapEscrowRecovery"
-import { readSkyFactoryPortals } from "../savings/savingsDeployment"
 import type { MoveBurn, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
 /**
@@ -40,6 +43,23 @@ export type SkyEscrowHolding = RouteHolding & {
 }
 
 type SkyBroadcaster = SkyEscrowMoveArgs["broadcaster"]
+
+/** The two portals a Sky escrow factory's escrows deposit into: DAI's moving out, sUSDS's moving in. */
+export interface SkyFactoryPortals {
+  daiPortal: Address
+  sUsdsPortal: Address
+}
+
+/** `factory`'s `DAI_PORTAL()` and `SUSDS_PORTAL()`: immutables. */
+export async function readSkyFactoryPortals(
+  client: Pick<PublicClient, "readContract">,
+  factory: Address,
+): Promise<SkyFactoryPortals> {
+  const read = (functionName: "DAI_PORTAL" | "SUSDS_PORTAL") =>
+    client.readContract({ address: factory, abi: SkyEscrowFactoryAbi, functionName })
+  const [daiPortal, sUsdsPortal] = await Promise.all([read("DAI_PORTAL"), read("SUSDS_PORTAL")])
+  return { daiPortal, sUsdsPortal }
+}
 
 /** The executor a direction's burn pays, and the subsidy its release claims. */
 interface SourceExecutor {
@@ -86,7 +106,8 @@ export interface SkyEscrowRoutesDeps {
   nonce?: () => Uint8Array
 }
 
-const skyRoute = (direction: MoveDirection) =>
+/** The Sky route an escrow of `direction` runs. */
+export const skyRoute = (direction: MoveDirection) =>
   direction === "in" ? SkyRoute.Stake : SkyRoute.Unstake
 
 const portals = (route: MoveRoute, direction: MoveDirection) =>
@@ -238,6 +259,7 @@ export function skyEscrowRoutes(
         escrow: { factory: route.factory, address: move.escrow, tip: quote.escrowTip },
         target: move.escrow,
         withdrawal: { escrow: move.options },
+        releaseTip: quote.releaseTip,
       }
     },
 
@@ -375,17 +397,17 @@ export function skyEscrowExecutors(
 }
 
 /**
- * The account's burns into escrows of `factory` that `source` reads in L2 blocks
- * `[fromBlock, toBlockExclusive)`, as moves. A source reads one portal: Main's holds the stakes,
- * the holding's the unstakes.
+ * The account's burns through `source`'s portal into an escrow of one of `factories`, in L2 blocks
+ * `[fromBlock, toBlockExclusive)`, as a replay reads them. `unindexed`: a burn the node has not
+ * indexed yet, which a later pass reads.
  */
 export async function skyEscrowMoveBurns(
-  source: Pick<WithdrawEventSource, "listWithdrawals" | "blockTimestampMs">,
-  args: { factory: Address; fromBlock: number; toBlockExclusive: number },
-): Promise<MoveBurn<"skyEscrow">[]> {
-  const burns = await recoverSkyEscrowBurns(source, args)
-  return Promise.all(
-    burns.map(async (burn) => {
+  source: Pick<WithdrawEventSource, "scanWithdrawals" | "blockTimestampMs">,
+  args: { factories: readonly Address[]; fromBlock: number; toBlockExclusive: number },
+): Promise<{ burns: MoveBurn<"skyEscrow">[]; unindexed: boolean }> {
+  const { burns, unindexed } = await recoverSkyEscrowBurns(source, args)
+  const read = await Promise.all(
+    burns.map(async (burn): Promise<MoveBurn<"skyEscrow">> => {
       const timestampMs = await source.blockTimestampMs(burn.blockNumber)
       if (timestampMs === undefined)
         throw new WalletError("scan.incomplete", `L2 block ${burn.blockNumber} unread`)
@@ -402,4 +424,5 @@ export async function skyEscrowMoveBurns(
       }
     }),
   )
+  return { burns: read, unindexed }
 }

@@ -128,6 +128,7 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   at: HoldingRoute<H, R, Q>,
   move: MoveRecord & RailMove<H["rail"]>,
   head: Promise<bigint>,
+  signal: AbortSignal,
 ): Promise<void> {
   const now = deps.now()
   let record: MoveRecord | undefined = move
@@ -145,7 +146,7 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   if (record?.phase !== "depositSeen" || !record.deposit) return
   const destination = record.direction === "in" ? at.holding.held : at.holding.base
   const { recipient } = account.salts(record.nonce, record.rail)
-  await account.claim(destination, { ...record.deposit, secret: recipient })
+  await account.claim(destination, { ...record.deposit, secret: recipient }, signal)
   await deps.moves.apply(record.id, { type: "claimed", at: deps.now() })
 }
 
@@ -163,7 +164,7 @@ async function settleHolding<H extends RouteHolding, R extends MoveRoute, Q exte
   for (const move of moves) {
     if (signal.aborted) break
     try {
-      await settleMove(deps, account, at, move, head())
+      await settleMove(deps, account, at, move, head(), signal)
     } catch (error) {
       failures.push(error)
     }

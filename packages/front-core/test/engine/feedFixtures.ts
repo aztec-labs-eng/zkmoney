@@ -110,7 +110,8 @@ export function feedOf(
     oldVersionWithdrawals: OldVersionWithdrawal[]
     rotations: BackupRotationRecord[] | "unread"
     catchingUp: boolean
-    holdingMoves: MoveRecord[]
+    moves: MoveRecord[]
+    movesReplayed: boolean
   }> = {},
   ctx: Partial<FeedContext> = {},
 ) {
@@ -126,10 +127,8 @@ export function feedOf(
       recipients: new Set((over.upgrades ?? []).map((b) => b.recipient.toLowerCase())),
       loaded: over.upgradesLoaded ?? true,
     },
-    moves: { records: [], hydrated: true },
-    ...(over.holdingMoves
-      ? { holdingMoves: { records: over.holdingMoves, loaded: true, failed: false } }
-      : {}),
+    moves: { records: over.moves ?? [], loaded: true, failed: false },
+    movesReplayed: over.movesReplayed ?? true,
     oldVersionWithdrawals: over.oldVersionWithdrawals ?? [],
     processing: new Map(),
     rotations: over.rotations ?? [],

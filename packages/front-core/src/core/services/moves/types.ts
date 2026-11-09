@@ -54,6 +54,8 @@ export type BuiltBurn<Rail extends MoveRail = MoveRail> = RailFields<Rail> & {
   /** The L1 address the burn pays: a Sky escrow move's escrow. */
   target: Address
   withdrawal: Pick<WithdrawalOptions, "escrow">
+  /** What the burn pays its release's relayer: the tip its withdrawal record shows. */
+  releaseTip: bigint
 }
 
 /** L1 blocks `from` to `to`, both included. */
@@ -155,7 +157,8 @@ export interface MoveRoutes<
   blockAt: (timeMs: number) => Promise<bigint>
 }
 
-export interface BurnRequest extends Pick<BuiltBurn, "target" | "withdrawal"> {
+export interface BurnRequest extends Pick<BuiltBurn, "target" | "withdrawal" | "releaseTip"> {
+  direction: MoveDirection
   /** Tags the sdk's progress events, so the submission tracker sees the hash. */
   operationId: string
   /** The key the burn's withdrawal record is saved under: the move's `withdrawalLocalId`. */
@@ -182,8 +185,11 @@ export interface MovesAccount {
   /** Signs as `recoveryAccount` and sends a recovery's call. */
   recovery: {
     sign: (digest: Hex) => Promise<Hex>
-    /** Resolves to the tx hash once mined; throws on a revert. */
-    send: (call: L1Call) => Promise<Hash>
+    /**
+     * Sends a recovery of funds to `to`, which the signer is shown; resolves to the tx hash once
+     * mined; throws on a revert.
+     */
+    send: (call: L1Call, to: Address) => Promise<Hash>
   }
   /**
    * A move's deposit secret and recovery salt from the master secret and nonce, as the rail's
@@ -197,8 +203,11 @@ export interface MovesAccount {
    * takes it.
    */
   burn: (request: BurnRequest, onTxHash: (txHash: string) => Promise<void>) => Promise<BurnResult>
-  /** Waits for the deposit's L1→L2 message and claims it; resolves too when it was claimed. */
-  claim: (bridge: OxideBridge, deposit: DepositClaim) => Promise<void>
+  /**
+   * Claims the deposit once its L1→L2 message is on L2; resolves too when it was claimed. An abort
+   * of `signal` stops it before it claims.
+   */
+  claim: (bridge: OxideBridge, deposit: DepositClaim, signal: AbortSignal) => Promise<void>
   /**
    * The account's burns from `bridge` that are `rail`'s moves. Omits a burn whose tx effect the
    * node has not indexed yet, and says so in `unindexed`; the next replay pass reads it.

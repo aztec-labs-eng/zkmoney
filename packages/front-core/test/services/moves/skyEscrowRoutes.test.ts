@@ -8,7 +8,7 @@ import { EscrowBaseAbi } from "@oxide/l1-contracts/artifacts.js"
 import { L1_OPERATION_BROADCAST_TIERS } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { decodeFunctionData, getAddress, isAddressEqual, maxUint256, multicall3Abi } from "viem"
-import type { Address, Hex, PublicClient } from "viem"
+import type { Address, Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import type { MoveDirection } from "../../../src/engine/moveTransition"
 import {
@@ -17,7 +17,6 @@ import {
   skyEscrowRoutes,
 } from "../../../src/core/services/moves/skyEscrowRoutes"
 import type { SkyEscrowRoute } from "../../../src/core/services/moves/skyEscrowRoutes"
-import { quoteSavingsMove } from "../../../src/core/services/savings/savingsMoveQuote"
 import { SWAP_ESCROW_RECOVERY_DEADLINE_S } from "../../../src/oxide/swapEscrowRecovery"
 import {
   DAI,
@@ -222,35 +221,6 @@ describe("skyEscrowRoutes", () => {
     },
   )
 
-  it.each(["in", "out"] as const)(
-    "quotes a move %s at the figures today's Savings quote gives",
-    async (direction) => {
-      const { l1, routes, route } = await open()
-      l1.price = { shares: WAD, assets: 2n * WAD }
-      const savings = await quoteSavingsMove(
-        {
-          client: l1.client as PublicClient,
-          deployments: {
-            main: SKY_HOLDING.base.tuple,
-            savings: SKY_HOLDING.held.tuple,
-            skyExecutor: SKY_EXECUTOR,
-          },
-          factory: { address: SKY_FACTORY, dai: DAI, sUsds: route.held.token },
-        },
-        direction,
-        AMOUNT,
-      )
-      const quote = await routes.quote(route, direction, AMOUNT)
-      expect({ releaseTip: quote.releaseTip, escrowTip: quote.escrowTip }).toEqual({
-        releaseTip: savings.releaseTip,
-        escrowTip: savings.escrowTip,
-      })
-      expect(quote.conversionOut).toBe(savings.net)
-      if (direction === "out") expect(quote.expectedOut).toBe(savings.value)
-      else expect(quote.routed).toBe(savings.net)
-    },
-  )
-
   it.each([
     { direction: "in" as const, route: SkyRoute.Stake, executor: MAIN_EXECUTOR, fee: 10n ** 16n },
     { direction: "out" as const, route: SkyRoute.Unstake, executor: SKY_EXECUTOR, fee: 0n },
@@ -384,14 +354,15 @@ describe("skyEscrowMoveBurns", () => {
     ...(memo ? { sky: memo } : {}),
   })
   const source = (burns: ScannedWithdrawEvent[], timestampMs?: number) => ({
-    listWithdrawals: async () => burns,
+    scanWithdrawals: async () => ({ withdrawals: burns, unindexed: [] }),
     blockTimestampMs: async () => timestampMs,
   })
-  const range = { factory: SKY_FACTORY, fromBlock: 0, toBlockExclusive: 10 }
+  const range = { factories: [SKY_FACTORY], fromBlock: 0, toBlockExclusive: 10 }
 
-  it("reads the factory's escrow burns as moves, carrying each burn's withdrawal", async () => {
+  it("reads the factories' escrow burns as moves, carrying each burn's withdrawal", async () => {
     const burns = [burn(1, sky(SKY_FACTORY)), burn(2), burn(3, sky(OTHER))]
-    expect(await skyEscrowMoveBurns(source(burns, 12_000), range)).toEqual([
+    const { burns: read } = await skyEscrowMoveBurns(source(burns, 12_000), range)
+    expect(read).toEqual([
       {
         rail: "skyEscrow",
         escrow: { factory: SKY_FACTORY, address: ESCROW, tip: 7n },

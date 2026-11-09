@@ -3,11 +3,31 @@ import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { holdingEarned, holdingLedger } from "../../../src/engine/holdingLedger"
+import type { MoveItem } from "../../../src/engine/activityFeed"
+import { feedOf } from "../../engine/feedFixtures"
 import { SKY_HOLDING } from "./fixtures"
-import { moveWorld, runRoute } from "./moveWorld"
+import { moveWorld, runRoute, type MoveWorld } from "./moveWorld"
 
 const SKY = SKY_HOLDING.id
 const TO = `0x${"0d".repeat(20)}` as Address
+
+/** What the Savings feed shows of each move, whichever device built it. */
+async function savingsFeed(world: MoveWorld) {
+  const moves = (await world.moves.view.get()).records
+  const withdrawals = (await world.withdrawals.list.get()).records
+  const shown = (item: MoveItem) => ({
+    nonce: item.move.nonce,
+    direction: item.move.direction,
+    amount: item.move.amount,
+    phase: item.move.phase,
+    state: item.state.kind,
+    deposit: item.move.deposit?.amount,
+    assets: item.move.assets,
+    recoveredTo: item.move.recoveredTo,
+  })
+  const items = feedOf({ moves: [...moves], withdrawals: [...withdrawals] }).savings.items
+  return items.map(shown).sort((a, b) => a.nonce.localeCompare(b.nonce))
+}
 
 /** A device that made moves, and a fresh one on the same account and L1. */
 async function devices() {
@@ -133,5 +153,42 @@ describe("replayPass", () => {
       account: { ...first.account, salts: () => ({ recipient: new Fr(9n), recovery: new Fr(8n) }) },
     })
     expect((await other.replay()).written).toBe(0)
+  })
+
+  it("gives a fresh database the feed the device that moved shows, once every burn is indexed", async () => {
+    const { first, fresh } = await devices()
+    const into = await first.service.add(SKY, 100n, "op-in")
+    await runRoute(first, into, { assets: 97n, deposit: 90n })
+    await first.settle()
+    const out = await first.service.withdraw(SKY, 40n, "op-out")
+    await runRoute(first, out, { assets: 44n, deposit: 44n })
+    await first.settle()
+    const recovered = await first.service.add(SKY, 50n, "op-recovered")
+    await first.l1.release(
+      SKY_HOLDING.base.portal as Address,
+      (await first.withdrawalId(recovered))!,
+    )
+    await first.service.recover(recovered.id, TO)
+    const late = await first.service.add(SKY, 30n, "op-late")
+    const lateHash = (await first.withdrawals.get(late.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
+    first.l1.unindexed.add(lateHash)
+    const shown = await savingsFeed(first)
+    expect(shown.map((m) => [m.direction, m.phase])).toEqual(
+      expect.arrayContaining([
+        ["in", "claimed"],
+        ["out", "claimed"],
+        ["in", "recovered"],
+        ["in", "burned"],
+      ]),
+    )
+    expect(shown).toHaveLength(4)
+
+    expect(await fresh.replay()).toEqual({ written: 3, unindexed: true })
+    await fresh.settle()
+    expect(await savingsFeed(fresh)).toEqual(shown.filter((m) => m.nonce !== late.nonce))
+    first.l1.unindexed.delete(lateHash)
+    await fresh.replay()
+    await fresh.settle()
+    expect(await savingsFeed(fresh)).toEqual(shown)
   })
 })

@@ -19,7 +19,7 @@ import {
   migrationAmounts,
   recoveryReasonFor,
   registrationTagForDeposit,
-  savingsMoveExitOffer,
+  moveExitOffer,
   withdrawalIntent,
   type ActivityItem,
   type RegistrationRef,
@@ -522,48 +522,18 @@ describe("notification target -> bridge row", () => {
   })
 })
 
-describe("savingsMoveExitOffer", () => {
-  it("offers a stalled move's finalize in either direction, then the escrow's run once it is funded", () => {
+describe("moveExitOffer", () => {
+  it("offers a stalled burn's finalize, then the recovery once the relayer dropped its release", () => {
     const later = Date.now() + 365 * 24 * 3_600_000
-    const sky = {
-      direction: "out",
-      factory: "0x00000000000000000000000000000000000000fa",
-      recipientCommitment: `0x${"02".repeat(32)}`,
-      recoveryCommitment: `0x${"03".repeat(32)}`,
-      relayerTip: "1",
-      nonce: `0x${"01".repeat(32)}`,
-    }
-    const burn = (extra: object) =>
-      ({
-        localId: "w1",
-        l2TxHash: "0xburn",
-        startTime: 0,
-        phaseEnteredAt: 0,
-        skyMove: sky,
-        ...extra,
-      } as never)
-    const move = (direction: "in" | "out", extra: object = {}) =>
-      ({
-        direction,
-        withdrawalLocalId: "w1",
-        escrow: "0x00000000000000000000000000000000000000ee",
-        nonce: sky.nonce,
-        ...extra,
-      } as never)
-    for (const direction of ["in", "out"] as const)
-      expect(savingsMoveExitOffer(move(direction), burn({ phase: "finalizing_l1" }), later)).toBe(
-        "finalize",
-      )
-    expect(savingsMoveExitOffer(move("out"), burn({ phase: "done", endTime: 0 }), later)).toBe(
-      "run",
-    )
-    expect(
-      savingsMoveExitOffer(
-        move("out", { deposit: { inboxIndex: "1", amount: "1", claimed: false } }),
-        burn({ phase: "done", endTime: 0 }),
-        later,
-      ),
-    ).toBeNull()
-    expect(savingsMoveExitOffer(move("in"), burn({ phase: "finalizing_l1" }), 1)).toBeNull()
+    const burn = { localId: "w1", l2TxHash: "0xburn", startTime: 0, phaseEnteredAt: 0 }
+    const pending = { kind: "pending" } as const
+    const dropped = { kind: "delayed", reason: "relayerDropped", dropped: true } as const
+    const proven = { ...burn, phase: "finalizing_l1" } as WithdrawalRecord
+    expect(moveExitOffer({ state: pending, burn: proven }, false, later)).toBe("finalize")
+    expect(moveExitOffer({ state: pending, burn: proven }, true, 1)).toBeNull()
+    expect(moveExitOffer({ state: dropped }, true, later)).toBe("recover")
+    expect(moveExitOffer({ state: dropped }, false, later)).toBeNull()
+    const waiting = { kind: "delayed", reason: "vaultFull", dropped: false } as const
+    expect(moveExitOffer({ state: waiting }, true, later)).toBeNull()
   })
 })

@@ -366,9 +366,10 @@ type FakeClientMethod =
 /**
  * `l1` as a viem client answers it: the reads and logs a real port sends, by contract.
  *
- * Unlike the fakes above, no contract test holds this client to a real EVM. LABS-166 owns that gap,
- * and a test of its reads on an L1 sim (or a client rebuilt over an ABI round-trip, as
- * `test/oxide/pipeline/fakeL1.ts` is) closes it. What the client emulates rather than reads:
+ * `fakeVault.l1.test.ts` holds its vault reads to a real ERC-4626. No contract test holds the rest to
+ * a real EVM: LABS-166 owns that gap, and a test of those reads on an L1 sim (or a client rebuilt
+ * over an ABI round-trip, as `test/oxide/pipeline/fakeL1.ts` is) closes it. What the client
+ * emulates rather than reads:
  * - DAI's `balanceOf` under a state override: the first entry of the override on DAI;
  * - the tip simulation: success only for the operation executor's six-argument `execute`, with the
  *   escrow's DAI funded by an override;
@@ -564,6 +565,7 @@ export function fakeEscrowRoutes(
         rail: "skyEscrow",
         escrow: { factory: route.factory, address, tip: quote.escrowTip },
         target: address,
+        releaseTip: RELEASE_TIP,
         withdrawal: {
           escrow: {
             escrow: EthAddress.fromString(address),

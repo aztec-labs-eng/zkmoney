@@ -184,8 +184,9 @@ export function movesAccountContract<
     const { l1, account } = await open()
     const deposit = await subject.claimable(l1, account)
     const before = await account.balance(holding.held)
-    await account.claim(holding.held, deposit)
-    await account.claim(holding.held, deposit)
+    const { signal } = new AbortController()
+    await account.claim(holding.held, deposit, signal)
+    await account.claim(holding.held, deposit, signal)
     expect(await account.balance(holding.held)).toBe(before + deposit.amount)
   })
 }

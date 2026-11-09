@@ -1,4 +1,4 @@
-import { dropSavingsMoves } from "../storageMigrations/moves"
+import { dropSavingsMoves } from "../storageMigrations/savingsMoves"
 import type { Database, Write } from "./database"
 import { WalletError } from "./errors"
 import { isMoveSettled, moveTransition, type MoveEvent, type MoveRecord } from "./moveTransition"

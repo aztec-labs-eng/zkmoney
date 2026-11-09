@@ -93,7 +93,7 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
     const recipientCommitment = await routes.commitment(salts.recipient, account.address)
     const recovery = { salt: salts.recovery, account: account.recoveryAccount }
     const args = { direction, amount, from: account.address, nonce, recipientCommitment, recovery }
-    const { target, withdrawal, ...rail } = routes.build(route, args, quote)
+    const { target, withdrawal, releaseTip, ...rail } = routes.build(route, args, quote)
     const startTime = deps.now()
     const id = newWithdrawalLocalId(startTime)
     const record = {
@@ -111,7 +111,16 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
     })
     if (!built) throw new WalletError("invariant", `move ${id} exists`)
     const source = direction === "in" ? holding.base : holding.held
-    const request = { operationId, withdrawalLocalId: id, source, amount, target, withdrawal }
+    const request = {
+      operationId,
+      withdrawalLocalId: id,
+      direction,
+      source,
+      amount,
+      target,
+      withdrawal,
+      releaseTip,
+    }
     try {
       // The burn's record holds its hash: the move reads it from there.
       await account.burn(request, async () => undefined)
@@ -144,7 +153,7 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
         const salts = account.salts(record.nonce, record.rail)
         const keys = { salt: salts.recovery, account: account.recoveryAccount, ...account.recovery }
         const call = await routes.recover(await routes.read(holding), record, keys, to)
-        return account.recovery.send(call)
+        return account.recovery.send(call, to)
       })
       // A settle pass may have read the same recovery from L1 first; the transition keeps one.
       await deps.moves.apply(moveId, { type: "recovered", txHash, to, at: deps.now() })
