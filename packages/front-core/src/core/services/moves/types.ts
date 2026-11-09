@@ -81,7 +81,7 @@ export interface L1Call {
 
 /** What a move's recovery opens to, and the recovery account's signature over a digest. */
 export interface RecoveryKeys extends SwapRecovery {
-  sign(digest: Hex): Promise<Hex>
+  sign: (digest: Hex) => Promise<Hex>
 }
 
 /** One of the account's burns, read back from its recovery events: what a replay rebuilds. */
@@ -104,43 +104,52 @@ export interface MoveRoutes<
   R extends MoveRoute = MoveRoute,
   Q extends MoveQuote = MoveQuote,
 > {
-  read(holding: H): Promise<R>
-  quote(route: R, direction: MoveDirection, amount: bigint): Promise<Q>
+  readonly rail: H["rail"]
+  read: (holding: H) => Promise<R>
+  quote: (route: R, direction: MoveDirection, amount: bigint) => Promise<Q>
   /** The burn `quote` priced. */
-  build(route: R, args: MoveArgs, quote: Q): BuiltBurn<H["rail"]>
+  build: (route: R, args: MoveArgs, quote: Q) => BuiltBurn<H["rail"]>
   /** What the route's portal deposit commits to: it opens to `secret` and `recipient`. */
-  commitment(secret: Fr, recipient: AztecAddress): Promise<Hex>
+  commitment: (secret: Fr, recipient: AztecAddress) => Promise<Hex>
   /** The deposit to `recipientCommitment` on `direction`'s destination portal in `range`. */
-  findDeposit(
+  findDeposit: (
     route: R,
     direction: MoveDirection,
     recipientCommitment: Hex,
     range: BlockRange,
-  ): Promise<FoundDeposit | undefined>
-  /** Whether `direction`'s source portal spent the withdrawal: the release paid the target. */
-  released(route: R, direction: MoveDirection, withdrawalId: Hex): Promise<boolean>
+  ) => Promise<FoundDeposit | undefined>
+  /**
+   * Whether `direction`'s source portal spent the withdrawal. The record's `released` phase follows
+   * `outcome`, not this read.
+   */
+  withdrawalSpent: (route: R, direction: MoveDirection, withdrawalId: Hex) => Promise<boolean>
   /**
    * What became of the released funds, from `range`'s chain events; undefined while they wait. A
    * run wins over a recovery in the same range. The caller keeps the move's cursor, one bounded
    * range a pass.
    */
-  outcome(
+  outcome: (
     route: R,
     move: RailFields<H["rail"]>,
     range: BlockRange,
-  ): Promise<MoveOutcome | undefined>
+  ) => Promise<MoveOutcome | undefined>
   /** Whether `burn` is one of `route`'s moves. */
-  owns(route: R, burn: MoveBurn): burn is MoveBurn<H["rail"]>
+  owns: (route: R, burn: MoveBurn) => burn is MoveBurn<H["rail"]>
   /** The call that sends a move's funds back to `to` before its route runs, on rails that can. */
-  recover?(route: R, move: RailMove<H["rail"]>, keys: RecoveryKeys, to: Address): Promise<L1Call>
-  limits(route: R): Promise<MoveLimits>
+  recover?: (
+    route: R,
+    move: RailMove<H["rail"]>,
+    keys: RecoveryKeys,
+    to: Address,
+  ) => Promise<L1Call>
+  limits: (route: R) => Promise<MoveLimits>
   /** What `amount` of the held token redeems for now. */
-  assetsOf(route: R, amount: bigint): Promise<bigint>
-  token(address: Address): Promise<{ symbol: string; decimals: number }>
+  assetsOf: (route: R, amount: bigint) => Promise<bigint>
+  token: (address: Address) => Promise<{ symbol: string; decimals: number }>
   /** The L1 head, where a move's deposit search starts. */
-  head(): Promise<bigint>
+  head: () => Promise<bigint>
   /** The first L1 block at or after `timeMs`; the head when L1 has not reached it. */
-  blockAt(timeMs: number): Promise<bigint>
+  blockAt: (timeMs: number) => Promise<bigint>
 }
 
 export interface BurnRequest extends Pick<BuiltBurn, "target" | "withdrawal"> {
@@ -167,24 +176,27 @@ export interface MovesAccount {
   recoveryAccount: Address
   /** Signs as `recoveryAccount` and sends a recovery's call. */
   recovery: {
-    sign(digest: Hex): Promise<Hex>
+    sign: (digest: Hex) => Promise<Hex>
     /** Resolves to the tx hash once mined; throws on a revert. */
-    send(call: L1Call): Promise<Hash>
+    send: (call: L1Call) => Promise<Hash>
   }
   /**
    * A move's deposit secret and recovery salt from the master secret and nonce, as the rail's
    * derivation defines them.
    */
-  salts(nonce: Hex, rail: MoveRail): { recipient: Fr; recovery: Fr }
+  salts: (nonce: Hex, rail: MoveRail) => { recipient: Fr; recovery: Fr }
   /** The account's private balance on `bridge`. */
-  balance(bridge: OxideBridge): Promise<bigint>
+  balance: (bridge: OxideBridge) => Promise<bigint>
   /**
    * Signs, proves and sends the burn; resolves on its L2 receipt. Awaits `onTxHash` before the node
    * takes it.
    */
-  burn(request: BurnRequest, onTxHash: (txHash: string) => Promise<void>): Promise<BurnResult>
+  burn: (request: BurnRequest, onTxHash: (txHash: string) => Promise<void>) => Promise<BurnResult>
   /** Waits for the deposit's L1→L2 message and claims it; resolves too when it was claimed. */
-  claim(bridge: OxideBridge, deposit: DepositClaim): Promise<void>
-  /** The account's burns from `bridge` that are `rail`'s moves. */
-  moveBurns(bridge: OxideBridge, rail: MoveRail): Promise<MoveBurn[]>
+  claim: (bridge: OxideBridge, deposit: DepositClaim) => Promise<void>
+  /**
+   * The account's burns from `bridge` that are `rail`'s moves. Omits a burn whose tx effect the
+   * node has not indexed yet; the next replay pass reads it.
+   */
+  moveBurns: (bridge: OxideBridge, rail: MoveRail) => Promise<MoveBurn[]>
 }
