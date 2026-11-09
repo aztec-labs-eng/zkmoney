@@ -128,7 +128,7 @@ import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readA
 import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
-import { refundedMoves } from "../features/withdraw/refundedMoves"
+import { refundedMoves } from "../features/deposit/recovery/refundedMoves"
 import {
   rescanWithdrawals,
   withdrawalRescan,

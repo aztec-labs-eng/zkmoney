@@ -1,6 +1,6 @@
 import { bestEffort, noteRefundedMoves } from "@obsidion/front-core"
 import type { Address, Hash } from "viem"
-import type { Session } from "../../session/session"
+import type { Session } from "../../../session/session"
 
 /** Marks the retired moves an old version's refund returned. */
 export interface RefundedMoves {

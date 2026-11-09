@@ -12,7 +12,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import type { Pace } from "@obsidion/core/cadence"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
 import type { FrozenExitRead } from "./frozenExitRun"
-import type { RefundedMoves } from "./refundedMoves"
+import type { RefundedMoves } from "../deposit/recovery/refundedMoves"
 import {
   getOldVersionWithdrawalStore,
   pendingRefundIds,

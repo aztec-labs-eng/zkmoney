@@ -7,7 +7,7 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { ManualExitSheet } from "./ManualExitSheet"
 import { selfRefundOldVersion } from "./oldVersionSelfRefund"
-import { refundedMoves } from "./refundedMoves"
+import { refundedMoves } from "../deposit/recovery/refundedMoves"
 import { useSession } from "../../session/session"
 
 const EXPLAINER =

@@ -14,7 +14,7 @@ import {
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import type { RefundedMoves } from "./refundedMoves"
+import type { RefundedMoves } from "../deposit/recovery/refundedMoves"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let store: OldVersionWithdrawalStorage | undefined

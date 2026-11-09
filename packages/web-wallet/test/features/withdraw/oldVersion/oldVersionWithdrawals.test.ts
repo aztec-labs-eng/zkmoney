@@ -43,7 +43,7 @@ vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({ webStorag
 const { createMoveStore, memoryBackend, openDatabase } = await vi.importActual<FrontCore>(
   "@obsidion/front-core",
 )
-const { refundedMoves } = await import("../../../../src/features/withdraw/refundedMoves")
+const { refundedMoves } = await import("../../../../src/features/deposit/recovery/refundedMoves")
 const {
   noteSelfRefunded,
   oldVersionRefundOffer,

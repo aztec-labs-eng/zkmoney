@@ -1,4 +1,6 @@
 export default {
+  started: "Started",
+  to: "To",
   runSwap: "Run the swap now",
   runMove: "Run the move now",
   moveRun:

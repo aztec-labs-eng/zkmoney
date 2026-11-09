@@ -23,7 +23,7 @@ import {
   type FrozenExitProgress,
   type FrozenExitRuntime,
 } from "../../withdraw/frozenExitRun"
-import { refundedMoves } from "../../withdraw/refundedMoves"
+import { refundedMoves } from "./refundedMoves"
 import type { L1ExitChannel } from "../../sipa/l1ExitChannels"
 import copy from "./sipaRecovery.copy"
 

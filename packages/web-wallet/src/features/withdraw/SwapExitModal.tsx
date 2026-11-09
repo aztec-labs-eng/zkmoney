@@ -270,7 +270,7 @@ export function SwapExitModal({
 
             <div>
               <ConfirmationSheetDetailRow label="Amount" value={amount} />
-              <ConfirmationSheetDetailRow label="Started" value={whenLabel(startedAt)} />
+              <ConfirmationSheetDetailRow label={exitCopy.started} value={whenLabel(startedAt)} />
               <ConfirmationSheetDetailRow
                 label="Waiting"
                 value={waitedLabel(Date.now() - enteredAt)}
@@ -289,7 +289,7 @@ export function SwapExitModal({
                   }`}
                 />
               ) : (
-                <ConfirmationSheetDetailRow label="To" value={moveTo} />
+                <ConfirmationSheetDetailRow label={exitCopy.to} value={moveTo} />
               )}
               <ConfirmationSheetDetailRow
                 label="Network"

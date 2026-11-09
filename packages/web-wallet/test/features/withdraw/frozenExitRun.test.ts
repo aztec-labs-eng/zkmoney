@@ -14,7 +14,7 @@ import { moveRecord } from "../../support/moves"
 const { frozenExitSummary, runFrozenExit } = await import(
   "../../../src/features/withdraw/frozenExitRun"
 )
-const { refundedMoves } = await import("../../../src/features/withdraw/refundedMoves")
+const { refundedMoves } = await import("../../../src/features/deposit/recovery/refundedMoves")
 
 const USER = `0x${"44".repeat(20)}` as Address
 const NOW = 9_000

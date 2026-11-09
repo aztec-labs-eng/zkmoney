@@ -10,7 +10,7 @@ import {
 } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import type { L1ExitChannel } from "../sipa/l1ExitChannels"
-import type { RefundedMoves } from "./refundedMoves"
+import type { RefundedMoves } from "../deposit/recovery/refundedMoves"
 
 export type FrozenExitRuntime = Pick<FrozenMigrationRuntime, "candidates" | "build">
 

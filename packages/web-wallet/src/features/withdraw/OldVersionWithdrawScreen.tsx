@@ -54,7 +54,7 @@ import {
   type ZkMoneyExitStage,
   type ZkMoneyQuote,
 } from "./zkMoneyExit"
-import { refundedMoves } from "./refundedMoves"
+import { refundedMoves } from "../deposit/recovery/refundedMoves"
 import { useSession } from "../../session/session"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }
