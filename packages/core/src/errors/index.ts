@@ -145,6 +145,12 @@ export type ErrorCode =
   | "holding.noRoute"
   /** The move cannot be recovered: its rail or front cannot, or its route already ran. */
   | "move.noRecovery"
+  /** A move route's escrow factory or executor serves other portals than its holding's bridges. */
+  | "move.routeMismatch"
+  /** A move's tips leave nothing of its amount; `data.tips` is them, in the burned token. */
+  | "move.tipsExceedAmount"
+  /** The recovery keys do not open the move's escrow. */
+  | "move.recoveryKeysMismatch"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
