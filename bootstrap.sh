@@ -311,8 +311,23 @@ function app_builds {
 function v5_deps_patterns {
   printf '%s\n' "${roots[@]}" '^packages/generation-v5/' '^packages/core/src/types/sourceGeneration\.ts$'
 }
+# A push that changes the bundle inputs starts ci-generation-v5 beside this run, and it publishes the new bundle about
+# 12 minutes in. So a push run (no PR_NUMBER) waits up to 30 minutes for the bundle; fetch.mjs exits 2 while it is
+# absent. A PR run never gets a published bundle, so it fails at once.
+function fetch_v5_bundle {
+  local deadline=$((SECONDS + 1800)) code
+  while true; do
+    code=0
+    (cd packages/generation-v5 && node scripts/fetch.mjs) || code=$?
+    if [ "$code" -ne 2 ] || [ "${CI:-0}" != 1 ] || [ -n "${PR_NUMBER:-}" ] || [ "$SECONDS" -ge "$deadline" ]; then
+      return "$code"
+    fi
+    echo_stderr "Waiting for ci-generation-v5 to publish the bundle..."
+    sleep 60
+  done
+}
 function build_v5_deps {
-  pnpm --filter @obsidion/generation-v5 fetch:bundle
+  fetch_v5_bundle
   local fetch="import(\"$root/packages/front-core/test/e2e/metadataMigration/v5Runner.ts\")"
   fetch+='.then((m) => m.downloadPinnedV5Runner(process.argv[1]))'
   # Through sandbox-env's tsx, a dependency of that package (front-core has none).
