@@ -4,6 +4,7 @@ import { formatUnits } from "viem"
 import { fmt } from "../../../../lib/fmt"
 import { usdFigure } from "../../../../ui/format"
 import { failureLine, type BackupFailure } from "../../backupFailure"
+import { relandingCopy } from "../../backupPasskeyCopy"
 import type { BackupActions, BackupSaved, Tracked } from "../../backupScreen"
 import copy from "./AddTracker.copy"
 import styles from "./AddTracker.module.css"
@@ -33,6 +34,13 @@ const failedLine = (failure: BackupFailure): StepLine => ({
   detail: failure.kind === "declined" ? copy.closed : failureLine(failure),
   tone: "warning",
 })
+
+/** The step's line: the sweep re-landing while it does, else `fallback`. */
+export const lineFor = (
+  { progress }: Pick<Tracked, "progress">,
+  fallback?: StepLine,
+): StepLine | undefined =>
+  progress.relanding ? { detail: relandingCopy.line, tone: "warning" } : fallback
 
 /** C6's line: how long ago the chain was last read for the add. */
 export function delayedLine({ checkedAgoMs }: Pick<Tracked, "checkedAgoMs">): StepLine {

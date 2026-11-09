@@ -7,6 +7,7 @@ import {
   approveLabel,
   approverOf,
   closeAction,
+  lineFor,
   retryAction,
 } from "../AddTracker/AddTracker"
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
@@ -91,9 +92,9 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
     >
       <AddTracker
         screen={screen}
-        line={{
+        line={lineFor(screen, {
           detail: screen.linkExpiring ? copy.working.linkExpiring : copy.working.detail,
-        }}
+        })}
       />
     </SheetShell>
   )

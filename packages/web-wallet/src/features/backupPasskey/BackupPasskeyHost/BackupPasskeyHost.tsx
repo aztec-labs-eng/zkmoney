@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
   cancelRotation,
+  dismissRotation,
   fundRotation,
   noteRecovery,
   recordMoved,
@@ -276,7 +277,7 @@ export function BackupPasskeyScreens({
       }),
     finish: () =>
       onRecord("finish", async (deps, record) => {
-        await deps.store.remove(record.owner)
+        await dismissRotation(deps, record)
         onReadKeys()
       }),
     dismiss: () => setFailure(undefined),
