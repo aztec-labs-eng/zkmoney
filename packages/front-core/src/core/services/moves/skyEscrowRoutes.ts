@@ -9,6 +9,7 @@ import {
   isWithdrawalSpent,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
+  readExecutorPortal,
   readExecutorSubsidy,
   readPortalDeposits,
   readSkyEscrowOutcome,
@@ -63,8 +64,22 @@ export interface SkyEscrowQuote extends MoveQuote {
   escrowTip: bigint
 }
 
+/** The L1 reads the port makes. */
+export type SkyEscrowL1 = Pick<
+  PublicClient,
+  | "getChainId"
+  | "getBlockNumber"
+  | "getBlock"
+  | "getCode"
+  | "readContract"
+  | "getContractEvents"
+  | "call"
+  | "simulateBlocks"
+  | "estimateMaxPriorityFeePerGas"
+>
+
 export interface SkyEscrowRoutesDeps {
-  l1: PublicClient
+  l1: SkyEscrowL1
   /** The wallet's binding of the Broadcaster at `address`. */
   broadcaster(address: string): Promise<SkyBroadcaster>
   /** A recovery's 32 random nonce bytes. */
@@ -118,12 +133,15 @@ export function skyEscrowRoutes(
   async function readRoute(holding: SkyEscrowHolding): Promise<SkyEscrowRoute> {
     const { base, held } = holding
     const factory = getAddress(holding.escrow.factory)
+    const mainExecutor = getAddress(tupleAddress(base, "plainWithdrawalExecutor"))
+    const operationExecutor = getAddress(tupleAddress(base, "operationExecutor"))
+    const l2Broadcaster = tupleAddress(base, "l2Broadcaster")
     const [chainId, factoryPortals, main, sky, broadcaster] = await Promise.all([
       l1.getChainId(),
       readSkyFactoryPortals(l1, factory),
-      sourceExecutor(getAddress(tupleAddress(base, "plainWithdrawalExecutor")), "plain"),
+      sourceExecutor(mainExecutor, "plain"),
       sourceExecutor(getAddress(holding.escrow.withdrawalExecutor), "sky"),
-      deps.broadcaster(tupleAddress(base, "l2Broadcaster")),
+      deps.broadcaster(l2Broadcaster),
     ])
     const route = {
       base: { portal: getAddress(base.portal), token: getAddress(base.underlying) },
@@ -141,7 +159,7 @@ export function skyEscrowRoutes(
       ...route,
       chainId,
       factory,
-      operationExecutor: getAddress(tupleAddress(base, "operationExecutor")),
+      operationExecutor,
       broadcaster,
       executors: { in: main, out: sky },
     }
@@ -337,19 +355,19 @@ export function skyEscrowRoutes(
 }
 
 /**
- * The executor terms a portal's withdrawal source reads: the holding's Sky withdrawal executor
- * has no `FEE`, so a source that read it as plain would drop every move out.
+ * The executor terms a portal's withdrawal source reads. An executor of the held portal reads as a
+ * Sky withdrawal executor, retired ones included: it has no `FEE`, so read as plain, the source
+ * would drop its moves out.
  */
 export function skyEscrowExecutors(
   l1: Pick<PublicClient, "readContract">,
   holding: SkyEscrowHolding,
 ): (address: Address) => Promise<WithdrawalExecutor> {
-  return (address) =>
-    readWithdrawalExecutor(
-      l1,
-      address,
-      isAddressEqual(address, getAddress(holding.escrow.withdrawalExecutor)) ? "sky" : "plain",
-    )
+  const held = getAddress(holding.held.portal)
+  return async (address) => {
+    const portal = await readExecutorPortal(l1, address)
+    return readWithdrawalExecutor(l1, address, isAddressEqual(portal, held) ? "sky" : "plain")
+  }
 }
 
 /**
