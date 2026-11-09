@@ -2,6 +2,7 @@
 // balance until each is claimed. The burns' recovery events carry each move's nonce, which derives
 // the deposit's claim secret.
 import type { OxideBridge } from "@obsidion/core/oxide"
+import { WalletError } from "../../../engine/errors"
 import type { Milestones } from "../../../engine/milestones"
 import type {
   MoveDirection,
@@ -69,7 +70,13 @@ function ownerOf<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuot
   return undefined
 }
 
-/** Writes the rail's moves that no record holds; resolves to how many. */
+/** What a replay pass wrote, and whether a burn it needs was not yet indexed. */
+export interface ReplayResult {
+  written: number
+  unindexed: boolean
+}
+
+/** Writes the rail's moves that no record holds. */
 async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: MovesDeps,
   account: MovesAccount,
@@ -77,17 +84,19 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
   known: Set<string>,
   head: () => Promise<bigint>,
   signal: AbortSignal,
-): Promise<number> {
+): Promise<ReplayResult> {
   const routed: { holding: H; route: R }[] = []
   for (const holding of holdings) routed.push({ holding, route: await routes.read(holding) })
   const sources = holdings.flatMap((h) => [h.base, h.held])
   const bridges = sources.filter(
     (b, i) => sources.findIndex((o) => lower(o.portal) === lower(b.portal)) === i,
   )
-  let written = 0
+  const result: ReplayResult = { written: 0, unindexed: false }
   for (const bridge of bridges) {
-    for (const read of await account.moveBurns(bridge, routes.rail)) {
-      if (signal.aborted) return written
+    const { burns, unindexed } = await account.moveBurns(bridge, routes.rail)
+    result.unindexed ||= unindexed
+    for (const read of burns) {
+      if (signal.aborted) return result
       if (known.has(lower(read.nonce))) continue
       const owner = ownerOf(routes, routed, bridge, read)
       if (!owner) continue
@@ -108,14 +117,18 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
         at,
       )
       const events: MoveEvent[] = [{ type: "replayed", record: move }, ...chain]
-      await deps.db.write(async (w) => {
+      const wrote = await deps.db.write(async (w) => {
+        // Writes run one at a time, so a move `add` or `withdraw` saved during the reads is here.
+        const saved = await loadRecords(deps.moves.view)
+        if (saved.some((r) => lower(r.nonce) === lower(burn.nonce))) return false
         for (const event of events) await deps.moves.apply(move.id, event, w)
+        return true
       })
       known.add(lower(burn.nonce))
-      written++
+      if (wrote) result.written++
     }
   }
-  return written
+  return result
 }
 
 /**
@@ -123,28 +136,29 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
  * in one write: its release, its route's run or recovery, and its deposit, from the first range of
  * its search. Each port reads its rail's burns from the holdings' bridges and says which are its
  * own. A burn the node has not indexed is read on a later pass; a move's record is never removed.
- * Resolves to the moves written.
  */
 export async function replayPass(
   deps: MovesDeps,
   ports: MovePorts,
   signal: AbortSignal,
-): Promise<number> {
+): Promise<ReplayResult> {
   await deps.moves.ready
   const known = new Set((await loadRecords(deps.moves.view)).map((r) => lower(r.nonce)))
   let read: Promise<bigint> | undefined
-  let written = 0
+  const result: ReplayResult = { written: 0, unindexed: false }
   for (const bound of ports.rails) {
     const head = () => (read ??= bound(({ routes }) => routes.head()))
-    written += await bound((rail) => replayRail(deps, ports.account, rail, known, head, signal))
+    const rail = await bound((r) => replayRail(deps, ports.account, r, known, head, signal))
+    result.written += rail.written
+    result.unindexed ||= rail.unindexed
   }
-  return written
+  return result
 }
 
 /**
  * Rebuilds the account's moves once per session, after the first balance and the deposits' replay,
- * then marks `movesReplayed`. A failed pass backs off; the milestone's own bound stops the boot
- * waiting on it.
+ * then marks `movesReplayed`. A failed pass backs off, as does one that met a burn the node has not
+ * indexed, until a pass reads every burn; the milestone's own bound stops the boot waiting on it.
  */
 export function replayMoves(
   deps: MovesDeps & { ports: Service<MovePorts>; milestones: Pick<Milestones, "mark"> },
@@ -155,8 +169,10 @@ export function replayMoves(
     every: "once",
     backoff: REPLAY_BACKOFF,
     async run({ ports, signal }) {
-      await replayPass(deps, ports, signal)
-      if (!signal.aborted) deps.milestones.mark("movesReplayed")
+      const { unindexed } = await replayPass(deps, ports, signal)
+      if (signal.aborted) return
+      deps.milestones.mark("movesReplayed")
+      if (unindexed) throw new WalletError("scan.incomplete", "a move's burn is not indexed yet")
     },
   })
 }
