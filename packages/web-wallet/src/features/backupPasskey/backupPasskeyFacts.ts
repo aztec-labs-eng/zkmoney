@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
+  backupAddFees,
   backupLinks,
   FUNDING_STATUS,
   fundingFits,
@@ -13,6 +14,7 @@ import {
   withOperation,
   WITHDRAWAL_TERMINAL_PHASES,
   type After,
+  type BackupAddQuote,
   type BackupLinkHold,
   type ChunkFit,
   type OperationRecord,
@@ -38,6 +40,7 @@ import { unlockedSessionKeys } from "../registration/registrationResume"
 import { useSavingsMovesReplayed } from "../savings/savingsTasks"
 import { gatedLinks } from "./backupEntryGate"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
+import { readBackupAddTakesMs } from "./backupAddTime"
 import { moveCount, readMoveBalances, type MoveBalance } from "./backupMoveTokens"
 
 /** What the entry reads off the chain before it can be pressed. */
@@ -50,11 +53,14 @@ export interface ChainFacts {
   plan: boolean
   /** How many sponsored transfers the move takes, at most, Savings' shares included. */
   moves: number
+  /** What the add costs and takes, before it starts; none while the route is not live. */
+  quote?: BackupAddQuote
 }
 
 /** What the entry reads off the chain, before it knows this device's open paylinks. */
 export interface ChainReads {
   funding: FundingAmount | undefined
+  takesMs: number
   /** Main Account's, which pays the funding and takes the paylink refunds. */
   shape: SpendShape
   cap: bigint
@@ -70,7 +76,7 @@ export function chainFacts(
     refunds?: readonly bigint[]
   },
 ): ChainFacts {
-  const { funding, shape, cap, others = [], refunds = [] } = input
+  const { funding, takesMs, shape, cap, others = [], refunds = [] } = input
   const amount = funding?.amount ?? 0n
   const deposits = unreadDeposits(shape)
   // A throw means no plan over this balance and cap; the entry says so.
@@ -85,12 +91,13 @@ export function chainFacts(
     chunk: fundingFits(amount, cap, shape, deposits),
     plan: moves !== undefined,
     moves: moves ?? 0,
+    ...(funding && { quote: { ...backupAddFees(funding), takesMs } }),
   }
 }
 
 /** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
 export async function readChainReads(
-  session: Pick<Session, "auth" | "page" | "wallet" | "contractService">,
+  session: Pick<Session, "auth" | "burnDurations" | "page" | "wallet" | "contractService">,
 ): Promise<ChainReads & { token: string }> {
   const [wallet, contractService] = await Promise.all([
     session.wallet.ready(),
@@ -101,7 +108,7 @@ export async function readChainReads(
   const { config, chain } = session.page
   const client = l1PublicClient(config)
   const envTuple = await chain.feeTokenBridgeTuple.read()
-  const [funding, [main, ...others]] = await Promise.all([
+  const [funding, takesMs, [main, ...others]] = await Promise.all([
     readBridgeDestination(client, envTuple).then((tuple) =>
       fundingAmount(client, {
         tuple,
@@ -112,9 +119,10 @@ export async function readChainReads(
         throw err
       }),
     ),
+    readBackupAddTakesMs(session.burnDurations, session.page, wallet.node),
     readMoveBalances(chain, wallet, contractService, keys.account.getAddress()),
   ])
-  return { funding, ...main!, others }
+  return { funding, takesMs, ...main!, others }
 }
 
 /**

@@ -77,6 +77,8 @@ export interface BackupRotationPlan {
   /** A record planned before the add took back paylinks has none. */
   refunds?: number
   moves: number
+  /** The add's time, as quoted when planned. */
+  takesMs?: number
 }
 
 export interface StoredAddPasskeyIntent {
@@ -442,7 +444,8 @@ function isPlan(v: unknown): v is BackupRotationPlan {
     optional(v.proverTip, isDecimal) &&
     isNum(v.approvals) &&
     optional(v.refunds, isNum) &&
-    isNum(v.moves)
+    isNum(v.moves) &&
+    optional(v.takesMs, isNum)
   )
 }
 
