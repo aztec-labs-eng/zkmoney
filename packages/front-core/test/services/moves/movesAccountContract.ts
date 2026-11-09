@@ -29,9 +29,13 @@ export interface MovesAccountSubject<
   unindex: (l1: L1, txHash: string) => Promise<() => Promise<void>>
   /** The time, in ms, the harness's L2 stamped a burn's block with. */
   burnedAt: (l1: L1, txHash: string) => Promise<number>
+  /**
+   * How long the second burn may take to reach its tx-hash handler while the first is in flight;
+   * 2 s when unset.
+   */
+  secondBurnMs?: number
 }
 
-/** How long the first burn in flight waits for the second to start. */
 const SECOND_BURN_MS = 2_000
 
 const ofTx = <B extends { txHash: string }>(burns: readonly B[], txHash: string) =>
@@ -123,7 +127,7 @@ export function movesAccountContract<
       let timer: ReturnType<typeof setTimeout> | undefined
       const late = new Promise<never>((_, reject) => {
         const stalled = new Error("the second burn did not start while the first was in flight")
-        timer = setTimeout(() => reject(stalled), SECOND_BURN_MS)
+        timer = setTimeout(() => reject(stalled), subject.secondBurnMs ?? SECOND_BURN_MS)
       })
       try {
         await Promise.race([started, late])
