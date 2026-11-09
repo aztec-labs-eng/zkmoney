@@ -26,44 +26,24 @@ import {
   type OxideDeployment,
 } from "./deployment.js"
 import { parsePriorSipaGenerations } from "./sipaGenerations.js"
-import { L1_ADDRESS, L2_ADDRESS, isAllZeroHex, isWellFormedNonZeroL1Address } from "./address.js"
+import {
+  L1_ADDRESS,
+  L2_ADDRESS,
+  isWellFormedNonZeroL1Address,
+  requireNonZeroL1Address,
+  requireNonZeroL2Address,
+} from "./address.js"
+import { OxideManifestValidationError, requirePattern } from "./validation.js"
 
 export { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "./l1RpcSimulation.js"
-export { isAllZeroHex } from "./address.js"
+export { isAllZeroHex, requireNonZeroL1Address, requireNonZeroL2Address } from "./address.js"
+export { OxideManifestValidationError } from "./validation.js"
 export * from "./deployment.js"
 export * from "./holdings.js"
 export { sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
 
-/** Validation failure ⇒ `manifest-incompatible` (vs network `fetch-failed`). */
-export class OxideManifestValidationError extends Error {}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
-function requirePattern(value: unknown, pattern: RegExp, field: string): string {
-  if (typeof value !== "string" || !pattern.test(value)) {
-    throw new OxideManifestValidationError(
-      `oxide env registry: ${field} is missing or malformed (got ${JSON.stringify(value)})`,
-    )
-  }
-  return value
-}
-
-/** L1 address that is well-formed AND not the zero address (a zero address is truthy). */
-export function requireNonZeroL1Address(value: unknown, field: string): string {
-  const v = requirePattern(value, L1_ADDRESS, field)
-  if (isAllZeroHex(v))
-    throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
-  return v
-}
-
-/** L2 address that is well-formed AND not the zero address. */
-export function requireNonZeroL2Address(value: unknown, field: string): string {
-  const v = requirePattern(value, L2_ADDRESS, field)
-  if (isAllZeroHex(v))
-    throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
-  return v
 }
 
 function requireHttpUrl(value: unknown, field: string): string {
