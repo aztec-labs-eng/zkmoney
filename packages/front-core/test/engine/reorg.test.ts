@@ -40,7 +40,7 @@ function harness(records: Partial<WithdrawalRecord>[] = [], { hanging = false } 
       pxe: { sync: async () => void order.push("sync") },
     } as never)
   const tracker = task("tracker", {
-    needs: { wallet: wallet.resource },
+    needs: { wallet: wallet.service },
     every: "once",
     run: ({ signal }) =>
       new Promise<void>((resolve) => {
@@ -52,7 +52,7 @@ function harness(records: Partial<WithdrawalRecord>[] = [], { hanging = false } 
   h.tasks.push(
     tracker,
     reorg({
-      wallet: wallet.resource,
+      wallet: wallet.service,
       transfers: seededActivity(),
       withdrawals: {
         all: async () => {

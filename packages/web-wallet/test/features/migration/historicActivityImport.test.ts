@@ -123,7 +123,7 @@ describe("historicImports", () => {
     const session = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
     const alice = { name: "alice", address: `0x${"a5".repeat(32)}`, tag: "alice", verified: true }
     dbs.db(OLD_ROLLUP).state.set(scoped("acct1", "obsidion_contacts"), JSON.stringify([alice]))
-    const contacts = createContacts({ db: openDatabase(memoryBackend()) })
+    const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     const h = sessions(startRuntime)
     h.tasks.push(...historicImports(fixed("wallet", {}), { storageId: "acct1", contacts }, session))
     h.start()

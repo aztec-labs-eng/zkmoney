@@ -4,7 +4,6 @@ import {
   pubkeyToR1KeyArg,
   readSavingsPrice,
   readSavingsVault,
-  readyValue,
   savingsValue,
   UpgradeActivity,
   WalletSyncCoordinator,
@@ -55,8 +54,8 @@ export async function webAccountRecordStale(
   const { config, chain: pageChain } = session.page
   const [keys, current, metadataCurrent] = await Promise.all([
     collectOnboardingKeys(session, account),
-    readyValue(pageChain.oxideTuple),
-    readyValue(pageChain.feeTokenBridgeTuple),
+    pageChain.oxideTuple.read(),
+    pageChain.feeTokenBridgeTuple.read(),
   ])
   return accountRecordStale({
     account,
@@ -134,7 +133,7 @@ export async function createWebMetadataMigration(params: {
       sourceSweptDeposits(scan),
       sourceSavingsDeposits({
         ...scan,
-        sourceTuples: [params.historic, ...(await readyValue(pageChain.retiredRollupSources))],
+        sourceTuples: [params.historic, ...(await pageChain.retiredRollupSources.read())],
       }),
     ])
     const all = [...sipas.descriptors, ...savings, ...(params.extraDeposits ?? [])]
@@ -146,7 +145,7 @@ export async function createWebMetadataMigration(params: {
    * reads as none: that source cannot move yet, and no other source is blocked.
    */
   const usableRoute = async (destinationPortal: Address, operationExecutor: Address) => {
-    const { deployment } = await readyValue(pageChain.oxideDeployment).catch((error) => {
+    const { deployment } = await pageChain.oxideDeployment.read().catch((error) => {
       throw new ManifestUnavailableError(error)
     })
     try {
@@ -184,7 +183,7 @@ export async function createWebMetadataMigration(params: {
     contracts: params.contractService,
     tokenService: params.toTokenService,
     current: params.current,
-    metadataCurrent: await readyValue(pageChain.feeTokenBridgeTuple).catch((error) => {
+    metadataCurrent: await pageChain.feeTokenBridgeTuple.read().catch((error) => {
       throw new ManifestUnavailableError(error)
     }),
     ...(params.recoveryOnly ? { recoveryOnly: true } : {}),
@@ -221,6 +220,7 @@ export async function createWebMetadataMigration(params: {
     storage: {
       getItem: async (key) => {
         checkSession()
+        // eslint-disable-next-line local/legacy-store -- ZKM-1625
         return webStorage.getItem(key)
       },
       setItem: async (key, value) => {

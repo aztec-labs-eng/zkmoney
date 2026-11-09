@@ -17,7 +17,6 @@ import {
   createPortalCapacityStore,
   type CapacityEligibility,
   type RequiredCredit,
-  readyValue,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
@@ -26,6 +25,7 @@ import {
   type TargetCapacity,
 } from "../../../src/features/deposit/targetCapacity"
 import { defaultConfig, testPage } from "../../support/page"
+import { testQuery } from "../../support/query"
 
 const DAI = getAddress(`0x${"da".repeat(20)}`)
 const SUSDS = getAddress(`0x${"5d".repeat(20)}`)
@@ -142,7 +142,7 @@ describe("the page chain's sipaPortalTerms", () => {
     const { calls } = node()
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
 
-    const terms = await readyValue(page.chain.sipaPortalTerms(route, DAI))
+    const terms = await page.chain.sipaPortalTerms(route, DAI).read()
 
     expect(terms).toEqual({
       portal: PORTAL,
@@ -154,7 +154,7 @@ describe("the page chain's sipaPortalTerms", () => {
     expect(page.chain.sipaPortalTerms({ ...route }, DAI.toLowerCase())).toBe(
       page.chain.sipaPortalTerms(route, DAI),
     )
-    await readyValue(page.chain.sipaPortalTerms(route, DAI))
+    await page.chain.sipaPortalTerms(route, DAI).read()
     expect(calls).toHaveLength(reads)
   })
 
@@ -162,8 +162,8 @@ describe("the page chain's sipaPortalTerms", () => {
     node()
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
     const [dai, susds] = await Promise.all([
-      readyValue(page.chain.sipaPortalTerms(route, DAI)),
-      readyValue(page.chain.sipaPortalTerms(route, SUSDS)),
+      page.chain.sipaPortalTerms(route, DAI).read(),
+      page.chain.sipaPortalTerms(route, SUSDS).read(),
     ])
     expect(dai).toMatchObject({ portal: PORTAL, token: DAI, depositFee: TIP + BENEFICIARY_FEE })
     expect(susds).toMatchObject({ portal: SUSDS_PORTAL, token: SUSDS, depositFee: BENEFICIARY_FEE })
@@ -171,22 +171,19 @@ describe("the page chain's sipaPortalTerms", () => {
 
   it("settles on the intent's default row while no token is recorded", async () => {
     node()
-    const terms = await readyValue(
-      page.chain.sipaPortalTerms(
-        { forwardingTable: freshTable(), intent: SipaIntent.Deposit },
-        undefined,
-      ),
-    )
+    const terms = await page.chain
+      .sipaPortalTerms({ forwardingTable: freshTable(), intent: SipaIntent.Deposit }, undefined)
+      .read()
     expect(terms.token).toBe(DAI)
   })
 
-  it("keeps no failed read, so the next demand reads again", async () => {
+  it("keeps no failed read, so the next start reads again", async () => {
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
     node(Infinity)
-    await expect(readyValue(page.chain.sipaPortalTerms(route, DAI))).rejects.toThrow()
+    await expect(page.chain.sipaPortalTerms(route, DAI).read()).rejects.toThrow()
 
     node()
-    await expect(readyValue(page.chain.sipaPortalTerms(route, DAI))).resolves.toMatchObject({
+    await expect(page.chain.sipaPortalTerms(route, DAI).read()).resolves.toMatchObject({
       portal: PORTAL,
     })
   })
@@ -222,7 +219,10 @@ describe("targetEligibility", () => {
   })
 
   it("is checking until the bucket has a state", () => {
-    const store = createPortalCapacityStore(KEY, { read: async () => snapshot(0n) })
+    const store = createPortalCapacityStore(KEY, {
+      read: async () => snapshot(0n),
+      query: testQuery(),
+    })
     expect(targetEligibility(capacity({}), known(1n))).toEqual({ kind: "checking" })
     expect(targetEligibility(capacity({ store }), known(1n))).toEqual({ kind: "checking" })
   })
@@ -230,7 +230,7 @@ describe("targetEligibility", () => {
   it("evaluates the amount against the bucket's state", async () => {
     const store = createPortalCapacityStore(KEY, {
       read: async () => snapshot(500n * 10n ** 18n),
-      visibility: { isVisible: () => true, onResume: () => () => {} },
+      query: testQuery(),
     })
     await store.refresh()
     const target = capacity({ store, state: store.getState() })

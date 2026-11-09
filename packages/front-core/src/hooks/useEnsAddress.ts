@@ -1,10 +1,6 @@
 import type { Address } from "viem"
-import {
-  ensNameOf,
-  looksLikeEnsName,
-  lookupEnsAddress,
-  type GetEnsClient,
-} from "../core/services/ens"
+import { ensNameOf, looksLikeEnsName } from "../core/services/ens"
+import type { QueryEntry } from "../engine/query"
 import { useLookup } from "./useLookup"
 
 export type EnsLookup =
@@ -13,14 +9,15 @@ export type EnsLookup =
   | { name: string; state: "found"; address: Address }
 
 /**
- * Resolves `text` when it is an ENS name, 300 ms after it stops changing. Every new entry of a name
- * looks it up afresh and reads as resolving until then, so a stealth name never reuses an address.
+ * Resolves `text` when it is an ENS name, 300 ms after it stops changing. `addresses` is never
+ * fresh, so every new entry of a name looks it up again and a stealth name never reuses an address.
  */
-export function useEnsAddress(text: string, getClient: GetEnsClient): EnsLookup {
+export function useEnsAddress(
+  text: string,
+  addresses: (name: string) => QueryEntry<Address | null>,
+): EnsLookup {
   const name = ensNameOf(text)
-  const lookup = useLookup(name, (n) => lookupEnsAddress(getClient, n), {
-    delayMs: 300,
-  })
+  const lookup = useLookup(name, addresses, { delayMs: 300 })
   if (!name) return looksLikeEnsName(text) ? { name: text, state: "invalid" } : {}
   if (lookup.status === "failed") return { name, state: "error" }
   if (lookup.status !== "answered") return { name, state: "resolving" }

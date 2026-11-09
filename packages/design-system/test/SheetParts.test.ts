@@ -51,8 +51,15 @@ describe("FactBox hint", () => {
       },
     },
   ]
-  const tip = () => host.querySelector('[role="tooltip"]')
+  const tip = () => host.querySelector('[role="tooltip"]:not([hidden])')
   const button = () => host.querySelector("button") as HTMLButtonElement
+
+  it("gives the button the breakdown as its description before it opens", () => {
+    render(createElement(FactBox, { facts }))
+    const description = document.getElementById(button().getAttribute("aria-describedby") ?? "")
+    expect(tip()).toBeNull()
+    expect(description?.textContent).toContain("How it adds up")
+  })
 
   it("shows on mouse hover and hides shortly after the mouse leaves unless it comes back", () => {
     vi.useFakeTimers()
@@ -110,7 +117,8 @@ describe("FactBox hint", () => {
     },
   )
 
-  it("closes when focus moves to another control, but not when it drops to the card", () => {
+  // As in Safari, the click doesn't focus the button and focus goes to the card around it.
+  it("closes when focus lands outside the hint, even under the mouse, but not on the card", () => {
     render(
       createElement(
         "div",
@@ -119,14 +127,30 @@ describe("FactBox hint", () => {
         createElement("input", { "aria-label": "Next" }),
       ),
     )
-    act(() => button().focus())
     fire(button(), new MouseEvent("click", { bubbles: true }))
     act(() => (host.firstElementChild as HTMLElement).focus())
+    act(() => button().focus())
     expect(tip()).not.toBeNull()
 
-    act(() => button().focus())
+    fire(button().parentElement as HTMLElement, pointer("pointerover", "mouse"))
     act(() => (host.querySelector("input") as HTMLInputElement).focus())
     expect(tip()).toBeNull()
+  })
+
+  it("stays open when the window gives focus back to the control that had it", () => {
+    render(
+      createElement(
+        "div",
+        null,
+        createElement(FactBox, { facts }),
+        createElement("input", { "aria-label": "Amount" }),
+      ),
+    )
+    const input = host.querySelector("input") as HTMLInputElement
+    act(() => input.focus())
+    fire(button().parentElement as HTMLElement, pointer("pointerover", "mouse"))
+    fire(input, new FocusEvent("focusin", { bubbles: true }))
+    expect(tip()).not.toBeNull()
   })
 })
 

@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from "react"
 import { bestEffort } from "@obsidion/core/errors"
 import { memoryStore, useStore, type BalanceView, type RotationDrive } from "@obsidion/front-core"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
@@ -7,7 +6,6 @@ import { useSession } from "../../session/session"
 import { savingsMoving, withdrawalInFlight } from "./backupPasskeyFacts"
 import {
   backupNudge,
-  backupSeenOnChain,
   homeNudge,
   type BackupNudge,
   type BackupNudgeFacts,
@@ -30,7 +28,7 @@ const sessionRecord = ({ credentialId, passkeyMap }: DeviceState) =>
 function useNudgeFacts(): BackupNudgeFacts {
   const session = useSession()
   const saved = useBackupRotation()
-  const backupOnChain = useSyncExternalStore(backupSeenOnChain.subscribe, backupSeenOnChain.get)
+  const backupOnChain = useStore(session.page.backupReminder.seenOnChain)
   const record = useStore(session.device, sessionRecord)
   return {
     enabled: session.backupNudges !== null,

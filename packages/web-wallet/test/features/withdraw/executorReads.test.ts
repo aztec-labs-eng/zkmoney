@@ -2,11 +2,11 @@
 /** The page's executor and escrow-factory reads: immutables, read once per address. */
 import { describe, expect, it, vi } from "vitest"
 import type { Address, PublicClient } from "viem"
-import { readyValue } from "@obsidion/front-core"
 import { withdrawalReads } from "../../../src/features/withdraw/executorReads"
+import { testQuery } from "../../support/query"
 
 const readsOver = (readContract: ReturnType<typeof vi.fn>) =>
-  withdrawalReads(() => ({ readContract } as unknown as PublicClient))
+  withdrawalReads(() => ({ readContract } as unknown as PublicClient), testQuery())
 
 describe("withdrawalReads", () => {
   it("reads an executor's subsidy once, and again after a failed read", async () => {
@@ -16,9 +16,9 @@ describe("withdrawalReads", () => {
     const readContract = vi.fn()
     readContract.mockRejectedValueOnce(down).mockResolvedValue(SUBSIDY)
     const { executorSubsidyAt } = readsOver(readContract)
-    await expect(readyValue(executorSubsidyAt(EXECUTOR))).rejects.toBe(down)
-    expect(await readyValue(executorSubsidyAt(EXECUTOR))).toBe(SUBSIDY)
-    expect(await readyValue(executorSubsidyAt(EXECUTOR.toLowerCase() as Address))).toBe(SUBSIDY)
+    await expect(executorSubsidyAt(EXECUTOR).read()).rejects.toBe(down)
+    expect(await executorSubsidyAt(EXECUTOR).read()).toBe(SUBSIDY)
+    expect(await executorSubsidyAt(EXECUTOR.toLowerCase() as Address).read()).toBe(SUBSIDY)
     expect(readContract).toHaveBeenCalledTimes(2)
   })
 
@@ -30,9 +30,9 @@ describe("withdrawalReads", () => {
     )
     const { skyFactoryPortalsAt } = readsOver(readContract)
     const expected = { daiPortal: portals.DAI_PORTAL, sUsdsPortal: portals.SUSDS_PORTAL }
-    expect(await readyValue(skyFactoryPortalsAt(FACTORY))).toEqual(expected)
+    expect(await skyFactoryPortalsAt(FACTORY).read()).toEqual(expected)
     const upper = FACTORY.toUpperCase().replace("0X", "0x") as Address
-    expect(await readyValue(skyFactoryPortalsAt(upper))).toEqual(expected)
+    expect(await skyFactoryPortalsAt(upper).read()).toEqual(expected)
     expect(readContract).toHaveBeenCalledTimes(2)
   })
 })

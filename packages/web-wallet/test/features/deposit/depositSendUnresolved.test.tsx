@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import { testScreenings } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const FIRST = `0x${"a1".repeat(20)}`
@@ -184,7 +185,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await act(async () => {
       root.render(
         <MemoryRouter>
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
         </MemoryRouter>,
@@ -501,7 +502,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
             <Route
               path="/deposit"
               element={
-                <ScreeningProvider screener={passThroughScreener}>
+                <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
                   <DepositScreen claimName={noClaim} />
                 </ScreeningProvider>
               }

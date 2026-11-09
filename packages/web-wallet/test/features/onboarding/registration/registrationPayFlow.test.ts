@@ -35,6 +35,7 @@ import { testWalletDbs } from "../../../support/fakeWalletDb"
 import { seedDeviceKeys } from "../../../support/page"
 import { pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
 import { openTestSession } from "../../../support/session"
+import { testQuery } from "../../../support/query"
 
 testWalletDbs()
 
@@ -64,7 +65,7 @@ const fundingStore = () =>
         txAmountCapAtomic: PLENTY * 10n,
       }),
       policy: { maxHeadAgeMs: Infinity },
-      visibility: { isVisible: () => true, onResume: () => () => {} },
+      query: testQuery(),
     },
   )
 

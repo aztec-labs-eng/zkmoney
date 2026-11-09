@@ -104,6 +104,7 @@ export function ScannerModal(props: ScannerModalProps) {
 
   const paused = camera.state.kind === "paused"
   const controls = camera.state.kind === "active" && !error && !busy && !departing ? camera.state : null
+  // eslint-disable-next-line local/message-in-state -- ZKM-1895
   const recovery = error?.message ?? ("message" in camera.state ? camera.state.message : null)
   const message = recovery ?? (departing ? "Opening your code…" : busy ? "Checking your code…" : paused
     ? "Camera paused while you were away."

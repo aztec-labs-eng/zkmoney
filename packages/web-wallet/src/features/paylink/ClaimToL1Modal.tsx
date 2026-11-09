@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AddressScreener, WithdrawalSpeedupNode } from "@obsidion/front-core"
+import type { AddressScreener } from "@obsidion/front-core"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -86,7 +86,7 @@ export function ClaimToL1Modal({
   onConfirm,
   planSwap,
   onClaimInstead,
-  node,
+  offersSpeed = false,
 }: {
   link: PaymentLink
   /** The wallet can sign — the confirm CTA waits on it. */
@@ -110,7 +110,7 @@ export function ClaimToL1Modal({
   /** The fee-free route: claim into a zk.money account instead. */
   onClaimInstead?: () => void
   /** Prices the faster option; without it the review offers no speed choice. */
-  node?: WithdrawalSpeedupNode
+  offersSpeed?: boolean
 }) {
   const txAmountCap = useTxAmountCap()
   const busy = useUserFlowActive()
@@ -211,6 +211,7 @@ export function ClaimToL1Modal({
       )
       if (isActive()) setZkProof(proof)
     } catch (e) {
+      // eslint-disable-next-line local/message-in-state -- ZKM-1895
       if (isActive()) setEmailError(e instanceof Error ? e.message : "Email verification failed")
     } finally {
       if (isActive()) {
@@ -244,8 +245,7 @@ export function ClaimToL1Modal({
   // The proof binds a tipped leg's escrow, so the leg keeps its tip and offer until the user
   // picks Standard, whatever later quotes say.
   const speedChoice = useSpeedChoice({
-    active: phase !== "recipient",
-    node,
+    active: offersSpeed && phase !== "recipient",
     amount: amountAtomic,
     held: swapLeg && swapLeg.proverTip > 0n ? swapLeg.offer : undefined,
   })
@@ -304,6 +304,7 @@ export function ClaimToL1Modal({
         if (live) setEmailCaller({ payee: emailPayee, caller: hashed })
       })
       .catch((e) => {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1806
         if (live) setEmailError(e instanceof Error ? e.message : "Email verification failed")
       })
     return () => {
@@ -345,6 +346,7 @@ export function ClaimToL1Modal({
       })
       .catch((e) => {
         if (planningAttempt.current === owned)
+          // eslint-disable-next-line local/message-in-state -- ZKM-1806
           setEmailError(e instanceof Error ? e.message : "Swap unavailable")
       })
   }, [

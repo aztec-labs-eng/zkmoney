@@ -3,9 +3,9 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
 import {
+  deploymentScanRange,
   fetchSignupResolverRecord,
   oxideEnvFromTuple,
-  readyValue,
   resolveOxideAccountFactory,
 } from "@obsidion/front-core"
 import {
@@ -49,29 +49,32 @@ export async function loadManifestDeployments(config: WebWalletConfig): Promise<
 /**
  * The first L1 block of the earliest deployment the manifest lists on `rollupVersion`: nothing a deployment on that
  * rollup sent is older, so a log scan about the rollup starts here. Undefined when the manifest cannot be read.
+ * A deployment on the rollup that names no start block fails with `config.invalid`.
  */
 export async function rollupScanFloor(
-  reads: Pick<PageChain, "manifestDeployments" | "scans">,
+  reads: Pick<PageChain, "manifestDeployments">,
   publicClient: PublicClient,
   rollupVersion: string,
 ): Promise<bigint | undefined> {
+  let read: [OxideDeployment[], bigint]
   try {
-    const [deployments, head] = await Promise.all([
-      readyValue(reads.manifestDeployments),
+    read = await Promise.all([
+      reads.manifestDeployments.read(),
       publicClient.getBlockNumber({ cacheTime: 0 }),
     ])
-    const tuples = deployments
-      .flatMap((deployment) => deployment.bridges.map((bridge) => bridge.tuple))
-      .filter((tuple) => tuple.rollupVersion === rollupVersion)
-    if (!tuples.length) return undefined
-    const starts = await Promise.all(
-      tuples.map(async (tuple) => (await reads.scans.range(publicClient, tuple, head)).fromBlock),
-    )
-    return starts.reduce((low, start) => (start < low ? start : low))
   } catch (error) {
     console.warn("[oxide] the rollup's first deployment block could not be read:", error)
     return undefined
   }
+  const [deployments, head] = read
+  const tuples = deployments
+    .flatMap((deployment) => deployment.bridges.map((bridge) => bridge.tuple))
+    .filter((tuple) => tuple.rollupVersion === rollupVersion)
+  if (!tuples.length) return undefined
+  const starts = await Promise.all(
+    tuples.map(async (tuple) => (await deploymentScanRange(publicClient, tuple, head)).fromBlock),
+  )
+  return starts.reduce((low, start) => (start < low ? start : low))
 }
 
 /** The fleet a deployment's requests go to: the configured enclave override, else the manifest's router URL. */

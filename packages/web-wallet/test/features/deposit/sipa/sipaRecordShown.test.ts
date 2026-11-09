@@ -23,6 +23,7 @@ import { createPageChain } from "../../../../src/app/pageChain"
 import { createSipaAddresses } from "../../../../src/features/deposit/sipaAddresses"
 import { windowKeys, type SipaKeys } from "../../../../src/features/deposit/sipaRail"
 import { defaultConfig } from "../../../support/page"
+import { testChain } from "../../../support/query"
 
 const DAY_MS = 86_400_000
 const FACTORY = "0x00000000000000000000000000000000000000f1" as Address
@@ -93,11 +94,15 @@ describe("recordShown", () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(CHAIN_DAY * DAY_MS - 60_000)
     const timestamp = BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000)
-    const store = createSipaDeposits({ db: openDatabase(memoryBackend()), account: true })
+    const store = createSipaDeposits({
+      db: openDatabase(memoryBackend()),
+      account: true,
+      now: () => Date.now(),
+    })
     const addresses = createSipaAddresses({
       page: {
         config: defaultConfig,
-        chain: createPageChain(defaultConfig, undefined, { tuple: TUPLE }),
+        chain: createPageChain(defaultConfig, testChain(), undefined, { tuple: TUPLE }),
       },
       store,
       wallet: fixed("wallet", {
@@ -106,9 +111,9 @@ describe("recordShown", () => {
         getPrivateEvents: async () => [],
       } as never),
       keys: fixed("keys", KEYS),
-      discovery: fixed("discovery", {} as never),
+      discovery: () => fixed("discovery", {} as never),
       identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
-      railPending: memoryStore(undefined).readonly,
+      railPending: memoryStore({ status: "pending" } as const).readonly,
       wakeBroadcasts: () => {},
       wake: async () => {},
     })

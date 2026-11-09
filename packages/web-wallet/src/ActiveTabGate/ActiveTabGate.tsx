@@ -37,7 +37,7 @@ import { BootErrorScreen } from "../ui/BootErrorScreen"
 import {
   BootSplash,
   assertCustomL1RpcSimulates,
-  bootWaitsForDemand,
+  bootWaitsForStart,
   describeBootError,
   identityReads,
   isPayPath,
@@ -158,14 +158,14 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
         stageIdentity(w, activeNamespace(page.device).prefix, null),
       )
       await page.auth.findRetiredSession()
-      page.openWallet(opened.node, opened.pxeBoot, createWallet(config, page.pace))
+      page.openWallet(opened.node, opened.pxeBoot, createWallet(config, page.pace, page.prover))
       bindWalletAuth(page.auth, page.wallet, accountsOfSession)
       const session = page.switchTo(activeNamespace(page.device))
       // The tag's pending state derives from these stores, and the first render reads them. A
       // failed open is the store's `failed` view.
       await sessionLoaded(session)
       const path = location.pathname
-      if (isPayPath(path) && !bootWaitsForDemand(session.identity.get(), path)) warmPxe()
+      if (isPayPath(path) && !bootWaitsForStart(session.identity.get(), path)) warmPxe()
       page.activeSince.set(Date.now())
     },
     activate: activateTab,

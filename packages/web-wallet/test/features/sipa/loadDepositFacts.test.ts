@@ -1,8 +1,11 @@
 // @vitest-environment node
 /** The row a funding settles on, and what a deposit of a picked token credits. */
 import { describe, expect, it } from "vitest"
+import type { PinnedOxideDeployment } from "@obsidion/core/oxide"
+import type { WebWalletConfig } from "../../../src/config/env"
 import {
   depositCreditNote,
+  recordedRowToken,
   settlementDecimals,
   settlementSymbol,
   settlementToken,
@@ -60,6 +63,33 @@ describe("settlementToken", () => {
     expect(settlementToken(undefined, ROW_DAI)).toBeUndefined()
     expect(settlementToken(undefined, undefined)).toBeUndefined()
     expect(settlementToken(twoRowTokens(), UNLISTED)).toBeUndefined()
+  })
+})
+
+describe("recordedRowToken", () => {
+  const FEE_TOKEN = `0x${"fe".repeat(20)}`
+  const mainnet = { l1ChainId: 1 } as WebWalletConfig
+  const pinned = {
+    deployment: { feeToken: FEE_TOKEN },
+    pinned: { underlying: MAINNET_DAI },
+  } as unknown as PinnedOxideDeployment
+  const row = (intent: "deposit" | "registration", token?: string) =>
+    recordedRowToken(mainnet, pinned, intent, token).toLowerCase()
+
+  it("is the row a swapped token settles on, as the deposit-token list names it", () => {
+    expect(row("deposit", MAINNET_USDC)).toBe(MAINNET_DAI.toLowerCase())
+    expect(row("deposit", MAINNET_USDC)).toBe(
+      settlementToken(mainnetTokens(), MAINNET_USDC)!.toLowerCase(),
+    )
+  })
+
+  it("is the token's own row for a deposit, and the fee token's row for every other intent", () => {
+    expect(row("deposit", MAINNET_DAI)).toBe(MAINNET_DAI.toLowerCase())
+    expect(row("registration", MAINNET_USDC)).toBe(FEE_TOKEN)
+  })
+
+  it("is the pinned bridge's row for a record with no token", () => {
+    expect(row("deposit")).toBe(MAINNET_DAI.toLowerCase())
   })
 })
 
