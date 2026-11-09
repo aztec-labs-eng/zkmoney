@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { Hash, Hex } from "viem"
-import { isMoveSettled, moveTransition } from "../../src/engine/moveTransition"
+import { moveTransition } from "../../src/engine/moveTransition"
 import type {
   BuiltMove,
   MoveEvent,
@@ -226,17 +226,6 @@ describe("moveTransition", () => {
     })
   })
 
-  /** The phase a retired rollup's record in each phase takes here. */
-  const MIGRATED: Record<MovePhase, MovePhase> = {
-    burning: "migrated",
-    burned: "migrated",
-    released: "migrated",
-    depositSeen: "migrated",
-    claimed: "claimed",
-    failed: "failed",
-    recovered: "recovered",
-    migrated: "migrated",
-  }
   it("keeps a migrated record's quote figures only, and adds no quote to one without", () => {
     const quote = { ...built.quote, gasUsed: 9n }
     const migrated = (r: MoveRecord) =>
@@ -246,11 +235,21 @@ describe("moveTransition", () => {
     expect(migrated(quoteless)).not.toHaveProperty("quote")
   })
 
+  /** What a retired rollup's record in each phase becomes here. */
+  const MIGRATED: Record<MovePhase, Pick<MoveRecord, "phase" | "endTime">> = {
+    burning: { phase: "migrated", endTime: NOW },
+    burned: { phase: "migrated", endTime: NOW },
+    released: { phase: "migrated", endTime: NOW },
+    depositSeen: { phase: "migrated", endTime: NOW },
+    claimed: { phase: "claimed", endTime: undefined },
+    failed: { phase: "failed", endTime: undefined },
+    recovered: { phase: "recovered", endTime: undefined },
+    migrated: { phase: "migrated", endTime: undefined },
+  }
   it.each(PHASES)("migrated from %s creates a record, and never over one", (phase) => {
     const event = { type: "migrated", record: record(phase), at: NOW } as const
     const created = moveTransition(undefined, event)
-    expect(created?.phase).toBe(MIGRATED[phase])
-    expect(created?.endTime).toBe(isMoveSettled(record(phase)) ? undefined : NOW)
+    expect({ phase: created?.phase, endTime: created?.endTime }).toEqual(MIGRATED[phase])
     expect(moveTransition(record("burning"), event)).toBeUndefined()
   })
 })
