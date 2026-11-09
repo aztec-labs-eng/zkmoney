@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Modal } from "../../ui/Modal"
 import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"
@@ -102,11 +102,6 @@ function PolicyAndCapacitySheet({
 /** Adds the signed-in account's allowance, which needs the account context. */
 function AccountAboutLimitsSheet(props: WalletSheetProps) {
   const { snapshot, refresh } = useSponsoredAllowance()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    // Uses change with every sponsored batch, so opening the sheet reads again.
-    refresh()
-  }, [])
   return (
     <PolicyAndCapacitySheet
       {...props}

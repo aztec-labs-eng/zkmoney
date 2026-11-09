@@ -6,20 +6,16 @@ import {
   recordMoved,
   serviceStatus,
   signRotation,
+  UNREAD,
   useStore,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
-import {
-  currentDevicePosture,
-  currentUserAgentInfoSoon,
-  type BackupAddChoice,
-  type PhoneReach,
-  type UserAgentInfo,
-} from "@obsidion/passkey-web"
+import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import { handOffAccount, useSession } from "../../../session/session"
+import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useSponsoredAllowance } from "../../allowance/useSponsoredAllowance"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { EmptyDepositError } from "../../deposit/depositReadErrors"
@@ -39,6 +35,7 @@ import {
   type BackupFlowDeps,
 } from "../backupPasskeyRuntime"
 import { useBackupRotation, type BackupRotationState } from "../backupRotations"
+import { openFundFitFlow, type FundFit } from "../fundFitFlow"
 import {
   entryShows,
   pendingRecord,
@@ -83,38 +80,12 @@ function EntryReads({
   const chain = useBackupEntryFacts(verified)
   const registering = useSponsoredRailPending()
   const railFailed = useSponsoredRailReadFailed()
-  const { auth } = useSession()
+  const { page } = useSession()
   // The entry waits for this read, so a device whose own manager cannot hold a backup sees its
   // line before any press opens the sheet.
-  const [device, setDevice] = useState<UserAgentInfo>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    let live = true
-    void currentUserAgentInfoSoon().then((info) => {
-      if (live) setDevice(info)
-    })
-    return () => {
-      live = false
-    }
-  }, [])
-  const [reach, setReach] = useState<PhoneReach>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!laptop) return
-    let live = true
-    // A probe that fails leaves the reach unknown, which the picker offers every route for.
-    void auth.probePhoneReach().then(
-      (answer) => {
-        if (live) setReach(answer)
-      },
-      () => {
-        if (live) setReach("unknown")
-      },
-    )
-    return () => {
-      live = false
-    }
-  }, [auth, laptop])
+  const device = useStore(page.userAgent)
+  const reachRead = useStore(laptop ? page.phoneReach : UNREAD)
+  const reach = reachRead.status === "ready" ? reachRead.value : undefined
   // The page's own reads are taken once, when the probe settles.
   const place = useMemo(
     () => (laptop && reach ? backupAddSheetOptions({ reach }) : undefined),
@@ -132,6 +103,21 @@ function EntryReads({
     allowance.refresh()
     chain.refresh()
   })
+}
+
+/** The Fund step's fit read, mounted while the funding waits on the user. */
+function PayReads({
+  deps,
+  children,
+}: {
+  deps: BackupFlowDeps
+  children: (fit: FundFit) => ReactNode
+}) {
+  const session = useSession()
+  const flow = useScreenFlow({ deps, balances: session.balances.view }, (inputs) =>
+    openFundFitFlow(inputs()),
+  )
+  return children(useStore(flow.state))
 }
 
 interface HostProps {
@@ -229,6 +215,8 @@ export function BackupPasskeyScreens({
     if (record && deps) void run(step, () => action(deps, record), record.attemptId)
   }
   const driver = getRotationDriver()
+  /** The tip the last funding was sent with. */
+  const lastTip = useRef(0n)
   const retryRead = (read: BackupRead) => {
     if (read === "keys") onReadKeys()
     else if (read === "records") void reloadPage()
@@ -253,7 +241,10 @@ export function BackupPasskeyScreens({
       onRecord("approve", async (deps, record) =>
         signRotation(deps, record, await deps.prepare(record)),
       ),
-    fund: () => onRecord("fund", (deps, record) => fundRotation(deps, record)),
+    fund: (proverTip = lastTip.current) => {
+      lastTip.current = proverTip
+      onRecord("fund", (deps, record) => fundRotation(deps, record, proverTip))
+    },
     approveMove: () =>
       onRecord("move", (_, record) => driver.approve(record.owner, open.current?.signal)),
     retryMove: () =>
@@ -317,6 +308,10 @@ export function BackupPasskeyScreens({
             />
           )}
         </EntryReads>
+      ) : record?.phase === "published" && flow.deps ? (
+        <PayReads deps={flow.deps}>
+          {(fit) => <Screen screen={selectBackupScreen({ ...input, fit })} actions={actions} />}
+        </PayReads>
       ) : (
         <Screen screen={selectBackupScreen(input)} actions={actions} />
       )}

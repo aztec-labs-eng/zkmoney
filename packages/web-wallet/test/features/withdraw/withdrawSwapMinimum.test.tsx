@@ -13,6 +13,7 @@ import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { FakeSwapControl } from "../../fixtures/fakeSwapSimulator"
 import { openTestSession } from "../../support/session"
+import { closeSession } from "../../../src/session/session"
 import { testScreenings } from "../../support/page"
 
 const RELAYER_TIP = 3n * 10n ** 18n
@@ -92,6 +93,8 @@ beforeEach(() => {
     primed: { tuple: TUPLE },
   })
 })
+// Each case opens its own page, whose swap quotes start unread.
+afterEach(closeSession)
 
 describe("WithdrawToWalletModal — swap floor", () => {
   let container: HTMLDivElement

@@ -1,5 +1,6 @@
 /** One config and one set of reads per page: every session reads what ContractService was built from. */
 import { expect, it, vi } from "vitest"
+import { createPace } from "@obsidion/core/cadence"
 import { openPage, pageSessionDeps } from "../../src/app/sessionDeps"
 import { namespaceOf } from "../../src/session/session"
 import { sandboxBoot } from "../support/seedBootConfig"
@@ -13,6 +14,11 @@ it("hands every session its page, over the boot's config", async () => {
   expect(page.config).toBe(boot.config)
   expect(boot.contractServiceOptions.oxideEnvProfile).toBe(boot.config.oxideProfile)
   for (const deps of [visitor, account]) expect(deps.page).toBe(page)
+})
+
+it("polls on the pace the boot hands it", async () => {
+  const pace = createPace()
+  expect(openPage(await sandboxBoot(), { pace }).pace).toBe(pace)
 })
 
 it("counts its tab as active from the page's start until the gate says when", async () => {

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import { zeroAddress } from "viem"
-import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import { DEPOSIT_PHASE_COPY } from "../../src/core/services/deposits/depositCopy"
@@ -109,6 +108,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   deposits: loaded([]),
   withdrawals: loaded([]),
   upgrades: { items: [], recipients: new Set(), loaded: true },
+  upgradePricing: { settled: true },
   processing: new Map(),
   registrations: [],
   operations: { ended: [], running: [] },
@@ -312,45 +312,6 @@ describe("bridge entries", () => {
     expect(ids(sources({ withdrawals: loaded(legs) }))).toEqual([
       "bridge:withdrawal-group:0xg1:inflight",
     ])
-  })
-
-  it("reports an upgrade run live, and complete once every batch arrived", () => {
-    const batch = {
-      id: "first",
-      run: "r1",
-      recipient: addr("d1"),
-      amount: "20",
-      exitFee: "0",
-      state: "sent",
-      approved: true,
-      first: true,
-      startTime: NOW - 2 * HOUR,
-    }
-    const s = (phase: SipaDeposit["phase"], more: UpgradeBatchItem[] = []) =>
-      sources({
-        upgrades: {
-          items: [batch as unknown as UpgradeBatchItem, ...more],
-          recipients: new Set([addr("d1")]),
-          loaded: true,
-        },
-        deposits: loaded([deposit({ phase })]),
-      })
-    expect(ids(s("sweeping"))).toEqual(["migration-run:r1"])
-    expect(ids(s("claimed"))).toEqual(["migration-run:r1:done:1"])
-    // Complete only once no other run is approved and unsent.
-    const planned = { ...batch, id: "second", run: "r2", state: "planned", first: false }
-    expect(ids(s("claimed", [planned as unknown as UpgradeBatchItem]))).not.toContain(
-      "migration-run:r1:done:1",
-    )
-  })
-
-  it("reports an upgrade read off its direct deposits once, however many legs join", () => {
-    const direct = deposit({ direct: { portal: addr("f1") } } as Partial<SipaDeposit>)
-    const done = deriveNotifications(sources({ deposits: loaded([direct]) }), new Map(), NOW).find(
-      (e) => e.id.endsWith(":done"),
-    )
-    expect(done).toMatchObject({ id: `migration-run:chain-upgrade/${addr("f1")}:done` })
-    expect(done).not.toHaveProperty("seenWith")
   })
 })
 

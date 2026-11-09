@@ -4,6 +4,7 @@ import {
   type SourceGenerationModule,
   type SourceGenerationSession,
 } from "@obsidion/core/types"
+import { toFailure, WalletError } from "@obsidion/core/errors"
 import { createNode, WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { iosSettings } from "./bbWasmPath"
@@ -41,16 +42,27 @@ export function nodeAztecMajor(config: WebWalletConfig, nodeUrl: string): Promis
 
 /**
  * The Aztec major version of the source rollup at `rollupAddress` when it differs from the active
- * node's. Undefined for the active generation, or a rollup no profile version names or whose node
- * does not answer.
+ * node's. Undefined for the active generation, or a rollup no profile version names. Rejects when a
+ * source node does not answer and no other names the rollup, so a caller can read it again.
  */
-export async function retiredRollupMajor(config: WebWalletConfig, rollupAddress: string) {
+export async function retiredRollupMajor(
+  config: WebWalletConfig,
+  rollupAddress: string,
+  identityOf = (nodeUrl: string) => nodeIdentity(config, nodeUrl),
+): Promise<string | undefined> {
   const address = rollupAddress.toLowerCase()
+  let unanswered: unknown
   for (const { nodeUrl } of config.sourceRollups ?? []) {
-    const identity = await nodeIdentity(config, nodeUrl).catch(() => undefined)
+    const identity = await identityOf(nodeUrl).catch(
+      (error: unknown) => void (unanswered ??= error),
+    )
     if (identity?.rollupAddress !== address) continue
-    const active = await nodeAztecMajor(config, config.nodeUrl).catch(() => undefined)
-    return identity.major !== active ? identity.major : undefined
+    const active = await identityOf(config.nodeUrl).catch(() => undefined)
+    return identity.major !== active?.major ? identity.major : undefined
+  }
+  if (unanswered !== undefined) {
+    const { code, detail } = toFailure(unanswered)
+    throw new WalletError(code, detail, { cause: unanswered })
   }
   return undefined
 }
