@@ -50,15 +50,15 @@ export const copy = {
     alt: "The zk.money Home screen in demo mode, beside the line “Everything you hold, in one place. Balance, requests and activity, without publishing any of it.”",
   },
   tags: {
-    title: "Pay a name, not an address",
-    tag: "honktheg00se",
+    title: "Pay a tag, not an address",
+    tag: "bob",
     ledeBefore: "Claim a tag like",
     ledeAfter:
-      "to pay crypto by username. Payments between zk.money users stay private: no amounts, senders or recipients are public.",
+      "and people can send money to your tag. Payments between zk.money tags stay private: no amounts, senders or recipients are public.",
     checks: {
       address: "Send crypto without sharing a wallet address: tags resolve to private accounts",
       memo: "Add a memo and a payments chat with every contact",
-      request: "Request funds by tag, and see when they are paid",
+      request: "Request funds from a tag and get notified when they are paid",
     },
     card: {
       label: "Open zk.money wallet",
@@ -75,7 +75,7 @@ export const copy = {
     checks: {
       fresh: "Each request gets a fresh deposit address, so payments can’t be linked",
       qr: "A live QR code for paying in person",
-      claim: "Send a paylink to anyone. They claim it into zk.money or to any Ethereum address",
+      claim: "They can claim to zk.money or any Ethereum address",
     },
     card: {
       eyebrow: "Paylinks",
@@ -87,16 +87,17 @@ export const copy = {
   },
   savings: {
     title: "Earn on crypto privately",
-    lede: "Move funds into your Savings account and earn a variable rate on them. zk.money takes none of what you earn.",
+    lede: "Move funds into your Savings account to earn a variable interest rate. You keep 100% of your interest.",
     checks: {
       lockup: "No lockup. Move funds back to Main Account whenever you like.",
-      compound: "What you earn stays in Savings and earns too",
-      private: "Only you can see your Savings balance, and only you can move it",
+      compound:
+        "See your savings grow in real time. Interest is automatically added to your savings.",
+      private: "Savings are private and non-custodial.",
     },
     card: {
       eyebrow: "Savings",
       title: "Earn on what you hold",
-      sub: "The same deposit, growing as earnings build on earnings.",
+      sub: "Sit back and watch your savings grow. Savings compound automatically.",
       today: "Today",
       later: "Over time",
       earned: "Earned",
@@ -116,41 +117,41 @@ export const copy = {
     zk: {
       title: "On zk.money",
       balance: "Only you can read your balance",
-      amounts: "Amounts stay between you and the recipient",
+      amounts: "Amounts stay private between you and the recipient",
       names: "No name reaches a chain",
-      history: "Your history is encrypted, and only your wallet can read it",
+      history: "Your history is encrypted, only your wallet can read it",
     },
   },
   passkeys: {
     eyebrow: "Passkeys",
     title: "Your key is you",
-    lede: "Your wallet unlocks with your face or fingerprint, signs payments, verifies zk.money, and restores on new devices.",
+    lede: "Unlock your wallet with your face or fingerprint. Your face or finger is the key to send payments and it automatically syncs across your devices.",
     main: {
       title: "Passkeys instead of seed phrases",
-      body: "Your passkey is your account. A synced passkey is your backup. Lose every copy and you lose the wallet.",
+      body: "Your passkey is your account. Worried about losing your account? Pick a passkey that syncs across devices automatically.",
       link: "About passkeys",
     },
     points: {
       providers:
-        "Keep it in iCloud Keychain, Google Password Manager, 1Password or a YubiKey 5",
-      phishing: "A lookalike site gets nothing, because a passkey is bound to the real domain",
-      noCopy: "zk.money never sees your passkey and keeps no copy of it",
+        "Passkeys are stored in your favorite password manager. iCloud Keychain, Google Password Manager, 1Password or a YubiKey 5 are all supported with more coming.",
+      phishing: "No more spoofing attacks. Your passkey only works on zk.money.",
+      noCopy: "zk.money never has access to your passkey by design.",
     },
   },
   how: {
     eyebrow: "How it works",
-    title: "Built to be checked, not trusted",
+    title: "zk.money is a non-custodial wallet",
     aztec: {
-      title: "An Aztec Network wallet",
-      body: "zk.money is a privacy wallet for Ethereum. Your funds are private notes on Aztec, a privacy network on Ethereum. Payments use zero-knowledge proofs on your device, revealing only their validity to the chain.",
+      title: "Powered by the Aztec Network",
+      body: "zk.money is a privacy wallet for Ethereum. Your funds are stored as private notes on Aztec. Payments use zero-knowledge proofs on your device, revealing only their validity to the chain.",
     },
     spend: {
       title: "Only you can spend",
-      body: "Every payment is signed by your passkey. No zk.money server holds keys to your wallet, so none can move your funds.",
+      body: "Every payment is signed by your passkey. No zk.money server holds keys to your wallet, so no one other than you can move your funds.",
     },
     admin: {
-      title: "No admin keys",
-      body: "Ethereum contracts can't be upgraded, and no function lets anyone take funds out of them. The final step of each deposit and withdrawal is public, so you can complete it if all operators stop.",
+      title: "Open source & immutable",
+      body: "zk.money is open source software. The core Ethereum contracts are immutable, and anyone can run every core service, so the system keeps running without any centralized operator.",
     },
     docs: "How it works, in full",
   },
