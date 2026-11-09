@@ -266,7 +266,6 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
       const claim = await claimerPaylink.claimPaylink(
         DEFAULT_CONTRACTS.paylinkDirect,
         params,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         {} as any, // empty DirectClaimInput
         {
           profile: false,

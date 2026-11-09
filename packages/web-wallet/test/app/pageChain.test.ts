@@ -2,17 +2,20 @@
 /** The page's manifest reads: one fetch serves the tuple and the table, each kept as long as it holds. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
-import { readyValue, type Resource } from "@obsidion/front-core"
+import type { QueryEntry } from "@obsidion/front-core"
 import {
   createPageChain,
   DEPLOYMENT_TABLE_TTL_MS,
+  depositTokenReads,
   RESOLVER_OPERATOR_REUSE_MS,
+  slotGrids,
 } from "../../src/app/pageChain"
 import { ASSET_TUPLE_TIMEOUT_MS } from "../../src/config/oxideTuple"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtures"
 import { createPageWallet } from "../../src/platform/wallet"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { PageChain } from "../../src/session/pageChain"
+import { testChain, testQuery } from "../support/query"
 
 const address = (byte: string) => `0x${byte.repeat(20)}` as const
 const PORTAL = address("a1")
@@ -76,11 +79,11 @@ const outcome = (settled: PromiseSettledResult<unknown>) =>
 
 describe("createPageChain", () => {
   it("reads the tuple, the deployment and the fee bridge off one manifest fetch", async () => {
-    const reads = createPageChain(config)
+    const reads = createPageChain(config, testChain())
     const [tuple, { pinned }, fee] = await Promise.all([
-      readyValue(reads.oxideTuple),
-      readyValue(reads.oxideDeployment),
-      readyValue(reads.feeTokenBridgeTuple),
+      reads.oxideTuple.read(),
+      reads.oxideDeployment.read(),
+      reads.feeTokenBridgeTuple.read(),
     ])
     expect(tuple).toBe(pinned.tuple)
     expect(fee).toBe(tuple)
@@ -90,23 +93,23 @@ describe("createPageChain", () => {
   it("serves the primed reads with no fetch, and keeps the table for its TTL", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     const deployment = { ...DEMO_OXIDE_DEPLOYMENT.deployment, bridges: [] }
-    const reads = createPageChain(config, undefined, {
+    const reads = createPageChain(config, testChain(), undefined, {
       tuple: DEMO_OXIDE_TUPLE,
       deployment: { ...DEMO_OXIDE_DEPLOYMENT, deployment },
     })
-    expect(await readyValue(reads.oxideTuple)).toBe(DEMO_OXIDE_TUPLE)
-    const table = await readyValue(reads.deploymentTable)
-    expect(await readyValue(reads.deploymentTable)).toBe(table)
+    expect(await reads.oxideTuple.read()).toBe(DEMO_OXIDE_TUPLE)
+    const table = await reads.deploymentTable.read()
+    expect(await reads.deploymentTable.read()).toBe(table)
     expect(table.deployment).toBe(deployment)
     reads.deploymentTable.refresh()
-    const fresh = await readyValue(reads.deploymentTable)
+    const fresh = await reads.deploymentTable.read()
     expect(fresh).not.toBe(table)
     vi.setSystemTime(Date.now() + DEPLOYMENT_TABLE_TTL_MS + 1)
-    expect(await readyValue(reads.deploymentTable)).not.toBe(fresh)
+    expect(await reads.deploymentTable.read()).not.toBe(fresh)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it.each<[string, number, (reads: PageChain) => Resource<unknown>]>([
+  it.each<[string, number, (reads: PageChain) => QueryEntry<unknown>]>([
     ["deploymentTable", DEPLOYMENT_TABLE_TTL_MS, (reads) => reads.deploymentTable],
     ["oxideEnv", RESOLVER_OPERATOR_REUSE_MS, (reads) => reads.oxideEnv],
   ])("shares a %s read that outlasts its reuse window", async (_, keepMs, read) => {
@@ -117,11 +120,14 @@ describe("createPageChain", () => {
       accountMetadataRegistry: address("ae"),
       deployedAtBlock: "1",
     }
-    const reads = createPageChain(config, undefined, { tuple, deployment: DEMO_OXIDE_DEPLOYMENT })
-    const first = readyValue(read(reads))
+    const reads = createPageChain(config, testChain(), undefined, {
+      tuple,
+      deployment: DEMO_OXIDE_DEPLOYMENT,
+    })
+    const first = read(reads).read()
     await vi.waitFor(() => expect(node.requests).toBe(1))
     vi.setSystemTime(Date.now() + keepMs + 1)
-    const second = readyValue(read(reads))
+    const second = read(reads).read()
     // A second read would reach the node by now.
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(node.requests).toBe(1)
@@ -131,13 +137,13 @@ describe("createPageChain", () => {
   })
 
   it("revalidates every manifest fetch after an invalidation, keeps no failed read, and keeps the tuple", async () => {
-    const reads = createPageChain(config)
-    const tuple = await readyValue(reads.oxideTuple)
+    const reads = createPageChain(config, testChain())
+    const tuple = await reads.oxideTuple.read()
     fetchMock.mockResolvedValueOnce(new Response("", { status: 503 }))
     reads.invalidateDeployment()
-    await expect(readyValue(reads.oxideDeployment)).rejects.toThrow("503")
-    await readyValue(reads.oxideDeployment)
-    expect(await readyValue(reads.oxideTuple)).toBe(tuple)
+    await expect(reads.oxideDeployment.read()).rejects.toThrow("503")
+    await reads.oxideDeployment.read()
+    expect(await reads.oxideTuple.read()).toBe(tuple)
     expect(fetchMock.mock.calls.map((call) => call[1])).toEqual([
       undefined,
       { cache: "no-cache" },
@@ -147,40 +153,90 @@ describe("createPageChain", () => {
 
   it("times out a stalled fetch, and reads it again once per portal", async () => {
     vi.useFakeTimers()
-    const reads = createPageChain(config)
+    const reads = createPageChain(config, testChain())
     fetchMock.mockReturnValueOnce(new Promise(() => {}))
-    const stalled = expect(readyValue(reads.portalTuple(PORTAL))).rejects.toMatchObject({
+    const stalled = expect(reads.portalTuple(PORTAL).read()).rejects.toMatchObject({
       code: "timeout",
     })
     await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
     await stalled
-    const tuple = await readyValue(reads.portalTuple(PORTAL.toUpperCase().replace("0X", "0x")))
-    expect(await readyValue(reads.portalTuple(PORTAL))).toBe(tuple)
+    const tuple = await reads.portalTuple(PORTAL.toUpperCase().replace("0X", "0x")).read()
+    expect(await reads.portalTuple(PORTAL).read()).toBe(tuple)
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it("keeps one fleet signer per fleet and portal, and connects a failed one again", async () => {
+  it("keeps one fleet signer per fleet and portal, and connects a failed one on its next call", async () => {
     vi.useFakeTimers()
     fetchMock.mockRejectedValue(new Error("fleet down"))
-    const reads = createPageChain(config)
+    const reads = createPageChain(config, testChain())
     const signer = reads.connectFleetSigner(FLEET, PORTAL)
     expect(reads.connectFleetSigner(FLEET, `0x${PORTAL.slice(2).toUpperCase()}`)).toBe(signer)
     expect(reads.connectFleetSigner(FLEET, FEE_TOKEN)).not.toBe(signer)
-    const failed = expect(readyValue(signer)).rejects.toThrow()
+    const failed = expect(signer.ready()).rejects.toThrow()
     await vi.advanceTimersByTimeAsync(10 * ASSET_TUPLE_TIMEOUT_MS)
     await failed
     const calls = fetchMock.mock.calls.length
-    const again = expect(readyValue(signer)).rejects.toThrow()
+    const again = expect(reads.connectFleetSigner(FLEET, PORTAL).ready()).rejects.toThrow()
     await vi.advanceTimersByTimeAsync(10 * ASSET_TUPLE_TIMEOUT_MS)
     await again
     expect(fetchMock.mock.calls.length).toBeGreaterThan(calls)
   })
 
-  it("demands no wallet, whatever read a page demands", async () => {
+  it("reads a SIPA's failed terms again every 15 s while subscribed, and stops after", async () => {
     vi.useFakeTimers()
-    const { openWallet, walletDemanded } = createPageWallet({} as never)
+    heldL1().release()
+    const reads = createPageChain(config, testChain())
+    const terms = reads.sipaPortalTerms({ forwardingTable: address("fb"), intent: 1 }, undefined)
+    const retryAt = () => (terms.get() as { retryAt?: number }).retryAt
+    const off = terms.subscribe(() => {})
+    await vi.waitFor(() => expect(retryAt()).toBeDefined())
+    const first = retryAt()!
+    await vi.advanceTimersByTimeAsync(15_000)
+    await vi.waitFor(() => expect(retryAt()).toBeGreaterThan(first))
+    off()
+    const stopped = terms.get()
+    expect(stopped).toMatchObject({ status: "failed" })
+    expect(retryAt()).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(terms.get()).toBe(stopped)
+  })
+
+  it("reads a failed capacity key again from 15 s, doubling, only while subscribed", async () => {
+    vi.useFakeTimers()
+    const reads = createPageChain(config, testChain())
+    // The pinned deployment has no bridge for this row.
+    const key = reads.capacityKey(address("0b"))
+    const retryAt = () => (key.get() as { retryAt?: number }).retryAt
+    const off = key.subscribe(() => {})
+    await vi.waitFor(() => expect(retryAt()).toBeDefined())
+    const first = retryAt()!
+    expect(first - Date.now()).toBeLessThanOrEqual(15_000)
+    await vi.advanceTimersByTimeAsync(first - Date.now())
+    await vi.waitFor(() => expect(retryAt()).toBeGreaterThan(first))
+    expect(retryAt()! - first).toBeGreaterThan(29_000)
+    off()
+    expect(key.get()).toMatchObject({ status: "failed" })
+    expect(retryAt()).toBeUndefined()
+  })
+
+  it("reads the slot grid off the page's node, with no wallet up", async () => {
+    const node = { getL1Constants: async () => ({ l1GenesisTime: 1_700n, slotDuration: 36 }) }
+    await expect(slotGrids(testQuery(), () => node as never).read()).resolves.toEqual({
+      l1GenesisTime: 1_700,
+      slotDuration: 36,
+    })
+  })
+
+  it("starts no wallet, whatever read a page starts", async () => {
+    vi.useFakeTimers()
+    const { openWallet, walletWanted } = createPageWallet({} as never)
     openWallet({} as never, {} as never, () => Promise.reject(new Error("booted")))
-    const reads = createPageChain(config)
+    const reads = createPageChain(config, testChain())
+    const services = {
+      withdrawalRails: reads.withdrawalRails(),
+      swapSimulator: reads.swapSimulator(DEMO_OXIDE_TUPLE),
+      connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),
+    }
     const every = {
       oxideTuple: reads.oxideTuple,
       oxideDeployment: reads.oxideDeployment,
@@ -199,30 +255,44 @@ describe("createPageChain", () => {
       tokenMetadata: reads.tokenMetadata(FEE_TOKEN),
       txAmountCap: reads.txAmountCap(PORTAL),
       currentTxAmountCap: reads.currentTxAmountCap,
+      capacityKey: reads.capacityKey(FEE_TOKEN),
       portalDomain: reads.portalDomain(PORTAL),
       bridgeOfToken: reads.bridgeOfToken(FEE_TOKEN),
       withdrawalExecutorAt: reads.withdrawalExecutorAt(PORTAL),
       executorSubsidyAt: reads.executorSubsidyAt(PORTAL),
-      withdrawalRails: reads.withdrawalRails,
-      swapSimulator: reads.swapSimulator(DEMO_OXIDE_TUPLE),
+      activeWithdrawalExecutor: reads.activeWithdrawalExecutor,
+      paylinkExecutor: reads.paylinkExecutor(FEE_TOKEN),
       skyFactoryPortalsAt: reads.skyFactoryPortalsAt(PORTAL),
-      teeSignerOfToken: reads.teeSignerOfToken(FEE_TOKEN),
-      connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),
       skySavings: reads.skySavings,
       savingsTuple: reads.savingsTuple,
+      savingsVault: reads.savingsVault(PORTAL),
       tagResolution: reads.tagResolution("alice"),
+      retiredRollupMajor: reads.retiredRollupMajor(PORTAL),
     } satisfies Record<
       Exclude<
         keyof PageChain,
-        "invalidateDeployment" | "broadcasterArtifact" | "ensClient" | "ensName" | "scans"
+        | "invalidateDeployment"
+        | "broadcasterArtifact"
+        | "ensClient"
+        | "ensName"
+        | "scans"
+        | keyof typeof services
+        | "teeSignerOfToken"
       >,
-      Resource<unknown>
+      QueryEntry<unknown>
     >
-    const settled = Promise.allSettled(
-      Object.values(every).map((read: Resource<unknown>) => readyValue(read)),
-    )
+    // The page's reads beside its chain's.
+    const page = [
+      slotGrids(testQuery(), () => ({ getL1Constants: () => Promise.reject(new Error("down")) })),
+      depositTokenReads(testQuery(), { config, chain: reads })("deposit"),
+    ]
+    const settled = Promise.allSettled([
+      ...[...Object.values(every), ...page].map((entry: QueryEntry<unknown>) => entry.read()),
+      ...Object.values(services).map((built) => built.ready()),
+      reads.teeSignerOfToken(FEE_TOKEN),
+    ])
     await vi.advanceTimersByTimeAsync(10 * ASSET_TUPLE_TIMEOUT_MS)
     await settled
-    expect(walletDemanded.get()).toBe(false)
+    expect(walletWanted.get()).toBe(false)
   })
 })

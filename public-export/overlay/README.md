@@ -9,7 +9,7 @@ Source of the zk.money web wallet and the zk.money Desktop app. `EXPORT-MANIFEST
 | `packages/web-wallet` | The browser wallet (React + Vite). The PXE runs in the browser. |
 | `packages/web-wallet-desktop` | The Electron launcher that serves the built web wallet locally. |
 | `packages/core`, `contracts`, `sdk`, `front-core` | The wallet stack: shared types, Noir contracts, contract calls, and app logic. |
-| `packages/config-client`, `passkey-web`, `design-system`, `proving-progress`, `metrics-policy` | Libraries that the wallet imports. |
+| `packages/config-client`, `passkey-web`, `design-system`, `metrics-policy` | Libraries that the wallet imports. |
 | `packages/oxide-build` | Builds the vendored Oxide packages. |
 | `vendor/oxide` | The selected Oxide package dependency closure, the relayer source, and the refund and resolver circuits, at the commit in `EXPORT-MANIFEST.json`. |
 
@@ -17,7 +17,7 @@ Source of the zk.money web wallet and the zk.money Desktop app. `EXPORT-MANIFEST
 
 | Tool | Version |
 | --- | --- |
-| Node.js | 20.10 or later |
+| Node.js | the release in `.nvmrc` |
 | pnpm | 9.14.4 (`corepack enable`) |
 | Yarn | 4 (`corepack` supplies it for `vendor/oxide/l1-contracts`) |
 | Foundry (`forge`) | 1.4 or later |

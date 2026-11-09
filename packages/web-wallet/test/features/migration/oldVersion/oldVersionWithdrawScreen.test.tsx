@@ -2,6 +2,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { memoryStore } from "@obsidion/front-core"
 import { setIdentity } from "../../../support/identity"
 
 const m = vi.hoisted(() => ({
@@ -28,10 +29,6 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useSavingsPosition: () => ({ position: { sharePrice: 105n * 10n ** 16n } }),
-}))
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({}),
 }))
@@ -142,7 +139,10 @@ afterEach(() => {
 const { openTestSession } = await import("../../../support/session")
 const { closeSession } = await import("../../../../src/session/session")
 beforeEach(async () => {
-  openTestSession({ primed: { tuple: { withdrawalSubsidy: "0xsubsidy" } as never } })
+  openTestSession({
+    primed: { tuple: { withdrawalSubsidy: "0xsubsidy" } as never },
+    savingsHolding: memoryStore({ position: { sharePrice: 105n * 10n ** 16n } }).readonly,
+  })
   await setIdentity({ handle: "brave-otter-42" })
 })
 

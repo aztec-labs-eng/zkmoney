@@ -92,7 +92,7 @@ function createTab(locks: FakeLocks | undefined, db: Database, options: TabOptio
     lifecycle,
     deps,
     stores,
-    state: () => lifecycle.getState(),
+    state: () => lifecycle.state.get(),
     tabState: () => tabState,
     maxOpening: () => maxOpening,
   }
@@ -125,7 +125,7 @@ describe("ActiveTabLifecycle", () => {
   it("tells a subscriber each state change until it unsubscribes", async () => {
     const tab = createTab(locks, db)
     const seen: string[] = []
-    const unsubscribe = tab.lifecycle.subscribe(() => seen.push(tab.state().kind))
+    const unsubscribe = tab.lifecycle.state.subscribe(() => seen.push(tab.state().kind))
     tab.lifecycle.start()
     await settle()
     expect(seen.at(-1)).toBe("ready")
@@ -345,6 +345,17 @@ describe("ActiveTabLifecycle", () => {
     await settle()
     expect(a.state().kind).toBe("failed")
     expect(locks.isHeld(ACTIVE_TAB_LOCK)).toBe(true)
+  })
+
+  it("takes no lock while a view reads its state, only once it starts", async () => {
+    const a = createTab(locks, db)
+    a.lifecycle.state.subscribe(() => {})
+    await settle()
+    expect(locks.isHeld(ACTIVE_TAB_LOCK)).toBe(false)
+    expect(a.state().kind).toBe("starting")
+    a.lifecycle.start()
+    await settle()
+    expect(a.state().kind).toBe("ready")
   })
 
   it("ignores repeated starts", async () => {

@@ -106,7 +106,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24.22.1"
+          node-version-file: .nvmrc
 
       - name: Enable Corepack
         run: corepack enable
@@ -223,7 +223,7 @@ jobs:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
-          source .github/scripts/wallet-target-env.sh "$TARGET"
+          source packages/tooling/deployctl/bash/lib/web_common.sh && load_wallet_target_env "$TARGET"
           DESKTOP_PAGE_HOSTNAME="$(jq -r .walletOrigin "$TARGET_FILE")"
           export DESKTOP_PAGE_HOSTNAME="${DESKTOP_PAGE_HOSTNAME#https://}"
           ./packages/web-wallet-desktop/scripts/build-web.sh
@@ -270,7 +270,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24.22.1"
+          node-version-file: .nvmrc
 
       # --workspaces=false: the repo root declares npm workspaces over
       # packages/*, and npm would otherwise climb to it and choke on

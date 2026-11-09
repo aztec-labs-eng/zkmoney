@@ -6,6 +6,7 @@
  * still passes. A refusal from both blocks the sheet: funds sent elsewhere never reach the Cash
  * balance.
  */
+import { useState } from "react"
 import { useLookup } from "@obsidion/front-core"
 import { bestEffort } from "@obsidion/core/errors"
 import { makeBackoff, retry } from "@aztec-labs/foundation/retry"
@@ -125,15 +126,20 @@ export function useEtherfiAddressVerdict(
   address: Address | null,
   waitMs?: number,
 ): EtherfiAddressVerdict {
-  const { config } = useSession().page
-  const lookup = useLookup(
-    address ?? undefined,
-    (a): Promise<EtherfiAddressVerdict> =>
-      bestEffort("unknown", checkEtherfiAddress(a, liveDeps(config))).then(
-        (v) => v ?? { kind: "unknown" },
-      ),
-    { delayMs: DEBOUNCE_MS, lateMs: waitMs },
+  const { config, query } = useSession().page
+  const [verdicts] = useState(() =>
+    query<[Address], EtherfiAddressVerdict>("etherfiVerdict", {
+      load: (a) =>
+        bestEffort("unknown", checkEtherfiAddress(a, liveDeps(config))).then(
+          (v) => v ?? { kind: "unknown" },
+        ),
+      stale: 0,
+    }),
   )
+  const lookup = useLookup(address ?? undefined, verdicts, {
+    delayMs: DEBOUNCE_MS,
+    lateMs: waitMs,
+  })
   if (!address) return { kind: "idle" }
   if (lookup.status === "answered") return lookup.value
   return lookup.status === "waiting" && lookup.late ? { kind: "unknown" } : { kind: "checking" }

@@ -9,7 +9,6 @@ import { openTestSession } from "../../support/session"
 const ONE = 10n ** 18n
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
