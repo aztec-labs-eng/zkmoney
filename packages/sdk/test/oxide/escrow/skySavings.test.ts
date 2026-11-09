@@ -276,7 +276,9 @@ describe("buildSkyEscrowMove", () => {
     ),
   } as never
   const salt = new Fr(42n)
-  const move = (route: SkyRoute) =>
+  // The route only passes through to oxide; front-core's build test runs both.
+  const route = SkyRoute.Unstake
+  const move = () =>
     buildSkyEscrowMove({
       broadcaster,
       factory: FACTORY,
@@ -293,37 +295,31 @@ describe("buildSkyEscrowMove", () => {
       releaseTip: ONE,
     })
 
-  it.each([SkyRoute.Stake, SkyRoute.Unstake])(
-    "burns into the escrow its args derive, and runs it once the release pays it DAI (route %i)",
-    (route) => {
-      const { escrow, args, options } = move(route)
-      expect(args).toEqual({
-        route,
-        recipientCommitment: `0x${"ab".repeat(32)}`,
-        recoveryCommitment: deriveRecoveryCommitment(
-          salt,
-          EthAddress.fromString(SENDER),
-        ).toString(),
-        relayerTip: ONE / 2n,
-        nonce: `0x${"ef".repeat(32)}`,
-      })
-      expect(getAddress(escrow)).toBe(predictSkyEscrowAddressLocally(FACTORY, args))
-      expect(options.escrow.equals(EthAddress.fromString(escrow))).toBe(true)
-      const payload = decodePlainWithdrawalPayload(options.userPayload)
-      expect([payload.recipient.toString(), payload.relayerTip]).toEqual([escrow, ONE])
-      const run = options.l1Operation
-      expect(run.target.equals(EthAddress.fromString(FACTORY))).toBe(true)
-      expect(`0x${run.calldata.toString("hex")}`).toBe(encodeSkyEscrowDeploy(args))
-      expect(run.condition.token.equals(EthAddress.fromString(DAI))).toBe(true)
-      expect(run.condition.recipient.equals(EthAddress.fromString(escrow))).toBe(true)
-      expect(options).toMatchObject({
-        broadcaster: BROADCASTER.toString(),
-        memo: { sky: { ...args, factory: FACTORY } },
-        executor: EXECUTOR,
-        withdrawalFee: ONE / 10n,
-      })
-    },
-  )
+  it("burns into the escrow its args derive, and runs it once the release pays it DAI", () => {
+    const { escrow, args, options } = move()
+    expect(args).toEqual({
+      route,
+      recipientCommitment: `0x${"ab".repeat(32)}`,
+      recoveryCommitment: deriveRecoveryCommitment(salt, EthAddress.fromString(SENDER)).toString(),
+      relayerTip: ONE / 2n,
+      nonce: `0x${"ef".repeat(32)}`,
+    })
+    expect(getAddress(escrow)).toBe(predictSkyEscrowAddressLocally(FACTORY, args))
+    expect(options.escrow.equals(EthAddress.fromString(escrow))).toBe(true)
+    const payload = decodePlainWithdrawalPayload(options.userPayload)
+    expect([payload.recipient.toString(), payload.relayerTip]).toEqual([escrow, ONE])
+    const run = options.l1Operation
+    expect(run.target.equals(EthAddress.fromString(FACTORY))).toBe(true)
+    expect(`0x${run.calldata.toString("hex")}`).toBe(encodeSkyEscrowDeploy(args))
+    expect(run.condition.token.equals(EthAddress.fromString(DAI))).toBe(true)
+    expect(run.condition.recipient.equals(EthAddress.fromString(escrow))).toBe(true)
+    expect(options).toMatchObject({
+      broadcaster: BROADCASTER.toString(),
+      memo: { sky: { ...args, factory: FACTORY } },
+      executor: EXECUTOR,
+      withdrawalFee: ONE / 10n,
+    })
+  })
 })
 
 describe("readSkyEscrowOutcome", () => {
