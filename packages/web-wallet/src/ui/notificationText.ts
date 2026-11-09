@@ -156,22 +156,30 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
   return { title, description }
 }
 
-/** Origin amounts in the origin token's decimals, USDC's where an older record names none. */
+/** Origin amounts in the origin token's decimals. A payment to someone else names its payee. */
 function bridgeInEnded(
-  about: Extract<NotificationAbout, { kind: "bridgeInEnded" }>,
+  about: Extract<NotificationAbout, { kind: "bridgeInEnded" | "paymentBridgeEnded" }>,
   bridge?: ConfigBridge,
 ): NotificationText {
   const { record } = about
   const words = copy.bridgeIn
   if (record.status === "filled") {
     const amount = tokenFigure(
-      formatUnits(BigInt(record.outputAmount), record.outputDecimals ?? DEFAULT_DECIMALS),
-      record.outputSymbol ?? "",
+      formatUnits(BigInt(record.outputAmount), record.outputDecimals),
+      record.outputSymbol,
     )
-    return { title: words.filled, description: fmt(words.filledDescription, { amount }) }
+    return record.pays
+      ? {
+          title: copy.paymentBridge.filled,
+          description: fmt(copy.paymentBridge.filledDescription, {
+            amount,
+            tag: record.pays.payee,
+          }),
+        }
+      : { title: words.filled, description: fmt(words.filledDescription, { amount }) }
   }
   const amount = tokenFigure(
-    formatUnits(BigInt(record.inputAmount), record.inputDecimals ?? 6),
+    formatUnits(BigInt(record.inputAmount), record.inputDecimals),
     record.symbol,
   )
   const network =
@@ -302,6 +310,7 @@ export function notificationText(
     case "registrationLive":
       return registrationLive(about)
     case "bridgeInEnded":
+    case "paymentBridgeEnded":
       return bridgeInEnded(about, bridge)
     case "registrationEnded":
       return about.registered

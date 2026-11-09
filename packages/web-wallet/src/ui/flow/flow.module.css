@@ -337,25 +337,3 @@
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
-.pane :global(.ww-picker-list) {
-  gap: 12px;
-}
-/* The search icon takes the placeholder's color. */
-.pane :global(.ww-picker-list__search),
-.pane :global(.ww-picker-list__search input::placeholder) {
-  color: rgba(255, 255, 255, 0.45);
-}
-.pane :global(.ww-picker-list__search) {
-  padding: 10px 14px;
-  background: rgba(255, 255, 255, 0.06);
-}
-.pane :global(.ww-picker-list__search input) {
-  font-size: 15px;
-}
-.pane :global(.ww-picker-list__section) {
-  font-size: 14px;
-  font-weight: 500;
-}
-.pane :global(.ww-picker-list__text b small) {
-  font-size: 15px;
-}

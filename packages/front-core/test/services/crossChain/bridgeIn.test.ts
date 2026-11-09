@@ -1,13 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, erc20Abi, type Hex } from "viem"
 import quoteFixture from "../../fixtures/across/swapApprovalExactOutput.json"
-import {
-  acrossBelowFee,
-  AcrossBridgeIn,
-  createBridgeIn,
-  FakeBridgeIn,
-  type BridgeInQuoteRequest,
-} from "../../../src/core/services/crossChain"
+import { AcrossBridgeIn } from "../../../src/core/services/crossChain/acrossBridgeIn"
+import type { BridgeInQuoteRequest } from "../../../src/core/services/crossChain/types"
+import { WalletError } from "../../../src/engine/errors"
 
 const request: BridgeInQuoteRequest = {
   originChainId: 84532,
@@ -162,32 +158,23 @@ describe("AcrossBridgeIn token list", () => {
   })
 })
 
-describe("createBridgeIn", () => {
-  it("builds the profile's provider and none for one this build lacks", () => {
-    expect(createBridgeIn({ provider: "across", apiUrl: "https://a" })).toBeInstanceOf(AcrossBridgeIn)
-    expect(createBridgeIn({ provider: "fake", fill: async () => FILL })).toBeInstanceOf(FakeBridgeIn)
-    expect(createBridgeIn({ provider: "lifi" })).toBeUndefined()
-  })
-
-  it("fills a fake bridge-in once, through the caller", async () => {
-    const fill = vi.fn(async () => FILL)
-    const fake = new FakeBridgeIn(fill)
-    expect(await fake.status(84532, TX)).toEqual({ status: "filled", fillTxHash: FILL })
-    expect(await fake.status(84532, TX)).toEqual({ status: "filled", fillTxHash: FILL })
-    expect(fill).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe("acrossBelowFee", () => {
-  it("reads the amount and the fee Across names in refusing an amount under its fees", () => {
-    const e = new Error(
-      "Across quote returned 400: Failed to fetch swap quote: Bridge amount 3000000 is too low to cover bridge fees 3313944",
+describe("AcrossBridgeIn quote refusals", () => {
+  const codeOf = (fetchImpl: typeof fetch) =>
+    new AcrossBridgeIn("https://a", fetchImpl).quote(request).then(
+      () => undefined,
+      (e: unknown) => (e instanceof WalletError ? e.code : e),
     )
-    expect(acrossBelowFee(e)).toEqual({ amount: 3_000_000n, fee: 3_313_944n })
-  })
 
-  it("leaves any other failure alone", () => {
-    expect(acrossBelowFee(new Error("Across quote returned 500"))).toBeUndefined()
-    expect(acrossBelowFee(undefined)).toBeUndefined()
+  it("names an amount under the fees by Across's code, and any other failure a failed quote", async () => {
+    const tooLow = {
+      type: "AcrossApiError",
+      code: "AMOUNT_TOO_LOW",
+      status: 400,
+      message: "Failed to fetch swap quote: Bridge amount 1000 is too low to cover bridge fees 39556",
+    }
+    expect(await codeOf(respond(400, tooLow))).toBe("bridge.belowFee")
+    expect(await codeOf(respond(500, { code: "UPSTREAM_HTTP_ERROR" }))).toBe("bridge.quoteFailed")
+    const down = vi.fn(async () => Promise.reject(new TypeError("fetch failed")))
+    expect(await codeOf(down as unknown as typeof fetch)).toBe("bridge.quoteFailed")
   })
 })

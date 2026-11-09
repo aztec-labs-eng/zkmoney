@@ -35,9 +35,9 @@ const BURN = parseUnits("120", 18) + GAS + QUOTE.floorAtomic
 const INPUT = {
   recipient: RECIPIENT,
   recipientAlias: "Fresh",
-  amountDisplay: "122.5",
-  burnDisplay: formatUnits(BURN, 18),
-  gasDisplay: "5",
+  amountAtomic: parseUnits("122.5", 18),
+  burnAtomic: BURN,
+  gasAtomic: GAS,
   fundsAsset: "USDC" as const,
   quote: QUOTE,
 }
@@ -207,8 +207,8 @@ describe("submitFreshAddressWithdrawal", () => {
       {
         ...INPUT,
         fundsAsset: "DAI",
-        gasDisplay: "0",
-        burnDisplay: formatUnits(parseUnits("120", 18) + quote.floorAtomic, 18),
+        gasAtomic: 0n,
+        burnAtomic: parseUnits("120", 18) + quote.floorAtomic,
         quote,
       },
       vi.fn(),
@@ -239,7 +239,7 @@ describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
 
   it(`sends a burn of exactly ${LIMIT_USD}, gas share and fees included`, async () => {
     const d = deps()
-    await submitFreshAddressWithdrawal(d, { ...INPUT, burnDisplay: formatUnits(LIMIT_ATOMIC, 18) }, vi.fn())
+    await submitFreshAddressWithdrawal(d, { ...INPUT, burnAtomic: LIMIT_ATOMIC }, vi.fn())
     expect(exitCalls(d).map(([, amount]) => amount)).toEqual([LIMIT_ATOMIC.toString()])
   })
 
@@ -247,7 +247,7 @@ describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
     const d = deps()
     const run = submitFreshAddressWithdrawal(
       d,
-      { ...INPUT, burnDisplay: formatUnits(LIMIT_ATOMIC + 1n, 18) },
+      { ...INPUT, burnAtomic: LIMIT_ATOMIC + 1n },
       vi.fn(),
     )
     await expect(run).rejects.toThrow(

@@ -7,7 +7,7 @@
  * offered: the quoted fee and the URI's amount are both in its units, so any other token would need
  * its own fee read and URI.
  */
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { formatUnits, type Address } from "viem"
 import {
@@ -18,30 +18,25 @@ import {
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
-  memoryStore,
   useStore,
   type AddressRoute,
   type RequestInlinePacket,
   type RequiredCredit,
+  valueOf,
 } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { Modal } from "../../ui/Modal"
 import { usdBalance, shortL1Addr, tokenFigure } from "../../ui/format"
 import { useCopy } from "../../ui/hooks"
+import { useScreenFlow } from "../../ui/useScreenFlow"
 import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal/DepositFromWalletModal"
-import type { CarriedAmount } from "../deposit/DepositFromWalletModal/DepositFromWalletModal"
-import { ChangeWalletPicker } from "../../ui/flow/ChangeWalletPicker/ChangeWalletPicker"
+import { ChangeWalletPicker } from "../deposit/ChangeWalletPicker/ChangeWalletPicker"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
-import { useL1Wallet } from "../../session/l1Wallet"
+import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
-import { BridgeInModal } from "../deposit/BridgeInModal"
-import {
-  bridgeInProvider,
-  bridgeLanding,
-  bridgeRoutes,
-  profileBridge,
-} from "../deposit/bridgeChains"
+import { BridgeInModal } from "../deposit/BridgeInModal/BridgeInModal"
+import { bridgeLanding, bridgeRoutes, profileBridge } from "../deposit/bridgeChains"
 import {
   DepositFlow,
   type DepositFlowNav,
@@ -77,9 +72,12 @@ import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "./requestLink"
 import { clearPayment, holdPayment, paymentHeld } from "./unresolvedPayment"
 import { useRowTxAmountCap } from "../token/useTxAmountCap"
-import { useMockL1 } from "../../dev/mockDeposit"
-import { endPayMock, mockPay, mockPayBridgeIn } from "../../dev/mockPay"
+import type { PayStart } from "./payStart"
+import { openPayFlow } from "./payFlow"
+import { payFixedAmounts } from "./payTransition"
 import payCopy from "./ExternalWalletPayModal.copy"
+import chainsCopy from "../../ui/chains.copy"
+import { fmt } from "../../lib/fmt"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
@@ -97,6 +95,7 @@ export function ExternalWalletPayModal({
   onClose,
   onFeeChanged,
   onPaid,
+  start,
 }: {
   packet: RequestInlinePacket
   result: AccountlessResolveResult
@@ -105,6 +104,8 @@ export function ExternalWalletPayModal({
   onFeeChanged: () => void
   /** The payment confirmed on Ethereum. */
   onPaid?: () => void
+  /** Where the sheets open on their first showing. */
+  start?: PayStart
 }) {
   const depositTokens = useDepositTokens()
   // The request names the token it is paid in: the cap and bucket of the row that token settles on apply.
@@ -117,43 +118,18 @@ export function ExternalWalletPayModal({
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // Copy or Show QR waiting on the capacity warning.
   const [warning, setWarning] = useState<"copy" | "qr">()
-  // Dev `/pay/<tag>?mock=<view>` (src/dev/mockPay.tsx). Production drops it.
-  const mock = import.meta.env.DEV ? mockPay(page) : undefined
-  const realL1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const l1 =
-    (import.meta.env.DEV ? useMockL1(page, mock, config.l1ChainId, realL1.wagmi) : undefined) ??
-    realL1
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
   const canFund = bridgeMode || !!l1.account
-  const [fundOpen, setFundOpen] = useState(false)
   // The typed amount, kept while the wallet picker covers the sheet.
-  const [carried] = useState(() => memoryStore<CarriedAmount | undefined>(undefined))
-  const [addressOpen, setAddressOpen] = useState(false)
-  // A pay or bridge click made while disconnected, waiting on the wallet the picker is asking for.
-  const [onConnect, setOnConnect] = useState<"pay" | "bridge">()
-  const [sent, setSent] = useState(false)
   const payee = result.sipaAddress as Address
   const bridge = profileBridge(config)
-  const realBridgeIn = useMemo(() => bridgeInProvider(config), [config])
-  const bridgeIn = import.meta.env.DEV && mock ? mockPayBridgeIn(page) : realBridgeIn
-  // Paying from another chain bridges to the payee's address; it needs a connected wallet too.
-  const [bridging, setBridging] = useState(!!mock?.seed?.bridge)
+  const bridgeIn = valueOf(page.bridgeInProvider) ?? undefined
   // A payment from this browser that nothing here can show settled: paying again could pay twice.
   const { database, device } = useSession()
   const held = useStore(device, (state) => paymentHeld(state, config.network, payee))
-  const [unresolvedHere, setUnresolved] = useState(!!mock?.seed?.unresolved)
-  const unresolved = held || unresolvedHere
-  // A mock's sheets start at its view once; reopened, they start the real way.
-  const endMock = <A extends unknown[]>(then: (...args: A) => void) =>
-    import.meta.env.DEV && mock
-      ? (...args: A) => {
-          endPayMock(page)
-          then(...args)
-        }
-      : then
   const [infoOpen, setInfoOpen] = useState(false)
-  const close = endMock(onClose)
 
   const listed = depositTokens?.offered.find(
     (t) => !t.swapped && t.address.toLowerCase() === result.token.toLowerCase(),
@@ -190,8 +166,11 @@ export function ExternalWalletPayModal({
   })
   const fixed = packet.amountAtomic > 0n
   const payTitle = fixed
-    ? `Pay ${tokenFigure(amountDisplay, token.symbol)} to @${packet.requesterTag}`
-    : `Pay @${packet.requesterTag}`
+    ? fmt(payCopy.payFixed, {
+        amount: tokenFigure(amountDisplay, token.symbol),
+        tag: packet.requesterTag,
+      })
+    : fmt(payCopy.payOpen, { tag: packet.requesterTag })
   const maxSend = maximumSendAtomic(route, valuation)
   const expired = result.deployment === "expired"
   const target: CapacityTarget =
@@ -228,6 +207,23 @@ export function ExternalWalletPayModal({
   // The address stays on screen, but nothing offers to pay an amount the limits or known capacity
   // refuse. The amount is never changed to fit.
   const over = fixedAmountLimits(route, valuation)?.over ?? capacityHold(eligibility)
+  const flow = useScreenFlow(
+    {
+      over: !!over,
+      canFund,
+      connected: !!l1.account,
+      openPicker: l1.openPicker,
+      pickerShown: l1.pickerShown,
+    },
+    (latest) => openPayFlow({ l1Wallet: page.l1Wallet, start }, latest),
+  )
+  const pay = useStore(flow.state)
+  const { opening, sent } = pay
+  const unresolved = held || pay.unresolved
+  const close = () => {
+    flow.dispatch({ type: "ended" })
+    onClose()
+  }
   const limits = (
     <>
       <AddressLimits onInfo={() => setAboutLimits("limit")} />
@@ -261,31 +257,6 @@ export function ExternalWalletPayModal({
     if (capacityWarning) setWarning("qr")
     else setQr(true)
   }
-  const payFromAnotherChain = () => {
-    if (over) return
-    if (l1.account) return setBridging(true)
-    setOnConnect("bridge")
-    void l1.connect()
-  }
-  const payWithWallet = () => {
-    if (over) return
-    if (canFund) return setFundOpen(true)
-    setOnConnect("pay")
-    void l1.connect()
-  }
-  // As on the deposit screen: the click that opened the picker pays once a wallet connects.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!onConnect) return
-    if (onConnect === "pay" ? canFund : !!l1.account) {
-      setOnConnect(undefined)
-      if (over) return
-      if (onConnect === "pay") setFundOpen(true)
-      else setBridging(true)
-    } else if (!l1.pickerOpen) {
-      setOnConnect(undefined)
-    }
-  }, [onConnect, canFund, l1.account, l1.pickerOpen, over])
   // A payment that becomes known not to fit is no longer offered: its QR and warning close.
   if (over && (qr || warning !== undefined)) {
     setQr(false)
@@ -332,7 +303,7 @@ export function ExternalWalletPayModal({
         buttonStyle="dark"
         onClick={() => {
           void bestEffort("unknown", clearPayment(database, config.network, payee))
-          setUnresolved(false)
+          flow.dispatch({ type: "again" })
         }}
       />
     </div>
@@ -349,7 +320,7 @@ export function ExternalWalletPayModal({
         <TopNavIconButton
           icon="chevron-left"
           ariaLabel="Back"
-          onClick={() => setAddressOpen(false)}
+          onClick={() => flow.dispatch({ type: "closed" })}
         />
       </div>
       <div className="ww-deposit-warning__close">
@@ -436,7 +407,9 @@ export function ExternalWalletPayModal({
   /** The sheet the flow shows over its own steps. A sheet left for another network closes, and the
    *  flow opens that network's wallet. */
   const paySheet = (nav: DepositFlowNav): DepositFlowSheet | undefined => {
-    if (fundOpen)
+    const fixedAmounts = payFixedAmounts(packet, result)
+    const onOrigin = (next: DepositOrigin) => flow.origin(onL1(next))
+    if (pay.sheet === "fund")
       return {
         key: "fund",
         node: (
@@ -447,26 +420,15 @@ export function ExternalWalletPayModal({
             fee={fee}
             valuation={valuation}
             payee={packet.requesterTag}
-            fixedAmount={fixed ? formatUnits(packet.amountAtomic, decimals) : undefined}
-            carry={carried}
+            fixedAmount={fixedAmounts && formatUnits(fixedAmounts.send, decimals)}
             onChangeOrigin={nav.change}
             onChangeWallet={nav.changeWallet}
-            onBack={() => setFundOpen(false)}
+            onBack={() => flow.dispatch({ type: "closed" })}
             onClose={close}
             // The hold saved before the send stays until the payer chooses to pay again.
-            onSent={() => {
-              setFundOpen(false)
-              setSent(true)
-            }}
-            onSendFailed={() => {
-              // A failed receipt read does not prove nothing was sent.
-              setSent(false)
-              setUnresolved(true)
-            }}
-            onSendUnresolved={() => {
-              setUnresolved(true)
-              setFundOpen(false)
-            }}
+            onSent={() => flow.dispatch({ type: "sent" })}
+            onSendFailed={() => flow.dispatch({ type: "sendFailed" })}
+            onSendUnresolved={() => flow.dispatch({ type: "sendUnresolved" })}
             onApproving={(submission) => holdPayment(database, config.network, payee, submission)}
             onNotApproved={(submission) =>
               void bestEffort("unknown", clearPayment(database, config.network, payee, submission))
@@ -475,69 +437,52 @@ export function ExternalWalletPayModal({
             onConfirmed={onPaid}
           />
         ),
-        onOrigin: (next) => {
-          if (onL1(next)) return "kept"
-          setFundOpen(false)
-          return "closed"
-        },
+        onOrigin,
       }
-    if (bridging && bridge && bridgeIn)
+    if (pay.sheet === "bridge" && bridge && bridgeIn)
       return {
         key: "bridge",
         node: (
           <BridgeInModal
             bridge={bridge}
-            provider={bridgeIn}
             account={l1.account}
             l1={l1}
-            walletName={l1.walletName ?? "Wallet"}
+            walletName={l1.walletName ?? payCopy.wallet}
             toLabel={packet.requesterTag}
+            requestId={packet.requestId}
             title={payTitle}
-            fixedAmount={total}
+            fixedAmount={fixedAmounts && formatUnits(fixedAmounts.bridge, decimals)}
             l1ChainId={l1ChainId}
-            l1ChainName="Ethereum"
+            l1ChainName={chainsCopy.ethereum}
             coins={[token]}
             depositFee={fee}
             recipient={async () => payee}
+            start={opening?.bridge}
             onSent={(originTxHash) => {
               // Kept until the payer chooses to pay again: the bridge may still be filling.
               void bestEffort("unknown", holdPayment(database, config.network, payee, originTxHash))
-              setSent(true)
+              flow.dispatch({ type: "sent" })
             }}
             origin={nav.origin}
-            onEthereum={endMock(() => {
-              setBridging(false)
+            onEthereum={() => {
+              flow.dispatch({ type: "closed", ended: true })
               nav.restart()
-            })}
-            onRetry={endMock(() => {
+            }}
+            onRetry={() => {
               // A bridge that ended short leaves the payment held: the payer chooses to pay again.
-              setBridging(false)
-              setSent(false)
-              setUnresolved(false)
+              flow.dispatch({ type: "retry" })
               nav.restart()
-            })}
+            }}
             onChangeOrigin={nav.change}
             onChangeWallet={nav.changeWallet}
-            onBack={endMock(() => setBridging(false))}
+            onBack={() => flow.dispatch({ type: "closed", ended: true })}
             onClose={close}
           />
         ),
-        onOrigin: (next) => {
-          if (!onL1(next)) return "kept"
-          setBridging(false)
-          return "closed"
-        },
+        onOrigin,
       }
-    if (addressOpen && !status)
-      return {
-        key: "address",
-        node: addressSheet(nav),
-        onOrigin: (next) => {
-          if (onL1(next)) return "kept"
-          setAddressOpen(false)
-          return "closed"
-        },
-      }
+    if (pay.sheet === "address" && !status)
+      return { key: "address", node: addressSheet(nav), onOrigin }
     return undefined
   }
 
@@ -545,29 +490,29 @@ export function ExternalWalletPayModal({
     <>
       <DepositFlow
         l1ChainId={l1ChainId}
-        chainName="Ethereum"
+        chainName={chainsCopy.ethereum}
         // The quoted fee and the URI's amount are in the request's token: Ethereum offers only it.
         coins={[token]}
         token={token}
         onPickToken={() => {}}
         routes={routes}
-        startChainId={mock?.seed?.origin?.chainId}
-        startSymbol={mock?.seed?.origin?.symbol}
+        startChainId={opening?.origin?.chainId}
+        startSymbol={opening?.origin?.symbol}
         intro={{
           heading: summary,
-          l1Note: `Send ${token.symbol} to @${packet.requesterTag}'s address from any exchange, or from a wallet you connect.`,
+          l1Note: fmt(payCopy.l1Note, { symbol: token.symbol, tag: packet.requesterTag }),
         }}
         labels={{
-          from: "Pay from",
-          address: "Payment address",
+          from: payCopy.payFrom,
+          address: payCopy.paymentAddress,
           walletBlocked: over ? OVER_LIMIT_COPY[over] : undefined,
         }}
         fundReady={!over}
         bridgeReady={!over}
         addressReady
         status={status}
-        onAddress={() => setAddressOpen(true)}
-        onWallet={(kind) => (kind === "fund" ? payWithWallet() : payFromAnotherChain())}
+        onAddress={() => flow.dispatch({ type: "open", sheet: "address" })}
+        onWallet={(kind) => void flow.pay(kind === "fund" ? "fund" : "bridge")}
         sheet={paySheet}
         walletPicker={(done) => <ChangeWalletPicker l1={l1} onPicked={done} />}
         onClose={close}

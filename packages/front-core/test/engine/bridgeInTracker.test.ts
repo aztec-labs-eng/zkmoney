@@ -4,7 +4,7 @@
  */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { Address, Hex } from "viem"
+import type { Hex } from "viem"
 import type {
   BridgeInProvider,
   BridgeInRecord,
@@ -13,98 +13,31 @@ import type {
 import {
   bridgeInSentAs,
   createBridgeIns,
-  KEY_BRIDGE_INS,
   type BridgeIns,
+  type BridgeInStart,
 } from "../../src/engine/bridgeIns"
-import { bridgeInTracker, readBridgeIn, type OriginChain } from "../../src/engine/bridgeInTracker"
+import {
+  BRIDGE_IN_READS_PER_PASS,
+  bridgeInTracker,
+  readBridgeIn,
+  readSigning,
+} from "../../src/engine/bridgeInTracker"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
 import { memoryStore } from "../../src/engine/store"
+import { CALL, CANCEL, DEPOSITOR, fakeChain } from "./fakeOriginChain"
 
 const TX_1 = `0x${"ab".repeat(32)}` as Hex
 const TX_2 = `0x${"cd".repeat(32)}` as Hex
 const FILL = `0x${"ef".repeat(32)}` as Hex
 const SPED_UP = `0x${"5e".repeat(32)}` as Hex
-const CANCEL = `0x${"cc".repeat(32)}` as Hex
-const DEPOSITOR = `0x${"a1".repeat(20)}` as Address
-const SPOKE_POOL = `0x${"b5".repeat(20)}` as Address
-const CALL = { to: SPOKE_POOL, data: "0xb0b0" as Hex }
 
-interface ChainTx {
-  hash: Hex
-  from: Address
-  nonce: number
-  to: Address
-  input: Hex
-  status: "success" | "reverted"
-}
-
-/**
- * The origin chain's RPC: blocks of mined transactions, and what its mempool holds. `time` is the
- * head's timestamp in ms; `fail` makes every read throw.
- */
-function fakeChain() {
-  const blocks: ChainTx[][] = [[]]
-  const mempool = new Map<string, number>()
-  const state = { fail: undefined as Error | undefined, time: 0 }
-  const all = () => blocks.flat()
-  const read = <A extends unknown[], R>(fn: (...args: A) => R) =>
-    vi.fn(async (...args: A) => {
-      if (state.fail) throw state.fail
-      return fn(...args)
-    })
-  const origin = {
-    receipt: read((_: number, hash: Hex) => all().find((tx) => tx.hash === hash)?.status),
-    nonce: read(
-      (_: number, hash: Hex) => mempool.get(hash) ?? all().find((tx) => tx.hash === hash)?.nonce,
-    ),
-    head: read(() => ({ number: BigInt(blocks.length - 1), time: state.time })),
-    minedCount: read(
-      (_: number, from: Address, block?: bigint) =>
-        blocks
-          .slice(0, block === undefined ? undefined : Number(block) + 1)
-          .flat()
-          .filter((tx) => tx.from === from).length,
-    ),
-    minedIn: read((_: number, block: bigint, from: Address, nonce: number) => {
-      const tx = blocks[Number(block)]?.find((t) => t.from === from && t.nonce === nonce)
-      return tx && { hash: tx.hash, to: tx.to, input: tx.input }
-    }),
-    token: read(() => ({ symbol: "USDC", decimals: 6 })),
-  } satisfies OriginChain
-  return {
-    origin,
-    state,
-    /** Broadcasts `hash` with `nonce`; the RPC sees it unless `unseen`. */
-    send(hash: Hex, nonce: number, unseen = false) {
-      if (!unseen) mempool.set(hash, nonce)
-    },
-    /** Mines `txs` in a new block, after `empty` empty blocks. */
-    mine(txs: Partial<ChainTx>[], empty = 0) {
-      for (let i = 0; i < empty; i++) blocks.push([])
-      blocks.push(
-        txs.map((tx) => ({
-          hash: CANCEL,
-          from: DEPOSITOR,
-          nonce: 0,
-          to: SPOKE_POOL,
-          input: CALL.data,
-          status: "success",
-          ...tx,
-        })),
-      )
-      for (const tx of txs) if (tx.hash) mempool.delete(tx.hash)
-    },
-    /** `from`'s earlier transactions, each in its own block. */
-    history(count: number, from = DEPOSITOR) {
-      for (let nonce = 0; nonce < count; nonce++)
-        this.mine([{ hash: `0x${nonce.toString(16).padStart(64, "0")}` as Hex, from, nonce }])
-    },
-  }
-}
-
-const record = (originTxHash: Hex, over: Partial<BridgeInRecord> = {}): BridgeInRecord => ({
+const record = (
+  originTxHash: Hex,
+  over: Partial<BridgeInRecord> = {},
+): BridgeInRecord & { originTxHash: Hex } => ({
+  id: `bridge-in:${originTxHash}`,
   originTxHash,
   originChainId: 8453,
   depositor: DEPOSITOR,
@@ -113,7 +46,40 @@ const record = (originTxHash: Hex, over: Partial<BridgeInRecord> = {}): BridgeIn
   inputAmount: "20500000",
   outputAmount: "20000000000000000000",
   fee: "500000",
+  inputDecimals: 6,
+  outputSymbol: "DAI",
+  outputDecimals: 18,
   status: "pending",
+  startTime: 1,
+  ...over,
+})
+
+/** Saves `saved` as the store holds it. */
+const save = (store: BridgeIns, saved: BridgeInRecord) => store.rebuild(saved)
+
+/** The record sent as `hash`. */
+const sentAs = async (store: BridgeIns, hash: Hex) =>
+  (await store.all()).find((r) => bridgeInSentAs(r, hash))
+
+/** A bridge-in about to be signed, its call `CALL`, its quote expiring at `expiresAt`. */
+const signing = (over: Partial<BridgeInStart> = {}, expiresAt?: number): BridgeInStart => ({
+  originChainId: 8453,
+  depositor: DEPOSITOR,
+  recipient: `0x${"f0".repeat(20)}`,
+  symbol: "USDC",
+  inputDecimals: 6,
+  outputSymbol: "DAI",
+  outputDecimals: 18,
+  quote: {
+    inputAmount: 20_500_000n,
+    maxInputAmount: 20_500_000n,
+    outputAmount: 20n * 10n ** 18n,
+    fee: 500_000n,
+    fillSeconds: 4,
+    expiresAt,
+    txs: [{ chainId: 8453, ...CALL }],
+  },
+  nonceHint: 0,
   startTime: 1,
   ...over,
 })
@@ -121,33 +87,6 @@ const record = (originTxHash: Hex, over: Partial<BridgeInRecord> = {}): BridgeIn
 const providerOf = (status: BridgeInProvider["status"]): BridgeInProvider => ({
   quote: vi.fn(),
   status,
-})
-
-describe("bridge-in store", () => {
-  it("saves a report once, stamps its ending, and leaves an ended record alone", async () => {
-    const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
-    await store.create(record(TX_1))
-    const filled: BridgeInStatus = { status: "filled", fillTxHash: FILL }
-
-    expect(await store.report(TX_1.toUpperCase(), filled, 99)).toMatchObject({
-      status: "filled",
-      fillTxHash: FILL,
-      endTime: 99,
-    })
-    expect(await store.report(TX_1, { status: "refunded" }, 120)).toBeUndefined()
-    expect(await store.get(TX_1)).toMatchObject({ status: "filled", endTime: 99 })
-    expect(store.checkedAt.get().get(TX_1)).toBe(120)
-  })
-
-  it("carries over the records earlier builds kept in one blob", async () => {
-    const backend = memoryBackend()
-    const db = openDatabase(backend)
-    await db.write(async (w) =>
-      w.put(KEY_BRIDGE_INS, JSON.stringify({ [TX_1]: record(TX_1), bad: { status: "pending" } })),
-    )
-    const store = createBridgeIns({ db })
-    expect((await store.all()).map((r) => r.originTxHash)).toEqual([TX_1])
-  })
 })
 
 describe("bridgeInTracker task", () => {
@@ -181,15 +120,38 @@ describe("bridgeInTracker task", () => {
 
   it("asks only about pending records and saves each one's ending", async () => {
     const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
-    await store.create(record(TX_1))
-    await store.create(record(TX_2, { status: "refunded", endTime: 5 }))
+    await save(store, record(TX_1))
+    await save(store, record(TX_2, { status: "refunded", endTime: 5 }))
     const h = harness(async () => ({ status: "expired" }), store)
     await h.runtime.wake(h.tracker)
 
     expect(h.provider.status).toHaveBeenCalledTimes(1)
     expect(h.provider.status).toHaveBeenCalledWith(8453, TX_1)
-    expect(await store.get(TX_1)).toMatchObject({ status: "expired", endTime: 50 })
-    expect((await store.get(TX_2))?.endTime).toBe(5)
+    expect(await sentAs(store, TX_1)).toMatchObject({ status: "expired", endTime: 50 })
+    expect((await sentAs(store, TX_2))?.endTime).toBe(5)
+  })
+
+  it("reads a few records a pass, one at a time, taking up where the last pass stopped", async () => {
+    const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
+    const hashes = Array.from(
+      { length: BRIDGE_IN_READS_PER_PASS + 2 },
+      (_, i) => `0x${(i + 1).toString(16).padStart(64, "0")}` as Hex,
+    )
+    for (const hash of hashes) await save(store, record(hash))
+    let reading = 0
+    let most = 0
+    const h = harness(async () => {
+      most = Math.max(most, ++reading)
+      await Promise.resolve()
+      reading--
+      return undefined
+    }, store)
+    const asked = () => (h.provider.status as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[1])
+    await h.runtime.wake(h.tracker)
+    expect(asked()).toHaveLength(BRIDGE_IN_READS_PER_PASS)
+    expect(most).toBe(1)
+    await h.runtime.wake(h.tracker)
+    expect(new Set(asked().slice(0, hashes.length))).toEqual(new Set(hashes))
   })
 
   it("asks nothing while no bridge-in is pending", async () => {
@@ -201,14 +163,12 @@ describe("bridgeInTracker task", () => {
   it("keeps asking every 10 s, every minute hidden, until the bridge fills", async () => {
     vi.useFakeTimers()
     const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
-    await store.create(record(TX_1))
+    await save(store, record(TX_1))
     const reply: { status?: BridgeInStatus } = {}
     const h = harness(async () => reply.status, store)
     const reads = () => (h.provider.status as ReturnType<typeof vi.fn>).mock.calls.length
     await vi.advanceTimersByTimeAsync(0)
     expect(reads()).toBe(1)
-    // Unknown to the provider yet: still pending, and the read is noted.
-    expect(store.checkedAt.get().get(TX_1)).toBe(50)
     await vi.advanceTimersByTimeAsync(10_000)
     expect(reads()).toBe(2)
     h.visible.set(false)
@@ -219,7 +179,7 @@ describe("bridgeInTracker task", () => {
     reply.status = { status: "filled", fillTxHash: FILL }
     await vi.advanceTimersByTimeAsync(1)
     expect(reads()).toBe(4)
-    expect((await store.get(TX_1))?.status).toBe("filled")
+    expect((await sentAs(store, TX_1))?.status).toBe("filled")
     await vi.advanceTimersByTimeAsync(120_000)
     expect(reads()).toBe(4)
   })
@@ -227,44 +187,38 @@ describe("bridgeInTracker task", () => {
   it("fails a bridge-in whose origin call reverted, and keeps it pending when the receipt read fails", async () => {
     vi.useFakeTimers()
     const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
-    await store.create(record(TX_1))
+    await save(store, record(TX_1))
     const chain = fakeChain()
     chain.state.fail = new Error("rpc down")
     const h = harness(async () => undefined, store, chain)
     await vi.advanceTimersByTimeAsync(0)
     expect(chain.origin.receipt).toHaveBeenCalledWith(8453, TX_1)
-    expect((await store.get(TX_1))?.status).toBe("pending")
+    expect((await sentAs(store, TX_1))?.status).toBe("pending")
     chain.state.fail = undefined
     chain.mine([{ hash: TX_1, status: "reverted" }])
     // A failed pass backs off before the next.
     await vi.advanceTimersByTimeAsync(10_000)
-    expect(await store.get(TX_1)).toMatchObject({ status: "failed", endTime: 50 })
+    expect(await sentAs(store, TX_1)).toMatchObject({ status: "failed", endTime: 50 })
     expect(h.provider.status).toHaveBeenCalledTimes(2)
   })
 
   it("follows a sped-up resend to its hash, and fills it from the provider's word on that hash", async () => {
     vi.useFakeTimers()
     const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
-    await store.create(record(TX_1, { call: CALL }))
+    await save(store, record(TX_1, { call: CALL }))
     const chain = fakeChain()
     chain.history(3)
     chain.send(TX_1, 3)
     const filled = { status: "filled" as const, fillTxHash: FILL }
     const h = harness(async (_, hash) => (hash === SPED_UP ? filled : undefined), store, chain)
-    const shown: number[] = []
-    store.list.subscribe(() => {
-      const { records, hydrated } = store.list.get()
-      if (hydrated) shown.push(records.length)
-    })
+    const { id } = (await sentAs(store, TX_1))!
     await vi.advanceTimersByTimeAsync(0)
     // The tracker learns the call's nonce while it waits.
-    expect(await store.get(TX_1)).toMatchObject({ status: "pending", nonce: 3 })
-    expect(store.checkedAt.get().get(TX_1)).toBe(50)
+    expect(await sentAs(store, TX_1)).toMatchObject({ status: "pending", nonce: 3 })
 
     chain.mine([{ hash: SPED_UP, nonce: 3, ...CALL }], 40)
     await vi.advanceTimersByTimeAsync(10_000)
-    expect(await store.get(TX_1)).toBeUndefined()
-    const moved = await store.get(SPED_UP)
+    const moved = await store.get(id)
     expect(moved).toMatchObject({
       originTxHash: SPED_UP,
       replacedHashes: [TX_1],
@@ -275,31 +229,29 @@ describe("bridgeInTracker task", () => {
     })
     expect(h.provider.status).toHaveBeenLastCalledWith(8453, SPED_UP)
     expect(bridgeInSentAs(moved!, TX_1.toUpperCase())).toBe(true)
-    expect([...store.checkedAt.get().keys()]).toEqual([SPED_UP])
-    // The move is one write: the list never shows both hashes, or neither.
-    expect(new Set(shown)).toEqual(new Set([1]))
+    expect(await store.all()).toHaveLength(1)
   })
 
   it("says a bridge-in another call replaced didn't go through", async () => {
     vi.useFakeTimers()
     const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
-    await store.create(record(TX_1, { call: CALL, nonce: 0 }))
+    await save(store, record(TX_1, { call: CALL, nonce: 0 }))
     const chain = fakeChain()
     chain.mine([{ hash: CANCEL, nonce: 0, to: DEPOSITOR, input: "0x" }])
     harness(async () => undefined, store, chain)
     await vi.advanceTimersByTimeAsync(0)
-    expect(await store.get(TX_1)).toMatchObject({ status: "failed", endTime: 50 })
+    expect(await sentAs(store, TX_1)).toMatchObject({ status: "failed", endTime: 50 })
   })
 
   it("leaves a record pending when its read fails, and backs off when every read does", async () => {
     vi.useFakeTimers()
     const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
-    await store.create(record(TX_1))
+    await save(store, record(TX_1))
     const h = harness(async () => Promise.reject(new Error("down")), store)
     const reads = () => (h.provider.status as ReturnType<typeof vi.fn>).mock.calls.length
     await vi.advanceTimersByTimeAsync(0)
     expect(reads()).toBe(1)
-    expect((await store.get(TX_1))?.status).toBe("pending")
+    expect((await sentAs(store, TX_1))?.status).toBe("pending")
     // The first retry waits the base backoff, the next twice that.
     await vi.advanceTimersByTimeAsync(10_000)
     expect(reads()).toBe(2)
@@ -307,6 +259,145 @@ describe("bridgeInTracker task", () => {
     expect(reads()).toBe(2)
     await vi.advanceTimersByTimeAsync(1)
     expect(reads()).toBe(3)
+  })
+})
+
+describe("bridgeInTracker signing and payments", () => {
+  const runtimes: Runtime[] = []
+  afterEach(() => {
+    for (const runtime of runtimes.splice(0)) runtime.stop()
+    vi.useRealTimers()
+  })
+
+  function run(store: BridgeIns, chain: ReturnType<typeof fakeChain>, provider?: BridgeInProvider) {
+    const tracker = bridgeInTracker({
+      store,
+      provider: () => provider,
+      origin: chain.origin,
+      now: () => 50,
+    })
+    const runtime = startRuntime([tracker], {
+      db: openDatabase(memoryBackend()),
+      milestones: { after: async () => true, reached: () => false },
+      visible: memoryStore(true).readonly,
+      pace: createPace(),
+      now: () => Date.now(),
+    })
+    runtimes.push(runtime)
+    return () => runtime.wake(tracker)
+  }
+
+  it("settles a call signed before a reload by its nonce, then reads it like any other", async () => {
+    const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
+    const { id } = await store.start(signing({ nonceHint: 2 }))
+    const chain = fakeChain()
+    chain.history(2)
+    const provider = providerOf(
+      vi.fn(async () => ({ status: "filled" as const, fillTxHash: FILL })),
+    )
+    const wake = run(store, chain, provider)
+    await wake()
+    expect((await store.get(id))?.status).toBe("signing")
+    chain.mine([{ hash: TX_1, nonce: 2, ...CALL }])
+    await wake()
+    expect(await store.get(id)).toMatchObject({ status: "pending", originTxHash: TX_1, nonce: 2 })
+    await wake()
+    expect(provider.status).toHaveBeenCalledWith(8453, TX_1)
+    expect(await store.get(id)).toMatchObject({ status: "filled", endTime: 50 })
+  })
+
+  it("settles a signing call with no provider to ask", async () => {
+    const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
+    const { id } = await store.start(signing())
+    const chain = fakeChain()
+    chain.mine([{ hash: TX_1, nonce: 0, ...CALL }])
+    await run(store, chain)()
+    expect(await store.get(id)).toMatchObject({ status: "pending", originTxHash: TX_1 })
+  })
+
+  it("fails a signing call whose quote expired with nothing of it mined", async () => {
+    const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
+    const { id } = await store.start(signing({}, 1_000))
+    const chain = fakeChain()
+    chain.state.time = 1_000
+    const wake = run(store, chain)
+    await wake()
+    expect((await store.get(id))?.status).toBe("signing")
+    chain.state.time = 1_001
+    await wake()
+    expect(await store.get(id)).toMatchObject({ status: "failed", endTime: 50 })
+  })
+
+  it("reads a payment to someone else like any other, and still reads the rest when one read fails", async () => {
+    const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
+    const pays = { payee: "bob", requestId: "r1" }
+    await save(store, record(TX_1, { pays }))
+    await save(store, record(TX_2, { pays }))
+    const provider = providerOf(
+      vi.fn(async (_: number, hash: Hex) => {
+        if (hash === TX_1) throw new Error("status read failed")
+        return { status: "refunded" as const }
+      }),
+    )
+    await run(store, fakeChain(), provider)()
+    expect((await sentAs(store, TX_1))?.status).toBe("pending")
+    expect(await sentAs(store, TX_2)).toMatchObject({ status: "refunded", pays, endTime: 50 })
+  })
+})
+
+describe("readSigning", () => {
+  const read = (chain: ReturnType<typeof fakeChain>, over: Partial<BridgeInRecord> = {}) =>
+    readSigning(
+      record(TX_1, { status: "signing", originTxHash: undefined, call: CALL, ...over }),
+      chain.origin,
+      9,
+    )
+
+  it("finds the call at its hinted nonce or just past it", async () => {
+    const at = fakeChain()
+    at.mine([{ hash: SPED_UP, nonce: 0, ...CALL }])
+    expect(await read(at, { nonceHint: 0 })).toEqual({
+      type: "sent",
+      originTxHash: SPED_UP,
+      nonce: 0,
+    })
+    const past = fakeChain()
+    past.mine([{ hash: CANCEL, nonce: 0, to: DEPOSITOR, input: "0x" }])
+    past.mine([{ hash: SPED_UP, nonce: 1, ...CALL }])
+    expect(await read(past, { nonceHint: 0 })).toMatchObject({ originTxHash: SPED_UP, nonce: 1 })
+  })
+
+  it("waits while the nonces near the hint are unmined or not all taken", async () => {
+    const chain = fakeChain()
+    expect(await read(chain, { nonceHint: 0 })).toBeUndefined()
+    chain.mine([{ hash: CANCEL, nonce: 0, to: DEPOSITOR, input: "0x" }])
+    expect(await read(chain, { nonceHint: 0 })).toBeUndefined()
+  })
+
+  it("drops a call whose nonces went to other calls", async () => {
+    const chain = fakeChain()
+    chain.mine(
+      Array.from({ length: 5 }, (_, nonce) => ({
+        hash: `0x${(nonce + 1).toString(16).padStart(64, "0")}` as Hex,
+        nonce,
+        input: "0xdead" as Hex,
+      })),
+    )
+    expect(await read(chain, { nonceHint: 0 })).toEqual({ type: "dropped", at: 9 })
+  })
+
+  it("drops a call once its quote expired on the origin chain's clock, unless it mined", async () => {
+    const chain = fakeChain()
+    chain.state.time = 2_000
+    expect(await read(chain, { nonceHint: 0, quoteExpiresAt: 1_999 })).toEqual({
+      type: "dropped",
+      at: 9,
+    })
+    expect(await read(chain, { nonceHint: 0, quoteExpiresAt: 2_000 })).toBeUndefined()
+    chain.mine([{ hash: SPED_UP, nonce: 0, ...CALL }])
+    expect(await read(chain, { nonceHint: 0, quoteExpiresAt: 1_999 })).toMatchObject({
+      type: "sent",
+    })
   })
 })
 

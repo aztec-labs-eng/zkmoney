@@ -1,4 +1,4 @@
-import { formatUnits, getAddress, isAddress } from "viem"
+import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import { groupedCents } from "./groupedCents"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -59,9 +59,22 @@ export function floorToCents(atomic: bigint, decimals: number): string {
 
 /** The balance floored to `places` decimals. */
 export function floorTo(atomic: bigint, decimals: number, places: number): string {
-  if (places >= decimals) return formatUnits(atomic, decimals)
-  const step = 10n ** BigInt(decimals - places)
-  return formatUnits(atomic - (atomic % step), decimals)
+  return formatUnits(floorAtomic(atomic, decimals, places), decimals)
+}
+
+/** `floorTo` in base units. */
+export function floorAtomic(atomic: bigint, decimals: number, places: number): bigint {
+  if (places >= decimals) return atomic
+  return atomic - (atomic % 10n ** BigInt(decimals - places))
+}
+
+/** Wallet-side amount: what the user wants to land plus the fee, decimal-safe. */
+export function chargedAmount(amount: string, fee: string, decimals: number): string | undefined {
+  try {
+    return formatUnits(parseUnits(amount.trim(), decimals) + parseUnits(fee, decimals), decimals)
+  } catch {
+    return undefined
+  }
 }
 
 /** `1234.57`: a balance rounded half up to cents, ungrouped; `0.00` for none. */

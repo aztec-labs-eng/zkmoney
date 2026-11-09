@@ -12,6 +12,12 @@ export interface SavedL1Wallet {
   entry: Contact
 }
 
+/** Provider slug of the saved ether.fi Cash address; a real slug, so it never collapses into a manual row. */
+export const ETHERFI_PROVIDER = "etherfi"
+
+export const isEtherfiContact = (entry: Contact) =>
+  entry.addressKind === "ethereum-l1" && entry.l1Wallet?.provider === ETHERFI_PROVIDER
+
 /** A saved wallet's display name: its label, else the connector name a deposit recorded. */
 const savedName = (entry: Contact): string | undefined =>
   isUserLabel(entry.name)
@@ -20,11 +26,17 @@ const savedName = (entry: Contact): string | undefined =>
     ? entry.l1Wallet!.walletName!.trim()
     : undefined
 
+export interface SavedL1WalletList {
+  wallets: SavedL1Wallet[]
+  loaded: boolean
+  failed: boolean
+}
+
 /** The `limit` most recent L1 wallet contacts (saved recipients + deposit funders), tombstones hidden. */
 function savedL1Wallets(
   { records, loaded, failed }: RecordSet<Contact>,
   limit: number,
-): { wallets: SavedL1Wallet[]; loaded: boolean } {
+): SavedL1WalletList {
   const wallets = records
     .filter((e) => e.addressKind === "ethereum-l1" && !!e.l1Wallet)
     .filter((e) => {
@@ -34,15 +46,14 @@ function savedL1Wallets(
     .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
     .slice(0, limit)
     .map((e) => ({ address: e.address as Address, name: savedName(e), entry: e }))
-  // A failed read lists none, like an empty book.
-  return { wallets, loaded: loaded || failed }
+  return { wallets, loaded, failed }
 }
 
 /** Most-recent L1 wallet contacts (saved recipients + deposit funders), tombstones hidden. */
 export const useSavedL1Wallets = (limit = 3): SavedL1Wallet[] => useSavedL1WalletList(limit).wallets
 
-/** `useSavedL1Wallets`, and whether the contacts were read. */
-export function useSavedL1WalletList(limit = 3): { wallets: SavedL1Wallet[]; loaded: boolean } {
+/** `useSavedL1Wallets`, whether the contacts were read, and whether that read failed. */
+export function useSavedL1WalletList(limit = 3): SavedL1WalletList {
   const select = useCallback((book: RecordSet<Contact>) => savedL1Wallets(book, limit), [limit])
   return useStore(contactBook(useSession()), select)
 }

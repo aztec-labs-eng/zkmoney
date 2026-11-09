@@ -219,11 +219,12 @@ describe("RequestLandingScreen accountless landing", () => {
 
   const button = (text: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text))!
-  const click = async (text: string) => {
-    await act(async () => {
-      button(text).dispatchEvent(new MouseEvent("click", { bubbles: true }))
+  const payButton = () =>
+    container.querySelector<HTMLButtonElement>("[data-testid=request-pay-with-wallet]")!
+  const clickPay = () =>
+    act(async () => {
+      payButton().dispatchEvent(new MouseEvent("click", { bubbles: true }))
     })
-  }
 
   it("offers a signed-in payer no way back to the send sheet from a refused link", async () => {
     await seedOnboarded({}, "localhost")
@@ -294,7 +295,7 @@ describe("RequestLandingScreen accountless landing", () => {
       )
       expect(resolve).toHaveBeenCalledTimes(2)
       expect(resolve.mock.calls[1][0].requestId).toBe(nextId)
-      expect(button("Pay with a wallet").disabled).toBe(false)
+      expect(payButton().disabled).toBe(false)
       await act(async () => {
         if (outcome === "reject") rejectOld(new Error("stale failure"))
         else
@@ -307,7 +308,7 @@ describe("RequestLandingScreen accountless landing", () => {
           })
       })
       expect(container.textContent).not.toContain("stale failure")
-      await click("Pay with a wallet")
+      await clickPay()
       expect(button("pay-sheet").dataset.uri).toBe("ethereum:new")
       expect(resolve).toHaveBeenCalledTimes(2)
     },
@@ -322,13 +323,13 @@ describe("RequestLandingScreen accountless landing", () => {
       paymentUri: "ethereum:capture",
     })
     await render(fragmentFor(), true)
-    await click("Pay with a wallet")
+    await clickPay()
     expect(container.textContent).toContain("pay-sheet")
     await act(async () =>
       navigate(`/request#${fragmentFor({ requestId: `0x${"0c".repeat(32)}` })}`),
     )
     expect(container.textContent).not.toContain("pay-sheet")
-    expect(button("Pay with a wallet").disabled).toBe(false)
+    expect(payButton().disabled).toBe(false)
     expect(resolve).toHaveBeenCalledTimes(2)
   })
 
@@ -377,13 +378,13 @@ describe("RequestLandingScreen accountless landing", () => {
         paymentUri: "ethereum:alice",
       })
       await render("", false, undefined, "/pay/alice")
-      await click("Pay with a wallet")
+      await clickPay()
       expect(container.textContent).toContain("pay-sheet")
       resolve.mockReturnValue(new Promise(() => {}))
       await act(async () => navigate("/pay/bob"))
       expect(container.textContent).toContain("Pay @bob")
       expect(container.textContent).not.toContain("pay-sheet")
-      expect(button("Pay with a wallet").disabled).toBe(true)
+      expect(payButton().disabled).toBe(true)
     })
   })
 })

@@ -3,7 +3,7 @@ import {
   acrossEscrowFactory,
   bridgeOutChains,
   bridgeOutDecimals,
-} from "../../../src/features/withdraw/bridgeOut"
+} from "../../../src/features/withdraw/bridgeOutQuote"
 
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 const MANIFEST_FACTORY = `0x${"fa".repeat(20)}`

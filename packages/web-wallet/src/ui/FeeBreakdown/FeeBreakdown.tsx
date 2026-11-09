@@ -1,7 +1,7 @@
 import { useId, useState } from "react"
 import { formatUnits } from "viem"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
-import { InfoButton } from "../../features/limits/InfoButton"
+import { InfoButton } from "../InfoButton/InfoButton"
 import { Modal } from "../Modal"
 import { DepositFact } from "../screens/DepositFact"
 import { usdFigure } from "../format"
@@ -60,13 +60,7 @@ export function FeeInfoButton({
   if (touch)
     return (
       <>
-        <InfoButton
-          label={copy.info}
-          testId={testId}
-          icon="information-line"
-          className="ww-info-button--outline"
-          onClick={() => setOpen(true)}
-        />
+        <InfoButton label={copy.info} testId={testId} outline onClick={() => setOpen(true)} />
         {open && (
           <Modal
             variant="bare"
@@ -106,13 +100,7 @@ export function FeeInfoButton({
     )
   return (
     <span className={styles.info}>
-      <InfoButton
-        label={copy.info}
-        testId={testId}
-        icon="information-line"
-        className="ww-info-button--outline"
-        describedBy={id}
-      />
+      <InfoButton label={copy.info} testId={testId} outline describedBy={id} />
       <span id={id} className={styles.pop} role="tooltip">
         {rows.map((row) => (
           <span key={row.label} className={styles.row}>

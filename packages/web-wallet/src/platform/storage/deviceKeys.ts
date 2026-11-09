@@ -26,7 +26,6 @@ export const PREF_KEYS = {
   passkeyNames: "webwallet.passkey-names",
   passkeyEnv: "webwallet.passkeyEnv",
   localRefusals: "webwallet.local-refusals",
-  hideDepositPrivacyDisclaimer: "webwallet.hide-deposit-privacy-disclaimer",
   hidePaylinkInfo: "webwallet.hide-paylink-info",
   ticketIntroSeen: "webwallet.ticket-intro-seen",
   localPasskeyHintShown: "webwallet.local-passkey-hint-shown",
@@ -65,7 +64,6 @@ type Prefs = {
   passkeyEnv: PasskeyEnvironment | null
   /** Sign-ups on this computer another manager's answer refused, since one was accepted. */
   localRefusals: number
-  hideDepositPrivacyDisclaimer: boolean
   hidePaylinkInfo: boolean
   ticketIntroSeen: boolean
   /** Signature attempts the local passkey hint accompanied. */
@@ -77,7 +75,6 @@ const PREF_DEFAULTS: Prefs = {
   passkeyNames: {},
   passkeyEnv: null,
   localRefusals: 0,
-  hideDepositPrivacyDisclaimer: false,
   hidePaylinkInfo: false,
   ticketIntroSeen: false,
   localPasskeyHintShown: 0,
@@ -114,7 +111,6 @@ const READS: { [P in Pref]: (raw: string) => Prefs[P] | undefined } = {
   passkeyNames: names,
   passkeyEnv: (raw) => object(raw) as PasskeyEnvironment | undefined,
   localRefusals: count,
-  hideDepositPrivacyDisclaimer: flag,
   hidePaylinkInfo: flag,
   ticketIntroSeen: flag,
   localPasskeyHintShown: count,

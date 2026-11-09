@@ -25,7 +25,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
 import { STUCK_SWEEP_MS } from "../features/deposit/recovery/sipaRecovery"
-import { DEMO_PENDING_BRIDGE_IN } from "../features/deposit/bridgeChains"
+import { DEMO_PENDING_BRIDGE_IN } from "./fakeBridgeIn"
 import { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN, DEMO_PORTAL, DEMO_WITHDRAWAL_FEE } from "./fakeL1Rpc"
 export { DEMO_L1_TOKEN }
 
@@ -963,6 +963,7 @@ export function demoBridgeIns(now: number, chainIds: readonly number[]): BridgeI
     // The fake bridge's 0.1%; what lands is in 18 decimals.
     const fee = spec.fee ? parseUnits(spec.fee, 6) : input / 1000n
     return {
+      id: `bridge-in:${spec.hash}`,
       originTxHash: spec.hash,
       originChainId: spec.chain,
       depositor: DEMO_L1_FUNDER,

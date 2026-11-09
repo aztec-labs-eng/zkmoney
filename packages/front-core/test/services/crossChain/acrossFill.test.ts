@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { formatTransactionReceipt, getAddress, toEventSelector, type Address, type Hex } from "viem"
 import receiptFixture from "../../fixtures/across/fillReceipt.json"
-import { acrossFillIn, FILLED_RELAY } from "../../../src/core/services/crossChain"
+import { acrossFillIn, FILLED_RELAY } from "../../../src/core/services/crossChain/acrossFill"
 
 // A mainnet SpokePool transaction that filled two deposits. In the second, the handler sent USDT
 // back to the depositor instead of swapping.

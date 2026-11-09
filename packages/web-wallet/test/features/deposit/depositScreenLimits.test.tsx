@@ -56,18 +56,6 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) =>
     () => ({ failed: demo.failed, retry: demo.retry }),
   )
 })
-vi.mock("../../../src/session/l1Wallet", () => ({
-  useL1Wallet: () => ({
-    account: null,
-    accounts: [],
-    chainId: null,
-    connecting: false,
-    wrongChain: false,
-    connect: vi.fn(),
-    disconnect: vi.fn(),
-    wallets: [],
-  }),
-}))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const noClaim = () => async () => {}

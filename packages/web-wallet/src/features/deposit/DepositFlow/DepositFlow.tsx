@@ -20,10 +20,9 @@ import { useSession } from "../../../session/session"
 import { tokenName } from "../../token/tokenName"
 import { firstDepositNetwork } from "../bridgeChains"
 import type { BridgeRoute } from "../bridgeChains"
-import { CoinIcon, OriginTokenIcon } from "../DepositAddressSheet/DepositAddressSheet"
-import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer"
-import { mockDeposit } from "../../../dev/mockDeposit"
-import walletCopy from "../../../ui/flow/ChangeWalletPicker/ChangeWalletPicker.copy"
+import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
+import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPrivacyDisclaimer"
+import walletCopy from "../ChangeWalletPicker/ChangeWalletPicker.copy"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import copy from "./DepositFlow.copy"
 import styles from "./DepositFlow.module.css"
@@ -99,6 +98,7 @@ export function DepositFlow({
   intent,
   startChainId,
   startSymbol,
+  steps,
   intro,
   labels,
   fundReady,
@@ -133,6 +133,8 @@ export function DepositFlow({
   startChainId?: number
   /** The coin the intro starts on, where that network offers it. */
   startSymbol?: string
+  /** The steps it opens on, the last one showing. */
+  steps?: DepositFlowStep[]
   /** A first step over the picker: the heading, then the picked coin with its L1 note. */
   intro?: { heading: ReactNode; l1Note: ReactNode }
   /** Wording for a flow that pays rather than deposits; each falls back to the deposit copy. */
@@ -155,14 +157,11 @@ export function DepositFlow({
   walletPicker?: (close: () => void) => ReactNode
   onClose: () => void
 }) {
-  // Dev `/deposit?mock=` starts at the mocked step.
-  const { device, database, page } = useSession()
-  const mock = import.meta.env.DEV ? mockDeposit(page) : undefined
-  const seeded = mock?.seed?.entry && mock
+  const { device, database } = useSession()
   const first: Step = intro ? "intro" : "pick"
-  const [history, setHistory] = useState<Step[]>(seeded?.seed?.flow ?? [first])
-  const [chainId, setChainId] = useState(seeded?.origin.chainId ?? startChainId ?? l1ChainId)
-  const [symbol, setSymbol] = useState(seeded?.origin.symbol ?? startSymbol ?? token.symbol)
+  const [history, setHistory] = useState<Step[]>(steps ?? [first])
+  const [chainId, setChainId] = useState(startChainId ?? l1ChainId)
+  const [symbol, setSymbol] = useState(startSymbol ?? token.symbol)
   const [picking, setPicking] = useState<PickerMode | null>(null)
   // The last mode opened, still shown while the closed picker slides out.
   const [mode, setMode] = useState<PickerMode>("start")

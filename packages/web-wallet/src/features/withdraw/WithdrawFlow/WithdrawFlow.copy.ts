@@ -78,7 +78,21 @@ export default {
     activity: { clear: "no transactions", weak: "has transactions" },
     linked: { clear: "never used with zk.money", weak: "used with zk.money before" },
     identity: { clear: "no public name", weak: "has a public name" },
+    /** The same phrases opening a sentence. */
+    lead: {
+      activity: { clear: "No transactions", weak: "Has transactions" },
+      linked: { clear: "Never used with zk.money", weak: "Used with zk.money before" },
+      identity: { clear: "No public name", weak: "Has a public name" },
+    },
+    /** The answered phrases as one sentence, by how many answered. */
+    summary: {
+      one: "{first}.",
+      two: "{first}, {second}.",
+      three: "{first}, {second}, {third}.",
+    },
   },
+  unpriced: "$--",
+  pending: "…",
   amount: {
     subtitle: "To {name}",
     who: "{name} · {address}",

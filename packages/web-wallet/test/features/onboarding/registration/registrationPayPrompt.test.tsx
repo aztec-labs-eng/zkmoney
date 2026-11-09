@@ -16,10 +16,7 @@ const h = vi.hoisted(() => ({
   retry: vi.fn(),
 }))
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
-vi.mock("../../../../src/session/l1Wallet", () => ({
-  isWalletRejection: (e: { code?: number }) => e?.code === 4001,
-  isWalletDisconnect: () => false,
-  isWrongNetwork: () => false,
+vi.mock("../../../../src/session/useL1Wallet", () => ({
   useL1Wallet: () => ({
     account: h.account,
     walletName: "Rainbow",
@@ -27,6 +24,12 @@ vi.mock("../../../../src/session/l1Wallet", () => ({
     disconnect: vi.fn(),
     connect: vi.fn(),
   }),
+}))
+vi.mock("../../../../src/session/l1Wallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/session/l1Wallet")>()),
+  isWalletRejection: (e: { code?: number }) => e?.code === 4001,
+  isWalletDisconnect: () => false,
+  isWrongNetwork: () => false,
   getL1Clients: async () => ({
     walletClient: { writeContract: h.writeContract },
     account: ACCOUNT,

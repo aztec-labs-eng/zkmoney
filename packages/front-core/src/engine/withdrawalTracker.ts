@@ -424,15 +424,12 @@ export function withdrawalStepper(
     if (!bridgeStatus || !record.swapExecuteTxHash || !record.bridgeOut) return
     const status = await bridgeStatus(record.swapExecuteTxHash)
     if (status?.status === "filled") {
-      // A failed read leaves the amount out; the record settles all the same.
+      // A failed read throws: the record stays bridging and the next pass reads it again.
       const filled = await bridgeFill?.(
         record.bridgeOut.chainId,
         status.fillTxHash,
         record.recipient,
-      ).catch((err: unknown) => {
-        logger.warn(`[withdrawalTracker] fill amount unread for ${record.l2TxHash}:`, err)
-        return undefined
-      })
+      )
       await patch(record.l2TxHash!, {
         phase: "done",
         bridgeOut: {

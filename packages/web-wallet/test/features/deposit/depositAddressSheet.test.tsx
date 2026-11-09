@@ -61,20 +61,6 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) =>
   )
 })
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-// No WagmiProvider in the test tree; no wallet is connected.
-const l1 = vi.hoisted(() => ({
-  account: null,
-  accounts: [],
-  chainId: null,
-  connecting: false,
-  wrongChain: false,
-  walletName: null,
-  pickerOpen: false,
-  connect: vi.fn(),
-  disconnect: vi.fn(),
-  wallets: [],
-}))
-vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { setIdentity } = await import("../../support/identity")
@@ -86,9 +72,7 @@ const { MAINNET_DAI } = await import("../../support/depositTokens")
 const { default: addressCopy } = await import(
   "../../../src/features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
 )
-const { default: bridgeCopy } = await import(
-  "../../../src/features/deposit/BridgeInStatus/BridgeInStatus.copy"
-)
+const { default: sendCopy } = await import("../../../src/features/deposit/sendFromWallet.copy")
 
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)
 const button = (text: string) =>
@@ -179,7 +163,7 @@ describe("DepositScreen with the address sheet", () => {
     await tick(2000)
     held.mockResolvedValue(50n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
-    expect(shownBlock()!.textContent).toContain(bridgeCopy.arriving.chip)
+    expect(shownBlock()!.textContent).toContain(sendCopy.arriving.chip)
 
     await act(() =>
       forceSipaDeposit(ADDRESS, {
@@ -193,7 +177,7 @@ describe("DepositScreen with the address sheet", () => {
       }),
     )
 
-    expect(shownBlock()!.textContent).toContain(bridgeCopy.arrived.chip)
+    expect(shownBlock()!.textContent).toContain(sendCopy.arrived.chip)
     expect(shownBlock()!.textContent).toContain("49.75 DAI") // debt-check-ignore: a figure, not copy
   })
 
@@ -250,7 +234,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(shownBlock()!.textContent).toContain(
       fmt(addressCopy.spotted.limit, { limit: LIMIT_USD }),
     )
-    expect(sheet()!.textContent).not.toContain(bridgeCopy.arriving.chip)
+    expect(sheet()!.textContent).not.toContain(sendCopy.arriving.chip)
 
     await act(async () => button("Open Activity")!.click())
     expect(navigate).toHaveBeenCalledWith("/activity")

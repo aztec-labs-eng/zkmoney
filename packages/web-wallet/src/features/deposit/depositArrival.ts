@@ -10,7 +10,8 @@ import {
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 
-const NO_CLOCK = memoryStore(0).readonly
+/** A clock that never ticks, read where nothing waits on the time. */
+export const NO_CLOCK = memoryStore(0).readonly
 
 export interface ArrivalGrid {
   l1GenesisTime: number
@@ -33,24 +34,29 @@ export function useDepositArrivalMinutes(): number | undefined {
   const { wallet, page } = useSession()
   const built = useStore(wallet, serviceStatus) === "ready"
   const [grid, setGrid] = useState<ArrivalGrid>()
+  const [stubbed, setStubbed] = useState<number>()
+  const stub = page.loaders.arrivalMinutes
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!built) return
+    if (!built && !stub) return
     let live = true
     void bestEffort(
       "unknown",
-      wallet
-        .ready()
-        .then(({ node }) => loadArrivalGrid(node))
-        .then((loaded) => live && setGrid(loaded)),
+      stub
+        ? stub().then((minutes) => live && setStubbed(minutes))
+        : wallet
+            .ready()
+            .then(({ node }) => loadArrivalGrid(node))
+            .then((loaded) => live && setGrid(loaded)),
     )
     return () => {
       live = false
     }
-  }, [built, wallet])
+  }, [built, stub, wallet])
 
   // The clock ticks only once the grid is read.
   const { wallClock } = page
   const nowSeconds = Math.floor(useStore(grid ? wallClock : NO_CLOCK) / 1000)
+  if (stub) return stubbed
   return grid && depositArrivalMinutes(depositArrivalSeconds({ nowSeconds, ...grid }))
 }

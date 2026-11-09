@@ -351,6 +351,7 @@ describe("selectFeed", () => {
 
   describe("bridge-ins", () => {
     const bridged = (status: BridgeInRecord["status"]): BridgeInRecord => ({
+      id: `bridge-in:0x${"b1".repeat(32)}`,
       originTxHash: `0x${"b1".repeat(32)}`,
       originChainId: 8453,
       depositor: addr("a1"),
@@ -359,6 +360,9 @@ describe("selectFeed", () => {
       inputAmount: "20500000",
       outputAmount: (20n * E18).toString(),
       fee: "500000",
+      inputDecimals: 6,
+      outputSymbol: "DAI",
+      outputDecimals: 18,
       status,
       startTime: NOW - HOUR,
     })
@@ -413,19 +417,46 @@ describe("selectFeed", () => {
       }
     })
 
-    it("lists a sped-up bridge-in once, under its resend's hash", async () => {
-      const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
-      const sent = bridged("pending")
-      const resend = `0x${"5e".repeat(32)}` as Hex
-      await store.create(sent)
-      await store.revise(sent.originTxHash, {
+    it("lists a sped-up bridge-in once, under its own id", async () => {
+      const store = createBridgeIns({ db: openDatabase(memoryBackend()), newId: () => "a" })
+      const { originTxHash, ...sent } = bridged("pending")
+      const { id } = await store.start({
         ...sent,
-        originTxHash: resend,
-        replacedHashes: [sent.originTxHash],
+        quote: {
+          inputAmount: 20_500_000n,
+          maxInputAmount: 20_500_000n,
+          outputAmount: 20n * E18,
+          fee: 500_000n,
+          fillSeconds: 4,
+          txs: [{ chainId: 8453, to: addr("b5") as Hex, data: "0xb0b0" }],
+        },
+        nonceHint: 0,
       })
+      expect(feedOf({ bridgeIns: [...store.list.get().records] }).items).toEqual([])
+      await store.markSent(id, originTxHash!)
+      await store.apply(id, [{ type: "sent", originTxHash: `0x${"5e".repeat(32)}` }])
       expect(kinds(feedOf({ bridgeIns: [...store.list.get().records] }).items)).toEqual([
-        `bridgeIn:bridge-in:${resend}`,
+        "bridgeIn:bridge-in:a",
       ])
+    })
+
+    it("lists a bridge-in paying someone else as an outgoing payment, never on a deposit", () => {
+      const pays = { payee: "bob", requestId: "r1" }
+      for (const status of ["pending", "filled"] as const) {
+        const record = { ...bridged(status), pays }
+        const { items } = feedOf({ bridgeIns: [record], deposits: [deposit()] })
+        expect(items.find((i) => i.kind === "deposit")).not.toHaveProperty("bridgeIn")
+        expect(items.find((i) => i.kind === "bridgeIn")).toMatchObject({
+          direction: "out",
+          pending: status === "pending",
+          pays,
+        })
+      }
+    })
+
+    it("leaves out a bridge-in whose call was never sent", () => {
+      const { originTxHash: _, ...unsent } = bridged("signing")
+      expect(feedOf({ bridgeIns: [unsent, { ...unsent, status: "failed" }] }).items).toEqual([])
     })
 
     it("is not hydrated until the bridge-ins load", () => {
@@ -439,6 +470,7 @@ describe("selectFeed", () => {
     const replayed = (over: Partial<SipaDeposit> = {}) =>
       deposit({ replayed: true, fundingTxHash: FUNDING, ...over })
     const rebuilt: BridgeInRecord = {
+      id: "bridge-in:rebuilt",
       originTxHash: `0x${"b1".repeat(32)}`,
       originChainId: 56,
       depositor: addr("a1"),
@@ -447,40 +479,30 @@ describe("selectFeed", () => {
       inputAmount: "20000000",
       outputAmount: (20n * E18).toString(),
       fee: "0",
+      inputDecimals: 18,
+      outputSymbol: "DAI",
+      outputDecimals: 18,
       status: "filled",
       startTime: NOW - 4 * HOUR,
       replayed: true,
     }
     const row = [`deposit:${addr("d1")}`]
 
-    it("waits for its funding transaction, and for what it was", () => {
-      const unfunded = replayed({ fundingTxHash: undefined, funding: "transfer" })
-      expect(feedOf({ deposits: [unfunded] }).items).toEqual([])
-      expect(feedOf({ deposits: [replayed()] }).items).toEqual([])
+    it("lists at once, whatever its funding is known to be", () => {
+      for (const over of [
+        { fundingTxHash: undefined },
+        {},
+        { funding: "transfer" as const },
+        { funding: "bridge" as const },
+      ])
+        expect(kinds(feedOf({ deposits: [replayed(over)] }).items)).toEqual(row)
     })
 
-    it("lists once a transfer is known to have funded it", () => {
-      expect(kinds(feedOf({ deposits: [replayed({ funding: "transfer" })] }).items)).toEqual(row)
-    })
-
-    it("waits for a bridge fill's bridge-in, then lists with it", () => {
+    it("gains its bridge-in once one is rebuilt", () => {
       const bridged = replayed({ funding: "bridge" })
-      expect(feedOf({ deposits: [bridged] }).items).toEqual([])
       const { items } = feedOf({ deposits: [bridged], bridgeIns: [rebuilt] })
       expect(kinds(items)).toEqual(row)
       expect(items[0]).toMatchObject({ bridgeIn: rebuilt })
-    })
-
-    it("still counts as arriving while it waits", () => {
-      const swept = replayed({ phase: "pendingClaim", fundingTxHash: undefined })
-      expect(feedOf({ deposits: [swept] }).arriving.main).toBe(20n * E18)
-    })
-
-    it("never waits when this device sent it, or it is not a plain deposit", () => {
-      expect(kinds(feedOf({ deposits: [deposit({ fundingTxHash: FUNDING })] }).items)).toEqual(row)
-      expect(kinds(feedOf({ deposits: [deposit()] }).items)).toEqual(row)
-      const moved = replayed({ intent: "user-op" })
-      expect(kinds(feedOf({ deposits: [moved] }).items)).toEqual(row)
     })
   })
 

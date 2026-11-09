@@ -75,11 +75,9 @@ export function useSpeedChoice({
   // Fixed by the first offer, so re-quotes around the limit never flip it; reopened with the flow.
   const [opening, setOpening] = useState<WithdrawalSpeed>()
   if (!active && opening !== undefined) setOpening(undefined)
-  if (active && opening === undefined && offer) {
-    if (preferFaster) setOpening("faster")
-    else if (amount !== undefined) setOpening(opensOnFaster(offer, amount) ? "faster" : "standard")
-  }
-  const speed = chosen ?? opening ?? "standard"
+  if (active && opening === undefined && offer && !preferFaster && amount !== undefined)
+    setOpening(opensOnFaster(offer, amount) ? "faster" : "standard")
+  const speed = chosen ?? (preferFaster && offer ? "faster" : opening) ?? "standard"
   const settled = !held && !!offer && !fasterIsWorthIt(offer)
   const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
   return {

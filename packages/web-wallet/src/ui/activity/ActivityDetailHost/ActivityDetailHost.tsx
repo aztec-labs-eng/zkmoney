@@ -5,7 +5,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type ComponentProps,
   type Context,
   type ReactNode,
 } from "react"
@@ -15,7 +14,6 @@ import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   bridgeDetailTarget,
-  bridgeInPaying,
   depositDetailItem,
   depositDetailOffer,
   findBridgeItem,
@@ -61,6 +59,7 @@ import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailMod
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
 import { settlementDecimals, useDepositTokens } from "../../../features/sipa/loadDepositFacts"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
+import { profileBridge } from "../../../session/walletChains"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
@@ -86,7 +85,10 @@ import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitMo
 import { writeClipboard } from "../../hooks"
 import { usdFigure } from "../../format"
 import { PasskeysModal } from "../../PasskeysModal"
-import { DepositDetailModal, TagPurchaseModal } from "../../screens/DepositDetailModal"
+import {
+  DepositDetailModal,
+  TagPurchaseModal,
+} from "../../screens/DepositDetailModal/DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "../../screens/FreshWithdrawalDetailModal"
 import { TxDetailModal } from "../../screens/TxDetailModal/TxDetailModal"
 import { UpgradeBatchDetailModal } from "../../screens/UpgradeBatchDetailModal"
@@ -186,6 +188,10 @@ export interface ActivityHost {
   copyLink(id: string, url: string): void
   /** The page's network, which names the short-link host. */
   network: Network
+  /** The profile's L1. */
+  l1ChainId: number
+  /** A bridge chain's name from the profile; empty for a chain it does not list. */
+  chainName(chainId: number): string
   copiedLinkId: string | null
   registration?: RegistrationDepositEntry
   sharePrice?: bigint
@@ -262,6 +268,7 @@ export function ActivityDetailHost({
   const { wallClock } = useSession().page
   const now = useStore(wallClock)
   const registrationDeposit = useRegistrationDepositEntry()
+  const savedWallets = useSavedL1Wallets(Infinity)
   // A just-created paylink or a tapped notification lands here with its row key in router state;
   // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
   const {
@@ -463,6 +470,9 @@ export function ActivityDetailHost({
     shareLink,
     copyLink: (id, url) => void copyLink(id, url),
     network: session.network,
+    l1ChainId: session.page.config.l1ChainId,
+    chainName: (chainId) =>
+      profileBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name ?? "",
     copiedLinkId,
     registration: registrationDeposit ?? undefined,
     sharePrice,
@@ -606,9 +616,26 @@ export function ActivityDetailHost({
           registration: registrationFor(regs, record.sipaAddress),
           now,
         })
+        const bridgeIn = feed.items.flatMap((i) =>
+          i.kind === "deposit" && i.record.sipaAddress === record.sipaAddress && i.bridgeIn
+            ? [i.bridgeIn]
+            : [],
+        )[0]
+        const funder =
+          bridgeIn &&
+          savedWallets.find((w) => w.address.toLowerCase() === bridgeIn.depositor.toLowerCase())
         return (
-          <BridgedDepositDetail
+          <DepositDetailModal
             record={record}
+            bridgeIn={
+              bridgeIn && {
+                record: bridgeIn,
+                walletName: funder?.name,
+                chainName: profileBridge(session.page.config)?.chains.find(
+                  (c) => c.chainId === bridgeIn.originChainId,
+                )?.name,
+              }
+            }
             registrationTag={registrationTagForDeposit(regs, record)}
             exit={
               offer
@@ -692,7 +719,7 @@ export function ActivityDetailHost({
         ) : null
       }
       case "bridgeIn":
-        return <BridgeInDetailModal originTxHash={detail.id} onClose={close} />
+        return <BridgeInDetailModal id={detail.id} onClose={close} />
       case "cancelLink":
         return <CancelRequestLinkModal requestId={detail.id} onClose={close} />
       case "cancelRequest":
@@ -810,15 +837,4 @@ export function ActivityDetailHost({
       {modal()}
     </HostContext.Provider>
   )
-}
-
-/** A deposit's detail, with the bridge-in that paid it where one did. */
-function BridgedDepositDetail(props: ComponentProps<typeof DepositDetailModal>) {
-  const record = useStore(useSession().bridgeIns.list, ({ records }) =>
-    bridgeInPaying(records, props.record.sipaAddress),
-  )
-  const wallet = useSavedL1Wallets(Infinity).find(
-    (w) => w.address.toLowerCase() === record?.depositor.toLowerCase(),
-  )
-  return <DepositDetailModal {...props} bridgeIn={record && { record, walletName: wallet?.name }} />
 }

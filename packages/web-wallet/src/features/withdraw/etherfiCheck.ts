@@ -6,8 +6,7 @@
  * still passes. A refusal from both blocks the sheet: funds sent elsewhere never reach the Cash
  * balance.
  */
-import { useState } from "react"
-import { useLookup } from "@obsidion/front-core"
+import { useLookup, type QueryFactory } from "@obsidion/front-core"
 import { bestEffort } from "@obsidion/core/errors"
 import { makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import { createPublicClient, http, parseAbi, type Address, type PublicClient } from "viem"
@@ -103,6 +102,17 @@ const liveDeps = (config: WebWalletConfig): EtherfiCheckDeps => ({
   optimism: etherfiOptimismClient(),
 })
 
+/** Each address's verdict, read again on every read; a read that throws is `unknown`. */
+export function etherfiVerdicts(query: QueryFactory, config: WebWalletConfig) {
+  return query<[Address], EtherfiAddressVerdict>("etherfiVerdict", {
+    load: (address) =>
+      bestEffort("unknown", checkEtherfiAddress(address, liveDeps(config))).then(
+        (v) => v ?? { kind: "unknown" },
+      ),
+    stale: 0,
+  })
+}
+
 /**
  * The verdict for the address in the field: `idle` while there is none, `checking` through the
  * debounce and the read, and a result only for the address still there. With `waitMs`, a read
@@ -112,17 +122,8 @@ export function useEtherfiAddressVerdict(
   address: Address | null,
   waitMs?: number,
 ): EtherfiAddressVerdict & { retry(): void } {
-  const { config, query } = useSession().page
-  const [verdicts] = useState(() =>
-    query<[Address], EtherfiAddressVerdict>("etherfiVerdict", {
-      load: (a) =>
-        bestEffort("unknown", checkEtherfiAddress(a, liveDeps(config))).then(
-          (v) => v ?? { kind: "unknown" },
-        ),
-      stale: 0,
-    }),
-  )
-  const lookup = useLookup(address ?? undefined, verdicts, {
+  const { etherfiVerdict } = useSession().page
+  const lookup = useLookup(address ?? undefined, etherfiVerdict, {
     delayMs: DEBOUNCE_MS,
     lateMs: waitMs,
   })

@@ -303,10 +303,10 @@ describe("versions", () => {
     const ETH = { symbol: "ETH", native: true, comingSoon: true }
     const base = { chainId: 8453, name: "Base", etaMinutes: 7, rpcUrl: "https://base.example", in: [USDC, ETH] }
     const across = (chains: object[]) => ({ provider: "across", apiUrl: "https://across.example/api", chains })
-    const withBridge = (bridge: object, network = "testnet") => {
+    const withBridge = (bridge: object) => {
       const doc = stagingDoc()
-      doc.network = network
-      doc.shared.l1ChainId = network === "mainnet" ? 1 : 11155111
+      doc.network = "testnet"
+      doc.shared.l1ChainId = 11155111
       doc.versions["0.0.1"].oxide.expectedGitSha = "c".repeat(40)
       doc.versions["0.0.2"].bridge = bridge
       return doc
@@ -339,12 +339,6 @@ describe("versions", () => {
       ["serves an rpc over http", [{ ...base, rpcUrl: "http://base.example", out: [] }], /rpcUrl must be https/],
     ])("refuses a bridge that %s", (_, chains, error) => {
       expect(() => parseConfigProfile(withBridge(across(chains)))).toThrow(error)
-    })
-
-    it("keeps the fake bridge off mainnet", () => {
-      const fake = { provider: "fake", chains: [{ ...base, out: [] }] }
-      expect(() => parseConfigProfile(withBridge(fake))).not.toThrow()
-      expect(() => parseConfigProfile(withBridge(fake, "mainnet"))).toThrow(/fake bridge on a mainnet document/)
     })
   })
 

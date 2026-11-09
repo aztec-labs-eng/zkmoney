@@ -14,6 +14,8 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { fmt } from "../../lib/fmt"
+import chainsCopy from "../../ui/chains.copy"
+import copy from "./waitingNote.copy"
 import { unswappableCopy } from "./unswappableCopy"
 import { withdrawalFailureText } from "./withdrawalFailure"
 
@@ -42,9 +44,6 @@ const RUN_IT_YOURSELF = "It's taking longer than usual, so you can run the swap 
 const AWAITING_OWN_SWAP =
   "Your swap transaction has been sent. Waiting for it to confirm and for the recipient to be paid."
 
-const AWAITING_BRIDGE =
-  "The swap ran and the funds are with the bridge. Waiting for it to deliver them on the other chain."
-
 /** Undefined where there is no wait left to explain: a released withdrawal, or one with no error to show. */
 export function waitingNote(record: WithdrawalRecord): string | undefined {
   switch (record.phase) {
@@ -54,7 +53,7 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
     case "awaiting_proven":
       // A bridge-out names its destination; every other withdrawal lands on Ethereum.
       return withSwapLeg(
-        fmt(RELEASING, { chain: record.bridgeOut?.chainName ?? "Ethereum" }),
+        fmt(RELEASING, { chain: record.bridgeOut?.chainName ?? chainsCopy.ethereum }),
         record,
       )
     case "finalizing_l1":
@@ -69,7 +68,7 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
       if (record.swapExecuteTxHash) return AWAITING_OWN_SWAP
       return canSelfExecuteSwap(record) ? `${AWAITING_SWAP} ${RUN_IT_YOURSELF}` : AWAITING_SWAP
     case "bridging":
-      return AWAITING_BRIDGE
+      return copy.awaitingBridge
     case "recoverable":
       return unswappableCopy(record)
     case "failed":

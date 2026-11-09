@@ -8,17 +8,16 @@ import {
   LimitExceededRpcError,
   parseUnits,
   TimeoutError,
-  TransactionNotFoundError,
-  TransactionReceiptNotFoundError,
   type Address,
+  type Chain,
   type PublicClient,
+  type Transport,
   formatUnits,
   zeroAddress,
 } from "viem"
 import {
   acrossFillIn,
   AcrossBridgeIn,
-  createBridgeIn,
   WalletError,
   type BridgeInDepositLookup,
   type BridgeInProvider,
@@ -27,11 +26,11 @@ import {
   type FillReader,
   type OriginChain,
   type QueryFactory,
+  type Service,
 } from "@obsidion/front-core"
 import type { ConfigBridge, ConfigBridgeChain } from "@obsidion/config-client"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { isDemoMode } from "../../dev/demoFlag"
 import { amountError, usdFigure } from "../../ui/format"
 import { coinFigure } from "../../ui/coinDecimals"
 import { groupedCents } from "../../ui/groupedCents"
@@ -118,10 +117,14 @@ export function bridgeDepositFee(
   return {
     /** The fee in the landing coin's base units. */
     atomic: fee,
-    arriving: (landed: bigint) => ({
-      amount: groupedCents(formatUnits(landed > fee ? landed - fee : 0n, landing.decimals)) ?? "0",
-      symbol: landing.symbol,
-    }),
+    arriving: (landed: bigint) => {
+      const atomic = landed > fee ? landed - fee : 0n
+      return {
+        atomic,
+        amount: groupedCents(formatUnits(atomic, landing.decimals)) ?? "0",
+        symbol: landing.symbol,
+      }
+    },
     needed: (target: bigint) => target + fee,
   }
 }
@@ -173,12 +176,8 @@ export function bridgeSize({
   const exactOutput = fixedAmount !== undefined || toTyped
   const sendsAll = maxed && !exactOutput && balance !== undefined
   const error = amountError(amount, exactOutput ? outDecimals : inDecimals)
-  const n = amount && !error ? Number(amount) : NaN
-  const typed = sendsAll
-    ? balance
-    : Number.isFinite(n) && n > 0
-    ? parseUnits(amount, exactOutput ? outDecimals : inDecimals)
-    : undefined
+  const atomic = amount && !error ? parseUnits(amount, exactOutput ? outDecimals : inDecimals) : 0n
+  const typed = sendsAll ? balance : atomic > 0n ? atomic : undefined
   const output = toTyped && typed && needed ? needed(typed) : typed
   const request =
     typed && output ? (exactOutput ? { outputAmount: output } : { inputAmount: typed }) : undefined
@@ -231,7 +230,7 @@ export function bridgeRefusedFee({
   if (exactOutput) return whole(formatUnits(share(output ?? typed), outDecimals))
   if (dollars) return whole(formatUnits(share(typed), inDecimals))
   const usd = rate && bridgeUsdValue(rate, share(typed), outDecimals)
-  return usd !== undefined ? whole(usd) : coinFigure(formatUnits(share(typed), inDecimals), symbol)
+  return usd !== undefined ? whole(usd) : coinFigure(share(typed), inDecimals, symbol)
 }
 
 /** Where bridging opens: the profile's first chain that is not the L1. */
@@ -268,30 +267,70 @@ export function firstDepositNetwork({
   return wallet ?? remembered ?? preferredBridgeChain(networks, l1ChainId)?.chainId ?? l1ChainId
 }
 
-/** The bridge provider `config` names, when this build speaks it. */
-export function bridgeInProvider(
+/**
+ * The profile's bridge-in provider and its deposit lookup: one Across client for both, or the
+ * demo's `fake` provider, which looks up no deposits. Null where the profile names no bridge.
+ */
+export function bridgeInSource(
   config: Pick<WebWalletConfig, "bridge">,
-): BridgeInProvider | undefined {
+  fake?: BridgeInProvider,
+): { provider: BridgeInProvider | null; deposits: BridgeInDepositLookup | null } {
   const bridge = profileBridge(config)
-  if (!bridge) return undefined
-  // Dev demo: quotes and fills with no provider behind them.
-  if (import.meta.env.DEV && isDemoMode())
-    return createBridgeIn({
-      provider: "fake",
-      fill: async (hash) => (hash === DEMO_PENDING_BRIDGE_IN ? undefined : DEMO_FILL),
-    })
-  return createBridgeIn({ provider: "across", apiUrl: bridge.apiUrl })
+  if (!bridge) return { provider: null, deposits: null }
+  if (fake) return { provider: fake, deposits: null }
+  const across = new AcrossBridgeIn(bridge.apiUrl)
+  return { provider: across, deposits: across }
 }
-/** A wallet's balance of an origin token, and the token's decimals, on the origin chain's RPC. */
-export function originReads(query: QueryFactory) {
-  const reader = (chain: ConfigBridgeChain) =>
-    createPublicClient({ chain: bridgeChainFor(chain), transport: http() })
+
+/** A bridge chain's public client, one per chain of `config`'s profile; an unlisted chain throws. */
+export function bridgeChainClients(
+  config: Pick<WebWalletConfig, "bridge">,
+): (chainId: number) => PublicClient<Transport, Chain> {
+  const clients = new Map<number, PublicClient<Transport, Chain>>()
+  return (chainId) => {
+    let client = clients.get(chainId)
+    if (!client) {
+      const chain = profileBridge(config)?.chains.find((c) => c.chainId === chainId)
+      if (!chain) throw new WalletError("invariant", `No bridge chain ${chainId} to read`)
+      client = createPublicClient({ chain: bridgeChainFor(chain), transport: http() })
+      clients.set(chainId, client)
+    }
+    return client
+  }
+}
+
+/** A token's symbol and decimals on an origin chain. */
+export interface OriginTokenFacts {
+  symbol: string
+  decimals: number
+}
+
+/** The bridge-in's origin reads and quotes, built once by the page. */
+export function bridgeInQueries(
+  query: QueryFactory,
+  deps: {
+    client: (chainId: number) => PublicClient<Transport, Chain>
+    origin: Pick<OriginChain, "token">
+    provider: Service<BridgeInProvider | null>
+    deposits: Service<BridgeInDepositLookup | null>
+    /** A demo page's reads in place of these. */
+    loaders?: {
+      originBalance?: (chainId: number, token: Address, account: Address) => Promise<bigint>
+      originToken?: (chainId: number, token: Address) => Promise<OriginTokenFacts>
+      bridgeInQuote?: (request: BridgeInQuoteRequest) => Promise<BridgeInQuote>
+    }
+  },
+) {
+  const { client, origin, provider, deposits, loaders = {} } = deps
   return {
-    balance: query<[ConfigBridgeChain, Address, Address], bigint>("originBalance", {
-      load: (chain, token, account) =>
-        isNativeToken(token)
-          ? reader(chain).getBalance({ address: account })
-          : reader(chain).readContract({
+    /** A wallet's balance of a token on an origin chain, read again on every read. */
+    originBalance: query<[number, Address, Address], bigint>("originBalance", {
+      load: (chainId, token, account) =>
+        loaders.originBalance
+          ? loaders.originBalance(chainId, token, account)
+          : isNativeToken(token)
+          ? client(chainId).getBalance({ address: account })
+          : client(chainId).readContract({
               address: token,
               abi: erc20Abi,
               functionName: "balanceOf",
@@ -299,103 +338,36 @@ export function originReads(query: QueryFactory) {
             }),
       stale: 0,
     }),
-    decimals: query<[ConfigBridgeChain, Address], number>("originDecimals", {
-      load: (chain, token) =>
-        reader(chain).readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
+    /** A token on an origin chain: the chain's gas token, the provider's listing, else its RPC. */
+    originToken: query<[number, Address], OriginTokenFacts>("originToken", {
+      load: async (chainId, token, signal) => {
+        if (loaders.originToken) return loaders.originToken(chainId, token)
+        if (isNativeToken(token)) {
+          const { symbol, decimals } = client(chainId).chain.nativeCurrency
+          return { symbol, decimals }
+        }
+        const listed = await (await deposits.ready(signal))?.token(chainId, token)
+        return listed ?? origin.token(chainId, token)
+      },
+    }),
+    /** The provider's quote per request, read again on every read. A refusal is the entry's `error`. */
+    bridgeInQuote: query<[BridgeInQuoteRequest], BridgeInQuote>("bridgeInQuote", {
+      load: async (request, signal) => {
+        if (loaders.bridgeInQuote) return loaders.bridgeInQuote(request)
+        const bridge = await provider.ready(signal)
+        if (!bridge) throw new WalletError("invariant", "No bridge to quote")
+        return bridge.quote(request)
+      },
+      stale: 0,
     }),
   }
 }
 
-/** A bridge-in quote's answer: the quote, or the refusal or failure it came back with. */
-export type BridgeInAnswer =
-  | { quote: BridgeInQuote; error?: undefined }
-  | { quote?: undefined; error: unknown }
-
-/** `provider`'s quote per request, read again on every lookup. */
-export function bridgeInQuotes(query: QueryFactory, provider: BridgeInProvider) {
-  return query<[BridgeInQuoteRequest], BridgeInAnswer>("bridgeInQuote", {
-    load: (request) =>
-      provider.quote(request).then(
-        (quote) => ({ quote }),
-        (e: unknown) => {
-          console.warn("[bridge-in] quote failed", e)
-          return { error: e }
-        },
-      ),
-    stale: 0,
-  })
-}
-
-/** Origin-chain reads on `chains`' RPCs. A chain not listed cannot be read. */
-export function originChainReader(chains: () => readonly ConfigBridgeChain[]): OriginChain {
-  const readers = new Map<number, PublicClient>()
-  const on = (chainId: number) => {
-    const chain = chains().find((c) => c.chainId === chainId)
-    if (!chain) throw new WalletError("invariant", `No bridge chain ${chainId} to read`)
-    let reader = readers.get(chainId)
-    if (!reader) {
-      reader = createPublicClient({ chain: bridgeChainFor(chain), transport: http() })
-      readers.set(chainId, reader)
-    }
-    return reader
-  }
-  return {
-    async receipt(chainId, hash) {
-      try {
-        return (await on(chainId).getTransactionReceipt({ hash })).status
-      } catch (e) {
-        if (e instanceof TransactionReceiptNotFoundError) return undefined
-        throw e
-      }
-    },
-    async nonce(chainId, hash) {
-      try {
-        return (await on(chainId).getTransaction({ hash })).nonce
-      } catch (e) {
-        if (e instanceof TransactionNotFoundError) return undefined
-        throw e
-      }
-    },
-    async head(chainId) {
-      const block = await on(chainId).getBlock({ blockTag: "latest" })
-      return { number: block.number, time: Number(block.timestamp) * 1000 }
-    },
-    minedCount: (chainId, address, blockNumber) =>
-      on(chainId).getTransactionCount(
-        blockNumber === undefined ? { address, blockTag: "latest" } : { address, blockNumber },
-      ),
-    async minedIn(chainId, blockNumber, from, nonce) {
-      const block = await on(chainId).getBlock({ blockNumber, includeTransactions: true })
-      const tx = block.transactions.find(
-        (t) => t.from.toLowerCase() === from.toLowerCase() && t.nonce === nonce,
-      )
-      return tx && { hash: tx.hash, to: tx.to, input: tx.input }
-    },
-    async token(chainId, address) {
-      const read = { address, abi: erc20Abi } as const
-      const [symbol, decimals] = await Promise.all([
-        on(chainId).readContract({ ...read, functionName: "symbol" }),
-        on(chainId).readContract({ ...read, functionName: "decimals" }),
-      ])
-      return { symbol, decimals }
-    },
-  }
-}
-
-/** The session tracker's origin reads; the dev demo's bridge-ins have no origin call. */
-export function bridgeOriginChain(config: Pick<WebWalletConfig, "bridge">): OriginChain {
-  const origin = originChainReader(() => profileBridge(config)?.chains ?? [])
-  if (!import.meta.env.DEV || !isDemoMode()) return origin
-  return { ...origin, receipt: () => Promise.resolve(undefined) }
-}
-
-/** The profile's Across deposits by id; none in the dev demo. */
-export function bridgeInDeposits(
-  config: Pick<WebWalletConfig, "bridge">,
-): BridgeInDepositLookup | undefined {
-  const bridge = profileBridge(config)
-  if (!bridge || (import.meta.env.DEV && isDemoMode())) return undefined
-  return new AcrossBridgeIn(bridge.apiUrl)
+/** The amount and fee a `bridge.belowFee` refusal carries, base units of the origin coin. */
+export function bridgeBelowFee(e: unknown): { amount: bigint; fee: bigint } | undefined {
+  if (!(e instanceof WalletError) || e.code !== "bridge.belowFee") return undefined
+  const { amount, fee } = e.data ?? {}
+  return amount && fee ? { amount: BigInt(amount), fee: BigInt(fee) } : undefined
 }
 
 /** The symbol the profile lists for `token` on bridge chain `chainId`. */
@@ -424,7 +396,3 @@ export function bridgeFills(config: WebWalletConfig): FillReader {
       (reader ??= fillReader(l1PublicClient(config))).fill(hash, recipient),
   }
 }
-
-const DEMO_FILL = `0x${"d".repeat(64)}` as const
-/** The demo's seeded bridge-in that never fills, so its pending row stays. */
-export const DEMO_PENDING_BRIDGE_IN = `0x${"b1".repeat(32)}` as const

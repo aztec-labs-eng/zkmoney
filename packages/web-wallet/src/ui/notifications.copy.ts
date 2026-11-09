@@ -38,6 +38,10 @@ export default {
     failedDescription: "Your {amount} stayed in your wallet on {network}.",
     otherChain: "the other network",
   },
+  paymentBridge: {
+    filled: "Payment bridged",
+    filledDescription: "Your {amount} reached @{tag} on Ethereum.",
+  },
   oldVersionWithdrawal: {
     sending: "Withdrawing to Ethereum",
     done: "Withdrawn to Ethereum",

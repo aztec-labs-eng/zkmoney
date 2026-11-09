@@ -88,14 +88,10 @@ function exactApproval(approval: AcrossTx, amount: bigint): AcrossTx {
   }
 }
 
-/**
- * Across refusing an amount under its fees ("Bridge amount A is too low to cover bridge fees F").
- * Both are in the bridged token's units, so `fee / amount` holds in any unit.
- */
-export function acrossBelowFee(e: unknown): { amount: bigint; fee: bigint } | undefined {
-  const message = e instanceof Error ? e.message : typeof e === "string" ? e : ""
-  const match = /Bridge amount (\d+) is too low to cover bridge fees (\d+)/.exec(message)
-  return match ? { amount: BigInt(match[1]!), fee: BigInt(match[2]!) } : undefined
+/** Across's error body. Its amounts are only in `message`, which is never parsed. */
+interface AcrossError {
+  code?: string
+  message?: string
 }
 
 /** Across's Swap API. A quote's `outputAmount` is the least the recipient receives. */
@@ -119,7 +115,10 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
       depositor: request.depositor,
       recipient: request.recipient,
     })
-    const body = (await this.get(`/swap/approval?${params}`, "quote")) as AcrossSwapApproval
+    const body = (await this.get(`/swap/approval?${params}`, "quote").catch((e: unknown) => {
+      if (e instanceof WalletError && e.code === "bridge.belowFee") throw e
+      throw new WalletError("bridge.quoteFailed", "Across quote failed", { cause: e })
+    })) as AcrossSwapApproval
     const outputAmount = BigInt(body.minOutputAmount ?? body.expectedOutputAmount)
     if (exactOutput && outputAmount < request.outputAmount) {
       throw new WalletError(
@@ -190,10 +189,10 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
     })
     if (response.status === 404 && name === "deposit status") return undefined
     if (!response.ok) {
-      const { message } = (await response.json().catch(() => ({}))) as { message?: string }
+      const { code, message } = (await response.json().catch(() => ({}))) as AcrossError
       const status = String(response.status)
       throw new WalletError(
-        "unknown",
+        code === "AMOUNT_TOO_LOW" ? "bridge.belowFee" : "unknown",
         `Across ${name} returned ${status}${message ? `: ${message}` : ""}`,
         { data: { status, message: message ?? "" } },
       )

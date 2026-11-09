@@ -66,9 +66,13 @@ export default {
   whichToken: "Which token are you sending?",
   network: "Network",
   coinSubtitle: "Pick the coin you are sending on {chain}.",
+  coinList: {
+    separator: ", ",
+    last: "{rest} and {last}",
+  },
   coinNote: {
     only: "Only {symbols} on {chain}.",
-    otherChain: "For any other chain, use",
+    otherChain: "For any other chain, use {link}.",
     bridgeIn: "Bridge in",
     bridgeInWallet: "Or connect a wallet to bridge in",
   },

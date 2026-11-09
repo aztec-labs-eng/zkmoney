@@ -60,6 +60,7 @@ describe("bridge-in notifications", () => {
     const failed = text({
       kind: "bridgeInEnded",
       record: {
+        id: "bridge-in:1",
         originTxHash: `0x${"ab".repeat(32)}`,
         originChainId: 8453,
         depositor: `0x${"a1".repeat(20)}`,
@@ -69,6 +70,8 @@ describe("bridge-in notifications", () => {
         outputAmount: "20000000000000000000",
         fee: "500000",
         inputDecimals: 6,
+        outputSymbol: "DAI",
+        outputDecimals: 18,
         status: "failed",
         startTime: 0,
         endTime: 1,

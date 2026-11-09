@@ -1,12 +1,10 @@
 import { useState, type ReactNode } from "react"
-import { useStore } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { useDomEffect } from "../../useDomEffect"
-import { RingLoader, type RingPhase } from "./RingLoader"
-import { createRingSchedule } from "./ringSchedule"
+import { RingLoader, type RingPhase } from "../RingLoader/RingLoader"
+import { shownRing } from "./ringHandOff"
 import styles from "./RingStage.module.css"
 
-export { RING_TOKEN_SIZE, type RingPhase } from "./RingLoader"
+export { RING_TOKEN_SIZE, type RingPhase } from "../RingLoader/RingLoader"
 
 const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
 
@@ -34,7 +32,8 @@ export interface RingStageBlock {
 /**
  * A ring loader over every phase's block, stacked in one cell so the stage keeps the tallest
  * one's height and the ring never moves. On a change the old block fades out, then the `active`
- * block fades in; a newer change skips the ones before it.
+ * block fades in; a newer change skips the ones before it. Arrived's block waits for the ring to
+ * show arrived and close its arc.
  */
 export function RingStage({
   active,
@@ -51,20 +50,17 @@ export function RingStage({
   landing: ReactNode
   blocks: readonly RingStageBlock[]
 }) {
-  const [schedule] = useState(() => createRingSchedule(ring, active))
-  useDomEffect(() => schedule.start(), [schedule])
-  const reduced = reducedMotion()
-  const change = schedule.change(ring, active, { reducedMotion: reduced })
-  const state = useStore(schedule.state)
-  const shownRing = reduced ? ring : state.ring
-  const shownBlock = reduced ? active : state.change === change ? state.block : null
+  // The phase the ring's motion last landed on; only its animation events set it.
+  const [landed, setLanded] = useState(ring)
+  const ringShown = reducedMotion() ? ring : shownRing(landed, ring)
+  const shownBlock = ring === "arrived" && ringShown !== "arrived" ? null : active
 
   return (
     <div className={styles.stage}>
       <RingLoader
-        phase={shownRing}
-        next={reduced ? undefined : state.next}
-        onLanded={schedule.settled}
+        phase={ringShown}
+        next={ringShown === ring ? undefined : ring}
+        onLanded={setLanded}
         front={front}
         back={back}
         landing={landing}
@@ -77,6 +73,7 @@ export function RingStage({
               key={block.key}
               className={styles.block}
               data-active={shown || undefined}
+              data-arrived={(shown && ring === "arrived") || undefined}
               aria-hidden={!shown || undefined}
               inert={!shown}
             >

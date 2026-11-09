@@ -1,9 +1,10 @@
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
-import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { bestEffort } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { useLookup, type AddressScreener } from "@obsidion/front-core"
+import { memoryStore, useLookup, useStore, type AddressScreener } from "@obsidion/front-core"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -12,10 +13,11 @@ import ethIcon from "../../assets/deposit/ethereum.webp"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { usdFigure, shortL1Addr } from "../../ui/format"
+import { usdFigure, shortL1Addr, tokenAtomicFloor } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
+import { useScreenFlow } from "../../ui/useScreenFlow"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { useL1Wallet } from "../../session/l1Wallet"
+import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import type { PageChain } from "../../session/pageChain"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
@@ -49,21 +51,19 @@ import { Warning } from "../../ui/Warning"
 import { LimitReason } from "../limits/publicLimit"
 import { withdrawalLimitProblem, withdrawalLimitRefusal } from "../limits/withdrawalLimit"
 import { useTxAmountCap } from "../token/useTxAmountCap"
-import { ChainIcon } from "../../ui/ChainIcon"
-import { PickerList } from "../../ui/PickerList"
+import { ChainIcon } from "../../ui/ChainIcon/ChainIcon"
+import { PickerList } from "../../ui/PickerList/PickerList"
 import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import claimCopy from "./ClaimToL1Modal.copy"
-import {
-  bridgeOutChains,
-  bridgeOutDecimals,
-  quoteBridgeOut,
-  type BridgeOutChain,
-  type BridgeOutChoice,
-} from "../withdraw/bridgeOut"
+import chainsCopy from "../../ui/chains.copy"
+import { fmt } from "../../lib/fmt"
+import type { BridgeOutChoice } from "../withdraw/bridgeOut"
+import type { BridgeOutChain } from "../withdraw/bridgeOutQuote"
+import { openClaimRouteFlow } from "./claimRouteFlow"
+import { claimBridgeChoice, claimBridgeCovers, selectClaimBridge } from "./claimBridgeView"
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
-
-type BridgeAnswer = { quote?: Awaited<ReturnType<typeof quoteBridgeOut>>; failed?: boolean }
+const UNREAD = memoryStore<undefined>(undefined).readonly
 
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
@@ -139,7 +139,11 @@ export function ClaimToL1Modal({
   const saved = useSavedL1Wallets()
   const [recipient, setRecipient] = useState("")
   const [walletName, setWalletName] = useState("")
-  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
+  const routeFlow = useScreenFlow({}, () => openClaimRouteFlow({ quotes: page.bridgeOutQuote }))
+  const routeState = useStore(routeFlow.state)
+  const { route } = routeState
+  // The bridge burns DAI to its escrow, so the Ethereum route's asset plays no part there.
+  const receiveAsset: WithdrawalReceiveAsset = route.kind === "ethereum" ? route.asset : "DAI"
   const [phase, setPhase] = useState<"recipient" | "confirm" | "working">("recipient")
   const [stage, setStage] = useState<WithdrawStage>("building")
   const cancelled = useRef(false)
@@ -165,22 +169,13 @@ export function ClaimToL1Modal({
   const [emailCaller, setEmailCaller] = useState<{ payee: Address; caller: Fr }>()
   const isEmail = link.flavor === "email"
   // Another chain, for a direct link: its proof binds nothing, so the leg is planned at the burn.
-  const [routesOf] = useState(() =>
-    page.query<[string], BridgeOutChain[]>("paylinkBridgeRoutes", {
-      load: async (token) => bridgeOutChains(config, await paylinkTuple({ config, chain }, token)),
-    }),
+  const routesRead = useLookup(
+    isEmail ? undefined : link.tokenAddress || undefined,
+    page.bridgeOutRoutes,
+    { delayMs: 0 },
   )
-  const routesRead = useLookup(isEmail ? undefined : link.tokenAddress || undefined, routesOf, {
-    delayMs: 0,
-  })
   const routes = routesRead.status === "answered" ? routesRead.value : NO_ROUTES
   const [choosingChain, setChoosingChain] = useState(false)
-  const [bridgeChainId, setBridgeChainId] = useState<number>()
-  const [bridgeToken, setBridgeToken] = useState<BridgeOutChoice["token"]>()
-  // The quote shown for the bridge picked now, kept while a new tip re-prices it.
-  const [bridgeRead, setBridgeRead] = useState<{ key: string; answer: BridgeAnswer }>()
-  const bridgeRoute = routes.find((r) => r.chain.chainId === bridgeChainId)
-  const bridging = !!bridgeRoute && !!bridgeToken
   const valid = isAddress(recipient)
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(
     valid ? getAddress(recipient) : null,
@@ -286,38 +281,18 @@ export function ClaimToL1Modal({
   })
   const { speed } = speedChoice
   const bridgeTip = speedChoice.pricedTip
-  const bridgeKey =
-    bridgeRoute && bridgeToken && amountAtomic !== undefined
-      ? `${bridgeRoute.chain.chainId}:${bridgeToken}:${amountAtomic}`
-      : undefined
-  const [bridgeQuotes] = useState(() =>
-    page.query<[Parameters<typeof quoteBridgeOut>[1]], BridgeAnswer>("claimBridgeQuote", {
-      load: (ask) =>
-        quoteBridgeOut(page, ask).then(
-          (quote) => ({ quote }),
-          (e: unknown) => {
-            console.warn("[claim] bridge quote failed", e)
-            return { failed: true }
-          },
-        ),
-      stale: 0,
-    }),
-  )
-  const quotedChainId = bridgeRoute?.chain.chainId
+  const offered = route.kind === "bridge" && routes.some((r) => r.chain.chainId === route.chainId)
+  const bridgeChainId = offered ? route.chainId : undefined
+  const bridgeToken = offered ? route.token : undefined
   const bridgeAsk = useMemo(
     () =>
-      bridgeKey && quotedChainId !== undefined && bridgeToken && amountAtomic !== undefined
-        ? { chainId: quotedChainId, token: bridgeToken, amount: amountAtomic, proverTip: bridgeTip }
+      bridgeChainId !== undefined && bridgeToken && amountAtomic !== undefined
+        ? { chainId: bridgeChainId, token: bridgeToken, amount: amountAtomic, proverTip: bridgeTip }
         : undefined,
-    [bridgeKey, quotedChainId, bridgeToken, amountAtomic, bridgeTip],
+    [bridgeChainId, bridgeToken, amountAtomic, bridgeTip],
   )
-  const bridgeLookup = useLookup(bridgeAsk, bridgeQuotes, { delayMs: 0 })
-  const bridgeAnswer = bridgeLookup.status === "answered" ? bridgeLookup.value : undefined
-  if (bridgeRead && bridgeRead.key !== bridgeKey) setBridgeRead(undefined)
-  else if (bridgeKey && bridgeAnswer?.quote && bridgeAnswer !== bridgeRead?.answer)
-    setBridgeRead({ key: bridgeKey, answer: bridgeAnswer })
-  const bridgeQuote = bridgeRead?.answer.quote
-  const bridgeFailed = !!bridgeAnswer?.failed
+  const bridgeRead = useStore(bridgeAsk ? routeFlow.quote(bridgeAsk) : UNREAD)
+  const bridge = selectClaimBridge(routeState, routes, amountAtomic, bridgeRead)
   const quote = useSwapSimulation({
     receiveAsset,
     amountAtomic,
@@ -334,11 +309,8 @@ export function ClaimToL1Modal({
   // Judged only on a priced fee: an unread one blocks Confirm on its own.
   const speedOutcome = useSpeedOutcome(
     speedChoice,
-    bridging
-      ? speedChoice.offer && bridgeQuote && amountAtomic !== undefined
-        ? amountAtomic >
-          bridgeQuote.withdrawalFee + WITHDRAW_RELAYER_TIP + speedChoice.offer.proverTip
-        : undefined
+    bridge
+      ? speedChoice.offer && claimBridgeCovers(bridge, amountAtomic, speedChoice.offer.proverTip)
       : speedChoice.offer && displayQuote.fee
       ? amountAtomic !== undefined &&
         amountAtomic >
@@ -348,7 +320,7 @@ export function ClaimToL1Modal({
   const { proverTip } = speedOutcome
   const swapMinimumAtomic = swapFloorAtomic(displayQuote)
   const belowSwapFloor =
-    !bridging &&
+    !bridge &&
     !receiveOption.direct &&
     amountAtomic !== undefined &&
     amountAtomic <= swapMinimumAtomic
@@ -358,8 +330,9 @@ export function ClaimToL1Modal({
       : undefined
   // A planned leg's escrow is funded net of its tip, so that tip is the one the burn carries.
   const burnTip = swapLeg?.proverTip ?? proverTip
-  const confirmable = bridging
-    ? bridgeQuote?.proverTip === proverTip
+  const bridgeChoice = bridge && claimBridgeChoice(bridge, proverTip)
+  const confirmable = bridge
+    ? !!bridgeChoice
     : (receiveOption.direct || (isEmail ? swapLeg !== undefined : swapCommit !== undefined)) &&
       displayQuote.fee?.proverTip === burnTip
 
@@ -481,12 +454,13 @@ export function ClaimToL1Modal({
           receiveAsset,
           quote: swapLeg?.quote ?? swapCommit,
           zkProof,
-          swap: bridging ? undefined : swapLeg?.leg,
-          proverTip: bridging ? proverTip : burnTip,
-          bridge:
-            bridging && bridgeQuote
-              ? { chain: bridgeRoute!.chain, token: bridgeToken!, quote: bridgeQuote }
-              : undefined,
+          swap: bridgeChoice ? undefined : swapLeg?.leg,
+          proverTip: bridgeChoice?.proverTip ?? burnTip,
+          bridge: bridgeChoice && {
+            chain: bridgeChoice.chain,
+            token: bridgeChoice.token,
+            quote: bridgeChoice.quote,
+          },
         },
         (s) => {
           if (s === "proving" && cancelled.current) throw cancellation
@@ -537,10 +511,10 @@ export function ClaimToL1Modal({
   }
 
   const paste = () =>
-    navigator.clipboard
-      .readText()
-      .then((text) => setRecipient(text.trim()))
-      .catch(() => {})
+    void bestEffort(
+      "unknown",
+      navigator.clipboard.readText().then((text) => setRecipient(text.trim())),
+    )
   const pick = (w: SavedL1Wallet) => {
     setRecipient(w.address)
     setWalletName(w.name ?? "")
@@ -554,12 +528,12 @@ export function ClaimToL1Modal({
     : ""
 
   const directFeeAtomic =
-    receiveOption.direct && !bridging ? displayQuote.fee?.floorAtomic : undefined
+    receiveOption.direct && !bridge ? displayQuote.fee?.floorAtomic : undefined
   // The direct route cannot be confirmed before its fee is priced.
-  const directFeeUnknown = !bridging && receiveOption.direct && directFeeAtomic === undefined
+  const directFeeUnknown = !bridge && receiveOption.direct && directFeeAtomic === undefined
   // The direct route's counterpart of `belowSwapFloor`.
   const belowDirectFloor =
-    !bridging &&
+    !bridge &&
     receiveOption.direct &&
     amountAtomic !== undefined &&
     directFeeAtomic !== undefined &&
@@ -569,18 +543,9 @@ export function ClaimToL1Modal({
     amountAtomic !== undefined && directFeeAtomic !== undefined && amountAtomic > directFeeAtomic
       ? amountAtomic - directFeeAtomic
       : 0n
-  const bridgeReceived =
-    bridgeQuote && bridgeRoute && bridgeToken
-      ? formatUnits(
-          bridgeQuote.minReceived,
-          bridgeOutDecimals(bridgeToken, bridgeRoute.chain.chainId),
-        )
-      : undefined
-  const fee = bridging
-    ? bridgeReceived && amountAtomic !== undefined
-      ? String(
-          Math.max(0, Number(formatUnits(amountAtomic, DEFAULT_DECIMALS)) - Number(bridgeReceived)),
-        )
+  const fee = bridge
+    ? bridge.feeAtomic !== undefined
+      ? formatUnits(bridge.feeAtomic, DEFAULT_DECIMALS)
       : undefined
     : withdrawalFeeDisplay(displayQuote)
   const needsEmailProof = isEmail && !zkProof
@@ -597,15 +562,17 @@ export function ClaimToL1Modal({
 
   const facts = (
     <div className="ww-deposit__facts">
-      {bridging ? (
+      {bridge ? (
         <div className="ww-deposit__fact">
           <span>{claimCopy.youReceive}</span>
           <b data-testid="claim-bridge-receive">
-            {bridgeReceived
-              ? `≈ ${Number(bridgeReceived).toFixed(2)} ${bridgeToken}`
-              : bridgeFailed
-              ? "Couldn't get a quote"
-              : "…"}
+            {bridge.quote
+              ? fmt(claimCopy.bridgeReceive, {
+                  amount: tokenAtomicFloor(bridge.quote.minReceived, bridge.token, bridge.decimals),
+                })
+              : bridge.failed
+              ? claimCopy.quoteFailed
+              : claimCopy.quoting}
           </b>
         </div>
       ) : receiveOption.direct ? (
@@ -632,26 +599,36 @@ export function ClaimToL1Modal({
           <b>{destination}</b>
         </div>
       )}
-      {phase === "recipient" && bridging ? (
+      {phase === "recipient" && bridge ? (
         <AssetPicker
           label={claimCopy.token}
-          value={bridgeToken!}
-          options={bridgeRoute!.tokens.map((t) => withdrawalReceiveAsset(t.symbol))}
-          onChange={(token) => setBridgeToken(token as BridgeOutChoice["token"])}
+          value={bridge.token}
+          options={bridge.route.tokens.map((t) => withdrawalReceiveAsset(t.symbol))}
+          onChange={(token) =>
+            routeFlow.choose({
+              kind: "bridge",
+              chainId: bridge.route.chain.chainId,
+              token: token as BridgeOutChoice["token"],
+            })
+          }
         />
       ) : phase === "recipient" ? (
-        <WithdrawalAssetPicker label="Token" value={receiveAsset} onChange={setReceiveAsset} />
+        <WithdrawalAssetPicker
+          label={claimCopy.token}
+          value={receiveAsset}
+          onChange={(asset) => routeFlow.choose({ kind: "ethereum", asset })}
+        />
       ) : (
         <div className="ww-deposit__fact">
           <span>Token</span>
           <b>
             <img
-              src={bridging ? withdrawalReceiveAsset(bridgeToken!).icon : receiveOption.icon}
+              src={bridge ? withdrawalReceiveAsset(bridge.token).icon : receiveOption.icon}
               alt=""
               width={16}
               height={16}
             />
-            {bridging ? bridgeToken : receiveOption.symbol}
+            {bridge ? bridge.token : receiveOption.symbol}
           </b>
         </div>
       )}
@@ -664,22 +641,22 @@ export function ClaimToL1Modal({
             data-testid="claim-network"
             onClick={() => setChoosingChain(true)}
           >
-            {bridgeRoute ? (
+            {bridge ? (
               <ChainIcon
-                chainId={bridgeRoute.chain.chainId}
-                name={bridgeRoute.chain.name}
+                chainId={bridge.route.chain.chainId}
+                name={bridge.route.chain.name}
                 size={16}
               />
             ) : (
               <img src={ethIcon} alt="" width={16} height={16} />
             )}
-            {bridgeRoute?.chain.name ?? "Ethereum"}
+            {bridge?.route.chain.name ?? chainsCopy.ethereum}
             <Icon name="chevron-down" size={16} />
           </button>
         ) : (
           <b>
             <img src={ethIcon} alt="" width={16} height={16} />
-            {bridgeRoute?.chain.name ?? "Ethereum"}
+            {bridge?.route.chain.name ?? chainsCopy.ethereum}
           </b>
         )}
       </div>
@@ -713,8 +690,8 @@ export function ClaimToL1Modal({
           <GradientText size={24} weight={700}>
             {phase === "confirm"
               ? "Review your claim"
-              : bridging
-              ? `Claim to a wallet on ${bridgeRoute!.chain.name}`
+              : bridge
+              ? fmt(claimCopy.bridgeTitle, { chain: bridge.route.chain.name })
               : "Claim to an Ethereum wallet"}
           </GradientText>
         </>
@@ -722,15 +699,15 @@ export function ClaimToL1Modal({
 
       {phase === "recipient" && choosingChain && (
         <PickerList
-          searchLabel="Search chains"
-          section="Where the funds land"
-          selected={String(bridgeRoute?.chain.chainId ?? config.l1ChainId)}
+          searchLabel={claimCopy.searchChains}
+          section={claimCopy.chainsSection}
+          selected={String(bridge?.route.chain.chainId ?? config.l1ChainId)}
           items={[
             {
               id: String(config.l1ChainId),
-              icon: <ChainIcon chainId={config.l1ChainId} name="Ethereum" />,
-              title: "Ethereum",
-              detail: "Direct withdrawal · no bridge fee",
+              icon: <ChainIcon chainId={config.l1ChainId} name={chainsCopy.ethereum} />,
+              title: chainsCopy.ethereum,
+              detail: claimCopy.directDetail,
             },
             ...routes.map(({ chain }) => ({
               id: String(chain.chainId),
@@ -740,8 +717,10 @@ export function ClaimToL1Modal({
           ]}
           onPick={(id) => {
             const next = routes.find((r) => r.chain.chainId === Number(id))
-            setBridgeChainId(next?.chain.chainId)
-            setBridgeToken(next?.tokens[0]?.symbol)
+            const token = next?.tokens[0]?.symbol
+            if (next && token)
+              routeFlow.choose({ kind: "bridge", chainId: next.chain.chainId, token })
+            else if (route.kind === "bridge") routeFlow.choose({ kind: "ethereum", asset: "DAI" })
             setChoosingChain(false)
           }}
         />

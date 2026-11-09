@@ -26,9 +26,11 @@ vi.mock("viem", async (importOriginal) => ({
   }),
 }))
 
-const { checkEtherfiAddress, ETHERFI_FACTORY, useEtherfiAddressVerdict } =
-  await import("../../../src/features/withdraw/etherfiCheck")
+const { checkEtherfiAddress, ETHERFI_FACTORY, useEtherfiAddressVerdict } = await import(
+  "../../../src/features/withdraw/etherfiCheck"
+)
 const { openTestSession } = await import("../../support/session")
+const { closeSession } = await import("../../../src/session/session")
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
 const FACTORY = ETHERFI_FACTORY
@@ -119,6 +121,7 @@ describe("useEtherfiAddressVerdict", () => {
     await act(async () => root.unmount())
     container.remove()
     vi.useRealTimers()
+    closeSession()
   })
 
   it("is idle with no address, checks through the debounce, then lands the read", async () => {

@@ -1,31 +1,18 @@
 /**
  * The fresh-address verdict: what the L1 reads and this wallet's own records say about a
- * destination, which of them wins when several apply, and how the hook keeps its read pinned to
- * the address still in the field.
+ * destination, and which of them wins when several apply.
  */
-import { act, createElement } from "react"
-import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
 import type { Contact, WithdrawalRecord } from "@obsidion/front-core"
-import type {
-  AddressFacts,
-  AddressFactsRead,
-  FreshAddressVerdict,
+import {
+  addressFacts,
+  l1AddressActivities,
+  verdictFromFacts,
+  type AddressFacts,
+  type FreshAddressVerdict,
 } from "../../../src/features/withdraw/addressFacts"
-
-const h = vi.hoisted(() => ({
-  client: { getTransactionCount: vi.fn(), getBalance: vi.fn(), getCode: vi.fn() },
-  getEntries: vi.fn(),
-}))
-
-vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => h.client }))
-
-const { readAddressFacts, useAddressFacts, verdictFromFacts } = await import(
-  "../../../src/features/withdraw/addressFacts"
-)
-const { closeSession } = await import("../../../src/session/session")
-const { openTestSession } = await import("../../support/session")
+import { testQuery } from "../../support/query"
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
 const LOWER = TARGET.toLowerCase() as Address
@@ -58,16 +45,19 @@ const contact =
 const att = contact("deposit-attested")
 const sav = contact("saved-recipient")
 
-/** An Error in place of a list is a store that will not load. */
-const rows =
-  <T>(list: T[] | Error) =>
-  () =>
-    list instanceof Error ? Promise.reject(list) : Promise.resolve(list)
-const deps = (client = cl(), w: WithdrawalRecord[] | Error = [], c: Contact[] | Error = []) => ({
-  client,
-  withdrawals: rows(w),
-  contacts: rows(c),
-})
+type Client = ReturnType<typeof cl>
+/** An Error in place of a list is a store that did not load. */
+const rows = <T>(list: T[] | Error) =>
+  list instanceof Error ? { records: [], read: false } : { records: list, read: true }
+const deps = (
+  client: Client = cl(),
+  w: WithdrawalRecord[] | Error = [],
+  c: Contact[] | Error = [],
+) => ({ client, w, c })
+const readFacts = async (address: Address, { client, w, c }: ReturnType<typeof deps>) => {
+  const activity = await l1AddressActivities(testQuery(), () => client)(address).read()
+  return addressFacts(address, activity, undefined, rows(w), rows(c))
+}
 
 const FRESH: AddressFacts = {
   code: false,
@@ -127,7 +117,7 @@ describe("verdictFromFacts", () => {
   })
 })
 
-describe("readAddressFacts", () => {
+describe("addressFacts", () => {
   it.each<[string, FreshAddressVerdict, ReturnType<typeof deps>]>([
     ["balance", "history", deps(cl(0, 1n))],
     ["saved-recipient contact", "withdrew-before", deps(cl(), [], [sav()])],
@@ -158,11 +148,11 @@ describe("readAddressFacts", () => {
     ["lowercase record", "withdrew-before", deps(cl(), [rec({ recipient: LOWER })])],
     ["lowercase contact", "linked-deposit", deps(cl(), [], [att({ address: LOWER })])],
   ])("%s -> %s", async (_, verdict, d) => {
-    expect(verdictFromFacts(await readAddressFacts(TARGET, d))).toBe(verdict)
+    expect(verdictFromFacts(await readFacts(TARGET, d))).toBe(verdict)
   })
 
   it("counts the withdrawals sent to the address", async () => {
-    const facts = await readAddressFacts(
+    const facts = await readFacts(
       TARGET,
       deps(cl(), [
         rec(),
@@ -175,127 +165,12 @@ describe("readAddressFacts", () => {
   })
 })
 
-describe("useAddressFacts", () => {
-  let container: HTMLDivElement
-  let root: Root
-  let seen: AddressFactsRead | undefined
-  let renders: AddressFactsRead[]
-
-  /** The verdict a read gives, or the read's own kind before it lands. */
-  const verdict = (read = seen) =>
-    read?.kind === "read" ? verdictFromFacts(read.facts) : read?.kind
-
-  const Probe = ({ address, waitMs }: { address: Address | null; waitMs: number }) => {
-    const { retry: _retry, ...read } = useAddressFacts(address, waitMs)
-    seen = read
-    renders.push(seen)
-    return null
-  }
-  const render = (address: Address | null, waitMs = 5000) =>
-    act(async () => {
-      root.render(createElement(Probe, { address, waitMs }))
-    })
-  const elapse = (ms: number) =>
-    act(async () => {
-      await vi.advanceTimersByTimeAsync(ms)
-    })
-
-  beforeEach(() => {
-    openTestSession({ contacts: { all: h.getEntries } })
-    vi.useFakeTimers()
-    container = document.createElement("div")
-    document.body.appendChild(container)
-    root = createRoot(container)
-    seen = undefined
-    renders = []
-    h.client.getTransactionCount.mockReset().mockResolvedValue(0)
-    h.client.getBalance.mockReset().mockResolvedValue(0n)
-    h.client.getCode.mockReset().mockResolvedValue("0x")
-    h.getEntries.mockReset().mockResolvedValue([])
-  })
-
-  afterEach(async () => {
-    await act(async () => root.unmount())
-    container.remove()
-    vi.useRealTimers()
-    closeSession()
-  })
-
-  it("is idle without an address, before and after one was read", async () => {
-    await render(null)
-    await elapse(1000)
-    expect(seen).toEqual({ kind: "idle" })
-    expect(h.client.getCode).not.toHaveBeenCalled()
-    await render(TARGET)
-    await elapse(300)
-    expect(verdict()).toBe("fresh")
-    await render(null)
-    expect(seen).toEqual({ kind: "idle" })
-  })
-
-  it("reads after the debounce through the store and the contacts", async () => {
-    await openTestSession().withdrawals.create({
-      ...rec({ localId: "w1", startTime: 1 }),
-      networkId: "0xnet",
-    })
-    await render(TARGET)
-    expect(seen).toEqual({ kind: "checking" })
-    await elapse(299)
-    expect(h.client.getCode).not.toHaveBeenCalled()
-    await elapse(1)
-    expect(verdict()).toBe("withdrew-before")
-    expect(h.getEntries).toHaveBeenCalled()
-  })
-
-  it("never shows a new address the last one's read", async () => {
-    await render(TARGET)
-    await elapse(300)
-    expect(verdict()).toBe("fresh")
-    renders = []
-    await render(OTHER)
-    expect(renders[0]).toEqual({ kind: "checking" })
-  })
-
-  it("drops a result for an address no longer in the field", async () => {
-    let releaseFirst!: (code: string) => void
-    h.client.getCode.mockImplementation(({ address }: { address: string }) =>
-      address === TARGET
-        ? new Promise<string>((resolve) => {
-            releaseFirst = resolve
-          })
-        : Promise.resolve("0x"),
-    )
-    h.client.getTransactionCount.mockImplementation(async ({ address }: { address: string }) =>
-      address === OTHER ? 4 : 0,
-    )
-    await render(TARGET)
-    await elapse(300)
-    expect(seen).toEqual({ kind: "checking" })
-    await render(OTHER)
-    await elapse(300)
-    expect(verdict()).toBe("history")
-    await act(async () => {
-      releaseFirst("0x6000")
-      await vi.advanceTimersByTimeAsync(0)
-    })
-    expect(verdict()).toBe("history")
-  })
-
-  it("times out from the end of the wait to the answer, and leaves an answer alone", async () => {
-    await render(OTHER)
-    await elapse(5000)
-    expect(verdict()).toBe("fresh")
-    let release!: (code: string) => void
-    h.client.getCode.mockReturnValue(new Promise<string>((resolve) => (release = resolve)))
-    await render(TARGET)
-    await elapse(4999)
-    expect(seen).toEqual({ kind: "checking" })
-    await elapse(1)
-    expect(seen).toEqual({ kind: "timeout" })
-    await act(async () => {
-      release("0x6000")
-      await vi.advanceTimersByTimeAsync(0)
-    })
-    expect(verdict()).toBe("contract")
+describe("l1AddressActivities", () => {
+  it("reads the address again on every read", async () => {
+    const client = cl(0)
+    const activity = l1AddressActivities(testQuery(), () => client)
+    expect(await activity(TARGET).read()).toEqual({ code: false, nonce: 0, balance: 0n })
+    client.getTransactionCount.mockResolvedValue(3)
+    expect((await activity(TARGET).read()).nonce).toBe(3)
   })
 })

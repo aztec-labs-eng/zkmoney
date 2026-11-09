@@ -71,23 +71,13 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
 
 const l1 = vi.hoisted(() => ({
   account: null as string | null,
-  pickerOpen: false,
-  connect: undefined as unknown as () => Promise<void>,
 }))
-vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
+vi.mock("../../../src/session/useL1Wallet", () => ({ useL1Wallet: () => l1 }))
 const walletSend = vi.hoisted(() => ({ props: undefined as Record<string, any> | undefined }))
 vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: Record<string, any>) => {
     walletSend.props = props
     return <div data-testid="wallet-send" />
-  },
-}))
-
-const bridgeSend = vi.hoisted(() => ({ props: undefined as Record<string, any> | undefined }))
-vi.mock("../../../src/features/deposit/BridgeInModal", () => ({
-  BridgeInModal: (props: Record<string, any>) => {
-    bridgeSend.props = props
-    return <div data-testid="bridge-send" />
   },
 }))
 
@@ -98,26 +88,7 @@ const { depositCapacityStore } = await import("../../../src/features/deposit/cap
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-const { defaultConfig } = await import("../../support/page")
-/** The sandbox with an Across bridge that brings USDC in from Base. */
-const config = {
-  ...defaultConfig,
-  bridge: {
-    provider: "across" as const,
-    apiUrl: "https://across.example/api",
-    chains: [
-      {
-        chainId: 8453,
-        name: "Base",
-        etaMinutes: 7,
-        rpcUrl: "",
-        in: [{ symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as const }],
-        out: [],
-      },
-    ],
-  },
-}
-beforeEach(() => void openTestSession({ config, primed: { tuple: { token: L1_TOKEN } as never } }))
+beforeEach(() => void openTestSession({ primed: { tuple: { token: L1_TOKEN } as never } }))
 afterEach(closeSession)
 
 /** A new read of the active bucket, as the store's poll or Check again would make. */
@@ -160,10 +131,7 @@ let root: Root
 beforeEach(() => {
   localStorage.clear()
   l1.account = null
-  l1.pickerOpen = false
-  l1.connect = vi.fn(async () => {})
   walletSend.props = undefined
-  bridgeSend.props = undefined
   capacity.availableAtomic = 40_000n * 10n ** 18n
   capacity.readFails = false
   capacity.globalLimitAtomic = undefined
@@ -333,66 +301,12 @@ describe("ExternalWalletPayModal limits", () => {
       expect(connectWallet()?.disabled).toBe(false)
     })
 
-    it("connects a wallet first, then opens the send", async () => {
-      l1.connect = vi.fn(async () => {
-        l1.pickerOpen = true
-      })
-      await render(packet("100"), undefined, "method")
-      await click(connectWallet()!)
-      expect(l1.connect).toHaveBeenCalledOnce()
-      expect(sendOpen()).toBeNull()
-      l1.account = `0x${"ee".repeat(20)}`
-      await mount(packet("100"))
-      expect(sendOpen()).not.toBeNull()
-    })
-
     it("is held with Copy and Show when the request is over the limit", async () => {
       l1.account = `0x${"ee".repeat(20)}`
       await render(packet(String(LIMIT)), undefined, "method")
       expect(connectWallet()?.disabled).toBe(true)
       await click(connectWallet()!)
       expect(sendOpen()).toBeNull()
-    })
-  })
-
-  describe("pay from another chain", () => {
-    /** The closed picker slides out before the step under it shows. */
-    const pickerLeaves = () => act(() => new Promise((done) => setTimeout(done, 150)))
-    /** The picker's Base chip, then its USDC. */
-    const pickBase = async () => {
-      await click(document.querySelector("[data-testid='deposit-coin-select']")!)
-      await click(document.querySelector("[data-testid='deposit-chain-8453']")!)
-      await click(document.querySelector("[data-testid='picker-USDC']")!)
-      await pickerLeaves()
-    }
-
-    it("offers only the request's token on Ethereum, and bridges a fixed amount from Base", async () => {
-      l1.account = `0x${"ee".repeat(20)}`
-      await render(packet("100"), undefined, "select")
-      await click(document.querySelector("[data-testid='deposit-coin-select']")!)
-      const coins = [...document.querySelectorAll("[data-testid^='picker-']")]
-      expect(coins.map((c) => c.getAttribute("data-testid"))).toEqual(["picker-TEST"])
-      await click(document.querySelector("[data-testid='deposit-chain-8453']")!)
-      await click(document.querySelector("[data-testid='picker-USDC']")!)
-      await pickerLeaves()
-      // The method step: the address is Ethereum only.
-      expect(buttonNamed("Payment address")?.disabled).toBe(true)
-      await click(connectWallet()!)
-      expect(bridgeSend.props).toMatchObject({
-        toLabel: "alice",
-        fixedAmount: "100.25",
-        origin: { chainId: 8453, symbol: "USDC" },
-      })
-      expect(await bridgeSend.props!.recipient()).toBe(SIPA)
-    })
-
-    it("holds the bridge for a request over the limit", async () => {
-      l1.account = `0x${"ee".repeat(20)}`
-      await render(packet(String(LIMIT)), undefined, "select")
-      await pickBase()
-      expect(connectWallet()?.disabled).toBe(true)
-      await click(connectWallet()!)
-      expect(bridgeSend.props).toBeUndefined()
     })
   })
 

@@ -1,0 +1,386 @@
+// @vitest-environment node
+/**
+ * Bridging in over a fake provider, wallet client and origin chain: the review quotes without the
+ * wallet, and Bridge in signs the provider's approvals and then its bridge call, saved first as a
+ * `signing` record and then by its hash.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Address, Hex } from "viem"
+import {
+  createBridgeIns,
+  createContacts,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  type BridgeInQuote,
+  type BridgeInQuoteRequest,
+  type BridgeIns,
+} from "@obsidion/front-core"
+import type { L1WalletView } from "../../../src/session/l1Wallet"
+import {
+  openBridgeInFlow,
+  type BridgeInSend,
+} from "../../../src/features/deposit/BridgeInModal/bridgeInFlow"
+import {
+  bridgeInStart,
+  bridgeQuoteKey,
+} from "../../../src/features/deposit/BridgeInModal/bridgeInTransition"
+import { bridgeInFees, selectQuote } from "../../../src/features/deposit/bridgeInQuoteView"
+import { testQuery } from "../../support/query"
+
+const ACCOUNT = `0x${"a1".repeat(20)}` as Address
+const FRESH = `0x${"f0".repeat(20)}` as Address
+const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address
+const L1_DAI = `0x${"da".repeat(20)}` as Address
+const SPOKE_POOL = `0x${"b5".repeat(20)}` as Address
+const APPROVE = `0x${"01".repeat(32)}` as Hex
+const DEPOSIT = `0x${"02".repeat(32)}` as Hex
+
+/** Across's shape: 0.5 USDC of fee, the rest lands in DAI. */
+const priced = async (request: BridgeInQuoteRequest): Promise<BridgeInQuote> => {
+  const input = request.inputAmount ?? request.outputAmount! / 10n ** 12n + 500_000n
+  return {
+    inputAmount: input,
+    maxInputAmount: input,
+    outputAmount: request.outputAmount ?? (input - 500_000n) * 10n ** 12n,
+    fee: 500_000n,
+    fillSeconds: 10,
+    expiresAt: 60_000,
+    txs: [
+      { chainId: 8453, to: BASE_USDC, data: "0xa0" as Hex },
+      { chainId: 8453, to: SPOKE_POOL, data: "0xb0" as Hex },
+    ],
+  }
+}
+
+const request = (amount: { inputAmount: bigint } | { outputAmount: bigint }) =>
+  ({
+    originChainId: 8453,
+    inputToken: BASE_USDC,
+    destinationChainId: 1,
+    outputToken: L1_DAI,
+    depositor: ACCOUNT,
+    recipient: ACCOUNT,
+    ...amount,
+  } as BridgeInQuoteRequest)
+
+let provider: ReturnType<typeof vi.fn<(r: BridgeInQuoteRequest) => Promise<BridgeInQuote>>>
+let sent: { to: string; data: string }[]
+let approval: "success" | "reverted"
+let waited: string[]
+let sendError: unknown
+
+function world({ markSent }: { markSent?: BridgeIns["markSent"] } = {}) {
+  const db = openDatabase(memoryBackend())
+  const store = createBridgeIns({ db })
+  const bridgeIns = { ...store, markSent: markSent ?? store.markSent }
+  const contacts = createContacts({ db, now: () => 1 })
+  const view = memoryStore<L1WalletView>({
+    account: ACCOUNT,
+    accounts: [ACCOUNT],
+    chainId: 8453,
+    walletName: "Rabby",
+    connecting: false,
+    reopening: false,
+  })
+  const quote = testQuery()<[BridgeInQuoteRequest], BridgeInQuote>("bridgeInQuote", {
+    load: (r) => provider(r),
+    stale: 0,
+  })
+  const report = vi.fn()
+  const onSent = vi.fn()
+  const track = vi.fn()
+  const flow = openBridgeInFlow(
+    {
+      l1Wallet: {
+        view: view.readonly,
+        clients: async () => ({
+          account: ACCOUNT,
+          chain: { id: 8453 } as never,
+          walletClient: {
+            sendTransaction: async (tx: { to: string; data: string }) => {
+              if (sendError && sent.length > 0) throw sendError
+              sent.push(tx)
+              return sent.length === 1 ? APPROVE : DEPOSIT
+            },
+          } as never,
+        }),
+      },
+      quote,
+      reader: () => ({
+        waitForTransactionReceipt: (async ({ hash }: { hash: Hex }) => {
+          waited.push(hash)
+          return { status: approval }
+        }) as never,
+        getTransactionCount: (async () => 7) as never,
+      }),
+      bridgeIns,
+      contacts,
+      track,
+      now: () => 1_000,
+      initial: bridgeInStart(undefined, { chain: 8453, token: "USDC" }),
+      report,
+    },
+    () => ({ onSent }),
+  )
+  const sheet = new AbortController()
+  flow.start(sheet.signal)
+  const saved = async () => (await store.all())[0]
+  return { flow, store, contacts, view, report, onSent, track, saved }
+}
+
+type World = ReturnType<typeof world>
+
+/** Reviews `r` as the lookup reads it, then sends the review. */
+async function reviewAndSend(
+  { flow }: World,
+  r: BridgeInQuoteRequest,
+  more: Partial<BridgeInSend> = {},
+) {
+  await flow.quote(r).read()
+  await flow.review({ request: r, fresh: false, fixed: !!more.fixed })
+  const shown = selectQuote(flow.state.get(), bridgeQuoteKey(r))!.answer!
+  await flow.send({
+    key: bridgeQuoteKey(r),
+    reviewed: shown,
+    request: r,
+    fixed: false,
+    recipient: async () => FRESH,
+    units: { symbol: "USDC", inputDecimals: 6, outputSymbol: "DAI", outputDecimals: 18 },
+    feeUsd: () => "0.5",
+    walletName: "Rabby",
+    ...more,
+  })
+}
+
+beforeEach(() => {
+  provider = vi.fn(priced)
+  sent = []
+  approval = "success"
+  waited = []
+  sendError = undefined
+})
+afterEach(() => vi.restoreAllMocks())
+
+describe("bridging in", () => {
+  it("signs the approvals first, then the bridge call, saved with its hash and followed", async () => {
+    const w = world()
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    expect(sent.map((tx) => tx.data)).toEqual(["0xa0", "0xb0"])
+    // Only the approval's receipt is waited on.
+    expect(waited).toEqual([APPROVE])
+    expect(provider).toHaveBeenLastCalledWith(
+      expect.objectContaining({ inputAmount: 20_000_000n, recipient: FRESH, depositor: ACCOUNT }),
+    )
+    expect(await w.saved()).toMatchObject({
+      status: "pending",
+      originTxHash: DEPOSIT,
+      recipient: FRESH,
+      inputAmount: "20000000",
+      call: { to: SPOKE_POOL, data: "0xb0" },
+      nonceHint: 7,
+    })
+    expect(w.onSent).toHaveBeenCalledWith(DEPOSIT)
+    expect(w.track).toHaveBeenCalledOnce()
+    expect(w.flow.state.get()).toMatchObject({ step: "status", sending: false })
+    // The origin wallet joins the saved wallets.
+    await vi.waitFor(async () =>
+      expect(await w.contacts.all()).toMatchObject([
+        { address: ACCOUNT, l1Wallet: { provenance: "deposit-attested" } },
+      ]),
+    )
+  })
+
+  it("reviews without the wallet: every quote is priced to the wallet itself", async () => {
+    const w = world()
+    const r = request({ inputAmount: 20_000_000n })
+    await w.flow.quote(r).read()
+    await w.flow.review({ request: r, fresh: false, fixed: false })
+    expect(w.flow.state.get().step).toBe("progress")
+    expect(sent).toEqual([])
+    for (const [asked] of provider.mock.calls) expect(asked).toMatchObject({ recipient: ACCOUNT })
+  })
+
+  it("stays on the amount when a typed To's fresh quote costs more than the balance", async () => {
+    const w = world()
+    const r = request({ outputAmount: 100n * 10n ** 18n })
+    await w.flow.review({ request: r, fresh: true, balance: 50_000_000n, fixed: false })
+    expect(w.flow.state.get().step).toBe("amount")
+    expect(selectQuote(w.flow.state.get(), bridgeQuoteKey(r))?.answer?.inputAmount).toBe(
+      100_500_000n,
+    )
+  })
+
+  it("stays on the amount with the refusal when a typed To's fresh quote fails", async () => {
+    const w = world()
+    provider.mockRejectedValueOnce(new Error("quote down"))
+    const r = request({ outputAmount: 100n * 10n ** 18n })
+    await w.flow.review({ request: r, fresh: true, fixed: false })
+    expect(w.flow.state.get().step).toBe("amount")
+    expect(selectQuote(w.flow.state.get(), bridgeQuoteKey(r))?.refusal).toEqual({
+      code: "bridge.quoteFailed",
+    })
+  })
+
+  it("goes back to the review, sending nothing, when the bridge price drops, and sends the new one next", async () => {
+    const w = world()
+    const r = request({ inputAmount: 20_000_000n })
+    provider.mockImplementationOnce(priced).mockImplementationOnce(async (asked) => {
+      const fresh = await priced(asked)
+      return { ...fresh, outputAmount: fresh.outputAmount - 10n ** 18n }
+    })
+    await reviewAndSend(w, r)
+    expect(sent).toEqual([])
+    expect(w.flow.state.get().repriced).toBe(true)
+    const repriced = selectQuote(w.flow.state.get(), bridgeQuoteKey(r))!.answer!
+    expect(repriced.outputAmount).toBe(18_500_000_000_000_000_000n)
+
+    provider.mockImplementation(async (asked) => ({
+      ...(await priced(asked)),
+      outputAmount: 18_500_000_000_000_000_000n,
+    }))
+    await w.flow.send({
+      key: bridgeQuoteKey(r),
+      reviewed: repriced,
+      request: r,
+      fixed: false,
+      recipient: async () => FRESH,
+      units: { symbol: "USDC", inputDecimals: 6, outputSymbol: "DAI", outputDecimals: 18 },
+      feeUsd: () => undefined,
+    })
+    expect(sent).toHaveLength(2)
+  })
+
+  it("sends a fresh quote that lands at most 1% less than the review", async () => {
+    const w = world()
+    provider.mockImplementationOnce(priced).mockImplementationOnce(async (asked) => {
+      const fresh = await priced(asked)
+      return { ...fresh, outputAmount: (fresh.outputAmount * 995n) / 1000n }
+    })
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    expect(w.flow.state.get().repriced).toBe(false)
+    expect(sent).toHaveLength(2)
+  })
+
+  it("quotes again once the approval lands, and signs that quote's bridge call", async () => {
+    const w = world()
+    provider
+      .mockImplementationOnce(priced)
+      .mockImplementationOnce(priced)
+      .mockImplementationOnce(async (asked) => {
+        const fresh = await priced(asked)
+        return { ...fresh, expiresAt: 123, txs: [{ ...fresh.txs[1]!, data: "0xb1" as Hex }] }
+      })
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    expect(sent.map((tx) => tx.data)).toEqual(["0xa0", "0xb1"])
+    expect(await w.saved()).toMatchObject({
+      call: { to: SPOKE_POOL, data: "0xb1" },
+      quoteExpiresAt: 123,
+    })
+  })
+
+  it("goes back to the review, the approval kept, when the quote after it is worse", async () => {
+    const w = world()
+    provider
+      .mockImplementationOnce(priced)
+      .mockImplementationOnce(priced)
+      .mockImplementationOnce(async (asked) => {
+        const fresh = await priced(asked)
+        return { ...fresh, outputAmount: fresh.outputAmount - 10n ** 18n }
+      })
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    expect(sent.map((tx) => tx.data)).toEqual(["0xa0"])
+    expect(w.onSent).not.toHaveBeenCalled()
+    expect(w.flow.state.get().repriced).toBe(true)
+    expect(await w.store.all()).toEqual([])
+  })
+
+  it("stops at a reverted approval, before the bridge call, and saves nothing", async () => {
+    approval = "reverted"
+    const w = world()
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    expect(sent).toHaveLength(1)
+    expect(w.report).toHaveBeenCalledOnce()
+    expect(w.onSent).not.toHaveBeenCalled()
+    expect(await w.store.all()).toEqual([])
+  })
+
+  it("keeps the hash and its status, and never sends again, when saving the hash fails", async () => {
+    const broken = new Error("disk full")
+    const w = world({ markSent: async () => Promise.reject(broken) })
+    const r = request({ inputAmount: 20_000_000n })
+    await reviewAndSend(w, r)
+    expect(w.report).toHaveBeenCalledWith(broken, "deposit:bridge-in")
+    expect(w.onSent).toHaveBeenCalledWith(DEPOSIT)
+    expect(w.flow.state.get()).toMatchObject({ step: "status", sent: (await w.saved())!.id })
+
+    await reviewAndSend(w, r)
+    expect(sent).toHaveLength(2)
+  })
+
+  it("ends the signing record when the wallet refuses the bridge call", async () => {
+    sendError = { code: 4001, message: "User rejected the request." }
+    const w = world()
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    await vi.waitFor(async () => expect((await w.saved())?.status).toBe("failed"))
+    expect(w.report).not.toHaveBeenCalled()
+    expect(w.flow.state.get()).toMatchObject({ sending: false, sentFrom: undefined })
+  })
+
+  it("sends a review back to the amount when the wallet switches account", () => {
+    const w = world()
+    w.flow.go("progress")
+    w.view.set({ ...w.view.get(), account: FRESH, accounts: [FRESH] })
+    expect(w.flow.state.get().step).toBe("amount")
+  })
+})
+
+describe("paying a request", () => {
+  const owed = request({ outputAmount: 20n * 10n ** 18n })
+  const pays = { payee: "bob", requestId: "req-1" }
+  const pulls = (most: bigint) => async (asked: BridgeInQuoteRequest) => ({
+    ...(await priced(asked)),
+    maxInputAmount: most,
+  })
+
+  it("saves the payment marked as one, and keeps it out of the saved wallets", async () => {
+    const w = world()
+    await reviewAndSend(w, owed, { fixed: true, pays })
+    expect(await w.saved()).toMatchObject({ originTxHash: DEPOSIT, pays })
+    expect(provider).toHaveBeenLastCalledWith(
+      expect.objectContaining({ outputAmount: 20n * 10n ** 18n, recipient: FRESH }),
+    )
+    expect(await w.contacts.all()).toEqual([])
+  })
+
+  it("goes back to the review when the most the bridge may pull rises past 1%", async () => {
+    const w = world()
+    provider.mockImplementationOnce(pulls(20_600_000n)).mockImplementationOnce(pulls(20_900_000n))
+    await reviewAndSend(w, owed, { fixed: true, pays })
+    expect(sent).toEqual([])
+    expect(w.flow.state.get().repriced).toBe(true)
+  })
+
+  it("sends a fresh quote that pulls at most 1% more than the review", async () => {
+    const w = world()
+    provider.mockImplementation(pulls(20_600_000n))
+    provider.mockImplementationOnce(pulls(20_600_000n)).mockImplementationOnce(pulls(20_800_000n))
+    await reviewAndSend(w, owed, { fixed: true, pays })
+    expect(sent).toHaveLength(2)
+  })
+})
+
+describe("bridgeInFees", () => {
+  const twenty = { inputAmount: 20_000_000n, maxInputAmount: 20_000_000n }
+  const units = { fixed: false, dollars: true, inDecimals: 6, outDecimals: 18, depositFee: "0.4" }
+
+  it("is the bridge fee plus the deposit fee, Send less Receive", () => {
+    const quote = { ...twenty, outputAmount: 19_500_000_000_000_000_000n, fee: 500_000n }
+    expect(bridgeInFees(quote as BridgeInQuote, units)).toEqual({ bridge: "0.5", whole: "0.9" })
+  })
+
+  it("charges a dollar coin's whole loss to what lands, whatever fee the provider names", () => {
+    const quote = { ...twenty, outputAmount: 19_500_000_000_000_000_000n, fee: 23_407n }
+    expect(bridgeInFees(quote as BridgeInQuote, units).whole).toBe("0.9")
+  })
+})

@@ -23,14 +23,6 @@ export default {
   short: "Balance not enough",
   overspent: "Not enough funds in your wallet",
   send: "Send {coin}",
-  switchAccount: {
-    title: "Switch account in {wallet}",
-    body: "{wallet} is connected with a different account. Switch to the saved one to deposit from it.",
-    accounts: "Accounts",
-    pair: "Saved {saved} · Connected {connected}",
-    note: "Switch accounts in {wallet} and this screen updates. Or deposit from the connected account.",
-    useConnected: "Use connected account",
-  },
   progress: {
     switchChain: "Switch to {network} in your wallet",
     switchFailed: "Switch your wallet to {network}, then try again.",
@@ -42,11 +34,28 @@ export default {
     bridging: "Bridging fee",
     deposit: "Deposit fee",
   },
+  approve: "Approve the transfer in your wallet",
+  arriving: {
+    title: "Arriving in your private funds",
+    chip: "Arriving",
+    note: "You can close this. We'll notify you when it arrives.",
+  },
   arrived: {
     sentTitle: "{amount} sent",
     approx: "≈ {amount}",
     landedLine: "{amount} arrived",
     close: "Close",
+    chip: "In your private funds",
+    line: "It's in your private funds and ready to use.",
+    note: "You can find it in {activity}.",
+    activity: "Activity",
+    done: "Done",
+  },
+  confirming: "Confirming on {network}. You can find it in Activity once it arrives.",
+  chipAbout: "{chip} · about {minutes} min",
+  paying: {
+    status: "On its way to @{payee}",
+    note: "You can close this screen. The payment will reach @{payee} shortly.",
   },
   failed: {
     title: "Bridge didn't complete",

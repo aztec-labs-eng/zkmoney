@@ -4,7 +4,7 @@ import { depositAmounts, type SipaDeposit } from "@obsidion/front-core"
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { shortL1Addr, tokenFigure } from "../../../ui/format"
-import { ChainIcon } from "../../../ui/ChainIcon"
+import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
 import {
   RING_TOKEN_SIZE,
   RingStage,
@@ -12,14 +12,13 @@ import {
   type RingPhase,
   type RingStageBlock,
 } from "../../../ui/flow/RingStage/RingStage"
-import { CoinIcon, OriginTokenIcon } from "../DepositAddressSheet/DepositAddressSheet"
+import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import {
   settlementDecimals,
   settlementSymbol,
   type DepositTokens,
 } from "../../sipa/loadDepositFacts"
 import sendCopy from "../sendFromWallet.copy"
-import bridgeCopy from "../BridgeInStatus/BridgeInStatus.copy"
 import copy from "./DepositSentStatus.copy"
 
 /** For the sheet that shows the status. */
@@ -63,13 +62,13 @@ export function sentDepositStage(
   const ring = RING[view.phase]
   // Linked only while shown; a hidden block only reserves space.
   const activity = (shown: boolean) =>
-    fmtNodes(bridgeCopy.arrived.note, {
+    fmtNodes(sendCopy.arrived.note, {
       activity: shown ? (
         <Link to="/activity" onClick={onClose}>
-          {bridgeCopy.arrived.activity}
+          {sendCopy.arrived.activity}
         </Link>
       ) : (
-        bridgeCopy.arrived.activity
+        sendCopy.arrived.activity
       ),
     })
   const close = { label: sendCopy.arrived.close, onClick: onClose }
@@ -80,7 +79,7 @@ export function sentDepositStage(
       line: payee
         ? fmt(copy.sending.payeeLine, { amount, wallet: view.wallet, payee })
         : fmt(copy.sending.line, { amount, wallet: view.wallet }),
-      note: fmt(bridgeCopy.confirming, { network }),
+      note: fmt(sendCopy.confirming, { network }),
       noteTone: "pending",
     },
     {
@@ -88,22 +87,22 @@ export function sentDepositStage(
       chip: {
         text:
           view.minutes === undefined
-            ? bridgeCopy.arriving.chip
-            : fmt(bridgeCopy.chipAbout, { chip: bridgeCopy.arriving.chip, minutes: view.minutes }),
+            ? sendCopy.arriving.chip
+            : fmt(sendCopy.chipAbout, { chip: sendCopy.arriving.chip, minutes: view.minutes }),
         tone: "live",
       },
-      title: payee ? fmt(bridgeCopy.paying.status, { payee }) : bridgeCopy.arriving.title,
+      title: payee ? fmt(sendCopy.paying.status, { payee }) : sendCopy.arriving.title,
       line: fmt(copy.arriving.line, { amount, network, landing: view.landing }),
-      note: payee ? fmt(bridgeCopy.paying.note, { payee }) : bridgeCopy.arriving.note,
+      note: payee ? fmt(sendCopy.paying.note, { payee }) : sendCopy.arriving.note,
       button: close,
     },
     {
       key: "arrived",
-      chip: { text: bridgeCopy.arrived.chip, tone: "done" },
+      chip: { text: sendCopy.arrived.chip, tone: "done" },
       title: fmt(sendCopy.arrived.landedLine, { amount: view.arrived }),
-      line: bridgeCopy.arrived.line,
+      line: sendCopy.arrived.line,
       note: activity(ring === "arrived"),
-      button: { label: bridgeCopy.arrived.done, onClick: onClose },
+      button: { label: sendCopy.arrived.done, onClick: onClose },
     },
     {
       key: "failed",

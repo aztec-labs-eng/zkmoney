@@ -152,6 +152,10 @@ export default {
     "The original refund is not complete. Check it before requesting a new address.",
   "refund.receiptUnread": "A refund receipt could not be read. Try again.",
   "paylink.termsMismatch": "This link doesn't match its escrow",
+  // Proposed copy for the bridge refusals, pending review.
+  "bridge.belowFee": "This amount is too small to cover the bridge fee.",
+  "bridge.quoteFailed": "Couldn't get a bridge quote. Try again.",
+  "withdraw.bridgeBelowFloor": "This amount is too small to bridge.",
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",

@@ -100,7 +100,10 @@ describe("withdrawal tracker bridge-out", () => {
   }
 
   /** A bridge-out released to its escrow, whose run then empties it. */
-  async function ranBridge(status: () => Promise<BridgeInStatus | undefined>) {
+  async function ranBridge(
+    status: () => Promise<BridgeInStatus | undefined>,
+    bridgeFill?: TrackerWiring["bridgeFill"],
+  ) {
     const store = await seedStore()
     const reader = makeEscrowReader()
     await store.create({
@@ -123,6 +126,7 @@ describe("withdrawal tracker bridge-out", () => {
       finalizationReader: makeReader({ isSpent: vi.fn(async () => true) }),
       swapEscrowReader: reader,
       bridgeStatus,
+      bridgeFill,
     })
     await tracker.syncOnce()
     await tracker.syncOnce()
@@ -149,6 +153,21 @@ describe("withdrawal tracker bridge-out", () => {
     expect(await store.get("w1")).toMatchObject({
       phase: "done",
       bridgeOut: { ...bridgeOut, fillTxHash: FILL_TX },
+    })
+  })
+
+  it("stays bridging until the fill's amount is read", async () => {
+    const fill = vi.fn(async () => 499_500_000n)
+    fill.mockRejectedValueOnce(new Error("rpc down"))
+    const { store, tracker } = await ranBridge(
+      async () => ({ status: "filled", fillTxHash: FILL_TX }),
+      fill,
+    )
+    expect((await store.get("w1"))?.phase).toBe("bridging")
+    await tracker.syncOnce()
+    expect(await store.get("w1")).toMatchObject({
+      phase: "done",
+      bridgeOut: { fillTxHash: FILL_TX, filledAmount: "499500000" },
     })
   })
 

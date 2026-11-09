@@ -219,10 +219,15 @@ describe("bridgeDepositFee", () => {
   const { arriving, needed } = bridgeDepositFee(dai, "0.4")
 
   it.each([
-    ["the landing less the deposit fee", 2_660_000_000_000_000_000n, "2.26"],
-    ["nothing when the landing does not cover the fee", 300_000_000_000_000_000n, "0"],
-  ])("reaches the private funds with %s", (_, landed, amount) => {
-    expect(arriving(landed)).toEqual({ amount, symbol: "DAI" })
+    [
+      "the landing less the deposit fee",
+      2_660_000_000_000_000_000n,
+      2_260_000_000_000_000_000n,
+      "2.26",
+    ],
+    ["nothing when the landing does not cover the fee", 300_000_000_000_000_000n, 0n, "0"],
+  ])("reaches the private funds with %s", (_, landed, atomic, amount) => {
+    expect(arriving(landed)).toEqual({ atomic, amount, symbol: "DAI" })
   })
 
   it("asks to land the target plus the deposit fee", () => {

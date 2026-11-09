@@ -25,7 +25,7 @@ import {
 } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useSession } from "../../session/session"
-import { ChainIcon } from "../ChainIcon"
+import { ChainIcon } from "../ChainIcon/ChainIcon"
 import { costCopy, recoveryCopy } from "../../features/backupPasskey/backupPasskeyCopy"
 import { migrationAmounts } from "@obsidion/front-core"
 import { TabLine } from "../../features/operations/TabLine"
@@ -38,12 +38,13 @@ import { l2TxUrl, originAddressUrl } from "../../lib/explorer"
 import rowCopy from "../activity/ActivityRow.copy"
 import { l1Links, whenLabel } from "../detailRows"
 import copy from "./WithdrawalDetailModal.copy"
+import chainsCopy from "../chains.copy"
 import { fmt } from "../../lib/fmt"
 import { tokenAmount, usdFigure } from "../format"
 import { L1AddressLabel } from "../L1AddressLabel"
 import { Modal } from "../Modal"
 import { DepositFact } from "./DepositFact"
-import { Hops } from "../MoveReview"
+import { Hops } from "../MoveReview/MoveReview"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
 
@@ -59,6 +60,13 @@ const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
   done: "awaitingClaim",
   failed: "failed",
 }
+
+/** The phases a withdrawal spends releasing its burn on Ethereum. */
+const RELEASING_PHASES: ReadonlySet<WithdrawalRecord["phase"]> = new Set([
+  "l2_mined",
+  "awaiting_proven",
+  "finalizing_l1",
+])
 
 export function withdrawalStatus(
   record: Pick<
@@ -80,7 +88,7 @@ export function withdrawalStatus(
     return { ...status, label: "Waiting for your finalization" }
   }
   // The shared table names Ethereum; a bridge-out is released toward its destination.
-  if (record.bridgeOut && WITHDRAWAL_PHASE_COPY[record.phase] === WITHDRAWAL_PHASE_COPY.l2_mined) {
+  if (record.bridgeOut && RELEASING_PHASES.has(record.phase)) {
     return { ...status, label: fmt(copy.releasingTo, { chain: record.bridgeOut.chainName }) }
   }
   if (record.phase === "swapping" && record.swapExecuteTxHash) {
@@ -170,7 +178,7 @@ export function WithdrawalDetailModal({
     icon: burnedIcon && <img src={burnedIcon} alt="" width={16} height={16} />,
   }
   const ethereumHop = {
-    label: "Ethereum",
+    label: chainsCopy.ethereum,
     icon: <img src={ethIcon} alt="" width={16} height={16} />,
   }
   // A failed exit released nothing, and a recovered one swapped nothing, so neither names a fee or

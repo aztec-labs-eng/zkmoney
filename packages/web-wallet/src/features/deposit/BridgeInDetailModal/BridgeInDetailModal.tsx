@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom"
-import { bridgeInSentAs, useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
@@ -13,18 +13,10 @@ import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import copy from "../sendFromWallet.copy"
 
 /** A bridge-in opened from Activity or the bell: the bridge sheet's status, over the page. */
-export function BridgeInDetailModal({
-  originTxHash,
-  onClose,
-}: {
-  originTxHash: string
-  onClose: () => void
-}) {
+export function BridgeInDetailModal({ id, onClose }: { id: string; onClose: () => void }) {
   const navigate = useNavigate()
   const { bridgeIns, page } = useSession()
-  const record = useStore(bridgeIns.list, ({ records }) =>
-    records.find((r) => bridgeInSentAs(r, originTxHash)),
-  )
+  const record = useStore(bridgeIns.list, ({ records }) => records.find((r) => r.id === id))
   const coins = useDepositTokens()?.offered ?? []
   const landing = bridgeLanding(coins)
   if (!record) return null

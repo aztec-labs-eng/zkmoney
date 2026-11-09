@@ -5,9 +5,9 @@
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import { hiddenBehindOwnWithdrawal, itemStartTime, type ActivityItem } from "./feedRules"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
-import type { BridgeInRecord } from "../core/services/crossChain/types"
+import type { BridgeInPays, BridgeInRecord } from "../core/services/crossChain/types"
 import type { BackupRotationRecord } from "./backupRotations"
-import { bridgeInDelivers, bridgeInPaying, mayBeBridgedIn } from "./bridgeIns"
+import { bridgeInDelivers, bridgeInPaying } from "./bridgeIns"
 import { WITHDRAWAL_TERMINAL_PHASES } from "../core/services/bridge/types"
 import {
   isFundsLegUnsent,
@@ -260,7 +260,12 @@ export type FeedItem = Base &
     | { kind: "tagPurchase"; record: SipaDeposit; tag: string; price: bigint }
     | { kind: "registration" }
     | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
-    | { kind: "bridgeIn"; record: BridgeInRecord }
+    | {
+        kind: "bridgeIn"
+        record: BridgeInRecord
+        /** Set when it pays someone else: an outgoing payment. */
+        pays?: BridgeInPays
+      }
   )
 
 export interface SavingsItem extends Base {
@@ -695,13 +700,6 @@ function depositItems(
   const address = lower(record.sipaAddress)
   if (hide.upgradeArrivals.has(address)) return []
   const bridgeIn = bridgeInPaying(sources.bridgeIns.records, record.sipaAddress)
-  // Another device may have bridged it in: it waits for its bridge-in.
-  if (
-    mayBeBridgedIn(record) &&
-    !bridgeIn &&
-    !(record.fundingTxHash && record.funding === "transfer")
-  )
-    return []
   const burn = sources.withdrawals.records.find(
     (r) => r.intent === "migration" && lower(r.recipient) === address,
   )
@@ -780,22 +778,26 @@ function depositItems(
 }
 
 /**
- * Bridge-ins from another chain. One still delivering shows until its deposit is funded, then the
- * deposit's row carries it.
+ * Bridge-ins from another chain, once their call is sent. One still delivering shows until its
+ * deposit is funded, then the deposit's row carries it. One that pays someone else is an outgoing
+ * payment.
  */
 function bridgeInItems(sources: FeedSources): FeedItem[] {
   const deposits = new Map(sources.deposits.records.map((d) => [lower(d.sipaAddress), d]))
   return sources.bridgeIns.records.flatMap((record): FeedItem[] => {
-    const deposit = deposits.get(lower(record.recipient))
+    if (!record.originTxHash) return []
+    const deposit = !record.pays && deposits.get(lower(record.recipient))
     if (bridgeInDelivers(record) && deposit && !isUnfundedSipaDeposit(deposit)) return []
     return [
       {
         kind: "bridgeIn",
-        id: `bridge-in:${lower(record.originTxHash)}`,
+        id: record.id,
         ts: record.startTime,
-        direction: "in",
-        pending: record.status === "pending" || record.status === "filled",
+        direction: record.pays ? "out" : "in",
+        // Filled, it is still swept into the balance; a payment is done.
+        pending: record.status === "pending" || (!record.pays && record.status === "filled"),
         record,
+        ...(record.pays && { pays: record.pays }),
       },
     ]
   })

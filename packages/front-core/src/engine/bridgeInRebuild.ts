@@ -2,11 +2,12 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { Address, Hex } from "viem"
 import type { AcrossFill } from "../core/services/crossChain/acrossFill"
 import type { BridgeInDepositLookup, BridgeInRecord } from "../core/services/crossChain/types"
-import { logger } from "../utils/logger"
 import { bridgeInPaying, mayBeBridgedIn, type BridgeIns } from "./bridgeIns"
 import type { OriginChain } from "./bridgeInTracker"
+import { bestEffort, WalletError } from "./errors"
 import { task, within, type Task } from "./runtime"
 import type { SipaDeposit, SipaDeposits } from "./sipaDeposits"
+import { derived } from "./store"
 
 /** Reads a deposit's funding transaction on L1. Throws when the read fails. */
 export interface FillReader {
@@ -63,7 +64,7 @@ export async function rebuildBridgeIn(
     (await deps.origin.token(chainId, fill.inputToken))
   const outputDecimals = deposit.tokenDecimals ?? DEFAULT_DECIMALS
   const fee = fill.inputAmount - rescale(fill.value, outputDecimals, token.decimals)
-  return deps.bridgeIns.create({
+  return deps.bridgeIns.rebuild({
     originTxHash: found.originTxHash,
     originChainId: chainId,
     depositor: fill.depositor,
@@ -83,39 +84,54 @@ export async function rebuildBridgeIn(
   })
 }
 
+/** Replayed deposits whose funding is unread, or a bridge fill whose bridge-in is not rebuilt. */
+function dueDeposits(
+  deposits: readonly SipaDeposit[],
+  bridged: readonly BridgeInRecord[],
+  provider: BridgeInDepositLookup | undefined,
+): SipaDeposit[] {
+  return deposits.filter(
+    (d) =>
+      mayBeBridgedIn(d) &&
+      d.fundingTxHash &&
+      (d.funding === undefined || (d.funding === "bridge" && provider !== undefined)) &&
+      !bridgeInPaying(bridged, d.sipaAddress),
+  )
+}
+
 /**
- * Every 30 s while shown, reads each replayed deposit another device may have bridged in, until its
- * funding is known a plain transfer or its bridge-in is rebuilt. A pass where every lookup failed backs off.
+ * Every 30 s while some deposit is due, reads each one, one at a time: a public RPC rate-limits a
+ * burst of receipt reads. A pass where every lookup failed backs off.
  */
 export function bridgeInRebuild(deps: BridgeInRebuildDeps): Task {
+  const due = derived(
+    [deps.deposits.view, deps.bridgeIns.list],
+    (deposits, bridged) =>
+      deposits.loaded &&
+      bridged.hydrated &&
+      dueDeposits(deposits.records, bridged.records, deps.provider()).length > 0,
+  )
   return task("bridgeInRebuild", {
     needs: {},
+    when: due,
     every: 30_000,
     backoff: { baseMs: 30_000, maxMs: 600_000 },
     async run({ signal }) {
       const { records, loaded } = deps.deposits.view.get()
       if (!loaded) return
       const bridged = await within(deps.bridgeIns.all(), "bridge-ins", { signal })
-      const due = records.filter(
-        (d) =>
-          mayBeBridgedIn(d) &&
-          d.fundingTxHash &&
-          d.funding !== "transfer" &&
-          !bridgeInPaying(bridged, d.sipaAddress),
-      )
-      if (!due.length) return
-      // One at a time: a public RPC rate-limits a burst of receipt reads.
-      const failed: unknown[] = []
-      for (const deposit of due) {
+      const pending = dueDeposits(records, bridged, deps.provider())
+      let read = 0
+      for (const deposit of pending) {
         if (signal.aborted) return
-        try {
-          await within(rebuildBridgeIn(deposit, deps), "bridge-in rebuild", { signal })
-        } catch (reason) {
-          logger.warn("[bridgeInRebuild] lookup failed:", reason)
-          failed.push(reason)
-        }
+        const done = await bestEffort(
+          "unknown",
+          within(rebuildBridgeIn(deposit, deps), "bridge-in rebuild", { signal }).then(() => true),
+        )
+        if (done) read++
       }
-      if (failed.length === due.length) throw failed[0]
+      if (pending.length && !read)
+        throw new WalletError("unknown", "every bridge-in rebuild lookup failed")
     },
   })
 }

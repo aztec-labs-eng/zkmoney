@@ -3,37 +3,32 @@ import { Warning } from "../../../ui/Warning"
 import { useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
+import { WalletError } from "@obsidion/core/errors"
 import { errorMessage } from "../../../errors/catalog"
-import { depositLimits, isHoldRefusal, type UsdValuation } from "@obsidion/front-core"
-import type { Store } from "@obsidion/front-core"
+import { depositLimits, useStore, type UsdValuation } from "@obsidion/front-core"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
-import { showReportableError } from "../../../errors/errorModal"
-import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
-import { amountError, floorTo, shortL1Addr, tokenFigure, usdFigure } from "../../../ui/format"
+import {
+  amountError,
+  chargedAmount,
+  floorAtomic,
+  floorTo,
+  shortL1Addr,
+  tokenFigure,
+  usdFigure,
+} from "../../../ui/format"
 import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
 import { fmt } from "../../../lib/fmt"
 import copy from "../sendFromWallet.copy"
-import { CoinIcon } from "../DepositAddressSheet/DepositAddressSheet"
+import sheetCopy from "./DepositFromWalletModal.copy"
+import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../../ui/flow/AmountStep/AmountStep.copy"
 import { DepositReview } from "../DepositReview/DepositReview"
-import reviewCopy from "../DepositReview/DepositReview.copy"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
-import {
-  DesktopBridgeUpdateRequiredError,
-  DesktopRecheckTimeoutError,
-  DesktopSendOpenError,
-  DesktopSendUnresolvedError,
-  isDesktopL1SubmitActive,
-} from "../../../platform/desktopBridge"
+import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useCopy } from "../../../ui/hooks"
-import {
-  amountExceedsBalance,
-  InsufficientL1BalanceError,
-  type L1TokenBalance,
-} from "../l1DepositTokenBalance"
-import { isWalletRejection, type useL1Wallet } from "../../../session/l1Wallet"
-import { browserSubmission, holdEnds } from "../fundDeposit"
+import { amountExceedsBalance } from "../l1DepositTokenBalance"
+import type { useL1Wallet } from "../../../session/useL1Wallet"
 import {
   settlementOf,
   useDepositTokens,
@@ -45,41 +40,25 @@ import type { DepositAddress } from "../../sipa/depositTarget"
 import type { DepositTarget } from "../../sipa/depositTarget"
 import { useL1TokenBalance } from "../useL1TokenBalance"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
-import type { UnknownCapacityPolicy } from "../fundingCapacity"
-import { FundingPreflightError, runFundingPreflight } from "../fundingPreflight"
 import { useFundingCapacity } from "../useFundingCapacity"
-import {
-  useWalletPrompt,
-  useWalletPromptStall,
-  WalletPromptOpenError,
-} from "../../../session/walletPrompt"
-import type { WalletPromptToken } from "../../../session/walletPrompt"
+import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import { LimitNotice, usdFigureGrouped, type LimitProblem } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
-import { mockDeposit } from "../../../dev/mockDeposit"
-import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
-import { openChainSwitch } from "./chainSwitchFlow"
+import { useScreenFlow } from "../../../ui/useScreenFlow"
+import type { FundStart } from "../depositStart"
+import type { CarriedAmount } from "../DepositScreen/depositScreenTransition"
+import { openFundFlow, UNKNOWN_CAPACITY, type FundInputs } from "./fundFromWalletFlow"
+import type { FundNote } from "./fundFromWalletTransition"
+import { selectFeeChanged, selectShortfall } from "../fundFromWalletView"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
-  "minting": "Minting test tokens",
-  "sending": reviewCopy.approve,
-  "awaiting-browser": "Approve the transfer in your browser",
-  "confirming": "Waiting for Ethereum confirmation",
-  "done": "Done",
-}
-
-/** Only capacity known not to take the deposit holds it: an unread bucket or an unknown conversion credit does not. */
-const UNKNOWN_CAPACITY: UnknownCapacityPolicy = "proceed"
-
-/** Wallet-side amount: what the user wants to land plus the fee, decimal-safe. */
-export function chargedAmount(amount: string, fee: string, decimals: number): string | undefined {
-  try {
-    return formatUnits(parseUnits(amount.trim(), decimals) + parseUnits(fee, decimals), decimals)
-  } catch {
-    return undefined
-  }
+  "minting": sheetCopy.stages.minting,
+  "sending": sheetCopy.stages.sending,
+  "awaiting-browser": sheetCopy.stages["awaiting-browser"],
+  "confirming": sheetCopy.stages.confirming,
+  "done": sheetCopy.stages.done,
 }
 
 /** `chargedAmount` reversed: what lands when the wallet sends `sent`, fee included. */
@@ -110,19 +89,11 @@ export interface SentDeposit {
   walletAddress?: Hex
 }
 
-/** An amount typed on one sheet, for the next one to start from. */
-export interface CarriedAmount {
-  amount: string
-  side: "from" | "to"
-}
-
-/** The amount the deposit sheets share: each opens on it and keeps it at what it holds. */
-export type AmountCarry = Store<CarriedAmount | undefined>
-
-/** Sets `carry` to `now` where it differs. Nothing subscribes to it, so a render may write it. */
-export function keepCarried(carry: AmountCarry | undefined, now: CarriedAmount): void {
-  const held = carry?.get()
-  if (carry && (held?.amount !== now.amount || held.side !== now.side)) carry.set(now)
+/** What a stopped send says, in the sheet's words. */
+function noteText(note: FundNote, network: string): string {
+  if ("code" in note) return errorMessage(new WalletError(note.code))
+  if ("switchFailed" in note) return fmt(copy.progress.switchFailed, { network })
+  return note.error.message
 }
 
 export function DepositFromWalletModal({
@@ -146,10 +117,12 @@ export function DepositFromWalletModal({
   fixedAmount,
   handle,
   minutes,
-  carry,
+  carried: initial,
+  onCarry,
   onChangeOrigin,
   onBack,
   onChangeWallet,
+  start,
 }: {
   l1: ReturnType<typeof useL1Wallet>
   /** Names the connected account in place of the wallet's own name, such as a saved wallet's. */
@@ -194,14 +167,18 @@ export function DepositFromWalletModal({
   handle?: string
   /** How long a deposit takes to reach the private balance, where known. */
   minutes?: number
-  /** The amount typed on another sheet, which this one starts from and keeps. */
-  carry?: AmountCarry
+  /** The amount typed on another sheet, which this one starts from. */
+  carried?: CarriedAmount
+  /** Keeps what is typed here for the next sheet. */
+  onCarry?: (amount: CarriedAmount) => void
   /** Opens the flow's network and coin menu. */
   onChangeOrigin?: () => void
   /** Leaves the form for the step before this sheet. */
   onBack?: () => void
   /** Opens the flow's wallet picker from the From row. */
   onChangeWallet?: () => void
+  /** Where it opens, in place of the form. */
+  start?: FundStart
 }) {
   // The picked token's row: its cap, its capacity bucket and the token it credits.
   const txAmountCap = useRowTxAmountCap(token.settlesIn)
@@ -209,98 +186,53 @@ export function DepositFromWalletModal({
   const { page } = useSession()
   const { config } = page
   const isSandbox = config.network === Network.SANDBOX
-  const [initial] = useState(() => carry?.get())
-  const [amount, setAmount] = useState(
-    fixedAmount ?? (initial?.side === "to" ? initial.amount : ""),
+  // The amount that lands, as typed or MAX; a typed From sets it instead.
+  const [typed, setTyped] = useState(fixedAmount ?? (initial?.side === "to" ? initial.amount : ""))
+  // Set when the From field was typed: what lands follows from it.
+  const [sentText, setSentText] = useState(
+    fixedAmount === undefined && initial?.side === "from" ? initial.amount : undefined,
   )
-  // Dev `/deposit?mock=` starts at the mocked phase.
-  const seed = import.meta.env.DEV && !payee ? mockDeposit(page)?.seed?.fund : undefined
-  // `switching` waits on the wallet's chain switch; `switched` carries on into the send.
-  const [phase, setPhase] = useState<"form" | "ready" | "switching" | "switched" | "depositing">(
-    seed?.phase ?? "form",
-  )
-  const [stage, setStage] = useState<DepositStage | undefined>(seed?.stage)
-  // Wallet balance reported by a rejected transfer; fresher than the mount-time read.
-  const [shortfall, setShortfall] = useState<L1TokenBalance>()
-  const [submitUrl, setSubmitUrl] = useState<string>()
+  // MAX sticks: the amount follows the balance and fee until it is edited.
+  const [maxed, setMaxed] = useState(false)
   const [aboutLimits, setAboutLimits] = useState(false)
-  // Why the last send stopped before any transfer, until the amount changes.
-  const [preflightNote, setPreflightNote] = useState<string | undefined>(seed?.note)
-  // The fee the review was entered with, and whether it has moved since.
-  const [review, setReview] = useState<{ fee: string | undefined; changed: boolean }>(() => ({
-    fee: seed && seed.phase !== "form" ? fee : undefined,
-    changed: seed?.feeChanged ?? false,
-  }))
-  if (phase !== "form" && fee != null && fee !== review.fee) {
-    // A fee first read on the review was never shown, so it is no change.
-    setReview({ fee, changed: review.changed || review.fee !== undefined })
-  }
-  const enterReview = () => {
-    setReview({ fee, changed: false })
-    setPhase("ready")
-  }
   const { copied, copy: copyText } = useCopy()
   // Desktop launcher: no wallet extension in its profile, the transfer is approved in the default
   // browser, so there is no connected account to screen or to check a balance against.
   const bridgeMode = isDesktopL1SubmitActive()
-  // The account a transfer started from, shown until it ends whatever the wallet switches to.
-  const [sendingFrom, setSendingFrom] = useState<Hex | null>()
-  const account = phase === "depositing" && sendingFrom !== undefined ? sendingFrom : l1.account
+  const session = useSession()
+
+  // Filled below once this render's figures are known: the flow reads it when Send is pressed.
+  const inputs = {} as FundInputs
+  const flow = useScreenFlow(inputs, (latest) =>
+    openFundFlow(
+      {
+        l1Wallet: page.l1Wallet,
+        walletPrompt: page.walletPrompt,
+        pace: page.pace,
+        now: page.now,
+        chainId: config.l1ChainId,
+        fundDeposit: session.fundDeposit,
+        start,
+        fee,
+      },
+      latest,
+    ),
+  )
+  const s = useStore(flow.state)
+  const { phase, stage, submitUrl } = s
+  const account = phase === "depositing" && s.sendingFrom !== undefined ? s.sendingFrom : l1.account
   // Read through the app's own L1 node, so the wallet's current chain does not matter.
   const balance = useL1TokenBalance({ account, token: token.address })
-  // A later read supersedes the balance a rejected transfer reported.
-  const [read, setRead] = useState(balance)
-  if (read !== balance) {
-    setRead(balance)
-    setShortfall(undefined)
-  }
   const { verdict, cleared, rescreen } = useScreenedAddress(account, "deposit")
-  const prompt = useWalletPrompt()
-  const session = useSession()
   const stalled = useWalletPromptStall(phase === "depositing" && stage === "sending")
-  // Back to the review; the transfer the wallet still holds is handled when it answers.
-  const cancelPrompt = () => {
-    prompt.cancel()
-    setStage(undefined)
-    setPhase("ready")
-  }
 
-  // Any precision the token has: a MAX balance keeps its dust.
-  const amountOk = !!amount && !amountError(amount, token.decimals)
-  const parsed = amountOk ? Number(amount) : NaN
-  // A fixed amount was checked where it was set.
-  const minimum = fixedAmount ? 0 : Math.max(1, Number(minimumToReceive ?? 0))
-  // The typed amount is what lands; the wallet sends that plus the fee. The published limit counts
-  // the send; the protocol ceiling counts the credit, which only the settlement token states up front.
-  const limits =
-    Number.isFinite(parsed) && fee != null
-      ? depositLimits({
-          receiveAtomic: parseUnits(amount, token.decimals),
-          feeAtomic: parseUnits(fee, token.decimals),
-          decimals: token.decimals,
-          valuation,
-          settlementCreditAtomic: token.swapped ? undefined : parseUnits(amount, token.decimals),
-          txAmountCap,
-        })
-      : undefined
-  const problem: LimitProblem | undefined = !valuation
-    ? "valuation"
-    : limits?.publicLimit === "over"
-    ? "public"
-    : limits?.protocolCeiling === "over"
-    ? "protocol"
-    : undefined
-  const maximum =
-    limits?.maxReceiveAtomic !== undefined
-      ? formatUnits(limits.maxReceiveAtomic, token.decimals)
-      : undefined
-  const belowMinimum = Number.isFinite(parsed) && parsed < minimum
-  const valid = Number.isFinite(parsed) && !belowMinimum && !!limits && !problem
-  const charged = valid ? formatUnits(limits.sendAtomic, token.decimals) : undefined
+  // A fixed amount was checked where it was set; otherwise at least one whole coin.
+  const one = parseUnits("1", token.decimals)
+  const floor = minimumToReceive ? parseUnits(minimumToReceive, token.decimals) : 0n
+  const minimumAtomic = fixedAmount ? 0n : floor > one ? floor : one
+  const minimum = formatUnits(minimumAtomic, token.decimals)
   // ponytail: sandbox always mints from the token's open faucet, so any connected account can deposit.
-  const ceiling = shortfall ?? balance
-  const overspent =
-    !isSandbox && !bridgeMode && !!charged && !!ceiling && amountExceedsBalance(charged, ceiling)
+  const ceiling = selectShortfall(s, balance) ?? balance
   // The most the wallet can deposit: its exact balance less the fee, within the published limit.
   const maxToReceive = (() => {
     if (isSandbox || bridgeMode || fixedAmount || !ceiling || fee == null) return undefined
@@ -317,6 +249,47 @@ export function DepositFromWalletModal({
     const atomic = cap !== undefined && cap < spendable ? cap : spendable
     return atomic > 0n ? formatUnits(atomic, token.decimals) : undefined
   })()
+  // A typed From amount sets what lands, at the current fee.
+  const received =
+    sentText === undefined
+      ? undefined
+      : sentText && fee != null
+      ? receivedAmount(sentText, fee, token.decimals) ?? ""
+      : ""
+  const amount =
+    maxed && maxToReceive !== undefined ? maxToReceive : received !== undefined ? received : typed
+  // Any precision the token has: a MAX balance keeps its dust.
+  const amountOk = !!amount && !amountError(amount, token.decimals)
+  const amountAtomic = amountOk ? parseUnits(amount, token.decimals) : undefined
+  // The typed amount is what lands; the wallet sends that plus the fee. The published limit counts
+  // the send; the protocol ceiling counts the credit, which only the settlement token states up front.
+  const limits =
+    amountAtomic !== undefined && fee != null
+      ? depositLimits({
+          receiveAtomic: amountAtomic,
+          feeAtomic: parseUnits(fee, token.decimals),
+          decimals: token.decimals,
+          valuation,
+          settlementCreditAtomic: token.swapped ? undefined : amountAtomic,
+          txAmountCap,
+        })
+      : undefined
+  const problem: LimitProblem | undefined = !valuation
+    ? "valuation"
+    : limits?.publicLimit === "over"
+    ? "public"
+    : limits?.protocolCeiling === "over"
+    ? "protocol"
+    : undefined
+  const maximum =
+    limits?.maxReceiveAtomic !== undefined
+      ? formatUnits(limits.maxReceiveAtomic, token.decimals)
+      : undefined
+  const belowMinimum = amountAtomic !== undefined && amountAtomic < minimumAtomic
+  const valid = amountAtomic !== undefined && !belowMinimum && !!limits && !problem
+  const charged = valid ? formatUnits(limits.sendAtomic, token.decimals) : undefined
+  const overspent =
+    !isSandbox && !bridgeMode && !!charged && !!ceiling && amountExceedsBalance(charged, ceiling)
   const gatesPass = !!charged && !overspent && (bridgeMode || (cleared && !l1.wrongChain))
 
   // Shared capacity meters the portal credit, which equals the entered amount only on the settlement-token route.
@@ -327,13 +300,13 @@ export function DepositFromWalletModal({
   const capacitySource = { kind: "active", token: token.settlesIn } as const
   const capacity = useFundingCapacity({
     rowToken: token.settlesIn,
-    amountAtomic: amountOk ? parseUnits(amount, token.decimals) : undefined,
+    amountAtomic,
     decimals: token.decimals,
     exactCredit,
     mode: "editable",
     symbol: capacitySymbol,
     sentSymbol: token.symbol,
-    minimumAtomic: parseUnits(String(minimum), token.decimals),
+    minimumAtomic,
     unknownCapacity: UNKNOWN_CAPACITY,
   })
   const canSubmit = gatesPass && capacity.view.canFund
@@ -344,202 +317,57 @@ export function DepositFromWalletModal({
     (bridgeMode || cleared) &&
     capacity.view.canFund &&
     (bridgeMode || !!l1.account)
+  const network = isSandbox ? sheetCopy.sandboxNetwork : config.l1Chain.name
   // A capacity hold is said once, by the capacity line.
   const actionReason =
-    (gatesPass && !capacity.view.canFund ? undefined : preflightNote) ??
-    (phase !== "form" && review.changed ? copy.progress.feeChanged : undefined)
-  // Set when the From field was typed: what lands follows from it.
-  const [sentText, setSentText] = useState(
-    fixedAmount === undefined && initial?.side === "from" ? initial.amount : undefined,
-  )
-  // MAX sticks: the amount follows the balance and fee until it is edited.
-  const [maxed, setMaxed] = useState(false)
-  if (maxed && maxToReceive !== undefined && (maxToReceive !== amount || sentText !== undefined)) {
-    setSentText(undefined)
-    setAmount(maxToReceive)
+    (gatesPass && !capacity.view.canFund ? undefined : s.note && noteText(s.note, network)) ??
+    (selectFeeChanged(s, fee) ? copy.progress.feeChanged : undefined)
+  const latest: FundInputs = {
+    canSubmit,
+    wrongChain: !bridgeMode && l1.wrongChain,
+    transfer: charged && amountAtomic !== undefined ? { charged, amountAtomic } : undefined,
+    account: l1.account,
+    walletName: l1.walletName,
+    balance,
+    deposit,
+    token,
+    fee,
+    target,
+    payee,
+    mint: isSandbox && !bridgeMode,
+    capacity: { store: capacity.store, required: capacity.required },
+    onApproving,
+    onNotApproved,
+    onSent,
+    onSendFailed,
+    onSendUnresolved,
+    onFeeChanged,
+    onConfirmed,
+  }
+  Object.assign(inputs, latest)
+  const carry = (next: CarriedAmount) => {
+    if (fixedAmount === undefined) onCarry?.(next)
   }
   const enterAmount = (next: string) => {
-    setPreflightNote(undefined)
+    flow.typed()
     setMaxed(false)
     setSentText(undefined)
-    setAmount(next)
+    setTyped(next)
+    carry({ amount: next, side: "to" })
   }
   const enterSent = (next: string) => {
-    setPreflightNote(undefined)
+    flow.typed()
     setMaxed(false)
     setSentText(next)
+    carry({ amount: next, side: "from" })
   }
-  // A typed From amount sets what lands, at the current fee.
-  const received =
-    sentText === undefined
-      ? undefined
-      : sentText && fee != null
-      ? receivedAmount(sentText, fee, token.decimals) ?? ""
-      : ""
-  if (received !== undefined && received !== amount) setAmount(received)
-  keepCarried(
-    carry,
-    sentText === undefined ? { amount, side: "to" } : { amount: sentText, side: "from" },
-  )
-
-  const run = async () => {
-    if (!canSubmit) return
-    if (prompt.openElsewhere) {
-      setPreflightNote(prompt.openElsewhere)
-      return
-    }
-    setPhase("depositing")
-    setStage(undefined)
-    setSendingFrom(l1.account)
-    setSubmitUrl(undefined)
-    const elapsed = lapTimer()
-    // Once the transfer is broadcast the caller owns the UI; this modal is gone.
-    let submitted = false
-    let approving: string | undefined
-    let request: WalletPromptToken | undefined
-    const { store, required } = capacity
-    try {
-      request = prompt.begin()
-      await session.fundDeposit({
-        target: deposit,
-        amountDisplay: charged!,
-        from: l1.account ?? undefined,
-        walletName: l1.walletName ?? undefined,
-        tokenSymbol: token.symbol,
-        token: { address: token.address, decimals: token.decimals, settlesIn: token.settlesIn },
-        mint: isSandbox && !bridgeMode,
-        record: !payee,
-        onStage: setStage,
-        onBrowserSubmit: setSubmitUrl,
-        beforeApprove: (submission) => {
-          approving = submission
-          return onApproving(submission)
-        },
-        // A payer's hold is saved before the wallet prompt: the page may close before the hash.
-        beforeSend: payee
-          ? () => {
-              approving = browserSubmission()
-              return onApproving(approving)
-            }
-          : undefined,
-        preflight: (fresh) =>
-          runFundingPreflight({
-            store,
-            required,
-            unknownCapacity: UNKNOWN_CAPACITY,
-            shownFee: fee,
-            freshFee: target ? fee : fresh.feeDisplay,
-          }),
-        onSubmitted: (txHash) => {
-          submitted = true
-          prompt.settle(request)
-          onSent({
-            address: deposit.address,
-            txHash,
-            amount: charged!,
-            tokenSymbol: token.symbol,
-            tokenAddress: token.address,
-            tokenDecimals: token.decimals,
-            walletName: l1.walletName ?? undefined,
-            walletAddress: l1.account ?? undefined,
-          })
-        },
-      })
-      onConfirmed?.()
-      fireEvent("deposit_funded", {
-        duration_ms: elapsed(),
-        funding: "wallet",
-        amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
-        ...(target === "registration" && { registration: true }),
-      })
-    } catch (e) {
-      if (e instanceof WalletPromptOpenError) {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1895
-        setPreflightNote(e.message)
-        setPhase("ready")
-        return
-      }
-      if (approving && !submitted && holdEnds(approving, e)) onNotApproved(approving)
-      if (!submitted && (prompt.cancelled(request) || isWalletRejection(e))) {
-        setPhase("ready")
-        return
-      }
-      fireEvent("action_failed", { action: "deposit:send", code: failureCode(e) })
-      if (submitted) {
-        onSendFailed()
-        showReportableError(e, "deposit:confirm")
-        return
-      }
-      if (e instanceof InsufficientL1BalanceError) {
-        setShortfall(e.balance)
-        setPhase("form")
-        return
-      }
-      // Stopped before any transfer: the form shows why.
-      if (isHoldRefusal(e)) {
-        setPreflightNote(errorMessage(e))
-        setPhase("form")
-        return
-      }
-      // Stopped before any transfer: the review shows the new fee.
-      if (e instanceof FundingPreflightError && e.reason === "quote-changed") {
-        onFeeChanged?.()
-        setReview((r) => ({ ...r, changed: true }))
-        setPhase("ready")
-        return
-      }
-      // Stopped before any transfer: the form shows the new capacity.
-      if (
-        e instanceof FundingPreflightError ||
-        e instanceof DesktopRecheckTimeoutError ||
-        e instanceof DesktopBridgeUpdateRequiredError ||
-        e instanceof DesktopSendOpenError
-      ) {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1895
-        setPreflightNote(e.message)
-        setPhase("form")
-        return
-      }
-      if (e instanceof DesktopSendUnresolvedError) {
-        onSendUnresolved()
-        return
-      }
-      setPhase("ready")
-      showReportableError(e, "deposit:send")
-    } finally {
-      prompt.settle(request)
-    }
-  }
-
-  const network = isSandbox ? "the sandbox network" : config.l1Chain.name
-  const chainSwitch = useScreenFlow(
-    {
-      wrongChain: !bridgeMode && l1.wrongChain,
-      switchNetwork: l1.switchNetwork,
-      send: run,
-      show: (step: "switching" | "switched" | "ready") => {
-        if (step === "switching") setPreflightNote(undefined)
-        setPhase(step)
-      },
-      stuck: () => setPreflightNote(fmt(copy.progress.switchFailed, { network })),
-    },
-    (live) => openChainSwitch(page.pace, live),
-  )
 
   // No dismissing mid-transfer: the address is single-use and a second sheet could fund it twice.
   const dismiss = () => {
     if (phase !== "depositing") onClose()
   }
   // Back on every step but the transfer itself.
-  const back =
-    phase === "form"
-      ? onBack
-      : phase === "ready"
-      ? () => {
-          setReview({ fee: undefined, changed: false })
-          setPhase("form")
-        }
-      : undefined
+  const back = phase === "form" ? onBack : phase === "ready" ? flow.back : undefined
   const busy = phase === "switching" || phase === "switched" || phase === "depositing"
 
   const from = bridgeMode
@@ -560,7 +388,8 @@ export function DepositFromWalletModal({
   const sends = fee != null && amount ? chargedAmount(amount, fee, token.decimals) : undefined
   const typedError = amountError(sentText ?? amount, token.decimals)
   const typedText = sentText ?? amount
-  const typedAny = !!typedText && !typedError && Number(typedText) > 0
+  const typedAtomic = typedText && !typedError ? parseUnits(typedText, token.decimals) : 0n
+  const typedAny = typedAtomic > 0n
   const places = displayDecimals(token.symbol)
   // A figure the sheet derived, or MAX, shows the coin's display decimals; the amount behind it is
   // exact. Typed text shows as typed.
@@ -612,6 +441,7 @@ export function DepositFromWalletModal({
       }
       subtitle={from}
       send={{
+        testId: "fund-from",
         who: !bridgeMode && !account ? copy.connect : from,
         onPickWho: fromPick?.onPick,
         whoTestId: fromPick?.testId,
@@ -620,7 +450,8 @@ export function DepositFromWalletModal({
         balance: showBalance
           ? {
               figure: coinFigure(
-                ceiling ? floorTo(ceiling.raw, ceiling.decimals, places) : "0",
+                ceiling ? floorAtomic(ceiling.raw, ceiling.decimals, places) : 0n,
+                ceiling?.decimals ?? token.decimals,
                 token.symbol,
               ),
               loading: !ceiling,
@@ -645,6 +476,7 @@ export function DepositFromWalletModal({
         },
       }}
       receive={{
+        testId: "fund-to",
         who: toName,
         value: (sentText !== undefined || maxed ? floored(amount) : amount) ?? "",
         onChange: fixedAmount ? undefined : enterAmount,
@@ -663,7 +495,7 @@ export function DepositFromWalletModal({
         belowFee
           ? fmt(amountCopy.belowFee, { fee: usdFigure(fee!) })
           : belowMinimum
-          ? fmt(copy.belowMinimum, { min: usdFigureGrouped(String(minimum)) })
+          ? fmt(copy.belowMinimum, { min: usdFigureGrouped(minimum) })
           : undefined
       }
       notices={
@@ -685,16 +517,16 @@ export function DepositFromWalletModal({
           {account && !cleared && (
             <ScreeningNotice
               verdict={verdict}
-              checkingCopy="Checking your wallet…"
-              blockedFallback="This wallet can't be used to deposit. Connect a different one."
-              errorCopy="Couldn't verify your wallet. Check your internet connection or try another wallet."
+              checkingCopy={sheetCopy.checkingWallet}
+              blockedFallback={sheetCopy.walletBlocked}
+              errorCopy={sheetCopy.walletUnverified}
               onRetry={rescreen}
             />
           )}
           {actionNote}
         </>
       }
-      button={{ title: copy.review, disabled: !canStart, onClick: enterReview }}
+      button={{ title: copy.review, disabled: !canStart, onClick: () => flow.review(fee) }}
     />
   )
   const sending = charged ?? sends ?? "0"
@@ -738,7 +570,7 @@ export function DepositFromWalletModal({
         title: payee ? copy.payButton : fmt(copy.send, { coin: token.symbol }),
         loading: busy,
         disabled: !canStart,
-        onClick: () => void chainSwitch.send(),
+        onClick: () => void flow.send(),
       }}
     />
   )
@@ -761,8 +593,7 @@ export function DepositFromWalletModal({
         <CornerButton kind="close" onClick={dismiss} />
       </div>
       {phase === "form" ? formView : reviewView}
-      {phase === "switched" && !l1.wrongChain && <ChainReached onReached={chainSwitch.reached} />}
-      {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
+      {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={flow.cancelPrompt} />}
       {aboutLimits && (
         <WalletAboutLimitsSheet
           topic="capacity"
@@ -773,10 +604,4 @@ export function DepositFromWalletModal({
       )}
     </Modal>
   )
-}
-
-/** Shown once the wallet reports the expected chain mid-switch: its opening carries on the send. */
-function ChainReached({ onReached }: { onReached: () => void }) {
-  useOpened(onReached)
-  return null
 }

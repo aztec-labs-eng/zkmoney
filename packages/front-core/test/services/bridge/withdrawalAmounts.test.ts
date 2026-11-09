@@ -213,6 +213,7 @@ describe("swapWithdrawalAmounts", () => {
       rawAmount: parseUnits("100.25", 18).toString(),
       relayerTip: TIP, // 0.1
       swapOutput: "USDC" as const,
+      swapOutputDecimals: 6,
       bridgeOut: {
         chainId: 8453,
         chainName: "Base",

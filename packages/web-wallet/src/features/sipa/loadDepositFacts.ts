@@ -18,9 +18,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { useSession } from "../../session/session"
 import { isDemoMode } from "../../dev/demoFlag"
 import { l1PublicClient } from "../../config/oxideTuple"
-import daiIcon from "../../assets/deposit/dai.svg"
-import usdcIcon from "../../assets/deposit/USDCToken.svg"
-import usdtIcon from "../../assets/deposit/USDTToken.svg"
+import { ICONS } from "../../ui/CoinIcon/coinIcons"
 import testIcon from "../../assets/deposit/ethereum.webp"
 
 export interface DepositTokenOption {
@@ -43,10 +41,6 @@ export interface DepositTokens {
   /** The default pick: the pinned bridge's token for a deposit, the fee token for a registration. */
   settlement: DepositTokenOption
 }
-
-/** Icons by symbol; any other token shows the generic one. */
-/** The logo a listed symbol shows, on any chain. */
-export const ICONS: Record<string, string> = { DAI: daiIcon, USDC: usdcIcon, USDT: usdtIcon }
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 

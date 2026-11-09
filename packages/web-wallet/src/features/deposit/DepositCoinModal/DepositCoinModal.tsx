@@ -8,7 +8,7 @@ import {
 } from "@obsidion/web-ds"
 import { Modal } from "../../../ui/Modal"
 import { usePickerDismiss } from "../../../ui/usePickerDismiss"
-import { CoinIcon } from "../DepositAddressSheet/DepositAddressSheet"
+import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import copy from "./DepositCoinModal.copy"
 import styles from "./DepositCoinModal.module.css"

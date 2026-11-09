@@ -50,6 +50,7 @@ import {
   type Service,
   type SponsoredAllowance,
   type UpgradePricing,
+  valueOf,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -76,18 +77,8 @@ import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { fpcRefuels } from "../features/fees/fpcRefuel"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
-import {
-  bridgeFills,
-  bridgeInDeposits,
-  bridgeInProvider,
-  bridgeOriginChain,
-  listedBridgeSymbol,
-} from "../features/deposit/bridgeChains"
+import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
-import {
-  createPaymentBridgeIns,
-  paymentBridgeInTracker,
-} from "../features/deposit/paymentBridgeIns"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
 import { resolverDeployments, openSipaDiscovery, openSipaKeys } from "../features/deposit/sipaRail"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
@@ -712,9 +703,9 @@ export function sessionTasks(session: Core) {
   })
   const { operations } = session
   const { config } = session.page
-  const origin = bridgeOriginChain(config)
-  const bridgeProvider = bridgeInProvider(config)
-  const acrossDeposits = bridgeInDeposits(config)
+  const { originChain: origin } = session.page.chain
+  const bridgeProvider = valueOf(session.page.bridgeInProvider) ?? undefined
+  const acrossDeposits = valueOf(session.page.bridgeInDeposits) ?? undefined
   const bridgeIns = {
     tracker: bridgeInTracker({
       store: session.bridgeIns,
@@ -731,13 +722,10 @@ export function sessionTasks(session: Core) {
       listedSymbol: (chainId, token) => listedBridgeSymbol(config, chainId, token),
     }),
   }
-  const payments = createPaymentBridgeIns()
-  const paymentTracker = paymentBridgeInTracker({ store: payments, origin })
-  // They need the page's wallet: demo mode has none, so they never run.
   const tasks = [
     bridgeIns.tracker,
     bridgeIns.rebuild,
-    paymentTracker,
+    // They need the page's wallet: demo mode has none, so they never run.
     broadcasts.task,
     refuels,
     detection,
@@ -787,10 +775,7 @@ export function sessionTasks(session: Core) {
     },
     /** Called once the session's runtime runs these tasks. */
     started() {
-      stops.push(
-        page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
-        payments.list.subscribe(() => void wake(paymentTracker)),
-      )
+      stops.push(page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)))
       // The ticket claim waits on this page's own state as well as the chain's: the signup's burn records, and the
       // user's flows and the background proofs it yields to. It runs as soon as any changes, not on its next pass.
       const claim = work?.claim
@@ -853,8 +838,6 @@ export function sessionTasks(session: Core) {
           desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
         })
       },
-      /** Request payments bridged from this page, followed until they end. */
-      paymentBridgeIns: payments,
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
       /** The Savings shares at the vault's price; a visitor holds none. */
@@ -907,7 +890,6 @@ declare module "../session/session" {
     sipaAddresses: Services["sipaAddresses"]
     sipaPipeline: Services["sipaPipeline"]
     fundDeposit: Services["fundDeposit"]
-    paymentBridgeIns: Services["paymentBridgeIns"]
     savings: Services["savings"]
     savingsHolding: Services["savingsHolding"]
     savingsReplayed: Services["savingsReplayed"]

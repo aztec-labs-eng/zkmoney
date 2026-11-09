@@ -210,8 +210,7 @@ const button = (title: string) =>
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 /** The coin the To side lands as. */
 const receiveSymbol = () =>
-  container.querySelectorAll(".ww-transfer__side")[1]?.querySelector(".ww-transfer__chip-text b")
-    ?.textContent
+  Array.from(byTestId("fund-to")?.querySelectorAll("b") ?? []).at(-1)?.textContent
 /** Why the last send stopped before any transfer, shown next to the funding action. */
 const reason = () => byTestId("funding-action-reason")?.textContent
 /** The capacity line's reason; empty while capacity is healthy. */
@@ -376,7 +375,9 @@ describe("DepositFromWalletModal", () => {
     expect(notice.getAttribute("role")).toBe("alert")
     expect(notice.textContent).toContain(`Over the ${LIMIT_USD} limit`)
     // Said once: the fields keep their figures instead of repeating the reason.
-    for (const note of container.querySelectorAll(".ww-transfer__amount small"))
+    for (const note of container.querySelectorAll(
+      '[data-testid="fund-from"] small, [data-testid="fund-to"] small',
+    ))
       expect(note.textContent).not.toMatch(/limit|maximum/i)
 
     // The correction is the user's choice, never applied on its own.
@@ -471,81 +472,6 @@ describe("DepositFromWalletModal", () => {
       "deposit_funded",
       expect.objectContaining({ funding: "wallet" }),
     )
-  })
-
-  it("reviews without the wallet; Send switches its chain, then sends the reviewed total to the address", async () => {
-    const switchNetwork = vi.fn(async () => true)
-    const wrong = { ...(l1 as object), wrongChain: true, switchNetwork }
-    checkedDeposit()
-    await render("0.5", token, NOMINAL_USD_VALUATION, {}, wrong)
-    await type("2")
-    await act(async () => button("Review").click())
-    expect(switchNetwork).not.toHaveBeenCalled()
-    expect(deposit).not.toHaveBeenCalled()
-
-    await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
-    expect(switchNetwork).toHaveBeenCalledOnce()
-    // The send waits for the wallet to land on the chain.
-    expect(deposit).not.toHaveBeenCalled()
-    await render("0.5", token, NOMINAL_USD_VALUATION, {}, { ...wrong, wrongChain: false })
-    expect(deposit).toHaveBeenCalledOnce()
-    expect(deposit.mock.calls[0][0]).toMatchObject({
-      target: { address: "0xdeadbeef" },
-      amountDisplay: "2.5",
-      tokenSymbol: "DAI",
-      from: ACCOUNT,
-    })
-    expect(transfer).toHaveBeenCalledWith("2.5")
-    expect(onSent).toHaveBeenCalledWith(
-      expect.objectContaining({ address: "0xdeadbeef", amount: "2.5" }),
-    )
-  })
-
-  it("stays on the review, sending nothing, when the wallet refuses the chain switch", async () => {
-    const switchNetwork = vi.fn(async () => false)
-    await render(
-      "0.5",
-      token,
-      NOMINAL_USD_VALUATION,
-      {},
-      {
-        ...(l1 as object),
-        wrongChain: true,
-        switchNetwork,
-      },
-    )
-    await type("2")
-    await act(async () => button("Review").click())
-    await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
-    expect(switchNetwork).toHaveBeenCalledOnce()
-    expect(deposit).not.toHaveBeenCalled()
-    expect(button("Send DAI").disabled).toBe(false)
-  })
-
-  it("returns to the review, sending nothing, when the wallet says it switched but stays put", async () => {
-    const switchNetwork = vi.fn(async () => true)
-    await render(
-      "0.5",
-      token,
-      NOMINAL_USD_VALUATION,
-      {},
-      { ...(l1 as object), wrongChain: true, switchNetwork },
-    )
-    await type("2")
-    await act(async () => button("Review").click())
-    vi.useFakeTimers()
-    try {
-      await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
-      await act(async () => vi.advanceTimersByTime(59_000))
-      expect(reason()).toBeUndefined()
-      expect(button("Send DAI").disabled).toBe(true)
-      await act(async () => vi.advanceTimersByTime(1_000))
-    } finally {
-      vi.useRealTimers()
-    }
-    expect(deposit).not.toHaveBeenCalled()
-    expect(reason()).toBeTruthy()
-    expect(button("Send DAI").disabled).toBe(false)
   })
 
   it("hands off once broadcast and reports a later confirmation failure to the caller", async () => {

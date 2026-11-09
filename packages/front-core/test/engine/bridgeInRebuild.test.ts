@@ -56,7 +56,7 @@ const filled = (fillTxHash: Hex = FUNDING): BridgeInDeposit => ({
   status: { status: "filled", fillTxHash },
 })
 
-function harness(deposits: SipaDeposit[] = [replayed()]) {
+function harness(deposits: SipaDeposit[] = [replayed()], bridge = true) {
   const db = openDatabase(memoryBackend())
   const across = {
     statusById: vi.fn(async () => filled() as BridgeInDeposit | undefined),
@@ -81,9 +81,9 @@ function harness(deposits: SipaDeposit[] = [replayed()]) {
   }
   const deps = {
     deposits: sipaDeposits,
-    bridgeIns: createBridgeIns({ db }),
+    bridgeIns: createBridgeIns({ db, newId: () => "r1" }),
     fills: { fill: vi.fn(async () => FILL as AcrossFill | undefined) },
-    provider: () => across,
+    provider: () => (bridge ? across : undefined),
     origin: { token: vi.fn(async () => ({ symbol: "USDbC", decimals: 6 })) },
     listedSymbol: (chainId: number, token: Address) =>
       chainId === 8453 && token === USDC ? "USDC" : undefined,
@@ -111,6 +111,7 @@ describe("rebuildBridgeIn", () => {
     const h = harness()
     const record = await rebuildBridgeIn(replayed(), h.deps)
     const expected: BridgeInRecord = {
+      id: "bridge-in:r1",
       originTxHash: ORIGIN,
       originChainId: 8453,
       depositor: FILL.depositor,
@@ -129,7 +130,7 @@ describe("rebuildBridgeIn", () => {
       replayed: true,
     }
     expect(record).toEqual(expected)
-    expect(await h.deps.bridgeIns.get(ORIGIN)).toEqual(expected)
+    expect(await h.deps.bridgeIns.get("bridge-in:r1")).toEqual(expected)
     expect(h.across.statusById).toHaveBeenCalledWith(8453, "77")
     expect(h.across.token).toHaveBeenCalledWith(8453, USDC)
     expect(h.deps.origin.token).not.toHaveBeenCalled()
@@ -211,7 +212,11 @@ describe("bridgeInRebuild task", () => {
       now: () => Date.now(),
     })
     runtimes.push(runtime)
-    return () => runtime.wake(task)
+    return async () => {
+      // The task runs once the bridge-ins load.
+      await h.deps.bridgeIns.all()
+      await runtime.wake(task)
+    }
   }
 
   it("never reads again a deposit a transfer funded", async () => {
@@ -259,6 +264,15 @@ describe("bridgeInRebuild task", () => {
     expect(h.deps.fills.fill).not.toHaveBeenCalled()
     expect(h.store.get().records).toEqual(deposits)
     expect(await h.deps.bridgeIns.all()).toEqual([])
+  })
+
+  it("never reads again a bridge-stamped deposit where this build has no provider", async () => {
+    const h = harness([replayed({ funding: "bridge" })], false)
+    await run(h)()
+    expect(h.deps.fills.fill).not.toHaveBeenCalled()
+    const unread = harness(undefined, false)
+    await run(unread)()
+    expect(fundingOf(unread)).toBe("bridge")
   })
 
   it("leaves alone a deposit a bridge-in already pays, and waits for the deposits to load", async () => {

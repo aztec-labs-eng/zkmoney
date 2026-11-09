@@ -3,7 +3,7 @@ import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import flowCopy from "../flow.copy"
 import flowStyles from "../flow.module.css"
 import { decimalInput } from "../../format"
-import { TransferWidget, type TransferAsset } from "../../TransferWidget"
+import { TransferWidget, type TransferAsset } from "../../TransferWidget/TransferWidget"
 import { WalletPill } from "../WalletPill/WalletPill"
 import copy from "./AmountStep.copy"
 import styles from "./AmountStep.module.css"
@@ -145,6 +145,7 @@ export function AmountStep({
                   <button
                     type="button"
                     className="zkm-btn-reset ww-pay__max"
+                    data-testid="amount-max"
                     disabled={send.max.disabled}
                     onClick={send.max.onClick}
                   >

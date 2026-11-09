@@ -72,7 +72,14 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletM
     onSendUnresolved: () => void
     onApproving: (submission: string) => Promise<void>
     onNotApproved: (submission: string) => void
-    onSent: (sent: { address: string; txHash: string; amount: string; tokenSymbol: string }) => void
+    onSent: (sent: {
+      address: string
+      txHash: string
+      amount: string
+      tokenSymbol: string
+      tokenAddress: string
+      tokenDecimals: number
+    }) => void
     onFeeChanged?: () => void
   }) => (
     <div data-testid="fund-sheet" data-address={props.deposit.address}>
@@ -93,7 +100,9 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletM
             address: props.deposit.address,
             txHash: `0x${"12".repeat(32)}`,
             amount: "2.5",
-            tokenSymbol: "DAI",
+            tokenSymbol: "TEST",
+            tokenAddress: "0x00000000000000000000000000000000000000bb",
+            tokenDecimals: 18,
           })
         }
       >
@@ -110,62 +119,6 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletM
       </button>
     </div>
   ),
-}))
-const sentFacts = vi.hoisted(() => [] as unknown[])
-vi.mock("../../../src/features/deposit/sentDepositRecord", () => ({
-  sentDepositRecord: (
-    sent: { address: string },
-    _stored: unknown,
-    _chain: number,
-    facts: unknown,
-  ) => {
-    sentFacts.push(facts)
-    return { sipaAddress: sent.address }
-  },
-}))
-vi.mock("../../../src/ui/screens/DepositDetailModal", () => ({
-  DepositDetailModal: ({
-    record,
-    onClose,
-  }: {
-    record: { sipaAddress: string }
-    onClose: () => void
-  }) => (
-    <div data-testid="deposit-detail">
-      {record.sipaAddress}
-      <button type="button" aria-label="close detail" onClick={onClose} />
-    </div>
-  ),
-}))
-// In the deposit flow a sent deposit still on its way shows its status.
-const depositSentStatusMock = vi.hoisted(() => () => ({
-  depositSentStatusSheet: "",
-  DepositSentStatus: ({
-    record,
-    onClose,
-  }: {
-    record: { sipaAddress: string }
-    onClose: () => void
-  }) => (
-    <div data-testid="deposit-detail">
-      {record.sipaAddress}
-      <button type="button" aria-label="close detail" onClick={onClose} />
-    </div>
-  ),
-}))
-vi.mock("../../../src/features/deposit/DepositSentStatus/DepositSentStatus", depositSentStatusMock) // debt-check-ignore: unmigrated screen, a stub like the DepositDetailModal one
-vi.mock("../../../src/session/l1Wallet", () => ({
-  useL1Wallet: () => ({
-    account: null,
-    accounts: [],
-    chainId: null,
-    connecting: false,
-    wrongChain: false,
-    pickerOpen: false,
-    connect: vi.fn(),
-    disconnect: vi.fn(),
-    wallets: [],
-  }),
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
@@ -207,6 +160,15 @@ describe("DepositScreen after an unresolved desktop send", () => {
   let container: HTMLDivElement
   let root: Root
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+  /** The sheets open over the screen, the address sheet included. */
+  const openSheets = () => [...document.querySelectorAll<HTMLElement>("dialog[aria-modal='true']")]
+  /** Closes the sheet on top, as Escape does. */
+  const closeTop = () =>
+    act(async () => {
+      openSheets()
+        .at(-1)!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    })
   const buttonContaining = (text: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text))
   const render = async () => {
@@ -373,10 +335,9 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await click("sent")
     for (let i = 0; i < 3; i++) await act(async () => {})
 
-    expect(byTestId("deposit-detail")!.textContent).toBe(FIRST)
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
-    )
+    expect(addressSheet()).toBeNull()
+    expect(openSheets()).toHaveLength(1)
+    await closeTop()
     await openAddress()
     expect(addressSheet()!.textContent).toContain("Send TEST to this address")
     expect(byTestId("deposit-address")!.title).toBe(SECOND)
@@ -386,7 +347,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await render()
     await sendUnresolved()
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
-    expect(byTestId("deposit-detail")).toBeNull()
     await reload()
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
 
@@ -394,7 +354,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await patchSipaDeposit(FIRST, { phase: "funded", amount: "24" })
     await render()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
-    expect(byTestId("deposit-detail")!.textContent).toBe(FIRST_RECORDED)
     await reload()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
   })
@@ -488,11 +447,9 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await openSheet()
     await click("approve")
     await click("sent")
-    expect(byTestId("deposit-detail")).not.toBeNull()
+    expect(openSheets()).toHaveLength(1)
     expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
-    )
+    await closeTop()
     expect(gateway.depositAddress).toHaveBeenCalledTimes(2)
     await openAddress()
     expect(byTestId("deposit-address")?.title).toBe(SECOND)
@@ -517,24 +474,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("deposit-send-unresolved")).toBeNull()
     await reload()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
-  })
-
-  it("records a send to a target's address at the target's fee, not the plain deposit's", async () => {
-    sentFacts.length = 0
-    const fee = 5n * 10n ** 17n
-    targeted.target = {
-      kind: "registration",
-      address: { address: SECOND as Hex, name: "alice" },
-      fee,
-      floor: fee + 1n,
-      ask: 10n ** 18n,
-      onFunded: () => {},
-      onShown: () => {},
-    }
-    await render()
-    await openSheet(SECOND)
-    await click("sent")
-    expect(sentFacts.at(-1)).toMatchObject({ sweepFeeAtomic: fee })
   })
 
   /** The screen on /deposit, with Home a route away. */
@@ -574,9 +513,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await renderRouted()
     await openSheet(SECOND)
     await click("sent")
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
-    )
+    await closeTop()
     expect(byTestId("home")).not.toBeNull()
   })
 

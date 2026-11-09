@@ -1,11 +1,6 @@
 import { getAddress } from "viem"
 import type { Address } from "viem"
 
-/** A wallet pick in flight: the recipient becomes the first account other than `from`. */
-export interface WalletFollow {
-  from: string | null
-}
-
 const same = (a?: string | null, b?: string | null) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase()
 
@@ -18,20 +13,6 @@ export const connectedRecipient = (
   recipient: getAddress(account),
   name: saved.find((w) => same(w.address, account))?.name ?? walletName ?? undefined,
 })
-
-/**
- * What a pending follow does now: `land` on the amount step once the wallet reaches an account it
- * waits for, `drop` off that step or once the wallet settles without one, else `wait`.
- */
-export function followOutcome(
-  follow: WalletFollow,
-  wallet: { connected: string | null | undefined; onAmount: boolean; settling: boolean },
-): "land" | "drop" | "wait" {
-  const { connected } = wallet
-  const landed = !!connected && !same(connected, follow.from)
-  if (landed && wallet.onAmount) return "land"
-  return !wallet.onAmount || !wallet.settling ? "drop" : "wait"
-}
 
 /**
  * The name on a recipient's wallet pill: the recipient's own name (typed, saved or ENS), else the

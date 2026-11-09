@@ -3,11 +3,8 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { fmt } from "../../../../lib/fmt"
 import { usdFigure } from "../../../../ui/format"
 import type { SpeedChoice, SpeedOutcome } from "../../speedChoice"
-import {
-  FASTER_WITHDRAWAL_CHECKING,
-  FASTER_WITHDRAWAL_SETTLED_NOTE,
-  etaLabel,
-} from "../../WithdrawalSpeedPicker"
+import { etaLabel } from "../../WithdrawalSpeedPicker"
+import speedCopy from "../../withdrawalSpeed.copy"
 import type { WithdrawalSpeed } from "../../WithdrawalSpeedPicker"
 import copy from "./SpeedCards.copy"
 import styles from "./SpeedCards.module.css"
@@ -35,11 +32,11 @@ export function SpeedCards({ choice, outcome }: { choice: SpeedChoice; outcome: 
   let selected: WithdrawalSpeed | undefined
   if (!offer && loading) {
     cards = [
-      { id: "faster", title: copy.fast, lines: [FASTER_WITHDRAWAL_CHECKING], disabled: true },
+      { id: "faster", title: copy.fast, lines: [speedCopy.checking], disabled: true },
       {
         id: "standard",
         title: copy.standard,
-        lines: standardLines ?? [FASTER_WITHDRAWAL_CHECKING],
+        lines: standardLines ?? [speedCopy.checking],
         disabled: true,
       },
     ]
@@ -84,9 +81,7 @@ export function SpeedCards({ choice, outcome }: { choice: SpeedChoice; outcome: 
           onPick={card.disabled ? undefined : () => choice.setSpeed(card.id)}
         />
       ))}
-      {offer && settled && (
-        <small className={styles.speedNote}>{FASTER_WITHDRAWAL_SETTLED_NOTE}</small>
-      )}
+      {offer && settled && <small className={styles.speedNote}>{speedCopy.settledNote}</small>}
     </div>
   )
 }

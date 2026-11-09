@@ -70,7 +70,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   },
   decodePaylinkInline: () => ({ secret: SECRET }),
 }))
-vi.mock("../../../src/session/l1Wallet", () => ({
+vi.mock("../../../src/session/l1Wallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/l1Wallet")>()),
   getL1Clients: async () => ({
     walletClient: { signMessage: h.signMessage },
     account: h.connected.current,

@@ -18,11 +18,12 @@ import {
 } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
+import { openL1Wallet } from "../../src/session/l1Wallet"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
 import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
-import { createPageChain, type PrimedReads } from "../../src/app/pageChain"
+import { createPageChain, createPageReads, type PrimedReads } from "../../src/app/pageChain"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -128,10 +129,12 @@ export function testPage(
   const visible = memoryStore(true).readonly
   const query = queries({ pace, visible, now: () => Date.now() })
   const now = () => Date.now()
+  const chain = createPageChain(config, { query, database: testCore().database }, undefined, primed)
   const page: Page = {
     ...testCore(),
     config,
-    chain: createPageChain(config, { query, database: testCore().database }, undefined, primed),
+    chain,
+    ...createPageReads({ config, chain }, query),
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible,
@@ -164,6 +167,7 @@ export function testPage(
     // A suite's page reaches no fleet signer and builds no contract service.
     teeSignerSource: { label: "test", load: async () => undefined },
     wagmi: testWagmi,
+    l1Wallet: openL1Wallet({ wagmi: testWagmi }),
     ...wallet,
     contractService: never("contractService"),
     manifestGate: never("manifestGate"),

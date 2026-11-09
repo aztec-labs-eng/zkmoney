@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { Link } from "react-router-dom"
-import type { CSSProperties } from "react"
-import { ChainIcon } from "../../../ui/ChainIcon"
+import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
+import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
@@ -11,14 +11,9 @@ import { useTabBoundOperation } from "../../operations/operations"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { DepositFact } from "../../../ui/screens/DepositFact"
 import { tokenAmountLabel } from "../AddressLimits"
-import { ICONS } from "../../sipa/loadDepositFacts"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
-import ethLogo from "../../../assets/deposit/eth.svg"
-import wethLogo from "../../../assets/deposit/weth.svg"
-import wbtcLogo from "../../../assets/deposit/wbtc.svg"
-import { WaitingBlock } from "../WaitingBlock"
+import { WaitingBlock } from "../WaitingBlock/WaitingBlock"
 import { L1AddressText } from "../../../ui/L1AddressText"
-import ethBadge from "../../../assets/deposit/eth-fill.svg"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import {
   RING_TOKEN_SIZE,
@@ -27,7 +22,6 @@ import {
   type RingPhase,
   type RingStageBlock,
 } from "../../../ui/flow/RingStage/RingStage"
-import bridgeCopy from "../BridgeInStatus/BridgeInStatus.copy"
 import sendCopy from "../sendFromWallet.copy"
 import copy from "./DepositAddressSheet.copy"
 import styles from "./DepositAddressSheet.module.css"
@@ -37,69 +31,6 @@ export type DepositSheetPhase = "creating" | "ready" | "waiting" | "spotted"
 
 /** Why a spotted amount is not simply credited: over the per-transaction limit, or over what capacity takes now. */
 export type DepositSpottedProblem = "limit" | "capacity"
-
-/** The coin with its Ethereum badge, on the coin rows and the sheet header. */
-export function CoinIcon({
-  token,
-  size = 44,
-  badge = true,
-  chain,
-}: {
-  token: Pick<DepositTokenOption, "icon">
-  size?: number
-  badge?: boolean
-  /** Another chain's logo in place of the Ethereum badge. */
-  chain?: { chainId: number; name: string }
-}) {
-  return (
-    <span
-      className={badge ? `${styles.coin} ww-badged` : styles.coin}
-      style={{ "width": size, "height": size, "--coin-size": `${size}px` } as CSSProperties}
-    >
-      <img src={token.icon} alt="" width={size} height={size} />
-      {badge &&
-        (chain ? (
-          <span className={`${styles.coinBadge} ${styles.coinBadgeChain}`}>
-            <ChainIcon chainId={chain.chainId} name={chain.name} size={16} />
-          </span>
-        ) : (
-          <span className={styles.coinBadge}>
-            <img src={ethBadge} alt="" width={10} height={10} />
-          </span>
-        ))}
-    </span>
-  )
-}
-
-const ORIGIN_LOGOS: Record<string, string> = {
-  ...ICONS,
-  ETH: ethLogo,
-  WETH: wethLogo,
-  WBTC: wbtcLogo,
-}
-
-/** A bridge-in token's icon: a listed coin's own, else its logo, else its initial; never another coin's. */
-export function OriginTokenIcon({
-  symbol,
-  coins,
-  size = 32,
-  chain,
-}: {
-  symbol: string
-  coins: readonly DepositTokenOption[]
-  size?: number
-  /** The chain the token is on, shown as its badge. */
-  chain?: { chainId: number; name: string }
-}) {
-  const coin = coins.find((c) => c.symbol === symbol)
-  if (coin) return <CoinIcon token={coin} size={size} badge={!!chain} chain={chain} />
-  const logo = ORIGIN_LOGOS[symbol]
-  return logo ? (
-    <CoinIcon token={{ icon: logo }} size={size} badge={!!chain} chain={chain} />
-  ) : (
-    <ChainIcon chainId={0} name={symbol} size={size} />
-  )
-}
 
 /** One label and value line of the limits drawer. */
 export function LimitsRow({
@@ -169,13 +100,13 @@ export function spottedStage(
   const arrival = minutes === undefined ? copy.arrivalFew : fmt(copy.arrivalMinutes, { minutes })
   const arrived = view.arrived !== undefined
   // Linked only while shown; a hidden block only reserves space.
-  const activity = fmtNodes(bridgeCopy.arrived.note, {
+  const activity = fmtNodes(sendCopy.arrived.note, {
     activity: arrived ? (
       <Link to="/activity" onClick={onClose}>
-        {bridgeCopy.arrived.activity}
+        {sendCopy.arrived.activity}
       </Link>
     ) : (
-      bridgeCopy.arrived.activity
+      sendCopy.arrived.activity
     ),
   })
   return {
@@ -187,8 +118,8 @@ export function spottedStage(
         chip: {
           text:
             minutes === undefined
-              ? bridgeCopy.arriving.chip
-              : fmt(bridgeCopy.chipAbout, { chip: bridgeCopy.arriving.chip, minutes }),
+              ? sendCopy.arriving.chip
+              : fmt(sendCopy.chipAbout, { chip: sendCopy.arriving.chip, minutes }),
           tone: "live",
         },
         title,
@@ -197,7 +128,7 @@ export function spottedStage(
           : view.swapInto
           ? fmt(copy.spotted.swapping, { token: view.swapInto })
           : fmt(copy.spotted.sent, { amount: view.amount }),
-        note: bridgeCopy.arriving.note,
+        note: sendCopy.arriving.note,
         button: close,
       },
       {
@@ -205,18 +136,18 @@ export function spottedStage(
         chip: { text: copy.spotted.capacityChip, tone: "live" },
         title,
         line: fmt(copy.spotted.capacity, { arrival }),
-        note: bridgeCopy.arriving.note,
+        note: sendCopy.arriving.note,
         button: close,
       },
       {
         key: "arrived",
-        chip: { text: bridgeCopy.arrived.chip, tone: "done" },
+        chip: { text: sendCopy.arrived.chip, tone: "done" },
         title: fmt(sendCopy.arrived.landedLine, {
           amount: view.arrived ?? view.arriving ?? view.amount,
         }),
-        line: bridgeCopy.arrived.line,
+        line: sendCopy.arrived.line,
         note: activity,
-        button: { label: bridgeCopy.arrived.done, onClick: onClose },
+        button: { label: sendCopy.arrived.done, onClick: onClose },
       },
     ],
   }

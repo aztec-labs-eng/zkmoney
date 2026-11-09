@@ -15,39 +15,29 @@ import {
   findBlockAtTime,
   readSkyFactoryPortals,
   resolveWithdrawalWiring,
-  type FillReader,
   type QueryFactory,
   type SkyFactoryPortals,
   type TrackerRails,
 } from "@obsidion/front-core"
-import { createPublicClient, http, type Address, type Hex, type PublicClient } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import { requireTupleField } from "../../config/oxideTuple"
-import { bridgeChainFor } from "../../session/walletChains"
 import { fillReader } from "../deposit/bridgeChains"
 
 /**
- * The tracker's L1 readers over `tuple`, and its readers of `bridge`'s fills; null when the tuple
- * lacks the oxide-rails coordinates, where withdrawals are unavailable.
+ * The tracker's L1 readers over `tuple`, and its readers of `bridge`'s fills over `bridgeClient`;
+ * null when the tuple lacks the oxide-rails coordinates, where withdrawals are unavailable.
  */
 export function trackerRails(
   client: PublicClient,
   tuple: OxideEnvTuple,
   bridge: ConfigBridge | undefined,
+  bridgeClient: (chainId: number) => PublicClient,
 ): TrackerRails | null {
   const wiring = resolveWithdrawalWiring(tuple)
-  const fills = new Map<number, FillReader>()
-  const destinationFills = (chainId: number): FillReader | undefined => {
-    const chain = bridge?.chains.find((c) => c.chainId === chainId)
-    if (!chain) return undefined
-    let reader = fills.get(chainId)
-    if (!reader) {
-      reader = fillReader(
-        createPublicClient({ chain: bridgeChainFor(chain), transport: http(chain.rpcUrl) }),
-      )
-      fills.set(chainId, reader)
-    }
-    return reader
-  }
+  const destinationFills = (chainId: number) =>
+    bridge?.chains.some((c) => c.chainId === chainId)
+      ? fillReader(bridgeClient(chainId))
+      : undefined
   const publicClient = client as unknown as ConstructorParameters<
     typeof L1WithdrawalFinalizationReader
   >[0]

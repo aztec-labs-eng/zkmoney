@@ -126,7 +126,7 @@ function routeFee(
  * is always answered: an amount the fee leaves nothing of gets its floor back without an estimate, and
  * no amount at all prices the route on a reference amount.
  */
-const simulateSwap: SimulateSwap = async (args, page) =>
+export const simulateSwap: SimulateSwap = async (args, page) =>
   simulateSwapForTuple(args, await page.chain.oxideTuple.read(), page)
 
 export async function simulateSwapForTuple(
@@ -186,8 +186,8 @@ export function useSwapSimulation({
   recipient,
   network,
   sourceKey = "active",
-  simulate = simulateSwap,
-  readExecutor = activeWithdrawalExecutor,
+  simulate: simulateOwn,
+  readExecutor: readOwnExecutor,
   proverTip = 0n,
   daiForGas = 0n,
   debounceMs = 300,
@@ -231,6 +231,9 @@ export function useSwapSimulation({
   }>({ key: requestKey, scope, route, state: { status: "idle" } })
   const [executorRead, setExecutorRead] = useState<{ scope: string; executor?: ExecutorTerms }>()
   const { page } = useSession()
+  const stub = page.loaders.swapQuote
+  const simulate = simulateOwn ?? stub?.simulate ?? simulateSwap
+  const readExecutor = readOwnExecutor ?? stub?.executor ?? activeWithdrawalExecutor
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let active = true

@@ -10,9 +10,9 @@ import { coinFigure } from "../../../ui/coinDecimals"
 import { Link } from "react-router-dom"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { ChainIcon } from "../../../ui/ChainIcon"
+import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
 import daiIcon from "../../../assets/deposit/dai.svg"
-import { OriginTokenIcon } from "../DepositAddressSheet/DepositAddressSheet"
+import { OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import sendCopy from "../sendFromWallet.copy"
 import copy from "./BridgeInStatus.copy"
@@ -55,7 +55,6 @@ export function BridgeInStatus({
   payee,
   fillMinutes,
   depositMinutes,
-  landed: seededLanded,
   onTryAgain,
   onClose,
 }: {
@@ -73,15 +72,12 @@ export function BridgeInStatus({
   fillMinutes?: number
   /** Minutes the Ethereum deposit takes after the fill. */
   depositMinutes?: number
-  /** The seeded claim state, in place of the deposit store's: dev mocks only. */
-  landed?: boolean
   onTryAgain: () => void
   onClose: () => void
 }) {
-  const claimed = useStore(useSession().sipaDeposits.view, (set) =>
+  const landed = useStore(useSession().sipaDeposits.view, (set) =>
     sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
   )
-  const landed = seededLanded ?? claimed
   const phase: RingPhase =
     record.status === "pending"
       ? "bridging"
@@ -90,10 +86,7 @@ export function BridgeInStatus({
         ? "arrived"
         : "arriving"
       : "failed"
-  const amount = coinFigure(
-    formatUnits(BigInt(record.inputAmount), units.inDecimals),
-    record.symbol,
-  )
+  const amount = coinFigure(BigInt(record.inputAmount), units.inDecimals, record.symbol)
   const landing =
     arriving ??
     tokenFigure(formatUnits(BigInt(record.outputAmount), units.outDecimals), units.outSymbol)
@@ -116,7 +109,7 @@ export function BridgeInStatus({
         ? fmt(copy.paying.line, { amount, chain: chainName, payee })
         : fmt(copy.bridging.line, { amount, chain: chainName }),
       subline: fillMinutes === undefined ? undefined : fmt(copy.about, { minutes: fillMinutes }),
-      note: fmt(copy.confirming, { network: chainName }),
+      note: fmt(sendCopy.confirming, { network: chainName }),
       noteTone: "pending",
     },
     {
@@ -124,32 +117,32 @@ export function BridgeInStatus({
       chip: {
         text:
           depositMinutes === undefined
-            ? copy.arriving.chip
-            : fmt(copy.chipAbout, { chip: copy.arriving.chip, minutes: depositMinutes }),
+            ? sendCopy.arriving.chip
+            : fmt(sendCopy.chipAbout, { chip: sendCopy.arriving.chip, minutes: depositMinutes }),
         tone: "live",
       },
-      title: payee ? fmt(copy.paying.status, { payee }) : copy.arriving.title,
+      title: payee ? fmt(sendCopy.paying.status, { payee }) : sendCopy.arriving.title,
       line: fmt(copy.arriving.line, { amount, network: l1ChainName, landing }),
-      note: payee ? fmt(copy.paying.note, { payee }) : copy.arriving.note,
+      note: payee ? fmt(sendCopy.paying.note, { payee }) : sendCopy.arriving.note,
       button: { label: sendCopy.arrived.close, onClick: onClose },
     },
     {
       key: "arrived",
-      chip: { text: copy.arrived.chip, tone: "done" },
+      chip: { text: sendCopy.arrived.chip, tone: "done" },
       title: fmt(sendCopy.arrived.landedLine, { amount: landing }),
-      line: copy.arrived.line,
+      line: sendCopy.arrived.line,
       // Linked only while shown; a hidden block only reserves space.
-      note: fmtNodes(copy.arrived.note, {
+      note: fmtNodes(sendCopy.arrived.note, {
         activity:
           phase === "arrived" ? (
             <Link to="/activity" onClick={onClose}>
-              {copy.arrived.activity}
+              {sendCopy.arrived.activity}
             </Link>
           ) : (
-            copy.arrived.activity
+            sendCopy.arrived.activity
           ),
       }),
-      button: { label: copy.arrived.done, onClick: onClose },
+      button: { label: sendCopy.arrived.done, onClick: onClose },
     },
     {
       key: "failed",

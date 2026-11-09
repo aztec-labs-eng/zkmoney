@@ -1,13 +1,19 @@
 /**
- * What the chain and this wallet know about one L1 address, read once. The fresh verdict and the
- * privacy rating both derive from it.
+ * What the chain and this wallet know about one L1 address. The fresh verdict and the privacy
+ * rating both derive from it.
  */
-import { useState } from "react"
 import type { Address, PublicClient } from "viem"
-import { useLookup } from "@obsidion/front-core"
+import {
+  memoryStore,
+  useLookup,
+  useStore,
+  type QueryFactory,
+  type QueryState,
+  type ReadonlyStore,
+  type RecordSet,
+} from "@obsidion/front-core"
 import type { Contact, WithdrawalRecord } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 
 /** Each chain fact is undefined when its read did not answer. */
 export interface AddressFacts {
@@ -24,13 +30,8 @@ export interface AddressFacts {
   localRead: boolean
 }
 
-export interface AddressFactsDeps {
-  client: Pick<PublicClient, "getTransactionCount" | "getBalance" | "getCode">
-  withdrawals: () => Promise<readonly WithdrawalRecord[]>
-  contacts: () => Promise<readonly Contact[]>
-  /** The reverse ENS lookup; without it the name is not read. */
-  ens?: (address: Address) => Promise<string | null>
-}
+/** An address's activity on the L1; each fact is undefined when its read did not answer. */
+export type L1AddressActivity = Pick<AddressFacts, "code" | "nonce" | "balance">
 
 export type AddressFactsRead =
   | { kind: "idle" }
@@ -76,30 +77,45 @@ export function localVerdict(
   return withdrawalsTo(target, withdrawals) > 0 ? { kind: "withdrew-before" } : null
 }
 
-/** Reads every fact at once; a failed read leaves its fact unset. */
-export async function readAddressFacts(
+/** Each address's nonce, ETH balance and code on the L1, read again on every read. */
+export function l1AddressActivities(
+  query: QueryFactory,
+  client: () => Pick<PublicClient, "getTransactionCount" | "getBalance" | "getCode">,
+) {
+  return query<[Address], L1AddressActivity>("l1AddressActivity", {
+    load: async (address) => {
+      const l1 = client()
+      const [nonce, balance, code] = await Promise.allSettled([
+        l1.getTransactionCount({ address }),
+        l1.getBalance({ address }),
+        l1.getCode({ address }),
+      ])
+      const codeRead = settled(code)
+      return {
+        code: code.status === "fulfilled" ? !!codeRead && codeRead !== "0x" : undefined,
+        nonce: settled(nonce),
+        balance: settled(balance),
+      }
+    },
+    stale: 0,
+  })
+}
+
+/** The facts from the L1 activity, the ENS name and the wallet's own records. */
+export function addressFacts(
   address: Address,
-  deps: AddressFactsDeps,
-): Promise<AddressFacts> {
+  activity: L1AddressActivity,
+  ensName: string | null | undefined,
+  withdrawals: { records: readonly WithdrawalRecord[]; read: boolean },
+  contacts: { records: readonly Contact[]; read: boolean },
+): AddressFacts {
   const target = address.toLowerCase()
-  const [nonce, balance, code, withdrawals, contacts, ens] = await Promise.allSettled([
-    deps.client.getTransactionCount({ address }),
-    deps.client.getBalance({ address }),
-    deps.client.getCode({ address }),
-    deps.withdrawals(),
-    deps.contacts(),
-    deps.ens ? deps.ens(address) : Promise.resolve(undefined),
-  ])
-  const records = settled(withdrawals) ?? []
-  const codeRead = settled(code)
   return {
-    code: code.status === "fulfilled" ? !!codeRead && codeRead !== "0x" : undefined,
-    nonce: settled(nonce),
-    balance: settled(balance),
-    ensName: settled(ens),
-    local: localVerdict(target, records, settled(contacts) ?? []),
-    withdrawals: withdrawalsTo(target, records),
-    localRead: withdrawals.status === "fulfilled" && contacts.status === "fulfilled",
+    ...activity,
+    ensName,
+    local: localVerdict(target, withdrawals.records, contacts.records),
+    withdrawals: withdrawalsTo(target, withdrawals.records),
+    localRead: withdrawals.read && contacts.read,
   }
 }
 
@@ -129,12 +145,14 @@ export function verdictFromFacts(facts: AddressFacts): FreshAddressVerdict {
   return answered ? "fresh" : "unknown"
 }
 
-const liveDeps = (open: Pick<Session, "withdrawals" | "contacts" | "page">): AddressFactsDeps => ({
-  client: l1PublicClient(open.page.config),
-  withdrawals: () => open.withdrawals.all(),
-  contacts: async () => (open.contacts ? open.contacts.all() : []),
-  ens: (address) => open.page.chain.ensName(address).read(),
-})
+const NO_CONTACTS: ReadonlyStore<RecordSet<Contact>> = memoryStore({
+  records: [],
+  loaded: true,
+  failed: false,
+}).readonly
+const NO_NAME: ReadonlyStore<QueryState<string | null>> = memoryStore<QueryState<string | null>>({
+  status: "pending",
+}).readonly
 
 /**
  * The facts for the address passed: `idle` while there is none, `checking` through the debounce
@@ -146,16 +164,29 @@ export function useAddressFacts(
   waitMs: number,
 ): AddressFactsRead & { retry(): void } {
   const session = useSession()
-  const [facts] = useState(() =>
-    session.page.query<[Address], AddressFacts>("addressFacts", {
-      load: (a) => readAddressFacts(a, liveDeps(session)),
-      stale: 0,
-    }),
-  )
-  const lookup = useLookup(address ?? undefined, facts, { delayMs: DEBOUNCE_MS, lateMs: waitMs })
+  const { page } = session
+  const lookup = useLookup(address ?? undefined, page.l1AddressActivity, {
+    delayMs: DEBOUNCE_MS,
+    lateMs: waitMs,
+  })
+  const name = useStore(address ? page.chain.ensName(address) : NO_NAME)
+  const withdrawals = useStore(session.withdrawals.list)
+  const contacts = useStore(session.contacts?.view ?? NO_CONTACTS)
   const { retry } = lookup
-  if (lookup.status === "idle") return { kind: "idle", retry }
-  if (lookup.status === "answered") return { kind: "read", facts: lookup.value, retry }
-  if (lookup.status === "failed" || lookup.late) return { kind: "timeout", retry }
+  if (lookup.status === "idle" || !address) return { kind: "idle", retry }
+  const named = name.status !== "pending"
+  if (lookup.status === "answered" && named) {
+    const facts = addressFacts(
+      address,
+      lookup.value,
+      name.status === "ready" ? name.value : undefined,
+      { records: withdrawals.records, read: withdrawals.hydrated },
+      { records: contacts.records, read: contacts.loaded && !contacts.failed },
+    )
+    return { kind: "read", facts, retry }
+  }
+  if (lookup.status === "failed" || (lookup.status === "waiting" && lookup.late)) {
+    return { kind: "timeout", retry }
+  }
   return { kind: "checking", retry }
 }

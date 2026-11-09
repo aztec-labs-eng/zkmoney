@@ -68,78 +68,73 @@ describe("bridge entries", () => {
     ])
   })
 
+  const hash = `0x${"B1".repeat(32)}` as const
+  const ID = `bridge-in:${hash.toLowerCase()}`
+  const bridged = (over: Partial<BridgeInRecord>): BridgeInRecord => ({
+    id: ID,
+    originTxHash: hash,
+    originChainId: 8453,
+    depositor: addr("a1"),
+    recipient: addr("d1"),
+    symbol: "USDC",
+    inputAmount: "20500000",
+    outputAmount: (20n * E18).toString(),
+    fee: "500000",
+    inputDecimals: 6,
+    outputSymbol: "DAI",
+    outputDecimals: 18,
+    status: "pending",
+    startTime: NOW - HOUR,
+    ...over,
+  })
+
   it("reports a bridge-in's ending once it fills or comes back, nothing while it bridges", () => {
-    const hash = `0x${"B1".repeat(32)}` as const
-    const bridged = (over: Partial<BridgeInRecord>): BridgeInRecord => ({
-      originTxHash: hash,
-      originChainId: 8453,
-      depositor: addr("a1"),
-      recipient: addr("d1"),
-      symbol: "USDC",
-      inputAmount: "20500000",
-      outputAmount: (20n * E18).toString(),
-      fee: "500000",
-      status: "pending",
-      startTime: NOW - HOUR,
-      ...over,
-    })
     expect(ids(sources({ bridgeIns: hydrated([bridged({})]) }))).toEqual([])
     const [filled] = select(
       sources({ bridgeIns: hydrated([bridged({ status: "filled", endTime: NOW - 5 })]) }),
     )
     expect(filled).toMatchObject({
-      id: `bridge-in:${hash.toLowerCase()}:filled`,
+      id: `${ID}:filled`,
       about: { kind: "bridgeInEnded" },
       severity: "success",
       timestampMs: NOW - 5,
-      target: { type: "bridgeIn.detail", originTxHash: hash },
+      target: { type: "bridgeIn.detail", id: ID },
     })
     for (const status of ["refunded", "expired", "failed"] as const)
       expect(
         select(sources({ bridgeIns: hydrated([bridged({ status, endTime: NOW - 5 })]) })),
-      ).toMatchObject([{ id: `bridge-in:${hash.toLowerCase()}:${status}`, severity: "info" }])
+      ).toMatchObject([{ id: `${ID}:${status}`, severity: "info" }])
+  })
+
+  it("reports a payment to someone else ending under its own kind", () => {
+    const pays = { payee: "bob" }
+    expect(
+      select(sources({ bridgeIns: hydrated([bridged({ status: "filled", endTime: 9, pays })]) })),
+    ).toMatchObject([{ id: `${ID}:filled`, about: { kind: "paymentBridgeEnded" } }])
+  })
+
+  it("reports nothing for a call that was never sent", () => {
+    const { originTxHash: _, ...unsent } = bridged({ status: "failed", endTime: NOW - 5 })
+    expect(ids(sources({ bridgeIns: hydrated([unsent]) }))).toEqual([])
   })
 
   it("reports nothing for a bridge-in rebuilt from the chain: another device reported it", () => {
-    const rebuilt: BridgeInRecord = {
-      originTxHash: `0x${"b1".repeat(32)}`,
-      originChainId: 56,
-      depositor: addr("a1"),
-      recipient: addr("d1"),
-      symbol: "USDT",
-      inputAmount: "20000000",
-      outputAmount: (20n * E18).toString(),
-      fee: "0",
-      status: "filled",
-      startTime: NOW - HOUR,
-      endTime: NOW - 5,
-      replayed: true,
-    }
+    const rebuilt = bridged({ status: "filled", endTime: NOW - 5, replayed: true })
     expect(ids(sources({ bridgeIns: hydrated([rebuilt]) }))).toEqual([])
   })
 
-  it("reports a sped-up bridge-in's ending once, under its resend's hash", async () => {
+  it("reports a sped-up bridge-in's ending once, under its own id", async () => {
     const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
-    const hash = `0x${"b1".repeat(32)}` as const
     const resend = `0x${"5e".repeat(32)}` as const
-    const sent: BridgeInRecord = {
-      originTxHash: hash,
-      originChainId: 8453,
-      depositor: addr("a1"),
-      recipient: addr("d1"),
-      symbol: "USDC",
-      inputAmount: "20500000",
-      outputAmount: (20n * E18).toString(),
-      fee: "500000",
-      status: "pending",
-      startTime: NOW - HOUR,
-    }
-    await store.create(sent)
-    await store.revise(hash, { ...sent, originTxHash: resend, replacedHashes: [hash] })
-    await store.report(resend, { status: "filled", fillTxHash: resend }, NOW - 5)
+    const { id: _, ...sent } = bridged({})
+    const saved = await store.rebuild(sent)
+    await store.apply(saved!.id, [
+      { type: "sent", originTxHash: resend },
+      { type: "reported", status: { status: "filled", fillTxHash: resend }, at: NOW - 5 },
+    ])
     const bridgeIns = hydrated([...store.list.get().records])
     expect(select(sources({ bridgeIns }))).toMatchObject([
-      { id: `bridge-in:${resend}:filled`, target: { originTxHash: resend } },
+      { id: `${saved!.id}:filled`, target: { id: saved!.id } },
     ])
   })
 })

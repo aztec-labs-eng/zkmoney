@@ -1,21 +1,22 @@
+import type { Address, Hex } from "viem"
 import {
   BRIDGE_IN_TERMINAL,
+  type BridgeInPays,
+  type BridgeInQuote,
   type BridgeInRecord,
   type BridgeInStatus,
 } from "../core/services/crossChain/types"
-import type { Database, Write } from "./database"
+import { migrateBridgeIns } from "../storageMigrations/bridgeIns"
+import type { Database } from "./database"
 import { WalletError } from "./errors"
-import { encodeRecord, loadRecords, persistentStore } from "./persistentStore"
+import { loadRecords, persistentStore } from "./persistentStore"
 import type { Loaded } from "./recordSource"
 import type { SipaDeposit } from "./sipaDeposits"
-import { derived, memoryStore, type ReadonlyStore } from "./store"
-
-/** The blob earlier builds kept bridge-ins in, one JSON object keyed by lowercase origin hash. */
-export const KEY_BRIDGE_INS = "@obsidion/crossChain/bridgeIns"
+import { derived, type ReadonlyStore } from "./store"
 
 const PREFIX = "acct/bridgeIns"
 
-const key = (hash: string) => hash.toLowerCase()
+const lower = (hash: string) => hash.toLowerCase()
 
 export const isBridgeInPending = (record: Pick<BridgeInRecord, "status">) =>
   !BRIDGE_IN_TERMINAL.includes(record.status)
@@ -26,135 +27,191 @@ export const bridgeInSentAs = (
   hash: string | undefined,
 ) =>
   hash !== undefined &&
-  [record.originTxHash, ...(record.replacedHashes ?? [])].some((h) => key(h) === key(hash))
+  [record.originTxHash, ...(record.replacedHashes ?? [])].some(
+    (h) => h !== undefined && lower(h) === lower(hash),
+  )
+
+/** What a bridge-in starts from, before the wallet signs its call. */
+export interface BridgeInStart {
+  originChainId: number
+  depositor: Address
+  recipient: Address
+  /** The origin token's symbol. */
+  symbol: string
+  inputDecimals: number
+  outputSymbol: string
+  outputDecimals: number
+  /** The quote the call is sent from: its last tx is the bridge call. */
+  quote: BridgeInQuote
+  feeUsd?: string
+  /** The depositor's pending nonce, read before the wallet signs. */
+  nonceHint: number
+  startTime: number
+  pays?: BridgeInPays
+}
+
+export type BridgeInEvent =
+  | { type: "started"; id: string; start: BridgeInStart }
+  /** The call's hash: the wallet's answer, the one the chain shows at its nonce, or a resend's. */
+  | { type: "sent"; originTxHash: Hex; nonce?: number }
+  | { type: "rebuilt"; record: BridgeInRecord }
+  /** What a read learned: the nonce, or that the hint is spent. */
+  | { type: "read"; nonce?: number; nonceHint?: number }
+  | { type: "reported"; status: BridgeInStatus; at: number }
+  /** A signing call that can no longer leave: its nonce went elsewhere, or its quote expired. */
+  | { type: "dropped"; at: number }
+
+/** The one way a bridge-in changes; undefined when the event does not apply. */
+export function bridgeInTransition(
+  current: BridgeInRecord | undefined,
+  event: BridgeInEvent,
+): BridgeInRecord | undefined {
+  switch (event.type) {
+    case "started": {
+      if (current) return undefined
+      const { quote, pays, feeUsd } = event.start
+      const call = quote.txs.at(-1)
+      if (!call) throw new WalletError("invariant", "bridgeIns: a quote with no bridge call")
+      return {
+        id: event.id,
+        originChainId: event.start.originChainId,
+        depositor: event.start.depositor,
+        recipient: event.start.recipient,
+        symbol: event.start.symbol,
+        inputAmount: quote.inputAmount.toString(),
+        outputAmount: quote.outputAmount.toString(),
+        fee: quote.fee.toString(),
+        ...(feeUsd !== undefined && { feeUsd }),
+        inputDecimals: event.start.inputDecimals,
+        outputSymbol: event.start.outputSymbol,
+        outputDecimals: event.start.outputDecimals,
+        status: "signing",
+        startTime: event.start.startTime,
+        call: { to: call.to, data: call.data },
+        nonceHint: event.start.nonceHint,
+        ...(quote.expiresAt !== undefined && { quoteExpiresAt: quote.expiresAt }),
+        ...(pays && { pays }),
+      }
+    }
+    case "sent": {
+      if (!current || !isBridgeInPending(current)) return undefined
+      const { originTxHash: hash, nonce = current.nonce } = event
+      if (current.status === "signing")
+        return { ...current, status: "pending", originTxHash: hash, nonce }
+      if (!current.originTxHash || bridgeInSentAs(current, hash)) return undefined
+      return {
+        ...current,
+        originTxHash: hash,
+        replacedHashes: [...(current.replacedHashes ?? []), current.originTxHash],
+        nonce,
+      }
+    }
+    case "rebuilt":
+      return current?.status === "filled" ? undefined : event.record
+    case "read": {
+      if (current?.status !== "pending") return undefined
+      return { ...current, nonce: event.nonce, nonceHint: event.nonceHint }
+    }
+    case "reported": {
+      const { status, at } = event
+      if (current?.status !== "pending" || status.status === current.status) return undefined
+      return { ...current, ...status, ...(isBridgeInPending(status) ? {} : { endTime: at }) }
+    }
+    case "dropped":
+      return current?.status === "signing"
+        ? { ...current, status: "failed", endTime: event.at }
+        : undefined
+  }
+}
 
 /**
- * The account's bridge-ins, one record each, keyed by lowercase origin hash. The bridge view
- * creates a record once its call is sent; the tracker changes it after.
+ * The account's bridge-ins, one record each by `id`. A bridge view starts a record before the
+ * wallet signs and marks it sent with the hash; the tracker changes it after.
  */
 export interface BridgeIns {
   /** Saved records, newest first; `hydrated` once they loaded. */
   readonly list: ReadonlyStore<Loaded<BridgeInRecord>>
   readonly ready: Promise<void>
-  /** When the provider last answered for each record, by lowercase origin hash; not saved. */
-  readonly checkedAt: ReadonlyStore<ReadonlyMap<string, number>>
   /** Every record, read once. */
   all(): Promise<readonly BridgeInRecord[]>
-  get(originTxHash: string): Promise<BridgeInRecord | undefined>
-  create(record: BridgeInRecord): Promise<BridgeInRecord>
+  get(id: string): Promise<BridgeInRecord | undefined>
+  /** Saves a `signing` record; resolves once it is durable. */
+  start(start: BridgeInStart): Promise<BridgeInRecord>
+  /** Saves the hash the wallet returned; the record when it changed. */
+  markSent(id: string, originTxHash: Hex): Promise<BridgeInRecord | undefined>
   /**
-   * Saves what a read learned about a pending record: its nonce, or a resend's hash, which moves
-   * the record to that key in one write.
+   * Saves a bridge-in rebuilt from the chain over the record sent as its hash, if any; undefined
+   * when a filled one is already saved.
    */
-  revise(originTxHash: string, read: BridgeInRecord): Promise<void>
-  /** Applies the provider's report to a pending record; the record when it changed. */
-  report(
-    originTxHash: string,
-    status: BridgeInStatus,
-    at: number,
-  ): Promise<BridgeInRecord | undefined>
+  rebuild(record: Omit<BridgeInRecord, "id">): Promise<BridgeInRecord | undefined>
+  /** Applies `events` in order in one write; the record when it changed. */
+  apply(id: string, events: readonly BridgeInEvent[]): Promise<BridgeInRecord | undefined>
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-
-/** The records a `KEY_BRIDGE_INS` blob holds. A malformed blob holds none. */
-export function decodeBridgeIns(raw: string | null | undefined): BridgeInRecord[] {
-  let parsed: unknown
-  try {
-    parsed = raw === null || raw === undefined ? undefined : JSON.parse(raw)
-  } catch {
-    return []
-  }
-  if (!isRecord(parsed)) return []
-  return Object.values(parsed).filter(
-    (value): value is BridgeInRecord =>
-      isRecord(value) && typeof value.originTxHash === "string" && typeof value.status === "string",
-  ) as BridgeInRecord[]
-}
-
-/** Whether a bridge-in is bridging to, or has paid, its recipient. */
+/** Whether a bridge-in may be bridging to, or has paid, its recipient. */
 export const bridgeInDelivers = (record: Pick<BridgeInRecord, "status">) =>
-  record.status === "pending" || record.status === "filled"
+  record.status === "signing" || record.status === "pending" || record.status === "filled"
 
-/** The bridge-in bridging to, or that paid, `address`, a deposit address. */
+/** The bridge-in bridging to, or that paid, `address`, one of this wallet's deposit addresses. */
 export const bridgeInPaying = (records: readonly BridgeInRecord[], address: string) =>
-  records.find((r) => bridgeInDelivers(r) && key(r.recipient) === key(address))
+  records.find((r) => !r.pays && bridgeInDelivers(r) && lower(r.recipient) === lower(address))
 
 /** A deposit replayed onto this device, which another device may have bridged in. */
 export const mayBeBridgedIn = (record: Pick<SipaDeposit, "replayed" | "intent" | "direct">) =>
   record.replayed === true && !record.intent && !record.direct
 
-/** `status` over `record`, stamped `endTime` once it ends; undefined when nothing changes. */
-export function bridgeInReported(
-  record: BridgeInRecord,
-  status: BridgeInStatus,
-  at: number,
-): BridgeInRecord | undefined {
-  if (!isBridgeInPending(record) || status.status === record.status) return undefined
-  return { ...record, ...status, ...(isBridgeInPending(status) ? {} : { endTime: at }) }
-}
-
-export function createBridgeIns({ db }: { db: Database }): BridgeIns {
-  const migrate = async (from: number | undefined, w: Write): Promise<void> => {
-    if (from !== undefined) throw new WalletError("invariant", `bridgeIns: unknown version ${from}`)
-    // The blob stays for a rollback.
-    for (const record of decodeBridgeIns(await w.get(KEY_BRIDGE_INS)))
-      w.put(`${PREFIX}/${key(record.originTxHash)}`, encodeRecord(record))
-  }
+export function createBridgeIns({
+  db,
+  newId = () => crypto.randomUUID(),
+}: {
+  db: Database
+  /** A random id; a record's key is `bridge-in:<newId()>`. */
+  newId?: () => string
+}): BridgeIns {
   const store = persistentStore<BridgeInRecord>(db, {
     prefix: PREFIX,
-    version: 1,
-    id: (record) => key(record.originTxHash),
-    migrate,
+    version: 2,
+    id: (record) => record.id,
+    migrate: (from, w) => migrateBridgeIns(from, w, { db, prefix: PREFIX }),
     load: "all",
   })
   const list = derived([store.view], ({ records, loaded, failed }) => ({
     records: [...records].sort((a, b) => b.startTime - a.startTime),
     hydrated: loaded && !failed,
   }))
-  const checkedAt = memoryStore<ReadonlyMap<string, number>>(new Map())
+  const apply: BridgeIns["apply"] = (id, events) =>
+    store.apply(id, (current) => {
+      let next = current
+      for (const event of events) next = bridgeInTransition(next, event) ?? next
+      return next === current ? undefined : next
+    })
   return {
     list,
     ready: store.ready,
-    checkedAt: checkedAt.readonly,
     all: () => loadRecords(store.view),
-    get: (originTxHash) => store.get(key(originTxHash)),
-    async create(record) {
-      await store.put(record)
+    get: (id) => store.get(id),
+    async start(start) {
+      const id = `bridge-in:${newId()}`
+      const record = await apply(id, [{ type: "started", id, start }])
+      if (!record) throw new WalletError("invariant", `bridgeIns: ${id} already saved`)
       return record
     },
-    async revise(originTxHash, read) {
-      const from = key(originTxHash)
-      const to = key(read.originTxHash)
+    markSent: (id, originTxHash) => apply(id, [{ type: "sent", originTxHash }]),
+    async rebuild(rebuilt) {
+      const hash = rebuilt.originTxHash
+      if (!hash) throw new WalletError("invariant", "bridgeIns: a rebuild with no origin hash")
       await store.ready
-      await db.write(async (w) => {
-        const current = await store.get(from, w)
-        if (!current || !isBridgeInPending(current)) return
-        const next: BridgeInRecord = {
-          ...current,
-          originTxHash: read.originTxHash,
-          replacedHashes: read.replacedHashes,
-          nonce: read.nonce,
-          nonceHint: read.nonceHint,
-        }
-        if (from !== to) await store.remove(from, w)
-        await store.put(next, w)
+      return db.write(async (w) => {
+        const saved = (await loadRecords(store.view)).find((r) => bridgeInSentAs(r, hash))
+        const id = saved?.id ?? `bridge-in:${newId()}`
+        const record = { ...rebuilt, id }
+        return store.apply(
+          id,
+          (current) => bridgeInTransition(current, { type: "rebuilt", record }),
+          w,
+        )
       })
-      const checked = checkedAt.get().get(from)
-      if (from === to || checked === undefined) return
-      const moved = new Map(checkedAt.get())
-      moved.delete(from)
-      checkedAt.set(moved.set(to, checked))
     },
-    async report(originTxHash, status, at) {
-      const id = key(originTxHash)
-      const next = await store.apply(
-        id,
-        (current) => current && bridgeInReported(current, status, at),
-      )
-      checkedAt.set(new Map(checkedAt.get()).set(id, at))
-      return next
-    },
+    apply,
   }
 }

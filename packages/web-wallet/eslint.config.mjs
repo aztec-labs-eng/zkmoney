@@ -106,6 +106,7 @@ export default migrated({
     "src/platform/storage/storageMigrations/**/*.ts",
     "src/ui/activity/feedSources.ts",
     "src/ui/flow/**/*.ts",
+    "src/features/deposit/ChangeWalletPicker/changeWalletFlow.ts",
     "src/ui/activity/useFeed.ts",
     "src/ui/notificationText.ts",
     "src/ui/screens/activityView.ts",
@@ -397,6 +398,7 @@ export default migrated({
     "src/features/deposit/WalletPromptNote/WalletPromptNote.tsx",
     "src/features/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx",
     "src/features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice.tsx",
+    "src/features/deposit/ChangeWalletPicker/ChangeWalletPicker.tsx",
   ],
   tests: [
     "e2e/support/test.ts",

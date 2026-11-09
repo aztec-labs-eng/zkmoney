@@ -9,7 +9,8 @@
 import { nextOperationId } from "@obsidion/sdk"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { parseUnits } from "viem"
+import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import { runOperation } from "../operations/operations"
 import { usdBalance } from "../../ui/format"
@@ -35,12 +36,12 @@ export interface FreshQuote extends SwapCommit {
 export interface FreshWithdrawalInput {
   recipient: Address
   recipientAlias?: string
-  /** From, display units of the wallet asset: what leaves before the gas share, fees inside it. */
-  amountDisplay: string
+  /** From, in DAI base units: what leaves before the gas share, fees inside it. */
+  amountAtomic: bigint
   /** The whole burn: From, the gas share and what the gas adds to the fee. */
-  burnDisplay: string
+  burnAtomic: bigint
   /** The share the escrow lands as ETH. */
-  gasDisplay: string
+  gasAtomic: bigint
   /** What the funds land as; the gas share always lands as ETH. */
   fundsAsset: WithdrawalReceiveAsset
   quote: FreshQuote
@@ -59,10 +60,10 @@ export async function submitFreshAddressWithdrawal(
 ): Promise<WithdrawalRecord> {
   const { recipient, recipientAlias, fundsAsset, quote } = input
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
-  const { decimals } = await kit.tokenService.fetchTokenInformation()
-  const amount = parseUnits(input.burnDisplay, decimals)
-  const daiForGas = freshDaiForGas(fundsAsset, parseUnits(input.gasDisplay, decimals))
-  const summary = `${usdBalance(input.amountDisplay)} to ${recipientAlias?.trim() || "Ethereum"}`
+  const amount = input.burnAtomic
+  const daiForGas = freshDaiForGas(fundsAsset, input.gasAtomic)
+  const funds = usdBalance(formatUnits(input.amountAtomic, DEFAULT_DECIMALS))
+  const summary = `${funds} to ${recipientAlias?.trim() || "Ethereum"}`
   const operation = { operationId: nextOperationId("withdraw"), flow: "withdraw" as const, summary }
   const { record } = await runOperation(deps.session, operation, async (op) => {
     onStage("building")

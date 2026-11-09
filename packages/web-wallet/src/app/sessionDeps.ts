@@ -13,6 +13,7 @@ import {
   queries,
   screenings,
   syncCatchUp,
+  type BridgeInProvider,
   type Database,
   type Prover,
   type Turn,
@@ -36,6 +37,7 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Config } from "wagmi"
+import type { Address } from "viem"
 import type { WebBootConfig, WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl } from "../config/oxideTuple"
@@ -93,9 +95,19 @@ import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings
 import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
 import { pageFpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
+import { openL1Wallet, type L1Wallet } from "../session/l1Wallet"
 import type { PageChain } from "../session/pageChain"
-import { createPageChain, type PrimedReads } from "./pageChain"
+import {
+  createPageChain,
+  createPageReads,
+  type PageLoaders,
+  type PageReads,
+  type PrimedReads,
+} from "./pageChain"
 import type { NoirWasm } from "../platform/noirProver"
+import type { DepositStart } from "../features/deposit/depositStart"
+import type { WithdrawStart } from "../features/withdraw/WithdrawFlow/withdrawStart"
+import type { PayStart } from "../features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 
 const documentVisible: ReadonlyStore<boolean> = {
@@ -107,7 +119,7 @@ const documentVisible: ReadonlyStore<boolean> = {
 }
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
-export interface Page extends PageSessions, PageWallet {
+export interface Page extends PageSessions, PageWallet, PageReads {
   /** The resolved config ContractService was built from. */
   config: WebWalletConfig
   chain: PageChain
@@ -140,6 +152,8 @@ export interface Page extends PageSessions, PageWallet {
   verifyTag: (tag: string) => ReturnType<typeof verifyTag>
   teeSignerSource: TeeSignerSource
   wagmi: Config
+  /** The connected L1 wallet. */
+  l1Wallet: L1Wallet
   contractService: Service<ContractService>
   /** Fails on a mainnet manifest the contract service refused. */
   manifestGate: Service<true>
@@ -172,8 +186,8 @@ export interface Page extends PageSessions, PageWallet {
   onboardingMock?: () => OnboardingMock | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
-  /** A demo page's `?mock=` views, each keeping its state for the page's life. */
-  mocks?: Record<string, unknown>
+  /** A demo page's screens, each opening where its start says on its first showing. */
+  screens?: PageScreens
   /** Every session of the page reads these. */
   rollup: RollupMigrationStores
   /** The one prover every proof of the page goes through: user flows go before background proofs. */
@@ -196,6 +210,13 @@ export interface Page extends PageSessions, PageWallet {
   ticketOffer: PageTicketOffer
 }
 
+/** Where each screen of a demo page opens. */
+export interface PageScreens {
+  deposit?: DepositStart
+  withdraw?: WithdrawStart
+  pay?: PayStart
+}
+
 /** The boot's result: the resolved config and the page built over it. */
 export type PageBoot = WebBootConfig & { page: Page }
 
@@ -203,9 +224,18 @@ export function openPage(
   { config, contractServiceOptions, liveProfilePortal }: WebBootConfig,
   {
     primed,
+    l1Wallet: devL1Wallet,
+    bridgeInProvider,
+    loaders,
     ...dev
-  }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "mocks"> & {
+  }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
     primed?: PrimedReads
+    /** A demo page's bridge in place of the profile's. */
+    bridgeInProvider?: BridgeInProvider
+    /** A demo page's reads in place of the remote ones. */
+    loaders?: Partial<PageLoaders>
+    /** A demo page's fake wallet, built over the page's pace and wagmi config. */
+    l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
   } = {},
 ): Page {
   const database = openDatabase(opfsBackend)
@@ -282,6 +312,7 @@ export function openPage(
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource,
     wagmi,
+    l1Wallet: devL1Wallet?.({ pace, wagmi }) ?? openL1Wallet({ wagmi }),
     ...wallet,
     contractService,
     manifestGate: manifestGate(contractService),
@@ -296,9 +327,15 @@ export function openPage(
     ),
     screening: screenings(
       query,
-      config.predicate ? new PredicateScreeningService(config.predicate) : passThroughScreener,
+      loaders?.screening
+        ? { screen: loaders.screening }
+        : config.predicate
+        ? new PredicateScreeningService(config.predicate)
+        : passThroughScreener,
     ),
-    ensAddress: ensAddresses(query, () => chain.ensClient()),
+    ensAddress: loaders?.ensAddress
+      ? query<[name: string], Address | null>("ensAddress", { load: loaders.ensAddress, stale: 0 })
+      : ensAddresses(query, () => chain.ensClient()),
     notificationsOpen: memoryStore(false),
     backupReminder: pageBackupReminder(),
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
@@ -306,6 +343,7 @@ export function openPage(
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, documentVisible),
     fpcRefuel: pageFpcRefuel(wallet.wallet, config),
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
+    ...createPageReads({ config, chain }, query, { bridgeInProvider, loaders }),
     ...dev,
   }
   const sessions = pageSessionDeps(page)

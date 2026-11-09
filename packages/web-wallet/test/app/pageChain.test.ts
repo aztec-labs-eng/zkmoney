@@ -244,6 +244,8 @@ describe("createPageChain", () => {
         | "ensClient"
         | "ensName"
         | "scans"
+        | "bridgeChainClient"
+        | "originChain"
         | keyof typeof services
         | "teeSignerOfToken"
       >,

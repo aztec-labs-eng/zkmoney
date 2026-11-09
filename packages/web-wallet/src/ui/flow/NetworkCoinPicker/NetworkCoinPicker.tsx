@@ -1,8 +1,8 @@
 import { useState } from "react"
 import type { ReactNode } from "react"
 import { fmt } from "../../../lib/fmt"
-import { ChainIcon } from "../../ChainIcon"
-import { PickerList } from "../../PickerList"
+import { ChainIcon } from "../../ChainIcon/ChainIcon"
+import { PickerList } from "../../PickerList/PickerList"
 import { usePhoneLayout } from "../../usePhoneLayout"
 import { FlowCard } from "../FlowCard/FlowCard"
 import flowStyles from "../flow.module.css"
@@ -74,6 +74,7 @@ export function NetworkCoinPicker({
 
   const networkList = (
     <PickerList
+      inPane
       searchLabel={copy.searchNetworks}
       section={(count) => fmt(copy.networks, { count })}
       selected={String(shownChain)}
@@ -88,6 +89,7 @@ export function NetworkCoinPicker({
   )
   const coinList = (
     <PickerList
+      inPane
       searchLabel={!phone || coins.length > PHONE_COIN_SEARCH ? copy.searchCoins : undefined}
       section={(count) => fmt(copy.coinsOn, { network: shownNetwork.name, count })}
       selected={pickChain === null ? current.symbol : undefined}

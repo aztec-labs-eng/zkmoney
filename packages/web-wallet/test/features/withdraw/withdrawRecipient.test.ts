@@ -6,11 +6,10 @@ import { describe, expect, it } from "vitest"
 import { getAddress } from "viem"
 import {
   connectedRecipient,
-  followOutcome,
   walletPillName,
 } from "../../../src/features/withdraw/WithdrawFlow/walletRecipient"
 
-const [A, B, TYPED] = ["11", "22", "33"].map((byte) => getAddress(`0x${byte.repeat(20)}`))
+const [A, TYPED] = ["11", "33"].map((byte) => getAddress(`0x${byte.repeat(20)}`))
 
 describe("connectedRecipient", () => {
   it("pays the connected account under the wallet's name", () => {
@@ -23,29 +22,6 @@ describe("connectedRecipient", () => {
   it("prefers the saved name over the wallet's", () => {
     const saved = [{ address: A.toLowerCase(), name: "Savings" }]
     expect(connectedRecipient(A, saved, "Rainbow").name).toBe("Savings")
-  })
-})
-
-describe("followOutcome", () => {
-  const onAmount = { onAmount: true, settling: false }
-
-  it("waits while the wallet is still on the account the pick started from", () => {
-    expect(followOutcome({ from: A }, { ...onAmount, connected: A, settling: true })).toBe("wait")
-  })
-
-  it("lands on another account the wallet switches to", () => {
-    expect(followOutcome({ from: A }, { ...onAmount, connected: B })).toBe("land")
-    expect(followOutcome({ from: null }, { ...onAmount, connected: A })).toBe("land")
-  })
-
-  it("drops once the wallet settles without a new account", () => {
-    expect(followOutcome({ from: A }, { ...onAmount, connected: A })).toBe("drop")
-    expect(followOutcome({ from: A }, { ...onAmount, connected: null })).toBe("drop")
-  })
-
-  it("drops off the amount step, even on a new account", () => {
-    const off = { onAmount: false, settling: true }
-    expect(followOutcome({ from: A }, { ...off, connected: B })).toBe("drop")
   })
 })
 

@@ -127,8 +127,6 @@ const bridgeSchema = z.discriminatedUnion("provider", [
     integrator: nonEmpty,
     chains: z.array(inOnlyBridgeChain),
   }),
-  /** Sandbox and e2e only: fills on the local L1, no provider API. */
-  z.strictObject({ provider: z.literal("fake"), chains: z.array(escrowBridgeChain) }),
 ])
 
 export type ConfigBridge = z.infer<typeof bridgeSchema>
@@ -290,8 +288,6 @@ function checkBridge(
       input,
       path: ["versions", id, "bridge", ...path],
     })
-  if (bridge.provider === "fake" && p.network === "mainnet")
-    issue("uses the fake bridge on a mainnet document", bridge.provider, ["provider"])
   const chainIds = new Set<number>()
   const outs: { symbol: string }[][] =
     bridge.provider === "lifi" ? [] : bridge.chains.map((chain) => chain.out)

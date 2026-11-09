@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
+  ProtocolFeeNote,
   SWAP_QUOTE_REFRESH_MS,
   settledFloor,
   SwapGasWarning,
@@ -380,5 +381,35 @@ describe("settledFloor", () => {
   it("keeps the floor while the route is unpriced", () => {
     expect(settledFloor(335n * cent, undefined)).toBe(335n * cent)
     expect(settledFloor(0n, undefined)).toBe(0n)
+  })
+})
+
+describe("ProtocolFeeNote", () => {
+  const BENEFICIARY = `0x${"fe".repeat(20)}` as Address
+  let container: HTMLDivElement
+  let root: Root
+
+  beforeEach(() => {
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  const render = (props: React.ComponentProps<typeof ProtocolFeeNote>) =>
+    act(async () => root.render(<ProtocolFeeNote {...props} />))
+
+  it("names who receives the executor's fee", async () => {
+    await render({ fee: FEE, beneficiary: BENEFICIARY })
+    expect(container.querySelector(`[title="${BENEFICIARY}"]`)).not.toBeNull()
+  })
+
+  it("shows nothing when the executor charges no fee", async () => {
+    await render({ fee: 0n, beneficiary: BENEFICIARY })
+    expect(container.childElementCount).toBe(0)
   })
 })

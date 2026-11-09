@@ -54,8 +54,7 @@
 .ww-about-limits__toggle:focus-visible,
 .ww-about-limits__status:focus-visible,
 .ww-about-limits__retry:focus-visible,
-.ww-about-limits__more:focus-visible,
-.ww-info-button:focus-visible {
+.ww-about-limits__more:focus-visible {
   outline: 2px solid var(--accent-green, #6c9);
   outline-offset: 2px;
   border-radius: 4px;
@@ -122,36 +121,6 @@
   font-size: 14px;
   font-weight: 600;
   text-decoration: underline;
-}
-
-/* Info icon after a limit or reason. It inherits the text's metrics: one line tall, glyph one em. */
-.zkm-btn-reset.ww-info-button {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 1lh;
-  height: 1lh;
-  vertical-align: top;
-  border-radius: 50%;
-  color: var(--text-secondary);
-}
-.ww-info-button svg {
-  width: 1em;
-  height: 1em;
-}
-/* A 12px white ring, for an icon beside a small label. */
-.zkm-btn-reset.ww-info-button.ww-info-button--outline {
-  width: 12px;
-  height: 12px;
-  color: #fff;
-}
-.ww-info-button--outline svg {
-  width: 12px;
-  height: 12px;
-}
-.zkm-btn-reset.ww-info-button:hover {
-  color: var(--text-primary);
 }
 
 /* One compact limit row, such as "Max sent: $5,000 incl. fees". */

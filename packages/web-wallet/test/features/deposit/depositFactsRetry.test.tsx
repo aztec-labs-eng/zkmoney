@@ -27,17 +27,6 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) =>
   return mockLoadDepositFacts(importOriginal, () => tokens, loadDepositDisplayFacts)
 })
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError }))
-const l1 = vi.hoisted(() => ({
-  account: null as string | null,
-  accounts: [] as string[],
-  chainId: null as number | null,
-  connecting: false,
-  wrongChain: false,
-  connect: vi.fn(),
-  disconnect: vi.fn(),
-  wallets: [],
-}))
-vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const noClaim = () => async () => {}
@@ -59,11 +48,14 @@ const FACTS = {
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(
-  () =>
-    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
-      .ready,
-)
+const { fakeL1Wallet, withL1Wallet } = await import("../../support/fakeL1Wallet")
+let wallet: ReturnType<typeof fakeL1Wallet>
+beforeEach(() => {
+  const session = openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway })
+  wallet = fakeL1Wallet()
+  withL1Wallet(session, wallet.wallet)
+  return session.registrations.ready
+})
 afterEach(closeSession)
 
 describe("DepositScreen — deposit quote", () => {
@@ -101,7 +93,6 @@ describe("DepositScreen — deposit quote", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks()
-    l1.account = null
     localStorage.clear()
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
@@ -135,7 +126,7 @@ describe("DepositScreen — deposit quote", () => {
 
   it("holds the funding controls while the quote is unavailable, and frees them on a good retry", async () => {
     loadDepositDisplayFacts.mockRejectedValueOnce(new Error("rpc down"))
-    l1.account = `0x${"a1".repeat(20)}`
+    wallet.connect(`0x${"a1".repeat(20)}`)
     await toMethod()
 
     const note = () => container.querySelector("[data-testid='deposit-fee-unavailable']")
@@ -170,7 +161,7 @@ describe("DepositScreen — deposit quote", () => {
   it("holds the funding controls while the quote is still out, with nothing to retry", async () => {
     let land: (facts: typeof FACTS) => void = () => {}
     loadDepositDisplayFacts.mockReturnValue(new Promise((resolve) => (land = resolve)))
-    l1.account = `0x${"a1".repeat(20)}`
+    wallet.connect(`0x${"a1".repeat(20)}`)
     await toMethod()
 
     expect(walletMethod()!.disabled).toBe(true)

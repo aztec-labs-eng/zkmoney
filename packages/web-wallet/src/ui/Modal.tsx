@@ -3,7 +3,6 @@ import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { extensionAnswersPasskeys, onPasskeyRequest } from "@obsidion/passkey-web"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"
-import { delay, untilEvent } from "./afterEvent"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
 
 type ModalLifecycle = { suspend: () => void; resume: () => void }
@@ -64,6 +63,25 @@ function present(dialog: HTMLDialogElement) {
 }
 
 /**
+ * Runs `then` once every finite animation under `el` whose target `pick` keeps has finished or been
+ * canceled, and returns what cancels the wait. With none running, as under reduced motion, it runs
+ * on the next microtask.
+ */
+function afterAnimations(el: Element, pick: (target: Element) => boolean, then: () => void) {
+  let live = true
+  const running = (el.getAnimations?.({ subtree: true }) ?? []).filter((animation) => {
+    const effect = animation.effect as KeyframeEffect | null
+    return effect?.getTiming().iterations !== Infinity && !!effect?.target && pick(effect.target)
+  })
+  void Promise.allSettled(running.map((animation) => animation.finished)).then(() => {
+    if (live) then()
+  })
+  return () => {
+    live = false
+  }
+}
+
+/**
  * Reopens a sheet that stays on screen, landing every animation the reopen restarted at its end.
  * A looping one keeps looping: `finish()` throws on an infinite animation.
  */
@@ -94,23 +112,14 @@ function focusDialog(dialog: HTMLDialogElement, options?: FocusOptions) {
  */
 function focusDialogAfterOpen(dialog: HTMLDialogElement) {
   const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
-  const animations = card?.getAnimations?.() ?? []
-  if (animations.length === 0) return focusDialog(dialog)
+  if (!card?.getAnimations?.().length) return focusDialog(dialog)
   focusDialog(dialog, { preventScroll: true })
-  let pending = true
-  const settle = () => {
-    if (!pending) return
-    pending = false
+  afterAnimations(card, (target) => target === card, () => {
     const active = document.activeElement
     if (dialog.open && active instanceof HTMLElement && active !== card && dialog.contains(active))
       active.scrollIntoView?.({ block: "nearest" })
-  }
-  void Promise.all(animations.map((animation) => animation.finished)).then(settle, settle)
-  // eslint-disable-next-line local/timer-in-view -- ZKM-1806
-  setTimeout(settle, 1000)
+  })
 }
-
-const CLOSE_MS = 200
 
 /**
  * Plays an unmounted sheet's exit on an inert copy of it in the top layer. A popover, not a modal
@@ -148,16 +157,10 @@ function playClosing(dialog: HTMLDialogElement) {
     document.body.appendChild(ghost)
     ghost.showPopover()
     for (const [i, top] of scrolled) nodes[i].scrollTop = top
-    untilEvent<AnimationEvent>(
-      ghost,
-      "animationend",
-      (e) => e.animationName === "ww-overlay-out",
-      CLOSE_MS + 100,
-      () => {
-        if (ghost.matches(":popover-open")) ghost.hidePopover()
-        ghost.remove()
-      },
-    )
+    afterAnimations(ghost, () => true, () => {
+      if (ghost.matches(":popover-open")) ghost.hidePopover()
+      ghost.remove()
+    })
   })
 }
 
@@ -374,21 +377,18 @@ const StepsContext = createContext<StepsHost | null>(null)
 /** The flow card's easing (`--flow-ease`); outside a flow card, the same curve. */
 const EASE = "var(--flow-ease, cubic-bezier(0.16, 1, 0.3, 1))"
 const HEIGHT_TRANSITION = `height 0.2s ${EASE}`
-/**
- * A step swap's phase lengths: the card's `--flow-leave`, `--flow-resize` and `--flow-enter`
- * (`ui/flow/flow.module.css`, slower for the picker), else these.
- */
-const PHASE_MS = { "--flow-leave": 198, "--flow-resize": 264, "--flow-enter": 264 }
-const phaseMs = (el: HTMLElement, phase: keyof typeof PHASE_MS) => {
-  const value = getComputedStyle(el).getPropertyValue(phase).trim()
+/** A step swap's resize length: the card's `--flow-resize` (`ui/flow/flow.module.css`), else 264ms. */
+const resizeMs = (el: HTMLElement) => {
+  const value = getComputedStyle(el).getPropertyValue("--flow-resize").trim()
   const n = parseFloat(value)
-  if (!Number.isFinite(n)) return PHASE_MS[phase]
+  if (!Number.isFinite(n)) return 264
   return value.endsWith("ms") ? n : value.endsWith("s") ? n * 1000 : n
 }
 /** How far into a card's resize the next step starts entering. */
 const ENTER_AT = 0.5
-/** Past a phase's length, a missed end event ends the phase anyway. */
-const SLACK_MS = 80
+/** The card's own motion, and its step's: the animations on its children. */
+const own = (card: Element) => (target: Element) => target === card
+const steps = (card: Element) => (target: Element) => target.parentElement === card
 
 /** A card's layout size, unrounded, so a height set from it is the one the card takes unset. */
 const layoutSize = (el: HTMLElement) => {
@@ -438,23 +438,8 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       clear()
       if (el === card.current) animate(el)
     }
-    cancelEnd = untilEvent<TransitionEvent>(
-      el,
-      "transitionend",
-      (e) => e.target === el && e.propertyName === "height",
-      300,
-      done,
-    )
+    cancelEnd = afterAnimations(el, own(el), done)
     stop.current = clear
-  }
-  /**
-   * Runs `then` on the first `event` of `target` (a child's, for an animation), or after `ms`;
-   * returns what cancels the wait.
-   */
-  function after(target: HTMLElement, event: "animationend" | "transitionend", ms: number, then: () => void): () => void {
-    const matches = (e: Event) =>
-      event === "transitionend" ? e.target === target : (e.target as Node).parentNode === target
-    return untilEvent(target, event, matches, ms + SLACK_MS, then)
   }
   /** A flow's first card, when it opens on the picker: the step rises as the dialog opens. */
   function open(next: HTMLElement) {
@@ -464,7 +449,7 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       stop.current = null
       if (next === card.current) animate(next)
     }
-    const cancel = after(next, "animationend", phaseMs(next, "--flow-enter"), done)
+    const cancel = afterAnimations(next, steps(next), done)
     stop.current = () => {
       cancel()
       delete next.dataset.phase
@@ -473,6 +458,9 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
   }
   function swap(prev: HTMLElement, next: HTMLElement, from: { w: number; h: number }) {
     let cancel = () => {}
+    const enterDelay = (delay: string) => {
+      for (const child of Array.from(next.children)) (child as HTMLElement).style.animationDelay = delay
+    }
     const unsize = () => {
       next.style.transition = ""
       next.style.width = ""
@@ -482,7 +470,10 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     // The card keeps its measured height until the step has entered; a change meanwhile eases after.
     const finish = () => {
       delete next.dataset.phase
+      enterDelay("")
       stop.current = null
+      next.style.transition = ""
+      next.style.width = ""
       next.style.overflow = ""
       if (next === card.current) animate(next)
       else next.style.height = ""
@@ -494,7 +485,7 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       next.style.overflow = "hidden"
       next.style.height = `${height}px`
       next.dataset.phase = "enter"
-      cancel = after(next, "animationend", phaseMs(next, "--flow-enter"), finish)
+      cancel = afterAnimations(next, steps(next), finish)
     }
     const resize = () => {
       prev.remove()
@@ -507,30 +498,14 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       next.style.width = `${from.w}px`
       next.style.height = `${from.h}px`
       void next.offsetHeight
-      const ms = phaseMs(next, "--flow-resize")
+      const ms = resizeMs(next)
       next.style.transition = `height ${ms}ms ${EASE}, width ${ms}ms ${EASE}`
       next.style.width = `${to.w}px`
       next.style.height = `${to.h}px`
       // The step starts entering part way through the resize; the card settles once both end.
-      let left = 2
-      const part = () => {
-        if (--left === 0) finish()
-      }
-      let cancelEnter = () => {}
-      const cancelEarly = delay(ms * ENTER_AT, () => {
-        next.dataset.phase = "enter"
-        cancelEnter = after(next, "animationend", phaseMs(next, "--flow-enter"), part)
-      })
-      const cancelSize = after(next, "transitionend", ms, () => {
-        next.style.transition = ""
-        next.style.width = ""
-        part()
-      })
-      cancel = () => {
-        cancelEarly()
-        cancelSize()
-        cancelEnter()
-      }
+      enterDelay(`${ms * ENTER_AT}ms`)
+      next.dataset.phase = "enter"
+      cancel = afterAnimations(next, (t) => own(next)(t) || steps(next)(t), finish)
     }
     if (next.dataset.dir) prev.dataset.dir = next.dataset.dir
     else delete prev.dataset.dir
@@ -541,12 +516,13 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     prev.dataset.phase = "leave"
     next.style.display = "none"
     next.before(prev)
-    cancel = after(prev, "animationend", phaseMs(prev, "--flow-leave"), resize)
+    cancel = afterAnimations(prev, steps(prev), resize)
     stop.current = () => {
       cancel()
       prev.remove()
       next.style.display = ""
       unsize()
+      enterDelay("")
       delete next.dataset.phase
       stop.current = null
     }

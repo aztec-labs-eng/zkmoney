@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import {
   service,
   serviceStatus,
@@ -104,17 +105,19 @@ export interface FasterWithdrawalState {
  */
 export function useFasterWithdrawal({
   active,
-  load,
+  load: loadOwn,
   refreshMs = SWAP_QUOTE_REFRESH_MS,
   answerWithinMs,
 }: {
   active: boolean
+  /** The offer's reads; the page's stand-in, else the live ones. */
   load?: LoadFasterWithdrawal
   refreshMs?: number
   /** Stop loading after this long without a first answer; a later answer still lands. */
   answerWithinMs?: number
 }): FasterWithdrawalState {
   const { burnDurations, page, wallet } = useSession()
+  const load = loadOwn ?? page.loaders.fasterOffer
   const built = useStore(wallet, serviceStatus) === "ready"
   const [offer, setOffer] = useState<FasterWithdrawal | undefined>(undefined)
   const [eta, setEta] = useState<WithdrawalEta | undefined>(undefined)
@@ -142,22 +145,19 @@ export function useFasterWithdrawal({
         return
       }
       inFlight = true
-      try {
-        const loaded = await (load ? load() : loadFasterWithdrawal(burnDurations, page))
-        if (!live) return
+      const reading = load ? load() : loadFasterWithdrawal(burnDurations, page)
+      const loaded = await bestEffort("unknown", reading)
+      inFlight = false
+      if (!live) return
+      setAnswered(true)
+      if (loaded) {
         loadedAt = Date.now()
         setOffer(fasterWithdrawalOffer(loaded))
         setEta({ standardSeconds: loaded.estimate.standardEtaSeconds })
-      } catch (e) {
-        console.warn("[faster-withdrawal] offer unavailable:", e)
+      } else if (Date.now() - loadedAt > 2 * refreshMs) {
         // One failed refresh keeps the last offer, so the burn priced on it stays confirmable.
-        if (live && Date.now() - loadedAt > 2 * refreshMs) {
-          setOffer(undefined)
-          setEta(undefined)
-        }
-      } finally {
-        inFlight = false
-        if (live) setAnswered(true)
+        setOffer(undefined)
+        setEta(undefined)
       }
     }
     void run()

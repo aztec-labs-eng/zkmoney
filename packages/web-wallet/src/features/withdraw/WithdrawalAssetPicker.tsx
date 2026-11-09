@@ -8,9 +8,9 @@ import {
   type WithdrawalReceiveAssetOption,
 } from "./withdrawAssets"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+import copy from "./WithdrawalAssetPicker.copy"
 
-/** Withdraw-side names where they differ from the shared token names. */
-const PICKER_NAMES: Partial<Record<WithdrawalReceiveAsset, string>> = { DAI: "Dai (direct)" }
+const PICKER_NAMES: Partial<Record<WithdrawalReceiveAsset, string>> = copy.pickerNames
 
 /** A labeled listbox over the given output choices; closes on an outside press or Escape. */
 export function AssetPicker<A extends WithdrawalReceiveAsset>({

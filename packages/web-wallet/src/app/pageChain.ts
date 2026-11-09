@@ -25,7 +25,14 @@ import {
   keyedService,
   loadOxideManifestTuple,
   readSavingsVault,
+  rpcOriginChain,
   sipaIntentName,
+  fixed,
+  type BridgeInProvider,
+  type BridgeInQuote,
+  type BridgeInQuoteRequest,
+  type RequestInlinePacket,
+  type ScreeningVerdict,
   type Database,
   type QueryFactory,
   type RegistryTagResolution,
@@ -51,7 +58,25 @@ import {
   readTokenImmutables,
   readWithRetry,
 } from "../features/token/oxideToken"
-import type { PageChain } from "../session/pageChain"
+import type { PageChain, PageFacts } from "../session/pageChain"
+import {
+  bridgeChainClients,
+  bridgeInQueries,
+  bridgeInSource,
+  type OriginTokenFacts,
+} from "../features/deposit/bridgeChains"
+import {
+  bridgeOutQueries,
+  type BridgeOutAsk,
+  type BridgeOutChain,
+  type BridgeOutPriced,
+} from "../features/withdraw/bridgeOutQuote"
+import { l1AddressActivities, type L1AddressActivity } from "../features/withdraw/addressFacts"
+import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
+import type { ExecutorTerms, SimulateSwap } from "../features/withdraw/withdrawQuote"
+import type { LoadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
+import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
+import { paylinkTuple } from "../features/paylink/paylinkSource"
 import { profileBridge } from "../session/walletChains"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
@@ -93,6 +118,7 @@ export function createPageChain(
 ): PageChain {
   const { network } = config
   const client = () => l1PublicClient(config)
+  const bridgeChainClient = bridgeChainClients(config)
   const scans = deploymentScans(query, client, database.scoped(CHAIN_READS_PREFIX))
   // After an invalidation each fetch revalidates with the host, so a host `max-age` cannot delay
   // a feature.
@@ -312,11 +338,13 @@ export function createPageChain(
       load: (portal) => portalContract(client(), portal).getPortalDomain(),
     }),
     bridgeOfToken: bridgeOf,
+    bridgeChainClient,
+    originChain: rpcOriginChain(bridgeChainClient),
     withdrawalRails: keyedService(
       "withdrawalRails",
       { retry: "manual" },
       async (_args, _inputs, signal) =>
-        trackerRails(client(), await tuple.read(signal), profileBridge(config)),
+        trackerRails(client(), await tuple.read(signal), profileBridge(config), bridgeChainClient),
     ),
     ...withdrawalReads(client, query),
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */
@@ -359,4 +387,75 @@ export function createPageChain(
     scans,
   }
   return reads
+}
+
+/** What a demo page reads in place of each remote value. */
+export interface PageLoaders {
+  bridgeOutQuote: (facts: PageFacts, ask: BridgeOutAsk) => Promise<BridgeOutPriced>
+  bridgeOutRoutes: (token: string) => Promise<BridgeOutChain[]>
+  bridgeInQuote: (request: BridgeInQuoteRequest) => Promise<BridgeInQuote>
+  originBalance: (chainId: number, token: Address, account: Address) => Promise<bigint>
+  originToken: (chainId: number, token: Address) => Promise<OriginTokenFacts>
+  l1AddressActivity: (address: Address) => Promise<L1AddressActivity>
+  etherfiVerdict: (address: Address) => Promise<EtherfiAddressVerdict>
+  screening: (address: string) => Promise<ScreeningVerdict>
+  ensAddress: (name: string) => Promise<Address | null>
+  /** A swap route's price and the executor's terms the direct route prices. */
+  swapQuote: { simulate: SimulateSwap; executor: (reads: PageChain) => Promise<ExecutorTerms> }
+  fasterOffer: LoadFasterWithdrawal
+  /** Minutes until a deposit spotted now credits the balance. */
+  arrivalMinutes: () => Promise<number>
+  /** A pay page's request, resolved to its payee's address. */
+  accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
+}
+
+/** The page's bridge and L1-address Services and Queries, each built once. */
+export type PageReads = ReturnType<typeof createPageReads>
+
+/**
+ * The page's bridge provider and the Queries over it, the bridge-out quotes and routes, and the L1
+ * address reads. `dev` puts a demo page's bridge and loaders in place.
+ */
+export function createPageReads(
+  facts: PageFacts,
+  query: QueryFactory,
+  dev: { bridgeInProvider?: BridgeInProvider; loaders?: Partial<PageLoaders> } = {},
+) {
+  const { config, chain } = facts
+  const loaders = dev.loaders ?? {}
+  const source = bridgeInSource(config, dev.bridgeInProvider)
+  const bridgeInProvider = fixed("bridgeInProvider", source.provider)
+  const bridgeInDeposits = fixed("bridgeInDeposits", source.deposits)
+  return {
+    /** The profile's bridge-in provider; null where it names none. */
+    bridgeInProvider,
+    /** The provider's deposits by id; null where it has no such lookup. */
+    bridgeInDeposits,
+    ...bridgeInQueries(query, {
+      client: chain.bridgeChainClient,
+      origin: chain.originChain,
+      provider: bridgeInProvider,
+      deposits: bridgeInDeposits,
+      loaders,
+    }),
+    ...bridgeOutQueries(query, facts, {
+      tupleOf: (token) => paylinkTuple(facts, token),
+      quote: loaders.bridgeOutQuote,
+      routes: loaders.bridgeOutRoutes,
+    }),
+    l1AddressActivity: loaders.l1AddressActivity
+      ? query<[Address], L1AddressActivity>("l1AddressActivity", {
+          load: loaders.l1AddressActivity,
+          stale: 0,
+        })
+      : l1AddressActivities(query, () => l1PublicClient(config)),
+    etherfiVerdict: loaders.etherfiVerdict
+      ? query<[Address], EtherfiAddressVerdict>("etherfiVerdict", {
+          load: loaders.etherfiVerdict,
+          stale: 0,
+        })
+      : etherfiVerdicts(query, config),
+    /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
+    loaders,
+  }
 }

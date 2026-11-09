@@ -3892,27 +3892,12 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 2px;
   font-size: 12px;
 }
-/* A saved wallet's account is not the connected one. */
-.ww-deposit-sheet__head.ww-deposit-switch__head {
-  gap: 16px;
-}
-.ww-deposit-switch__text {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-.ww-deposit-switch__text p {
-  max-width: 280px;
-}
-.ww-deposit-switch__foot,
 .ww-deposit-sheet__foot {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
 }
-.ww-deposit-switch__foot .ww-deposit-sheet__note,
 .ww-deposit-sheet__foot .ww-deposit-sheet__note {
   max-width: 222px;
 }
@@ -4042,64 +4027,6 @@ dialog.ww-modal-overlay[data-closing] {
   line-height: 1.35;
   color: var(--text-secondary);
 }
-.ww-deposit-disclaimer__icon {
-  font-size: 32px;
-  font-weight: 700;
-  color: #fff;
-}
-.ww-deposit-disclaimer__text {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-.ww-deposit-disclaimer__text > h2 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-deposit-disclaimer__text > .ww-deposit-disclaimer__body {
-  max-width: 240px;
-  font-size: 14px;
-}
-.ww-deposit-disclaimer__facts {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-self: stretch;
-  text-align: left;
-}
-.ww-deposit-disclaimer__note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 12px 16px;
-  border: 1px solid rgba(122, 168, 199, 0.3);
-  border-radius: 12px;
-  background: rgba(122, 168, 199, 0.1);
-}
-.ww-deposit-disclaimer__note > svg {
-  flex: none;
-  margin-top: 2px;
-}
-.ww-deposit-disclaimer__note > span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ww-deposit-disclaimer__note b {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 20px;
-  color: var(--text-primary);
-}
-.ww-deposit-disclaimer__note b + span {
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-secondary);
-}
-
 /* Deposit and withdraw pages: a title, the entry banners, then the saved wallets. */
 .ww-move-landing {
   display: flex;
@@ -4172,13 +4099,6 @@ dialog.ww-modal-overlay[data-closing] {
   .ww-move-landing__list > .zkm-contact-row:hover,
   .ww-privacy-row > .zkm-contact-row:hover {
     background: rgba(255, 255, 255, 0.06);
-  }
-  .zkm-btn-reset.ww-transfer__who-btn:hover,
-  .zkm-btn-reset.ww-transfer__chip:hover {
-    background: rgba(255, 255, 255, 0.1);
-  }
-  .ww-transfer__amount .ww-pay__max:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.16);
   }
 }
 .ww-move-landing__intro {
@@ -4401,47 +4321,6 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 12px;
   width: 100%;
 }
-.zkm-btn-reset.ww-method-banner {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 160px;
-  box-sizing: border-box;
-  padding: 24px;
-  overflow: hidden;
-  border-radius: 12px;
-  background: #121619;
-  box-shadow: inset 0 0 0 1px rgba(253, 253, 253, 0.12);
-  text-align: left;
-}
-.ww-method-banner__glow {
-  position: absolute;
-  top: -440px;
-  left: -280px;
-  z-index: -1;
-  width: 911px;
-  max-width: none;
-  height: 746px;
-  pointer-events: none;
-}
-.ww-method-banner__text {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  line-height: 1.3;
-}
-.ww-method-banner__text b {
-  font-size: 20px;
-  font-weight: 600;
-  color: #fdfdfd;
-}
-.ww-method-banner__text span {
-  font-size: 14px;
-  color: var(--text-secondary);
-}
 /* Phone: the banners scroll sideways from the gutter to the screen edge, the next one peeking in. */
 @media (max-width: 640px) {
   .ww-method-banners {
@@ -4457,29 +4336,8 @@ dialog.ww-modal-overlay[data-closing] {
   .ww-method-banners::-webkit-scrollbar {
     display: none;
   }
-  .zkm-btn-reset.ww-method-banner {
-    flex: none;
-    width: 305px;
-    scroll-snap-align: start;
-  }
   .ww-move-landing.ww-move-landing--withdraw {
     gap: 16px;
-  }
-  .ww-move-landing--withdraw .zkm-btn-reset.ww-method-banner {
-    width: 230px;
-    min-height: 0;
-    padding: 16px;
-  }
-  .ww-move-landing--withdraw .ww-method-banner__text b {
-    font-size: 14px;
-  }
-  .ww-move-landing--withdraw .ww-method-banner__text span {
-    font-size: 11px;
-  }
-  /* A lone banner fills the row. */
-  .ww-method-banners > .zkm-btn-reset.ww-method-banner:only-child {
-    flex: 1;
-    width: auto;
   }
   .ww-deposit__facts.ww-withdraw__howto {
     padding: 12px;
@@ -4503,56 +4361,6 @@ dialog.ww-modal-overlay[data-closing] {
     padding: 4px 0;
   }
 }
-.ww-icon-stack {
-  display: inline-flex;
-  align-items: center;
-}
-.ww-icon-stack > * {
-  display: grid;
-  place-items: center;
-  box-sizing: content-box;
-  padding: 3px;
-  margin-right: -11px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.05);
-}
-.ww-icon-stack > :last-child {
-  margin-right: 0;
-}
-/* The first icon on top: its children come reversed and lay out right to left. */
-.ww-icon-stack.ww-icon-stack--front {
-  flex-direction: row-reverse;
-  /* Reversed, the main start is the right edge; this keeps the discs on the left. */
-  justify-content: flex-end;
-}
-/* Each disc paints whole, and the crescent its left neighbor covers is cut out, so the
-   translucent discs never show the logo under them. The neighbor is 32px, 11px over this one: its
-   center sits 5px left of this disc's edge. */
-.ww-icon-stack--front > * {
-  position: relative;
-  isolation: isolate;
-}
-.ww-icon-stack--front > :not(:last-child) {
-  -webkit-mask: radial-gradient(circle at -5px 50%, transparent 16px, #000 16.5px);
-  mask: radial-gradient(circle at -5px 50%, transparent 16px, #000 16.5px);
-}
-.ww-icon-stack--sm.ww-icon-stack--front > :not(:last-child) {
-  -webkit-mask: radial-gradient(circle at -2.5px 50%, transparent 8px, #000 8.5px);
-  mask: radial-gradient(circle at -2.5px 50%, transparent 8px, #000 8.5px);
-}
-.ww-icon-stack--front > :last-child {
-  margin-right: -11px;
-}
-.ww-icon-stack--front > :first-child {
-  margin-right: 0;
-}
-/* A 16px disc around a 13px logo, overlapping in proportion. */
-.ww-icon-stack--sm > * {
-  padding: 1.5px;
-}
-.ww-icon-stack--sm.ww-icon-stack--front > :not(:first-child) {
-  margin-right: -5.5px;
-}
 /* A corner badge's `--badge-gap` cutout in the icon under it. The badge is a later sibling,
    `--badge-size` wide, its edges `--badge-offset` past the icon's right and bottom. */
 .ww-badged > :first-child {
@@ -4567,279 +4375,6 @@ dialog.ww-modal-overlay[data-closing] {
     transparent calc(var(--badge-size) / 2 + var(--badge-gap, 2px)),
     #000 calc(var(--badge-size) / 2 + var(--badge-gap, 2px) + 0.5px)
   );
-}
-.ww-chain-icon {
-  flex: none;
-  border-radius: 50%;
-}
-.ww-chain-icon--initial {
-  display: grid;
-  place-items: center;
-  background: #303030;
-  font-size: 14px;
-  font-weight: 600;
-  color: #fdfdfd;
-}
-
-/* One From/To amount widget: two stacked cards, the arrow on their seam. */
-.ww-transfer {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-  text-align: left;
-}
-.ww-transfer__side {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px;
-  border-radius: 12px;
-  background: #2c2c2c;
-}
-.ww-transfer__who {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  font-size: 11px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-.ww-transfer__who b {
-  font-weight: 600;
-  color: #cfa7ff;
-}
-/* Sits on the label row without growing it. */
-.zkm-btn-reset.ww-transfer__who-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  margin: -3px 0;
-  padding: 3px 6px 3px 8px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-.ww-transfer__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.ww-transfer__amount {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  font-size: 28px;
-  font-weight: 700;
-  color: #fdfdfd;
-}
-.ww-transfer__amount input {
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
-  outline: none;
-}
-/* "≈" before a derived figure, outside the field's value. */
-.ww-transfer__approx {
-  position: relative;
-  display: block;
-  padding-left: 24px;
-}
-.ww-transfer__approx > span[aria-hidden] {
-  position: absolute;
-  left: 0;
-  pointer-events: none;
-}
-.ww-transfer__approx:has(> input) {
-  padding-left: 0;
-}
-.ww-transfer__approx > input {
-  box-sizing: border-box;
-  padding-left: 24px;
-}
-.ww-transfer__amount small {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-secondary);
-}
-/* Beats `.zkm-btn-reset { color: inherit }`, which takes the note's secondary color. */
-.ww-transfer__amount .ww-pay__max {
-  padding: 2px 6px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.1);
-  font-size: 8px;
-  color: var(--text-primary);
-}
-.ww-transfer__chip,
-.zkm-btn-reset.ww-transfer__chip {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  min-width: 130px;
-  box-sizing: border-box;
-  padding: 8px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-}
-.ww-transfer__chip-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  line-height: 1.3;
-}
-.ww-transfer__chip-text b {
-  font-size: 14px;
-  font-weight: 600;
-  color: #fff;
-}
-.ww-transfer__chip-text small {
-  white-space: nowrap;
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-.ww-transfer__arrow {
-  position: absolute;
-  top: -18px;
-  left: 50%;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  box-sizing: border-box;
-  border: 4px solid var(--surface-sheet);
-  border-radius: 50%;
-  background: #2c2c2c;
-  color: var(--text-secondary);
-  transform: translateX(-50%);
-}
-
-/* One searchable chain or token list; the chosen row carries the check. */
-.ww-picker-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  width: 100%;
-  text-align: left;
-}
-.ww-picker-list__search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-secondary);
-}
-/* The search's own clear button replaces the browser's. */
-.ww-picker-list__search input::-webkit-search-cancel-button,
-.ww-picker-list__search input::-webkit-search-decoration {
-  -webkit-appearance: none;
-  appearance: none;
-}
-.zkm-btn-reset.ww-picker-list__clear {
-  display: flex;
-  flex: none;
-  margin: -6px;
-  padding: 6px;
-  border-radius: 50%;
-  color: rgba(255, 255, 255, 0.45);
-}
-@media (hover: hover) {
-  .zkm-btn-reset.ww-picker-list__clear:hover {
-    color: rgba(255, 255, 255, 0.75);
-  }
-}
-.ww-picker-list__search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 14px;
-  color: var(--text-primary);
-  outline: none;
-}
-.ww-picker-list__rows {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ww-picker-list__section {
-  margin-bottom: 4px;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-.ww-picker-list__empty {
-  margin: 0;
-  padding: 10px 12px;
-  font-size: 14px;
-  color: var(--text-secondary);
-  overflow-wrap: anywhere;
-}
-.zkm-btn-reset.ww-picker-list__row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  text-align: left;
-}
-.ww-picker-list__row:hover,
-.ww-picker-list__row[aria-selected="true"] {
-  background: rgba(255, 255, 255, 0.06);
-}
-.ww-picker-list__row:disabled {
-  cursor: default;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .ww-picker-list__row--in {
-    animation: ww-fade-in 0.18s ease both;
-  }
-}
-.ww-picker-list__text {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.ww-picker-list__text b {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 15px;
-  font-weight: 600;
-  color: #fdfdfd;
-}
-.ww-picker-list__text small {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-picker-list__text b small {
-  font-size: 14px;
-  font-weight: 400;
-}
-.ww-picker-list__check {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: #56e79d;
 }
 .ww-deposit-sheet__fine {
   margin: 0;
@@ -4992,7 +4527,6 @@ dialog.ww-modal-overlay[data-closing] {
   box-sizing: border-box;
 }
 
-.ww-deposit-disclaimer__body,
 .ww-paylink-info__lead {
   max-width: 306px;
   margin: 0;

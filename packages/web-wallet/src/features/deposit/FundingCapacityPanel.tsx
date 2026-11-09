@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
-import { InfoButton } from "../limits/InfoButton"
+import { InfoButton } from "../../ui/InfoButton/InfoButton"
 import type { FundingCapacityView } from "./fundingCapacity"
 import { CAPACITY_CHECKING } from "../limits/limitsCopy"
 import copy from "./FundingCapacityPanel.copy"

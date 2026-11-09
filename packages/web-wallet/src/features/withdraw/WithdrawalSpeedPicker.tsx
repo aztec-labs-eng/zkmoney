@@ -5,10 +5,9 @@ import { Icon } from "@obsidion/web-ds"
 import { tokenAmount } from "../../ui/format"
 import type { FasterWithdrawal } from "./useFasterWithdrawal"
 import { usePickerDismiss } from "../../ui/usePickerDismiss"
+import speedCopy from "./withdrawalSpeed.copy"
 
 export type WithdrawalSpeed = "standard" | "faster"
-
-export const FASTER_WITHDRAWAL_SETTLED_NOTE = "Already as fast as it can be, so no tip is needed."
 
 export function etaLabel(seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60))
@@ -18,15 +17,13 @@ export function etaLabel(seconds: number): string {
   return rest ? `About ${hours} h ${rest} min` : `About ${hours} h`
 }
 
-export const FASTER_WITHDRAWAL_CHECKING = "Checking…"
-
 /** The Speed row while the first Faster quote is worked out. */
 export function WithdrawalSpeedChecking() {
   return (
     <div className="ww-deposit__fact" aria-busy="true">
       <span>Speed</span>
       <span className="ww-deposit__pill ww-deposit__pill--label ww-deposit__pill--pending">
-        {FASTER_WITHDRAWAL_CHECKING}
+        {speedCopy.checking}
       </span>
     </div>
   )
@@ -120,7 +117,7 @@ export function WithdrawalSpeedPicker({
           </div>
         )}
       </div>
-      {settled && <small className="ww-withdraw__fee-note">{FASTER_WITHDRAWAL_SETTLED_NOTE}</small>}
+      {settled && <small className="ww-withdraw__fee-note">{speedCopy.settledNote}</small>}
     </>
   )
 }

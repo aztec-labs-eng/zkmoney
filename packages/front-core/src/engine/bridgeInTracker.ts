@@ -4,8 +4,8 @@ import type {
   BridgeInRecord,
   BridgeInStatus,
 } from "../core/services/crossChain/types"
-import { logger } from "../utils/logger"
-import { isBridgeInPending, type BridgeIns } from "./bridgeIns"
+import { isBridgeInPending, type BridgeInEvent, type BridgeIns } from "./bridgeIns"
+import { bestEffort, WalletError } from "./errors"
 import { task, within, type Task } from "./runtime"
 
 /** A mined transaction on the origin chain. */
@@ -63,7 +63,7 @@ const HINT_REACH = 4
  * to its hash. Throws when a read fails.
  */
 export async function readBridgeIn(
-  record: BridgeInRecord,
+  record: BridgeInRecord & { originTxHash: Hex },
   deps: BridgeInReadDeps,
 ): Promise<BridgeInRead> {
   const { provider, origin } = deps
@@ -84,7 +84,7 @@ export async function readBridgeIn(
     (record.nonce === undefined ? seen : await origin.nonce(chainId, hash)) === undefined
   const mined = await origin.minedCount(chainId, depositor, head.number)
   if (mined <= at) return { record: known, status: expired && (await unseen()) ? FAILED : PENDING }
-  const resends = (tx: OriginTx) => same(tx.to, call.to) && same(tx.input, call.data)
+  const resends = (tx: OriginTx) => isCall(tx, call)
   const follow = (tx: OriginTx, taken: number) => {
     const resent = unhinted(known)
     resent.originTxHash = tx.hash
@@ -107,10 +107,36 @@ export async function readBridgeIn(
   return { record: record.quoteExpiresAt === undefined ? unhinted(known) : known, status: PENDING }
 }
 
-function unhinted(record: BridgeInRecord): BridgeInRecord {
+function unhinted<R extends BridgeInRecord>(record: R): R {
   const next = { ...record }
   delete next.nonceHint
   return next
+}
+
+const isCall = (tx: OriginTx, call: { to: Address; data: Hex }) =>
+  same(tx.to, call.to) && same(tx.input, call.data)
+
+/**
+ * Where a `signing` record's call went, read by its depositor's nonce: `sent` once a nonce from the
+ * hint on mined the call, `dropped` once every nonce near the hint mined something else or the
+ * quote expired on the origin chain's clock, undefined while neither is known. Throws when a read
+ * fails.
+ */
+export async function readSigning(
+  record: BridgeInRecord,
+  origin: OriginChain,
+  at: number,
+): Promise<Extract<BridgeInEvent, { type: "sent" } | { type: "dropped" }> | undefined> {
+  const { originChainId: chainId, depositor, call, nonceHint: hint, quoteExpiresAt } = record
+  const head = await origin.head(chainId)
+  const expired = quoteExpiresAt !== undefined && head.time > quoteExpiresAt
+  if (!call || hint === undefined) return expired ? { type: "dropped", at } : undefined
+  const mined = await origin.minedCount(chainId, depositor, head.number)
+  for (let n = hint; n <= Math.min(hint + HINT_REACH, mined - 1); n++) {
+    const tx = await minedAt(origin, chainId, depositor, n, head.number)
+    if (tx && isCall(tx, call)) return { type: "sent", originTxHash: tx.hash, nonce: n }
+  }
+  return expired || mined > hint + HINT_REACH ? { type: "dropped", at } : undefined
 }
 
 /**
@@ -150,38 +176,69 @@ export interface BridgeInTrackerDeps {
   now: () => number
 }
 
+/** Records read per pass: one read can take dozens of origin-chain calls. */
+export const BRIDGE_IN_READS_PER_PASS = 4
+
+/** The events a read of a sent record learned, in the order they apply. */
+function readEvents(record: BridgeInRecord, read: BridgeInRead, at: number): BridgeInEvent[] {
+  const known = read.record
+  const passed = (record.replacedHashes ?? []).length
+  const hops =
+    known.originTxHash === record.originTxHash
+      ? []
+      : [...(known.replacedHashes ?? []).slice(passed + 1), known.originTxHash!]
+  return [
+    ...hops.map((originTxHash) => ({ type: "sent" as const, originTxHash, nonce: known.nonce })),
+    { type: "read", nonce: known.nonce, nonceHint: known.nonceHint },
+    { type: "reported", status: read.status, at },
+  ]
+}
+
 /**
- * Reads every pending bridge-in every 10 s, and every minute while hidden: a bridge fills or comes
- * back with nobody watching. A read that fails leaves its record pending; a pass where every read
- * failed backs off.
+ * Reads pending bridge-ins every 10 s, and every minute while hidden: a bridge fills or comes back
+ * with nobody watching, and a call signed before a reload is found by its nonce. A pass reads a few
+ * records one at a time, taking up where the last pass stopped. A read that fails leaves its record
+ * as it is; a pass where every read failed backs off.
  */
 export function bridgeInTracker({ store, provider, origin, now }: BridgeInTrackerDeps): Task {
+  let next = 0
+  const follow = async (record: BridgeInRecord, bridge: BridgeInProvider | undefined) => {
+    const { originTxHash } = record
+    if (originTxHash === undefined) {
+      const settled = await readSigning(record, origin, now())
+      if (settled) await store.apply(record.id, [settled])
+      return true
+    }
+    if (!bridge) return true
+    const read = await readBridgeIn({ ...record, originTxHash }, { provider: bridge, origin })
+    await store.apply(record.id, readEvents(record, read, now()))
+    return true
+  }
   return task("bridgeInTracker", {
     needs: {},
     every: 10_000,
     whenHidden: 60_000,
     backoff: { baseMs: 10_000, maxMs: 300_000 },
     async run({ signal }) {
+      const bridge = provider()
       const pending = (await within(store.all(), "bridge-ins", { signal })).filter(
-        isBridgeInPending,
+        (r) => isBridgeInPending(r) && (bridge || r.status === "signing"),
       )
       if (!pending.length) return
-      const bridge = provider()
-      if (!bridge) return
-      const reads = await within(
-        Promise.allSettled(
-          pending.map(async (record) => {
-            const read = await readBridgeIn(record, { provider: bridge, origin })
-            if (read.record !== record) await store.revise(record.originTxHash, read.record)
-            await store.report(read.record.originTxHash, read.status, now())
-          }),
-        ),
-        "bridge-in pass",
-        { signal },
-      )
-      const failed = reads.filter((r): r is PromiseRejectedResult => r.status === "rejected")
-      for (const { reason } of failed) logger.warn("[bridgeInTracker] status read failed:", reason)
-      if (failed.length === reads.length) throw failed[0].reason
+      const count = Math.min(pending.length, BRIDGE_IN_READS_PER_PASS)
+      const start = next % pending.length
+      next = start + count
+      let read = 0
+      for (let i = 0; i < count; i++) {
+        if (signal.aborted) return
+        const record = pending[(start + i) % pending.length]!
+        const done = await bestEffort(
+          "unknown",
+          within(follow(record, bridge), "bridge-in read", { signal }),
+        )
+        if (done) read++
+      }
+      if (!read) throw new WalletError("unknown", "every bridge-in read failed")
     },
   })
 }

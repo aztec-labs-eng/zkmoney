@@ -29,7 +29,6 @@ import { useSession } from "../../../session/session"
 import { recoveryCopy } from "../../../features/backupPasskey/backupPasskeyCopy"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
 import { contactDisplayName } from "../../../features/contacts/contactsView"
-import { profileBridge } from "../../../features/deposit/bridgeChains"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow"
 import { paylinkRowShareUrl } from "../../../features/shortLinks"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
@@ -41,7 +40,7 @@ import {
 import { useL1Links } from "../../detailRows"
 import { rowTimestamp, shortL1Addr, tokenFigure, usdFigure } from "../../format"
 import { usePhoneLayout } from "../../usePhoneLayout"
-import { ChainIcon } from "../../ChainIcon"
+import { ChainIcon } from "../../ChainIcon/ChainIcon"
 import {
   depositRowAmount,
   depositRowStatusLabel,
@@ -382,7 +381,11 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
       statusLabel={arriving ? copy.status.pending : depositRowStatusLabel(record)}
       avatar={
         item.bridgeIn && (
-          <BridgeAvatar chainId={item.bridgeIn.originChainId} badge="arrow-down-circle" />
+          <BridgeAvatar
+            chainId={item.bridgeIn.originChainId}
+            name={host.chainName(item.bridgeIn.originChainId)}
+            badge="arrow-down-circle"
+          />
         )
       }
       avatarIcon="arrow-down-circle"
@@ -438,6 +441,7 @@ function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> })
 }
 
 const BRIDGE_IN_LABEL: Record<BridgeInRecord["status"], StatusLabel> = {
+  signing: "Pending",
   pending: "Pending",
   filled: "Receiving",
   refunded: "Refunded",
@@ -452,15 +456,12 @@ function BridgeAvatar({
   badge,
 }: {
   chainId: number
-  /** Looked up in the profile when absent. */
-  name?: string
+  name: string
   badge: IconName
 }) {
-  const { config } = useSession().page
-  const label = name ?? profileBridge(config)?.chains.find((c) => c.chainId === chainId)?.name ?? ""
   return (
     <span className={`${styles.avatar} ww-badged`}>
-      <ChainIcon chainId={chainId} name={label} size={44} />
+      <ChainIcon chainId={chainId} name={name} size={44} />
       <span className={`zkm-avatar__disc ${styles.badge}`}>
         <Icon name={badge} size={12} color="#fff" />
       </span>
@@ -470,32 +471,43 @@ function BridgeAvatar({
 
 /** A withdrawal to Ethereum. */
 function EthereumAvatar() {
-  const { l1ChainId } = useSession().page.config
+  const { l1ChainId } = useActivityHost()
   return <BridgeAvatar chainId={l1ChainId} name={copy.ethereum} badge="tray-withdraw" />
 }
 
-/** A bridge-in from another chain: what lands while it bridges, the origin amount once it ends short. */
+/**
+ * A bridge-in from another chain: what lands while it bridges, the origin amount once it ends short.
+ * One that pays someone else is a payment to them.
+ */
 function BridgeInRow({ item }: { item: Of<"bridgeIn"> }) {
   const host = useActivityHost()
-  const { record } = item
+  const { record, pays } = item
   const back = record.status !== "pending" && record.status !== "filled"
   return (
     <ActivityListRow
-      counterparty={copy.counterparty.bridgeIn}
+      counterparty={
+        pays ? fmt(copy.counterparty.tag, { tag: pays.payee }) : copy.counterparty.bridgeIn
+      }
       timestamp={rowTimestamp(record.startTime)}
       amount={
         back
           ? tokenFigure(
-              formatUnits(BigInt(record.inputAmount), record.inputDecimals ?? 6),
+              formatUnits(BigInt(record.inputAmount), record.inputDecimals),
               record.symbol,
             )
-          : `+${usdFigure(
-              formatUnits(BigInt(record.outputAmount), record.outputDecimals ?? DEFAULT_DECIMALS),
+          : `${pays ? "-" : "+"}${usdFigure(
+              formatUnits(BigInt(record.outputAmount), record.outputDecimals),
             )}`
       }
       statusLabel={BRIDGE_IN_LABEL[record.status]}
-      avatar={<BridgeAvatar chainId={record.originChainId} badge="arrow-down-circle" />}
-      onClick={() => host.open({ kind: "bridgeIn", id: record.originTxHash })}
+      avatar={
+        <BridgeAvatar
+          chainId={record.originChainId}
+          name={host.chainName(record.originChainId)}
+          badge={pays ? "arrow-up-circle" : "arrow-down-circle"}
+        />
+      }
+      onClick={() => host.open({ kind: "bridgeIn", id: record.id })}
       ariaLabel={copy.aria.bridgeIn}
     />
   )

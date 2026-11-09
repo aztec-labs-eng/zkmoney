@@ -52,7 +52,7 @@ export type NotificationTarget =
   | { type: "registration.pending"; tag: string }
   | { type: "withdraw.oldVersion"; id: string }
   | { type: "request.share"; requestId: string }
-  | { type: "bridgeIn.detail"; originTxHash: string }
+  | { type: "bridgeIn.detail"; id: string }
 
 export type RegistrationLiveStage = Exclude<RegistrationStage, "reserved" | "registered" | "failed">
 
@@ -73,6 +73,8 @@ export type NotificationAbout =
   | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
   /** A bridge-in from another chain filled, or came back. */
   | { kind: "bridgeInEnded"; record: BridgeInRecord }
+  /** A bridge-in that pays someone else's deposit address filled, or came back. */
+  | { kind: "paymentBridgeEnded"; record: BridgeInRecord }
   /** `link`: the link a reclaim notice names. */
   | { kind: "event"; event: NotificationEvent; link?: PaylinkRecord }
 
@@ -200,16 +202,24 @@ function oldVersionWithdrawalEntries(sources: NotificationSources): DerivedNotif
   })
 }
 
-/** One entry per bridge-in's ending: filled, refunded, expired or failed. */
+/** One entry per sent bridge-in's ending: filled, refunded, expired or failed. */
 function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
   return sources.bridgeIns.records.flatMap((record): DerivedNotification[] => {
     // A rebuilt one ended on another device, which reported it.
-    if (isBridgeInPending(record) || record.endTime === undefined || record.replayed) return []
+    if (
+      isBridgeInPending(record) ||
+      record.endTime === undefined ||
+      record.replayed ||
+      !record.originTxHash
+    )
+      return []
     const filled = record.status === "filled"
     return [
       {
-        id: `bridge-in:${lower(record.originTxHash)}:${record.status}`,
-        about: { kind: "bridgeInEnded", record },
+        id: `${record.id}:${record.status}`,
+        about: record.pays
+          ? { kind: "paymentBridgeEnded", record }
+          : { kind: "bridgeInEnded", record },
         timestampMs: record.endTime,
         severity: filled ? "success" : "info",
         icon: filled
@@ -218,7 +228,7 @@ function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
           ? "xmark.circle.fill"
           : "arrow.uturn.backward",
         pending: false,
-        target: { type: "bridgeIn.detail", originTxHash: record.originTxHash },
+        target: { type: "bridgeIn.detail", id: record.id },
         settledAt: record.endTime,
       },
     ]

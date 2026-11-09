@@ -63,15 +63,25 @@ export interface BridgeInDepositLookup {
   /** `undefined` until the provider sees the deposit. */
   statusById(originChainId: number, depositId: string): Promise<BridgeInDeposit | undefined>
   /** A token the provider lists on `chainId`; undefined when it lists none there. */
-  token(chainId: number, address: Address): Promise<{ symbol: string; decimals: number } | undefined>
+  token(
+    chainId: number,
+    address: Address,
+  ): Promise<{ symbol: string; decimals: number } | undefined>
 }
 
-/**
- * A bridge-in this front sent. `originTxHash` is the store's key: the bridge call's hash, or its
- * sped-up resend's once one replaced it.
- */
+/** Who a bridge-in pays where it is not this wallet's deposit: a request's payee. */
+export interface BridgeInPays {
+  /** The payee's tag. */
+  payee: string
+  requestId?: string
+}
+
+/** A bridge-in this front started, saved before the wallet signs its call. */
 export interface BridgeInRecord {
-  originTxHash: Hex
+  /** The store's key. */
+  id: string
+  /** The bridge call's hash, or its sped-up resend's once one replaced it; unset while signing. */
+  originTxHash?: Hex
   /** Hashes a sped-up resend replaced, oldest first. */
   replacedHashes?: Hex[]
   originChainId: number
@@ -86,10 +96,11 @@ export interface BridgeInRecord {
   /** The fee in dollars, decimal, as quoted. Unset on records saved without it. */
   feeUsd?: string
   /** `inputAmount` and `fee` are in the origin token's decimals, `outputAmount` in `outputSymbol`'s. */
-  inputDecimals?: number
-  outputSymbol?: string
-  outputDecimals?: number
-  status: BridgeInStatus["status"]
+  inputDecimals: number
+  outputSymbol: string
+  outputDecimals: number
+  /** `signing` until the wallet returns the call's hash or the chain shows where its nonce went. */
+  status: "signing" | BridgeInStatus["status"]
   fillTxHash?: Hex
   refundTxHash?: Hex
   startTime: number
@@ -98,15 +109,17 @@ export interface BridgeInRecord {
   call?: { to: Address; data: Hex }
   /** The bridge call's nonce, as the origin chain reports it. */
   nonce?: number
-  /** The sender's pending nonce read before the send; unchecked, so it only finds a resend. */
+  /** The sender's pending nonce read before the send; unchecked, so it only finds the call. */
   nonceHint?: number
   /** ms; the quote's expiry, after which the bridge call reverts on the origin chain. */
   quoteExpiresAt?: number
   /** Rebuilt from the chain on this device: another device sent it. */
   replayed?: true
+  /** Set when the bridge pays someone else's deposit address. */
+  pays?: BridgeInPays
 }
 
-export const BRIDGE_IN_TERMINAL: readonly BridgeInStatus["status"][] = [
+export const BRIDGE_IN_TERMINAL: readonly BridgeInRecord["status"][] = [
   "filled",
   "refunded",
   "expired",

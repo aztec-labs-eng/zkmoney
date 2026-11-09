@@ -13,7 +13,7 @@ export function flowFixturePlugin(walletDir) {
     ["features/deposit/fundDeposit.ts", "deposits.ts"],
     ["features/deposit/sipaAddresses.ts", "deposit-addresses.ts"],
     ["features/broadcasts/slotExecutor.ts", "slot-executor.ts"],
-    ["session/l1Wallet.ts", "l1-wallet.ts"],
+    ["session/useL1Wallet.ts", "l1-wallet.ts"],
     ["features/deposit/l1DepositTokenBalance.ts", "deposit-balance.ts"],
     ["features/deposit/capacityStore.ts", "capacity.ts"],
     ["features/deposit/sipaProcessingObserver.ts", "deposit-processing.ts"],
