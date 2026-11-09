@@ -7,7 +7,7 @@ import {
   IconCircle,
   PrimaryGradientButton,
 } from "@obsidion/web-ds"
-import { useResource, useStore } from "@obsidion/front-core"
+import { useStore, serviceStatus, bestEffort } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
 import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
@@ -25,8 +25,7 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
   const session = useSession()
   const history = useStore(session.accountHistory)
   const watcher = getPreviousAccountWatcher()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const wallet = useResource(session.wallet)
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const hideBal = useStore(session.device, (s) => s.hideBalances)
   const leave = useRef<AbortController | undefined>(undefined)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
@@ -36,7 +35,13 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
     return () => controller.abort()
   }, [])
   // A check's failure is its outcome, published in the watcher's state.
-  const check = wallet ? () => void watcher.check(wallet) : undefined
+  const check = walletBuilt
+    ? () =>
+        void bestEffort(
+          "unknown",
+          session.wallet.ready().then((wallet) => watcher.check(wallet)),
+        )
+    : undefined
   const move = () => void watcher.move({ signal: leave.current?.signal })
   const amount = (atomic: bigint) => (hideBal ? HIDDEN_BALANCE : usdAtomicFloor(atomic))
   const rotation = history.kind === "rotation"

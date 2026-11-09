@@ -46,7 +46,7 @@ const view = (entries: BalanceEntry[], w: WalletTokens | null, sync = SETTLED) =
 
 const live = (atomic: bigint, over: Partial<BalanceView> = {}): BalanceView => ({
   main: { atomic },
-  live: true,
+  readThisSession: true,
   known: true,
   syncing: false,
   progress: null,
@@ -55,24 +55,24 @@ const live = (atomic: bigint, over: Partial<BalanceView> = {}): BalanceView => (
 })
 
 describe("selectBalanceView", () => {
-  // live: read this session; main: a wallet-token figure above zero
+  // main: a wallet-token figure above zero
   it.each([
-    { live: false, syncing: false, main: false, known: false },
-    { live: false, syncing: false, main: true, known: true },
-    { live: false, syncing: true, main: false, known: false },
-    { live: false, syncing: true, main: true, known: false },
-    { live: true, syncing: false, main: false, known: true },
-    { live: true, syncing: false, main: true, known: true },
-    { live: true, syncing: true, main: false, known: true },
-    { live: true, syncing: true, main: true, known: true },
-  ])("known when live=$live syncing=$syncing main=$main: $known", (row) => {
-    const readAt = row.live ? START : START - 1
+    { readThisSession: false, syncing: false, main: false, known: false },
+    { readThisSession: false, syncing: false, main: true, known: true },
+    { readThisSession: false, syncing: true, main: false, known: false },
+    { readThisSession: false, syncing: true, main: true, known: false },
+    { readThisSession: true, syncing: false, main: false, known: true },
+    { readThisSession: true, syncing: false, main: true, known: true },
+    { readThisSession: true, syncing: true, main: false, known: true },
+    { readThisSession: true, syncing: true, main: true, known: true },
+  ])("known when readThisSession=$readThisSession syncing=$syncing main=$main: $known", (row) => {
+    const readAt = row.readThisSession ? START : START - 1
     const v = view(
       [entry(MAIN, row.main ? 5n : 0n, readAt)],
       wallet(MAIN),
       row.syncing ? SYNCING : SETTLED,
     )
-    expect(v.live).toBe(row.live)
+    expect(v.readThisSession).toBe(row.readThisSession)
     expect(v.main !== null).toBe(row.main)
     expect(v.known).toBe(row.known)
   })
@@ -100,12 +100,12 @@ describe("selectBalanceView", () => {
 
   it("ignores another scope and keeps a fresh install unknown", () => {
     const other = view([entry(MAIN, 7n, START, "testnet:0xacct")], wallet(MAIN))
-    expect(other).toMatchObject({ main: null, live: false, known: false })
-    expect(view([], null)).toMatchObject({ main: null, live: false, known: false })
+    expect(other).toMatchObject({ main: null, readThisSession: false, known: false })
+    expect(view([], null)).toMatchObject({ main: null, readThisSession: false, known: false })
   })
 
-  it("is not live while neither the token nor a token row names Main", () => {
-    expect(view([entry(MAIN, 7n, START)], wallet(null, [])).live).toBe(false)
+  it("has no read this session while neither the token nor a token row names Main", () => {
+    expect(view([entry(MAIN, 7n, START)], wallet(null, [])).readThisSession).toBe(false)
   })
 
   it("reports when Main's balance was read, zero balances included", () => {
@@ -113,9 +113,9 @@ describe("selectBalanceView", () => {
     expect(view([entry(MAIN, 0n, 42)], wallet(null)).readAt).toBeUndefined()
   })
 
-  it("is live by when the read was written, and dated by when it resolved", () => {
+  it("counts a read as this session's by when it was written, and dates it by when it resolved", () => {
     const v = view([{ ...entry(MAIN, 7n, START - 5), updatedAt: START }], wallet(MAIN))
-    expect(v).toMatchObject({ live: true, readAt: START - 5 })
+    expect(v).toMatchObject({ readThisSession: true, readAt: START - 5 })
   })
 })
 
@@ -129,7 +129,7 @@ describe("exceedsBalance", () => {
   })
 
   it("never trusts a cached figure", () => {
-    expect(exceedsBalance(live(0n, { live: false }), 10n)).toBe(false)
+    expect(exceedsBalance(live(0n, { readThisSession: false }), 10n)).toBe(false)
   })
 })
 
@@ -143,17 +143,21 @@ describe("selectHomeMain", () => {
   })
 
   it("marks a cached figure updating until a read from this session lands", () => {
-    expect(selectHomeMain(live(10n, { live: false }), args)).toEqual({
+    expect(selectHomeMain(live(10n, { readThisSession: false }), args)).toEqual({
       shown: 13n,
       known: true,
       updating: true,
     })
-    expect(selectHomeMain(live(10n, { live: false, known: false }), args).updating).toBe(false)
+    expect(selectHomeMain(live(10n, { readThisSession: false, known: false }), args).updating).toBe(
+      false,
+    )
   })
 
   it("shows what a held upgrade will land, known once the lock is read", () => {
     const lock = { checked: true, held: true, main: 99n }
-    expect(selectHomeMain(live(10n, { known: false, live: false }), { ...args, lock })).toEqual({
+    expect(
+      selectHomeMain(live(10n, { known: false, readThisSession: false }), { ...args, lock }),
+    ).toEqual({
       shown: 99n,
       known: true,
       updating: false,
@@ -190,11 +194,12 @@ describe("createBalances", () => {
     seed: { account?: boolean; row?: boolean; symbol?: string; active?: string | null } = {},
   ) {
     const db = openDatabase(memoryBackend())
-    if (seed.account ?? true) await createAccountRecord({ db }).apply(ACCOUNT)
+    if (seed.account ?? true)
+      await createAccountRecord({ db, now: () => Date.now() }).apply(ACCOUNT)
     if (seed.row ?? true)
       await createTokenRows({ db }).put({ ...ROW, symbol: seed.symbol ?? ROW.symbol })
-    const storage = createBalanceStore({ db })
-    const accounts = createAccountRecord({ db })
+    const storage = createBalanceStore({ db, now: () => Date.now() })
+    const accounts = createAccountRecord({ db, now: () => Date.now() })
     const tokens = createTokenRows({ db })
     const sync = memoryStore<BalanceSync>(SETTLED)
     const active = memoryStore<string | null>(seed.active === undefined ? MAIN : seed.active)
@@ -219,9 +224,13 @@ describe("createBalances", () => {
   it("reads the stored records and follows every write as a live read", async () => {
     const { storage, balances } = await setup()
     expect(balances.records.get().loaded).toBe(true)
-    expect(balances.view.get()).toMatchObject({ main: null, live: false, known: false })
+    expect(balances.view.get()).toMatchObject({ main: null, readThisSession: false, known: false })
     await storage.write(SCOPE, MAIN, 5n, 10)
-    expect(balances.view.get()).toMatchObject({ main: { atomic: 5n }, live: true, known: true })
+    expect(balances.view.get()).toMatchObject({
+      main: { atomic: 5n },
+      readThisSession: true,
+      known: true,
+    })
     expect(selectEntry(balances.records.get(), SCOPE, MAIN)).toMatchObject({
       atomic: 5n,
       anchor: 10,
@@ -231,7 +240,7 @@ describe("createBalances", () => {
   it("dates a stored read by when it resolved", async () => {
     const { storage, balances } = await setup()
     await storage.write(SCOPE, MAIN, 5n, 10, 7)
-    expect(balances.view.get()).toMatchObject({ live: true, readAt: 7 })
+    expect(balances.view.get()).toMatchObject({ readThisSession: true, readAt: 7 })
   })
 
   it("names Main when the token row is saved after the first balance read", async () => {
@@ -239,13 +248,21 @@ describe("createBalances", () => {
     await storage.write(SCOPE, MAIN, 5n, 10)
     expect(balances.view.get()).toMatchObject({ main: null, known: false })
     await tokens.put(ROW)
-    expect(balances.view.get()).toMatchObject({ main: { atomic: 5n }, live: true, known: true })
+    expect(balances.view.get()).toMatchObject({
+      main: { atomic: 5n },
+      readThisSession: true,
+      known: true,
+    })
   })
 
   it("names Main's row by the active address, whatever its symbol", async () => {
     const { storage, balances } = await setup({ symbol: "USDC" })
     await storage.write(SCOPE, MAIN, 5n, 10)
-    expect(balances.view.get()).toMatchObject({ main: { atomic: 5n }, live: true, known: true })
+    expect(balances.view.get()).toMatchObject({
+      main: { atomic: 5n },
+      readThisSession: true,
+      known: true,
+    })
   })
 
   it("names Main by the token's address, with no row stored", async () => {
@@ -253,7 +270,11 @@ describe("createBalances", () => {
     await storage.write(SCOPE, MAIN, 5n, 10)
     expect(balances.view.get()).toMatchObject({ main: null, known: false })
     active.set(MAIN)
-    expect(balances.view.get()).toMatchObject({ main: { atomic: 5n }, live: true, known: true })
+    expect(balances.view.get()).toMatchObject({
+      main: { atomic: 5n },
+      readThisSession: true,
+      known: true,
+    })
   })
 
   it("resolves when the account is stored after the first balance read", async () => {
@@ -280,7 +301,11 @@ describe("createBalances", () => {
       () => Date.now() + 60_000,
     )
     cached.view.subscribe(() => {})
-    expect(cached.view.get()).toMatchObject({ main: { atomic: 5n }, live: false, known: true })
+    expect(cached.view.get()).toMatchObject({
+      main: { atomic: 5n },
+      readThisSession: false,
+      known: true,
+    })
     sync.set(SYNCING)
     expect(cached.view.get()).toMatchObject({ known: false, syncing: true, progress: 0.25 })
   })

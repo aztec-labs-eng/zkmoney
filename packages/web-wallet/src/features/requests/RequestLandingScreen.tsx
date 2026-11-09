@@ -20,11 +20,10 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   decodeRequestInline,
   normalizeTag,
-  readyValue,
   type RegistryTagResolution,
   type RequestInlinePacket,
-  useResource,
   useStore,
+  serviceStatus,
 } from "@obsidion/front-core"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
@@ -153,11 +152,16 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
   const navigate = useNavigate()
   const location = useLocation()
   // A browser with no account has no contract service; the bundled class still finds the link.
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const classes = useResource(useSession().contractService) ?? bundledLinkLocator
+  const { contractService } = useSession()
+  const contracts = useStore(contractService, serviceStatus) === "ready"
   const resolve = useMemo(
-    () => () => resolveShortRequest(node, classes, seed),
-    [node, classes, seed],
+    () => async () =>
+      resolveShortRequest(
+        node,
+        contracts ? await contractService.ready() : bundledLinkLocator,
+        seed,
+      ),
+    [node, contracts, contractService, seed],
   )
   useShortLinkLookup(resolve, (fragment) =>
     navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
@@ -267,7 +271,7 @@ function SignedInRequest({
       try {
         const [rollupAddress, tuple, payeeProblem] = await Promise.all([
           rollupAddressOf(config, node, chainIdentity),
-          readyValue(chain.oxideTuple),
+          chain.oxideTuple.read(),
           standing
             ? standingProblem(resolveTagForCommit({ config, chain }, packet.requesterTag))
             : null,
@@ -383,7 +387,7 @@ function AccountlessRequest({
   // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
   const [receiving, setReceiving] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
-  const { demandBoot } = usePxeBoot(page)
+  const { startBoot } = usePxeBoot(page)
   const [state, setState] = useState<PanelState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
   // Keep one resolution per packet/attempt, including development effect replay.
@@ -413,7 +417,7 @@ function AccountlessRequest({
             chain: config.l1Chain,
             transport: l1Transport(config),
           }) as PublicClient
-          const tupleRead = readyValue(chain.oxideTuple)
+          const tupleRead = chain.oxideTuple.read()
           // A standing packet's one check is its payee, which the resolve pins too, so both start at
           // once. A link's checks come first: an expired link must not reach the CCIP resolver.
           const page = { config, chain }
@@ -423,7 +427,6 @@ function AccountlessRequest({
               resolveAccountlessRequest(packet, {
                 tuple,
                 publicClient,
-                scans: chain.scans,
                 resolveRequester: payee ? () => payee : (tag) => resolveTagForCommit(page, tag),
                 chainId: config.l1ChainId,
                 acceptedTokens: accepted.options.map((t) => t.address),
@@ -578,7 +581,7 @@ function AccountlessRequest({
                   className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
                   onClick={() => {
                     // Both ways on from here need the PXE.
-                    demandBoot()
+                    startBoot()
                     setReceiving(true)
                   }}
                 >

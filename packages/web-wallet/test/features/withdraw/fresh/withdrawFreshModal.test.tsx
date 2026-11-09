@@ -6,7 +6,6 @@ import { liveBalances } from "../../../support/balances"
 import { parseGwei, parseUnits } from "viem"
 import { MAX_DAI_FOR_GAS } from "@obsidion/sdk"
 import { ScreeningProvider, passThroughScreener, type AddressScreener } from "@obsidion/front-core"
-import { provingProgress } from "@obsidion/proving-progress"
 import { showReportableError } from "../../../../src/errors/errorModal"
 import { fireEvent } from "../../../../src/lib/analytics"
 import { asOperation, endSigningAndHandOff } from "../../../support/handOff"
@@ -14,6 +13,8 @@ import type { WithdrawalQuoteState } from "../../../../src/features/withdraw/wit
 import type { WithdrawStage } from "../../../../src/features/withdraw/withdrawGateway"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../../support/publicLimit"
 import { openTestSession } from "../../../support/session"
+import { testSession } from "../../../support/operations"
+import { testScreenings } from "../../../support/page"
 
 type Asset = "USDC" | "USDT" | "ETH" | "DAI"
 /** DAI with a gas share rides an escrow on the DAI route, priced apart from direct DAI. */
@@ -166,7 +167,7 @@ describe("WithdrawFreshModal", () => {
     await act(async () => root.render(null))
     await act(async () =>
       root.render(
-        <ScreeningProvider screener={screener}>
+        <ScreeningProvider screenings={testScreenings(screener)}>
           <sheet.WithdrawFreshModal {...props} />
         </ScreeningProvider>,
       ),
@@ -196,7 +197,11 @@ describe("WithdrawFreshModal", () => {
       contractService: {},
       account: {},
       token: { metadata: { decimals: 18 } },
-      balances: liveBalances(() => ({ main: walletAsset.balanceAtomic, live, known: true })),
+      balances: liveBalances(() => ({
+        main: walletAsset.balanceAtomic,
+        readThisSession: live,
+        known: true,
+      })),
     })
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -450,7 +455,7 @@ describe("WithdrawFreshModal", () => {
       ),
     )
     await confirm()
-    await act(async () => provingProgress.emitSigningStart())
+    await act(async () => testSession().page.prover.signing.start())
     expect(onDone).not.toHaveBeenCalled()
     await endSigningAndHandOff()
     expect(onDone).toHaveBeenCalledOnce()
@@ -566,7 +571,7 @@ describe("WithdrawFreshModal", () => {
       // The same sheet renders again, as it does when its quotes refresh.
       await act(async () =>
         root.render(
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <sheet.WithdrawFreshModal recipient={RECIPIENT} onClose={vi.fn()} onDone={onDone} />
           </ScreeningProvider>,
         ),

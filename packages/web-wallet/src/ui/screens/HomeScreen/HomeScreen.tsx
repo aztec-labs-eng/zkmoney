@@ -15,11 +15,10 @@ import {
   selectHomeMain,
   useSavings,
   useStore,
-  useResource,
 } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
-import { HighGasNotice, HighL2FeeNotice } from "../../HighGasNotice"
+import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNotice/HighGasNotice"
 import { PhoneIcon } from "../../PhoneIcon"
 import { usePhoneLayout } from "../../usePhoneLayout"
 import { LostRegistrationNoticeCard } from "../../../features/onboarding/LostRegistrationNoticeCard/LostRegistrationNoticeCard"
@@ -255,8 +254,7 @@ export function HomeScreen() {
 
 function Home() {
   const { identity } = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const networkId = useResource(useSession().wallet)?.networkId
+  const networkId = useStore(useSession().page.networkId)
   const navigate = useNavigate()
   const phone = usePhoneLayout()
   const [inviteOpen, setInviteOpen] = useState(true)

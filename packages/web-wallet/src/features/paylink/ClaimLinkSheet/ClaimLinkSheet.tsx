@@ -1,7 +1,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import { bestEffort, useResource, useStore } from "@obsidion/front-core"
+import { bestEffort, useStore } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -68,10 +68,8 @@ export function ClaimLinkSheet({
   onReviewClosed: () => void
 }) {
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const wallet = useResource(session.wallet)
   const claimDeps = usePaylinkDeps()
-  const chainNow = usePolledChainSeconds(wallet?.node)
+  const chainNow = usePolledChainSeconds()
   const guard = useActionGuard()
   const claimVerdict = useActionVerdict("claim")
   const navigate = useNavigate()
@@ -84,7 +82,7 @@ export function ClaimLinkSheet({
     detecting: false,
     funding: null,
   }
-  const flow = useScreenFlow(inputs, (live) => openClaimFlow(session, fragment, live))
+  const flow = useScreenFlow(inputs, (latest) => openClaimFlow(session, fragment, latest))
   const s = useStore(flow.state)
   const link = s.link && withExpiry(s.link, chainNow)
 
@@ -94,13 +92,12 @@ export function ClaimLinkSheet({
   const registrationsRead = useStore(session.registrations.view, (v) => v.loaded || v.failed)
   const claimState = useStore(session.claims.state)
   const burns = burnList.hydrated ? burnList.records : null
-  const account = useResource(session.account)
-  const address = claimDeps && account?.getAddress().toString()
+  const entered = useStore(session.identity, (i) => i.value?.address)
+  const address = claimDeps && entered
   const continuation = burns ? ticketSignupContinuation(session, fragment, address, burns) : null
   // This account's registration still waiting for its deposit, when no registration is this
   // link's yet: the link pays it when its note covers the deposit, the fees and the tip.
-  const entered = useStore(session.identity, (i) => i.value?.address)
-  const accountAddress = address ?? entered
+  const accountAddress = entered
   const unfunded =
     accountAddress && burns && continuation === null && !ticketSignupCommitted(session, fragment)
       ? unfundedRegistration(session, accountAddress, burns)
@@ -116,7 +113,7 @@ export function ClaimLinkSheet({
   // Grace window: the claim's timestamp check runs at inclusion, so a claim is offered only once
   // the window is known to be open.
   const claimWait = claimWaitSeconds(link?.claimableFrom, chainNow)
-  const countdown = useClaimCountdown(claimWait, chainNow, wallet?.node, session.page.seconds)
+  const countdown = useClaimCountdown(claimWait, chainNow, session.wallet, session.page.seconds)
   const unreadable = s.readSettled && link?.status === "unclaimed" && link.claimableFrom == null
   // Nothing is offered off this tab's earlier read alone, nor once the reads stopped without the
   // note: only a read here supplies its token, email and commitment.
@@ -160,7 +157,6 @@ export function ClaimLinkSheet({
   )
   const reviewSpeed = useRegistrationSpeed({
     active: quoting,
-    node: wallet?.node,
     noteAmount: paylinkAmount,
     schedule: reviewSchedule,
     withdrawalFee: liveFee,
@@ -174,7 +170,6 @@ export function ClaimLinkSheet({
   const fundFee = useActiveWithdrawalFee(!!unfunded)
   const fundSpeed = useRegistrationSpeed({
     active: !!unfunded && voucher.uses !== 0,
-    node: wallet?.node,
     noteAmount: paylinkAmount,
     schedule: fundSchedule,
     withdrawalFee: fundFee,
@@ -284,7 +279,7 @@ export function ClaimLinkSheet({
               )
             : Promise.reject(new WalletError("invariant", copy.loading))
         }
-        node={wallet?.node}
+        offersSpeed
       />
     )
   if (s.claiming && !reviewKept)

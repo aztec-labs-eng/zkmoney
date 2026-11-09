@@ -5,40 +5,17 @@ description: Rules for every test you add or change in this repo, covering what 
 
 # Write tests
 
-A test earns its place only by asserting an observable rule that no other test asserts.
+Follow the [Testing strategy](../../../docs/conventions/wallet-architecture.md#testing-strategy) of the wallet architecture and coding guidelines. It holds the rules for what a test asserts and what it must not do.
 
-## Assert outcomes
+## Rules the guidelines do not state
 
-- Assert what a caller or user observes: a return value, stored state, an emitted event, rendered behavior.
-- Do not write a test that only checks call counts or the arguments a call received. Counting a public effect, such as commit notifications, is an outcome.
+- Do not write a test that only checks call counts. Counting a public effect, such as commit notifications, is an outcome.
 - Do not assert private fields or a copy of production code.
-- Do not assert that a mock or fake behaves as configured.
 - Before you add a test, grep the package's tests for the same unit. If another test already asserts the outcome under the same rule, extend that test or write none.
 - Merge tests that differ only in their inputs into one table of cases: `it.each` in Vitest, a loop over cases under `node --test`.
-
-## Use fakes, not mocks
-
-- Unit tests run in node and use in-memory fakes of public interfaces. Every fake has a contract test that runs the same cases against the real implementation.
-- Do not `vi.mock` `@obsidion/*`, `src/` modules, the design system, or the router.
-- A fake never computes a derived value, such as a nullifier, address, salt, hash, or key, from inputs the test controls. Stub that value at the boundary, and cover the real derivation once against the real implementation.
 - Do not add exports or flags to `src` so a test can reach private functions or state. Passing in a dependency so a test can supply a fake is fine.
-
-## Never
-
-- read source files in a test;
-- assert copy text;
-- use snapshots;
-- let a test file grow past 600 lines.
-
-## Keep
-
-Keep a test that is the only one to assert:
-
-- a boundary: empty, zero, too long, off-by-one;
-- concurrency, idempotency, or ordering;
-- a security check: credentials, rate limits, proxy trust, CORS;
-- drift or parity against `vendor/oxide`, `iac`, or another package's copy;
-- a deliberate guard in `src` that sits behind a mock.
+- Keep a test file under 600 lines.
+- Measure coverage with `vitest --coverage`, and delete tests that add nothing.
 
 ## Place it
 

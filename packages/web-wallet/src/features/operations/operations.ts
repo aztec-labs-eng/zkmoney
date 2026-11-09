@@ -16,7 +16,6 @@ import {
   type Operations,
   type RecordSet,
 } from "@obsidion/front-core"
-import { provingProgress, type ProvingProgressEvent } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { openedSession, useSession, type Session } from "../../session/session"
 import { flowCopy } from "./operationCopy"
@@ -96,7 +95,7 @@ export function runOperation<T>(
   const begun = operations.begin(input)
   // Awaited inside the gate; this only keeps a failed write from reading as unhandled meanwhile.
   void bestEffort("unknown", begun)
-  return page.proving.runUserFlow(async () => {
+  return page.prover.runUserFlow(async () => {
     await begun
     return operate(operations, input.operationId, run, txHashOf, opts)
   })
@@ -130,7 +129,7 @@ export function runBackgroundOperation<T>(
   run: (op: OperationHandle) => Promise<T>,
 ): Promise<T> {
   const { operations, page } = session
-  return page.proving.runBackground(async () => {
+  return page.prover.runBackground(async () => {
     await operations.begin({ ...input, background: true })
     return operate(operations, input.operationId, run)
   })
@@ -207,18 +206,6 @@ async function operate<T>(
   }
 }
 
-/**
- * Marks the session's operations from the prover's events: every proof opens with a `stage-start`
- * under its operation's id, after the passkey signed. Returns the stop.
- */
-export function followProving(operations: Pick<Operations, "apply">): () => void {
-  const proving = (ev: ProvingProgressEvent) =>
-    ev.operationId &&
-    void operations.apply(ev.operationId, { type: "proving", at: ev.startTime }).catch(console.warn)
-  provingProgress.on("stage-start", proving)
-  return () => provingProgress.off("stage-start", proving)
-}
-
 const NONE: Pick<Operations, "view" | "live" | "running" | "tabBound"> = {
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
   view: memoryStore<RecordSet<OperationRecord>>({ records: [], loaded: false, failed: false })
@@ -244,7 +231,7 @@ export function useTabBoundOperation(): OperationRecord | undefined {
 
 /** Whether a user flow runs: transaction buttons disable instead of letting `sendTx` throw. */
 export const useUserFlowActive = (): boolean =>
-  useStore(useSession().page.proving.state, userFlowActive)
+  useStore(useSession().page.prover.state, userFlowActive)
 
 export function useLeavingLosesTransaction(): boolean {
   return !!useTabBoundOperation()

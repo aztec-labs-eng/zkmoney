@@ -18,7 +18,6 @@ runs:
           packages/config-client/dist
           packages/passkey-web/dist
           packages/contracts/dist
-          packages/proving-progress/dist
           packages/sdk/dist
           packages/front-core/dist
           vendor/oxide/yarn-project/oxide-lib-tee/dest
@@ -40,8 +39,7 @@ runs:
           'packages/config-client/tsconfig.json', 'packages/config-client/tsconfig.build.json', 'packages/passkey-web/src/**',
           'packages/passkey-web/package.json', 'packages/passkey-web/tsconfig.json', 'packages/passkey-web/tsconfig.build.json',
           'packages/contracts/src/**', 'packages/contracts/package.json',
-          'packages/contracts/tsconfig.json', 'packages/proving-progress/src/**',
-          'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
+          'packages/contracts/tsconfig.json',
           'packages/sdk/src/**', 'packages/sdk/package.json', 'packages/sdk/tsconfig.json', 'packages/sdk/tsconfig.build.json',
           'packages/front-core/src/**', 'packages/front-core/package.json',
           'packages/front-core/tsconfig.json', 'packages/front-core/tsconfig.build.json', 'packages/oxide-build/package.json',
