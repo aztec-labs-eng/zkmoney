@@ -38,13 +38,23 @@ import { canSelfRunSkyEscrow } from "../oxide/skyEscrowExit"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 
 /**
- * A receive from a rotated wallet's previous account: the wallet moving its own funds, which
- * arrived earlier under their own row, so neither the feed nor the bell lists it.
+ * A transfer from a rotated wallet's previous account: the wallet moving its own funds, which
+ * arrived earlier under their own row, so neither the feed nor the bell lists it. A device that
+ * scanned the previous account past the move before it knew the wallet moved filed that leg as a
+ * send to `account`, the session's.
  */
-export function isMoveFromPrevious(tx: Transaction, previousAccount?: string): boolean {
-  if (!previousAccount || tx.action !== "receive") return false
-  const { senderL2Address } = tx as TokenTransaction
-  return senderL2Address?.toLowerCase() === previousAccount.toLowerCase()
+export function isMoveFromPrevious(
+  tx: Transaction,
+  previousAccount?: string,
+  account?: string,
+): boolean {
+  if (!previousAccount) return false
+  const { senderL2Address, recipientL2Address } = tx as TokenTransaction
+  if (senderL2Address?.toLowerCase() !== previousAccount.toLowerCase()) return false
+  if (tx.action === "receive") return true
+  return (
+    tx.action === "send" && !!account && recipientL2Address?.toLowerCase() === account.toLowerCase()
+  )
 }
 
 /**
