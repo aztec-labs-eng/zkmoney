@@ -38,9 +38,9 @@ export async function routeOf(ports: MovePorts, holdingId: string): Promise<Hold
 
 /**
  * What L1 shows of a move: its release, read by `withdrawalId` until the move is released, its
- * route's run or recovery, and its deposit, one bounded range a pass. A run and the deposit it makes
- * are searched from the same cursor. `releaseTx`: the release's hash, where the burn's record has
- * it.
+ * route's run or recovery, and its deposit, one bounded range a pass. A run and the deposit it
+ * makes are searched from the same cursor. `releaseTx`: the release's hash, where the burn's record
+ * has it.
  */
 export async function chainEvents(
   { routes, route }: Pick<HoldingRoute, "routes" | "route">,
@@ -149,8 +149,8 @@ async function settleMove(
 }
 
 /**
- * One pass over every open move. Every port reads the same L1, whose head is read once a pass. A move
- * whose read or claim fails leaves the others their pass; the first failure then fails the pass.
+ * One pass over every open move. Every port reads the same L1, whose head is read once a pass. A
+ * move whose read or claim fails leaves the others their pass; the first failure then fails it.
  */
 export async function settlePass(
   deps: MovesDeps,

@@ -22,7 +22,8 @@ export type LedgerBurn = Pick<WithdrawalRecord, "phase" | "l2TxHash" | "minedAt"
 
 /**
  * A counted move the ledger cannot price. `noCost`: a move in with neither the vault's figure nor a
- * quote, which nothing reads again. `burnUnmined`: a move out whose burn was sent and is not yet seen mined.
+ * quote, which nothing reads again. `burnUnmined`: a move out whose burn was sent and is not yet
+ * seen mined.
  */
 export interface LedgerExclusion {
   moveId: string
