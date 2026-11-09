@@ -34,6 +34,7 @@ import {
   buildBackupFlowDeps,
   type BackupFlowDeps,
 } from "../backupPasskeyRuntime"
+import { deviceBound } from "../backupReminder"
 import { useBackupRotation, type BackupRotationState } from "../backupRotations"
 import { openFundFitFlow, type FundFit } from "../fundFitFlow"
 import {
@@ -49,6 +50,7 @@ import {
   type KeysRead,
 } from "../backupScreen"
 import { getRotationDriver, useRotationDrive } from "../rotationDrive"
+import { sessionRecord } from "../useBackupNudge"
 import { AddingScreen } from "../screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../screens/ApproveScreen/ApproveScreen"
 import { BlockedScreen } from "../screens/BlockedScreen/BlockedScreen"
@@ -168,6 +170,7 @@ export function BackupPasskeyScreens({
   const record = pendingRecord(keys, saved)
   const drive = useRotationDrive(record?.owner ?? "")
   const now = useStore(session.page.wallClock)
+  const passkey = useStore(session.device, sessionRecord)
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<BackupScreenInput["failure"]>()
@@ -291,6 +294,7 @@ export function BackupPasskeyScreens({
     ...(drive && { drive }),
     addable: backupPasskeySettingsEnabled,
     laptop,
+    oneDevice: passkey !== undefined && deviceBound(passkey),
     ...(start && { start }),
     ...(picked && { picked }),
     ...(failure && { failure }),

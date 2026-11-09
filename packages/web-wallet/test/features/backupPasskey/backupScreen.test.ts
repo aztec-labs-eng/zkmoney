@@ -83,6 +83,7 @@ const select = (over: Partial<BackupScreenInput> = {}): BackupScreen =>
     deps: "ready",
     addable: true,
     laptop: false,
+    oneDevice: false,
     busy: false,
     cancelled: false,
     now: 0,
@@ -559,6 +560,16 @@ describe("selectBackupScreen, the add", () => {
     expect(select({ laptop: true, entry: entry({ place: PLACE }), start: "place" })).toMatchObject({
       id: "place",
       place: { selected: "phone" },
+    })
+  })
+
+  it("carries the passkey's one-device verdict to the key list, registered or not", () => {
+    expect(select({ oneDevice: true })).toMatchObject({ id: "keys", oneDevice: true })
+    expect(select({ entry: entry() })).toMatchObject({ id: "keys", oneDevice: false })
+    expect(select({ keys: "unverified", entry: entry(), oneDevice: true })).toMatchObject({
+      id: "keys",
+      keys: [],
+      oneDevice: true,
     })
   })
 

@@ -114,7 +114,11 @@ import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import unreadableCopy from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
 import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
 import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
-import type { AuthenticatorRecord } from "../../../src/platform/auth/WebPasskeyIdentityMap"
+import {
+  WebPasskeyIdentityMap,
+  type AuthenticatorRecord,
+} from "../../../src/platform/auth/WebPasskeyIdentityMap"
+import { seedDeviceKeys, testCore } from "../../support/page"
 import {
   OWNER,
   createdRecord,
@@ -208,6 +212,23 @@ async function walkTo(screen: "intro" | "place") {
   if (screen === "place") await act(async () => proceed()!.click())
 }
 
+/** The session passkey's record on this device: one that may sync unless `oneDevice`. */
+async function recordPasskey(oneDevice: boolean) {
+  await new WebPasskeyIdentityMap(testCore().database, "localhost").upsert({
+    credentialId: "cred",
+    l2Address: L2_ADDRESS,
+    pubkey: "ab".repeat(64),
+    isMskRoot: true,
+    backupEligible: !oneDevice,
+  })
+  await seedDeviceKeys({ credentialId: "cred" })
+}
+/** The `key` hero's mark; the `warning` hero draws an icon alone. */
+const keyHero = () => container.querySelector(".zkm-sheet-shell__key")
+/** A1's key rows, and those marked added; a missing row draws an icon alone. */
+const rows = () => container.querySelectorAll(".zkm-key-status-row")
+const added = () => container.querySelectorAll(".zkm-key-status-row__added")
+
 function listKeys(count: number) {
   h.readAuthKeysCounted.mockResolvedValue({
     entries: Array.from({ length: count }, (_, i) => ({
@@ -272,11 +293,14 @@ afterEach(async () => {
 })
 
 describe("the Passkeys modal's start screens", () => {
-  it("lists the key with the backup missing, and walks A1, A2 and A3 to the add", async () => {
+  it("lists a one-device key with the backup missing, and walks A1, A2 and A3 to the add", async () => {
+    await recordPasskey(true)
     await mount()
     expect(text()).toContain(keysCopy.title)
     expect(text()).toContain(keysCopy.current)
-    expect(text()).toContain(keysCopy.notAdded)
+    expect(rows()).toHaveLength(2)
+    expect(added()).toHaveLength(1)
+    expect(keyHero()).toBeNull()
     expect(rename()).toBeNull()
     await walkTo("place")
     expect(radios().find((r) => r.checked)?.value).toBe("phone")
@@ -288,6 +312,16 @@ describe("the Passkeys modal's start screens", () => {
     await act(async () => save()!.click())
     await flush(2)
     expect(h.addInputs).toMatchObject([{ choice: "key" }])
+  })
+
+  it("lists a synced key without the missing backup, and still offers the add", async () => {
+    await recordPasskey(false)
+    await mount()
+    expect(rows()).toHaveLength(1)
+    expect(added()).toHaveLength(1)
+    expect(keyHero()).not.toBeNull()
+    await walkTo("intro")
+    expect(proceed()).not.toBeNull()
   })
 
   it("quotes the cost and time on A2", async () => {
