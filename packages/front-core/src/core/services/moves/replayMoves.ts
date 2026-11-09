@@ -11,7 +11,7 @@ import type {
   ReplayedMove,
 } from "../../../engine/moveTransition"
 import { loadRecords } from "../../../engine/persistentStore"
-import { task, type Task } from "../../../engine/runtime"
+import { task, within, type Task } from "../../../engine/runtime"
 import type { Service } from "../../../engine/service"
 import { chainEvents, type MovesDeps } from "./settleMoves"
 import type {
@@ -156,20 +156,27 @@ export async function replayPass(
 }
 
 /**
- * Rebuilds the account's moves once per session, after the first balance and the deposits' replay,
- * then marks `movesReplayed`. A failed pass backs off, as does one that met a burn the node has not
- * indexed, until a pass reads every burn; the milestone's own bound stops the boot waiting on it.
+ * Rebuilds the account's moves once per session, after the first balance and the deposits' replay.
+ * It then wakes `settle` and waits for its run, which claims the replayed deposits, so the boot sync
+ * ends with them in, and marks `movesReplayed`. A failed pass backs off, as does one that met a burn
+ * the node has not indexed, until a pass reads every burn; the milestone's own bound stops the boot
+ * waiting on it.
  */
 export function replayMoves(
-  deps: MovesDeps & { ports: Service<MovePorts>; milestones: Pick<Milestones, "mark"> },
+  deps: MovesDeps & {
+    ports: Service<MovePorts>
+    milestones: Pick<Milestones, "mark">
+    settle: Task
+  },
 ): Task {
   return task("replayMoves", {
     needs: { ports: deps.ports },
     after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
     every: "once",
     backoff: REPLAY_BACKOFF,
-    async run({ ports, signal }) {
+    async run({ ports, signal, wake }) {
       const { unindexed } = await replayPass(deps, ports, signal)
+      await within(wake(deps.settle), "replayMoves", { signal })
       if (signal.aborted) return
       deps.milestones.mark("movesReplayed")
       if (unindexed) throw new WalletError("scan.incomplete", "a move's burn is not indexed yet")

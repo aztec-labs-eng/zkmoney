@@ -1,3 +1,4 @@
+import { dropSavingsMoves } from "../storageMigrations/moves"
 import type { Database, Write } from "./database"
 import { WalletError } from "./errors"
 import { isMoveSettled, moveTransition, type MoveEvent, type MoveRecord } from "./moveTransition"
@@ -27,8 +28,9 @@ export function createMoveStore(db: Database): MoveStore {
     version: 1,
     id: (record) => record.id,
     load: "all",
-    async migrate(from) {
+    async migrate(from, w) {
       if (from !== undefined) throw new WalletError("invariant", `moves: unknown version ${from}`)
+      await dropSavingsMoves(db, w)
     },
   })
   return {

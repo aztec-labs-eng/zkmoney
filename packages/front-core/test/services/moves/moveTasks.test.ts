@@ -21,7 +21,8 @@ function run(world: MoveWorld, marked: Milestone[]) {
   const ports = fixed("ports", world.ports)
   const milestones = { mark: (m: Milestone) => void marked.push(m) }
   const settle = settleMoves({ ...world.deps, ports })
-  const runtime = startRuntime([replayMoves({ ...world.deps, ports, milestones }), settle], {
+  const replay = replayMoves({ ...world.deps, ports, milestones, settle })
+  const runtime = startRuntime([replay, settle], {
     db: openDatabase(memoryBackend()),
     milestones: { after: async () => true, reached: () => true },
     visible: memoryStore(true).readonly,

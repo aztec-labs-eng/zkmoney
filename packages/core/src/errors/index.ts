@@ -148,6 +148,8 @@ export type ErrorCode =
   | "move.tipsExceedAmount"
   /** The recovery keys do not open the move's escrow. */
   | "move.recoveryKeysMismatch"
+  /** Less would land than the move's review showed; nothing was sent. */
+  | "move.quoteChanged"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

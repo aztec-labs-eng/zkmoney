@@ -1,17 +1,32 @@
 // @vitest-environment node
+import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
+import { moveQuotes } from "../../../src/core/services/moves/moveQuotes"
+import { recoverableRails, selectMoveRecoverable } from "../../../src/core/services/moves/openMoves"
+import { queries } from "../../../src/engine/query"
+import { fixed } from "../../../src/engine/service"
+import { memoryStore } from "../../../src/engine/store"
 import { SKY_HOLDING } from "./fixtures"
-import { moveWorld, runRoute } from "./moveWorld"
+import { moveWorld, runRoute, type MoveWorld } from "./moveWorld"
 
 const SKY = SKY_HOLDING.id
 const TO = `0x${"0d".repeat(20)}` as Address
 
+const quotesOf = (world: MoveWorld) =>
+  moveQuotes(
+    queries({
+      pace: createPace(),
+      visible: memoryStore(true).readonly,
+      now: () => world.clock.now,
+    }),
+    fixed("ports", world.ports),
+  )
+
 describe("openMoves", () => {
-  it("lists the bound rails' holdings, and refuses a holding no rail serves", async () => {
+  it("refuses a holding no rail serves", async () => {
     const world = await moveWorld()
-    expect(world.service.list()).toEqual([SKY_HOLDING])
-    await expect(world.service.quote("fea-none", "in", 100n)).rejects.toMatchObject({
+    await expect(quotesOf(world)("fea-none", "in", 100n).read()).rejects.toMatchObject({
       code: "holding.noRoute",
     })
     await expect(world.service.add("fea-none", 100n, "op-1")).rejects.toMatchObject({
@@ -19,19 +34,31 @@ describe("openMoves", () => {
     })
   })
 
-  it("reads both balances and what the held balance redeems for", async () => {
-    const world = await moveWorld()
-    world.l1.price = { shares: 10n ** 18n, assets: 2n * 10n ** 18n }
-    const move = await world.service.add(SKY, 100n, "op-1")
-    await runRoute(world, move, { assets: 97n, deposit: 40n })
-    await world.settle()
-    expect(await world.service.balance(SKY)).toEqual({ held: 40n, value: 80n, base: 900n })
+  it("refuses a move that would land less than its review showed, before sending", async () => {
+    let drop = 0n
+    const world = await moveWorld({
+      routes: (routes) => ({
+        ...routes,
+        quote: async (route, direction, amount) => {
+          const quote = await routes.quote(route, direction, amount)
+          return { ...quote, conversionOut: quote.conversionOut - drop }
+        },
+      }),
+    })
+    const reviewed = await quotesOf(world)(SKY, "in", 100n).read()
+    drop = 1n
+    await expect(world.service.add(SKY, 100n, "op-1", reviewed)).rejects.toMatchObject({
+      code: "move.quoteChanged",
+    })
+    expect((await world.moves.view.get()).records).toEqual([])
+    expect(await world.account.balance(SKY_HOLDING.base)).toBe(1_000n)
   })
 
   it("recovers a move before its route runs, and refuses once it has", async () => {
     const world = await moveWorld()
+    const rails = recoverableRails(world.ports)
     const move = await world.service.add(SKY, 100n, "op-1")
-    expect(world.service.recoverable(move)).toBe(true)
+    expect(selectMoveRecoverable(move, rails)).toBe(true)
     const txHash = await world.service.recover(move.id, TO)
     expect(await world.read(move.id)).toMatchObject({
       phase: "recovered",
@@ -47,7 +74,7 @@ describe("openMoves", () => {
     await runRoute(world, ran, { assets: 97n, deposit: 90n })
     await world.settle()
     const claimed = await world.read(ran.id)
-    expect(world.service.recoverable(claimed)).toBe(false)
+    expect(selectMoveRecoverable(claimed, rails)).toBe(false)
     await expect(world.service.recover(ran.id, TO)).rejects.toMatchObject({
       code: "move.noRecovery",
     })
