@@ -37,6 +37,7 @@ export {
   type StatusBadgeProps,
   type StatusBadgeStyle,
 } from "./components/StatusPill"
+export { AlertBadge, type AlertBadgeProps } from "./components/AlertBadge"
 export {
   TransactionKindChip,
   type TransactionKind,
