@@ -13,13 +13,11 @@ import {
   savingsEarningsPending,
   selectHome,
   selectHomeMain,
-  useSavings,
   useStore,
-  useResource,
 } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
-import { HighGasNotice, HighL2FeeNotice } from "../../HighGasNotice"
+import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNotice/HighGasNotice"
 import { PhoneIcon } from "../../PhoneIcon"
 import { usePhoneLayout } from "../../usePhoneLayout"
 import { LostRegistrationNoticeCard } from "../../../features/onboarding/LostRegistrationNoticeCard/LostRegistrationNoticeCard"
@@ -28,6 +26,7 @@ import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeC
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
 import { useActionGuard } from "../../../features/actionGate"
+import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
@@ -37,6 +36,7 @@ import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/E
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards"
+import { useSavings } from "../../../features/savings/useSavings"
 import {
   ESTIMATE_TITLE,
   splitTicking,
@@ -57,8 +57,9 @@ import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/Acti
 import earnCoin from "../../../assets/home/earn-coin.webp"
 import gift from "../../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../../features/migration/UpgradeIntro"
-import { BackupReminderLine } from "../../../features/backupPasskey/BackupReminderLine/BackupReminderLine"
+import { BackupNudge } from "../../../features/backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../../features/backupPasskey/RotationApprovalLine"
+import { MovedAccountLine } from "../../../features/identity/MovedAccountLine/MovedAccountLine"
 import { useOldVersionHoldings } from "../../../features/migration/oldVersionBalance"
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
 import { oldVersionLeftovers } from "../../../features/migration/oldVersionLeftovers"
@@ -254,8 +255,7 @@ export function HomeScreen() {
 
 function Home() {
   const { identity } = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const networkId = useResource(useSession().wallet)?.networkId
+  const networkId = useStore(useSession().page.networkId)
   const navigate = useNavigate()
   const phone = usePhoneLayout()
   const [inviteOpen, setInviteOpen] = useState(true)
@@ -555,8 +555,8 @@ function Home() {
         )}
       </div>
       <UpgradeBanner />
-      <RotationApprovalLine />
-      <BackupReminderLine />
+      {backupPasskeySettingsEnabled ? <BackupNudge /> : <RotationApprovalLine />}
+      <MovedAccountLine />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
         savingsHydrated && savingsItems.length === 0 ? (

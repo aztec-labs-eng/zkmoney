@@ -36,7 +36,7 @@ iac/scripts/tf.sh staging zkmoney-app plan
 iac/scripts/tf.sh dev zkmoney-app state list
 ```
 
-Account roots are not supported; use plain `terraform` there. CI does not use this script (it uses `.github/scripts/tf-plan.sh` and `tf-apply.sh`).
+Account roots are not supported; use plain `terraform` there. CI does not use this script (it runs `deployctl infra prepare` and `deployctl infra deploy`).
 
 ## lock-providers.sh
 

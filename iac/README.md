@@ -98,8 +98,8 @@ Account roots are plain `terraform` with a hard-coded backend. See each account 
 `pnpm deployctl` is the same entry point CI uses. It checks your credentials belong to the target account first:
 
 ```sh
-pnpm deployctl infra plan --target staging              # plan iac/zkmoney-app
-pnpm deployctl infra deploy --target staging --dry-run  # same as plan
+pnpm deployctl infra prepare --target staging           # plan iac/zkmoney-app
+pnpm deployctl infra deploy --target staging --dry-run  # same as prepare
 ```
 
 > [!IMPORTANT]

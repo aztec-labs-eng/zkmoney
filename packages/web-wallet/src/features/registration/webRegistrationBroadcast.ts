@@ -36,7 +36,6 @@ import {
 } from "@obsidion/sdk"
 import {
   composeWireNameHash,
-  readyValue,
   type RegistrationBroadcaster,
   type RegistrationBroadcastPayload,
 } from "@obsidion/front-core"
@@ -71,7 +70,7 @@ export async function cacheFreshClaim(
   deps: Pick<WebRegistrationBroadcasterDeps, "account" | "handle" | "session">,
   payload: RegistrationBroadcastPayload,
 ): Promise<void> {
-  const tuple = await readyValue(deps.session.page.chain.oxideTuple)
+  const tuple = await deps.session.page.chain.oxideTuple.read()
   await deps.session.nameClaims.put({
     address: deps.account.getAddress().toString(),
     handle: deps.handle,
@@ -130,7 +129,7 @@ export async function registrationBroadcastCalls(
 ): Promise<ContractFunctionInteraction[]> {
   const { wallet, contractService, config } = deps
   // A registration settles on the fee token's row, so it sweeps through that bridge.
-  const tuple = await readyValue(deps.session.page.chain.feeTokenBridgeTuple)
+  const tuple = await deps.session.page.chain.feeTokenBridgeTuple.read()
   const l1 = l1PublicClient(config)
   const routes = getSipaSweepRoutes(
     deps.session.page,

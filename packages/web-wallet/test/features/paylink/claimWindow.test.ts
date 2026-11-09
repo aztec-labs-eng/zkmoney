@@ -25,7 +25,7 @@ describe("countdownClock", () => {
   afterEach(() => vi.useRealTimers())
 
   it("ticks the page clock each second while a wait is set, and stops it once unread", () => {
-    const seconds = createClock(1000)
+    const seconds = createClock(1000, () => Date.now())
     const seen: number[] = []
     const clock = countdownClock(30, seconds)
     const off = clock.subscribe(() => seen.push(clock.get()))
@@ -36,7 +36,7 @@ describe("countdownClock", () => {
   })
 
   it("never starts the page clock without a wait", () => {
-    const seconds = createClock(1000)
+    const seconds = createClock(1000, () => Date.now())
     const ticks = vi.fn()
     countdownClock(undefined, seconds).subscribe(ticks)
     countdownClock(0, seconds).subscribe(ticks)

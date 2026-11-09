@@ -26,7 +26,6 @@ import {
   type After,
   dataKey,
   loadRecords,
-  useSavingsPosition,
   useStore,
   retryableStop,
   readSavingsPrice,
@@ -208,7 +207,9 @@ export function MigrationDetectionMount() {
   const session = useSession()
   // eslint-disable-next-line local/held-service -- ZKM-1625
   const obsidionWallet = useResource(session.wallet)
+  // eslint-disable-next-line local/held-service -- ZKM-1625
   const obsidionAccount = useResource(session.account)
+  // eslint-disable-next-line local/held-service -- ZKM-1625
   const tokenService = useResource(session.token)
   const { auth, balances, balanceStore, sipaDeposits, registrations, device, namespace, identity } =
     session
@@ -313,6 +314,7 @@ export function MigrationDetectionMount() {
     const check = () =>
       checkUpgradeLock(config, account).catch((error) => {
         console.warn("[migration] upgrade lock check failed:", error)
+        // eslint-disable-next-line local/timer-in-view -- ZKM-1625
         if (live) timer = setTimeout(check, LOCK_RETRY_MS)
       })
     void check()
@@ -336,6 +338,7 @@ export function MigrationDetectionMount() {
     }
     const answered = upgradeMovedFunds(config, account)
     if (answered !== undefined) decide(answered)
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1625
     const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
     webAccountRecordStale(session, obsidionAccount)
       .then((stale) => {
@@ -364,7 +367,7 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!oldHoldings.pending) milestones.mark("oldVersionsRead")
   }, [oldHoldings.pending, milestones])
-  const savings = useSavingsPosition()
+  const savings = useStore(useSession().savingsHolding)
 
   // A source moves into the pinned deployment, or into the product of its asset.
   const destinationOf = useCallback(
@@ -411,6 +414,7 @@ export function MigrationDetectionMount() {
         console.warn("[migration] re-probe failed:", error)
         if (error instanceof ManifestUnavailableError && scan === scans.current) {
           clearTimeout(probeRetry.current)
+          // eslint-disable-next-line local/timer-in-view -- ZKM-1806
           probeRetry.current = setTimeout(() => void refresh({ ifIdle: true }), FREEZE_POLL_MS)
         }
         return
@@ -476,6 +480,7 @@ export function MigrationDetectionMount() {
         // nothing shows meanwhile.
         if (error instanceof ManifestUnavailableError) {
           setManifestUnread(true)
+          // eslint-disable-next-line local/timer-in-view -- ZKM-1625
           retry = setTimeout(() => setChecks((n) => n + 1), FREEZE_POLL_MS)
         } else setCheckFailed(true)
       })
@@ -605,6 +610,7 @@ export function MigrationDetectionMount() {
         // Its run waits with the source: the source shows as waiting, and nothing offers to continue
         // the run until the migration route is back.
         if (awaitsFeature(source)) continue
+        // eslint-disable-next-line local/legacy-store -- ZKM-1625
         const raw = await webStorage.getItem(
           webMetadataMigrationKey(destinationOf(source) ?? current, source, obsidionAccount),
         )
@@ -1399,6 +1405,7 @@ export function MigrationDetectionMount() {
     let timer: ReturnType<typeof setTimeout> | undefined
     releaseUpgradeLock(config, obsidionAccount.getAddress().toString()).catch((error) => {
       console.warn("[migration] upgrade lock release failed:", error)
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1625
       timer = setTimeout(() => setReleaseRetries((n) => n + 1), LOCK_RETRY_MS)
     })
     return () => clearTimeout(timer)
@@ -1728,7 +1735,7 @@ export function MigrationDetectionMount() {
             }
             // The user's own pass asks for the approvals and builds the proofs. It sends
             // nothing, and it ends before the send pass starts.
-            const prepared = await session.page.proving.runUserFlow(() =>
+            const prepared = await session.page.prover.runUserFlow(() =>
               runMetadataMigration(migration.controller, {
                 ...progress,
                 prepareOnly: true,

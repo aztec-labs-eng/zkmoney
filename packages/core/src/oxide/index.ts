@@ -26,55 +26,24 @@ import {
   type OxideDeployment,
 } from "./deployment.js"
 import { parsePriorSipaGenerations } from "./sipaGenerations.js"
+import {
+  L1_ADDRESS,
+  L2_ADDRESS,
+  isWellFormedNonZeroL1Address,
+  requireNonZeroL1Address,
+  requireNonZeroL2Address,
+} from "./address.js"
+import { OxideManifestValidationError, requirePattern } from "./validation.js"
 
 export { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "./l1RpcSimulation.js"
+export { isAllZeroHex, requireNonZeroL1Address, requireNonZeroL2Address } from "./address.js"
+export { OxideManifestValidationError } from "./validation.js"
 export * from "./deployment.js"
+export * from "./holdings.js"
 export { sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
-
-// L1 (EVM) addresses are 20 bytes; L2 (Aztec field) addresses are 32 bytes.
-const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
-const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
-
-/** Validation failure ⇒ `manifest-incompatible` (vs network `fetch-failed`). */
-export class OxideManifestValidationError extends Error {}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
-function requirePattern(value: unknown, pattern: RegExp, field: string): string {
-  if (typeof value !== "string" || !pattern.test(value)) {
-    throw new OxideManifestValidationError(
-      `oxide env registry: ${field} is missing or malformed (got ${JSON.stringify(value)})`,
-    )
-  }
-  return value
-}
-
-/** True for `0x0`, `0x00…0` — any all-zero hex string. */
-export function isAllZeroHex(value: string): boolean {
-  return /^0x0+$/i.test(value)
-}
-
-/** L1 address that is well-formed AND not the zero address (a zero address is truthy). */
-export function requireNonZeroL1Address(value: unknown, field: string): string {
-  const v = requirePattern(value, L1_ADDRESS, field)
-  if (isAllZeroHex(v))
-    throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
-  return v
-}
-
-/** Non-throwing form of {@link requireNonZeroL1Address}, for a field a caller skips rather than rejects. */
-function isWellFormedNonZeroL1Address(value: unknown): value is string {
-  return typeof value === "string" && L1_ADDRESS.test(value) && !isAllZeroHex(value)
-}
-
-/** L2 address that is well-formed AND not the zero address. */
-export function requireNonZeroL2Address(value: unknown, field: string): string {
-  const v = requirePattern(value, L2_ADDRESS, field)
-  if (isAllZeroHex(v))
-    throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
-  return v
 }
 
 function requireHttpUrl(value: unknown, field: string): string {

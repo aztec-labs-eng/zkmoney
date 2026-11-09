@@ -7,7 +7,7 @@ import { fmt } from "../../../lib/fmt"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useSession } from "../../../session/session"
 import { EndpointsModal } from "../../../ui/EndpointsModal"
-import { useHoldEndpoints } from "../../../ui/endpointsHold"
+import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useCeremonyGate } from "../../identity/ceremonyGate"
@@ -79,7 +79,7 @@ export function EnterAppScreen() {
   })
   const flow = useScreenFlow(
     { navigate, params, nextRoute, gate: { gate, cancel: cancelGate } },
-    (live) => openSignInFlow({ session: opened, origin: location.origin }, live),
+    (latest) => openSignInFlow({ session: opened, origin: location.origin }, latest),
   )
   const s = useStore(flow.state)
   const { refusal, confirming, reserved, shown: start, busy } = s
