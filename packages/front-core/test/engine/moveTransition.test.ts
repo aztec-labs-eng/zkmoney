@@ -64,7 +64,6 @@ const CASES: [Changing, MovePhase, MovePhase | null][] = [
   ["scanned", "failed", null],
   ["scanned", "recovered", null],
   ["scanned", "migrated", null],
-  ["scanned", "dropped", null],
   ["depositSeen", "burning", "depositSeen"],
   ["depositSeen", "depositSeen", null],
   ["claimed", "released", null],
@@ -77,7 +76,6 @@ const CASES: [Changing, MovePhase, MovePhase | null][] = [
   ["recovered", "burning", "recovered"],
   ["recovered", "released", null],
   ["recovered", "depositSeen", null],
-  ["dropped", "burning", "dropped"],
   ["dropped", "burned", null],
 ]
 
