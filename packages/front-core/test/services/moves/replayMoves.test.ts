@@ -73,6 +73,23 @@ describe("replayPass", () => {
     expect(holdingEarned(ledger, 99n, 90n, 18)).toBe(2n)
   })
 
+  it("rebuilds a burn from the base as a move in, and one from the held bridge as a move out", async () => {
+    const { first, fresh } = await devices()
+    const into = await first.service.add(SKY, 100n, "op-in")
+    await runRoute(first, into, { assets: 97n, deposit: 90n })
+    await first.settle()
+    const out = await first.service.withdraw(SKY, 90n, "op-out")
+
+    expect(await fresh.replay()).toBe(2)
+    const directions = (await fresh.moves.view.get()).records.map((m) => [m.nonce, m.direction])
+    expect(directions).toEqual(
+      expect.arrayContaining([
+        [into.nonce, "in"],
+        [out.nonce, "out"],
+      ]),
+    )
+  })
+
   it("rebuilds a recovered move as recovered, to where its funds went", async () => {
     const { first, fresh } = await devices()
     const made = await first.service.add(SKY, 100n, "op-1")
