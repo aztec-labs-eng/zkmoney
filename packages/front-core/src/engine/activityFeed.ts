@@ -90,6 +90,8 @@ import {
 } from "./feedRules"
 import type { Loaded } from "./recordSource"
 import type { RecordSet } from "./persistentStore"
+import { selectMoveState, type MoveState } from "./moveState"
+import type { MoveRecord } from "./moveTransition"
 import { fulfillingReceive, type PaymentRequest } from "./requests"
 
 /** An amount in base units at its decimals. */
@@ -124,6 +126,8 @@ export interface FeedSources {
     loaded: boolean
   }
   moves: Loaded<SavingsMoveRecord>
+  /** The holdings' moves: each shows as one item, which its burn's withdrawal joins. */
+  holdingMoves?: RecordSet<MoveRecord>
   /** "Withdraw to Ethereum" runs from old versions. */
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
   /** Why a deposit waits for its sweep, by lowercase address. */
@@ -222,6 +226,7 @@ export type FeedItem = Base &
         unsent: boolean
       }
     | { kind: "savingsMove"; move: SavingsMoveRecord; burn: WithdrawalRecord }
+    | { kind: "move"; move: MoveRecord; burn?: WithdrawalRecord; state: MoveState }
     | {
         kind: "withdrawal"
         record: WithdrawalRecord
@@ -940,6 +945,45 @@ export function arrivingFunds(input: {
   return { main, savings }
 }
 
+const SETTLED_MOVE: ReadonlySet<MoveState["kind"]> = new Set(["done", "failed", "recovered"])
+
+/**
+ * Each move as an item with its burn's withdrawal, by local id or, on a replayed move, by hash. A
+ * dropped move never burned and shows none. `burns`: the local ids of the withdrawals the items
+ * carry.
+ */
+function moveItems(
+  moves: readonly MoveRecord[],
+  withdrawals: readonly WithdrawalRecord[],
+  now: number,
+): { items: FeedItem[]; burns: ReadonlySet<string> } {
+  const burns = new Set<string>()
+  const items = moves.flatMap((move): FeedItem[] => {
+    if (move.phase === "dropped") return []
+    const burn = withdrawals.find(
+      (r) =>
+        r.localId === move.withdrawalLocalId ||
+        (move.replayedFrom !== undefined && lower(r.l2TxHash ?? "") === lower(move.replayedFrom)),
+    )
+    if (burn) burns.add(burn.localId)
+    const state = selectMoveState(move, move.withdrawalLocalId ? burn : undefined, now)
+    return [
+      {
+        kind: "move",
+        id: `move:${move.id}`,
+        ts: move.startTime,
+        // Into a holding is out of the balance.
+        direction: move.direction === "in" ? "out" : "in",
+        pending: !SETTLED_MOVE.has(state.kind),
+        move,
+        ...(burn ? { burn } : {}),
+        state,
+      },
+    ]
+  })
+  return { items, burns }
+}
+
 /** Every source merged into the feed. */
 export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const { now } = sources
@@ -949,6 +993,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const deposits = sources.deposits.records
   const withdrawals = sources.withdrawals.records
   const moves = sources.moves.records
+  const holdingMoves = moveItems(sources.holdingMoves?.records ?? [], withdrawals, now)
   const groups = withdrawalGroupsOf(withdrawals)
   const upgradeRuns = upgradeRunsOf(bridge)
   const views = bridge.filter((item): item is DepositView => item.kind === "bridge.sipaDeposit")
@@ -999,11 +1044,14 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     ...groupItems(groups, now),
     ...bridgeInItems(sources),
     ...bridge.flatMap((item): FeedItem[] => {
-      if (item.kind === "bridge.withdrawal")
-        return item.record.groupId ? [] : [withdrawalItem(item.record, sources, ctx, moves)]
+      if (item.kind === "bridge.withdrawal") {
+        if (item.record.groupId || holdingMoves.burns.has(item.record.localId)) return []
+        return [withdrawalItem(item.record, sources, ctx, moves)]
+      }
       if (item.kind === "bridge.sipaDeposit") return depositItems(item, sources, ctx, hide)
       return []
     }),
+    ...holdingMoves.items,
     ...(registration && !burnFunded.has(lower(registration.sipaAddress))
       ? [
           {
@@ -1048,6 +1096,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       sources.upgrades.loaded &&
       sources.withdrawals.hydrated &&
       sources.bridgeIns.hydrated &&
+      (sources.holdingMoves === undefined ||
+        (sources.holdingMoves.loaded && !sources.holdingMoves.failed)) &&
       (ctx.contacts.hydrated || ctx.contacts.failed) &&
       !sources.catchingUp,
     requestsUnavailable: ctx.contacts.failed,
