@@ -6,7 +6,12 @@ import { bridgeOfTuple, type OxideBridge } from "@obsidion/core/oxide"
 import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { isAddressEqual, type Address, type Hash, type Hex } from "viem"
-import type { MoveDeposit, MoveLimits, MoveQuote } from "../../../src/engine/moveTransition"
+import type {
+  MoveDeposit,
+  MoveDirection,
+  MoveLimits,
+  MoveQuote,
+} from "../../../src/engine/moveTransition"
 import type {
   BlockRange,
   BuiltBurn,
@@ -31,7 +36,8 @@ export const RECOVERY_ACCOUNT = "0x00000000000000000000000000000000000000aa" as 
 /** What every escrow's recovery commits to. */
 export const COMMITMENT = `0x00${"0c".repeat(31)}` as Hex
 export const RELEASE_TIP = 2n
-export const ESCROW_TIP = 1n
+/** The escrow tip the fake prices each way. */
+export const ESCROW_TIPS: Record<MoveDirection, bigint> = { in: 1n, out: 3n }
 const WAD = 10n ** 18n
 /** The vault's limits every fake L1 starts with. */
 export const LIMITS: MoveLimits = { maxDeposit: 10n ** 24n, maxRedeem: 10n ** 24n }
@@ -227,8 +233,8 @@ export function fakeEscrowRoutes(
       held: { portal: held.portal as Address, token: held.underlying as Address },
       factory: escrow.factory,
     }),
-    quote: async (_route, _direction, amount) => {
-      const routed = amount - RELEASE_TIP - ESCROW_TIP
+    quote: async (_route, direction, amount) => {
+      const routed = amount - RELEASE_TIP - ESCROW_TIPS[direction]
       return {
         routed,
         relayerTip: RELEASE_TIP,
@@ -236,7 +242,7 @@ export function fakeEscrowRoutes(
         conversionMinOut: routed,
         expectedOut: routed,
         minOut: routed - routed / 100n,
-        escrowTip: ESCROW_TIP,
+        escrowTip: ESCROW_TIPS[direction],
       }
     },
     build: (route, args, quote) => {

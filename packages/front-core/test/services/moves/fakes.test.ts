@@ -23,6 +23,7 @@ describe("fakeEscrowRoutes keeps the MoveRoutes contract", () => {
     token: { address: DAI, symbol: "DAI", decimals: 18 },
     limits: LIMITS,
     keys: RECOVERY_KEYS,
+    escrowTip: (quote) => quote.escrowTip,
   })
 })
 
