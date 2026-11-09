@@ -313,6 +313,7 @@ export function fakeAccount(
   const held = new Map(Object.entries(balances).map(([portal, n]) => [portal.toLowerCase(), n]))
   const claimed = new Set<string>()
   const burns: { portal: string; burn: MoveBurn }[] = []
+  let sent = 0
   const salts = new Map<string, { recipient: Fr; recovery: Fr }>()
   const address = AztecAddress.fromBigIntUnsafe(0xacn)
   const key = (b: OxideBridge) => b.portal.toLowerCase()
@@ -336,7 +337,7 @@ export function fakeAccount(
     },
     balance: async (b) => held.get(key(b)) ?? 0n,
     burn: async (request, onTxHash) => {
-      const n = burns.length + 1
+      const n = ++sent
       const txHash = stub(0xbb, n, 32)
       await onTxHash(txHash)
       credit(request.source, -request.amount)
