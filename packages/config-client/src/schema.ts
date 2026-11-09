@@ -83,6 +83,7 @@ export const PER_INSTANCE_CONTRACTS = [
   "obsidionAccountAlpha",
   "obsidionAccountAlphaTest",
   "linkLocator",
+  "pot",
 ] as const
 
 const bridgeToken = z.strictObject({
