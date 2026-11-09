@@ -13,7 +13,7 @@ import type {
 const NOW = 5_000
 const TX = `0x${"de".repeat(32)}` as Hash
 const TO = `0x${"42".repeat(20)}` as const
-const DEPOSIT = { inboxIndex: 3n, amount: 98n, messageKey: `0x${"4d".repeat(32)}` as Hex }
+const DEPOSIT = { inboxIndex: 3n, amount: 98n, messageKey: `0x${"4d".repeat(32)}` as Hex, at: 1 }
 
 const built: BuiltMove = {
   id: "wdraw_a",

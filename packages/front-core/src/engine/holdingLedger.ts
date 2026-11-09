@@ -12,10 +12,9 @@ export type LedgerMove = Pick<
   | "assets"
   | "withdrawalLocalId"
   | "startTime"
-  | "endTime"
 > & {
   quote?: Pick<MoveQuote, "conversionOut">
-  deposit?: Pick<MoveDeposit, "amount">
+  deposit?: Pick<MoveDeposit, "amount" | "at">
 }
 
 export type LedgerBurn = Pick<WithdrawalRecord, "phase" | "l2TxHash" | "minedAt" | "startTime">
@@ -47,7 +46,7 @@ const UNMINED: ReadonlySet<WithdrawalRecord["phase"]> = new Set(["submitting", "
 
 /**
  * The cost of the shares `moves` leave, at average cost, replayed in the order the shares moved: a
- * move in when it was claimed, a move out when its burn was mined. A claimed move in adds its
+ * move in when its deposit landed, a move out when its burn was mined. A claimed move in adds its
  * shares and the asset it put in: the vault's own figure, else its quote's. A mined move out takes
  * its shares and their part of the cost. A replayed move out has no burn record: replay finds only
  * mined burns. A dropped move never burned. `burns` holds the moves' burn records by local id.
@@ -60,7 +59,7 @@ export function holdingLedger(
   const burnOf = (move: LedgerMove) =>
     move.withdrawalLocalId === undefined ? undefined : burns.get(move.withdrawalLocalId)
   const movedAt = (move: LedgerMove) => {
-    if (move.direction === "in") return move.endTime ?? move.startTime
+    if (move.direction === "in") return move.deposit?.at ?? move.startTime
     const burn = burnOf(move)
     return burn?.minedAt ?? burn?.startTime ?? move.startTime
   }

@@ -207,9 +207,12 @@ export interface MovesAccount {
   claim: (bridge: OxideBridge, deposit: DepositClaim, signal?: AbortSignal) => Promise<void>
   /**
    * The account's burns from `bridge` that are `rail`'s moves. Omits a burn whose tx effect the
-   * node has not indexed yet; the next replay pass reads it.
+   * node has not indexed yet, and says so in `unindexed`; the next replay pass reads it.
    */
-  moveBurns: (bridge: OxideBridge, rail: MoveRail) => Promise<MoveBurn[]>
+  moveBurns: (
+    bridge: OxideBridge,
+    rail: MoveRail,
+  ) => Promise<{ burns: MoveBurn[]; unindexed: boolean }>
 }
 
 /** One rail's port and the holdings it serves, in the port's own types. */

@@ -132,6 +132,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
         inboxIndex: BigInt(deposits.length),
         amount,
         messageKey: stub(0x4d, deposits.length, 32),
+        at: head().timeMs,
       }
       deposits.push({ ...tx, deposit, portal, recipientCommitment })
       return { ...tx, deposit }
@@ -389,11 +390,11 @@ export function fakeAccount(
       claimed.add(id)
       credit(b, deposit.amount)
     },
-    moveBurns: async (b, rail) =>
-      burns
-        .filter((r) => r.portal === key(b) && r.burn.rail === rail)
-        .filter((r) => !l1.unindexed.has(r.burn.txHash))
-        .map((r) => r.burn),
+    moveBurns: async (b, rail) => {
+      const ours = burns.filter((r) => r.portal === key(b) && r.burn.rail === rail)
+      const indexed = ours.filter((r) => !l1.unindexed.has(r.burn.txHash))
+      return { burns: indexed.map((r) => r.burn), unindexed: indexed.length < ours.length }
+    },
   }
 }
 
@@ -434,7 +435,7 @@ export function frontAccount(
       const result = await account.burn(request, onTxHash)
       const mined = { l2TxHash: result.txHash, blockNumber: result.blockNumber }
       await withdrawals.apply(localId, { type: "mined", ...mined })
-      const read = (await account.moveBurns(source, "skyEscrow")).find(
+      const read = (await account.moveBurns(source, "skyEscrow")).burns.find(
         (b) => b.txHash === result.txHash,
       )
       const fields = { phase: "finalizing_l1" as const, withdrawalId: read?.withdrawalId }

@@ -52,6 +52,8 @@ export interface MoveDeposit {
   inboxIndex: bigint
   amount: bigint
   messageKey: Hex
+  /** When the deposit's L1 block was made, ms: when the move's shares entered or left. */
+  at: number
 }
 
 export type MoveRailFields = { rail: "executor" } | { rail: "skyEscrow"; escrow: MoveEscrow }
