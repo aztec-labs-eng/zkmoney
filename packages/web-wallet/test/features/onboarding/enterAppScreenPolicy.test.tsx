@@ -41,7 +41,7 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const core = await importOriginal<typeof import("@obsidion/front-core")>()
-  return { ...core, contractServiceResource: () => core.fixed("contractService", {}) }
+  return { ...core, openContractService: () => core.fixed("contractService", {}) }
 })
 vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
@@ -216,7 +216,7 @@ async function openPage() {
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
   const { sessionPage } = await import("../../support/session")
   const { defaultConfig } = await import("../../support/page")
-  const { contractServiceResource } = await import("@obsidion/front-core")
+  const { openContractService } = await import("@obsidion/front-core")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
   const auth = {
@@ -228,10 +228,10 @@ async function openPage() {
   // The suite's stand-in contract service (the front-core mock above), as the page would build it.
   const page = sessionPage(auth, {
     config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
-    contractService: contractServiceResource({} as never),
+    contractService: openContractService({} as never),
   })
   page.openWallet({} as never, target, async () => ({ wallet: true, node: {} } as never))
-  page.wallet.start()
+  page.wantWallet()
   await vi.waitFor(() => expect(page.wallet.get().status).toBe("ready"))
   assignReads(page.chain, { oxideTuple: h.getOxideTuple })
   const deps = pageSessionDeps(page)

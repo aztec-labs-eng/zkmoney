@@ -181,7 +181,6 @@ export function DepositFromWalletModal({
     account: l1.account,
     wrongChain: l1.wrongChain,
     token: token.address,
-    pace: useSession().page.pace,
   })
   // A later read supersedes the balance a rejected transfer reported.
   const [read, setRead] = useState(balance)

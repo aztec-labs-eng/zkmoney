@@ -1,9 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react"
+import { memoryStore, useStore } from "@obsidion/front-core"
 import { Icon, Spinner } from "@obsidion/web-ds"
 import loopRightIcon from "../../assets/deposit/loop-right-line.svg"
+import { useSession } from "../../session/session"
 
 /** The least a press spins for, so a read that answers at once still shows it ran. */
 const CHECK_SPIN_MS = 700
+const NO_CLOCK = memoryStore(0).readonly
 const CHECKED_MS = 1500
 
 /** Reads a figure again: spins while the read is out, then says it checked. */
@@ -87,16 +90,9 @@ export function WaitingBlock({
   /** Sits beside the pill. */
   action?: ReactNode
 }) {
-  const [now, setNow] = useState(() => Date.now())
   // "Last checked 8s ago" ticks once a second.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (lastReadAt === undefined) return
-    setNow(Date.now())
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [lastReadAt])
+  const { seconds } = useSession().page
+  const now = useStore(lastReadAt === undefined ? NO_CLOCK : seconds)
   const sinceRead =
     lastReadAt === undefined ? undefined : Math.max(0, Math.floor((now - lastReadAt) / 1000))
   const pill = <CheckAgainPill checking={checking} onClick={onCheck} testId="deposit-check-again" />

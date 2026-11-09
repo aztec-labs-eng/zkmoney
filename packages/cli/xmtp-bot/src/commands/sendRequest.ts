@@ -34,7 +34,7 @@ export async function runSendRequest(opts: SendRequestOptions): Promise<void> {
   const storage = botStorage(opts.config, opts.tag)
   const recipient = await resolveRecipient({
     recipient: opts.recipient,
-    contacts: createContacts({ db: storage.db }),
+    contacts: createContacts({ db: storage.db, now: Date.now }),
     storage,
     resolveTag: makeResolveTag(opts.config),
   })
@@ -83,7 +83,7 @@ export async function runSendRequest(opts: SendRequestOptions): Promise<void> {
   }
 
   // Outgoing row: listen reads it paid once a receive carrying its id lands, or declined.
-  const transfers = createTransfers({ db: storage.db })
+  const transfers = createTransfers({ db: storage.db, now: Date.now })
   await botRequests(storage.db, transfers).requests.addIfAbsent({
     id: requestId,
     contactTag: opts.recipient,

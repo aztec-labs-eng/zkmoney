@@ -17,9 +17,9 @@ import {
   sipaSweepAllowed,
   type SipaDeposit,
   type SipaFundingToken,
-  useResource,
   useStore,
   WalletError,
+  serviceStatus,
 } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -134,8 +134,7 @@ export function DepositExitModal({
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const { copied, copy: copyLink } = useCopy()
   // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ. The
   // submit reads the records again, and holds while they cannot be read.
@@ -257,7 +256,8 @@ export function DepositExitModal({
     // The registration is re-read at submit: the detection tick can settle it (swept, failed_taken)
     // while the sheet is open, and a stale record would sign a doomed sweep.
     const runRegistrationSweep = async () => {
-      if (!obsidionWallet) throw new WalletError("wallet.notReady")
+      if (!walletBuilt) throw new WalletError("wallet.notReady")
+      const obsidionWallet = await session.wallet.ready()
       const reg = registrationRecordForSipa(session.registrations, record.sipaAddress)
       if (!reg || !canManualRegistrationSweep(reg))
         throw new WalletError("deposit.registrationMoved")

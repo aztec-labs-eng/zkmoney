@@ -31,9 +31,8 @@ const KEYS: KeysRead = {
   keys: [{ pubkeyHex: "aa", role: "sign-up", signsHere: true, provider: PROVIDER }],
   count: 1,
 }
-const READY: AllowanceSnapshot = {
+const READY: Extract<AllowanceSnapshot, { status: "ready" }> = {
   status: "ready",
-  scope: "s",
   read: {
     fpcAddress: "0x1",
     railId: 0,
@@ -159,7 +158,6 @@ describe("selectBackupScreen, a saved rotation", () => {
         sent: 2n * DAI,
         fees: { withdrawal: DAI / 5n, accountChange: (4n * DAI) / 10n },
         credited: (14n * DAI) / 10n,
-        cost: (6n * DAI) / 10n,
         takesMs: BACKUP_ADD_TAKES_MS,
         approvals: 1,
         refunds: 0,

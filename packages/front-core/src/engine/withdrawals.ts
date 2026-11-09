@@ -22,14 +22,15 @@ import {
 /** Longest a pre-mine `submitting` row may sit before it counts as interrupted; proving takes minutes. */
 export const WITHDRAWAL_SUBMIT_TIMEOUT_MS = 10 * 60 * 1000
 
-/** Fresh `wdraw_*` key for a record created at Confirm. */
-export function newWithdrawalLocalId(): string {
-  return `wdraw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
+/** Fresh `wdraw_*` key for a record created at `at`, such as at Confirm. */
+export function newWithdrawalLocalId(at: number): string {
+  return `wdraw_${at.toString(36)}_${Math.random().toString(36).slice(2, 10)}`
 }
 
 export interface WithdrawalsDeps {
   /** The account's database. */
   db: Database
+  now: () => number
 }
 
 /**
@@ -115,7 +116,7 @@ export function createWithdrawals(deps: WithdrawalsDeps): Withdrawals {
   const byHash = async (l2TxHash: string, w?: Write) => {
     if (!l2TxHash) return undefined
     const hash = key(l2TxHash)
-    const [indexed] = await loadRecords(store.query("hash", hash))
+    const [indexed] = await loadRecords(store.where("hash", hash))
     const record = indexed && (await store.get(key(indexed.localId), w))
     return record?.l2TxHash && key(record.l2TxHash) === hash ? record : undefined
   }
@@ -125,7 +126,7 @@ export function createWithdrawals(deps: WithdrawalsDeps): Withdrawals {
   const applyAll = (events: readonly (readonly [string, WithdrawalEvent])[], w?: Write) =>
     writing(w, async (w) => {
       const changed: WithdrawalRecord[] = []
-      const now = Date.now()
+      const now = deps.now()
       for (const [id, event] of events) {
         const record = await get(id, w)
         const next = record && withdrawalTransition(record, event, now)
@@ -144,7 +145,7 @@ export function createWithdrawals(deps: WithdrawalsDeps): Withdrawals {
     }
     const stored =
       WITHDRAWAL_TERMINAL_PHASES.has(stamped.phase) && !stamped.endTime
-        ? { ...stamped, endTime: Date.now() }
+        ? { ...stamped, endTime: deps.now() }
         : stamped
     await store.put(stored, w)
     return stored

@@ -26,7 +26,7 @@ import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
-import { useStore, useResource, WalletError } from "@obsidion/front-core"
+import { NO_SERVICE, serviceStatus, useStore, WalletError } from "@obsidion/front-core"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useSavingsAvailable } from "../../features/savings/savingsGateway"
@@ -171,7 +171,8 @@ export function SidebarLayout({
   const handoff = useScanNavigation()
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
-  const unlocked = !!useResource(useSession().account) || isDemoMode()
+  const unlocked =
+    useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || isDemoMode()
   // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const savings = useSavingsAvailable()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)

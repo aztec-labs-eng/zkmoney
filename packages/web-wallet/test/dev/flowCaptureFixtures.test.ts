@@ -6,7 +6,6 @@ import { operationRows, type PaylinkTransaction } from "@obsidion/front-core"
 import { activeNamespace, closeSession, type Session } from "../../src/session/session"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { decodePaylinkInline } from "@obsidion/sdk"
-import { provingProgress } from "@obsidion/proving-progress"
 import { captureOn, fixtureState, operation } from "../../scripts/ui-capture/fixtures/control"
 import { capturePaylinkRows, claimSponsoredLink, createSponsoredLink } from "../../scripts/ui-capture/fixtures/paylinks"
 import { runContactPay as runCaptureContactPay } from "../../scripts/ui-capture/fixtures/contact-pay"
@@ -37,9 +36,9 @@ const handled = <T,>(promise: Promise<T>) => promise.then(
 )
 
 describe("capture service boundary contracts", () => {
-  const events: { kind: string; operationId?: string; failed?: boolean }[] = []
-  const start = (event: { operationId?: string }) => events.push({ kind: "start", ...event })
-  const end = (event: { operationId?: string; failed?: boolean }) => events.push({ kind: "end", ...event })
+  /** The signatures the page's prover heard, in order. */
+  const events: { kind: string; failed?: boolean }[] = []
+  let offSigning = () => {}
 
   beforeEach(async () => {
     vi.useFakeTimers()
@@ -60,29 +59,34 @@ describe("capture service boundary contracts", () => {
     })
     state("success")
     events.length = 0
-    provingProgress.on("signing-start", start)
-    provingProgress.on("signing-end", end)
     const page = sessionPage()
+    let last = page.prover.progress.get().signing
+    offSigning = page.prover.progress.subscribe(() => {
+      const { signing } = page.prover.progress.get()
+      if (signing.started !== last.started) events.push({ kind: "start" })
+      if (signing.ended !== last.ended) events.push({ kind: "end", failed: signing.failed })
+      last = signing
+    })
     captureOn(page)
     session = page.switchTo(activeNamespace(testCore().device))
   })
 
   afterEach(() => {
     closeSession()
-    provingProgress.off("signing-start", start)
-    provingProgress.off("signing-end", end)
+    offSigning()
     vi.clearAllTimers()
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
-  it("awaits preparation before public signing events and preserves the operation id", async () => {
+  it("awaits preparation before the signature is reported", async () => {
     const stages: string[] = []
     let prepared = false
     let release!: () => void
     const preparation = new Promise<void>((resolve) => { release = resolve })
     const result = handled(operation("ordered-operation", (stage) => stages.push(stage), true, {
       operationId: "ordered-id",
+      session,
       onPrepared: async () => { await preparation; prepared = true },
     }))
     await vi.advanceTimersByTimeAsync(900)
@@ -92,8 +96,8 @@ describe("capture service boundary contracts", () => {
     await vi.advanceTimersByTimeAsync(1400)
     expect(prepared).toBe(true)
     expect(events).toEqual([
-      { kind: "start", operationId: "ordered-id" },
-      { kind: "end", operationId: "ordered-id", failed: false },
+      { kind: "start" },
+      { kind: "end", failed: false },
     ])
     expect(stages).toEqual(["proving"])
     await vi.advanceTimersByTimeAsync(3300)
@@ -104,7 +108,7 @@ describe("capture service boundary contracts", () => {
   it("stops at the cancellation callback before preparation or signing", async () => {
     const cancelled = new Error("test cancellation")
     const prepared = vi.fn()
-    const result = handled(operation("cancelled-operation", () => { throw cancelled }, true, { onPrepared: prepared }))
+    const result = handled(operation("cancelled-operation", () => { throw cancelled }, true, { onPrepared: prepared, session }))
     await vi.advanceTimersByTimeAsync(6000)
     expect((await result).error).toBe(cancelled)
     expect(prepared).not.toHaveBeenCalled()
@@ -113,24 +117,24 @@ describe("capture service boundary contracts", () => {
 
   it("marks failed signing explicitly and gives a retry its own successful end event", async () => {
     state("signing-retry")
-    const first = handled(operation("signing-retry-operation", undefined, true, { operationId: "first" }))
+    const first = handled(operation("signing-retry-operation", undefined, true, { operationId: "first", session }))
     await vi.advanceTimersByTimeAsync(6000)
     expect((await first).error).toBeInstanceOf(Error)
-    const second = handled(operation("signing-retry-operation", undefined, true, { operationId: "second" }))
+    const second = handled(operation("signing-retry-operation", undefined, true, { operationId: "second", session }))
     await vi.advanceTimersByTimeAsync(6000)
     expect((await second).error).toBeUndefined()
     expect(events).toEqual([
-      { kind: "start", operationId: "first" },
-      { kind: "end", operationId: "first", failed: true },
-      { kind: "start", operationId: "second" },
-      { kind: "end", operationId: "second", failed: false },
+      { kind: "start" },
+      { kind: "end", failed: true },
+      { kind: "start" },
+      { kind: "end", failed: false },
     ])
   })
 
   it("can finish without a signing ceremony while still preparing the result", async () => {
     state("no-signing")
     const prepared = vi.fn()
-    const result = handled(operation("no-signing-operation", undefined, true, { onPrepared: prepared }))
+    const result = handled(operation("no-signing-operation", undefined, true, { onPrepared: prepared, session }))
     await vi.advanceTimersByTimeAsync(6000)
     expect((await result).error).toBeUndefined()
     expect(prepared).toHaveBeenCalledOnce()
@@ -174,8 +178,8 @@ describe("capture service boundary contracts", () => {
     expect(failed.state).toBe("failed")
     expect(failed.txHash).toBeFalsy()
     expect(events).toEqual([
-      { kind: "start", operationId: failed.operationId },
-      { kind: "end", operationId: failed.operationId, failed: true },
+      { kind: "start" },
+      { kind: "end", failed: true },
     ])
     operations.release("unrelated-send")
   })
@@ -228,7 +232,7 @@ describe("capture service boundary contracts", () => {
     expect(pending.txHash).toBeFalsy()
     const prepared = decodePaylinkInline(observations[0].url.split("#")[1])
     expect(prepared.secret.toString()).toBe(pending.secret)
-    expect(events[0]).toEqual({ kind: "start", operationId: pending.operationId })
+    expect(events[0]).toEqual({ kind: "start" })
     await vi.advanceTimersByTimeAsync(4700)
     const { value, error } = await result
     expect(error).toBeUndefined()

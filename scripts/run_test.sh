@@ -12,6 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
+source scripts/node-env.sh
 source scripts/stand-ins-only.sh
 if [ -d "${1:-}" ] && [[ "$1" == */* ]]; then
   package=$1

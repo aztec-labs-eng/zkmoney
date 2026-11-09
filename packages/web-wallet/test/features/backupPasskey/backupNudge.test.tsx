@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
 
 import { BackupNudge } from "../../../src/features/backupPasskey/BackupNudge/BackupNudge"
-import { backupSeenOnChain } from "../../../src/features/backupPasskey/backupReminder"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { createBackupNudges, memoryBackend, openDatabase } from "@obsidion/front-core"
 import { balancesOf } from "../../support/balances"
@@ -40,7 +39,7 @@ describe("BackupNudge", () => {
     openTestSession({
       backupRotations: testRotations(backend),
       backupNudges: createBackupNudges({ db: openDatabase(backend) }),
-      balances: balancesOf({ main: 150n * DOLLAR, known: true, live: true }),
+      balances: balancesOf({ main: 150n * DOLLAR, known: true, readThisSession: true }),
     })
 
   async function show() {
@@ -57,7 +56,6 @@ describe("BackupNudge", () => {
 
   beforeEach(() => {
     localStorage.clear()
-    backupSeenOnChain.set(false)
   })
 
   afterEach(async () => {

@@ -1,6 +1,6 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { semiDeviceBound } from "@obsidion/passkey-web"
-import { createExternalState } from "../../lib/externalState"
+import { memoryStore } from "@obsidion/front-core"
 import type { BackupRecord } from "../../platform/auth/WebPasskeyIdentityMap"
 
 /**
@@ -85,9 +85,13 @@ export function homeNudge(facts: HomeNudgeFacts): HomeNudge | undefined {
   return putOffAt === null || threshold > putOffAt ? { kind: "oneKey", threshold } : undefined
 }
 
-/**
- * Set when the Passkeys sheet reads more than one key on the account. Held for the page, which
- * serves one account; the next sign-in here writes the chain's key set to the record.
- */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1710
-export const backupSeenOnChain = createExternalState(false)
+/** The page's reminder state. */
+export const pageBackupReminder = () => ({
+  /**
+   * Set when the Passkeys sheet reads more than one key on the account. Held for the page, which
+   * serves one account; the next sign-in here writes the chain's key set to the record.
+   */
+  seenOnChain: memoryStore(false),
+})
+
+export type BackupReminder = ReturnType<typeof pageBackupReminder>

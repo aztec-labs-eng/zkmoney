@@ -50,11 +50,9 @@ When adding or moving tests, follow [write-tests](.claude/skills/write-tests/SKI
 - tests live with the package owning the behaviour; a cross-package integration test belongs to the higher-level consumer and declares the lower package as a development dependency;
 - a test that needs Docker, a sandbox, credentials, or network access must run in the matching environment suite and fail clearly when that selected environment is unavailable.
 
-## Workflow rule: the web wallet refactor
+## Workflow rule: wallet code follows the wallet guidelines
 
-The wallet is being refactored in place, one vertical slice at a time ([plan](./docs/proposals/web-wallet-rewrite.md#10-in-place-refactor-path-recommended-2026-10-22)). Every prompt or change that builds a slice starts from [the refactor preamble](./docs/proposals/web-wallet-refactor-preamble.md): its architecture rules, the invariants that must survive, the test policy and the stop-and-report cases.
-
-Migrated code meets one criterion: ESLint rules plus the repo's Prettier format, from `@obsidion/lint-config`, run by the package's `typecheck`. A slice adds the paths it migrated to its package's `eslint.config.mjs`; it never weakens the rules. The debt rules (module state, effect hooks, page singletons, held services, view timers, legacy stores) cover all of `src/` in web-wallet, front-core and passkey-web: each existing case carries an `eslint-disable` comment that names its rule and `-- ZKM-<n>`, `scripts/debt-check.mjs` (run in CI3) fails when an issue's count rises, and a slice deletes its issue's disables.
+Before changing code in `web-wallet`, `front-core` or `passkey-web`, read [the wallet architecture and coding guidelines](./docs/conventions/wallet-architecture.md). They are the reference for its **Stores**, **Services**, **Queries**, **Tasks**, errors, tests and layout, and they win over any other document. A refactor slice also follows the [preamble](./docs/proposals/web-wallet-refactor-preamble.md)'s process.
 
 ## Workflow rule: public wallet export
 
@@ -98,7 +96,7 @@ editor handles soft-wrap. Preserve that style on edits.
 | Layer                | Tech                     | Version            |
 | -------------------- | ------------------------ | ------------------ |
 | Package Manager      | pnpm                     | 9.14.4             |
-| Node.js              | required                 | >= 20.10.0         |
+| Node.js              | required                 | `.nvmrc`           |
 | TypeScript           | strict, ES2022           | 5.7.3              |
 | Backend              | Express.js               | 4.21.2             |
 | L2 Contracts         | Noir (Aztec)             | —                  |
@@ -160,10 +158,11 @@ cd packages/tooling/sandbox-env/oxide-relayer && pnpm start     # SANDBOX-ONLY r
 ### Sandbox
 
 ```shell
-aztec start --local-network
+pnpm sandbox:up            # Anvil, the Aztec local network, the sandbox contracts and the backend services
+pnpm sandbox:down --wipe   # Stop the stack and drop its generated state, for a cold start
 ```
 
-\*typically it takes 30-45 seconds until it becomes available.
+`sandbox:up` is idempotent: it completes a partly running stack, and it removes anvil's block timestamp interval itself. Plain `sandbox:down` keeps the per-sandbox state for a fast restart. Both write their logs under `/tmp/webwallet-sandbox-logs/`. The [run](.claude/skills/run/SKILL.md) skill brings up the stack and the web wallet together.
 
 Check if the sandbox is running:
 
@@ -172,12 +171,7 @@ curl -s -X POST http://localhost:8080 -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}'
 ```
 
-A JSON response with `l1ContractAddresses` confirms it's up. Then remove anvil's block timestamp interval (see `packages/tooling/sandbox-env/README.md`):
-
-```shell
-curl -s -X POST http://localhost:8545 -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","method":"anvil_removeBlockTimestampInterval","params":[],"id":1}'
-```
+A JSON response with `l1ContractAddresses` confirms it's up.
 
 ## Monorepo Structure
 
@@ -207,13 +201,18 @@ packages/
       mock-oxide-tee/   — Mock Oxide TEE and proxy
       oxide-relayer/    — Sandbox-only executor of broadcast L1 operations (out-of-tree; run.sh; not a pnpm workspace member)
       resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
-  proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + web wallet UI)
   lint-config/       — @obsidion/lint-config: the one ESLint + Prettier criterion for code migrated by the refactor, and `tsconfig.strict.json`, the compiler checks every package extends. Dev dependency of each package with migrated code or a tsconfig.
   e2e-harness/       — Shared-sandbox E2E harness (@obsidion/e2e-harness): suite manifest, fixture coordinator, suite client, provider-neutral runner. Dev dependency of sdk and web-wallet tests.
   web-bench/         — Web benchmarking tool
   web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
   web-wallet-desktop/ — Electron launcher running the built web wallet locally
   paylink-web/       — Static paylink landing page (paylink.zk.money / paylink.test.zk.money); redirects paylinks to the web wallet
+  auth-web/          — Static site at auth.zk.money, the production WebAuthn RP origin; serves `.well-known/webauthn` for the related origins
+  desktop-download-web/ — Desktop wallet download page (download.zk.money) and product docs (docs.zk.money); React + Vite, static
+  marketing-web/     — The zk.money marketing site for the apex host; static HTML and CSS whose calls to action open the web wallet
+  web-faucet/        — Internal team faucet: mints test tokens on Sepolia, sends BOLD on mainnet behind Google sign-in
+  cli/
+    xmtp-bot/        — Node CLI counterparty for development: chats, receives tokens and exchanges payment requests over front-core's inbox pipeline
 
 scripts/
   update_versions.sh    — Update Aztec SDK versions across repo
@@ -253,53 +252,11 @@ earns you sdk. Depends on contracts (and therefore core).
 **4. `@obsidion/front-core`** — The wallet engine: persistence, non-contract business logic, HTTP
 services (relayer, gateway), pure data transforms and domain services that don't call contracts.
 Depends on sdk for on-chain types and a few utility entry points; never originates a contract method
-call of its own. It is becoming framework-free: `src/engine/` holds the primitives (`memoryStore`,
-`derived`, `batch`, the catch-up flag, the ticking `clock`, the async `Database` over a platform's
-`DatabaseBackend` with `persistentStore` and its indexed queries on it, error codes, and the task
-runtime `startRuntime`, whose backoff the `Database` keeps and whose cadence waits on the page's `Pace`), the domain stores built on them (`balances`,
-the account's last balance reads, written by the sync coordinator and fenced by anchor in
-`balanceTransition`, read by the views as bigint through `useSession().balances`; `transfers`, every transfer the
-chain shows that this device did not start; `requests`, which
-stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
-only through `requestTransition`; `sipaDeposits`, the account's SIPA deposits with the broadcasts it
-owes, which change only
-through `sipaDepositTransition`; `registrations`, one record per registration SIPA with its terms,
-route and notices, which change only through `registrationTransition`; `contacts`, an account's
-book, whose merge and validation rules are pure functions over its records; `savingsMoves`, the
-account's Savings moves, whose writes resolve once committed and whose reads fail closed), and the pure
-selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
-`selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
-inputs. Background work is a runtime task with `needs`, `after`, a cadence and persisted backoff,
-never a `*Mount` component; web's `openSession` starts each session's tasks. The React contexts,
-hooks and mounts still here predate that; new view code reads engine state through
-`useStore(store, selector)` and adds no hook that loads or subscribes on its own.
+call of its own. Its engine, the **Stores**, **Services**, **Queries**, **Tasks** and **Runtime**, follows
+the [wallet guidelines](./docs/conventions/wallet-architecture.md#the-engine).
 
 **5. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
-Its layout is the [preamble's](./docs/proposals/web-wallet-refactor-preamble.md), and each slice
-moves the code it converts into it:
-
-- `app/` composes the page: `openPage` in `sessionDeps.ts` builds the `Page` every session shares,
-  `pageSessionDeps` gives a session its deps, and `sessionTasks.ts` builds its feature tasks,
-  services and views.
-- `session/` holds `openSession` and the shared state over it (the account identity, the L1
-  wallet, the wallet prompt, the pre-boot taps). It imports no feature. A flow takes the session it
-  runs in from whoever starts it: a view's `useSession()`, or the session `sessionTasks.ts` builds a
-  task in. Nothing outside React reads the current session. Page-wide objects (`proving`,
-  `walletPrompt`, `registrationTurn`, `sponsors`, `preBoot`, `preparedTicket`) are read through
-  `session.page`, never copied onto the session.
-- `platform/` holds the browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP). It
-  imports only `platform/`.
-- `features/<x>/` holds one domain each, and a feature imports only the features ranked below it.
-  `registration` is the headless registration rail, and `onboarding` holds its screens. `sipa` is
-  the SIPA L1 code that registration and deposit share.
-
-`node scripts/debt-check.mjs` fails on an import that breaks these rules unless
-`scripts/debt-check-layout-baseline.txt` lists it.
-
-Feed rows render from `selectFeed` items (`ui/activity/`), and `ActivityDetailHost` owns every
-detail and exit sheet a row opens, plus the router deep links into them. Migrated views take their
-words from a colocated `Foo.copy.ts` (a plain object, `as const`) and fill `{placeholders}` with
-`fmt` (`src/lib/fmt.ts`), which type-checks them.
+Its folders follow the guidelines' [App layout](./docs/conventions/wallet-architecture.md#app-layout).
 
 ### Where the config-client leaf sits
 
@@ -408,20 +365,14 @@ never the reverse.
    hits the gateway HTTP endpoint and then runs business logic is front-core, not sdk. Only contract
    method calls justify sdk placement.
 
-2. **A store belongs where the data lives, not where the consumer lives.** Every store is a
-   `persistentStore` in front-core's `engine/`, built by the session that owns it; a platform
-   implements only `DatabaseBackend`. `IStorageAdapter`, `WebStorageAdapter` and `RecordStorage`
-   remain only for the rollup migration (ZKM-1625).
+2. **A store belongs where the data lives, not where the consumer lives.** The **Stores** live in
+   front-core's `engine/`, and the **Session** that owns them builds them. A platform implements
+   only `DatabaseBackend`. A hook over a browser-only adapter lives in `web-wallet/src/`.
 
 3. **HTTP services are front-core.** Relayer, gateway clients, etc. are pure HTTP wrappers. They
-   don't call contracts. (See "Pending follow-ups" below for SDK-side HTTP clients that pre-date
-   this rule and haven't migrated yet.)
+   don't call contracts.
 
-4. **State has one owner.** Each domain value lives in one store, written only by its owner; views
-   read it with `useStore` and derive the rest with selectors. A hook over a browser-only adapter
-   lives in `web-wallet/src/`.
-
-5. **Tests live in the package that owns the code under test**, not in the consumer. When code moves
+4. **Tests live in the package that owns the code under test**, not in the consumer. When code moves
    layers, its tests move with it.
 
 ## Code Style
@@ -429,19 +380,17 @@ never the reverse.
 - **Prettier**: double quotes, no semicolons, trailing commas (all), 2-space indent, 100 char width,
   LF line endings
 - **TypeScript**: strict mode, ES2022 target, ESNext modules, bundler resolution. Every package
-  extends `@obsidion/lint-config/tsconfig.strict.json` and may not turn its checks off. Import types
-  with `import type { A }`, never `import { type A }`, which keeps a side-effect import under
-  `verbatimModuleSyntax`.
-- React and React-DOM pinned to 19.1.0 via pnpm overrides
+  extends `@obsidion/lint-config/tsconfig.strict.json` and may not turn its checks off. Lint
+  (`@typescript-eslint/no-import-type-side-effects`) sets the form of a type-only import.
+- React and React-DOM pinned to 19.2.0 via pnpm overrides
 
 ## Key Concepts
 
 - **Aztec PXE** — Private Execution Environment. Runs in the browser in the web wallet. Handles
   private tx execution and proving.
-- **WebAuthn / Passkeys** — Used for secure key storage and authentication. Set
-  `VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE=true` in dev to skip popups.
+- **WebAuthn / Passkeys** — Used for secure key storage and authentication.
 - **ZkPassport** — Privacy and identity verification features.
-- **Viem** — Ethereum interaction via custom Aztec fork (`@aztec/viem`).
+- **Viem** — Ethereum interaction through upstream `viem`.
 - **Injectable artifacts** — Noir contract artifacts transformed to be parameter-based (not
   hardcoded JSON imports).
 

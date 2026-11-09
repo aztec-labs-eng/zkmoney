@@ -3,13 +3,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { L1_PLACEHOLDER_NAME, createContacts, type Contacts } from "../../src/engine/contacts"
 import { openDatabase } from "../../src/engine/database"
 import {
-  nameL1ContactsByEns,
+  ensContactNames,
   updateSavedL1WalletContact,
   upsertDepositL1WalletContact,
   upsertSavedL1WalletContact,
 } from "../../src/engine/l1WalletContacts"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import { ensNames, type EnsClient } from "../../src/core/services/ens"
+import { ensNames, type EnsClient, type EnsNames } from "../../src/core/services/ens"
+import { queries } from "../../src/engine/query"
+import { createPace } from "@obsidion/core/cadence"
+import { memoryStore } from "../../src/engine/store"
+import { startRuntime } from "../../src/engine/runtime"
+import { sessions } from "./taskTable"
+
+const testQueries = () =>
+  queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
 
 const ADDR = "0xabcdef0123456789abcdef0123456789abcdef01"
 const COLD = "Cold wallet"
@@ -23,7 +31,7 @@ let held = backend()
 
 beforeEach(() => {
   held = backend()
-  contacts = createContacts({ db: openDatabase(held) })
+  contacts = createContacts({ db: openDatabase(held), now: () => Date.now() })
 })
 
 describe("upsertDepositL1WalletContact", () => {
@@ -183,14 +191,22 @@ describe("updateSavedL1WalletContact", () => {
   })
 })
 
-describe("nameL1ContactsByEns", () => {
+/** The task in a runtime of its own; returns its stop. */
+function naming(names: EnsNames): () => void {
+  const runtime = sessions(startRuntime)
+  runtime.tasks.push(ensContactNames(contacts, names))
+  runtime.start()
+  return runtime.end
+}
+
+describe("ensContactNames", () => {
   const getClient = () => ({ getEnsName: async () => "niallinio.eth" } as unknown as EnsClient)
 
   it("names an unlabeled L1 contact after its ENS name, but keeps a user's label", async () => {
     const LABELED = "0x1111111111111111111111111111111111111111"
     await upsertSavedL1WalletContact(contacts, { address: ADDR })
     await upsertSavedL1WalletContact(contacts, { address: LABELED, name: SAVINGS })
-    const stop = nameL1ContactsByEns(contacts, ensNames(getClient))
+    const stop = naming(ensNames(testQueries(), getClient))
 
     await vi.waitFor(async () => {
       const names = (await contacts.all()).map((e) => [e.address, e.name])
@@ -203,7 +219,7 @@ describe("nameL1ContactsByEns", () => {
   })
 })
 
-describe("nameL1ContactsByEns, racing the user", () => {
+describe("ensContactNames, racing the user", () => {
   it("leaves a contact the user renamed while its ENS name was being looked up", async () => {
     const ADDR = "0x2222222222222222222222222222222222222222"
     await upsertSavedL1WalletContact(contacts, { address: ADDR })
@@ -216,9 +232,8 @@ describe("nameL1ContactsByEns, racing the user", () => {
       })
       return "late.eth"
     }
-    const stop = nameL1ContactsByEns(
-      contacts,
-      ensNames(() => ({ getEnsName: renaming } as unknown as EnsClient)),
+    const stop = naming(
+      ensNames(testQueries(), () => ({ getEnsName: renaming } as unknown as EnsClient)),
     )
 
     await vi.waitFor(async () => expect((await contacts.all())[0].name).toBe(SAVINGS))

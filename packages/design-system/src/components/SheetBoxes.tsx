@@ -1,4 +1,4 @@
-import type { FocusEvent, ReactNode } from "react"
+import type { ReactNode } from "react"
 import { useEffect, useId, useRef, useState } from "react"
 import { Icon } from "./Icon"
 
@@ -48,22 +48,28 @@ function FactHintButton({ hint }: { hint: FactHint }) {
       setHovered(false)
       setPinned(false)
     }
+    // Focus landing outside the hint closes it, even under a resting mouse, so the tip never
+    // covers what has focus. A press on the tip can move focus to the dialog card around it, so
+    // the card doesn't count; presses outside are the pointerdown listener's.
+    let focused = document.activeElement
+    const closeOnFocusAway = (e: FocusEvent) => {
+      // Coming back to the window fires focusin again on the element that already had focus.
+      if (e.target === focused) return
+      focused = e.target as Element
+      if (!root.current?.contains(focused) && !focused.contains(root.current)) {
+        setHovered(false)
+        setPinned(false)
+      }
+    }
     document.addEventListener("pointerdown", unpin)
     document.addEventListener("keydown", closeOnEscape, true)
+    document.addEventListener("focusin", closeOnFocusAway)
     return () => {
       document.removeEventListener("pointerdown", unpin)
       document.removeEventListener("keydown", closeOnEscape, true)
+      document.removeEventListener("focusin", closeOnFocusAway)
     }
   }, [open])
-
-  // Only focus moving to another control closes it. A press on the tip sends focus to nothing or to
-  // the dialog card around it; presses outside are the pointerdown listener's to handle.
-  const onBlur = (e: FocusEvent) => {
-    const next = e.relatedTarget as Node | null
-    if (next && root.current && !root.current.contains(next) && !next.contains(root.current)) {
-      setPinned(false)
-    }
-  }
 
   return (
     <span
@@ -79,30 +85,34 @@ function FactHintButton({ hint }: { hint: FactHint }) {
         if (e.pointerType !== "mouse") return
         unhover.current = setTimeout(() => setHovered(false), 150)
       }}
-      onBlur={onBlur}
     >
       <button
         type="button"
         className="zkm-btn-reset zkm-fact-hint__button"
         aria-label={hint.label}
         aria-expanded={open}
-        aria-controls={open ? tip : undefined}
+        aria-controls={tip}
+        aria-describedby={tip}
         onClick={() => setPinned((p) => !p)}
       >
         <Icon name="information-line" size={12} />
       </button>
-      {open && (
-        <span id={tip} role="tooltip" className="zkm-fact-hint__tip">
-          <span className="zkm-fact-hint__title">{hint.title}</span>
-          {hint.rows.map((row, i) => (
-            <span key={i} className="zkm-fact-hint__row">
-              <span className="zkm-fact-hint__row-label">{row.label}</span>
-              <span>{row.value}</span>
-            </span>
-          ))}
-          {hint.note && <span>{hint.note}</span>}
-        </span>
-      )}
+      <span
+        id={tip}
+        role="tooltip"
+        className="zkm-fact-hint__tip"
+        // Stays mounted while closed, so screen readers read it as the button's description.
+        hidden={!open}
+      >
+        <span className="zkm-fact-hint__title">{hint.title}</span>
+        {hint.rows.map((row, i) => (
+          <span key={i} className="zkm-fact-hint__row">
+            <span className="zkm-fact-hint__row-label">{row.label}</span>
+            <span>{row.value}</span>
+          </span>
+        ))}
+        {hint.note && <span>{hint.note}</span>}
+      </span>
     </span>
   )
 }

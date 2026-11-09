@@ -3,6 +3,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Routes, Route } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { memoryStore } from "@obsidion/front-core"
 import { setIdentity } from "../../support/identity"
 import { balancesOf } from "../../support/balances"
 import { asOperation } from "../../support/handOff"
@@ -80,8 +81,8 @@ describe("NewLinkScreen", () => {
     voucherAvailable.mockResolvedValue(true)
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     openTestSession({
-      token: { metadata: { decimals: 18 } },
-      balances: balancesOf({ main: 100n * 10n ** 18n, live: true, known: true }),
+      mainToken: memoryStore({ address: "0xd4", name: "DAI", symbol: "DAI", decimals: 18 }).readonly,
+      balances: balancesOf({ main: 100n * 10n ** 18n, readThisSession: true, known: true }),
     })
     container = document.createElement("div")
     document.body.appendChild(container)

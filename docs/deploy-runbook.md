@@ -22,7 +22,7 @@ operator-run path, where the funded key never leaves the operator's machine.)
 
 ## Setup (from a fresh clone)
 
-**Prerequisites:** Node ≥ 20.10 and pnpm 9.14.4 (`corepack enable`), **yarn** (classic), and
+**Prerequisites:** the Node.js release in `.nvmrc` and pnpm 9.14.4 (`corepack enable`), **yarn** (classic), and
 **Foundry** (`forge`). The last two are the non-obvious ones — building the vendored oxide
 contracts shells out to `yarn install` + `forge build`.
 

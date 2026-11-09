@@ -97,7 +97,7 @@ function rebuiltRecord(
 ): OnNetwork<WithdrawalRecord> {
   const { swap, sky } = event
   return {
-    localId: newWithdrawalLocalId(),
+    localId: newWithdrawalLocalId((deps.now ?? Date.now)()),
     networkId: deps.networkId,
     l2TxHash: event.txHash as Hash,
     blockNumber: event.blockNumber,

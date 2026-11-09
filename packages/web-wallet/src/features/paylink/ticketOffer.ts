@@ -1,10 +1,9 @@
 import {
   AccountServiceClient,
-  ON_START,
-  readyValue,
-  resource,
-  valueOf,
   WalletError,
+  type QueryEntry,
+  type QueryFactory,
+  type QueryState,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { isBaseUnits } from "./ticketThreshold"
@@ -33,25 +32,29 @@ async function fetchGoldenTicketOffer(config: WebWalletConfig): Promise<GoldenTi
 }
 
 /**
- * The page's offer reads. The pre-boot visitor page starts `early`, the page's first read takes
- * it, and every later read fetches the offer again.
+ * The page's offer, read again by each view that opens after the last one closed. The pre-boot
+ * visitor page reads it early; the app's first screen opens while that page still shows, so it
+ * takes the same read.
  */
-export function pageTicketOffer(config: WebWalletConfig) {
-  const early = resource("goldenTicketOffer", ON_START, () => fetchGoldenTicketOffer(config))
-  let taken = false
-  return {
-    early,
-    /** `early`'s offer while no read took it. */
-    landed: () => (taken ? undefined : valueOf(early)),
-    /** `early`'s read for the page's first read, a failed one not read again; undefined after it. */
-    take: () => {
-      if (taken) return undefined
-      taken = true
-      const state = early.get()
-      return state.status === "failed" ? Promise.reject(state.error) : readyValue(early)
-    },
-    fetch: () => fetchGoldenTicketOffer(config),
-  }
+export function pageTicketOffer(
+  query: QueryFactory,
+  config: WebWalletConfig,
+): QueryEntry<GoldenTicketOffer | null> {
+  return query<[], GoldenTicketOffer | null>("goldenTicketOffer", {
+    load: () => fetchGoldenTicketOffer(config),
+    stale: 0,
+  })()
 }
 
 export type PageTicketOffer = ReturnType<typeof pageTicketOffer>
+
+/**
+ * The offer a view shows: none while it is read again or after a failed re-read, so a stale read
+ * never wins.
+ */
+export const shownOffer = (s: QueryState<GoldenTicketOffer | null>) =>
+  s.status === "ready" && !s.refreshing && s.error === undefined ? s.value : undefined
+
+/** The last read failed, first or again: nothing is confirmed either way. */
+export const offerFailed = (s: QueryState<GoldenTicketOffer | null>) =>
+  s.status === "failed" || (s.status === "ready" && s.error !== undefined)

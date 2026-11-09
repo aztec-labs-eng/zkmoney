@@ -193,6 +193,7 @@ function damaged(): unknown[] {
     { ...saved, plan: { ...saved.plan, fundingAmount: "oops" } },
     { ...saved, plan: { ...saved.plan, deposited: "oops" } },
     { ...saved, plan: { ...saved.plan, takesMs: "40 min" } },
+    { ...saved, plan: { ...saved.plan, proverTip: "oops" } },
     { ...saved, publish: { count: 1, history: [{ txHash: word(1) }] } },
     { ...saved, sweep: { index: 3, blockHash: word(1), credited: "1" } },
     { ...saved, move: { runs: [{ plannedAt: 1, m: 1, depositBound: false }] } },
@@ -257,6 +258,14 @@ describe("createBackupRotations", () => {
     const plan = (await rotationsOver(entries).store.get(OWNER))?.plan
     expect(plan?.fundingAmount).toBe("2000")
     expect(plan?.deposited).toBeUndefined()
+  })
+
+  it("reads a plan's prover tip, and none where the funding carried no tip", async () => {
+    const { entries, store } = rotationsOver()
+    await store.put(record({ plan: { ...record().plan!, proverTip: "400" } }))
+    expect((await rotationsOver(entries).store.get(OWNER))?.plan?.proverTip).toBe("400")
+    await store.put(record())
+    expect((await rotationsOver(entries).store.get(OWNER))?.plan?.proverTip).toBeUndefined()
   })
 
   it("round-trips every phase and every attention reason with its fields", async () => {

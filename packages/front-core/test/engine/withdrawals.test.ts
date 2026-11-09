@@ -70,7 +70,7 @@ const FIXTURE_BLOB = JSON.stringify({
 })
 
 const open = (backend: MemoryBackend = memoryBackend()) =>
-  createWithdrawals({ db: openDatabase(backend) })
+  createWithdrawals({ db: openDatabase(backend), now: () => Date.now() })
 
 /** Every record, newest first, once loaded. */
 const listed = async (store: ReturnType<typeof open>) =>

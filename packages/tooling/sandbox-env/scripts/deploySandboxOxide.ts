@@ -164,7 +164,7 @@ const DEFAULT_WITHDRAWAL_FEE = "100000000000000000"
 const feeBeneficiary = () =>
   env("OXIDE_SANDBOX_FEE_BENEFICIARY", DEFAULT_FEE_BENEFICIARY) as Address
 /** Anvil mines just after accepting a tx; a receipt missed on the first check would wait viem's default 4s poll. */
-const anvilPublicClient = (l1RpcUrl: string, opts: { ccipRead?: false } = {}) =>
+export const anvilPublicClient = (l1RpcUrl: string, opts: { ccipRead?: false } = {}) =>
   createPublicClient({ chain: foundry, transport: http(l1RpcUrl), pollingInterval: 100, ...opts })
 
 /** The relayer's cut each registration sweep pays: the sweep tip of the table's registration row. */
@@ -1657,7 +1657,12 @@ for the DAI bridge from those supplied addresses.`)
   // Single source of truth for the TEE PCR0: the mock enclave (env), the manifest and the
   // TeeRegistry must agree on the exact same value.
   const pcr0Hex = env("OXIDE_SANDBOX_PCR0", `0x${LOCAL_DEV_PCR0.toString("hex")}`)
-  const outputs = allRequiredEnvPresent()
+  const deployed = allRequiredEnvPresent()
+  // A wallet scan starts at the deployment's block, so it is read before anything deploys.
+  const deployedAtBlock = deployed
+    ? env("OXIDE_SANDBOX_DEPLOYED_AT_BLOCK", "0")
+    : String(await anvilPublicClient(l1RpcUrl).getBlockNumber())
+  const outputs = deployed
     ? envOutputs()
     : await deployLocalOxideSandbox({
         l1RpcUrl,
@@ -1684,6 +1689,7 @@ for the DAI bridge from those supplied addresses.`)
   await ensureResolverL2AccountDeployed(aztecNodeUrl)
 
   const entries = sandboxDeployment(outputs, {
+    deployedAtBlock,
     enclaveUrl,
     pcr0: pcr0Hex,
     chainId,

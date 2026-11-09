@@ -6,12 +6,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { isRetiredRollupSource } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
-import {
-  readyValue,
-  retiredDatabaseOf,
-  retiredSipaDeposit,
-  type SipaDepositFields,
-} from "@obsidion/front-core"
+import { retiredDatabaseOf, retiredSipaDeposit, type SipaDepositFields } from "@obsidion/front-core"
 import type { Address, PublicClient } from "viem"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import type { PageFacts } from "../../../session/pageChain"
@@ -34,7 +29,7 @@ export async function findPreviousVersionDeposit(session: Session, sipa: Address
     (await fromSourceGeneration(
       session.page,
       sipa,
-      { wallet: await readyValue(wallet), account: await readyValue(account) },
+      { wallet: await wallet.ready(), account: await account.ready() },
       auth,
       identity.get().value?.handle,
     ))
@@ -52,8 +47,8 @@ async function fromSourceGeneration(
   if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
   const publicClient = l1PublicClient(config)
   const [current, sources, scanHead] = await Promise.all([
-    readyValue(pageChain.oxideTuple),
-    readyValue(pageChain.otherManifestSources),
+    pageChain.oxideTuple.read(),
+    pageChain.otherManifestSources.read(),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   for (const tuple of sources) {

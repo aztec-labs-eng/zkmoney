@@ -33,7 +33,6 @@
 /packages/front-core/ @porco-rosso-j @Cheetah0x
 /packages/metrics-policy/ @madztheo @randyquaye
 /packages/passkey-web/ @porco-rosso-j @madztheo
-/packages/proving-progress/ @porco-rosso-j
 /packages/sdk/ @porco-rosso-j
 /packages/tooling/ @porco-rosso-j
 /packages/web-bench/ @porco-rosso-j

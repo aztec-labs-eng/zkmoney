@@ -48,6 +48,7 @@ import {
 } from "./backupPasskeyEntry"
 import type { EntryFacts } from "./backupPasskeyFacts"
 import type { BackupRotationState } from "./backupRotations"
+import type { FundFit } from "./fundFitFlow"
 
 /** A passkey on the account, as the key list read it. */
 export interface BackupKey {
@@ -90,6 +91,8 @@ export interface BackupScreenInput {
   drive?: RotationDrive
   /** Read only while a new add can show; see `entryShows`. */
   entry?: EntryInput
+  /** Whether one transfer funds the add; read only while the funding waits on the user. */
+  fit?: FundFit
   /** A new add may start from this build. */
   addable: boolean
   laptop: boolean
@@ -134,9 +137,10 @@ export interface BackupProgress {
 /** Why a step is slower than it should be (C6); `late` is past the time the add quoted. */
 export type BackupDelay = "route" | "uses" | "late"
 
+/** The funding's figures, priced without a tip; a speed's tip is priced on `plan` over them. */
 export interface BackupPayFacts extends BackupFundingQuote {
-  /** The funding less what lands on the two-key account. */
-  cost: bigint
+  plan: BackupRotationPlan
+  fit?: FundFit
   /** The most the add takes once paid. */
   takesMs: number
   /** The two-key account the funds move to. */
@@ -306,7 +310,11 @@ export interface BackupActions {
   /** Moves through the start screens; undefined is the key list. */
   start(to?: "intro" | "place"): void
   approve(): void
-  fund(): void
+  /**
+   * Sends the funding with the chosen speed's tip inside it; without one, the last send's, which a
+   * failure's retry repeats.
+   */
+  fund(proverTip?: bigint): void
   approveMove(): void
   retryMove(): void
   /** Asks the driver about the record again now. */
@@ -625,7 +633,7 @@ function recordScreen(
         id: "approve",
         ...at("published"),
         ...((answer.wait === "funding" || paying(record)) &&
-          record.plan && { pay: payFacts(record.plan) }),
+          record.plan && { pay: payFacts(record.plan, input.fit) }),
         ...(paying(record) && { sending: true as const }),
       }
     case "funded":
@@ -728,18 +736,16 @@ const takesOf = (plan?: BackupRotationPlan) => plan?.takesMs ?? BACKUP_ADD_TAKES
 
 const hexKey = (hex: string) => hex.toLowerCase().replace(/^0x/, "")
 
-function payFacts(plan: BackupRotationPlan): BackupPayFacts {
-  const quote = backupFundingQuote(plan)
-  return {
-    ...quote,
-    cost: quote.sent - quote.credited,
-    takesMs: takesOf(plan),
-    address: plan.address,
-    approvals: plan.approvals,
-    refunds: plan.refunds ?? 0,
-    moves: plan.moves,
-  }
-}
+const payFacts = (plan: BackupRotationPlan, fit?: FundFit): BackupPayFacts => ({
+  ...backupFundingQuote(plan),
+  plan,
+  ...(fit && { fit }),
+  takesMs: takesOf(plan),
+  address: plan.address,
+  approvals: plan.approvals,
+  refunds: plan.refunds ?? 0,
+  moves: plan.moves,
+})
 
 /** The record's place on the tracker, at `phase`: its own, or the one a parked record left. */
 function progressAt(record: BackupRotationRecord, phase: TrackedPhase): BackupProgress {

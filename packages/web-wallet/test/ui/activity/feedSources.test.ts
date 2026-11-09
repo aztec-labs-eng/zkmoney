@@ -19,18 +19,18 @@ const row = (id: string) => ({ id } as Transaction)
 
 describe("contactActivity", () => {
   it("merges the newest transfers with the feed's, and passes the other records through", () => {
-    const query = vi.fn(() => memoryStore(set([row("a"), row("b")])))
+    const where = vi.fn(() => memoryStore(set([row("a"), row("b")])))
     const requests = [{ id: "r1" }] as PaymentRequest[]
     const deposits = [{ sipaAddress: "0xd" }] as unknown as SipaDeposit[]
     const burns = [{ localId: "w1" }] as WithdrawalRecord[]
     const sources = contactActivity(
-      { query } as unknown as Transfers,
+      { where } as unknown as Transfers,
       { transfers: memoryStore(set([row("b"), row("c")])) },
       { view: memoryStore(requests) } as unknown as Requests,
       { list: memoryStore({ records: burns, hydrated: true }) } as unknown as Withdrawals,
       { view: memoryStore(set(deposits)) } as unknown as SipaDeposits,
     ).get()
-    expect(query).toHaveBeenCalledWith("time", { reverse: true, limit: 100 })
+    expect(where).toHaveBeenCalledWith("time", { reverse: true, limit: 100 })
     expect(sources.transactions?.map((t) => t.id)).toEqual(["a", "b", "c"])
     expect([sources.requests, sources.sipaDeposits, sources.withdrawals]).toEqual([
       requests,
