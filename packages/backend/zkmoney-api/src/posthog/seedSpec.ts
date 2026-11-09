@@ -3029,7 +3029,7 @@ from (
   },
   {
     name: "Upgrade",
-    description: `The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). Consenting devices only. Production chain numbers: [daily digest](${UPGRADE_DIGEST_URL}), [v5 portal in Grafana](${UPGRADE_GRAFANA_URL}).`,
+    description: `The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). Consenting devices only. Production chain numbers: [daily digest](${UPGRADE_DIGEST_URL}), [v5 DAI portal in Grafana](${UPGRADE_GRAFANA_URL}).`,
     insights: [
       {
         name: "Upgrade funnel",
