@@ -29,6 +29,8 @@ export interface QueryEntry<T> extends ReadonlyStore<QueryState<T>> {
   read(signal?: AbortSignal): Promise<T>
   /** Reads again now, and a `read()` until it lands waits for it. A load in flight is dropped. */
   refresh(): void
+  /** A load is in flight. Not in the state, so it notifies nothing. */
+  loading(): boolean
 }
 
 export interface QuerySpec<A extends unknown[], T> {
@@ -279,6 +281,9 @@ export function queries({ pace, visible, now }: QueryDeps) {
         refresh() {
           refreshed = true
           load()
+        },
+        loading() {
+          return run !== undefined
         },
       }
     }

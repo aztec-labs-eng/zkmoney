@@ -80,11 +80,12 @@ export function sponsoredAllowance(
       for (;;) {
         const usage = await readUsage(counted, signal)
         const latest = count.get()
-        const current =
-          latest.status !== "ready" || (latest.value === counted && !latest.refreshing)
+        // The count is never fresh, so `read()` starts a count load unless it joins one in flight.
+        const loading = count.loading()
+        const current = latest.status !== "ready" || (latest.value === counted && !loading)
         if (current || signal.aborted) return { of: counted, usage }
         // The count was read again during this split, so split its latest read.
-        counted = latest.refreshing ? await count.read(signal) : latest.value
+        counted = loading ? await count.read(signal) : latest.value
       }
     },
     stale: 0,

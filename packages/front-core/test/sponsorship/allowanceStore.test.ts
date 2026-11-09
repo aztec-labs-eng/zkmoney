@@ -209,6 +209,24 @@ describe("sponsoredAllowance", () => {
       },
     )
 
+    it("splits once when its last reader leaves while the split is out", async () => {
+      const first = deferred<AllowanceUsage | undefined>()
+      const fetch = vi.fn(async () => read({ uses: 5 }))
+      const split = vi
+        .fn<() => Promise<AllowanceUsage | undefined>>()
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValue(deferred<AllowanceUsage | undefined>().promise)
+      const allowance = sponsoredAllowance(query(), fetch, split)
+      const off = listen(allowance)
+      await flush()
+      off()
+      first.resolve({ yours: 3, depositAddresses: 2 })
+      await flush()
+      expect(usageOf(allowance)).toEqual({ yours: 3, depositAddresses: 2 })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(split).toHaveBeenCalledTimes(1)
+    })
+
     it("splits each fresh count again, the same count included", async () => {
       const split = vi
         .fn<() => Promise<AllowanceUsage | undefined>>()
