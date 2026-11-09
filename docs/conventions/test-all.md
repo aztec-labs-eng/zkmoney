@@ -121,7 +121,7 @@ with "Part of ZKM-<n>". `.github/workflows/label-flaky-test.yml` labels each PR 
 entry `flaky-test`, and removes the label when a later push leaves the PR adding none. When that
 PR merges, LabsBox starts a session that finds the flake's cause and
 opens a draft PR that fixes it and removes the entry. `.github/workflows/ping-deflake.yml` pings a person in
-#obsidion-ci when the session starts.
+the thread of the session's card in #obsidion-ci.
 
 When a CI3 run on `main` fails, `.github/scripts/file-main-failures.mjs` files each failed test command in
 Linear ZKM, from the `ci/<command>` failure statuses that CI3 posts. Each command has one open
