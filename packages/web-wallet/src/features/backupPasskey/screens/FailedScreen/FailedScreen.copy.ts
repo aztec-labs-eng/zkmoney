@@ -24,6 +24,8 @@ export default {
     title: "We couldn't add your backup",
     lead: "Something went wrong on our side. Nothing was charged. Try again in a moment.",
   },
+  mismatch:
+    "This passkey's signature doesn't match the key this browser recorded for it. Clear this site's data and sign in again.",
   // Proposed copy, pending review, except `idle`.
   report: {
     idle: "Report a bug",

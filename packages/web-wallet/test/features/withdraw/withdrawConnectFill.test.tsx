@@ -57,7 +57,7 @@ async function etherfiCheckMock(
     useEtherfiAddressVerdict: (address: unknown) => ({ kind: address ? h.etherfi : "idle" }),
   }
 }
-vi.mock("../../../src/features/withdraw/etherfiCheck", etherfiCheckMock) // slice-check-ignore: unmigrated screen
+vi.mock("../../../src/features/withdraw/etherfiCheck", etherfiCheckMock) // debt-check-ignore: unmigrated screen
 vi.mock("../../../src/features/withdraw/WithdrawFreshScreen", () => ({
   VerdictCard: ({ kind }: { kind: string }) => <output data-verdict={kind} />,
 }))

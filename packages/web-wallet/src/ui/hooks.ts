@@ -166,6 +166,7 @@ export function useCopy() {
     if (!(await writeClipboard(text))) return false
     setCopied(true)
     clearTimeout(timer.current)
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     timer.current = setTimeout(() => setCopied(false), 2000)
     return true
   }, [])

@@ -17,6 +17,7 @@ import {
 } from "../../../src/features/withdraw/withdrawQuote"
 import type { FakeSwapControl } from "../../fixtures/fakeSwapSimulator"
 import { openTestSession } from "../../support/session"
+import { testScreenings } from "../../support/page"
 
 const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n, calls: [] }))
 const submit = vi.hoisted(() => vi.fn())
@@ -83,7 +84,6 @@ const { WithdrawToWalletModal } = await import(
 )
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
@@ -102,7 +102,7 @@ beforeEach(() => {
     contractService: {},
     account: {},
     token: { metadata: { decimals: 18 } },
-    balances: balancesOf({ main: 500n * 10n ** 18n, live: true, known: true }),
+    balances: balancesOf({ main: 500n * 10n ** 18n, readThisSession: true, known: true }),
     primed: { tuple: TUPLE },
   })
 })
@@ -142,7 +142,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
   ) => {
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
           <WithdrawToWalletModal
             recipient={RECIPIENT}
             receiveAsset="USDC"
@@ -231,7 +231,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
         })
       await act(async () => {
         root.render(
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <WithdrawToWalletModal
               recipient={RECIPIENT}
               receiveAsset="USDC"

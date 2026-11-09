@@ -2,7 +2,7 @@ import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { formatUnits } from "viem"
-import { depositOwed, useResource, useStore } from "@obsidion/front-core"
+import { depositOwed, useStore, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fireOnboardingEvent } from "../../../lib/analytics"
@@ -325,9 +325,8 @@ export function ActivationHome() {
   const verified = useStore(session.pastUser.state, (s) => s.verified)
   const verifying = useStore(session.pastUser.state, (s) => s.open)
   const free = usePastUserCheck().state.step === "confirmed"
-  const obsidionAccount = useResource(session.account)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
+  const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [own, setOwn] = useState(false)
   const [depositing, setDepositing] = useState(false)
   // Unknown while the withdrawals load: Home waits rather than ask for a deposit already funded.
@@ -435,7 +434,12 @@ export function ActivationHome() {
           onVerify={() => session.pastUser.setOpen(true)}
           onClose={() => setOwn(false)}
           onPick={async (name) => {
-            if (!obsidionAccount || !obsidionWallet) throw new WalletError("wallet.notReady")
+            if (!unlocked || !walletBuilt || !session.account)
+              throw new WalletError("wallet.notReady")
+            const [obsidionWallet, obsidionAccount] = await Promise.all([
+              session.wallet.ready(),
+              session.account.ready(),
+            ])
             const route = free ? "past_user" : "paid"
             const over = claimChosenName(session, obsidionWallet, free, route)
             await chooseOwnName(session, name, obsidionAccount, over)

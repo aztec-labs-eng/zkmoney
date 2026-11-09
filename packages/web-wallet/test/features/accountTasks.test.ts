@@ -11,7 +11,7 @@ import {
   SAVINGS_RETRY_MS,
   savingsMovesReplay,
   savingsMovesReplayed,
-  savingsResource,
+  openSavingsSource,
 } from "../../src/features/savings/savingsTasks"
 import { withdrawalRescan } from "../../src/features/withdraw/withdrawGateway"
 import { later, onceSteps, sessions, table } from "../../../front-core/test/engine/taskTable"
@@ -51,7 +51,7 @@ describe("savingsMovesReplay", () => {
       wallet: fixed("wallet", WALLET),
       account: fixed("account", ACCOUNT),
       token: fixed("token", TOKEN),
-      savings: savings.resource as never,
+      savings: savings.service as never,
     }
     h.tasks.push(savingsMovesReplay(needs, { mark }, { rescan, savingsToken } as never))
     const ready = () => savings.ready({ settle })
@@ -129,7 +129,7 @@ describe("savingsMovesReplay", () => {
   })
 })
 
-describe("savingsResource", () => {
+describe("openSavingsSource", () => {
   it("opens Savings once Main's token is ready, and reads it again after a failed read", async () => {
     const token = later<TokenService>("token")
     const source = { settle: async () => {} }
@@ -137,11 +137,11 @@ describe("savingsResource", () => {
       .fn()
       .mockRejectedValueOnce(new Error("manifest unreachable"))
       .mockResolvedValue(source)
-    const savings = savingsResource(
+    const savings = openSavingsSource(
       [
         fixed("wallet", WALLET),
         fixed("account", ACCOUNT),
-        token.resource,
+        token.service,
         fixed("contractService", CONTRACTS),
       ],
       open,
@@ -168,7 +168,7 @@ describe("the account's one-shot rescans and imports", () => {
         {
           wallet: fixed("wallet", WALLET),
           account: fixed("account", ACCOUNT),
-          token: token.resource,
+          token: token.service,
         },
         rescan,
       ),
@@ -187,7 +187,7 @@ describe("the account's one-shot rescans and imports", () => {
     const contacts = vi.fn<(storageId: string, contacts: unknown) => Promise<number>>(async () => 0)
     const account = { storageId: "acct", contacts: {} as Contacts }
     const own = { ...testCore(), namespace: namespaceOf("acct") }
-    h.tasks.push(...historicImports(wallet.resource, account, own as never, { activity, contacts }))
+    h.tasks.push(...historicImports(wallet.service, account, own as never, { activity, contacts }))
     await table(
       onceSteps(h, () => wallet.ready(WALLET)),
       () => activity.mock.calls.length,

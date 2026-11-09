@@ -1,11 +1,12 @@
 // @vitest-environment node
 // The landing's live Savings rate: the pinned deployment's Sky vault, read over L1 once per page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { apyFromSsr, readyValue } from "@obsidion/front-core"
+import { apyFromSsr } from "@obsidion/front-core"
 import { encodeAbiParameters, toFunctionSelector, type Hex } from "viem"
 import { PORTAL } from "../../fixtures/sandboxProfile"
 import { createPageChain } from "../../../src/app/pageChain"
 import { sandboxConfig } from "../../support/seedBootConfig"
+import { testChain, testQuery } from "../../support/query"
 
 const MANIFEST_URL = "http://profile-oxide.test/sandbox.json"
 const L1_URL = "http://profile-l1.test"
@@ -100,7 +101,7 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals())
 
 /** A page over the sandbox config, with chain reads of its own. */
-const page = () => ({ config, chain: createPageChain(config) })
+const page = () => ({ config, chain: createPageChain(config, testChain()) })
 
 const gateway = () => import("../../../src/features/savings/savingsGateway")
 
@@ -121,19 +122,21 @@ describe("readLiveSavingsApy", () => {
 
 describe("liveSavingsApy", () => {
   it("reads the rate once per page, however often it is asked", async () => {
-    const rate = (await gateway()).liveSavingsApy(page())
-    await readyValue(rate)
-    await readyValue(rate)
+    const rate = (await gateway()).liveSavingsApy(testQuery(), page())
+    await rate.read()
+    await rate.read()
     expect(calls).toEqual([UNDERLYING, SSR_CALL])
   })
 
   it("settles with the rate it read, or with none when the read fails", async () => {
     const { liveSavingsApy } = await gateway()
-    await expect(readyValue(liveSavingsApy(page()))).resolves.toEqual({ apy: apyFromSsr(SSR) })
+    await expect(liveSavingsApy(testQuery(), page()).read()).resolves.toEqual({
+      apy: apyFromSsr(SSR),
+    })
     l1Down = true
     l1Asked = 0
     // The L1 client retries before the read fails.
-    await expect(readyValue(liveSavingsApy(page()))).resolves.toEqual({ apy: undefined })
+    await expect(liveSavingsApy(testQuery(), page()).read()).resolves.toEqual({ apy: undefined })
     expect(l1Asked).toBeGreaterThan(0)
   })
 })

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { openDatabase, type Database, type DatabaseBackend } from "../../src/engine/database"
 import { WalletError } from "../../src/engine/errors"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
-import { fixed } from "../../src/engine/resource"
+import { fixed } from "../../src/engine/service"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
 import {
   BroadcastDeferred,
@@ -103,7 +103,11 @@ const record = (operations: Operations, id: string) =>
   operations.view.get().records.find((r) => r.operationId === id)
 
 const open = (on: DatabaseBackend | Database = backend) =>
-  createSipaDeposits({ db: "write" in on ? on : openDatabase(on), account: true })
+  createSipaDeposits({
+    db: "write" in on ? on : openDatabase(on),
+    account: true,
+    now: () => Date.now(),
+  })
 
 /** The shared database, its records read a moment after the store opens. */
 const slowRecords = (): DatabaseBackend => ({
@@ -123,7 +127,7 @@ function page(
   } = {},
 ) {
   const db = openDatabase(opts.backend ?? backend)
-  const operations = createOperations({ db })
+  const operations = createOperations({ db, now: () => Date.now() })
   const store = open(db)
   const prover = new FakeProver(chain, async () => open())
   const broadcasts = sipaBroadcasts<object>({
@@ -144,6 +148,7 @@ function page(
     milestones: { after: opts.after ?? (async () => true), reached: () => true },
     visible: memoryStore(true).readonly,
     pace: createPace(),
+    now: () => Date.now(),
   })
   runtimes.push(runtime)
   const job = (n: number) => broadcastJob(store.view.get().records, address(n))

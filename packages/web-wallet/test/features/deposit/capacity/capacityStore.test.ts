@@ -5,8 +5,9 @@
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../../support/fakeReads"
-import { memoryStore, type ResourceState } from "@obsidion/front-core"
+import { memoryStore, type ServiceState } from "@obsidion/front-core"
 import type { Session } from "../../../../src/session/session"
+import { testQuery } from "../../../support/query"
 
 const CHAIN = 11155111
 const PORTAL = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01"
@@ -66,7 +67,7 @@ const tuple = vi.hoisted(() => ({
 vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => client }))
 const fetchFailed = new Error()
 /** The page wallet: pending until a test boots it. */
-const wallet = memoryStore<ResourceState<{ node: unknown }>>({ status: "pending" })
+const wallet = memoryStore<ServiceState<{ node: unknown }>>({ status: "pending" })
 const page = {
   config,
   chain: fakeReads({
@@ -96,7 +97,7 @@ const page = {
 /** The module over fresh mocks, and a page registry over it. */
 const load = async () => {
   const { capacityRegistry } = await import("../../../../src/features/deposit/capacityRegistry")
-  page.capacity = capacityRegistry(config as never, wallet as never)
+  page.capacity = capacityRegistry(config as never, wallet as never, testQuery())
   return import("../../../../src/features/deposit/capacityStore")
 }
 const key = (portal: string, chainId = CHAIN) => ({ chainId, portal, token: TOKEN } as never)

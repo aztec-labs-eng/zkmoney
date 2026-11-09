@@ -43,10 +43,10 @@ function harness(pass: SweepPass, milestones?: Parameters<typeof sessions>[1]) {
   ends.push(h.end)
   const sweep = paylinkSweep(
     {
-      wallet: needs.wallet.resource,
-      account: needs.account.resource,
-      token: needs.token.resource,
-      contractService: needs.contractService.resource,
+      wallet: needs.wallet.service,
+      account: needs.account.service,
+      token: needs.token.service,
+      contractService: needs.contractService.service,
     },
     () => pass,
     (task: Task) => runtime!.wake(task),

@@ -4,6 +4,7 @@ import {
   fundRotation,
   noteRecovery,
   recordMoved,
+  serviceStatus,
   signRotation,
   useStore,
   type BackupRotationRecord,
@@ -15,10 +16,8 @@ import {
   type PhoneReach,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
-import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
-import { wallClock } from "../../../lib/clock"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import { handOffAccount, useSession } from "../../../session/session"
 import { useSponsoredAllowance } from "../../allowance/useSponsoredAllowance"
@@ -72,20 +71,16 @@ const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** The add's own reads, mounted only while a new add can show. */
 function EntryReads({
-  wallet,
-  contractService,
   verified,
   laptop,
   children,
 }: {
-  wallet: ObsidionWallet
-  contractService: ContractService | null
   verified: boolean
   laptop: boolean
   children: (entry: EntryInput, refresh: () => void) => ReactNode
 }) {
   const allowance = useSponsoredAllowance()
-  const chain = useBackupEntryFacts(wallet, contractService, verified)
+  const chain = useBackupEntryFacts(verified)
   const registering = useSponsoredRailPending()
   const railFailed = useSponsoredRailReadFailed()
   const { auth } = useSession()
@@ -141,8 +136,6 @@ function EntryReads({
 
 interface HostProps {
   keys: KeysRead
-  wallet?: ObsidionWallet
-  contractService: ContractService | null
   /** The L1 account the keys are installed on, once read. */
   owner?: Address
   onAction?: (action: EntryAction) => void
@@ -156,9 +149,11 @@ interface HostProps {
  * dependencies for it.
  */
 export function BackupPasskeyHost(props: HostProps) {
+  const session = useSession()
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const saved = useBackupRotation(props.owner)
-  const flow = useFlowDeps(pendingRecord(props.keys, saved), props.wallet)
-  return <BackupPasskeyScreens {...props} saved={saved} flow={flow} />
+  const flow = useFlowDeps(pendingRecord(props.keys, saved), walletBuilt)
+  return <BackupPasskeyScreens {...props} saved={saved} flow={flow} walletBuilt={walletBuilt} />
 }
 
 /** The flow's dependencies for the pending record, as `useFlowDeps` builds them. */
@@ -178,16 +173,15 @@ export function BackupPasskeyScreens({
   owner,
   saved,
   flow,
-  wallet,
-  contractService,
+  walletBuilt,
   onAction,
   onReadKeys,
   onClose,
-}: HostProps & { saved: BackupRotationState; flow: FlowDeps }) {
+}: HostProps & { saved: BackupRotationState; flow: FlowDeps; walletBuilt: boolean }) {
   const session = useSession()
   const record = pendingRecord(keys, saved)
   const drive = useRotationDrive(record?.owner ?? "")
-  const now = useStore(wallClock)
+  const now = useStore(session.page.wallClock)
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<BackupScreenInput["failure"]>()
@@ -245,11 +239,10 @@ export function BackupPasskeyScreens({
   }
   const actions: BackupActions = {
     add: (choice) => {
-      if (typeof keys !== "object" || !owner || !wallet) return
+      if (typeof keys !== "object" || !owner || !walletBuilt) return
       void run("add", async () => {
         const deps = await buildBackupAddDeps({
           session,
-          wallet,
           owner,
           ...(choice && { choice }),
         })
@@ -317,13 +310,8 @@ export function BackupPasskeyScreens({
   }
   return (
     <>
-      {wallet && entryShows(input) ? (
-        <EntryReads
-          wallet={wallet}
-          contractService={contractService}
-          verified={keys !== "unverified"}
-          laptop={laptop}
-        >
+      {walletBuilt && entryShows(input) ? (
+        <EntryReads verified={keys !== "unverified"} laptop={laptop}>
           {(entry, refresh) => (
             <Screen
               screen={selectBackupScreen({ ...input, entry })}
@@ -357,36 +345,29 @@ export function BackupPasskeyScreens({
  * The flow's dependencies for the pending record's account, built from the record and the session,
  * so its screens stand whether or not the key list was read.
  */
-function useFlowDeps(
-  record: BackupRotationRecord | null,
-  wallet: ObsidionWallet | undefined,
-): FlowDeps {
+function useFlowDeps(record: BackupRotationRecord | null, walletBuilt: boolean): FlowDeps {
   const session = useSession()
-  const [built, setBuilt] = useState<{
-    owner: string
-    wallet: ObsidionWallet
-    flow: BackupFlowDeps
-  }>()
+  const [built, setBuilt] = useState<{ owner: string; flow: BackupFlowDeps }>()
   const [failed, setFailed] = useState(false)
   const [runs, setRuns] = useState(0)
-  const current =
-    record && wallet && built && built.wallet === wallet && sameOwner(built.owner, record.owner)
+  // A wallet that rebuilds goes unbuilt first: dependencies over the old one are dropped.
+  if (!walletBuilt && built) setBuilt(undefined)
+  const current = record && walletBuilt && built && sameOwner(built.owner, record.owner)
   // Every write of the record builds again after a failed build, as the chain may have answered.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!record || !wallet || current) return
+    if (!record || !walletBuilt || current) return
     let stale = false
     setFailed(false)
     // In the record's casing, which the flow keeps.
     const owner = record.owner
     buildBackupFlowDeps({
       session,
-      wallet,
       owner: owner as Address,
       switchAccount: (account) => handOffAccount(session, account),
     }).then(
       (flow) => {
-        if (!stale) setBuilt({ owner, wallet, flow })
+        if (!stale) setBuilt({ owner, flow })
       },
       (err: unknown) => {
         warnFailure("dependencies failed", err)
@@ -396,9 +377,9 @@ function useFlowDeps(
     return () => {
       stale = true
     }
-  }, [record, wallet, current, runs, session])
+  }, [record, walletBuilt, current, runs, session])
   return {
-    state: !wallet ? "none" : current ? "ready" : failed ? "failed" : "building",
+    state: !walletBuilt ? "none" : current ? "ready" : failed ? "failed" : "building",
     ...(current && { deps: built.flow }),
     retry: () => setRuns((n) => n + 1),
   }

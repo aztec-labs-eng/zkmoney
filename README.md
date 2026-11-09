@@ -6,7 +6,7 @@ The native iOS app is paused and lives in git history.
 
 ### Prerequisites
 
-- Node.js >= 20.10.0
+- Node.js: the release in `.nvmrc`
 - pnpm 9.14.4
 
 ### Install

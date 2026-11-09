@@ -23,6 +23,7 @@ import {
 } from "../../../src/features/deposit/fundingPreflight"
 import type { L1TokenBalance } from "../../../src/features/deposit/l1DepositTokenBalance"
 import { sandboxConfig } from "../../support/seedBootConfig"
+import { testQuery } from "../../support/query"
 const pace = createPace()
 
 const TOKEN = `0x${"ee".repeat(20)}` as Address
@@ -204,7 +205,7 @@ describe("fundDeposit of USDT with the connected-deposit check", () => {
   const storeReading = (read: () => Promise<PortalCapacitySnapshot>) =>
     createPortalCapacityStore(KEY, {
       read,
-      visibility: { isVisible: () => true, onResume: () => () => {} },
+      query: testQuery(),
     })
   const unreadable = () =>
     storeReading(async () => {

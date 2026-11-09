@@ -32,8 +32,7 @@ function wordsOf(kind: SheetKind, error: unknown): Pick<SheetShellProps, "title"
     case "damaged":
       return { title: copy.failed.title, lead: attentionLine.corrupt }
     case "mismatch":
-      // Its own words say how to fix the key this browser recorded.
-      return { title: copy.failed.title, lead: error instanceof Error ? error.message : undefined }
+      return { title: copy.failed.title, lead: copy.mismatch }
     case "failed":
       return copy.failed
   }
