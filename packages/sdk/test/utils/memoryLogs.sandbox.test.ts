@@ -1,6 +1,6 @@
 /**
- * The contract test of `memoryLogs.ts`: the cases its unit test runs, against anvil. Each
- * transaction calls code set at its address that emits exactly its logs.
+ * The contract test of `memoryLogs.ts`: each case in `memoryLogsCases.ts`, answered by a node and by
+ * the fake. Each transaction calls code set at its address that emits exactly its logs.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import {
