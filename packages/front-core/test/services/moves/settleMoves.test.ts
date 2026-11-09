@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import { settlePass } from "../../../src/core/services/moves/settleMoves"
-import type { MoveRoutes } from "../../../src/core/services/moves/types"
 import { MOVE_SCAN_MARGIN, MOVE_SCAN_SPAN } from "../../../src/engine/moveScanCursor"
 import type { MoveStore } from "../../../src/engine/moves"
 import { WITHDRAWAL_SUBMIT_TIMEOUT_MS } from "../../../src/engine/withdrawals"
@@ -52,7 +51,7 @@ describe("settlePass", () => {
   it("finds a deposit a reorg moved behind the last head, since the cursor keeps the margin", async () => {
     let hidden = true
     const world = await moveWorld({
-      routes: (routes): MoveRoutes => ({
+      routes: (routes) => ({
         ...routes,
         findDeposit: async (...args) => (hidden ? undefined : routes.findDeposit(...args)),
       }),
@@ -118,18 +117,20 @@ describe("settlePass", () => {
     expect(await world.read(move.id)).toMatchObject({ phase: "claimed" })
   })
 
-  it("spends a fixed number of reads per open move, and reads the head once a pass", async () => {
+  it("spends a fixed number of reads per open move, and reads a route and the head once a pass", async () => {
     const calls: Record<string, number> = {}
-    const counted = (routes: MoveRoutes): MoveRoutes =>
+    const counted = <T extends object>(routes: T): T =>
       Object.fromEntries(
-        Object.entries(routes).map(([name, read]) => [
+        Object.entries(routes).map(([name, member]) => [
           name,
-          (...args: unknown[]) => {
-            calls[name] = (calls[name] ?? 0) + 1
-            return (read as (...a: unknown[]) => unknown)(...args)
-          },
+          typeof member !== "function"
+            ? member
+            : (...args: unknown[]) => {
+                calls[name] = (calls[name] ?? 0) + 1
+                return member(...args)
+              },
         ]),
-      ) as unknown as MoveRoutes
+      ) as T
     const world = await moveWorld({ routes: counted })
     const waiting = await world.service.add(SKY, 100n, "op-1")
     const ran = [
@@ -140,8 +141,15 @@ describe("settlePass", () => {
     for (const key of Object.keys(calls)) delete calls[key]
 
     await world.settle()
-    // Waiting: its route, release and limits. Run: its route, release, run and deposit.
-    expect(calls).toEqual({ head: 1, read: 3, released: 3, outcome: 2, findDeposit: 2, limits: 1 })
+    // Waiting: its release and limits. Run: its release, run and deposit.
+    expect(calls).toEqual({
+      head: 1,
+      read: 1,
+      withdrawalSpent: 3,
+      outcome: 2,
+      findDeposit: 2,
+      limits: 1,
+    })
     expect((await world.read(waiting.id)).phase).toBe("burned")
     for (const move of ran) expect((await world.read(move.id)).phase).toBe("claimed")
   })

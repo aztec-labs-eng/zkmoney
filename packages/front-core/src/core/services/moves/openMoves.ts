@@ -4,12 +4,12 @@ import { WalletError } from "../../../engine/errors"
 import type { MoveDirection, MoveQuote, MoveRecord } from "../../../engine/moveTransition"
 import { service, type Service } from "../../../engine/service"
 import { newWithdrawalLocalId } from "../../../engine/withdrawals"
-import { routeOf, type MovesDeps } from "./settleMoves"
-import type { MovePorts, RouteHolding } from "./types"
+import { onRail, type MovesDeps } from "./settleMoves"
+import type { MovePorts, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
 /** What a view's flow does with the account's moves. */
 export interface Moves {
-  /** The holdings a move can run through: each one whose rail has a port. */
+  /** The holdings a move can run through: every bound rail's. */
   list(): readonly RouteHolding[]
   /** The account's balances on the holding's two bridges, and what its held balance redeems for. */
   balance(holdingId: string): Promise<{ held: bigint; value: bigint; base: bigint }>
@@ -26,17 +26,37 @@ export interface Moves {
 
 const BEFORE_RELEASE: ReadonlySet<MoveRecord["phase"]> = new Set(["burning", "burned"])
 
+/** Runs `use` with the holding `holdingId` names and its rail's port, in the port's types. */
+async function withHolding<T>(
+  ports: MovePorts,
+  holdingId: string,
+  use: <H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+    routes: MoveRoutes<H, R, Q>,
+    holding: H,
+  ) => Promise<T>,
+): Promise<T> {
+  for (const bound of ports.rails) {
+    const run = bound(({ routes, holdings }) => {
+      const holding = holdings.find((h) => h.id === holdingId)
+      return holding && (() => use(routes, holding))
+    })
+    if (run) return run()
+  }
+  throw new WalletError("holding.noRoute", `no holding ${holdingId}`)
+}
+
 function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
-  const { account, routes } = ports
+  const { account } = ports
 
   /** Builds the move through its port, saves it, then burns. */
-  async function move(
-    holdingId: string,
+  async function move<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+    routes: MoveRoutes<H, R, Q>,
+    holding: H,
     direction: MoveDirection,
     amount: bigint,
     operationId: string,
   ): Promise<MoveRecord> {
-    const { holding, routes, route } = await routeOf(ports, holdingId)
+    const route = await routes.read(holding)
     const [quote, scanFrom] = await Promise.all([
       routes.quote(route, direction, amount),
       routes.head(),
@@ -49,7 +69,15 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
     const { target, withdrawal, ...rail } = routes.build(route, args, quote)
     const startTime = deps.now()
     const id = newWithdrawalLocalId(startTime)
-    const record = { ...rail, id, holdingId, direction, amount, nonce, recipientCommitment }
+    const record = {
+      ...rail,
+      id,
+      holdingId: holding.id,
+      direction,
+      amount,
+      nonce,
+      recipientCommitment,
+    }
     const built = await deps.moves.apply(id, {
       type: "built",
       record: { ...record, quote, scanFrom, startTime, withdrawalLocalId: id },
@@ -71,36 +99,48 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
   }
 
   const recoverable = (record: Pick<MoveRecord, "rail" | "phase">) =>
-    !!routes[record.rail]?.recover && BEFORE_RELEASE.has(record.phase)
+    BEFORE_RELEASE.has(record.phase) &&
+    ports.rails.some((bound) =>
+      bound(({ routes }) => routes.rail === record.rail && routes.recover !== undefined),
+    )
 
   return {
-    list: () => ports.holdings.filter((h) => routes[h.rail] !== undefined),
-    async balance(holdingId) {
-      const { holding, routes, route } = await routeOf(ports, holdingId)
-      const [held, base] = await Promise.all([
-        account.balance(holding.held),
-        account.balance(holding.base),
-      ])
-      return { held, value: await routes.assetsOf(route, held), base }
-    },
-    async quote(holdingId, direction, amount) {
-      const { routes, route } = await routeOf(ports, holdingId)
-      return routes.quote(route, direction, amount)
-    },
-    add: (holdingId, amount, operationId) => move(holdingId, "in", amount, operationId),
-    withdraw: (holdingId, amount, operationId) => move(holdingId, "out", amount, operationId),
+    list: () =>
+      ports.rails.flatMap((bound) => bound(({ holdings }): RouteHolding[] => [...holdings])),
+    balance: (holdingId) =>
+      withHolding(ports, holdingId, async (routes, holding) => {
+        const [route, held, base] = await Promise.all([
+          routes.read(holding),
+          account.balance(holding.held),
+          account.balance(holding.base),
+        ])
+        return { held, value: await routes.assetsOf(route, held), base }
+      }),
+    quote: (holdingId, direction, amount) =>
+      withHolding(ports, holdingId, async (routes, holding) =>
+        routes.quote(await routes.read(holding), direction, amount),
+      ),
+    add: (holdingId, amount, operationId) =>
+      withHolding(ports, holdingId, (routes, holding) =>
+        move(routes, holding, "in", amount, operationId),
+      ),
+    withdraw: (holdingId, amount, operationId) =>
+      withHolding(ports, holdingId, (routes, holding) =>
+        move(routes, holding, "out", amount, operationId),
+      ),
     recoverable,
     async recover(moveId, to) {
       const record = await deps.moves.get(moveId)
       if (!record) throw new WalletError("invariant", `no move ${moveId}`)
-      const { routes, route } = await routeOf(ports, record.holdingId)
-      if (!routes.recover || !BEFORE_RELEASE.has(record.phase)) {
-        throw new WalletError("move.noRecovery", `${moveId}: ${record.rail}, ${record.phase}`)
-      }
-      const salts = account.salts(record.nonce, record.rail)
-      const keys = { salt: salts.recovery, account: account.recoveryAccount, ...account.recovery }
-      const call = await routes.recover(route, record, keys, to)
-      const txHash = await account.recovery.send(call)
+      const txHash = await withHolding(ports, record.holdingId, async (routes, holding) => {
+        if (!routes.recover || !onRail(record, routes.rail) || !BEFORE_RELEASE.has(record.phase)) {
+          throw new WalletError("move.noRecovery", `${moveId}: ${record.rail}, ${record.phase}`)
+        }
+        const salts = account.salts(record.nonce, record.rail)
+        const keys = { salt: salts.recovery, account: account.recoveryAccount, ...account.recovery }
+        const call = await routes.recover(await routes.read(holding), record, keys, to)
+        return account.recovery.send(call)
+      })
       // A settle pass may have read the same recovery from L1 first; the transition keeps one.
       await deps.moves.apply(moveId, { type: "recovered", txHash, to, at: deps.now() })
       return txHash

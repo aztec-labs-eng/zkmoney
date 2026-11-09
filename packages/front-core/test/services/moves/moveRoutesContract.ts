@@ -257,24 +257,27 @@ export function moveRoutesContract<
     }
   })
 
-  it.runIf(isEscrowRail)("reads an escrow's run and the vault's figure, only over its blocks", async () => {
-    const { l1, routes, route } = await open()
-    const { built, move } = await build(routes, route, "in")
-    const other = await build(routes, route, "in", OTHER_NONCE)
-    const head = await routes.head()
-    expect(await routes.outcome(route, move, { from: 0n, to: head })).toBeUndefined()
-    const otherRan = await l1.run(escrowBurn(other.built))
-    const atOther = { from: otherRan.blockNumber, to: otherRan.blockNumber }
-    expect(await routes.outcome(route, move, atOther)).toBeUndefined()
-    const ran = await l1.run(escrowBurn(built))
-    const after = await l1.mine()
-    const at = { from: ran.blockNumber, to: ran.blockNumber }
-    expect(await routes.outcome(route, move, at)).toEqual({ kind: "ran", assets: ran.assets })
-    const before = { from: 0n, to: ran.blockNumber - 1n }
-    expect(await routes.outcome(route, move, before)).toBeUndefined()
-    const later = { from: ran.blockNumber + 1n, to: after.number }
-    expect(await routes.outcome(route, move, later)).toBeUndefined()
-  })
+  it.runIf(isEscrowRail)(
+    "reads an escrow's run and the vault's figure, only over its blocks",
+    async () => {
+      const { l1, routes, route } = await open()
+      const { built, move } = await build(routes, route, "in")
+      const other = await build(routes, route, "in", OTHER_NONCE)
+      const head = await routes.head()
+      expect(await routes.outcome(route, move, { from: 0n, to: head })).toBeUndefined()
+      const otherRan = await l1.run(escrowBurn(other.built))
+      const atOther = { from: otherRan.blockNumber, to: otherRan.blockNumber }
+      expect(await routes.outcome(route, move, atOther)).toBeUndefined()
+      const ran = await l1.run(escrowBurn(built))
+      const after = await l1.mine()
+      const at = { from: ran.blockNumber, to: ran.blockNumber }
+      expect(await routes.outcome(route, move, at)).toEqual({ kind: "ran", assets: ran.assets })
+      const before = { from: 0n, to: ran.blockNumber - 1n }
+      expect(await routes.outcome(route, move, before)).toBeUndefined()
+      const later = { from: ran.blockNumber + 1n, to: after.number }
+      expect(await routes.outcome(route, move, later)).toBeUndefined()
+    },
+  )
 
   it.runIf(isEscrowRail)(
     "recovers an unrun escrow's token to an address either way, which its outcome reads",
