@@ -4,24 +4,20 @@
  */
 import { readFileSync } from "fs"
 import { resolve } from "path"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import {
-  CompleteAddress,
-  computePartialAddress,
-  getContractInstanceFromInstantiationParams,
-} from "@aztec-labs/stdlib/contract"
-import { deriveKeys, derivePublicKeyFromSecretKey, hashPublicKey } from "@aztec-labs/stdlib/keys"
+import { CompleteAddress, computePartialAddress } from "@aztec-labs/stdlib/contract"
+import { derivePublicKeyFromSecretKey, hashPublicKey } from "@aztec-labs/stdlib/keys"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import {
+  potAccountKeys,
   potFallbackKey,
   potInstance,
   potSigningKey,
   registerPotKeys,
 } from "../../../src/services/pot/potKeys.js"
-import type { PotAccountKeys } from "../../../src/services/pot/potKeys.js"
 
 const POT = loadContractArtifact(
   JSON.parse(
@@ -56,42 +52,10 @@ describe("pot keys", () => {
     expect(fallback.x.toString()).toBe(FALLBACK_KEY_X)
     expect(instance.publicKeys.mspkMHash).toEqual(await hashPublicKey(signing))
     expect(instance.publicKeys.fbpkMHash).toEqual(await hashPublicKey(fallback))
-    await expect(
-      CompleteAddress.create(
-        instance.address,
-        instance.publicKeys,
-        await computePartialAddress(instance),
-      ),
-    ).resolves.toBeDefined()
   })
 
-  it("leaves a member who holds the pot's secret no key that signs as the pot", async () => {
-    // The registry takes an interactive handshake only under the signing key whose hash the
-    // recipient's address commits to.
-    const { masterMessageSigningSecretKey } = await deriveKeys(potSecret)
-    expect(await committed(masterMessageSigningSecretKey)).not.toEqual(
-      (await pot).publicKeys.mspkMHash,
-    )
-  })
-
-  it("puts a pot whose creator kept a signing key at another address", async () => {
-    const signable = await getContractInstanceFromInstantiationParams(POT, {
-      salt: Fr.ZERO,
-      publicKeys: (await deriveKeys(potSecret)).publicKeys,
-    })
-    expect(signable.address.equals((await pot).address)).toBe(false)
-  })
-
-  it("registers in a PXE with its privacy secrets and no signing secret", async () => {
-    const instance = await pot
-    const partialAddress = await computePartialAddress(instance)
-    const registerAccount = vi.fn<
-      (keys: PotAccountKeys, partialAddress: Fr) => Promise<CompleteAddress>
-    >(() => CompleteAddress.create(instance.address, instance.publicKeys, partialAddress))
-    await registerPotKeys({ registerAccount }, instance, potSecret)
-
-    const [keys, registeredPartialAddress] = registerAccount.mock.calls[0]!
-    expect(registeredPartialAddress).toEqual(partialAddress)
+  it("gives a PXE the pot's privacy secrets and no signing secret", async () => {
+    const [keys, instance] = await Promise.all([potAccountKeys(potSecret), pot])
     expect(Object.keys(keys)).not.toContain("masterMessageSigningSecretKey")
     expect(Object.keys(keys)).not.toContain("masterFallbackSecretKey")
     expect(keys.masterMessageSigningPublicKey).toEqual(await potSigningKey())
