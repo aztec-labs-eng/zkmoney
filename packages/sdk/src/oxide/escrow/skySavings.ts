@@ -16,6 +16,7 @@ import {
 import { buildSkyEscrowWithdrawal } from "@oxide/experiments/sky/withdraw_escrow.js"
 import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
 import type { L1OperationBroadcaster } from "@oxide/oxide-client/broadcaster_calls.js"
+import { checkedEscrowFunding } from "@oxide/oxide-client/withdraw_escrows/escrow_withdrawal.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   estimateL1OperationFeeValues,
@@ -23,7 +24,6 @@ import {
 import {
   decodeFunctionResult,
   encodeFunctionData,
-  getAddress,
   keccak256,
   numberToHex,
   type Address,
@@ -68,7 +68,10 @@ export interface SkyEscrowDeployment {
 
 /** The escrow would hold too little to pay the tip that runs it. */
 export class SkyTipExceedsFundingError extends RangeError {
-  constructor(readonly tip: RelayerTipEstimate, readonly escrowFunding: bigint) {
+  constructor(
+    readonly tip: Pick<RelayerTipEstimate, "relayerTip">,
+    readonly escrowFunding: bigint,
+  ) {
     super(
       `sky savings: the relayer tip ${tip.relayerTip} leaves nothing of the ${escrowFunding} escrowed`,
     )
@@ -209,7 +212,7 @@ export async function quoteSkyReleaseTip(
 }
 
 export interface SkyEscrowMoveArgs {
-  /** The binding of the broadcaster whose relayer runs the escrow. */
+  /** Main's broadcaster binding, on both routes: Main's relayer runs every Sky escrow. */
   broadcaster: L1OperationBroadcaster & { address: AztecAddress }
   factory: Address
   /** What the escrow holds and tips in. */
@@ -242,22 +245,28 @@ export interface SkyEscrowMove {
 
 /**
  * The burn into a counterfactual Sky escrow, and the L1 operation that runs the escrow once the
- * release has paid it its DAI. Throws when the escrow tip would take all the escrow receives.
+ * release has paid it its DAI. Throws `SkyTipExceedsFundingError` when the escrow tip would take
+ * all the escrow receives.
  */
 export function buildSkyEscrowMove(move: SkyEscrowMoveArgs): SkyEscrowMove {
+  const executor = { address: EthAddress.fromString(move.executor.address), fee: move.executor.fee }
+  // A move's burn pays no prover tip.
+  const funding = { amount: move.amount, withdrawalRelayerTip: move.releaseTip, proverTip: 0n }
+  // What the escrow receives before its own tip.
+  const escrowFunding = checkedEscrowFunding({
+    ...funding,
+    plainWithdrawalExecutor: executor,
+    relayerTip: 0n,
+  })
+  if (move.escrowTip >= escrowFunding)
+    throw new SkyTipExceedsFundingError({ relayerTip: move.escrowTip }, escrowFunding)
   const built = buildSkyEscrowWithdrawal({
+    ...funding,
     broadcaster: move.broadcaster,
     skyEscrowFactory: EthAddress.fromString(move.factory),
     dai: EthAddress.fromString(move.dai),
     from: move.from,
-    withdrawalExecutor: {
-      address: EthAddress.fromString(move.executor.address),
-      fee: move.executor.fee,
-    },
-    amount: move.amount,
-    withdrawalRelayerTip: move.releaseTip,
-    // A move's burn pays no prover tip.
-    proverTip: 0n,
+    withdrawalExecutor: executor,
     portal: EthAddress.fromString(move.portal),
     route: move.route,
     recipientCommitment: move.recipientCommitment,
@@ -267,7 +276,7 @@ export function buildSkyEscrowMove(move: SkyEscrowMoveArgs): SkyEscrowMove {
     recoverySalt: move.recovery.salt,
   })
   return {
-    escrow: getAddress(built.escrow.toString()),
+    escrow: built.escrow.toString() as Address,
     args: built.escrowArgs,
     options: {
       escrow: built.escrow,
@@ -284,7 +293,14 @@ export function buildSkyEscrowMove(move: SkyEscrowMoveArgs): SkyEscrowMove {
 /** What became of an escrow's DAI: its factory ran it, or its recovery account took it back. */
 export type SkyEscrowOutcome =
   | { kind: "ran" }
-  | { kind: "recovered"; txHash: Hash; to: Address; blockNumber: bigint }
+  | {
+      kind: "recovered"
+      txHash: Hash
+      /** What it took back: DAI, sUSDS, or the zero address for ETH. */
+      token: Address
+      to: Address
+      blockNumber: bigint
+    }
 
 /**
  * The escrow's outcome in `fromBlock..toBlock`, from the factory's `EscrowExecuted` or the escrow's
@@ -321,6 +337,7 @@ export async function readSkyEscrowOutcome(
     back && {
       kind: "recovered",
       txHash: back.transactionHash,
+      token: back.args.token,
       to: back.args.target,
       blockNumber: back.blockNumber,
     }
