@@ -15,6 +15,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { Hex } from "viem"
 import {
+  UnverifiedOxideIdentityError,
   createOxideL1Reader,
   deriveBootstrapKey,
   requireVerifiedIdentity,
@@ -376,7 +377,9 @@ async function gateWitness(
  * deployment still publishes. A factory roll moves the account a key predicts, so the account of an
  * existing user sits under the factory of the generation they registered under. A name this device
  * cannot attribute throws rather than reading as "no account": adopting it and registering over it
- * both lose the account. Read fresh per batch, so a name that lands during the session is seen.
+ * both lose the account. Read fresh per batch, so a name that lands during the session is seen. A
+ * name whose record names another address is this page running an account the wallet has moved
+ * past (a backup passkey added elsewhere): the words say so and ask for a reload.
  */
 async function verifiedIdentityFor(
   deps: ClaimSponsorDeps,
@@ -385,14 +388,19 @@ async function verifiedIdentityFor(
   const l2Address = deps.account.getAddress().toString()
   const { page } = deps.session
   const generations = await loadOxideGenerations(deps.wallet, deps.contractService, page)
-  return requireVerifiedIdentity(
-    await resolveOxideIdentity(
-      generations,
-      deriveBootstrapKey(keys.secretKey).address,
-      l2Address,
-      generationAddresses(page, keys.pubkeyHex)(keys.secretKey, l2Address),
-    ),
+  const outcome = await resolveOxideIdentity(
+    generations,
+    deriveBootstrapKey(keys.secretKey).address,
+    l2Address,
+    generationAddresses(page, keys.pubkeyHex)(keys.secretKey, l2Address),
   )
+  try {
+    return requireVerifiedIdentity(outcome)
+  } catch (err) {
+    if (err instanceof UnverifiedOxideIdentityError)
+      throw new WalletError("account.outdated", err.message, { cause: err })
+    throw err
+  }
 }
 
 const sameFpc = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
