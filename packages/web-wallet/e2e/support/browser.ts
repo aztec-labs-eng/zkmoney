@@ -23,20 +23,17 @@ export const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 600_000)
 export const bodyText = async (page: Page) =>
   (await page.locator("body").innerText()).replace(/\s+/g, " ")
 
-/**
- * Picks `choice` on the creation sheet's dropdown where it is offered and not already picked. A
- * sheet with one option has no dropdown, and keeps that option.
- */
+/** Picks `choice` on the creation sheet where it is offered and not already picked. */
 export async function chooseSignUpOption(page: Page, choice: string): Promise<void> {
   const sheet = page.getByTestId("phone-steps")
   if ((await sheet.getAttribute("data-choice")) === choice) return
-  const trigger = page.getByTestId("phone-steps-choice")
-  if (!(await trigger.isVisible())) return
-  await trigger.click()
-  await expect(page.getByRole("listbox")).toBeVisible()
-  const option = page.getByTestId(`phone-steps-option-${choice}`)
-  if (await option.isVisible()) await option.click()
-  else await page.keyboard.press("Escape")
+  const option = signUpOption(page, choice)
+  if (await option.isVisible()) await option.check()
+}
+
+/** The creation sheet's radio for `choice`. */
+export function signUpOption(page: Page, choice: string): Locator {
+  return page.getByTestId("phone-steps-choices").locator(`input[value="${choice}"]`)
 }
 
 /**

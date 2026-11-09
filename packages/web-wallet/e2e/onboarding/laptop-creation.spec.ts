@@ -9,6 +9,7 @@ import {
   forwardBrowserProblems,
   lastCreateRequest,
   readWalletKey,
+  signUpOption,
   writeWalletKey,
 } from "../support/browser"
 import { expectRegistrationSheet, FIRST_LOAD_MS, onboard } from "../support/onboarding"
@@ -111,8 +112,7 @@ test.describe("laptop creation", () => {
     await card.getByTestId("passkey-phone").click()
     await expect(page.getByTestId("phone-steps-continue")).toBeVisible({ timeout: 60_000 })
     await expect(page.getByTestId("phone-steps")).toHaveAttribute("data-choice", "phone-or-key")
-    await page.getByTestId("phone-steps-choice").click()
-    await page.getByTestId("phone-steps-option-computer").click()
+    await signUpOption(page, "computer").check()
     await expect(page.getByTestId("phone-steps")).toHaveAttribute("data-choice", "computer")
   })
 })

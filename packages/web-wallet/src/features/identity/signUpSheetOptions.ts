@@ -10,7 +10,6 @@ import {
   passkeyExtensionFor,
   signUpOptionsFor,
 } from "@obsidion/passkey-web"
-import type { IconName } from "@obsidion/web-ds"
 import { localRefusalsOverLimit } from "../../platform/auth/localRefusals"
 
 /**
@@ -36,13 +35,4 @@ export function signUpSheetOptions(input: {
     ignoresHints: ignoresHintsFor(ua),
     os: ua.osFamily,
   })
-}
-
-export const SIGN_UP_ICONS: Readonly<Record<SignUpChoice, IconName>> = {
-  "computer": "fingerprint",
-  "1password": "lock",
-  "proton": "lock",
-  "phone": "qr-code",
-  "phone-or-key": "qr-code",
-  "key": "key",
 }

@@ -12,14 +12,13 @@ import {
   type StepsHero,
 } from "@obsidion/passkey-web"
 import { useId, useRef, useState, type ReactNode } from "react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { ChoiceCard, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { useSession } from "../../session/session"
 import { TipRow } from "../../ui/TipRow"
 import { PHONE_CREATION, type GateState } from "./ceremonyGate"
-import { SignUpChoiceSelect } from "./SignUpChoiceSelect"
-import { SIGN_UP_ICONS, signUpSheetOptions } from "./signUpSheetOptions"
+import { signUpSheetOptions } from "./signUpSheetOptions"
 
 /** Under Continue: the help page's list of the passkeys that work. */
 function DocsLink() {
@@ -220,7 +219,7 @@ export function PhoneSteps({
   /** Bare tag the passkey is for, shown under the heading. */
   tag?: string
 }) {
-  const pickerLabel = useId()
+  const group = useId()
   const refusals = useStore(useSession().device, (s) => s.localRefusals)
   const sheet = useRef<SignUpOptions>(undefined)
   if (!loading && !busy && sheet.current === undefined) {
@@ -278,22 +277,29 @@ export function PhoneSteps({
       )}
       {line && <SheetLine line={line} />}
       {options.length > 1 && (
-        <p className="ww-phone-steps__picker-label" id={pickerLabel}>
+        <p className="ww-phone-steps__picker-label">
           {SIGN_UP_SHEET_COPY.pickerLabel}
         </p>
       )}
-      <SignUpChoiceSelect
-        options={options.map((o) => ({
-          id: o.id,
-          icon: SIGN_UP_ICONS[o.id],
-          label: o.label,
-          description: o.description,
-        }))}
-        selected={option.id}
-        onChange={setPicked}
-        labelledBy={pickerLabel}
-        disabled={disabled}
-      />
+      <div
+        role="radiogroup"
+        aria-label={SIGN_UP_SHEET_COPY.pickerLabel}
+        className="ww-phone-steps__choices"
+        data-testid="phone-steps-choices"
+      >
+        {options.map((o) => (
+          <ChoiceCard
+            key={o.id}
+            name={group}
+            value={o.id}
+            checked={o.id === option.id}
+            onChange={() => setPicked(o.id)}
+            label={o.label}
+            description={o.description}
+            disabled={disabled}
+          />
+        ))}
+      </div>
       <div className="ww-phone-steps__advice">
         {/* The key warning sits outside, so opening its tip is not read as new advice. */}
         <div className="ww-phone-steps__advice" aria-live="polite" data-testid="phone-steps-advice">
