@@ -453,7 +453,7 @@ export function createSavingsSource(
   }
 
   let waitingForKey = false
-  const settle = async () => {
+  const settle = async (signal: AbortSignal) => {
     const masterSecret = await deps.session.auth.getSecretKey()
     if (!masterSecret) {
       // Locked: the pass runs again on the next tick once the key is back.
@@ -483,6 +483,7 @@ export function createSavingsSource(
         masterSecret,
         recipient: deps.account.getAddress(),
         refreshBalance: deps.refreshBalance,
+        signal,
         main: destination(main, async () => deps.tokenService),
         savings: destination(savings, savingsToken),
         destinationFor: async (move) => {

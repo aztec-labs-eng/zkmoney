@@ -24,8 +24,6 @@ import {
   savingsMoveExitOffer,
   savingsMoveOfWithdrawal,
   tagPriceOf,
-  useSavingsPosition,
-  useSavingsSource,
   useStore,
   withdrawalExit,
   worstWithdrawalPhase,
@@ -71,7 +69,10 @@ import { CancelRequestLinkModal } from "../../../features/requests/CancelRequest
 import { IncomingRequestDetailModal } from "../../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal"
-import { savingsFinalizeDeployment } from "../../../features/savings/savingsGateway"
+import {
+  savingsFinalizeDeployment,
+  useSavingsAsset,
+} from "../../../features/savings/savingsGateway"
 import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
@@ -239,17 +240,19 @@ export function ActivityDetailHost({
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
-  const savingsSource = useSavingsSource()
-  const sharePrice = useSavingsPosition().position?.sharePrice
+  const savingsAsset = useSavingsAsset() ?? undefined
+  const savingsPosition = useStore(session.savingsHolding).position
+  const sharePrice = savingsPosition?.sharePrice
+  const settleTask = session.tasks.savingsSettle
   const depositTokens = useDepositTokens()
   const upgradePricing: UpgradePricing = {
     mainToken: depositTokens?.settlement.address,
-    savingsToken: savingsSource?.assetAddress,
+    savingsToken: savingsAsset,
     sharePrice,
     runToken: (run) =>
       upgradeRunToken(session.page.config, run, {
         main: depositTokens?.settlement.address,
-        savings: savingsSource?.assetAddress,
+        savings: savingsAsset,
       }),
   }
   const timing = useSavingsMoveTiming()
@@ -391,7 +394,7 @@ export function ActivityDetailHost({
 
   // The savings ledger's figure may be off: the console says why, once per change.
   const { ledger } = feed.savings
-  const position = useSavingsPosition().position
+  const position = savingsPosition
   const ledgerKey =
     ledger && position
       ? `${ledger.shares}/${position.shares}/${ledger.excluded
@@ -645,12 +648,7 @@ export function ActivityDetailHost({
             sharePrice={sharePrice}
             eta={savingsEta(move, burn)}
             onCheckAgain={
-              savingsSource
-                ? () =>
-                    void savingsSource
-                      .settle()
-                      .catch((err) => console.warn("[savings] settle failed:", err))
-                : undefined
+              savingsAsset && settleTask ? () => void session.wake(settleTask) : undefined
             }
             exit={
               burn && offer

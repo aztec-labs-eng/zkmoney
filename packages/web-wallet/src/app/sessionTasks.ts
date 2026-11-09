@@ -25,6 +25,10 @@ import {
   provingBusy,
   rebuildPaylinks,
   keyedService,
+  sameHolding,
+  sameSettleDue,
+  selectSavingsHolding,
+  selectSettleDue,
   reorg,
   savingsLookup,
   sipaBroadcasts,
@@ -106,11 +110,15 @@ import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
 import {
-  NO_PRICE,
+  NO_HOLDING,
+  NO_REPLAY,
+  NO_SETTLE_DUE,
   openSavingsSource,
+  priceOf,
   readChainSavingsPrice,
   savingsMovesReplay,
   savingsPrices,
+  savingsSettle,
 } from "../features/savings/savingsTasks"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
@@ -387,6 +395,22 @@ export function sessionTasks(session: Core) {
         session,
       }),
     )
+    const settleDue = derived(
+      [session.savingsMoves.view, withdrawals.list],
+      (moves, burns) => selectSettleDue(moves.records, burns),
+      sameSettleDue,
+    )
+    const settle = savingsSettle(savings, settleDue)
+    const holding = derived(
+      [savings, balanceStore.view, price],
+      (source, balances, read) =>
+        selectSavingsHolding(
+          source.status === "ready" ? source.value : null,
+          balances,
+          priceOf(read),
+        ),
+      sameHolding,
+    )
     const paylinks = paylinkSweep(
       { wallet, account, token, contractService },
       chainPass({
@@ -415,14 +439,18 @@ export function sessionTasks(session: Core) {
       keep: (burn) => !burn.sky,
       strict: true,
     })
+    const replay = savingsMovesReplay(
+      { wallet, account, token, savings },
+      milestones,
+      { rescan, savingsToken: savingsRescanToken(session.page) },
+      settle,
+    )
     const tasks = [
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
       savingsLookup({ wallet, account, scan, lookup: savingsRescanToken(session.page) }),
-      savingsMovesReplay({ wallet, account, token, savings }, milestones, {
-        rescan,
-        savingsToken: savingsRescanToken(session.page),
-      }),
+      settle,
+      replay.task,
       oldVersionWithdrawalTask({
         wallet,
         records: session.rollup.oldVersionWithdrawals(),
@@ -498,7 +526,7 @@ export function sessionTasks(session: Core) {
         }),
       )
     }
-    return { scan, savings, price, paylinks, claim, tasks }
+    return { scan, savings, settle, settleDue, replay, holding, paylinks, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -691,6 +719,7 @@ export function sessionTasks(session: Core) {
       registrationDetection: detection,
       registrationIdentity: entering,
       registrationRefunds: refunds,
+      savingsSettle: work?.settle ?? null,
     },
     /** Called once the session's runtime runs these tasks. */
     started() {
@@ -759,8 +788,12 @@ export function sessionTasks(session: Core) {
       },
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
-      /** The vault's share price; a visitor holds no Savings. */
-      savingsPrice: work?.price ?? NO_PRICE,
+      /** The Savings shares at the vault's price; a visitor holds none. */
+      savingsHolding: work?.holding ?? NO_HOLDING,
+      /** Whether this session rebuilt its Savings burns; a visitor's never does. */
+      savingsReplayed: work?.replay.replayed ?? NO_REPLAY,
+      /** What the settle pass has left; nothing for a visitor. */
+      savingsSettleDue: work?.settleDue ?? NO_SETTLE_DUE,
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
     },
@@ -802,7 +835,9 @@ declare module "../session/session" {
     sipaPipeline: Services["sipaPipeline"]
     fundDeposit: Services["fundDeposit"]
     savings: Services["savings"]
-    savingsPrice: Services["savingsPrice"]
+    savingsHolding: Services["savingsHolding"]
+    savingsReplayed: Services["savingsReplayed"]
+    savingsSettleDue: Services["savingsSettleDue"]
     paylinkSweep: Services["paylinkSweep"]
   }
 }

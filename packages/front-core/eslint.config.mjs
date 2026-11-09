@@ -11,6 +11,7 @@ export default migrated({
     "src/storageMigrations/**/*.ts",
     "src/core/paymentRequest/requestLinkMint.ts",
     "src/types/networkStamp.ts",
+    "src/core/services/savings/savingsState.ts",
     "src/core/services/transactions/TransferEventScanner.ts",
     "src/core/services/transactions/WalletSyncCoordinator.ts",
     "src/core/services/paylink/paylinkRescan.ts",
@@ -28,7 +29,6 @@ export default migrated({
     "src/hooks/useResource.ts",
     "src/hooks/createAccount.ts",
     "src/hooks/useAfter.ts",
-    "src/contexts/useSavingsContext.tsx",
   ],
   tests: [
     "test/engine/**/*.ts",
@@ -41,6 +41,7 @@ export default migrated({
     "test/services/transactions/WalletSyncCoordinator.test.ts",
     "test/services/transactions/balanceReadBeforeClaim.test.ts",
     "test/services/paylinkRescan.test.ts",
+    "test/services/savings/savingsState.test.ts",
     "test/utils/transferFixture.ts",
     "test/services/pendingPaylinkMigration.test.ts",
     "test/oxide/pipeline/*.ts",

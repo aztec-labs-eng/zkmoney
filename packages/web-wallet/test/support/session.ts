@@ -18,6 +18,7 @@ export interface SessionValues {
   token?: unknown
   teeSigner?: unknown
   savings?: unknown
+  savingsHolding?: unknown
   balances?: Pick<Balances, "view" | "records">
   /** Main's token row, a store. */
   mainToken?: unknown
@@ -41,6 +42,7 @@ const PLAIN = new Set([
   "auth",
   "balances",
   "mainToken",
+  "savingsHolding",
   "sipaProcessingObserver",
   "sipaAddresses",
   "fundDeposit",
