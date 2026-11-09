@@ -28,12 +28,14 @@ export async function chooseSignUpOption(page: Page, choice: string): Promise<vo
   const sheet = page.getByTestId("phone-steps")
   if ((await sheet.getAttribute("data-choice")) === choice) return
   const option = signUpOption(page, choice)
-  if (await option.isVisible()) await option.check()
+  if (await option.isVisible()) await option.click()
 }
 
-/** The creation sheet's radio for `choice`. */
+/** The creation sheet's card for `choice`: the label a user clicks, around its hidden radio. */
 export function signUpOption(page: Page, choice: string): Locator {
-  return page.getByTestId("phone-steps-choices").locator(`input[value="${choice}"]`)
+  return page
+    .getByTestId("phone-steps-choices")
+    .locator("label", { has: page.locator(`input[value="${choice}"]`) })
 }
 
 /**

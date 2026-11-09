@@ -112,7 +112,7 @@ test.describe("laptop creation", () => {
     await card.getByTestId("passkey-phone").click()
     await expect(page.getByTestId("phone-steps-continue")).toBeVisible({ timeout: 60_000 })
     await expect(page.getByTestId("phone-steps")).toHaveAttribute("data-choice", "phone-or-key")
-    await signUpOption(page, "computer").check()
+    await signUpOption(page, "computer").click()
     await expect(page.getByTestId("phone-steps")).toHaveAttribute("data-choice", "computer")
   })
 })
