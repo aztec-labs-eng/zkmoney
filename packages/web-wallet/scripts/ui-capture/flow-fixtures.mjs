@@ -41,6 +41,7 @@ export function flowFixturePlugin(walletDir) {
     "features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal.tsx",
     "features/deposit/DepositScreen/DepositScreen.tsx",
     "features/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx",
+    "features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost.tsx",
   ].map((file) => path.join(walletDir, "src", file)))
   return {
     name: "wallet-ui-flow-fixtures",
@@ -67,6 +68,10 @@ export function flowFixturePlugin(walletDir) {
       // The Passkeys sheet reads the backup fixture's saved attempt.
       if (owner === path.join(walletDir, "src/ui/PasskeysModal.tsx") && resolved?.id === path.join(walletDir, "src/features/backupPasskey/backupRotations.ts")) {
         return path.join(fixtures, "backup-rotations.ts")
+      }
+      // The Passkeys sheet waits for the session's services before its key read.
+      if (owner === path.join(walletDir, "src/ui/PasskeysModal.tsx") && resolved?.id === path.join(walletDir, "src/session/session.ts")) {
+        return path.join(fixtures, "passkey-session.ts")
       }
       // The pay page reads its rollup through the boot's identity check.
       if (owner === path.join(walletDir, "src/features/requests/RequestLandingScreen.tsx") && resolved?.id === path.join(walletDir, "src/ui/PxeBoot.tsx")) {
