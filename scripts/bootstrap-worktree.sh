@@ -22,6 +22,8 @@ for d in "$HOME/.foundry/bin" "$HOME/.aztec/current/bin" "$HOME/.aztec/versions/
   PATH=${PATH//":$d:"/:}
   PATH="$d${PATH%:}"
 done
+# A CI job's Noir compile guard (install-noir-compile-guard.sh) stays in front of the toolchain.
+if [ -d "${RUNNER_TEMP:-}/noir-compile-guard" ]; then PATH="$RUNNER_TEMP/noir-compile-guard:$PATH"; fi
 export PATH
 TARGETS=("$@")
 [ ${#TARGETS[@]} -eq 0 ] && TARGETS=(build:web-deps)
@@ -243,7 +245,7 @@ if [ "${REQUIRE_SOURCE_GENERATIONS:-}" = true ]; then
       "$HOME/.aztec/bin/aztec-up" use "$AZTEC_VERSION"
     fi
     # Its v5 checkout pulls its own Oxide submodule.
-    ${oxide_git[@]+"${oxide_git[@]}"} pnpm --filter @obsidion/generation-v5 build:bundle
+    NOIR_COMPILE_GUARD=off ${oxide_git[@]+"${oxide_git[@]}"} pnpm --filter @obsidion/generation-v5 build:bundle
   elif [ "$v5" != 0 ]; then
     exit "$v5"
   fi
