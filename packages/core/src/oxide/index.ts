@@ -26,16 +26,13 @@ import {
   type OxideDeployment,
 } from "./deployment.js"
 import { parsePriorSipaGenerations } from "./sipaGenerations.js"
-import { L1_ADDRESS, isAllZeroHex, isWellFormedNonZeroL1Address } from "./address.js"
+import { L1_ADDRESS, L2_ADDRESS, isAllZeroHex, isWellFormedNonZeroL1Address } from "./address.js"
 
 export { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "./l1RpcSimulation.js"
 export { isAllZeroHex } from "./address.js"
 export * from "./deployment.js"
 export * from "./holdings.js"
 export { sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
-
-// L2 (Aztec field) addresses are 32 bytes.
-const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
 /** Validation failure ⇒ `manifest-incompatible` (vs network `fetch-failed`). */
 export class OxideManifestValidationError extends Error {}
