@@ -1,5 +1,6 @@
-// A holding is a private balance on its own bridge, moved to and from its base's bridge. The pinned
-// deployment's features say which holdings exist; the profile's `holdings` say which the wallet shows.
+// A holding is a private balance on its own bridge, moved to and from its base's bridge. The
+// pinned deployment's features say which holdings exist; the profile's `holdings` say which the
+// wallet shows.
 
 import type { Failure } from "../errors/index.js"
 import { isWellFormedNonZeroL1Address } from "./address.js"
@@ -11,10 +12,7 @@ interface HoldingCommon {
   id: string
   /** Its value is an amount of its base's token, which grows over time. */
   kind: "yield"
-  /**
-   * The short name a holding is picked by: the `<key>` of its `fea-<key>-<label>` id, e.g. `sky`
-   * for `fea-sky-v6`, else the whole id.
-   */
+  /** What a holding is picked by: its feature's id. */
   name: string
   /** The held bridge's L2 token: the token the holding's balance is in. */
   l2Token: string
@@ -67,11 +65,6 @@ const SKY_ROLES = { base: "dai", held: "sUsds" } as const
 
 type Problem = Omit<RejectedHolding, "id">
 
-/** Oxide's deployer names a feature `fea-<key>-<label>`, with a key of `[a-z][a-z0-9]{0,11}`. */
-const FEATURE_KEY = /^fea-([a-z][a-z0-9]*)-/
-
-const holdingName = (id: string): string => FEATURE_KEY.exec(id)?.[1] ?? id
-
 function roleBridge(
   deployment: OxideDeployment,
   feature: OxideFeature,
@@ -106,7 +99,7 @@ function skyHolding(
   return {
     id: feature.id,
     kind: "yield",
-    name: holdingName(feature.id),
+    name: feature.id,
     l2Token: held.l2Token,
     base,
     held,

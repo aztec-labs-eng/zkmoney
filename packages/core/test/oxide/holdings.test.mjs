@@ -74,7 +74,7 @@ test("the Sky feature is a yield holding on the escrow rail, its bridges bound b
       {
         id: "fea-sky-v6",
         kind: "yield",
-        name: "sky",
+        name: "fea-sky-v6",
         l2Token: l2("b2"),
         base: dai,
         held: susds,
@@ -90,6 +90,8 @@ test("the Sky feature is a yield holding on the escrow rail, its bridges bound b
 
 test("a deployment without a Sky feature has no holdings", () => {
   assert.deepEqual(deploymentHoldings(deployment({})), { holdings: [], rejected: [] })
+  const older = { ...deployment({}), features: undefined }
+  assert.deepEqual(deploymentHoldings(older), { holdings: [], rejected: [] })
 })
 
 test("a Sky feature it cannot use is rejected with its reason", () => {
@@ -100,16 +102,14 @@ test("a Sky feature it cannot use is rejected with its reason", () => {
       "holding.unknownBridge",
       "sUsds brg-susds-v5",
     ],
-    [
-      skyFeature({ contracts: { skyWithdrawalExecutor: SKY_EXECUTOR } }),
-      "holding.unusableAddress",
-      "skyEscrowFactory",
-    ],
-    [
-      skyFeature({ contracts: { skyEscrowFactory: FACTORY, skyWithdrawalExecutor: ZERO } }),
-      "holding.unusableAddress",
-      "skyWithdrawalExecutor",
-    ],
+    ...["skyEscrowFactory", "skyWithdrawalExecutor"].flatMap((field) =>
+      [undefined, ZERO, "0x123", `0x${"Z".repeat(40)}`].map((address) => {
+        const contracts = { skyEscrowFactory: FACTORY, skyWithdrawalExecutor: SKY_EXECUTOR }
+        if (address === undefined) delete contracts[field]
+        else contracts[field] = address
+        return [skyFeature({ contracts }), "holding.unusableAddress", field]
+      }),
+    ),
   ]
   for (const [feature, code, detail] of cases) {
     assert.deepEqual(deploymentHoldings(deployment({ "fea-sky-v6": feature })), {
@@ -119,27 +119,28 @@ test("a Sky feature it cannot use is rejected with its reason", () => {
   }
 })
 
-test("every usable Sky feature is a holding named by its id's key; the catalog shows one per token", () => {
+test("every usable Sky feature is a holding named by its id; the catalog shows one per token", () => {
   const factoryV7 = "0x00000000000000000000000000000000000000fb"
   const d = deployment({
+    "fea-sky-v5": skyFeature({ bridges: { sUsds: "brg-susds-v6" } }),
     "fea-sky-v6": skyFeature(),
-    "fea-sky-v7": skyFeature({
+    "fea-sky-usds-v7": skyFeature({
       contracts: { skyEscrowFactory: factoryV7, skyWithdrawalExecutor: SKY_EXECUTOR },
     }),
     "savings": skyFeature(),
   })
   const { holdings, rejected } = deploymentHoldings(d)
 
-  assert.deepEqual(rejected, [])
+  assert.deepEqual(rejected, [{ id: "fea-sky-v5", code: "holding.missingRole", detail: "dai" }])
   assert.deepEqual(
     holdings.map((h) => [h.id, h.name, h.l2Token, h.escrow.factory]),
     [
-      ["fea-sky-v6", "sky", l2("b2"), FACTORY],
-      ["fea-sky-v7", "sky", l2("b2"), factoryV7],
+      ["fea-sky-v6", "fea-sky-v6", l2("b2"), FACTORY],
+      ["fea-sky-usds-v7", "fea-sky-usds-v7", l2("b2"), factoryV7],
       ["savings", "savings", l2("b2"), FACTORY],
     ],
   )
-  assert.deepEqual(holdingCatalog(holdings, ["fea-sky-v7", "fea-sky-v6"]), {
+  assert.deepEqual(holdingCatalog(holdings, ["fea-sky-usds-v7", "fea-sky-v6"]), {
     holdings: [holdings[1]],
   })
 })
@@ -152,6 +153,15 @@ test("the catalog holds the listed holdings in the profile's order, and nothing 
     holdings: [other, sky],
   })
   assert.deepEqual(holdingCatalog([sky, other], []), { holdings: [] })
+})
+
+test("the catalog matches L2 tokens whatever their hex case", () => {
+  const sky = skyHolding()
+  const upper = { ...sky, id: "fea-sky-v7", l2Token: `0x${"B2".repeat(32)}` }
+
+  assert.deepEqual(holdingCatalog([sky, upper], ["fea-sky-v7", "fea-sky-v6"]), {
+    holdings: [upper],
+  })
 })
 
 test("an executor holding takes its token's line from an escrow one, in either order", () => {

@@ -56,7 +56,11 @@ const contractName = z
 
 const assetSymbol = z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,15}$/, "asset: a token symbol")
 
-const featureId = z.string().regex(/^fea-\S+$/, "holding: an oxide feature id, fea-<key>-<label>")
+/** Oxide's unit-id grammar: usually `fea-<key>-<label>`, but a deployer may override it. */
+const featureId = z
+  .string()
+  .max(32)
+  .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/, "holding: an oxide feature id")
 
 /**
  * L2 requires `classId` (`address` optional — a class can exist with no instance); L1 is

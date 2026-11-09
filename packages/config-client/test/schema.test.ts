@@ -298,12 +298,20 @@ describe("versions", () => {
       doc.versions["0.0.2"].holdings = holdings
       return doc
     }
-    const holdings = ["fea-vault-a-v6", "fea-sky-v6"]
+    const holdings = ["fea-vault-a-v6", "fea-sky-v6", "sky"]
     expect(parseConfigProfile(withHoldings(holdings)).versions["0.0.2"]).toMatchObject({
       holdings,
     })
-    for (const bad of [["sky"], ["fea-"], [{ featureId: "fea-sky-v6" }], "fea-sky-v6"]) {
-      expect(() => parseConfigProfile(withHoldings(bad))).toThrow(/holdings/)
+    const bad = [
+      ["fea-"],
+      ["Fea-sky-v6"],
+      ["fea sky"],
+      ["f".repeat(33)],
+      [{ featureId: "sky" }],
+      "sky",
+    ]
+    for (const ids of bad) {
+      expect(() => parseConfigProfile(withHoldings(ids))).toThrow(/holdings/)
     }
   })
 
