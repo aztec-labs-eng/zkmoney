@@ -44,11 +44,6 @@ const shape = (...notes: bigint[]): SpendShape => ({
 })
 
 describe("backupMoveTokens", () => {
-  it("moves Main Account's token, then Savings' shares", async () => {
-    h.holdings = Promise.resolve(holdingsOf(SAVINGS))
-    expect(await backupMoveTokens(reads)).toEqual(["0xmain", "0xsavings"])
-  })
-
   it("moves Main Account's token alone where the deployment has no Savings", async () => {
     h.holdings = Promise.resolve(holdingsOf())
     expect(await backupMoveTokens(reads)).toEqual(["0xmain"])

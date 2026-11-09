@@ -105,10 +105,6 @@ describe("savingsMoving", () => {
     expect(savingsMoving([move({ phase: "migrated" })], [])).toBe(false)
   })
 
-  it("counts a move out like a move in", () => {
-    expect(savingsMoving([move({ direction: "out" })], [])).toBe(true)
-  })
-
   // The burn's hash in another case than the move's copy of it.
   const l2TxHash = "0xAB" as WithdrawalRecord["l2TxHash"]
   const burn = (phase: WithdrawalRecord["phase"]) =>

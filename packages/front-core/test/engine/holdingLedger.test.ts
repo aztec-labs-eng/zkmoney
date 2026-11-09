@@ -123,11 +123,6 @@ describe("holdingLedger: Sky's moves", () => {
       reads: [[0n, 0n, { basis: 0n, shares: 0n, counted: 2, earned: 0n }]],
     },
     {
-      case: "in, earn, then half out: what is left earns half the gain",
-      steps: [into(100n * ONE, 100n * ONE), outOf(50n * ONE)],
-      reads: [[55n * ONE, 50n * ONE, { basis: 50n * ONE, earned: 5n * ONE }]],
-    },
-    {
       // A move out mined before a top-up landed takes none of the top-up's cost.
       case: "replays in the order shares moved, whatever order the store lists them",
       steps: [

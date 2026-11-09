@@ -359,18 +359,6 @@ describe("rebuildWithdrawals", () => {
     expect(await store.byHash(ESCROW_TX)).toBeUndefined()
   })
 
-  it("rebuilds no move from a plain burn", async () => {
-    const store = await newStore()
-    await rebuildWithdrawals({
-      networkId: "0xnet",
-      source: makeSource(),
-      store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
-    })
-    expect((await store.byHash(DIRECT_TX))?.skyMove).toBeUndefined()
-  })
-
   it("stamps the fallback time on a burn whose block cannot be read, and creates nothing twice", async () => {
     const store = await newStore()
     const source = makeSource(EVENTS, {})

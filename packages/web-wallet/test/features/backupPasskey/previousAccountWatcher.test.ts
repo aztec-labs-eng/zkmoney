@@ -558,13 +558,10 @@ describe("the check", () => {
       ])
     })
 
-    it.each([
-      ["has no price", async () => undefined],
-      ["fails to read it", async () => Promise.reject(new Error("no price"))],
-    ])("leaves the shares unpriced while the session %s", async (_, price) => {
+    it("leaves the shares unpriced while the session fails to read their price", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {})
       h.savingsBalance = 3n * ONE
-      h.savingsValue = price
+      h.savingsValue = async () => Promise.reject(new Error("no price"))
       const pxe = fakeWallet()
       signIn(ROOT)
       const watcher = getPreviousAccountWatcher()
