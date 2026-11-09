@@ -6,7 +6,13 @@
 import { WalletError } from "@obsidion/core/errors"
 import { isRetiredRollupSource } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
-import { retiredDatabaseOf, retiredSipaDeposit, type SipaDepositFields } from "@obsidion/front-core"
+import {
+  deploymentScanRange,
+  retiredDatabaseOf,
+  retiredSipaDeposit,
+  type SipaDepositFields,
+} from "@obsidion/front-core"
+import { epochDay } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import type { PageFacts } from "../../../session/pageChain"
@@ -83,7 +89,16 @@ async function fromSourceGeneration(
       handle,
       deployments: sources.filter((t) => t.rollupVersion === tuple.rollupVersion),
     })
-    const record = retiredSipaDeposit(db, sipa)
+    const record =
+      retiredSipaDeposit(db, sipa) ??
+      (await resolverDeposit({
+        page: { config, chain: pageChain },
+        session: chain.session,
+        tuple,
+        publicClient,
+        scanHead,
+        sipa,
+      }))
     if (record) return record
     if (registrationFailure) throw registrationFailure
   }
@@ -112,6 +127,48 @@ async function registrationDeposit(o: {
       operator: owner,
       publicKey: { x: key.x.toString(), y: key.y.toString() },
     })),
+  })
+  return retiredSipaDeposit(retiredDatabaseOf(tuple.rollupVersion, items), o.sipa)
+}
+
+/**
+ * `sipa` as an address `tuple`'s resolver handed out on any day of the deployment. That resolver
+ * announced an address only once it saw the payment, so a payment after it stopped has no event.
+ */
+async function resolverDeposit(o: {
+  page: PageFacts
+  session: SourceGenerationSession
+  tuple: OxideEnvTuple
+  publicClient: PublicClient
+  scanHead: bigint
+  sipa: Address
+}): Promise<SipaDepositFields | null> {
+  const { tuple, publicClient } = o
+  // Without an ENS name no sender could resolve to the deployment's addresses.
+  if (
+    !tuple.ensDomain ||
+    tuple.sipaRecoveryProtocol !== "account" ||
+    !tuple.depositSIPAImplementation
+  )
+    return null
+  const { fromBlock, toBlock } = await deploymentScanRange(publicClient, tuple, o.scanHead)
+  const [first, last, resolvers] = await Promise.all([
+    publicClient.getBlock({ blockNumber: fromBlock }),
+    publicClient.getBlock({ blockNumber: toBlock }),
+    sourceResolverKeys(o),
+  ])
+  const keys = new Map(
+    resolvers.map(({ resolverPublicKey: k }) => [
+      `${k.x}:${k.y}`,
+      { x: k.x.toString(), y: k.y.toString() },
+    ]),
+  )
+  const items = await o.session.resolverDeposit({
+    tuple,
+    sipa: o.sipa,
+    resolvers: [...keys.values()],
+    fromDay: epochDay(first.timestamp),
+    toDay: epochDay(last.timestamp),
   })
   return retiredSipaDeposit(retiredDatabaseOf(tuple.rollupVersion, items), o.sipa)
 }

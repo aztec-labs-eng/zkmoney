@@ -83,7 +83,7 @@ import {
   type SourceRefundRuntime,
   type SourceSipaScan,
 } from "./protocol"
-import { encodeSipaDeploy, registrationDeposit } from "./sipa"
+import { encodeSipaDeploy, registrationDeposit, resolverDeposit } from "./sipa"
 import { fresh, memoryStorage, takeTurn } from "./stores"
 
 export { encodeSipaDeploy }
@@ -779,6 +779,18 @@ function session(o: {
           l1ChainId: o.l1ChainId,
           masterSecret: o.masterSecret,
           contracts: o.contracts,
+          rollupAddress: o.rollupAddress,
+          l2Address: account.getAddress().toString() as Hex,
+        },
+        request,
+      ),
+
+    resolverDeposit: (request) =>
+      resolverDeposit(
+        {
+          client,
+          l1ChainId: o.l1ChainId,
+          masterSecret: o.masterSecret,
           rollupAddress: o.rollupAddress,
           l2Address: account.getAddress().toString() as Hex,
         },
