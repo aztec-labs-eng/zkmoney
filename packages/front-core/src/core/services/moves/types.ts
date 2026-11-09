@@ -125,12 +125,12 @@ export interface MoveRoutes<
   withdrawalSpent: (route: R, direction: MoveDirection, withdrawalId: Hex) => Promise<boolean>
   /**
    * What became of the released funds, from `range`'s chain events; undefined while they wait. A
-   * run wins over a recovery in the same range. The caller keeps the move's cursor, one bounded
-   * range a pass.
+   * run wins over a recovery in the same range, and a recovery counts only in the token the rail
+   * returns for the move's direction. The caller keeps the move's cursor, one bounded range a pass.
    */
   outcome: (
     route: R,
-    move: RailFields<H["rail"]>,
+    move: RailFields<H["rail"]> & Pick<MoveRecord, "direction">,
     range: BlockRange,
   ) => Promise<MoveOutcome | undefined>
   /** Whether `burn` is one of `route`'s moves. */
