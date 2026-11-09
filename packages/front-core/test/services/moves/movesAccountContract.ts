@@ -1,26 +1,45 @@
 // The cases every `MovesAccount` implementation passes.
+import { isAddressEqual } from "viem"
 import { expect, it } from "vitest"
+import type { MoveQuote } from "../../../src/engine/moveTransition"
 import type {
   DepositClaim,
+  MoveRoute,
   MoveRoutes,
   MovesAccount,
   RouteHolding,
 } from "../../../src/core/services/moves/types"
-import { NONCE, type MoveL1 } from "./moveRoutesContract"
+import { NONCE, OTHER_NONCE, type MoveL1 } from "./moveRoutesContract"
 
-export interface MovesAccountSubject<L1 extends MoveL1> {
-  l1(): L1 | Promise<L1>
-  routes(l1: L1): MoveRoutes
+export interface MovesAccountSubject<
+  L1 extends MoveL1,
+  H extends RouteHolding,
+  R extends MoveRoute,
+  Q extends MoveQuote,
+> {
+  l1: () => L1 | Promise<L1>
+  routes: (l1: L1) => MoveRoutes<H, R, Q>
   /** An account holding at least `amount` on the holding's base bridge. */
-  account(l1: L1): MovesAccount | Promise<MovesAccount>
-  holding: RouteHolding
+  account: (l1: L1) => MovesAccount | Promise<MovesAccount>
+  holding: H
   amount: bigint
   /** A deposit to `account` on the holding's held bridge that it has not claimed. */
-  claimable(l1: L1, account: MovesAccount): Promise<DepositClaim>
+  claimable: (l1: L1, account: MovesAccount) => Promise<DepositClaim>
+  /** Withholds a burn's tx effect from the node; the returned call indexes it. */
+  unindex: (l1: L1, txHash: string) => Promise<() => Promise<void>>
 }
 
-export function movesAccountContract<L1 extends MoveL1>(subject: MovesAccountSubject<L1>): void {
+const ofTx = <B extends { txHash: string }>(burns: readonly B[], txHash: string) =>
+  burns.filter((burn) => burn.txHash === txHash)
+
+export function movesAccountContract<
+  L1 extends MoveL1,
+  H extends RouteHolding,
+  R extends MoveRoute,
+  Q extends MoveQuote,
+>(subject: MovesAccountSubject<L1, H, R, Q>): void {
   const { holding, amount } = subject
+  const otherRail = holding.rail === "skyEscrow" ? "executor" : "skyEscrow"
   const open = async () => {
     const l1 = await subject.l1()
     const routes = subject.routes(l1)
@@ -50,20 +69,36 @@ export function movesAccountContract<L1 extends MoveL1>(subject: MovesAccountSub
     return { built, recipientCommitment, result }
   }
 
+  it("derives the same salts for a nonce, and others for another nonce or rail", async () => {
+    const { account } = await open()
+    const salts = account.salts(NONCE, holding.rail)
+    expect(account.salts(NONCE, holding.rail)).toEqual(salts)
+    expect(salts.recipient.equals(salts.recovery)).toBe(false)
+    for (const other of [
+      account.salts(OTHER_NONCE, holding.rail),
+      account.salts(NONCE, otherRail),
+    ]) {
+      expect(other.recipient.equals(salts.recipient)).toBe(false)
+      expect(other.recovery.equals(salts.recovery)).toBe(false)
+    }
+  })
+
   it("burns the amount from its source only once the handler of its hash resolves", async () => {
     const opened = await open()
     const before = await opened.account.balance(holding.base)
     const handed: string[] = []
-    const entered = Promise.withResolvers<void>()
-    const held = Promise.withResolvers<void>()
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let entered = () => {}
+    const handling = new Promise<void>((resolve) => (entered = resolve))
     const burning = burnIn(opened, async (hash) => {
       handed.push(hash)
-      entered.resolve()
-      await held.promise
+      entered()
+      await held
     })
-    await entered.promise
+    await handling
     expect(await opened.account.balance(holding.base)).toBe(before)
-    held.resolve()
+    release()
     const { result } = await burning
     expect(handed).toEqual([result.txHash])
     expect(await opened.account.balance(holding.base)).toBe(before - amount)
@@ -73,15 +108,29 @@ export function movesAccountContract<L1 extends MoveL1>(subject: MovesAccountSub
     const opened = await open()
     const { account, routes, route } = opened
     const { built, recipientCommitment, result } = await burnIn(opened)
-    const mine = (burns: readonly { txHash: string }[]) =>
-      burns.filter((burn) => burn.txHash === result.txHash)
+    const mine = <B extends { txHash: string }>(burns: readonly B[]) => ofTx(burns, result.txHash)
     const [burn, ...more] = mine(await account.moveBurns(holding.base, holding.rail))
+    if (!burn) throw new Error("the burn is not read back")
     expect(more).toEqual([])
     expect(burn).toMatchObject({ amount, nonce: NONCE, recipientCommitment, rail: built.rail })
-    expect(burn && routes.owns(route, burn)).toBe(true)
+    expect(burn.withdrawalId).toMatch(/^0x[0-9a-f]{64}$/)
+    if (burn.rail === "skyEscrow")
+      expect(isAddressEqual(burn.escrow.address, built.target)).toBe(true)
+    expect(routes.owns(route, burn)).toBe(true)
     expect(mine(await account.moveBurns(holding.held, holding.rail))).toEqual([])
-    const otherRail = holding.rail === "skyEscrow" ? "executor" : "skyEscrow"
     expect(mine(await account.moveBurns(holding.base, otherRail))).toEqual([])
+  })
+
+  it("omits a burn the node has not indexed, and reads it once it is", async () => {
+    const opened = await open()
+    const { l1, account } = opened
+    const { result } = await burnIn(opened)
+    const index = await subject.unindex(l1, result.txHash)
+    const read = async () =>
+      ofTx(await account.moveBurns(holding.base, holding.rail), result.txHash)
+    expect(await read()).toEqual([])
+    await index()
+    expect((await read()).map((burn) => burn.txHash)).toEqual([result.txHash])
   })
 
   it("credits a deposit's claim once, however often it is claimed", async () => {
