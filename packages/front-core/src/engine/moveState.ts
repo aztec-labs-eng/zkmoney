@@ -26,8 +26,8 @@ export type MoveState =
 const PENDING: MoveState = { kind: "pending" }
 
 /**
- * `withdrawal` is the burn's record, once the withdrawals store loaded it. A replayed move has none:
- * its burn was made on another device, and its wait counts from its start time.
+ * `withdrawal` is the burn's record, once the withdrawals store loaded it. A replayed move has
+ * none: its burn was made on another device, and its wait counts from its start time.
  */
 export function selectMoveState(
   move: Pick<

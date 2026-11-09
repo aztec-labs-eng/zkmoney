@@ -192,7 +192,11 @@ describe("moveTransition", () => {
     expect(moveTransition(scanned, { type: "scanned", to: 10n })?.scannedTo).toBe(10n)
   })
 
-  it("keeps the release's tx when the deposit is seen, and takes the deposit's where none", () => {
+  it("records no release tx for a release that names none", () => {
+    expect(moveTransition(record("burned"), { type: "released" })?.l1).toBeUndefined()
+  })
+
+  it("keeps a seen deposit's release tx, or takes the deposit's on the executor rail", () => {
     const deposited = `0x${"d0".repeat(32)}` as Hash
     const event = { type: "depositSeen", txHash: deposited, deposit: DEPOSIT } as const
     const released = moveTransition(record("burned"), EVENTS.released)
@@ -200,10 +204,12 @@ describe("moveTransition", () => {
       deposit: DEPOSIT,
       l1: { releaseTx: TX, depositTx: deposited },
     })
-    expect(moveTransition(record("burned"), event)?.l1).toEqual({
+    const executor: MoveRecord = { ...built, rail: "executor", phase: "burned" }
+    expect(moveTransition(executor, event)?.l1).toEqual({
       releaseTx: deposited,
       depositTx: deposited,
     })
+    expect(moveTransition(record("burned"), event)?.l1).toEqual({ depositTx: deposited })
   })
 
   it("stamps the end of a terminal phase with the event's time", () => {
@@ -231,6 +237,15 @@ describe("moveTransition", () => {
     recovered: "recovered",
     migrated: "migrated",
   }
+  it("keeps a migrated record's quote figures only, and adds no quote to one without", () => {
+    const quote = { ...built.quote, gasUsed: 9n }
+    const migrated = (r: MoveRecord) =>
+      moveTransition(undefined, { type: "migrated", record: r, at: NOW })
+    expect(migrated({ ...record("burned"), quote })?.quote).toEqual(built.quote)
+    const { quote: _quote, ...quoteless } = record("burned")
+    expect(migrated(quoteless)).not.toHaveProperty("quote")
+  })
+
   it.each(PHASES)("migrated from %s creates a record, and never over one", (phase) => {
     const event = { type: "migrated", record: record(phase), at: NOW } as const
     const created = moveTransition(undefined, event)

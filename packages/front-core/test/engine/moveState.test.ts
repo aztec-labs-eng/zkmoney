@@ -41,25 +41,34 @@ describe("selectMoveState", () => {
     ["mined", burn("l2_mined"), "pending"],
     ["proven, the terms take it", burn("finalizing_l1"), "pending"],
     ["released", burn("done"), "pending"],
-    ["failed", burn("failed", { failure: { code: "withdrawal.dropped" } }), "failed"],
   ] as const)("reads the burn's %s withdrawal as %s", (_, withdrawal, kind) => {
     const observed = { at: MINED, ...LIMITS }
     expect(selectMoveState(move({ observed }), withdrawal, MINED).kind).toBe(kind)
   })
 
-  it.each([
-    ["out", { maxRedeem: 99n, maxDeposit: 1_000n }, "illiquidVault"],
-    ["in", { maxRedeem: 1_000n, maxDeposit: 99n }, "vaultFull"],
-  ] as const)("delays a move %s past the terms' limit", (direction, terms, reason) => {
-    const observed = { at: MINED, ...terms }
-    expect(selectMoveState(move({ direction, observed }), burn("finalizing_l1"), MINED)).toEqual({
-      kind: "delayed",
-      reason,
-      dropped: false,
+  it("reads a failed burn's failure, not the move's", () => {
+    const failure = { code: "withdrawal.dropped" } as const
+    expect(selectMoveState(move(), burn("failed", { failure }), MINED)).toEqual({
+      kind: "failed",
+      failure,
     })
   })
 
-  it("marks the relayer's drop after its max pending age, and delays a move with no reason left", () => {
+  it.each([
+    ["out", "maxRedeem", 99n, { kind: "delayed", reason: "illiquidVault", dropped: false }],
+    ["out", "maxRedeem", 100n, { kind: "pending" }],
+    ["out", "maxRedeem", 101n, { kind: "pending" }],
+    ["in", "maxDeposit", 99n, { kind: "delayed", reason: "vaultFull", dropped: false }],
+    ["in", "maxDeposit", 100n, { kind: "pending" }],
+    ["in", "maxDeposit", 101n, { kind: "pending" }],
+  ] as const)("holds a move %s with %s %s to the routed amount", (direction, key, limit, state) => {
+    const observed = { at: MINED, ...LIMITS, [key]: limit }
+    expect(selectMoveState(move({ direction, observed }), burn("finalizing_l1"), MINED)).toEqual(
+      state,
+    )
+  })
+
+  it("marks the relayer's drop at its max pending age, delaying a move with no reason left", () => {
     const illiquid = { at: LATE, ...LIMITS, maxRedeem: 0n }
     expect(selectMoveState(move({ observed: illiquid }), burn("finalizing_l1"), LATE)).toEqual({
       kind: "delayed",
