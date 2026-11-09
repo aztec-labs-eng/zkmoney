@@ -101,6 +101,7 @@ describe("selectMoveState", () => {
     ["released", "pending"],
     ["migrated", "done"],
     ["recovered", "recovered"],
+    ["dropped", "dropped"],
   ] as const)("reads a %s move with no burn record as %s", (phase, kind) => {
     expect(selectMoveState(move({ phase }), undefined, LATE).kind).toBe(kind)
   })

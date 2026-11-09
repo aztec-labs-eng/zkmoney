@@ -260,6 +260,21 @@ describe("holdingLedger", () => {
     expect(holdingEarned(ledger, 200n * ONE, 180n * ONE, 18)).toBe(200n * ONE - (750n * ONE) / 4n)
   })
 
+  it("prices a move in at the vault's figure over its quote's, and never counts a dropped move", () => {
+    const dropped: LedgerMove = {
+      id: "d",
+      holdingId: "fea-sky-v6",
+      direction: "out",
+      amount: 60n * ONE,
+      phase: "dropped",
+      withdrawalLocalId: "gone",
+      startTime: 2,
+    }
+    const priced = { ...replayedIn, assets: 245n * ONE, quote: { conversionOut: 250n * ONE } }
+    const ledger = holdingLedger([priced, dropped], new Map())
+    expect(ledger).toMatchObject({ counted: 1, shares: 240n * ONE, basis: 245n * ONE })
+  })
+
   it("takes a millionth of a share as dust, whatever the share's decimals", () => {
     expect(shareDust(18)).toBe(10n ** 12n)
     expect(shareDust(6)).toBe(1n)
