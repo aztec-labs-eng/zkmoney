@@ -282,17 +282,23 @@ export function buildSkyEscrowMove(move: SkyEscrowMoveArgs): SkyEscrowMove {
   }
 }
 
-/** What became of an escrow's DAI: its factory ran it, or its recovery account took it back. */
+/** One `EscrowRecovered`: a token the escrow's recovery account took back. */
+export interface SkyEscrowRecovery {
+  txHash: Hash
+  /** DAI, sUSDS, or the zero address for ETH. */
+  token: Address
+  amount: bigint
+  to: Address
+  blockNumber: bigint
+}
+
+/**
+ * What became of an escrow's DAI: its factory ran it, or its recovery account took tokens back. An
+ * Unstake escrow can hold sUSDS and DAI, so a recovery lists every token taken back, in log order.
+ */
 export type SkyEscrowOutcome =
   | { kind: "ran" }
-  | {
-      kind: "recovered"
-      txHash: Hash
-      /** What it took back: DAI, sUSDS, or the zero address for ETH. */
-      token: Address
-      to: Address
-      blockNumber: bigint
-    }
+  | { kind: "recovered"; recoveries: SkyEscrowRecovery[] }
 
 /**
  * The escrow's outcome in `fromBlock..toBlock`, from the factory's `EscrowExecuted` or the escrow's
@@ -324,16 +330,17 @@ export async function readSkyEscrowOutcome(
     }),
   ])
   if (ran.length > 0) return { kind: "ran" }
-  const [back] = recovered
-  return (
-    back && {
-      kind: "recovered",
-      txHash: back.transactionHash,
-      token: back.args.token,
-      to: back.args.target,
-      blockNumber: back.blockNumber,
-    }
-  )
+  if (recovered.length === 0) return undefined
+  return {
+    kind: "recovered",
+    recoveries: recovered.map((log) => ({
+      txHash: log.transactionHash,
+      token: log.args.token,
+      amount: log.args.amount,
+      to: log.args.target,
+      blockNumber: log.blockNumber,
+    })),
+  }
 }
 
 /** Run a Sky escrow nobody relayed: `deployAndExecute(args)`, which pays the sender its tip. Any EOA can send it. */

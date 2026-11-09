@@ -377,14 +377,19 @@ describe("readSkyEscrowOutcome", () => {
     blockNumber,
     transactionHash: TX,
   })
-  const recovered = (blockNumber: bigint, token: Address = DAI, at = ESCROW): HeldLog => ({
+  const recovered = (
+    blockNumber: bigint,
+    token: Address = DAI,
+    at = ESCROW,
+    amount = 5n,
+  ): HeldLog => ({
     address: at,
     topics: encodeEventTopics({
       abi: SkyEscrowAbi,
       eventName: "EscrowRecovered",
       args: { token, target: TO },
     }) as Hex[],
-    data: encodeAbiParameters([{ type: "uint256" }], [5n]),
+    data: encodeAbiParameters([{ type: "uint256" }], [amount]),
     blockNumber,
     transactionHash: TX,
   })
@@ -410,15 +415,14 @@ describe("readSkyEscrowOutcome", () => {
     expect(await read([ran(ESCROW, 9n)])).toEqual({ kind: "ran" })
   })
 
-  it("reads the escrow's recovery: what it took back, whom it paid and when", async () => {
-    expect(await read([recovered(8n)])).toEqual({
+  it("reads every recovery in the range, in log order: what each took back, whom it paid and when", async () => {
+    expect(await read([recovered(7n, SUSDS, ESCROW, 3n), recovered(8n)])).toEqual({
       kind: "recovered",
-      txHash: TX,
-      token: getAddress(DAI),
-      to: TO,
-      blockNumber: 8n,
+      recoveries: [
+        { txHash: TX, token: SUSDS, amount: 3n, to: TO, blockNumber: 7n },
+        { txHash: TX, token: getAddress(DAI), amount: 5n, to: TO, blockNumber: 8n },
+      ],
     })
-    expect(await read([recovered(8n, SUSDS)])).toMatchObject({ kind: "recovered", token: SUSDS })
   })
 
   it("reads a run over a later recovery", async () => {
