@@ -111,7 +111,7 @@ describe("an upgrade on the real proving gate", () => {
         {
           waitsForRegistration: true,
           prepare: async () => {
-            expect(userFlowActive(testSession().page.proving.state.get())).toBe(true)
+            expect(userFlowActive(testSession().page.prover.state.get())).toBe(true)
             events.push("funds prepared")
             return "funds-plan"
           },
@@ -120,7 +120,7 @@ describe("an upgrade on the real proving gate", () => {
             if (fundsSent) return
             await gate!(async (operationId) => {
               // A background step: no user flow runs, and the step has its own operation.
-              expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
+              expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
               expect(operationRecord(operationId!)?.background).toBe(true)
               events.push("funds sent")
               fundsSent = true
@@ -136,7 +136,7 @@ describe("an upgrade on the real proving gate", () => {
     const registration = controllerOf(
       steps(() => observation({ messagesReady: !sponsored, recurringSponsorship: sponsored }), {
         subscribe: async (_plan, onTxHash, operationId) => {
-          expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
+          expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
           expect(operationRecord(operationId!)?.background).toBe(true)
           events.push(`subscribe while funds ${fundsPhase}`)
           await onTxHash("0xsubscription")
@@ -170,7 +170,7 @@ describe("an upgrade on the real proving gate", () => {
     )
     // The send pass waits for the registration; it holds no user flow while it waits.
     await until(() => fundsPhase === "waiting", "the funds run waits")
-    expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
+    expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
     expect(operationRecord(operationId)).toMatchObject({ state: "local" })
     expect(operationRecord(operationId)?.background).toBeFalsy()
 
@@ -202,7 +202,7 @@ describe("an upgrade on the real proving gate", () => {
       steps(() => observation({ recurringSponsorship: true, metadataSettled: true, sent: true }), {
         reconcileRemaining: async (_plan, _signal, gate) => {
           await gate!(async (operationId) => {
-            expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
+            expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
             sent(operationId)
           })
         },
@@ -217,7 +217,7 @@ describe("an upgrade on the real proving gate", () => {
       },
     )
     const userTx = deferred()
-    const flow = testSession().page.proving.runUserFlow(() => userTx.promise)
+    const flow = testSession().page.prover.runUserFlow(() => userTx.promise)
 
     const signal = new AbortController()
     const follow = runMetadataMigration(observed, {

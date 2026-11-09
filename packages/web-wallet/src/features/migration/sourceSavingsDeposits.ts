@@ -1,5 +1,10 @@
 import type { OxideEnvTuple, SourceSavingsMove } from "@obsidion/core/types"
-import { savingsRoute, refundableSavingsDeposits, type FieldLike } from "@obsidion/front-core"
+import {
+  deploymentScanRange,
+  savingsRoute,
+  refundableSavingsDeposits,
+  type FieldLike,
+} from "@obsidion/front-core"
 import { createWithdrawEventSource, readWithdrawalExecutor } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { portalContract } from "../token/oxideToken"
@@ -61,7 +66,7 @@ export async function sourceSavingsDeposits(o: {
       )
     }
   }
-  const range = await o.page.chain.scans.range(o.publicClient, o.tuple, o.scanHead)
+  const range = await deploymentScanRange(o.publicClient, o.tuple, o.scanHead)
   return refundableSavingsDeposits({
     publicClient: o.publicClient,
     portal: o.tuple.portal as Address,

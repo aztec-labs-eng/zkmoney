@@ -24,6 +24,13 @@ const h = vi.hoisted(() => ({
   readNameOf: vi.fn(),
   previousName: vi.fn(),
   recordedL2: vi.fn(),
+  authKeys: vi.fn(),
+  markRecordsStale: vi.fn(),
+  /** A signer over a key set: the fake wallet reads the set back off it. */
+  providerFor: vi.fn((passkey: { passkeys: readonly string[] }) => ({
+    getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)],
+    passkeys: passkey.passkeys,
+  })),
 }))
 
 const fakeAuth = () => ({
@@ -35,7 +42,8 @@ const fakeAuth = () => ({
   commitSecret: h.commitSecret,
   sessionHeld: () => true,
   sessionAddress: async () => undefined,
-  markRecordsStale: () => {},
+  markRecordsStale: h.markRecordsStale,
+  providerFor: h.providerFor,
   recordRecoveryMetadata: h.recordRecoveryMetadata,
   rootCredentialId: h.rootCredentialId,
   answeredLocally: () => false,
@@ -75,6 +83,7 @@ const reader = {
   readNamePortalRegistry: async () => REGISTRY,
   readFactoryImplementation: async (factory: string) =>
     getContractAddress({ from: factory as Address, nonce: 1n }),
+  readAuthKeysCounted: async (account: string) => h.authKeys(account),
 }
 const published = { catalog: CATALOG as unknown[] }
 vi.mock("../../../src/features/registration/oxideGenerations", () => ({
@@ -96,17 +105,40 @@ const { reusePasskeyAccount } = await import("../../../src/features/identity/pas
 const { isGateCancelled } = await import("../../../src/features/identity/ceremonyGate")
 
 const ADDR = `0x${"aa".repeat(32)}`
+/** The two-key account a backup add on another browser moved the wallet to. */
+const NEW = `0x${"bb".repeat(32)}`
 const PUBKEY = "ab".repeat(64)
-const account = {
-  getAddress: () => ({ toString: () => ADDR }),
-  getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
-}
-/** The address exists only under the held key's master key AND a set holding its signing key. */
+const BACKUP = "ef".repeat(64)
+const accountAt = (address: string) => ({
+  getAddress: () => ({ toString: () => address }),
+  getCompleteAddress: () => ({ toString: () => `${address}:complete` }),
+})
+const account = accountAt(ADDR)
+/**
+ * The address exists only under the held key's master key AND a set holding its signing key; the
+ * set with the backup key beside it derives the two-key account.
+ */
 const deriveAccountAddress = vi.fn(async (candidate: Fr, passkeys: readonly string[]) => ({
   toString: () =>
-    candidate.toString() === msk.toString() && passkeys.includes(PUBKEY) ? ADDR : "0xother",
+    candidate.toString() !== msk.toString() || !passkeys.includes(PUBKEY)
+      ? "0xother"
+      : passkeys.includes(BACKUP)
+      ? NEW
+      : ADDR,
 }))
-const wallet = { deriveAccountAddress, createObsidionAccount: async () => account } as never
+const wallet = {
+  deriveAccountAddress,
+  createObsidionAccount: async (_msk: Fr, provider: { passkeys?: readonly string[] }) =>
+    provider.passkeys?.includes(BACKUP) ? accountAt(NEW) : account,
+} as never
+/** An account's installed keys as the chain lists them, with its total count. */
+const listing = (keys: string[], authKeyCount = keys.length) => ({
+  entries: keys.map((key) => ({
+    key: { qx: `0x${key.slice(0, 64)}`, qy: `0x${key.slice(64)}` },
+    metadata: "0x",
+  })),
+  authKeyCount,
+})
 const oxideTuple = async () => ({
   accountFactory: `0x${"11".repeat(20)}`,
   registry: `0x${"22".repeat(20)}`,
@@ -143,6 +175,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.recoverFromCache.mockResolvedValue(held)
   h.recordedL2.mockReturnValue(ADDR)
+  h.authKeys.mockResolvedValue(listing([PUBKEY]))
   h.previousName.mockResolvedValue(`0x${"0".repeat(64)}`)
   published.catalog = CATALOG
 })
@@ -493,5 +526,141 @@ describe("evidence the wallet cannot read is never read as a new user", () => {
     ).rejects.toThrow(/cannot say which account/)
     expect(h.commitSecret).not.toHaveBeenCalled()
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+  })
+})
+
+describe("a record the chain's list has moved past", () => {
+  const options = () => ({ signIn: signInDeps, contractService: {} as never, gate, tiers: [] })
+  const MARK = "zkm.once.movedAccount"
+  let stash: Map<string, string>
+
+  beforeEach(async () => {
+    const { composeWireNameHash } = await import("@obsidion/front-core")
+    stash = new Map()
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => stash.get(key) ?? null,
+      setItem: (key: string, value: string) => void stash.set(key, value),
+      removeItem: (key: string) => void stash.delete(key),
+    })
+    // The tag's account is named, and its user record names the two-key address.
+    h.readNameOf.mockResolvedValue(composeWireNameHash("alice", "zkmoney.eth"))
+    h.recordedL2.mockReturnValue(NEW)
+    h.authKeys.mockResolvedValue(listing([PUBKEY, BACKUP]))
+  })
+
+  const nothingWritten = () => {
+    expect(h.commitSecret).not.toHaveBeenCalled()
+    expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+    expect(stash.get(MARK)).toBeUndefined()
+  }
+
+  const enteredMoved = () => {
+    expect(h.providerFor).toHaveBeenCalledWith({
+      credentialId: "cred",
+      pubkeyHex: PUBKEY,
+      passkeys: [PUBKEY, BACKUP],
+    })
+    // The record is rewritten after the commit, to the new address under both keys.
+    expect(h.commitSecret.mock.invocationCallOrder[0]).toBeLessThan(
+      h.recordRecoveryMetadata.mock.invocationCallOrder[0]!,
+    )
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({
+        credentialId: "cred",
+        l2Address: NEW,
+        pubkey: PUBKEY,
+        passkeySet: [PUBKEY, BACKUP],
+        isMskRoot: true,
+      }),
+      expect.any(Function),
+    )
+    expect(h.markRecordsStale).toHaveBeenCalled()
+    // The snapshot names the two-key account, signed by the held credential.
+    expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      type: "saved",
+      completeAddress: `${NEW}:complete`,
+      signer: { credentialId: "cred", pubkey: PUBKEY, authenticatorType: "platform" },
+    })
+    expect(stash.get(MARK)).toBe(NEW)
+  }
+
+  it("the cached key enters the two-key account and rewrites its record to it", async () => {
+    const result = await enterWithPasskey(wallet, page, "alice", options())
+    expect(result).toMatchObject({ entered: true, handle: "alice", address: NEW })
+    expect(gate).not.toHaveBeenCalled()
+    enteredMoved()
+  })
+
+  it("a sign-in pinned to the record, answered from the cache, enters the same way", async () => {
+    const result = await enterWithPasskey(wallet, page, "alice", {
+      ...options(),
+      hints: { credentialId: "cred", chosen: true },
+      restoreCache: false,
+    })
+    expect(result).toMatchObject({ entered: true, handle: "alice", address: NEW })
+    enteredMoved()
+  })
+
+  it("a sign-in pinned to the record, answered by a ceremony, enters the same way", async () => {
+    h.recoverFromCache.mockResolvedValue(undefined)
+    h.beginRecovery.mockResolvedValue(held)
+    const result = await enterWithPasskey(wallet, page, "alice", {
+      ...options(),
+      hints: { credentialId: "cred", chosen: true },
+    })
+    expect(result).toMatchObject({ entered: true, handle: "alice", address: NEW })
+    expect(gate).toHaveBeenCalledTimes(1)
+    enteredMoved()
+  })
+
+  it("the arrival probe enters the two-key account and asks the name to be confirmed", async () => {
+    const result = await enterWithPasskey(wallet, page, undefined, {
+      ...options(),
+      cacheOnly: true,
+    })
+    expect(result).toMatchObject({ entered: false, reason: "confirm", claim: { address: NEW } })
+    enteredMoved()
+  })
+
+  it.each([
+    ["the key alone", listing([PUBKEY])],
+    ["three keys", listing([PUBKEY, BACKUP, "cd".repeat(64)])],
+    ["two keys without the held one", listing(["cd".repeat(64), BACKUP])],
+  ])("with %s on the chain the refusal stands and nothing is written", async (_shape, list) => {
+    h.authKeys.mockResolvedValue(list)
+    await expect(enterWithPasskey(wallet, page, "alice", options())).rejects.toThrow(
+      /cannot confirm/,
+    )
+    nothingWritten()
+  })
+
+  it("a failed key read leaves the refusal as it was", async () => {
+    h.authKeys.mockRejectedValue(new Error("rpc down"))
+    await expect(enterWithPasskey(wallet, page, "alice", options())).rejects.toThrow(
+      /cannot confirm/,
+    )
+    nothingWritten()
+  })
+
+  it("a cancel during the key read ends in the cancel, with nothing written", async () => {
+    const op = new AbortController()
+    h.authKeys.mockImplementationOnce(async () => {
+      op.abort()
+      return listing([PUBKEY, BACKUP])
+    })
+    await expect(
+      enterWithPasskey(wallet, page, "alice", { ...options(), signal: op.signal }),
+    ).rejects.toSatisfy(isGateCancelled)
+    nothingWritten()
+  })
+
+  it("a failed save past the commit leaves no notice", async () => {
+    h.addWebauthnAccount.mockRejectedValueOnce(new Error("disk full"))
+    await expect(enterWithPasskey(wallet, page, "alice", options())).rejects.toMatchObject({
+      message: "disk full",
+      committed: true,
+    })
+    expect(stash.get(MARK)).toBeUndefined()
   })
 })

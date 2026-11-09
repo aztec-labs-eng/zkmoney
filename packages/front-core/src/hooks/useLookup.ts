@@ -1,20 +1,45 @@
-import { useEffect, useState } from "react"
-import { keyedLookup, lookupOf } from "./keyedLookup"
-import type { Lookup, LookupTiming } from "./keyedLookup"
+import { useEffect, useMemo, useState } from "react"
+import {
+  debounced,
+  lookup,
+  type DebouncedKey,
+  type Lookup,
+  type LookupTiming,
+} from "../engine/lookup"
+import type { QueryEntry } from "../engine/query"
+import { memoryStore } from "../engine/store"
 import { useStore } from "./useStore"
 
 /**
- * The debounced lookup of a key the view holds, such as a typed address. A new key, or one typed
- * again, drops the wait and any late answer and reads "waiting" until its own answer lands. `read`
- * may change between renders; the lookup calls the latest.
+ * The lookup of a key the view holds, such as a typed address: `entry` read once the key settles.
+ * A new key reads "waiting" from its first render until its own answer lands.
  */
 export function useLookup<K, V>(
   key: K | undefined,
-  read: (key: K) => Promise<V>,
-  { delayMs, lateMs }: LookupTiming,
-): Lookup<V> {
-  const [lookup] = useState(() => keyedLookup(read))
-  lookup.reads(read)
-  useEffect(() => lookup.hold(key, { delayMs, lateMs }), [lookup, key, delayMs, lateMs])
-  return lookupOf(key, useStore(lookup.state))
+  entry: (key: K) => QueryEntry<V>,
+  timing: LookupTiming,
+): Lookup<V> & { retry(): void } {
+  const [typed] = useState(() => memoryStore(key))
+  const { delayMs, lateMs } = timing
+  // A new query reads the typed key again.
+  const answer = useMemo(
+    () => lookup(typed.readonly, entry, { delayMs, lateMs }),
+    [typed, entry, delayMs, lateMs],
+  )
+  useEffect(() => typed.set(key), [typed, key])
+  const state = useStore(answer)
+  const current: Lookup<V> = Object.is(state.key, key)
+    ? state
+    : key === undefined
+    ? { status: "idle" }
+    : { status: "waiting", late: false }
+  return { ...current, retry: answer.retry }
+}
+
+/** `key` once the view has held it for `ms`, beside the key it took over from. Pass a stable key. */
+export function useDebouncedKey<K>(key: K, ms: number): DebouncedKey<K> {
+  const [typed] = useState(() => memoryStore(key))
+  const keys = useMemo(() => debounced(typed.readonly, ms), [typed, ms])
+  useEffect(() => typed.set(key), [typed, key])
+  return useStore(keys)
 }

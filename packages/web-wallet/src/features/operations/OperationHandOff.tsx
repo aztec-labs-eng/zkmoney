@@ -14,11 +14,12 @@ import {
   type ReactNode,
   type Ref,
 } from "react"
-import { provingProgress } from "@obsidion/proving-progress"
 import type { OperationRecord } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { flowCopy } from "./operationCopy"
+import copy from "./OperationHandOff.copy"
 import { useSession } from "../../session/session"
 import { currentOperation } from "./operations"
 
@@ -64,7 +65,8 @@ export function OperationHandOff({
 }: OperationHandOffProps) {
   const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
   const [, refresh] = useReducer((n: number) => n + 1, 0)
-  const { operations } = useSession()
+  const { operations, page } = useSession()
+  const lastSendWait = useStore(page.prover.progress, (p) => p.waitingForLastSend)
   const rootId = useRef<string | undefined>(undefined)
   const left = useRef(false)
   const leaveRef = useRef(onLeave)
@@ -115,26 +117,31 @@ export function OperationHandOff({
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    const onStart = () => setBeat("signing")
-    const onEnd = (e: { failed?: boolean }) => {
-      if (e.failed) return
-      if (until === "handoff") leave()
-      else setBeat("proving")
-    }
-    provingProgress.on("signing-start", onStart)
-    provingProgress.on("signing-end", onEnd)
-    return () => {
-      provingProgress.off("signing-start", onStart)
-      provingProgress.off("signing-end", onEnd)
-    }
-  }, [leave, until])
+    const { progress } = page.prover
+    let last = progress.get().signing
+    return progress.subscribe(() => {
+      const { signing } = progress.get()
+      const started = signing.started !== last.started
+      const ended = signing.ended !== last.ended
+      last = signing
+      if (started) setBeat("signing")
+      else if (ended && !signing.failed) {
+        if (until === "handoff") leave()
+        else setBeat("proving")
+      }
+    })
+  }, [leave, until, page])
 
   const root = rootId.current
   const live = operations.live.get()
   const child = root
     ? operations.view.get().records.find((r) => r.parent === root && live.has(r.operationId))
     : undefined
-  const label = child ? flowCopy(child.flow).live : undefined
+  const label = lastSendWait
+    ? copy.waitingForLastPayment
+    : child
+    ? flowCopy(child.flow).live
+    : undefined
   // Up from the first beat: the browser's sheet is modal, so the line should be up before it.
   const hint = beat === "proving" ? undefined : <LocalPasskeyHint />
   return renderWorking ? (

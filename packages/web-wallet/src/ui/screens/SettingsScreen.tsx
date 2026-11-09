@@ -1,5 +1,5 @@
 import { leavePage } from "../../platform/storage/walletStorage"
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   ComingSoonPill,
@@ -22,6 +22,10 @@ import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
 import { PasskeysSheet } from "../PasskeysSheet/PasskeysSheet"
 import { useBackupRotation } from "../../features/backupPasskey/backupRotations"
+import {
+  BackupNudgeBadge,
+  SettingsBackupNudge,
+} from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { allowanceRowValue } from "../../features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
@@ -95,11 +99,6 @@ export function SettingsScreen() {
   const allowance = useSponsoredAllowance()
   const backupRotation = useBackupRotation()
   const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    // Uses change with every sponsored batch, so each visit reads again.
-    allowance.refresh()
-  }, [])
 
   return (
     <div className="ww-panel ww-panel--settings">
@@ -116,6 +115,8 @@ export function SettingsScreen() {
           </GradientText>
           <span className="ww-settings__domain">.zk.money</span>
         </div>
+
+        <SettingsBackupNudge onAdd={() => setModal("passkeys")} />
 
         <div className="ww-settings__banners">
           <button
@@ -193,6 +194,7 @@ export function SettingsScreen() {
                 {backupRotation && typeof backupRotation === "object" && (
                   <StatusBadge label="Pending" badgeStyle="pending" />
                 )}
+                <BackupNudgeBadge />
                 <RowChevron />
               </>
             }

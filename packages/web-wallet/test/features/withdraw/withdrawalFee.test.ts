@@ -2,7 +2,6 @@
 /** A deployment's withdrawal executor: read once per session, checked against the portal. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { readyValue } from "@obsidion/front-core"
 import { encodeAbiParameters, getAddress, toFunctionSelector, type Address, type Hex } from "viem"
 import { withdrawalExecutor } from "../../../src/features/withdraw/withdrawalFee"
 import { testPage } from "../../support/page"
@@ -75,11 +74,11 @@ describe("withdrawalExecutorAt", () => {
     const reads = testPage().chain
     const { calls } = node(PORTAL)
     const address = executorAddress()
-    const plain = await readyValue(reads.withdrawalExecutorAt(address))
-    await expect(
-      readyValue(reads.withdrawalExecutorAt(address.toLowerCase() as Address)),
-    ).resolves.toBe(plain)
-    const sky = await readyValue(reads.withdrawalExecutorAt(address, "sky"))
+    const plain = await reads.withdrawalExecutorAt(address).read()
+    await expect(reads.withdrawalExecutorAt(address.toLowerCase() as Address).read()).resolves.toBe(
+      plain,
+    )
+    const sky = await reads.withdrawalExecutorAt(address, "sky").read()
     expect([plain.kind, sky.kind, sky.fee]).toEqual(["plain", "sky", 0n])
     expect(calls).toHaveLength(4)
   })
@@ -88,9 +87,9 @@ describe("withdrawalExecutorAt", () => {
     const reads = testPage().chain
     const address = executorAddress()
     node(PORTAL, Infinity)
-    await expect(readyValue(reads.withdrawalExecutorAt(address, "sky"))).rejects.toThrow()
+    await expect(reads.withdrawalExecutorAt(address, "sky").read()).rejects.toThrow()
     node(PORTAL)
-    await expect(readyValue(reads.withdrawalExecutorAt(address, "sky"))).resolves.toMatchObject({
+    await expect(reads.withdrawalExecutorAt(address, "sky").read()).resolves.toMatchObject({
       portal: PORTAL,
     })
   })

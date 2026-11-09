@@ -14,6 +14,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
+import { testScreenings } from "../../support/page"
 const pace = createPace()
 
 const h = vi.hoisted(() => ({
@@ -93,7 +94,6 @@ const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
@@ -139,7 +139,7 @@ describe("SwapExitModal", () => {
   ) => {
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
           <SwapExitModal record={rec} reason={reason} move={move} pace={pace} onClose={vi.fn()} />
           <SlotProbe />
         </ScreeningProvider>,

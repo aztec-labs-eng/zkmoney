@@ -10,7 +10,6 @@ import type { Pace } from "@obsidion/core/cadence"
 import { waitForTx } from "../utils/waitForTx.js"
 import { NO_WAIT, type NoWait, type WaitOpts } from "@aztec-labs/aztec.js/contracts"
 import { SimulationError } from "@aztec-labs/stdlib/errors"
-import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { inspect } from "util"
 
 export type ProvenTxSendOpts = {
@@ -48,29 +47,16 @@ export class ProvenTx extends Tx {
   ): Promise<ProvenTxSendReturn<W>>
   async send(options?: ProvenTxSendOpts): Promise<TxHash | TxReceipt> {
     const txHash = this.getTxHash()
-    provingProgress.emitStageStart(ProvingStage.Mining)
-    try {
-      await this.node.sendTx(this).catch((err) => {
-        throw this.contextualizeError(err, inspect(this))
-      })
+    await this.node.sendTx(this).catch((err) => {
+      throw this.contextualizeError(err, inspect(this))
+    })
 
-      if (options?.wait === NO_WAIT) {
-        return txHash
-      }
-
-      const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
-      const receipt = await waitForTx(
-        this.node,
-        txHash,
-        { ...this.defaultWaitOpts, ...waitOpts },
-        this.pace,
-      )
-      provingProgress.emitStageComplete(ProvingStage.Mining)
-      return receipt
-    } catch (err) {
-      provingProgress.emitReset()
-      throw err
+    if (options?.wait === NO_WAIT) {
+      return txHash
     }
+
+    const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
+    return waitForTx(this.node, txHash, { ...this.defaultWaitOpts, ...waitOpts }, this.pace)
   }
 
   private contextualizeError(err: Error, ...context: string[]): Error {

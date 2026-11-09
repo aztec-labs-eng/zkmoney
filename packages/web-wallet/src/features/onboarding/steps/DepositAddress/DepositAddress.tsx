@@ -284,7 +284,7 @@ function ConnectedWalletPay(target: PayTarget) {
     tokens,
     pick,
   }
-  const flow = useScreenFlow(inputs, (live) => openRegistrationPayFlow(session, live))
+  const flow = useScreenFlow(inputs, (latest) => openRegistrationPayFlow(session, latest))
   const { run, refusal, confirming } = useStore(flow.state)
   const record = useStore(session.registrations.view, (v) => registrationAt(v.records, address))
   const hold = unresolvedSendState(useStore(session.unresolvedSends.view))

@@ -2,13 +2,13 @@
  * Only the active tab mounts the wallet: the one holding the active-tab lock and its databases
  * (`activeTabLifecycle.ts`). Any other tab says so and can take over.
  */
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { WalletError, stageIdentity } from "@obsidion/front-core"
+import { WalletError, stageIdentity, useStore } from "@obsidion/front-core"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
@@ -16,7 +16,7 @@ import { isDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
 import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
 import { bindSavedConsent } from "../lib/bootConsent"
-import { warmBarretenberg } from "../platform/bbWasm"
+import { warmSyncBackend } from "../platform/barretenberg"
 import { bindWalletAuth } from "../platform/auth/useAuthenticator"
 import { accountsOfSession, activeNamespace, sessionLoaded } from "../session/session"
 import type { Page, PageBoot } from "../app/sessionDeps"
@@ -37,7 +37,7 @@ import { BootErrorScreen } from "../ui/BootErrorScreen"
 import {
   BootSplash,
   assertCustomL1RpcSimulates,
-  bootWaitsForDemand,
+  bootWaitsForStart,
   describeBootError,
   identityReads,
   isPayPath,
@@ -95,7 +95,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   // The genesis block and hashing WASM the PXE starts with.
   const warmPxe = () => {
     void node.getBlock(BlockNumber.ZERO)
-    void warmBarretenberg()
+    void warmSyncBackend()
   }
   return {
     locks: (navigator as Navigator & { locks?: LockManager }).locks,
@@ -158,14 +158,14 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
         stageIdentity(w, activeNamespace(page.device).prefix, null),
       )
       await page.auth.findRetiredSession()
-      page.openWallet(opened.node, opened.pxeBoot, createWallet(config, page.pace))
+      page.openWallet(opened.node, opened.pxeBoot, createWallet(config, page.pace, page.prover))
       bindWalletAuth(page.auth, page.wallet, accountsOfSession)
       const session = page.switchTo(activeNamespace(page.device))
       // The tag's pending state derives from these stores, and the first render reads them. A
       // failed open is the store's `failed` view.
       await sessionLoaded(session)
       const path = location.pathname
-      if (isPayPath(path) && !bootWaitsForDemand(session.identity.get(), path)) warmPxe()
+      if (isPayPath(path) && !bootWaitsForStart(session.identity.get(), path)) warmPxe()
       page.activeSince.set(Date.now())
     },
     activate: activateTab,
@@ -174,9 +174,12 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   }
 }
 
-/** One per page, so StrictMode's replayed effects share it. */
-const walletLifecycle = (page: Page) =>
-  (page.activeTab.lifecycle ??= new ActiveTabLifecycle(walletDeps(page)))
+/** Builds the page's tab lifecycle, which takes the active-tab lock. The boot calls it once. */
+export function claimActiveTab(page: Page): void {
+  const lifecycle = new ActiveTabLifecycle(walletDeps(page))
+  page.activeTab.lifecycle = lifecycle
+  lifecycle.start()
+}
 
 export function ActiveTabGate({ boot }: { boot: PageBoot }) {
   // Retain an inbound name grant and take the bearer token out of the URL, even in a tab that
@@ -201,10 +204,9 @@ function DemoWallet({ boot }: { boot: PageBoot }) {
 }
 
 function ActiveTabWallet({ boot }: { boot: PageBoot }) {
-  const tab = walletLifecycle(boot.page)
-  const state = useSyncExternalStore(tab.subscribe, tab.getState)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => tab.start(), [tab])
+  const tab = boot.page.activeTab.lifecycle
+  if (!tab) throw new WalletError("invariant", "ActiveTabWallet: the boot claimed no tab")
+  const state = useStore(tab.state)
 
   switch (state.kind) {
     case "starting":

@@ -7,6 +7,7 @@
  * Both sources are read on every check. The L1 client answers nonce, balance and code; the
  * withdrawal store and the L1 contacts answer what this wallet has already done with the address.
  */
+import { useState } from "react"
 import { useLookup } from "@obsidion/front-core"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Address, PublicClient } from "viem"
@@ -153,14 +154,19 @@ export function useFreshAddressVerdict(
   waitMs?: number,
 ): FreshAddressVerdict {
   const session = useSession()
-  const lookup = useLookup(
-    address ?? undefined,
-    (a): Promise<FreshAddressVerdict> =>
-      bestEffort("unknown", checkFreshAddress(a, liveDeps(session))).then(
-        (v) => v ?? { kind: "unknown" },
-      ),
-    { delayMs: DEBOUNCE_MS, lateMs: waitMs },
+  const [verdicts] = useState(() =>
+    session.page.query<[Address], FreshAddressVerdict>("freshAddressVerdict", {
+      load: (a) =>
+        bestEffort("unknown", checkFreshAddress(a, liveDeps(session))).then(
+          (v) => v ?? { kind: "unknown" },
+        ),
+      stale: 0,
+    }),
   )
+  const lookup = useLookup(address ?? undefined, verdicts, {
+    delayMs: DEBOUNCE_MS,
+    lateMs: waitMs,
+  })
   if (!address) return { kind: "idle" }
   if (lookup.status === "answered") return lookup.value
   return lookup.status === "waiting" && lookup.late ? { kind: "unknown" } : { kind: "checking" }
