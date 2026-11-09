@@ -1,10 +1,27 @@
 import { getAddress, isAddress, type Address } from "viem"
-import { createTransakRampClient } from "@obsidion/front-core"
+import {
+  createTransakRampClient,
+  type Query,
+  type QueryFactory,
+  type TransakOrderStatus,
+  type TransakRampClient,
+} from "@obsidion/front-core"
 
 /** zkmoney-api's ramp routes. A build without it hides the Transak withdrawal. */
 const RAMP_API_URL: string | undefined = import.meta.env.VITE_RAMP_API_URL || undefined
 
 export const transakRamp = RAMP_API_URL ? createTransakRampClient(RAMP_API_URL) : undefined
+
+const ORDER_POLL_MS = 5_000
+
+export type TransakOrders = Query<[orderId: string], TransakOrderStatus>
+
+/** A sell order's status, read again every 5 seconds while the status sheet shows. */
+export const transakOrders = (query: QueryFactory, ramp: TransakRampClient): TransakOrders =>
+  query<[string], TransakOrderStatus>("transakOrder", {
+    load: (orderId) => ramp.readOrder(orderId),
+    poll: ORDER_POLL_MS,
+  })
 
 /** The origins the widget posts its events from. */
 const TRANSAK_ORIGINS = ["https://global-stg.transak.com", "https://global.transak.com"]

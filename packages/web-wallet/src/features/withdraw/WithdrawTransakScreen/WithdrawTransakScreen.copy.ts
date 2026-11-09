@@ -3,7 +3,7 @@ export default {
   close: "Close",
   subtitle: "Sell with Transak. zk.money sends the funds to the address Transak gives you.",
   opening: "Opening Transak…",
-  sessionFailed: "Couldn't open Transak: {reason}",
+  sessionFailed: "Couldn't open Transak. Try again later.",
   incomplete: "Transak didn't send a deposit address in ETH on Ethereum. Start a new order.",
   noAmount: "Transak's order has no fiat amount to withdraw.",
   walletName: "Transak",

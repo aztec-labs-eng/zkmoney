@@ -1,24 +1,17 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import type { TransakOrderStatus } from "@obsidion/front-core"
+import { UNREAD, useStore } from "@obsidion/front-core"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { fmt } from "../../../lib/fmt"
+import { useSession } from "../../../session/session"
 import { shortL1Addr } from "../../../ui/format"
 import { useBack } from "../../../ui/hooks"
 import { Modal } from "../../../ui/Modal"
 import { Warning } from "../../../ui/Warning"
 import { WithdrawToWalletModal } from "../WithdrawToWalletModal/WithdrawToWalletModal"
-import {
-  demoWithdrawAmount,
-  parseTransakOrderEvent,
-  transakRamp,
-  type TransakOrder,
-} from "../transak"
+import { useScreenFlow } from "../../../ui/useScreenFlow"
+import { demoWithdrawAmount, transakRamp, type TransakOrder } from "../transak"
 import copy from "./WithdrawTransakScreen.copy"
-
-const ORDER_POLL_MS = 5_000
-
-const reason = (e: unknown) => (e instanceof Error ? e.message : String(e))
+import { openTransakFlow } from "./transakFlow"
 
 /**
  * Demo withdrawal to fiat through Transak staging: the widget takes the user through the sell
@@ -27,35 +20,15 @@ const reason = (e: unknown) => (e instanceof Error ? e.message : String(e))
 export function WithdrawTransakScreen() {
   const navigate = useNavigate()
   const close = useBack("/withdraw")
-  const [widgetUrl, setWidgetUrl] = useState<string>()
-  const [error, setError] = useState<string>()
-  const [order, setOrder] = useState<TransakOrder>()
+  const flow = useScreenFlow(undefined, () => openTransakFlow(transakRamp))
+  const { widgetUrl, failed, order } = useStore(flow.state)
   const [sent, setSent] = useState(false)
-
-  useEffect(() => {
-    let live = true
-    transakRamp?.openSession().then(
-      (url) => live && setWidgetUrl(url),
-      (e: unknown) => live && setError(fmt(copy.sessionFailed, { reason: reason(e) })),
-    )
-    return () => {
-      live = false
-    }
-  }, [])
-
-  useEffect(() => {
-    if (order) return
-    const onMessage = (e: MessageEvent) => {
-      const parsed = parseTransakOrderEvent(e.origin, e.data)
-      if (parsed === "incomplete") setError(copy.incomplete)
-      else if (parsed) {
-        setError(undefined)
-        setOrder(parsed)
-      }
-    }
-    window.addEventListener("message", onMessage)
-    return () => window.removeEventListener("message", onMessage)
-  }, [order])
+  const error =
+    failed === "session"
+      ? copy.sessionFailed
+      : failed === "incomplete"
+      ? copy.incomplete
+      : undefined
 
   const amount = order && demoWithdrawAmount(order)
 
@@ -108,22 +81,8 @@ export function WithdrawTransakScreen() {
 
 /** The order after the burn: Transak's status. */
 function TransakOrderProgress({ order, onDone }: { order: TransakOrder; onDone: () => void }) {
-  const [status, setStatus] = useState<TransakOrderStatus>()
-
-  useEffect(() => {
-    let live = true
-    const poll = () =>
-      transakRamp?.readOrder(order.orderId).then(
-        (next) => live && setStatus(next),
-        (e: unknown) => console.warn("[transak] order read failed:", e),
-      )
-    void poll()
-    const timer = setInterval(() => void poll(), ORDER_POLL_MS)
-    return () => {
-      live = false
-      clearInterval(timer)
-    }
-  }, [order.orderId])
+  const read = useStore(useSession().page.transakOrder?.(order.orderId) ?? UNREAD)
+  const status = read.status === "ready" ? read.value : undefined
 
   const expires = status?.autoExpiresAt
     ? new Date(status.autoExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })

@@ -73,6 +73,7 @@ export default migrated({
     "src/features/withdraw/etherfiCheck.ts",
     "src/features/withdraw/oldVersionWithdrawals.ts",
     "src/features/withdraw/transak.ts",
+    "src/features/withdraw/WithdrawTransakScreen/transakFlow.ts",
     "src/features/withdraw/withdrawalFailure.ts",
     "src/features/withdraw/executorReads.ts",
     "src/lib/fmt.ts",
