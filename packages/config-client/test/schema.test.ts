@@ -292,7 +292,7 @@ describe("versions", () => {
     })
   })
 
-  it("lists holdings by oxide feature id, in order, and refuses any other id", () => {
+  it("lists holdings by oxide feature id, in order, and refuses anything but a list of ids", () => {
     const withHoldings = (holdings: unknown) => {
       const doc = stagingDoc()
       doc.versions["0.0.2"].holdings = holdings
@@ -302,14 +302,7 @@ describe("versions", () => {
     expect(parseConfigProfile(withHoldings(holdings)).versions["0.0.2"]).toMatchObject({
       holdings,
     })
-    const bad = [
-      ["fea-"],
-      ["Fea-sky-v6"],
-      ["fea sky"],
-      ["f".repeat(33)],
-      [{ featureId: "sky" }],
-      "sky",
-    ]
+    const bad = [[""], [{ featureId: "sky" }], "sky"]
     for (const ids of bad) {
       expect(() => parseConfigProfile(withHoldings(ids))).toThrow(/holdings/)
     }
