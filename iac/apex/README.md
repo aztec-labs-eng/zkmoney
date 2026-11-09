@@ -23,6 +23,8 @@ pnpm --filter @obsidion/marketing-web build
 AWS_PROFILE=zkmoney-<env> .github/scripts/marketing-web-publish.sh <env>
 ```
 
+The workflow publishes prod from `main` through the `marketing-production` GitHub environment: branch policy `main` only, required reviewers, variable `AWS_MARKETING_ROLE_ARN` = the `site_publish_role_arn` output. That role can only publish the site (`publish-role.tf`).
+
 ## Apply
 
 ```sh
