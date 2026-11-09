@@ -174,7 +174,7 @@
   text-wrap: balance;
 }
 :global(.ww-shell) .quickSlideSavings :global(.ww-banner__body) {
-  color: rgba(255, 255, 255, 0.8);
+  color: rgba(var(--ink-rgb), 0.8);
 }
 .quickStepper {
   display: flex;

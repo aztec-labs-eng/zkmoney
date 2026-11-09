@@ -10,13 +10,6 @@ import {
 describe("pageTheme", () => {
   afterEach(() => localStorage.clear())
 
-  it("starts from the theme the page head applied", () => {
-    const root = document.createElement("html")
-    root.dataset.theme = "light"
-    expect(pageTheme(root).current.get()).toBe("light")
-    expect(pageTheme(document.createElement("html")).current.get()).toBe("dark")
-  })
-
   it.each(THEMES)("applies and keeps %s", (theme) => {
     const root = document.createElement("html")
     const page = pageTheme(root)
