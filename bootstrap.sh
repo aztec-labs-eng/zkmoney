@@ -9,6 +9,7 @@
 #   ./bootstrap.sh test_cmds   every test as a CI3 test command, a hash prefix then the command (--kind unit|chain|e2e)
 #   ./bootstrap.sh test        build, then run every test through CI3's parallelize
 #   ./bootstrap.sh ci-fast     as CI runs it: the build and the test engine at once (ci-full is the same for now)
+#   ./bootstrap.sh ci-bench    the web wallet's perf samples as CI3 bench results
 #
 # vendor/oxide is private: its submodule is fetched with OXIDE_PAT when set (CI passes it through CI3_PASS_ENV),
 # else over the developer's own git credentials.
@@ -370,6 +371,22 @@ function test {
   test_cmds | filter_test_cmds | parallelize
 }
 
+### BENCHMARKS #########################################################################################################
+# The web wallet's perf samples under CI3's bench engine, by tree in CI3's cache (docs/web-wallet/performance.md).
+function bench {
+  echo_header "bench"
+  local tree
+  tree=$(git rev-parse HEAD^{tree})
+  make wallet-dist
+  local cmd="PERF_OUT=$root/bench-out scripts/run_test.sh packages/web-wallet perf"
+  echo "$(cache_content_hash '^'):CPUS=8:TIMEOUT=1800s $cmd" > /tmp/bench_cmds
+  bench_engine /tmp/bench_cmds
+  cache_upload "bench-$tree.tar.gz" bench-out/bench.json bench-out/meta.json
+  cache_upload "bench-profile-$tree.tar.gz" bench-out/profile bench-out/samples bench-out/rpc-methods.md
+  # The dashboard's series only charts the results; ci3/bench_compare reads the cache.
+  bench_upload bench-out/bench.json || echo "bench: the dashboard upload failed"
+}
+
 ### NODE.JS ############################################################################################################
 # The .nvmrc release first on the PATH (scripts/node-env.sh), from CI3's cache after the first run downloads it.
 function node_patterns {
@@ -440,6 +457,10 @@ case "$cmd" in
     export USE_TEST_CACHE=1
     export CI_FULL=$([ "$cmd" = ci-full ] && echo 1 || echo 0)
     build_and_test ${cmd#ci-}
+    ;;
+  ci-bench)
+    export CI=1
+    bench
     ;;
   *)
     default_cmd_handler "$@"

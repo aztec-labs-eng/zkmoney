@@ -101,6 +101,24 @@ describe("milestones", () => {
     },
   )
 
+  it("marks each boot step once on the performance timeline until stopped, which the perf suite reads", () => {
+    // The fake clock replaces `performance` with one that records nothing.
+    vi.useRealTimers()
+    performance.clearMarks()
+    const { m, mark } = boot()
+    mark("firstBalance", "firstBalance", "depositsReplayed", "historyAtHead")
+    m.stop()
+    mark("oldVersionsRead")
+    const marks = performance.getEntriesByType("mark").map((e) => e.name)
+    expect(marks.sort()).toEqual([
+      "boot:balanceSettled",
+      "boot:depositsReplayed",
+      "boot:firstBalance",
+      "boot:historyAtHead",
+      "boot:movesReplayed",
+    ])
+  })
+
   it("does not report a milestone reached whose wait only gave up", async () => {
     const { m, waiter } = boot()
     const first = waiter({ firstBalance: 1_000 })

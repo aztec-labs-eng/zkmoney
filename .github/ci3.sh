@@ -18,7 +18,14 @@ function check_cache {
   local cache_name="ci-success-${CI_MODE}-${tree_hash}.tar.gz"
   # For ci3_success.sh.
   echo "CI_CACHE_NAME=$cache_name" >> $GITHUB_ENV
-  if [[ " fast full " =~ " ${CI_MODE} " && "$GITHUB_RUN_ATTEMPT" -eq 1 ]]; then
+  if [ "$CI_MODE" = bench ]; then
+    # A tree's bench results stand for every commit with that tree; cache_upload keeps the first.
+    if NO_CACHE=0 cache_exists "bench-$tree_hash.tar.gz"; then
+      echo "Bench results for tree $tree_hash exist."
+      exit 0
+    fi
+    echo "No bench results for tree $tree_hash, running the bench..."
+  elif [[ " fast full " =~ " ${CI_MODE} " && "$GITHUB_RUN_ATTEMPT" -eq 1 ]]; then
     if cache_download "$cache_name" . 2>/dev/null && [ -f ".ci-success.txt" ]; then
       echo "Cache hit in .github/ci3.sh! Previous run: $(cat ".ci-success.txt")"
       exit 0

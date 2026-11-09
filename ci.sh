@@ -18,6 +18,7 @@ function print_usage {
   echo "usage: $(basename "$0") <cmd>"
   echo "  fast   Spin up an EC2 instance and run ./bootstrap.sh ci-fast."
   echo "  full   Spin up an EC2 instance and run ./bootstrap.sh ci-full."
+  echo "  bench  Spin up a bench instance and run ./bootstrap.sh ci-bench."
   echo "  kill   Terminate the running build instances matching the filter tokens (default: the current branch)."
   echo "  help   This message."
 }
@@ -46,9 +47,9 @@ function filter_build_instances {
 # Jobs in the CI dashboard are grouped on one line by RUN_ID.
 export RUN_ID=${RUN_ID:-$(date +%s%3N)}
 
-# One build instance running ./bootstrap.sh <mode>, its log under the run's.
+# One build instance running ./bootstrap.sh <mode>, its log under the run's (the second argument, RUN_ID by default).
 function run_on_instance {
-  local mode=$1
+  local mode=$1 log=${2:-$RUN_ID}
   # The dashboard section: the default branch's own (main), a mainline branch's (v6, ...), "tags" for a release, else
   # "prs" (ci3's ci_dashboard_section), as aztec-node's ci.sh files its runs.
   export CI_DASHBOARD=${CI_DASHBOARD:-$(ci_dashboard_section)}
@@ -57,15 +58,21 @@ function run_on_instance {
   # CI3 runs a test per vCPU, and at 32 a run's slow tests queue for minutes.
   # A run keeps a fraction of them busy; its wall time is the build chain's and the slowest tests'.
   export CPUS=${CPUS:-64,96}
-  PARENT_LOG_ID=$RUN_ID JOB_ID=x-$mode INSTANCE_POSTFIX=x-$mode \
+  PARENT_LOG_ID=$log JOB_ID=x-$mode INSTANCE_POSTFIX=x-$mode \
     DENOISE_DISPLAY_NAME="bootstrap_ec2 './bootstrap.sh ci-$mode'" \
-    denoise "bootstrap_ec2 './bootstrap.sh ci-$mode' 2>&1 | add_timestamps" | DUP=1 cache_log "CI run" $RUN_ID
+    denoise "bootstrap_ec2 './bootstrap.sh ci-$mode' 2>&1 | add_timestamps" | DUP=1 cache_log "CI run" "$log"
 }
 
 case "$cmd" in
   fast | full)
     [ "$cmd" = full ] && export CI_FULL=1
     run_on_instance "$cmd"
+    ;;
+  bench)
+    # One instance type, with SMT (ci3/bench_engine leaves one thread per core), so runs compare with each other. A log
+    # of its own: the workflow's `ci` job writes the run's.
+    export AWS_INSTANCE=${AWS_INSTANCE:-m6a.8xlarge} CPUS=32
+    run_on_instance bench "$RUN_ID-bench"
     ;;
   kill)
     kill_rows=$(filter_build_instances "$@")
