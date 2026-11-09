@@ -26,6 +26,7 @@ import {
   rebuildPaylinks,
   keyedService,
   sameHolding,
+  sponsoredAllowance,
   sameSettleDue,
   selectSavingsHolding,
   selectSettleDue,
@@ -45,6 +46,7 @@ import {
   type SipaBroadcastsDeps,
   type SipaProcessingState,
   type Service,
+  type SponsoredAllowance,
   type UpgradePricing,
 } from "@obsidion/front-core"
 import {
@@ -124,6 +126,8 @@ import {
   type SavingsPriceQuery,
 } from "../features/savings/savingsTasks"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
+import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
+import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import {
@@ -543,6 +547,18 @@ export function sessionTasks(session: Core) {
     ? openSipaKeys(deps.page, wallet, account, () => deps.auth.getSecretKey())
     : null
   const sipaDiscovery = openSipaDiscovery(deps.page, wallet, session.contractService)
+  // The account's sponsored allowance, read over its services once they are up.
+  const sponsorOn =
+    account &&
+    ((signal?: AbortSignal): Promise<Parameters<typeof readAllowanceUsage>[0]> =>
+      sponsorDeps({ ...session, sipaDiscovery }, signal))
+  const allowance: SponsoredAllowance | null =
+    sponsorOn &&
+    sponsoredAllowance(
+      page.query,
+      async (signal) => readSponsoredAllowance(await sponsorOn(signal)),
+      async (read, signal) => readAllowanceUsage(await sponsorOn(signal), read),
+    )
   const deployments = resolverDeployments(page.query, deps.page)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const refuels = fpcRefuels({
@@ -799,6 +815,8 @@ export function sessionTasks(session: Core) {
       savingsHolding: work?.holding ?? NO_HOLDING,
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
       upgradePricing: runPricing,
+      /** The account's sponsored-transaction allowance; null for a visitor. */
+      sponsoredAllowance: allowance,
       /** Whether this session rebuilt its Savings burns; a visitor's never does. */
       savingsReplayed: work?.replay.replayed ?? NO_REPLAY,
       /** What the settle pass has left; nothing for a visitor. */
@@ -848,6 +866,7 @@ declare module "../session/session" {
     savingsReplayed: Services["savingsReplayed"]
     savingsSettleDue: Services["savingsSettleDue"]
     upgradePricing: Services["upgradePricing"]
+    sponsoredAllowance: Services["sponsoredAllowance"]
     paylinkSweep: Services["paylinkSweep"]
   }
 }
