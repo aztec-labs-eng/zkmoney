@@ -70,7 +70,13 @@ export function movesAccountContract<
       },
       quote,
     )
-    const request = { ...built, operationId: `op-${nonce}`, source: holding.base, amount }
+    const request = {
+      ...built,
+      operationId: `op-${nonce}`,
+      withdrawalLocalId: `wdraw-${nonce}`,
+      source: holding.base,
+      amount,
+    }
     const result = await account.burn(request, onTxHash)
     return { built, recipientCommitment, result }
   }

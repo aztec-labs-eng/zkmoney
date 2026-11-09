@@ -38,8 +38,8 @@ export interface MoveL1 {
   ) => Promise<L1Tx & { deposit: MoveDeposit }>
   /** `portal` spends `withdrawalId`, as a release does. */
   release: (portal: Address, withdrawalId: Hex) => Promise<L1Tx>
-  /** A relayer runs the burn's escrow. */
-  run: (burn: BuiltBurn<"skyEscrow">) => Promise<L1Tx>
+  /** A relayer runs the burn's escrow; `assets`: what the vault took in or paid out. */
+  run: (burn: BuiltBurn<"skyEscrow">) => Promise<L1Tx & { assets: bigint }>
   /** Any account sends `call`. */
   send: (call: L1Call) => Promise<L1Tx>
   /** What `shares` of the held token redeem for now; `assetsOf` rounds down from it. */
@@ -253,7 +253,7 @@ export function moveRoutesContract<
     }
   })
 
-  it.runIf(isEscrowRail)("reads an escrow's run only over the blocks that hold it", async () => {
+  it.runIf(isEscrowRail)("reads an escrow's run and the vault's figure, only over its blocks", async () => {
     const { l1, routes, route } = await open()
     const { built } = await build(routes, route, "in")
     const other = await build(routes, route, "in", OTHER_NONCE)
@@ -265,7 +265,7 @@ export function moveRoutesContract<
     const ran = await l1.run(escrowBurn(built))
     const after = await l1.mine()
     const at = { from: ran.blockNumber, to: ran.blockNumber }
-    expect(await routes.outcome(route, built, at)).toEqual({ kind: "ran" })
+    expect(await routes.outcome(route, built, at)).toEqual({ kind: "ran", assets: ran.assets })
     const before = { from: 0n, to: ran.blockNumber - 1n }
     expect(await routes.outcome(route, built, before)).toBeUndefined()
     const later = { from: ran.blockNumber + 1n, to: after.number }
@@ -304,7 +304,10 @@ export function moveRoutesContract<
       const ran = await l1.run(escrowBurn(move.built))
       const sent = await l1.send(call)
       const range = { from: ran.blockNumber, to: sent.blockNumber }
-      expect(await routes.outcome(route, move.built, range)).toEqual({ kind: "ran" })
+      expect(await routes.outcome(route, move.built, range)).toEqual({
+        kind: "ran",
+        assets: ran.assets,
+      })
     },
   )
 

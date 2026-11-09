@@ -135,6 +135,10 @@ export type ErrorCode =
   | "holding.unusableAddress"
   /** A holding's yearly rate could not be read; its figures show without one. */
   | "holding.rateUnread"
+  /** No port serves the holding's rail, or no holding has the id; `detail` names which. */
+  | "holding.noRoute"
+  /** The move cannot be recovered: its rail or front cannot, or its route already ran. */
+  | "move.noRecovery"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

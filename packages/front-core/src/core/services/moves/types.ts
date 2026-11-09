@@ -69,9 +69,12 @@ export interface FoundDeposit {
   blockNumber: bigint
 }
 
-/** `ran`: the route paid the destination portal. `recovered`: `token` went back to `to`. */
+/**
+ * `ran`: the route paid the destination portal, and the vault took in, moving in, or paid out,
+ * moving out, `assets` of its asset. `recovered`: `token` went back to `to`.
+ */
 export type MoveOutcome =
-  | { kind: "ran" }
+  | { kind: "ran"; assets: bigint }
   | { kind: "recovered"; txHash: Hash; to: Address; token: Address; blockNumber: bigint }
 
 export interface L1Call {
@@ -155,6 +158,8 @@ export interface MoveRoutes<
 export interface BurnRequest extends Pick<BuiltBurn, "target" | "withdrawal"> {
   /** Tags the sdk's progress events, so the submission tracker sees the hash. */
   operationId: string
+  /** The key the burn's withdrawal record is saved under: the move's `withdrawalLocalId`. */
+  withdrawalLocalId: string
   source: OxideBridge
   amount: bigint
 }
@@ -199,4 +204,12 @@ export interface MovesAccount {
    * node has not indexed yet; the next replay pass reads it.
    */
   moveBurns: (bridge: OxideBridge, rail: MoveRail) => Promise<MoveBurn[]>
+}
+
+/** What moves run through: each rail's port, the account, and every holding a move may name. */
+export interface MovePorts {
+  /** A rail the front binds no port for has none. */
+  routes: Partial<Record<MoveRail, MoveRoutes>>
+  account: MovesAccount
+  holdings: readonly RouteHolding[]
 }

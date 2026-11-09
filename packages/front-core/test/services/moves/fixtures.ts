@@ -26,6 +26,7 @@ import type {
   RouteHolding,
 } from "../../../src/core/services/moves/types"
 import { sides, type L1Tx, type MoveL1 } from "./moveRoutesContract"
+import type { Withdrawals } from "../../../src/engine/withdrawals"
 
 export const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 const SUSDS = "0x00000000000000000000000000000000000000d2" as Address
@@ -100,7 +101,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   const commitmentKey = (secret: Fr, recipient: AztecAddress) =>
     `${secret.toString()}:${recipient.toString()}`
   const spent: { portal: Address; withdrawalId: Hex }[] = []
-  const runs: { escrow: Address; blockNumber: bigint }[] = []
+  const runs: { escrow: Address; blockNumber: bigint; assets: bigint }[] = []
   const recoveries: (Recovery & L1Tx)[] = []
   const built = new Map<Hex, Recovery>()
   const escrows = new Map<Hex, Address>()
@@ -139,10 +140,11 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       spent.push({ portal, withdrawalId })
       return mined()
     },
-    run: async (burn: BuiltBurn<"skyEscrow">) => {
+    /** `assets` stands in for the vault's figure on the run's receipt. */
+    run: async (burn: BuiltBurn<"skyEscrow">, assets = 1n) => {
       const tx = mined()
-      runs.push({ escrow: burn.escrow.address, blockNumber: tx.blockNumber })
-      return tx
+      runs.push({ escrow: burn.escrow.address, blockNumber: tx.blockNumber, assets })
+      return { ...tx, assets }
     },
     send: async (call: L1Call) => {
       const recovery = built.get(call.data)
@@ -187,8 +189,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     spentOn: (portal: Address, withdrawalId: Hex) =>
       spent.some((s) => isAddressEqual(s.portal, portal) && s.withdrawalId === withdrawalId),
     escrowOutcome: (escrow: Address, range: BlockRange): MoveOutcome | undefined => {
-      const ran = runs.some((r) => isAddressEqual(r.escrow, escrow) && within(r.blockNumber, range))
-      if (ran) return { kind: "ran" }
+      const ran = runs.find((r) => isAddressEqual(r.escrow, escrow) && within(r.blockNumber, range))
+      if (ran) return { kind: "ran", assets: ran.assets }
       const back = recoveries.find(
         (r) => isAddressEqual(r.escrow, escrow) && within(r.blockNumber, range),
       )
@@ -377,5 +379,52 @@ export function fakeAccount(
         .filter((r) => r.portal === key(b) && r.burn.rail === rail)
         .filter((r) => !l1.unindexed.has(r.burn.txHash))
         .map((r) => r.burn),
+  }
+}
+
+/**
+ * `account` as a front composes it: its burn seeds the withdrawal record under the move's key, saves
+ * the hash on it, and marks it mined with the withdrawal id the burn reads back, as the burn
+ * sequence and the tracker do. A `refused` burn throws before the seed; a `failed` one keeps its
+ * seed as failed.
+ */
+export function frontAccount(
+  account: MovesAccount,
+  withdrawals: Pick<Withdrawals, "create" | "apply">,
+  now: () => number,
+  burns: "sent" | "refused" | "failed" = "sent",
+): MovesAccount {
+  return {
+    ...account,
+    burn: async (request, onTxHash) => {
+      if (burns === "refused") throw new Error("the node refused the burn")
+      const { withdrawalLocalId: localId, source } = request
+      await withdrawals.create({
+        localId,
+        operationId: request.operationId,
+        networkId: "sandbox",
+        recipient: request.target,
+        recipientProvenance: "saved-recipient",
+        amount: String(request.amount),
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+        phase: "submitting",
+        startTime: now(),
+      })
+      if (burns === "failed") {
+        const fields = { phase: "failed" as const, failure: { code: "withdrawal.failed" as const } }
+        await withdrawals.apply(localId, { type: "patch", fields })
+        throw new Error("the burn failed")
+      }
+      const result = await account.burn(request, onTxHash)
+      const mined = { l2TxHash: result.txHash, blockNumber: result.blockNumber }
+      await withdrawals.apply(localId, { type: "mined", ...mined })
+      const read = (await account.moveBurns(source, "skyEscrow")).find(
+        (b) => b.txHash === result.txHash,
+      )
+      const fields = { phase: "finalizing_l1" as const, withdrawalId: read?.withdrawalId }
+      await withdrawals.apply(localId, { type: "patch", fields })
+      return result
+    },
   }
 }
