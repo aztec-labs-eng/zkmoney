@@ -208,21 +208,52 @@ describe("holdingLedger, against Savings' figures for Sky", () => {
 })
 
 describe("holdingLedger", () => {
-  it("leaves the figure unknown for good after a claimed move in with no quote", () => {
-    const replayed: LedgerMove = {
-      id: "r",
+  const replayedIn: LedgerMove = {
+    id: "r",
+    holdingId: "fea-sky-v6",
+    direction: "in",
+    amount: 260n * ONE,
+    phase: "claimed",
+    deposit: { amount: 240n * ONE },
+    startTime: 0,
+    endTime: 1,
+  }
+
+  it("leaves the figure unknown for good after a claimed move in with no quote, burns pending or not", () => {
+    const sent: LedgerMove = {
+      id: "o",
       holdingId: "fea-sky-v6",
-      direction: "in",
-      amount: 260n * ONE,
-      phase: "claimed",
-      deposit: { amount: 240n * ONE },
-      startTime: 0,
-      endTime: 1,
+      direction: "out",
+      amount: 40n * ONE,
+      phase: "burning",
+      withdrawalLocalId: "w",
+      startTime: 2,
     }
-    const ledger = holdingLedger([replayed], new Map())
-    expect(ledger.excluded).toEqual([{ moveId: "r", reason: "noCost" }])
+    const burns = new Map([["w", { phase: "submitting", l2TxHash: "0x5e", startTime: 2 } as const]])
+    const ledger = holdingLedger([replayedIn, sent], burns)
+    expect(ledger.excluded).toEqual([
+      { moveId: "r", reason: "noCost" },
+      { moveId: "o", reason: "burnUnmined" },
+    ])
     expect(holdingEarned(ledger, 260n * ONE, 240n * ONE, 18)).toBeUndefined()
     expect(holdingEarnedPending(ledger)).toBe(false)
+  })
+
+  it("replays a move out with no burn record as mined, in time order", () => {
+    const out: LedgerMove = {
+      id: "o",
+      holdingId: "fea-sky-v6",
+      direction: "out",
+      amount: 60n * ONE,
+      phase: "burned",
+      startTime: 2,
+    }
+    const ledger = holdingLedger(
+      [out, { ...replayedIn, quote: { conversionOut: 250n * ONE } }],
+      new Map(),
+    )
+    expect(ledger).toMatchObject({ counted: 2, shares: 180n * ONE, basis: (250n * ONE * 3n) / 4n })
+    expect(holdingEarned(ledger, 200n * ONE, 180n * ONE, 18)).toBe(200n * ONE - (750n * ONE) / 4n)
   })
 
   it("takes a millionth of a share as dust, whatever the share's decimals", () => {

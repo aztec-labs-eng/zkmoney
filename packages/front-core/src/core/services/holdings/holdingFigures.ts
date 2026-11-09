@@ -1,5 +1,6 @@
-// What a holding line's shares are worth and earn: the vault's share price and rate, read on L1, the
-// shares the wallet's sync keeps in the balance store, and the cost of those shares from the moves.
+// What a holding line's shares are worth and earn: the vault's share price and rate, read on L1,
+// the shares the wallet's sync keeps in the balance store, and the cost of those shares from the
+// moves.
 import { bestEffort } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import { erc20Abi, erc4626Abi } from "viem"
@@ -51,8 +52,9 @@ export const holdingValue = (shares: bigint, price: HoldingPrice): bigint =>
 /**
  * Each holding's price, keyed by its vault: read when a view subscribes, every minute while it
  * does, and by a task's `read()` once a minute old. A pass reads the L1 head once, and per holding
- * the share price and the rate at that head, three holdings at a time; the share's decimals are
- * read once.
+ * the latest share price and the price a window before that head, three holdings at a time; the
+ * share's decimals are read once. Only the earlier read is pinned, so a node a block behind still
+ * prices the holding.
  */
 export function holdingPrices(
   query: QueryFactory,
@@ -77,16 +79,16 @@ export function holdingPrices(
           decimals(vault).read(signal),
         ])
         const unit = 10n ** BigInt(shareDecimals)
-        const priceAt = (blockNumber: bigint) =>
+        const priceAt = (blockNumber?: bigint) =>
           l1.readContract({
             address: vault as Address,
             abi: erc4626Abi,
             functionName: "convertToAssets",
             args: [unit],
-            blockNumber,
+            ...(blockNumber === undefined ? {} : { blockNumber }),
           })
         const [sharePrice, then] = await Promise.all([
-          priceAt(at),
+          priceAt(),
           at > RATE_WINDOW_BLOCKS
             ? bestEffort("holding.rateUnread", priceAt(at - RATE_WINDOW_BLOCKS))
             : undefined,
@@ -94,7 +96,7 @@ export function holdingPrices(
         return {
           sharePrice,
           shareDecimals,
-          ...(then ? { rate: yearlyRate(sharePrice, then) } : {}),
+          ...(then !== undefined && then > 0n ? { rate: yearlyRate(sharePrice, then) } : {}),
           readAt: now(),
         }
       }),

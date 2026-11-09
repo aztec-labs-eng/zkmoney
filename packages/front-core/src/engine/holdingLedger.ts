@@ -1,9 +1,6 @@
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 
-/**
- * The fields of a move record the ledger reads: a subset of the moves store's `MoveRecord`
- * (LABS-159), declared here until D4 (LABS-164) hands the ledger that store's records.
- */
+/** The fields of a move record the ledger reads. */
 export interface LedgerMove {
   id: string
   holdingId: string
@@ -42,7 +39,9 @@ export interface LedgerExclusion {
 }
 
 export interface HoldingLedger {
-  /** What the shares the replay leaves cost, in the asset: what went in, less each move out's part. */
+  /**
+   * What the shares the replay leaves cost, in the asset: what went in, less each move out's part.
+   */
   basis: bigint
   /** Moves that count: claimed in, or out with its burn mined or sent. */
   counted: number
@@ -100,7 +99,10 @@ export function holdingLedger(
   return ledger
 }
 
-/** How far the replay may differ from the shares held and still describe them: a millionth of a share. */
+/**
+ * How far the replay may differ from the shares held and still describe them: a millionth of a
+ * share.
+ */
 export const shareDust = (shareDecimals: number): bigint =>
   10n ** BigInt(Math.max(shareDecimals - 6, 0))
 
