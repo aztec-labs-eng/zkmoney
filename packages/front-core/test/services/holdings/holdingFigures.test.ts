@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
+import { zeroAddress, type Address } from "viem"
 import { createPace } from "@obsidion/core/cadence"
 import type { Holding } from "@obsidion/core/oxide"
 import {
@@ -9,128 +10,108 @@ import {
   holdingPrices,
   selectHoldingFigures,
 } from "../../../src/core/services/holdings/holdingFigures"
-import type { HoldingPrice, HoldingsL1 } from "../../../src/core/services/holdings/holdingFigures"
+import type { HoldingPrice } from "../../../src/core/services/holdings/holdingFigures"
 import type { LedgerMove } from "../../../src/engine/holdingLedger"
 import { queries } from "../../../src/engine/query"
 import type { QueryState } from "../../../src/engine/query"
 import { memoryStore } from "../../../src/engine/store"
+import { FakeL1 } from "../../oxide/pipeline/fakeL1"
 
 const ONE = 10n ** 18n
-const HEAD = 1_000_000n
-const vault = (n: number) => `0x${String(n).padStart(2, "0").repeat(20)}`
+const vault = (n: number) => `0x${String(n).padStart(2, "0").repeat(20)}` as Address
 const holdingOn = (address: string) => ({ held: { underlying: address } } as Pick<Holding, "held">)
 
-interface Call {
-  functionName: string
-  address: string
-  blockNumber?: bigint
-}
-
 /**
- * An L1 client that answers a vault's share price now and a window ago, and records every call and
- * the most vaults it read at once.
+ * An L1 whose vaults' share price is `now` at the head and `then` before it, which counts the most
+ * vaults whose price it is answering at once.
  */
-function fakeL1(prices: (address: string) => { now: bigint; then: bigint }, head = HEAD) {
-  const calls: Call[] = []
-  const reading = new Map<string, number>()
+function vaultL1(vaults: Address[], now: bigint, then = ONE, head = 1_000_000n) {
+  const l1 = new FakeL1({ factory: zeroAddress, table: zeroAddress, portals: [] })
+  l1.head = head
+  for (const v of vaults) l1.vault(v, 18, (block) => (block === head ? now : then))
+  const reading = new Set<string>()
   let mostAtOnce = 0
-  const l1 = {
-    getBlockNumber: async () => {
-      calls.push({ functionName: "getBlockNumber", address: "" })
-      return head
-    },
-    readContract: async ({ functionName, address, blockNumber }: Call) => {
-      calls.push({ functionName, address, ...(blockNumber === undefined ? {} : { blockNumber }) })
-      if (functionName === "decimals") return 18
-      reading.set(address, (reading.get(address) ?? 0) + 1)
-      mostAtOnce = Math.max(mostAtOnce, reading.size)
-      await new Promise((resolve) => setTimeout(resolve, 1))
-      const left = reading.get(address)! - 1
-      if (left === 0) reading.delete(address)
-      else reading.set(address, left)
-      const price = prices(address)
-      return blockNumber === head ? price.now : price.then
-    },
+  l1.before = async (call) => {
+    if (call.fn !== "convertToAssets") return
+    reading.add(call.to!)
+    mostAtOnce = Math.max(mostAtOnce, reading.size)
+    await new Promise((resolve) => setTimeout(resolve, 1))
+    reading.delete(call.to!)
   }
-  return {
-    l1: l1 as unknown as HoldingsL1,
-    calls,
-    count: (name: string) => calls.filter((c) => c.functionName === name).length,
-    mostAtOnce: () => mostAtOnce,
-  }
+  return { l1, mostAtOnce: () => mostAtOnce }
 }
 
-function world(l1: HoldingsL1) {
+function world(l1: FakeL1) {
   let t = 1_000
   const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => t })
   return {
-    prices: holdingPrices(query, l1, () => t),
+    prices: holdingPrices(query, l1.client, () => t),
     pass: (ms: number) => (t += ms),
   }
 }
 
-const STEADY = () => ({ now: (1001n * ONE) / 1000n, then: ONE })
+const GROWN = (1001n * ONE) / 1000n
 
 describe("holdingPrices", () => {
   it("reads the head once a pass and three holdings at a time; the decimals once", async () => {
-    const fake = fakeL1(STEADY)
-    const { prices, pass } = world(fake.l1)
-    const holdings = [1, 2, 3, 4, 5].map((n) => holdingOn(vault(n)))
-    const read = () => Promise.all(holdings.map((h) => prices(h).read()))
+    const vaults = [1, 2, 3, 4, 5].map(vault)
+    const { l1, mostAtOnce } = vaultL1(vaults, GROWN)
+    const { prices, pass } = world(l1)
+    const read = () => Promise.all(vaults.map((v) => prices(holdingOn(v)).read()))
+    const reads = () => [
+      l1.count({ method: "eth_blockNumber" }),
+      l1.count({ fn: "decimals" }),
+      l1.count({ fn: "convertToAssets" }),
+    ]
 
     const first = await read()
-    expect(first.map((p) => p.sharePrice)).toEqual(holdings.map(() => (1001n * ONE) / 1000n))
-    expect([fake.count("getBlockNumber"), fake.count("decimals")]).toEqual([1, 5])
-    expect(fake.count("convertToAssets")).toBe(10)
-    expect(fake.mostAtOnce()).toBe(3)
+    expect(first.map((p) => p.sharePrice)).toEqual(vaults.map(() => GROWN))
+    expect(reads()).toEqual([1, 5, 10])
+    expect(mostAtOnce()).toBe(3)
 
     await read()
-    expect(fake.calls).toHaveLength(16)
+    expect(reads()).toEqual([1, 5, 10])
 
     pass(HOLDING_PRICE_EVERY_MS)
     await read()
-    expect([fake.count("getBlockNumber"), fake.count("decimals")]).toEqual([2, 5])
-    expect(fake.count("convertToAssets")).toBe(20)
+    expect(reads()).toEqual([2, 5, 20])
   })
 
   it("compounds the share price's growth over a window into a yearly rate, both read at the head", async () => {
-    const fake = fakeL1(STEADY)
-    const price = await world(fake.l1)
+    const { l1 } = vaultL1([vault(1)], GROWN)
+    const price = await world(l1)
       .prices(holdingOn(vault(1)))
       .read()
     expect(Number(price.rate) / Number(RATE_SCALE)).toBeCloseTo(1.001 ** 52 - 1, 12)
     expect(price).toMatchObject({ shareDecimals: 18, readAt: 1_000 })
-    expect(
-      fake.calls.filter((c) => c.functionName === "convertToAssets").map((c) => c.blockNumber),
-    ).toEqual([HEAD, HEAD - RATE_WINDOW_BLOCKS])
+    expect(l1.calls.filter((c) => c.fn === "convertToAssets").map((c) => c.block)).toEqual([
+      l1.head,
+      l1.head - RATE_WINDOW_BLOCKS,
+    ])
   })
 
   it("reads a falling share price as a negative rate", async () => {
-    const fake = fakeL1(() => ({ now: (999n * ONE) / 1000n, then: ONE }))
-    const price = await world(fake.l1)
+    const { l1 } = vaultL1([vault(1)], (999n * ONE) / 1000n)
+    const price = await world(l1)
       .prices(holdingOn(vault(1)))
       .read()
     expect(Number(price.rate) / Number(RATE_SCALE)).toBeCloseTo(0.999 ** 52 - 1, 12)
   })
 
   it("prices a holding with no rate before the chain is a window old, or when the rate's read fails", async () => {
-    const young = fakeL1(STEADY, RATE_WINDOW_BLOCKS)
-    const price = await world(young.l1)
+    const young = vaultL1([vault(1)], GROWN, ONE, RATE_WINDOW_BLOCKS).l1
+    const price = await world(young)
       .prices(holdingOn(vault(1)))
       .read()
     expect(price.rate).toBeUndefined()
-    expect(young.count("convertToAssets")).toBe(1)
+    expect(young.count({ fn: "convertToAssets" })).toBe(1)
 
-    const pruned = fakeL1(STEADY)
-    const readContract = pruned.l1.readContract
-    pruned.l1.readContract = ((args: Call) =>
-      args.blockNumber === HEAD - RATE_WINDOW_BLOCKS
-        ? Promise.reject(new Error("missing trie node"))
-        : readContract(args as never)) as HoldingsL1["readContract"]
-    const kept = await world(pruned.l1)
+    const pruned = vaultL1([vault(1)], GROWN).l1
+    pruned.failing = (call) => call.block === pruned.head - RATE_WINDOW_BLOCKS
+    const kept = await world(pruned)
       .prices(holdingOn(vault(1)))
       .read()
-    expect(kept).toMatchObject({ sharePrice: (1001n * ONE) / 1000n })
+    expect(kept).toMatchObject({ sharePrice: GROWN })
     expect(kept.rate).toBeUndefined()
   })
 })

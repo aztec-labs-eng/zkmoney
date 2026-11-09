@@ -62,7 +62,7 @@ export function holdingPrices(
   const limit = makeLimiter(HOLDINGS_AT_ONCE)
   // Half the price's period, so every price of one pass shares a head and the next pass reads anew.
   const head = query<[], bigint>("holdingsHead", {
-    load: () => l1.getBlockNumber(),
+    load: () => l1.getBlockNumber({ cacheTime: 0 }),
     stale: HOLDING_PRICE_EVERY_MS / 2,
   })()
   const decimals = query<[vault: string], number>("holdingShareDecimals", {
