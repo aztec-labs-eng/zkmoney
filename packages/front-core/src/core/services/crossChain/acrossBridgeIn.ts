@@ -94,8 +94,10 @@ function statusOf(body: AcrossDepositStatus): BridgeInStatus {
 /** The Across contracts a quote's calls may name, from the trusted profile. */
 export interface AcrossContracts {
   /**
-   * Per origin chain: the SpokePool, the periphery and the exchanges its swaps call. A chain with
-   * none quotes nothing.
+   * Per origin chain: the SpokePool and the periphery. A chain with none quotes nothing. Exchanges
+   * are not listed: in `swapAndBridge` the periphery hands the swap amount to its own SwapProxy,
+   * which alone calls the exchange, and the deposit's parties come from `depositData`. So an
+   * exchange never holds the approval and cannot redirect funds; `checkSwapOut` bounds its loss.
    */
   origin: ReadonlyMap<number, readonly Address[]>
   /** The L1 MulticallHandler a route that swaps on arrival pays. Without it no such route quotes. */
@@ -120,7 +122,7 @@ const INSTRUCTIONS = parseAbiParameters(
 const DRAIN = toFunctionSelector("drainLeftoverTokens(address,address)")
 const TRANSFER = toFunctionSelector("transfer(address,uint256)")
 
-/** A bridge call read as the deposit it makes; `exchange` is set for an origin swap. */
+/** A bridge call read as the deposit it makes; `swap` is set for an origin swap. */
 interface AcrossDeposit {
   spokePool: Address
   depositor: Hex
@@ -132,7 +134,7 @@ interface AcrossDeposit {
   outputAmount: bigint
   destinationChainId: bigint
   message: Hex
-  swap?: { exchange: Address; submissionFee: bigint }
+  swap?: { minOut: bigint; submissionFee: bigint }
 }
 
 /** A handler call that moves a token: a drain moves all it holds, `amount` undefined. */
@@ -200,8 +202,8 @@ function depositOf(call: AcrossTx): AcrossDeposit {
       }
     }
     case "swapAndBridge": {
-      const [{ submissionFees, depositData, swapToken, exchange, swapTokenAmount, spokePool }] =
-        args
+      const [swapAndDeposit] = args
+      const { submissionFees, depositData, swapToken, swapTokenAmount, spokePool } = swapAndDeposit
       return {
         spokePool,
         depositor: depositData.depositor,
@@ -212,7 +214,10 @@ function depositOf(call: AcrossTx): AcrossDeposit {
         outputAmount: depositData.outputAmount,
         destinationChainId: depositData.destinationChainId,
         message: depositData.message,
-        swap: { exchange, submissionFee: submissionFees.amount },
+        swap: {
+          minOut: swapAndDeposit.minExpectedInputTokenAmount,
+          submissionFee: submissionFees.amount,
+        },
       }
     }
   }
@@ -270,6 +275,21 @@ function checkDelivery(
 }
 
 /**
+ * That an origin swap may return no less than the quote allows. The body names no swap step, so the
+ * bound is the input less the expected fee, which already nets the swap's impact and the bridge
+ * fee, scaled by the quote's own slippage (`minOutputAmount` over `expectedOutputAmount`). It reads
+ * input-token units as the bridged token's, so it holds for swaps between tokens of equal decimals.
+ * The periphery reverts below this minimum, and the fill's `outputAmount` only scales up from the
+ * quoted one, so the minimum is all the swap can lose.
+ */
+function checkSwapOut(minOut: bigint, body: AcrossSwapApproval) {
+  const expected = BigInt(body.expectedOutputAmount)
+  const least = BigInt(body.minOutputAmount ?? body.expectedOutputAmount)
+  const net = BigInt(body.inputAmount) - BigInt(body.fees.total.amount)
+  if (minOut * expected < net * least) refuse("minSwapOut", "lets its swap return too little")
+}
+
+/**
  * Refuses a quote whose calls do anything but bridge the request: approvals of the input token to
  * the bridge call alone, a call to a listed Across contract with the value it takes, and a deposit
  * from the depositor, to the destination, of a quoted amount, that pays the recipient.
@@ -306,9 +326,10 @@ function checkQuote(
 
   const deposit = depositOf(swapTx)
   if (!known(deposit.spokePool)) refuse("target", "deposits into an unlisted contract")
-  if (deposit.swap && !known(deposit.swap.exchange))
-    refuse("target", "swaps on an unlisted contract")
-  if (deposit.swap && deposit.swap.submissionFee !== 0n) refuse("fee", "charges a submission fee")
+  if (deposit.swap) {
+    if (deposit.swap.submissionFee !== 0n) refuse("fee", "charges a submission fee")
+    checkSwapOut(deposit.swap.minOut, body)
+  }
   if (!names(deposit.depositor, request.depositor)) refuse("depositor", "refunds someone else")
   if (deposit.destinationChainId !== BigInt(request.destinationChainId))
     refuse("destination", "bridges to another chain")

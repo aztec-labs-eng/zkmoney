@@ -109,8 +109,8 @@ const escrowBridgeChain = z.strictObject({
   /** Tokens a withdrawal can land here, through oxide's bridge escrow for this provider. */
   out: z.array(bridgeToken.extend({ symbol: z.enum(BRIDGE_OUT_SYMBOLS) })),
   /**
-   * Across's SpokePool and periphery here, and the exchanges its origin swaps call: the only
-   * contracts a bridge-in call and its approvals may name. Without them the chain quotes nothing.
+   * Across's SpokePool and periphery here: the only contracts a bridge-in call and its approvals
+   * may name. Without them the chain quotes nothing.
    */
   contracts: z.array(l1Address).min(1).optional(),
 })

@@ -27,10 +27,9 @@ const request: BridgeInQuoteRequest = {
 }
 const SPOKE_POOL = quoteFixture.swapTx.to as Address
 const PERIPHERY = `0x${"9e".repeat(20)}` as Address
-const EXCHANGE = `0x${"e0".repeat(20)}` as Address
 const HANDLER = `0x${"4a".repeat(20)}` as Address
 const CONTRACTS: AcrossContracts = {
-  origin: new Map([[84532, [SPOKE_POOL, PERIPHERY, EXCHANGE]]]),
+  origin: new Map([[84532, [SPOKE_POOL, PERIPHERY]]]),
   multicallHandler: HANDLER,
 }
 const TX = `0x${"ab".repeat(32)}` as Hex
@@ -282,7 +281,9 @@ describe("AcrossBridgeIn quote checks", () => {
     ...quoteFixture,
     swapTx: { ...quoteFixture.swapTx, data, ...swapTx },
   })
-  const swapAndBridge = (o: { exchange?: Address; fee?: bigint; spokePool?: Address } = {}) =>
+  /** The fixture's input less its expected fee: the least an origin swap may return. */
+  const SWAP_OUT = 5_025_000n - 25_013n
+  const swapAndBridge = (o: { fee?: bigint; spokePool?: Address; minOut?: bigint } = {}) =>
     encodeFunctionData({
       abi: ACROSS,
       functionName: "swapAndBridge",
@@ -303,10 +304,10 @@ describe("AcrossBridgeIn quote checks", () => {
             message: "0x",
           },
           swapToken: request.inputToken,
-          exchange: o.exchange ?? EXCHANGE,
+          exchange: `0x${"e0".repeat(20)}`,
           transferType: 0,
           swapTokenAmount: 5_025_000n,
-          minExpectedInputTokenAmount: 1n,
+          minExpectedInputTokenAmount: o.minOut ?? SWAP_OUT,
           routerCalldata: "0x",
           enableProportionalAdjustment: true,
           spokePool: o.spokePool ?? SPOKE_POOL,
@@ -322,6 +323,14 @@ describe("AcrossBridgeIn quote checks", () => {
         data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PERIPHERY, 1n] }),
       },
     ],
+  })
+
+  const { outputAmount: _, ...exactInput } = request
+  const exactInputRequest: BridgeInQuoteRequest = { ...exactInput, inputAmount: 5_025_000n }
+  /** An origin swap on a quote with 0.2% slippage; it may return 4_989_987.026 at least. */
+  const slipped = (minOut: bigint) => ({
+    ...periphery(swapAndBridge({ minOut })),
+    minOutputAmount: "4990000",
   })
 
   const nativeRequest: BridgeInQuoteRequest = { ...request, inputToken: zeroAddress }
@@ -372,6 +381,7 @@ describe("AcrossBridgeIn quote checks", () => {
       withCall(deposit(swapped([transferCall(request.outputToken, request.recipient, 5_000_000n)]))),
     ],
     ["an origin swap through the periphery", periphery(swapAndBridge())],
+    ["an origin swap whose minimum keeps the quote's slippage", slipped(4_989_988n), exactInputRequest],
     ["a native deposit worth the most it may pull", native(), nativeRequest],
   ])("passes %s", async (_, body, req = request) => {
     await expect(quoted(body, CONTRACTS, req)).resolves.toBeDefined()
@@ -421,9 +431,10 @@ describe("AcrossBridgeIn quote checks", () => {
     ],
     ["a handler that falls back to someone else", "message", withCall(deposit(swapped(undefined, OTHER)))],
     ["a message that does not decode", "message", withCall(deposit({ ...swapped(), message: "0x1234" }))],
-    ["a swap on an unlisted exchange", "target", periphery(swapAndBridge({ exchange: OTHER }))],
     ["a swap into an unlisted SpokePool", "target", periphery(swapAndBridge({ spokePool: OTHER }))],
     ["a swap that charges a submission fee", "fee", periphery(swapAndBridge({ fee: 1n }))],
+    ["a swap that may return less than its input net of fees", "minSwapOut", periphery(swapAndBridge({ minOut: SWAP_OUT - 1n }))],
+    ["a swap that may slip more than the quote", "minSwapOut", slipped(4_989_987n), CONTRACTS, exactInputRequest],
   ])("refuses %s", async (_, check, body, contracts = CONTRACTS, req = request) => {
     expect(await checkOf(body, contracts, req)).toBe(check)
   })
