@@ -330,10 +330,10 @@ export function notificationsStamped(
   stamped: ReadonlySet<string> = new Set(),
 ): boolean {
   const known = (id: string) => state.has(id) || stamped.has(id)
-  return (
-    sources.loaded &&
-    deriveNotifications(sources, events, now).every((e) => known(e.id) || isOld(e, known, now))
-  )
+  if (!sources.loaded) return false
+  // As the writer lists them: a finished upgrade run counts once stamped, before its value comes.
+  const listed = deriveNotifications({ ...sources, upgradePricing: undefined }, events, now)
+  return listed.every((e) => known(e.id) || isOld(e, known, now))
 }
 
 /** State rows the writer forgets: a recovered withdrawal's failure, so a later one rings anew. */

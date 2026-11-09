@@ -11,11 +11,9 @@ import {
   passThroughScreener,
   PredicateScreeningService,
   queries,
-  resolveAssetConstants,
   screenings,
   syncCatchUp,
   type Database,
-  type PersistentStore,
   type Prover,
   type Turn,
   createClock,
@@ -31,14 +29,10 @@ import {
   valueOf,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   TokenService,
   type ContractService,
   type FpcRefuelService,
-  type Network,
-  type Token,
-  type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Config } from "wagmi"
@@ -96,6 +90,7 @@ import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
 import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
+import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
 import { pageFpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
@@ -109,23 +104,6 @@ const documentVisible: ReadonlyStore<boolean> = {
     document.addEventListener("visibilitychange", listener)
     return () => document.removeEventListener("visibilitychange", listener)
   },
-}
-
-const tokenCreator =
-  (config: WebWalletConfig) =>
-  async (wallet: ObsidionWallet, account: ObsidionAccount, rows: PersistentStore<Token>) => {
-    const token = await TokenService.create(wallet, account)
-    await seedTokenRow(config.network, token, rows)
-    return token
-  }
-
-/** The wallet token's row, so the next cold boot names Main's cached balance before the token builds. */
-async function seedTokenRow(network: Network, token: TokenService, rows: PersistentStore<Token>) {
-  const address = token.tokenAddressOrNull?.toString()
-  const entry = resolveAssetConstants(network)[WALLET_TOKEN_SYMBOL]
-  if (!address || !entry) return
-  const row = { address, name: entry.name, symbol: entry.symbol, decimals: entry.decimals }
-  await rows.apply(address, (stored) => (stored ? undefined : row))
 }
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
@@ -185,6 +163,8 @@ export interface Page extends PageSessions, PageWallet {
   ensAddress: ReturnType<typeof ensAddresses>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
   savingsMoveTiming: SavingsMoveTimings
+  /** The clock the Savings figure ticks on while it shows. */
+  savingsEstimateClock: ReadonlyStore<number>
   fpcRefuel: Service<FpcRefuelService>
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
@@ -321,6 +301,7 @@ export function openPage(
     backupReminder: pageBackupReminder(),
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
+    savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, documentVisible),
     fpcRefuel: pageFpcRefuel(wallet.wallet, config),
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...dev,
@@ -355,7 +336,7 @@ export const pageSessionDeps =
             signIn: {
               storageId: namespace.id,
               auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),
-              createToken: tokenCreator(page.config),
+              createToken: (wallet, account) => TokenService.create(wallet, account),
               handoff,
               previousAccount: getPreviousAccountWatcher(),
             },

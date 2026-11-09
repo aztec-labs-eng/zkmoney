@@ -25,6 +25,11 @@ import {
   provingBusy,
   rebuildPaylinks,
   keyedService,
+  sameHolding,
+  sponsoredAllowance,
+  sameSettleDue,
+  selectSavingsHolding,
+  selectSettleDue,
   reorg,
   savingsLookup,
   sipaBroadcasts,
@@ -41,6 +46,8 @@ import {
   type SipaBroadcastsDeps,
   type SipaProcessingState,
   type Service,
+  type SponsoredAllowance,
+  type UpgradePricing,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -105,7 +112,22 @@ import {
 import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
-import { openSavingsSource, savingsMovesReplay } from "../features/savings/savingsTasks"
+import {
+  NO_HOLDING,
+  NO_PRICE,
+  NO_REPLAY,
+  NO_SETTLE_DUE,
+  openSavingsSource,
+  priceOf,
+  readChainSavingsPrice,
+  savingsMovesReplay,
+  savingsPrices,
+  savingsSettle,
+  type SavingsPriceQuery,
+} from "../features/savings/savingsTasks"
+import { upgradePricing } from "../features/migration/upgradeRunAccount"
+import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
+import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import {
@@ -159,7 +181,7 @@ function accountHistory(session: Core): ReadonlyStore<AccountHistory> {
 }
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
-function views(session: Core) {
+function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
   const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = session
   const processing = session.sipaProcessingObserver()?.states ?? NOTHING_WAITS
   const reads = activityReads(transfers, paylinks, session.operations)
@@ -215,7 +237,7 @@ function views(session: Core) {
     homeRows,
     feed: feedSources(base, homeRows),
     contactActivity: contactActivity(transfers, reads, requests, withdrawals, sipaDeposits),
-    bell: bell(sources, notifications, session.page.wallClock),
+    bell: bell(sources, pricing, notifications, session.page.wallClock),
     sources,
     /** Only Settings reads it, so it is built on first read. */
     get accountHistory() {
@@ -268,8 +290,13 @@ export function sessionTasks(session: Core) {
     }
   }
   const opened = memoryStore<ReturnType<typeof views> | undefined>(undefined)
+  // The vault's share price: what Savings' figures and the bell's upgrade runs are valued at.
+  const price = signIn
+    ? savingsPrices(page.query, milestones, (signal) => readChainSavingsPrice(page, signal))
+    : null
+  const runPricing = upgradePricing(page, price ?? NO_PRICE)
   const open = () => {
-    const built = opened.get() ?? views(session)
+    const built = opened.get() ?? views(session, runPricing)
     opened.set(built)
     return built
   }
@@ -318,6 +345,7 @@ export function sessionTasks(session: Core) {
     token: Service<TokenService>,
     contacts: Contacts,
     balanceStore: BalanceStore,
+    price: SavingsPriceQuery,
   ) => {
     const claim = ticketClaim(
       { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
@@ -374,8 +402,25 @@ export function sessionTasks(session: Core) {
       openSavings({
         network: deps.page.config.network,
         refreshBalance: () => scan.refreshBalance(),
+        price,
         session,
       }),
+    )
+    const settleDue = derived(
+      [session.savingsMoves.view, withdrawals.list],
+      (moves, burns) => selectSettleDue(moves.records, burns),
+      sameSettleDue,
+    )
+    const settle = savingsSettle(savings, settleDue)
+    const holding = derived(
+      [savings, balanceStore.view, price],
+      (source, balances, read) =>
+        selectSavingsHolding(
+          source.status === "ready" ? source.value : null,
+          balances,
+          priceOf(read),
+        ),
+      sameHolding,
     )
     const paylinks = paylinkSweep(
       { wallet, account, token, contractService },
@@ -405,14 +450,18 @@ export function sessionTasks(session: Core) {
       keep: (burn) => !burn.sky,
       strict: true,
     })
+    const replay = savingsMovesReplay(
+      { wallet, account, token, savings },
+      milestones,
+      { rescan, savingsToken: savingsRescanToken(session.page) },
+      settle,
+    )
     const tasks = [
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
       savingsLookup({ wallet, account, scan, lookup: savingsRescanToken(session.page) }),
-      savingsMovesReplay({ wallet, account, token, savings }, milestones, {
-        rescan,
-        savingsToken: savingsRescanToken(session.page),
-      }),
+      settle,
+      replay.task,
       oldVersionWithdrawalTask({
         wallet,
         records: session.rollup.oldVersionWithdrawals(),
@@ -488,16 +537,28 @@ export function sessionTasks(session: Core) {
         }),
       )
     }
-    return { scan, savings, paylinks, claim, tasks }
+    return { scan, savings, settle, settleDue, replay, holding, paylinks, claim, tasks }
   }
   const work =
-    signIn && account && token && contacts && balanceStore
-      ? accountWork(signIn, account, token, contacts, balanceStore)
+    signIn && account && token && contacts && balanceStore && price
+      ? accountWork(signIn, account, token, contacts, balanceStore, price)
       : null
   const sipaKeys = account
     ? openSipaKeys(deps.page, wallet, account, () => deps.auth.getSecretKey())
     : null
   const sipaDiscovery = openSipaDiscovery(deps.page, wallet, session.contractService)
+  // The account's sponsored allowance, read over its services once they are up.
+  const sponsorOn =
+    account &&
+    ((signal?: AbortSignal): Promise<Parameters<typeof readAllowanceUsage>[0]> =>
+      sponsorDeps({ ...session, sipaDiscovery }, signal))
+  const allowance: SponsoredAllowance | null =
+    sponsorOn &&
+    sponsoredAllowance(
+      page.query,
+      async (signal) => readSponsoredAllowance(await sponsorOn(signal)),
+      async (read, signal) => readAllowanceUsage(await sponsorOn(signal), read),
+    )
   const deployments = resolverDeployments(page.query, deps.page)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const refuels = fpcRefuels({
@@ -681,6 +742,7 @@ export function sessionTasks(session: Core) {
       registrationDetection: detection,
       registrationIdentity: entering,
       registrationRefunds: refunds,
+      savingsSettle: work?.settle ?? null,
     },
     /** Called once the session's runtime runs these tasks. */
     started() {
@@ -749,6 +811,16 @@ export function sessionTasks(session: Core) {
       },
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
+      /** The Savings shares at the vault's price; a visitor holds none. */
+      savingsHolding: work?.holding ?? NO_HOLDING,
+      /** What values an upgrade run: the tokens it credits and the Savings share price. */
+      upgradePricing: runPricing,
+      /** The account's sponsored-transaction allowance; null for a visitor. */
+      sponsoredAllowance: allowance,
+      /** Whether this session rebuilt its Savings burns; a visitor's never does. */
+      savingsReplayed: work?.replay.replayed ?? NO_REPLAY,
+      /** What the settle pass has left; nothing for a visitor. */
+      savingsSettleDue: work?.settleDue ?? NO_SETTLE_DUE,
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
     },
@@ -790,6 +862,11 @@ declare module "../session/session" {
     sipaPipeline: Services["sipaPipeline"]
     fundDeposit: Services["fundDeposit"]
     savings: Services["savings"]
+    savingsHolding: Services["savingsHolding"]
+    savingsReplayed: Services["savingsReplayed"]
+    savingsSettleDue: Services["savingsSettleDue"]
+    upgradePricing: Services["upgradePricing"]
+    sponsoredAllowance: Services["sponsoredAllowance"]
     paylinkSweep: Services["paylinkSweep"]
   }
 }

@@ -234,6 +234,7 @@ describe("createPageChain", () => {
       skyFactoryPortalsAt: reads.skyFactoryPortalsAt(PORTAL),
       skySavings: reads.skySavings,
       savingsTuple: reads.savingsTuple,
+      savingsVault: reads.savingsVault(PORTAL),
       tagResolution: reads.tagResolution("alice"),
     } satisfies Record<
       Exclude<
