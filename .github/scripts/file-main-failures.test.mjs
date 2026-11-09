@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { failedTests } from "./file-main-failures.mjs"
+import { failedTests, testFile } from "./file-main-failures.mjs"
 
 const status = (context, state = "failure", at = "2026-11-06T10:05:00Z") => ({
   context,
@@ -25,4 +25,16 @@ test("keeps only the test commands that failed in this attempt", () => {
     failedTests(statuses, "2026-11-06T10:00:00Z"),
     new Map([["scripts/run_test.sh packages/sdk test/a.test.ts", "http://ci.aztec-labs.com/l"]]),
   )
+})
+
+test("names the test file a command runs, and none for a suite", () => {
+  assert.equal(
+    testFile("scripts/run_test.sh packages/web-wallet e2e/onboarding/drawn-tag.spec.ts:13"),
+    "drawn-tag.spec.ts",
+  )
+  assert.equal(
+    testFile("scripts/run_test.sh packages/web-wallet test/ui/activity/feedSources.test.ts"),
+    "feedSources.test.ts",
+  )
+  assert.equal(testFile("scripts/run_test.sh packages/backend/account-service test:pg"), undefined)
 })
