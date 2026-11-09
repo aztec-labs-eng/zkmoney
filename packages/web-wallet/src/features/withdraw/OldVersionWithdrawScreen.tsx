@@ -410,9 +410,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     : "…"
   const notes = [
     ...(missing
-      ? [
-          "The refund couldn't find some of your payment links. Don't clear this browser's data. It still holds them.",
-        ]
+      ? ["The refund couldn't find some of your payment links. Don't clear this browser's data."]
       : []),
     ...(funds?.savingsFailed ? ["Couldn't check Savings. Try again later."] : []),
     ...(waiting ? [`${usdAtomicFloor(waiting)} is not withdrawable yet.`] : []),
