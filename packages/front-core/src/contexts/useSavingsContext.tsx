@@ -78,6 +78,7 @@ export function SavingsProvider({
   useEffect(() => {
     if (!source) return
     void refresh()
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setInterval(() => void refresh(), SAVINGS_PRICE_INTERVAL_MS)
     return () => clearInterval(timer)
   }, [source, refresh])

@@ -6,8 +6,9 @@ import {
   depositArrivalSeconds,
   memoryStore,
   useStore,
+  serviceStatus,
 } from "@obsidion/front-core"
-import { wallClock } from "../../lib/clock"
+import { useSession } from "../../session/session"
 
 const NO_CLOCK = memoryStore(0).readonly
 
@@ -28,22 +29,28 @@ export async function loadArrivalGrid(
  * Minutes until a deposit spotted now would credit the balance, from the rollup's slot grid.
  * Unknown while the read is out or once it failed.
  */
-export function useDepositArrivalMinutes(node: AztecNode | undefined): number | undefined {
+export function useDepositArrivalMinutes(): number | undefined {
+  const { wallet, page } = useSession()
+  const built = useStore(wallet, serviceStatus) === "ready"
   const [grid, setGrid] = useState<ArrivalGrid>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!node) return
+    if (!built) return
     let live = true
     void bestEffort(
       "unknown",
-      loadArrivalGrid(node).then((loaded) => live && setGrid(loaded)),
+      wallet
+        .ready()
+        .then(({ node }) => loadArrivalGrid(node))
+        .then((loaded) => live && setGrid(loaded)),
     )
     return () => {
       live = false
     }
-  }, [node])
+  }, [built, wallet])
 
   // The clock ticks only once the grid is read.
+  const { wallClock } = page
   const nowSeconds = Math.floor(useStore(grid ? wallClock : NO_CLOCK) / 1000)
   return grid && depositArrivalMinutes(depositArrivalSeconds({ nowSeconds, ...grid }))
 }

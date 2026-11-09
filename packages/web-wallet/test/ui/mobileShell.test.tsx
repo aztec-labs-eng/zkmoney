@@ -136,8 +136,8 @@ const click = (label: string) =>
 const menu = () => host.querySelector<HTMLDialogElement>("dialog")
 const render = () =>
   act(() => {
-    // The session's account: unlocked, or none.
-    openTestSession({ auth: fakeAuth(), account: state.unlocked ? {} : null })
+    // The session's account: unlocked, or its own, which stays locked.
+    openTestSession({ auth: fakeAuth(), account: state.unlocked ? {} : undefined })
     root.render(
       <MemoryRouter>
         <Routes>

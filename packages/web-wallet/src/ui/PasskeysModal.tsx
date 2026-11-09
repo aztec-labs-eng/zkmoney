@@ -7,7 +7,6 @@ import {
   SettingsRow,
   StatusPill,
 } from "@obsidion/web-ds"
-import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import {
   MAX_PASSKEY_CANDIDATES,
   authKeyPubkeyHex,
@@ -17,29 +16,24 @@ import {
   parseKeyMetadata,
   resolveOxideIdentity,
   type ParsedKeyMetadata,
-  type ReadonlyStore,
-  useResource,
   useStore,
+  serviceStatus,
 } from "@obsidion/front-core"
 import { isPhysicalOnly, providerNameFor } from "@obsidion/passkey-web"
 import type { Address } from "viem"
-import type { PageFacts } from "../session/pageChain"
 import { l1PublicClient } from "../config/oxideTuple"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import { panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
 import type { EntryAction } from "../features/backupPasskey/backupPasskeyEntry"
-import { backupSeenOnChain } from "../features/backupPasskey/backupReminder"
 import { useBackupRotation } from "../features/backupPasskey/backupRotations"
 import type { BackupKey, KeysRead } from "../features/backupPasskey/backupScreen"
 import { hostSheetShows } from "../features/backupPasskey/screens/KeysScreen/keysSheet"
 import { generationAddresses } from "../features/registration/generationAddresses"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
-import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
-import type { DeviceState } from "../platform/storage/deviceKeys"
 import { authenticatorFor, type AuthenticatorRecord } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
-import { useSession } from "../session/session"
+import { useSession, type Session } from "../session/session"
 
 type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
 
@@ -73,15 +67,16 @@ export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
 }
 
 async function readAccountKeys(
-  page: PageFacts,
-  auth: WebAlphaAuthService,
-  device: ReadonlyStore<DeviceState>,
-  wallet: ObsidionWallet,
-  contractService: ContractService,
+  own: Pick<Session, "page" | "auth" | "device" | "wallet" | "contractService">,
   address: string | undefined,
 ): Promise<AccountKeys | "unverified"> {
+  const { page, auth, device } = own
   const keys = await auth.sessionKeys()
   if (!keys || !address) throw new Error("wallet locked")
+  const [wallet, contractService] = await Promise.all([
+    own.wallet.ready(),
+    own.contractService.ready(),
+  ])
   const generations = await loadOxideGenerations(wallet, contractService, page)
   const bootstrap = deriveBootstrapKey(keys.secretKey).address
   const session = (await keys.authProvider.getPubkeys())
@@ -128,7 +123,7 @@ function providerFor(record: AuthenticatorRecord | undefined): string | undefine
 /** A key's name from the user, else its manager. */
 const keyName = (row: Row, name?: string) => name || row.provider
 
-const ROLES = { "Sign-up": "sign-up", Backup: "backup", "Unknown key": "unknown" } as const
+const ROLES = { "Sign-up": "sign-up", "Backup": "backup", "Unknown key": "unknown" } as const
 
 const backupKey = (row: Row, name?: string): BackupKey => ({
   pubkeyHex: row.pubkeyHex,
@@ -234,11 +229,9 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
-  const { auth, database, device, identity, page } = session
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
+  const contracts = useStore(session.contractService, serviceStatus)
+  const { database, device, identity, page } = session
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
   const names = useStore(device, (s) => s.passkeyNames)
   const [reads, setReads] = useState(0)
@@ -249,23 +242,17 @@ export function PasskeysModal({
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!contractService || !obsidionWallet) {
+    if (contracts !== "ready" || !walletBuilt) {
       setKeys("unreadable")
       return
     }
     let cancelled = false
-    readAccountKeys(
-      page,
-      auth,
-      device,
-      obsidionWallet,
-      contractService,
-      identity.get().value?.address,
-    ).then(
+    readAccountKeys(session, identity.get().value?.address).then(
       (read) => {
         if (cancelled) return
         setKeys(read)
-        if (typeof read === "object" && read.authKeyCount > 1) backupSeenOnChain.set(true)
+        if (typeof read === "object" && read.authKeyCount > 1)
+          page.backupReminder.seenOnChain.set(true)
       },
       () => {
         if (!cancelled) setKeys("unreadable")
@@ -274,7 +261,7 @@ export function PasskeysModal({
     return () => {
       cancelled = true
     }
-  }, [page, auth, device, identity, contractService, obsidionWallet, reads])
+  }, [session, page, identity, contracts, walletBuilt, reads])
 
   const read: KeysRead =
     typeof keys === "object"
@@ -344,8 +331,6 @@ export function PasskeysModal({
         )}
         <BackupPasskeyHost
           keys={read}
-          {...(obsidionWallet && { wallet: obsidionWallet })}
-          contractService={contractService ?? null}
           {...(typeof keys === "object" && { owner: keys.owner })}
           {...(onAction && { onAction })}
           onReadKeys={readAgain}

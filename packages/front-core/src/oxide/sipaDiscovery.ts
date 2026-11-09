@@ -14,6 +14,7 @@ import {
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
+import { deploymentScanRange } from "./deploymentScanRange"
 import type { DeploymentScans } from "./resolverOperatorRecords"
 
 /** The narrow PXE surface the setup drives. */
@@ -62,7 +63,7 @@ export async function setupSipaDiscovery(deps: {
   artifactFor?: (address: AztecAddress) => Promise<ContractArtifact>
   sponsorFpc?: AztecAddress
   /**
-   * Upper bound for the operator scan. A caller running several scans over one deployment passes
+   * Upper bound for a historical scan. A caller running several scans over one deployment passes
    * the head it bounded the others by, so one pass reports against one tip; absent, the head is
    * read here.
    */
@@ -89,17 +90,12 @@ export async function setupSipaDiscovery(deps: {
     ? await fetchHistoricalSipaResolverOperators(
         publicClient,
         accountMetadataRegistry as Address,
-        await deps.scans.range(publicClient, tuple, deps.scanHead),
+        await deploymentScanRange(publicClient, tuple, deps.scanHead),
         manifest,
       )
     : [
         selectManifestResolverOperator(
-          await deps.scans.operatorRecords(
-            publicClient,
-            accountMetadataRegistry as Address,
-            tuple,
-            deps.scanHead,
-          ),
+          await deps.scans.operatorRecords(accountMetadataRegistry as Address, tuple).read(),
           manifest,
         ),
       ]

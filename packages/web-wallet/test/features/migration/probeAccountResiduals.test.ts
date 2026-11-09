@@ -132,6 +132,7 @@ const account = {
 } as never
 const tuple = {
   portal: "0xhistoric",
+  deployedAtBlock: "1",
   l2Token: `0x${"0c".repeat(32)}`,
   accountMetadataRegistry: "registry",
   depositSIPAImplementation: "0xdef",
@@ -167,7 +168,6 @@ beforeEach(() => {
     invalidateDeployment: h.invalidate,
     savingsTuple: h.savingsTuple,
   })
-  page.chain.scans.range = async () => ({ fromBlock: 1n, toBlock: 1n })
   const deps = pageSessionDeps(page as never)
   session = switchSession({ id: "acct", prefix: "obsidion.acct." }, (namespace) => ({
     ...deps(namespace),
@@ -431,9 +431,9 @@ describe("probeAccountResiduals — another Aztec generation", () => {
 
     it("fails, rather than reads a source as waiting, when the manifest can't be read", async () => {
       h.deployment.mockRejectedValue(new Error("fetch failed"))
-      await expect(probeAccountResiduals(session, wallet, account, undefined)).rejects.toBeInstanceOf(
-        ManifestUnavailableError,
-      )
+      await expect(
+        probeAccountResiduals(session, wallet, account, undefined),
+      ).rejects.toBeInstanceOf(ManifestUnavailableError)
       expect(h.recordPending).not.toHaveBeenCalled()
     })
   })
@@ -571,10 +571,12 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         kind: "generation",
         session: { ...migration, rollupAddress: "0xv5rollup", history },
       })
-      h.importOnce.mockImplementation(async (_session, _storageId, from?: { read(): Promise<unknown> }) => {
-        await from?.read()
-        return null
-      })
+      h.importOnce.mockImplementation(
+        async (_session, _storageId, from?: { read(): Promise<unknown> }) => {
+          await from?.read()
+          return null
+        },
+      )
       await probeAccountResiduals(session, wallet, account, undefined)
       await vi.waitFor(() => expect(history).toHaveBeenCalled())
       expect(history.mock.calls[0]![0]).toMatchObject({ deployments: [v5, v5Savings] })

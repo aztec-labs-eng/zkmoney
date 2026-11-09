@@ -124,7 +124,7 @@ describe("pastAddressOf", () => {
 
 describe("saveUnsavedContact", () => {
   const backend = memoryBackend()
-  const contacts = createContacts({ db: openDatabase(backend) })
+  const contacts = createContacts({ db: openDatabase(backend), now: () => Date.now() })
   const book = async () => (await contacts.all()).map((c) => [c.tag, c.address, c.autoAdded])
   const grace = unsavedContact("grace", ADDRESS)
 

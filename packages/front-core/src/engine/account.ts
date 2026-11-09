@@ -11,21 +11,21 @@ import type { Database, Write } from "./database"
 import type { Sourced } from "./legacyStore"
 import { encodeRecord, persistentStore } from "./persistentStore"
 import { WalletError } from "./errors"
-import { resource, type Resource, type ResourceState } from "./resource"
+import { readyOf, service, type Service, type ServiceState } from "./service"
 import { derived, memoryStore, type ReadonlyStore } from "./store"
 import { migrateAccount } from "../storageMigrations/account"
 
 export interface AccountDeps {
-  wallet: Resource<ObsidionWallet>
+  wallet: Service<ObsidionWallet>
   /** The unlock derives the account's address through it. */
-  contractService: Resource<ContractService>
+  contractService: Service<ContractService>
   accounts: Pick<AccountRecord, "get">
   auth(wallet: ObsidionWallet): AlphaAuthService
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
 }
 
-export interface AccountResource extends Resource<ObsidionAccount> {
+export interface AccountService extends Service<ObsidionAccount> {
   /** Installs the account a sign-in built in place of the unlocked one. */
   handOff(account: ObsidionAccount): void
 }
@@ -34,22 +34,28 @@ export interface AccountResource extends Resource<ObsidionAccount> {
  * The unlocked account: the stored account over the cached master key, with no prompt. It stays
  * pending with no stored account; a missing key or a failed unlock waits for `retry`.
  */
-export function accountResource(deps: AccountDeps): AccountResource {
+export function openAccount(deps: AccountDeps): AccountService {
   const handed = memoryStore(deps.handoff)
-  const unlocked = resource(
+  const unlocked = service(
     "account",
-    { from: [deps.wallet, deps.contractService], backoff: "manual" },
-    ([wallet]) => Promise.resolve(handed.get() ?? unlock(wallet, deps)),
+    { from: [deps.wallet, deps.contractService], retry: "manual" },
+    async ([wallet]) => handed.get() ?? (await unlock(wallet, deps)) ?? null,
   )
   const state = derived(
     [unlocked, handed],
-    (s, account): ResourceState<ObsidionAccount> =>
-      account ? { status: "ready", value: account } : s,
+    (s, account): ServiceState<ObsidionAccount> =>
+      account
+        ? { status: "ready", value: account }
+        : s.status === "ready"
+        ? s.value
+          ? { status: "ready", value: s.value }
+          : { status: "pending" }
+        : s,
   )
   return {
     ...state,
     name: unlocked.name,
-    demand: unlocked.demand,
+    ready: (signal) => readyOf(state, unlocked.name, signal),
     retry: unlocked.retry,
     close: unlocked.close,
     handOff: (account) => handed.set(account),
@@ -124,7 +130,13 @@ const KEY = `acct/account/${CURRENT}`
  * A failed open stays failed. A sign-in's save over an unreadable blob writes a replacement, which
  * the next session's open reads.
  */
-export function createAccountRecord({ db }: { db: Database }): AccountRecord {
+export function createAccountRecord({
+  db,
+  now,
+}: {
+  db: Database
+  now: () => number
+}): AccountRecord {
   const store = persistentStore<AccountState>(db, {
     prefix: "acct/account",
     version: 1,
@@ -144,9 +156,9 @@ export function createAccountRecord({ db }: { db: Database }): AccountRecord {
         () => undefined,
         (error: unknown) => ({ error }),
       )
-      if (!failed) return store.apply(CURRENT, (s) => accountTransition(s, event, Date.now()))
+      if (!failed) return store.apply(CURRENT, (s) => accountTransition(s, event, now()))
       if (event.type !== "saved") throw failed.error
-      const replacement = accountTransition(undefined, event, Date.now())
+      const replacement = accountTransition(undefined, event, now())
       // Only an unreadable blob leaves no record; a newer build's record stays.
       await db.write(async (w) => {
         if ((await w.get(KEY)) !== undefined) throw failed.error

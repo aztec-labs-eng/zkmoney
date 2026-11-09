@@ -124,6 +124,7 @@ mkdirSync(output, { recursive: true })
 
 const privatePackage = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"))
 const projectFiles = [
+  ".nvmrc",
   "scripts/update_versions.sh",
   "scripts/passkeys/assert-target.mjs",
   "test/fixtures/mskPrfParity.json",
@@ -132,6 +133,7 @@ const privateTestRoots = [
   "packages/web-wallet/e2e",
   "packages/sdk/test/sandbox",
   "packages/sdk/test/shared-stack",
+  "packages/sdk/test/lightnode",
   "packages/front-core/test/e2e/metadataMigration",
 ]
 const privateTestFiles = new Set([
@@ -139,20 +141,25 @@ const privateTestFiles = new Set([
   "packages/sdk/vitest.sandbox.config.ts",
   "packages/sdk/vitest.sandbox.parallel.config.ts",
   "packages/sdk/vitest.relayer.config.ts",
+  "packages/sdk/vitest.lightnode.config.ts",
   "packages/front-core/vitest.e2e.config.ts",
+  "packages/front-core/vitest.l1.config.ts",
 ])
 function omitPrivateTest(path) {
   if (under(path, privateTestRoots) || privateTestFiles.has(path)) return true
   if (path.startsWith("packages/sdk/") && /\.(sandbox|relayer)\.test\.ts$/.test(path)) return true
-  if (path.startsWith("packages/front-core/") && path.endsWith(".e2e.ts")) return true
+  if (path.startsWith("packages/front-core/") && /\.(e2e|l1\.test)\.ts$/.test(path)) return true
   if ((path.startsWith("packages/web-wallet/test/") || path.startsWith("packages/sdk/test/")) && /\.(ts|tsx|mjs|js)$/.test(path)) {
     const contents = readFileSync(join(repo, path), "utf8")
-    return /@obsidion\/(account-service|e2e-harness|zkmoney-api)/.test(contents) ||
+    return /@obsidion\/(account-service|e2e-harness|l1-sim|zkmoney-api)/.test(contents) ||
       (path.startsWith("packages/web-wallet/test/") && /\.\.\/\.\.\/backend\//.test(contents))
   }
   return false
 }
+// The wallet packages' agent docs link to docs/conventions/wallet-architecture.md, which is not exported.
+const agentDocLink = /^packages\/[^/]+\/(CLAUDE|AGENTS)\.md$/
 for (const path of privateFiles) {
+  if (agentDocLink.test(path)) continue
   if ((under(path, walletRoots) || projectFiles.includes(path)) && !omitPrivateTest(path)) copyFile(repo, path)
 }
 
@@ -186,7 +193,7 @@ for (const [name, excluded] of Object.entries(manifest.excludedTestDependencies)
     }
   }
   if (name === "@obsidion/front-core") {
-    for (const script of Object.keys(data.scripts)) if (script.startsWith("test:e2e")) delete data.scripts[script]
+    for (const script of Object.keys(data.scripts)) if (script.startsWith("test:e2e") || script === "test:l1") delete data.scripts[script]
   }
   if (name === "@obsidion/sdk") {
     for (const script of ["test:sandbox", "test:sandbox:parallel", "test:paylink-relayer", "typecheck:shared-e2e"]) delete data.scripts[script]

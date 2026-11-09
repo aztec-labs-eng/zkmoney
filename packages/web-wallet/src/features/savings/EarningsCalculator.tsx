@@ -210,7 +210,7 @@ export function EarningsCalculator({
     <div className="ww-calc">
       <div className="ww-calc__fields">
         <AmountField
-          label="Starting amount" // slice-check-ignore: existing label, unmigrated component
+          label="Starting amount" // debt-check-ignore: existing label, unmigrated component
           value={start}
           onChange={setStart}
         />

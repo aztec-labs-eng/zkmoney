@@ -25,6 +25,7 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const { milestones, withdrawals, balances, savings, savingsMoves, page } = useSession()
   const { pace } = page
   const ready = useAfter(milestones, LOOKUP_AFTER)
+  // eslint-disable-next-line local/held-service -- ZKM-1884
   const built = useResource(savings)
   const source = ready && built ? built : null
   const { records } = useStore(savingsMoves.view)
@@ -56,7 +57,8 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
       source.settle().catch((err) => console.warn("[savings] settle pass failed:", err))
     void pass()
     if (!pending) return
-    return pace.every(SAVINGS_SETTLE_INTERVAL_MS, pass) // slice-check-ignore: ZKM-1629
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1629
+    return pace.every(SAVINGS_SETTLE_INTERVAL_MS, pass)
   }, [source, pending, unadopted, pace])
   return (
     <SavingsProvider source={source} balances={balances.records}>

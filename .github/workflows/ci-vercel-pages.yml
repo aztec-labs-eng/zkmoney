@@ -22,6 +22,7 @@ on:
       - "pnpm-workspace.yaml"
       - "package.json"
       - ".github/workflows/ci-vercel-pages.yml"
+      - ".nvmrc"
       - ".github/workflows/deploy-desktop-download-web.yml"
 
 permissions:
@@ -57,7 +58,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22.23.4"
+          node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm
         with:
           install: false
