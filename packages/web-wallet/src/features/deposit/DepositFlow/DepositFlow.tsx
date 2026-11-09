@@ -314,11 +314,13 @@ export function DepositFlow({
       detail?: string
       comingSoon?: boolean
       onClick: () => void
+      testId: string
     },
     disabled = false,
   ) => (
     <button
       type="button"
+      data-testid={props.testId}
       className={[
         "zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet",
         flowStyles.row,
@@ -398,6 +400,7 @@ export function DepositFlow({
                         network: network.name,
                       }),
                 onClick: () => toWallet(),
+                testId: "deposit-method-wallet",
               },
               onL1 ? !fundReady : !bridgeReady,
             )}
@@ -408,6 +411,7 @@ export function DepositFlow({
                 detail: copy.method.addressDetail,
                 comingSoon: !onL1,
                 onClick: () => (privacyRows ? go("privacy") : onAddress()),
+                testId: "deposit-method-address",
               },
               !addressReady,
             )}

@@ -220,7 +220,7 @@ function FullRequestLanding({
 
   if (!packet) {
     return (
-      <div className="ww-flow">
+      <div className="ww-flow" data-testid="request-unreadable">
         <ScreenNavBar title="Payment request" />
         <Card style={{ marginTop: 24 }}>
           <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
@@ -329,7 +329,10 @@ function SignedInRequest({
   if (!problem && !error) return <BootSplash />
   return (
     <InvitationChrome page={page}>
-      <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
+      <div
+        className="ww-invite__content ww-invite__content--landing ww-invite__content--pay"
+        data-testid="request-problem"
+      >
         <PaySummary packet={packet} />
         <p className="ww-paylink-summary__caption">
           {problem ? problemCopy(problem, packet.requesterTag) : error}

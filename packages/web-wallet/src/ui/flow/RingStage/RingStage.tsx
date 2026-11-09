@@ -42,6 +42,7 @@ export function RingStage({
   back,
   landing,
   blocks,
+  testId,
 }: {
   active: string
   ring: RingPhase
@@ -49,6 +50,7 @@ export function RingStage({
   back: ReactNode
   landing: ReactNode
   blocks: readonly RingStageBlock[]
+  testId?: string
 }) {
   // The phase the ring's motion last landed on; only its animation events set it.
   const [landed, setLanded] = useState(ring)
@@ -56,7 +58,7 @@ export function RingStage({
   const shownBlock = ring === "arrived" && ringShown !== "arrived" ? null : active
 
   return (
-    <div className={styles.stage}>
+    <div className={styles.stage} data-testid={testId}>
       <RingLoader
         phase={ringShown}
         next={ringShown === ring ? undefined : ring}

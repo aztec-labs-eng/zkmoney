@@ -110,7 +110,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog:modal >> text=\"Waiting for your DAI\""
+      "testId": "deposit-sent-status"
     },
     {
       "action": "screenshot",

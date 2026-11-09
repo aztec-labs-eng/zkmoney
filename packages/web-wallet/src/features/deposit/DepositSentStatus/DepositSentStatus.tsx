@@ -188,6 +188,7 @@ export function DepositSentStatus({
   )
   return (
     <RingStage
+      testId="deposit-sent-status"
       active={active}
       ring={ring}
       front={coinIcon(view.coin)}
