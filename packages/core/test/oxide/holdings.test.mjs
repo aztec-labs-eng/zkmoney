@@ -119,16 +119,28 @@ test("a Sky feature it cannot use is rejected with its reason", () => {
   }
 })
 
-test("two Sky features reject both", () => {
-  const d = deployment({ "fea-sky-v6": skyFeature(), "fea-sky-v7": skyFeature() })
-  const detail = "fea-sky-v6, fea-sky-v7"
+test("every usable Sky feature is a holding named by its id's key; the catalog shows one per token", () => {
+  const factoryV7 = "0x00000000000000000000000000000000000000fb"
+  const d = deployment({
+    "fea-sky-v6": skyFeature(),
+    "fea-sky-v7": skyFeature({
+      contracts: { skyEscrowFactory: factoryV7, skyWithdrawalExecutor: SKY_EXECUTOR },
+    }),
+    "savings": skyFeature(),
+  })
+  const { holdings, rejected } = deploymentHoldings(d)
 
-  assert.deepEqual(deploymentHoldings(d), {
-    holdings: [],
-    rejected: [
-      { id: "fea-sky-v6", code: "holding.duplicate", detail },
-      { id: "fea-sky-v7", code: "holding.duplicate", detail },
+  assert.deepEqual(rejected, [])
+  assert.deepEqual(
+    holdings.map((h) => [h.id, h.name, h.l2Token, h.escrow.factory]),
+    [
+      ["fea-sky-v6", "sky", l2("b2"), FACTORY],
+      ["fea-sky-v7", "sky", l2("b2"), factoryV7],
+      ["savings", "savings", l2("b2"), FACTORY],
     ],
+  )
+  assert.deepEqual(holdingCatalog(holdings, ["fea-sky-v7", "fea-sky-v6"]), {
+    holdings: [holdings[1]],
   })
 })
 
@@ -142,20 +154,16 @@ test("the catalog holds the listed holdings in the profile's order, and nothing 
   assert.deepEqual(holdingCatalog([sky, other], []), { holdings: [] })
 })
 
-test("the catalog shows one line per L2 token: an executor holding's, else the first listed", () => {
+test("an executor holding takes its token's line from an escrow one, in either order", () => {
   const sky = skyHolding()
   const { escrow: _escrow, ...common } = sky
   const executor = { ...common, id: "fea-vault-sky-v6", rail: "executor" }
-  const twin = { ...sky, id: "fea-sky-v5", l2Token: l2("B2") }
-  const all = [sky, executor, twin]
+  const all = [sky, executor]
 
   assert.deepEqual(holdingCatalog(all, ["fea-sky-v6", "fea-vault-sky-v6"]), {
     holdings: [executor],
   })
   assert.deepEqual(holdingCatalog(all, ["fea-vault-sky-v6", "fea-sky-v6"]), {
     holdings: [executor],
-  })
-  assert.deepEqual(holdingCatalog(all, ["fea-sky-v5", "fea-sky-v6", "fea-sky-v5"]), {
-    holdings: [twin],
   })
 })

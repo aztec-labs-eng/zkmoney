@@ -133,8 +133,6 @@ export type ErrorCode =
   | "holding.unknownBridge"
   /** A contract a holding feature needs is missing, malformed or zero; `detail` names it. */
   | "holding.unusableAddress"
-  /** The deployment lists two features for one holding, so neither is used. */
-  | "holding.duplicate"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

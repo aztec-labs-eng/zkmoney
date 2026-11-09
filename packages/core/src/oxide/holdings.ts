@@ -9,9 +9,12 @@ import type { OxideBridge, OxideDeployment, OxideFeature } from "./deployment.js
 interface HoldingCommon {
   /** The feature's id, e.g. `fea-sky-v6`: what the profile lists. */
   id: string
-  /** Worth its base, which it only accrues, on its `terms`. */
+  /** Its value is an amount of its base's token, which grows over time. */
   kind: "yield"
-  /** The short name a holding is picked by, e.g. `sky`. */
+  /**
+   * The short name a holding is picked by: the `<key>` of its `fea-<key>-<label>` id, e.g. `sky`
+   * for `fea-sky-v6`, else the whole id.
+   */
   name: string
   /** The held bridge's L2 token: the token the holding's balance is in. */
   l2Token: string
@@ -41,6 +44,8 @@ export type Holding = SkyEscrowHolding | ExecutorHolding
 export interface RejectedHolding extends Failure {
   /** The feature's id. */
   id: string
+  /** The role, bridge or contract at fault. */
+  detail: string
 }
 
 export interface DeploymentHoldings {
@@ -61,6 +66,11 @@ const SKY_PROJECT = "sky"
 const SKY_ROLES = { base: "dai", held: "sUsds" } as const
 
 type Problem = Omit<RejectedHolding, "id">
+
+/** Oxide's deployer names a feature `fea-<key>-<label>`, with a key of `[a-z][a-z0-9]{0,11}`. */
+const FEATURE_KEY = /^fea-([a-z][a-z0-9]*)-/
+
+const holdingName = (id: string): string => FEATURE_KEY.exec(id)?.[1] ?? id
 
 function roleBridge(
   deployment: OxideDeployment,
@@ -96,7 +106,7 @@ function skyHolding(
   return {
     id: feature.id,
     kind: "yield",
-    name: SKY_PROJECT,
+    name: holdingName(feature.id),
     l2Token: held.l2Token,
     base,
     held,
@@ -108,27 +118,23 @@ function skyHolding(
 }
 
 /**
- * The holdings `deployment` lists. A malformed feature is rejected with its reason. Two Sky features
- * reject both: a move must not guess which factory its escrow runs on.
+ * Every holding `deployment` lists, one per usable Sky feature. A deployment keeps a feature listed
+ * after it moves to a new id, so several can hold one token; the catalog shows one. A malformed
+ * feature is rejected with its reason.
  */
 export function deploymentHoldings(deployment: OxideDeployment): DeploymentHoldings {
-  const sky = (deployment.features ?? []).filter((feature) => feature.project === SKY_PROJECT)
-  const [feature, ...more] = sky
-  if (!feature) return { holdings: [], rejected: [] }
-  if (more.length > 0) {
-    const detail = sky.map(({ id }) => id).join(", ")
-    return {
-      holdings: [],
-      rejected: sky.map(({ id }) => ({ id, code: "holding.duplicate", detail })),
-    }
+  const holdings: Holding[] = []
+  const rejected: RejectedHolding[] = []
+  for (const feature of deployment.features ?? []) {
+    if (feature.project !== SKY_PROJECT) continue
+    const read = skyHolding(deployment, feature)
+    if ("code" in read) rejected.push({ id: feature.id, ...read })
+    else holdings.push(read)
   }
-  const read = skyHolding(deployment, feature)
-  return "code" in read
-    ? { holdings: [], rejected: [{ id: feature.id, ...read }] }
-    : { holdings: [read], rejected: [] }
+  return { holdings, rejected }
 }
 
-/** An executor move pays no escrow tip, so an executor holding takes its token's line. */
+/** Of two holdings on one token, the one whose rail ranks lower takes the line. */
 const RAIL_RANK = { executor: 0, skyEscrow: 1 } as const
 
 /**
