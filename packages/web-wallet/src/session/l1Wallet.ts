@@ -216,15 +216,14 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     }
   }, [expectedChainId, switchChainAsync])
 
-  // A wallet lists its accounts in its own order, so the one just granted need not come first.
-  // With nothing added, `account` keeps the selection while it stays permitted.
+  // An account just granted need not come first. With none added, the wallet's first account is
+  // its active one.
   const switchAccount = useCallback(async () => {
     setBusy(true)
     try {
       const before = new Set((addresses ?? []).map((a) => a.toLowerCase()))
       const granted = await requestAccountPermissions(wagmi)
-      const added = granted.find((a) => !before.has(a.toLowerCase()))
-      if (added) setSelected(added)
+      setSelected(granted.find((a) => !before.has(a.toLowerCase())) ?? granted[0])
     } catch (e) {
       if (!isWalletRejection(e)) showReportableError(e, "l1-wallet:account-switch")
     } finally {

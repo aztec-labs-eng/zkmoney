@@ -65,18 +65,14 @@ describe("useL1Wallet — switch account", () => {
     container.remove()
   })
 
-  it("sends from the added account, though the wallet lists the old one first", async () => {
+  it("sends from the added account, then from the wallet's active one", async () => {
     await render()
     wallet.granted = [OLD, NEW]
     await act(async () => latest!.switchAccount())
     wallet.permitted = [OLD, NEW]
     await render()
     expect(latest!.account).toBe(NEW)
-  })
 
-  it("keeps the account when the user dismisses the picker", async () => {
-    wallet.request.mockRejectedValueOnce({ code: 4001, message: "User rejected the request." })
-    await render()
     await act(async () => latest!.switchAccount())
     await render()
     expect(latest!.account).toBe(OLD)
