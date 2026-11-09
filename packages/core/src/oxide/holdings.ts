@@ -10,7 +10,10 @@ import type { OxideBridge, OxideDeployment, OxideFeature } from "./deployment.js
 interface HoldingCommon {
   /** The feature's id, e.g. `fea-sky-v6`: what the profile lists and a holding is picked by. */
   id: string
-  /** Its value is an amount of its base's token, which grows over time. */
+  /**
+   * One literal per kind of product. `yield`: its value is an amount of its base's token, which
+   * grows over time.
+   */
   kind: "yield"
   /** The held bridge's L2 token: the token the holding's balance is in. */
   l2Token: string
