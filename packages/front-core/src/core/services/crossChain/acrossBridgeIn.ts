@@ -262,6 +262,9 @@ function checkMessage(message: Hex, request: BridgeInQuoteRequest, handler: Addr
     !isAddressEqual(fallbackRecipient, recipient)
   )
     refuse("message", "falls back to someone else")
+  // The handler's entry point takes any caller, so a fill left in it is anyone's: the message must
+  // drain the landing to the recipient.
+  let drained = false
   for (const { target, callData, value } of calls) {
     if (value !== 0n) refuse("message", "sends value")
     const onHandler = isAddressEqual(target, handler)
@@ -272,12 +275,15 @@ function checkMessage(message: Hex, request: BridgeInQuoteRequest, handler: Addr
     if (onHandler) {
       if (functionName !== "drainLeftoverTokens") refuse("message", "makes another handler call")
       const [token, to] = args
-      if (isAddressEqual(token, outputToken) && !isAddressEqual(to, recipient))
-        refuse("message", "drains the landing to someone else")
+      if (isAddressEqual(token, outputToken)) {
+        if (!isAddressEqual(to, recipient)) refuse("message", "drains the landing to someone else")
+        drained = true
+      }
     } else if (functionName !== "transfer" || !isAddressEqual(args[0], recipient)) {
       refuse("message", "moves the landing to someone else")
     }
   }
+  if (!drained) refuse("message", "leaves the landing in the handler")
 }
 
 /**

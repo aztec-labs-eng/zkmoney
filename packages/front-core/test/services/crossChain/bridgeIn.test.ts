@@ -464,7 +464,7 @@ describe("AcrossBridgeIn quote checks", () => {
 
     it.each<[string, unknown]>([
       ["Across's exact-input message", viaHandler(live)],
-      ["a transfer of the landing to the recipient", viaHandler([onToken(encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [request.recipient, 1n] }))])],
+      ["a transfer of the landing to the recipient before the drain", viaHandler([onToken(encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [request.recipient, 1n] })), ...live])],
       ["a drain of another token to anyone", viaHandler([...live, drain(OTHER, ACROSS_FEES)])],
       ["a fallback to the recipient", viaHandler(live, { fallback: request.recipient })],
       ["a message on a SpokePool deposit", withCall(deposit({ ...plain, recipient: HANDLER, message: message(live) }))],
@@ -482,6 +482,13 @@ describe("AcrossBridgeIn quote checks", () => {
           emit,
         ]),
       ],
+      ["a message that only emits data", "message", viaHandler([emit, emit])],
+      [
+        "a transfer to the recipient with no drain",
+        "message",
+        viaHandler([onToken(encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [request.recipient, 1n] })), emit]),
+      ],
+      ["a drain of another token only", "message", viaHandler([drain(OTHER, request.recipient), emit])],
       [
         "a transfer of the landing elsewhere",
         "message",
