@@ -1,6 +1,6 @@
 /**
- * The contract test of `memoryLogs.ts`: the cases its unit test runs, against anvil. Each log is
- * emitted by code set at its address that logs exactly it, one transaction each.
+ * The contract test of `memoryLogs.ts`: the cases its unit test runs, against anvil. Each
+ * transaction calls code set at its address that emits exactly its logs.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import {
@@ -21,21 +21,23 @@ import { L1_RPC_URL } from "./constants.js"
 import { getLogs, type HeldLog, type LogFilter } from "./memoryLogs.js"
 import { logCases } from "./memoryLogsCases.js"
 
-/** Runtime code that emits `topics` and `data` once per call: MSTOREs, then LOGn. */
-function emitter(topics: readonly Hex[], data: Hex): Hex {
-  const words = Array.from(
-    { length: size(data) / 32 },
-    (_, i) => `0x${data.slice(2 + i * 64, 66 + i * 64)}` as Hex,
-  )
-  return concat([
-    ...words.flatMap((w, i) => ["0x7f", w, "0x61", toHex(i * 32, { size: 2 }), "0x52"] as Hex[]),
-    ...[...topics].reverse().flatMap((t) => ["0x7f", t] as Hex[]),
+/** Runtime code that emits each log in order once per call: MSTOREs, then LOGn; then STOP. */
+function emitter(logs: readonly { topics: readonly Hex[]; data: Hex }[]): Hex {
+  const emit = ({ topics, data }: { topics: readonly Hex[]; data: Hex }): Hex[] => [
+    ...Array.from({ length: size(data) / 32 }, (_, i): Hex[] => [
+      "0x7f",
+      `0x${data.slice(2 + i * 64, 66 + i * 64)}`,
+      "0x61",
+      toHex(i * 32, { size: 2 }),
+      "0x52",
+    ]).flat(),
+    ...[...topics].reverse().flatMap((t): Hex[] => ["0x7f", t]),
     "0x61",
     toHex(size(data), { size: 2 }),
     "0x6000",
     toHex(0xa0 + topics.length, { size: 1 }),
-    "0x00",
-  ])
+  ]
+  return concat([...logs.flatMap(emit), "0x00"])
 }
 
 const node = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
@@ -44,7 +46,7 @@ const l1 = createTestClient({ chain: foundry, mode: "anvil", transport: http(L1_
   .extend(walletActions)
 
 describe("memoryLogs against a node", () => {
-  const { logs, cases } = logCases(
+  const { logs, txs, cases } = logCases(
     privateKeyToAddress(generatePrivateKey()),
     privateKeyToAddress(generatePrivateKey()),
   )
@@ -60,26 +62,41 @@ describe("memoryLogs against a node", () => {
     await l1.impersonateAccount({ address: sender })
     await l1.setBalance({ address: sender, value: 10n ** 18n })
     held = []
-    for (const log of logs) {
-      await l1.setCode({ address: log.address, bytecode: emitter(log.topics, log.data) })
-      const hash = await l1.sendTransaction({ account: sender, to: log.address, chain: foundry })
+    for (const tx of txs) {
+      const emitted = tx.map((i) => logs[i]!)
+      const { address } = emitted[0]!
+      await l1.setCode({ address, bytecode: emitter(emitted) })
+      const hash = await l1.sendTransaction({ account: sender, to: address, chain: foundry })
       const receipt = await l1.waitForTransactionReceipt({ hash })
-      held.push({ ...log, blockNumber: receipt.blockNumber, transactionHash: hash })
+      held.push(
+        ...emitted.map((log) => ({
+          ...log,
+          blockNumber: receipt.blockNumber,
+          transactionHash: hash,
+        })),
+      )
     }
   })
 
-  it.each(cases)("answers $name as the fake does", async ({ filter, expected }) => {
-    const blocks = held.map((log) => log.blockNumber)
-    const query = filter(blocks)
+  it.each(cases)("answers $name as the fake does", async ({ filter, expected, logIndex }) => {
+    const query = filter(held.map((log) => log.blockNumber))
     const found = (await node.request({
       method: "eth_getLogs",
       params: [query as LogFilter & { address: Address }],
-    })) as { blockNumber: Hex; data: Hex; topics: Hex[] }[]
-    const index = (log: { blockNumber: Hex }) => blocks.indexOf(BigInt(log.blockNumber))
+    })) as { blockNumber: Hex; logIndex: Hex; data: Hex; topics: Hex[] }[]
+    const index = (log: { blockNumber: Hex; data: Hex; topics: Hex[] }) =>
+      held.findIndex(
+        (h) =>
+          h.blockNumber === BigInt(log.blockNumber) &&
+          h.data === log.data &&
+          h.topics.join() === log.topics.join(),
+      )
+    const faked = getLogs(held, query)
     expect(found.map(index)).toEqual(expected)
-    expect(getLogs(held, query).map(index)).toEqual(expected)
-    expect(found.map(({ data, topics }) => ({ data, topics }))).toEqual(
-      expected.map((i) => ({ data: logs[i]!.data, topics: logs[i]!.topics })),
-    )
+    expect(faked.map(index)).toEqual(expected)
+    if (logIndex) {
+      expect(found.map((log) => Number(log.logIndex))).toEqual(logIndex)
+      expect(faked.map((log) => Number(log.logIndex))).toEqual(logIndex)
+    }
   })
 })

@@ -27,6 +27,8 @@ const h = vi.hoisted(() => ({
   runBurn: vi.fn(),
   factoryPortals: vi.fn(),
   exit: vi.fn(),
+  registerBroadcaster: vi.fn(),
+  build: vi.fn(),
 }))
 const moves = createSavingsMoves({ db: openDatabase(memoryBackend()) })
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
@@ -53,7 +55,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
       fetchTokenInformation: async () => ({ symbol: "sUSDS", decimals: 18 }),
     }),
   },
-  registerBroadcaster: async () => ({}),
+  registerBroadcaster: h.registerBroadcaster,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -61,13 +63,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   loadOxideManifestTuple: h.loadTuple,
   settleSavingsMoves: h.settle,
   skyBridgesOfFactory: h.bridges,
-  buildSavingsMove: async () => ({
-    escrow: `0x${"ee".repeat(20)}`,
-    nonce: `0x${"01".repeat(32)}`,
-    recipientCommitment: `0x${"02".repeat(32)}`,
-    skyMove: {},
-    escrowOptions: {},
-  }),
+  buildSavingsMove: h.build,
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   ASSET_TUPLE_TIMEOUT_MS: 20_000,
@@ -134,7 +130,7 @@ const quoteOf = (net: bigint): SavingsQuote => ({
   net,
   fee: 100n - net,
 })
-const source = () =>
+const source = (sky = SKY) =>
   createSavingsSource(
     {
       wallet: {},
@@ -161,7 +157,7 @@ const source = () =>
         },
       }),
     } as never,
-    SKY as never,
+    sky as never,
   )
 
 beforeEach(async () => {
@@ -171,6 +167,16 @@ beforeEach(async () => {
   h.runBurn.mockResolvedValue({
     record: { localId: "w1", startTime: 1 },
     result: undefined,
+  })
+  h.registerBroadcaster.mockImplementation(async (_wallet, _contracts, address: string) => ({
+    registeredFor: address,
+  }))
+  h.build.mockResolvedValue({
+    escrow: `0x${"ee".repeat(20)}`,
+    nonce: `0x${"01".repeat(32)}`,
+    recipientCommitment: `0x${"02".repeat(32)}`,
+    skyMove: {},
+    escrowOptions: {},
   })
 })
 
@@ -233,6 +239,27 @@ describe("createSavingsSource move", () => {
     const stamp = async () => {}
     await h.runBurn.mock.calls[0][0].burn({}, stamp)
     expect(h.exit.mock.calls[0][3]).toMatchObject({ onTxHash: stamp })
+  })
+
+  it("builds a move either way with Main's broadcaster, whose relayer runs every Sky escrow", async () => {
+    const savingsTuple = {
+      ...TUPLE,
+      portal: `0x${"72".repeat(20)}`,
+      l2Broadcaster: `0x${"2d".repeat(32)}`,
+    }
+    h.factoryPortals.mockResolvedValue({
+      daiPortal: TUPLE.portal,
+      sUsdsPortal: savingsTuple.portal,
+    })
+    h.signerLoad.mockResolvedValue({})
+    h.quote.mockResolvedValue(quoteOf(90n))
+    const savings = source({ ...SKY, deployments: { ...SKY.deployments, savings: savingsTuple } })
+    await savings.move("in", 100n, () => {})
+    await savings.move("out", 100n, () => {})
+    expect(h.build.mock.calls.map(([deps]) => deps.broadcaster)).toEqual([
+      { registeredFor: TUPLE.l2Broadcaster },
+      { registeredFor: TUPLE.l2Broadcaster },
+    ])
   })
 
   it("burns a move in through Main's plain executor", async () => {
