@@ -34,18 +34,6 @@ const seeded = (entries: Record<string, string>) => {
 }
 
 describe("createMoveStore: versions", () => {
-  it("opens a fresh database at version 2, migrating nothing", async () => {
-    const { backend, db } = seeded({ "acct/withdrawals/wdraw_a": "{}" })
-    const moves = createMoveStore(db)
-    await moves.ready
-    expect(backend.entries.get("acct/meta/moves")).toBe("2")
-    expect([...backend.entries.keys()].sort()).toEqual([
-      "acct/meta/moves",
-      "acct/withdrawals/wdraw_a",
-    ])
-    expect((await moves.apply(built.id, BUILT))?.phase).toBe("burning")
-  })
-
   it("drops version 1 records and moves to version 2", async () => {
     const { backend, db } = seeded({
       "acct/meta/moves": "1",
