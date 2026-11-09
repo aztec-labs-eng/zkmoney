@@ -58,8 +58,8 @@ unconstrained fn member_tops_up_to_the_cap() {
     assert_eq(shares(c.w, c.pot, c.w.bob), TRANSFER_CAP);
 }
 
-#[test(should_fail_with = "shares above the member cap")]
-unconstrained fn contribution_cannot_pass_the_member_cap() {
+#[test(should_fail_with = "shares above the transfer cap")]
+unconstrained fn contribution_cannot_pass_the_transfer_cap() {
     let c = cast();
     contribute(c.w, c.pot, c.w.bob, TRANSFER_CAP - 20 + 1);
 }

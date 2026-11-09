@@ -103,8 +103,8 @@ unconstrained fn member_claims_one_invite() {
     join_with(c.w, c.setup, c.w.bob, secret(c.w.frank), MIN);
 }
 
-#[test(should_fail_with = "shares above the member cap")]
-unconstrained fn join_cannot_pass_the_share_cap() {
+#[test(should_fail_with = "shares above the transfer cap")]
+unconstrained fn join_cannot_pass_the_transfer_cap() {
     let c = cast();
     join(c.w, c.setup, c.w.dave, TRANSFER_CAP + 1);
 }

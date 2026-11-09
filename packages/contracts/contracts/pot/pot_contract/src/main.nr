@@ -19,9 +19,6 @@ mod test;
 /// which account, but not who holds the rest: a member is safe from this only once every invite is
 /// claimed by someone they know.
 ///
-/// TODO: Solve the above by binding each invite to its invitee, so the creator cannot claim links:
-/// https://linear.app/aztec-labs/issue/OX-2426
-///
 /// Every member holds the pot's privacy keys, and its address commits to a message-signing key no
 /// one holds (`potKeys.ts` in `@obsidion/sdk`). A constrained note is found through the handshake
 /// its tag comes from. An interactive handshake announces nothing, so only whoever signed it as the
@@ -190,7 +187,7 @@ pub contract Pot {
         let config = self.storage.config.get_note();
         before_expiry(self.context, config.expires_at);
         assert(amount >= config.min_contribution, "below the minimum contribution");
-        assert(amount <= config.transfer_cap, "shares above the member cap");
+        assert(amount <= config.transfer_cap, "shares above the transfer cap");
 
         // TODO: bind each invite to its invitee, so the creator cannot claim links:
         // https://linear.app/aztec-labs/issue/OX-2426
@@ -240,7 +237,7 @@ pub contract Pot {
         before_expiry(self.context, config.expires_at);
         assert(amount > 0, "amount required");
 
-        // Safety: an account claims one invite, so only its own note names it.
+        // Safety: a wrong hint fails: no note under it, or one that names another account.
         let invitee = unsafe { self.utility.call_self.invite_of(account) };
         self
             .storage
@@ -251,7 +248,7 @@ pub contract Pot {
                     assert(note.account == account, "invite claimed by another member");
                     assert(
                         amount <= config.transfer_cap - note.shares,
-                        "shares above the member cap",
+                        "shares above the transfer cap",
                     );
                     ShareNote { account, shares: note.shares + amount }
                 },
@@ -407,7 +404,7 @@ pub contract Pot {
     fn refund(account: AztecAddress) {
         let config = self.storage.config.get_note();
 
-        // Safety: an account claims one invite, so only its own note names it.
+        // Safety: a wrong hint fails: no note under it, or one that names another account.
         let invitee = unsafe { self.utility.call_self.invite_of(account) };
         let mut held: u128 = 0;
         let held_out = &mut held;

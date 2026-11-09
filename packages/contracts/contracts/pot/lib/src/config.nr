@@ -13,6 +13,8 @@ use aztec::{
 #[note]
 pub struct PotConfig {
     pub token: AztecAddress,
+    /// The token's `max_note_amount`, the most one transfer moves. Caps each member's shares, so
+    /// one transfer refunds them.
     // TODO(benesjan): read it from the token's `get_tx_amount_cap`:
     // https://linear.app/aztec-labs/issue/OX-2425
     pub transfer_cap: u128,
