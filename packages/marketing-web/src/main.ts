@@ -1,4 +1,5 @@
 import { mountMetrics, ping } from "./metrics"
+import { mountTagTyper } from "./tagTyper"
 import { mountVault } from "./vault"
 
 // Progressive touches only: the page reads and links without JavaScript. The "js" class gates every
@@ -49,6 +50,9 @@ if (reduceMotion) {
 
 const vault = document.querySelector<HTMLElement>("[data-vault]")
 if (vault) mountVault(vault, reduceMotion)
+
+const tagTyper = document.querySelector<HTMLElement>("[data-tag-typer]")
+if (tagTyper && !reduceMotion) mountTagTyper(tagTyper)
 
 // Darker nav once the hero scrolls under it.
 const onScroll = () => nav?.classList.toggle("nav--scrolled", window.scrollY > 24)

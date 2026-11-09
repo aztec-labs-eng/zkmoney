@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import { createOperations, OPERATIONS_STORAGE_KEY } from "../../src/engine/operations"
+import { createOperations } from "../../src/engine/operations"
+import { OPERATIONS_STORAGE_KEY } from "../../src/storageMigrations/operations"
 import { loadRecords } from "../../src/engine/persistentStore"
 import {
   operationTransition,
@@ -19,6 +20,7 @@ function open(entries = new Map<string, string>(), scope: string | null = "acct"
   const operations = createOperations({
     db: page.scoped(`ns.${scope}.`),
     legacy: { db: page, scope },
+    now: () => Date.now(),
   })
   return { backend, entries, operations }
 }
@@ -120,6 +122,9 @@ describe("the operations store", () => {
     await expect(operations.begin(record())).rejects.toThrow()
     expect(operations.live.get().has("op")).toBe(false)
     expect(operations.view.get().records).toEqual([])
+    backend.failing.commits = false
+    await operations.begin(record())
+    expect(operations.live.get().has("op")).toBe(true)
   })
 
   it("binds the tab to an operation begun before the view's first load", async () => {
@@ -131,7 +136,10 @@ describe("the operations store", () => {
       if (prefix.endsWith("acct/operations/")) await held
       return backend.range(prefix, opts)
     }
-    const operations = createOperations({ db: openDatabase({ ...backend, range }).scoped("ns.") })
+    const operations = createOperations({
+      db: openDatabase({ ...backend, range }).scoped("ns."),
+      now: () => Date.now(),
+    })
     const begun = operations.begin(record())
     await new Promise((r) => setTimeout(r, 0))
     loaded()
@@ -145,6 +153,48 @@ describe("the operations store", () => {
     await expect(operations.begin(record())).rejects.toThrow()
     expect([...backend.entries.keys()].some((k) => k.includes("acct/operations/"))).toBe(false)
     expect(operations.live.get().has("op")).toBe(false)
+  })
+
+  const held: [
+    string,
+    (ops: ReturnType<typeof open>["operations"]) => Promise<unknown>,
+    string?,
+  ][] = [
+    ["nothing", async () => {}],
+    ["a live local record", (ops) => ops.begin(record()), "operation.running"],
+    ["a local record no flow runs", (ops) => ops.begin(record()).then(() => ops.release("op"))],
+    ["a begin still writing", (ops) => void ops.begin(record()), "operation.running"],
+    [
+      "a sent record its flow left",
+      async (ops) => {
+        await ops.begin(record())
+        await ops.apply("op", { type: "sent", txHash: hash })
+        ops.release("op")
+      },
+      "operation.sent",
+    ],
+    [
+      "a settled record",
+      (ops) => ops.begin(record()).then(() => ops.apply("op", { type: "settled", at: 2 })),
+      "operation.sent",
+    ],
+    [
+      "a failed record",
+      (ops) => ops.begin(record()).then(() => ops.apply("op", { type: "failed", at: 2 })),
+    ],
+  ]
+  it.each(held)("begins an id over %s, or refuses it", async (_, hold, refusal) => {
+    const { operations } = open()
+    await operations.ready
+    await hold(operations)
+    const begun = operations.begin(record({ summary: "again" }), 9)
+    if (refusal) {
+      await expect(begun).rejects.toMatchObject({ code: refusal })
+    } else {
+      await begun
+      expect(operations.view.get().records).toEqual([record({ summary: "again", startedAt: 9 })])
+      expect(operations.live.get().has("op")).toBe(true)
+    }
   })
 
   it("reads a hash the flow saved before it reads the record", async () => {

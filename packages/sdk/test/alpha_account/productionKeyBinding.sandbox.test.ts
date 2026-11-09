@@ -12,7 +12,7 @@
  * Run:
  *   pnpm test:sandbox test/alpha_account/productionKeyBinding.sandbox.test.ts
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
@@ -31,7 +31,8 @@ import {
   getSponsoredFeePaymentMethod,
 } from "../../src/index.js"
 import { readNetworkId } from "../../src/obsidion/ObsidionWallet.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ContractServiceFactory } from "../../src/obsidion/ObsidionWallet.js"
+import { ObsidionWalletTest, pxeDataDirectory } from "../../src/obsidion/ObsidionWalletTest.js"
 import type { AlphaAuthProvider } from "../../src/obsidion/alpha/auth/AlphaAuthProvider.js"
 import { WebAuthnAlphaAuthProvider } from "../../src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.js"
 import { alphaPasskeySet } from "../../src/obsidion/alpha/account/alphaPasskeySet.js"
@@ -54,33 +55,28 @@ class ProductionAccountWallet extends ObsidionWalletTest {
 }
 
 let node: AztecNode
-let k256Wallet: ObsidionWalletTest
 
-/** Account registration goes through the `ContractService` singleton, so it must own the PXE under test. */
-function pointContractServiceAt(wallet: ObsidionWalletTest) {
-  ContractService.resetInstance()
-  ContractService.getInstance(
-    new NodeContractServiceStorage(Network.SANDBOX),
-    node,
-    wallet.pxe,
-    Network.SANDBOX,
-    { source: "local-ledger", oxideEnvProfile: null },
-  )
-}
+/** Each production wallet's own contract service, over its PXE. */
+const ownContractService: ContractServiceFactory = (node, pxe) =>
+  new ContractService(new NodeContractServiceStorage(Network.SANDBOX), node, pxe, Network.SANDBOX, {
+    source: "local-ledger",
+    oxideEnvProfile: null,
+  })
 
 async function productionWallet(label: string) {
   // `ObsidionWalletTest.create` constructs its own class, so build the PXE here and wrap it.
   const pxeConfig = Object.assign(getPXEConfig(), {
     proverEnabled: false,
     autoSync: false,
-    dataDirectory: `pxe-prod-${label}-${Date.now()}`,
+    dataDirectory: pxeDataDirectory(`pxe-prod-${label}-${Date.now()}`),
   })
   const pxe = await createPXE(node, pxeConfig, { loggers: {} })
-  const wallet = new ProductionAccountWallet(pxe, node, await readNetworkId(node))
+  const wallet = new ProductionAccountWallet(pxe, node, await readNetworkId(node), {
+    contractService: ownContractService,
+  })
   await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
   await wallet.pxe.registerContract(await getSponsoredFPCInstance())
   const sponsored = await getSponsoredFeePaymentMethod(wallet.pxe)
-  pointContractServiceAt(wallet)
   return { wallet, sponsored }
 }
 
@@ -118,7 +114,7 @@ async function authorizeThrough(
   const innerWitness = await innerSigner.createAuthWit(
     await computeIntentsOnlyAuthWitHash(from, await wallet.getChainInfo(), intents),
   )
-  const artifact = await ContractService.getInstance().getArtifactForContract(
+  const artifact = await wallet.contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
   )
   await Contract.at(from, artifact, wallet).methods.authorize_intents!(intents)
@@ -129,12 +125,7 @@ async function authorizeThrough(
 beforeAll(async () => {
   const setup = await setupTest()
   node = setup.node
-  k256Wallet = setup.wallet
 }, TIMEOUT)
-
-afterAll(() => {
-  pointContractServiceAt(k256Wallet)
-})
 
 describe("ObsidionAccountAlpha validates against the committed passkey set", () => {
   it(

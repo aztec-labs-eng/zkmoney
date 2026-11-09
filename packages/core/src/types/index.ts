@@ -287,6 +287,22 @@ export interface OxideEnvTuple {
   fpcFunder?: string
   fpcBeneficiary?: string
   fpcBeneficiarySalt?: string
+  /** The SIPA contract sets earlier publishes of this entry served, newest first. */
+  priorSipaGenerations?: readonly SipaGeneration[]
+}
+
+/**
+ * One SIPA contract set of a deployment. An address derived under it stays this set's: it deploys
+ * through this factory and sweeps for this subsidy, whatever the deployment serves later.
+ */
+export interface SipaGeneration {
+  sipaFactory: string
+  /** Absent on a set from before the forwarding table. */
+  forwardingTable?: string
+  depositSIPAImplementation?: string
+  registrationSIPAImplementation?: string
+  /** The entry's bridge's subsidy. */
+  depositSubsidy?: string
 }
 
 /**
@@ -536,6 +552,9 @@ export type {
 // Declared next to LOCAL_CONFIG_DEFAULTS in ./constants; re-exported here so
 // the type is reachable from the types subpath.
 export type { LocalConfig } from "../constants/index.js"
+
+// ── Proving stages and flow kinds ────────────────────────────────────
+export { ProvingStage, type OriginalFlowKind, type TxKind } from "./proving.js"
 
 // ── Benchmark DTOs ───────────────────────────────────────────────────
 // Time-performance benchmark schema (docs/plans/2026-06-03-001). Pure data.

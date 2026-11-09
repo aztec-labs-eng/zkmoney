@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import {
-  ContactStorage,
   updateSavedL1WalletContact,
   upsertSavedL1WalletContact,
+  useStore,
   type Contact,
+  type Contacts,
+  type RecordSet,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { getConfig } from "../../config/env"
+import { contactBook } from "../../session/contacts"
+import { useSession } from "../../session/session"
 import { networkHasSwapStack, SWAP_ROUTE_SHOWCASE } from "./freshAddressAvailability"
 import { useOxideTuple } from "./useOxideTuple"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
@@ -31,21 +34,24 @@ export const isEtherfiContact = (entry: Contact) =>
  * replacing a saved address rewrites that row, so the old address does not come back as the
  * default; a rewrite the store refuses (the address already names another row) saves afresh.
  */
-export async function saveEtherfiAddress(address: Address, previous?: Address): Promise<void> {
+export async function saveEtherfiAddress(
+  contacts: Pick<Contacts, "updateL1WalletContact" | "upsertL1WalletContact">,
+  address: Address,
+  previous?: Address,
+): Promise<void> {
   if (previous && previous.toLowerCase() !== address.toLowerCase()) {
-    try {
-      await updateSavedL1WalletContact({
+    const rewritten = await bestEffort(
+      "unknown",
+      updateSavedL1WalletContact(contacts, {
         originalAddress: previous,
         provider: ETHERFI_PROVIDER,
         address,
         name: ETHERFI_CONTACT_NAME,
-      })
-      return
-    } catch {
-      // fall through to a fresh save
-    }
+      }).then(() => true),
+    )
+    if (rewritten) return
   }
-  await upsertSavedL1WalletContact({
+  await upsertSavedL1WalletContact(contacts, {
     address,
     name: ETHERFI_CONTACT_NAME,
     provider: ETHERFI_PROVIDER,
@@ -58,7 +64,7 @@ export async function saveEtherfiAddress(address: Address, previous?: Address): 
  * `undefined` until the manifest answers; one that cannot be read fails closed.
  */
 export function useEtherfiAvailable(): boolean | undefined {
-  const swapStack = networkHasSwapStack(getConfig().network)
+  const swapStack = networkHasSwapStack(useSession().page.config.network)
   const tuple = useOxideTuple(!SWAP_ROUTE_SHOWCASE && swapStack)
   if (SWAP_ROUTE_SHOWCASE) return true
   if (!swapStack) return false
@@ -66,29 +72,25 @@ export function useEtherfiAvailable(): boolean | undefined {
   return !!tuple?.swapEscrowFactoryV2?.trim() && !!tuple?.operationExecutor?.trim()
 }
 
+/** The most recently used saved ether.fi Cash address of `book`; undefined while it reads. */
+function savedEtherfiAddress({
+  records,
+  loaded,
+  failed,
+}: RecordSet<Contact>): Address | null | undefined {
+  if (failed) return null
+  if (!loaded) return undefined
+  // A removed row is a tombstone that a later save revives.
+  const [row] = records
+    .filter((e) => {
+      const w = e.l1Wallet
+      return isEtherfiContact(e) && !!w && (!w.deletedAt || (w.lastUsedAt ?? 0) > w.deletedAt)
+    })
+    .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
+  return row ? (row.address as Address) : null
+}
+
 /** The most recently used saved ether.fi Cash address, `null` when none is kept; `undefined` while reading. */
 export function useSavedEtherfiAddress(): Address | null | undefined {
-  const [address, setAddress] = useState<Address | null>()
-  useEffect(() => {
-    const store = ContactStorage.get()
-    const read = () =>
-      store
-        .getEntries()
-        .then((entries) => {
-          // A removed row is a tombstone that a later save revives.
-          const [row] = entries
-            .filter((e) => {
-              const w = e.l1Wallet
-              return (
-                isEtherfiContact(e) && !!w && (!w.deletedAt || (w.lastUsedAt ?? 0) > w.deletedAt)
-              )
-            })
-            .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
-          setAddress(row ? (row.address as Address) : null)
-        })
-        .catch(() => setAddress(null))
-    void read()
-    return store.onChange(read)
-  }, [])
-  return address
+  return useStore(contactBook(useSession()), savedEtherfiAddress)
 }

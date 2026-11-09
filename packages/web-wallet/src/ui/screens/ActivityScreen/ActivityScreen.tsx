@@ -9,7 +9,6 @@ import {
   formatDateLabel,
   savingsCsv,
   selectActivity,
-  useResource,
   useStore,
   type ActivityCsvToken,
   type ActivityFilter,
@@ -19,7 +18,7 @@ import { useSession } from "../../../session/session"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { NonContactRequestsEntry } from "../../../features/requests/NonContactRequestsScreen"
-import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice"
+import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { fmt } from "../../../lib/fmt"
 import {
   ActivityDetailHost,
@@ -61,7 +60,7 @@ const DEMO_WALLET_TOKEN: ActivityCsvToken = {
 
 /** The Main token the exports report in, once its metadata is read; under the wallet token's symbol. */
 function useWalletToken(): ActivityCsvToken | undefined {
-  const decimals = useResource(useSession().token)?.metadata.decimals
+  const decimals = useStore(useSession().mainToken)?.decimals
   return decimals === undefined ? undefined : { symbol: WALLET_TOKEN_SYMBOL, decimals }
 }
 

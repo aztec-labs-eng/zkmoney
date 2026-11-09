@@ -6,20 +6,19 @@ import {
   NOMINAL_USD_VALUATION,
   exceedsBalance,
   upsertSavedL1WalletContact,
-  useContractServiceContext,
   useStore,
   withdrawalMaxNet,
-  useResource,
+  NO_SERVICE,
+  serviceStatus,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { chargedAmount } from "../../deposit/DepositFromWalletModal"
+import { chargedAmount } from "../../deposit/DepositFromWalletModal/DepositFromWalletModal"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { amountError, decimalInput, fixedCents, parseAmount, usdFigure } from "../../../ui/format"
 import { useProvingOutcome } from "../../../ui/hooks"
-import { useUserFlowActive } from "../../provingGate"
-import { useBusyLabel } from "../../operations/operations"
+import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import {
@@ -29,7 +28,6 @@ import {
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { Warning } from "../../../ui/Warning"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "../withdrawGateway"
-import { getConfig } from "../../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
   settledFloor,
@@ -106,13 +104,16 @@ export function WithdrawToWalletModal({
   onDone: () => void
 }) {
   const txAmountCap = useTxAmountCap()
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
-  const tokenService = useResource(useSession().token)
-  const balances = useSession().balances
-  const { contractService } = useContractServiceContext()
+  const session = useSession()
+  const statuses = [
+    useStore(session.wallet, serviceStatus),
+    useStore(session.account ?? NO_SERVICE, serviceStatus),
+    useStore(session.token ?? NO_SERVICE, serviceStatus),
+    useStore(session.contractService, serviceStatus),
+  ]
+  const { balances, contacts, burnDurations } = session
   const wallet = useStore(balances.view)
-  const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
+  const decimals = useStore(session.mainToken)?.decimals ?? DEFAULT_DECIMALS
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
 
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
@@ -148,7 +149,6 @@ export function WithdrawToWalletModal({
   // Kept through the working phase, so a failed or cancelled burn comes back to the same choice.
   const speed = useSpeedChoice({
     active: phase !== "amount",
-    node: obsidionWallet?.node,
     amount: sendAtomic,
   })
   // A swap simulation nets its own fees off its input, so it is priced on the burn.
@@ -156,7 +156,7 @@ export function WithdrawToWalletModal({
     receiveAsset,
     amountAtomic: burnAtomic,
     recipient,
-    network: getConfig().network,
+    network: session.page.config.network,
     proverTip: speed.pricedTip,
   })
   // A floor learned this render re-prices the burn at once, before anything is committed. The fee
@@ -196,7 +196,7 @@ export function WithdrawToWalletModal({
       })
     : undefined
   const maxAmount =
-    wallet.live && max?.status === "available" && max.atomic >= minimum
+    wallet.readThisSession && max?.status === "available" && max.atomic >= minimum
       ? formatUnits(max.atomic, DEFAULT_DECIMALS)
       : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
@@ -204,7 +204,7 @@ export function WithdrawToWalletModal({
     feeAtomic === undefined ? "$--" : usdFigure(formatUnits(feeAtomic, DEFAULT_DECIMALS))
   // Under the $1 minimum there is nothing to send, and the sheet says why.
   const short =
-    wallet.live &&
+    wallet.readThisSession &&
     wallet.main &&
     feeAtomic !== undefined &&
     balance - (feeAtomic - tipInFee) < minimum
@@ -228,7 +228,7 @@ export function WithdrawToWalletModal({
   // The fee on screen was priced with the tip the burn will carry.
   const confirmable =
     (receiveOption.direct || swapCommit !== undefined) && quote.fee?.proverTip === proverTip
-  const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
+  const ready = statuses.every((status) => status === "ready")
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
   // What the recipient should receive, in the burned asset; a swap route swaps it.
@@ -251,15 +251,9 @@ export function WithdrawToWalletModal({
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
-      // The confirm CTA gates on `ready`, so the four context values are present here.
+      // The confirm CTA gates on `ready`, so the session's services are ready here.
       const record = await submitSponsoredWithdrawal(
-        {
-          wallet: obsidionWallet!,
-          account: obsidionAccount!,
-          tokenService: tokenService!,
-          contractService: contractService!,
-          screener,
-        },
+        { screener, session },
         recipient,
         formatUnits(burnAtomic, DEFAULT_DECIMALS),
         (s) => {
@@ -279,12 +273,13 @@ export function WithdrawToWalletModal({
       // (the prove-phase split rides tx_timing, flow "withdraw").
       const mined = record.phase !== "submitting"
       const durationMs = elapsed()
-      if (mined) void recordBurnDuration(durationMs)
+      if (mined) void recordBurnDuration(burnDurations, durationMs)
       fireEvent("withdraw_submitted", {
         duration_ms: mined ? durationMs : undefined,
         amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
       })
-      void upsertSavedL1WalletContact({ address: recipient, name: walletName })
+      if (contacts)
+        void upsertSavedL1WalletContact(contacts, { address: recipient, name: walletName })
       if (!left.current) onDone()
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {
@@ -334,7 +329,7 @@ export function WithdrawToWalletModal({
               <span>{copy.amountToSend}</span>
               <span>
                 {copy.available}{" "}
-                <b className="ww-available" aria-busy={!wallet.live}>
+                <b className="ww-available" aria-busy={!wallet.readThisSession}>
                   {usdFigureGrouped(fixedCents(wallet.main && { ...wallet.main, decimals }))}
                 </b>
               </span>
@@ -434,8 +429,8 @@ export function WithdrawToWalletModal({
             )}
           </div>
           <PrimaryGradientButton
-            title={wallet.live ? copy.review : balanceCopy.checking}
-            isDisabled={!wallet.live || !valid || overspent || !cleared}
+            title={wallet.readThisSession ? copy.review : balanceCopy.checking}
+            isDisabled={!wallet.readThisSession || !valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
           />

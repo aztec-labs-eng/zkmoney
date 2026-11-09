@@ -145,7 +145,7 @@ async function main() {
   )
 
   const storage = new NodeContractServiceStorage(NETWORK as Network)
-  const contractService = ContractService.getInstance(
+  const contractService = new ContractService(
     storage,
     wallet.node,
     wallet.pxe,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import {
@@ -18,6 +18,8 @@ import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { Warning } from "../../../ui/Warning"
 import { WithdrawToWalletModal } from "../WithdrawToWalletModal/WithdrawToWalletModal"
 import { useEtherfiAddressVerdict, type EtherfiAddressVerdict } from "../etherfiCheck"
+import { accountContacts } from "../../../session/contacts"
+import { useSession } from "../../../session/session"
 import copy from "./WithdrawEtherfiScreen.copy"
 import {
   ETHERFI_ASSETS_COPY,
@@ -28,6 +30,7 @@ import {
   saveEtherfiAddress,
   useSavedEtherfiAddress,
 } from "../etherfi"
+import { useOpened } from "../../../ui/useScreenFlow"
 
 /** How long the factory read waits before the address reads as unconfirmed. A public RPC can be slow. */
 const VERDICT_WAIT_MS = 10_000
@@ -45,6 +48,7 @@ const TONE: Record<
 export function WithdrawEtherfiScreen() {
   const navigate = useNavigate()
   const close = useBack("/withdraw")
+  const session = useSession()
   const saved = useSavedEtherfiAddress()
   // A Cash address another withdraw route turned away arrives here filled in.
   const prefill = (useLocation().state ?? {}) as { recipient?: string }
@@ -54,9 +58,7 @@ export function WithdrawEtherfiScreen() {
   const [keep, setKeep] = useState(true)
   const [chosen, setChosen] = useState<Address>()
 
-  useEffect(() => {
-    fireEvent("withdraw_opened", { method: "etherfi" })
-  }, [])
+  useOpened(() => fireEvent("withdraw_opened", { method: "etherfi" }))
 
   const usingSaved = !!saved && !replacing
   const raw = usingSaved ? saved : query.trim()
@@ -76,7 +78,8 @@ export function WithdrawEtherfiScreen() {
       .catch((err) => console.warn("[etherfi] clipboard read refused:", err))
   const go = () => {
     if (!target) return
-    if (!usingSaved && keep) void saveEtherfiAddress(target, saved ?? undefined)
+    if (!usingSaved && keep)
+      void saveEtherfiAddress(accountContacts(session), target, saved ?? undefined)
     setChosen(target)
   }
 

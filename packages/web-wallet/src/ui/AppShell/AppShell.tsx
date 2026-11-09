@@ -1,13 +1,13 @@
 import { GradientInitialAvatar, Icon, ZkMoneyRoot } from "@obsidion/web-ds"
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "../../features/registration/openRegistration"
 import { useActionGuard, type WalletAction } from "../../features/actionGate"
-import { useTagUnpicked } from "../../features/onboarding/tagPick"
+import { useTagUnpicked } from "../../features/onboarding/useTagUnpicked"
 import { TagSearchBar } from "../../features/contacts/TagSearchBar"
 import { enteredIdentity } from "../../session/account"
-import { logout } from "../../features/identity/logout"
+import { LogoutPrompt, type LogoutKind } from "../../features/identity/LogoutPrompt/LogoutPrompt"
 import {
   isLogoutBlockedByRegistration,
   isTagPresentationPending,
@@ -21,30 +21,23 @@ import { useScanNavigation } from "../../features/scan/ScanNavigation"
 import { useScanShare } from "../../features/scan/useScanShare"
 import { BrandLockup } from "../BrandLockup"
 import { BootSplash } from "../PxeBoot"
-import { LogoutBlockedModal } from "../LogoutBlockedModal"
-import { LogoutModal } from "../LogoutModal"
 import { MobileMenu } from "../MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
-import {
-  ContactStorage,
-  nameL1ContactsByEns,
-  useStore,
-  useResource,
-  WalletError,
-} from "@obsidion/front-core"
-import { ensClient } from "../../lib/ens"
+import { NO_SERVICE, serviceStatus, useStore, WalletError } from "@obsidion/front-core"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useSavingsAvailable } from "../../features/savings/savingsGateway"
 import { UpgradeKeepOpenBanner } from "../../features/migration/UpgradeIntro"
+import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
 import "../shell.css"
 import styles from "./AppShell.module.css"
 import copy from "./AppShell.copy"
 import { fmt } from "../../lib/fmt"
+import { useDomEffect } from "../useDomEffect"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -99,6 +92,7 @@ const NAV_TABS: NavItem[] = NAV_PHONE.filter(
 const navItems = (items: NavItem[], savings: boolean) =>
   items.filter((item) => item.path !== "/savings" || savings)
 /** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw"])
 /** Nav items that start an action. */
 const NAV_ACTIONS: Record<string, WalletAction> = {
@@ -171,18 +165,15 @@ export function SidebarLayout({
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
-  const [logoutPrompt, setLogoutPrompt] = useState<null | "confirm" | "blocked">(null)
+  const [logoutPrompt, setLogoutPrompt] = useState<LogoutKind | null>(null)
   const main = useRef<HTMLElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
-  const obsidionWallet = useResource(session.wallet)
-  const finishLogout = useCallback(
-    () => logout(session, () => obsidionWallet?.pxe.stop() ?? Promise.resolve()),
-    [session, obsidionWallet],
-  )
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
-  const unlocked = !!useResource(useSession().account) || isDemoMode()
+  const unlocked =
+    useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || isDemoMode()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const savings = useSavingsAvailable()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =
@@ -191,7 +182,7 @@ export function SidebarLayout({
     unlocked &&
     !!identity?.handle &&
     !tagPending &&
-    !!enteredIdentity(identityView, passkeyMap) &&
+    !!enteredIdentity(identityView, passkeyMap, session.page.config.rpId) &&
     getDesktopL1Bridge() === null
   const scanShare = useScanShare({
     routeKey: location.key,
@@ -206,6 +197,7 @@ export function SidebarLayout({
       const currentIdentity = enteredIdentity(
         session.identity.get(),
         session.device.get().passkeyMap,
+        session.page.config.rpId,
       )
       if (
         !currentIdentity?.handle ||
@@ -219,7 +211,7 @@ export function SidebarLayout({
       return scanPayload(payload, {
         ownTag: currentIdentity.handle,
         ownL2Address: currentIdentity.address,
-        contacts: await ContactStorage.get().getEntries(),
+        contacts: session.contacts ? await session.contacts.all() : [],
       })
     },
     onDestination: handoff,
@@ -248,31 +240,33 @@ export function SidebarLayout({
     else if (!unlocked) navigate("/receive")
     else guard("receive", () => navigate("/receive"))
   }, [awaitingActivation, navigate, setNotificationsOpen, guard, unlocked])
+  const openScanShare = scanShare.open
   const openScanner = useCallback<ShellAction>(
     (event) => {
       if (!scannerAvailable) return
       const opener = captureOpener(event?.currentTarget)
       setOpen(false)
       setNotificationsOpen(false)
-      scanShare.open("scan", opener)
+      openScanShare("scan", opener)
     },
-    [scannerAvailable, setNotificationsOpen, scanShare.open],
+    [scannerAvailable, setNotificationsOpen, openScanShare],
   )
   const shellActions = useMemo(
     () => ({ openMenu, openReceive, openScanner, scannerAvailable }),
     [openMenu, openReceive, openScanner, scannerAvailable],
   )
 
-  useEffect(() => {
+  // A new route, a layout change or the notifications panel closes the menu.
+  const shellKey = `${location.key}:${phone}`
+  const [menuKey, setMenuKey] = useState(shellKey)
+  if (menuKey !== shellKey) {
+    setMenuKey(shellKey)
     setOpen(false)
-  }, [location.key, phone])
-  useEffect(() => {
-    if (notificationsOpen) setOpen(false)
-  }, [notificationsOpen])
-  useEffect(() => nameL1ContactsByEns(ensClient), [])
+  }
+  if (open && notificationsOpen) setOpen(false)
   // The phone header sticks once the page scrolls past its top padding.
   const [stuck, setStuck] = useState(false)
-  useEffect(() => {
+  useDomEffect(() => {
     const scroller = main.current
     if (!phone || !scroller) return
     const update = () => setStuck(scroller.scrollTop > 8)
@@ -301,6 +295,7 @@ export function SidebarLayout({
     >
       {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
       <span>{item.label}</span>
+      {item === NAV_SETTINGS && <BackupNudgeBadge className={styles.navBadge} />}
     </button>
   )
 
@@ -507,12 +502,7 @@ export function SidebarLayout({
         </main>
         {tabBar}
         {unlocked && <AnalyticsConsentPrompt />}
-        {logoutPrompt === "blocked" && (
-          <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
-        )}
-        {logoutPrompt === "confirm" && (
-          <LogoutModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
-        )}
+        {logoutPrompt && <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />}
         {scanShare.session?.surface === "scan" && (
           <ScannerModal
             key={scanShare.session.id}

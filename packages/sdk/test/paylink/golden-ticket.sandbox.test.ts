@@ -91,6 +91,11 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
       ...opts,
     })
 
+  const openHolder = () =>
+    ObsidionWalletTest.create(sandbox.node, { dataDirectory: HOLDER_DIR }, undefined, {
+      contractService: () => sandbox.contractService,
+    })
+
   const escrowAddress = async () => {
     const artifact = await sandbox.contractService.getArtifactForContract(
       params.paylinkType as ContractName,
@@ -148,7 +153,7 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
     )
     await waitForPaylinkDepositMined(sandbox.node, created)
     params = await PaylinkService.parsePaylinkUrl(await paylinkService.generatePaymentLink(created))
-    holder = await ObsidionWalletTest.create(sandbox.node, { dataDirectory: HOLDER_DIR })
+    holder = await openHolder()
   }, TIMEOUT * 2)
 
   afterAll(async () => {
@@ -266,7 +271,7 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
       const [first, concurrent] = await Promise.all([build(holder, opts), build(holder, opts)])
 
       await holder.stop()
-      holder = await ObsidionWalletTest.create(sandbox.node, { dataDirectory: HOLDER_DIR })
+      holder = await openHolder()
       const reloaded = await build(holder, opts)
 
       const vector = (t: typeof first) =>

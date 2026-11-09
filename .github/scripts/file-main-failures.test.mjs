@@ -1,0 +1,28 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { failedTests } from "./file-main-failures.mjs"
+
+const status = (context, state = "failure", at = "2026-11-06T10:05:00Z") => ({
+  context,
+  state,
+  target_url: "http://ci.aztec-labs.com/l",
+  created_at: at,
+})
+
+test("keeps only the test commands that failed in this attempt", () => {
+  const statuses = [
+    status("ci/scripts/run_test.sh packages/sdk test/a.test.ts"),
+    status("ci/scripts/run_test.sh graph-check", "success"),
+    status("ci/x-full"),
+    status("deploy"),
+    status(
+      "ci/scripts/run_test.sh packages/sdk test/old.test.ts",
+      "failure",
+      "2026-11-06T09:00:00Z",
+    ),
+  ]
+  assert.deepEqual(
+    failedTests(statuses, "2026-11-06T10:00:00Z"),
+    new Map([["scripts/run_test.sh packages/sdk test/a.test.ts", "http://ci.aztec-labs.com/l"]]),
+  )
+})

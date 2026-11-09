@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { fireEvent } from "../../lib/analytics"
-import { l1AddressUrl } from "../../ui/detailRows"
+import { useL1Links } from "../../ui/detailRows"
 import { useBack } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { Warning } from "../../ui/Warning"
@@ -12,11 +12,13 @@ import { confirmNotEtherfi, isEtherfiCash, useEtherfiAddressVerdict } from "./et
 import { WithdrawFreshModal } from "./WithdrawFreshModal/WithdrawFreshModal"
 import copy from "./WithdrawFreshScreen.copy"
 import etherfiCopy from "./etherfiCheck.copy"
+import { useOpened } from "../../ui/useScreenFlow"
 
 export type VerdictKind = keyof typeof FRESH_ADDRESS_VERDICT_COPY
 
 /** The verdict card for a destination: advice on the address, never a block. */
 export function VerdictCard({ kind, address }: { kind: VerdictKind; address: Address }) {
+  const { l1AddressUrl } = useL1Links()
   const copy = FRESH_ADDRESS_VERDICT_COPY[kind]
   const explorer = l1AddressUrl(address)
   return (
@@ -62,9 +64,7 @@ export function WithdrawFreshScreen() {
     rescreen,
   } = useScreenedAddress(parsed, "withdraw", { debounceMs: 300 })
 
-  useEffect(() => {
-    fireEvent("withdraw_opened", { method: "fresh" })
-  }, [])
+  useOpened(() => fireEvent("withdraw_opened", { method: "fresh" }))
 
   const paste = () =>
     navigator.clipboard

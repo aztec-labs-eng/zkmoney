@@ -7,12 +7,13 @@
  * Both sources are read on every check. The L1 client answers nonce, balance and code; the
  * withdrawal store and the L1 contacts answer what this wallet has already done with the address.
  */
-import { useEffect, useState } from "react"
+import { useState } from "react"
+import { useLookup } from "@obsidion/front-core"
+import { bestEffort } from "@obsidion/core/errors"
 import type { Address, PublicClient } from "viem"
-import { ContactStorage, type Contact, type WithdrawalRecord } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
+import type { Contact, WithdrawalRecord } from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { session } from "../../session/session"
+import { useSession, type Session } from "../../session/session"
 
 export type FreshAddressVerdict =
   | { kind: "idle" } // no parseable address
@@ -27,7 +28,7 @@ export type FreshAddressVerdict =
 export interface FreshAddressCheckDeps {
   client: Pick<PublicClient, "getTransactionCount" | "getBalance" | "getCode">
   withdrawals: () => Promise<readonly WithdrawalRecord[]>
-  contacts: () => Promise<Contact[]>
+  contacts: () => Promise<readonly Contact[]>
 }
 
 const DEBOUNCE_MS = 300
@@ -89,7 +90,7 @@ const isLiveL1Contact = (contact: Contact): boolean => {
 export function localVerdict(
   target: string,
   withdrawals: readonly WithdrawalRecord[],
-  contacts: Contact[],
+  contacts: readonly Contact[],
 ): { kind: "linked-deposit" | "withdrew-before" } | null {
   const provenance = contacts
     .filter((c) => c.address.toLowerCase() === target && isLiveL1Contact(c))
@@ -134,11 +135,11 @@ export async function checkFreshAddress(
   return { kind: answered ? "fresh" : "unknown" }
 }
 
-function liveDeps(): FreshAddressCheckDeps {
+function liveDeps(open: Pick<Session, "withdrawals" | "contacts" | "page">): FreshAddressCheckDeps {
   return {
-    client: l1PublicClient(getConfig()),
-    withdrawals: () => session().withdrawals.all(),
-    contacts: () => ContactStorage.get().getEntries(),
+    client: l1PublicClient(open.page.config),
+    withdrawals: () => open.withdrawals.all(),
+    contacts: async () => (open.contacts ? open.contacts.all() : []),
   }
 }
 
@@ -152,35 +153,21 @@ export function useFreshAddressVerdict(
   address: Address | null,
   waitMs?: number,
 ): FreshAddressVerdict {
-  const [result, setResult] = useState<{ address: Address; verdict: FreshAddressVerdict }>()
-
-  useEffect(() => {
-    if (!address) return
-    let active = true
-    const timer = setTimeout(() => {
-      checkFreshAddress(address, liveDeps())
-        .catch((): FreshAddressVerdict => ({ kind: "unknown" }))
-        .then((verdict) => {
-          if (active) setResult({ address, verdict })
-        })
-    }, DEBOUNCE_MS)
-    const cap =
-      waitMs &&
-      setTimeout(
-        () =>
-          setResult((r) =>
-            r?.address === address ? r : { address, verdict: { kind: "unknown" } },
-          ),
-        waitMs,
-      )
-    return () => {
-      active = false
-      clearTimeout(timer)
-      clearTimeout(cap)
-    }
-  }, [address, waitMs])
-
-  // Keyed by address, so the render that brings a new address never carries the last one's verdict.
+  const session = useSession()
+  const [verdicts] = useState(() =>
+    session.page.query<[Address], FreshAddressVerdict>("freshAddressVerdict", {
+      load: (a) =>
+        bestEffort("unknown", checkFreshAddress(a, liveDeps(session))).then(
+          (v) => v ?? { kind: "unknown" },
+        ),
+      stale: 0,
+    }),
+  )
+  const lookup = useLookup(address ?? undefined, verdicts, {
+    delayMs: DEBOUNCE_MS,
+    lateMs: waitMs,
+  })
   if (!address) return { kind: "idle" }
-  return result?.address === address ? result.verdict : { kind: "checking" }
+  if (lookup.status === "answered") return lookup.value
+  return lookup.status === "waiting" && lookup.late ? { kind: "unknown" } : { kind: "checking" }
 }

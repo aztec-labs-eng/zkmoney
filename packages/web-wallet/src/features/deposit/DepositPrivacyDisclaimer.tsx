@@ -1,14 +1,9 @@
 import { useState } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
-import { deviceStorage } from "../../platform/storage/rollupStorage"
+import { savePrefs } from "../../platform/storage/deviceKeys"
+import { useSession } from "../../session/session"
 import questionMark from "../../assets/deposit/question-mark.svg"
-
-const HIDE_KEY = "webwallet.hide-deposit-privacy-disclaimer"
-
-export function isDepositPrivacyDisclaimerHidden(): boolean {
-  return deviceStorage.getItem(HIDE_KEY) === "true"
-}
 
 /** Explains the fresh-address-per-deposit model on arrival at the deposit screen. */
 export function DepositPrivacyDisclaimer({
@@ -19,6 +14,7 @@ export function DepositPrivacyDisclaimer({
   onClose: () => void
 }) {
   const [dontShowAgain, setDontShowAgain] = useState(true)
+  const { database } = useSession()
 
   return (
     <Modal
@@ -54,7 +50,7 @@ export function DepositPrivacyDisclaimer({
         type="button"
         className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
         onClick={() => {
-          if (dontShowAgain) deviceStorage.setItem(HIDE_KEY, "true")
+          if (dontShowAgain) savePrefs(database, { hideDepositPrivacyDisclaimer: "true" })
           onClose()
         }}
       >

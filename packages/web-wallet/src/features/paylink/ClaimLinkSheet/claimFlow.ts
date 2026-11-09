@@ -2,9 +2,9 @@
 import {
   bestEffort,
   memoryStore,
-  readyValue,
   TxInFlightError,
   valueOf,
+  WalletError,
   type RegistrationTerms,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
@@ -22,13 +22,15 @@ import type { ClaimToL1Choice } from "../ClaimToL1Modal"
 import { subscribeToChainSeconds } from "../chainTime"
 import { claimWaitSeconds, claimWindowRevertCopy, withExpiry } from "../claimWindow"
 import { clearClaimStash } from "../claimStash"
+import { tabStash } from "../../../platform/storage/tabStash"
 import { obtainEmailClaimProof, type EmailClaimOwner } from "../emailClaim"
-import { GoogleSignInCancelled } from "../googleAuth"
+import { GoogleSignInCancelled } from "../googleRelay"
 import { LINK_READ_BUDGET_MS, readBefore, seededLink, watchLink } from "../linkStatus"
 import {
   claimLinkToL1,
   claimSponsoredLink,
   emitLinkOpened,
+  readyPaylinkDeps,
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
 } from "../sponsoredPaylink"
@@ -163,7 +165,7 @@ async function runClaim(
       link.flavor === "email"
         ? await obtainEmailClaimProof(
             own,
-            deps.account.getAddress(),
+            (await readyPaylinkDeps(deps)).account.getAddress(),
             {
               paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
               email: link.email,
@@ -179,12 +181,12 @@ async function runClaim(
     })
     // A link that funds the name stays stashed: its review reports the claim and the registration
     // until the funds land.
-    if (!fundRegistration) clearClaimStash(fragment)
+    if (!fundRegistration) clearClaimStash(tabStash, fragment)
     return txHash
   } catch (e) {
     if (e instanceof TxInFlightError) {
       // The node has the claim: a reload must not re-offer Accept for a note this wallet spent.
-      clearClaimStash(fragment)
+      clearClaimStash(tabStash, fragment)
     } else if (!(e instanceof EmailMismatchError) && !cancelled(e)) {
       console.error("paylink claim failed", e)
       fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
@@ -198,9 +200,9 @@ async function runClaim(
  * as missed, unless a claim of the link holds the reads.
  */
 export function openClaimFlow(
-  own: Session,
+  session: Session,
   fragment: string,
-  live: () => ClaimInputs,
+  latest: () => ClaimInputs,
   io = CLAIM_IO,
 ) {
   const state = memoryStore<ClaimState>({
@@ -221,16 +223,16 @@ export function openClaimFlow(
   let stopWatch: (() => void) | undefined
   let stall: ReturnType<typeof setTimeout> | undefined
   const released = new Set<string>()
-  const running = () => own.claims.state.get().running.has(fragment)
-  const account = () => (own.account ? valueOf(own.account) : undefined)
+  const running = () => session.claims.state.get().running.has(fragment)
+  const account = () => (session.account ? valueOf(session.account) : undefined)
   const begin = () => {
     mine = true
-    own.claims.start(fragment)
+    session.claims.start(fragment)
   }
   const finish = () => {
     mine = false
     signIn = null
-    own.claims.end(fragment)
+    session.claims.end(fragment)
   }
 
   const armStall = () => {
@@ -245,12 +247,14 @@ export function openClaimFlow(
 
   /** The chain time the flow follows itself, so a link that expires on a tick is acted on. */
   let ticked: number | undefined
-  const chainNow = () => ticked ?? live().chainNow
+  const chainNow = () => ticked ?? latest().chainNow
 
   const statusDeps = (): ViewLinkDeps | undefined => {
-    const wallet = valueOf(own.wallet)
-    const contractService = valueOf(own.contractService)
-    return wallet && contractService ? { wallet, contractService, account: account() } : undefined
+    const wallet = valueOf(session.wallet)
+    const contractService = valueOf(session.contractService)
+    return wallet && contractService
+      ? { session, wallet, contractService, account: account() }
+      : undefined
   }
   let watched: ViewLinkDeps | undefined
   const watch = () => {
@@ -290,15 +294,15 @@ export function openClaimFlow(
 
   /** What the link's registration asks of this sheet as the reads and the records move. */
   const react = () => {
-    if (shown) own.claims.fund(live().funding)
-    const burns = own.withdrawals.list.get()
+    if (shown) session.claims.fund(latest().funding)
+    const burns = session.withdrawals.list.get()
     const address = account()?.getAddress().toString()
     if (!shown || !burns.hydrated || address === undefined) return
-    const continuation = ticketSignupContinuation(fragment, address, burns.records)
+    const continuation = ticketSignupContinuation(session, fragment, address, burns.records)
     if (continuation === null) {
-      if (!ticketSignupSpent(fragment, burns.records)) return
-      clearClaimStash(fragment)
-      return live().onDone()
+      if (!ticketSignupSpent(session, fragment, burns.records)) return
+      clearClaimStash(tabStash, fragment)
+      return latest().onDone()
     }
     const s = state.get()
     const link = s.link && withExpiry(s.link, chainNow())
@@ -306,19 +310,19 @@ export function openClaimFlow(
     const { activation, record } = continuation
     if (closed && activation.state !== "submitted" && !released.has(record.sipaAddress)) {
       released.add(record.sipaAddress)
-      io.release(record)
+      io.release(session, record)
     }
   }
 
   const handOff = () => {
     if (handedOff) return
     handedOff = true
-    live().onDone()
+    latest().onDone()
   }
   const onScreen = () => shown && !handedOff
   // Home's own claim of the link started: the bell carries it from here, as a send's does.
   const followAuto = () => {
-    if (running() && !mine && !live().requested) handOff()
+    if (running() && !mine && !latest().requested) handOff()
   }
   /** Seconds until the claim is offered: none off this tab's earlier read or a missed note. */
   const offeredWait = (link: PaymentLink) => {
@@ -337,14 +341,16 @@ export function openClaimFlow(
       // The claim funnel's top on Home: /link redirects a signed-in visitor here without it.
       void bestEffort(
         "unknown",
-        readyValue(own.wallet, signal).then((wallet) => io.opened(wallet.networkId, fragment)),
+
+        session.wallet.ready(signal).then((wallet) => io.opened(wallet.networkId, fragment)),
       )
       // A link can close on a chain tick with no store moving: each tick reacts.
       void bestEffort(
         "unknown",
-        readyValue(own.wallet, signal).then((wallet) => {
+
+        session.wallet.ready(signal).then(() => {
           if (signal.aborted) return
-          const stop = io.chainSeconds(wallet.node, (seconds) => {
+          const stop = io.chainSeconds(session.page.chainClock, (seconds) => {
             ticked = seconds
             react()
           })
@@ -353,34 +359,34 @@ export function openClaimFlow(
       )
       let link: PaymentLink
       try {
-        link = seededLink(fragment)
+        link = seededLink(session.page.config, fragment)
       } catch {
         // A fragment that doesn't decode has nothing to prompt for.
-        clearClaimStash(fragment)
-        live().onDone()
+        clearClaimStash(tabStash, fragment)
+        latest().onDone()
         return
       }
       // Already claiming: the notification row owns it, unless the review was asked for.
-      if (running() && !live().requested) return live().onDone()
+      if (running() && !latest().requested) return latest().onDone()
       shown = true
-      set({ link, seedOnly: readBefore(fragment) })
+      set({ link, seedOnly: readBefore(session.page.config, fragment) })
       const detect = setTimeout(
-        () => live().detecting && set({ detectExpired: true }),
+        () => latest().detecting && set({ detectExpired: true }),
         DETECT_BUDGET_MS,
       )
       const stops = [
-        own.wallet.subscribe(depsChanged),
-        own.contractService.subscribe(depsChanged),
-        ...(own.account ? [own.account.subscribe(depsChanged)] : []),
-        own.withdrawals.list.subscribe(react),
-        own.registrations.view.subscribe(react),
-        own.claims.state.subscribe(followAuto),
-        own.claims.state.subscribe(react),
+        session.wallet.subscribe(depsChanged),
+        session.contractService.subscribe(depsChanged),
+        ...(session.account ? [session.account.subscribe(depsChanged)] : []),
+        session.withdrawals.list.subscribe(react),
+        session.registrations.view.subscribe(react),
+        session.claims.state.subscribe(followAuto),
+        session.claims.state.subscribe(react),
       ]
       watch()
       react()
       signal.addEventListener("abort", () => {
-        own.claims.fund(live().funding)
+        session.claims.fund(latest().funding)
         shown = false
         stopWatch?.()
         clearTimeout(stall)
@@ -394,17 +400,18 @@ export function openClaimFlow(
      */
     claim(fundRegistration: boolean, saved: Promise<void>, ticket = fundRegistration) {
       const { link } = state.get()
-      const burns = own.withdrawals.list.get()
+      const burns = session.withdrawals.list.get()
       const address = account()?.getAddress().toString()
       // An entered account's link may fund its registration: nothing is claimed before the burns load.
       if (!claimable(link) || (address !== undefined && !burns.hydrated)) return false
       // Read again at the tap: the terms can lapse, and the burn go out elsewhere, after the render.
       if (
         ticket &&
-        ticketSignupContinuation(fragment, address, burns.records)?.activation.state !== "ready"
+        ticketSignupContinuation(session, fragment, address, burns.records)?.activation.state !==
+          "ready"
       )
         return false
-      const deps = live().claimDeps
+      const deps = latest().claimDeps
       if (!deps) {
         showReportableError(new Error(copy.loading), "paylink:claim")
         return false
@@ -420,7 +427,7 @@ export function openClaimFlow(
           set({ beat: s as ClaimBeat })
       }
       void io
-        .claim(own, deps, fragment, link, stage, fundRegistration, saved, abort.signal)
+        .claim(session, deps, fragment, link, stage, fundRegistration, saved, abort.signal)
         .finally(finish)
         .then(
           () => onScreen() && handOff(),
@@ -430,8 +437,8 @@ export function openClaimFlow(
             if (e instanceof TxInFlightError) return onScreen() && handOff()
             const reason = claimFailureReason(e)
             // A closed prompt stops Home's own claim of the link too: the tap is the retry.
-            if (reason === undefined) own.claims.decline(fragment)
-            else own.claims.failed(fragment, reason)
+            if (reason === undefined) session.claims.decline(fragment)
+            else session.claims.failed(fragment, reason)
             // Failed after the hand-off: the reopened prompt is the retry, and its review says why.
             if (!onScreen()) return
             set({ claiming: false })
@@ -443,9 +450,9 @@ export function openClaimFlow(
     claimToL1(choice: ClaimToL1Choice, onStage: (stage: WithdrawStage) => void) {
       const { link } = state.get()
       if (!link || running()) return Promise.resolve()
-      if (!claimable(link)) return Promise.reject(new Error(copy.notClaimable))
-      const deps = live().claimDeps
-      if (!deps) return Promise.reject(new Error(copy.loading))
+      if (!claimable(link)) return Promise.reject(new WalletError("invariant", copy.notClaimable))
+      const deps = latest().claimDeps
+      if (!deps) return Promise.reject(new WalletError("invariant", copy.loading))
       // Running like an ordinary claim, so a remount mid-burn shows nothing instead of Accept. The
       // withdrawal record's own row reports the burn; the stash clears only once it mined.
       begin()
@@ -463,13 +470,13 @@ export function openClaimFlow(
           choice.swap,
           choice.proverTip,
         )
-        .then(() => clearClaimStash(fragment))
+        .then(() => clearClaimStash(tabStash, fragment))
         .finally(finish)
     },
     handOff,
     dismiss() {
-      clearClaimStash(fragment)
-      live().onDone()
+      clearClaimStash(tabStash, fragment)
+      latest().onDone()
     },
     retryRead: reread,
     openL1: (open: boolean) => set({ l1Open: open }),

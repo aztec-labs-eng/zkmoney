@@ -7,6 +7,7 @@ import { NodeXmtpClient } from "../pipeline/nodeXmtpClient.ts"
 import { buildInboxPipeline } from "../pipeline/mount.ts"
 import { botStorage } from "../pipeline/fileStorage.ts"
 import { handleIncomingRequest } from "../autoRespond.ts"
+import { createPace } from "@obsidion/core/cadence"
 import { createCatchUp } from "@obsidion/front-core/dist/engine/catchUp.js"
 import { createMilestones } from "@obsidion/front-core/dist/engine/milestones.js"
 import { startRuntime } from "@obsidion/front-core/dist/engine/runtime.js"
@@ -54,7 +55,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     try {
       const [balance, contacts, pending] = await Promise.all([
         wallet.getBalance(),
-        pipeline.contacts.getEntries().then((e) => e.length),
+        pipeline.contacts.all().then((e) => e.length),
         pipeline.requests.view.get().filter((r) => r.status === "pending").length,
       ])
       log.raw({
@@ -129,10 +130,12 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     networkId: wallet.backend.networkId,
   }
   const scan = transferScanTask({}, (pass) => pipeline.scanner.pass(scanContext, pass))
-  const runtime = startRuntime([scan], {
+  const runtime = startRuntime([scan, pipeline.payerApprovals], {
     db: storage.db,
     milestones: createMilestones({ catchUp: createCatchUp() }),
     visible: memoryStore(true).readonly,
+    pace: createPace(),
+    now: Date.now,
   })
   await runtime.wake(scan)
   await status("ready")

@@ -2,6 +2,7 @@ import { ZKJWT_PUBLIC_INPUT_COUNT } from "@obsidion/core/constants"
 import type { Database } from "./database"
 import { WalletError } from "./errors"
 import { loadRecords, persistentStore } from "./persistentStore"
+import { removeDeadKeys } from "../storageMigrations/deadKeys"
 
 /** The email/JWT commitment hash version a proof is built for. */
 export const ZKJWT_EMAIL_HASH_VERSION = 2
@@ -44,7 +45,7 @@ export interface ZkJwtProofs {
     sealer: ProofSealer,
     caller: string,
     commitment: string,
-    now?: number,
+    at?: number,
   ): Promise<ZkJwtProof | undefined>
   /** Saves a proof, dropping the oldest beyond the cap. */
   save(sealer: ProofSealer, proof: ZkJwtProof): Promise<void>
@@ -67,18 +68,19 @@ const usable = ({ publicInputs, metadata }: ZkJwtProof, now: number) =>
   now - metadata.cachedAt <= TTL_MS
 
 /**
- * Version 1 opens empty: a lost proof costs one more OAuth sign-in. Record ids are random, so no
- * key names an email commitment.
+ * Version 1 opens empty: a lost proof costs one more OAuth sign-in. Version 2 removes the keys of
+ * the namespace's deleted stores. Record ids are random, so no key names an email commitment.
  */
-export function createZkJwtProofs({ db }: { db: Database }): ZkJwtProofs {
+export function createZkJwtProofs({ db, now }: { db: Database; now: () => number }): ZkJwtProofs {
   const store = persistentStore<SealedProof>(db, {
     prefix: PREFIX,
-    version: 1,
+    version: 2,
     id: (record) => record.id,
     load: "all",
-    async migrate(from) {
-      if (from !== undefined)
+    async migrate(from, w) {
+      if (from !== undefined && from !== 1)
         throw new WalletError("invariant", `zkJwtProofs: unknown version ${from}`)
+      removeDeadKeys(w)
     },
   })
 
@@ -87,11 +89,11 @@ export function createZkJwtProofs({ db }: { db: Database }): ZkJwtProofs {
 
   return {
     ready: store.ready,
-    async find(sealer, caller, commitment, now = Date.now()) {
+    async find(sealer, caller, commitment, at = now()) {
       await store.ready
       for (const record of await loadRecords(store.view)) {
         const proof = await open(sealer, record)
-        if (!usable(proof, now)) {
+        if (!usable(proof, at)) {
           await store.remove(record.id)
           continue
         }

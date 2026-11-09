@@ -32,6 +32,7 @@ export function operationEntry(record: OperationRecord) {
       deposits: { records: [], loaded: true, failed: false },
       withdrawals: none,
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+      upgradePricing: { settled: true },
       processing: new Map(),
       registrations: [],
       operations: { ended: [record], running: [] },
@@ -44,9 +45,10 @@ export function operationEntry(record: OperationRecord) {
   return entry ? { ...entry, ...operationText(record) } : null
 }
 
-/** The open session's operations store, opening the page's session if none is. */
-export const testOperations = () =>
-  (
-    openedSession.get() ??
-    switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
-  ).operations
+/** The open session, opening the page's session if none is. */
+export const testSession = () =>
+  openedSession.get() ??
+  switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+
+/** The open session's operations store. */
+export const testOperations = () => testSession().operations

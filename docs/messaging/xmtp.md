@@ -21,17 +21,17 @@ The xmtp-bot derives its own key with `deriveXmtpSigner` in `packages/sdk/src/xm
 
 ## Client ownership and lifecycle
 
-The web client is `WebXmtpClient` in `packages/web-wallet/src/platform/xmtp/WebXmtpClient.ts`, over the XMTP browser SDK. A cold start uses `Client.create`; a warm start uses `Client.build` with the per-account cached `xmtp.v2.inboxId.<xmtpAddress>`. The browser SDK's OPFS database allows a single connection, so `packages/web-wallet/src/platform/xmtp/xmtpLifecycle.ts` lets one visible tab own the client.
+The web client is `WebXmtpClient` in `packages/web-wallet/src/platform/xmtp/WebXmtpClient.ts`, over the XMTP browser SDK. A cold start uses `Client.create`; a warm start uses `Client.build` once this device built an installation for the account's messaging address, which the account's `acct/xmtpInbox` store records. The browser SDK's OPFS database allows a single connection, so `packages/web-wallet/src/platform/xmtp/xmtpLifecycle.ts` lets one visible tab own the client.
 
-Front-core does not implement the client. It owns the platform-neutral `XmtpClientManagerLike` interface in `packages/front-core/src/xmtp/types.ts` and `XmtpInboxReceiverDriver` in `packages/front-core/src/xmtp/inboxDriver.ts`. `WebXmtpClient` implements this interface.
+Front-core does not implement the client. It owns the platform-neutral `XmtpClientManagerLike` interface in `packages/front-core/src/xmtp/types.ts` and `XmtpInboxReceiverDriver` in `packages/front-core/src/xmtp/inboxDriver.ts`. `WebXmtpClient` implements this interface. The driver keeps its per-conversation cursors in the account's `acct/xmtpCursors` store and reads nothing while they do not load, so an unreadable store does not restart it from empty cursors. It resets the cursors and replays the inbox when the installation changes, and after it imports an archive from another installation (`startHistoryImporter` calls `requestHistoryReplay`).
 
-The SDK encrypts its local message database with a 32-byte `dbEncryptionKey` derived from the master secret under the `xmtp-store` domain. It does not persist this key. It caches the inbox id in local storage. The master secret can recreate the identity, but it does not restore local message history or installation state.
+The SDK encrypts its local message database with a 32-byte `dbEncryptionKey` derived from the master secret under the `xmtp-store` domain. It does not persist this key. The account's `acct/xmtpInbox` store keeps the inbox id this device built an installation for, and when it last revoked one of the inbox's installations. The master secret can recreate the identity, but it does not restore local message history or installation state.
 
 ## The bootstrap EOA is the messaging address
 
 A wallet's messaging address is its bootstrap EOA (`deriveBootstrapKey(msk)`), the key oxide already fixes at registration: the `OxideAccount` is CREATE2 of it and exposes it as `bootstrapOwner()`. Nothing about XMTP is written to L1.
 
-On the recipient side, the client is created with the bootstrap EOA as its signer, so the inbox's only identity is the address senders resolve. There is no link step and no per-inbox state beyond the cached inbox id.
+On the recipient side, the client is created with the bootstrap EOA as its signer, so the inbox's only identity is the address senders resolve. There is no link step and no per-inbox state beyond the `acct/xmtpInbox` record.
 
 For forward discovery, `RegistryTagResolver` resolves the tag to the account and returns `bootstrapOwner()` as `xmtpAddress`. `canMessage` is false until the recipient's wallet has started once, and the sender then skips the notification (the on-chain event still delivers the transfer).
 

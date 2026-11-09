@@ -126,9 +126,12 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
 
   /** No creator account, no registered senders. */
   async function newReader(name: string) {
-    const reader = await ObsidionWalletTest.create(node, {
-      dataDirectory: `pxe-${name}-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
-    })
+    const reader = await ObsidionWalletTest.create(
+      node,
+      { dataDirectory: `pxe-${name}-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}` },
+      undefined,
+      { contractService: () => contractService },
+    )
     await reader.pxe.registerContractClass(tokenArtifact)
     await reader.pxe.registerContract((await node.getContract(tokenAddress))!)
     await TokenService.ensureImmutablesStored(reader, contractService, tokenAddress)

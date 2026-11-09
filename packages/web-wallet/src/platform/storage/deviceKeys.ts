@@ -1,21 +1,36 @@
 /**
- * This browser's device keys: the session tuple, the passkey identity map, the local settings, the
- * ticket signups and spent tickets, the request payments held, and the e2e build's create request
- * and parked deposits. They sit beside the accounts' namespaces in the rollup's wallet database and
- * keep the keys older builds wrote. Writes commit through the page's `Database`, so a failed write
- * rejects and changes nothing.
+ * This browser's device keys: the session tuple, the passkey identity map, the local settings and
+ * preferences, the ticket signups and spent tickets, the request payments held, and the e2e build's
+ * create request and parked deposits. They sit beside the accounts' namespaces in the rollup's
+ * wallet database and keep the keys older builds wrote. Writes commit through the page's
+ * `Database`, so a failed write rejects and changes nothing.
  */
 import {
   CONFIG_STORAGE_KEY_PREFIX,
   LOCAL_CONFIG_DEFAULTS,
   type LocalConfig,
 } from "@obsidion/core/constants"
+import { bestEffort } from "@obsidion/core/errors"
 import { memoryStore, type Database, type ReadonlyStore, type Write } from "@obsidion/front-core"
-import { deviceStorage } from "./rollupStorage"
+import type { PasskeyEnvironment } from "@obsidion/passkey-web"
+import { carryLocalPrefs } from "./storageMigrations/localPrefs"
+import { dropOlderPayments, olderPayments, withOlder } from "./storageMigrations/olderPaymentHolds"
 import { walletStoreIsPersistent } from "./walletStorage"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
 
 const setting = (key: keyof LocalConfig) => WEB_STORAGE_PREFIX + CONFIG_STORAGE_KEY_PREFIX + key
+
+/** This browser's preferences, under the names older builds kept them by in `localStorage`. */
+export const PREF_KEYS = {
+  hideBalances: "webwallet.hide-balances",
+  passkeyNames: "webwallet.passkey-names",
+  passkeyEnv: "webwallet.passkeyEnv",
+  localRefusals: "webwallet.local-refusals",
+  hideDepositPrivacyDisclaimer: "webwallet.hide-deposit-privacy-disclaimer",
+  hidePaylinkInfo: "webwallet.hide-paylink-info",
+  ticketIntroSeen: "webwallet.ticket-intro-seen",
+  localPasskeyHintShown: "webwallet.local-passkey-hint-shown",
+} as const
 
 export const DEVICE_KEYS = {
   storageId: "webwallet.storageId",
@@ -28,6 +43,7 @@ export const DEVICE_KEYS = {
   ticketSpent: "obsidion.ticket-spent",
   pendingDeposits: "webwallet.pendingDeposits",
   unresolvedPayments: "webwallet.unresolved-payments",
+  ...PREF_KEYS,
 } as const
 
 /** Request payments held, by `<network>:<payee>`: each may still be on its way. */
@@ -37,6 +53,85 @@ export type UnresolvedPayments = ReadonlyMap<string, { at: number; submission: s
 export const TICKET_SIGNUP_PREFIX = "obsidion.ticket-signup.account:"
 
 export type DeviceKey = keyof typeof DEVICE_KEYS
+type Pref = keyof typeof PREF_KEYS
+
+/** The names this browser gave the account's passkeys, by public key. */
+export type PasskeyNames = Readonly<Record<string, string>>
+
+type Prefs = {
+  hideBalances: boolean
+  passkeyNames: PasskeyNames
+  passkeyEnv: PasskeyEnvironment | null
+  /** Sign-ups on this computer another manager's answer refused, since one was accepted. */
+  localRefusals: number
+  hideDepositPrivacyDisclaimer: boolean
+  hidePaylinkInfo: boolean
+  ticketIntroSeen: boolean
+  /** Signature attempts the local passkey hint accompanied. */
+  localPasskeyHintShown: number
+}
+
+const PREF_DEFAULTS: Prefs = {
+  hideBalances: false,
+  passkeyNames: {},
+  passkeyEnv: null,
+  localRefusals: 0,
+  hideDepositPrivacyDisclaimer: false,
+  hidePaylinkInfo: false,
+  ticketIntroSeen: false,
+  localPasskeyHintShown: 0,
+}
+
+const flag = (raw: string) =>
+  raw === "true" || raw === "1" ? true : raw === "false" ? false : undefined
+const count = (raw: string) => (/^\d+$/.test(raw) ? Number(raw) : undefined)
+function object(raw: string): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(raw)
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+const names = (raw: string): PasskeyNames | undefined => {
+  const saved = object(raw)
+  return (
+    saved &&
+    Object.fromEntries(
+      Object.entries(saved).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0,
+      ),
+    )
+  )
+}
+
+/** Each preference read from its saved value; undefined for a value it cannot read. */
+const READS: { [P in Pref]: (raw: string) => Prefs[P] | undefined } = {
+  hideBalances: flag,
+  passkeyNames: names,
+  passkeyEnv: (raw) => object(raw) as PasskeyEnvironment | undefined,
+  localRefusals: count,
+  hideDepositPrivacyDisclaimer: flag,
+  hidePaylinkInfo: flag,
+  ticketIntroSeen: flag,
+  localPasskeyHintShown: count,
+}
+const PREFS = Object.keys(PREF_KEYS) as Pref[]
+const PREF_BY_KEY: ReadonlyMap<string, Pref> = new Map(PREFS.map((p) => [PREF_KEYS[p], p]))
+
+/** Whether a preference's saved value reads. */
+export const readsPref = (key: string, raw: string): boolean => {
+  const pref = PREF_BY_KEY.get(key)
+  return pref !== undefined && READS[pref](raw) !== undefined
+}
+
+/** Each preference as saved, or its default when absent or unreadable; the bytes stay either way. */
+const prefsOf = (saved: Saved) =>
+  Object.fromEntries(
+    PREFS.map((p) => [p, (saved[p] === null ? undefined : READS[p](saved[p])) ?? PREF_DEFAULTS[p]]),
+  ) as Prefs
 
 /** Stages device keys in `w`; null removes one. */
 export function stageDeviceKeys(w: Write, values: Partial<Record<DeviceKey, string | null>>): void {
@@ -49,6 +144,48 @@ export function stageDeviceKeys(w: Write, values: Partial<Record<DeviceKey, stri
 /** Commits device keys as one transaction. */
 export const writeDeviceKeys = (db: Database, values: Partial<Record<DeviceKey, string | null>>) =>
   db.write(async (w) => stageDeviceKeys(w, values))
+
+/** Saves preferences; one that cannot be saved is logged and lost, never the caller's failure. */
+export const savePrefs = (db: Database, prefs: Partial<Record<Pref, string>>) =>
+  void bestEffort("unknown", writeDeviceKeys(db, prefs))
+
+/**
+ * Counts one more showing of the local passkey hint while it is below `max`, read and written in
+ * one transaction so attempts close together each count. Resolves with the count before.
+ */
+export const countHintShowing = (db: Database, max: number): Promise<number> =>
+  db.write(async (w) => {
+    const shown = count((await w.get(PREF_KEYS.localPasskeyHintShown)) ?? "") ?? 0
+    if (shown < max) w.put(PREF_KEYS.localPasskeyHintShown, String(shown + 1))
+    return shown
+  })
+
+/**
+ * Saves the passkey names `update` makes of the saved ones, read and written in one transaction so
+ * renames close together each land. A failed save is logged and lost.
+ */
+export const updatePasskeyNames = (db: Database, update: (saved: PasskeyNames) => PasskeyNames) =>
+  void bestEffort(
+    "unknown",
+    db.write(async (w) => {
+      const saved = names((await w.get(PREF_KEYS.passkeyNames)) ?? "") ?? PREF_DEFAULTS.passkeyNames
+      w.put(PREF_KEYS.passkeyNames, JSON.stringify(update(saved)))
+    }),
+  )
+
+/**
+ * Saves the refusal count `update` makes of the saved one, read and written in one transaction so
+ * attempts close together each land. A failed save is logged and lost.
+ */
+export const updateLocalRefusals = (db: Database, update: (saved: number) => number) =>
+  void bestEffort(
+    "unknown",
+    db.write(async (w) => {
+      const saved = count((await w.get(PREF_KEYS.localRefusals)) ?? "") ?? 0
+      const next = update(saved)
+      if (next !== saved) w.put(PREF_KEYS.localRefusals, String(next))
+    }),
+  )
 
 /** Saves a local setting. */
 export const saveSetting = <K extends keyof LocalConfig>(
@@ -65,17 +202,18 @@ const HELD_BY_KEY: ReadonlyMap<string, DeviceKey> = new Map(HELD.map((k) => [DEV
 const NOTHING_SAVED = Object.fromEntries(HELD.map((k) => [k, null])) as Saved
 
 /** The device keys as saved, with the settings decoded. */
-export type DeviceState = Omit<Saved, keyof LocalConfig | "unresolvedPayments"> & {
-  analyticsConsent: boolean
-  /** The consent question was answered: a decline saves `false`. */
-  consentAsked: boolean
-  allowNonContactRequests: boolean
-  /** The saved ticket signups, by key. */
-  ticketSignups: ReadonlyMap<string, string>
-  unresolvedPayments: UnresolvedPayments
-  /** Set once `load` read the saved keys: before then nothing here is known. */
-  loaded: boolean
-}
+export type DeviceState = Omit<Saved, keyof LocalConfig | "unresolvedPayments" | Pref> &
+  Prefs & {
+    analyticsConsent: boolean
+    /** The consent question was answered: a decline saves `false`. */
+    consentAsked: boolean
+    allowNonContactRequests: boolean
+    /** The saved ticket signups, by key. */
+    ticketSignups: ReadonlyMap<string, string>
+    unresolvedPayments: UnresolvedPayments
+    /** Set once `load` read the saved keys: before then nothing here is known. */
+    loaded: boolean
+  }
 
 /** A saved setting, or its default when absent or of another type. */
 function decode<K extends keyof LocalConfig>(key: K, raw: string | null): LocalConfig[K] {
@@ -106,6 +244,7 @@ const stateOf = (
   loaded: boolean,
 ): DeviceState => ({
   ...saved,
+  ...prefsOf(saved),
   analyticsConsent: decode("analyticsConsent", saved.analyticsConsent),
   consentAsked: saved.analyticsConsent !== null,
   allowNonContactRequests: decode("allowNonContactRequests", saved.allowNonContactRequests),
@@ -147,11 +286,18 @@ export function deviceState(db: Database, durable = walletStoreIsPersistent): De
   return {
     ...state.readonly,
     async load() {
-      const older = olderPayments()
+      const older = olderPayments(DEVICE_KEYS.unresolvedPayments)
       let carried = false
       await db.write(async (w) => {
         const values = await w.getMany(HELD.map((k) => DEVICE_KEYS[k]))
         saved = Object.fromEntries(HELD.map((k, i) => [k, values[i] ?? null])) as Saved
+        const absent = PREFS.filter((p) => saved[p] === null)
+        const prefs = carryLocalPrefs(
+          w,
+          absent.map((p) => PREF_KEYS[p]),
+          readsPref,
+        )
+        for (const p of absent) saved = { ...saved, [p]: prefs.get(PREF_KEYS[p]) ?? null }
         const merged = older === null ? undefined : withOlder(saved.unresolvedPayments, older)
         if (merged !== undefined) {
           carried = true
@@ -166,40 +312,7 @@ export function deviceState(db: Database, durable = walletStoreIsPersistent): De
       // Published once the read, and any carry, committed.
       state.set(stateOf(saved, signups, loaded))
       // An in-memory database forgets what it carried, so the older key stays for the next load.
-      if (carried && durable()) dropOlderPayments()
+      if (carried && durable()) dropOlderPayments(DEVICE_KEYS.unresolvedPayments)
     },
-  }
-}
-
-/**
- * The saved holds with older builds' added, those saved winning; undefined when the saved ones do
- * not parse, so neither copy is touched.
- */
-function withOlder(saved: string | null, older: string): string | null | undefined {
-  let into: Record<string, unknown>
-  try {
-    into = saved === null ? {} : (JSON.parse(saved) as Record<string, unknown>)
-  } catch {
-    return undefined
-  }
-  const add = Object.fromEntries(payments(older))
-  const merged = { ...add, ...into }
-  return Object.keys(merged).length === Object.keys(into).length ? saved : JSON.stringify(merged)
-}
-
-/** The holds older builds kept in `localStorage`, carried into the database once. */
-function olderPayments(): string | null {
-  try {
-    return deviceStorage.getItem(DEVICE_KEYS.unresolvedPayments)
-  } catch {
-    return null
-  }
-}
-
-function dropOlderPayments(): void {
-  try {
-    deviceStorage.removeItem(DEVICE_KEYS.unresolvedPayments)
-  } catch (err) {
-    console.warn("[device] the older payment holds stay until the next load", err)
   }
 }

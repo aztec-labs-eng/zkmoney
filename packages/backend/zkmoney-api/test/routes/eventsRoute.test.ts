@@ -11,7 +11,7 @@ import {
   createEventsRouter,
 } from "../../src/routes/events.js"
 import type { Pool } from "../../src/db/pool.js"
-import { PosthogForwarder, type FetchLike } from "../../src/posthog/forwarder.js"
+import { PosthogForwarder, type FetchLike, type PosthogEvent } from "../../src/posthog/forwarder.js"
 import { omit } from "../support/omit.js"
 
 // Route-level coverage without a live Postgres: a stub pool captures the INSERT.
@@ -90,6 +90,45 @@ describe("POST /events", () => {
     expect(await res.json()).toEqual({ error: "internal error" })
   })
 
+  it("stamps each PostHog copy with the time the API received it", async () => {
+    const capture = vi.fn()
+    let clock = Date.parse("2026-11-06T01:07:28.000Z")
+    const stampApp = express()
+    stampApp.use(express.json())
+    stampApp.use(
+      "/events",
+      createEventsRouter(
+        pool,
+        { capture } as unknown as PosthogForwarder,
+        () => new Date((clock += 300)),
+      ),
+    )
+    const stampServer = await new Promise<Server>((resolve) => {
+      const s = stampApp.listen(0, () => resolve(s))
+    })
+    try {
+      const url = `http://127.0.0.1:${(stampServer.address() as AddressInfo).port}/events`
+      for (const action of ["shown", "upgrade"]) {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            event: "migration_prompted",
+            platform: "web",
+            props: { action, legs: 1 },
+          }),
+        })
+        expect(res.status).toBe(204)
+      }
+      expect(capture.mock.calls.map((c) => [c[0].properties.action, c[0].timestamp])).toEqual([
+        ["shown", "2026-11-06T01:07:28.300Z"],
+        ["upgrade", "2026-11-06T01:07:28.600Z"],
+      ])
+    } finally {
+      await new Promise<void>((resolve) => stampServer.close(() => resolve()))
+    }
+  })
+
   it("forwards to PostHog after the insert, keyed by the client analytics id", async () => {
     const capture = vi.fn()
     const app2 = express()
@@ -97,8 +136,8 @@ describe("POST /events", () => {
     app2.use(
       "/events",
       createEventsRouter(pool, {
-        capture,
-      } as unknown as import("../../src/posthog/forwarder.js").PosthogForwarder),
+        capture: (e: PosthogEvent) => capture(omit(e, "timestamp")),
+      } as unknown as PosthogForwarder),
     )
     const server2 = await new Promise<Server>((resolve) => {
       const s = app2.listen(0, () => resolve(s))
@@ -318,6 +357,54 @@ describe("POST /events", () => {
           event: "campaign_reminder_clicked",
           distinctId: "anonymous",
           properties: { source: "email", platform: "campaign-web", app_version: "1" },
+        },
+      ])
+
+      // marketing-web's pings: identifier-free, closed props; an off-list cta drops alone.
+      capture.mockClear()
+      await post2({
+        event: "marketing_landing_view",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { source: "search" },
+      })
+      await post2({
+        event: "marketing_cta_clicked",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { cta: "hero_wallet" },
+      })
+      await post2({
+        event: "marketing_cta_clicked",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { cta: "https://evil.example" },
+      })
+      await post2({ event: "marketing_film_opened", platform: "marketing-web", app_version: "1" })
+      await post2({
+        event: "marketing_section_viewed",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { section: "faq" },
+      })
+      const envelope = { platform: "marketing-web", app_version: "1" }
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "marketing_landing_view",
+          distinctId: "anonymous",
+          properties: { source: "search", ...envelope },
+        },
+        {
+          event: "marketing_cta_clicked",
+          distinctId: "anonymous",
+          properties: { cta: "hero_wallet", ...envelope },
+        },
+        { event: "marketing_cta_clicked", distinctId: "anonymous", properties: envelope },
+        { event: "marketing_film_opened", distinctId: "anonymous", properties: envelope },
+        {
+          event: "marketing_section_viewed",
+          distinctId: "anonymous",
+          properties: { section: "faq", ...envelope },
         },
       ])
 
@@ -847,7 +934,12 @@ describe("POST /events", () => {
     const capture = vi.fn()
     const backupApp = express()
     backupApp.use(express.json())
-    backupApp.use("/events", createEventsRouter(pool, { capture } as unknown as PosthogForwarder))
+    backupApp.use(
+      "/events",
+      createEventsRouter(pool, {
+        capture: (e: PosthogEvent) => capture(omit(e, "timestamp")),
+      } as unknown as PosthogForwarder),
+    )
     let backupServer: Server
     let backupUrl: string
 
@@ -1072,7 +1164,7 @@ describe("POST /events", () => {
       expect(await sentBatch()).toEqual([])
     })
 
-    it("keeps the wallet session id and the default time, and exports no commit SHA", async () => {
+    it("keeps the wallet session id and the receive time, and exports no commit SHA", async () => {
       const props = {
         ceremony: "approve_tx",
         outcome: "succeeded",
@@ -1104,11 +1196,12 @@ describe("POST /events", () => {
       expect(capture.mock.calls[0][0]).toStrictEqual({
         event: "passkey_ceremony",
         distinctId: sid,
+        timestamp: clock,
         properties: { ...props, platform: "web" },
       })
       const batch = await sentBatch()
       expect(batch).toHaveLength(1)
-      expect(batch[0]).not.toHaveProperty("timestamp")
+      expect(batch[0].timestamp).toBe(clock)
       expect(batch[0].distinct_id).toBe(sid)
       expect(JSON.stringify(batch)).not.toContain(sha)
     })
@@ -1229,11 +1322,12 @@ describe("POST /events", () => {
         expect(capture.mock.calls[0][0]).toStrictEqual({
           event: "passkey_ceremony",
           distinctId: sessionId ?? "anonymous",
+          timestamp: clock,
           properties: { outcome: "succeeded", ...forwarded },
         })
         const [sent] = await sentBatch()
         expect(sent.distinct_id).toBe(sessionId ?? "anonymous")
-        expect(sent).not.toHaveProperty("timestamp")
+        expect(sent.timestamp).toBe(clock)
         expect(sent).not.toHaveProperty("uuid")
         expect(sent.properties.platform).toBe(forwarded.platform)
         expect(sent.properties.app_version).toBe(forwarded.app_version)
@@ -1342,6 +1436,7 @@ describe("POST /events", () => {
       expect(capture.mock.calls[0][0]).toStrictEqual({
         event: "campaign_reserve_started",
         distinctId: sid,
+        timestamp: clock,
         properties: { duration_ms: 12, platform: "campaign-web", app_version: "1" },
       })
     })

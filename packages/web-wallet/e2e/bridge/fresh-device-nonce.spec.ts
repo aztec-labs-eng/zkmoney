@@ -1,6 +1,6 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test } from "@playwright/test"
-import { mineBlocks } from "../support/chain"
+import { expect, test } from "../support/test"
+import { mineBlocks, pacedMiner } from "../support/chain"
 import {
   addVirtualAuthenticator,
   afterOnePrompt,
@@ -92,6 +92,20 @@ test("a fresh device skips every deposit slot this account already broadcast tod
     await waitForDepositPool(page, SIPA_POOL_TARGET)
     await collectA()
   }
+  // Wait for every slot A derived to land: the wipe ends a broadcast still in flight, and B would
+  // take its slot. A failed attempt backs off, so this waits as long as a pool fill does.
+  const mine = pacedMiner()
+  await expect
+    .poll(
+      async () => {
+        await collectA()
+        if ([...seenA.values()].every((d) => d.published)) return true
+        await mine()
+        return false
+      },
+      { timeout: 300_000, intervals: [1_000] },
+    )
+    .toBe(true)
   const derivedA = [...seenA.values()]
   const counterA = await slotCounter(page)
   expect(counterA).not.toBeNull()
@@ -159,8 +173,7 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   )
   test.skip(counterB!.day !== counterA!.day, "the chain day changed between devices A and B")
 
-  // The floor is what A BROADCAST, not what it derived: a slot whose publish never landed has no
-  // note on chain and is free for any device to take.
+  // The floor is what A BROADCAST: every slot A derived has landed by now, so B takes none of them.
   const publishedA = new Set(derivedA.filter((d) => d.published).map((d) => slotOf(d.nonce)))
   const addressesA = new Set(derivedA.map((d) => d.address.toLowerCase()))
   expect(publishedA.size).toBeGreaterThanOrEqual(SLOTS_A)

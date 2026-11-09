@@ -6,7 +6,6 @@ import { liveBalances } from "../../../support/balances"
 import { parseGwei, parseUnits } from "viem"
 import { MAX_DAI_FOR_GAS } from "@obsidion/sdk"
 import { ScreeningProvider, passThroughScreener, type AddressScreener } from "@obsidion/front-core"
-import { provingProgress } from "@obsidion/proving-progress"
 import { showReportableError } from "../../../../src/errors/errorModal"
 import { fireEvent } from "../../../../src/lib/analytics"
 import { asOperation, endSigningAndHandOff } from "../../../support/handOff"
@@ -14,12 +13,14 @@ import type { WithdrawalQuoteState } from "../../../../src/features/withdraw/wit
 import type { WithdrawStage } from "../../../../src/features/withdraw/withdrawGateway"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../../support/publicLimit"
 import { openTestSession } from "../../../support/session"
+import { testSession } from "../../../support/operations"
+import { testScreenings } from "../../../support/page"
 
 type Asset = "USDC" | "USDT" | "ETH" | "DAI"
 /** DAI with a gas share rides an escrow on the DAI route, priced apart from direct DAI. */
 type Route = Asset | "DAI_GAS"
 const submit = vi.fn()
-const cfg = { network: "sandbox" }
+const cfg = { ...(await import("../../../support/page")).defaultConfig }
 const walletAsset = { balanceAtomic: parseUnits("100", 18) }
 let live = true
 const priced = (floor: string, tip: string) => ({
@@ -43,7 +44,6 @@ const GAS_OUT = parseUnits("5", 18) / 3000n
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
   upsertSavedL1WalletContact: vi.fn(),
 }))
 vi.mock("../../../../src/features/withdraw/freshAddressGateway", async (importOriginal) => ({
@@ -52,7 +52,6 @@ vi.mock("../../../../src/features/withdraw/freshAddressGateway", async (importOr
   >()),
   submitFreshAddressWithdrawal: submit,
 }))
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => cfg }))
 vi.mock("../../../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   failureCode: () => "x",
@@ -112,7 +111,7 @@ vi.mock("../../../../src/features/withdraw/useFasterWithdrawal", async (importOr
     typeof import("../../../../src/features/withdraw/useFasterWithdrawal")
   >()),
   useFasterWithdrawal: ({ active }: { active: boolean }) =>
-    active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
+    active ? { offer: faster.offer, current: true, loading: faster.loading } : { loading: false },
 }))
 vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/features/withdraw/burnTiming")>()),
@@ -168,7 +167,7 @@ describe("WithdrawFreshModal", () => {
     await act(async () => root.render(null))
     await act(async () =>
       root.render(
-        <ScreeningProvider screener={screener}>
+        <ScreeningProvider screenings={testScreenings(screener)}>
           <sheet.WithdrawFreshModal {...props} />
         </ScreeningProvider>,
       ),
@@ -190,13 +189,19 @@ describe("WithdrawFreshModal", () => {
     submit.mockReset().mockImplementation(() => new Promise(() => {}))
     onDone.mockReset()
     routes = freshRoutes()
-    cfg.network = "sandbox"
+    cfg.network = "sandbox" as typeof cfg.network
     live = true
     openTestSession({
+      config: cfg,
       wallet: {},
+      contractService: {},
       account: {},
       token: { metadata: { decimals: 18 } },
-      balances: liveBalances(() => ({ main: walletAsset.balanceAtomic, live, known: true })),
+      balances: liveBalances(() => ({
+        main: walletAsset.balanceAtomic,
+        readThisSession: live,
+        known: true,
+      })),
     })
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -329,7 +334,7 @@ describe("WithdrawFreshModal", () => {
     ["sandbox", FEE_UNAVAILABLE_COPY],
     ["testnet", freshCopy.noSwapStack],
   ])("closes Review and says why when the route cannot be priced on %s", async (network, copy) => {
-    cfg.network = network
+    cfg.network = network as typeof cfg.network
     routes.USDC.status = "unavailable"
     await pick("USDC")
     await type("20")
@@ -450,7 +455,7 @@ describe("WithdrawFreshModal", () => {
       ),
     )
     await confirm()
-    await act(async () => provingProgress.emitSigningStart())
+    await act(async () => testSession().page.prover.signing.start())
     expect(onDone).not.toHaveBeenCalled()
     await endSigningAndHandOff()
     expect(onDone).toHaveBeenCalledOnce()
@@ -566,7 +571,7 @@ describe("WithdrawFreshModal", () => {
       // The same sheet renders again, as it does when its quotes refresh.
       await act(async () =>
         root.render(
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <sheet.WithdrawFreshModal recipient={RECIPIENT} onClose={vi.fn()} onDone={onDone} />
           </ScreeningProvider>,
         ),

@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import { CHAIN_POLL, mineBlocks } from "../support/chain"
 import {
   addVirtualAuthenticator,
@@ -12,6 +12,7 @@ import {
 import { fundRegistrationDeposit } from "../support/l1"
 import {
   expectRegistrationSheet,
+  FIRST_LOAD_MS,
   hasSettledIdentity,
   pendingRegistrationRecord as pendingRecord,
 } from "../support/onboarding"
@@ -65,7 +66,9 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   await page.route("**/domain/sign", (route) => route.abort("connectionrefused"))
 
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+    timeout: FIRST_LOAD_MS,
+  })
   await page.getByTestId("unlock-access").click()
   await expectRegistrationSheet(page, handle)
   // Real passkey ceremony + PXE boot; the chained claim fails against the blocked route.

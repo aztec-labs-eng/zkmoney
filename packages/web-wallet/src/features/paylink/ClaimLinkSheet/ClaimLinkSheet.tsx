@@ -1,9 +1,8 @@
-import { useRef } from "react"
+import { WalletError } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import { useResource, useStore } from "@obsidion/front-core"
+import { bestEffort, useStore } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { getConfig } from "../../../config/env"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
@@ -68,14 +67,13 @@ export function ClaimLinkSheet({
   onDone: () => void
   onReviewClosed: () => void
 }) {
-  const own = useSession()
-  const wallet = useResource(own.wallet)
+  const session = useSession()
   const claimDeps = usePaylinkDeps()
-  const chainNow = usePolledChainSeconds(wallet?.node)
+  const chainNow = usePolledChainSeconds()
   const guard = useActionGuard()
   const claimVerdict = useActionVerdict("claim")
   const navigate = useNavigate()
-  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const decimals = tokenDecimalsForNetwork(session.page.config.network)
   const inputs: ClaimInputs = {
     requested,
     onDone,
@@ -84,29 +82,29 @@ export function ClaimLinkSheet({
     detecting: false,
     funding: null,
   }
-  const flow = useScreenFlow(inputs, (live) => openClaimFlow(own, fragment, live))
+  const flow = useScreenFlow(inputs, (latest) => openClaimFlow(session, fragment, latest))
   const s = useStore(flow.state)
   const link = s.link && withExpiry(s.link, chainNow)
 
   // The signup this link paid for, while this account still owes it the claim's burn. Until the
   // burns load, a signup's own burn is missing and it reads as unfunded or funded elsewhere.
-  const burnList = useStore(own.withdrawals.list)
-  const registrationsRead = useStore(own.registrations.view, (v) => v.loaded || v.failed)
-  const claimState = useStore(own.claims.state)
+  const burnList = useStore(session.withdrawals.list)
+  const registrationsRead = useStore(session.registrations.view, (v) => v.loaded || v.failed)
+  const claimState = useStore(session.claims.state)
   const burns = burnList.hydrated ? burnList.records : null
-  const address = claimDeps?.account.getAddress().toString()
-  const continuation = burns ? ticketSignupContinuation(fragment, address, burns) : null
+  const entered = useStore(session.identity, (i) => i.value?.address)
+  const address = claimDeps && entered
+  const continuation = burns ? ticketSignupContinuation(session, fragment, address, burns) : null
   // This account's registration still waiting for its deposit, when no registration is this
   // link's yet: the link pays it when its note covers the deposit, the fees and the tip.
-  const entered = useStore(own.identity, (i) => i.value?.address)
-  const accountAddress = address ?? entered
+  const accountAddress = entered
   const unfunded =
-    accountAddress && burns && continuation === null && !ticketSignupCommitted(fragment)
-      ? unfundedRegistration(accountAddress, burns)
+    accountAddress && burns && continuation === null && !ticketSignupCommitted(session, fragment)
+      ? unfundedRegistration(session, accountAddress, burns)
       : null
   const running = claimState.running.has(fragment)
   const failure = claimState.reasons.get(fragment)
-  const refused = useStore(own.operations.view, ({ records }) =>
+  const refused = useStore(session.operations.view, ({ records }) =>
     claimRefused(records, claimLinkId(fragment)),
   )
   const { sweepFee } = useRegistrationPricing(continuation !== null || !!unfunded)
@@ -115,7 +113,7 @@ export function ClaimLinkSheet({
   // Grace window: the claim's timestamp check runs at inclusion, so a claim is offered only once
   // the window is known to be open.
   const claimWait = claimWaitSeconds(link?.claimableFrom, chainNow)
-  const countdown = useClaimCountdown(claimWait, chainNow, wallet?.node)
+  const countdown = useClaimCountdown(claimWait, chainNow, session.page)
   const unreadable = s.readSettled && link?.status === "unclaimed" && link.claimableFrom == null
   // Nothing is offered off this tab's earlier read alone, nor once the reads stopped without the
   // note: only a read here supplies its token, email and commitment.
@@ -159,14 +157,10 @@ export function ClaimLinkSheet({
   )
   const reviewSpeed = useRegistrationSpeed({
     active: quoting,
-    node: wallet?.node,
     noteAmount: paylinkAmount,
     schedule: reviewSchedule,
     withdrawalFee: liveFee,
     initialSpeed: reviewTerms?.speed,
-    onCommit: (tip, speed, fee) =>
-      reviewRecord && commitRegistrationProverTip(own.registrations, reviewRecord, tip, speed, fee),
-    commitKey: reviewRecord && `${reviewRecord.account}:${reviewRecord.tag}`,
   })
 
   // The registration this link may fund: its split, shown before the claim, with the speed choice
@@ -174,16 +168,11 @@ export function ClaimLinkSheet({
   const voucher = useLinkVoucher(unfunded ? link : null)
   const fundSchedule = unfunded?.schedule
   const fundFee = useActiveWithdrawalFee(!!unfunded)
-  const fundTip = useRef<{ tip: bigint; speed: "standard" | "faster"; fee?: bigint }>(undefined)
   const fundSpeed = useRegistrationSpeed({
     active: !!unfunded && voucher.uses !== 0,
-    node: wallet?.node,
     noteAmount: paylinkAmount,
     schedule: fundSchedule,
     withdrawalFee: fundFee,
-    onCommit: (tip, speed, fee) => {
-      fundTip.current = { tip, speed, fee }
-    },
   })
   // The review is chosen, and priced, only once the voucher and the sweep fee answered.
   const fundQuote =
@@ -227,15 +216,16 @@ export function ClaimLinkSheet({
       : null
   inputs.funding = linkFunding ? { fragment, state: linkFunding, amount: paylinkAmount } : null
   const fundAndClaim = () => {
-    if (!unfunded || fundQuote?.covers !== true || !voucher.uses) return
-    fundSpeed.settle()
-    const committed = fundTip.current ?? { tip: 0n, speed: "standard" as const }
+    const shown = fundSpeed.decision
+    if (!unfunded || fundQuote?.covers !== true || !voucher.uses || !shown) return
+    const { tip, speed, withdrawalFee } = shown
     const bound = bindLinkDeposit(
+      session,
       unfunded.record,
       { fragment, amount: paylinkAmount, senderTag: link?.senderTag },
-      committed.tip,
-      committed.speed,
-      committed.fee,
+      tip,
+      speed,
+      withdrawalFee,
     )
     flow.claim(true, bound ?? Promise.resolve(), false)
   }
@@ -249,8 +239,24 @@ export function ClaimLinkSheet({
       : offeredWait
       ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
       : undefined
+  // The tap commits the speed the review shows; the claim burns it once saved.
   const onClaim = () =>
-    guard("claim", () => void flow.claim(continuation !== null, reviewSpeed.saved()))
+    guard("claim", () => {
+      const shown = reviewSpeed.decision
+      const saved =
+        reviewRecord && shown
+          ? commitRegistrationProverTip(
+              session.registrations,
+              reviewRecord,
+              shown.tip,
+              shown.speed,
+              shown.withdrawalFee,
+            )
+          : Promise.resolve()
+      // A claim that does not start leaves the save on its own.
+      void bestEffort("unknown", saved)
+      void flow.claim(continuation !== null, saved)
+    })
   if (!link) return null
   if (s.l1Open)
     return (
@@ -263,7 +269,7 @@ export function ClaimLinkSheet({
         planSwap={(recipient, receiveAsset, quote, amount, proverTip) =>
           claimDeps
             ? planLinkClaimSwap(
-                claimDeps,
+                claimDeps.session,
                 fragment,
                 amount,
                 recipient,
@@ -271,9 +277,9 @@ export function ClaimLinkSheet({
                 quote,
                 proverTip,
               )
-            : Promise.reject(new Error(copy.loading))
+            : Promise.reject(new WalletError("invariant", copy.loading))
         }
-        node={wallet?.node}
+        offersSpeed
       />
     )
   if (s.claiming && !reviewKept)

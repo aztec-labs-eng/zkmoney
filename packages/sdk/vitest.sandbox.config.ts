@@ -23,7 +23,7 @@ export default defineConfig({
     hookTimeout: 9999999,
     testTimeout: 9999999,
     pool: "forks",
-    poolOptions: { forks: { singleFork: true } },
+    maxWorkers: 1,
     fileParallelism: false,
     sequence: { sequencer: DurationShardSequencer },
     server: { deps: { inline: [/@aztec-labs\/accounts/] } },

@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
 import { fundingOf, recordOf, scannedRow } from "@obsidion/front-core"
-import { activeNamespace, closeSession, switchSession, session } from "../../../src/session/session"
+import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { feedRows } from "../../../src/ui/activity/useFeed"
 
@@ -21,7 +22,7 @@ const token = {
 describe("useFeed", () => {
   it("keeps Home's older open link while a row outside the window is opened by its hash", async () => {
     switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
-    const { transfers } = session()
+    const { transfers } = openTestSession()
     const now = Date.now()
     const received = (txHash: string, timestamp: number) =>
       transfers.record(
@@ -49,11 +50,11 @@ describe("useFeed", () => {
       timestamp: now - 90 * 24 * 60 * 60 * 1000,
       payToEmailSecret: "0xsecret",
     } as never
-    await session().paylinks.put(recordOf(escrowed))
+    await openTestSession().paylinks.put(recordOf(escrowed))
     await transfers.record(fundingOf(escrowed))
     await received("0xold", now - 80 * 24 * 60 * 60 * 1000)
     for (let i = 0; i < 12; i++) await received(`0x${i + 10}`, now - i)
-    const feed = feedRows(session(), undefined, "0xold")
+    const feed = feedRows(openTestSession(), undefined, "0xold")
     const stop = feed.subscribe(() => {})
     const ids = () => feed.get().rows.records.map((row) => row.txHash)
     await vi.waitFor(() => expect(ids()).toContain("0xold"))

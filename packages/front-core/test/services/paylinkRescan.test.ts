@@ -118,7 +118,7 @@ const payouts = (store: { record: unknown }): Transaction[] =>
 
 /** Every row, each link on its funding row. */
 const rowsOf = (store: Storage) =>
-  linkedActivity(store, store.paylinks, createOperations({ db: store.db }))
+  linkedActivity(store, store.paylinks, createOperations({ db: store.db, now: () => Date.now() }))
 
 /** The links the rescan filed, on their funding rows, oldest first. */
 const filed = async (store: Storage) =>
@@ -192,7 +192,8 @@ describe("rebuildPaylinks", () => {
 
   // Claimed at the claim's block, whose time the source reads as 5_000.
   const CLAIMED = { isClaimed: true, claimedAt: 5_000, claimedBy: "self" }
-  const REFUNDED = { isRefunded: true, refundTxHash: "0xpayout" }
+  // Refunded 4 s after its funding: a cancel.
+  const REFUNDED = { isRefunded: true, refundTxHash: "0xpayout", refundKind: "cancel" }
   it.each([
     [
       "no payout: someone else claimed it",
@@ -270,10 +271,65 @@ describe("rebuildPaylinks", () => {
   })
 })
 
+describe("a rebuilt refund's kind", () => {
+  const HOUR = 3_600_000
+  const payout = event({
+    txHash: "0xpayout",
+    from: "0xescrow",
+    to: ME,
+    blockNumber: 12,
+    paylinkCreated: undefined,
+    memo: undefined,
+  })
+  const atTimes = (deps: ReturnType<typeof makeDeps>["deps"], payoutAt: number | undefined) =>
+    deps.source.blockTimestampMs.mockImplementation(async (b: number) =>
+      b === 10 ? 1_000 : b === 12 ? payoutAt : undefined,
+    )
+
+  // Another device reads "Cancelled" where the creator's device does, not "Refunded".
+  it.each([
+    ["a cancel within a day of its funding", 1_000 + 22 * HOUR, "cancel"],
+    ["unnamed later, with no expiry to read", 1_000 + 30 * HOUR, undefined],
+    ["unnamed with no block time for it", undefined, undefined],
+  ])("reads a spent link's refund as %s", async (_, payoutAt, kind) => {
+    const { deps, store } = makeDeps([event({}), payout], {
+      paylinkClaimBlock: vi.fn(async () => 12),
+    })
+    atTimes(deps, payoutAt)
+
+    await rebuildPaylinks(deps)
+
+    const [written] = await filed(store)
+    expect(written).toMatchObject({ isRefunded: true })
+    expect((written as { refundKind?: string }).refundKind).toBe(kind)
+  })
+
+  it.each([
+    ["a cancel before it", 150_000, "cancel"],
+    ["a reclaim after it", 300_000, "reclaim"],
+    ["unnamed with no block time for it", undefined, undefined],
+  ])("reads a refund landing on a row that kept its expiry as %s", async (_, at, kind) => {
+    const { deps } = makeDeps([event({})])
+    const storage = seededActivity()
+    const pass = () =>
+      rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
+    // Rebuilt while unspent: its note gives the expiry, 200 s.
+    await pass()
+
+    deps.source.listIncoming.mockResolvedValue([event({}), payout])
+    atTimes(deps, at)
+    await pass()
+
+    const link = (await rowsOf(storage)).find((r) => r.txHash === "0x1") as PaylinkTransaction
+    expect(link).toMatchObject({ isRefunded: true })
+    expect(link.refundKind).toBe(kind)
+  })
+})
+
 describe("paylink rescan cursor", () => {
-  const KEY = `@obsidion/paylink-rescan/cursor/v2/network-A/${ME}`
+  const KEY = `acct/paylinkRescanCursor/network-A/${ME}`
   const cursors = (backend: MemoryBackend) =>
-    [...backend.entries.keys()].filter((k) => k.startsWith("@obsidion/paylink-rescan/"))
+    [...backend.entries.keys()].filter((k) => k.startsWith("acct/paylinkRescanCursor/"))
 
   it("resumes a reorg margin behind the saved cursor and saves PXE's synced block", async () => {
     const { deps, backend } = makeDeps([])
@@ -294,6 +350,17 @@ describe("paylink rescan cursor", () => {
     expect(source.listIncoming).toHaveBeenLastCalledWith(1, 201)
     await rebuildPaylinks({ ...deps, source })
     expect(source.listIncoming).toHaveBeenLastCalledWith(200 - 64, 201)
+  })
+
+  it("resumes from an older build's cursor and never writes it", async () => {
+    const { deps, backend } = makeDeps([])
+    const OLDER = `@obsidion/paylink-rescan/cursor/v2/network-A/${ME}`
+    backend.entries.set(OLDER, "150")
+    deps.source.headBlock.mockResolvedValue(200)
+    await rebuildPaylinks(deps)
+    expect(deps.source.listIncoming).toHaveBeenLastCalledWith(150 - 64, 201)
+    expect(backend.entries.get(KEY)).toBe("200")
+    expect(backend.entries.get(OLDER)).toBe("150")
   })
 
   it("keeps neither the rebuilt rows nor the cursor when their save fails", async () => {
@@ -329,7 +396,7 @@ describe("paylink rescan cursor", () => {
   })
 
   describe("endpoint scope", () => {
-    const SCOPED_KEY = `@obsidion/paylink-rescan/cursor/v2/network-A/A/${ME}`
+    const SCOPED_KEY = `acct/paylinkRescanCursor/network-A/A/${ME}`
 
     it("keeps the cursor under the scoped key and never touches the unscoped one", async () => {
       const { deps, backend } = makeDeps([])

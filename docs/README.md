@@ -34,6 +34,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `current` | [`account/README.md`](account/README.md) | Unified `ObsidionAccountAlpha` reference: the passkey set committed into the address (`immutables_hash` preimage), MSK derivation, entrypoints, authwits, and security boundaries. |
 | `ops`     | [`account/web-passkey-rps.md`](account/web-passkey-rps.md)               | Browser and desktop RP selection, deployment order, disposable state and validation.                                                                  |
 | `current` | [`account/secret-key.md`](account/secret-key.md) | Passkey WebAuthn-PRF derivation of the MSK, provider compatibility, persistence, recovery, and failure modes. |
+| `current` | [`account/l1-settled-depth.md`](account/l1-settled-depth.md) | Why the backup passkey add counts an Ethereum block settled three blocks behind the tip instead of waiting for finality: the reorg data, the cost, what it does not cover. |
 
 ## Deposits and withdrawals
 
@@ -91,11 +92,15 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
+| `contributor` | [`conventions/wallet-architecture.md`](conventions/wallet-architecture.md) | The wallet architecture and coding guidelines: the engine, the data model, the **Page**, **Session**, **Services**, **Queries** and **Tasks**, operations, layout, copy, errors, tests, lint, performance and debt. The reference for every change to `web-wallet`, `front-core` and `passkey-web`. |
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
-| `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned task graph, atomic package scripts, the Oxide build adapter, graph checks, and affected-task commands. |
+| `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned task graph, atomic package scripts, the Oxide build adapter, and graph checks. |
 | `contributor` | [`conventions/public-immutable-reads.md`](conventions/public-immutable-reads.md) | Why the sdk reads a `PublicImmutable` through the node, what it relies on, its parity test and removal condition. |
 | `current` | [`conventions/trust-assumptions.md`](conventions/trust-assumptions.md) | What the wallet assumes to be trusted rather than defends against, cited by ID to use as evidence for ruling bug and security reports out of scope. |
 | `contributor` | [`conventions/aztec-deploy-plan-patch.md`](conventions/aztec-deploy-plan-patch.md) | Why `@aztec-labs/aztec` is patched with `planDeployment`, what it relies on, its drift guard and removal condition. |
+| `contributor` | [`conventions/dependency-patches.md`](conventions/dependency-patches.md) | Every pnpm patch to a dependency: what it changes, the test-only switch that gates it, its upstream fix, the test that fails without it, and when it goes. |
+| `contributor` | [`conventions/test-all.md`](conventions/test-all.md) | The build and test approach's goals, which every change keeps to; `scripts/test-all.sh`: every test at once, one process per test file, each on its own light node, L1 sim or in-process E2E world; how CI3 runs them. |
+| `contributor` | [`conventions/bb-ios-settings.md`](conventions/bb-ios-settings.md) | Why the web wallet gives bb.js its iOS memory and SRS settings on an iPad, what it relies on, its drift test and removal condition. |
 | `contributor` | [`conventions/noir-nix-build.md`](conventions/noir-nix-build.md) | `ENABLE_NIX=1`: the Noir contracts compiled with Nix in Docker and cached in the Nix store and, with `NIMBUS_CACHE` set, Nimbus on development machines, never in CI or deployments; the per-package cache key, parity with the host build, timings and updating the locks. |
 
 ## Historical retired bridge stack

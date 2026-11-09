@@ -28,9 +28,11 @@ export function flowFixturePlugin(walletDir) {
     ["features/identity/passkeyAccount.ts", "passkey-account.ts"],
     ["features/registration/nameAvailability.ts", "name-availability.ts"],
     ["features/invite/useInvite.ts", "invite.ts"],
+    ["features/backupPasskey/backupScreen.ts", "backup-screen.ts"],
+    ["features/registration/oxideGenerations.ts", "oxide-generations.ts"],
+    ["config/features.ts", "features.ts"],
   ].map(([source, fixture]) => [path.join(walletDir, "src", source), path.join(fixtures, fixture)]))
   const contextConsumers = new Set([
-    "features/allowance/useSponsoredAllowance.ts",
     "features/contacts/ContactPayScreen/ContactPayScreen.tsx",
     "features/onboarding/OnboardingScreen/OnboardingScreen.tsx",
     "features/receive/useReceiveCode.ts",
@@ -38,7 +40,8 @@ export function flowFixturePlugin(walletDir) {
     "features/paylink/LinkViewScreen.tsx",
     "features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal.tsx",
     "features/deposit/DepositScreen/DepositScreen.tsx",
-    "features/deposit/DepositFromWalletModal.tsx",
+    "features/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx",
+    "features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost.tsx",
   ].map((file) => path.join(walletDir, "src", file)))
   return {
     name: "wallet-ui-flow-fixtures",
@@ -53,11 +56,23 @@ export function flowFixturePlugin(walletDir) {
       if (source === "@obsidion/front-core" && contextConsumers.has(owner)) {
         return path.join(fixtures, "contexts.ts")
       }
+      // The Passkeys sheet reads its keys through the backup fixture.
+      if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/ui/PasskeysModal.tsx")) {
+        return path.join(fixtures, "passkey-keys.ts")
+      }
       // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.
       if (source === "@obsidion/sdk" && owner === path.join(walletDir, "src/features/deposit/addressCapacity.ts")) {
         return path.join(fixtures, "sipa-terms.ts")
       }
       const resolved = await this.resolve(source, importer, { skipSelf: true })
+      // The Passkeys sheet reads the backup fixture's saved attempt.
+      if (owner === path.join(walletDir, "src/ui/PasskeysModal.tsx") && resolved?.id === path.join(walletDir, "src/features/backupPasskey/backupRotations.ts")) {
+        return path.join(fixtures, "backup-rotations.ts")
+      }
+      // The Passkeys sheet waits for the session's services before its key read.
+      if (owner === path.join(walletDir, "src/ui/PasskeysModal.tsx") && resolved?.id === path.join(walletDir, "src/session/session.ts")) {
+        return path.join(fixtures, "passkey-session.ts")
+      }
       // The pay page reads its rollup through the boot's identity check.
       if (owner === path.join(walletDir, "src/features/requests/RequestLandingScreen.tsx") && resolved?.id === path.join(walletDir, "src/ui/PxeBoot.tsx")) {
         return path.join(fixtures, "request-identity.ts")

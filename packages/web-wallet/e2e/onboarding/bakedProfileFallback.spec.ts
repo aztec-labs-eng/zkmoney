@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 
 // The bundle under test was built against the sandbox profile on 8083, so it carries that
 // document baked in. Aborting only the profile request leaves the oxide manifest — served by the

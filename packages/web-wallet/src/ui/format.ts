@@ -84,10 +84,18 @@ export function tokenFigure(display: string, symbol: string): string {
   return `${groupedCents(display) ?? display} ${symbol}`
 }
 
+export function tokenAtomicFloor(atomic: bigint, symbol: string, decimals = DEFAULT_DECIMALS) {
+  const floored = floorToCents(atomic, decimals)
+  return atomic > 0n && Number(floored) === 0 ? `<0.01 ${symbol}` : tokenFigure(floored, symbol)
+}
+
 /** `$1,234.56` from base units. */
 export function usdAtomic(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
   return usdBalance(formatUnits(atomic, decimals))
 }
+
+/** What a balance shows while the user hides balances. */
+export const HIDDEN_BALANCE = "$••••••"
 
 /**
  * `$1,234.56` from base units with the cents truncated, as the ticking Savings balance shows them;

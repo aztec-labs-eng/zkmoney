@@ -1,0 +1,46 @@
+# A Postgres suite's disposable database and the suite itself, as one CI3 compose project (scripts/postgres-suite.sh,
+# through ci3/run_compose_test). The suite reads TEST_DATABASE_URL and runs no docker of its own.
+#
+# Both services are on the host's network: a project network would add an interface, and every browser on the host
+# drops its in-flight requests when one appears or goes (E2E tests run beside these). Postgres listens on loopback, on a
+# port of the run's own.
+services:
+  postgres:
+    image: postgres:16-alpine
+    network_mode: host
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ${PG_DATABASE}
+      PGPORT: ${PG_PORT}
+      # Loopback TCP logins ask for a password, so the suites can check a wrong one is refused.
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      # TCP answers only once initialisation is over: the image's first server listens on its socket alone.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p $${PGPORT} -U postgres -d $${POSTGRES_DB}"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+
+  suite:
+    image: aztecprotocol/build:3.2
+    network_mode: host
+    user: "${HOST_UID}:${HOST_GID}"
+    cpuset: ${CPU_LIST:-}
+    volumes:
+      - ${REPO_ROOT}:${REPO_ROOT}
+    tmpfs:
+      - /tmp:exec,size=1g
+    working_dir: ${REPO_ROOT}/${PACKAGE}
+    environment:
+      HOME: /tmp
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:${PG_PORT}/${PG_DATABASE}
+      NODE_OPTIONS: ${NODE_OPTIONS:-}
+      FORCE_COLOR: ${FORCE_COLOR:-}
+    entrypoint: ["pnpm", "run", "${SCRIPT}"]
+    depends_on:
+      postgres:
+        condition: service_healthy

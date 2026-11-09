@@ -1,9 +1,19 @@
 name: Deploy Marketing Web
 
 # Builds packages/marketing-web and publishes it to the tier's apex bucket (iac/apex) through
-# .github/scripts/marketing-web-publish.sh.
+# .github/scripts/marketing-web-publish.sh. A push to main publishes to staging; prod is
+# dispatch-only.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/marketing-web/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - ".github/scripts/marketing-web-publish.sh"
+      - ".github/workflows/deploy-marketing-web.yml"
   workflow_dispatch:
     inputs:
       target:
@@ -17,12 +27,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-marketing-web-${{ inputs.target }}
+  group: deploy-marketing-web-${{ inputs.target || 'staging' }}
   cancel-in-progress: false
 
 jobs:
   deploy:
-    name: Deploy (${{ inputs.target }})
+    name: Deploy (${{ inputs.target || 'staging' }})
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 15
@@ -37,7 +47,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24.22.1"
+          node-version-file: .nvmrc
 
       - uses: ./.github/actions/setup-pnpm
         with:
@@ -54,4 +64,4 @@ jobs:
             secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: eu-west-2
 
-      - run: .github/scripts/marketing-web-publish.sh "${{ inputs.target }}"
+      - run: .github/scripts/marketing-web-publish.sh "${{ inputs.target || 'staging' }}"

@@ -69,7 +69,7 @@ import {
 import { SipaSelfResolver } from "../../src/services/sipa/sipaSelfResolve.js"
 import { TokenService } from "../../src/services/token/TokenService.js"
 import { epochDay, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
-import { getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
+import { additionalWallet, getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
 import { SANDBOX_URL } from "../utils/constants.js"
 import {
   type ClaimFPCFixture,
@@ -398,7 +398,7 @@ describe.skipIf(!dockerAvailable())(
 
         // 2. The recipient: a fresh PXE, a fresh bootstrap key, an account nothing on chain knows yet.
         recipientDir = `pxe-gt-e2e-${Date.now()}`
-        const holder = await ObsidionWalletTest.create(node, { dataDirectory: recipientDir })
+        const holder = await additionalWallet({ node, contractService }, recipientDir)
         recipient = holder
         const bootstrap = privateKeyToAccount(generatePrivateKey())
         const subject = bootstrap.address.toLowerCase()

@@ -2,7 +2,7 @@
  * A backup passkey rotation against the sandbox L1: named accounts on a fresh oxide stack with their
  * own deposit subsidy and executor, no PXE. The sweep that installs the key, the direct run that
  * leaves the sweep nothing to do, the consumed nonce that makes a conflict, and the revert that keeps
- * the funds when the postcondition no longer holds.
+ * the funds when the record check fails.
  *
  * Run:
  *   pnpm test:sandbox test/services/passkeyRotation.sandbox.test.ts
@@ -13,7 +13,7 @@ import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   CANONICAL_ENTRY_POINT_V08,
   DepositSubsidyAbi,
@@ -25,14 +25,14 @@ import {
   OxideAccountAbi,
   OxidePortalEventsAbi,
   SIPAFactoryAbi,
+  ADD_PASSKEY_SWEEP_FEE,
   SipaIntent,
-  USER_OP_SWEEP_FEE,
   blessSIPAImplementation,
   claimName,
   deployAccount,
+  deployAddPasskeySIPA,
   deployDepositSubsidy,
   deployOperationExecutor,
-  deployUserOpSIPA,
   encodeAddAuthKey,
   encodeExecuteBatch,
   encodeR1UserOpSignature,
@@ -43,11 +43,11 @@ import {
   setUserRecord,
   signDomainAuth,
   updateRegistrationController,
-  userOpOfIntent,
   type PackedUserOperation,
   type R1PublicKeyArg,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
+import { buildAddPasskeyUserOp } from "@oxide/oxide-client/add_passkey.js"
 import { encodeOperationExecute } from "@oxide/oxide-client/l1_operation_quote.js"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
@@ -99,7 +99,7 @@ import {
 import {
   readBlessedImplementations,
   readSweepRouteLiveness,
-  readUserOpSIPAImplementation,
+  readAddPasskeySIPAImplementation,
 } from "../../src/services/sipa/sipaIntents.js"
 import { deployCanonicalEntryPoint } from "../../src/sandbox/entryPoint.js"
 import { L1_RPC_URL, SANDBOX_URL, TIMEOUT } from "../utils/index.js"
@@ -115,11 +115,11 @@ import {
 import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"
 
 const ONE_ETH = 10n ** 18n
-const TIP = USER_OP_SWEEP_FEE
+const TIP = ADD_PASSKEY_SWEEP_FEE
 const MIN_CREDITED = ONE_ETH
 const SUBSIDY_CAP = 10_000n * ONE_ETH
 const SUBSIDY_FUNDS = 10_000n * ONE_ETH
-/** The subsidy as the wallet needs it: a profit the user-op fee caps, a cap that never binds, a credit floor. */
+/** A subsidy that pays: a profit the add-passkey fee caps, a cap that never binds, a credit floor. */
 const LIVE_SUBSIDY = { profit: TIP, max: SUBSIDY_CAP, minCredited: MIN_CREDITED }
 /**
  * The gas price the quotes and the priced sweep run at, so the relayer's gas cost is a real number against the
@@ -193,7 +193,7 @@ const liveness = () =>
     forwardingTable: l1.forwardingTable,
     token: l1.testToken,
     depositSubsidy,
-    intent: SipaIntent.UserOp,
+    intent: SipaIntent.AddPasskey,
   })
 
 interface NamedAccount {
@@ -494,15 +494,17 @@ const quote = (rotation: Rotation) =>
     funding: rotation.held,
   })
 
-const fundability = (rotation: Rotation) => readRotationFundability(publicClient, rotation.prepared)
+const fundability = (rotation: Rotation) =>
+  readRotationFundability(publicClient, {
+    ...rotation.prepared,
+    metadataRegistry: l1.accountMetadataRegistry,
+  })
 
 const verify = (rotation: Rotation) =>
   verifyPersistedRotation(publicClient, rotation.persisted, tuple, rotation.account.truth)
 
-const expectedOnceApplied = async (appliedAt: bigint) =>
-  (await publicClient.getBlock({ blockTag: "finalized" })).number! >= appliedAt
-    ? "applied"
-    : "applied-pending"
+/** Mines the settled depth, so an operation just applied reads `applied`. */
+const settle = () => rpc("anvil_mine", [toHex(L1_SETTLED_DEPTH)])
 
 beforeAll(async () => {
   await requireSandbox()
@@ -600,29 +602,25 @@ describe("backup passkey rotation on the sandbox L1", () => {
   let oneApplied: TransactionReceipt
 
   it(
-    "finds the route dead until the subsidy pays a profit, has a cap, and holds the token",
+    "finds the route live on its row alone, whatever the subsidy pays or holds",
     async () => {
-      const reason = async () => {
-        const read = await liveness()
-        return read.live ? "live" : read.reason
-      }
       await configureSubsidy({ profit: 0n, max: 0n, minCredited: 0n })
-      expect(await reason()).toBe("the subsidy pays no relayer profit")
-      await configureSubsidy({ profit: TIP, max: 0n, minCredited: 0n })
-      expect(await reason()).toBe("the subsidy's cap is zero")
-      await configureSubsidy(LIVE_SUBSIDY)
-      expect(await reason()).toBe("the subsidy holds none of the token")
-      await mintTestTokens(relayerWallet, publicClient, l1.testToken, depositSubsidy, SUBSIDY_FUNDS)
-      const live = await liveness()
-      expect(live).toMatchObject({
+      expect(await liveness()).toMatchObject({
         live: true,
         row: { sweepTip: TIP, beneficiaryFee: 0n },
+        config: { targetRelayerProfit: 0n, maxSubsidyPerOperation: 0n, minCreditedAmount: 0n },
+        balance: 0n,
+      })
+      // The subsidy stays empty until the test that meters its payment funds it.
+      await configureSubsidy(LIVE_SUBSIDY)
+      expect(await liveness()).toMatchObject({
+        live: true,
         config: {
           targetRelayerProfit: TIP,
           maxSubsidyPerOperation: SUBSIDY_CAP,
           minCreditedAmount: MIN_CREDITED,
         },
-        balance: SUBSIDY_FUNDS,
+        balance: 0n,
       })
     },
     TIMEOUT,
@@ -635,7 +633,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
       one = await rotationFor(account)
 
       expect(one.prepared.expectedKeys).toEqual([{ key: r1Key(account.rootKey), metadata: "0x" }])
-      expect(same(one.prepared.implementation, l1.userOpSIPAImplementation)).toBe(true)
+      expect(same(one.prepared.implementation, l1.addPasskeySIPAImplementation)).toBe(true)
       expect(one.prepared.rotation.intent.nonce).toBe(0n)
       expect(one.prepared.rotation.newRecord.l2Address).toBe(account.twoKey.toString())
 
@@ -666,7 +664,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "quotes the sweep unprofitable on the tip alone, and profitable once the subsidy pays the gas",
+    "quotes the sweep unprofitable on the tip alone: an empty subsidy pays nothing",
     async () => {
       await mintTestTokens(
         relayerWallet,
@@ -676,33 +674,30 @@ describe("backup passkey rotation on the sandbox L1", () => {
         one.held,
       )
 
-      // A zero cap: the sweep pays its fee and nothing more.
-      await configureSubsidy({ ...LIVE_SUBSIDY, max: 0n })
       const tipOnly = await quote(one)
       console.log(
         `[rotation] tip only: payout=${tipOnly.payout} floor=${tipOnly.floor} gasToCover=${tipOnly.gasToCover} base=${tipOnly.baseFeePerGas}`,
       )
       expect(tipOnly.payout).toBe(TIP)
       expect(tipOnly.payout).toBeLessThan(tipOnly.floor)
-
-      await configureSubsidy(LIVE_SUBSIDY)
-      const subsidized = await quote(one)
-      console.log(
-        `[rotation] subsidized: payout=${subsidized.payout} floor=${subsidized.floor} gasToCover=${subsidized.gasToCover} base=${subsidized.baseFeePerGas}`,
-      )
-      expect(subsidized.payout).toBeGreaterThan(tipOnly.payout)
-      expect(subsidized.payout).toBeGreaterThanOrEqual(subsidized.floor)
     },
     TIMEOUT,
   )
 
   it(
-    "sweeps: the key is installed, the record repointed, the two-key address credited, the relayer paid",
+    "sweeps with nothing from the subsidy: the key is installed, the record repointed, the two-key address credited, the relayer paid the tip",
     async () => {
       const { account, prepared, add } = one
+      // As prod runs the add: the subsidy pays no profit, caps at zero, and holds nothing.
+      await configureSubsidy({ profit: 0n, max: 0n, minCredited: 0n })
+      expect(await tokenBalance(depositSubsidy)).toBe(0n)
       const relayerBefore = await tokenBalance(relayer)
 
-      oneApplied = await executeSweep(one.operation)
+      try {
+        oneApplied = await executeSweep(one.operation)
+      } finally {
+        await configureSubsidy(LIVE_SUBSIDY)
+      }
       expect(oneApplied.status).toBe("success")
 
       const keys = await getAuthKeys(publicClient, account.owner)
@@ -725,9 +720,10 @@ describe("backup passkey rotation on the sandbox L1", () => {
       )
       expect(deposits[0]!.amount).toBe(one.credited)
       expect(await tokenBalance(prepared.rotation.sipa)).toBe(0n)
-      expect((await tokenBalance(relayer)) - relayerBefore).toBeGreaterThanOrEqual(TIP)
+      expect((await tokenBalance(relayer)) - relayerBefore).toBe(TIP)
 
-      expect(await fundability(one)).toBe(await expectedOnceApplied(oneApplied.blockNumber))
+      await settle()
+      expect(await fundability(one)).toBe("applied")
       // The snapshot taken before the sweep still reads as it was.
       const pinned = await readAccountState(publicClient, account.owner, {
         metadataRegistry: l1.accountMetadataRegistry,
@@ -740,11 +736,12 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "pays a relayer transaction its gas, less at most a fifth for refunds, and nothing below the credit floor",
+    "a funded subsidy quotes the sweep profitable and pays a relayer transaction its gas, less at most a fifth for refunds, and nothing below the credit floor",
     async () => {
       const rotation = await rotationFor(await namedAccount())
       const { sipa } = rotation.prepared.rotation
       await mintTestTokens(relayerWallet, publicClient, l1.testToken, sipa, rotation.held)
+      await mintTestTokens(relayerWallet, publicClient, l1.testToken, depositSubsidy, SUBSIDY_FUNDS)
       const call = operationCall(rotation.operation)
       // The subsidy pays only a code-free EOA's call to the executor, at the call's gas price. The
       // executor returns the fee plus the subsidy.
@@ -765,19 +762,26 @@ describe("backup passkey rotation on the sandbox L1", () => {
         expect(await reimbursement()).toBe(0n)
         await configureSubsidy(LIVE_SUBSIDY)
         expect(await reimbursement()).toBeGreaterThan(0n)
+        const subsidized = await quote(rotation)
+        console.log(
+          `[rotation] subsidized: payout=${subsidized.payout} floor=${subsidized.floor} gasToCover=${subsidized.gasToCover} base=${subsidized.baseFeePerGas}`,
+        )
+        expect(subsidized.payout).toBeGreaterThan(TIP)
+        expect(subsidized.payout).toBeGreaterThanOrEqual(subsidized.floor)
 
         const subsidyBefore = await tokenBalance(depositSubsidy)
         const receipt = await executeSweep(rotation.operation, QUOTE_GAS_PRICE)
         const paid = subsidyBefore - (await tokenBalance(depositSubsidy))
-        const read = (functionName: string) =>
+        const read = (functionName: string, args: unknown[] = []) =>
           publicClient.readContract({
             address: depositSubsidy,
             abi: DepositSubsidyAbi,
             functionName,
+            args,
             blockNumber: receipt.blockNumber,
           } as never) as Promise<bigint>
         const [ceiling, allowance] = await Promise.all([
-          read("SWEEP_GAS_USER_OP_CEILING"),
+          read("$sweepGasCeilings", [SipaIntent.AddPasskey]),
           read("SWEEP_GAS_DEPLOY_ALLOWANCE"),
         ])
         // The subsidy for `gas`, priced as the sweep's own block priced it. The profit equals the fee,
@@ -816,7 +820,10 @@ describe("backup passkey rotation on the sandbox L1", () => {
     async () => {
       const { account, prepared, backup } = one
       const hash = prepared.rotation.userOpHash
-      const op = { ...userOpOfIntent(prepared.rotation.intent), signature: "0x" as Hex }
+      const op = {
+        ...buildAddPasskeyUserOp(prepared.rotation.intent, tuple),
+        signature: "0x" as Hex,
+      }
       const keys = await getAuthKeys(publicClient, account.owner)
       const auth = await webAuthnAuthArg(account.rootKey, hash)
       const withFlags = (flags: number) =>
@@ -1023,13 +1030,14 @@ describe("backup passkey rotation on the sandbox L1", () => {
         relayerWallet,
         publicClient,
         CANONICAL_ENTRY_POINT_V08,
-        [{ ...userOpOfIntent(prepared.rotation.intent), signature }],
+        [{ ...buildAddPasskeyUserOp(prepared.rotation.intent, tuple), signature }],
         relayer,
         { waitForReceipt: true },
       )
       expect(run.receipt?.status).toBe("success")
       expect(await getAuthKeys(publicClient, account.owner)).toHaveLength(2)
-      expect(await fundability(two)).toBe(await expectedOnceApplied(run.receipt!.blockNumber))
+      await settle()
+      expect(await fundability(two)).toBe("applied")
 
       // Nothing to sweep yet: the SIPA holds nothing.
       expect(await sweepRevert(two.operation)).toBe("SIPA__EmptyBalance")
@@ -1060,7 +1068,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "a consumed nonce is a conflict, and a forced sweep fails its postcondition and keeps the funds",
+    "a consumed nonce is a conflict, and a forced sweep fails its record check and keeps the funds",
     async () => {
       const three = await rotationFor(await namedAccount())
       const { account, prepared } = three
@@ -1104,12 +1112,61 @@ describe("backup passkey rotation on the sandbox L1", () => {
         prepared.rotation.sipa,
         three.held,
       )
-      expect(await sweepRevert(three.operation)).toBe("UserOpSIPA__PostconditionFailed")
+      expect(await sweepRevert(three.operation)).toBe("AddPasskeySIPA__RecordNotSet")
       const forced = await forcedSweep(three.operation)
       expect(forced.status).toBe("reverted")
       expect(await tokenBalance(prepared.rotation.sipa)).toBe(three.held)
       expect(await getAuthKeys(publicClient, account.owner)).toHaveLength(1)
       expect(await readSweepEvents(publicClient, prepared.rotation.sipa, deployBlock)).toEqual([])
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "a record rewritten after the build is overwritten by the sweep: only the nonce guards the operation",
+    async () => {
+      const four = await rotationFor(await namedAccount())
+      const { account, prepared } = four
+
+      // The controller rewrites the record between the build and the sweep; the nonce stands.
+      const rewritten: UserRecordArg = { ...account.record, resolverOperator: domainOwner.address }
+      await updateRegistrationController(
+        relayerWallet,
+        publicClient,
+        l1.nameRegistry,
+        domainOwner.address,
+      )
+      await setUserRecord(
+        asDomainOwner,
+        publicClient,
+        l1.accountMetadataRegistry,
+        account.owner,
+        rewritten,
+      )
+      await updateRegistrationController(
+        relayerWallet,
+        publicClient,
+        l1.nameRegistry,
+        l1.registrationController!,
+      )
+
+      await mintTestTokens(
+        relayerWallet,
+        publicClient,
+        l1.testToken,
+        prepared.rotation.sipa,
+        four.held,
+      )
+      const receipt = await executeSweep(four.operation)
+      expect(receipt.status).toBe("success")
+      expect(await getAuthKeys(publicClient, account.owner)).toHaveLength(2)
+      const { record } = await readAccountState(publicClient, account.owner, {
+        metadataRegistry: l1.accountMetadataRegistry,
+      })
+      expect(record?.l2Address.toLowerCase()).toBe(account.twoKey.toString().toLowerCase())
+      expect(same(record!.resolverOperator, relayer)).toBe(true)
+      const sweeps = await readSweepEvents(publicClient, prepared.rotation.sipa, deployBlock)
+      expect(sweeps.map((sweep) => sweep.amount)).toEqual([four.credited])
     },
     TIMEOUT,
   )
@@ -1135,19 +1192,23 @@ describe("backup passkey rotation on the sandbox L1", () => {
   it(
     "a newer blessing keeps earlier rotations verified and marks unfunded ones superseded; their clone sweeps once deployed by hand",
     async () => {
-      const previous = l1.userOpSIPAImplementation
+      const previous = l1.addPasskeySIPAImplementation
       // Prepared on the implementation about to be superseded, not yet funded.
       const stale = await rotationFor(await namedAccount())
-      const next = await deployUserOpSIPA(relayerWallet, publicClient)
+      const next = await deployAddPasskeySIPA(relayerWallet, publicClient, {
+        accountFactory: l1.accountFactory!,
+        nameRegistry: l1.nameRegistry,
+        namePortal: l1.namePortal!,
+      })
       await blessSIPAImplementation(relayerWallet, publicClient, l1.sipaFactory, next)
 
-      expect(same(await readUserOpSIPAImplementation(publicClient, l1.sipaFactory), next)).toBe(
+      expect(same(await readAddPasskeySIPAImplementation(publicClient, l1.sipaFactory), next)).toBe(
         true,
       )
       const blessed = await readBlessedImplementations(
         publicClient,
         l1.sipaFactory,
-        SipaIntent.UserOp,
+        SipaIntent.AddPasskey,
         deployBlock,
       )
       expect(blessed.map((a) => a.toLowerCase())).toEqual([
@@ -1218,7 +1279,8 @@ describe("backup passkey rotation on the sandbox L1", () => {
       expect(await getAuthKeys(publicClient, stale.account.owner)).toHaveLength(2)
       expect(await tokenBalance(sipa)).toBe(0n)
       expect(portalDeposits(receipt).map((deposit) => deposit.amount)).toEqual([stale.credited])
-      expect(await fundability(stale)).toBe(await expectedOnceApplied(receipt.blockNumber))
+      await settle()
+      expect(await fundability(stale)).toBe("applied")
     },
     TIMEOUT,
   )

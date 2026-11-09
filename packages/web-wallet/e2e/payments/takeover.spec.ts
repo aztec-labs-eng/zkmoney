@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page } from "../support/test"
 import {
   addVirtualAuthenticator,
   FLOW_TIMEOUT,
@@ -64,7 +64,8 @@ async function newLinkOperation(
         )
         return !!found
       },
-      { timeout: 300_000 },
+      // A sent link is mined within moments on the local network, so `sent` is read often.
+      { timeout: 300_000, intervals: [50] },
     )
     .toBe(true)
   return found!

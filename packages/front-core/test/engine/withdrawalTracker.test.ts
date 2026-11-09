@@ -6,6 +6,8 @@
  * The burn's withdrawal ids come from an injected fake of `fetchWithdrawalIds`.
  */
 
+import { createProver } from "../../src/engine/prover"
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import type { Address, Hex } from "viem"
@@ -14,7 +16,7 @@ import type { SwapEscrowReader, WithdrawalFinalizationReader } from "@obsidion/s
 import { openDatabase } from "../../src/engine/database"
 import { createOperations } from "../../src/engine/operations"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import type { ResourceState } from "../../src/engine/resource"
+import type { ServiceState } from "../../src/engine/service"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
 import { memoryStore } from "../../src/engine/store"
 import { createWithdrawals, type Withdrawals } from "../../src/engine/withdrawals"
@@ -53,17 +55,17 @@ const DEPLOYMENT: WithdrawalDeployment = {
   l2Token: "0x" + "0b".repeat(32),
 }
 
+/** No flow in the page runs an operation. */
+const NO_FLOWS = memoryStore<ReadonlySet<string>>(new Set()).readonly
+
 /** The tracker's pass over `store`, on the live deployment unless given; each `syncOnce` runs one. */
 function stepper({
   store,
-  now,
+  now = () => Date.now(),
   ...wiring
-}: Omit<TrackerWiring, "deployment"> & {
-  deployment?: WithdrawalDeployment
-  store: Withdrawals
-  now?: () => number
-}) {
-  const full = { deployment: DEPLOYMENT, withdrawalIds: mockFetch, ...wiring }
+}: Omit<TrackerWiring, "deployment" | "live"> &
+  Partial<TrackerWiring> & { store: Withdrawals; now?: () => number }) {
+  const full = { deployment: DEPLOYMENT, withdrawalIds: mockFetch, live: NO_FLOWS, ...wiring }
   return { syncOnce: withdrawalStepper(store, full, now) }
 }
 
@@ -121,7 +123,7 @@ function makeNode(status: TxStatus = TxStatus.PENDING): WithdrawalTrackerNode {
 }
 
 async function seedStore(): Promise<Withdrawals> {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()) })
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   await store.ready
   return store
 }
@@ -157,21 +159,19 @@ describe("withdrawal tracker (chain-watching)", () => {
       "recovers a terminal unsuccessful paylink receipt %s without waiting for a burn log",
       async (status) => {
         const store = await seedStore()
-        await store.create({ ...submittingRecord("w1"), source: "paylink", l2TxHash: L2TX_1 })
+        const burn = { source: "paylink", l2TxHash: L2TX_1, operationId: "op" } as const
+        await store.create({ ...submittingRecord("w1"), ...burn })
         const node = makeNode(status)
         vi.mocked(node.getTxReceipt).mockResolvedValue({
           status,
           executionResult: TxExecutionResult.REVERTED,
         } as never)
-        const tracker = stepper({ store, node, finalizationReader: makeReader() })
-        const active = trackWithdrawalSubmission(store, "w1", "operation")
-        try {
-          await tracker.syncOnce()
-          expect(node.getTxReceipt).not.toHaveBeenCalled()
-          expect((await store.get("w1"))?.phase).toBe("submitting")
-        } finally {
-          await active.stop()
-        }
+        const live = memoryStore<ReadonlySet<string>>(new Set(["op"]))
+        const tracker = stepper({ store, node, finalizationReader: makeReader(), live })
+        await tracker.syncOnce()
+        expect(node.getTxReceipt).not.toHaveBeenCalled()
+        expect((await store.get("w1"))?.phase).toBe("submitting")
+        live.set(new Set())
         await tracker.syncOnce()
         expect((await store.get("w1"))?.phase).toBe("failed")
         expect(mockFetch).not.toHaveBeenCalled()
@@ -1088,13 +1088,18 @@ describe("withdrawal tracker (chain-watching)", () => {
 describe("trackWithdrawalSubmission's hash stamp", () => {
   it("resolves once the hash persisted", async () => {
     const backend = memoryBackend()
-    const store = createWithdrawals({ db: openDatabase(backend) })
+    const store = createWithdrawals({ db: openDatabase(backend), now: () => Date.now() })
     await store.ready
     await store.create(submittingRecord("w1"))
-    const submission = trackWithdrawalSubmission(store, "w1", "op")
+    const submission = trackWithdrawalSubmission(
+      createProver({ now: () => Date.now() }).progress,
+      store,
+      "w1",
+      "op",
+    )
     try {
       await submission.stamp(L2TX_1)
-      const reopened = createWithdrawals({ db: openDatabase(backend) })
+      const reopened = createWithdrawals({ db: openDatabase(backend), now: () => Date.now() })
       expect((await reopened.get("w1"))?.l2TxHash).toBe(L2TX_1)
       expect([...backend.entries.values()].some((raw) => raw.includes(L2TX_1))).toBe(true)
     } finally {
@@ -1105,11 +1110,16 @@ describe("trackWithdrawalSubmission's hash stamp", () => {
   // Nothing reached the node, so the burn is not in flight.
   it("rejects a hash that did not persist, and leaves nothing to recover", async () => {
     const backend = memoryBackend()
-    const store = createWithdrawals({ db: openDatabase(backend) })
+    const store = createWithdrawals({ db: openDatabase(backend), now: () => Date.now() })
     await store.ready
     await store.create(submittingRecord("w1"))
     backend.failing.commits = true
-    const submission = trackWithdrawalSubmission(store, "w1", "op")
+    const submission = trackWithdrawalSubmission(
+      createProver({ now: () => Date.now() }).progress,
+      store,
+      "w1",
+      "op",
+    )
     try {
       await expect(submission.stamp(L2TX_1)).rejects.toMatchObject({ code: "unknown" })
       expect(await submission.recover({ getTxReceipt: vi.fn() } as never)).toBeNull()
@@ -1120,16 +1130,34 @@ describe("trackWithdrawalSubmission's hash stamp", () => {
 
   it("saves the burn's hash and its operation's in one write, or neither", async () => {
     const db = openDatabase(memoryBackend())
-    const store = createWithdrawals({ db })
-    const operations = createOperations({ db })
+    const store = createWithdrawals({ db, now: () => Date.now() })
+    const operations = createOperations({ db, now: () => Date.now() })
     await Promise.all([store.ready, operations.ready])
     await store.create(submittingRecord("w1"))
-    const orphan = trackWithdrawalSubmission(store, "w1", "op", { db, operations })
+    const orphan = trackWithdrawalSubmission(
+      createProver({ now: () => Date.now() }).progress,
+      store,
+      "w1",
+      "op",
+      {
+        db,
+        operations,
+      },
+    )
     await expect(orphan.stamp(L2TX_1)).rejects.toMatchObject({ code: "invariant" })
     orphan.stop()
     expect((await store.get("w1"))?.l2TxHash).toBeUndefined()
     await operations.begin({ operationId: "op", flow: "withdraw", summary: "" })
-    const submission = trackWithdrawalSubmission(store, "w1", "op", { db, operations })
+    const submission = trackWithdrawalSubmission(
+      createProver({ now: () => Date.now() }).progress,
+      store,
+      "w1",
+      "op",
+      {
+        db,
+        operations,
+      },
+    )
     await submission.stamp(L2TX_1)
     submission.stop()
     expect((await store.get("w1"))?.l2TxHash).toBe(L2TX_1)
@@ -1204,15 +1232,17 @@ describe("withdrawalTracker task", () => {
   })
 
   function harness(rails: () => Promise<TrackerRails | null>, store?: Withdrawals) {
-    const wallet = memoryStore<ResourceState<{ node: WithdrawalTrackerNode }>>({
+    const wallet = memoryStore<ServiceState<{ node: WithdrawalTrackerNode }>>({
       status: "pending",
     })
     const visible = memoryStore(true)
     const db = openDatabase(memoryBackend())
     const tracker = withdrawalTracker({
-      wallet: { ...wallet.readonly, name: "wallet", demand() {}, retry() {}, close() {} },
-      store: store ?? createWithdrawals({ db }),
+      wallet: { ...wallet.readonly, name: "wallet", start() {}, retry() {}, close() {} },
+      store: store ?? createWithdrawals({ db, now: () => Date.now() }),
+      operations: { live: NO_FLOWS },
       rails,
+      now: () => Date.now(),
     })
     let runtime: Runtime | undefined
     const start = () => {
@@ -1220,6 +1250,8 @@ describe("withdrawalTracker task", () => {
         db,
         milestones: { after: async () => true, reached: () => false },
         visible: visible.readonly,
+        pace: createPace(),
+        now: () => Date.now(),
       })
       runtimes.push(runtime)
       return runtime

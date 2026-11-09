@@ -17,7 +17,7 @@ any UI beyond three buttons.
 
 ## Prerequisites
 
-- Node >= 20.10.0, pnpm 9.14.4
+- Node.js: the release in `.nvmrc`; pnpm 9.14.4
 - `aztec` CLI >= 4.1.0-rc.4 (check with `aztec --version`)
 - Workspace deps built: `@obsidion/sdk`, `@obsidion/contracts`.
   The root `pnpm install` plus SDK/contracts builds handle this; CI builds

@@ -1,14 +1,14 @@
-import { REQUEST_STORAGE_KEY } from "../core/storages/storage-constants"
 import type { SipaLinkPreimage } from "../core/paymentRequest/requestInlineCodec"
 import { sipaDepositFulfillsRequest } from "../core/paymentRequest/sipaRequestFulfillment"
 import { sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
 import type { SipaDeposit } from "./sipaDeposits"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
-import type { Database, Write } from "./database"
-import { bestEffort, WalletError } from "./errors"
-import { decodeRecord, encodeRecord, loadRecords, persistentStore } from "./persistentStore"
+import type { Database, Reads, Write } from "./database"
+import { loadRecords, persistentStore } from "./persistentStore"
+import { task, type Task } from "./runtime"
 import { derived, type ReadonlyStore } from "./store"
+import { migrateRequests } from "../storageMigrations/requests"
 
 export type RequestDirection = "outgoing" | "incoming"
 
@@ -79,6 +79,8 @@ export interface Requests {
   readonly view: ReadonlyStore<readonly PaymentRequest[]>
   /** The saved requests and their payments loaded: until then a status may be wrong. */
   readonly loaded: ReadonlyStore<boolean>
+  /** The first read of the saved requests and of their payments finished, even if one failed. */
+  readonly settled: ReadonlyStore<boolean>
   readonly ready: Promise<void>
   /** `view` once loaded; rejects when a read failed. */
   all(): Promise<readonly PaymentRequest[]>
@@ -145,8 +147,8 @@ export interface RequestsDeps {
   db: Database
   /** `loaded` once every payment source loaded; `failed` when one could not be read. */
   payments: ReadonlyStore<RequestPayments & { loaded: boolean; failed: boolean }>
-  /** Lowercase ids of Receive codes minted without an amount, from before the flag was stored. */
-  legacyUnlisted?: () => Iterable<string>
+  /** The page's database, which holds the ids of older builds' Receive codes minted without an amount. */
+  legacy?: Pick<Reads, "get">
 }
 
 /** What the user, or the payer, does to a request. */
@@ -185,66 +187,13 @@ export function requestTransition(
   }
 }
 
-type LegacyRequest = Omit<StoredRequest, "status"> & { status: RequestStatus }
-
-/** The legacy blob's rows. A paid row stays paid, with its payment's hash where it had one. */
-function legacyRequests(raw: string | null): [string, StoredRequest][] {
-  if (raw === null) return []
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return []
-  }
-  const rows = (parsed as { requests?: unknown })?.requests
-  if (!Array.isArray(rows)) return []
-  const out = new Map<string, StoredRequest>()
-  for (const legacy of rows as LegacyRequest[]) {
-    if (typeof legacy?.id !== "string" || out.has(legacy.id)) continue
-    const { fulfillmentTxHash, status, ...row } = legacy
-    const paid = status === "fulfilled"
-    out.set(row.id, {
-      ...row,
-      status: paid ? "paid" : status,
-      kind: row.kind ?? "contact",
-      ...(paid && fulfillmentTxHash ? { fulfillmentTxHash } : {}),
-    })
-  }
-  return [...out]
-}
-
-function withUnlisted(
-  records: [string, StoredRequest][],
-  unlisted: ReadonlySet<string>,
-): [string, StoredRequest][] {
-  return records.map(([id, row]) => [
-    id,
-    unlisted.has(id.toLowerCase()) ? { ...row, unlisted: true } : row,
-  ])
-}
-
-export function createRequests({ db, payments, legacyUnlisted }: RequestsDeps): Requests {
+export function createRequests({ db, payments, legacy }: RequestsDeps): Requests {
   const PREFIX = "acct/requests"
   const store = persistentStore<StoredRequest>(db, {
     prefix: PREFIX,
     version: 3,
     id: (request) => request.id,
-    async migrate(from, w) {
-      if (from !== undefined && from !== 1 && from !== 2) {
-        throw new WalletError("invariant", `requests: unknown version ${from}`)
-      }
-      const records =
-        from === undefined ? legacyRequests((await w.get(REQUEST_STORAGE_KEY)) ?? null) : []
-      for (const [key, raw] of await db.range(`${PREFIX}/`))
-        records.push([key.slice(PREFIX.length + 1), decodeRecord(raw) as StoredRequest])
-      // A request paid before the migration had its payer approved when it was paid.
-      const approved = records.map(([id, row]): [string, StoredRequest] => [
-        id,
-        row.status === "paid" ? { ...row, payerApproved: true } : row,
-      ])
-      for (const [id, row] of withUnlisted(approved, new Set(legacyUnlisted?.() ?? [])))
-        w.put(`${PREFIX}/${id}`, encodeRecord(row))
-    },
+    migrate: (from, w) => migrateRequests(from, w, { db, prefix: PREFIX, legacy }),
     load: "all",
   })
   const resolved = derived([store.view, payments] as const, (saved, paid) => ({
@@ -279,6 +228,10 @@ export function createRequests({ db, payments, legacyUnlisted }: RequestsDeps): 
   return {
     view,
     loaded: derived([resolved], ({ loaded, failed }) => loaded && !failed),
+    settled: derived(
+      [store.view, payments] as const,
+      (saved, paid) => (saved.loaded || saved.failed) && (paid.loaded || paid.failed),
+    ),
     ready: store.ready,
     all,
     get: store.get,
@@ -471,23 +424,21 @@ export interface PayerApprovalDeps {
 
 /**
  * Approves the payer of each request `payersToApprove` names, then records it on the request, on
- * start and on every change of what it reads, so an approval that failed runs again. Returns the
- * stop.
+ * each change of what it reads. A failed approval runs again after 1 s, doubling to a minute.
  */
-export function watchPayerApprovals(deps: PayerApprovalDeps): () => void {
-  const due = derived([deps.requests.view, deps.rows] as const, payersToApprove)
-  const running = new Set<string>()
-  const run = () => {
-    for (const { requestId, payer } of due.get()) {
-      if (running.has(requestId)) continue
-      running.add(requestId)
-      const approval = deps.approve(payer).then(() => deps.requests.markPayerApproved(requestId))
-      void bestEffort("unknown", approval).finally(() => running.delete(requestId))
-    }
-  }
-  const stop = due.subscribe(run)
-  run()
-  return stop
+export function payerApprovals(deps: PayerApprovalDeps): Task {
+  return task("payerApprovals", {
+    needs: {},
+    on: { due: derived([deps.requests.view, deps.rows] as const, payersToApprove) },
+    every: "once",
+    backoff: { baseMs: 1_000, maxMs: 60_000 },
+    run: async ({ due }) => {
+      for (const { requestId, payer } of due) {
+        await deps.approve(payer)
+        await deps.requests.markPayerApproved(requestId)
+      }
+    },
+  })
 }
 
 /** A reminder blocks the next one for this long. */

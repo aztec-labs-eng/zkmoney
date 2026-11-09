@@ -17,6 +17,7 @@ import {
   type RecordSet,
 } from "./persistentStore"
 import type { ReadonlyStore } from "./store"
+import { carryFailedFundings } from "../storageMigrations/paylinks"
 
 /** The escrow's recovery key: a hash of its contract type and secret, so no key holds the secret. */
 export function linkIdentity(paylinkType: string, secret: string): string {
@@ -62,7 +63,6 @@ export type PaylinkIndex = "hash" | "open" | "claimed" | "operation"
 
 const PREFIX = "acct/paylinks"
 const TRANSFERS = "acct/transfers"
-const OPERATIONS = "acct/operations"
 /** The `open` index value of a link still in escrow. */
 export const OPEN = "open"
 /** The transfers store's value for a row in escrow, in the index it keeps for builds before this one. */
@@ -205,33 +205,6 @@ async function file(w: Write, rows: readonly Transaction[]): Promise<Set<string>
 }
 
 /**
- * A create whose funding failed with a hash, and whose operation is gone, keeps that failure as a
- * quiet failed operation, so its link never reads funded off its hash.
- */
-async function carryFailedFundings(w: Write, rows: readonly Transaction[]): Promise<void> {
-  for (const row of rows) {
-    const { txHash } = row
-    if (row.status !== "failed" || !txHash) continue
-    // An older build's row may name no operation: the link then joins this one by its hash.
-    const operationId = row.operationId ?? `legacy-${row.id}`
-    if ((await w.get(`${OPERATIONS}/${operationId}`)) !== undefined) continue
-    const at = row.endTime ?? row.timestamp
-    const op: OperationRecord = {
-      operationId,
-      flow: "paylink-create",
-      summary: row.description ?? "",
-      state: "failed",
-      startedAt: row.timestamp,
-      txHash,
-      endedAt: at,
-      readAt: at,
-      dismissedAt: at,
-    }
-    w.put(`${OPERATIONS}/${operationId}`, encodeRecord(op))
-  }
-}
-
-/**
  * Moves every created link out of the account's transfer rows into its record, in `w`. A link is
  * filed before its row loses the fields, in the same write, so a secret is never in neither place.
  * Idempotent: a filed link is kept and a stripped row is left. `ids` are the transfer rows to read
@@ -269,7 +242,7 @@ export interface Paylinks {
   readonly ready: Promise<void>
   /** Every link: a feed joins them to whichever rows it lists. */
   readonly view: ReadonlyStore<RecordSet<PaylinkRecord>>
-  query(index: PaylinkIndex, at: string | IndexRange): ReadonlyStore<RecordSet<PaylinkRecord>>
+  where(index: PaylinkIndex, at: string | IndexRange): ReadonlyStore<RecordSet<PaylinkRecord>>
   get(id: string, w?: Write): Promise<PaylinkRecord | undefined>
   /** The link funded, or refunded, by this transaction. */
   byHash(txHash: string, w?: Write): Promise<PaylinkRecord | undefined>
@@ -308,11 +281,11 @@ export function createPaylinks({
   return {
     ready: store.ready,
     view: store.view,
-    query: (index, at) => store.query(index, at),
+    where: (index, at) => store.where(index, at),
     get: (id, w) => store.get(id, w),
     async byHash(txHash, w) {
       const hash = txHash.toLowerCase()
-      const ids = (await loadRecords(store.query("hash", hash))).map((link) => link.id)
+      const ids = (await loadRecords(store.where("hash", hash))).map((link) => link.id)
       const links = await Promise.all(ids.map((id) => store.get(id, w)))
       return links.find((link) => link && INDEXES.hash(link).includes(hash))
     },

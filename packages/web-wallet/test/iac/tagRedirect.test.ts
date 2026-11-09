@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import vm from "node:vm"
 import { describe, expect, it } from "vitest"
+import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
 
 const template = readFileSync(
   fileURLToPath(
@@ -27,8 +28,11 @@ describe("tag subdomain redirect", () => {
     ["River.ZK.money", "https://wallet.zk.money/pay/river"],
     ["a.zk.money", "https://wallet.zk.money/pay/a"],
     ["honk-goose.zk.money", "https://wallet.zk.money/pay/honk-goose"],
-    [`${"a".repeat(32)}.zk.money`, `https://wallet.zk.money/pay/${"a".repeat(32)}`],
-    [`${"a".repeat(33)}.zk.money`, "https://wallet.zk.money/"],
+    [
+      `${"a".repeat(MAX_TAG_LENGTH)}.zk.money`,
+      `https://wallet.zk.money/pay/${"a".repeat(MAX_TAG_LENGTH)}`,
+    ],
+    [`${"a".repeat(MAX_TAG_LENGTH + 1)}.zk.money`, "https://wallet.zk.money/"],
     ["-river.zk.money", "https://wallet.zk.money/"],
     ["bob_smith.zk.money", "https://wallet.zk.money/"],
     ["a.b.zk.money", "https://wallet.zk.money/"],

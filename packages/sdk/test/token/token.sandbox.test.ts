@@ -416,7 +416,7 @@ describe("TokenService (OxideToken)", () => {
       //     ProvenGasExceedsLimitsError (defense-in-depth backstop, fires if
       //     a proven tx ever materializes over-limit).
       await expect(batchCall.send(sendOptions)).rejects.toThrow(
-        /gas used exceeds the gas limits|ProvenGasExceedsLimitsError/i,
+        /gas used exceeds the gas limits|Proven tx gas exceeds the limits/i,
       )
 
       // Failure happened BEFORE node submission — nothing landed on-chain.

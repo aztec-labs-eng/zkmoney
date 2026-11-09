@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react"
 
 const query = "(max-width: 640px)"
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let media: MediaQueryList | undefined
 const getMedia = () => {
   // jsdom has no matchMedia; without it the layout reads as desktop.

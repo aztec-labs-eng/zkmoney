@@ -7,9 +7,14 @@ export default {
     "This device already has a wallet. Recovering a different security key here would replace it — " +
     "confirm 'replace this device's wallet' to proceed.",
   "account.locked": "the wallet is locked",
+  "account.outdated":
+    "This page is running an outdated account for your wallet. Refresh the page to continue.",
   "account.noPasskeyCredential":
     "no passkey credential id for the current account — cannot install the r1 key on registration",
   "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
+  "sponsorship.unconfirmed":
+    "This transaction was not sent: zk.money could not confirm it is sponsored. Please try again " +
+    "in a moment.",
   "wallet.notReady": "The wallet is still starting. Try again in a moment.",
   "wallet.missing": "wallet not found",
   "onboarding.signupUnsaved":
@@ -149,5 +154,8 @@ export default {
     "The original refund is not complete. Check it before requesting a new address.",
   "refund.receiptUnread": "A refund receipt could not be read. Try again.",
   "paylink.termsMismatch": "This link doesn't match its escrow",
+  // Proposed copy for the two operation refusals, pending review.
+  "operation.running": "This transaction is already in progress.",
+  "operation.sent": "This transaction was already sent.",
   "unknown": "Something went wrong. Try again.",
 } as const satisfies Partial<Record<ErrorCode, string>>

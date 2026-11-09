@@ -23,10 +23,10 @@ import {
 } from "../../features/sipa/loadDepositFacts"
 import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
-import { DepositProcessingNotice } from "../../features/deposit/DepositProcessingNotice"
+import { DepositProcessingNotice } from "../../features/deposit/DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "../../features/deposit/sipaProcessing"
 import { PendingLimitsLink } from "../../features/limits/AboutLimitsSheet"
-import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
+import { useL1Links, whenLabel } from "../detailRows"
 import { tokenFigure, usdFigure } from "../format"
 import { L1AddressLabel } from "../L1AddressLabel"
 import { depositAttribution, depositGrossFigure, depositHeadline } from "./activityView"
@@ -75,6 +75,7 @@ export function DepositDetailModal({
   onBack?: () => void
   onClose: () => void
 }) {
+  const { l1TxUrl, l1AddressUrl } = useL1Links()
   const depositTokens = useDepositTokens()
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
@@ -248,6 +249,7 @@ export function TagPurchaseModal({
   price: string
   onClose: () => void
 }) {
+  const { l1AddressUrl } = useL1Links()
   return (
     <Modal
       variant="create"

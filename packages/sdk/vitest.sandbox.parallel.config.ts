@@ -8,8 +8,6 @@ export default mergeConfig(
   defineConfig({
     test: {
       fileParallelism: true,
-      poolOptions: { forks: { singleFork: false } },
-      minWorkers: 1,
       maxWorkers: 4,
       globalSetup: ["test/setup/publishSandboxClasses.ts"],
     },
