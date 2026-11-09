@@ -1,4 +1,4 @@
-// What every `MovesAccount` does, run against the fake here and against each front's account.
+// The cases every `MovesAccount` implementation passes.
 import { expect, it } from "vitest"
 import type {
   DepositClaim,
@@ -26,7 +26,10 @@ export function movesAccountContract<L1 extends MoveL1>(subject: MovesAccountSub
     const routes = subject.routes(l1)
     return { l1, routes, account: await subject.account(l1), route: await routes.read(holding) }
   }
-  const burnIn = async ({ routes, account, route }: Awaited<ReturnType<typeof open>>) => {
+  const burnIn = async (
+    { routes, account, route }: Awaited<ReturnType<typeof open>>,
+    onTxHash: (txHash: string) => Promise<void> = async () => undefined,
+  ) => {
     const salts = account.salts(NONCE, holding.rail)
     const recipientCommitment = await routes.commitment(salts.recipient, account.address)
     const quote = await routes.quote(route, "in", amount)
@@ -42,17 +45,28 @@ export function movesAccountContract<L1 extends MoveL1>(subject: MovesAccountSub
       },
       quote,
     )
-    const hashes: string[] = []
     const request = { ...built, operationId: "op-1", source: holding.base, amount }
-    const result = await account.burn(request, async (hash) => void hashes.push(hash))
-    return { built, recipientCommitment, hashes, result }
+    const result = await account.burn(request, onTxHash)
+    return { built, recipientCommitment, result }
   }
 
-  it("burns the amount from its source bridge, handing over the hash it lands under", async () => {
+  it("burns the amount from its source only once the handler of its hash resolves", async () => {
     const opened = await open()
     const before = await opened.account.balance(holding.base)
-    const { hashes, result } = await burnIn(opened)
-    expect(hashes).toEqual([result.txHash])
+    const handed: string[] = []
+    const entered = Promise.withResolvers<void>()
+    const held = Promise.withResolvers<void>()
+    const burning = burnIn(opened, async (hash) => {
+      handed.push(hash)
+      entered.resolve()
+      await held.promise
+    })
+    await entered.promise
+    expect(await opened.account.balance(holding.base)).toBe(before)
+    expect(await Promise.race([burning.then(() => "sent"), Promise.resolve("held")])).toBe("held")
+    held.resolve()
+    const { result } = await burning
+    expect(handed).toEqual([result.txHash])
     expect(await opened.account.balance(holding.base)).toBe(before - amount)
   })
 

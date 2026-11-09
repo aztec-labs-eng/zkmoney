@@ -33,6 +33,8 @@ export const COMMITMENT = `0x00${"0c".repeat(31)}` as Hex
 export const RELEASE_TIP = 2n
 export const ESCROW_TIP = 1n
 const WAD = 10n ** 18n
+/** The vault's limits every fake L1 starts with. */
+export const LIMITS: MoveLimits = { maxDeposit: 10n ** 24n, maxRedeem: 10n ** 24n }
 const BLOCK_MS = 12_000
 
 /** A stub of `bytes` bytes, distinct per `tag` and `n`. */
@@ -106,7 +108,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   const within = (block: bigint, range: BlockRange) => block >= range.from && block <= range.to
 
   const l1 = {
-    limits: { maxDeposit: 10n ** 24n, maxRedeem: 10n ** 24n } as MoveLimits,
+    limits: { ...LIMITS },
     /** What one whole share redeems for, in 18 decimals. */
     sharePrice: WAD,
     tokens: new Map<string, { symbol: string; decimals: number }>([

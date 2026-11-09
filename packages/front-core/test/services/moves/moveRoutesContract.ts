@@ -1,9 +1,9 @@
-// What every `MoveRoutes` does, run against the fakes here and against each rail's port over an L1.
+// The cases every `MoveRoutes` implementation passes.
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isAddressEqual, type Address, type Hash, type Hex } from "viem"
 import { expect, it } from "vitest"
-import type { MoveDirection } from "../../../src/engine/moveTransition"
+import type { MoveDirection, MoveLimits } from "../../../src/engine/moveTransition"
 import type {
   BuiltBurn,
   L1Call,
@@ -43,6 +43,8 @@ export interface MoveRoutesSubject<L1 extends MoveL1> {
   amount: bigint
   /** A token `token` reads, and what it reads. */
   token: { address: Address; symbol: string; decimals: number }
+  /** What `limits` reads for the holding's terms. */
+  limits: MoveLimits
   keys: RecoveryKeys
 }
 
@@ -231,11 +233,24 @@ export function moveRoutesContract<L1 extends MoveL1>(subject: MoveRoutesSubject
     },
   )
 
+  it.runIf(holding.rail === "skyEscrow")(
+    "reads a run over a recovery of the same escrow in one range",
+    async () => {
+      const { l1, routes, route } = await open()
+      const built = escrowBurn(await build(routes, route, "in"))
+      if (!routes.recover) throw new Error("the escrow rail recovers")
+      const move = moveOf(built, holding, "in", amount)
+      const recovery = await routes.recover(route, move, subject.keys, RECIPIENT)
+      const ran = await l1.run(built)
+      const sent = await l1.send(recovery)
+      const range = { from: ran.blockNumber, to: sent.blockNumber }
+      expect(await routes.outcome(route, built, range)).toEqual({ kind: "ran" })
+    },
+  )
+
   it("reads the terms' limits, and that no shares redeem for nothing", async () => {
     const { routes, route } = await open()
-    const limits = await routes.limits(route)
-    expect(limits.maxDeposit).toBeGreaterThanOrEqual(0n)
-    expect(limits.maxRedeem).toBeGreaterThanOrEqual(0n)
+    expect(await routes.limits(route)).toEqual(subject.limits)
     expect(await routes.assetsOf(route, 0n)).toBe(0n)
   })
 
