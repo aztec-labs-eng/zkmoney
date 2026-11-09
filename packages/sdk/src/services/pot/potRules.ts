@@ -14,7 +14,7 @@ export const POT_MAX_MEMBERS = 8
 /** The pot's terms. */
 export interface PotConfig {
   token: AztecAddress
-  /** The most one transfer of `token` moves: its bridge's `maxNoteAmount` (see `pot/lib`). */
+  /** The token's `max_note_amount` (see `pot/lib`). */
   transferCap: bigint
   minContribution: bigint
   threshold: number

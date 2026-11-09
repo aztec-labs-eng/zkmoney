@@ -45,4 +45,4 @@ export * from "./migration/sourceGenerationRuntime.js"
 
 export { chunkedContractEvents } from "./helpers/l1Logs.js"
 export * from "./pot/potRules.js"
-export * from "./pot/potKeys.js"
+export { potInstance, registerPotKeys } from "./pot/potKeys.js"
