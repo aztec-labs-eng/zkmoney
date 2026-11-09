@@ -2,7 +2,7 @@ import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { useResource } from "@obsidion/front-core"
+import { NO_SERVICE, serviceStatus, useStore } from "@obsidion/front-core"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { BrandLockup } from "../../ui/BrandLockup"
@@ -93,9 +93,8 @@ export function ReceiveScreen() {
   const phone = usePhoneLayout()
   const card = useSaveCard(tag ?? "")
   const session = useSession()
-  const tokenService = useResource(session.token)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const wallet = useResource(session.wallet)
+  const tokenBuilt = useStore(session.token ?? NO_SERVICE, serviceStatus) === "ready"
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [who, setWho] = useState<"contact" | "anyone">("anyone")
   const [sending, setSending] = useState<string>()
   const [sendError, setSendError] = useState("")
@@ -111,7 +110,7 @@ export function ReceiveScreen() {
       amountInput.current?.focus()
       return
     }
-    if (!tokenService || !wallet || !requesterTag) return
+    if (!tokenBuilt || !walletBuilt || !requesterTag) return
     setSending(contact)
     setSendError("")
     setSendHint("")

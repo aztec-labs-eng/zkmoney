@@ -131,14 +131,14 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     return { amount, leafIndex: event.args.index }
   }
 
-  function refuelService(threshold: bigint): FpcRefuelService {
+  /** One refuel check of the test FPC at `threshold`. */
+  function refuel(threshold: bigint): Promise<void> {
     return new FpcRefuelService(
       wallet,
       wallet.node,
-      () => Promise.resolve({ address: fpc.fpcAddress, artifact: fpc.fpcArtifact }),
       createPublicClient({ transport: http(CORE_L1_RPC_URL.LOCAL) }),
-      { threshold, cooldownMs: 0 },
-    )
+      { threshold },
+    ).refuel({ address: fpc.fpcAddress, artifact: fpc.fpcArtifact })
   }
 
   it(
@@ -250,7 +250,7 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     async () => {
       // The only in-flight deposit was consumed above; discovery must find nothing and no-op.
       const before = await feeJuiceBalance(fpc.fpcAddress)
-      await refuelService(before + 1n).maybeRefuel()
+      await refuel(before + 1n)
       expect(await feeJuiceBalance(fpc.fpcAddress)).toBe(before)
     },
     TIMEOUT,
@@ -263,7 +263,7 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       const before = await feeJuiceBalance(fpc.fpcAddress)
 
       // Above-balance threshold forces the attempt; the refuel send itself is NO_WAIT.
-      await refuelService(before + 1n).maybeRefuel()
+      await refuel(before + 1n)
 
       let after = before
       const deadline = Date.now() + 120_000
@@ -275,7 +275,7 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       expect(after - before).toBeLessThanOrEqual(amount)
 
       // Balance now above the default threshold shape: a second attempt is a no-op.
-      await refuelService(after).maybeRefuel()
+      await refuel(after)
       expect(await feeJuiceBalance(fpc.fpcAddress)).toBe(after)
     },
     TIMEOUT,

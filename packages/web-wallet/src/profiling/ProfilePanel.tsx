@@ -17,7 +17,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react"
 import { createPortal } from "react-dom"
-import { useResource } from "@obsidion/front-core"
+import { serviceStatus, useStore } from "@obsidion/front-core"
 import { profiler, type ProfileReport, type ProfileRecord, type Category } from "./index"
 import { useSession } from "../session/session"
 import { useDomEffect } from "../ui/useDomEffect"
@@ -1115,8 +1115,7 @@ export function ProfilePanel() {
   const [report, setReport] = useState<ProfileReport | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
@@ -1129,9 +1128,9 @@ export function ProfilePanel() {
   // instrumentWallet is idempotent per wallet instance, so a re-render cannot double-wrap.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!obsidionWallet) return
-    profiler.instrumentWallet(obsidionWallet)
-  }, [obsidionWallet])
+    if (!walletBuilt) return
+    void session.wallet.ready().then((wallet) => profiler.instrumentWallet(wallet))
+  }, [session, walletBuilt])
 
   const handleToggle = useCallback(() => {
     if (recording) {

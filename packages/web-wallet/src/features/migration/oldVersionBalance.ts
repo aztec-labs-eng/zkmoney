@@ -14,7 +14,6 @@ import {
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
-import { createExternalState } from "../../lib/externalState"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { useSession } from "../../session/session"
 import { useUpgradeLock } from "./upgradeLock"
@@ -46,11 +45,11 @@ const NO_BALANCES = memoryStore<RecordSet<BalanceEntry>>({
 const readKey = (config: WebWalletConfig, account: string) =>
   `webwallet.oldHoldingsRead/${pin(config)}/${account.toLowerCase()}`
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-const changes = createExternalState(0)
+const changes = memoryStore(0)
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-const released = createExternalState(false)
+const released = memoryStore(false)
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-const savingsSources = createExternalState<ReadonlySet<string> | undefined>(undefined)
+const savingsSources = memoryStore<ReadonlySet<string> | undefined>(undefined)
 const savingsSourcesKey = (config: WebWalletConfig) => `webwallet.oldSavingsSources/${pin(config)}`
 
 /** The scan identifies which old portals move into Savings. */

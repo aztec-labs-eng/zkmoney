@@ -1,20 +1,18 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../session/pageChain"
 import { useCallback, useEffect, useState } from "react"
-import { formatUnits, type Address } from "viem"
-import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
+import { formatUnits, getAddress, type Address } from "viem"
+import { depositPayoutTokenFor, MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
   bridgeByToken,
   SIPA_INTENT_NAMES,
+  sipaIntentToken,
+  type PinnedOxideDeployment,
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
-import {
-  depositRows,
-  depositTokenRoutes,
-  readyValue,
-  type SipaFundingToken,
-} from "@obsidion/front-core"
+import { depositRows, depositTokenRoutes, type SipaFundingToken } from "@obsidion/front-core"
 import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { useSession } from "../../session/session"
@@ -58,7 +56,7 @@ export function settlementOf(tokens: DepositTokens, token: DepositTokenOption): 
 
 /** A token's ERC-20 symbol and decimals, off the page's read. */
 export const tokenMetadata = ({ chain }: Pick<PageFacts, "chain">, token: Address) =>
-  readyValue(chain.tokenMetadata(token))
+  chain.tokenMetadata(token).read()
 
 /** The chain whose SIPA swap rule applies. A dev demo shows the mainnet shape on any chain. */
 function swapChainId(config: WebWalletConfig): bigint {
@@ -75,8 +73,8 @@ export async function loadDepositTokens(
   intent: SipaIntentName = "deposit",
 ): Promise<DepositTokens> {
   const [{ pinned }, table] = await Promise.all([
-    readyValue(chain.oxideDeployment),
-    readyValue(chain.deploymentTable),
+    chain.oxideDeployment.read(),
+    chain.deploymentTable.read(),
   ])
   const routes = depositTokenRoutes(table, swapChainId(config), intent)
   if (routes.length === 0) {
@@ -269,7 +267,7 @@ export async function loadDepositDisplayFacts(
   token?: Pick<DepositTokenOption, "settlesIn">,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositDisplayFacts> {
-  const { deployment, pinned } = await readyValue(chain.oxideDeployment)
+  const { deployment, pinned } = await chain.oxideDeployment.read()
   const settlesIn = (token?.settlesIn ?? pinned.underlying) as Address
   const bridge = bridgeByToken(deployment, settlesIn)
   if (!bridge || !deployment.forwardingTable) {
@@ -305,6 +303,24 @@ export function settlementSymbol(
 ): string {
   const funded = token && tokens?.options.find((t) => sameAddress(t.address, token))
   return funded && tokens ? settlementOf(tokens, funded).symbol : fallback
+}
+
+/**
+ * The row token a recorded SIPA's funds in `token` settle on, by the swap rule and the intent's row
+ * rule: the pinned bridge's underlying for a record that predates token tracking. Reads nothing.
+ */
+export function recordedRowToken(
+  config: WebWalletConfig,
+  { deployment, pinned }: PinnedOxideDeployment,
+  intent: SipaIntentName,
+  token: string | undefined,
+): Address {
+  const funded = token
+    ? getAddress(
+        depositPayoutTokenFor(swapChainId(config), EthAddress.fromString(token)).toString(),
+      )
+    : pinned.underlying
+  return sipaIntentToken(deployment, intent, funded) as Address
 }
 
 /**

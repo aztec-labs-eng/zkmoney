@@ -65,7 +65,6 @@ vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: (...args: unknown[]) => claimSponsorContext(...(args as [])),
   noteSubscribed: vi.fn(),
 }))
-vi.mock("../../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
 const fakeAuth = () => ({ getSecretKey: mockSecretKey })

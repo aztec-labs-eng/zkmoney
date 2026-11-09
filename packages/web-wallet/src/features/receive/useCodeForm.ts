@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { amountError, decimalInput } from "../../ui/format"
 import { useLookup } from "@obsidion/front-core"
 import type { ReceiveCode } from "@obsidion/front-core"
+import { useSession } from "../../session/session"
 import type { CodeForm } from "./receiveCode"
 import { parseRequestAmount } from "./receiveView"
 
@@ -43,22 +44,34 @@ export function useCodeForm(
 
   const parsed = amount.trim() ? parseRequestAmount(amount) : 0
   const typed = code && parsed !== null ? keyOf(parsed, note) : undefined
-  useLookup(
-    typed === applied.current ? undefined : typed,
-    (key) => {
-      // A code from elsewhere may have settled the form while the wait ran.
-      if (key === applied.current) return Promise.resolve()
-      applied.current = key
-      return onSubmit({ amountInput: parsed ? String(parsed) : "", noteInput: note }).then(
-        () => setFailed(false),
-        () => {
-          applied.current = ""
-          setFailed(true)
-        },
-      )
-    },
-    { delayMs: SETTLE_MS },
+  const latest = useRef({ parsed, note, onSubmit })
+  latest.current = { parsed, note, onSubmit }
+  // A form's code: minted again each time the form settles on it.
+  const { query } = useSession().page
+  const [mints] = useState(() =>
+    query<[string], void>("receiveCodeMint", {
+      load: (key) => {
+        // A code from elsewhere may have settled the form while the wait ran.
+        if (key === applied.current) return Promise.resolve()
+        applied.current = key
+        const form = latest.current
+        return form
+          .onSubmit({
+            amountInput: form.parsed ? String(form.parsed) : "",
+            noteInput: form.note,
+          })
+          .then(
+            () => setFailed(false),
+            () => {
+              applied.current = ""
+              setFailed(true)
+            },
+          )
+      },
+      stale: 0,
+    }),
   )
+  useLookup(typed === applied.current ? undefined : typed, mints, { delayMs: SETTLE_MS })
 
   return {
     amount,

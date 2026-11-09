@@ -1,5 +1,5 @@
+import { memoryStore } from "@obsidion/front-core"
 import { useSyncExternalStore } from "react"
-import { createExternalState } from "../../lib/externalState"
 import { opfsAvailable } from "./createPxeStore"
 import { walletDatabasesExist } from "./walletStorage"
 
@@ -9,7 +9,7 @@ import { walletDatabasesExist } from "./walletStorage"
  * the wallet database opens. Undefined until known; a listing that fails counts as not fresh.
  */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const fresh = createExternalState<boolean | undefined>(undefined)
+const fresh = memoryStore<boolean | undefined>(undefined)
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let check: Promise<boolean> | undefined
 

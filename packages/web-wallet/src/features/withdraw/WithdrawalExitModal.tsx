@@ -10,7 +10,9 @@ import {
   truncateMiddle,
   withdrawalRecipients,
   type WithdrawalRecord,
-  useResource,
+  NO_SERVICE,
+  serviceStatus,
+  useStore,
 } from "@obsidion/front-core"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "../../config/env"
@@ -55,10 +57,9 @@ export function WithdrawalExitModal({
   const releasedTo = viaEscrow ? truncateMiddle(release, 12) : recipient
   const session = useSession()
   const { config } = session.page
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
-  const obsidionAccount = useResource(session.account)
-  const teeSigner = useResource(session.teeSigner)
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
+  const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
+  const signerBuilt = useStore(session.teeSigner, serviceStatus) === "ready"
   const bridgeMode = isDesktopL1SubmitActive()
 
   return (
@@ -93,15 +94,19 @@ export function WithdrawalExitModal({
         // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
         // the dev demo, whose stubbed builder needs no wallet at all.
         const own = deployment ? await deployment() : undefined
-        const signer = own?.signer ?? teeSigner
+        const { account } = session
         const wallet =
-          obsidionWallet && obsidionAccount && signer
-            ? {
-                node: obsidionWallet.node,
+          walletBuilt && unlocked && account && (own?.signer || signerBuilt)
+            ? await Promise.all([
+                session.wallet.ready(),
+                account.ready(),
+                own?.signer ?? session.teeSigner.ready(),
+              ]).then(([built, unlockedAccount, signer]) => ({
+                node: built.node,
                 signer,
-                wallet: obsidionWallet,
-                owner: obsidionAccount.getAddress(),
-              }
+                wallet: built,
+                owner: unlockedAccount.getAddress(),
+              }))
             : null
         return await selfFinalize(record, wallet, {
           wagmi,

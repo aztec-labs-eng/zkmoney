@@ -64,8 +64,8 @@ function seed(
 function open(backend: MemoryBackend, account = true) {
   const page = openDatabase(backend)
   const db = page.scoped(NS)
-  const deposits = createSipaDeposits({ db, account })
-  const store = createRegistrations({ db, legacy: page, deposits, account })
+  const deposits = createSipaDeposits({ db, account, now: () => Date.now() })
+  const store = createRegistrations({ db, legacy: page, deposits, account, now: () => Date.now() })
   const byAddress = async (address: string) =>
     (await loadRecords(store.view)).find(
       (r) => r.sipaAddress.toLowerCase() === address.toLowerCase(),
@@ -344,8 +344,14 @@ describe("createRegistrations ready", () => {
       },
     })
     const db = page.scoped(NS)
-    const deposits = createSipaDeposits({ db, account: true })
-    const store = createRegistrations({ db, legacy: page, deposits, account: true })
+    const deposits = createSipaDeposits({ db, account: true, now: () => Date.now() })
+    const store = createRegistrations({
+      db,
+      legacy: page,
+      deposits,
+      account: true,
+      now: () => Date.now(),
+    })
     const { phase, broadcast, retries, startTime, ...start } = legacyRecord()
     void [phase, broadcast, retries, startTime]
     await store.start({ type: "started", record: start })
@@ -462,7 +468,7 @@ describe("createRegistrations writes", () => {
     seed(backend, [legacyRecord()])
     const page = openDatabase(backend)
     const db = page.scoped(NS)
-    const deposits = createSipaDeposits({ db, account: true })
+    const deposits = createSipaDeposits({ db, account: true, now: () => Date.now() })
     const store = createRegistrations({
       db,
       legacy: page,
@@ -473,6 +479,7 @@ describe("createRegistrations writes", () => {
         expect(store.view.get().records.find((r) => r.phase === "funded")).toBeDefined()
         heard.push(changes.flatMap((c) => c.first))
       },
+      now: () => Date.now(),
     })
     await store.ready
 

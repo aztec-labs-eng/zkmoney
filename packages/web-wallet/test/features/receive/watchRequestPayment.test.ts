@@ -47,7 +47,7 @@ describe("watchRequestPayment", () => {
   it("reads the payment again on the next update after a failed read", async () => {
     const backend = memoryBackend()
     const db = openDatabase(backend)
-    const transfers = createTransfers({ db })
+    const transfers = createTransfers({ db, now: () => Date.now() })
     await transfers.record({ ...receive, networkId: "0xnet" })
     const payments = memoryStore({ rows: [receive], deposits: [], loaded: true, failed: false })
     const requests = createRequests({ db, payments: payments.readonly })

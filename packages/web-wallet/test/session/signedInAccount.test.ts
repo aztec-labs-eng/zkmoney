@@ -38,7 +38,10 @@ describe("signedInAccount", () => {
     await signedInAccount(open).apply(account("0xb"))
 
     expect(await open.accountRecord!.get()).toMatchObject({ completeAddress: "0xa" })
-    const b = createAccountRecord({ db: deviceDb.scoped(namespaceOf("account-b").prefix) })
+    const b = createAccountRecord({
+      db: deviceDb.scoped(namespaceOf("account-b").prefix),
+      now: () => Date.now(),
+    })
     expect(await b.get()).toMatchObject({ completeAddress: "0xb" })
   })
 })
@@ -91,7 +94,10 @@ describe("handOffAccount", () => {
     )
     expect((await session.operations.get("op-1"))?.state).toBe("settled")
     expect(await session.accountRecord!.get()).toMatchObject({ completeAddress: "0xa" })
-    const visitorOps = createOperations({ db: deviceDb.scoped(namespaceOf(null).prefix) })
+    const visitorOps = createOperations({
+      db: deviceDb.scoped(namespaceOf(null).prefix),
+      now: () => Date.now(),
+    })
     expect(await visitorOps.get("op-1")).toBeUndefined()
   })
 

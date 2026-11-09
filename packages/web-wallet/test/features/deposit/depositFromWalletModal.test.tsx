@@ -23,6 +23,7 @@ import {
   twoRowTokens,
 } from "../../support/depositTokens"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
+import { testQuery } from "../../support/query"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
 const balance: { current: L1TokenBalance | undefined } = { current: undefined }
@@ -245,7 +246,7 @@ beforeEach(() => {
       if (capacity.fail) return Promise.reject(new Error("rpc down"))
       return Promise.resolve(snapshot())
     },
-    visibility: { isVisible: () => true, onResume: () => () => {} },
+    query: testQuery(),
   })
 })
 afterEach(async () => {

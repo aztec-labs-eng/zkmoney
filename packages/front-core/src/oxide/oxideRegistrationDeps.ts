@@ -70,17 +70,15 @@ import {
  */
 export async function fetchSignupResolverOperator(
   scans: DeploymentScans,
-  publicClient: PublicClient,
   tuple: OxideEnvTuple,
   network: Network,
 ): Promise<Address> {
-  return (await fetchSignupResolverRecord(scans, publicClient, tuple, network)).owner as Address
+  return (await fetchSignupResolverRecord(scans, tuple, network)).owner as Address
 }
 
 /** The resolver operator record {@link fetchSignupResolverOperator} selects. */
 export async function fetchSignupResolverRecord(
   scans: DeploymentScans,
-  publicClient: PublicClient,
   tuple: OxideEnvTuple,
   network: Network,
 ): Promise<SipaResolverOperatorRecord> {
@@ -92,11 +90,7 @@ export async function fetchSignupResolverRecord(
         "signup needs it to record a live resolver operator",
     )
   }
-  const records = await scans.operatorRecords(
-    publicClient,
-    accountMetadataRegistry as Address,
-    tuple,
-  )
+  const records = await scans.operatorRecords(accountMetadataRegistry as Address, tuple).read()
   const record = selectManifestResolverOperator(records, {
     forwardingTable,
     resolverGatewayUrl: tuple.resolverGatewayUrl,

@@ -11,9 +11,10 @@ import {
   isPaylinkWindowNotOpenRevert,
   isPaylinkWindowRevert,
   memoryStore,
+  serviceStatus,
   useStore,
 } from "@obsidion/front-core"
-import type { ReadonlyStore } from "@obsidion/front-core"
+import type { ReadonlyStore, Service } from "@obsidion/front-core"
 import type { LinkStatus, PaymentLink } from "./types"
 
 /** A link that can no longer be claimed has nothing else to offer: its message is the whole page. */
@@ -131,19 +132,21 @@ export function secondsToOpeningBlock(target: number, now: number, grid: SlotGri
 export function useClaimCountdown(
   claimWait: number | undefined,
   chainNow: number | undefined,
-  node: AztecNode | undefined,
+  wallet: Service<{ node: Pick<AztecNode, "getL1Constants"> }>,
   seconds: ReadonlyStore<number>,
 ): string | undefined {
+  const built = useStore(wallet, serviceStatus) === "ready"
   const [grid, setGrid] = useState<SlotGrid>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!node) return
+    if (!built) return
     let live = true
     // Without L1 constants there is no grid, and the label steps with each block.
     void bestEffort(
       "unknown",
-      Promise.resolve()
-        .then(() => node.getL1Constants())
+      wallet
+        .ready()
+        .then(({ node }) => node.getL1Constants())
         .then(
           (c) =>
             live && setGrid({ genesis: Number(c.l1GenesisTime), slotDuration: c.slotDuration }),
@@ -152,7 +155,7 @@ export function useClaimCountdown(
     return () => {
       live = false
     }
-  }, [node])
+  }, [built, wallet])
 
   // How far ahead of the device clock a block's timestamp is when it lands. Measured on a block seen
   // arriving, never on the first read, which may be of a block that landed a slot ago; the label

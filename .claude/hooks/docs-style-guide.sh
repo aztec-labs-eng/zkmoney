@@ -8,7 +8,7 @@ set -euo pipefail
 
 INSTRUCTIONS=(
   "Begin every file with YAML front matter (delimited by ---) that includes at least a 'title' field."
-  "Wrap prose at 100 characters per line."
+  "Keep each paragraph on one line. The repo does not hard-wrap Markdown."
   "When linking to another .md file, deep-link to the relevant section anchor rather than the file alone, e.g. [Cancel (README)](./README.md#cancel-and-retry), unless the whole file is the target."
   # Add more docs conventions here, one per line.
 )
