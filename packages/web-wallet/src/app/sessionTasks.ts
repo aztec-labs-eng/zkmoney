@@ -73,6 +73,7 @@ import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecut
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { fpcRefuels } from "../features/fees/fpcRefuel"
+import { movedAccountCatchUp } from "./movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
@@ -480,6 +481,20 @@ export function sessionTasks(session: Core) {
       ),
       paylinks.task,
       claim,
+      movedAccountCatchUp({
+        session: {
+          ...session,
+          auth: deps.auth,
+          device: deps.device,
+          database: deps.database,
+          sessionLock: deps.sessionLock,
+          namespace,
+          page,
+        },
+        wallet,
+        account,
+        contractService,
+      }),
     ]
     const previous = signIn.previousAccount
     if (previous) {
