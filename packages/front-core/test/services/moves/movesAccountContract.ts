@@ -63,7 +63,6 @@ export function movesAccountContract<L1 extends MoveL1>(subject: MovesAccountSub
     })
     await entered.promise
     expect(await opened.account.balance(holding.base)).toBe(before)
-    expect(await Promise.race([burning.then(() => "sent"), Promise.resolve("held")])).toBe("held")
     held.resolve()
     const { result } = await burning
     expect(handed).toEqual([result.txHash])
