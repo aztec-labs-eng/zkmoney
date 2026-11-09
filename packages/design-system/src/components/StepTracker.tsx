@@ -30,7 +30,7 @@ function StepMark({ state }: { state: TrackerStep["state"] }) {
           progress={0.7}
           cap="butt"
           gradient
-          color="rgba(255, 255, 255, 0.48)"
+          color="rgba(var(--ink-rgb), 0.48)"
         />
       ) : (
         <ProgressSpinner
@@ -38,7 +38,7 @@ function StepMark({ state }: { state: TrackerStep["state"] }) {
           thickness={2.64}
           progress={0}
           cap="butt"
-          color="rgba(255, 255, 255, 0.72)"
+          color="rgba(var(--ink-rgb), 0.72)"
         />
       )}
     </span>

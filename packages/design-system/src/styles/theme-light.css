@@ -1,0 +1,73 @@
+/* The light theme: the design system's color tokens over a pale canvas. */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --ink-rgb: 27, 25, 48;
+  --canvas-rgb: 244, 243, 249;
+
+  --surface-canvas: #f7f6fb;
+  --surface-dark: #f4f3f9;
+  --surface-sheet: #fbfbfe;
+  --surface-card: rgba(255, 255, 255, 0.8);
+  --surface-faint: rgba(255, 255, 255, 0.72);
+  --surface-strong: rgba(255, 255, 255, 0.95);
+  --surface-pink: rgba(214, 52, 90, 0.08);
+  --surface-track: #e4e2ee;
+  --surface-raised: #ffffff;
+  --surface-menu: var(--surface-sheet);
+  --surface-popover: #ffffff;
+  --surface-positive: #e4f3ea;
+  --surface-chip: var(--surface-track);
+  --surface-nav: rgba(255, 255, 255, 0.45);
+  --surface-nav-active: #ffffff;
+  --surface-slide: var(--surface-faint);
+  --brand-disabled-base: #ffffff;
+  --brand-disabled-text: rgba(var(--ink-rgb), 0.45);
+
+  --shadow-raised: 0 8px 24px -8px rgba(60, 40, 120, 0.12);
+  --shadow-tabbar: 0 -4px 16px rgba(60, 40, 120, 0.08);
+
+  --text-primary: #1b1930;
+  --text-secondary: #5d5b74;
+  --text-tab-inactive: #5d5b74;
+
+  --accent-gold-rgb: 143, 100, 0;
+  --accent-green-rgb: 8, 132, 79;
+  --accent-pink-rgb: 208, 54, 92;
+  --accent-warning: #8a6a00;
+  --accent-violet: #6b46d6;
+  --accent-amber: #a85f00;
+  --accent-bluegrey: #3c6a8a;
+  --accent-yellow: #8a6a00;
+
+  --border-solid: #e1dfea;
+
+  --gradient-title: linear-gradient(52deg, #1b1930 30.5%, #2d2a48 69.5%);
+  --gradient-icon: linear-gradient(to top, #1b1930 0%, #4a4766 71.2%);
+  --gradient-bg: linear-gradient(
+    to top,
+    #f4f3f9 0%,
+    #f4f3f9 35%,
+    #eee8fb 60%,
+    #e5dbfa 85%,
+    #dccdf8 100%
+  );
+  --gradient-bg-launch: linear-gradient(
+    to bottom,
+    #f4f3f9 0%,
+    #f4f3f9 35%,
+    #eee8fb 60%,
+    #e5dbfa 85%,
+    #dccdf8 100%
+  );
+}
+
+:root[data-theme="light"] .zkm-bg--modal {
+  background: radial-gradient(
+      620px at 19% 0%,
+      rgba(99, 58, 255, 0.18),
+      rgba(99, 58, 255, 0.1) 25%,
+      transparent 60%
+    ),
+    var(--surface-sheet);
+}

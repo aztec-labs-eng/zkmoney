@@ -82,6 +82,7 @@ import { sessionTasks } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device } from "../platform/storage/deviceKeys"
 import { tabStash } from "../platform/storage/tabStash"
+import { pageTheme, type PageTheme } from "../platform/storage/theme"
 import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
 import { createPageWallet, type PageWallet } from "../platform/wallet"
@@ -213,6 +214,7 @@ export interface Page extends PageSessions, PageWallet {
   preparedTicket: PreparedTicket
   /** The claim server's ticket offer, which the pre-boot visitor page reads early. */
   ticketOffer: PageTicketOffer
+  theme: PageTheme
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -302,6 +304,7 @@ export function openPage(
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
     ticketOffer: pageTicketOffer(query, config),
+    theme: pageTheme(document.documentElement),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource,
     wagmi,

@@ -1,0 +1,12 @@
+/* The light theme's background art: a pale wash in place of the dark theme's raster glow. Colors
+   come from the design system's theme tokens. */
+:root[data-theme="light"] .ww-shell__glow {
+  transform: translateX(-50%);
+  opacity: 1;
+  background: radial-gradient(30% 45% at 8% 12%, rgba(240, 190, 255, 0.55), transparent 70%),
+    radial-gradient(28% 40% at 30% 0%, rgba(214, 196, 255, 0.45), transparent 70%),
+    radial-gradient(32% 48% at 82% 30%, rgba(170, 210, 255, 0.5), transparent 70%);
+}
+:root[data-theme="light"] .ww-shell__glow::before {
+  content: none;
+}

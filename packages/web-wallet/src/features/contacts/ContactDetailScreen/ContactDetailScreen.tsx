@@ -402,7 +402,7 @@ function ContactDetail() {
       <div className="ww-panel">
         <div className="ww-chat__head">
           <GlassCircleButton ariaLabel={copy.back} onClick={back}>
-            <Icon name="arrow-left" size={20} color="#fff" />
+            <Icon name="arrow-left" size={20} color="var(--ink)" />
           </GlassCircleButton>
           <span>{copy.contact}</span>
           <span style={{ width: 40 }} />
@@ -439,7 +439,7 @@ function ContactDetail() {
     <div className="ww-panel" ref={setPanel}>
       <div className="ww-chat__head">
         <GlassCircleButton ariaLabel={copy.back} onClick={back}>
-          <Icon name="arrow-left" size={20} color="#fff" />
+          <Icon name="arrow-left" size={20} color="var(--ink)" />
         </GlassCircleButton>
         <span className={styles.chatWho}>
           {renamable ? (
@@ -463,7 +463,7 @@ function ContactDetail() {
         <span className={styles.chatHeadActions}>
           {renamable && !renaming && (
             <GlassCircleButton ariaLabel={copy.rename} size={32} onClick={startRename}>
-              <Icon name="pencil" size={14} color="#fff" />
+              <Icon name="pencil" size={14} color="var(--ink)" />
             </GlassCircleButton>
           )}
           {saved && !confirmingDelete && (
@@ -475,7 +475,7 @@ function ContactDetail() {
                 setConfirmingDelete(true)
               }}
             >
-              <Icon name="trash" size={14} color="#fff" />
+              <Icon name="trash" size={14} color="var(--ink)" />
             </GlassCircleButton>
           )}
           <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarKey)} size={40} />

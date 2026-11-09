@@ -188,7 +188,7 @@ export function DepositAddressRow({
             {copied ? (
               <Icon name="check-circle" size={16} color="var(--accent-green)" />
             ) : (
-              <Icon name="copy" size={16} color="#fff" />
+              <Icon name="copy" size={16} color="var(--ink)" />
             )}
           </span>
         </button>

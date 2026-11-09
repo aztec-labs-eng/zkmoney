@@ -295,10 +295,10 @@ export function WithdrawScreen() {
                   width: 38,
                   height: 38,
                   borderRadius: 4,
-                  background: "rgba(255,255,255,.1)",
+                  background: "rgba(var(--ink-rgb), .1)",
                 }}
               >
-                <Icon name="plus" size={20} color="#fff" />
+                <Icon name="plus" size={20} color="var(--ink)" />
               </span>
               <span className="ww-deposit__connect-text">
                 <b>New address</b>

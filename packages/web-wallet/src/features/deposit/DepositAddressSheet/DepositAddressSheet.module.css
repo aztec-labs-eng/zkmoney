@@ -35,7 +35,7 @@
   box-sizing: border-box;
   padding: 16px 20px;
   border-radius: 12px;
-  background: #2c2c2c;
+  background: var(--surface-raised);
 }
 .qrWrap {
   position: relative;
@@ -66,8 +66,8 @@
   gap: 8px;
   padding: 12px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: #2c2c2c;
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: var(--surface-raised);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   color: var(--text-primary);
   font-size: 14px;
@@ -127,7 +127,7 @@
   box-sizing: border-box;
   padding: 2px 8px;
   border-radius: 4px;
-  background: #373737;
+  background: var(--surface-chip);
   font-size: 11px;
   color: var(--text-secondary);
 }
@@ -151,18 +151,18 @@
   box-sizing: border-box;
   padding: 12px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: #2c2c2c;
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: var(--surface-raised);
   text-align: left;
 }
 .statusSpotted {
   align-items: center;
-  border-color: rgba(86, 231, 157, 0.5);
-  background: rgba(86, 231, 157, 0.1);
+  border-color: rgba(var(--accent-green-rgb), 0.5);
+  background: rgba(var(--accent-green-rgb), 0.1);
 }
 .statusHeld {
-  border-color: rgba(254, 112, 139, 0.5);
-  background: rgba(254, 112, 139, 0.1);
+  border-color: rgba(var(--accent-pink-rgb), 0.5);
+  background: rgba(var(--accent-pink-rgb), 0.1);
 }
 .statusHeld :global(.ww-deposit-sheet__dot) {
   background: var(--accent-pink);
@@ -199,7 +199,7 @@
   width: 100%;
   box-sizing: border-box;
   border-radius: 12px;
-  background: #2c2c2c;
+  background: var(--surface-raised);
   text-align: left;
 }
 :global(.zkm-btn-reset).limitsHead {
@@ -224,7 +224,7 @@
   flex-direction: column;
   gap: 8px;
   padding: 12px 16px 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.08);
 }
 .row {
   display: flex;

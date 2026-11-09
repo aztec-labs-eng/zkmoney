@@ -60,7 +60,7 @@ function BellButton({
       onClick={onClick}
     >
       {ring && <span className={`ww-notifications__bell-ring ${ring}`} />}
-      {phone ? <PhoneIcon name="bell" color="#fff" /> : <Icon name="bell" size={24} />}
+      {phone ? <PhoneIcon name="bell" color="var(--ink)" /> : <Icon name="bell" size={24} />}
       {unread && <span className={styles.notificationsBellDot} />}
     </button>
   )

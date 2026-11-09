@@ -36,7 +36,7 @@ export function SettingsRow({
       className="zkm-settings-row__label"
       style={{
         fontSize: labelSize,
-        color: disabled ? "rgba(255,255,255,0.4)" : "var(--text-primary)",
+        color: disabled ? "rgba(var(--ink-rgb), 0.4)" : "var(--text-primary)",
       }}
     >
       {label}

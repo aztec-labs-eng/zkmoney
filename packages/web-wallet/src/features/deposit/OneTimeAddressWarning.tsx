@@ -40,7 +40,7 @@ export function OneTimeAddressPoints({ points }: { points: OneTimeAddressPoint[]
       {points.map((p) => (
         <div key={p.id} className="ww-deposit-warning__point">
           <span className="ww-deposit-warning__point-icon">
-            <Icon name={p.icon} size={24} color="#fff" />
+            <Icon name={p.icon} size={24} color="var(--ink)" />
           </span>
           <span className="ww-deposit__connect-text">
             <b>{p.title}</b>

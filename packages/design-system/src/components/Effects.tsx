@@ -34,7 +34,7 @@ export interface DoubleCheckIconProps {
 }
 
 /** "✓✓" delivered/settled marker (MicroDoubleCheckIconShape). */
-export function DoubleCheckIcon({ color = "#56E79D", size = 14 }: DoubleCheckIconProps) {
+export function DoubleCheckIcon({ color = "var(--accent-green)", size = 14 }: DoubleCheckIconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-hidden="true">
       <path
@@ -273,7 +273,7 @@ export function CopyableLinkRow({
         <div className="zkm-copyable-link-row">
           <Icon name="link" size={18} color="var(--text-secondary)" />
           <span className="zkm-copyable-link-row__url">{url}</span>
-          <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
+          <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "var(--ink)"} />
         </div>
       </GlassRowCard>
     </button>

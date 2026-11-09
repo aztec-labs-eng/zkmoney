@@ -15,6 +15,7 @@ import {
 } from "../../features/registration/webRegistration"
 import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
+import { nextTheme } from "../../platform/storage/theme"
 import { ScannerModal } from "../../features/scan/ScannerModal"
 import { scanPayload } from "../../features/scan/scanPayload"
 import { useScanNavigation } from "../../features/scan/ScanNavigation"
@@ -153,6 +154,7 @@ export function SidebarLayout({
   const navigate = useNavigate()
   const location = useLocation()
   const session = useSession()
+  const theme = useStore(session.page.theme.current)
   const identityView = useStore(session.identity)
   const identity = identityView.value
   const { passkeyMap } = useStore(session.device)
@@ -325,7 +327,7 @@ export function SidebarLayout({
     <div className={styles.sidebarAccount}>
       <button
         type="button"
-        className={`zkm-btn-reset zkm-pressable ww-iconbtn ${styles.iconbtnBrand}`}
+        className={`zkm-btn-reset zkm-pressable ww-iconbtn zkm-on-brand ${styles.iconbtnBrand}`}
         aria-label={copy.receiveCode}
         onClick={openReceive}
       >
@@ -353,7 +355,7 @@ export function SidebarLayout({
           {!drawerAccount && !unpicked && (
             <button
               type="button"
-              className={`zkm-btn-reset zkm-pressable ww-iconbtn ${styles.iconbtnBrand}`}
+              className={`zkm-btn-reset zkm-pressable ww-iconbtn zkm-on-brand ${styles.iconbtnBrand}`}
               aria-label={copy.receiveCode}
               onClick={openReceive}
             >
@@ -374,7 +376,11 @@ export function SidebarLayout({
             aria-label={copy.closeMenu}
             onClick={() => setOpen(false)}
           >
-            {phone ? <PhoneIcon name="x" size={32} color="#fff" /> : <Icon name="x" size={24} />}
+            {phone ? (
+              <PhoneIcon name="x" size={32} color="var(--ink)" />
+            ) : (
+              <Icon name="x" size={24} />
+            )}
           </button>
         </div>
       </div>
@@ -384,6 +390,14 @@ export function SidebarLayout({
         <hr className="ww-divider" />
         {navButton(NAV_SETTINGS)}
       </div>
+      <button
+        type="button"
+        className="zkm-btn-reset ww-nav-item"
+        onClick={() => session.page.theme.set(nextTheme(theme))}
+      >
+        <Icon name="diamond" size={24} />
+        <span>{copy.theme[nextTheme(theme)]}</span>
+      </button>
       <button
         type="button"
         className="zkm-btn-reset ww-nav-item"
@@ -489,7 +503,7 @@ export function SidebarLayout({
                         aria-controls={open ? "wallet-menu" : undefined}
                         onClick={openMenu}
                       >
-                        <PhoneIcon name="menu" size={30} color="#fff" />
+                        <PhoneIcon name="menu" size={30} color="var(--ink)" />
                       </button>
                     )}
                   </div>
