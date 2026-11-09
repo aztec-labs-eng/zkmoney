@@ -36,9 +36,9 @@ describe("backupNudge", () => {
     expect(nudge({ backupEligible: true, securityKey: true })).toBe("oneKey")
   })
 
-  it("counts a Proton Pass passkey as one device, by the provider id its creation recorded", () => {
+  it("classifies a synced passkey by its flag, whatever provider id its creation recorded", () => {
     const proton = { backupEligible: true, prfAaguid: PROTON_PASS_AAGUID }
-    expect(nudge(proton)).toBe("oneDevice")
+    expect(nudge(proton)).toBe("oneKey")
     expect(nudge({ backupEligible: true, prfAaguid: GPM_AAGUID })).toBe("oneKey")
     // An adopted or older record carries no id.
     expect(nudge({ backupEligible: true })).toBe("oneKey")
