@@ -491,6 +491,35 @@ describe("assets", () => {
     expect(version.contracts.skyEscrowFactory).toEqual({ address: SKY_FACTORY })
   })
 
+  it("lists the Sky holding where the manifest has a usable Sky feature", async () => {
+    const manifest = twoBridges()
+    const [deployment] = manifest.deployments
+    const [sky, dai] = deployment!.bridges
+    deployment!.bridges = [
+      { ...sky!, bridgeId: "brg-susds-v4" },
+      { ...dai!, bridgeId: "brg-dai-v4" },
+    ] as typeof deployment.bridges
+    deployment!.features["fea-sky-v4"] = {
+      project: "sky",
+      bridges: { sUsds: "brg-susds-v4", dai: "brg-dai-v4" },
+      contracts: {
+        skyEscrowFactory: SKY_FACTORY,
+        skyWithdrawalExecutor: "0x5555555555555555555555555555555555555555",
+      },
+    } as (typeof deployment.features)["fea-sky-v4"]
+    expect(liveVersion(await build({ manifest, readSymbol })).holdings).toEqual(["fea-sky-v4"])
+  })
+
+  it("lists no holding without a usable Sky feature, and warns of the one it leaves out", async () => {
+    expect(liveVersion(await build()).holdings).toBeUndefined()
+    const warn = vi.fn()
+    const version = liveVersion(await build({ manifest: twoBridges(), readSymbol, warn }))
+    expect(version.holdings).toBeUndefined()
+    expect(warn.mock.calls.flat().some((m) => /fea-sky-v4.*holding\.missingRole/.test(m))).toBe(
+      true,
+    )
+  })
+
   it("leaves out the bridges of another deployment", async () => {
     const manifest = twoBridges()
     const [deployment] = manifest.deployments

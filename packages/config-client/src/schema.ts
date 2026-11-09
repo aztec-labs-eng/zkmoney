@@ -56,6 +56,8 @@ const contractName = z
 
 const assetSymbol = z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,15}$/, "asset: a token symbol")
 
+const featureId = z.string().regex(/^fea-\S+$/, "holding: an oxide feature id, fea-<key>-<label>")
+
 /**
  * L2 requires `classId` (`address` optional — a class can exist with no instance); L1 is
  * `{address}` alone, a separate shape so an L2 entry cannot omit its class and validate.
@@ -143,6 +145,11 @@ const versionSchema = z.strictObject({
       }),
     )
     .optional(),
+  /**
+   * The holdings the wallet shows, in order: each names a holding feature of `oxide`'s pinned
+   * deployment. One the deployment lacks does not show.
+   */
+  holdings: z.array(featureId).optional(),
   /**
    * Exact bytes at `artifacts/<generation>/<version>.json`; absent on profiles predating catalogs.
    * Pre-field clients prune this as an additive version key in their served-profile wire parser;

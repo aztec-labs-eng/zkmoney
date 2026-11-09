@@ -157,12 +157,7 @@ describe("versions", () => {
     const doc = stagingDoc()
     const version = doc.versions["0.0.2"]
 
-    for (const field of [
-      "nodeUrl",
-      "l1RpcUrl",
-      "accountServiceUrl",
-      "paylinkDomain",
-    ]) {
+    for (const field of ["nodeUrl", "l1RpcUrl", "accountServiceUrl", "paylinkDomain"]) {
       expect(version[field]).toMatch(/^https?:\/\//)
       delete version[field]
       expect(() => parseConfigProfile(doc)).toThrow(new RegExp(field))
@@ -295,6 +290,21 @@ describe("versions", () => {
       expect(() => parseConfigProfile(unpinned)).toThrow(/0\.0\.2.*no expectedGitSha for sUSDS/)
       expect(() => parseConfigProfile(withAssets([DAI, sUSDS], "mainnet"))).not.toThrow()
     })
+  })
+
+  it("lists holdings by oxide feature id, in order, and refuses any other id", () => {
+    const withHoldings = (holdings: unknown) => {
+      const doc = stagingDoc()
+      doc.versions["0.0.2"].holdings = holdings
+      return doc
+    }
+    const holdings = ["fea-vault-a-v6", "fea-sky-v6"]
+    expect(parseConfigProfile(withHoldings(holdings)).versions["0.0.2"]).toMatchObject({
+      holdings,
+    })
+    for (const bad of [["sky"], ["fea-"], [{ featureId: "fea-sky-v6" }], "fea-sky-v6"]) {
+      expect(() => parseConfigProfile(withHoldings(bad))).toThrow(/holdings/)
+    }
   })
 
   it("validates a vkey hash when present, and a version may omit the block entirely", () => {

@@ -127,6 +127,14 @@ export type ErrorCode =
   | "paylink.termsMismatch"
   | "backupPasskey.changeMismatch"
   | "config.invalid"
+  /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
+  | "holding.missingRole"
+  /** A holding feature binds a bridge its deployment does not list. */
+  | "holding.unknownBridge"
+  /** A contract a holding feature needs is missing, malformed or zero; `detail` names it. */
+  | "holding.unusableAddress"
+  /** The deployment lists two features for one holding, so neither is used. */
+  | "holding.duplicate"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
