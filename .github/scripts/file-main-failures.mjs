@@ -21,7 +21,12 @@ export const marker = (cmd) =>
   `ci-test:${createHash("sha256").update(cmd).digest("hex").slice(0, 16)}`
 
 /** The test file a command names, which a person's issue about the test names too. */
-export const testFile = (cmd) => cmd.match(/[^\s/:]+\.(?:test|spec)\.[cm]?[jt]sx?\b/)?.[0]
+export const testFile = (cmd) =>
+  cmd.match(/[^\s/:]+\.(?:test|spec|e2e|browser)\.[cm]?[jt]sx?\b/)?.[0]
+
+/** Whether text names file itself, not a longer file name that ends with it. */
+export const namesFile = (text, file) =>
+  new RegExp(`(?:^|[^\\w.-])${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i").test(text ?? "")
 
 /**
  * Command -> log, for the tests that failed in the attempt that started at `since`. ci3 posts a
@@ -79,7 +84,7 @@ async function fileFailures(env) {
     // A failed search must not stop the failure from being filed.
     const related = file
       ? await query(
-          "query($f: IssueFilter) { issues(filter: $f, first: 5) { nodes { id identifier } } }",
+          "query($f: IssueFilter) { issues(filter: $f, first: 20) { nodes { id identifier title description } } }",
           {
             f: {
               ...OPEN,
@@ -90,7 +95,10 @@ async function fileFailures(env) {
             },
           },
         ).then(
-          ({ issues }) => issues.nodes,
+          ({ issues }) =>
+            issues.nodes
+              .filter((other) => namesFile(`${other.title}\n${other.description}`, file))
+              .slice(0, 5),
           (error) => {
             console.error(`file-main-failures: could not search for ${file}: ${error}`)
             return []

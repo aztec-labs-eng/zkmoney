@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { failedTests, testFile } from "./file-main-failures.mjs"
+import { failedTests, namesFile, testFile } from "./file-main-failures.mjs"
 
 const status = (context, state = "failure", at = "2026-11-06T10:05:00Z") => ({
   context,
@@ -36,5 +36,13 @@ test("names the test file a command runs, and none for a suite", () => {
     testFile("scripts/run_test.sh packages/web-wallet test/ui/activity/feedSources.test.ts"),
     "feedSources.test.ts",
   )
+  assert.equal(testFile("scripts/run_test.sh packages/sdk test/reorg.e2e.ts"), "reorg.e2e.ts")
   assert.equal(testFile("scripts/run_test.sh packages/backend/account-service test:pg"), undefined)
+})
+
+test("matches an issue that names the file, not one that names a longer file", () => {
+  assert.ok(namesFile("`test/engine/account.test.ts` flakes", "account.test.ts"))
+  assert.ok(namesFile("Account.test.ts flakes", "account.test.ts"))
+  assert.ok(!namesFile("previousAccount.test.ts flakes", "account.test.ts"))
+  assert.ok(!namesFile("x-account.test.ts flakes", "account.test.ts"))
 })
