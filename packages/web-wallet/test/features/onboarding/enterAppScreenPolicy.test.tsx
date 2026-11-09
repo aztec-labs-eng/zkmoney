@@ -193,6 +193,15 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  TopNavIconButton: ({
+    ariaLabel,
+    testId,
+    onClick,
+  }: {
+    ariaLabel?: string
+    testId?: string
+    onClick?: () => void
+  }) => <button aria-label={ariaLabel} data-testid={testId} onClick={onClick} />,
 }))
 
 let container: HTMLDivElement
