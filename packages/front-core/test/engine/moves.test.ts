@@ -60,14 +60,16 @@ describe("createMoveStore: versions", () => {
     expect(backend.entries.get("acct/meta/moves")).toBe("2")
   })
 
-  it("refuses a version it does not know", async () => {
-    const { db } = seeded({ "acct/meta/moves": "7" })
+  it("refuses a version it does not know, leaving its records as they are", async () => {
+    const saved = { "acct/meta/moves": "7", "acct/moves/wdraw_new": "{}" }
+    const { backend, db } = seeded(saved)
     await expect(createMoveStore(db).ready).rejects.toMatchObject({ code: "invariant" })
+    expect(Object.fromEntries(backend.entries)).toEqual(saved)
   })
 })
 
 describe("createMoveStore", () => {
-  it("writes each event through the transition and keeps amounts exact across a reopen", async () => {
+  it("writes each event through the transition, amounts exact across a reopen", async () => {
     const backend = memoryBackend()
     const moves = createMoveStore(openDatabase(backend))
     expect((await moves.apply(built.id, BUILT))?.phase).toBe("burning")
@@ -132,5 +134,13 @@ describe("createMoveStore", () => {
     await moves.apply(built.id, { type: "failed", failure: { code: "withdrawal.dropped" }, at: 2 })
     expect(await moves.open()).toEqual([])
     expect(moves.view.get().records.map((r) => r.phase)).toEqual(["failed"])
+  })
+
+  it("fails to list open moves when the read fails", async () => {
+    const backend = memoryBackend()
+    backend.failing.reads = true
+    const moves = createMoveStore(openDatabase(backend))
+    await expect(moves.ready).rejects.toMatchObject({ code: "unknown" })
+    await expect(moves.open()).rejects.toMatchObject({ code: "unknown" })
   })
 })

@@ -3,9 +3,6 @@ import type { Failure } from "./errors"
 
 export type MoveDirection = "in" | "out"
 
-/** The L1 target a move's burn pays: the multi-step executor, or a Sky escrow. */
-export type MoveRail = "executor" | "skyEscrow"
-
 /**
  * `burning`: the burn's withdrawal record exists and its burn is not yet mined. `burned`: mined.
  * `released`: the release ran the route. `depositSeen`: the route's portal deposit is on L1.
@@ -57,6 +54,9 @@ export interface MoveDeposit {
 }
 
 export type MoveRailFields = { rail: "executor" } | { rail: "skyEscrow"; escrow: MoveEscrow }
+
+/** The L1 target a move's burn pays: the multi-step executor, or a Sky escrow. */
+export type MoveRail = MoveRailFields["rail"]
 
 interface MoveFields {
   id: string
@@ -160,9 +160,9 @@ const quoteFigures = (quote: MoveQuote): MoveQuote => ({
  * The one place a move record changes; `undefined` leaves it as it is. `built`, `replayed` and
  * `migrated` alone create one, and never over one. A migrated record keeps a terminal phase and
  * takes `migrated` over any other, since nothing on this rollup can finish it. Terminal phases take
- * nothing. Only a move not yet released can fail or be recovered: after the release its funds sit in
- * the destination portal, and only their claim remains. The search cursor only moves forward, and
- * stops once the deposit is seen.
+ * nothing. Only a move not yet released can fail or be recovered: after the release its funds sit
+ * in the destination portal, and only their claim remains. The search cursor only moves forward,
+ * and stops once the deposit is seen.
  */
 export function moveTransition(
   record: MoveRecord | undefined,
@@ -196,14 +196,16 @@ export function moveTransition(
       return { ...record, scannedTo: event.to }
     case "depositSeen":
       if (record.phase === "depositSeen") return undefined
-      // On the executor rail the release makes the deposit in the same transaction.
       return {
         ...record,
         phase: "depositSeen",
         deposit: event.deposit,
         l1: {
           ...record.l1,
-          releaseTx: record.l1?.releaseTx ?? event.txHash,
+          // On the executor rail the release makes the deposit in the same transaction.
+          ...(record.rail === "executor" && !record.l1?.releaseTx
+            ? { releaseTx: event.txHash }
+            : {}),
           depositTx: event.txHash,
         },
       }
