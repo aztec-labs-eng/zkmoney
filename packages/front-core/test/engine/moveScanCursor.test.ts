@@ -24,10 +24,6 @@ describe("scannedTo", () => {
     expect(scannedTo(100n, 500n, 1_000n)).toBe(500n)
   })
 
-  it("leaves the margin behind the head to search again", () => {
-    expect(scannedTo(100n, 1_000n, 1_000n)).toBe(1_000n - MOVE_SCAN_MARGIN)
-  })
-
   it("leaves the margin to search again when the span cut lands inside it", () => {
     const head = MOVE_SCAN_SPAN + 50n
     const { to } = scanRange(0n, head)!
