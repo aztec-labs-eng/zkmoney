@@ -427,6 +427,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       {
         txHash: known.l2TxHash!,
         blockNumber: 42,
+        withdrawalId: `0x${"2a".repeat(32)}`,
         executor: getAddress(WIRED_TUPLE.plainWithdrawalExecutor),
         withdrawalFee: 0n,
         l1Recipient: RECIPIENT,
@@ -437,6 +438,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       {
         txHash: `0x${"0b".repeat(32)}`,
         blockNumber: 50,
+        withdrawalId: `0x${"3a".repeat(32)}`,
         // An executor the bridge no longer lists: the burn's own is what the record keeps.
         executor: RETIRED_EXECUTOR,
         withdrawalFee: 7n,
@@ -483,6 +485,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       {
         txHash: `0x${"0c".repeat(32)}`,
         blockNumber: 60,
+        withdrawalId: `0x${"4a".repeat(32)}`,
         executor: getAddress(WIRED_TUPLE.plainWithdrawalExecutor),
         withdrawalFee: 0n,
         l1Recipient: RECIPIENT,
