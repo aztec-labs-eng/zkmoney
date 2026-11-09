@@ -74,7 +74,6 @@ test("the Sky feature is a yield holding on the escrow rail, its bridges bound b
       {
         id: "fea-sky-v6",
         kind: "yield",
-        name: "fea-sky-v6",
         l2Token: l2("b2"),
         base: dai,
         held: susds,
@@ -119,7 +118,7 @@ test("a Sky feature it cannot use is rejected with its reason", () => {
   }
 })
 
-test("every usable Sky feature is a holding named by its id, beside the ones it rejects", () => {
+test("every usable Sky feature is a holding under its own id, beside the ones it rejects", () => {
   const factoryV7 = "0x00000000000000000000000000000000000000fb"
   const d = deployment({
     "fea-sky-v5": skyFeature({ bridges: { sUsds: "brg-susds-v6" } }),
@@ -133,11 +132,11 @@ test("every usable Sky feature is a holding named by its id, beside the ones it 
 
   assert.deepEqual(rejected, [{ id: "fea-sky-v5", code: "holding.missingRole", detail: "dai" }])
   assert.deepEqual(
-    holdings.map((h) => [h.id, h.name, h.l2Token, h.escrow.factory]),
+    holdings.map((h) => [h.id, h.l2Token, h.escrow.factory]),
     [
-      ["fea-sky-v6", "fea-sky-v6", l2("b2"), FACTORY],
-      ["fea-sky-usds-v7", "fea-sky-usds-v7", l2("b2"), factoryV7],
-      ["savings", "savings", l2("b2"), FACTORY],
+      ["fea-sky-v6", l2("b2"), FACTORY],
+      ["fea-sky-usds-v7", l2("b2"), factoryV7],
+      ["savings", l2("b2"), FACTORY],
     ],
   )
 })

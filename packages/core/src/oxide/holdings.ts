@@ -8,12 +8,10 @@ import { featureBridge } from "./deployment.js"
 import type { OxideBridge, OxideDeployment, OxideFeature } from "./deployment.js"
 
 interface HoldingCommon {
-  /** The feature's id, e.g. `fea-sky-v6`: what the profile lists. */
+  /** The feature's id, e.g. `fea-sky-v6`: what the profile lists and a holding is picked by. */
   id: string
   /** Its value is an amount of its base's token, which grows over time. */
   kind: "yield"
-  /** What a holding is picked by: its feature's id. */
-  name: string
   /** The held bridge's L2 token: the token the holding's balance is in. */
   l2Token: string
   /** The bridge moves go to and from. */
@@ -99,7 +97,6 @@ function skyHolding(
   return {
     id: feature.id,
     kind: "yield",
-    name: feature.id,
     l2Token: held.l2Token,
     base,
     held,
