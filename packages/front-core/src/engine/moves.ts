@@ -7,7 +7,6 @@ import type { ReadonlyStore } from "./store"
 /**
  * The account's moves, one record each, changed only through `moveTransition`. A write without `w`
  * commits on its own; with one, it joins that transaction, so a move commits with its cursor.
- * A write with `w` before `ready` resolves throws `invariant`, so await `ready` first.
  */
 export interface MoveStore {
   readonly ready: Promise<void>
