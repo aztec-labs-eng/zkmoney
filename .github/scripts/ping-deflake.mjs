@@ -38,12 +38,13 @@ async function assignee(env, team) {
 /** How many more times the ping reads the channel for the card, 10 seconds apart. */
 const CARD_RETRIES = 6
 
-/** The top-level message that links prUrl, such as LabsBox's card for the PR. */
-const cardFor = (messages, prUrl) => {
+/** The top-level message that links prUrl and was posted at or after `since` (Unix seconds). */
+const cardFor = (messages, prUrl, since) => {
   const link = new RegExp(`${prUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\d)`)
   return messages.find(
     (message) =>
       (!message.thread_ts || message.thread_ts === message.ts) &&
+      Number(message.ts) >= since &&
       link.test(JSON.stringify(message)),
   )
 }
@@ -52,14 +53,20 @@ export async function ping(env, slack, wait) {
   const team = people()
   const person = team[env.PR_AUTHOR] ?? (await assignee(env, team)) ?? team[env.PR_MERGER]
   const who = person ? `<@${person.slack}>` : slackEscape(env.PR_MERGER)
-  for (let retry = 0; retry <= CARD_RETRIES; retry++) {
-    if (retry > 0) await wait(10_000)
-    const card = cardFor(await slack.recent(), env.PR_URL)
-    if (card) return slack.post(`${who}: LabsBox is deflaking this PR.`, card.ts)
+  const since = Date.parse(env.PR_MERGED_AT) / 1000 - 5
+  try {
+    for (let retry = 0; retry <= CARD_RETRIES; retry++) {
+      if (retry > 0) await wait(10_000)
+      const card = cardFor(await slack.recent(), env.PR_URL, since)
+      if (card) return await slack.post(`${who}: LabsBox is deflaking this PR.`, card.ts)
+    }
+  } catch (error) {
+    console.error(`ping-deflake: no thread reply: ${error}`)
   }
   await slack.post(
-    `${who}: LabsBox posted no thread for deflaking ` +
-      `<${env.PR_URL}|#${env.PR_NUMBER} ${slackEscape(env.PR_TITLE)}> within a minute.`,
+    `${who}: LabsBox should be deflaking ` +
+      `<${env.PR_URL}|#${env.PR_NUMBER} ${slackEscape(env.PR_TITLE)}>, ` +
+      "but this ping found no LabsBox thread for it.",
   )
 }
 

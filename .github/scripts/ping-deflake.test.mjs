@@ -9,7 +9,14 @@ test("reads each issue a PR body links once", () => {
 })
 
 const PR_URL = "https://github.com/aztec-labs-eng/obsidion-wallet/pull/37"
-const env = { PR_URL, PR_NUMBER: "37", PR_TITLE: "ci: retry <flaky>", PR_MERGER: "someone" }
+const env = {
+  PR_URL,
+  PR_NUMBER: "37",
+  PR_TITLE: "ci: retry <flaky>",
+  PR_MERGER: "someone",
+  PR_MERGED_AT: "1970-01-01T00:00:06Z",
+}
+const FALLBACK = `someone: LabsBox should be deflaking <${PR_URL}|#37 ci: retry &lt;flaky&gt;>, but this ping found no LabsBox thread for it.`
 
 /** A #obsidion-ci that holds `first` on the first read and `later` after it, and records posts. */
 function channel(first, later = first) {
@@ -29,6 +36,7 @@ test("replies in the thread of the LabsBox card that links the PR", async () => 
   const { posts, slack } = channel([
     { ts: "4.0", text: `:broom: Deflaking <${PR_URL}3|#373 another PR>` },
     { ts: "3.0", thread_ts: "2.0", text: `a reply that links ${PR_URL}` },
+    { ts: "0.5", text: `a message from before the merge that links ${PR_URL}` },
     { ts: "2.0", thread_ts: "2.0", text: `:broom: Deflaking <${PR_URL}|#37 ci: retry>` },
   ])
   await ping(env, slack, noWait)
@@ -55,10 +63,25 @@ test("waits for a card that LabsBox posts after the ping starts", async () => {
 test("posts in the channel when LabsBox posts no card", async () => {
   const { posts, slack } = channel([])
   await ping(env, slack, noWait)
-  assert.deepEqual(posts, [
-    {
-      text: `someone: LabsBox posted no thread for deflaking <${PR_URL}|#37 ci: retry &lt;flaky&gt;> within a minute.`,
-      threadTs: undefined,
-    },
-  ])
+  assert.deepEqual(posts, [{ text: FALLBACK, threadTs: undefined }])
+})
+
+test("posts in the channel when it cannot read the channel", async () => {
+  const { posts, slack } = channel([])
+  slack.recent = async () => {
+    throw new Error("slack: missing_scope")
+  }
+  await ping(env, slack, noWait)
+  assert.deepEqual(posts, [{ text: FALLBACK, threadTs: undefined }])
+})
+
+test("posts in the channel when the thread reply fails", async () => {
+  const { posts, slack } = channel([{ ts: "2.0", text: `Deflaking <${PR_URL}|#37>` }])
+  const post = slack.post
+  slack.post = async (text, threadTs) => {
+    if (threadTs) throw new Error("slack: thread_not_found")
+    return post(text, threadTs)
+  }
+  await ping(env, slack, noWait)
+  assert.deepEqual(posts, [{ text: FALLBACK, threadTs: undefined }])
 })

@@ -13,7 +13,7 @@ jobs:
   ping:
     if: github.event.pull_request.merged && contains(github.event.pull_request.labels.*.name, 'flaky-test')
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 4
     permissions:
       contents: read
     steps:
@@ -38,4 +38,5 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_MERGER: ${{ github.event.pull_request.merged_by.login }}
+          PR_MERGED_AT: ${{ github.event.pull_request.merged_at }}
         run: node .github/scripts/ping-deflake.mjs
