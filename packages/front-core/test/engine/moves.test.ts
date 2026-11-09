@@ -5,7 +5,6 @@ import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { createMoveStore } from "../../src/engine/moves"
 import type { BuiltMove } from "../../src/engine/moveTransition"
-import { encodeRecord } from "../../src/engine/persistentStore"
 
 const built: BuiltMove = {
   id: "wdraw_a",
@@ -35,14 +34,16 @@ const seeded = (entries: Record<string, string>) => {
 }
 
 describe("createMoveStore: versions", () => {
-  it("opens at version 2 with nothing to migrate when no version is saved", async () => {
-    const { backend, db } = seeded({
-      "acct/moves/wdraw_a": encodeRecord({ ...built, phase: "burning" }),
-    })
+  it("opens a fresh database at version 2, migrating nothing", async () => {
+    const { backend, db } = seeded({ "acct/withdrawals/wdraw_a": "{}" })
     const moves = createMoveStore(db)
     await moves.ready
     expect(backend.entries.get("acct/meta/moves")).toBe("2")
-    expect((await moves.get("wdraw_a"))?.amount).toBe(built.amount)
+    expect([...backend.entries.keys()].sort()).toEqual([
+      "acct/meta/moves",
+      "acct/withdrawals/wdraw_a",
+    ])
+    expect((await moves.apply(built.id, BUILT))?.phase).toBe("burning")
   })
 
   it("drops version 1 records and moves to version 2", async () => {

@@ -8,13 +8,22 @@ const MINED = 10_000
 const LATE = MINED + RELAYER_MAX_PENDING_AGE_MS
 const LIMITS = { maxDeposit: 1_000n, maxRedeem: 1_000n }
 
+const QUOTE: MoveQuote = {
+  routed: 100n,
+  relayerTip: 2n,
+  conversionOut: 100n,
+  conversionMinOut: 99n,
+  expectedOut: 100n,
+  minOut: 99n,
+}
+
 type Move = Parameters<typeof selectMoveState>[0]
 const move = (over: Partial<Move> = {}): Move => ({
   phase: "burned",
   rail: "executor",
   direction: "out",
   amount: 102n,
-  quote: { routed: 100n } as MoveQuote,
+  quote: QUOTE,
   startTime: 0,
   ...over,
 })
