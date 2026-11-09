@@ -117,7 +117,8 @@ When a test flakes, add a retry entry, in the PR where it flaked or in a PR of i
 `regex` for the command, an `error_regex` for the failure when you know it, `retry: true`,
 `channel: *ci_channel`, and yourself under `owners`. Link the flake's Linear issue in the PR body
 with "Part of ZKM-<n>". `.github/workflows/label-flaky-test.yml` labels each PR that adds a retry
-entry `flaky-test`. When that PR merges, LabsBox starts a session that finds the flake's cause and
+entry `flaky-test`, and removes the label when a later push leaves the PR adding none. When that
+PR merges, LabsBox starts a session that finds the flake's cause and
 opens a draft PR that fixes it and removes the entry. `.github/workflows/ping-deflake.yml` pings a person in
 #obsidion-ci when the session starts.
 
