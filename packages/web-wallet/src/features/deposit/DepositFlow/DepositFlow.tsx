@@ -98,6 +98,7 @@ export function DepositFlow({
   intent,
   startChainId,
   startSymbol,
+  originLocked = false,
   steps,
   intro,
   labels,
@@ -133,6 +134,8 @@ export function DepositFlow({
   startChainId?: number
   /** The coin the intro starts on, where that network offers it. */
   startSymbol?: string
+  /** The network and coin are set: their controls show them and open no picker. */
+  originLocked?: boolean
   /** The steps it opens on, the last one showing. */
   steps?: DepositFlowStep[]
   /** A first step over the picker: the heading, then the picked coin with its L1 note. */
@@ -254,7 +257,7 @@ export function DepositFlow({
       network={network}
       coin={coin.symbol}
       coinIcon={coinsOn(network.chainId, 20).find((c) => c.symbol === coin.symbol)?.icon}
-      locked={locked}
+      locked={locked || originLocked}
       onOpen={() => openPicker("change")}
     />
   )
@@ -470,13 +473,14 @@ export function DepositFlow({
                   className="zkm-btn-reset ww-deposit-coin__select"
                   data-testid="deposit-coin-select"
                   aria-haspopup="dialog"
+                  disabled={originLocked}
                   onClick={() => openPicker("start")}
                 >
                   {coinsOn(network.chainId, 44).find((c) => c.symbol === coin.symbol)?.icon}
                   <span className="ww-deposit__coin-name">
                     {fmt(flowCopy.crumb.label, { coin: coin.symbol, network: network.name })}
                   </span>
-                  <Icon name="chevron-down" size={12} color="#fdfdfd" />
+                  {!originLocked && <Icon name="chevron-down" size={12} color="#fdfdfd" />}
                 </button>
               </div>
               <p className="ww-deposit-coin__note">

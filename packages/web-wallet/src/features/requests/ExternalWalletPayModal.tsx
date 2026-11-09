@@ -36,7 +36,7 @@ import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { BridgeInModal } from "../deposit/BridgeInModal/BridgeInModal"
-import { bridgeLanding, bridgeRoutes, profileBridge } from "../deposit/bridgeChains"
+import { bridgeRoutes, profileBridge } from "../deposit/bridgeChains"
 import {
   DepositFlow,
   type DepositFlowNav,
@@ -265,9 +265,8 @@ export function ExternalWalletPayModal({
 
   const l1ChainId = config.l1ChainId
   const onL1 = (next: DepositOrigin) => next.chainId === l1ChainId
-  // Another chain bridges in and lands as the request's token.
-  const routes =
-    bridge && bridgeIn && !bridgeMode ? bridgeRoutes(bridge, bridgeLanding([token])) : []
+  // Another chain bridges in what lands as the request's token; a fixed amount is paid on the L1.
+  const routes = bridge && bridgeIn && !bridgeMode && !fixed ? bridgeRoutes(bridge, [token]) : []
 
   const summary = (
     <div className="ww-paylink-summary">
@@ -421,7 +420,7 @@ export function ExternalWalletPayModal({
             valuation={valuation}
             payee={packet.requesterTag}
             fixedAmount={fixedAmounts && formatUnits(fixedAmounts.send, decimals)}
-            onChangeOrigin={nav.change}
+            onChangeOrigin={fixed ? undefined : nav.change}
             onChangeWallet={nav.changeWallet}
             onBack={() => flow.dispatch({ type: "closed" })}
             onClose={close}
@@ -455,7 +454,6 @@ export function ExternalWalletPayModal({
             l1ChainId={l1ChainId}
             l1ChainName={chainsCopy.ethereum}
             coins={[token]}
-            depositFee={fee}
             recipient={async () => payee}
             start={opening?.bridge}
             onSent={(originTxHash) => {
@@ -498,6 +496,7 @@ export function ExternalWalletPayModal({
         routes={routes}
         startChainId={opening?.origin?.chainId}
         startSymbol={opening?.origin?.symbol}
+        originLocked={fixed}
         intro={{
           heading: summary,
           l1Note: fmt(payCopy.l1Note, { symbol: token.symbol, tag: packet.requesterTag }),

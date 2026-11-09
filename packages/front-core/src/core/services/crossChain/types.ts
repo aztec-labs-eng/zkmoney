@@ -17,6 +17,8 @@ export type BridgeInQuoteRequest = {
   inputToken: Address
   destinationChainId: number
   outputToken: Address
+  /** `outputToken`'s symbol, as the wallet lists it. */
+  outputSymbol: string
   depositor: Address
   recipient: Address
 } & ({ outputAmount: bigint; inputAmount?: never } | { inputAmount: bigint; outputAmount?: never })

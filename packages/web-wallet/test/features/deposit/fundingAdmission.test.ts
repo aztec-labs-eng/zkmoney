@@ -236,6 +236,7 @@ async function sendFromBridge(ask: Ask) {
     inputToken: BASE_USDC,
     destinationChainId: 1,
     outputToken: DAI,
+    outputSymbol: "DAI",
     depositor: ACCOUNT,
     recipient: ACCOUNT,
     inputAmount: ask.landed / 10n ** 12n,

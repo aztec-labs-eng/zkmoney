@@ -8,7 +8,6 @@ import {
   parseAbiParameters,
   size,
   slice,
-  toFunctionSelector,
   zeroAddress,
   type Address,
   type Hex,
@@ -97,12 +96,17 @@ export interface AcrossContracts {
    * Per origin chain: the SpokePool and the periphery. A chain with none quotes nothing. Exchanges
    * are not listed: in `swapAndBridge` the periphery hands the swap amount to its own SwapProxy,
    * which alone calls the exchange, and the deposit's parties come from `depositData`. So an
-   * exchange never holds the approval and cannot redirect funds; `checkSwapOut` bounds its loss.
+   * exchange never holds the approval and cannot redirect funds; `checkMinSwapOut` bounds its loss.
    */
   origin: ReadonlyMap<number, readonly Address[]>
-  /** The L1 MulticallHandler a route that swaps on arrival pays. Without it no such route quotes. */
+  /** Per origin chain, each listed token by symbol: what an origin swap must bridge to land it. */
+  bridged: ReadonlyMap<number, ReadonlyMap<string, Address>>
+  /** The L1 MulticallHandler a deposit with a message pays. Without it no such deposit quotes. */
   multicallHandler?: Address
 }
+
+/** A token's ERC-20 decimals on a chain, read from the profile's RPCs. */
+export type TokenDecimals = (chainId: number, token: Address) => Promise<number>
 
 /** The SpokePool's deposits and the periphery's native deposit and origin swap. */
 const ACROSS_ABI = parseAbi([
@@ -119,8 +123,11 @@ const ACROSS_ABI = parseAbi([
 const INSTRUCTIONS = parseAbiParameters(
   "((address target, bytes callData, uint256 value)[] calls, address fallbackRecipient)",
 )
-const DRAIN = toFunctionSelector("drainLeftoverTokens(address,address)")
-const TRANSFER = toFunctionSelector("transfer(address,uint256)")
+/** The handler's one call a message may make on it, and the output token's one call. */
+const MESSAGE_ABI = parseAbi([
+  "function drainLeftoverTokens(address token, address destination)",
+  "function transfer(address to, uint256 amount)",
+])
 
 /** A bridge call read as the deposit it makes; `swap` is set for an origin swap. */
 interface AcrossDeposit {
@@ -134,14 +141,8 @@ interface AcrossDeposit {
   outputAmount: bigint
   destinationChainId: bigint
   message: Hex
-  swap?: { minOut: bigint; submissionFee: bigint }
-}
-
-/** A handler call that moves a token: a drain moves all it holds, `amount` undefined. */
-interface Payout {
-  token: Address
-  to: Address
-  amount?: bigint
+  /** `minOut` is in `bridged`, the token the swap returns and the deposit bridges. */
+  swap?: { minOut: bigint; bridged: Address; submissionFee: bigint }
 }
 
 function refuse(check: string, detail: string, cause?: unknown): never {
@@ -216,6 +217,7 @@ function depositOf(call: AcrossTx): AcrossDeposit {
         message: depositData.message,
         swap: {
           minOut: swapAndDeposit.minExpectedInputTokenAmount,
+          bridged: depositData.inputToken,
           submissionFee: submissionFees.amount,
         },
       }
@@ -224,8 +226,8 @@ function depositOf(call: AcrossTx): AcrossDeposit {
 }
 
 /**
- * That the deposit pays the request's recipient at least `landing` of its output token: directly,
- * or through the MulticallHandler, whose first call moving that token must pay the recipient.
+ * That the deposit lands at least `landing` of the request's output token with the recipient:
+ * directly, or through the MulticallHandler and a message that {@link checkMessage} passes.
  */
 function checkDelivery(
   deposit: AcrossDeposit,
@@ -233,60 +235,77 @@ function checkDelivery(
   handler: Address | undefined,
   landing: bigint,
 ) {
+  if (!names(deposit.outputToken, request.outputToken)) refuse("outputToken", "lands another token")
+  if (deposit.outputAmount < landing) refuse("outputAmount", "lands less than quoted")
   if (deposit.message === "0x") {
     if (!names(deposit.recipient, request.recipient)) refuse("recipient", "pays someone else")
-    if (!names(deposit.outputToken, request.outputToken))
-      refuse("outputToken", "lands another token")
-    if (deposit.outputAmount < landing) refuse("outputAmount", "lands less than quoted")
     return
   }
   if (!handler || !names(deposit.recipient, handler))
     refuse("recipient", "pays an unknown contract")
-  const payouts = decoded("message", () => {
-    const [{ calls, fallbackRecipient }] = decodeAbiParameters(INSTRUCTIONS, deposit.message)
-    if (!isAddressEqual(fallbackRecipient, zeroAddress)) {
-      if (!isAddressEqual(fallbackRecipient, request.recipient))
-        refuse("message", "falls back to someone else")
-    }
-    return calls.flatMap(({ target, callData }): Payout[] => {
-      const selector = size(callData) >= 4 ? slice(callData, 0, 4) : "0x"
-      if (selector === DRAIN && isAddressEqual(target, handler)) {
-        const [token, to] = decodeAbiParameters(
-          parseAbiParameters("address, address"),
-          slice(callData, 4),
-        )
-        return [{ token, to }]
-      }
-      if (selector === TRANSFER) {
-        const [to, amount] = decodeAbiParameters(
-          parseAbiParameters("address, uint256"),
-          slice(callData, 4),
-        )
-        return [{ token: target, to, amount }]
-      }
-      return []
-    })
-  })
-  const payout = payouts.find((p) => isAddressEqual(p.token, request.outputToken))
-  if (!payout || !isAddressEqual(payout.to, request.recipient))
-    refuse("message", "does not pay the recipient")
-  if (payout.amount !== undefined && payout.amount < landing)
-    refuse("message", "pays less than quoted")
+  checkMessage(deposit.message, request, handler)
 }
 
 /**
- * That an origin swap may return no less than the quote allows. The body names no swap step, so the
- * bound is the input less the expected fee, which already nets the swap's impact and the bridge
- * fee, scaled by the quote's own slippage (`minOutputAmount` over `expectedOutputAmount`). It reads
- * input-token units as the bridged token's, so it holds for swaps between tokens of equal decimals.
- * The periphery reverts below this minimum, and the fill's `outputAmount` only scales up from the
- * quoted one, so the minimum is all the swap can lose.
+ * That the handler's calls send the output token to the recipient alone: a drain of it or a
+ * transfer of it, each to the recipient, and no other call on the handler or the token. Other
+ * calls carry no value, and the handler grants no allowance, so they move nothing it holds. A
+ * fallback other than the recipient would take everything should a call fail.
  */
-function checkSwapOut(minOut: bigint, body: AcrossSwapApproval) {
-  const expected = BigInt(body.expectedOutputAmount)
-  const least = BigInt(body.minOutputAmount ?? body.expectedOutputAmount)
-  const net = BigInt(body.inputAmount) - BigInt(body.fees.total.amount)
-  if (minOut * expected < net * least) refuse("minSwapOut", "lets its swap return too little")
+function checkMessage(message: Hex, request: BridgeInQuoteRequest, handler: Address) {
+  const { recipient, outputToken } = request
+  const [{ calls, fallbackRecipient }] = decoded("message", () =>
+    decodeAbiParameters(INSTRUCTIONS, message),
+  )
+  if (
+    !isAddressEqual(fallbackRecipient, zeroAddress) &&
+    !isAddressEqual(fallbackRecipient, recipient)
+  )
+    refuse("message", "falls back to someone else")
+  for (const { target, callData, value } of calls) {
+    if (value !== 0n) refuse("message", "sends value")
+    const onHandler = isAddressEqual(target, handler)
+    if (!onHandler && !isAddressEqual(target, outputToken)) continue
+    const { functionName, args } = decoded("message", () =>
+      decodeFunctionData({ abi: MESSAGE_ABI, data: callData }),
+    )
+    if (onHandler) {
+      if (functionName !== "drainLeftoverTokens") refuse("message", "makes another handler call")
+      const [token, to] = args
+      if (isAddressEqual(token, outputToken) && !isAddressEqual(to, recipient))
+        refuse("message", "drains the landing to someone else")
+    } else if (functionName !== "transfer" || !isAddressEqual(args[0], recipient)) {
+      refuse("message", "moves the landing to someone else")
+    }
+  }
+}
+
+/**
+ * That an origin swap bridges the origin chain's listed token of the landing's symbol, and returns
+ * no less of it than the deposit lands: its minimum against the deposit's output in the L1 token,
+ * each at its own chain's decimals. The periphery reverts below the minimum, so with `outputAmount`
+ * checked against the quote, the swap cannot land less than was shown.
+ */
+async function checkMinSwapOut(
+  swap: NonNullable<AcrossDeposit["swap"]>,
+  outputAmount: bigint,
+  request: BridgeInQuoteRequest,
+  contracts: AcrossContracts,
+  decimals: TokenDecimals,
+) {
+  const listed = contracts.bridged.get(request.originChainId)?.get(request.outputSymbol)
+  if (!listed || !isAddressEqual(swap.bridged, listed))
+    refuse("bridgedToken", "bridges a token the profile does not list for the landing")
+  const [bridged, landed] = await Promise.all([
+    decimals(request.originChainId, swap.bridged),
+    decimals(request.destinationChainId, request.outputToken),
+  ]).catch((e: unknown) => {
+    throw new WalletError("bridge.quoteFailed", "Across quote's token decimals did not read", {
+      cause: e,
+    })
+  })
+  if (swap.minOut * 10n ** BigInt(landed) < outputAmount * 10n ** BigInt(bridged))
+    refuse("minSwapOut", "lets its swap return less than lands")
 }
 
 /**
@@ -294,11 +313,12 @@ function checkSwapOut(minOut: bigint, body: AcrossSwapApproval) {
  * the bridge call alone, a call to a listed Across contract with the value it takes, and a deposit
  * from the depositor, to the destination, of a quoted amount, that pays the recipient.
  */
-function checkQuote(
+async function checkQuote(
   request: BridgeInQuoteRequest,
   body: AcrossSwapApproval,
   contracts: AcrossContracts,
   landing: bigint,
+  decimals: TokenDecimals,
 ) {
   const { swapTx } = body
   const listed = contracts.origin.get(request.originChainId) ?? []
@@ -326,10 +346,7 @@ function checkQuote(
 
   const deposit = depositOf(swapTx)
   if (!known(deposit.spokePool)) refuse("target", "deposits into an unlisted contract")
-  if (deposit.swap) {
-    if (deposit.swap.submissionFee !== 0n) refuse("fee", "charges a submission fee")
-    checkSwapOut(deposit.swap.minOut, body)
-  }
+  if (deposit.swap && deposit.swap.submissionFee !== 0n) refuse("fee", "charges a submission fee")
   if (!names(deposit.depositor, request.depositor)) refuse("depositor", "refunds someone else")
   if (deposit.destinationChainId !== BigInt(request.destinationChainId))
     refuse("destination", "bridges to another chain")
@@ -343,6 +360,8 @@ function checkQuote(
   if (!native && (!deposit.inputToken || !names(deposit.inputToken, request.inputToken)))
     refuse("inputToken", "takes another token")
   checkDelivery(deposit, request, contracts.multicallHandler, landing)
+  if (deposit.swap)
+    await checkMinSwapOut(deposit.swap, deposit.outputAmount, request, contracts, decimals)
 }
 
 /** Across's error body. Its amounts are only in `message`, which is never parsed. */
@@ -358,6 +377,7 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
   constructor(
     private readonly apiUrl: string,
     private readonly contracts: AcrossContracts,
+    private readonly decimals: TokenDecimals,
     private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
   ) {}
 
@@ -384,7 +404,7 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
         `Across quoted ${outputAmount}, short of the ${request.outputAmount} asked for`,
       )
     }
-    checkQuote(request, body, this.contracts, outputAmount)
+    await checkQuote(request, body, this.contracts, outputAmount, this.decimals)
     const pull = BigInt(body.maxInputAmount ?? body.inputAmount)
     // Across asks for an unlimited allowance; this grants only what the bridge call may pull.
     const approvals = (body.approvalTxns ?? []).map((approval) => ({

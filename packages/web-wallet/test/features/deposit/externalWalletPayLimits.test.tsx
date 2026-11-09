@@ -398,3 +398,22 @@ describe("ExternalWalletPayModal limits", () => {
     })
   })
 })
+
+describe("ExternalWalletPayModal network and coin", () => {
+  const select = () =>
+    document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-select']")!
+
+  it("keeps a fixed request on its own network and coin", async () => {
+    await render(packet("10"), undefined, "select")
+    expect(select().disabled).toBe(true)
+    await toMethod()
+    expect(document.querySelector("[data-testid='deposit-crumb']")).toBeNull()
+  })
+
+  it("lets an open request pick them", async () => {
+    await render(packet("0"), undefined, "select")
+    expect(select().disabled).toBe(false)
+    await toMethod()
+    expect(document.querySelector("[data-testid='deposit-crumb']")).not.toBeNull()
+  })
+})

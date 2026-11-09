@@ -28,6 +28,7 @@ import {
   bridgeQuoteKey,
 } from "../../../src/features/deposit/BridgeInModal/bridgeInTransition"
 import { bridgeInFees, selectQuote } from "../../../src/features/deposit/bridgeInQuoteView"
+import { bridgeSize } from "../../../src/features/deposit/bridgeChains"
 import { testQuery } from "../../support/query"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Address
@@ -63,6 +64,7 @@ const request = (amount: { inputAmount: bigint } | { outputAmount: bigint }) =>
     inputToken: BASE_USDC,
     destinationChainId: 1,
     outputToken: L1_DAI,
+    outputSymbol: "DAI",
     depositor: ACCOUNT,
     recipient: ACCOUNT,
     ...amount,
@@ -182,6 +184,48 @@ beforeEach(() => {
   sendError = undefined
 })
 afterEach(() => vi.restoreAllMocks())
+
+describe("To typed on a route that swaps on the origin chain", () => {
+  const BASE_DAI = `0x${"d1".repeat(20)}` as Address
+  const swapRequest = (amount: { inputAmount: bigint } | { outputAmount: bigint }) =>
+    ({ ...request(amount), inputToken: BASE_DAI } as BridgeInQuoteRequest)
+  const sized = (w: World, amount: string) =>
+    bridgeSize({
+      amount,
+      side: "to",
+      maxed: false,
+      inDecimals: 6,
+      outDecimals: 18,
+      needed: (a) => a,
+      originSwap: true,
+      rate: w.flow.state.get().rate?.quote,
+    }).request
+
+  it("quotes exact input at the last quote's rate", async () => {
+    const w = world()
+    await w.flow.quote(swapRequest({ inputAmount: 20_500_000n })).read()
+    w.flow.type("to", "30")
+    // 20.5 sent lands 20 at 0.5 of fee: 30 lands from 30.5.
+    expect(sized(w, "30")).toEqual({ inputAmount: 30_500_000n })
+    await w.flow.quote(swapRequest({ inputAmount: 30_500_000n })).read()
+    expect(provider).toHaveBeenLastCalledWith(expect.objectContaining({ inputAmount: 30_500_000n }))
+    expect(provider).not.toHaveBeenCalledWith(
+      expect.objectContaining({ outputAmount: expect.anything() }),
+    )
+  })
+
+  it("reads its rate from the first quote when none is held, and keeps it while To stays", async () => {
+    const w = world()
+    w.flow.type("to", "30")
+    const first = sized(w, "30")
+    expect(first).toEqual({ inputAmount: 30_000_000n })
+    await w.flow.quote(swapRequest(first!)).read()
+    const converted = sized(w, "30")
+    expect(converted).toEqual({ inputAmount: 30_500_000n })
+    await w.flow.quote(swapRequest(converted!)).read()
+    expect(sized(w, "30")).toEqual(converted)
+  })
+})
 
 describe("bridging in", () => {
   it("signs the approvals first, then the bridge call, saved with its hash and followed", async () => {

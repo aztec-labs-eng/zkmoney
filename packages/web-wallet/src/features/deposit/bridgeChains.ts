@@ -19,6 +19,7 @@ import {
   acrossFillIn,
   AcrossBridgeIn,
   WalletError,
+  type AcrossContracts,
   type BridgeInDepositLookup,
   type BridgeInProvider,
   type BridgeInQuote,
@@ -27,6 +28,7 @@ import {
   type OriginChain,
   type QueryFactory,
   type Service,
+  type TokenDecimals,
   type UsdValuation,
 } from "@obsidion/front-core"
 import type { ConfigBridge, ConfigBridgeChain } from "@obsidion/config-client"
@@ -55,15 +57,22 @@ export const tokenAddress = (token: OriginToken): Address =>
 export const isNativeToken = (address: Address) => isAddressEqual(address, zeroAddress)
 
 /**
- * The chains a bridge-in can start from, in profile order: a chain lists its tokens, its gas token
- * among them, and needs one it can bridge now. None when no L1 coin is the landing one.
+ * The chains a bridge-in can start from, in profile order: a chain lists the tokens that have a
+ * landing in `coins`, its gas token among them, and needs one it can bridge now. `sameToken` keeps
+ * the tokens that land as themselves, the only ones that can land an exact amount.
  */
-export function bridgeRoutes(bridge: ConfigBridge, landing: DepositTokenOption | undefined) {
-  if (!landing) return []
+export function bridgeRoutes(
+  bridge: ConfigBridge,
+  coins: DepositTokenOption[],
+  { sameToken = false }: { sameToken?: boolean } = {},
+): BridgeRoute[] {
   return bridge.chains
     .map((chain) => ({
       chain,
-      tokens: chain.in,
+      tokens: chain.in.filter((t) => {
+        const landing = bridgeLanding(coins, t.symbol)
+        return landing && (!sameToken || landing.symbol === t.symbol)
+      }),
     }))
     .filter((route) => route.tokens.some((t) => !t.comingSoon))
 }
@@ -166,9 +175,14 @@ export function bridgeDepositFee(
 export const addDollars = (a: string, b: string) =>
   formatUnits(parseUnits(a, 18) + parseUnits(b, 18), 18)
 
-/** The L1 coin every bridge-in lands as: the one the sweep deposits unswapped. */
-export const bridgeLanding = (coins: DepositTokenOption[]) =>
-  coins.find((c) => !c.swapped && c.address.toLowerCase() === c.settlesIn.toLowerCase())
+/**
+ * The deposit option a bridge-in of `symbol` lands as: the one of the same symbol, else USDC. The
+ * bridge carries the asset itself; the SIPA swaps it where its row does.
+ */
+export const bridgeLanding = (coins: readonly DepositTokenOption[], symbol: string | undefined) =>
+  symbol === undefined
+    ? undefined
+    : coins.find((c) => c.symbol === symbol) ?? coins.find((c) => c.symbol === "USDC")
 
 /** An RPC that refused, rate-limited or timed out a read. */
 export const isUnreachable = (e: unknown) =>
@@ -184,6 +198,11 @@ export const isUnreachable = (e: unknown) =>
  * What a bridge-in quotes for the typed amount. A request fixes what lands. Typed in From, the
  * amount leaves the wallet, fee included; typed in To, it reaches the private balance and the quote
  * asks for what must land for that. MAX sends the whole balance.
+ *
+ * A route that swaps on the origin chain quotes exact input only: Across delivers an exact output
+ * of a swap through a message that pays part of the landing elsewhere. Typed in To, it sends what
+ * lands that much at `rate`'s rate; with no rate yet, it quotes the same number in the origin coin,
+ * no more than the balance, to read one.
  */
 export function bridgeSize({
   amount,
@@ -194,6 +213,8 @@ export function bridgeSize({
   inDecimals,
   outDecimals,
   needed,
+  originSwap = false,
+  rate,
 }: {
   amount: string
   side: "from" | "to"
@@ -204,17 +225,46 @@ export function bridgeSize({
   outDecimals: number
   /** What must land for `amount` to reach the private balance; unknown until the fee is. */
   needed?: (amount: bigint) => bigint | undefined
+  /** The origin coin is not the coin that lands. */
+  originSwap?: boolean
+  /** The quote a To typed on an origin-swap route converts through. */
+  rate?: Pick<BridgeInQuote, "fee" | "inputAmount" | "expectedOutputAmount">
 }) {
   const toTyped = fixedAmount === undefined && side === "to"
-  const exactOutput = fixedAmount !== undefined || toTyped
-  const sendsAll = maxed && !exactOutput && balance !== undefined
-  const error = amountError(amount, exactOutput ? outDecimals : inDecimals)
-  const atomic = amount && !error ? parseUnits(amount, exactOutput ? outDecimals : inDecimals) : 0n
+  const inLanding = fixedAmount !== undefined || toTyped
+  const exactOutput = fixedAmount !== undefined || (toTyped && !originSwap)
+  const sendsAll = maxed && !inLanding && balance !== undefined
+  const decimals = inLanding ? outDecimals : inDecimals
+  const error = amountError(amount, decimals)
+  const atomic = amount && !error ? parseUnits(amount, decimals) : 0n
   const typed = sendsAll ? balance : atomic > 0n ? atomic : undefined
   const output = toTyped && typed && needed ? needed(typed) : typed
-  const request =
-    typed && output ? (exactOutput ? { outputAmount: output } : { inputAmount: typed }) : undefined
+  const input = !inLanding
+    ? typed
+    : exactOutput || !output
+    ? undefined
+    : rate
+    ? bridgeInputFor(rate, output)
+    : rateProbe(output, outDecimals, inDecimals, balance)
+  const request = !typed
+    ? undefined
+    : exactOutput
+    ? output
+      ? { outputAmount: output }
+      : undefined
+    : input
+    ? { inputAmount: input }
+    : undefined
   return { toTyped, exactOutput, sendsAll, error, typed, output, request }
+}
+
+/** `landed` read as the same number of the origin coin, no more than a balance it has. */
+function rateProbe(landed: bigint, outDecimals: number, inDecimals: number, balance?: bigint) {
+  const same =
+    inDecimals >= outDecimals
+      ? landed * 10n ** BigInt(inDecimals - outDecimals)
+      : landed / 10n ** BigInt(outDecimals - inDecimals)
+  return balance && balance < same ? balance : same
 }
 
 /**
@@ -301,22 +351,33 @@ export function firstDepositNetwork({
 }
 
 /**
- * The profile's bridge-in provider and its deposit lookup: one Across client for both, or the
- * demo's `fake` provider, which looks up no deposits. Null where the profile names no bridge.
+ * The profile's bridge-in provider and its deposit lookup: one Across client for both, reading
+ * token decimals with `decimals`, or the demo's `fake` provider, which looks up no deposits. Null
+ * where the profile names no bridge.
  */
 export function bridgeInSource(
   config: Pick<WebWalletConfig, "bridge">,
+  decimals: TokenDecimals,
   fake?: BridgeInProvider,
 ): { provider: BridgeInProvider | null; deposits: BridgeInDepositLookup | null } {
   const bridge = profileBridge(config)
   if (!bridge) return { provider: null, deposits: null }
   if (fake) return { provider: fake, deposits: null }
-  const across = new AcrossBridgeIn(bridge.apiUrl, {
+  const contracts: AcrossContracts = {
     origin: new Map(
       bridge.chains.map((chain) => [chain.chainId, (chain.contracts ?? []) as Address[]]),
     ),
+    bridged: new Map(
+      bridge.chains.map((chain) => [
+        chain.chainId,
+        new Map(
+          chain.in.flatMap((t) => ("address" in t ? [[t.symbol, t.address as Address]] : [])),
+        ),
+      ]),
+    ),
     ...(bridge.multicallHandler && { multicallHandler: bridge.multicallHandler as Address }),
-  })
+  }
+  const across = new AcrossBridgeIn(bridge.apiUrl, contracts, decimals)
   return { provider: across, deposits: across }
 }
 

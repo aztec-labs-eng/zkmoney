@@ -92,7 +92,7 @@ import { IconStack } from "../../../ui/IconStack/IconStack"
 import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
-import { bridgeLanding, bridgeRoutes, profileBridge } from "../bridgeChains"
+import { bridgeRoutes, profileBridge } from "../bridgeChains"
 import {
   DepositFlow,
   type DepositFlowNav,
@@ -1143,7 +1143,6 @@ function DepositScreenBody({
         l1ChainId={l1ChainId}
         l1ChainName={chainName}
         coins={coins}
-        depositFee={depositFee}
         carried={carried}
         onCarry={steps.carry}
         recipient={bridgeRecipient}
@@ -1439,7 +1438,7 @@ function DepositScreenBody({
             coins={coins}
             token={token}
             onPickToken={setToken}
-            routes={canBridge && bridge ? bridgeRoutes(bridge, bridgeLanding(coins)) : []}
+            routes={canBridge && bridge ? bridgeRoutes(bridge, coins) : []}
             steps={opening?.steps}
             startChainId={opening?.origin?.chainId}
             startSymbol={opening?.origin?.symbol}

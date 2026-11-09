@@ -445,7 +445,19 @@ export function createPageReads(
 ) {
   const { config, chain } = facts
   const loaders = dev.loaders ?? {}
-  const source = bridgeInSource(config, dev.bridgeInProvider)
+  // A token's decimals never change: each is read once per page.
+  const tokenDecimals = query<[number, Address], number>("bridgeTokenDecimals", {
+    load: (chainId, token) =>
+      (chainId === config.l1ChainId
+        ? l1PublicClient(config)
+        : chain.bridgeChainClient(chainId)
+      ).readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
+  })
+  const source = bridgeInSource(
+    config,
+    (chainId, token) => tokenDecimals(chainId, lower(token) as Address).read(),
+    dev.bridgeInProvider,
+  )
   const bridgeInProvider = fixed("bridgeInProvider", source.provider)
   const bridgeInDeposits = fixed("bridgeInDeposits", source.deposits)
   return {
@@ -459,6 +471,12 @@ export function createPageReads(
       provider: bridgeInProvider,
       deposits: bridgeInDeposits,
       loaders,
+    }),
+    /** The deposit fee of the row for `token`, decimal in its token, read again on every read. */
+    rowDepositFee: query<[Address], string>("rowDepositFee", {
+      load: async (token) =>
+        (await (await depositFacts()).loadDepositDisplayFacts(facts, { settlesIn: token })).fee,
+      stale: 0,
     }),
     ...bridgeOutQueries(query, facts, {
       bridgeOut: dev.bridgeOut,

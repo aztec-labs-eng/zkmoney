@@ -960,7 +960,7 @@ export function demoBridgeIns(now: number, chainIds: readonly number[]): BridgeI
   }): BridgeInRecord => {
     const startTime = now - spec.ageMs
     const input = parseUnits(spec.amount, 6)
-    // The fake bridge's 0.1%; what lands is in 18 decimals.
+    // The fake bridge's 0.1%; each lands as its own symbol, a dollar coin of 6 decimals.
     const fee = spec.fee ? parseUnits(spec.fee, 6) : input / 1000n
     return {
       id: `bridge-in:${spec.hash}`,
@@ -970,11 +970,11 @@ export function demoBridgeIns(now: number, chainIds: readonly number[]): BridgeI
       recipient: spec.recipient ?? address("b9"),
       symbol: spec.symbol,
       inputAmount: input.toString(),
-      outputAmount: ((input - fee) * 10n ** 12n).toString(),
+      outputAmount: (input - fee).toString(),
       fee: fee.toString(),
       inputDecimals: 6,
-      outputSymbol: WALLET_TOKEN_SYMBOL,
-      outputDecimals: 18,
+      outputSymbol: spec.symbol,
+      outputDecimals: 6,
       status: spec.status,
       ...(spec.fillTxHash && { fillTxHash: spec.fillTxHash }),
       startTime,

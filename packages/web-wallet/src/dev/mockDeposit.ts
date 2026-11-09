@@ -3,7 +3,6 @@
  * flow on fakes, no wallet, address or funds needed. This module fakes the connected wallet, the
  * saved wallets, the bridge quotes and origin reads, and seeds each view's records and start.
  */
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { parseUnits, type Address, type Hex } from "viem"
 import type {
   BridgeInProvider,
@@ -16,10 +15,14 @@ import type { WebWalletConfig } from "../config/env"
 import type { DepositStart, FundStart } from "../features/deposit/depositStart"
 import type { DepositFlowStep } from "../features/deposit/DepositFlow/DepositFlow"
 import type { SentDeposit } from "../features/deposit/DepositFromWalletModal/DepositFromWalletModal"
-import { profileBridge, tokenAddress } from "../features/deposit/bridgeChains"
-import { loadDepositTokens, settlementDecimals } from "../features/sipa/loadDepositFacts"
+import { bridgeLanding, profileBridge, tokenAddress } from "../features/deposit/bridgeChains"
+import {
+  loadDepositTokens,
+  settlementDecimals,
+  type DepositTokenOption,
+} from "../features/sipa/loadDepositFacts"
 import { DEMO_NETWORK_ID } from "./demoFixtures"
-import { DEMO_L1_ACCOUNT } from "./fakeL1Rpc"
+import { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS, DEMO_TOKEN_DECIMALS } from "./fakeL1Rpc"
 import { demoDepositAddress } from "./demoDeposit"
 import { chainFor, playJourney, savedWallet, seedSavedWallets, type DemoMock } from "./demoMock"
 import type { DepositMockName } from "../app/devRoutes"
@@ -37,8 +40,6 @@ const SAVED = [
 /** Origin-chain decimals by symbol, as the demo profile's tokens have them. */
 const DECIMALS: Record<string, number> = { USDC: 6, USDT: 6, DAI: 18 }
 export const decimalsOf = (symbol: string) => DECIMALS[symbol] ?? 18
-/** Every bridge-in lands as DAI. */
-const LANDING_DECIMALS = 18
 /** The fake bridge takes 0.1%: $0.50 on 500. */
 const BRIDGE_FEE_PER_MILLE = 1n
 const ARRIVAL_MINUTES = 2
@@ -213,10 +214,11 @@ export const DEPOSIT_MOCKS: Record<DepositMockName, MockDef> = {
   },
 }
 
-/** A sent bridge-in at `status`; 500 in, 499.5 DAI out unless `amounts` says otherwise. */
+/** A sent bridge-in at `status`, landing as `landing`; 500 in, 499.5 out unless `amounts` says otherwise. */
 export function mockBridgeRecord(
   chainId: number,
   symbol: string,
+  landing: Pick<DepositTokenOption, "symbol" | "decimals">,
   status: BridgeStatus,
   now: number,
   amounts = { input: "500", output: "499.5", fee: "0.5" },
@@ -231,11 +233,11 @@ export function mockBridgeRecord(
     recipient: SIPA,
     symbol,
     inputAmount: unit(amounts.input, decimals),
-    outputAmount: unit(amounts.output, LANDING_DECIMALS),
+    outputAmount: unit(amounts.output, landing.decimals),
     fee: unit(amounts.fee, decimals),
     inputDecimals: decimals,
-    outputSymbol: WALLET_TOKEN_SYMBOL,
-    outputDecimals: LANDING_DECIMALS,
+    outputSymbol: landing.symbol,
+    outputDecimals: landing.decimals,
     status,
     startTime: start,
     ...(status !== "pending" && { endTime: start + 60_000 }),
@@ -254,7 +256,7 @@ export function mockBridgeIn(
     quote: async (request): Promise<BridgeInQuote> => {
       const inDecimals = decimals.get(request.inputToken.toLowerCase())?.decimals ?? 18
       const outDecimals =
-        decimals.get(request.outputToken.toLowerCase())?.decimals ?? LANDING_DECIMALS
+        DEMO_L1_TOKENS[request.outputToken.toLowerCase()]?.decimals ?? DEMO_TOKEN_DECIMALS
       const outAsIn = request.outputAmount
         ? scale(request.outputAmount, outDecimals, inDecimals)
         : undefined
@@ -407,9 +409,10 @@ export function depositMock(
       if (def.address === "arrived") await deposits.adopt(claimed)
       const bridgeIn = def.bridgeIn
       let bridgeSent: string | undefined
-      if (bridgeIn?.status) {
+      const landing = bridgeLanding(tokens.offered, symbol)
+      if (bridgeIn?.status && landing) {
         const record = await session.bridgeIns.rebuild(
-          mockBridgeRecord(chainId, symbol, bridgeIn.status, now),
+          mockBridgeRecord(chainId, symbol, landing, bridgeIn.status, now),
         )
         bridgeSent = record?.id
         if (bridgeIn.landed) await deposits.adopt(claimed)

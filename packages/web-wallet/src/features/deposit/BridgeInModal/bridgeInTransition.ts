@@ -42,6 +42,11 @@ export interface BridgeInState {
   quote?: HeldQuote
   /** The last quote per origin, its fee shown faded while the next one is out. */
   held?: { origin: string; quote: BridgeInQuote }
+  /**
+   * The quote a typed To converts through on a route that swaps on the origin chain: the last one
+   * held when To was typed, else the first for the origin after. Kept until To is typed again.
+   */
+  rate?: { origin: string; quote: BridgeInQuote }
   /** The send's fresh quote came back worse than the review: the review shows it instead. */
   repriced: boolean
   reviewing: boolean
@@ -112,6 +117,7 @@ export function bridgeInTransition(s: BridgeInState, e: BridgeInEvent): BridgeIn
       return {
         ...s,
         amount: { text: e.text, side: e.side, maxed: e.maxed ?? false },
+        rate: e.side === "to" ? s.held : undefined,
         failure: undefined,
       }
     case "chain":
@@ -123,6 +129,7 @@ export function bridgeInTransition(s: BridgeInState, e: BridgeInEvent): BridgeIn
         ...s,
         quote: { key: e.key, answer: e.quote },
         held: { origin: e.origin, quote: e.quote },
+        ...rateFor(s, e),
       }
     case "refused":
       return { ...s, quote: { key: e.key, refusal: e.refusal } }
@@ -134,6 +141,7 @@ export function bridgeInTransition(s: BridgeInState, e: BridgeInEvent): BridgeIn
         reviewing: false,
         quote: { key: e.key, answer: e.quote },
         held: { origin: e.origin, quote: e.quote },
+        ...rateFor(s, e),
         // Grown past the balance, the amount step shows it short.
         step: e.fits ? "progress" : s.step,
       }
@@ -157,6 +165,12 @@ export function bridgeInTransition(s: BridgeInState, e: BridgeInEvent): BridgeIn
       return s.step === "progress" && !s.sending && !s.sent ? { ...s, step: "amount" } : s
   }
 }
+
+/** A quote for an origin the rate is not from becomes the rate while To is typed. */
+const rateFor = (s: BridgeInState, e: { origin: string; quote: BridgeInQuote }) =>
+  s.amount.side === "to" && s.rate?.origin !== e.origin
+    ? { rate: { origin: e.origin, quote: e.quote } }
+    : {}
 
 /** A quote request's key: two requests for the same quote share it. */
 export const bridgeQuoteKey = (r: BridgeInQuoteRequest) =>

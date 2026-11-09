@@ -83,6 +83,7 @@ describe("bridgeInQuote", () => {
     inputToken: USDC,
     destinationChainId: 1,
     outputToken: USDC,
+    outputSymbol: "USDC",
     depositor: ACCOUNT,
     recipient: ACCOUNT,
     outputAmount: 1_000_000n,
@@ -106,6 +107,7 @@ describe("bridgeInQuote", () => {
 })
 
 describe("bridgeInSource", () => {
+  const decimals = vi.fn(async () => 6)
   const across = {
     bridge: {
       provider: "across" as const,
@@ -115,13 +117,16 @@ describe("bridgeInSource", () => {
   }
 
   it("builds one Across client for quotes and deposit lookups, and none without a bridge", () => {
-    const { provider, deposits } = bridgeInSource(across)
+    const { provider, deposits } = bridgeInSource(across, decimals)
     expect(provider).toBe(deposits)
-    expect(bridgeInSource({ bridge: undefined })).toEqual({ provider: null, deposits: null })
+    expect(bridgeInSource({ bridge: undefined }, decimals)).toEqual({
+      provider: null,
+      deposits: null,
+    })
   })
 
   it("puts a demo's bridge in place, which looks up no deposits", () => {
     const fake: BridgeInProvider = { quote: vi.fn(), status: vi.fn() }
-    expect(bridgeInSource(across, fake)).toEqual({ provider: fake, deposits: null })
+    expect(bridgeInSource(across, decimals, fake)).toEqual({ provider: fake, deposits: null })
   })
 })

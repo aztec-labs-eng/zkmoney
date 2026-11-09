@@ -101,7 +101,7 @@ const bridgeChainBase = {
   name: nonEmpty,
   etaMinutes: z.int().positive(),
   rpcUrl: httpUrl,
-  /** Tokens a wallet on this chain can bridge in; each lands as the same symbol on L1. */
+  /** Tokens a wallet on this chain can bridge in. */
   in: z.array(z.union([bridgeToken, bridgeNativeToken])),
 }
 const escrowBridgeChain = z.strictObject({
@@ -124,7 +124,7 @@ const bridgeSchema = z.discriminatedUnion("provider", [
     apiUrl: httpUrl,
     /** Oxide's AcrossBridgeEscrowFactory, used when the pinned manifest names none. */
     escrowFactory: l1Address.optional(),
-    /** Across's MulticallHandler on the L1. Without it no route that swaps on arrival quotes. */
+    /** Across's MulticallHandler on the L1. Without it no deposit that carries a message quotes. */
     multicallHandler: l1Address.optional(),
     chains: z.array(escrowBridgeChain),
   }),

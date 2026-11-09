@@ -22,6 +22,8 @@ import {
 
 const REQUESTED = parseUnits("25", 18)
 const FEE = parseUnits("1", 18)
+/** The request's token: a bridge-in that pays it bridges the same token. */
+const LANDING = { symbol: "DAI", decimals: 18 }
 /** The request's $26 gross lands from about 26.03 on the origin chain at the fake bridge's 0.1%. */
 const BRIDGED = { input: "26.03", output: "26", fee: "0.03" }
 const PAYEE = "brave-otter-42"
@@ -96,7 +98,7 @@ export function payMock(
     deployment: "active",
   }
   const chainId = chainFor(query.get("network"), true, config)
-  const symbol = query.get("coin")?.toUpperCase() ?? "USDC"
+  const symbol = query.get("coin")?.toUpperCase() ?? LANDING.symbol
   return {
     connected: true,
     // Every status read finds the bridge still pending, so nothing reads an origin chain.
@@ -112,7 +114,7 @@ export function payMock(
       const record =
         status &&
         (await session.bridgeIns.rebuild({
-          ...mockBridgeRecord(chainId, symbol, status, page.now(), BRIDGED),
+          ...mockBridgeRecord(chainId, symbol, LANDING, status, page.now(), BRIDGED),
           pays: { payee: tag, requestId: REQUEST_ID },
         }))
       return {

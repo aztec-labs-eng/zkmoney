@@ -18,8 +18,8 @@ export function BridgeInDetailModal({ id, onClose }: { id: string; onClose: () =
   const { bridgeIns, page } = useSession()
   const record = useStore(bridgeIns.list, ({ records }) => records.find((r) => r.id === id))
   const coins = useDepositTokens()?.offered ?? []
-  const landing = bridgeLanding(coins)
   if (!record) return null
+  const landing = bridgeLanding(coins, record.symbol)
   const { l1Chain } = page.config
   const chain = profileBridge(page.config)?.chains.find((c) => c.chainId === record.originChainId)
   return (
