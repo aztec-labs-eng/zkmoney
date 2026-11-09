@@ -136,18 +136,37 @@ export async function signEscrowRecovery(
     )
   }
   await requireFunded(deps, escrow, copy.ran)
-  const nonceBytes = deps.makeNonce?.() ?? crypto.getRandomValues(new Uint8Array(32))
-  const nonce = `0x${Buffer.from(nonceBytes).toString("hex")}` as Hex
-  const deadline = (await deps.chainNow()) + SWAP_ESCROW_RECOVERY_DEADLINE_S
-  const digest = escrowERC20RecoveryDigest(
+  return signEscrowERC20Recovery({
     escrow,
-    BigInt(deps.chainId),
-    deps.target,
-    deps.dai,
-    nonce,
-    deadline,
-  )
-  return { signature: await deps.signAccount(recovery.account, digest), nonce, deadline }
+    chainId: deps.chainId,
+    token: deps.dai,
+    target: deps.target,
+    sign: (digest) => deps.signAccount(recovery.account, digest),
+    latestTimestamp: await deps.chainNow(),
+    makeNonce: deps.makeNonce,
+  })
+}
+
+/**
+ * The recovery account's signature over an escrow's `recoverERC20` of `token` to `target`, with
+ * the nonce and deadline it covers. The deadline counts from `latestTimestamp`, the chain's time.
+ */
+export async function signEscrowERC20Recovery(request: {
+  escrow: Address
+  chainId: number
+  token: Address
+  target: Address
+  sign: (digest: Hex) => Promise<Hex>
+  latestTimestamp: bigint
+  makeNonce?: () => Uint8Array
+}): Promise<{ signature: Hex; nonce: Hex; deadline: bigint }> {
+  const { escrow, token, target } = request
+  const nonceBytes = request.makeNonce?.() ?? crypto.getRandomValues(new Uint8Array(32))
+  const nonce = `0x${Buffer.from(nonceBytes).toString("hex")}` as Hex
+  const deadline = request.latestTimestamp + SWAP_ESCROW_RECOVERY_DEADLINE_S
+  const chainId = BigInt(request.chainId)
+  const digest = escrowERC20RecoveryDigest(escrow, chainId, target, token, nonce, deadline)
+  return { signature: await request.sign(digest), nonce, deadline }
 }
 
 /** Send the escrow's DAI to `target`, signed by the recovery account. */
