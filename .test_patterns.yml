@@ -12,6 +12,7 @@ channels:
 
 names:
   - gregorio: &gregorio "U0689QRCE9L"
+  - david: &david "U03T2QRT1NW"
 
 tests:
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
@@ -27,3 +28,10 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*gregorio]
+  # ZKM-1953: vitest crashed (SIGSEGV) at exit after the test passed. Remove this entry once the
+  # deflake finds the crash.
+  - regex: 'scripts/run_test\.sh packages/sdk test/xmtp/paymentRequestSchema\.test\.ts'
+    error_regex: 'the monitored command dumped core'
+    retry: true
+    channel: *ci_channel
+    owners: [*david]
