@@ -114,7 +114,7 @@ describe("a deposit address's broadcast", () => {
     await other.sipaDeposits.adopt({ sipaAddress: sipa(5), phase: "sweeping", ...recordFor() })
     const session = Object.assign(Object.create(other), {
       sipaKeys: fixed("sipaKeys", { recipient: AztecAddress.fromStringUnsafe(SESSION) }),
-      sipaDiscovery: fixed("sipaDiscovery", {}),
+      sipaDiscovery: () => fixed("sipaDiscovery", {}),
     })
     const { wallet } = walletWithEventsOf(SESSION)
 

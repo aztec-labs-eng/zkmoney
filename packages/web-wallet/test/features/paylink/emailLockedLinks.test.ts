@@ -21,7 +21,7 @@ describe("email-locked links", () => {
 
   it("createSponsoredLink refuses an email lock before any work, and lets a direct link through", async () => {
     const session = openTestSession()
-    const runUserFlow = vi.spyOn(session.page.proving, "runUserFlow")
+    const runUserFlow = vi.spyOn(session.page.prover, "runUserFlow")
     await expect(
       createSponsoredLink({ session } as never, "5", vi.fn(), { email: "friend@example.com" }),
     ).rejects.toBeInstanceOf(EmailPaylinkUnsupportedError)

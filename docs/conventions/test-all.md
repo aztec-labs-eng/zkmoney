@@ -118,7 +118,8 @@ When a test flakes, add a retry entry, in the PR where it flaked or in a PR of i
 `channel: *ci_channel`, and yourself under `owners`. Link the flake's Linear issue in the PR body
 with "Part of ZKM-<n>". `.github/workflows/label-flaky-test.yml` labels each PR that adds a retry
 entry `flaky-test`. When that PR merges, LabsBox starts a session that finds the flake's cause and
-opens a draft PR that fixes it and removes the entry.
+opens a draft PR that fixes it and removes the entry. `.github/workflows/ping-deflake.yml` pings a person in
+#obsidion-ci when the session starts.
 
 When a CI3 run on `main` fails, `.github/scripts/file-main-failures.mjs` files each failed test command in
 Linear ZKM, from the `ci/<command>` failure statuses that CI3 posts. Each command has one open
@@ -136,9 +137,14 @@ says "Fixes ZKM-<n>". When LabsBox opens a PR that fixes an issue,
 from the repository root: `scripts/run_test.sh` with a package and a test file or package script,
 such as `scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts` or
 `scripts/run_test.sh packages/core typecheck`, or with one of the repository's own checks
-(`graph-check`, `tf-check`, `stand-ins-only`). A file runs under the package's vitest and a script
-through pnpm, unless the package has a `scripts/run_test.sh` of its own: the few with needs of
-their own (a config per kind of file, a database) do, and pass on what they do not handle.
+(`graph-check`, `debt-check`, `tf-check`, `stand-ins-only`). `debt-check` checks the refactor's
+debt rules over what HEAD adds since its merge base with the target branch (CI3's `TARGET_BRANCH`,
+else `main`), or since HEAD's parent on that branch. CI3's clone holds one commit, so the check
+fetches the branch and deepens both histories until they meet. Its result depends on that branch,
+not only on the tree, so its line carries `disabled-cache` and CI3 never serves it from its test
+cache. It runs its own tests first (`scripts/debtTags.test.mjs` and the others it uses). A file runs under the package's vitest and a script through pnpm, unless the package
+has a `scripts/run_test.sh` of its own: the few with needs of their own (a config per kind of file,
+a database) do, and pass on what they do not handle.
 `scripts/run_vitest.sh` holds the flags every vitest file runs with. `test-all.sh` runs the commands
 with GNU parallel, slowest kinds first, and writes each command's output and exit code under
 `.test-all/<run>/`.

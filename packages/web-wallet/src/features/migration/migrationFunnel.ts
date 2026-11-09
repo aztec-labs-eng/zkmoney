@@ -125,6 +125,7 @@ export function __newPageLoadForTests(): void {
 
 function load(account: string): Funnel {
   try {
+    // eslint-disable-next-line local/legacy-store -- ZKM-1625
     return (JSON.parse(walletStorage.getItem(key(account)) ?? "{}") as Funnel) ?? {}
   } catch {
     return {}

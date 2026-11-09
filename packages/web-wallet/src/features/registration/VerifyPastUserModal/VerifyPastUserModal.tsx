@@ -74,8 +74,8 @@ export function VerifyPastUserModal(props: {
   const session = useSession()
   const { pastUser } = session
   const setVerifyOpen = pastUser.setOpen
-  const flow = useScreenFlow({ connect: wallet.connect }, (live) =>
-    openVerifyPastUserFlow({ session, wagmi: wallet.wagmi, claim: props.claim }, live),
+  const flow = useScreenFlow({ connect: wallet.connect }, (latest) =>
+    openVerifyPastUserFlow({ session, wagmi: wallet.wagmi, claim: props.claim }, latest),
   )
   const { address, lookup, claiming, error: claimError } = useStore(flow.view)
 

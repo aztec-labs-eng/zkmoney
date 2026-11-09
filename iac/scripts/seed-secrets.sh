@@ -16,7 +16,7 @@ REPO_ROOT="$(cd "${HERE}/../.." && pwd)"
 
 if [[ "${1:-}" == playground/* ]]; then
   [ $# = 1 ] || { echo "Set playground overrides under the deployment's /overrides/ path" >&2; exit 1; }
-  exec node "${REPO_ROOT}/packages/tooling/deployctl/src/playground.ts" secrets "$1"
+  exec node "${REPO_ROOT}/packages/tooling/deployctl/src/playground/seed_secrets.ts" "$1"
 fi
 
 ENV_NAME="${1:?env required (dev|staging|prod)}"
@@ -28,7 +28,8 @@ elif [ -n "${2:-}" ]; then
 fi
 
 MANIFEST="${REPO_ROOT}/iac/secrets/manifest.json"
-source "${REPO_ROOT}/.github/scripts/target-env.sh" "${ENV_NAME}"
+source "${REPO_ROOT}/packages/tooling/deployctl/bash/lib/target_common.sh"
+load_target_env "${ENV_NAME}"
 ENV_NAME="${TARGET_ENVIRONMENT}"
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"

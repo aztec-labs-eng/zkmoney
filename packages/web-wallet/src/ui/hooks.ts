@@ -141,6 +141,16 @@ export function useProvingOutcome(flow: string) {
   )
 }
 
+/** A send the user starts from a button, and how it went. */
+export function useSubmit(send: () => Promise<boolean>) {
+  const [status, setStatus] = useState<"idle" | "sending" | "failed" | "sent">("idle")
+  const submit = async () => {
+    setStatus("sending")
+    setStatus((await send()) ? "sent" : "failed")
+  }
+  return { status, submit }
+}
+
 /** Clipboard write with a 2s "Copied!" indicator; the timer dies with the component. */
 export function useCopy() {
   const [copied, setCopied] = useState(false)
@@ -156,6 +166,7 @@ export function useCopy() {
     if (!(await writeClipboard(text))) return false
     setCopied(true)
     clearTimeout(timer.current)
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     timer.current = setTimeout(() => setCopied(false), 2000)
     return true
   }, [])

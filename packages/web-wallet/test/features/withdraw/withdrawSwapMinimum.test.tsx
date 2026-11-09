@@ -13,6 +13,8 @@ import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { FakeSwapControl } from "../../fixtures/fakeSwapSimulator"
 import { openTestSession } from "../../support/session"
+import { closeSession } from "../../../src/session/session"
+import { testScreenings } from "../../support/page"
 
 const RELAYER_TIP = 3n * 10n ** 18n
 /** The source executor's withdrawal fee. */
@@ -71,7 +73,6 @@ const { WithdrawToWalletModal } = await import(
 )
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
@@ -88,10 +89,12 @@ beforeEach(() => {
     wallet: {},
     account: {},
     token: { metadata: { decimals: 18 } },
-    balances: balancesOf({ main: 500n * 10n ** 18n, live: true, known: true }),
+    balances: balancesOf({ main: 500n * 10n ** 18n, readThisSession: true, known: true }),
     primed: { tuple: TUPLE },
   })
 })
+// Each case opens its own page, whose swap quotes start unread.
+afterEach(closeSession)
 
 describe("WithdrawToWalletModal — swap floor", () => {
   let container: HTMLDivElement
@@ -130,7 +133,7 @@ describe("WithdrawToWalletModal — swap floor", () => {
     root = createRoot(container)
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
           <WithdrawToWalletModal
             recipient={RECIPIENT}
             receiveAsset="USDC"

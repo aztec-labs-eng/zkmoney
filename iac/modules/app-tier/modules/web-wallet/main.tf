@@ -107,7 +107,7 @@ module "svc_proxy" {
   zip_path        = var.proxy_lambda_zip_path
   zip_source_hash = filebase64sha256(var.proxy_lambda_zip_path)
   handler         = "index.handler"
-  runtime         = "nodejs22.x"
+  runtime         = "nodejs24.x"
   timeout_seconds = 10
 
   env = {
