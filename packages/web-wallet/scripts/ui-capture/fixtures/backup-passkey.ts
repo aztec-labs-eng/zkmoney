@@ -78,7 +78,6 @@ export const keyPubkey = (key: FixtureKey, session: string) =>
 
 const ALLOWANCE: AllowanceSnapshot = {
   status: "ready",
-  scope: "capture",
   read: {
     fpcAddress: "0x1",
     railId: 0,
