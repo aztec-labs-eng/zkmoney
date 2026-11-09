@@ -288,7 +288,7 @@ export function fakeEscrowRoutes(
       l1.recoveryCall({
         escrow: l1.escrowFor(move.nonce),
         to,
-        token: sides(route, move.direction).source.token,
+        token: route.base.token,
       }),
     limits: async () => l1.limits,
     assetsOf: async (_route, amount) => (amount * l1.price.assets) / l1.price.shares,
