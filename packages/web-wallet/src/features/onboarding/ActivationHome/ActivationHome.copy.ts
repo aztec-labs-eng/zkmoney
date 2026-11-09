@@ -4,6 +4,7 @@ export default {
     deposit: "Deposit funds",
   },
   tagPitch: "Complete these 2 steps to use private payments.",
+  tagPitchOne: "Complete this step to use private payments.",
   passkeyPitch: "No password, syncs across your devices.",
   depositPitch: "Activate your account with a {amount} deposit.",
   back: "Back",
