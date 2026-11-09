@@ -311,7 +311,12 @@ export function bridgeInSource(
   const bridge = profileBridge(config)
   if (!bridge) return { provider: null, deposits: null }
   if (fake) return { provider: fake, deposits: null }
-  const across = new AcrossBridgeIn(bridge.apiUrl)
+  const across = new AcrossBridgeIn(bridge.apiUrl, {
+    origin: new Map(
+      bridge.chains.map((chain) => [chain.chainId, (chain.contracts ?? []) as Address[]]),
+    ),
+    ...(bridge.multicallHandler && { multicallHandler: bridge.multicallHandler as Address }),
+  })
   return { provider: across, deposits: across }
 }
 

@@ -324,6 +324,14 @@ describe("versions", () => {
       expect(() => parseConfigProfile(short)).toThrow(/L1 address/)
     })
 
+    it("may name Across's contracts per chain, never none, and its L1 multicall handler", () => {
+      const contracts = [`0x${"5b".repeat(20)}`]
+      const bridge = { ...across([{ ...base, out: [], contracts }]), multicallHandler: `0x${"4a".repeat(20)}` }
+      expect(parseConfigProfile(withBridge(bridge)).versions["0.0.2"]).toMatchObject({ bridge })
+      const none = across([{ ...base, out: [], contracts: [] }])
+      expect(() => parseConfigProfile(withBridge(none))).toThrow(/contracts/)
+    })
+
     it("lets a provider without an oxide escrow bridge in only", () => {
       const lifi = { provider: "lifi", apiUrl: "https://lifi.example", integrator: "zkmoney", chains: [base] }
       expect(() => parseConfigProfile(withBridge(lifi))).not.toThrow()

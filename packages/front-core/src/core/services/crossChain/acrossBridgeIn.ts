@@ -1,4 +1,18 @@
-import { decodeFunctionData, encodeFunctionData, erc20Abi, type Address, type Hex } from "viem"
+import {
+  decodeAbiParameters,
+  decodeFunctionData,
+  encodeFunctionData,
+  erc20Abi,
+  isAddressEqual,
+  parseAbi,
+  parseAbiParameters,
+  size,
+  slice,
+  toFunctionSelector,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem"
 import { WalletError } from "../../../engine/errors"
 import type {
   BridgeInDeposit,
@@ -77,15 +91,237 @@ function statusOf(body: AcrossDepositStatus): BridgeInStatus {
   }
 }
 
-/** Across asks for an unlimited allowance; this grants only what the bridge call may pull. */
-function exactApproval(approval: AcrossTx, amount: bigint): AcrossTx {
-  const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: approval.data })
-  if (functionName !== "approve")
-    throw new WalletError("invariant", `Across sent a ${functionName} as an approval`)
-  return {
-    ...approval,
-    data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [args[0], amount] }),
+/** The Across contracts a quote's calls may name, from the trusted profile. */
+export interface AcrossContracts {
+  /**
+   * Per origin chain: the SpokePool, the periphery and the exchanges its swaps call. A chain with
+   * none quotes nothing.
+   */
+  origin: ReadonlyMap<number, readonly Address[]>
+  /** The L1 MulticallHandler a route that swaps on arrival pays. Without it no such route quotes. */
+  multicallHandler?: Address
+}
+
+/** The SpokePool's deposits and the periphery's native deposit and origin swap. */
+const ACROSS_ABI = parseAbi([
+  "function deposit(bytes32 depositor, bytes32 recipient, bytes32 inputToken, bytes32 outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, bytes32 exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityParameter, bytes message)",
+  "function depositV3(address depositor, address recipient, address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, address exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityParameter, bytes message)",
+  "function depositNative(address spokePool, address depositor, bytes32 recipient, address inputToken, uint256 inputAmount, bytes32 outputToken, uint256 outputAmount, uint256 destinationChainId, bytes32 exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityParameter, bytes message)",
+  "struct Fees { uint256 amount; address recipient; }",
+  "struct BaseDepositData { address inputToken; bytes32 outputToken; uint256 outputAmount; address depositor; bytes32 recipient; uint256 destinationChainId; bytes32 exclusiveRelayer; uint32 quoteTimestamp; uint32 fillDeadline; uint32 exclusivityParameter; bytes message; }",
+  "struct SwapAndDepositData { Fees submissionFees; BaseDepositData depositData; address swapToken; address exchange; uint8 transferType; uint256 swapTokenAmount; uint256 minExpectedInputTokenAmount; bytes routerCalldata; bool enableProportionalAdjustment; address spokePool; uint256 nonce; }",
+  "function swapAndBridge(SwapAndDepositData swapAndDepositData)",
+])
+
+/** The MulticallHandler's message: the calls it makes with what the fill pays it. */
+const INSTRUCTIONS = parseAbiParameters(
+  "((address target, bytes callData, uint256 value)[] calls, address fallbackRecipient)",
+)
+const DRAIN = toFunctionSelector("drainLeftoverTokens(address,address)")
+const TRANSFER = toFunctionSelector("transfer(address,uint256)")
+
+/** A bridge call read as the deposit it makes; `exchange` is set for an origin swap. */
+interface AcrossDeposit {
+  spokePool: Address
+  depositor: Hex
+  recipient: Hex
+  /** The token the call takes; undefined for a native deposit, which takes the wrapped token. */
+  inputToken?: Hex
+  outputToken: Hex
+  amount: bigint
+  outputAmount: bigint
+  destinationChainId: bigint
+  message: Hex
+  swap?: { exchange: Address; submissionFee: bigint }
+}
+
+/** A handler call that moves a token: a drain moves all it holds, `amount` undefined. */
+interface Payout {
+  token: Address
+  to: Address
+  amount?: bigint
+}
+
+function refuse(check: string, detail: string, cause?: unknown): never {
+  throw new WalletError("bridge.quoteFailed", `Across quote ${detail}`, {
+    data: { check },
+    ...(cause !== undefined && { cause }),
+  })
+}
+
+/** Decodes untrusted calldata, refusing it under `check` if it does not decode. */
+function decoded<T>(check: string, read: () => T): T {
+  try {
+    return read()
+  } catch (e) {
+    if (e instanceof WalletError) throw e
+    return refuse(check, "sent calldata that does not decode", e)
   }
+}
+
+/** A 20-byte address or a bytes32 that holds one, compared without case. */
+function names(word: Hex, address: Address): boolean {
+  if (size(word) === 32 && BigInt(slice(word, 0, 12)) !== 0n) return false
+  return isAddressEqual(size(word) === 32 ? slice(word, 12) : word, address)
+}
+
+function depositOf(call: AcrossTx): AcrossDeposit {
+  const { functionName, args } = decoded("call", () =>
+    decodeFunctionData({ abi: ACROSS_ABI, data: call.data }),
+  )
+  switch (functionName) {
+    case "deposit":
+    case "depositV3": {
+      const [depositor, recipient, inputToken, outputToken, amount, outputAmount, chain] = args
+      const message = args[11]
+      return {
+        spokePool: call.to,
+        depositor,
+        recipient,
+        inputToken,
+        outputToken,
+        amount,
+        outputAmount,
+        destinationChainId: chain,
+        message,
+      }
+    }
+    case "depositNative": {
+      const [spokePool, depositor, recipient, , amount, outputToken, outputAmount, chain] = args
+      return {
+        spokePool,
+        depositor,
+        recipient,
+        outputToken,
+        amount,
+        outputAmount,
+        destinationChainId: chain,
+        message: args[12],
+      }
+    }
+    case "swapAndBridge": {
+      const [{ submissionFees, depositData, swapToken, exchange, swapTokenAmount, spokePool }] =
+        args
+      return {
+        spokePool,
+        depositor: depositData.depositor,
+        recipient: depositData.recipient,
+        inputToken: swapToken,
+        outputToken: depositData.outputToken,
+        amount: swapTokenAmount,
+        outputAmount: depositData.outputAmount,
+        destinationChainId: depositData.destinationChainId,
+        message: depositData.message,
+        swap: { exchange, submissionFee: submissionFees.amount },
+      }
+    }
+  }
+}
+
+/**
+ * That the deposit pays the request's recipient at least `landing` of its output token: directly,
+ * or through the MulticallHandler, whose first call moving that token must pay the recipient.
+ */
+function checkDelivery(
+  deposit: AcrossDeposit,
+  request: BridgeInQuoteRequest,
+  handler: Address | undefined,
+  landing: bigint,
+) {
+  if (deposit.message === "0x") {
+    if (!names(deposit.recipient, request.recipient)) refuse("recipient", "pays someone else")
+    if (!names(deposit.outputToken, request.outputToken))
+      refuse("outputToken", "lands another token")
+    if (deposit.outputAmount < landing) refuse("outputAmount", "lands less than quoted")
+    return
+  }
+  if (!handler || !names(deposit.recipient, handler))
+    refuse("recipient", "pays an unknown contract")
+  const payouts = decoded("message", () => {
+    const [{ calls, fallbackRecipient }] = decodeAbiParameters(INSTRUCTIONS, deposit.message)
+    if (!isAddressEqual(fallbackRecipient, zeroAddress)) {
+      if (!isAddressEqual(fallbackRecipient, request.recipient))
+        refuse("message", "falls back to someone else")
+    }
+    return calls.flatMap(({ target, callData }): Payout[] => {
+      const selector = size(callData) >= 4 ? slice(callData, 0, 4) : "0x"
+      if (selector === DRAIN && isAddressEqual(target, handler)) {
+        const [token, to] = decodeAbiParameters(
+          parseAbiParameters("address, address"),
+          slice(callData, 4),
+        )
+        return [{ token, to }]
+      }
+      if (selector === TRANSFER) {
+        const [to, amount] = decodeAbiParameters(
+          parseAbiParameters("address, uint256"),
+          slice(callData, 4),
+        )
+        return [{ token: target, to, amount }]
+      }
+      return []
+    })
+  })
+  const payout = payouts.find((p) => isAddressEqual(p.token, request.outputToken))
+  if (!payout || !isAddressEqual(payout.to, request.recipient))
+    refuse("message", "does not pay the recipient")
+  if (payout.amount !== undefined && payout.amount < landing)
+    refuse("message", "pays less than quoted")
+}
+
+/**
+ * Refuses a quote whose calls do anything but bridge the request: approvals of the input token to
+ * the bridge call alone, a call to a listed Across contract with the value it takes, and a deposit
+ * from the depositor, to the destination, of a quoted amount, that pays the recipient.
+ */
+function checkQuote(
+  request: BridgeInQuoteRequest,
+  body: AcrossSwapApproval,
+  contracts: AcrossContracts,
+  landing: bigint,
+) {
+  const { swapTx } = body
+  const listed = contracts.origin.get(request.originChainId) ?? []
+  const known = (address: Address) => listed.some((c) => isAddressEqual(c, address))
+  const native = isAddressEqual(request.inputToken, zeroAddress)
+  const inputAmount = BigInt(body.inputAmount)
+  const pull = BigInt(body.maxInputAmount ?? body.inputAmount)
+
+  for (const call of [...(body.approvalTxns ?? []), swapTx])
+    if (call.chainId !== request.originChainId) refuse("chain", "calls another chain")
+  if (!known(swapTx.to)) refuse("target", "calls an unlisted contract")
+  for (const approval of body.approvalTxns ?? []) {
+    const { functionName, args } = decoded("approval", () =>
+      decodeFunctionData({ abi: erc20Abi, data: approval.data }),
+    )
+    if (
+      functionName !== "approve" ||
+      !isAddressEqual(approval.to, request.inputToken) ||
+      !isAddressEqual(args[0], swapTx.to) ||
+      BigInt(approval.value ?? 0) !== 0n
+    )
+      refuse("approval", "approves something else")
+  }
+  if (BigInt(swapTx.value ?? 0) !== (native ? pull : 0n)) refuse("value", "sends the wrong value")
+
+  const deposit = depositOf(swapTx)
+  if (!known(deposit.spokePool)) refuse("target", "deposits into an unlisted contract")
+  if (deposit.swap && !known(deposit.swap.exchange))
+    refuse("target", "swaps on an unlisted contract")
+  if (deposit.swap && deposit.swap.submissionFee !== 0n) refuse("fee", "charges a submission fee")
+  if (!names(deposit.depositor, request.depositor)) refuse("depositor", "refunds someone else")
+  if (deposit.destinationChainId !== BigInt(request.destinationChainId))
+    refuse("destination", "bridges to another chain")
+  if (
+    pull < inputAmount ||
+    (request.inputAmount !== undefined && inputAmount !== request.inputAmount) ||
+    deposit.amount < inputAmount ||
+    deposit.amount > pull
+  )
+    refuse("amount", "deposits an amount it did not quote")
+  if (!native && (!deposit.inputToken || !names(deposit.inputToken, request.inputToken)))
+    refuse("inputToken", "takes another token")
+  checkDelivery(deposit, request, contracts.multicallHandler, landing)
 }
 
 /** Across's error body. Its amounts are only in `message`, which is never parsed. */
@@ -100,6 +336,7 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
 
   constructor(
     private readonly apiUrl: string,
+    private readonly contracts: AcrossContracts,
     private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
   ) {}
 
@@ -126,8 +363,17 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
         `Across quoted ${outputAmount}, short of the ${request.outputAmount} asked for`,
       )
     }
+    checkQuote(request, body, this.contracts, outputAmount)
     const pull = BigInt(body.maxInputAmount ?? body.inputAmount)
-    const approvals = (body.approvalTxns ?? []).map((approval) => exactApproval(approval, pull))
+    // Across asks for an unlimited allowance; this grants only what the bridge call may pull.
+    const approvals = (body.approvalTxns ?? []).map((approval) => ({
+      ...approval,
+      data: encodeFunctionData({
+        abi: erc20Abi,
+        functionName: "approve",
+        args: [body.swapTx.to, pull],
+      }),
+    }))
     const fee = body.fees.totalMax ?? body.fees.total
     const usd = fee.amountUsd
     const feeUsd = usd && Number.isFinite(Number(usd)) ? usd : undefined
@@ -135,6 +381,7 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
       inputAmount: BigInt(body.inputAmount),
       maxInputAmount: pull,
       outputAmount,
+      expectedOutputAmount: BigInt(body.expectedOutputAmount),
       fee: BigInt(fee.amount),
       ...(feeUsd !== undefined && { feeUsd }),
       fillSeconds: body.expectedFillTime,
@@ -200,4 +447,3 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
     return response.json()
   }
 }
-      expectedOutputAmount: BigInt(body.expectedOutputAmount),

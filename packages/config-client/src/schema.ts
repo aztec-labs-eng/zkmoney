@@ -108,6 +108,11 @@ const escrowBridgeChain = z.strictObject({
   ...bridgeChainBase,
   /** Tokens a withdrawal can land here, through oxide's bridge escrow for this provider. */
   out: z.array(bridgeToken.extend({ symbol: z.enum(BRIDGE_OUT_SYMBOLS) })),
+  /**
+   * Across's SpokePool and periphery here, and the exchanges its origin swaps call: the only
+   * contracts a bridge-in call and its approvals may name. Without them the chain quotes nothing.
+   */
+  contracts: z.array(l1Address).min(1).optional(),
 })
 /** Oxide has no escrow for this provider, so it bridges in only. */
 const inOnlyBridgeChain = z.strictObject(bridgeChainBase)
@@ -119,6 +124,8 @@ const bridgeSchema = z.discriminatedUnion("provider", [
     apiUrl: httpUrl,
     /** Oxide's AcrossBridgeEscrowFactory, used when the pinned manifest names none. */
     escrowFactory: l1Address.optional(),
+    /** Across's MulticallHandler on the L1. Without it no route that swaps on arrival quotes. */
+    multicallHandler: l1Address.optional(),
     chains: z.array(escrowBridgeChain),
   }),
   z.strictObject({
