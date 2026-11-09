@@ -67,6 +67,7 @@ describe("savings", () => {
       conversionMinOut: out,
       expectedOut: out,
       minOut: out,
+      withdrawalFee: 0n,
     }
     const quoted = move({ assets: undefined, quote })
     expect(

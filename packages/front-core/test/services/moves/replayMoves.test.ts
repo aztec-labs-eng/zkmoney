@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { holdingEarned, holdingLedger } from "../../../src/engine/holdingLedger"
@@ -62,13 +62,13 @@ describe("replayPass", () => {
     const { first, fresh } = await devices()
     const made = await first.service.add(SKY, 100n, "op-1")
     const hash = (await first.withdrawals.get(made.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
-    first.l1.unindexed.add(hash)
-    expect(await fresh.replay()).toEqual({ written: 0, unindexed: true })
+    first.l1.unread.add(hash)
+    expect(await fresh.replay()).toEqual({ written: 0, unread: true, skipped: 0 })
 
-    first.l1.unindexed.delete(hash)
-    expect(await fresh.replay()).toEqual({ written: 1, unindexed: false })
+    first.l1.unread.delete(hash)
+    expect(await fresh.replay()).toEqual({ written: 1, unread: false, skipped: 0 })
     const [move] = (await fresh.moves.view.get()).records
-    first.l1.unindexed.add(hash)
+    first.l1.unread.add(hash)
     expect((await fresh.replay()).written).toBe(0)
     expect((await fresh.moves.view.get()).records).toEqual([move])
   })
@@ -134,6 +134,7 @@ describe("replayPass", () => {
     const made = await first.service.add(SKY, 100n, "op-1")
     const withdrawalId = await first.withdrawalId(made)
     await first.l1.release(SKY_HOLDING.base.portal as Address, withdrawalId!)
+    await first.l1.fund(first.l1.escrowFor(made.nonce), 97n)
     const txHash = await first.service.recover(made.id, TO)
 
     await fresh.replay()
@@ -152,7 +153,20 @@ describe("replayPass", () => {
       l1: first.l1,
       account: { ...first.account, salts: () => ({ recipient: new Fr(9n), recovery: new Fr(8n) }) },
     })
-    expect((await other.replay()).written).toBe(0)
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(await other.replay()).toMatchObject({ written: 0, skipped: 1 })
+  })
+
+  it("skips, and counts, a burn no holding's route owns", async () => {
+    const { first } = await devices()
+    await first.service.add(SKY, 100n, "op-1")
+    const other = await moveWorld({
+      l1: first.l1,
+      account: first.account,
+      routes: (routes) => ({ ...routes, owns: (_route, _burn): _burn is never => false }),
+    })
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(await other.replay()).toMatchObject({ written: 0, skipped: 1 })
   })
 
   it("gives a fresh database the feed the device that moved shows, once every burn is indexed", async () => {
@@ -168,10 +182,11 @@ describe("replayPass", () => {
       SKY_HOLDING.base.portal as Address,
       (await first.withdrawalId(recovered))!,
     )
+    await first.l1.fund(first.l1.escrowFor(recovered.nonce), 47n)
     await first.service.recover(recovered.id, TO)
     const late = await first.service.add(SKY, 30n, "op-late")
     const lateHash = (await first.withdrawals.get(late.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
-    first.l1.unindexed.add(lateHash)
+    first.l1.unread.add(lateHash)
     const shown = await savingsFeed(first)
     expect(shown.map((m) => [m.direction, m.phase])).toEqual(
       expect.arrayContaining([
@@ -183,10 +198,10 @@ describe("replayPass", () => {
     )
     expect(shown).toHaveLength(4)
 
-    expect(await fresh.replay()).toEqual({ written: 3, unindexed: true })
+    expect(await fresh.replay()).toEqual({ written: 3, unread: true, skipped: 0 })
     await fresh.settle()
     expect(await savingsFeed(fresh)).toEqual(shown.filter((m) => m.nonce !== late.nonce))
-    first.l1.unindexed.delete(lateHash)
+    first.l1.unread.delete(lateHash)
     await fresh.replay()
     await fresh.settle()
     expect(await savingsFeed(fresh)).toEqual(shown)

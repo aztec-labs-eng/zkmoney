@@ -29,6 +29,7 @@ const built: BuiltMove = {
     conversionMinOut: 97n,
     expectedOut: 96n,
     minOut: 95n,
+    withdrawalFee: 0n,
   },
   withdrawalLocalId: "wdraw_a",
   nonce: `0x${"01".repeat(32)}`,
@@ -76,6 +77,9 @@ const CASES: [Changing, MovePhase, MovePhase | null][] = [
   ["recovered", "burning", "recovered"],
   ["recovered", "released", null],
   ["recovered", "depositSeen", null],
+  // An old version's refund returns a migrated move's funds; nothing else moves it.
+  ["recovered", "migrated", "recovered"],
+  ["claimed", "migrated", null],
   ["dropped", "burned", null],
 ]
 
@@ -178,7 +182,7 @@ describe("moveTransition", () => {
   const MIGRATED: [MovePhase, Pick<MoveRecord, "phase" | "endTime">][] = [
     ["burning", { phase: "migrated", endTime: NOW }],
     ["claimed", { phase: "claimed", endTime: undefined }],
-    ["migrated", { phase: "migrated", endTime: undefined }],
+    ["migrated", { phase: "migrated", endTime: NOW }],
   ]
   it.each(MIGRATED)("migrated from %s creates a record, and never over one", (phase, expected) => {
     const event = { type: "migrated", record: record(phase), at: NOW } as const

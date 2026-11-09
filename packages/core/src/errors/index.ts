@@ -148,6 +148,8 @@ export type ErrorCode =
   | "move.tipsExceedAmount"
   /** The recovery keys do not open the move's escrow. */
   | "move.recoveryKeysMismatch"
+  /** The move's escrow holds nothing to run: it has run. */
+  | "move.escrowRan"
   /** Less would land than the move's review showed; nothing was sent. */
   | "move.quoteChanged"
   /** A move out burns more shares than the network takes in one withdrawal. */

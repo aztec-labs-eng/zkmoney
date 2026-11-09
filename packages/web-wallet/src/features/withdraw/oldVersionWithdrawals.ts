@@ -14,6 +14,7 @@ import {
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import type { RefundedMoves } from "./refundedMoves"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let store: OldVersionWithdrawalStorage | undefined
@@ -76,12 +77,15 @@ async function refundTx(client: PublicClient, portal: Address, ids: string[], fr
   return undefined
 }
 
+type RefundedDeposits = NonNullable<OldVersionWithdrawal["refunds"][number]["deposits"]>
+
 /**
  * Reads which refunds of `id` ran on L1, and with `l2State` which broadcasts L2 dropped, and saves
  * them into the latest copy of the record. Resolves to the record as saved.
  */
 export async function settleOldVersionWithdrawal(
   config: WebWalletConfig,
+  moves: RefundedMoves,
   id: string,
   l2State?: (txHash: string) => Promise<BroadcastTxState>,
 ) {
@@ -93,6 +97,7 @@ export async function settleOldVersionWithdrawal(
     string,
     Pick<OldVersionWithdrawal["refunds"][number], "l1TxHash" | "dropped">
   >()
+  const ran: { deposits: RefundedDeposits; l1TxHash: Hex }[] = []
   await Promise.all(
     record.refunds.map(async (refund) => {
       if (refund.l1TxHash || refund.dropped) return
@@ -102,8 +107,10 @@ export async function settleOldVersionWithdrawal(
         refund.ids,
         BigInt(record.fromBlock),
       )
-      if (l1TxHash) checked.set(refund.l2TxHash, { l1TxHash })
-      else if ((await l2State?.(refund.l2TxHash)) === "dropped")
+      if (l1TxHash) {
+        checked.set(refund.l2TxHash, { l1TxHash })
+        ran.push({ deposits: refund.deposits ?? [], l1TxHash })
+      } else if ((await l2State?.(refund.l2TxHash)) === "dropped")
         checked.set(refund.l2TxHash, { dropped: true })
     }),
   )
@@ -116,6 +123,8 @@ export async function settleOldVersionWithdrawal(
       ),
     }),
   )
+  for (const { deposits, l1TxHash } of ran)
+    await moves.note(deposits, record.to as Address, l1TxHash)
   return next
 }
 
@@ -133,13 +142,15 @@ function withPhase(record: OldVersionWithdrawal): OldVersionWithdrawal {
  * the record anymore, since the offer skips one that does, so no refund joins it after this.
  */
 export async function noteSelfRefunded(
+  moves: RefundedMoves,
   id: string,
   refund: OldVersionWithdrawal["refunds"][number],
   l1TxHash: Hex,
 ) {
   const records = getOldVersionWithdrawalStore()
   await records.load()
-  return records.update(id, (latest) =>
+  const to = records.get(id)?.to as Address | undefined
+  const next = await records.update(id, (latest) =>
     withPhase({
       ...latest,
       allSent: true,
@@ -148,4 +159,6 @@ export async function noteSelfRefunded(
       ),
     }),
   )
+  if (to) await moves.note(refund.deposits ?? [], to, l1TxHash)
+  return next
 }

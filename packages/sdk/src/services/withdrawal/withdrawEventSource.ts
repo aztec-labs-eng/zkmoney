@@ -7,6 +7,7 @@
 
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
+import { createLogger } from "@aztec-labs/foundation/log"
 import { predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
 import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
 import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
@@ -22,6 +23,8 @@ import {
   type SkyWithdrawalMemo,
   type SwapWithdrawalMemo,
 } from "./withdrawalMemo.js"
+
+const log = createLogger("wallet-sdk:withdraw-events")
 
 /** One recovered withdrawal of the scanned account, through one of its portal's withdrawal executors. */
 export interface ScannedWithdrawEvent {
@@ -45,10 +48,13 @@ export interface ScannedWithdrawEvent {
   sky?: SkyWithdrawalMemo
 }
 
-/** A scan's withdrawals, and the L2 txs of those the node has not indexed yet. */
+/**
+ * A scan's withdrawals, and the L2 txs of those it could not read: the node has not indexed the tx,
+ * or the executor's terms did not read. A later scan reads them.
+ */
 export interface WithdrawScan {
   withdrawals: ScannedWithdrawEvent[]
-  unindexed: string[]
+  unread: string[]
 }
 
 export interface WithdrawEventSource {
@@ -88,14 +94,72 @@ export function skyMemoForEscrow(
   return predicted.toLowerCase() === escrow.toLowerCase() ? sky : undefined
 }
 
+/**
+ * The scan of what `recoverWithdrawals` returned: each burn through an executor of `portal`, and the
+ * txs a later scan reads.
+ */
+export async function readRecoveredWithdrawals(
+  recovered: Awaited<ReturnType<typeof recoverWithdrawals>>,
+  deps: {
+    node: Pick<ObsidionWallet["node"], "getTxEffect" | "getTxReceipt">
+    portal: Address
+    readExecutor(address: Address): Promise<WithdrawalExecutor>
+  },
+): Promise<WithdrawScan> {
+  const { node, portal } = deps
+  // A tx the node has not indexed reads later; one it has will never verify, so it is logged.
+  const unread: string[] = []
+  for (const { txHash, reason } of recovered.failures)
+    if (!(await node.getTxEffect(txHash))) unread.push(txHash.toString())
+    else log.warn(`burn ${txHash.toString()} does not verify: ${reason}`)
+  const executors = new Map<Address, Promise<WithdrawalExecutor | "unread">>()
+  const scanned: ScannedWithdrawEvent[] = []
+  for (const { txHash, messageHash, finalizationData, memo } of recovered.withdrawals) {
+    const address = getAddress(finalizationData.executor.toString())
+    let read = executors.get(address)
+    if (!read) {
+      read = deps.readExecutor(address).catch((error: unknown) => {
+        log.warn(`executor ${address} unread: ${String(error)}`)
+        return "unread" as const
+      })
+      executors.set(address, read)
+    }
+    const executor = await read
+    if (executor === "unread") {
+      unread.push(txHash.toString())
+      continue
+    }
+    if (!isAddressEqual(executor.portal, portal)) continue
+    const { blockNumber } = await node.getTxReceipt(txHash)
+    if (blockNumber === undefined) {
+      unread.push(txHash.toString())
+      continue
+    }
+    const { recipient, relayerTip } = decodePlainWithdrawalPayload(finalizationData.userPayload)
+    const l1Recipient = getAddress(recipient.toString())
+    const { swap, sky } = decodeWithdrawalMemo(memo)
+    scanned.push({
+      txHash: txHash.toString(),
+      blockNumber: Number(blockNumber),
+      withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
+      executor: executor.address,
+      withdrawalFee: executor.fee,
+      l1Recipient,
+      amount: finalizationData.amount,
+      proverTip: finalizationData.proverTip,
+      relayerTip,
+      swap: swapMemoForEscrow(swap, l1Recipient),
+      sky: skyMemoForEscrow(sky, l1Recipient),
+    })
+  }
+  return { withdrawals: scanned, unread }
+}
+
 export function createWithdrawEventSource(deps: {
   wallet: ObsidionWallet
   portal: PortalDomain
   accountAddress: string
-  /**
-   * The terms of an executor a burn names. A burn through an executor of another portal, or one whose
-   * terms cannot be read, is skipped; a later scan finds it again.
-   */
+  /** The terms of an executor a burn names. A burn through an executor of another portal is skipped. */
   readExecutor(address: Address): Promise<WithdrawalExecutor>
 }): WithdrawEventSource {
   const owner = AztecAddress.fromStringUnsafe(deps.accountAddress)
@@ -104,54 +168,18 @@ export function createWithdrawEventSource(deps: {
   const scanWithdrawals = async (
     fromBlock: number,
     toBlockExclusive: number,
-  ): Promise<WithdrawScan> => {
-    // A burn whose recovery data does not verify is not the wallet's to show.
-    const { withdrawals, failures } = await recoverWithdrawals({
-      wallet: deps.wallet,
-      chain: node,
-      portal: deps.portal,
-      owner,
-      recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
-      filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
-    })
-    const unindexed: string[] = []
-    for (const { txHash } of failures)
-      if (!(await node.getTxEffect(txHash))) unindexed.push(txHash.toString())
-    const executors = new Map<Address, Promise<WithdrawalExecutor | undefined>>()
-    const scanned: ScannedWithdrawEvent[] = []
-    for (const { txHash, messageHash, finalizationData, memo } of withdrawals) {
-      const address = getAddress(finalizationData.executor.toString())
-      let read = executors.get(address)
-      if (!read) {
-        read = deps.readExecutor(address).catch(() => undefined)
-        executors.set(address, read)
-      }
-      const executor = await read
-      if (!executor || !isAddressEqual(executor.portal, portal)) continue
-      const { blockNumber } = await node.getTxReceipt(txHash)
-      if (blockNumber === undefined) {
-        unindexed.push(txHash.toString())
-        continue
-      }
-      const { recipient, relayerTip } = decodePlainWithdrawalPayload(finalizationData.userPayload)
-      const l1Recipient = getAddress(recipient.toString())
-      const { swap, sky } = decodeWithdrawalMemo(memo)
-      scanned.push({
-        txHash: txHash.toString(),
-        blockNumber: Number(blockNumber),
-        withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
-        executor: executor.address,
-        withdrawalFee: executor.fee,
-        l1Recipient,
-        amount: finalizationData.amount,
-        proverTip: finalizationData.proverTip,
-        relayerTip,
-        swap: swapMemoForEscrow(swap, l1Recipient),
-        sky: skyMemoForEscrow(sky, l1Recipient),
-      })
-    }
-    return { withdrawals: scanned, unindexed }
-  }
+  ): Promise<WithdrawScan> =>
+    readRecoveredWithdrawals(
+      await recoverWithdrawals({
+        wallet: deps.wallet,
+        chain: node,
+        portal: deps.portal,
+        owner,
+        recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
+        filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
+      }),
+      { node, portal, readExecutor: deps.readExecutor },
+    )
   return {
     headBlock: async () => Number(await node.getBlockNumber()),
     scanWithdrawals,

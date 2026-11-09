@@ -54,6 +54,7 @@ import {
   type ZkMoneyExitStage,
   type ZkMoneyQuote,
 } from "./zkMoneyExit"
+import { refundedMoves } from "./refundedMoves"
 import { useSession } from "../../session/session"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }
@@ -118,7 +119,8 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const [sent, setSent] = useState<FrozenExitSent>()
   const [done, setDone] = useState<FrozenExitDone>()
   const [view, setView] = useState<"choose" | "destination" | "zk-review" | "review">("choose")
-  const [zk] = useState(() => zkMoneyExit(config, pace))
+  const [moves] = useState(() => refundedMoves(session))
+  const [zk] = useState(() => zkMoneyExit(moves, config, pace))
   const [route, setRoute] = useState<"zk-money" | "wallet">("zk-money")
   const [typed, setTyped] = useState("")
   const [checked, setChecked] = useState(false)
@@ -277,7 +279,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
             const exit = await openOldVersionExit(config, source, to)
             let before = 0n
             const result = await exit.lock(() =>
-              runFrozenExit(exit.runtime, channel, (batch) => {
+              runFrozenExit(moves, exit.runtime, channel, (batch) => {
                 moved = true
                 progress.refunded += usd(batch.refunded - before)
                 progress.hashes.push(batch.hashes[batch.hashes.length - 1]!)

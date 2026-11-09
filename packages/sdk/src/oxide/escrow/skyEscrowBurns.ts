@@ -24,14 +24,14 @@ export function readSkyEscrowBurn(
 
 /**
  * The burns `source` reads in L2 blocks `[fromBlock, toBlockExclusive)` that paid an escrow of one
- * of `factories`: the account's burns through that source's portal only. `unindexed`: a burn of the
- * range the node has not indexed yet, which a later read finds.
+ * of `factories`: the account's burns through that source's portal only. `unread`: a burn of the
+ * range this read could not read, which a later read finds.
  */
 export async function recoverSkyEscrowBurns(
   source: Pick<WithdrawEventSource, "scanWithdrawals">,
   args: { factories: readonly Address[]; fromBlock: number; toBlockExclusive: number },
-): Promise<{ burns: SkyEscrowBurn[]; unindexed: boolean }> {
-  const { withdrawals, unindexed } = await source.scanWithdrawals(
+): Promise<{ burns: SkyEscrowBurn[]; unread: boolean }> {
+  const { withdrawals, unread } = await source.scanWithdrawals(
     args.fromBlock,
     args.toBlockExclusive,
   )
@@ -39,5 +39,5 @@ export async function recoverSkyEscrowBurns(
     const factory = args.factories.find((f) => burn.sky && isAddressEqual(burn.sky.factory, f))
     return (factory && readSkyEscrowBurn(burn, factory)) ?? []
   })
-  return { burns, unindexed: unindexed.length > 0 }
+  return { burns, unread: unread.length > 0 }
 }

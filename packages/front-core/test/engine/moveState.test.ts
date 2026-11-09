@@ -15,6 +15,7 @@ const QUOTE: MoveQuote = {
   conversionMinOut: 99n,
   expectedOut: 100n,
   minOut: 99n,
+  withdrawalFee: 0n,
 }
 
 type Move = Parameters<typeof selectMoveState>[0]

@@ -42,7 +42,7 @@ import {
 import { SavingsTermsAccept } from "../SavingsTerms"
 import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
-import { FEE_UNAVAILABLE_COPY } from "../../withdraw/withdrawQuote"
+import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
 import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
 import {
   sharesBurnLimitProblem,
@@ -138,7 +138,9 @@ export function MoveFundsSheet({
     (state) => (state.status === "ready" ? state.value : undefined),
   )
   const wallet = useStore(session.balances.view)
-  const [direction, setDirection] = useState(initialDirection)
+  const [chosen, setDirection] = useState(initialDirection)
+  // A line the profile no longer lists only lets its shares leave.
+  const direction: SavingsDirection = line?.exitOnly ? "out" : chosen
   const [amount, setAmount] = useState(initialAmount)
   const [maxed, setMaxed] = useState(false)
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
@@ -390,6 +392,7 @@ export function MoveFundsSheet({
                 type="button"
                 className={`zkm-btn-reset ${styles.moveSwap}`}
                 aria-label={copy.swap}
+                disabled={line?.exitOnly}
                 onClick={() => {
                   setDirection(direction === "in" ? "out" : "in")
                   setMaxed(false)
@@ -457,6 +460,10 @@ export function MoveFundsSheet({
               <span>{copy.l1Fee}</span>
               <b style={{ fontSize: 14 }}>{figure(quoted?.fee)}</b>
             </div>
+            <ProtocolFeeNote
+              fee={quoting ? undefined : quoted?.quote.withdrawalFee}
+              beneficiary={quoted?.quote.feeBeneficiary}
+            />
             <div className="ww-deposit__input ww-sheet__fact">
               {feeOnTop ? (
                 <>
@@ -518,6 +525,10 @@ export function MoveFundsSheet({
               <DepositFact label={copy.l1Fee}>
                 <b>{exact(quoted?.fee)}</b>
               </DepositFact>
+              <ProtocolFeeNote
+                fee={quoting ? undefined : quoted?.quote.withdrawalFee}
+                beneficiary={quoted?.quote.feeBeneficiary}
+              />
               <hr className="ww-divider" />
               {feeOnTop ? (
                 <DepositFact label={fmt(copy.pays, { account: from })}>

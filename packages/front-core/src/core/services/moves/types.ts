@@ -147,6 +147,11 @@ export interface MoveRoutes<
     keys: RecoveryKeys,
     to: Address,
   ) => Promise<L1Call>
+  /**
+   * The call that runs a move's route as its relayer would, once its funds wait at the route's L1
+   * target, on rails whose route anyone can run. Refuses with `move.escrowRan` once nothing waits.
+   */
+  run?: (route: R, move: RailMove<H["rail"]>, keys: SwapRecovery) => Promise<L1Call>
   limits: (route: R) => Promise<MoveLimits>
   /** What `amount` of the held token redeems for now. */
   assetsOf: (route: R, amount: bigint) => Promise<bigint>
@@ -191,6 +196,8 @@ export interface MovesAccount {
      */
     send: (call: L1Call, to: Address) => Promise<Hash>
   }
+  /** Sends the call that runs a move's route at `target`; resolves once mined, throws on a revert. */
+  runRoute: (call: L1Call, target: Address) => Promise<Hash>
   /**
    * A move's deposit secret and recovery salt from the master secret and nonce, as the rail's
    * derivation defines them.
@@ -209,13 +216,13 @@ export interface MovesAccount {
    */
   claim: (bridge: OxideBridge, deposit: DepositClaim, signal: AbortSignal) => Promise<void>
   /**
-   * The account's burns from `bridge` that are `rail`'s moves. Omits a burn whose tx effect the
-   * node has not indexed yet, and says so in `unindexed`; the next replay pass reads it.
+   * The account's burns from `bridge` that are `rail`'s moves. Omits a burn it could not read yet,
+   * and says so in `unread`; the next replay pass reads it.
    */
   moveBurns: (
     bridge: OxideBridge,
     rail: MoveRail,
-  ) => Promise<{ burns: MoveBurn[]; unindexed: boolean }>
+  ) => Promise<{ burns: MoveBurn[]; unread: boolean }>
 }
 
 /** One rail's port and the holdings it serves, in the port's own types. */

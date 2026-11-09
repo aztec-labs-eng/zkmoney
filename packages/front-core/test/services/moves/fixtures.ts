@@ -17,6 +17,7 @@ import {
   parseGwei,
   zeroAddress,
 } from "viem"
+import { WalletError } from "@obsidion/core/errors"
 import type { Address, Hash, Hex, PublicClient, StateOverride } from "viem"
 import type {
   MoveDeposit,
@@ -129,9 +130,9 @@ interface Recovery {
 
 /**
  * An L1 a test drives through `MoveL1`, which the fake ports read: blocks, portal deposits, spent
- * withdrawals, escrow runs and recoveries, plus the L2 node's index of tx effects. `send` carries
- * out only a recovery: one a fake port built, or a Sky escrow's `recoverERC20`, alone or after its
- * deploy. `client` answers a real port's reads of the same state, from contracts at the fixtures'
+ * withdrawals, escrows' DAI, escrow runs and recoveries, plus the L2 node's index of tx effects.
+ * `send` carries out a recovery (one a fake port built, or a Sky escrow's `recoverERC20`, alone or
+ * after its deploy) or the factory's `deployAndExecute` of a funded escrow. `client` answers a real port's reads of the same state, from contracts at the fixtures'
  * addresses.
  */
 export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
@@ -145,7 +146,11 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   const runs: (L1Tx & { escrow: Address; assets: bigint })[] = []
   const recoveries: (Recovery & L1Tx)[] = []
   const built = new Map<Hex, Recovery>()
+  /** The escrow each run call a fake port built empties. */
+  const builtRuns = new Map<Hex, Address>()
   const escrows = new Map<Hex, Address>()
+  /** Each escrow's DAI, by lowercase address. */
+  const funds = new Map<string, bigint>()
   const head = () => blocks[blocks.length - 1] ?? start
   /** A block mined, or one before the fake's first at the same pace. */
   const blockOf = (number: bigint) => {
@@ -201,7 +206,9 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     /** What `shares` of the held token redeem for. */
     price: { shares: WAD, assets: (WAD * 105n) / 100n },
     /** What Main's plain executor takes from each burn. */
-    withdrawalFee: 10n ** 16n,
+    withdrawalFee: 1n,
+    /** Who Main's plain executor pays its fee to; zero names nobody. */
+    beneficiary: zeroAddress as Address,
     /** What each executor's withdrawal subsidy pays a release, by subsidy. */
     subsidies: new Map<string, bigint>([
       [MAIN_SUBSIDY.toLowerCase(), 0n],
@@ -241,10 +248,33 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       runs.push({ escrow: burn.escrow.address, ...tx, assets })
       return { ...tx, assets }
     },
-    send: async (call: L1Call) => {
+    /** The release that pays `escrow` its DAI. */
+    fund: (escrow: Address, amount: bigint) => {
+      funds.set(escrow.toLowerCase(), amount)
+      return mined()
+    },
+    /** Sends `call`; a run names the escrow it empties, which the fake cannot derive. */
+    send: async (call: L1Call, named?: Address) => {
+      const portRun = builtRuns.get(call.data)
+      if (portRun || isAddressEqual(call.to, SKY_FACTORY)) {
+        const escrow = portRun ?? named
+        const run = portRun
+          ? undefined
+          : decodeFunctionData({ abi: SkyEscrowFactoryAbi, data: call.data })
+        if (run && run.functionName !== "deployAndExecute")
+          throw new Error(`the fake L1 does not run ${run.functionName}`)
+        if (!escrow) throw new Error("the run names no escrow")
+        const assets = funds.get(escrow.toLowerCase()) ?? 0n
+        if (assets === 0n) throw new Error("the escrow holds no DAI")
+        funds.delete(escrow.toLowerCase())
+        const tx = mined()
+        runs.push({ escrow, ...tx, assets })
+        return tx
+      }
       const recovery = built.get(call.data) ?? escrowRecovery(call)
       if (!isAddressEqual(call.to, recovery.escrow) && !isAddressEqual(call.to, MULTICALL3_ADDRESS))
         throw new Error("the call goes to neither the escrow nor Multicall3")
+      funds.delete(recovery.escrow.toLowerCase())
       const tx = mined()
       recoveries.push({ ...recovery, ...tx })
       return tx
@@ -268,7 +298,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     depositAt: (portal: Address, inboxIndex: bigint) =>
       deposits.find((d) => isAddressEqual(d.portal, portal) && d.deposit.inboxIndex === inboxIndex),
     /** Tx hashes whose effects the L2 node has not indexed. */
-    unindexed: new Set<string>(),
+    unread: new Set<string>(),
     /** The stub `commitment` gave for a secret and recipient, if it gave one. */
     knownCommitment: (secret: Fr, recipient: AztecAddress) =>
       commitments.get(commitmentKey(secret, recipient)),
@@ -299,6 +329,14 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       escrows.set(nonce, escrow)
       return escrow
     },
+    /** The base token `fund` paid `escrow` that no run or recovery has taken. */
+    fundsOf: (escrow: Address) => funds.get(escrow.toLowerCase()) ?? 0n,
+    /** A call that, sent, runs `escrow`. */
+    runCall: (escrow: Address): L1Call => {
+      const data = stub(0x52, builtRuns.size + 1, 36)
+      builtRuns.set(data, escrow)
+      return { to: escrow, data }
+    },
     /** A call that, sent, recovers `recovery.escrow`'s token to `recovery.to`. */
     recoveryCall: (recovery: Recovery): L1Call => {
       const data = stub(0x7e, built.size + 1, 36)
@@ -308,7 +346,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   }
   l1 satisfies MoveL1
   return Object.assign(l1, {
-    client: fakeClient(l1, { head, blockOf, deposits, runs, recoveries }),
+    client: fakeClient(l1, { head, blockOf, deposits, runs, recoveries, funds }),
   })
 }
 
@@ -324,12 +362,14 @@ interface FakeChain {
   deposits: readonly (FoundDeposit & { portal: Address; recipientCommitment: Hex })[]
   runs: readonly (L1Tx & { escrow: Address; assets: bigint })[]
   recoveries: readonly (Recovery & L1Tx)[]
+  funds: ReadonlyMap<string, bigint>
 }
 
 /** What a test sets on the fake L1's contracts. */
 interface FakeContracts {
   price: { shares: bigint; assets: bigint }
   withdrawalFee: bigint
+  beneficiary: Address
   subsidies: Map<string, bigint>
   factoryPortals: { dai: Address; sUsds: Address }
   runGas: bigint
@@ -371,6 +411,7 @@ type FakeClientMethod =
  * over an ABI round-trip, as `test/oxide/pipeline/fakeL1.ts` is) closes it. What the client
  * emulates rather than reads:
  * - DAI's `balanceOf` under a state override: the first entry of the override on DAI;
+ *   without one, what `fund` paid the escrow;
  * - the tip simulation: success only for the operation executor's six-argument `execute`, with the
  *   escrow's DAI funded by an override;
  * - the ETH/USD feed: a fixed answer timed at the head.
@@ -416,7 +457,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         if (executor?.plain) return l1.withdrawalFee
         break
       case "BENEFICIARY":
-        if (executor?.plain) return zeroAddress
+        if (executor?.plain) return l1.beneficiary
         break
       case "PRICE_FEED":
         if (l1.subsidies.has(address.toLowerCase())) return FEED
@@ -436,7 +477,9 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         return l1.tokens.get(address.toLowerCase())?.[functionName]
       case "balanceOf": {
         const funded = stateOverride?.find((o) => same(o.address, DAI))?.stateDiff?.[0]
-        return funded ? BigInt(funded.value) : 0n
+        if (funded) return BigInt(funded.value)
+        if (!same(address, DAI)) break
+        return chain.funds.get(String(args[0]).toLowerCase()) ?? 0n
       }
     }
     throw new Error(`the fake L1 reverts ${functionName} at ${address}`)
@@ -548,10 +591,13 @@ export function fakeEscrowRoutes(
       factory: escrow.factory,
     }),
     quote: async (_route, direction, amount) => {
-      const routed = amount - RELEASE_TIP - ESCROW_TIPS[direction]
+      const withdrawalFee = direction === "in" ? l1.withdrawalFee : 0n
+      const relayerTip = RELEASE_TIP + ESCROW_TIPS[direction]
+      const routed = amount - withdrawalFee - relayerTip
       return {
         routed,
-        relayerTip: RELEASE_TIP,
+        relayerTip,
+        withdrawalFee,
         conversionOut: routed,
         conversionMinOut: routed,
         expectedOut: routed,
@@ -597,12 +643,15 @@ export function fakeEscrowRoutes(
     outcome: async (_route, move, range) => l1.escrowOutcome(move.escrow.address, range),
     owns: (route, burn): burn is MoveBurn<"skyEscrow"> =>
       burn.rail === "skyEscrow" && isAddressEqual(burn.escrow.factory, route.factory),
-    recover: async (route, move, _keys, to) =>
-      l1.recoveryCall({
-        escrow: l1.escrowFor(move.nonce),
-        to,
-        token: route.base.token,
-      }),
+    recover: async (route, move, _keys, to) => {
+      const escrow = l1.escrowFor(move.nonce)
+      if (l1.fundsOf(escrow) === 0n) throw new WalletError("move.noRecovery", move.id)
+      return l1.recoveryCall({ escrow, to, token: route.base.token })
+    },
+    run: async (_route, move) => {
+      if (l1.fundsOf(move.escrow.address) === 0n) throw new WalletError("move.escrowRan", move.id)
+      return l1.runCall(move.escrow.address)
+    },
     limits: async () => l1.limits,
     assetsOf: async (_route, amount) => (amount * l1.price.assets) / l1.price.shares,
     token: async (address) => {
@@ -618,7 +667,7 @@ export function fakeEscrowRoutes(
 /**
  * An account whose bridges hold `balances`, by portal, and whose claims of `l1`'s deposits credit
  * them once. A burn into an escrow is read back as that escrow's move once its hash leaves
- * `l1.unindexed`.
+ * `l1.unread`.
  */
 export function fakeAccount(
   l1: FakeL1,
@@ -641,6 +690,7 @@ export function fakeAccount(
       sign: async (digest) => signature(digest),
       send: async (call) => (await l1.send(call)).txHash,
     },
+    runRoute: async (call, escrow) => (await l1.send(call, escrow)).txHash,
     salts: (nonce, rail) => {
       const saltKey = `${nonce}:${rail}`
       const known = salts.get(saltKey)
@@ -689,8 +739,8 @@ export function fakeAccount(
     },
     moveBurns: async (b, rail) => {
       const ours = burns.filter((r) => r.portal === key(b) && r.burn.rail === rail)
-      const indexed = ours.filter((r) => !l1.unindexed.has(r.burn.txHash))
-      return { burns: indexed.map((r) => r.burn), unindexed: indexed.length < ours.length }
+      const indexed = ours.filter((r) => !l1.unread.has(r.burn.txHash))
+      return { burns: indexed.map((r) => r.burn), unread: indexed.length < ours.length }
     },
   }
 }

@@ -1,8 +1,4 @@
-import {
-  holdingCatalog,
-  type DeploymentHoldings,
-  type SkyEscrowHolding,
-} from "@obsidion/core/oxide"
+import { holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   balanceScope,
   derived,
@@ -63,17 +59,6 @@ export const NO_SAVINGS: ReadonlyStore<SavingsLine> = memoryStore<SavingsLine>({
   hydrated: false,
 }).readonly
 
-/** The holding Savings prices: the profile's Sky holding, else the deployment's first. */
-export function savingsHolding(
-  deployment: DeploymentHoldings,
-  listed: readonly string[],
-): SkyEscrowHolding | undefined {
-  const { holdings } = holdingCatalog(deployment.holdings, listed)
-  return [...holdings, ...deployment.holdings].find(
-    (h): h is SkyEscrowHolding => h.rail === "skyEscrow",
-  )
-}
-
 /** What one whole share of the holding held at `portal` redeems for. */
 export async function sharePriceAt(
   chain: Pick<PageChain, "holdings" | "holdingPrice">,
@@ -92,7 +77,7 @@ const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.val
 export function selectSavingsLine(
   listed: readonly string[],
   holdings: QueryState<DeploymentHoldings>,
-  price: QueryState<SavingsPrice | null>,
+  prices: QueryState<readonly SavingsPrice[]>,
   balances: RecordSet<BalanceEntry>,
   scope: string | undefined,
   moves: readonly MoveRecord[],
@@ -104,8 +89,10 @@ export function selectSavingsLine(
       ? selectHoldings(holdingCatalog(deployment.holdings, listed), deployment, balances, scope)
       : []
   const line = lines.find((l) => l.rail === "skyEscrow")
-  const read = ready(price)
-  const own = read && line && read.holding.l2Token.toLowerCase() === line.l2Token.toLowerCase()
+  const read =
+    line &&
+    ready(prices)?.find((p) => p.holding.l2Token.toLowerCase() === line.l2Token.toLowerCase())
+  const own = read !== undefined
   const entry =
     line &&
     balances.records.find(
@@ -136,7 +123,7 @@ export function selectSavingsLine(
     ...(own ? { price: read } : {}),
     position,
     ...(ledger ? { ledger } : {}),
-    hydrated: price.status !== "pending" && !!entry,
+    hydrated: prices.status !== "pending" && !!entry,
   }
 }
 
@@ -150,7 +137,7 @@ export function savingsLine(
   return derived(
     [
       page.chain.holdings,
-      page.chain.savingsPrice,
+      page.chain.savingsPrices,
       balances.view,
       account,
       session.moves.view,

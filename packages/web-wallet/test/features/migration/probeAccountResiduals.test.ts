@@ -368,6 +368,14 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     expect(h.detect).not.toHaveBeenCalled()
   })
 
+  it("fails, rather than reads no Savings shares, when the deployment's holdings can't be read", async () => {
+    h.savingsTuple.mockRejectedValue(new Error("timed out"))
+    await expect(probeAccountResiduals(session, wallet, account, undefined)).rejects.toBeInstanceOf(
+      ManifestUnavailableError,
+    )
+    expect(h.detect).not.toHaveBeenCalled()
+  })
+
   it("fails, rather than reads no history, when boot could not read a previous generation's profile", async () => {
     // Boot leaves the unread generation out of the config's source rollups, so another
     // generation's manifests resolve to none, as they do for an account with no history.

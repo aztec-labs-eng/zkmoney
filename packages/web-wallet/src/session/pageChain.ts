@@ -96,6 +96,8 @@ export interface PageChain {
   activeWithdrawalExecutor: QueryEntry<WithdrawalExecutor>
   /** The plain withdrawal executor of the deployment a paylink in `token` was made on. */
   paylinkExecutor(token: string): QueryEntry<WithdrawalExecutor>
+  /** The portal the withdrawal executor at `address` serves. */
+  executorPortalAt(address: Address): QueryEntry<Address>
   /** The withdrawal subsidy the executor at `address` created. */
   executorSubsidyAt(address: Address): QueryEntry<Address>
   /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
@@ -115,6 +117,8 @@ export interface PageChain {
    * old versions' Savings shares are worth. Null where the deployment has none.
    */
   savingsPrice: QueryEntry<SavingsPrice | null>
+  /** Each Sky holding's price, the profile's first: the Savings line prices the one it shows. */
+  savingsPrices: QueryEntry<readonly SavingsPrice[]>
   broadcasterArtifact: ReturnType<typeof webBroadcasterArtifact>
   /** `tag`'s Registry resolution; a read once it settles reads again. */
   tagResolution(tag: string): QueryEntry<RegistryTagResolution>

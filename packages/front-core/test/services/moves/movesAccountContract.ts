@@ -170,14 +170,14 @@ export function movesAccountContract<
     const { result } = await burnIn(opened)
     const index = await subject.unindex(l1, result.txHash)
     const read = async () => {
-      const { burns, unindexed } = await account.moveBurns(holding.base, holding.rail)
-      return { burns: ofTx(burns, result.txHash), unindexed }
+      const { burns, unread } = await account.moveBurns(holding.base, holding.rail)
+      return { burns: ofTx(burns, result.txHash), unread }
     }
-    expect(await read()).toEqual({ burns: [], unindexed: true })
+    expect(await read()).toEqual({ burns: [], unread: true })
     await index()
-    const { burns, unindexed } = await read()
+    const { burns, unread } = await read()
     expect(burns.map((burn) => burn.txHash)).toEqual([result.txHash])
-    expect(unindexed).toBe(false)
+    expect(unread).toBe(false)
   })
 
   it("credits a deposit's claim once, however often it is claimed", async () => {

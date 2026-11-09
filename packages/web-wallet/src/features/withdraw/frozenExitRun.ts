@@ -3,9 +3,14 @@
  * account, one capped batch per transaction, each sent from that account. Nothing is broadcast on L2
  * and no relayer takes part, so the refund carries no tip.
  */
-import { nextFrozenSelfRefund, type FrozenMigrationRuntime } from "@obsidion/sdk"
+import {
+  nextFrozenSelfRefund,
+  type FrozenMigrationRuntime,
+  type RefundedDeposit,
+} from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import type { L1ExitChannel } from "../sipa/l1ExitChannels"
+import type { RefundedMoves } from "./refundedMoves"
 
 export type FrozenExitRuntime = Pick<FrozenMigrationRuntime, "candidates" | "build">
 
@@ -60,13 +65,14 @@ export interface FrozenFunds {
 let running = false
 // A sent refund whose receipt never came. The next run waits for it, so it never sends it twice.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-let pending: Hex | undefined
+let pending: { hash: Hex; deposits: RefundedDeposit[]; to: Address } | undefined
 
 /**
  * Refunds batches to `recipient`, by default the submitter, until none is left. A batch that
  * reverts or comes back after its own refund stops the run. Resolves to what moved and what is left.
  */
 export async function runFrozenExit(
+  moves: RefundedMoves,
   runtime: FrozenExitRuntime,
   channel: L1ExitChannel,
   onBatch?: (progress: FrozenExitProgress) => void,
@@ -76,16 +82,19 @@ export async function runFrozenExit(
   running = true
   try {
     if (pending) {
-      await channel.waitForReceipt(pending)
+      const { hash, deposits, to } = pending
+      const ran = await channel.waitForReceipt(hash)
       pending = undefined
+      if (ran) await moves.note(deposits, to, hash)
     }
-    return await refundAll(runtime, channel, recipient, onBatch)
+    return await refundAll(moves, runtime, channel, recipient, onBatch)
   } finally {
     running = false
   }
 }
 
 async function refundAll(
+  moves: RefundedMoves,
   runtime: FrozenExitRuntime,
   channel: L1ExitChannel,
   recipient: Address,
@@ -100,13 +109,14 @@ async function refundAll(
     if (ids.some((id) => sent.has(id)))
       throw new Error("A refund already sent is still unconfirmed. Wait a minute and try again.")
     const hash = await channel.sendTransaction(to, data)
-    pending = hash
+    pending = { hash, deposits: next.refund.deposits, to: recipient }
     const ok = await channel.waitForReceipt(hash)
     pending = undefined
     if (!ok) throw new Error(`Refund transaction ${hash} reverted, so nothing moved. Try again.`)
     ids.forEach((id) => sent.add(id))
     progress.refunded += amount
     progress.hashes.push(hash)
+    await moves.note(next.refund.deposits, recipient, hash)
     onBatch?.({ ...progress, hashes: [...progress.hashes] })
   }
 }

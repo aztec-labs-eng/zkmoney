@@ -17,6 +17,7 @@ import {
   createBalanceStore,
   createContacts,
   createMoveStore,
+  savingsHoldingRef,
   createReceiveCodes,
   createXmtpCursors,
   createXmtpInbox,
@@ -298,7 +299,11 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const contacts = signIn ? createContacts({ db, now }) : null
   const backupRotations = signIn ? createBackupRotations({ db }) : null
   const backupNudges = signIn && backupPasskeySettingsEnabled ? createBackupNudges({ db }) : null
-  const moves = createMoveStore(db)
+  const moves = createMoveStore(db, {
+    withdrawals: withdrawals.ready,
+    sky: async () =>
+      savingsHoldingRef(await deps.page.chain.holdings.read(), deps.page.config.holdings),
+  })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
   const xmtpInbox = signIn ? createXmtpInbox({ db }) : null

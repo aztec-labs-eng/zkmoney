@@ -40,6 +40,7 @@ const quote = (out: bigint): MoveQuote => ({
   conversionMinOut: out,
   expectedOut: out,
   minOut: out,
+  withdrawalFee: 0n,
 })
 
 const move = (patch: Partial<MoveRecord>): MoveRecord =>

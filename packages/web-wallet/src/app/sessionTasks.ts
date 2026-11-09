@@ -28,6 +28,7 @@ import {
   moveQuotes,
   openMoves,
   recoverableRails,
+  runnableRails,
   replayMoves,
   savingsValue,
   settleMoves,
@@ -127,6 +128,7 @@ import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readA
 import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
+import { refundedMoves } from "../features/withdraw/refundedMoves"
 import {
   rescanWithdrawals,
   withdrawalRescan,
@@ -169,11 +171,12 @@ const NO_RAILS: ReadonlyStore<ReadonlySet<MoveRail>> = memoryStore<ReadonlySet<M
   new Set(),
 ).readonly
 
-/** The rails whose moves the account recovers itself, once its ports are built. */
-const railsOf = (ports: Service<MovePorts>): ReadonlyStore<ReadonlySet<MoveRail>> =>
-  derived([ports], (state) =>
-    state.status === "ready" ? recoverableRails(state.value) : new Set(),
-  )
+/** The rails `pick` names, once the account's ports are built. */
+const railsOf = (
+  ports: Service<MovePorts>,
+  pick: (ports: MovePorts) => ReadonlySet<MoveRail>,
+): ReadonlyStore<ReadonlySet<MoveRail>> =>
+  derived([ports], (state) => (state.status === "ready" ? pick(state.value) : new Set()))
 
 /** Whether the boot sync's move replay is in, or its wait ran out. */
 const movesReplayed = (milestones: Milestones): ReadonlyStore<boolean> =>
@@ -471,7 +474,7 @@ export function sessionTasks(session: Core) {
         wallet,
         records: session.rollup.oldVersionWithdrawals(),
         settle: (id, wallet) =>
-          settleOldVersionWithdrawal(session.page.config, id, (hash) =>
+          settleOldVersionWithdrawal(session.page.config, refundedMoves(session), id, (hash) =>
             broadcastState(wallet, hash),
           ),
       }),
@@ -845,7 +848,9 @@ export function sessionTasks(session: Core) {
       /** What a move costs and lands; null for a visitor. */
       moveQuote: work ? moveQuotes(page.query, work.ports) : null,
       /** The rails whose moves the account can recover itself. */
-      recoverableRails: work ? railsOf(work.ports) : NO_RAILS,
+      recoverableRails: work ? railsOf(work.ports, recoverableRails) : NO_RAILS,
+      /** The rails whose stalled moves the account can run itself. */
+      runnableRails: work ? railsOf(work.ports, runnableRails) : NO_RAILS,
       /** The Savings line and its figures; a visitor holds none. */
       savingsLine: work?.holding ?? NO_SAVINGS,
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
@@ -898,6 +903,7 @@ declare module "../session/session" {
     moveCommands: Services["moveCommands"]
     moveQuote: Services["moveQuote"]
     recoverableRails: Services["recoverableRails"]
+    runnableRails: Services["runnableRails"]
     savingsLine: Services["savingsLine"]
     upgradePricing: Services["upgradePricing"]
     sponsoredAllowance: Services["sponsoredAllowance"]

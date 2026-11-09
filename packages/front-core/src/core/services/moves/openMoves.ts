@@ -28,6 +28,8 @@ export interface Moves {
   ): Promise<MoveRecord>
   /** Sends the move's funds back to `to` on L1; resolves to the mined recovery's hash. */
   recover(moveId: string, to: Address): Promise<Hash>
+  /** Runs the move's route as its relayer would; resolves to the mined run's hash. */
+  run(moveId: string): Promise<Hash>
 }
 
 const BEFORE_RELEASE: ReadonlySet<MoveRecord["phase"]> = new Set(["burning", "burned"])
@@ -37,6 +39,14 @@ export const recoverableRails = (ports: Pick<MovePorts, "rails">): ReadonlySet<M
   new Set(
     ports.rails.flatMap((bound) =>
       bound(({ routes }) => (routes.recover === undefined ? [] : [routes.rail])),
+    ),
+  )
+
+/** The rails whose route anyone can run. */
+export const runnableRails = (ports: Pick<MovePorts, "rails">): ReadonlySet<MoveRail> =>
+  new Set(
+    ports.rails.flatMap((bound) =>
+      bound(({ routes }) => (routes.run === undefined ? [] : [routes.rail])),
     ),
   )
 
@@ -158,6 +168,23 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
       // A settle pass may have read the same recovery from L1 first; the transition keeps one.
       await deps.moves.apply(moveId, { type: "recovered", txHash, to, at: deps.now() })
       return txHash
+    },
+
+    // The settle pass reads the run from L1, as it reads a relayer's.
+    async run(moveId) {
+      const record = await deps.moves.get(moveId)
+      if (!record) throw new WalletError("invariant", `no move ${moveId}`)
+      // What the signer is shown: the escrow the run empties.
+      const shown = record.rail === "skyEscrow" ? record.escrow.address : undefined
+      return withHolding(ports, record.holdingId, async (routes, holding) => {
+        if (!routes.run || !onRail(record, routes.rail))
+          throw new WalletError("invariant", `${moveId}: no run on ${record.rail}`)
+        if (!BEFORE_RELEASE.has(record.phase)) throw new WalletError("move.escrowRan", moveId)
+        const salts = account.salts(record.nonce, record.rail)
+        const keys = { salt: salts.recovery, account: account.recoveryAccount }
+        const call = await routes.run(await routes.read(holding), record, keys)
+        return account.runRoute(call, shown ?? call.to)
+      })
     },
   }
 }

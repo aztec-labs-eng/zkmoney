@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   executeSwapWithdrawal: vi.fn(),
   recoverSwapWithdrawal: vi.fn(),
   recoverMove: vi.fn(),
+  runMove: vi.fn(),
   showReportableError: vi.fn(),
 }))
 
@@ -133,13 +134,14 @@ describe("SwapExitModal", () => {
 
   const render = async (
     reason: "stuck" | "unswappable",
-    rec: WithdrawalRecord = record,
-    move?: MoveRecord,
+    rec: WithdrawalRecord | undefined = record,
+    move?: { record: MoveRecord; run: boolean },
   ) => {
+    const props = move ? { record: rec, move } : { record: rec ?? record }
     await act(async () => {
       root.render(
         <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-          <SwapExitModal record={rec} reason={reason} move={move} pace={pace} onClose={vi.fn()} />
+          <SwapExitModal {...props} reason={reason} pace={pace} onClose={vi.fn()} />
           <SlotProbe />
         </ScreeningProvider>,
       )
@@ -155,7 +157,8 @@ describe("SwapExitModal", () => {
     h.executeSwapWithdrawal.mockResolvedValue(L1_TX)
     h.recoverSwapWithdrawal.mockResolvedValue(L1_TX)
     h.recoverMove.mockResolvedValue(L1_TX)
-    openTestSession({ moveCommands: { recover: h.recoverMove } })
+    h.runMove.mockResolvedValue(L1_TX)
+    openTestSession({ moveCommands: { recover: h.recoverMove, run: h.runMove } })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -261,15 +264,30 @@ describe("SwapExitModal", () => {
     })
     const escrow = move.rail === "skyEscrow" ? move.escrow.address : undefined
     const burn = { ...record, phase: "done", recipient: escrow } as WithdrawalRecord
-    beforeEach(() => render("stuck", burn, move))
+    beforeEach(() => render("stuck", burn, { record: move, run: true }))
 
-    it("offers only recovery, to an address the user types", () => {
+    it("offers the run first, and recovery to an address the user types", () => {
       expect(container.textContent).toContain("Move taking too long")
+      expect(container.textContent).toMatch(/the funds go on to Main Account/)
       expect(container.textContent).toContain("$105.00")
-      expect(button(/^Run the move now$/)).toBeUndefined()
+      expect(button(/^Run the move now$/)).toBeTruthy()
       expect(
         container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!.value,
       ).toBe("")
+    })
+
+    it("runs the escrow from the button and says where the funds went", async () => {
+      await act(async () => button(/^Run the move now$/)!.click())
+      expect(h.runMove).toHaveBeenCalledWith(move.id)
+      expect(h.executeSwapWithdrawal).not.toHaveBeenCalled()
+      expect(container.textContent).toContain("Move sent on")
+      expect(container.textContent).toMatch(/Sent on to Main Account/)
+    })
+
+    it("offers only recovery once the relayer dropped a move this device did not burn", async () => {
+      await render("stuck", undefined, { record: move, run: false })
+      expect(button(/^Run the move now$/)).toBeUndefined()
+      expect(button(/^Recover DAI/)).toBeTruthy()
     })
 
     it("recovers the escrow's DAI to the typed address", async () => {

@@ -3,7 +3,11 @@ import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { moveQuotes } from "../../../src/core/services/moves/moveQuotes"
-import { recoverableRails, selectMoveRecoverable } from "../../../src/core/services/moves/openMoves"
+import {
+  recoverableRails,
+  runnableRails,
+  selectMoveRecoverable,
+} from "../../../src/core/services/moves/openMoves"
 import { queries } from "../../../src/engine/query"
 import { fixed } from "../../../src/engine/service"
 import { memoryStore } from "../../../src/engine/store"
@@ -59,6 +63,12 @@ describe("openMoves", () => {
     const rails = recoverableRails(world.ports)
     const move = await world.service.add(SKY, 100n, "op-1")
     expect(selectMoveRecoverable(move, rails)).toBe(true)
+    // Before its release funds the escrow there is nothing to recover.
+    await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
+      code: "move.noRecovery",
+    })
+    await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
+    await world.l1.fund(world.l1.escrowFor(move.nonce), 97n)
     const txHash = await world.service.recover(move.id, TO)
     expect(await world.read(move.id)).toMatchObject({
       phase: "recovered",
@@ -66,7 +76,6 @@ describe("openMoves", () => {
       l1: { recoveryTx: txHash },
     })
     // The settle pass reads the same recovery from L1 and leaves the move as it is.
-    await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
     await world.settle()
     expect((await world.read(move.id)).l1?.recoveryTx).toBe(txHash)
 
@@ -78,5 +87,18 @@ describe("openMoves", () => {
     await expect(world.service.recover(ran.id, TO)).rejects.toMatchObject({
       code: "move.noRecovery",
     })
+  })
+  it("runs a stalled move's escrow with the account's keys, and refuses once it ran", async () => {
+    const world = await moveWorld()
+    expect(runnableRails(world.ports)).toEqual(new Set(["skyEscrow"]))
+    const move = await world.service.add(SKY, 100n, "op-1")
+    if (move.rail !== "skyEscrow") throw new Error("the move is not on the escrow rail")
+    await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
+    await world.l1.fund(move.escrow.address, 97n)
+    await world.service.run(move.id)
+    expect(world.l1.fundsOf(move.escrow.address)).toBe(0n)
+    await world.settle()
+    expect((await world.read(move.id)).phase).toBe("released")
+    await expect(world.service.run(move.id)).rejects.toMatchObject({ code: "move.escrowRan" })
   })
 })

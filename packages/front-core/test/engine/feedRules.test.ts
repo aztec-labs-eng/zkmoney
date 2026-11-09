@@ -3,6 +3,8 @@ import type { Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import { SWAP_STUCK_THRESHOLD_MS } from "../../src/core/services/bridge/withdrawalPhases"
+import type { MoveState } from "../../src/engine/moveState"
 import type { BackupRotationRecord } from "../../src/engine/backupRotations"
 import type { SipaProcessingState } from "../../src/core/services/deposits/sipaProcessing"
 import { STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
@@ -523,17 +525,36 @@ describe("notification target -> bridge row", () => {
 })
 
 describe("moveExitOffer", () => {
+  const burned = { phase: "burned" } as const
+  const both = { recoverable: true, runnable: true }
+  const recoverOnly = { recoverable: true, runnable: false }
+  const neither = { recoverable: false, runnable: false }
+
   it("offers a stalled burn's finalize, then the recovery once the relayer dropped its release", () => {
     const later = Date.now() + 365 * 24 * 3_600_000
     const burn = { localId: "w1", l2TxHash: "0xburn", startTime: 0, phaseEnteredAt: 0 }
     const pending = { kind: "pending" } as const
     const dropped = { kind: "delayed", reason: "relayerDropped", dropped: true } as const
     const proven = { ...burn, phase: "finalizing_l1" } as WithdrawalRecord
-    expect(moveExitOffer({ state: pending, burn: proven }, false, later)).toBe("finalize")
-    expect(moveExitOffer({ state: pending, burn: proven }, true, 1)).toBeNull()
-    expect(moveExitOffer({ state: dropped }, true, later)).toBe("recover")
-    expect(moveExitOffer({ state: dropped }, false, later)).toBeNull()
+    const item = (state: MoveState, b?: WithdrawalRecord) => ({ state, move: burned, burn: b })
+    expect(moveExitOffer(item(pending, proven), neither, later)).toBe("finalize")
+    expect(moveExitOffer(item(pending, proven), both, 1)).toBeNull()
+    expect(moveExitOffer(item(dropped), recoverOnly, later)).toBe("recover")
+    expect(moveExitOffer(item(dropped), neither, later)).toBeNull()
     const waiting = { kind: "delayed", reason: "vaultFull", dropped: false } as const
-    expect(moveExitOffer({ state: waiting }, true, later)).toBeNull()
+    expect(moveExitOffer(item(waiting), both, later)).toBeNull()
+  })
+
+  it("offers the run once a release funded the escrow and nobody ran it within a swap's wait", () => {
+    const pending = { kind: "pending" } as const
+    const spent = { localId: "w1", phase: "done", startTime: 0, endTime: 1_000 } as WithdrawalRecord
+    const stuck = 1_000 + SWAP_STUCK_THRESHOLD_MS
+    expect(moveExitOffer({ state: pending, move: burned, burn: spent }, both, stuck - 1)).toBeNull()
+    expect(moveExitOffer({ state: pending, move: burned, burn: spent }, both, stuck)).toBe("run")
+    // Its run sheet offers recovery too, so a rail that cannot recover offers no run.
+    const runOnly = { recoverable: false, runnable: true }
+    expect(moveExitOffer({ state: pending, move: burned, burn: spent }, runOnly, stuck)).toBeNull()
+    const ran = { phase: "released" } as const
+    expect(moveExitOffer({ state: pending, move: ran, burn: spent }, both, stuck)).toBeNull()
   })
 })

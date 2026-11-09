@@ -1,7 +1,14 @@
 import type { DeploymentHoldings } from "@obsidion/core/oxide"
-import { memoryStore, useAfter, useStore, type After, type QueryState } from "@obsidion/front-core"
+import {
+  memoryStore,
+  savingsHolding,
+  useAfter,
+  useStore,
+  type After,
+  type QueryState,
+} from "@obsidion/front-core"
 import { useSession } from "../../session/session"
-import { savingsHolding, type SavingsLine } from "./savingsLine"
+import type { SavingsLine } from "./savingsLine"
 
 /** The Savings surfaces show after the first balance. */
 const SHOWN_AFTER: After = { firstBalance: true }

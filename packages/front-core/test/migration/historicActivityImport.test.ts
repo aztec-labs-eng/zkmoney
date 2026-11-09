@@ -136,7 +136,7 @@ function setup() {
     sipaDeposits,
     withdrawals,
     moves,
-    skyHoldingId: "fea-sky",
+    skyHolding: { id: "fea-sky", factory: `0x${"fa".repeat(20)}` },
     now: () => 5_000,
     ownsStorage,
   })
@@ -344,6 +344,39 @@ describe("importHistoricActivity", () => {
     ])
     expect((await loadRecords(sipaDeposits.view)).map((d) => d.sipaAddress)).toEqual(["0xsipa8"])
     expect([...(await withdrawals.all())].sort((a, b) => b.startTime - a.startTime)).toEqual([])
+  })
+
+  it("imports retired Savings moves on a later boot when no Sky holding was read", async () => {
+    const { storage, moves, deps } = setup()
+    const skyMove = {
+      direction: "in",
+      factory: `0x${"fa".repeat(20)}`,
+      recipientCommitment: `0x${"0c".repeat(32)}`,
+      recoveryCommitment: `0x${"0d".repeat(32)}`,
+      relayerTip: "2",
+      nonce: `0x${"01".repeat(32)}`,
+    } as const
+    const db = database("7", {
+      scanned: [OLD],
+      withdrawals: [withdrawal({ skyMove })],
+      savingsMoves: [
+        {
+          withdrawalLocalId: "w1",
+          direction: "in",
+          escrow: `0x${"ee".repeat(20)}`,
+          nonce: skyMove.nonce,
+          recipientCommitment: skyMove.recipientCommitment,
+          amount: "5",
+          startTime: 1,
+        },
+      ],
+    })
+    const { skyHolding: _sky, ...unheld } = deps([db])
+    expect((await importHistoricActivity(unheld))?.savingsMoves).toBe(0)
+    expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
+    expect((await importHistoricActivity(deps([db])))?.savingsMoves).toBe(1)
+    expect((await loadRecords(moves.view)).map((r) => r.withdrawalLocalId)).toEqual(["w1"])
+    expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).not.toBeNull()
   })
 
   it("a failed read leaves no marker", async () => {

@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest"
 import type { Hash, Hex } from "viem"
 import type { MoveRecord } from "../../src/engine/moveTransition"
+import { findMoveItem } from "../../src/engine/activityFeed"
+import { bridgeDetailTarget, findBridgeItem } from "../../src/engine/feedRules"
 import { burn, feedOf, HOUR, kinds, NOW } from "./feedFixtures"
 
 const move = (over: Partial<MoveRecord> = {}): MoveRecord =>
@@ -81,5 +83,15 @@ describe("selectFeed: holding moves", () => {
     expect(feedOf({ movesReplayed: false }).savings.hydrated).toBe(false)
     expect(feedOf({ movesReplayed: true }).savings.hydrated).toBe(true)
     expect(feedOf({ moves: [move()], movesReplayed: false }).savings.hydrated).toBe(true)
+  })
+
+  it("opens a move from the notification of its burn", () => {
+    const own = burn({ localId: "w-move", skyMove: { direction: "in" } as never })
+    const feed = feedOf({ withdrawals: [own], moves: [move()] })
+    const hit = findBridgeItem(feed.bridge, { openWithdrawalId: "w-move" })
+    const target = hit && bridgeDetailTarget(hit)
+    expect(target).toEqual({ kind: "savings", id: "w-move" })
+    expect(findMoveItem(feed.items, "w-move")?.move.id).toBe("m1")
+    expect(findMoveItem(feed.items, "move:m1")?.move.id).toBe("m1")
   })
 })

@@ -11,6 +11,7 @@ import {
   canRecoverSwap,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
+  SWAP_STUCK_THRESHOLD_MS,
 } from "../core/services/bridge/withdrawalPhases"
 import {
   isAwaitingSweep,
@@ -34,6 +35,7 @@ import type {
   BackupRotationRecord,
 } from "./backupRotations"
 import type { MoveState } from "./moveState"
+import type { MoveRecord } from "./moveTransition"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 
 /**
@@ -538,16 +540,27 @@ export function backupFundingQuote(
 }
 
 /**
- * The exit a stalled move offers: `finalize` when no relayer has sent its release, `recover` once
- * the relayer dropped it and the move's rail can send its funds back.
+ * The exit a stalled move offers: `finalize` when no relayer has sent its release, `run` once its
+ * release funded the route and nobody ran it within a swap's wait, `recover` once the relayer
+ * dropped it. The run's sheet offers recovery too.
  */
 export function moveExitOffer(
-  item: { state: MoveState; burn?: WithdrawalRecord },
-  recoverable: boolean,
+  item: { state: MoveState; move: Pick<MoveRecord, "phase">; burn?: WithdrawalRecord },
+  rail: { recoverable: boolean; runnable: boolean },
   now: number,
-): "finalize" | "recover" | null {
-  if (item.burn && canSelfFinalizeWithdrawal(item.burn, now)) return "finalize"
-  return item.state.kind === "delayed" && item.state.dropped && recoverable ? "recover" : null
+): "finalize" | "run" | "recover" | null {
+  const { burn } = item
+  if (burn && canSelfFinalizeWithdrawal(burn, now)) return "finalize"
+  const released = burn?.phase === "done" ? burn.endTime ?? burn.startTime : undefined
+  if (
+    rail.runnable &&
+    rail.recoverable &&
+    item.move.phase === "burned" &&
+    released !== undefined &&
+    now - released >= SWAP_STUCK_THRESHOLD_MS
+  )
+    return "run"
+  return item.state.kind === "delayed" && item.state.dropped && rail.recoverable ? "recover" : null
 }
 
 /** What a registration's signed fee charged for the tag itself: the part above the sweep fee. */

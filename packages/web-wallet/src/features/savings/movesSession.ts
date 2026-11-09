@@ -9,13 +9,16 @@ import {
   bindRail,
   deriveSkyEscrowSalts,
   service,
+  skyEscrowExecutors,
   skyEscrowMoveBurns,
   skyEscrowRoutes,
   TxInFlightError,
   WalletError,
   bestEffort,
+  savingsHolding,
   type BurnRequest,
   type BurnResult,
+  type L1Call,
   type MovePorts,
   type MovesAccount,
   type Service,
@@ -48,7 +51,6 @@ import {
 } from "../withdraw/withdrawGateway"
 import type { Session } from "../../session/session"
 import { moveSummary } from "./moveSummary"
-import { savingsHolding } from "./savingsLine"
 
 const RETRY = { baseMs: 30_000, maxMs: 30_000 }
 
@@ -113,8 +115,13 @@ function browserAccount(
     isAddressEqual(bridge.portal as Address, mainPortal as Address)
   const tokenOf = async (bridge: OxideBridge) =>
     onMain(bridge) ? main : l2TokenService(page, account, bridge.l2Token)
-  const skyExecutor = (address: Address) =>
-    sky.some((h) => isAddressEqual(h.escrow.withdrawalExecutor as Address, address))
+  const readExecutor = skyEscrowExecutors(
+    {
+      portalOf: (executor) => page.chain.executorPortalAt(executor).read(),
+      executor: (address, kind) => page.chain.withdrawalExecutorAt(address, kind).read(),
+    },
+    sky,
+  )
 
   const burn = async (
     request: BurnRequest,
@@ -200,6 +207,14 @@ function browserAccount(
     })
   }
 
+  const sendL1 = async (call: L1Call, title: string, paid: { label: string; address: Address }) => {
+    const channel = await l1ExitChannel(session, title, paid)
+    const txHash = await channel.sendTransaction(call.to, call.data)
+    if (!(await channel.waitForReceipt(txHash)))
+      throw new WalletError("tx.failed", `${title}: ${txHash} reverted`)
+    return txHash
+  }
+
   return {
     address: account.getAddress(),
     recoveryAccount: parts.recoveryAccount,
@@ -208,14 +223,11 @@ function browserAccount(
         const { account: signer, signAccount } = await walletRecoverer(session, l1)
         return signAccount(signer, digest)
       },
-      send: async (call, to) => {
-        const channel = await l1ExitChannel(session, "Recover your zk.money move", to)
-        const txHash = await channel.sendTransaction(call.to, call.data)
-        if (!(await channel.waitForReceipt(txHash)))
-          throw new WalletError("tx.failed", `recovery ${txHash} reverted`)
-        return txHash
-      },
+      send: (call, to) =>
+        sendL1(call, "Recover your zk.money move", { label: "Recovered to", address: to }),
     },
+    runRoute: (call, target) =>
+      sendL1(call, "Run your zk.money move", { label: "Escrow", address: target }),
     salts: (nonce, rail) => {
       if (rail !== "skyEscrow") throw new WalletError("invariant", `no salts for rail ${rail}`)
       return deriveSkyEscrowSalts(secret, nonce)
@@ -234,15 +246,14 @@ function browserAccount(
       })
     },
     async moveBurns(bridge, rail) {
-      if (rail !== "skyEscrow") return { burns: [], unindexed: false }
+      if (rail !== "skyEscrow") return { burns: [], unread: false }
       // The PXE reads the token's events only once its contract is registered.
       await (await tokenOf(bridge)).getTokenContract()
       const source = createWithdrawEventSource({
         wallet,
         portal: await portalContract(l1, bridge.portal as Address).getPortalDomain(),
         accountAddress: account.getAddress().toString(),
-        readExecutor: (address) =>
-          page.chain.withdrawalExecutorAt(address, skyExecutor(address) ? "sky" : "plain").read(),
+        readExecutor,
       })
       const factories = sky.map((h) => h.escrow.factory as Address)
       const head = await source.headBlock()

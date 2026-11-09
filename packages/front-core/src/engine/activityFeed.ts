@@ -272,6 +272,15 @@ interface MoveFields {
 /** A holding move's row. */
 export type MoveItem = Base & MoveFields
 
+/** The move row `id` names: its row id, or its burn's withdrawal id, which a notification carries. */
+export const findMoveItem = (
+  items: readonly { kind: string }[],
+  id: string,
+): MoveItem | undefined =>
+  items
+    .filter((i): i is MoveItem => i.kind === "move")
+    .find((i) => i.id === id || i.move.withdrawalLocalId === id)
+
 export interface ArrivingFunds {
   main: bigint
   savings: bigint
@@ -1051,7 +1060,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       // Savings is the Sky holdings', each moved through its escrow.
       items: holdingMoves.items
         .filter((item) => item.move.rail === "skyEscrow")
-        .map((item) => ({ ...item, direction: item.move.direction })),
+        .map((item) => ({ ...item, direction: item.move.direction }))
+        .sort((a, b) => b.ts - a.ts),
       hydrated: movesRead && (moves.length > 0 || sources.movesReplayed),
     },
     csv: {

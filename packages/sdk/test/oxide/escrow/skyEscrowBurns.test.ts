@@ -38,11 +38,11 @@ describe("recoverSkyEscrowBurns", () => {
     const source = {
       scanWithdrawals: async (fromBlock: number, toBlockExclusive: number) => {
         asked.push([fromBlock, toBlockExclusive])
-        return { withdrawals: [ours, burn(8), burn(9, sky(OTHER_FACTORY))], unindexed: [] }
+        return { withdrawals: [ours, burn(8), burn(9, sky(OTHER_FACTORY))], unread: [] }
       },
     }
     const args = { factories: [FACTORY], fromBlock: 7, toBlockExclusive: 12 }
-    expect(await recoverSkyEscrowBurns(source, args)).toEqual({ burns: [ours], unindexed: false })
+    expect(await recoverSkyEscrowBurns(source, args)).toEqual({ burns: [ours], unread: false })
     // The source reads the account's L2 blocks in exactly the range asked.
     expect(asked).toEqual([[7, 12]])
   })
@@ -51,12 +51,12 @@ describe("recoverSkyEscrowBurns", () => {
     const first = burn(7, sky(FACTORY))
     const second = burn(9, sky(OTHER_FACTORY))
     const source = {
-      scanWithdrawals: async () => ({ withdrawals: [first, second], unindexed: ["0x01"] }),
+      scanWithdrawals: async () => ({ withdrawals: [first, second], unread: ["0x01"] }),
     }
     const args = { factories: [FACTORY, OTHER_FACTORY], fromBlock: 1, toBlockExclusive: 12 }
     expect(await recoverSkyEscrowBurns(source, args)).toEqual({
       burns: [first, second],
-      unindexed: true,
+      unread: true,
     })
   })
 })

@@ -4,7 +4,12 @@
  * the read drops the import, and the next boot tries again; the writes hold the session lock, so no
  * switch lands between them.
  */
-import { importHistoricActivity, importHistoricContacts, task } from "@obsidion/front-core"
+import {
+  importHistoricActivity,
+  importHistoricContacts,
+  savingsHoldingRef,
+  task,
+} from "@obsidion/front-core"
 import type {
   Contacts,
   HistoricActivityImported,
@@ -15,7 +20,6 @@ import type {
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { Session, SessionDeps } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
-import { savingsHolding } from "../savings/savingsLine"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const imports = new Map<string, Promise<HistoricActivityImported | null>>()
@@ -40,8 +44,10 @@ export function importHistoricActivityOnce(
   if (!run) {
     run = (async () => {
       // A retired move counts in the current Sky holding's ledger: the upgrade carried its shares.
-      const holdings = await session.page.chain.holdings.read()
-      const sky = savingsHolding(holdings, session.page.config.holdings)
+      const sky = savingsHoldingRef(
+        await session.page.chain.holdings.read(),
+        session.page.config.holdings,
+      )
       return importHistoricActivity({
         storage: webStorage,
         key: from?.key,
@@ -52,7 +58,7 @@ export function importHistoricActivityOnce(
         sipaDeposits: session.sipaDeposits,
         withdrawals: session.withdrawals,
         moves: session.moves,
-        ...(sky ? { skyHoldingId: sky.id } : {}),
+        ...(sky ? { skyHolding: sky } : {}),
         now: session.page.now,
         ownsStorage: () => stillCommitted(session),
         holdSession: session.sessionLock,

@@ -32,6 +32,7 @@ import {
   holdingPrices,
   keyedService,
   loadOxideManifestTuple,
+  savingsHoldings,
   sipaIntentName,
   type Database,
   type PortalCapacityKey,
@@ -63,7 +64,6 @@ import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
-import { savingsHolding } from "../features/savings/savingsLine"
 import { activeCapacityKey } from "../features/deposit/capacityStore"
 import { withTimeout } from "../lib/withTimeout"
 import { CHAIN_READS_PREFIX } from "../platform/storage/storageKeys"
@@ -147,6 +147,16 @@ export function createPageChain(
     load: async (signal) => deploymentHoldings((await deployment.read(signal)).deployment),
   })()
   const holdingPrice = holdingPrices(query, client, now)
+  const savingsPrices = query<[], readonly SavingsPrice[]>("savingsPrices", {
+    load: async (signal) => {
+      const sky = savingsHoldings(await holdings.read(signal), config.holdings)
+      return Promise.all(
+        sky.map(async (holding) => ({ ...(await holdingPrice(holding).read(signal)), holding })),
+      )
+    },
+    poll: HOLDING_PRICE_EVERY_MS,
+    stale: HOLDING_PRICE_EVERY_MS,
+  })()
   const tuple = query<[], OxideEnvTuple>("oxideTuple", {
     load: async (signal) =>
       primed
@@ -407,11 +417,9 @@ export function createPageChain(
     ),
     holdings,
     holdingPrice,
+    savingsPrices,
     savingsPrice: query<[], SavingsPrice | null>("savingsPrice", {
-      load: async (signal) => {
-        const sky = savingsHolding(await holdings.read(signal), config.holdings)
-        return sky ? { ...(await holdingPrice(sky).read(signal)), holding: sky } : null
-      },
+      load: async (signal) => (await savingsPrices.read(signal))[0] ?? null,
       poll: HOLDING_PRICE_EVERY_MS,
       stale: HOLDING_PRICE_EVERY_MS,
     })(),

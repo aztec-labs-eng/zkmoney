@@ -3,6 +3,7 @@
  * dust, and no move in before its quote and terms.
  */
 import { act, type ReactNode } from "react"
+import type { Address } from "viem"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
@@ -128,13 +129,20 @@ const line = memoryStore<SavingsLine>({ line: LINE, position: null, hydrated: tr
 const setPosition = (next: Omit<SavingsPosition, "shareDecimals">) =>
   line.set({ line: LINE, position: { ...next, shareDecimals: 18 }, hydrated: true })
 /** `state.quote`'s figures as the rail's quote: what lands, and the value the burn is worth. */
-const railQuote = (q: { value: bigint; net: bigint }): MoveQuote => ({
+const railQuote = (q: {
+  value: bigint
+  net: bigint
+  withdrawalFee?: bigint
+  feeBeneficiary?: Address
+}): MoveQuote => ({
   routed: q.net,
   relayerTip: 0n,
   conversionOut: q.net,
   conversionMinOut: q.net,
   expectedOut: q.value,
   minOut: q.value,
+  withdrawalFee: q.withdrawalFee ?? 0n,
+  ...(q.feeBeneficiary ? { feeBeneficiary: q.feeBeneficiary } : {}),
 })
 const moveQuote = (_holding: string, direction: string, amount: bigint) => ({
   read: async () => railQuote(await state.quote(direction, amount)),
@@ -293,6 +301,19 @@ describe("MoveFundsSheet", () => {
     expect(host.textContent).toContain("Available: $105.00")
     expect(state.quote).toHaveBeenCalledWith("out", expect.any(BigInt))
   })
+
+  it("only lets an exit-only line's shares leave, however it was opened", async () => {
+    const position = line.get().position
+    line.set({ line: { ...LINE!, exitOnly: true }, position, hydrated: true })
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    const swap = host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!
+    expect(swap.disabled).toBe(true)
+    type("21")
+    await settle()
+    act(() => button("Review").click())
+    await act(async () => button("Confirm move").click())
+    expect(state.move).toHaveBeenCalledWith("out", expect.any(BigInt))
+  })
 })
 
 describe("sharesFor", () => {
@@ -320,6 +341,30 @@ describe("MoveFundsSheet, notes", () => {
     expect(host.querySelector('[data-testid="spinner"]')).toBeNull()
     expect(host.textContent).toContain("L1 fee$2.00")
     expect(button("Review").disabled).toBe(false)
+  })
+
+  it("names the protocol fee within the L1 fee, and who it pays, on both steps", async () => {
+    const beneficiary = `0x${"be".repeat(20)}` as Address
+    const quoted = state.quote.getMockImplementation()!
+    state.quote.mockImplementation(async (direction: string, amount: bigint) => ({
+      ...(await quoted(direction, amount)),
+      withdrawalFee: direction === "in" ? ONE / 4n : 0n,
+      feeBeneficiary: beneficiary,
+    }))
+    const note = () => host.querySelector(".ww-withdraw__fee-note")
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(note()?.textContent).toContain("$0.25")
+    expect(note()?.querySelector("[title]")?.getAttribute("title")).toBe(beneficiary)
+    act(() => button("Review").click())
+    expect(note()?.textContent).toContain("$0.25")
+    act(() => root.render(null))
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(button("Review").disabled).toBe(false)
+    expect(note()).toBeNull()
   })
 })
 

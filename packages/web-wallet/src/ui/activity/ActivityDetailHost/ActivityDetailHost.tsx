@@ -21,6 +21,7 @@ import {
   registrationFor,
   registrationTagForDeposit,
   savingsMoveEta,
+  findMoveItem,
   moveExitOffer,
   selectMoveRecoverable,
   tagPriceOf,
@@ -36,7 +37,6 @@ import {
   type OldVersionWithdrawal,
   type SipaProcessingState,
   type SavingsMoveEta,
-  type MoveItem,
   type MoveRecord,
   type SipaDeposit,
   type SwapExitReason,
@@ -140,7 +140,7 @@ type Exit =
   /** `savings`: a move out's burn, finalized on the Savings deployment and its co-signer. */
   | { kind: "withdrawal"; record: WithdrawalRecord; savings?: boolean }
   | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
-  | { kind: "skyEscrow"; move: MoveRecord; burn: WithdrawalRecord }
+  | { kind: "skyEscrow"; move: MoveRecord; burn?: WithdrawalRecord; run: boolean }
   | { kind: "oldVersion"; record: OldVersionWithdrawal; refund: OldVersionRefund }
   | {
       kind: "linkRecovery"
@@ -243,6 +243,7 @@ export function ActivityDetailHost({
   const sharePrice = savingsPosition?.sharePrice
   const settleTask = session.tasks.settleMoves
   const recoverable = useStore(session.recoverableRails)
+  const runnable = useStore(session.runnableRails)
   const depositTokens = useDepositTokens()
   const upgradePricing = useStore(session.upgradePricing)
   const timing = useSavingsMoveTiming()
@@ -453,10 +454,7 @@ export function ActivityDetailHost({
   const depositItem = (id: string) => depositDetailItem(feed.bridge, id)
   const burns = feed.savingsCsv.burns
   const moves = feed.savingsCsv.moves
-  const moveItem = (id: string) =>
-    [...feed.items, ...feed.savings.items].find(
-      (i): i is MoveItem => i.kind === "move" && i.id === id,
-    )
+  const moveItem = (id: string) => findMoveItem([...feed.items, ...feed.savings.items], id)
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
@@ -620,7 +618,11 @@ export function ActivityDetailHost({
         const item = moveItem(detail.id)
         if (!item) return null
         const { move, burn } = item
-        const offer = moveExitOffer(item, selectMoveRecoverable(move, recoverable), now)
+        const rail = {
+          recoverable: selectMoveRecoverable(move, recoverable),
+          runnable: runnable.has(move.rail),
+        }
+        const offer = moveExitOffer(item, rail, now)
         return (
           <SavingsMoveDetailModal
             move={move}
@@ -630,22 +632,26 @@ export function ActivityDetailHost({
             eta={savingsEta(move, burn)}
             onCheckAgain={settleTask ? () => void session.wake(settleTask) : undefined}
             exit={
-              burn && offer
-                ? {
-                    title: offer === "finalize" ? copy.action.finalize : copy.action.recover,
+              offer === null
+                ? undefined
+                : {
+                    title: {
+                      finalize: copy.action.finalize,
+                      run: copy.action.runMove,
+                      recover: copy.action.recover,
+                    }[offer],
                     onStart: () =>
                       setSheet({
                         exit:
-                          offer === "finalize"
+                          offer === "finalize" && burn
                             ? {
                                 kind: "withdrawal",
                                 record: burn,
                                 savings: move.direction === "out",
                               }
-                            : { kind: "skyEscrow", move, burn },
+                            : { kind: "skyEscrow", move, burn, run: offer === "run" },
                       }),
                   }
-                : undefined
             }
             onWithdraw={() => navigate("/withdraw")}
             onClose={close}
@@ -741,8 +747,11 @@ export function ActivityDetailHost({
       case "skyEscrow":
         return (
           <SwapExitModal
-            record={burns.get(sheet.burn.localId) ?? sheet.burn}
-            move={moves.find((m) => m.id === sheet.move.id) ?? sheet.move}
+            record={sheet.burn && (burns.get(sheet.burn.localId) ?? sheet.burn)}
+            move={{
+              record: moves.find((m) => m.id === sheet.move.id) ?? sheet.move,
+              run: sheet.run,
+            }}
             reason="stuck"
             pace={session.page.pace}
             onClose={close}

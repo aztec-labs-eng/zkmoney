@@ -19,7 +19,7 @@ describe("settlePass", () => {
     const world = await moveWorld()
     const { service, account, settle, read } = world
     const into = await service.add(SKY, 100n, "op-in")
-    expect(into).toMatchObject({ phase: "burned", quote: { routed: 97n } })
+    expect(into).toMatchObject({ phase: "burned", quote: { routed: 96n, withdrawalFee: 1n } })
     expect(await account.balance(SKY_HOLDING.base)).toBe(900n)
 
     await settle()

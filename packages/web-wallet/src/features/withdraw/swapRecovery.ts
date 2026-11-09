@@ -152,18 +152,19 @@ export async function recoverSwapWithdrawal(
 }
 
 /** The L1 channel a recovery to `to` is signed and sent through, titled `title`. */
+/** The channel a move's L1 call goes out on; the desktop helper page shows `paid`. */
 export async function l1ExitChannel(
   session: Pick<Session, "page">,
   title: string,
-  to: Address,
+  paid: { label: string; address: Address },
 ): Promise<L1ExitChannel> {
   const { config, pace, wagmi } = session.page
   if (!isDesktopL1SubmitActive()) return await injectedWalletChannel(config, { pace, wagmi })
   return desktopBridgeChannel({
-    destination: to,
+    destination: paid.address,
     chainId: config.l1ChainId,
     publicClient: l1PublicClient(config),
-    display: { title, lines: [["Recovered to", to]] },
+    display: { title, lines: [[paid.label, paid.address]] },
     pace,
   })
 }

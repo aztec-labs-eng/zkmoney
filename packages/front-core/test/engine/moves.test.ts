@@ -19,6 +19,7 @@ const built: BuiltMove = {
     conversionMinOut: 97n,
     expectedOut: 96n,
     minOut: 95n,
+    withdrawalFee: 0n,
   },
   withdrawalLocalId: "wdraw_a",
   nonce: `0x${"01".repeat(32)}` as Hex,
@@ -39,26 +40,6 @@ describe("createMoveStore: versions", () => {
     const { backend, db } = seeded(saved)
     await expect(createMoveStore(db).ready).rejects.toMatchObject({ code: "invariant" })
     expect(Object.fromEntries(backend.entries)).toEqual(saved)
-  })
-
-  it("drops the Savings moves an older build saved, and keeps the account's other records", async () => {
-    const { backend, db } = seeded({
-      "acct/savingsMoves/sav_1": "{}",
-      "acct/savingsMoves.i/withdrawalLocalId/wdraw_1/sav_1": "",
-      "acct/meta/savingsMoves": "1",
-      "acct/meta/savingsMoves.build": "abc",
-      "@obsidion/savings/moves": "[]",
-      "acct/savingsMovesKept/x": "{}",
-      "acct/withdrawals/wdraw_1": "{}",
-    })
-    const moves = createMoveStore(db)
-    await moves.ready
-    expect(moves.view.get().records).toEqual([])
-    expect(Object.fromEntries(backend.entries)).toEqual({
-      "acct/savingsMovesKept/x": "{}",
-      "acct/withdrawals/wdraw_1": "{}",
-      "acct/meta/moves": "1",
-    })
   })
 })
 
