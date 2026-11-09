@@ -100,7 +100,6 @@ folder features/registration/PastUserAddressInput/PastUserAddressInput.tsx no-cs
 folder features/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css  # ZKM-1881
 folder features/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css  # ZKM-1881
 folder features/registration/VerifyPastUserModal/VerifyPastUserModal.tsx no-css  # ZKM-1881
-folder features/savings/SavingsProvider/SavingsProvider.tsx no-copy  # ZKM-1881
 folder ui/NotificationsBell/NotificationsBell.tsx no-copy  # ZKM-1881
 folder ui/NotificationsPanel/NotificationsPanel.tsx no-copy  # ZKM-1881
 folder ui/activity/ActivityDetailHost/ActivityDetailHost.tsx no-copy  # ZKM-1881

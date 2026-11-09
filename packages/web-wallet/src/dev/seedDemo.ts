@@ -22,6 +22,7 @@ import {
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import type { Pace } from "@obsidion/core/cadence"
 import type { WebBootConfig } from "../config/env"
 import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
@@ -107,20 +108,14 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
   return committed.session
 }
 
-/** Token row + scoped balance record — the pair the balances store reads the home figure from. */
+/** The scoped balance record, named, that the balances store reads the home figure from. */
 async function seedBalance(session: Session, networkType: string, balance: bigint): Promise<void> {
   // The fixture has no sync: a balance written once the session's balances start is its read.
   void session.balances
-  const { balanceStore, tokenRows } = session
-  if (!balanceStore || !tokenRows)
-    throw new WalletError("wallet.notReady", "the demo seeds an account session")
-  await tokenRows.put({
-    address: DEMO_L2_TOKEN,
-    name: WALLET_TOKEN_SYMBOL,
-    symbol: WALLET_TOKEN_SYMBOL,
-    decimals: 18,
-  })
-  await balanceStore.write(`${networkType}:${DEMO_COMPLETE_ADDRESS}`, DEMO_L2_TOKEN, balance)
+  const { balanceStore } = session
+  if (!balanceStore) throw new WalletError("wallet.notReady", "the demo seeds an account session")
+  const scope = `${networkType}:${DEMO_COMPLETE_ADDRESS}`
+  await balanceStore.write(scope, DEMO_L2_TOKEN, balance, undefined, undefined, WALLET_TOKEN_SYMBOL)
 }
 
 async function seedDeposits(session: Session, records: SipaDeposit[]): Promise<void> {
@@ -215,16 +210,17 @@ function demoHelp(): string {
 }
 
 /**
- * Seeds the scenario on a page it builds, its reads `primed`; null when this origin holds a real
- * wallet and was left untouched.
+ * Seeds the scenario on a page it builds over the boot's `pace`, its reads `primed`; null when this
+ * origin holds a real wallet and was left untouched.
  */
 export async function seedDemo(
   scenario: DemoScenario,
   boot: WebBootConfig,
   primed: PrimedReads = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT },
+  pace?: Pace,
 ): Promise<Page | null> {
   const { config } = boot
-  const page = openPage(boot, { onboardingMock, demoDepositAddress, primed })
+  const page = openPage(boot, { onboardingMock, demoDepositAddress, primed, pace })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
   const foreign = await foreignWalletState(page, config.rpId)

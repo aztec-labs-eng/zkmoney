@@ -18,6 +18,7 @@ export interface SessionValues {
   token?: unknown
   teeSigner?: unknown
   savings?: unknown
+  savingsHolding?: unknown
   balances?: Pick<Balances, "view" | "records">
   /** Main's token row, a store. */
   mainToken?: unknown
@@ -35,6 +36,8 @@ export interface SessionValues {
   registrationSchedule?: unknown
   receiveCodes?: unknown
   railPending?: unknown
+  sponsoredAllowance?: unknown
+  fasterOffer?: unknown
 }
 
 /** Values the session holds as they are, not as services. */
@@ -42,6 +45,7 @@ const PLAIN = new Set([
   "auth",
   "balances",
   "mainToken",
+  "savingsHolding",
   "sipaProcessingObserver",
   "sipaAddresses",
   "fundDeposit",
@@ -52,6 +56,8 @@ const PLAIN = new Set([
   "backupNudges",
   "receiveCodes",
   "railPending",
+  "sponsoredAllowance",
+  "fasterOffer",
 ])
 
 /** Services the session builds once something asks: a value stands as the one each builds. */

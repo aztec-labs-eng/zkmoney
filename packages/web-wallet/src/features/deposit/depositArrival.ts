@@ -1,12 +1,9 @@
-import { useEffect, useState } from "react"
-import { bestEffort } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   depositArrivalMinutes,
   depositArrivalSeconds,
   memoryStore,
   useStore,
-  serviceStatus,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 
@@ -30,25 +27,9 @@ export async function loadArrivalGrid(
  * Unknown while the read is out or once it failed.
  */
 export function useDepositArrivalMinutes(): number | undefined {
-  const { wallet, page } = useSession()
-  const built = useStore(wallet, serviceStatus) === "ready"
-  const [grid, setGrid] = useState<ArrivalGrid>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!built) return
-    let live = true
-    void bestEffort(
-      "unknown",
-      wallet
-        .ready()
-        .then(({ node }) => loadArrivalGrid(node))
-        .then((loaded) => live && setGrid(loaded)),
-    )
-    return () => {
-      live = false
-    }
-  }, [built, wallet])
-
+  const { page } = useSession()
+  const read = useStore(page.slotGrid)
+  const grid = read.status === "ready" ? read.value : undefined
   // The clock ticks only once the grid is read.
   const { wallClock } = page
   const nowSeconds = Math.floor(useStore(grid ? wallClock : NO_CLOCK) / 1000)

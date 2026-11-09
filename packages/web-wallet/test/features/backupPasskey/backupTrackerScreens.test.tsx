@@ -13,6 +13,9 @@ import { AddingScreen } from "../../../src/features/backupPasskey/screens/Adding
 import { ApproveScreen } from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen"
 import { DoneScreen } from "../../../src/features/backupPasskey/screens/DoneScreen/DoneScreen"
 import { FinishScreen } from "../../../src/features/backupPasskey/screens/FinishScreen/FinishScreen"
+import { closeSession } from "../../../src/session/session"
+import { PLAN } from "../../support/backupAdd"
+import { openTestSession } from "../../support/session"
 
 const DAI = 10n ** 18n
 const at = (step: 2 | 3 | 4, stage: Tracked["progress"]["stage"]): Tracked => ({
@@ -35,10 +38,10 @@ const closed: BackupFailure = {
   leftover: false,
 }
 const PAY = {
+  plan: PLAN,
   sent: 2n * DAI,
   fees: (6n * DAI) / 10n,
   credited: (14n * DAI) / 10n,
-  cost: (6n * DAI) / 10n,
   takesMs: 40 * 60_000,
   address: "0x2b",
   approvals: 1,
@@ -55,10 +58,13 @@ function unmount() {
   act(() => root!.unmount())
   container.remove()
   root = undefined
+  closeSession()
 }
 
 function render(screen: BackupScreen) {
   unmount()
+  // The pay step quotes its speed on the session's wallet; a test session has none built.
+  openTestSession()
   const actions = new Proxy({} as Record<string, () => void>, {
     get: (fns, name: string) => (fns[name] ??= vi.fn()),
   }) as unknown as BackupActions

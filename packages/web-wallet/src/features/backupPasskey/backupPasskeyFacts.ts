@@ -38,6 +38,7 @@ import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { useSavingsMovesReplayed } from "../savings/savingsTasks"
+import { gatedLinks } from "./backupEntryGate"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 import { readBackupAddTakesMs } from "./backupAddTime"
 import { moveCount, readMoveBalances, type MoveBalance } from "./backupMoveTokens"
@@ -193,15 +194,13 @@ export type EntryFacts = ChainFacts & {
   historicBalance: boolean
 }
 
-/** A fresh device stores a Savings move it has no record of only once the replay adopts it. */
+/** A fresh device has a Savings move it has no record of only once the replay rebuilds its burn. */
 const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
 
 /**
  * The entry's facts for the signed-in account: the chain's read once the device has synced, and
- * again on `refresh`; the rest kept current. `checking` while they are read, `unreadable` when a
- * read failed, the Savings moves replay included, since a move it missed would land after the
- * switch, unclaimed; `refresh` also starts a paylink rescan. Saved Savings moves that do not read stay
- * unreadable until the page reloads.
+ * again on `refresh`; the rest kept current and gated by `gatedLinks`. `refresh` also starts a
+ * paylink rescan. Saved Savings moves that do not read stay unreadable until the page reloads.
  */
 export function useBackupEntryFacts(active: boolean): {
   facts: "checking" | "unreadable" | EntryFacts
@@ -222,7 +221,8 @@ export function useBackupEntryFacts(active: boolean): {
   const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
   const synced = useAfter(useSession().milestones, READ_AFTER)
   const savingsMoves = useStore(useSession().savingsMoves.view)
-  const replayed = useSavingsMovesReplayed(identity)
+  const replayed = useSavingsMovesReplayed()
+  const adopted = useStore(useSession().savingsSettleDue, (due) => due.unadopted === 0)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!active || !built || !synced) return
@@ -247,16 +247,21 @@ export function useBackupEntryFacts(active: boolean): {
     sweep.recheck()
   }, [sweep])
   if (typeof chain === "string") return { facts: chain, refresh }
-  if (links === "unreadable" || replayed === false || savingsMoves.failed)
-    return { facts: "unreadable", refresh }
-  const loaded =
-    withdrawals.hydrated && !holdings.pending && savingsMoves.loaded && replayed !== undefined
-  if (!synced || !loaded || links === undefined) return { facts: "checking", refresh }
+  const open = gatedLinks({
+    links,
+    replayed,
+    adopted,
+    savingsMoves,
+    withdrawalsHydrated: withdrawals.hydrated,
+    holdingsPending: holdings.pending,
+    synced,
+  })
+  if (typeof open === "string") return { facts: open, refresh }
   return {
     facts: {
-      ...chainFacts({ ...chain, refunds: links.open.map((row) => row.amountAtomic) }),
-      links: links.open.length,
-      ...(links.hold && { linkHold: links.hold }),
+      ...chainFacts({ ...chain, refunds: open.open.map((row) => row.amountAtomic) }),
+      links: open.open.length,
+      ...(open.hold && { linkHold: open.hold }),
       savingsMoving: savingsMoving(savingsMoves.records, withdrawals.records),
       withdrawalInFlight: withdrawalInFlight(withdrawals.records),
       historicBalance: holdings.total > 0n || upgrade === "held",

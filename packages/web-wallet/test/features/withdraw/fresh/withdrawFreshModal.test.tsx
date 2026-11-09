@@ -111,7 +111,7 @@ vi.mock("../../../../src/features/withdraw/useFasterWithdrawal", async (importOr
     typeof import("../../../../src/features/withdraw/useFasterWithdrawal")
   >()),
   useFasterWithdrawal: ({ active }: { active: boolean }) =>
-    active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
+    active ? { offer: faster.offer, current: true, loading: faster.loading } : { loading: false },
 }))
 vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/features/withdraw/burnTiming")>()),

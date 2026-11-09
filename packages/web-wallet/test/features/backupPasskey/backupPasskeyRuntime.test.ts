@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { deriveBootstrapKey, fixed } from "@obsidion/front-core"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { deriveBootstrapKey, fixed, fundingLocalId, persistedRotation } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import {
   encodeUserHandle,
@@ -37,7 +38,18 @@ const fakes = vi.hoisted(() => ({
   store: {} as unknown,
   keys: undefined as unknown,
   sponsor: { fpcAddress: { fpc: true }, fpcArtifact: { artifact: true } },
-  tokenService: { setTeeSigner: vi.fn(), sendTokenSponsored: vi.fn(async () => undefined) },
+  tokenService: {
+    setTeeSigner: vi.fn(),
+    sendTokenSponsored: vi.fn(async () => undefined),
+    fetchTokenInformation: vi.fn(async () => ({ symbol: "DAI", decimals: 18 })),
+    exitToL1PrivateSponsored: vi.fn(
+      async (..._args: unknown[]): Promise<{ txHash: string; blockNumber?: number }> => ({
+        txHash: `0x${"01".repeat(32)}`,
+      }),
+    ),
+  },
+  burnHash: `0x${"01".repeat(32)}`,
+  sweepFloor: 0n,
   client: {} as unknown,
   tuple: {} as unknown,
   observe: vi.fn(),
@@ -117,8 +129,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readSpendShape: fakes.readSpendShape,
   prepareBackupRotation: fakes.prepareBackupRotation,
   fundingAmount: fakes.fundingAmount,
+  buildBackupSweep: async () => ({ sweep: true }),
+  // The sweep pays out what the deposit address holds, against the relayer floor the test sets.
+  quoteBackupSweep: async (_client: unknown, { funding }: { funding: bigint }) => ({
+    payout: funding,
+    floor: fakes.sweepFloor,
+  }),
 }))
-
 const {
   backupUserName,
   buildBackupAddDeps,
@@ -136,6 +153,13 @@ const READS = fakeReads({
     plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
     l2Token: `0x${"2a".repeat(32)}`,
     portal: `0x${"b0".repeat(20)}`,
+  }),
+  // The funding's executor charges nothing.
+  withdrawalExecutorAt: async () => ({
+    kind: "plain",
+    address: `0x${"e8".repeat(20)}`,
+    portal: `0x${"b0".repeat(20)}`,
+    fee: 0n,
   }),
   oxideEnv: async () => ({
     resolver: { owner: `0x${"0d".repeat(20)}` },
@@ -168,13 +192,16 @@ const view = (records: () => unknown[]) => ({
   subscribe: () => () => {},
 })
 /** The open session over `wallet`, with the paylink and operation rows this file drives, over `rotations`. */
-const sessionWith = (rotations: unknown = fakes.store, wallet: unknown = {}): Session =>
-  Object.assign(Object.create(openTestSession()), {
+const sessionWith = (rotations: unknown = fakes.store, wallet: unknown = {}): Session => {
+  const open = openTestSession()
+  return Object.assign(Object.create(open), {
     paylinks: { view: view(() => fakes.rows) },
-    operations: { view: view(() => fakes.ops) },
+    // The listed rows are the test's; the writes stay the store's, for the funding's operation.
+    operations: { ...open.operations, view: view(() => fakes.ops) },
     backupRotations: rotations,
     wallet: fixed("wallet", wallet),
   })
+}
 
 describe("buildBackupAddDeps", () => {
   it("creates through the auth service under the session's name, with the pick and the signal", async () => {
@@ -568,6 +595,222 @@ describe("the move's tokens", () => {
   })
 })
 
+describe("the funding", () => {
+  const rotation = storedRotation()
+  const source = rotation.builtOver.l2Address
+  const entry = {
+    attemptId: "attempt-1",
+    localId: fundingLocalId("attempt-1"),
+    sentAt: 5,
+    session: "life-1",
+    outcome: "pending" as const,
+  }
+  type Plan = typeof PLAN & { proverTip?: string }
+  /** The session the deps run over, read back for what the burn persisted. */
+  let open: Session
+  /** What the burn owes the session's refuel task. */
+  let owed: ReturnType<typeof vi.spyOn>
+  /** The deployment the fee token bridge's tuple names. */
+  const DEPLOYMENT = {
+    portal: `0x${"b0".repeat(20)}`,
+    l2Token: `0x${"2a".repeat(32)}`,
+    executor: `0x${"e8".repeat(20)}`,
+  }
+
+  beforeEach(() => {
+    // The suite's session outlives each test; the burn's operation needs one whose stores load.
+    closeSession()
+    Object.assign(openTestSession({ auth: fakeAuth() }).page.chain, READS)
+    fakes.tokenService.exitToL1PrivateSponsored.mockClear()
+  })
+
+  /**
+   * Flow deps over a published record with `plan`; the burn runs as an operation through the
+   * gateway, over the session's stores.
+   */
+  const fundDeps = async (plan: Plan) => {
+    const root = rotation.expectedKeys[0]!.key
+    fakes.keys = {
+      secretKey: {},
+      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
+      account: { getAddress: () => ({ toString: () => source }) },
+      authProvider: {},
+    }
+    const store = testRotations()
+    await store.put(signedRecord({ phase: "published", plan }))
+    fakes.store = store
+    fakes.client = { getBlockNumber: async () => 99n, chain: { id: 11155111 } }
+    fakes.tuple = {
+      factory: addr(0xfa),
+      token: addr(0xd4),
+      portal: addr(0x90),
+      operationExecutor: addr(0x0e),
+      depositSubsidy: addr(0xd5),
+      metadataRegistry: addr(0x3e),
+      namePortal: addr(0x4e),
+    }
+    const wallet = {
+      networkId: "0xnet",
+      deriveAccountAddress: async (_secret: unknown, set: string[]) => ({
+        toString: () => (set.length === 1 ? source : PLAN.address),
+      }),
+      createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
+      node: {},
+    } as unknown as ObsidionWallet
+    // The burn reads its wallet off the session it runs in.
+    openTestSession({ contractService: {} })
+    open = sessionWith(store, wallet)
+    owed = vi.spyOn(open, "oweFpcRefuel")
+    return {
+      deps: await buildBackupFlowDeps({ owner: RECORD_OWNER, session: open }),
+      store,
+    }
+  }
+  const burnCall = () =>
+    fakes.tokenService.exitToL1PrivateSponsored.mock.calls[0] as unknown as [
+      { toString(): string },
+      string,
+      unknown,
+      Record<string, unknown>,
+    ]
+  const persisted = () => open.withdrawals.get(entry.localId)
+
+  it("burns the plan's tip, checkpoints the hash before the node takes it, and persists the record with the tip", async () => {
+    const tip = (4n * DAI) / 10n
+    const plan = {
+      ...PLAN,
+      fundingAmount: (BigInt(PLAN.fundingAmount) + tip).toString(),
+      proverTip: tip.toString(),
+    }
+    const { deps, store } = await fundDeps(plan)
+    const checkpointed: string[] = []
+    let seeded: string | undefined
+    fakes.tokenService.exitToL1PrivateSponsored.mockImplementationOnce(async (...args) => {
+      const { onTxHash } = args[3] as { onTxHash: (txHash: string) => Promise<void> }
+      await onTxHash(fakes.burnHash)
+      seeded = (await persisted())?.phase
+      return { txHash: fakes.burnHash, blockNumber: 7 }
+    })
+    await deps.fund((await store.get(RECORD_OWNER))!, entry, async (txHash) => {
+      checkpointed.push(txHash)
+    })
+    expect(checkpointed).toEqual([fakes.burnHash])
+    expect(seeded).toBe("submitting")
+    const [to, amount, sponsor, options] = burnCall()
+    expect(to.toString()).toBe(SIPA)
+    expect(amount).toBe(plan.fundingAmount)
+    expect(sponsor).toBe(fakes.sponsor)
+    expect(options).toMatchObject({ proverTip: tip, useRawAmount: true })
+    expect(await persisted()).toMatchObject({
+      localId: entry.localId,
+      intent: "backup",
+      recipient: SIPA,
+      amount: "2.4",
+      rawAmount: plan.fundingAmount,
+      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      proverTip: tip.toString(),
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      deployment: DEPLOYMENT,
+      phase: "l2_mined",
+      l2TxHash: fakes.burnHash,
+      blockNumber: 7,
+    })
+    const { operationId } = (await persisted())!
+    expect(await open.operations.get(operationId!)).toMatchObject({
+      flow: "withdraw",
+      state: "settled",
+    })
+    // The sponsor's bookkeeping runs once the burn mined.
+    expect(owed).toHaveBeenCalledTimes(1)
+  })
+
+  it("burns no tip for a plan without one, and persists no field for it", async () => {
+    const { deps, store } = await fundDeps(PLAN)
+    await deps.fund((await store.get(RECORD_OWNER))!, entry, vi.fn())
+    const [, amount, , options] = burnCall()
+    expect(amount).toBe(PLAN.fundingAmount)
+    expect(options.proverTip).toBe(0n)
+    const record = (await persisted())!
+    expect(record).toMatchObject({ rawAmount: PLAN.fundingAmount, phase: "l2_mined" })
+    expect("proverTip" in record).toBe(false)
+  })
+
+  it("quotes the sweep over what reaches the deposit address, the charges and stored tip off", async () => {
+    const charges = { withdrawalFee: 10n, relayerTip: 5n, sweepTip: 7n, beneficiaryFee: 3n }
+    fakes.fundingAmount.mockImplementation(
+      async (_client: unknown, { proverTip }: { proverTip: bigint }) => ({
+        amount: BigInt(PLAN.fundingAmount) + proverTip,
+        credited: 0n,
+        breakdown: { ...charges, proverTip, minCredited: 0n, margin: 0n },
+      }),
+    )
+    // What the deposit address holds once the untipped funding is released, less its charges.
+    const held = BigInt(PLAN.fundingAmount) - charges.withdrawalFee - charges.relayerTip
+    const tipped = await fundDeps({
+      ...PLAN,
+      fundingAmount: (BigInt(PLAN.fundingAmount) + 400n).toString(),
+      proverTip: "400",
+    })
+    try {
+      fakes.sweepFloor = held
+      expect(await tipped.deps.route(persistedRotation(rotation))).toBe("ok")
+      // Quoted over the gross funding, or with the tip left on, the sweep would clear this floor.
+      fakes.sweepFloor = held + 1n
+      expect(await tipped.deps.route(persistedRotation(rotation))).toBe("route")
+    } finally {
+      fakes.sweepFloor = 0n
+    }
+  })
+
+  it("answers whether one transfer of Main Account's token covers an amount, Savings left unread", async () => {
+    fakes.savings = Promise.resolve({ l2Token: SAVINGS_TOKEN })
+    fakes.readSpendShape
+      .mockReset()
+      .mockResolvedValue({ notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI })
+    const { deps } = await fundDeps(PLAN)
+    const fits = await deps.fundable()
+    expect(fits(2n * DAI)).toBe(true)
+    expect(fits(2n * DAI + 1n)).toBe(false)
+    expect(fakes.readSpendShape).toHaveBeenCalledTimes(1)
+    expect(fakes.readSpendShape).toHaveBeenCalledWith(
+      expect.anything(),
+      { token: MAIN_TOKEN },
+      expect.anything(),
+    )
+    // Twenty notes of 0.1 DAI: the balance covers 2 DAI, the eighteen notes one transfer proves
+    // do not.
+    fakes.readSpendShape.mockResolvedValue({
+      notes: Array.from({ length: 20 }, () => DAI / 10n),
+      depositTotal: 0n,
+      balance: 2n * DAI,
+    })
+    const fragmented = await deps.fundable()
+    expect(fragmented((18n * DAI) / 10n)).toBe(true)
+    expect(fragmented(2n * DAI)).toBe(false)
+    fakes.readSpendShape.mockResolvedValue({ notes: [], depositTotal: 0n, balance: 0n })
+    expect((await deps.fundable())(1n)).toBe(false)
+    fakes.savings = Promise.resolve(undefined)
+  })
+
+  it("fails the fit read that does not answer in time", async () => {
+    vi.useFakeTimers()
+    try {
+      fakes.readSpendShape.mockImplementation(() => new Promise(() => {}))
+      const { deps } = await fundDeps(PLAN)
+      const settled = deps.fundable().then(
+        () => "answered",
+        () => "failed",
+      )
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(await settled).toBe("failed")
+    } finally {
+      vi.useRealTimers()
+      fakes.readSpendShape.mockResolvedValue({ notes: [], depositTotal: 0n, balance: 0n })
+    }
+  })
+})
+
 describe("the stranded deposit's recovery", () => {
   const tuple = { factory: addr(0xfa), token: addr(0xd4), portal: addr(0x90) }
   const secretKey = new Fr(5n)
@@ -649,6 +892,61 @@ describe("the stranded deposit's recovery", () => {
     const down = new Error()
     getTransactionReceipt.mockRejectedValueOnce(down)
     await expect(deps.l1.txBlock(word(1))).rejects.toBe(down)
+  })
+
+  it("reads the settled block a fixed depth behind the tip, floored at genesis", async () => {
+    const deps = await setup()
+    const getBlockNumber = vi.fn(async () => 100n)
+    const getBlock = vi.fn(async ({ blockNumber }: { blockNumber: bigint }) => ({
+      number: blockNumber,
+      hash: word(4),
+    }))
+    Object.assign(fakes.client as object, { getBlockNumber, getBlock })
+    expect(await deps.l1.settledBlock()).toEqual({ number: 97, hash: word(4) })
+    expect(getBlock).toHaveBeenLastCalledWith({ blockNumber: 97n })
+    getBlockNumber.mockResolvedValue(2n)
+    expect(await deps.l1.settledBlock()).toEqual({ number: 0, hash: word(4) })
+  })
+
+  it("counts a block settled while its hash holds at the settled depth, never on a failed read", async () => {
+    const deps = await setup()
+    const getBlockNumber = vi.fn(async () => 100n)
+    const getBlock = vi.fn(async () => ({ hash: word(3) }))
+    Object.assign(fakes.client as object, { getBlockNumber, getBlock })
+    expect(await deps.l1.isSettled({ blockNumber: 97, blockHash: word(3) })).toBe(true)
+    expect(await deps.l1.isSettled({ blockNumber: 98, blockHash: word(3) })).toBe(false)
+    expect(await deps.l1.isSettled({ blockNumber: 97, blockHash: word(5) })).toBe(false)
+    const down = new Error()
+    getBlockNumber.mockRejectedValueOnce(down)
+    await expect(deps.l1.isSettled({ blockNumber: 97, blockHash: word(3) })).rejects.toBe(down)
+  })
+
+  it("reads the deposit balance and the portal's release at the settled block's number", async () => {
+    const deps = await setup()
+    const readContract = vi.fn(async () => 7n)
+    const getBlock = vi.fn(async () => ({ number: 97n, hash: word(4) }))
+    Object.assign(fakes.client as object, {
+      getBlockNumber: async () => 100n,
+      getBlock,
+      readContract,
+    })
+    const at = { number: 97, hash: word(4) }
+    expect(await deps.l1.sipaBalance(SIPA, at)).toBe(7n)
+    expect(readContract).toHaveBeenLastCalledWith(
+      expect.objectContaining({ functionName: "balanceOf", blockNumber: 97n }),
+    )
+    await deps.l1.sipaBalance(SIPA, "latest")
+    expect(readContract).toHaveBeenLastCalledWith(
+      expect.objectContaining({ functionName: "balanceOf", blockTag: "latest" }),
+    )
+    await deps.l1.sipaBalance(SIPA)
+    expect(getBlock).toHaveBeenCalledWith({ blockNumber: 97n })
+    expect(readContract).toHaveBeenLastCalledWith(expect.objectContaining({ blockNumber: 97n }))
+    readContract.mockResolvedValueOnce(true as never)
+    expect(await deps.l1.releaseSettled(word(7), at)).toBe(true)
+    expect(readContract).toHaveBeenLastCalledWith(
+      expect.objectContaining({ functionName: "$isWithdrawalSpent", blockNumber: 97n }),
+    )
   })
 
   it("gives an uncoded read the generic words, and passes an empty address through", async () => {
