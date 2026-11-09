@@ -63,6 +63,8 @@ export interface MoveRoutesSubject<
   /** What `limits` reads for the holding's terms. */
   limits: MoveLimits
   keys: RecoveryKeys
+  /** The escrow tip `quote` prices; undefined for a rail without an escrow. */
+  escrowTip: (quote: Q) => bigint | undefined
 }
 
 export const NONCE = `0x${"3e".repeat(32)}` as Hex
@@ -135,7 +137,7 @@ export function moveRoutesContract<
       recipientCommitment: await routes.commitment(new Fr(1n), from),
       recovery: { salt: keys.salt, account: keys.account },
     }
-    return { built: routes.build(route, args, quote), args }
+    return { built: routes.build(route, args, quote), args, quote }
   }
   const recovery = async (
     routes: MoveRoutes<H, R, Q>,
@@ -157,7 +159,10 @@ export function moveRoutesContract<
   it("quotes either way less than the burn, with floors at or below its figures", async () => {
     const { routes, route } = await open()
     for (const direction of DIRECTIONS) {
-      const quote = await routes.quote(route, direction, amount)
+      const { built, quote } = await build(routes, route, direction)
+      const burn: BuiltBurn = built
+      const paid = burn.rail === "skyEscrow" ? burn.escrow.tip : undefined
+      expect(paid).toBe(subject.escrowTip(quote))
       expect(quote.routed).toBeGreaterThan(0n)
       expect(quote.routed + quote.relayerTip).toBeLessThanOrEqual(amount)
       expect(quote.minOut).toBeLessThanOrEqual(quote.expectedOut)
