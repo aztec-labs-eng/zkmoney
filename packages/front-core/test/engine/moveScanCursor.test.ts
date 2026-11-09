@@ -28,6 +28,12 @@ describe("scannedTo", () => {
     expect(scannedTo(100n, 1_000n, 1_000n)).toBe(1_000n - MOVE_SCAN_MARGIN)
   })
 
+  it("leaves the margin to search again when the span cut lands inside it", () => {
+    const head = MOVE_SCAN_SPAN + 50n
+    const { to } = scanRange(0n, head)!
+    expect(scannedTo(0n, to, head)).toBe(head - MOVE_SCAN_MARGIN)
+  })
+
   it("records nothing while the search has not passed the move's first block", () => {
     expect(scannedTo(100n, 100n + MOVE_SCAN_MARGIN - 1n, 100n + MOVE_SCAN_MARGIN - 1n)).toBe(
       undefined,
