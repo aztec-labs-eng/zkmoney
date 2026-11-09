@@ -1,5 +1,4 @@
 @import "./flow-layout.css";
-@import "./theme-light.css";
 
 /* Phone convention: viewport width <=640px. Use ordinary @media (max-width: 640px) queries.
    The 960px onboarding and 1180px wider-layout cutovers retain their existing roles.
@@ -11,6 +10,22 @@
   --ww-safe-area-right: env(safe-area-inset-right, 0px);
   --ww-safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --ww-safe-area-left: env(safe-area-inset-left, 0px);
+
+  /* The wallet's own surfaces. */
+  --ww-surface-nav: rgba(255, 255, 255, 0.05); /* the desktop sidebar */
+  --ww-surface-nav-active: rgba(255, 255, 255, 0.05);
+  --ww-surface-menu: #131313; /* the phone menu and the account menu */
+  --ww-surface-slide: rgba(255, 255, 255, 0.1); /* home quick-action slides */
+  --ww-surface-positive: #29312d; /* privacy and invite notices */
+  --ww-surface-chip: #373737;
+}
+:root[data-theme="light"] {
+  --ww-surface-nav: rgba(255, 255, 255, 0.45);
+  --ww-surface-nav-active: #ffffff;
+  --ww-surface-menu: var(--surface-sheet);
+  --ww-surface-slide: var(--surface-faint);
+  --ww-surface-positive: #e4f3ea;
+  --ww-surface-chip: var(--surface-track);
 }
 /* An app's built-in browser draws its own bar over the bottom of the page and reports no inset for
    it, so the phone layout keeps the bar's height clear itself. Sized to X's iPhone bar. */
@@ -112,6 +127,17 @@
   height: 176.58%;
   background: url("../assets/home/glow.webp") 0 0 / 100% 100% no-repeat;
 }
+/* The light theme's background: a pale wash in place of the raster glow. */
+:root[data-theme="light"] .ww-shell__glow {
+  transform: translateX(-50%);
+  opacity: 1;
+  background: radial-gradient(30% 45% at 8% 12%, rgba(240, 190, 255, 0.55), transparent 70%),
+    radial-gradient(28% 40% at 30% 0%, rgba(214, 196, 255, 0.45), transparent 70%),
+    radial-gradient(32% 48% at 82% 30%, rgba(170, 210, 255, 0.5), transparent 70%);
+}
+:root[data-theme="light"] .ww-shell__glow::before {
+  content: none;
+}
 
 .ww-brand {
   display: flex;
@@ -167,7 +193,7 @@
   flex-direction: column;
   gap: 24px;
   padding: 40px;
-  background: var(--surface-nav);
+  background: var(--ww-surface-nav);
   border-right: 1px solid rgba(var(--ink-rgb), 0.1);
   position: sticky;
   top: 0;
@@ -211,7 +237,7 @@
   background: rgba(var(--ink-rgb), 0.03);
 }
 .ww-shell .ww-nav-item--active {
-  background: var(--surface-nav-active);
+  background: var(--ww-surface-nav-active);
   box-shadow: var(--shadow-raised);
   color: var(--text-primary);
 }
@@ -1092,7 +1118,7 @@
   margin: 0 -24px 24px;
   padding: 10px 66px;
   box-sizing: border-box;
-  background: var(--surface-positive);
+  background: var(--ww-surface-positive);
 }
 .ww-verify__privacy svg {
   flex: none;
@@ -1612,7 +1638,7 @@
     padding: calc(40px + var(--ww-safe-area-top)) calc(40px + var(--ww-safe-area-right))
       calc(24px + var(--ww-safe-area-bottom)) calc(40px + var(--ww-safe-area-left));
     border-right: 0;
-    background: var(--surface-menu);
+    background: var(--ww-surface-menu);
     overscroll-behavior: contain;
     gap: 24px;
   }
@@ -2133,7 +2159,7 @@
   margin: calc(-1 * var(--modal-pad-y, 24px)) calc(-1 * var(--modal-pad-x, 24px)) 24px;
   padding: 10px 66px;
   box-sizing: border-box;
-  background: var(--surface-positive);
+  background: var(--ww-surface-positive);
   color: var(--accent-green);
   font-size: 12px;
   font-weight: 500;
@@ -6838,7 +6864,7 @@ details[open] .ww-withdraw__warning-chevron {
   box-sizing: border-box;
   border-radius: var(--radius-12);
   border: 1px solid rgba(var(--ink-rgb), 0.14);
-  background: var(--surface-menu);
+  background: var(--ww-surface-menu);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
   color: var(--text-primary);
   font-size: 13px;

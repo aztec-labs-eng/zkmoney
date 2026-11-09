@@ -1,11 +1,9 @@
 /* ============================================================
    zk.money / Obsidion — Web design system
    Sen = all text (display and body tokens).
-   Themes: :root holds the dark theme. A theme is a theme-<name>.css file that redefines the color
-   tokens under :root[data-theme="<name>"]; components read only tokens.
+   Themes: :root holds the dark theme, and a theme redefines the color tokens under
+   :root[data-theme="<name>"]. Components read only tokens.
    ============================================================ */
-
-@import "./theme-light.css";
 
 :root {
   /* ---- Brand ---- */
@@ -30,13 +28,7 @@
   --surface-pink: rgba(230, 101, 126, 0.1); /* AppTheme.pinkSurface — destructive fills */
   --surface-track: #0f100f; /* progressTrackBackground / cardImagePlaceholder */
   --surface-raised: #2c2c2c; /* menus, tooltips and chips over a sheet */
-  --surface-menu: #131313; /* the phone menu and the account menu */
   --surface-popover: #2b2b2b; /* dropdown lists */
-  --surface-positive: #29312d; /* privacy and invite notices */
-  --surface-chip: #373737;
-  --surface-nav: rgba(255, 255, 255, 0.05); /* the desktop sidebar */
-  --surface-nav-active: rgba(255, 255, 255, 0.05);
-  --surface-slide: rgba(255, 255, 255, 0.1); /* home quick-action slides */
   --brand-disabled-base: #1a1a1a; /* under a disabled brand-gradient button's dimmed gradient */
   --brand-disabled-text: rgba(255, 255, 255, 0.5);
 
@@ -57,7 +49,8 @@
 
   /* ---- Semantic accents; the -rgb channels tint fills with an alpha ---- */
   --accent-gold-rgb: 238, 208, 78;
-  --accent-gold: rgb(var(--accent-gold-rgb)); /* warning / awaiting: status text and gold surfaces */
+  /* warning / awaiting: status text and gold surfaces */
+  --accent-gold: rgb(var(--accent-gold-rgb));
   --accent-warning: #dec971; /* Figma "warning": alert glyphs and gold text actions */
   --accent-violet: #b99cff; /* the step in progress */
   --accent-green-rgb: 86, 231, 157;
@@ -115,24 +108,82 @@
   --font-body: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
+/* The light theme: the same color tokens over a pale canvas. */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --ink-rgb: 27, 25, 48;
+  --canvas-rgb: 244, 243, 249;
+
+  --surface-canvas: #f7f6fb;
+  --surface-dark: #f4f3f9;
+  --surface-sheet: #fbfbfe;
+  --surface-card: rgba(255, 255, 255, 0.8);
+  --surface-faint: rgba(255, 255, 255, 0.72);
+  --surface-strong: rgba(255, 255, 255, 0.95);
+  --surface-pink: rgba(214, 52, 90, 0.08);
+  --surface-track: #e4e2ee;
+  --surface-raised: #ffffff;
+  --surface-popover: #ffffff;
+  --brand-disabled-base: #ffffff;
+  --brand-disabled-text: rgba(var(--ink-rgb), 0.45);
+
+  --shadow-raised: 0 8px 24px -8px rgba(60, 40, 120, 0.12);
+  --shadow-tabbar: 0 -4px 16px rgba(60, 40, 120, 0.08);
+
+  --text-primary: #1b1930;
+  --text-secondary: #5d5b74;
+  --text-tab-inactive: #5d5b74;
+
+  --accent-gold-rgb: 143, 100, 0;
+  --accent-green-rgb: 8, 132, 79;
+  --accent-pink-rgb: 208, 54, 92;
+  --accent-warning: #8a6a00;
+  --accent-violet: #6b46d6;
+  --accent-amber: #a85f00;
+  --accent-bluegrey: #3c6a8a;
+  --accent-yellow: #8a6a00;
+
+  --border-solid: #e1dfea;
+
+  --gradient-title: linear-gradient(52deg, #1b1930 30.5%, #2d2a48 69.5%);
+  --gradient-icon: linear-gradient(to top, #1b1930 0%, #4a4766 71.2%);
+  --gradient-bg: linear-gradient(
+    to top,
+    #f4f3f9 0%,
+    #f4f3f9 35%,
+    #eee8fb 60%,
+    #e5dbfa 85%,
+    #dccdf8 100%
+  );
+  --gradient-bg-launch: linear-gradient(
+    to bottom,
+    #f4f3f9 0%,
+    #f4f3f9 35%,
+    #eee8fb 60%,
+    #e5dbfa 85%,
+    #dccdf8 100%
+  );
+}
+
 /* Fills that keep their color in every theme (brand gradients, tooltips, toasts) keep the dark
    theme's foreground. Mark such an element with zkm-on-brand, or list its class here. */
 :is(
-  .zkm-on-brand,
-  .zkm-hero-card,
-  .zkm-promo,
-  .zkm-privacy-banner,
-  .zkm-primary-btn--gradient,
-  .zkm-amount-chip--selected,
-  .zkm-coming-soon,
-  .zkm-activity-row__glyph,
-  .zkm-activity-action--gradient,
-  .zkm-search-row__dot,
-  .zkm-next-steps__number,
-  .zkm-alert-badge,
-  .zkm-fact-hint__tip,
-  .zkm-toast
-) {
+    .zkm-on-brand,
+    .zkm-hero-card,
+    .zkm-promo,
+    .zkm-privacy-banner,
+    .zkm-primary-btn--gradient,
+    .zkm-amount-chip--selected,
+    .zkm-coming-soon,
+    .zkm-activity-row__glyph,
+    .zkm-activity-action--gradient,
+    .zkm-search-row__dot,
+    .zkm-next-steps__number,
+    .zkm-alert-badge,
+    .zkm-fact-hint__tip,
+    .zkm-toast
+  ) {
   --ink-rgb: var(--on-brand-ink-rgb);
   --ink: rgb(var(--ink-rgb));
   --text-primary: var(--on-brand-text-primary);
@@ -492,9 +543,7 @@
   height: 70.5px;
   border-radius: 15.69px;
   background: var(--surface-faint);
-  box-shadow:
-    inset 0 0 0 1px rgba(var(--ink-rgb), 0.06),
-    0 0 22px rgba(0, 0, 0, 0.05),
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.06), 0 0 22px rgba(0, 0, 0, 0.05),
     var(--shadow-raised);
 }
 .zkm-quick-action__caption {

@@ -302,6 +302,15 @@
     ),
     #0b0b0b;
 }
+:root[data-theme="light"] .zkm-bg--modal {
+  background: radial-gradient(
+      620px at 19% 0%,
+      rgba(99, 58, 255, 0.18),
+      rgba(99, 58, 255, 0.1) 25%,
+      transparent 60%
+    ),
+    var(--surface-sheet);
+}
 
 /* Circle glow, radius 80% of the container height, centered past the anchored edge. */
 .zkm-bg-radial-glow {

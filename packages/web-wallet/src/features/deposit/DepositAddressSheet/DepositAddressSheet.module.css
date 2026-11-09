@@ -127,7 +127,7 @@
   box-sizing: border-box;
   padding: 2px 8px;
   border-radius: 4px;
-  background: var(--surface-chip);
+  background: var(--ww-surface-chip);
   font-size: 11px;
   color: var(--text-secondary);
 }
