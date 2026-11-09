@@ -144,66 +144,70 @@ function both(steps: readonly Step[], value: bigint, held: bigint) {
   return figures.holding
 }
 
+const HELD = sharesFor(107n * ONE)
+const IN = into(107n * ONE, HELD)
+
+type Figures = Partial<ReturnType<typeof both>>
+
 describe("holdingLedger, against Savings' figures for Sky", () => {
-  it("in only: earnings are the value above what was put in, a loss below zero", () => {
-    const steps = [into(107n * ONE, sharesFor(107n * ONE))]
-    const held = sharesFor(107n * ONE)
-    expect(both(steps, 110n * ONE, held)).toMatchObject({ basis: 107n * ONE, earned: 3n * ONE })
-    expect(both(steps, 107n * ONE + 1n, held).earned).toBe(1n)
-    expect(both(steps, 100n * ONE, held).earned).toBe(-7n * ONE)
-  })
-
-  it("a full move out leaves nothing to earn on", () => {
-    const steps = [into(107n * ONE, sharesFor(107n * ONE)), outOf(sharesFor(107n * ONE))]
-    expect(both(steps, 0n, 0n)).toMatchObject({ basis: 0n, shares: 0n, counted: 2, earned: 0n })
-  })
-
-  it("in, earn, then half out: what is left earns half the gain", () => {
-    const steps = [into(100n * ONE, 100n * ONE), outOf(50n * ONE)]
-    expect(both(steps, 55n * ONE, 50n * ONE)).toMatchObject({ basis: 50n * ONE, earned: 5n * ONE })
-  })
-
-  it("replays in the order shares moved, whatever order the store lists them", () => {
-    // A move out mined before a top-up landed takes none of the top-up's cost.
-    const first = into(100n * ONE, 100n * ONE, { at: 100 })
-    const topUp = into(60n * ONE, 50n * ONE, { startTime: 1, at: 300 })
-    const out = outOf(50n * ONE, { startTime: 2, at: 200 })
-    expect(both([topUp, out, first], 110n * ONE, 100n * ONE)).toMatchObject({
-      basis: 110n * ONE,
-      shares: 100n * ONE,
-    })
-  })
-
-  it("counts neither a failed or unsent burn nor an unclaimed move in", () => {
-    const steps = [
-      into(107n * ONE, sharesFor(107n * ONE)),
-      outOf(40n * ONE, { state: "failed" }),
-      outOf(10n * ONE, { state: "proving" }),
-      into(10n * ONE, 9n * ONE, { state: "unclaimed" }),
-    ]
-    expect(both(steps, 108n * ONE, sharesFor(107n * ONE))).toMatchObject({
-      basis: 107n * ONE,
-      counted: 1,
-      earned: ONE,
-    })
-  })
-
-  it("waits on a burn sent but not yet mined rather than read a loss", () => {
-    const steps = [into(107n * ONE, sharesFor(107n * ONE)), outOf(40n * ONE, { state: "sent" })]
-    expect(both(steps, 70n * ONE, sharesFor(107n * ONE) - 40n * ONE)).toMatchObject({
-      excluded: 1,
-      earned: undefined,
-      pending: true,
-    })
-  })
-
-  it("reads the shares held within dust of the replay, and no figure beyond it", () => {
-    const steps = [into(107n * ONE, sharesFor(107n * ONE))]
-    const shares = sharesFor(107n * ONE)
-    expect(both(steps, 108n * ONE, shares + 3n).earned).toBe(ONE)
-    expect(both(steps, 108n * ONE, shares - 3n).earned).toBe(ONE)
-    // A fresh device before its moves are replayed: the balance would read as earnings.
-    expect(both([], 108n * ONE, shares).earned).toBeUndefined()
+  it.each<{ case: string; steps: Step[]; reads: [value: bigint, held: bigint, Figures][] }>([
+    {
+      case: "in only: earnings are the value above what was put in, a loss below zero",
+      steps: [IN],
+      reads: [
+        [110n * ONE, HELD, { basis: 107n * ONE, earned: 3n * ONE }],
+        [107n * ONE + 1n, HELD, { earned: 1n }],
+        [100n * ONE, HELD, { earned: -7n * ONE }],
+      ],
+    },
+    {
+      case: "a full move out leaves nothing to earn on",
+      steps: [IN, outOf(HELD)],
+      reads: [[0n, 0n, { basis: 0n, shares: 0n, counted: 2, earned: 0n }]],
+    },
+    {
+      case: "in, earn, then half out: what is left earns half the gain",
+      steps: [into(100n * ONE, 100n * ONE), outOf(50n * ONE)],
+      reads: [[55n * ONE, 50n * ONE, { basis: 50n * ONE, earned: 5n * ONE }]],
+    },
+    {
+      // A move out mined before a top-up landed takes none of the top-up's cost.
+      case: "replays in the order shares moved, whatever order the store lists them",
+      steps: [
+        into(60n * ONE, 50n * ONE, { startTime: 1, at: 300 }),
+        outOf(50n * ONE, { startTime: 2, at: 200 }),
+        into(100n * ONE, 100n * ONE, { at: 100 }),
+      ],
+      reads: [[110n * ONE, 100n * ONE, { basis: 110n * ONE, shares: 100n * ONE }]],
+    },
+    {
+      case: "counts neither a failed or unsent burn nor an unclaimed move in",
+      steps: [
+        IN,
+        outOf(40n * ONE, { state: "failed" }),
+        outOf(10n * ONE, { state: "proving" }),
+        into(10n * ONE, 9n * ONE, { state: "unclaimed" }),
+      ],
+      reads: [[108n * ONE, HELD, { basis: 107n * ONE, counted: 1, earned: ONE }]],
+    },
+    {
+      case: "waits on a burn sent but not yet mined rather than read a loss",
+      steps: [IN, outOf(40n * ONE, { state: "sent" })],
+      reads: [[70n * ONE, HELD - 40n * ONE, { excluded: 1, earned: undefined, pending: true }]],
+    },
+    {
+      case: "reads the shares held within dust of the replay, and no figure beyond it",
+      steps: [IN],
+      reads: [
+        [108n * ONE, HELD + 3n, { earned: ONE }],
+        [108n * ONE, HELD - 3n, { earned: ONE }],
+        // Shares no move accounts for, as on a fresh device: they would read as earnings.
+        [216n * ONE, 2n * HELD, { earned: undefined }],
+      ],
+    },
+  ])("$case", ({ steps, reads }) => {
+    for (const [value, held, figures] of reads)
+      expect(both(steps, value, held)).toMatchObject(figures)
   })
 })
 

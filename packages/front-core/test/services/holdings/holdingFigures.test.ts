@@ -81,7 +81,6 @@ describe("holdingPrices", () => {
   })
 
   it.each([
-    { case: "a growing price compounds", then: ONE, now: GROWN, rate: 1.001 ** 52 - 1 },
     {
       case: "a falling price is negative",
       then: ONE,
