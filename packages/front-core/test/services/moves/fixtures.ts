@@ -28,7 +28,7 @@ export const DAI_PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458" as Addres
 export const SUSDS_PORTAL = "0x2E6142c98D83c8D14b09668d90583E940A646458" as Address
 export const SKY_FACTORY = "0x00000000000000000000000000000000000000fa" as Address
 export const RECOVERY_ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
-/** What every fake commitment is. */
+/** What every escrow's recovery commits to. */
 export const COMMITMENT = `0x00${"0c".repeat(31)}` as Hex
 export const RELEASE_TIP = 2n
 export const ESCROW_TIP = 1n
@@ -201,6 +201,7 @@ export interface FakeEscrowQuote extends MoveQuote {
 export function fakeEscrowRoutes(
   l1: FakeL1,
 ): MoveRoutes<FakeEscrowHolding, FakeEscrowRoute, FakeEscrowQuote> {
+  const commitments = new Map<string, Hex>()
   return {
     read: async ({ base, held, escrow }) => ({
       base: { portal: base.portal as Address, token: base.underlying as Address },
@@ -248,7 +249,14 @@ export function fakeEscrowRoutes(
         },
       }
     },
-    commitment: async () => COMMITMENT,
+    commitment: async (secret, recipient) => {
+      const key = `${secret.toString()}:${recipient.toString()}`
+      const known = commitments.get(key)
+      if (known) return known
+      const commitment = stub(0x0c, commitments.size + 1, 32)
+      commitments.set(key, commitment)
+      return commitment
+    },
     findDeposit: async (route, direction, recipientCommitment, range) =>
       l1.depositIn(
         direction === "in" ? route.held.portal : route.base.portal,

@@ -56,7 +56,7 @@ export function movesAccountContract<L1 extends MoveL1>(subject: MovesAccountSub
     expect(await opened.account.balance(holding.base)).toBe(before - amount)
   })
 
-  it("reads back a burn it sent among its rail's burns from that bridge, as its route's", async () => {
+  it("reads back a burn it sent as its rail's, from that bridge, owned by its route", async () => {
     const opened = await open()
     const { account, routes, route } = opened
     const { built, recipientCommitment, result } = await burnIn(opened)

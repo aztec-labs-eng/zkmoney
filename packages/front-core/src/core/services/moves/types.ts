@@ -69,7 +69,7 @@ export interface FoundDeposit {
   blockNumber: bigint
 }
 
-/** `ran`: the route delivered into the destination portal. `recovered`: `token` went back to `to`. */
+/** `ran`: the route paid the destination portal. `recovered`: `token` went back to `to`. */
 export type MoveOutcome =
   | { kind: "ran" }
   | { kind: "recovered"; txHash: Hash; to: Address; token: Address; blockNumber: bigint }
@@ -84,7 +84,7 @@ export interface RecoveryKeys extends SwapRecovery {
   sign(digest: Hex): Promise<Hex>
 }
 
-/** One of the account's burns, read back from its recovery events: what a replay rebuilds a move from. */
+/** One of the account's burns, read back from its recovery events: what a replay rebuilds. */
 export type MoveBurn<Rail extends MoveRail = MoveRail> = RailFields<Rail> & {
   /** The burn's L2 tx. */
   txHash: string
@@ -110,19 +110,19 @@ export interface MoveRoutes<
   build(route: R, args: MoveArgs, quote: Q): BuiltBurn<H["rail"]>
   /** What the route's portal deposit commits to: it opens to `secret` and `recipient`. */
   commitment(secret: Fr, recipient: AztecAddress): Promise<Hex>
-  /** The deposit committed to `recipientCommitment` on `direction`'s destination portal in `range`. */
+  /** The deposit to `recipientCommitment` on `direction`'s destination portal in `range`. */
   findDeposit(
     route: R,
     direction: MoveDirection,
     recipientCommitment: Hex,
     range: BlockRange,
   ): Promise<FoundDeposit | undefined>
-  /** Whether `direction`'s source portal spent the burn's withdrawal: the release paid the target. */
+  /** Whether `direction`'s source portal spent the withdrawal: the release paid the target. */
   released(route: R, direction: MoveDirection, withdrawalId: Hex): Promise<boolean>
   /**
-   * What became of the released funds, from `range`'s chain events; undefined while they wait. A run
-   * wins over a recovery in the same range. The caller keeps the move's cursor, one bounded range a
-   * pass.
+   * What became of the released funds, from `range`'s chain events; undefined while they wait. A
+   * run wins over a recovery in the same range. The caller keeps the move's cursor, one bounded
+   * range a pass.
    */
   outcome(
     route: R,
@@ -131,7 +131,7 @@ export interface MoveRoutes<
   ): Promise<MoveOutcome | undefined>
   /** Whether `burn` is one of `route`'s moves. */
   owns(route: R, burn: MoveBurn): burn is MoveBurn<H["rail"]>
-  /** The call that sends a move's funds back to `to` while its route has not run; absent on a rail without one. */
+  /** The call that sends a move's funds back to `to` before its route runs, on rails that can. */
   recover?(route: R, move: RailMove<H["rail"]>, keys: RecoveryKeys, to: Address): Promise<L1Call>
   limits(route: R): Promise<MoveLimits>
   /** What `amount` of the held token redeems for now. */
@@ -171,11 +171,14 @@ export interface MovesAccount {
     /** Resolves to the tx hash once mined; throws on a revert. */
     send(call: L1Call): Promise<Hash>
   }
-  /** A move's deposit secret and recovery salt, from the master secret and its nonce, as `rail` derives them. */
+  /** A move's deposit secret and recovery salt from the master secret and nonce, as `rail` does. */
   salts(nonce: Hex, rail: MoveRail): { recipient: Fr; recovery: Fr }
   /** The account's private balance on `bridge`. */
   balance(bridge: OxideBridge): Promise<bigint>
-  /** Signs, proves and sends the burn; resolves on its L2 receipt. Awaits `onTxHash` before the node takes it. */
+  /**
+   * Signs, proves and sends the burn; resolves on its L2 receipt. Awaits `onTxHash` before the node
+   * takes it.
+   */
   burn(request: BurnRequest, onTxHash: (txHash: string) => Promise<void>): Promise<BurnResult>
   /** Waits for the deposit's L1→L2 message and claims it; resolves too when it was claimed. */
   claim(bridge: OxideBridge, deposit: DepositClaim): Promise<void>
