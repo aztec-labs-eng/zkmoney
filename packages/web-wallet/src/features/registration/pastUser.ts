@@ -1,7 +1,7 @@
 import { useMemo } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
-import { memoryStore, useResource, useStore } from "@obsidion/front-core"
+import { memoryStore, useStore, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import type { TabKey, tabStash } from "../../platform/storage/tabStash"
@@ -170,8 +170,10 @@ export type PastUser = ReturnType<typeof createPastUser>
 
 /** The page's check as the signed-in account sees it. */
 export function usePastUserCheck() {
-  const { pastUser, account } = useSession()
-  const owner = useResource(account)?.getAddress().toString()
+  const { pastUser, identity, account } = useSession()
+  const unlocked = useStore(account ?? NO_SERVICE, serviceStatus) === "ready"
+  const address = useStore(identity, (i) => i.value?.address)
+  const owner = unlocked ? address : undefined
   const recalled = useMemo(() => pastUser.recall(owner), [pastUser, owner])
   const state = useStore(pastUser.state, () => pastUser.current(owner, recalled))
   return { state, owner }

@@ -12,7 +12,7 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
-  type ResourceState,
+  service,
   type SipaDeposit,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
@@ -26,6 +26,7 @@ import {
 import type { SipaKeys } from "../../../src/features/deposit/sipaRail"
 import type { DepositAddress } from "../../../src/features/sipa/depositTarget"
 import { defaultConfig } from "../../support/page"
+import { answered } from "../../support/query"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
 const ADDRESS = "0x00000000000000000000000000000000000000c1" as Address
@@ -211,19 +212,27 @@ describe("depositHandOutFlow", () => {
 describe("the fake address source", () => {
   /** The real source over an empty store, with the account's keys never ready. */
   async function realSource(): Promise<Source> {
-    const keys = memoryStore<ResourceState<SipaKeys>>({ status: "pending" })
+    const keys = service<[], SipaKeys>(
+      "sipaKeys",
+      { from: [], retry: "manual" },
+      () => new Promise<never>(() => {}),
+    )
     return createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: fixed("tuple", TUPLE) } } as never,
-      store: createSipaDeposits({ db: openDatabase(memoryBackend()), account: true }),
+      page: { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
+      store: createSipaDeposits({
+        db: openDatabase(memoryBackend()),
+        account: true,
+        now: () => Date.now(),
+      }),
       wallet: fixed("wallet", {} as never),
-      keys: { ...keys.readonly, name: "sipaKeys", demand() {}, retry() {}, close() {} },
-      discovery: fixed("discovery", {} as never),
+      keys,
+      discovery: () => fixed("discovery", {} as never),
       identity: memoryStore({
         value: { handle: "alice", address: ACCOUNT, claimedAt: 1 },
         loaded: true,
         failed: false,
       }).readonly,
-      railPending: memoryStore(undefined).readonly,
+      railPending: memoryStore({ status: "pending" } as const).readonly,
       wakeBroadcasts: () => {},
       wake: async () => {},
     })

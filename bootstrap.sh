@@ -145,11 +145,11 @@ function init_oxide {
   fi
 }
 
-# The workspace and the tools the tests run: vendor/oxide, node_modules (CI3's cache, by the lockfile), the Terraform CI
-# pin, Playwright's browser, and vitest's module cache checked once.
+# The workspace and the tools the tests run: vendor/oxide, node_modules (CI3's cache, by the lockfile and .nvmrc), the
+# Terraform CI pin, Playwright's browser, and vitest's module cache checked once.
 function deps {
   init_oxide
-  "$ci3/npm_install_deps"
+  "$ci3/npm_install_deps" '^\.nvmrc$'
   # The Terraform pin ci-infra.yml uses, for the repository's Terraform check.
   local tf_version=1.10.5 tf_bin=$root/.test-all/bin/terraform-1.10.5
   if [ ! -x "$tf_bin/terraform" ]; then
@@ -169,7 +169,7 @@ function deps {
 
 # The desktop app's own npm install (not a workspace member), which its check and tests run against.
 function desktop_deps_patterns {
-  printf '%s\n' '^bootstrap\.sh$' '^packages/web-wallet-desktop/package(-lock)?\.json$'
+  printf '%s\n' '^bootstrap\.sh$' '^\.nvmrc$' '^packages/web-wallet-desktop/package(-lock)?\.json$'
 }
 function build_desktop_deps {
   (cd packages/web-wallet-desktop &&
@@ -369,6 +369,22 @@ function test {
   source scripts/test-env.sh
   test_cmds | filter_test_cmds | parallelize
 }
+
+### NODE.JS ############################################################################################################
+# The .nvmrc release first on the PATH (scripts/node-env.sh), from CI3's cache after the first run downloads it.
+function node_patterns {
+  echo '^\.nvmrc$'
+}
+function node_outputs {
+  echo ".test-all/node-v$(cat .nvmrc)"
+}
+function node_download {
+  source scripts/node-env.sh
+}
+if [ "$(node --version 2>/dev/null)" != "v$(cat .nvmrc)" ] && [ ! -x "$(node_outputs)/bin/node" ]; then
+  cached "node-$(uname -s)-$(uname -m)" "$(hash_of node_patterns)" node_download node_outputs >&2
+fi
+source scripts/node-env.sh
 
 ### CLEANUP ON EXIT ####################################################################################################
 function cleanup {

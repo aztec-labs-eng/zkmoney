@@ -118,7 +118,7 @@ const payouts = (store: { record: unknown }): Transaction[] =>
 
 /** Every row, each link on its funding row. */
 const rowsOf = (store: Storage) =>
-  linkedActivity(store, store.paylinks, createOperations({ db: store.db }))
+  linkedActivity(store, store.paylinks, createOperations({ db: store.db, now: () => Date.now() }))
 
 /** The links the rescan filed, on their funding rows, oldest first. */
 const filed = async (store: Storage) =>

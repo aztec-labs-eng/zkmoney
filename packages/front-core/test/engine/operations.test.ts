@@ -20,6 +20,7 @@ function open(entries = new Map<string, string>(), scope: string | null = "acct"
   const operations = createOperations({
     db: page.scoped(`ns.${scope}.`),
     legacy: { db: page, scope },
+    now: () => Date.now(),
   })
   return { backend, entries, operations }
 }
@@ -135,7 +136,10 @@ describe("the operations store", () => {
       if (prefix.endsWith("acct/operations/")) await held
       return backend.range(prefix, opts)
     }
-    const operations = createOperations({ db: openDatabase({ ...backend, range }).scoped("ns.") })
+    const operations = createOperations({
+      db: openDatabase({ ...backend, range }).scoped("ns."),
+      now: () => Date.now(),
+    })
     const begun = operations.begin(record())
     await new Promise((r) => setTimeout(r, 0))
     loaded()

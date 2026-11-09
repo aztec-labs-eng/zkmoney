@@ -9,13 +9,13 @@ import {
   createSavingsMoves,
   memoryBackend,
   memoryStore,
+  fixed,
   openDatabase,
   recordOf,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
@@ -59,10 +59,6 @@ let replayed: boolean | undefined = true
 vi.mock("../../../src/features/savings/savingsTasks", () => ({
   useSavingsMovesReplayed: () => replayed,
 }))
-/** Wall time as the entry reads it. */
-vi.mock("../../../src/lib/clock", () => ({
-  wallClock: { get: () => NOW * 1000, subscribe: () => () => {} },
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readBridgeDestination: async () => ({}),
@@ -100,14 +96,10 @@ const rebuilt: PaylinkTransaction = {
   refundableUntil: NOW + 86_400,
 } as PaylinkTransaction
 
-const wallet = {
-  node: { getL1Constants: async () => ({ epochDuration: 32, slotDuration: 36 }) },
-} as never
-const contractService = {} as never
 let entry: ReturnType<typeof useBackupEntryFacts> | undefined
 let facts: ReturnType<typeof useBackupEntryFacts>["facts"] | undefined
 function Probe() {
-  entry = useBackupEntryFacts(wallet, contractService, true)
+  entry = useBackupEntryFacts(true)
   facts = entry.facts
   return null
 }
@@ -123,12 +115,23 @@ beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   rescanned.set(undefined)
   wake.mockClear()
-  const open = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+  const open = switchSession(
+    activeNamespace(testCore().device),
+    pageSessionDeps({
+      ...testPage(),
+      wallClock: memoryStore(NOW * 1000).readonly,
+      speedupEstimator: fixed("speedupEstimator", { calibrate: async () => undefined }) as never,
+    }),
+  )
   assignReads(open.page.chain, {
     currentTxAmountCap: async () => 5n * DAI,
     feeTokenBridgeTuple: async () => ({}),
   })
   Object.assign(open, {
+    wallet: fixed("wallet", {
+      node: { getL1Constants: async () => ({ epochDuration: 32, slotDuration: 36 }) },
+    }),
+    contractService: fixed("contractService", {}),
     paylinkSweep: {
       rescanned: rescanned.readonly,
       checking: memoryStore(false).readonly,

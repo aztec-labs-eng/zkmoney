@@ -8,6 +8,7 @@ import {
   type PortalCapacityKey,
   type PortalCapacityStore,
 } from "@obsidion/front-core"
+import { testQuery } from "./query"
 
 export const FAKE_ACTIVE_KEY: PortalCapacityKey = {
   chainId: 11155111,
@@ -61,7 +62,7 @@ export function fakeCapacityStore(capacity: FakeCapacity) {
             }
           },
           policy: { maxHeadAgeMs: Infinity },
-          visibility: { isVisible: () => true, onResume: () => () => {} },
+          query: testQuery(),
         })
         stores.set(storeId, store)
       }

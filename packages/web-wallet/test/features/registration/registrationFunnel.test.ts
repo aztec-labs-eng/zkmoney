@@ -21,11 +21,12 @@ async function funnel() {
   const store = createRegistrations({
     db,
     legacy: db,
-    deposits: createSipaDeposits({ db, account: true }),
+    deposits: createSipaDeposits({ db, account: true, now: () => Date.now() }),
     account: true,
     committed: registrationFunnel(
       (event, props) => void fired.push(props ? [event, props] : [event]),
     ),
+    now: () => Date.now(),
   })
   await store.ready
   return { store, fired }

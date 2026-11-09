@@ -41,7 +41,7 @@ async function etherfiCheckMock(
     useEtherfiAddressVerdict: (address: unknown) => ({ kind: address ? h.etherfi : "idle" }),
   }
 }
-vi.mock("../../../../src/features/withdraw/etherfiCheck", etherfiCheckMock) // slice-check-ignore: unmigrated screen
+vi.mock("../../../../src/features/withdraw/etherfiCheck", etherfiCheckMock) // debt-check-ignore: unmigrated screen
 vi.mock("../../../../src/ui/detailRows", () => ({ useL1Links: () => h }))
 vi.mock("../../../../src/ui/screening", () => ({
   ScreeningNotice: () => <output data-screening />,

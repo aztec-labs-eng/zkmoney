@@ -141,7 +141,7 @@ export function MoveFundsSheet({
   const from = direction === "in" ? copy.main : copy.savings
   const to = direction === "in" ? copy.savings : copy.main
   const available = direction === "in" ? wallet.main?.atomic ?? 0n : position?.value ?? 0n
-  const availableKnown = direction === "in" ? wallet.live : position !== null
+  const availableKnown = direction === "in" ? wallet.readThisSession : position !== null
   const parsed = parseAmount(amount)
   const valueAtomic =
     !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
@@ -210,6 +210,7 @@ export function MoveFundsSheet({
       }
       throw new WalletError("savings.feeUnsettled")
     }
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(() => {
       priceMove()
         .then(
@@ -301,6 +302,7 @@ export function MoveFundsSheet({
       if (e instanceof SavingsQuoteChangedError) {
         if (left.current) return
         setPriced({ key, quote: e.quote })
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setRequoted(e.message)
         setPhase("confirm")
         return

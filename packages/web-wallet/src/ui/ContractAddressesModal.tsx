@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { GradientText } from "@obsidion/web-ds"
-import { useResource } from "@obsidion/front-core"
+import { serviceStatus, useStore } from "@obsidion/front-core"
 import { PER_INSTANCE_CONTRACTS } from "@obsidion/config-client"
 import { DEFAULT_CONTRACTS_NAME } from "@obsidion/core/constants"
 import type { ContractName, OxideEnvTuple } from "@obsidion/core/types"
@@ -123,21 +123,22 @@ function AddressRow({ row }: { row: Row }) {
 
 /** Deployment contracts the wallet points at: profile L2 set, oxide manifest tuple, Aztec protocol. */
 export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(useSession().contractService)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(useSession().wallet)
-  const node = obsidionWallet?.node
+  const session = useSession()
+  const contracts = useStore(session.contractService, serviceStatus) === "ready"
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const [groups, setGroups] = useState<Group[]>()
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!contractService) {
+    if (!contracts) {
       setGroups([])
       return
     }
     let cancelled = false
     void (async () => {
+      const contractService = await session.contractService.ready()
+      const node = walletBuilt ? (await session.wallet.ready()).node : undefined
+      if (cancelled) return
       const client = contractService.getOxideClient()
       await client?.initialize()
       if (cancelled) return
@@ -192,7 +193,7 @@ export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
     return () => {
       cancelled = true
     }
-  }, [contractService, node])
+  }, [session, contracts, walletBuilt])
 
   return (
     <Modal variant="create" label="Contract addresses" onClose={onClose} className="ww-feedback">

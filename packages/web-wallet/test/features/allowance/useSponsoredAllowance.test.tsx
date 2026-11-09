@@ -20,6 +20,7 @@ const { useSponsoredAllowance } = await import(
 )
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
+const { setIdentity } = await import("../../support/identity")
 
 const config = {
   network: "sandbox",
@@ -27,10 +28,11 @@ const config = {
   claimFpcAddress: "0xfpc",
 } as WebWalletConfig
 
-/** The session `account` is signed in to; none is signed out. */
-const signIn = (account?: { getAddress: () => { toString: () => string } }) => {
+/** The session the account at `address` is signed in to, its identity saved. */
+const signIn = async (address: string) => {
   closeSession()
-  openTestSession({ wallet: {}, contractService: {}, account, config })
+  openTestSession({ wallet: {}, contractService: {}, account: account(address), config })
+  await setIdentity({ address })
 }
 
 const account = (address: string) => ({ getAddress: () => ({ toString: () => address }) })
@@ -62,13 +64,13 @@ afterEach(async () => {
 
 describe("useSponsoredAllowance", () => {
   it("never renders one account's allowance under another", async () => {
-    signIn(account("0xalice"))
+    await signIn("0xalice")
     readSponsoredAllowance.mockResolvedValueOnce(legacy(7))
     await act(async () => root.render(<Probe />))
     expect(seen.at(-1)).toBe("0xalice|sandbox|0xportal|0xfpc:7")
 
     seen.length = 0
-    signIn(account("0xbob"))
+    await signIn("0xbob")
     readSponsoredAllowance.mockReturnValueOnce(new Promise(() => {}))
     await act(async () => root.render(<Probe />))
     expect(seen).not.toContain("0xalice|sandbox|0xportal|0xfpc:7")
