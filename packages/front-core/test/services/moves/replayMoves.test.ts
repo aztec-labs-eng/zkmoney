@@ -1,0 +1,86 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest"
+import type { Address } from "viem"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { holdingEarned, holdingLedger } from "../../../src/engine/holdingLedger"
+import { SKY_HOLDING } from "./fixtures"
+import { moveWorld, runRoute } from "./moveWorld"
+
+const SKY = SKY_HOLDING.id
+const TO = `0x${"0d".repeat(20)}` as Address
+
+/** A device that made moves, and a fresh one on the same account and L1. */
+async function devices() {
+  const first = await moveWorld()
+  const fresh = await moveWorld({ l1: first.l1, account: first.account })
+  return { first, fresh }
+}
+
+describe("replayPass", () => {
+  it("rebuilds a move whose release has not run as burned, from its burn", async () => {
+    const { first, fresh } = await devices()
+    const made = await first.service.add(SKY, 100n, "op-1")
+    const burn = await first.withdrawals.get(made.withdrawalLocalId ?? "")
+
+    expect(await fresh.replay()).toBe(1)
+    const [move] = (await fresh.moves.view.get()).records
+    expect(move).toMatchObject({
+      phase: "burned",
+      holdingId: SKY,
+      direction: "in",
+      amount: 100n,
+      nonce: made.nonce,
+      withdrawalId: burn?.withdrawalId,
+      replayedFrom: burn?.l2TxHash,
+      startTime: fresh.clock.now,
+      escrow: made.rail === "skyEscrow" ? made.escrow : undefined,
+    })
+    expect(await fresh.replay()).toBe(0)
+  })
+
+  it("rebuilds a run move with its deposit and the vault's figure, which keeps it earning", async () => {
+    const { first, fresh } = await devices()
+    const made = await first.service.add(SKY, 100n, "op-1")
+    const { made: deposit } = await runRoute(first, made, { assets: 97n, deposit: 90n })
+
+    await fresh.replay()
+    const [move] = (await fresh.moves.view.get()).records
+    expect(move).toMatchObject({
+      phase: "depositSeen",
+      assets: 97n,
+      l1: { depositTx: deposit.txHash },
+    })
+    await fresh.settle()
+    const claimed = await fresh.read(move?.id ?? "")
+    expect(claimed.phase).toBe("claimed")
+    const ledger = holdingLedger([claimed], new Map())
+    expect(ledger).toMatchObject({ basis: 97n, shares: 90n, excluded: [] })
+    expect(holdingEarned(ledger, 99n, 90n, 18)).toBe(2n)
+  })
+
+  it("rebuilds a recovered move as recovered, to where its funds went", async () => {
+    const { first, fresh } = await devices()
+    const made = await first.service.add(SKY, 100n, "op-1")
+    const withdrawalId = await first.withdrawalId(made)
+    await first.l1.release(SKY_HOLDING.base.portal as Address, withdrawalId!)
+    const txHash = await first.service.recover(made.id, TO)
+
+    await fresh.replay()
+    const [move] = (await fresh.moves.view.get()).records
+    expect(move).toMatchObject({
+      phase: "recovered",
+      recoveredTo: TO,
+      l1: { recoveryTx: txHash },
+    })
+  })
+
+  it("skips a burn whose deposit opens to another account's secret", async () => {
+    const { first } = await devices()
+    await first.service.add(SKY, 100n, "op-1")
+    const other = await moveWorld({
+      l1: first.l1,
+      account: { ...first.account, salts: () => ({ recipient: new Fr(9n), recovery: new Fr(8n) }) },
+    })
+    expect(await other.replay()).toBe(0)
+  })
+})
