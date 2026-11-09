@@ -107,6 +107,24 @@ export function potRefund(shares: bigint, totalShares: bigint, balance: bigint):
   return (shares * balance) / totalShares
 }
 
+const TAG_RE = /^[a-z0-9_-]+$/
+
+/** `join`'s `tag`: the tag's ASCII bytes, big-endian. Zero for none. */
+export function potTagField(tag: string | undefined): Fr {
+  if (!tag) return Fr.ZERO
+  if (!TAG_RE.test(tag) || tag.length >= Fr.SIZE_IN_BYTES) throw new Error(`invalid tag ${tag}`)
+  const bytes = Buffer.alloc(Fr.SIZE_IN_BYTES)
+  Buffer.from(tag, "ascii").copy(bytes, Fr.SIZE_IN_BYTES - tag.length)
+  return Fr.fromBuffer(bytes)
+}
+
+/** The tag a `Joined` event claims, undefined for none or one that is no tag. */
+export function potTagOf(field: Fr): string | undefined {
+  const bytes = field.toBuffer()
+  const tag = bytes.subarray(bytes.findIndex((b) => b !== 0)).toString("ascii")
+  return !field.isZero() && TAG_RE.test(tag) ? tag : undefined
+}
+
 function compareFields(a: Fr, b: Fr): number {
   const x = a.toBigInt()
   const y = b.toBigInt()

@@ -9,7 +9,9 @@ import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseid
 import { Point } from "@aztec-labs/foundation/curves/grumpkin"
 import type { PXE } from "@aztec-labs/pxe/client/lazy"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import {
+  CompleteAddress,
   computePartialAddress,
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
@@ -82,6 +84,33 @@ export async function potAccountKeys(potSecret: Fr): Promise<PotAccountKeys> {
     masterTaggingSecretKey: keys.masterTaggingSecretKey,
     masterMessageSigningPublicKey: signing,
     masterFallbackPublicKey: fallback,
+  }
+}
+
+/**
+ * What the TEE needs to sign a spend of the pot's own notes: the pot's address preimage and its
+ * nullifier hiding key. A note of any other owner fails.
+ */
+export async function potSpendMetadataResolver(
+  instance: ContractInstanceWithAddress,
+  potSecret: Fr,
+): Promise<SpendMetadataResolver> {
+  const [ownerAddressPreimage, { masterNullifierHidingSecretKey }] = await Promise.all([
+    CompleteAddress.fromPublicKeysAndPartialAddress(
+      await potPublicKeys(potSecret),
+      await computePartialAddress(instance),
+    ),
+    deriveKeys(potSecret),
+  ])
+  return async (nullified) => {
+    if (!nullified.owner.equals(instance.address)) {
+      throw new Error(`a pot spend nullified a note of ${nullified.owner}, not the pot`)
+    }
+    return {
+      creationTxHash: nullified.creationTxHash,
+      ownerAddressPreimage,
+      masterNullifierHidingKey: masterNullifierHidingSecretKey,
+    }
   }
 }
 

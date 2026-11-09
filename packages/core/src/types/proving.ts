@@ -19,6 +19,7 @@ export type OriginalFlowKind =
   | "paylink-create"
   | "paylink-claim"
   | "paylink-refund"
+  | "pot"
 
 /** Kind discriminator of a proving operation. Identical to `OriginalFlowKind`. */
 export type TxKind = OriginalFlowKind
