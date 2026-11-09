@@ -10,6 +10,8 @@ import {
   rerootPending,
   resolveOxideIdentity,
   task,
+  type BoundedAuthKeys,
+  type OxideIdentityDeps,
   type Service,
   type Task,
 } from "@obsidion/front-core"
@@ -21,24 +23,26 @@ import type {
   PrfSlot,
   RecoveryMetadata,
 } from "@obsidion/sdk"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import { saveIdentity, type OnboardingKeys } from "../../session/account"
-import { signedInAccount, type Session } from "../../session/session"
-import { reloadIfSessionSwitched } from "../../session/sessionReload"
-import { stillCommitted } from "../../session/stillCommitted"
-import { rotationView, savedRotations } from "../backupPasskey/backupRotations"
-import { generationAddresses } from "../registration/generationAddresses"
-import { loadOxideGenerations } from "../registration/oxideGenerations"
-import { unlockedSessionKeys } from "../registration/registrationResume"
-import { markMovedAccount, movedAccount, sameAddress } from "./movedAccount"
+import type { Address } from "viem"
+import { l1PublicClient } from "../config/oxideTuple"
+import { rotationView, savedRotations } from "../features/backupPasskey/backupRotations"
+import { markMovedAccount, movedAccount, sameAddress } from "../features/identity/movedAccount"
 import {
   accountSaved,
   adoptRecoveredAccount,
   deriveAddressWith,
   markCommitted,
   recoveryRecord,
-} from "./passkeyAccount"
+} from "../features/identity/passkeyAccount"
+import { generationAddresses } from "../features/registration/generationAddresses"
+import { loadOxideGenerations } from "../features/registration/oxideGenerations"
+import { unlockedSessionKeys } from "../features/registration/registrationResume"
+import { SessionChangedError } from "../platform/auth/sessionErrors"
+import { saveIdentity, type OnboardingKeys } from "../session/account"
+import type { PageFacts } from "../session/pageChain"
+import { signedInAccount, type Session } from "../session/session"
+import { reloadIfSessionSwitched } from "../session/sessionReload"
+import { stillCommitted } from "../session/stillCommitted"
 
 /** What the catch-up reads and writes of its session. */
 export type CatchUpSession = Pick<
@@ -54,22 +58,55 @@ export type CatchUpSession = Pick<
   | "sessionLock"
 >
 
+/** What the catch-up reads of the chain and writes of the page; a test passes fakes. */
+export interface CatchUpDeps {
+  /** The unlocked session's keys; undefined while locked. */
+  sessionKeys: (
+    session: Pick<Session, "auth">,
+    wallet: ObsidionWallet,
+  ) => Promise<OnboardingKeys | undefined>
+  generations: (
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    page: PageFacts,
+  ) => Promise<OxideIdentityDeps>
+  /** At most {@link MAX_PASSKEY_CANDIDATES} of the account's installed keys, with its total count. */
+  readAuthKeys: (page: PageFacts, account: Address) => Promise<BoundedAuthKeys>
+  saveIdentity: typeof saveIdentity
+  reload: typeof reloadIfSessionSwitched
+}
+
+export const liveCatchUpDeps: CatchUpDeps = {
+  sessionKeys: unlockedSessionKeys,
+  generations: loadOxideGenerations,
+  readAuthKeys: (page, account) =>
+    createOxideL1Reader(l1PublicClient(page.config)).readAuthKeysCounted(
+      account,
+      MAX_PASSKEY_CANDIDATES,
+    ),
+  saveIdentity,
+  reload: reloadIfSessionSwitched,
+}
+
 /**
  * Runs once per session, after the account is ready; a failed read tries again with backoff. The
  * adding device's own rotation, loaded or still loading, holds it off: that device switches itself.
  */
-export function movedAccountCatchUp(deps: {
-  session: CatchUpSession
-  wallet: Service<ObsidionWallet>
-  account: Service<ObsidionAccount>
-  contractService: Service<ContractService>
-}): Task {
+export function movedAccountCatchUp(
+  needs: {
+    session: CatchUpSession
+    wallet: Service<ObsidionWallet>
+    account: Service<ObsidionAccount>
+    contractService: Service<ContractService>
+  },
+  deps: CatchUpDeps = liveCatchUpDeps,
+): Task {
   return task("movedAccountCatchUp", {
-    needs: { wallet: deps.wallet, account: deps.account, contractService: deps.contractService },
+    needs: { wallet: needs.wallet, account: needs.account, contractService: needs.contractService },
     every: "once",
     backoff: { baseMs: 10_000, maxMs: 5 * 60_000 },
     run: ({ wallet, contractService, signal }) =>
-      catchUpMovedAccount(deps.session, wallet, contractService, signal),
+      catchUpMovedAccount(needs.session, wallet, contractService, signal, deps),
   })
 }
 
@@ -85,9 +122,10 @@ export async function catchUpMovedAccount(
   wallet: ObsidionWallet,
   contractService: ContractService,
   signal: AbortSignal,
+  deps: CatchUpDeps = liveCatchUpDeps,
 ): Promise<void> {
   const { auth, device } = session
-  const keys = await unlockedSessionKeys(session, wallet)
+  const keys = await deps.sessionKeys(session, wallet)
   // Another account's sign-in reloads the page: this session's run writes nothing for it.
   if (!keys || !stillCommitted(session)) return
   const current = keys.account.getAddress().toString()
@@ -114,7 +152,7 @@ export async function catchUpMovedAccount(
     )
   }
   const { page } = session
-  const generations = await loadOxideGenerations(wallet, contractService, page)
+  const generations = await deps.generations(wallet, contractService, page)
   const bootstrap = deriveBootstrapKey(keys.secretKey).address
   const outcome = await resolveOxideIdentity(
     generations,
@@ -123,7 +161,7 @@ export async function catchUpMovedAccount(
     generationAddresses(page, keys.pubkeyHex)(keys.secretKey, recorded),
   )
   if (outcome.kind === "verified") {
-    if (sameAddress(recorded, current)) await finishSwitch(session, keys, record, slot, owns)
+    if (sameAddress(recorded, current)) await finishSwitch(session, deps, keys, record, slot, owns)
     return
   }
   if (outcome.kind !== "unverified") return
@@ -133,17 +171,13 @@ export async function catchUpMovedAccount(
     accounts: outcome.accounts,
     record,
     msk: keys.secretKey,
-    readAuthKeys: (account) =>
-      createOxideL1Reader(l1PublicClient(page.config)).readAuthKeysCounted(
-        account,
-        MAX_PASSKEY_CANDIDATES,
-      ),
+    readAuthKeys: (account) => deps.readAuthKeys(page, account),
     derive: (msk, passkeys) => deriveAddressWith(wallet, passkeys)(msk),
   })
   if (!moved) return
   // The session already holds the moved account: a run before committed it and failed to record it.
   if (sameAddress(moved.address, current)) {
-    return finishSwitch(session, keys, record, slot, owns, moved.passkeys)
+    return finishSwitch(session, deps, keys, record, slot, owns, moved.passkeys)
   }
   const { held, session: committed } = await adoptRecoveredAccount(
     wallet,
@@ -173,25 +207,26 @@ export async function catchUpMovedAccount(
   try {
     await committed.sessionLock(async () => {
       if (!held()) throw new SessionChangedError()
-      await moveIdentity(session, moved.address, held)
+      await moveIdentity(session, deps, moved.address, held)
       if (!held()) throw new SessionChangedError()
     })
   } catch (err) {
     throw markCommitted(err)
   }
   markMovedAccount(moved.address)
-  reloadIfSessionSwitched(session, moved.address)
+  deps.reload(session, moved.address)
 }
 
 /** The identity row follows the account; a row naming the address already, or none, stays. */
 async function moveIdentity(
   session: Pick<Session, "identity" | "page">,
+  deps: Pick<CatchUpDeps, "saveIdentity">,
   address: string,
   stillOwns?: () => boolean,
 ): Promise<void> {
   const identity = session.identity.get().value
   if (!identity || sameAddress(identity.address, address)) return
-  await saveIdentity(session.page, { ...identity, address }, stillOwns)
+  await deps.saveIdentity(session.page, { ...identity, address }, stillOwns)
 }
 
 /**
@@ -202,6 +237,7 @@ async function moveIdentity(
  */
 async function finishSwitch(
   session: CatchUpSession,
+  deps: Pick<CatchUpDeps, "saveIdentity" | "reload">,
   keys: OnboardingKeys,
   record: RecoveryMetadata,
   slot: PrfSlot,
@@ -224,9 +260,9 @@ async function finishSwitch(
       )
     }
     if (staleSnapshot) await signedInAccount(session).apply(snapshot)
-    if (staleIdentity) await moveIdentity(session, address, owns)
+    if (staleIdentity) await moveIdentity(session, deps, address, owns)
     if (!owns()) throw new SessionChangedError()
   })
   if (passkeys) markMovedAccount(address)
-  reloadIfSessionSwitched(session, address)
+  deps.reload(session, address)
 }

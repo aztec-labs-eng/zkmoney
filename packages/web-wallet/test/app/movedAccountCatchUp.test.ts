@@ -6,23 +6,43 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createPace } from "@obsidion/core/cadence"
 import {
+  deriveBootstrapKey,
   memoryBackend,
   memoryStore,
   openDatabase,
   startRuntime,
   type BackupRotationRecord,
+  type OxideIdentityDeps,
   type RecordSet,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, type AlphaAuthProvider } from "@obsidion/sdk"
-import type { Address } from "viem"
+import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { later } from "../../../../front-core/test/engine/taskTable"
+import { later } from "../../../front-core/test/engine/taskTable"
+import {
+  catchUpMovedAccount,
+  movedAccountCatchUp,
+  type CatchUpDeps,
+} from "../../src/app/movedAccountCatchUp"
+import { isGateCancelled } from "../../src/features/identity/ceremonyGate"
+import { isCommittedFailure } from "../../src/features/identity/passkeyAccount"
+import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
+import type { OnboardingKeys } from "../../src/session/account"
+import { giveAccountRecord } from "../support/accountRecord"
+import { signedRecord, storedRotation } from "../support/backupAdd"
+import { setIdentity } from "../support/identity"
+import { seedDeviceKeys } from "../support/page"
+import { openTestSession } from "../support/session"
 
-const h = vi.hoisted(() => ({
+const h = {
   unlocked: undefined as unknown,
   record: undefined as unknown,
   held: true,
-  identity: vi.fn(),
+  /** What the tag's user record names on the chain, and a hook on reading it. */
+  chainRecord: "" as string,
+  onRecordRead: undefined as (() => Promise<void>) | undefined,
+  generations: vi.fn(),
   authKeys: vi.fn(),
   commitSecret: vi.fn(),
   recordRecoveryMetadata: vi.fn(),
@@ -34,53 +54,58 @@ const h = vi.hoisted(() => ({
     getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)],
     passkeys: passkey.passkeys,
   })),
-}))
-
-vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../src/features/registration/registrationResume")
-  >()),
-  unlockedSessionKeys: async () => h.unlocked,
-}))
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  l1PublicClient: () => ({}),
-}))
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => GENERATIONS,
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  resolveOxideIdentity: h.identity,
-  createOxideL1Reader: () => ({ readAuthKeysCounted: h.authKeys }),
-}))
-vi.mock("../../../src/session/account", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/session/account")>()),
-  saveIdentity: h.saveIdentity,
-}))
-vi.mock("../../../src/session/sessionReload", () => ({ reloadIfSessionSwitched: h.reload }))
-
-const { catchUpMovedAccount, movedAccountCatchUp } = await import(
-  "../../../src/features/identity/movedAccountCatchUp"
-)
-const { isGateCancelled } = await import("../../../src/features/identity/ceremonyGate")
-const { isCommittedFailure } = await import("../../../src/features/identity/passkeyAccount")
-const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
-const { openTestSession } = await import("../../support/session")
-const { giveAccountRecord } = await import("../../support/accountRecord")
-const { seedDeviceKeys } = await import("../../support/page")
-const { setIdentity } = await import("../../support/identity")
-const { signedRecord, storedRotation } = await import("../../support/backupAdd")
+}
 
 const msk = Fr.random()
 const OLD = `0x${"aa".repeat(32)}`
 const NEW = `0x${"bb".repeat(32)}`
 const ROOT = "ab".repeat(64)
 const BACKUP = "ef".repeat(64)
-const ACCOUNT = `0x${"11".repeat(20)}` as Address
-const GENERATIONS = { rollupVersion: "1", admissibleRollupVersions: new Set(["1", "0"]) }
-const IDENTITY = { account: ACCOUNT, nameHash: `0x${"5a".repeat(32)}`, generations: [] }
+const FACTORY = `0x${"11".repeat(20)}` as Address
+const REGISTRY = `0x${"22".repeat(20)}` as Address
+const METADATA = `0x${"23".repeat(20)}` as Address
+/** The L1 account the deployment's factory predicts for the session's key. */
+const ACCOUNT = predictAccountAddressLocally(FACTORY, deriveBootstrapKey(msk).address)
+const NAME = `0x${"5a".repeat(32)}`
 const MARK = "zkm.once.movedAccount"
+
+/**
+ * The deployment as the catch-up loads it: one generation on the current rollup, over a chain where
+ * `ACCOUNT` holds the tag and its user record names `h.chainRecord`. Resolving that address verifies
+ * it; resolving another finds the account unverified.
+ */
+const generations = (): OxideIdentityDeps => ({
+  reader: {
+    readNameOf: async (_registry: Address, account: Address) =>
+      account.toLowerCase() === ACCOUNT.toLowerCase() ? NAME : `0x${"0".repeat(64)}`,
+    readAccountMetadataRegistry: async () => METADATA,
+    readUserRecord: async () => {
+      await h.onRecordRead?.()
+      return { l2Address: h.chainRecord, rollupVersion: 1n }
+    },
+    readNamePortalRegistry: async () => REGISTRY,
+    readFactoryImplementation: async (factory: Address) =>
+      getContractAddress({ from: factory, nonce: 1n }),
+  } as unknown as OxideIdentityDeps["reader"],
+  registry: REGISTRY,
+  rollupVersion: "1",
+  catalog: [
+    {
+      fpcAddress: `0x${"0b".repeat(32)}`,
+      accountFactory: FACTORY,
+      namePortal: `0x${"24".repeat(20)}` as Address,
+      rollupVersion: "1",
+    },
+  ],
+})
+
+const deps: CatchUpDeps = {
+  sessionKeys: async () => h.unlocked as OnboardingKeys | undefined,
+  generations: h.generations,
+  readAuthKeys: (_page, account) => h.authKeys(account),
+  saveIdentity: h.saveIdentity,
+  reload: h.reload,
+}
 
 const accountAt = (address: string) => ({
   getAddress: () => ({ toString: () => address }),
@@ -128,7 +153,7 @@ const storedAccount = (address: string) => ({
 })
 /** The save that stored the account at `address`. */
 const accountSaved = (address: string) =>
-  ({ type: "saved", completeAddress: `${address}:complete`, signer: SIGNER }) as const
+  ({ type: "saved", completeAddress: `${address}:complete`, signer: SIGNER } as const)
 /** A backup add on this device, signed but not yet switched, over the session's account. */
 const pendingReroot = () =>
   signedRecord({
@@ -176,7 +201,7 @@ async function open(state: Rotations = []) {
 }
 
 const run = (signal = new AbortController().signal) =>
-  catchUpMovedAccount(session, wallet, {} as never, signal)
+  catchUpMovedAccount(session, wallet, {} as never, signal, deps)
 
 /** The session on the two-key account with its record rewritten under it. */
 const switchedToNew = () => {
@@ -202,13 +227,9 @@ beforeEach(async () => {
     stillOwns() ? 1 : false,
   )
   // The tag's record names the two-key address: the old one is unverified, the new one verified.
-  h.identity.mockImplementation(async (_deps: unknown, _bootstrap: unknown, l2Address: string) =>
-    l2Address === OLD
-      ? { kind: "unverified", accounts: [ACCOUNT] }
-      : l2Address === NEW
-      ? { kind: "verified", identity: IDENTITY }
-      : { kind: "none" },
-  )
+  h.chainRecord = NEW
+  h.onRecordRead = undefined
+  h.generations.mockImplementation(async () => generations())
   h.authKeys.mockResolvedValue(listing([ROOT, BACKUP]))
   await seedDeviceKeys({ storageId: "acct", credentialId: "cred" })
   await open()
@@ -226,7 +247,7 @@ const nothingWritten = async () => {
 }
 
 const nothingRead = () => {
-  expect(h.identity).not.toHaveBeenCalled()
+  expect(h.generations).not.toHaveBeenCalled()
   expect(h.authKeys).not.toHaveBeenCalled()
 }
 
@@ -352,7 +373,7 @@ describe("catchUpMovedAccount", () => {
   })
 
   it("an identity verified for the session's address reads no keys and writes nothing", async () => {
-    h.identity.mockResolvedValue({ kind: "verified", identity: IDENTITY })
+    h.chainRecord = OLD
     await run()
     expect(h.authKeys).not.toHaveBeenCalled()
     await nothingWritten()
@@ -494,10 +515,7 @@ describe("catchUpMovedAccount", () => {
 
   it("another account committed during the identity read gets no identity from the finish", async () => {
     switchedToNew()
-    h.identity.mockImplementation(async () => {
-      await anotherAccountCommitted()
-      return { kind: "verified", identity: IDENTITY }
-    })
+    h.onRecordRead = anotherAccountCommitted
     await expect(run()).rejects.toBeInstanceOf(SessionChangedError)
     expect(h.saveIdentity).not.toHaveBeenCalled()
     expect(h.reload).not.toHaveBeenCalled()
@@ -514,12 +532,15 @@ describe("movedAccountCatchUp", () => {
     const reloaded = new Promise<void>((resolve) => h.reload.mockImplementation(() => resolve()))
     const runtime = startRuntime(
       [
-        movedAccountCatchUp({
-          session,
-          wallet: needs.wallet.service as never,
-          account: needs.account.service as never,
-          contractService: needs.contractService.service as never,
-        }),
+        movedAccountCatchUp(
+          {
+            session,
+            wallet: needs.wallet.service as never,
+            account: needs.account.service as never,
+            contractService: needs.contractService.service as never,
+          },
+          deps,
+        ),
       ],
       {
         db: openDatabase(memoryBackend()),
@@ -533,7 +554,7 @@ describe("movedAccountCatchUp", () => {
       needs.wallet.ready(wallet)
       needs.account.ready(accountAt(OLD))
       await new Promise((resolve) => setTimeout(resolve, 0))
-      expect(h.identity).not.toHaveBeenCalled()
+      expect(h.generations).not.toHaveBeenCalled()
       needs.contractService.ready({})
       await reloaded
       expect(stash.get(MARK)).toBe(NEW)

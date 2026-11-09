@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useStore } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
 import { clearMovedAccountMark, movedAccountMark } from "../movedAccount"
@@ -6,13 +6,16 @@ import copy from "./MovedAccountLine.copy"
 
 /**
  * Home's one-time line after the page reloaded into the account a backup add on another device
- * moved the wallet to. The mark is read once per mount and cleared, so it shows on this load alone.
+ * moved the wallet to. The mark is read and cleared as the line mounts, so it shows on this load
+ * alone.
  */
 export function MovedAccountLine() {
-  const [mark] = useState(movedAccountMark)
+  const [mark] = useState(() => {
+    const mark = movedAccountMark()
+    clearMovedAccountMark()
+    return mark
+  })
   const [dismissed, setDismissed] = useState(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(clearMovedAccountMark, [])
   const identity = useStore(useSession().identity).value
   const show =
     !dismissed &&
