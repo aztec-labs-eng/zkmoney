@@ -4,7 +4,11 @@ export default migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
   effectPrimitives: ["src/hooks/useAfter.ts", "src/hooks/useLookup.ts"],
-  pageTime: ["src/engine/**/*.ts", "src/core/services/holdings/*.ts"],
+  pageTime: [
+    "src/engine/**/*.ts",
+    "src/core/services/holdings/*.ts",
+    "src/core/services/moves/**/*.ts",
+  ],
   copyFreeTests: true,
   engine: [
     "src/engine/**/*.ts",
