@@ -1,6 +1,6 @@
 /**
- * The account's burns into Sky escrows of one factory, read back from their recovery events: what a
- * device with no record of a Sky move rebuilds it from.
+ * The account's burns into Sky escrows of one factory, read back from their recovery events through
+ * one portal's withdrawal source: what a device with no record of a Sky move rebuilds it from.
  */
 import { isAddressEqual, type Address } from "viem"
 import type {
@@ -21,7 +21,10 @@ export function readSkyEscrowBurn(
   return sky && isAddressEqual(sky.factory, factory) ? { ...burn, sky } : undefined
 }
 
-/** The account's burns in L2 blocks `[fromBlock, toBlockExclusive)` that paid an escrow of `factory`. */
+/**
+ * The burns `source` reads in L2 blocks `[fromBlock, toBlockExclusive)` that paid an escrow of
+ * `factory`: the account's burns through that source's portal only.
+ */
 export async function recoverSkyEscrowBurns(
   source: Pick<WithdrawEventSource, "listWithdrawals">,
   args: { factory: Address; fromBlock: number; toBlockExclusive: number },

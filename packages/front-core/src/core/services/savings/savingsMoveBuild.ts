@@ -1,7 +1,7 @@
-import { EthAddress, type AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { WithdrawalOptions } from "@obsidion/sdk"
-import { buildSkyEscrowWithdrawal } from "@oxide/experiments/sky/withdraw_escrow.js"
+import { buildSkyEscrowMove } from "@obsidion/sdk"
+import type { SkyEscrowMoveArgs, WithdrawalOptions } from "@obsidion/sdk"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import type { Address, Hex } from "viem"
 import { deriveSkyEscrowSalts, type FieldLike } from "../../../oxide/oxideAccountKeys"
@@ -15,8 +15,8 @@ import {
 import { savingsRoute } from "./savingsMoveQuote"
 import type { SavingsQuote } from "./types"
 
-/** The Broadcaster bindings the escrow builder takes; the sdk registers one for an address. */
-export type SkyBroadcaster = Parameters<typeof buildSkyEscrowWithdrawal>[0]["broadcaster"]
+/** Main's Broadcaster binding, which the sdk registers for an address. */
+export type SkyBroadcaster = SkyEscrowMoveArgs["broadcaster"]
 
 export interface SavingsMoveBuildDeps {
   broadcaster: SkyBroadcaster
@@ -55,43 +55,31 @@ export async function buildSavingsMove(
   const recipientCommitment = (
     await computeRecipientCommitment(salts.recipient, deps.recipient)
   ).toString() as Hex
-  const built = buildSkyEscrowWithdrawal({
+  const move = buildSkyEscrowMove({
     broadcaster: deps.broadcaster,
-    skyEscrowFactory: EthAddress.fromString(deps.factory.address),
-    dai: EthAddress.fromString(deps.factory.dai),
+    factory: deps.factory.address,
+    dai: deps.factory.dai,
     from: deps.recipient,
-    withdrawalExecutor: { address: EthAddress.fromString(executor), fee: quote.withdrawalFee },
+    portal: tupleField(source, "portal"),
+    executor: { address: executor, fee: quote.withdrawalFee },
     amount: quote.amount,
-    withdrawalRelayerTip: quote.releaseTip,
-    proverTip: 0n,
-    portal: EthAddress.fromString(tupleField(source, "portal")),
     route: savingsRoute(quote.direction),
     recipientCommitment,
-    recoveryAccount: EthAddress.fromString(deps.recoveryAccount),
-    relayerTip: quote.escrowTip,
+    recovery: { salt: salts.recovery, account: deps.recoveryAccount },
     nonce,
-    recoverySalt: salts.recovery,
+    escrowTip: quote.escrowTip,
+    releaseTip: quote.releaseTip,
   })
-  if (built.operation.kind !== "withdraw") throw new Error("The Sky escrow built no withdrawal")
   return {
-    escrow: built.escrow.toString() as Address,
+    escrow: move.escrow,
     nonce,
     recipientCommitment,
-    escrowOptions: {
-      escrow: built.escrow,
-      userPayload: built.operation.userPayload,
-      l1Operation: built.l1Operation,
-      // Main's relayer runs every Sky escrow, either way: it watches the DAI each escrow waits for.
-      broadcaster: tupleField(main, "l2Broadcaster"),
-      sky: { ...built.escrowArgs, factory: deps.factory.address },
-      executor,
-      withdrawalFee: quote.withdrawalFee,
-    },
+    escrowOptions: move.options,
     skyMove: {
       direction: quote.direction,
       factory: deps.factory.address,
       recipientCommitment,
-      recoveryCommitment: built.escrowArgs.recoveryCommitment,
+      recoveryCommitment: move.args.recoveryCommitment,
       relayerTip: quote.escrowTip.toString(),
       nonce,
     },
