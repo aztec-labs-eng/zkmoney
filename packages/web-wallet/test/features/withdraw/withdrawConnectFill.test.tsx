@@ -225,11 +225,28 @@ describe("WithdrawScreen", () => {
     expect(sheet()).toHaveProperty("recipientIsContract", false)
   })
 
-  it("keeps a typed address and its name apart from a picked wallet", async () => {
+  it("asks for a name only once a new address is in, and drops it when the address changes", async () => {
+    await render()
+    expect(button("New address")).toBeUndefined()
+    expect(nameField()).toBeNull()
+    await type(field(), "0x12")
+    expect(nameField()).toBeNull()
+    await type(field(), FUNDER)
+    await type(nameField(), "Ledger")
+    await type(field(), OLDEST)
+    expect(nameField().value).toBe("")
+    expect(row()!.textContent).toContain("Address")
+    await type(nameField(), "Ledger")
+    expect(row()!.textContent).toContain("Ledger")
+    await click(row())
+    expect(sheet()).toMatchObject({ recipient: OLDEST, walletName: "Ledger" })
+  })
+
+  it("never asks to name a saved address, so its saved name goes through", async () => {
     h.entries = [wallet("Rainbow", TYPED)]
     await render()
-    await click(button("New address"))
-    await type(nameField(), "Ledger")
+    await type(field(), TYPED)
+    expect(nameField()).toBeNull()
     await click(rows()[0])
     await click(button("Continue without privacy"))
     expect(sheet()).toMatchObject({ recipient: TYPED, walletName: "Rainbow" })
