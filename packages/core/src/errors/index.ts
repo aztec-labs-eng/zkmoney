@@ -150,6 +150,12 @@ export type ErrorCode =
   | "move.recoveryKeysMismatch"
   /** Less would land than the move's review showed; nothing was sent. */
   | "move.quoteChanged"
+  /** A move out burns more shares than the network takes in one withdrawal. */
+  | "move.overNetworkLimit"
+  /** The source holds less than the move burns. */
+  | "move.overspent"
+  /** The co-signer a burn out of Savings needs could not be reached. */
+  | "move.signerUnreachable"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

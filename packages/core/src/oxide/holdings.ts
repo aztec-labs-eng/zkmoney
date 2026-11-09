@@ -59,10 +59,11 @@ export interface HoldingCatalog {
   holdings: readonly Holding[]
 }
 
-const SKY_PROJECT = "sky"
+/** The manifest project of Sky's features. */
+export const SKY_PROJECT = "sky"
 
 /** The roles a Sky feature binds its bridges in. */
-const SKY_ROLES = { base: "dai", held: "sUsds" } as const
+export const SKY_ROLES = { base: "dai", held: "sUsds" } as const
 
 type Problem = Omit<RejectedHolding, "id">
 
