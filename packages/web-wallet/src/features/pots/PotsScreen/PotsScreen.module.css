@@ -1,0 +1,39 @@
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+.title {
+  flex: 1;
+  min-width: 0;
+}
+.new {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.08);
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.empty {
+  gap: var(--space-16);
+}
+.emptyArt {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 24px;
+  background: var(--gradient-brand);
+}
+.emptyButton {
+  width: min(320px, 100%);
+}

@@ -1,0 +1,14 @@
+.row {
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+}
+.chevron {
+  flex: none;
+  color: var(--text-secondary);
+}
+.attention {
+  color: var(--accent-green);
+}

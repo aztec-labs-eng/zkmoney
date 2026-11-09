@@ -33,6 +33,8 @@ export function flowFixturePlugin(walletDir) {
     ["features/backupPasskey/accountKeys.ts", "account-keys.ts"],
     ["features/registration/oxideGenerations.ts", "oxide-generations.ts"],
     ["config/features.ts", "features.ts"],
+    ["features/pots/usePot.ts", "pots.ts"],
+    ["features/pots/usePotName.ts", "pot-names.ts"],
   ].map(([source, fixture]) => [path.join(walletDir, "src", source), path.join(fixtures, fixture)]))
   const contextConsumers = new Set([
     "features/contacts/ContactPayScreen/ContactPayScreen.tsx",

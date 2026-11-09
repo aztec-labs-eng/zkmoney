@@ -20,6 +20,7 @@ import {
   memoryStore,
   notificationStamps,
   oldVersionWithdrawalTask,
+  openPotChain,
   payerApprovals,
   previousAccountFind,
   previousAccountHistory,
@@ -899,6 +900,17 @@ export function sessionTasks(session: Core) {
       savingsSettleDue: work?.settleDue ?? NO_SETTLE_DUE,
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
+      /** The account's pots on chain; null for a visitor. */
+      potChain:
+        signIn && account && token
+          ? openPotChain(page.query, {
+              wallet,
+              contractService,
+              account,
+              token,
+              teeSigner: session.teeSigner,
+            })
+          : null,
     },
     close() {
       for (const stop of stops) stop()
@@ -948,5 +960,6 @@ declare module "../session/session" {
     upgradePricing: Services["upgradePricing"]
     sponsoredAllowance: Services["sponsoredAllowance"]
     paylinkSweep: Services["paylinkSweep"]
+    potChain: Services["potChain"]
   }
 }

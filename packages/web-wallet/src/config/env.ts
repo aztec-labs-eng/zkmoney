@@ -104,6 +104,8 @@ export type WebWalletConfig = {
    * registration-gated rail. Absent only where no snapshot resolved (demo mode).
    */
   claimFpcAddress?: string
+  /** The pot's class, off the profile snapshot: pots are offered only where a deployment pins one. */
+  potClassId?: string
   accountServiceUrl: string
   /** Always empty: the wallet names no campaign. */
   campaignUrl: string
@@ -451,6 +453,7 @@ function mergeProfileConfig(
     sourceRollups,
     sourceRollupIssues: boot.sourceRollupIssues,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
+    potClassId: boot.snapshot.contracts.pot?.classId,
     assets: boot.version.assets ?? [],
     bridge: boot.version.bridge,
   }

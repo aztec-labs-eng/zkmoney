@@ -28,6 +28,7 @@ import {
   createTransfers,
   createOperations,
   createPaylinks,
+  createPots,
   createBalances,
   createBridgeIns,
   createMilestones,
@@ -308,6 +309,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const backupNudges = signIn && backupPasskeySettingsEnabled ? createBackupNudges({ db }) : null
   const savingsMoves = createSavingsMoves({ db })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
+  const pots = signIn ? createPots({ db }) : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
   const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
   const account: AccountService | null =
@@ -342,6 +344,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     transfers,
     operations,
     paylinks: createPaylinks({ db, transfers }),
+    pots,
     withdrawals,
     bridgeIns,
     sipaDeposits,
@@ -509,6 +512,7 @@ export function openSession(deps: SessionDeps): Session {
     savingsMoves: core.savingsMoves,
     /** The account's Receive codes; a visitor has none. */
     receiveCodes: core.receiveCodes,
+    pots: core.pots,
     /** The account's inbox cursors; a visitor has none. */
     xmtpCursors: core.xmtpCursors,
     /** The account's XMTP inboxes on this device; a visitor has none. */

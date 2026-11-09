@@ -7,6 +7,8 @@ export default {
     requests: "Requests",
     withdraw: "Withdraw",
     activity: "Activity",
+    // Proposed copy, pending review.
+    pots: "Pots",
     settings: "Settings",
   },
   scanLocked: "Unlock your registered wallet to scan a code.",

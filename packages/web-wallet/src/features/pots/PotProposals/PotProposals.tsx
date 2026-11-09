@@ -1,0 +1,159 @@
+import { approvedBy, potReady, type PotRecord, type PotSummary } from "@obsidion/front-core"
+import type { PotProposalState, PotState } from "@obsidion/sdk"
+import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { showReportableError } from "../../../errors/errorModal"
+import { fmt } from "../../../lib/fmt"
+import { useSession } from "../../../session/session"
+import { usdAtomic } from "../../../ui/format"
+import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
+import { approvePayment, payOut } from "../potFlows"
+import { useDecimals } from "../usePot"
+import { usePotName } from "../usePotName"
+import shared from "../pots.module.css"
+import copy from "./PotProposals.copy"
+import styles from "./PotProposals.module.css"
+
+function nameOf(state: PotState, account: string): string | undefined {
+  return state.members.find((m) => m.account.toString().toLowerCase() === account.toLowerCase())
+    ?.tag
+}
+
+function Pending({
+  record,
+  state,
+  proposal,
+  me,
+}: {
+  record: PotRecord
+  state: PotState
+  proposal: PotProposalState
+  me: string
+}) {
+  const session = useSession()
+  const decimals = useDecimals()
+  const flowActive = useUserFlowActive()
+  const busyLabel = useBusyLabel()
+  const recipient = proposal.recipient.toString()
+  const name = usePotName(recipient, me, nameOf(state, recipient))
+  const proposer = usePotName(
+    proposal.proposer.toString(),
+    me,
+    nameOf(state, proposal.proposer.toString()),
+  )
+  const amount = usdAtomic(proposal.amount, decimals)
+  const { threshold } = state.config
+  const ready = potReady(proposal, threshold)
+  const mine = approvedBy(proposal, me)
+  const progress = Math.min(1, proposal.approvers.length / threshold)
+
+  const act = async () => {
+    try {
+      if (ready) {
+        await payOut(
+          session,
+          record,
+          proposal,
+          fmt(copy.paySummary, { amount, name: record.name }),
+          recipient.toLowerCase() === me.toLowerCase(),
+        )
+      } else {
+        await approvePayment(session, record, proposal.hash, fmt(copy.approveSummary, { amount }))
+      }
+    } catch (e) {
+      showReportableError(e, ready ? "pot:pay" : "pot:approve")
+    }
+  }
+
+  return (
+    <div className={styles.proposal} data-testid="pot-proposal">
+      <div className={shared.row}>
+        <span className={shared.rowMain}>
+          <span className={shared.rowTitle}>{fmt(copy.pay, { name, amount })}</span>
+          <span className={shared.rowSub}>
+            {fmt(copy.approvals, {
+              count: proposal.approvers.length,
+              threshold,
+              proposer,
+            })}
+          </span>
+        </span>
+      </div>
+      <div className={shared.bar}>
+        <div className={shared.barFill} style={{ width: `${progress * 100}%` }} />
+      </div>
+      {(ready || !mine) && (
+        <PrimaryGradientButton
+          title={flowActive ? busyLabel : ready ? copy.payOut : copy.approve}
+          buttonStyle={ready ? "gradient" : "dark"}
+          className={styles.action}
+          isDisabled={flowActive}
+          onClick={() => void act()}
+          testId={ready ? "pot-pay" : "pot-approve"}
+        />
+      )}
+      {!ready && mine && <span className={shared.hint}>{copy.waiting}</span>}
+    </div>
+  )
+}
+
+function Paid({
+  state,
+  proposal,
+  me,
+}: {
+  state: PotState
+  proposal: PotProposalState
+  me: string
+}) {
+  const decimals = useDecimals()
+  const recipient = proposal.recipient.toString()
+  const name = usePotName(recipient, me, nameOf(state, recipient))
+  return (
+    <div className={shared.row}>
+      <span className={shared.rowMain}>
+        <span className={shared.rowTitle}>{fmt(copy.paidRow, { name })}</span>
+      </span>
+      <span className={shared.rowAmount}>{usdAtomic(proposal.amount, decimals)}</span>
+    </div>
+  )
+}
+
+/** The payments waiting for approval, which a member approves or runs, and those the pot made. */
+export function PotProposals({
+  record,
+  state,
+  summary,
+  me,
+}: {
+  record: PotRecord
+  state: PotState
+  summary: PotSummary
+  me: string
+}) {
+  return (
+    <>
+      {summary.pending.length > 0 && (
+        <section className={shared.card}>
+          <span className={shared.eyebrow}>{copy.pending}</span>
+          {summary.pending.map((proposal) => (
+            <Pending
+              key={proposal.hash.toString()}
+              record={record}
+              state={state}
+              proposal={proposal}
+              me={me}
+            />
+          ))}
+        </section>
+      )}
+      {summary.paidOut.length > 0 && (
+        <section className={shared.card}>
+          <span className={shared.eyebrow}>{copy.paid}</span>
+          {summary.paidOut.map((proposal) => (
+            <Paid key={proposal.hash.toString()} state={state} proposal={proposal} me={me} />
+          ))}
+        </section>
+      )}
+    </>
+  )
+}

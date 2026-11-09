@@ -30,6 +30,7 @@ function profileFor(pointer) {
           paylinkDirect: { classId: field(106) },
           paylinkEmail: { classId: field(107) },
           claimFpc: { classId: field(108), address: field(109) },
+          pot: { classId: field(110) },
         },
       },
     },
