@@ -6,7 +6,7 @@ import { bridgeOfTuple, type OxideBridge } from "@obsidion/core/oxide"
 import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { isAddressEqual, type Address, type Hash, type Hex } from "viem"
-import type { MoveLimits, MoveQuote, MoveRail } from "../../../src/engine/moveTransition"
+import type { MoveDeposit, MoveLimits, MoveQuote } from "../../../src/engine/moveTransition"
 import type {
   BlockRange,
   BuiltBurn,
@@ -20,7 +20,7 @@ import type {
   RecoveryKeys,
   RouteHolding,
 } from "../../../src/core/services/moves/types"
-import type { L1Tx, MoveL1 } from "./moveRoutesContract"
+import { sides, type L1Tx, type MoveL1 } from "./moveRoutesContract"
 
 export const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 const SUSDS = "0x00000000000000000000000000000000000000d2" as Address
@@ -46,6 +46,7 @@ const bridge = (token: Address, portal: Address, l2Byte: string): OxideBridge =>
     version: "dep-sandbox",
     gitSha: "",
     timestamp: "2026-10-14T20:24:20.754Z",
+    deployedAt: "2026-10-14T20:24:20.754Z",
     portal,
     token,
     l2Token: `0x${l2Byte.repeat(32)}`,
@@ -65,17 +66,11 @@ export const SKY_HOLDING: FakeEscrowHolding = {
   escrow: { factory: SKY_FACTORY },
 }
 
-/** The deposit secret and recovery salt each rail derives from a nonce. */
-export const SALTS: Record<MoveRail, { recipient: Fr; recovery: Fr }> = {
-  executor: { recipient: new Fr(1n), recovery: new Fr(2n) },
-  skyEscrow: { recipient: new Fr(3n), recovery: new Fr(4n) },
-}
-
 const signature = (digest: Hex): Hex =>
   `0x${"5e".repeat(65 - (digest.length - 2) / 2)}${digest.slice(2)}`
 
 export const RECOVERY_KEYS: RecoveryKeys = {
-  salt: SALTS.skyEscrow.recovery,
+  salt: new Fr(4n),
   account: RECOVERY_ACCOUNT,
   sign: async (digest) => signature(digest),
 }
@@ -88,12 +83,16 @@ interface Recovery {
 
 /**
  * An L1 a test drives through `MoveL1`, which the fake ports read: blocks, portal deposits, spent
- * withdrawals, escrow runs and recoveries. `send` carries out only a call a fake port built.
+ * withdrawals, escrow runs and recoveries, plus the L2 node's index of tx effects. `send` carries
+ * out only a call a fake port built.
  */
 export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   const blocks = [start]
   let txs = 0
   const deposits: (FoundDeposit & { portal: Address; recipientCommitment: Hex })[] = []
+  const commitments = new Map<string, Hex>()
+  const commitmentKey = (secret: Fr, recipient: AztecAddress) =>
+    `${secret.toString()}:${recipient.toString()}`
   const spent: { portal: Address; withdrawalId: Hex }[] = []
   const runs: { escrow: Address; blockNumber: bigint }[] = []
   const recoveries: (Recovery & L1Tx)[] = []
@@ -109,8 +108,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
 
   const l1 = {
     limits: { ...LIMITS },
-    /** What one whole share redeems for, in 18 decimals. */
-    sharePrice: WAD,
+    /** What `shares` of the held token redeem for. */
+    price: { shares: WAD, assets: (WAD * 105n) / 100n },
     tokens: new Map<string, { symbol: string; decimals: number }>([
       [DAI.toLowerCase(), { symbol: "DAI", decimals: 18 }],
       [SUSDS.toLowerCase(), { symbol: "sUSDS", decimals: 18 }],
@@ -122,13 +121,13 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     },
     deposit: async (portal: Address, recipientCommitment: Hex, amount: bigint) => {
       const tx = mined()
-      const deposit = {
+      const deposit: MoveDeposit = {
         inboxIndex: BigInt(deposits.length),
         amount,
         messageKey: stub(0x4d, deposits.length, 32),
       }
       deposits.push({ ...tx, deposit, portal, recipientCommitment })
-      return tx
+      return { ...tx, deposit }
     },
     release: async (portal: Address, withdrawalId: Hex) => {
       spent.push({ portal, withdrawalId })
@@ -147,6 +146,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       recoveries.push({ ...recovery, ...tx })
       return tx
     },
+    sharePrice: async () => l1.price,
 
     head: () => head().number,
     blockAt: (timeMs: number) => (blocks.find((b) => b.timeMs >= timeMs) ?? head()).number,
@@ -160,6 +160,23 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       return (
         found && { deposit: found.deposit, txHash: found.txHash, blockNumber: found.blockNumber }
       )
+    },
+    /** The deposit `portal` made at `inboxIndex`, and what it commits to. */
+    depositAt: (portal: Address, inboxIndex: bigint) =>
+      deposits.find((d) => isAddressEqual(d.portal, portal) && d.deposit.inboxIndex === inboxIndex),
+    /** Tx hashes whose effects the L2 node has not indexed. */
+    unindexed: new Set<string>(),
+    /** The stub `commitment` gave for a secret and recipient, if it gave one. */
+    knownCommitment: (secret: Fr, recipient: AztecAddress) =>
+      commitments.get(commitmentKey(secret, recipient)),
+    /** One stub per secret and recipient. */
+    commitment: (secret: Fr, recipient: AztecAddress) => {
+      const key = commitmentKey(secret, recipient)
+      const known = commitments.get(key)
+      if (known) return known
+      const commitment = stub(0x0c, commitments.size + 1, 32)
+      commitments.set(key, commitment)
+      return commitment
     },
     spentOn: (portal: Address, withdrawalId: Hex) =>
       spent.some((s) => isAddressEqual(s.portal, portal) && s.withdrawalId === withdrawalId),
@@ -203,8 +220,8 @@ export interface FakeEscrowQuote extends MoveQuote {
 export function fakeEscrowRoutes(
   l1: FakeL1,
 ): MoveRoutes<FakeEscrowHolding, FakeEscrowRoute, FakeEscrowQuote> {
-  const commitments = new Map<string, Hex>()
   return {
+    rail: "skyEscrow",
     read: async ({ base, held, escrow }) => ({
       base: { portal: base.portal as Address, token: base.underlying as Address },
       held: { portal: held.portal as Address, token: held.underlying as Address },
@@ -251,29 +268,22 @@ export function fakeEscrowRoutes(
         },
       }
     },
-    commitment: async (secret, recipient) => {
-      const key = `${secret.toString()}:${recipient.toString()}`
-      const known = commitments.get(key)
-      if (known) return known
-      const commitment = stub(0x0c, commitments.size + 1, 32)
-      commitments.set(key, commitment)
-      return commitment
-    },
+    commitment: async (secret, recipient) => l1.commitment(secret, recipient),
     findDeposit: async (route, direction, recipientCommitment, range) =>
-      l1.depositIn(
-        direction === "in" ? route.held.portal : route.base.portal,
-        recipientCommitment,
-        range,
-      ),
-    released: async (route, direction, withdrawalId) =>
-      l1.spentOn(direction === "in" ? route.base.portal : route.held.portal, withdrawalId),
+      l1.depositIn(sides(route, direction).destination.portal, recipientCommitment, range),
+    withdrawalSpent: async (route, direction, withdrawalId) =>
+      l1.spentOn(sides(route, direction).source.portal, withdrawalId),
     outcome: async (_route, move, range) => l1.escrowOutcome(move.escrow.address, range),
     owns: (route, burn): burn is MoveBurn<"skyEscrow"> =>
       burn.rail === "skyEscrow" && isAddressEqual(burn.escrow.factory, route.factory),
     recover: async (route, move, _keys, to) =>
-      l1.recoveryCall({ escrow: move.escrow.address, to, token: route.base.token }),
+      l1.recoveryCall({
+        escrow: l1.escrowFor(move.nonce),
+        to,
+        token: sides(route, move.direction).source.token,
+      }),
     limits: async () => l1.limits,
-    assetsOf: async (_route, amount) => (amount * l1.sharePrice) / WAD,
+    assetsOf: async (_route, amount) => (amount * l1.price.assets) / l1.price.shares,
     token: async (address) => {
       const facts = l1.tokens.get(address.toLowerCase())
       if (!facts) throw new Error(`the fake L1 has no token ${address}`)
@@ -285,8 +295,9 @@ export function fakeEscrowRoutes(
 }
 
 /**
- * An account whose bridges hold `balances`, by portal, and whose claims credit them once. A burn
- * into an escrow is read back as that escrow's move.
+ * An account whose bridges hold `balances`, by portal, and whose claims of `l1`'s deposits credit
+ * them once. A burn into an escrow is read back as that escrow's move once its hash leaves
+ * `l1.unindexed`.
  */
 export function fakeAccount(
   l1: FakeL1,
@@ -296,19 +307,29 @@ export function fakeAccount(
   const held = new Map(Object.entries(balances).map(([portal, n]) => [portal.toLowerCase(), n]))
   const claimed = new Set<string>()
   const burns: { portal: string; burn: MoveBurn }[] = []
+  const salts = new Map<string, { recipient: Fr; recovery: Fr }>()
+  const address = AztecAddress.fromBigIntUnsafe(0xacn)
   const key = (b: OxideBridge) => b.portal.toLowerCase()
   const credit = (b: OxideBridge, amount: bigint) =>
     void held.set(key(b), (held.get(key(b)) ?? 0n) + amount)
   return {
-    address: AztecAddress.fromBigIntUnsafe(0xacn),
+    address,
     recoveryAccount: RECOVERY_ACCOUNT,
     recovery: {
       sign: async (digest) => signature(digest),
       send: async (call) => (await l1.send(call)).txHash,
     },
-    salts: (_nonce, rail) => SALTS[rail],
+    salts: (nonce, rail) => {
+      const saltKey = `${nonce}:${rail}`
+      const known = salts.get(saltKey)
+      if (known) return known
+      const n = BigInt(2 * salts.size + 1)
+      const stubbed = { recipient: new Fr(n), recovery: new Fr(n + 1n) }
+      salts.set(saltKey, stubbed)
+      return stubbed
+    },
     balance: async (b) => held.get(key(b)) ?? 0n,
-    async burn(request, onTxHash) {
+    burn: async (request, onTxHash) => {
       const n = burns.length + 1
       const txHash = stub(0xbb, n, 32)
       await onTxHash(txHash)
@@ -332,13 +353,22 @@ export function fakeAccount(
       }
       return { txHash, blockNumber: n }
     },
-    async claim(b, deposit) {
+    claim: async (b, deposit) => {
+      const made = l1.depositAt(b.portal as Address, deposit.inboxIndex)
+      const matches =
+        made?.deposit.messageKey === deposit.messageKey &&
+        made.deposit.amount === deposit.amount &&
+        made.recipientCommitment === l1.knownCommitment(deposit.secret, address)
+      if (!matches) throw new Error("the fake L1 holds no such deposit to this account")
       const id = `${key(b)}:${deposit.inboxIndex}`
       if (claimed.has(id)) return
       claimed.add(id)
       credit(b, deposit.amount)
     },
     moveBurns: async (b, rail) =>
-      burns.filter((r) => r.portal === key(b) && r.burn.rail === rail).map((r) => r.burn),
+      burns
+        .filter((r) => r.portal === key(b) && r.burn.rail === rail)
+        .filter((r) => !l1.unindexed.has(r.burn.txHash))
+        .map((r) => r.burn),
   }
 }

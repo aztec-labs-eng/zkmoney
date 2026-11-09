@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { describe } from "vitest"
-import type { Hex } from "viem"
 import {
   DAI,
   DAI_PORTAL,
@@ -10,9 +9,9 @@ import {
   LIMITS,
   RECOVERY_KEYS,
   SKY_HOLDING,
-  SALTS,
+  SUSDS_PORTAL,
 } from "./fixtures"
-import { moveRoutesContract } from "./moveRoutesContract"
+import { moveRoutesContract, NONCE } from "./moveRoutesContract"
 import { movesAccountContract } from "./movesAccountContract"
 
 describe("fakeEscrowRoutes keeps the MoveRoutes contract", () => {
@@ -34,11 +33,14 @@ describe("fakeAccount keeps the MovesAccount contract", () => {
     account: (l1) => fakeAccount(l1, { [DAI_PORTAL]: 500n }),
     holding: SKY_HOLDING,
     amount: 100n,
-    claimable: async () => ({
-      inboxIndex: 3n,
-      amount: 98n,
-      messageKey: `0x${"4d".repeat(32)}` as Hex,
-      secret: SALTS.skyEscrow.recipient,
-    }),
+    claimable: async (l1, account) => {
+      const secret = account.salts(NONCE, SKY_HOLDING.rail).recipient
+      const made = await l1.deposit(SUSDS_PORTAL, l1.commitment(secret, account.address), 98n)
+      return { ...made.deposit, secret }
+    },
+    unindex: async (l1, txHash) => {
+      l1.unindexed.add(txHash)
+      return async () => void l1.unindexed.delete(txHash)
+    },
   })
 })

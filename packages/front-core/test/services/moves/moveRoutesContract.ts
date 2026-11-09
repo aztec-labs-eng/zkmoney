@@ -3,10 +3,16 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isAddressEqual, type Address, type Hash, type Hex } from "viem"
 import { expect, it } from "vitest"
-import type { MoveDirection, MoveLimits } from "../../../src/engine/moveTransition"
+import type {
+  MoveDeposit,
+  MoveDirection,
+  MoveLimits,
+  MoveQuote,
+} from "../../../src/engine/moveTransition"
 import type {
   BuiltBurn,
   L1Call,
+  MoveArgs,
   MoveBurn,
   MoveRoute,
   MoveRoutes,
@@ -23,22 +29,33 @@ export interface L1Tx {
 /** What a case makes happen on L1, each in a new block. */
 export interface MoveL1 {
   /** Mines an empty block. */
-  mine(): Promise<{ number: bigint; timeMs: number }>
+  mine: () => Promise<{ number: bigint; timeMs: number }>
   /** A portal deposit of `amount` committed to `recipientCommitment`. */
-  deposit(portal: Address, recipientCommitment: Hex, amount: bigint): Promise<L1Tx>
+  deposit: (
+    portal: Address,
+    recipientCommitment: Hex,
+    amount: bigint,
+  ) => Promise<L1Tx & { deposit: MoveDeposit }>
   /** `portal` spends `withdrawalId`, as a release does. */
-  release(portal: Address, withdrawalId: Hex): Promise<L1Tx>
+  release: (portal: Address, withdrawalId: Hex) => Promise<L1Tx>
   /** A relayer runs the burn's escrow. */
-  run(burn: BuiltBurn<"skyEscrow">): Promise<L1Tx>
+  run: (burn: BuiltBurn<"skyEscrow">) => Promise<L1Tx>
   /** Any account sends `call`. */
-  send(call: L1Call): Promise<L1Tx>
+  send: (call: L1Call) => Promise<L1Tx>
+  /** What `shares` of the held token redeem for now; `assetsOf` rounds down from it. */
+  sharePrice: () => Promise<{ shares: bigint; assets: bigint }>
 }
 
-export interface MoveRoutesSubject<L1 extends MoveL1> {
+export interface MoveRoutesSubject<
+  L1 extends MoveL1,
+  H extends RouteHolding,
+  R extends MoveRoute,
+  Q extends MoveQuote,
+> {
   /** A fresh L1 for one case. */
-  l1(): L1 | Promise<L1>
-  routes(l1: L1): MoveRoutes
-  holding: RouteHolding
+  l1: () => L1 | Promise<L1>
+  routes: (l1: L1) => MoveRoutes<H, R, Q>
+  holding: H
   /** Enough of the burned token for a move either way. */
   amount: bigint
   /** A token `token` reads, and what it reads. */
@@ -49,66 +66,84 @@ export interface MoveRoutesSubject<L1 extends MoveL1> {
 }
 
 export const NONCE = `0x${"3e".repeat(32)}` as Hex
+export const OTHER_NONCE = `0x${"4f".repeat(32)}` as Hex
 const OTHER_FACTORY = `0x${"fb".repeat(20)}` as Address
 const RECIPIENT = `0x${"0d".repeat(20)}` as Address
 const WITHDRAWAL = `0x${"5a".repeat(32)}` as Hex
+const OTHER_WITHDRAWAL = `0x${"6b".repeat(32)}` as Hex
 const DAY_MS = 24 * 60 * 60_000
+const DIRECTIONS = ["in", "out"] as const
 
 /** `in` deposits into the held bridge's portal from the base's; `out` the other way. */
-const portals = (holding: RouteHolding, direction: MoveDirection) => {
-  const [source, destination] =
-    direction === "in" ? [holding.base, holding.held] : [holding.held, holding.base]
-  return { source: source.portal as Address, destination: destination.portal as Address }
-}
+export const sides = <Side>(pair: { base: Side; held: Side }, direction: MoveDirection) =>
+  direction === "in"
+    ? { source: pair.base, destination: pair.held }
+    : { source: pair.held, destination: pair.base }
 
 function escrowBurn(built: BuiltBurn): BuiltBurn<"skyEscrow"> {
   if (built.rail !== "skyEscrow") throw new Error(`a ${built.rail} burn pays no escrow`)
   return built
 }
 
-/** The move record of a built burn, as its build saves it. */
+/** The move record a build saves, from what the burn was built with. */
 function moveOf<Rail extends BuiltBurn["rail"]>(
   built: BuiltBurn<Rail>,
+  args: MoveArgs,
   holding: RouteHolding,
-  direction: MoveDirection,
-  amount: bigint,
 ): RailMove<Rail> {
+  const { direction, amount, nonce, recipientCommitment } = args
   return {
     ...built,
-    id: "move-1",
+    id: `move-${nonce}`,
     holdingId: holding.id,
     direction,
     amount,
-    nonce: NONCE,
-    recipientCommitment: `0x${"0c".repeat(32)}`,
+    nonce,
+    recipientCommitment,
     scanFrom: 0n,
     phase: "burned",
     startTime: 0,
   }
 }
 
-export function moveRoutesContract<L1 extends MoveL1>(subject: MoveRoutesSubject<L1>): void {
-  const { holding, amount } = subject
+export function moveRoutesContract<
+  L1 extends MoveL1,
+  H extends RouteHolding,
+  R extends MoveRoute,
+  Q extends MoveQuote,
+>(subject: MoveRoutesSubject<L1, H, R, Q>): void {
+  const { holding, amount, keys } = subject
+  const isEscrowRail = holding.rail === "skyEscrow"
   const open = async () => {
     const l1 = await subject.l1()
     const routes = subject.routes(l1)
     return { l1, routes, route: await routes.read(holding) }
   }
-  const build = async (routes: MoveRoutes, route: MoveRoute, direction: MoveDirection) => {
+  const build = async (
+    routes: MoveRoutes<H, R, Q>,
+    route: R,
+    direction: MoveDirection,
+    nonce = NONCE,
+  ) => {
     const quote = await routes.quote(route, direction, amount)
-    const recipientCommitment = await routes.commitment(
-      new Fr(1n),
-      AztecAddress.fromBigIntUnsafe(1n),
-    )
-    const args = {
+    const from = AztecAddress.fromBigIntUnsafe(1n)
+    const args: MoveArgs = {
       direction,
       amount,
-      from: AztecAddress.fromBigIntUnsafe(1n),
-      nonce: NONCE,
-      recipientCommitment,
-      recovery: { salt: subject.keys.salt, account: subject.keys.account },
+      from,
+      nonce,
+      recipientCommitment: await routes.commitment(new Fr(1n), from),
+      recovery: { salt: keys.salt, account: keys.account },
     }
-    return routes.build(route, args, quote)
+    return { built: routes.build(route, args, quote), args }
+  }
+  const recovery = async (
+    routes: MoveRoutes<H, R, Q>,
+    route: R,
+    { built, args }: Awaited<ReturnType<typeof build>>,
+  ) => {
+    if (!routes.recover) throw new Error("the escrow rail recovers")
+    return routes.recover(route, moveOf(built, args, holding), keys, RECIPIENT)
   }
 
   it("reads the portal and L1 token of the holding's two bridges", async () => {
@@ -121,7 +156,7 @@ export function moveRoutesContract<L1 extends MoveL1>(subject: MoveRoutesSubject
 
   it("quotes either way less than the burn, with floors at or below its figures", async () => {
     const { routes, route } = await open()
-    for (const direction of ["in", "out"] as const) {
+    for (const direction of DIRECTIONS) {
       const quote = await routes.quote(route, direction, amount)
       expect(quote.routed).toBeGreaterThan(0n)
       expect(quote.routed + quote.relayerTip).toBeLessThanOrEqual(amount)
@@ -130,15 +165,26 @@ export function moveRoutesContract<L1 extends MoveL1>(subject: MoveRoutesSubject
     }
   })
 
-  it("builds a burn of its rail; an escrow burn pays the escrow its withdrawal names", async () => {
+  it("builds either way a burn of its rail; an escrow burn carries its args", async () => {
     const { routes, route } = await open()
-    const built = await build(routes, route, "in")
-    expect(built.rail).toBe(holding.rail)
-    if (built.rail !== "skyEscrow") return
-    expect(isAddressEqual(built.target, built.escrow.address)).toBe(true)
-    expect(built.withdrawal.escrow?.escrow.toString().toLowerCase()).toBe(
-      built.target.toLowerCase(),
-    )
+    expect(routes.rail).toBe(holding.rail)
+    const skyRoutes = new Set<unknown>()
+    for (const direction of DIRECTIONS) {
+      const { built, args } = await build(routes, route, direction)
+      const burn: BuiltBurn = built
+      expect(burn.rail).toBe(holding.rail)
+      if (burn.rail !== "skyEscrow") continue
+      expect(isAddressEqual(burn.target, burn.escrow.address)).toBe(true)
+      const paid = burn.withdrawal.escrow
+      expect(paid?.escrow.toString().toLowerCase()).toBe(burn.target.toLowerCase())
+      expect(paid?.sky).toMatchObject({
+        recipientCommitment: args.recipientCommitment,
+        nonce: args.nonce,
+        relayerTip: burn.escrow.tip,
+      })
+      skyRoutes.add(paid?.sky?.route)
+    }
+    if (isEscrowRail) expect(skyRoutes.size).toBe(2)
   })
 
   it("commits a deposit to a 32-byte field, one per secret and recipient", async () => {
@@ -155,103 +201,117 @@ export function moveRoutesContract<L1 extends MoveL1>(subject: MoveRoutesSubject
   it("finds a deposit by commitment on the destination portal, only in its block", async () => {
     const { l1, routes, route } = await open()
     const commitment = `0x00${"5c".repeat(31)}` as Hex
-    const made = await l1.deposit(portals(holding, "in").destination, commitment, 98n)
+    const other = `0x00${"6d".repeat(31)}` as Hex
+    const destination = sides(route, "in").destination.portal
+    await l1.deposit(destination, other, 5n)
+    const made = await l1.deposit(destination, commitment, 98n)
     const after = await l1.mine()
     const at = { from: made.blockNumber, to: made.blockNumber }
-    expect(await routes.findDeposit(route, "in", commitment, at)).toMatchObject({
+    expect(await routes.findDeposit(route, "in", commitment, at)).toEqual({
       txHash: made.txHash,
       blockNumber: made.blockNumber,
-      deposit: { amount: 98n },
+      deposit: made.deposit,
     })
     const later = { from: made.blockNumber + 1n, to: after.number }
     expect(await routes.findDeposit(route, "in", commitment, later)).toBeUndefined()
     const before = { from: 0n, to: made.blockNumber - 1n }
     expect(await routes.findDeposit(route, "in", commitment, before)).toBeUndefined()
     expect(await routes.findDeposit(route, "out", commitment, at)).toBeUndefined()
-    const other = `0x00${"6d".repeat(31)}` as Hex
     expect(await routes.findDeposit(route, "in", other, at)).toBeUndefined()
   })
 
-  it("reads a burn's release as spent only on its source portal", async () => {
+  it("reads a withdrawal as spent only once its source portal spends that one", async () => {
     const { l1, routes, route } = await open()
-    expect(await routes.released(route, "in", WITHDRAWAL)).toBe(false)
-    await l1.release(portals(holding, "in").source, WITHDRAWAL)
-    expect(await routes.released(route, "in", WITHDRAWAL)).toBe(true)
-    expect(await routes.released(route, "out", WITHDRAWAL)).toBe(false)
+    expect(await routes.withdrawalSpent(route, "in", WITHDRAWAL)).toBe(false)
+    await l1.release(sides(route, "in").source.portal, WITHDRAWAL)
+    expect(await routes.withdrawalSpent(route, "in", WITHDRAWAL)).toBe(true)
+    expect(await routes.withdrawalSpent(route, "out", WITHDRAWAL)).toBe(false)
+    expect(await routes.withdrawalSpent(route, "in", OTHER_WITHDRAWAL)).toBe(false)
   })
 
   it("owns the burns its route builds, and none of another factory or rail", async () => {
     const { routes, route } = await open()
-    const built = await build(routes, route, "in")
+    const { built, args } = await build(routes, route, "in")
     const read = {
       txHash: `0x${"01".repeat(32)}`,
       timestampMs: 0,
       withdrawalId: WITHDRAWAL,
-      amount,
-      nonce: NONCE,
-      recipientCommitment: `0x${"0c".repeat(32)}` as Hex,
+      amount: args.amount,
+      nonce: args.nonce,
+      recipientCommitment: args.recipientCommitment,
     }
     const burn: MoveBurn = { ...read, ...built }
     expect(routes.owns(route, burn)).toBe(true)
-    if (built.rail === "skyEscrow") {
-      const elsewhere = { ...built.escrow, factory: OTHER_FACTORY }
+    if (burn.rail === "skyEscrow") {
+      const elsewhere = { ...burn.escrow, factory: OTHER_FACTORY }
       expect(routes.owns(route, { ...read, rail: "skyEscrow", escrow: elsewhere })).toBe(false)
       expect(routes.owns(route, { ...read, rail: "executor" })).toBe(false)
     }
   })
 
-  it.runIf(holding.rail === "skyEscrow")(
-    "reads an escrow's run only over the blocks that hold it",
+  it.runIf(isEscrowRail)("reads an escrow's run only over the blocks that hold it", async () => {
+    const { l1, routes, route } = await open()
+    const { built } = await build(routes, route, "in")
+    const other = await build(routes, route, "in", OTHER_NONCE)
+    const head = await routes.head()
+    expect(await routes.outcome(route, built, { from: 0n, to: head })).toBeUndefined()
+    const otherRan = await l1.run(escrowBurn(other.built))
+    const atOther = { from: otherRan.blockNumber, to: otherRan.blockNumber }
+    expect(await routes.outcome(route, built, atOther)).toBeUndefined()
+    const ran = await l1.run(escrowBurn(built))
+    const after = await l1.mine()
+    const at = { from: ran.blockNumber, to: ran.blockNumber }
+    expect(await routes.outcome(route, built, at)).toEqual({ kind: "ran" })
+    const before = { from: 0n, to: ran.blockNumber - 1n }
+    expect(await routes.outcome(route, built, before)).toBeUndefined()
+    const later = { from: ran.blockNumber + 1n, to: after.number }
+    expect(await routes.outcome(route, built, later)).toBeUndefined()
+  })
+
+  it.runIf(isEscrowRail)(
+    "recovers an unrun escrow's source token to an address either way, which its outcome reads",
     async () => {
-      const { l1, routes, route } = await open()
-      const built = escrowBurn(await build(routes, route, "in"))
-      const head = await routes.head()
-      expect(await routes.outcome(route, built, { from: 0n, to: head })).toBeUndefined()
-      const ran = await l1.run(built)
-      const after = await l1.mine()
-      const at = { from: ran.blockNumber, to: ran.blockNumber }
-      expect(await routes.outcome(route, built, at)).toEqual({ kind: "ran" })
-      const later = { from: ran.blockNumber + 1n, to: after.number }
-      expect(await routes.outcome(route, built, later)).toBeUndefined()
+      for (const direction of DIRECTIONS) {
+        const { l1, routes, route } = await open()
+        const mine = await build(routes, route, direction)
+        const other = await build(routes, route, direction, OTHER_NONCE)
+        const otherSent = await l1.send(await recovery(routes, route, other))
+        const atOther = { from: otherSent.blockNumber, to: otherSent.blockNumber }
+        expect(await routes.outcome(route, mine.built, atOther)).toBeUndefined()
+        const sent = await l1.send(await recovery(routes, route, mine))
+        const at = { from: sent.blockNumber, to: sent.blockNumber }
+        const outcome = await routes.outcome(route, mine.built, at)
+        if (outcome?.kind !== "recovered") throw new Error(`the outcome is ${outcome?.kind}`)
+        expect(outcome).toMatchObject({ txHash: sent.txHash, blockNumber: sent.blockNumber })
+        expect(isAddressEqual(outcome.to, RECIPIENT)).toBe(true)
+        const token = sides(route, direction).source.token
+        expect(isAddressEqual(outcome.token, token)).toBe(true)
+        const before = { from: 0n, to: sent.blockNumber - 1n }
+        expect(await routes.outcome(route, mine.built, before)).toBeUndefined()
+      }
     },
   )
 
-  it.runIf(holding.rail === "skyEscrow")(
-    "recovers an unrun escrow's base token to an address, which its outcome then reads",
-    async () => {
-      const { l1, routes, route } = await open()
-      const built = escrowBurn(await build(routes, route, "in"))
-      if (!routes.recover) throw new Error("the escrow rail recovers")
-      const move = moveOf(built, holding, "in", amount)
-      const sent = await l1.send(await routes.recover(route, move, subject.keys, RECIPIENT))
-      const at = { from: sent.blockNumber, to: sent.blockNumber }
-      const outcome = await routes.outcome(route, built, at)
-      if (outcome?.kind !== "recovered") throw new Error(`the escrow's outcome is ${outcome?.kind}`)
-      expect(outcome).toMatchObject({ txHash: sent.txHash, blockNumber: sent.blockNumber })
-      expect(isAddressEqual(outcome.to, RECIPIENT)).toBe(true)
-      expect(isAddressEqual(outcome.token, route.base.token)).toBe(true)
-    },
-  )
-
-  it.runIf(holding.rail === "skyEscrow")(
+  it.runIf(isEscrowRail)(
     "reads a run over a recovery of the same escrow in one range",
     async () => {
       const { l1, routes, route } = await open()
-      const built = escrowBurn(await build(routes, route, "in"))
-      if (!routes.recover) throw new Error("the escrow rail recovers")
-      const move = moveOf(built, holding, "in", amount)
-      const recovery = await routes.recover(route, move, subject.keys, RECIPIENT)
-      const ran = await l1.run(built)
-      const sent = await l1.send(recovery)
+      const move = await build(routes, route, "in")
+      const call = await recovery(routes, route, move)
+      const ran = await l1.run(escrowBurn(move.built))
+      const sent = await l1.send(call)
       const range = { from: ran.blockNumber, to: sent.blockNumber }
-      expect(await routes.outcome(route, built, range)).toEqual({ kind: "ran" })
+      expect(await routes.outcome(route, move.built, range)).toEqual({ kind: "ran" })
     },
   )
 
-  it("reads the terms' limits, and that no shares redeem for nothing", async () => {
-    const { routes, route } = await open()
+  it("reads the terms' limits, and redeems shares at the vault's price, rounded down", async () => {
+    const { l1, routes, route } = await open()
     expect(await routes.limits(route)).toEqual(subject.limits)
-    expect(await routes.assetsOf(route, 0n)).toBe(0n)
+    const price = await l1.sharePrice()
+    for (const shares of [0n, 1n, amount, amount + 1n, price.shares, 3n * price.shares]) {
+      expect(await routes.assetsOf(route, shares)).toBe((shares * price.assets) / price.shares)
+    }
   })
 
   it("reads a token's symbol and decimals", async () => {
