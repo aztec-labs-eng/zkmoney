@@ -156,6 +156,7 @@ export default {
   "bridge.belowFee": "This amount is too small to cover the bridge fee.",
   "bridge.quoteFailed": "Couldn't get a bridge quote. Try again.",
   "withdraw.bridgeBelowFloor": "This amount is too small to bridge.",
+  "withdraw.escrowRan": "This escrow has already run. The record will update shortly.",
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",

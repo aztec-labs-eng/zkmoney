@@ -61,7 +61,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   L1SwapEscrowReader: class {
     constructor(public client: unknown, public config: unknown) {}
-    async daiBalance() {
+    async tokenBalance() {
       return RELAYER_TIP
     }
     async isDeployed() {
@@ -150,6 +150,7 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   swapOutput: "USDC",
   swapEscrow: PLAN.escrow,
   swapEscrowFactory: FACTORY,
+  swapEscrowLayout: "v2",
   swapNonce: NONCE,
   swapRecoveryCommitment: PLAN.escrowArgs.recoveryCommitment,
   swapRelayerTip: RELAYER_TIP.toString(),
@@ -244,7 +245,10 @@ describe("recoverSwapWithdrawal", () => {
     const LINK = "frag"
     // The visitor's escrow commits to the recipient, salted by the link secret.
     const visitor = () =>
-      record({ swapRecoveryCommitment: planFor(RECIPIENT).escrowArgs.recoveryCommitment })
+      record({
+        swapEscrow: planFor(RECIPIENT).escrow,
+        swapRecoveryCommitment: planFor(RECIPIENT).escrowArgs.recoveryCommitment,
+      })
 
     it("is signed by the connected recipient wallet, with no account or passkey", async () => {
       h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
@@ -262,7 +266,7 @@ describe("recoverSwapWithdrawal", () => {
       })
       expect(h.sessionSwapRecoverer).not.toHaveBeenCalled()
       expect(h.oxideAccountPasskey).not.toHaveBeenCalled()
-      expect(h.sendTransaction).toHaveBeenCalledWith(PLAN.escrow, expect.stringMatching(/^0x/))
+      expect(h.sendTransaction).toHaveBeenCalledWith(planFor(RECIPIENT).escrow, expect.stringMatching(/^0x/))
       expect(await session.withdrawals.get(L2_TX)).toMatchObject({
         phase: "recovered",
         recoveryTarget: RECIPIENT,

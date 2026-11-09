@@ -81,9 +81,11 @@ export async function planBridgeLeg(
     amount: args.amount,
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     proverTip: args.proverTip ?? 0n,
-    route,
+    token: args.token,
+    chainId: args.chain.chainId,
     recipient: args.recipient,
     acrossFee: args.quote.acrossFee,
+    minReceived: args.quote.minReceived,
     relayerTip: args.quote.tip.relayerTip,
     recovery: {
       account: args.recoverer.account,
@@ -99,6 +101,7 @@ export async function planBridgeLeg(
       swapEscrow: built.escrow,
       swapEscrowFactory: factory,
       bridgeOut: {
+        provider: "across",
         chainId: args.chain.chainId,
         chainName: args.chain.name,
         minReceived: args.quote.minReceived.toString(),

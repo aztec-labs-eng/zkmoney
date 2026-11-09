@@ -1,27 +1,40 @@
 import type { ConfigBridgeChain } from "@obsidion/config-client"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { ACROSS_INPUT_DECIMALS, WalletError, type QueryFactory } from "@obsidion/front-core"
+import {
+  ACROSS_INPUT_DECIMALS,
+  WalletError,
+  type BridgeOutProvider,
+  type QueryFactory,
+} from "@obsidion/front-core"
 import {
   acrossBridgeRoute,
+  fetchAcrossDepositStatus,
   quoteAcrossBridgeOnWithdraw,
+  type BridgeOutProviderId,
   type BridgeOutQuote,
   type BridgeOutToken,
 } from "@obsidion/sdk"
-import type { Address } from "viem"
+import type { Address, PublicClient } from "viem"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { profileBridge } from "../../session/walletChains"
 import type { PageFacts } from "../../session/pageChain"
+import { fillReader } from "../deposit/bridgeChains"
 import { withdrawalExecutor } from "./withdrawalFee"
 
 type BridgeConfig = Pick<WebWalletConfig, "bridge">
 
-/** A chain a withdrawal can land on, and the tokens Across delivers there. */
+/** A chain a withdrawal of L2 `l2Token` can land on, the bridge that carries it, and the tokens it delivers there. */
 export interface BridgeOutChain {
+  provider: BridgeOutProviderId
+  l2Token: string
   chain: ConfigBridgeChain
   tokens: { symbol: BridgeOutToken; address: Address }[]
 }
+
+/** The bridge-out providers a page can build, in the order their routes list. */
+export const BRIDGE_OUT_PROVIDERS: readonly BridgeOutProviderId[] = ["across"]
 
 /** Oxide's Across escrow factory: the pinned manifest's, else the profile's. */
 export function acrossEscrowFactory(
@@ -41,17 +54,19 @@ export const requireAcrossEscrowFactory = (config: BridgeConfig, tuple: OxideEnv
 }
 
 /**
- * The profile's destinations Across can serve from oxide's escrow: none without an escrow factory,
- * and only the tokens oxide's route table delivers to that chain.
+ * The profile's destinations Across can serve from `tuple`'s escrow: none without an escrow
+ * factory, and only the tokens oxide's route table delivers to that chain.
  */
 export function bridgeOutChains(
   config: BridgeConfig,
-  tuple: Pick<OxideEnvTuple, "acrossBridgeEscrowFactory">,
+  tuple: Pick<OxideEnvTuple, "acrossBridgeEscrowFactory" | "l2Token">,
 ): BridgeOutChain[] {
   const bridge = profileBridge(config)
   if (!bridge || bridge.provider !== "across" || !acrossEscrowFactory(config, tuple)) return []
   return bridge.chains
     .map((chain) => ({
+      provider: "across" as const,
+      l2Token: tuple.l2Token,
       chain,
       tokens: chain.out
         .filter((token) => acrossBridgeRoute(token.symbol, chain.chainId))
@@ -104,8 +119,13 @@ export const bridgeFloor = (
   bridgeCost: bigint,
 ): bigint => quote.withdrawalFee + WITHDRAW_RELAYER_TIP + quote.proverTip + bridgeCost
 
-/** A bridge-out to price: `amount` DAI to `token` on `chainId`, `proverTip` paid out of the burn. */
+/**
+ * A bridge-out to price: `amount` DAI of L2 `l2Token`'s deployment to `token` on `chainId` over
+ * `provider`, `proverTip` paid out of the burn.
+ */
 export interface BridgeOutAsk {
+  provider: BridgeOutProviderId
+  l2Token: string
   chainId: number
   token: BridgeOutToken
   amount: bigint
@@ -120,17 +140,21 @@ export type BridgeOutAnswer =
   | { quote: BridgeOutPriced; below?: undefined }
   | { below: true; floor: bigint; quote?: undefined }
 
-/** What a bridge-out of `amount` DAI costs and lands, priced on L1 and with Across. */
+/**
+ * What a bridge-out of `amount` DAI costs and lands, priced on L1 and with Across, on the executor
+ * fee and escrow factory of `tuple`, the deployment that holds the burned token.
+ */
 export async function quoteBridgeOut(
   { config, chain }: PageFacts,
+  tuple: OxideEnvTuple,
   args: BridgeOutAsk,
+  price = quoteAcrossBridgeOnWithdraw,
 ): Promise<BridgeOutPriced> {
   const { proverTip } = args
-  const tuple = await chain.oxideTuple.read()
   const route = acrossBridgeRoute(args.token, args.chainId)
   if (!route) throw new WalletError("invariant", "Across has no route there")
   const { fee: withdrawalFee } = await withdrawalExecutor(chain, tuple)
-  const quote = await quoteAcrossBridgeOnWithdraw(
+  const quote = await price(
     l1PublicClient(config),
     {
       acrossBridgeEscrowFactory: requireAcrossEscrowFactory(config, tuple),
@@ -173,20 +197,73 @@ export const answerFloor = (answer: BridgeOutAnswer): bigint =>
         answer.quote.tip.relayerTip + answer.quote.acrossFee * ACROSS_INPUT_TO_DAI,
       )
 
+/** A bridge-out provider as the web wallet prices and lists it. */
+export type WebBridgeOut = BridgeOutProvider<BridgeOutChain, BridgeOutAsk, BridgeOutPriced>
+
 /**
- * The bridge-out quotes and routes, built once by the page. `quote` prices one ask; `tupleOf` is
- * the deployment that holds a token.
+ * Across, from oxide's escrow: its routes and quotes on the deployment that holds each token, and
+ * its report on a deposit, read from the destination chain over `client`.
+ */
+export function acrossBridgeOut(
+  facts: PageFacts,
+  deps: {
+    tupleOf: (token: string) => Promise<OxideEnvTuple>
+    client: (chainId: number) => Pick<PublicClient, "getTransactionReceipt">
+    price?: typeof quoteAcrossBridgeOnWithdraw
+  },
+): WebBridgeOut {
+  const { config } = facts
+  return {
+    id: "across",
+    routes: async (token) => bridgeOutChains(config, await deps.tupleOf(token)),
+    quote: async (ask) => quoteBridgeOut(facts, await deps.tupleOf(ask.l2Token), ask, deps.price),
+    async status(executeTxHash) {
+      const status = await fetchAcrossDepositStatus(executeTxHash, {
+        baseUrl: acrossApiUrl(config),
+      })
+      if (status?.status === "filled" || status?.status === "refunded") return status
+      return status && { status: "pending" }
+    },
+    fill: async (chainId, fillTxHash, recipient) =>
+      profileBridge(config)?.chains.some((c) => c.chainId === chainId)
+        ? (await fillReader(deps.client(chainId)).fill(fillTxHash, recipient))?.value
+        : undefined,
+  }
+}
+
+/** The provider an ask or a record names; a page that does not configure it refuses. */
+export function requireBridgeOut(
+  bridgeOut: (provider: BridgeOutProviderId) => WebBridgeOut | null,
+  provider: BridgeOutProviderId,
+): WebBridgeOut {
+  const built = bridgeOut(provider)
+  if (!built) throw new WalletError("config.invalid", `No ${provider} bridge-out on this page`)
+  return built
+}
+
+/**
+ * The bridge-out quotes and routes, built once by the page: each ask priced by its provider, and
+ * the routes of every provider the page configures. `quote` and `routes` stand in for a demo.
  */
 export function bridgeOutQueries(
   query: QueryFactory,
   facts: PageFacts,
   deps: {
-    tupleOf: (token: string) => Promise<OxideEnvTuple>
+    bridgeOut: (provider: BridgeOutProviderId) => WebBridgeOut | null
     quote?: (facts: PageFacts, ask: BridgeOutAsk) => Promise<BridgeOutPriced>
     routes?: (token: string) => Promise<BridgeOutChain[]>
   },
 ) {
-  const { tupleOf, quote = quoteBridgeOut, routes } = deps
+  const { bridgeOut } = deps
+  const quote =
+    deps.quote ??
+    ((_: PageFacts, ask: BridgeOutAsk) => requireBridgeOut(bridgeOut, ask.provider).quote(ask))
+  const routes =
+    deps.routes ??
+    (async (token: string) => {
+      const providers = BRIDGE_OUT_PROVIDERS.flatMap((id) => bridgeOut(id) ?? [])
+      return (await Promise.all(providers.map((p) => p.routes(token)))).flat()
+    })
   return {
     /** Read again on every read; a refusal of too small an amount is an answer, not an error. */
     bridgeOutQuote: query<[BridgeOutAsk], BridgeOutAnswer>("bridgeOutQuote", {
@@ -201,9 +278,6 @@ export function bridgeOutQueries(
       stale: 0,
     }),
     /** The bridge-out routes of the deployment that holds `token`. */
-    bridgeOutRoutes: query<[string], BridgeOutChain[]>("bridgeOutRoutes", {
-      load: async (token) =>
-        routes ? routes(token) : bridgeOutChains(facts.config, await tupleOf(token)),
-    }),
+    bridgeOutRoutes: query<[string], BridgeOutChain[]>("bridgeOutRoutes", { load: routes }),
   }
 }

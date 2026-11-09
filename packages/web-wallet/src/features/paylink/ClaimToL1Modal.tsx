@@ -281,15 +281,23 @@ export function ClaimToL1Modal({
   })
   const { speed } = speedChoice
   const bridgeTip = speedChoice.pricedTip
-  const offered = route.kind === "bridge" && routes.some((r) => r.chain.chainId === route.chainId)
-  const bridgeChainId = offered ? route.chainId : undefined
-  const bridgeToken = offered ? route.token : undefined
+  const offered =
+    route.kind === "bridge" ? routes.find((r) => r.chain.chainId === route.chainId) : undefined
+  const bridgeChainId = offered && route.kind === "bridge" ? route.chainId : undefined
+  const bridgeToken = offered && route.kind === "bridge" ? route.token : undefined
   const bridgeAsk = useMemo(
     () =>
-      bridgeChainId !== undefined && bridgeToken && amountAtomic !== undefined
-        ? { chainId: bridgeChainId, token: bridgeToken, amount: amountAtomic, proverTip: bridgeTip }
+      offered && bridgeChainId !== undefined && bridgeToken && amountAtomic !== undefined
+        ? {
+            provider: offered.provider,
+            l2Token: offered.l2Token,
+            chainId: bridgeChainId,
+            token: bridgeToken,
+            amount: amountAtomic,
+            proverTip: bridgeTip,
+          }
         : undefined,
-    [bridgeChainId, bridgeToken, amountAtomic, bridgeTip],
+    [offered, bridgeChainId, bridgeToken, amountAtomic, bridgeTip],
   )
   const bridgeRead = useStore(bridgeAsk ? routeFlow.quote(bridgeAsk) : UNREAD)
   const bridge = selectClaimBridge(routeState, routes, amountAtomic, bridgeRead)

@@ -2,6 +2,7 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
 import {
+  AcrossBridgeEscrowFactoryAbi,
   encodeAcrossBridgeEscrowDeploy,
   predictAcrossBridgeEscrowAddressLocally,
   type AcrossBridgeEscrowArgs,
@@ -14,14 +15,25 @@ import {
   quoteAcrossBridge,
   type AcrossBridgeRoute,
 } from "@oxide/oxide-client/withdraw_escrows/across_bridge.js"
-import { keccak256, numberToHex, type Address, type Hex, type PublicClient } from "viem"
+import {
+  encodeFunctionData,
+  keccak256,
+  numberToHex,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import type { WithdrawalOptions } from "../../services/withdrawal/plainWithdrawal.js"
 import { quoteL1OperationTip, type RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import type { SwapRecovery } from "./swapOnWithdraw.js"
 import { findBalanceOfSlot, mappingSlot } from "./swapOnWithdrawSimulator.js"
 import { PAR_TIP_TOKEN } from "../tip/tipQuote.js"
 
-export type { AcrossBridgeEscrowArgs } from "@oxide/l1-contracts/across_bridge_on_withdraw.js"
+export {
+  encodeAcrossBridgeEscrowDeploy,
+  predictAcrossBridgeEscrowAddressLocally,
+  type AcrossBridgeEscrowArgs,
+} from "@oxide/l1-contracts/across_bridge_on_withdraw.js"
 export type { AcrossBridgeRoute } from "@oxide/oxide-client/withdraw_escrows/across_bridge.js"
 export { fetchAcrossDepositStatus } from "@oxide/oxide-client/withdraw_escrows/across_api.js"
 
@@ -41,6 +53,52 @@ export function acrossBridgeRoute(
 /** The L2 Broadcaster bindings oxide's builder takes; `registerBroadcaster` gives one for an address. */
 export type BridgeOutBroadcaster = Parameters<typeof buildAcrossBridgeOnWithdraw>[0]["broadcaster"]
 
+/** What an Across escrow commits to beyond its route. */
+export interface AcrossEscrowValues {
+  recipient: Address
+  /** Across input-token units the escrow keeps back for Across. */
+  acrossFee: bigint
+  recoveryCommitment: Hex
+  relayerTip: bigint
+  nonce: Hex
+}
+
+/** The args of an Across escrow to `token` on `chainId`; undefined where Across has no route. */
+export function acrossBridgeEscrowArgs(
+  token: BridgeOutToken,
+  chainId: number,
+  values: AcrossEscrowValues,
+): AcrossBridgeEscrowArgs | undefined {
+  const route = acrossBridgeRoute(token, chainId)
+  return route && routeEscrowArgs(route, values)
+}
+
+function routeEscrowArgs(
+  route: AcrossBridgeRoute,
+  values: AcrossEscrowValues,
+): AcrossBridgeEscrowArgs {
+  return {
+    acrossInputToken: route.acrossInputToken.toString(),
+    destinationChainId: route.destinationChainId,
+    recipient: values.recipient,
+    acrossOutputToken: route.acrossOutputToken.toString(),
+    acrossOutputTokenDecimals: route.acrossOutputTokenDecimals,
+    acrossFee: values.acrossFee,
+    recoveryCommitment: values.recoveryCommitment,
+    relayerTip: values.relayerTip,
+    nonce: values.nonce,
+  }
+}
+
+/** `factory.deploy(args)`: the clone without the run. */
+export function encodeAcrossBridgeEscrowDeployOnly(args: AcrossBridgeEscrowArgs): Hex {
+  return encodeFunctionData({
+    abi: AcrossBridgeEscrowFactoryAbi,
+    functionName: "deploy",
+    args: [args],
+  })
+}
+
 export interface BridgeOutBuild {
   escrow: Address
   escrowArgs: AcrossBridgeEscrowArgs
@@ -50,8 +108,8 @@ export interface BridgeOutBuild {
 
 /**
  * The burn into a counterfactual `AcrossBridgeEscrow`, which swaps the DAI on Curve and deposits it
- * to Across for `recipient` on the route's chain. The recovery salt is the caller's, so a restored
- * wallet can recover an escrow Across refunded.
+ * to Across for `recipient` on `chainId`. The recovery salt is the caller's, so a restored wallet
+ * can recover an escrow Across refunded.
  */
 export function buildAcrossBridgeOut(args: {
   broadcaster: BridgeOutBroadcaster
@@ -65,9 +123,12 @@ export function buildAcrossBridgeOut(args: {
   amount: bigint
   withdrawalRelayerTip: bigint
   proverTip: bigint
-  route: AcrossBridgeRoute
+  token: BridgeOutToken
+  chainId: number
   recipient: Address
   acrossFee: bigint
+  /** Output-token units the recipient receives at the swap floor. */
+  minReceived: bigint
   relayerTip: bigint
   recovery: SwapRecovery
   nonce: Hex
@@ -76,6 +137,8 @@ export function buildAcrossBridgeOut(args: {
   if (BigInt(args.recovery.account) === 0n) {
     throw new Error("buildAcrossBridgeOut: the recovery account must be nonzero")
   }
+  const route = acrossBridgeRoute(args.token, args.chainId)
+  if (!route) throw new Error(`Across has no ${args.token} route to chain ${args.chainId}`)
   const built = buildAcrossBridgeOnWithdraw({
     broadcaster: args.broadcaster,
     dai: EthAddress.fromString(args.dai),
@@ -93,7 +156,7 @@ export function buildAcrossBridgeOut(args: {
     nonce: args.nonce,
     recoverySalt: args.recovery.salt,
     acrossBridgeEscrowFactory: EthAddress.fromString(args.factory),
-    route: args.route,
+    route,
     recipient: EthAddress.fromString(args.recipient),
     acrossFee: args.acrossFee,
   })
@@ -108,6 +171,20 @@ export function buildAcrossBridgeOut(args: {
       broadcaster: args.l2Broadcaster,
       executor: args.executor.address,
       withdrawalFee: args.executor.fee,
+      memo: {
+        bridge: {
+          provider: "across",
+          chainId: args.chainId,
+          token: args.token,
+          recipient: args.recipient,
+          factory: args.factory,
+          fee: args.acrossFee,
+          minReceived: args.minReceived,
+          recoveryCommitment: built.escrowArgs.recoveryCommitment,
+          relayerTip: args.relayerTip,
+          nonce: args.nonce,
+        },
+      },
     },
   }
 }
@@ -167,18 +244,14 @@ export async function quoteAcrossBridgeOnWithdraw(
   const across = { baseUrl: args.acrossApiUrl }
   // A tip only shrinks the deposit, so the tip-free fee is a ceiling the simulated run can afford.
   const ceiling = await fetchAcrossFees({ ...funding, relayerTip: 0n, route: args.route }, across)
-  const simulated: AcrossBridgeEscrowArgs = {
-    acrossInputToken: args.route.acrossInputToken.toString(),
-    destinationChainId: args.route.destinationChainId,
+  const simulated = routeEscrowArgs(args.route, {
     recipient: SIMULATION_RECIPIENT,
-    acrossOutputToken: args.route.acrossOutputToken.toString(),
-    acrossOutputTokenDecimals: args.route.acrossOutputTokenDecimals,
     acrossFee: quoteAcrossBridge({ ...funding, relayerTip: 0n, route: args.route }, ceiling)
       .acrossFee,
     recoveryCommitment: SIMULATION_COMMITMENT,
     relayerTip: SIMULATION_TIP,
     nonce: SIMULATION_COMMITMENT,
-  }
+  })
   const escrow = predictAcrossBridgeEscrowAddressLocally(
     deployment.acrossBridgeEscrowFactory,
     simulated,

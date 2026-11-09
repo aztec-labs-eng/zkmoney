@@ -282,7 +282,7 @@ describe("SwapExitModal", () => {
 
     it("runs the escrow from the button and says where the funds went", async () => {
       await act(async () => button(/^Run the move now$/)!.click())
-      expect(h.runSkyEscrowMove).toHaveBeenCalledWith(move, burn, expect.anything())
+      expect(h.runSkyEscrowMove).toHaveBeenCalledWith(burn, expect.anything())
       expect(h.executeSwapWithdrawal).not.toHaveBeenCalled()
       expect(container.textContent).toContain("Move sent on")
       expect(container.textContent).toMatch(/Sent on to Main Account/)

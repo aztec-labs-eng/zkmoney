@@ -14,7 +14,6 @@ import {
   claimBridgeCovers,
   selectClaimBridge,
 } from "../../../../src/features/paylink/claimBridgeView"
-import { DEMO_OXIDE_TUPLE } from "../../../../src/dev/demoFixtures"
 import { defaultConfig } from "../../../support/page"
 import { testQuery } from "../../../support/query"
 
@@ -26,12 +25,20 @@ const base = {
   in: [],
   out: [],
 }
+const L2_TOKEN = `0x${"0b".repeat(32)}`
 const ROUTES: BridgeOutChain[] = [
-  { chain: base, tokens: [{ symbol: "USDC", address: `0x${"0b".repeat(20)}` }] },
+  {
+    provider: "across",
+    l2Token: L2_TOKEN,
+    chain: base,
+    tokens: [{ symbol: "USDC", address: `0x${"0b".repeat(20)}` }],
+  },
 ]
 const AMOUNT = 25n * 10n ** 18n
 const TIP = 10n ** 17n
 const ask = (proverTip: bigint): BridgeOutAsk => ({
+  provider: "across",
+  l2Token: L2_TOKEN,
   chainId: base.chainId,
   token: "USDC",
   amount: AMOUNT,
@@ -51,7 +58,7 @@ function setup() {
     testQuery(),
     { config: defaultConfig, chain: {} as never },
     {
-      tupleOf: async () => DEMO_OXIDE_TUPLE,
+      bridgeOut: () => null,
       quote: () =>
         new Promise((resolve, reject) =>
           waiting.push((q) => (q instanceof Error ? reject(q) : resolve(q))),

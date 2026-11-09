@@ -343,7 +343,11 @@ export function openPage(
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, documentVisible),
     fpcRefuel: pageFpcRefuel(wallet.wallet, config),
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
-    ...createPageReads({ config, chain }, query, { bridgeInProvider, loaders }),
+    ...createPageReads({ config, chain }, query, {
+      bridgeOut: chain.bridgeOut,
+      bridgeInProvider,
+      loaders,
+    }),
     ...dev,
   }
   const sessions = pageSessionDeps(page)

@@ -346,13 +346,23 @@ export function WithdrawFlow({
   })
   const gaslessQuote = asks.gaslessLive ? gaslessSimulated : quote
   const ask = bridgeAsk(asks, asks.onL1 ? undefined : quote.fee?.floorAtomic, wallet)
-  const { chainId: askChain, token: askToken, amount: askAmount, proverTip: askTip } = ask ?? {}
+  const { provider, l2Token, chainId: askChain, token: askToken } = ask ?? {}
+  const { amount: askAmount, proverTip: askTip } = ask ?? {}
   const heldAsk = useMemo(
     () =>
-      askChain !== undefined && askToken && askAmount !== undefined && askTip !== undefined
-        ? { chainId: askChain, token: askToken, amount: askAmount, proverTip: askTip }
+      provider && l2Token && askChain !== undefined && askToken && askAmount !== undefined
+        ? askTip === undefined
+          ? undefined
+          : {
+              provider,
+              l2Token,
+              chainId: askChain,
+              token: askToken,
+              amount: askAmount,
+              proverTip: askTip,
+            }
         : undefined,
-    [askChain, askToken, askAmount, askTip],
+    [provider, l2Token, askChain, askToken, askAmount, askTip],
   )
   const bridgeLookup = useLookup(heldAsk, flow.bridgeQuote, { delayMs: 400 })
   const quotes = { ...ctx, swap: quote, gasless: gaslessSimulated, bridge: bridgeLookup }

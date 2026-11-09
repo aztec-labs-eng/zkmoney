@@ -1,7 +1,5 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { ConfigBridge } from "@obsidion/config-client"
 import {
-  fetchAcrossDepositStatus,
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
   readExecutorSubsidy,
@@ -21,23 +19,17 @@ import {
 } from "@obsidion/front-core"
 import type { Address, Hex, PublicClient } from "viem"
 import { requireTupleField } from "../../config/oxideTuple"
-import { fillReader } from "../deposit/bridgeChains"
 
 /**
- * The tracker's L1 readers over `tuple`, and its readers of `bridge`'s fills over `bridgeClient`;
- * null when the tuple lacks the oxide-rails coordinates, where withdrawals are unavailable.
+ * The tracker's L1 readers over `tuple`, and the page's bridge-out providers; null when the tuple
+ * lacks the oxide-rails coordinates, where withdrawals are unavailable.
  */
 export function trackerRails(
   client: PublicClient,
   tuple: OxideEnvTuple,
-  bridge: ConfigBridge | undefined,
-  bridgeClient: (chainId: number) => PublicClient,
+  bridgeOut: TrackerRails["bridgeOut"],
 ): TrackerRails | null {
   const wiring = resolveWithdrawalWiring(tuple)
-  const destinationFills = (chainId: number) =>
-    bridge?.chains.some((c) => c.chainId === chainId)
-      ? fillReader(bridgeClient(chainId))
-      : undefined
   const publicClient = client as unknown as ConstructorParameters<
     typeof L1WithdrawalFinalizationReader
   >[0]
@@ -53,16 +45,7 @@ export function trackerRails(
       swapEscrowReader: new L1SwapEscrowReader(publicClient, {
         dai: requireTupleField(tuple, "token") as Address,
       }),
-      // A bridge-out's fill on the other chain, as Across reports the escrow's deposit.
-      bridgeStatus: async (executeTxHash) => {
-        const status = await fetchAcrossDepositStatus(executeTxHash, {
-          baseUrl: bridge?.provider === "across" ? bridge.apiUrl : undefined,
-        })
-        if (status?.status === "filled" || status?.status === "refunded") return status
-        return status && { status: "pending" }
-      },
-      bridgeFill: async (chainId, fillTxHash, recipient) =>
-        (await destinationFills(chainId)?.fill(fillTxHash, recipient))?.value,
+      bridgeOut,
       l1BlockAt: async (ms) =>
         findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
     }

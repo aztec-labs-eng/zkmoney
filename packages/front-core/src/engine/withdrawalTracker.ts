@@ -17,7 +17,8 @@
  * A bridge-out's escrow run deposits to the bridge, so it waits once more, on the bridge's report:
  *
  *   swapping → bridging → done                 (filled on the other chain)
- *                       → recoverable          (the bridge refunded the escrow)
+ *                       → recoverable          (the bridge refunded the escrow its input token)
+ *                                  → recovered (the user's recoverERC20 emptied it)
  *
  * The flow (`runBurn`) writes the pre-mine `submitting` row, submits the burn, marks it mined and
  * wakes the tracker. Each pass reads chain for every record past submit:
@@ -56,9 +57,10 @@ import {
   type SwapEscrowReader,
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
+import type { BridgeOutProviderId } from "@obsidion/sdk"
 import type { Hex } from "viem"
-import type { BridgeInStatus } from "../core/services/crossChain/types"
-import { swapEscrowTarget } from "../core/services/bridge/swapEscrowArgs"
+import type { BridgeOutTracking } from "../core/services/bridge/bridgeOutProvider"
+import { escrowLeg, escrowRunCall, escrowRunPayee } from "../core/services/bridge/escrowLeg"
 import { withdrawalRecipients } from "../core/services/bridge/withdrawalRecipients"
 import type {
   WithdrawalDeployment,
@@ -206,10 +208,8 @@ export interface TrackerRails {
    * way a direct withdrawal does, and the swap leg goes unwatched.
    */
   swapEscrowReader?: SwapEscrowReader
-  /** The bridge's report on a bridge-out escrow's deposit, by the L1 tx that ran the escrow. */
-  bridgeStatus?: (executeTxHash: Hex) => Promise<BridgeInStatus | undefined>
-  /** What a fill on `chainId` paid `recipient`, in output-token units; undefined when unread. */
-  bridgeFill?: (chainId: number, fillTxHash: Hex, recipient: Hex) => Promise<bigint | undefined>
+  /** The bridge a bridge-out record names, for its deposit's report; null where the page has none. */
+  bridgeOut?: (provider: BridgeOutProviderId) => BridgeOutTracking | null
   /** The first L1 block at or after a time (ms). The release search starts at the burn's, not the
    *  reader's default look-back, which misses an older release. */
   l1BlockAt?: (ms: number) => Promise<bigint | undefined>
@@ -249,8 +249,7 @@ export function withdrawalStepper(
     deployment,
     readerForDeployment,
     swapEscrowReader,
-    bridgeStatus,
-    bridgeFill,
+    bridgeOut,
     l1BlockAt,
     withdrawalIds = fetchWithdrawalIds,
   } = wiring
@@ -421,11 +420,13 @@ export function withdrawalStepper(
 
   /** A bridge-out's deposit, once its escrow ran: filled on the other chain, or refunded to the escrow. */
   const stepBridge = async (record: WithdrawalRecord): Promise<void> => {
-    if (!bridgeStatus || !record.swapExecuteTxHash || !record.bridgeOut) return
-    const status = await bridgeStatus(record.swapExecuteTxHash)
+    if (!record.swapExecuteTxHash || !record.bridgeOut) return
+    const provider = bridgeOut?.(record.bridgeOut.provider ?? "across")
+    if (!provider) return
+    const status = await provider.status(record.swapExecuteTxHash)
     if (status?.status === "filled") {
       // A failed read throws: the record stays bridging and the next pass reads it again.
-      const filled = await bridgeFill?.(
+      const filled = await provider.fill(
         record.bridgeOut.chainId,
         status.fillTxHash,
         record.recipient,
@@ -452,7 +453,7 @@ export function withdrawalStepper(
    */
   const stepSwap = async (record: WithdrawalRecord): Promise<void> => {
     const reader = swapEscrowReader
-    const target = swapEscrowTarget(record)
+    const leg = escrowLeg(record)
     if (!reader || !record.swapEscrow) return
     const l2TxHash = record.l2TxHash!
     const [balance, deployed] = await Promise.all([
@@ -463,12 +464,13 @@ export function withdrawalStepper(
     if (balance === 0n) {
       if (!deployed) return // release not indexed yet, or balance read raced it — defer
       // A failed log read throws and the step retries: read as "no log" it would misreport.
-      const factory = target?.factory ?? record.swapEscrowFactory
+      const factory = leg?.factory ?? record.swapEscrowFactory
       const [executed, recovered] = await Promise.all([
         factory ? reader.executedTxHash(factory, record.swapEscrow) : undefined,
         reader.recoveredTxHash(record.swapEscrow),
       ])
-      if (recovered && !executed) {
+      // A bridge-out's escrow can run and then be recovered: its bridge refunds to the escrow.
+      if (recovered && (!executed || record.bridgeOut)) {
         await patch(l2TxHash, {
           phase: "recovered",
           recoveryTxHash: recovered.txHash,
@@ -479,7 +481,8 @@ export function withdrawalStepper(
       }
       // A bridge-out's run only deposits to the bridge; its fill is read off the run's tx.
       if (record.bridgeOut) {
-        if (!executed) return
+        // A refunded deposit stays recoverable: the escrow holds the refund, not DAI.
+        if (!executed || (record.phase === "recoverable" && record.swapExecuteTxHash)) return
         const bridging = await patch(l2TxHash, {
           phase: "bridging",
           phaseEnteredAt: now(),
@@ -498,9 +501,13 @@ export function withdrawalStepper(
       return
     }
 
-    // Funded. Without rebuildable args nothing can be simulated: the record waits on a relayer.
-    if (!target) return
-    const fillable = await reader.deploySimulates(target.factory, target)
+    // Funded. Without a rebuildable leg nothing can be simulated: the record waits on a relayer.
+    if (!leg) return
+    const fillable = await reader.deploySimulates(
+      leg.factory,
+      escrowRunCall(leg).data,
+      escrowRunPayee(leg),
+    )
     if (!fillable && record.phase === "swapping") {
       await advancePhase(record, "recoverable")
     } else if (fillable && record.phase === "recoverable") {

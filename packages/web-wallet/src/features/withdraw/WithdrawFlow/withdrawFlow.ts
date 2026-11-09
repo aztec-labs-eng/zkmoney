@@ -236,9 +236,17 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     from: bigint,
     signal: AbortSignal,
   ): Promise<{ received: bigint; fee: bigint } | undefined> => {
-    const { onL1, coin, chainId, pricedTip, toDecimals } = view
+    const { onL1, route, coin, chainId, pricedTip, toDecimals } = view
     if (!onL1) {
-      const ask = { chainId, token: coin as BridgeOutToken, amount: from, proverTip: pricedTip }
+      if (!route) return undefined
+      const ask = {
+        provider: route.provider,
+        l2Token: route.l2Token,
+        chainId,
+        token: coin as BridgeOutToken,
+        amount: from,
+        proverTip: pricedTip,
+      }
       const answer = await deps.bridgeOutQuote(ask).read(signal)
       if (!answer.quote) return undefined
       return { received: answer.quote.minReceived, fee: bridgeFee(from, answer.quote, toDecimals) }

@@ -66,11 +66,17 @@ import {
   type OriginTokenFacts,
 } from "../features/deposit/bridgeChains"
 import {
+  acrossBridgeOut,
   bridgeOutQueries,
   type BridgeOutAsk,
   type BridgeOutChain,
   type BridgeOutPriced,
+  type WebBridgeOut,
 } from "../features/withdraw/bridgeOutQuote"
+import type { BridgeOutProviderId } from "@obsidion/sdk"
+
+/** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
+export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
 import { l1AddressActivities, type L1AddressActivity } from "../features/withdraw/addressFacts"
 import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
 import type { ExecutorTerms, SimulateSwap } from "../features/withdraw/withdrawQuote"
@@ -115,7 +121,7 @@ export function createPageChain(
   { query, database }: { query: QueryFactory; database: Database },
   resolve?: WebClassArtifactResolver,
   primed?: PrimedReads,
-): PageChain {
+): PageChain & { bridgeOut: BridgeOutBuilder } {
   const { network } = config
   const client = () => l1PublicClient(config)
   const bridgeChainClient = bridgeChainClients(config)
@@ -248,7 +254,18 @@ export function createPageChain(
       ),
   })
 
-  const reads: PageChain = {
+  let across: WebBridgeOut | undefined
+  const bridgeOut: BridgeOutBuilder = (provider) => {
+    if (provider !== "across" || profileBridge(config)?.provider !== "across") return null
+    const facts = { config, chain: reads }
+    across ??= acrossBridgeOut(facts, {
+      tupleOf: (token) => paylinkTuple(facts, token),
+      client: bridgeChainClient,
+    })
+    return across
+  }
+
+  const reads: PageChain & { bridgeOut: BridgeOutBuilder } = {
     oxideTuple: tuple,
     oxideDeployment: deployment,
     /**
@@ -340,11 +357,11 @@ export function createPageChain(
     bridgeOfToken: bridgeOf,
     bridgeChainClient,
     originChain: rpcOriginChain(bridgeChainClient),
+    bridgeOut,
     withdrawalRails: keyedService(
       "withdrawalRails",
       { retry: "manual" },
-      async (_args, _inputs, signal) =>
-        trackerRails(client(), await tuple.read(signal), profileBridge(config), bridgeChainClient),
+      async (_args, _inputs, signal) => trackerRails(client(), await tuple.read(signal), bridgeOut),
     ),
     ...withdrawalReads(client, query),
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */
@@ -419,7 +436,12 @@ export type PageReads = ReturnType<typeof createPageReads>
 export function createPageReads(
   facts: PageFacts,
   query: QueryFactory,
-  dev: { bridgeInProvider?: BridgeInProvider; loaders?: Partial<PageLoaders> } = {},
+  dev: {
+    /** The bridge-out providers the page builds, by id; the queries price asks on them. */
+    bridgeOut: BridgeOutBuilder
+    bridgeInProvider?: BridgeInProvider
+    loaders?: Partial<PageLoaders>
+  },
 ) {
   const { config, chain } = facts
   const loaders = dev.loaders ?? {}
@@ -439,7 +461,7 @@ export function createPageReads(
       loaders,
     }),
     ...bridgeOutQueries(query, facts, {
-      tupleOf: (token) => paylinkTuple(facts, token),
+      bridgeOut: dev.bridgeOut,
       quote: loaders.bridgeOutQuote,
       routes: loaders.bridgeOutRoutes,
     }),

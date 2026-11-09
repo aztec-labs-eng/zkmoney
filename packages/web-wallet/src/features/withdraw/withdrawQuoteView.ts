@@ -307,6 +307,8 @@ export function bridgeAsk(
   const amount = probe ? fixedFee + FLOOR_PROBE : fundsAtomic
   if (!probe && exceedsBalance(wallet, amount)) return undefined
   return {
+    provider: route.provider,
+    l2Token: route.l2Token,
     chainId: route.chain.chainId,
     token: coin as BridgeOutToken,
     amount,

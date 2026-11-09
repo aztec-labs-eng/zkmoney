@@ -4,6 +4,7 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/front-core"
 import {
   ACROSS_INPUT_TO_DAI,
+  acrossBridgeOut,
   answerFloor,
   bridgeOutQueries,
   type BridgeOutAsk,
@@ -13,17 +14,21 @@ import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { defaultConfig } from "../../support/page"
 import { testQuery } from "../../support/query"
 
-const ASK: BridgeOutAsk = { chainId: 8453, token: "USDC", amount: 10n ** 19n, proverTip: 3n }
+const ASK: BridgeOutAsk = {
+  provider: "across",
+  l2Token: DEMO_OXIDE_TUPLE.l2Token,
+  chainId: 8453,
+  token: "USDC",
+  amount: 10n ** 19n,
+  proverTip: 3n,
+}
 const priced = { withdrawalFee: 100n, proverTip: 3n, acrossFee: 2n, tip: { relayerTip: 50n } }
 
 const queries = (quote: (ask: BridgeOutAsk) => Promise<BridgeOutPriced>) =>
   bridgeOutQueries(
     testQuery(),
     { config: defaultConfig, chain: {} as never },
-    {
-      tupleOf: async () => DEMO_OXIDE_TUPLE,
-      quote: (_facts, ask) => quote(ask),
-    },
+    { bridgeOut: () => null, quote: (_facts, ask) => quote(ask) },
   )
 
 describe("bridgeOutQuote", () => {
@@ -61,14 +66,56 @@ describe("answerFloor", () => {
 })
 
 describe("bridgeOutRoutes", () => {
-  it("reads the routes of the deployment that holds the token", async () => {
-    const tupleOf = vi.fn(async () => DEMO_OXIDE_TUPLE)
+  it("lists the routes of every provider the page builds, for the deployment that holds the token", async () => {
+    const routes = vi.fn(async (token: string) => [{ l2Token: token }] as never)
+    const bridgeOut = (id: string) => (id === "across" ? ({ routes } as never) : null)
     const { bridgeOutRoutes } = bridgeOutQueries(
       testQuery(),
-      { config: { ...defaultConfig, bridge: undefined }, chain: {} as never },
-      { tupleOf },
+      { config: defaultConfig, chain: {} as never },
+      { bridgeOut },
     )
-    expect(await bridgeOutRoutes("0xtoken").read()).toEqual([])
-    expect(tupleOf).toHaveBeenCalledWith("0xtoken")
+    expect(await bridgeOutRoutes("0xtoken").read()).toEqual([{ l2Token: "0xtoken" }])
+  })
+})
+
+describe("acrossBridgeOut", () => {
+  const ACROSS = { provider: "across", apiUrl: "https://across.example", chains: [] }
+  /** A retired deployment a link still holds: its own executor and escrow factory. */
+  const RETIRED = {
+    ...DEMO_OXIDE_TUPLE,
+    l2Token: `0x${"0e".repeat(32)}`,
+    portal: `0x${"0e".repeat(20)}`,
+    plainWithdrawalExecutor: `0x${"e0".repeat(20)}`,
+    acrossBridgeEscrowFactory: `0x${"fe".repeat(20)}`,
+    operationExecutor: `0x${"0d".repeat(20)}`,
+  }
+  const RETIRED_FEE = 7n * 10n ** 16n
+
+  it("prices a link's bridge-out on the executor fee and escrow factory of the link's deployment", async () => {
+    const executorAt = vi.fn((address: string) => ({
+      read: async () => ({ address, fee: RETIRED_FEE, portal: RETIRED.portal }),
+    }))
+    const facts = {
+      config: { ...defaultConfig, bridge: ACROSS },
+      // The active deployment is never read: the link's own prices the burn.
+      chain: { withdrawalExecutorAt: executorAt, oxideTuple: undefined },
+    }
+    const price = vi.fn(async () => ({ acrossFee: 1n, minReceived: 2n, tip: { relayerTip: 3n } }))
+    const tupleOf = vi.fn(async () => RETIRED)
+    const across = acrossBridgeOut(facts as never, {
+      tupleOf,
+      client: () => ({} as never),
+      price: price as never,
+    })
+
+    const quote = await across.quote({ ...ASK, l2Token: RETIRED.l2Token })
+
+    expect(tupleOf).toHaveBeenCalledWith(RETIRED.l2Token)
+    expect(quote).toMatchObject({ withdrawalFee: RETIRED_FEE, proverTip: ASK.proverTip })
+    expect(price).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ acrossBridgeEscrowFactory: RETIRED.acrossBridgeEscrowFactory }),
+      expect.objectContaining({ withdrawalFee: RETIRED_FEE }),
+    )
   })
 })

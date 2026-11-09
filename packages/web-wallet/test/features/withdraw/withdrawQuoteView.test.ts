@@ -34,6 +34,8 @@ const wallet = (readThisSession = true, main = dai("100")): BalanceView => ({
 })
 
 const ROUTE: BridgeOutChain = {
+  provider: "across",
+  l2Token: `0x${"0b".repeat(32)}`,
   chain: { chainId: BASE, name: "Base", etaMinutes: 3, rpcUrl: "https://base.example", in: [] },
   tokens: [{ symbol: "USDC", address: getAddress(`0x${"22".repeat(20)}`) }],
 }

@@ -55,6 +55,7 @@ export type ErrorCode =
   | "bridge.quoteFailed"
   /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
   | "withdraw.bridgeBelowFloor"
+  | "withdraw.escrowRan"
   | "deposit.overCap"
   | "deposit.fundingReverted"
   | "deposit.fundingFailed"

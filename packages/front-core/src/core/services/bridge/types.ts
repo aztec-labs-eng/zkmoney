@@ -9,7 +9,12 @@
  */
 
 import type { WithdrawalGroupLeg, WithdrawalPhase } from "@obsidion/core/types"
-import type { QueueStatus, SwapEscrowLayout, SwapEscrowOutput } from "@obsidion/sdk"
+import type {
+  BridgeOutProviderId,
+  QueueStatus,
+  SwapEscrowLayout,
+  SwapEscrowOutput,
+} from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 import type { Failure } from "../../../engine/errors"
 
@@ -174,6 +179,8 @@ export interface WithdrawalRecord {
    * the DAI into `swapOutput` and deposits it to Across for `recipient` on `chainId`.
    */
   bridgeOut?: {
+    /** The bridge that carries it. Absent on records that predate a second provider: Across. */
+    provider?: BridgeOutProviderId
     chainId: number
     chainName: string
     /** Output-token units the recipient receives at the swap floor (bigint as string). */

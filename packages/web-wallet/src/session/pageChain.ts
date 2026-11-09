@@ -15,9 +15,11 @@ import type {
   SkyFactoryPortals,
   SipaRecordRoute,
   SkySavings,
+  BridgeOutTracking,
   TrackerRails,
 } from "@obsidion/front-core"
 import type {
+  BridgeOutProviderId,
   OxideTokenImmutables,
   PortalDomain,
   RegisteredTeeSigner,
@@ -91,6 +93,8 @@ export interface PageChain {
   bridgeChainClient(chainId: number): PublicClient<Transport, Chain>
   /** Reads on the bridge chains over {@link bridgeChainClient}. */
   originChain: OriginChain
+  /** The bridge-out `provider`, one per page; null where the profile does not configure it. */
+  bridgeOut(provider: BridgeOutProviderId): BridgeOutTracking | null
   /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
   withdrawalRails(): Service<TrackerRails | null>
   /** The swap-on-withdraw simulator over `tuple`'s escrow factory, executor and token. */

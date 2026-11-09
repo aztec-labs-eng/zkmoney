@@ -51,7 +51,7 @@ import {
   runSkyEscrowMove,
 } from "./swapRecovery"
 import type { SwapExitReason } from "@obsidion/front-core"
-import { unswappableCopy } from "./unswappableCopy"
+import { escrowHeldSymbol, unswappableCopy } from "./unswappableCopy"
 
 /** Which exit the user is running. */
 type ExitAction = "execute" | "recover"
@@ -107,6 +107,7 @@ export function SwapExitModal({
   const canExecute = move ? true : reason === "stuck" && record.phase === "swapping"
   // A move's burn paid its escrow, so there is no recipient of its own to recover to.
   const moveTo = move?.direction === "in" ? "Savings" : "Main Account"
+  const held = escrowHeldSymbol(record)
 
   const [destination, setDestination] = useState<string>(move ? "" : record.recipient)
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
@@ -169,7 +170,7 @@ export function SwapExitModal({
       const hash = move
         ? next === "recover"
           ? await recoverSkyEscrowMove(session.savingsMoves, move, record, opts)
-          : await runSkyEscrowMove(move, record, opts)
+          : await runSkyEscrowMove(record, opts)
         : next === "recover"
         ? await recoverSwapWithdrawal(record, opts)
         : await executeSwapWithdrawal(record, opts)
@@ -288,15 +289,15 @@ export function SwapExitModal({
               </p>
             )}
             <TextField
-              label="Recover DAI to"
+              label={`Recover ${held} to`}
               placeholder="0x…"
               value={destination}
               onChange={setDestination}
               error={destination && !typedValid ? "That isn't a valid Ethereum address" : undefined}
             />
             <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-              Anyone can submit the transaction, but only this address receives the DAI, so check it
-              carefully.
+              Anyone can submit the transaction, but only this address receives the {held}, so check
+              it carefully.
             </span>
             {target && !cleared && (
               <ScreeningNotice
@@ -308,7 +309,7 @@ export function SwapExitModal({
               />
             )}
             <PrimaryGradientButton
-              title={target ? `Recover DAI to ${shortL1Addr(target)}` : "Recover DAI"}
+              title={target ? `Recover ${held} to ${shortL1Addr(target)}` : `Recover ${held}`}
               buttonStyle={canExecute ? "dark" : undefined}
               isDisabled={!readyToRecover}
               onClick={() => void submit("recover")}
