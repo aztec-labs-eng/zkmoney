@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from "react"
-import { lookup, type Lookup, type LookupTiming } from "../engine/lookup"
+import {
+  debounced,
+  lookup,
+  type DebouncedKey,
+  type Lookup,
+  type LookupTiming,
+} from "../engine/lookup"
 import type { QueryEntry } from "../engine/query"
 import { memoryStore } from "../engine/store"
 import { useStore } from "./useStore"
@@ -13,14 +19,14 @@ export function useLookup<K, V>(
   entry: (key: K) => QueryEntry<V>,
   timing: LookupTiming,
 ): Lookup<V> & { retry(): void } {
-  const [held] = useState(() => memoryStore(key))
+  const [typed] = useState(() => memoryStore(key))
   const { delayMs, lateMs } = timing
-  // A new query reads the held key again.
+  // A new query reads the typed key again.
   const answer = useMemo(
-    () => lookup(held.readonly, entry, { delayMs, lateMs }),
-    [held, entry, delayMs, lateMs],
+    () => lookup(typed.readonly, entry, { delayMs, lateMs }),
+    [typed, entry, delayMs, lateMs],
   )
-  useEffect(() => held.set(key), [held, key])
+  useEffect(() => typed.set(key), [typed, key])
   const state = useStore(answer)
   const current: Lookup<V> = Object.is(state.key, key)
     ? state
@@ -28,4 +34,12 @@ export function useLookup<K, V>(
     ? { status: "idle" }
     : { status: "waiting", late: false }
   return { ...current, retry: answer.retry }
+}
+
+/** `key` once the view has held it for `ms`, beside the key it took over from. Pass a stable key. */
+export function useDebouncedKey<K>(key: K, ms: number): DebouncedKey<K> {
+  const [typed] = useState(() => memoryStore(key))
+  const keys = useMemo(() => debounced(typed.readonly, ms), [typed, ms])
+  useEffect(() => typed.set(key), [typed, key])
+  return useStore(keys)
 }

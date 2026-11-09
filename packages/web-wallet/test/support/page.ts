@@ -54,6 +54,9 @@ import { highFees } from "../../src/features/fees/highFees"
 import { l1Balances } from "../../src/features/deposit/l1Balances"
 import { pageTokenServices } from "../../src/features/token/tokenServices"
 import { pageBackupReminder } from "../../src/features/backupPasskey/backupReminder"
+import { swapQuotes } from "../../src/features/withdraw/swapQuotes"
+import { simulateSwapForTuple } from "../../src/features/withdraw/withdrawQuote"
+import { paylinkTuple } from "../../src/features/paylink/paylinkSource"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
@@ -191,6 +194,11 @@ export function testPage(
     ensAddress: ensAddresses(query, () => page.chain.ensClient()),
     notificationsOpen: memoryStore(false),
     backupReminder: pageBackupReminder(),
+    swapQuote: swapQuotes(query, {
+      active: (signal) => chain.oxideTuple.read(signal),
+      token: (token) => paylinkTuple({ config, chain }, token),
+      simulate: (args, tuple) => simulateSwapForTuple(args, tuple, { config, chain }),
+    }),
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),

@@ -5,7 +5,11 @@ import * as actual from "../../../src/features/withdraw/withdrawQuote"
 import { fixtureState, pause } from "./control"
 export * from "../../../src/features/withdraw/withdrawQuote"
 const RELAYER_TIP = 3n * 10n ** 18n
-const simulate: actual.SimulateSwap = async ({ output, amountAtomic, proverTip = 0n }) => {
+const simulate = async ({
+  output,
+  amountAtomic,
+  proverTip = 0n,
+}: actual.SwapArgs): Promise<actual.SwapQuote> => {
   const state = new URLSearchParams(location.search).get("quoteFixture") ?? "ready"
   if (!["ready", "loading", "unavailable", "amount-unavailable"].includes(state))
     throw new Error(`Unknown quote fixture: ${state}`)
@@ -37,5 +41,8 @@ const executor = memoryStore<QueryState<actual.ExecutorTerms>>({
   value: { fee: DEMO_WITHDRAWAL_FEE, beneficiary: DEMO_WITHDRAWAL_FEE_BENEFICIARY },
   refreshing: false,
 }).readonly
+export const simulateSwapForTuple: typeof actual.simulateSwapForTuple = (args, tuple, page) =>
+  fixtureState() ? simulate(args) : actual.simulateSwapForTuple(args, tuple, page)
+// Priced on the demo's active deployment, so a capture reads no paylink's token.
 export const useSwapSimulation: typeof actual.useSwapSimulation = (opts) =>
-  actual.useSwapSimulation(fixtureState() ? { ...opts, simulate, executor } : opts)
+  actual.useSwapSimulation(fixtureState() ? { ...opts, sourceKey: "active", executor } : opts)

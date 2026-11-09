@@ -99,6 +99,8 @@ export default migrated({
     "src/platform/userAgent.ts",
     "src/ui/useL2TxUrl.ts",
     "src/features/deposit/targetCapacity.ts",
+    "src/features/withdraw/fasterOffers.ts",
+    "src/features/withdraw/swapQuotes.ts",
     "src/session/pageChain.ts",
     "src/platform/wallet.ts",
     "src/platform/pagePace.ts",

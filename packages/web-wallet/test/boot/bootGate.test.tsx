@@ -124,7 +124,7 @@ const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 /** How the OPFS pool refuses a database another tab holds. */
 const busyError = () => Object.assign(new Error("pool is busy"), { name: "SqlitePoolBusyError" })
 
-/** A page from this test's module graph, on this test's node and profile rollup. */
+/** A page from this test's module graph, on this test's node and profile rollup, claiming the tab. */
 async function testPage() {
   const { defaultConfig } = await import("../support/page")
   const config = {
@@ -133,7 +133,9 @@ async function testPage() {
     nodeEndpointDigest: h.nodeDigest,
     profileRollupVersion: h.profileRollup,
   }
-  return (await import("../support/session")).sessionPage(undefined, { config })
+  const page = (await import("../support/session")).sessionPage(undefined, { config })
+  ;(await import("../../src/ActiveTabGate/ActiveTabGate")).claimActiveTab(page)
+  return page
 }
 
 /** The boot over a page from this test's module graph. */
@@ -141,10 +143,10 @@ const booted = async (): Promise<PageBoot> => ({ ...boot, page: await testPage()
 
 async function render(resolveBoot?: () => Promise<PageBoot>) {
   const { BootGate } = await import("../../src/BootGate")
-  const page = await testPage()
   const { testQuery } = await import("../support/query")
+  const ready = resolveBoot ? undefined : await booted()
   const read = testQuery()<[], PageBoot>("boot", {
-    load: resolveBoot ?? (async () => ({ ...boot, page })),
+    load: resolveBoot ?? (async () => ready!),
   })()
   await act(async () => {
     root.render(

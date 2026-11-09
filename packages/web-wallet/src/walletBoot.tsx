@@ -8,6 +8,8 @@ import { demoScenario } from "./dev/demoFlag"
 import { markInAppBrowser } from "./features/identity/inAppHost"
 import { warmBoot } from "./bootWarmup"
 import { documentVisible, openPage, type PageBoot } from "./app/sessionDeps"
+import { claimActiveTab } from "./ActiveTabGate/ActiveTabGate"
+import { GOOGLE_CALLBACK_PATH } from "./features/paylink/googleRelay"
 import { pagePace } from "./platform/pagePace"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
@@ -49,7 +51,10 @@ async function resolveAndSeed(pace: Pace, profileFetch?: typeof fetch): Promise<
   const onboardingMock = import.meta.env.DEV
     ? (await import("./dev/mockOnboarding")).mockOnboarding
     : undefined
-  return { ...config, page: openPage(config, { onboardingMock, pace }) }
+  const page = openPage(config, { onboardingMock, pace })
+  // Google's OAuth popup only relays a token to the active tab, so it never takes the lock.
+  if (location.pathname !== GOOGLE_CALLBACK_PATH) claimActiveTab(page)
+  return { ...config, page }
 }
 
 /** The landing's rate needs only the config, so its read starts with it rather than with the app. */

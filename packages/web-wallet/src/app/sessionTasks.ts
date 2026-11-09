@@ -94,6 +94,8 @@ import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTa
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
+import { fasterOffers } from "../features/withdraw/fasterOffers"
+import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
 import {
   chainPricing,
   registrationPricing,
@@ -732,6 +734,11 @@ export function sessionTasks(session: Core) {
     }),
     ...(work?.tasks ?? []),
   ]
+  const fasterOffer = fasterOffers(
+    page.query,
+    (signal) => loadFasterWithdrawal(session.burnDurations, session.page, signal),
+    page.now,
+  )
   return {
     tasks: [...tasks, ...writers],
     named: {
@@ -812,6 +819,8 @@ export function sessionTasks(session: Core) {
           desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
         })
       },
+      /** The faster withdrawal's tip. */
+      fasterOffer,
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
       /** The Savings shares at the vault's price; a visitor holds none. */
@@ -865,6 +874,7 @@ declare module "../session/session" {
     sipaAddresses: Services["sipaAddresses"]
     sipaPipeline: Services["sipaPipeline"]
     fundDeposit: Services["fundDeposit"]
+    fasterOffer: Services["fasterOffer"]
     savings: Services["savings"]
     savingsHolding: Services["savingsHolding"]
     savingsReplayed: Services["savingsReplayed"]
