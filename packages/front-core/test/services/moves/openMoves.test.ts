@@ -8,13 +8,10 @@ const SKY = SKY_HOLDING.id
 const TO = `0x${"0d".repeat(20)}` as Address
 
 describe("openMoves", () => {
-  it("lists only holdings whose rail has a port, and refuses a holding it does not serve", async () => {
+  it("lists the bound rails' holdings, and refuses a holding no rail serves", async () => {
     const world = await moveWorld()
     expect(world.service.list()).toEqual([SKY_HOLDING])
-    const executor = { ...SKY_HOLDING, id: "fea-executor", rail: "executor" as const }
-    world.ports.holdings = [SKY_HOLDING, executor]
-    expect(world.service.list()).toEqual([SKY_HOLDING])
-    await expect(world.service.quote("fea-executor", "in", 100n)).rejects.toMatchObject({
+    await expect(world.service.quote("fea-none", "in", 100n)).rejects.toMatchObject({
       code: "holding.noRoute",
     })
     await expect(world.service.add("fea-none", 100n, "op-1")).rejects.toMatchObject({
@@ -24,7 +21,7 @@ describe("openMoves", () => {
 
   it("reads both balances and what the held balance redeems for", async () => {
     const world = await moveWorld()
-    world.l1.sharePrice = 2n * 10n ** 18n
+    world.l1.price = { shares: 10n ** 18n, assets: 2n * 10n ** 18n }
     const move = await world.service.add(SKY, 100n, "op-1")
     await runRoute(world, move, { assets: 97n, deposit: 40n })
     await world.settle()
