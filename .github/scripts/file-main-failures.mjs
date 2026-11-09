@@ -76,21 +76,26 @@ async function fileFailures(env) {
       continue
     }
     const file = testFile(cmd)
+    // A failed search must not stop the failure from being filed.
     const related = file
-      ? (
-          await query(
-            "query($f: IssueFilter) { issues(filter: $f, first: 5) { nodes { id identifier } } }",
-            {
-              f: {
-                ...OPEN,
-                or: [
-                  { title: { containsIgnoreCase: file } },
-                  { description: { containsIgnoreCase: file } },
-                ],
-              },
+      ? await query(
+          "query($f: IssueFilter) { issues(filter: $f, first: 5) { nodes { id identifier } } }",
+          {
+            f: {
+              ...OPEN,
+              or: [
+                { title: { containsIgnoreCase: file } },
+                { description: { containsIgnoreCase: file } },
+              ],
             },
-          )
-        ).issues.nodes
+          },
+        ).then(
+          ({ issues }) => issues.nodes,
+          (error) => {
+            console.error(`file-main-failures: could not search for ${file}: ${error}`)
+            return []
+          },
+        )
       : []
     const { issueCreate } = await query(
       "mutation($i: IssueCreateInput!) { issueCreate(input: $i) { issue { id identifier url } } }",
