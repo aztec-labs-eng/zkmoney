@@ -28,9 +28,9 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*gregorio]
-  # ZKM-1953: vitest crashed (SIGSEGV) at exit after the test passed. Remove this entry once the
-  # deflake finds the crash.
-  - regex: 'scripts/run_test\.sh packages/sdk test/xmtp/paymentRequestSchema\.test\.ts'
+  # ZKM-1953: Node crashes (SIGSEGV) as Vitest exits, after every test passed, in unit tests of more than one
+  # package. Remove this entry once the deflake finds the crash.
+  - regex: 'scripts/run_test\.sh packages/[^ ]+ test/'
     error_regex: 'the monitored command dumped core'
     retry: true
     channel: *ci_channel
