@@ -140,7 +140,7 @@ describe("settlePass", () => {
     for (const key of Object.keys(calls)) delete calls[key]
 
     await world.settle()
-    // Waiting: its route, its release. Run: its route, its release, its run, its deposit.
+    // Waiting: its route, release and limits. Run: its route, release, run and deposit.
     expect(calls).toEqual({ head: 1, read: 3, released: 3, outcome: 2, findDeposit: 2, limits: 1 })
     expect((await world.read(waiting.id)).phase).toBe("burned")
     for (const move of ran) expect((await world.read(move.id)).phase).toBe("claimed")
