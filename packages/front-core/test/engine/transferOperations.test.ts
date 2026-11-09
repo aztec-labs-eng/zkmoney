@@ -267,7 +267,11 @@ describe("the operations store: transfers", () => {
       ["r", PaylinkActionEnum.CLAIM_BACK, "pending"],
       ["p", "receive", "pending"],
     ])
-    expect(rows[3]).toMatchObject({ from: "0xpot", memo: "Ski trip", amountAtomic: 3_000_000n })
+    expect(rows[3]).toMatchObject({
+      from: potPayout.from,
+      memo: potPayout.memo,
+      amountAtomic: 3_000_000n,
+    })
     expect(rows[1].failure).toEqual({ code: "tx.interrupted" })
     expect(rows[0]).toMatchObject({ to: "0xbob", toTag: "bob", amountAtomic: 2_000_000n })
     const index = operationIndex(records)
