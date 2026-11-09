@@ -73,9 +73,7 @@
     },
     {
       "action": "press",
-      "role": "button",
-      "name": "Use maximum ($5,000)",
-      "exact": true,
+      "testId": "limit-notice-use-maximum",
       "key": "Enter"
     },
     {

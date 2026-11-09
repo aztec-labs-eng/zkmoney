@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { formatUnits, isAddressEqual, parseUnits, type Address, type Hex } from "viem"
+import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import {
   admitDeposit,
   depositTokenValuation,
@@ -16,6 +16,7 @@ import { PickerList } from "../../../ui/PickerList/PickerList"
 import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
 import { fixedCents, floorAtomic, floorTo, shortL1Addr, usdFigure } from "../../../ui/format"
 import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
+import { groupedCents } from "../../../ui/groupedCents"
 import { useSession } from "../../../session/session"
 import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
@@ -30,8 +31,10 @@ import {
 import {
   bridgeChainFor,
   bridgeCharged,
+  bridgeCredit,
   bridgeDepositFee,
   bridgeInputFor,
+  bridgeReceived,
   bridgeLanding,
   bridgeRefusedFee,
   bridgeSize,
@@ -54,7 +57,6 @@ import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { openBridgeInFlow } from "./bridgeInFlow"
 import { bridgeInStart, bridgeQuoteKey, type BridgeInStep } from "./bridgeInTransition"
 import { bridgeInFees, selectQuote } from "../bridgeInQuoteView"
-import { depositCreditNote } from "../../sipa/loadDepositFacts"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useFundingCapacity } from "../useFundingCapacity"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
@@ -188,8 +190,9 @@ export function BridgeInModal({
   const origin = route?.tokens.find((t) => t.symbol === symbol && !t.comingSoon)
   const originCoin = coins.find((c) => c.symbol === symbol)
   const landing = bridgeLanding(coins, origin?.symbol)
-  const settlement =
-    landing && (coins.find((c) => isAddressEqual(c.address, landing.settlesIn)) ?? landing)
+  // The sheet names what is credited; quotes, limits and the send stay in the landing coin.
+  const credit = bridgeCredit(coins, landing)
+  const settlement = credit?.coin
   // The fee the landing row's sweep keeps from what lands, decimal in its coin.
   const feeRead = useStore(landing ? page.rowDepositFee(landing.settlesIn) : UNREAD)
   const depositFee = feeRead.status === "ready" ? feeRead.value : undefined
@@ -302,7 +305,6 @@ export function BridgeInModal({
 
   const lands = exactOutput ? outputAtomic : quote?.outputAmount
   const landed = sweepFee && lands ? sweepFee.arriving(lands) : undefined
-  const settled = coins.find((c) => c.symbol === (landed?.symbol ?? landing?.symbol)) ?? coins[0]
   // The portal's say on the quote: what most lands against the cap and capacity, what is sent
   // against the published limit at the quote's own rate.
   const txAmountCap = useRowTxAmountCap(landing?.settlesIn)
@@ -338,14 +340,28 @@ export function BridgeInModal({
   const [aboutLimits, setAboutLimits] = useState(false)
   // MAX within both limits: the most that may land, back in origin units at the quote's rate.
   const maxLanded = admission?.maxLandedAtomic
-  const maxInput = quote && maxLanded !== undefined ? bridgeInputFor(quote, maxLanded) : undefined
+  // The limits count the expected landing, so MAX converts through it.
+  const maxInput =
+    quote && maxLanded !== undefined
+      ? bridgeInputFor({ ...quote, outputAmount: quote.expectedOutputAmount }, maxLanded)
+      : undefined
   const maxReceive =
     maxLanded !== undefined && sweepFee && maxLanded > sweepFee.atomic
       ? floorTo(maxLanded - sweepFee.atomic, outDecimals, displayDecimals(landing?.symbol ?? ""))
       : undefined
-  const landedText = (atomic: bigint) => {
+  const landedFigure = (atomic: bigint) => {
     const next = sweepFee?.arriving(atomic)
-    return next ? `${next.amount} ${next.symbol}` : undefined
+    return next && credit ? `${next.amount} ${credit.coin.symbol}` : undefined
+  }
+  const receivedFigure = (q: BridgeInQuote) => {
+    const minimum = sweepFee?.arriving(q.outputAmount).atomic
+    if (minimum === undefined || !credit) return undefined
+    const atomic = bridgeReceived(minimum, toTyped ? typedAtomic : undefined)
+    return `${groupedCents(formatUnits(atomic, outDecimals)) ?? "0"} ${credit.coin.symbol}`
+  }
+  const landedText = (atomic: bigint) => {
+    const figure = landedFigure(atomic)
+    return figure && credit?.approx ? fmt(copy.arrived.approx, { amount: figure }) : figure
   }
 
   const review = () => {
@@ -541,7 +557,7 @@ export function BridgeInModal({
         value: fixed ? landed?.amount ?? "0" : toShown,
         onChange: fixed ? undefined : typeTo,
         // Every bridge is quoted: what lands follows from a typed From, or from a swap.
-        approx: !fixed && (side === "from" || originSwap),
+        approx: (!fixed && (side === "from" || originSwap)) || !!credit?.approx,
         fee: !typedAtomic
           ? "none"
           : refusedFee !== undefined
@@ -552,8 +568,8 @@ export function BridgeInModal({
           ? { error: copy.quoteFailed }
           : "unknown",
         asset: {
-          icon: <CoinIcon token={settled} size={32} />,
-          symbol: settled?.symbol ?? "",
+          icon: <CoinIcon token={settlement ?? coins[0]} size={32} />,
+          symbol: settlement?.symbol ?? "",
           chain: l1ChainName,
         },
       }}
@@ -577,6 +593,7 @@ export function BridgeInModal({
                 problem === "public" && maxReceive ? usdFigureGrouped(maxReceive) : undefined
               }
               onUseMaximum={maxReceive && !fixed ? () => typeTo(maxReceive) : undefined}
+              onAboutLimits={() => setAboutLimits(true)}
             />
           )}
           <FundingCapacityPanel
@@ -588,11 +605,6 @@ export function BridgeInModal({
           {s.failure === "capacity" && (
             <p className="ww-capacity__reason" data-testid="funding-action-reason">
               {copy.progress.capacityChanged}
-            </p>
-          )}
-          {landing?.swapped && settlement && (
-            <p className="ww-deposit-sheet__fine" data-testid="bridge-in-swap-note">
-              {depositCreditNote(landing, settlement)}
             </p>
           )}
         </>
@@ -624,17 +636,18 @@ export function BridgeInModal({
           label: origin.symbol,
           icon: <OriginTokenIcon symbol={origin.symbol} coins={coins} size={16} />,
         },
-        ...(origin.symbol === (settled?.symbol ?? landing.symbol)
+        ...(origin.symbol === (settlement ?? landing).symbol
           ? []
           : [
               {
-                label: settled?.symbol ?? landing.symbol,
-                icon: <CoinIcon token={settled ?? landing} size={16} badge={false} />,
+                label: (settlement ?? landing).symbol,
+                icon: <CoinIcon token={settlement ?? landing} size={16} badge={false} />,
               },
             ]),
       ]}
       send={inFigure(charged(quote))}
-      receive={landedText(quote.outputAmount) ?? bridgeCopy.pending}
+      // The review marks Receive as approximate itself.
+      receive={receivedFigure(quote) ?? bridgeCopy.pending}
       feeUsd={feeValue(quote) ?? bridgeCopy.pending}
       feeInfo={feeInfo(quote)}
       totalUsd={totalValue(quote)}

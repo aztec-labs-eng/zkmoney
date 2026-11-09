@@ -35,14 +35,15 @@ const ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const FRESH = `0x${"f0".repeat(20)}` as Address
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address
 const L1_DAI = `0x${"da".repeat(20)}` as Address
+const L1_USDC = `0x${"c1".repeat(20)}` as Address
 const SPOKE_POOL = `0x${"b5".repeat(20)}` as Address
 const APPROVE = `0x${"01".repeat(32)}` as Hex
 const DEPOSIT = `0x${"02".repeat(32)}` as Hex
 
-/** Across's shape: 0.5 USDC of fee, the rest lands in DAI. */
+/** Across's shape: 0.5 USDC of fee, the rest lands as USDC. */
 const priced = async (request: BridgeInQuoteRequest): Promise<BridgeInQuote> => {
-  const input = request.inputAmount ?? request.outputAmount! / 10n ** 12n + 500_000n
-  const output = request.outputAmount ?? (input - 500_000n) * 10n ** 12n
+  const input = request.inputAmount ?? request.outputAmount! + 500_000n
+  const output = request.outputAmount ?? input - 500_000n
   return {
     inputAmount: input,
     maxInputAmount: input,
@@ -63,8 +64,8 @@ const request = (amount: { inputAmount: bigint } | { outputAmount: bigint }) =>
     originChainId: 8453,
     inputToken: BASE_USDC,
     destinationChainId: 1,
-    outputToken: L1_DAI,
-    outputSymbol: "DAI",
+    outputToken: L1_USDC,
+    outputSymbol: "USDC",
     depositor: ACCOUNT,
     recipient: ACCOUNT,
     ...amount,
@@ -73,12 +74,12 @@ const request = (amount: { inputAmount: bigint } | { outputAmount: bigint }) =>
 /** A bridge-in of 20 USDC that the portal takes. */
 const admission = admitDeposit(
   {
-    token: { symbol: "DAI", decimals: 18, settlesIn: L1_DAI, swapped: false },
-    depositFeeAtomic: 4n * 10n ** 17n,
-    minimumAtomic: 10n ** 18n,
+    token: { symbol: "USDC", decimals: 6, settlesIn: L1_DAI, swapped: true },
+    depositFeeAtomic: 400_000n,
+    minimumAtomic: 1_000_000n,
   },
   {
-    landedAtomic: 195n * 10n ** 17n,
+    landedAtomic: 19_500_000n,
     gross: { atomic: 20_000_000n, decimals: 6, valuation: NOMINAL_USD_VALUATION },
   },
 )
@@ -167,7 +168,7 @@ async function reviewAndSend(
     request: r,
     fixed: false,
     recipient: async () => FRESH,
-    units: { symbol: "USDC", inputDecimals: 6, outputSymbol: "DAI", outputDecimals: 18 },
+    units: { symbol: "USDC", inputDecimals: 6, outputSymbol: "USDC", outputDecimals: 6 },
     feeUsd: () => "0.5",
     walletName: "Rabby",
     admission,
@@ -195,7 +196,7 @@ describe("To typed on a route that swaps on the origin chain", () => {
       side: "to",
       maxed: false,
       inDecimals: 6,
-      outDecimals: 18,
+      outDecimals: 6,
       needed: (a) => a,
       originSwap: true,
       rate: w.flow.state.get().rate?.quote,
@@ -218,7 +219,7 @@ describe("To typed on a route that swaps on the origin chain", () => {
     const w = world()
     w.flow.type("to", "30")
     const first = sized(w, "30")
-    expect(first).toEqual({ inputAmount: 30_000_000n })
+    expect(first).toEqual({ inputAmount: 1_000_000n })
     await w.flow.quote(swapRequest(first!)).read()
     const converted = sized(w, "30")
     expect(converted).toEqual({ inputAmount: 30_500_000n })
@@ -268,7 +269,7 @@ describe("bridging in", () => {
 
   it("stays on the amount when a typed To's fresh quote costs more than the balance", async () => {
     const w = world()
-    const r = request({ outputAmount: 100n * 10n ** 18n })
+    const r = request({ outputAmount: 100_000_000n })
     await w.flow.review({ request: r, fresh: true, balance: 50_000_000n, fixed: false })
     expect(w.flow.state.get().step).toBe("amount")
     expect(selectQuote(w.flow.state.get(), bridgeQuoteKey(r))?.answer?.inputAmount).toBe(
@@ -279,7 +280,7 @@ describe("bridging in", () => {
   it("stays on the amount with the refusal when a typed To's fresh quote fails", async () => {
     const w = world()
     provider.mockRejectedValueOnce(new Error("quote down"))
-    const r = request({ outputAmount: 100n * 10n ** 18n })
+    const r = request({ outputAmount: 100_000_000n })
     await w.flow.review({ request: r, fresh: true, fixed: false })
     expect(w.flow.state.get().step).toBe("amount")
     expect(selectQuote(w.flow.state.get(), bridgeQuoteKey(r))?.refusal).toEqual({
@@ -292,17 +293,17 @@ describe("bridging in", () => {
     const r = request({ inputAmount: 20_000_000n })
     provider.mockImplementationOnce(priced).mockImplementationOnce(async (asked) => {
       const fresh = await priced(asked)
-      return { ...fresh, outputAmount: fresh.outputAmount - 10n ** 18n }
+      return { ...fresh, outputAmount: fresh.outputAmount - 1_000_000n }
     })
     await reviewAndSend(w, r)
     expect(sent).toEqual([])
     expect(w.flow.state.get().repriced).toBe(true)
     const repriced = selectQuote(w.flow.state.get(), bridgeQuoteKey(r))!.answer!
-    expect(repriced.outputAmount).toBe(18_500_000_000_000_000_000n)
+    expect(repriced.outputAmount).toBe(18_500_000n)
 
     provider.mockImplementation(async (asked) => ({
       ...(await priced(asked)),
-      outputAmount: 18_500_000_000_000_000_000n,
+      outputAmount: 18_500_000n,
     }))
     await w.flow.send({
       key: bridgeQuoteKey(r),
@@ -310,7 +311,7 @@ describe("bridging in", () => {
       request: r,
       fixed: false,
       recipient: async () => FRESH,
-      units: { symbol: "USDC", inputDecimals: 6, outputSymbol: "DAI", outputDecimals: 18 },
+      units: { symbol: "USDC", inputDecimals: 6, outputSymbol: "USDC", outputDecimals: 6 },
       feeUsd: () => undefined,
       admission,
       depositFee: DEPOSIT_FEE,
@@ -353,7 +354,7 @@ describe("bridging in", () => {
       .mockImplementationOnce(priced)
       .mockImplementationOnce(async (asked) => {
         const fresh = await priced(asked)
-        return { ...fresh, outputAmount: fresh.outputAmount - 10n ** 18n }
+        return { ...fresh, outputAmount: fresh.outputAmount - 1_000_000n }
       })
     await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
     expect(sent.map((tx) => tx.data)).toEqual(["0xa0"])
@@ -403,7 +404,7 @@ describe("bridging in", () => {
 })
 
 describe("paying a request", () => {
-  const owed = request({ outputAmount: 20n * 10n ** 18n })
+  const owed = request({ outputAmount: 20_000_000n })
   const pays = { payee: "bob", requestId: "req-1" }
   const pulls = (most: bigint) => async (asked: BridgeInQuoteRequest) => ({
     ...(await priced(asked)),
@@ -415,7 +416,7 @@ describe("paying a request", () => {
     await reviewAndSend(w, owed, { fixed: true, pays })
     expect(await w.saved()).toMatchObject({ originTxHash: DEPOSIT, pays })
     expect(provider).toHaveBeenLastCalledWith(
-      expect.objectContaining({ outputAmount: 20n * 10n ** 18n, recipient: FRESH }),
+      expect.objectContaining({ outputAmount: 20_000_000n, recipient: FRESH }),
     )
     expect(await w.contacts.all()).toEqual([])
   })

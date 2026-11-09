@@ -4,10 +4,13 @@ import type { BridgeInQuote } from "@obsidion/front-core"
 import type { ConfigBridge } from "@obsidion/config-client"
 import {
   bridgeCharged,
+  bridgeCredit,
   bridgeDepositFee,
   bridgeDollarFee,
   bridgeFeeUsd,
+  bridgeInputFor,
   bridgeLanding,
+  bridgeReceived,
   bridgeRefusedFee,
   bridgeRoutes,
   bridgeSize,
@@ -19,6 +22,7 @@ import {
 import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+const USDT = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"
 type Chain = ConfigBridge["chains"][number]
 const chain = (chainId: number, name: string, inTokens: Chain["in"]): Chain =>
   ({ chainId, name, etaMinutes: 2, rpcUrl: "https://rpc", in: inTokens, out: [] } as Chain)
@@ -99,16 +103,58 @@ const coin = (symbol: string, swapped = false) => ({ symbol, swapped } as Deposi
 describe("bridgeLanding", () => {
   const coins = [coin("DAI"), coin("USDC", true), coin("USDT", true)]
 
-  it("lands a token the table offers as itself, and any other as USDC", () => {
+  it("lands USDC and USDT as themselves, and any other token as USDC", () => {
+    expect(bridgeLanding(coins, "USDC")).toBe(coins[1])
     expect(bridgeLanding(coins, "USDT")).toBe(coins[2])
-    expect(bridgeLanding(coins, "DAI")).toBe(coins[0])
+    expect(bridgeLanding(coins, "DAI")).toBe(coins[1])
     expect(bridgeLanding(coins, "ETH")).toBe(coins[1])
     expect(bridgeLanding(coins, "WBTC")).toBe(coins[1])
+    expect(bridgeLanding(coins.slice(0, 2), "USDT")).toBe(coins[1])
   })
 
-  it("lands nothing where the table offers neither the token nor USDC", () => {
+  it("lands nothing where the table offers no USDC for a token Across swaps", () => {
+    expect(bridgeLanding([coin("DAI")], "DAI")).toBeUndefined()
     expect(bridgeLanding([coin("DAI")], "ETH")).toBeUndefined()
+    expect(bridgeLanding([coin("DAI")], "USDT")).toBeUndefined()
     expect(bridgeLanding(coins, undefined)).toBeUndefined()
+  })
+})
+
+describe("bridgeCredit", () => {
+  const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+  const dai: DepositTokenOption = {
+    symbol: "DAI",
+    address: DAI,
+    decimals: 18,
+    icon: "",
+    settlesIn: DAI,
+    swapped: false,
+  }
+  const usdc: DepositTokenOption = {
+    symbol: "USDC",
+    address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    decimals: 6,
+    icon: "",
+    settlesIn: "0x6b175474e89094c44da98b954eedeac495271d0f",
+    swapped: true,
+  }
+
+  it("names the row token a swapped landing credits, as approximate", () => {
+    expect(bridgeCredit([dai, usdc], usdc)).toEqual({ coin: dai, approx: true })
+  })
+
+  it("credits a DAI origin's USDC landing as approximate DAI", () => {
+    const coins = [dai, usdc]
+    expect(bridgeCredit(coins, bridgeLanding(coins, "DAI"))).toEqual({ coin: dai, approx: true })
+  })
+
+  it("names a landing that is its own row token, as exact", () => {
+    expect(bridgeCredit([dai, usdc], dai)).toEqual({ coin: dai, approx: false })
+  })
+
+  it("names the landing where its row token is not offered", () => {
+    expect(bridgeCredit([usdc], usdc)).toEqual({ coin: usdc, approx: true })
+    expect(bridgeCredit([dai, usdc], undefined)).toBeUndefined()
   })
 })
 
@@ -120,6 +166,7 @@ describe("bridgeRoutes", () => {
       chain(8453, "Base", [
         { symbol: "USDC", address: USDC },
         { symbol: "ETH", native: true },
+        { symbol: "USDT", address: USDT },
       ]),
       chain(10, "Optimism", [{ symbol: "USDC", address: USDC, comingSoon: true }]),
       chain(42161, "Arbitrum", [
@@ -136,9 +183,9 @@ describe("bridgeRoutes", () => {
   })
 
   it("leaves out a token, and a chain, with no landing", () => {
-    const routes = bridgeRoutes(bridge, [coin("ETH")])
+    const routes = bridgeRoutes(bridge, [coin("USDT")])
     expect(routes.map((r) => r.chain.name)).toEqual(["Base"])
-    expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["ETH"])
+    expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["USDT"])
     expect(bridgeRoutes(bridge, [coin("DAI")])).toEqual([])
   })
 
@@ -149,10 +196,46 @@ describe("bridgeRoutes", () => {
   })
 })
 
+describe("bridgeInputFor", () => {
+  // 10.5 sent at 0.5 of fee: at least 950 lands, 1000 expected.
+  const quote = { inputAmount: 10_500n, fee: 500n, outputAmount: 950n, expectedOutputAmount: 1000n }
+
+  it("sends what lands the amount at the guaranteed minimum, the fee on top", () => {
+    expect(bridgeInputFor(quote, 1900n)).toBe(20_500n)
+  })
+
+  it.each([
+    ["sends nothing", { ...quote, inputAmount: 500n }],
+    ["lands nothing", { ...quote, outputAmount: 0n }],
+  ])("has no rate when the quote %s", (_, q) => {
+    expect(bridgeInputFor(q, 1900n)).toBeUndefined()
+  })
+})
+
+describe("bridgeReceived", () => {
+  it.each([
+    ["the typed To when the minimum covers it", 2_010n, 2_000n, 2_000n],
+    ["the typed To when the minimum is exactly it", 2_000n, 2_000n, 2_000n],
+    ["the minimum when it falls short of the typed To", 1_990n, 2_000n, 1_990n],
+    ["the minimum when nothing was typed in To", 2_010n, undefined, 2_010n],
+  ])("shows %s", (_, minimum, typed, shown) => {
+    expect(bridgeReceived(minimum, typed)).toBe(shown)
+  })
+})
+
 describe("bridgeSize", () => {
   const size = (over: Partial<Parameters<typeof bridgeSize>[0]>) =>
     bridgeSize({ amount: "", side: "from", maxed: false, inDecimals: 6, outDecimals: 18, ...over })
   const fee = (atomic: bigint) => atomic + 5n * 10n ** 17n
+  // 100 USDC typed in To on an ETH route that holds no rate yet.
+  const probe = {
+    amount: "100",
+    side: "to" as const,
+    needed: (a: bigint) => a,
+    inDecimals: 18,
+    outDecimals: 6,
+    originSwap: true,
+  }
 
   it.each([
     [
@@ -182,7 +265,7 @@ describe("bridgeSize", () => {
     ],
     [
       "To on a swap route sends what lands that much at the rate, the fee on top",
-      // 0.5 ETH of fee; 10 ETH quoted lands 9.5 ETH worth, 950 USDC.
+      // 0.5 ETH of fee; 10 ETH quoted lands at least 9.5 ETH worth, 950 USDC.
       {
         amount: "100",
         side: "to" as const,
@@ -193,35 +276,30 @@ describe("bridgeSize", () => {
         rate: {
           inputAmount: 10n * 10n ** 18n,
           fee: 5n * 10n ** 17n,
-          expectedOutputAmount: 950_000_000n,
+          outputAmount: 950_000_000n,
         },
       },
       { inputAmount: 10n ** 18n + 5n * 10n ** 17n },
     ],
     [
-      "To on a swap route with no rate quotes the same number of the origin coin to read one",
-      {
-        amount: "100",
-        side: "to" as const,
-        needed: (a: bigint) => a,
-        inDecimals: 18,
-        outDecimals: 6,
-        originSwap: true,
-      },
-      { inputAmount: 100n * 10n ** 18n },
+      "To on a swap route with no rate and no balance read quotes one origin coin to read one",
+      probe,
+      { inputAmount: 10n ** 18n },
     ],
     [
-      "that first quote sends no more than the balance",
-      {
-        amount: "100",
-        side: "to" as const,
-        needed: (a: bigint) => a,
-        inDecimals: 18,
-        outDecimals: 6,
-        originSwap: true,
-        balance: 10n ** 17n,
-      },
+      "with a zero balance it quotes one origin coin",
+      { ...probe, balance: 0n },
+      { inputAmount: 10n ** 18n },
+    ],
+    [
+      "with less than one coin it quotes the balance",
+      { ...probe, balance: 10n ** 17n },
       { inputAmount: 10n ** 17n },
+    ],
+    [
+      "with more than one coin it quotes one coin, whatever To asks for",
+      { ...probe, balance: 500n * 10n ** 18n },
+      { inputAmount: 10n ** 18n },
     ],
     ["zero quotes nothing", { amount: "0" }, undefined],
     ["more decimals than the coin quotes nothing", { amount: "1.1234567" }, undefined],

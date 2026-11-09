@@ -244,6 +244,8 @@ export function WithdrawFlow({
   const [opened, setOpened] = useState(0)
   const [query, setQuery] = useState<string>(start?.query ?? entry.recipient ?? "")
   const [typedName, setTypedName] = useState(start?.name ?? entry.name ?? "")
+  // The address an ether.fi verdict named the empty field for; a cleared field stays cleared.
+  const [namedFor, setNamedFor] = useState<Address | null>(null)
 
   const first: WithdrawStep = entry.start ?? "address"
   const step = s.history.at(-1) ?? first
@@ -292,6 +294,16 @@ export function WithdrawFlow({
   const etherfiRead = etherfiCheck.kind
   const privacy = facts && ratePrivacy(facts, etherfiContact)
   const etherfiCash = etherfiContact || isEtherfiCash(etherfiRead)
+  if (
+    step === "address" &&
+    etherfiCash &&
+    recipient &&
+    typedName === "" &&
+    namedFor !== recipient
+  ) {
+    setNamedFor(recipient)
+    setTypedName(ETHERFI_CONTACT_NAME)
+  }
   const contract = freshRead === "contract"
   const screenAnswer = screened.verdict?.status ?? "screening"
   const screenStatus = screenAnswer === "screening" && screened.late ? "timeout" : screenAnswer

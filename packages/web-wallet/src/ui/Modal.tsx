@@ -441,7 +441,10 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     cancelEnd = afterAnimations(el, own(el), done)
     stop.current = clear
   }
-  /** A flow's first card, when it opens on the picker: the step rises as the dialog opens. */
+  /**
+   * A flow's first card, when it opens on the picker: the step rises as the dialog opens. The
+   * dialog shows after this layout pass, so the wait starts with the card's first animation.
+   */
   function open(next: HTMLElement) {
     next.dataset.phase = "open"
     const done = () => {
@@ -449,8 +452,13 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       stop.current = null
       if (next === card.current) animate(next)
     }
-    const cancel = afterAnimations(next, steps(next), done)
+    let cancel = () => {}
+    const shown = () => {
+      cancel = afterAnimations(next, (t) => own(next)(t) || steps(next)(t), done)
+    }
+    next.addEventListener("animationstart", shown, { once: true })
     stop.current = () => {
+      next.removeEventListener("animationstart", shown)
       cancel()
       delete next.dataset.phase
       stop.current = null

@@ -517,6 +517,7 @@ export function DepositFromWalletModal({
               problem={problem}
               maximum={problem === "public" && maximum ? usdFigureGrouped(maximum) : undefined}
               onUseMaximum={maximum && !fixedAmount ? () => enterAmount(maximum) : undefined}
+              onAboutLimits={() => setAboutLimits(true)}
             />
           )}
           <FundingCapacityPanel

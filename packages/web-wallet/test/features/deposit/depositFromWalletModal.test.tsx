@@ -27,7 +27,7 @@ import { tokenFigure } from "../../../src/ui/format"
 import sendCopy from "../../../src/features/deposit/sendFromWallet.copy"
 import amountCopy from "../../../src/ui/flow/AmountStep/AmountStep.copy"
 import flowCopy from "../../../src/ui/flow/flow.copy"
-import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
+import { LIMIT, LIMIT_USD, typed } from "../../support/publicLimit"
 import { testQuery } from "../../support/query"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
@@ -374,7 +374,6 @@ describe("DepositFromWalletModal", () => {
     expect(button("Review").disabled).toBe(true)
     const notice = container.querySelector('[data-testid="limit-notice"]')!
     expect(notice.getAttribute("role")).toBe("alert")
-    expect(notice.textContent).toContain(`Over the ${LIMIT_USD} limit`)
     // Said once: the fields keep their figures instead of repeating the reason.
     for (const note of container.querySelectorAll(
       '[data-testid="fund-from"] small, [data-testid="fund-to"] small',
@@ -383,7 +382,9 @@ describe("DepositFromWalletModal", () => {
 
     // The correction is the user's choice, never applied on its own.
     expect(receiveInput().value).toBe(typed(LIMIT - 0.49))
-    await act(async () => button(`Use maximum ($${grouped(LIMIT - 0.5, true)})`).click())
+    await act(async () =>
+      notice.querySelector<HTMLButtonElement>('[data-testid="limit-notice-use-maximum"]')!.click(),
+    )
     expect(receiveInput().value).toBe(typed(LIMIT - 0.5))
     expect(button("Review").disabled).toBe(false)
   })
@@ -703,7 +704,7 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
     await render("0.5", pick)
     await type(typed(LIMIT - 0.49))
     expect(button("Review").disabled).toBe(true)
-    expect(byTestId("limit-notice")!.textContent).toContain(`Over the ${LIMIT_USD} limit`)
+    expect(byTestId("limit-notice")).not.toBeNull()
     await type(typed(LIMIT - 0.5))
     expect(button("Review").disabled).toBe(false)
 

@@ -137,14 +137,19 @@ export function bridgeValuation(
   }
 }
 
-/** The origin amount that lands `landed` at `quote`'s rate, its fee on top. */
+/** The origin amount whose guaranteed minimum lands `landed` at `quote`'s rate, its fee on top. */
 export function bridgeInputFor(
-  quote: Pick<BridgeInQuote, "fee" | "inputAmount" | "expectedOutputAmount">,
+  quote: Pick<BridgeInQuote, "fee" | "inputAmount" | "outputAmount">,
   landed: bigint,
 ): bigint | undefined {
   const sent = quote.inputAmount - quote.fee
-  if (sent <= 0n || quote.expectedOutputAmount <= 0n) return undefined
-  return (landed * sent) / quote.expectedOutputAmount + quote.fee
+  if (sent <= 0n || quote.outputAmount <= 0n) return undefined
+  return (landed * sent) / quote.outputAmount + quote.fee
+}
+
+/** What the review shows arriving: the typed To when the minimum covers it, else the minimum. */
+export function bridgeReceived(minimum: bigint, typedTo: bigint | undefined): bigint {
+  return typedTo !== undefined && minimum >= typedTo ? typedTo : minimum
 }
 
 /**
@@ -175,14 +180,32 @@ export function bridgeDepositFee(
 export const addDollars = (a: string, b: string) =>
   formatUnits(parseUnits(a, 18) + parseUnits(b, 18), 18)
 
+/** The tokens Across carries as themselves; it swaps any other origin into USDC. */
+const BRIDGE_CARRIED: readonly string[] = ["USDC", "USDT"]
+
 /**
- * The deposit option a bridge-in of `symbol` lands as: the one of the same symbol, else USDC. The
- * bridge carries the asset itself; the SIPA swaps it where its row does.
+ * The deposit option a bridge-in of `symbol` lands as: the one of the same symbol when Across
+ * carries it as itself and the table offers it, else USDC. The SIPA swaps the landing where its
+ * row does.
  */
 export const bridgeLanding = (coins: readonly DepositTokenOption[], symbol: string | undefined) =>
   symbol === undefined
     ? undefined
-    : coins.find((c) => c.symbol === symbol) ?? coins.find((c) => c.symbol === "USDC")
+    : (BRIDGE_CARRIED.includes(symbol) ? coins.find((c) => c.symbol === symbol) : undefined) ??
+      coins.find((c) => c.symbol === "USDC")
+
+/**
+ * What a bridge-in landing as `landing` credits, which the sheet names as its destination: the
+ * landing's row token, `approx` where the SIPA swaps into it at the market rate.
+ */
+export const bridgeCredit = (
+  coins: readonly DepositTokenOption[],
+  landing: DepositTokenOption | undefined,
+) =>
+  landing && {
+    coin: coins.find((c) => isAddressEqual(c.address, landing.settlesIn)) ?? landing,
+    approx: landing.swapped,
+  }
 
 /** An RPC that refused, rate-limited or timed out a read. */
 export const isUnreachable = (e: unknown) =>
@@ -201,8 +224,8 @@ export const isUnreachable = (e: unknown) =>
  *
  * A route that swaps on the origin chain quotes exact input only: Across delivers an exact output
  * of a swap through a message that pays part of the landing elsewhere. Typed in To, it sends what
- * lands that much at `rate`'s rate; with no rate yet, it quotes the same number in the origin coin,
- * no more than the balance, to read one.
+ * lands that much at `rate`'s rate; with no rate yet, it quotes one origin coin, no more than a
+ * balance it knows, to read one.
  */
 export function bridgeSize({
   amount,
@@ -228,7 +251,7 @@ export function bridgeSize({
   /** The origin coin is not the coin that lands. */
   originSwap?: boolean
   /** The quote a To typed on an origin-swap route converts through. */
-  rate?: Pick<BridgeInQuote, "fee" | "inputAmount" | "expectedOutputAmount">
+  rate?: Pick<BridgeInQuote, "fee" | "inputAmount" | "outputAmount">
 }) {
   const toTyped = fixedAmount === undefined && side === "to"
   const inLanding = fixedAmount !== undefined || toTyped
@@ -245,7 +268,7 @@ export function bridgeSize({
     ? undefined
     : rate
     ? bridgeInputFor(rate, output)
-    : rateProbe(output, outDecimals, inDecimals, balance)
+    : rateProbe(inDecimals, balance)
   const request = !typed
     ? undefined
     : exactOutput
@@ -258,13 +281,13 @@ export function bridgeSize({
   return { toTyped, exactOutput, sendsAll, error, typed, output, request }
 }
 
-/** `landed` read as the same number of the origin coin, no more than a balance it has. */
-function rateProbe(landed: bigint, outDecimals: number, inDecimals: number, balance?: bigint) {
-  const same =
-    inDecimals >= outDecimals
-      ? landed * 10n ** BigInt(inDecimals - outDecimals)
-      : landed / 10n ** BigInt(outDecimals - inDecimals)
-  return balance && balance < same ? balance : same
+/**
+ * One origin coin, or a smaller known balance. Only its rate is read, so it does not follow the typed
+ * amount, which can ask Across for more of the origin coin than it has liquidity for.
+ */
+function rateProbe(inDecimals: number, balance?: bigint) {
+  const one = 10n ** BigInt(inDecimals)
+  return balance !== undefined && balance > 0n && balance < one ? balance : one
 }
 
 /**

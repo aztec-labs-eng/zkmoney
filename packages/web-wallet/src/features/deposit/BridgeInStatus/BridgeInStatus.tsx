@@ -14,6 +14,7 @@ import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
 import daiIcon from "../../../assets/deposit/dai.svg"
 import { OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
+import { bridgeCredit } from "../bridgeChains"
 import sendCopy from "../sendFromWallet.copy"
 import copy from "./BridgeInStatus.copy"
 import {
@@ -87,9 +88,17 @@ export function BridgeInStatus({
         : "arriving"
       : "failed"
   const amount = coinFigure(BigInt(record.inputAmount), units.inDecimals, record.symbol)
+  // Named as the coin it credits; the amount stays the landing's.
+  const credit = bridgeCredit(
+    coins,
+    coins.find((c) => c.symbol === units.outSymbol),
+  )
+  const figure = tokenFigure(
+    formatUnits(BigInt(record.outputAmount), units.outDecimals),
+    credit?.coin.symbol ?? units.outSymbol,
+  )
   const landing =
-    arriving ??
-    tokenFigure(formatUnits(BigInt(record.outputAmount), units.outDecimals), units.outSymbol)
+    arriving ?? (credit?.approx ? fmt(sendCopy.arrived.approx, { amount: figure }) : figure)
 
   const failedLine = fmt(
     record.status === "failed"
@@ -160,7 +169,7 @@ export function BridgeInStatus({
       back={<ChainIcon chainId={record.originChainId} name={chainName} size={RING_TOKEN_SIZE} />}
       landing={
         <img
-          src={coins.find((c) => c.symbol === units.outSymbol)?.icon ?? daiIcon}
+          src={credit?.coin.icon ?? daiIcon}
           alt=""
           width={RING_TOKEN_SIZE}
           height={RING_TOKEN_SIZE}
