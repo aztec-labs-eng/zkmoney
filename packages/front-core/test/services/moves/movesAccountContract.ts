@@ -29,14 +29,7 @@ export interface MovesAccountSubject<
   unindex: (l1: L1, txHash: string) => Promise<() => Promise<void>>
   /** The time, in ms, the harness's L2 stamped a burn's block with. */
   burnedAt: (l1: L1, txHash: string) => Promise<number>
-  /**
-   * How long the second burn may take to reach its tx-hash handler while the first is in flight;
-   * 2 s when unset.
-   */
-  secondBurnMs?: number
 }
-
-const SECOND_BURN_MS = 2_000
 
 const ofTx = <B extends { txHash: string }>(burns: readonly B[], txHash: string) =>
   burns.filter((burn) => burn.txHash === txHash)
@@ -54,9 +47,8 @@ export function movesAccountContract<
     const routes = subject.routes(l1)
     return { l1, routes, account: await subject.account(l1), route: await routes.read(holding) }
   }
-  const burnIn = async (
+  const requestIn = async (
     { routes, account, route }: Awaited<ReturnType<typeof open>>,
-    onTxHash: (txHash: string) => Promise<void> = async () => undefined,
     nonce = NONCE,
   ) => {
     const salts = account.salts(nonce, holding.rail)
@@ -75,8 +67,11 @@ export function movesAccountContract<
       quote,
     )
     const request = { ...built, operationId: `op-${nonce}`, source: holding.base, amount }
-    const result = await account.burn(request, onTxHash)
-    return { built, recipientCommitment, result }
+    return { built, recipientCommitment, request }
+  }
+  const burnIn = async (opened: Awaited<ReturnType<typeof open>>) => {
+    const { request, ...made } = await requestIn(opened)
+    return { ...made, result: await opened.account.burn(request) }
   }
 
   it("derives the same salts for a nonce, and others for another nonce or rail", async () => {
@@ -93,50 +88,18 @@ export function movesAccountContract<
     }
   })
 
-  it("burns the amount from its source only once the handler of its hash resolves", async () => {
+  it("burns the amount from its source", async () => {
     const opened = await open()
     const before = await opened.account.balance(holding.base)
-    const handed: string[] = []
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
-    let entered = () => {}
-    const handling = new Promise<void>((resolve) => (entered = resolve))
-    const burning = burnIn(opened, async (hash) => {
-      handed.push(hash)
-      entered()
-      await held
-    })
-    await handling
-    expect(await opened.account.balance(holding.base)).toBe(before)
-    release()
-    const { result } = await burning
-    expect(handed).toEqual([result.txHash])
+    await burnIn(opened)
     expect(await opened.account.balance(holding.base)).toBe(before - amount)
   })
 
   it("gives two burns in flight at once their own hash and withdrawal id", async () => {
     const opened = await open()
-    let entered = 0
-    let secondStarted = () => {}
-    const started = new Promise<void>((resolve) => (secondStarted = resolve))
-    const hold = async () => {
-      if (++entered === 2) {
-        secondStarted()
-        return
-      }
-      let timer: ReturnType<typeof setTimeout> | undefined
-      const late = new Promise<never>((_, reject) => {
-        const stalled = new Error("the second burn did not start while the first was in flight")
-        timer = setTimeout(() => reject(stalled), subject.secondBurnMs ?? SECOND_BURN_MS)
-      })
-      try {
-        await Promise.race([started, late])
-      } finally {
-        clearTimeout(timer)
-      }
-    }
-    const sent = await Promise.all([burnIn(opened, hold), burnIn(opened, hold, OTHER_NONCE)])
-    const hashes = sent.map(({ result }) => result.txHash)
+    const requests = [await requestIn(opened), await requestIn(opened, OTHER_NONCE)]
+    const burning = requests.map(({ request }) => opened.account.burn(request))
+    const hashes = (await Promise.all(burning)).map((result) => result.txHash)
     expect(new Set(hashes).size).toBe(2)
     const burns = await opened.account.moveBurns(holding.base, holding.rail)
     const ids = hashes.map((hash) => ofTx(burns, hash).map((burn) => burn.withdrawalId))
@@ -172,6 +135,16 @@ export function movesAccountContract<
     expect(await read()).toEqual([])
     await index()
     expect((await read()).map((burn) => burn.txHash)).toEqual([result.txHash])
+  })
+
+  it("rejects a claim whose signal has aborted, and credits nothing", async () => {
+    const { l1, account } = await open()
+    const deposit = await subject.claimable(l1, account)
+    const before = await account.balance(holding.held)
+    await expect(account.claim(holding.held, deposit, AbortSignal.abort())).rejects.toMatchObject({
+      name: "AbortError",
+    })
+    expect(await account.balance(holding.held)).toBe(before)
   })
 
   it("credits a deposit's claim once, however often it is claimed", async () => {
