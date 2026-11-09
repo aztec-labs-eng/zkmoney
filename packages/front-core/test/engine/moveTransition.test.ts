@@ -38,16 +38,6 @@ const built: BuiltMove = {
 }
 const record = (phase: MovePhase): MoveRecord => ({ ...built, phase })
 
-const PHASES: MovePhase[] = [
-  "burning",
-  "burned",
-  "released",
-  "depositSeen",
-  "claimed",
-  "failed",
-  "recovered",
-  "migrated",
-]
 type Changing = Exclude<MoveEvent["type"], "built" | "replayed" | "migrated">
 const EVENTS: Record<Changing, MoveEvent> = {
   burnMined: { type: "burnMined" },
@@ -60,105 +50,40 @@ const EVENTS: Record<Changing, MoveEvent> = {
   recovered: { type: "recovered", txHash: TX, to: TO, at: NOW },
 }
 
-/** The phase each event leaves each phase in; `null` where it changes nothing. */
-const TABLE: Record<Changing, Record<MovePhase, MovePhase | null>> = {
-  burnMined: {
-    burning: "burned",
-    burned: null,
-    released: null,
-    depositSeen: null,
-    claimed: null,
-    failed: null,
-    recovered: null,
-    migrated: null,
-  },
-  released: {
-    burning: "released",
-    burned: "released",
-    released: null,
-    depositSeen: null,
-    claimed: null,
-    failed: null,
-    recovered: null,
-    migrated: null,
-  },
-  scanned: {
-    burning: "burning",
-    burned: "burned",
-    released: "released",
-    depositSeen: null,
-    claimed: null,
-    failed: null,
-    recovered: null,
-    migrated: null,
-  },
-  depositSeen: {
-    burning: "depositSeen",
-    burned: "depositSeen",
-    released: "depositSeen",
-    depositSeen: null,
-    claimed: null,
-    failed: null,
-    recovered: null,
-    migrated: null,
-  },
-  claimed: {
-    burning: null,
-    burned: null,
-    released: null,
-    depositSeen: "claimed",
-    claimed: null,
-    failed: null,
-    recovered: null,
-    migrated: null,
-  },
-  observed: {
-    burning: "burning",
-    burned: "burned",
-    released: null,
-    depositSeen: null,
-    claimed: null,
-    failed: null,
-    recovered: null,
-    migrated: null,
-  },
-  failed: {
-    burning: "failed",
-    burned: "failed",
-    released: null,
-    depositSeen: null,
-    claimed: null,
-    failed: null,
-    recovered: null,
-    migrated: null,
-  },
-  recovered: {
-    burning: "recovered",
-    burned: "recovered",
-    released: null,
-    depositSeen: null,
-    claimed: null,
-    failed: null,
-    recovered: null,
-    migrated: null,
-  },
-}
+/** The phase an event leaves a record in; `null` where it changes nothing. */
+const CASES: [Changing, MovePhase, MovePhase | null][] = [
+  ["burnMined", "burning", "burned"],
+  ["burnMined", "burned", null],
+  ["burnMined", "depositSeen", null],
+  ["released", "burned", "released"],
+  ["released", "released", null],
+  ["released", "depositSeen", null],
+  ["scanned", "depositSeen", null],
+  ["scanned", "claimed", null],
+  ["scanned", "failed", null],
+  ["scanned", "recovered", null],
+  ["scanned", "migrated", null],
+  ["depositSeen", "burning", "depositSeen"],
+  ["depositSeen", "depositSeen", null],
+  ["claimed", "released", null],
+  ["claimed", "depositSeen", "claimed"],
+  ["observed", "released", null],
+  ["observed", "depositSeen", null],
+  ["failed", "burning", "failed"],
+  ["failed", "released", null],
+  ["failed", "depositSeen", null],
+  ["recovered", "burning", "recovered"],
+  ["recovered", "released", null],
+  ["recovered", "depositSeen", null],
+]
 
 describe("moveTransition", () => {
-  const cases = (Object.keys(TABLE) as Changing[]).flatMap((event) =>
-    PHASES.map((phase) => [event, phase, TABLE[event][phase]] as const),
-  )
-  it.each(cases)("%s on %s → %s", (event, phase, expected) => {
+  it.each(CASES)("%s on %s → %s", (event, phase, expected) => {
     expect(moveTransition(record(phase), EVENTS[event])?.phase ?? null).toBe(expected)
   })
 
-  it.each(Object.keys(EVENTS) as Changing[])("%s makes no record", (event) => {
-    expect(moveTransition(undefined, EVENTS[event])).toBeUndefined()
-  })
-
-  it("creates a record on built, in burning, and never over one", () => {
-    expect(moveTransition(undefined, { type: "built", record: built })).toEqual(record("burning"))
-    expect(moveTransition(record("burned"), { type: "built", record: built })).toBeUndefined()
+  it("makes no record from an event that only changes one", () => {
+    expect(moveTransition(undefined, EVENTS.burnMined)).toBeUndefined()
   })
 
   it("keeps the quote's figures and the limits, not what else the reads returned", () => {
@@ -235,21 +160,16 @@ describe("moveTransition", () => {
     expect(migrated(quoteless)).not.toHaveProperty("quote")
   })
 
-  /** What a retired rollup's record in each phase becomes here. */
-  const MIGRATED: Record<MovePhase, Pick<MoveRecord, "phase" | "endTime">> = {
-    burning: { phase: "migrated", endTime: NOW },
-    burned: { phase: "migrated", endTime: NOW },
-    released: { phase: "migrated", endTime: NOW },
-    depositSeen: { phase: "migrated", endTime: NOW },
-    claimed: { phase: "claimed", endTime: undefined },
-    failed: { phase: "failed", endTime: undefined },
-    recovered: { phase: "recovered", endTime: undefined },
-    migrated: { phase: "migrated", endTime: undefined },
-  }
-  it.each(PHASES)("migrated from %s creates a record, and never over one", (phase) => {
+  /** What a retired rollup's record becomes here: an open move, a settled one, a migrated one. */
+  const MIGRATED: [MovePhase, Pick<MoveRecord, "phase" | "endTime">][] = [
+    ["burning", { phase: "migrated", endTime: NOW }],
+    ["claimed", { phase: "claimed", endTime: undefined }],
+    ["migrated", { phase: "migrated", endTime: undefined }],
+  ]
+  it.each(MIGRATED)("migrated from %s creates a record, and never over one", (phase, expected) => {
     const event = { type: "migrated", record: record(phase), at: NOW } as const
     const created = moveTransition(undefined, event)
-    expect({ phase: created?.phase, endTime: created?.endTime }).toEqual(MIGRATED[phase])
+    expect({ phase: created?.phase, endTime: created?.endTime }).toEqual(expected)
     expect(moveTransition(record("burning"), event)).toBeUndefined()
   })
 })

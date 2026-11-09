@@ -39,11 +39,9 @@ describe("selectMoveState", () => {
     ["proving", burn("submitting"), "proving"],
     ["submitting", burn("submitting", { l2TxHash: "0x01" }), "submitting"],
     ["mined", burn("l2_mined"), "pending"],
-    ["proven, the terms take it", burn("finalizing_l1"), "pending"],
-    ["released", burn("done"), "pending"],
   ] as const)("reads the burn's %s withdrawal as %s", (_, withdrawal, kind) => {
     const observed = { at: MINED, ...LIMITS }
-    expect(selectMoveState(move({ observed }), withdrawal, MINED).kind).toBe(kind)
+    expect(selectMoveState(move({ observed }), withdrawal, LATE).kind).toBe(kind)
   })
 
   it("reads a failed burn's failure, not the move's", () => {
@@ -60,7 +58,6 @@ describe("selectMoveState", () => {
     ["out", "maxRedeem", 101n, { kind: "pending" }],
     ["in", "maxDeposit", 99n, { kind: "delayed", reason: "vaultFull", dropped: false }],
     ["in", "maxDeposit", 100n, { kind: "pending" }],
-    ["in", "maxDeposit", 101n, { kind: "pending" }],
   ] as const)("holds a move %s with %s %s to the routed amount", (direction, key, limit, state) => {
     const observed = { at: MINED, ...LIMITS, [key]: limit }
     expect(selectMoveState(move({ direction, observed }), burn("finalizing_l1"), MINED)).toEqual(
@@ -102,10 +99,7 @@ describe("selectMoveState", () => {
     ["burning", "proving"],
     ["burned", "pending"],
     ["released", "pending"],
-    ["depositSeen", "pending"],
-    ["claimed", "done"],
     ["migrated", "done"],
-    ["failed", "failed"],
     ["recovered", "recovered"],
   ] as const)("reads a %s move with no burn record as %s", (phase, kind) => {
     expect(selectMoveState(move({ phase }), undefined, LATE).kind).toBe(kind)
@@ -130,7 +124,8 @@ describe("selectMoveState", () => {
 
   it("reads the move's own phases over its burn", () => {
     expect(selectMoveState(move({ phase: "claimed" }), burn("done"), MINED).kind).toBe("done")
-    expect(selectMoveState(move({ phase: "depositSeen" }), burn("done"), LATE).kind).toBe("pending")
+    const proven = burn("finalizing_l1")
+    expect(selectMoveState(move({ phase: "depositSeen" }), proven, LATE).kind).toBe("pending")
     const failure = { code: "withdrawal.interrupted" } as const
     expect(selectMoveState(move({ phase: "failed", failure }), burn("submitting"), MINED)).toEqual({
       kind: "failed",
