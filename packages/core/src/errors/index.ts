@@ -21,6 +21,8 @@ export type ErrorCode =
   | "account.creationCancelled"
   | "account.replaceUnconfirmed"
   | "account.locked"
+  /** The page runs an account the tag's record has moved past; a reload opens the current one. */
+  | "account.outdated"
   | "account.noPasskeyCredential"
   | "wallet.notReady"
   | "wallet.missing"
