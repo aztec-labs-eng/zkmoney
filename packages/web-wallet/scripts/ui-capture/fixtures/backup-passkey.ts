@@ -2,6 +2,7 @@ import {
   BACKUP_ADD_TAKES_MS,
   fundingLocalId,
   RootPasskeyRequiredError,
+  WalletError,
   type AllowanceSnapshot,
   type BackupRotationRecord,
   type BackupRotationStored,
@@ -402,6 +403,7 @@ export function backupFixture(): BackupFixture | null {
   if (!isDemoMode()) return null
   const name = new URLSearchParams(location.search).get("backupFixture")
   if (name === null) return null
-  if (!Object.hasOwn(BACKUP_FIXTURES, name)) throw new Error(`Unknown backup fixture: ${name}`)
+  if (!Object.hasOwn(BACKUP_FIXTURES, name))
+    throw new WalletError("invariant", `Unknown backup fixture: ${name}`)
   return BACKUP_FIXTURES[name as keyof typeof BACKUP_FIXTURES]
 }

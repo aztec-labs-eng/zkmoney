@@ -36,7 +36,8 @@ export const createOxideL1Reader: typeof actual.createOxideL1Reader = (client) =
     ...reader,
     readAuthKeysCounted: async () => {
       if (fixture.keys === "loading") return new Promise<never>(() => {})
-      if (typeof fixture.keys !== "object") throw new Error("capture key read failed")
+      if (typeof fixture.keys !== "object")
+        throw new actual.WalletError("unknown", "capture key read failed")
       const session = await sessionPubkeyHex()
       const entries = fixture.keys.map((key) => {
         const pubkey = keyPubkey(key, session)

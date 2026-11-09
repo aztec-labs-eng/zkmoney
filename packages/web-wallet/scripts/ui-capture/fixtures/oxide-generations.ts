@@ -1,4 +1,4 @@
-import type { OxideIdentityDeps } from "@obsidion/front-core"
+import { WalletError, type OxideIdentityDeps } from "@obsidion/front-core"
 import * as actual from "../../../src/features/registration/oxideGenerations"
 import { backupFixture } from "./backup-passkey"
 export * from "../../../src/features/registration/oxideGenerations"
@@ -9,7 +9,7 @@ const unread = new Proxy(
   {
     get: (_target, key) => {
       if (key === "then") return undefined
-      throw new Error("A backup capture read the identity generations")
+      throw new WalletError("invariant", "A backup capture read the identity generations")
     },
   },
 ) as OxideIdentityDeps
