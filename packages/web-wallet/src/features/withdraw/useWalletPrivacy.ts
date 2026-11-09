@@ -1,7 +1,6 @@
 import { useState } from "react"
 import type { Address } from "viem"
-import { useLookup } from "@obsidion/front-core"
-import type { Contact, WithdrawalRecord } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { useSession, type Session } from "../../session/session"
 import { localVerdict, withdrawalsTo } from "./addressFacts"
@@ -35,63 +34,57 @@ export function ratePrivacy(facts: AddressFacts, etherfi: boolean): WalletPrivac
   return { ring, level: privacyLevel(ring), name, withdrawals, balance }
 }
 
-/** Rates one address from this wallet's own records, its L1 activity and its public name. */
-export async function rateAddress(
+/** What L1 says about one address; each fact is undefined when its read did not answer. */
+export type ChainFacts = Pick<AddressFacts, "nonce" | "balance" | "ensName">
+
+/** One address's L1 activity and public name; an ether.fi address reads no name. */
+export async function readChainFacts(
   page: Session["page"],
   address: Address,
-  {
-    records,
-    contacts,
-    etherfi,
-  }: { records: readonly WithdrawalRecord[]; contacts: Contact[]; etherfi: boolean },
-): Promise<WalletPrivacy> {
+  etherfi: boolean,
+): Promise<ChainFacts> {
   const client = l1PublicClient(page.config)
-  const lower = address.toLowerCase()
   const [nonce, balance, ens] = await Promise.allSettled([
     client.getTransactionCount({ address }),
     client.getBalance({ address }),
-    etherfi ? Promise.resolve(null) : page.chain.ensName(address),
+    etherfi ? Promise.resolve(null) : page.chain.ensName(address).read(),
   ])
-  return ratePrivacy(
-    {
-      nonce: nonce.status === "fulfilled" ? nonce.value : undefined,
-      balance: balance.status === "fulfilled" ? balance.value : undefined,
-      ensName: ens.status === "fulfilled" ? ens.value : undefined,
-      local: localVerdict(lower, records, contacts),
-      withdrawals: withdrawalsTo(lower, records),
-      localRead: true,
-    },
-    etherfi,
-  )
+  return {
+    nonce: nonce.status === "fulfilled" ? nonce.value : undefined,
+    balance: balance.status === "fulfilled" ? balance.value : undefined,
+    ensName: ens.status === "fulfilled" ? ens.value : undefined,
+  }
+}
+
+interface Rated {
+  address: Address
+  etherfi: boolean
 }
 
 /** Rates each saved wallet; a re-rating keeps the last ratings until it lands. */
 export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPrivacy> {
   const { page } = useSession()
   const { records } = useWithdrawals()
-  // The key stands for the wallets and the records they are rated against.
-  const key = wallets.map((w) => w.address).join() + records.length
-  const lookup = useLookup(
-    key,
-    async () => {
-      const contacts = wallets.map((w) => w.entry)
-      const entries = await Promise.all(
-        wallets.map(
-          async (wallet): Promise<[string, WalletPrivacy]> => [
-            wallet.address.toLowerCase(),
-            await rateAddress(page, wallet.address, {
-              records,
-              contacts,
-              etherfi: isEtherfiContact(wallet.entry),
-            }),
-          ],
-        ),
-      )
-      return new Map(entries)
-    },
-    { delayMs: 0 },
+  const [chainFacts] = useState(() =>
+    page.query<[readonly Rated[], number], ChainFacts[]>("walletChainFacts", {
+      load: (rated) =>
+        Promise.all(rated.map(({ address, etherfi }) => readChainFacts(page, address, etherfi))),
+    }),
   )
-  const [rated, setRated] = useState(new Map<string, WalletPrivacy>())
-  if (lookup.status === "answered" && lookup.value !== rated) setRated(lookup.value)
-  return lookup.status === "answered" ? lookup.value : rated
+  const asked = wallets.map((w) => ({ address: w.address, etherfi: isEtherfiContact(w.entry) }))
+  // A new withdrawal reads the wallets' activity again.
+  const read = useStore(chainFacts(asked, records.length))
+  const [held, setHeld] = useState<{ rated: Rated[]; facts: ChainFacts[] }>()
+  if (read.status === "ready" && read.value !== held?.facts)
+    setHeld({ rated: asked, facts: read.value })
+  const shown = read.status === "ready" ? { rated: asked, facts: read.value } : held
+  const contacts = wallets.map((w) => w.entry)
+  return new Map(
+    (shown?.rated ?? []).map(({ address, etherfi }, i): [string, WalletPrivacy] => {
+      const lower = address.toLowerCase()
+      const local = localVerdict(lower, records, contacts)
+      const facts = { ...shown!.facts[i], local, withdrawals: withdrawalsTo(lower, records) }
+      return [lower, ratePrivacy({ ...facts, localRead: true }, etherfi)]
+    }),
+  )
 }

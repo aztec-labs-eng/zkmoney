@@ -1,10 +1,9 @@
 import { Modal } from "../../ui/Modal"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AddressScreener, WithdrawalSpeedupNode } from "@obsidion/front-core"
-import { useLookup } from "@obsidion/front-core"
+import { useLookup, type AddressScreener } from "@obsidion/front-core"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -105,7 +104,7 @@ export function ClaimToL1Modal({
   onConfirm,
   planSwap,
   onClaimInstead,
-  node,
+  offersSpeed = false,
 }: {
   link: PaymentLink
   /** The wallet can sign — the confirm CTA waits on it. */
@@ -129,7 +128,7 @@ export function ClaimToL1Modal({
   /** The fee-free route: claim into a zk.money account instead. */
   onClaimInstead?: () => void
   /** Prices the faster option; without it the review offers no speed choice. */
-  node?: WithdrawalSpeedupNode
+  offersSpeed?: boolean
 }) {
   const txAmountCap = useTxAmountCap()
   const busy = useUserFlowActive()
@@ -166,11 +165,14 @@ export function ClaimToL1Modal({
   const [emailCaller, setEmailCaller] = useState<{ payee: Address; caller: Fr }>()
   const isEmail = link.flavor === "email"
   // Another chain, for a direct link: its proof binds nothing, so the leg is planned at the burn.
-  const routesRead = useLookup(
-    isEmail ? undefined : link.tokenAddress || undefined,
-    async (token: string) => bridgeOutChains(config, await paylinkTuple({ config, chain }, token)),
-    { delayMs: 0 },
+  const [routesOf] = useState(() =>
+    page.query<[string], BridgeOutChain[]>("paylinkBridgeRoutes", {
+      load: async (token) => bridgeOutChains(config, await paylinkTuple({ config, chain }, token)),
+    }),
   )
+  const routesRead = useLookup(isEmail ? undefined : link.tokenAddress || undefined, routesOf, {
+    delayMs: 0,
+  })
   const routes = routesRead.status === "answered" ? routesRead.value : NO_ROUTES
   const [choosingChain, setChoosingChain] = useState(false)
   const [bridgeChainId, setBridgeChainId] = useState<number>()
@@ -278,8 +280,7 @@ export function ClaimToL1Modal({
   // The proof binds a tipped leg's escrow, so the leg keeps its tip and offer until the user
   // picks Standard, whatever later quotes say.
   const speedChoice = useSpeedChoice({
-    active: phase !== "recipient",
-    node,
+    active: offersSpeed && phase !== "recipient",
     amount: amountAtomic,
     held: swapLeg && swapLeg.proverTip > 0n ? swapLeg.offer : undefined,
   })
@@ -289,23 +290,28 @@ export function ClaimToL1Modal({
     bridgeRoute && bridgeToken && amountAtomic !== undefined
       ? `${bridgeRoute.chain.chainId}:${bridgeToken}:${amountAtomic}`
       : undefined
-  const bridgeLookup = useLookup(
-    bridgeKey && `${bridgeKey}:${bridgeTip}`,
-    (): Promise<BridgeAnswer> =>
-      quoteBridgeOut(page, {
-        chainId: bridgeRoute!.chain.chainId,
-        token: bridgeToken!,
-        amount: amountAtomic!,
-        proverTip: bridgeTip,
-      }).then(
-        (quote) => ({ quote }),
-        (e: unknown) => {
-          console.warn("[claim] bridge quote failed", e)
-          return { failed: true }
-        },
-      ),
-    { delayMs: 0 },
+  const [bridgeQuotes] = useState(() =>
+    page.query<[Parameters<typeof quoteBridgeOut>[1]], BridgeAnswer>("claimBridgeQuote", {
+      load: (ask) =>
+        quoteBridgeOut(page, ask).then(
+          (quote) => ({ quote }),
+          (e: unknown) => {
+            console.warn("[claim] bridge quote failed", e)
+            return { failed: true }
+          },
+        ),
+      stale: 0,
+    }),
   )
+  const quotedChainId = bridgeRoute?.chain.chainId
+  const bridgeAsk = useMemo(
+    () =>
+      bridgeKey && quotedChainId !== undefined && bridgeToken && amountAtomic !== undefined
+        ? { chainId: quotedChainId, token: bridgeToken, amount: amountAtomic, proverTip: bridgeTip }
+        : undefined,
+    [bridgeKey, quotedChainId, bridgeToken, amountAtomic, bridgeTip],
+  )
+  const bridgeLookup = useLookup(bridgeAsk, bridgeQuotes, { delayMs: 0 })
   const bridgeAnswer = bridgeLookup.status === "answered" ? bridgeLookup.value : undefined
   if (bridgeRead && bridgeRead.key !== bridgeKey) setBridgeRead(undefined)
   else if (bridgeKey && bridgeAnswer?.quote && bridgeAnswer !== bridgeRead?.answer)

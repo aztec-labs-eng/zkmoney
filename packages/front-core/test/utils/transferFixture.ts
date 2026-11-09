@@ -8,7 +8,7 @@ import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
 import type { Transaction } from "../../src/types/transactions"
 
 /** An activity store over `db`. */
-export const openActivity = (db: Database) => createTransfers({ db })
+export const openActivity = (db: Database) => createTransfers({ db, now: () => Date.now() })
 
 const LINK_EVENTS = new Set<string>([
   "funded",
@@ -42,7 +42,7 @@ export function seededActivity(
   const paylinks = createPaylinks({ db, transfers })
   const linkOf = async (row: Transaction, w?: Write) => {
     const [byOperation] = row.operationId
-      ? await loadRecords(paylinks.query("operation", row.operationId.toLowerCase()))
+      ? await loadRecords(paylinks.where("operation", row.operationId.toLowerCase()))
       : []
     return byOperation ?? (row.txHash ? await paylinks.byHash(row.txHash, w) : undefined)
   }

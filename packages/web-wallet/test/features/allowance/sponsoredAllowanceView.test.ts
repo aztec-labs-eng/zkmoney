@@ -17,7 +17,6 @@ const ready = (over: Partial<ClaimFpcAllowance>): Ready => {
   const allowance = { subscribed: true, uses: 0, maxTx: 100, refillPeriod: 86_400, ...over }
   return {
     status: "ready",
-    scope: "alice|sandbox",
     read: { fpcAddress: "0xf9c", railId: 1, payer: "alice", allowance },
     state: deriveAllowanceState(allowance),
     refreshing: false,
@@ -37,9 +36,12 @@ describe("sponsoredActionBlock", () => {
     )
   })
 
-  it("does not block on a cached refusal while a new read is running", () => {
+  it.each([
+    ["while a new read is running", { refreshing: true }],
+    ["after a failed re-read", { error: new Error("PXE down") }],
+  ])("does not block on a cached refusal %s", (_, over) => {
     expect(
-      sponsoredActionBlock({ ...ready({ maxTx: 1, refillPeriod: 0 }), refreshing: true }),
+      sponsoredActionBlock({ ...ready({ maxTx: 1, refillPeriod: 0 }), ...over }),
     ).toBeUndefined()
   })
 
@@ -47,10 +49,8 @@ describe("sponsoredActionBlock", () => {
     expect(sponsoredActionBlock(ready({}))).toBeUndefined()
     expect(sponsoredActionBlock(ready({ uses: 3 }))).toBeUndefined()
     expect(sponsoredActionBlock(ready({ subscribed: false }))).toBeUndefined()
-    expect(
-      sponsoredActionBlock({ status: "unavailable", scope: "a", error: new Error("x") }),
-    ).toBeUndefined()
-    expect(sponsoredActionBlock({ status: "loading", scope: "a" })).toBeUndefined()
+    expect(sponsoredActionBlock({ status: "unavailable", error: new Error("x") })).toBeUndefined()
+    expect(sponsoredActionBlock({ status: "loading" })).toBeUndefined()
   })
 })
 
@@ -70,8 +70,8 @@ describe("allowanceRowValue", () => {
       allowanceRowValue(ready({ subscribed: false })),
       allowanceRowValue(ready({})),
       allowanceRowValue(ready({ refillPeriod: 0 })),
-      allowanceRowValue({ status: "unavailable", scope: "a", error: new Error("x") }),
-      allowanceRowValue({ status: "loading", scope: "a" }),
+      allowanceRowValue({ status: "unavailable", error: new Error("x") }),
+      allowanceRowValue({ status: "loading" }),
     ]
     expect(new Set(values).size).toBe(values.length)
     expect(values[0]).toBe(allowanceRowValue(available(42)))

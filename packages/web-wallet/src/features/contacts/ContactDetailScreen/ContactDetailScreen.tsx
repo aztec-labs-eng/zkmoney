@@ -14,7 +14,6 @@ import {
   useStore,
   type Contact,
   type SipaDeposit,
-  useResource,
 } from "@obsidion/front-core"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -35,7 +34,6 @@ import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/k
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { accountContacts, contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
-import { wallClock } from "../../../lib/clock"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -99,9 +97,8 @@ function ContactDetail() {
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
-  const tokenService = useResource(session.token)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const networkId = useResource(session.wallet)?.networkId
+  const tokenAddress = useStore(session.mainToken)?.address
+  const networkId = useStore(session.page.networkId)
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
   const book = contactBook(session)
   const stored = useStore(book, (b) => findContactEntry(b.records, idOrTag ?? ""))
@@ -149,6 +146,7 @@ function ContactDetail() {
   )
   const { feed } = useFeed({ rows: chatRows })
   // Kept while the bubbles and their day labels say the same, so a clock tick changes nothing.
+  const { wallClock } = useSession().page
   const thread = useStore(
     wallClock,
     (now) => ({
@@ -311,7 +309,6 @@ function ContactDetail() {
       setRequestDraft(undefined)
       const broadcaster = getRequestBroadcaster()
       const requesterTag = session.identity.get().value?.handle
-      const tokenAddress = tokenService?.tokenAddress?.toString()
       if (!broadcaster || !requesterTag || !tokenAddress || !networkId) return
       void announceOutgoingRequest(row, {
         broadcaster,
@@ -348,7 +345,7 @@ function ContactDetail() {
     )
   }
 
-  const { remind, stateOf: remindStateOf } = useRemind(tokenService?.tokenAddress?.toString())
+  const { remind, stateOf: remindStateOf } = useRemind(tokenAddress)
 
   // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {

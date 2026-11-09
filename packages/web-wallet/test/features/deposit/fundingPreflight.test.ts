@@ -16,6 +16,7 @@ import {
   PROCEED_READ_WAIT_MS,
 } from "../../../src/features/deposit/fundingPreflight"
 import { RECHECK_BUDGET_MS } from "../../../src/platform/desktopBridge"
+import { testQuery } from "../../support/query"
 
 const DAI = 10n ** 18n
 const KEY = {
@@ -45,7 +46,7 @@ const snapshot = (availableAtomic: bigint, blockAgeS = 0): PortalCapacitySnapsho
 const storeWith = (read: Read): PortalCapacityStore =>
   createPortalCapacityStore(KEY, {
     read,
-    visibility: { isVisible: () => true, onResume: () => () => {} },
+    query: testQuery(),
   })
 const available = (atomic: bigint) => storeWith(async () => snapshot(atomic))
 
@@ -174,7 +175,7 @@ describe("runFundingPreflight under proceed", () => {
           l1ChainId,
           l1Timestamp: synced ? BigInt(Math.floor(Date.now() / 1000)) : undefined,
         }),
-        visibility: { isVisible: () => true, onResume: () => () => {} },
+        query: testQuery(),
       })
     const error = await refusal(proceed(withReference(11155111), UNKNOWN))
     expect(error).toMatchObject({ reason: "capacity", eligibility: { kind: "unavailable" } })

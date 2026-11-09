@@ -4,9 +4,10 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
+import { ScreeningProvider } from "@obsidion/front-core"
 import { liveBalances } from "../../support/balances"
 import { openTestSession } from "../../support/session"
+import { testScreenings } from "../../support/page"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 /** The executor's protocol fee: $0.10. */
@@ -110,7 +111,7 @@ describe("WithdrawFlow", () => {
   const render = () =>
     act(async () =>
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings()}>
           <WithdrawFlow
             entry={{ recipient: RECIPIENT, atAmount: true }}
             routes={[]}
@@ -132,7 +133,7 @@ describe("WithdrawFlow", () => {
       token: { metadata: { decimals: 18 } },
       balances: liveBalances(() => ({
         main: parseUnits("100", 18),
-        live: h.live,
+        readThisSession: h.live,
         known: true,
       })),
     })

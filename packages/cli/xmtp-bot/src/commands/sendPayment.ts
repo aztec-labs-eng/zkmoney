@@ -24,7 +24,7 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
   const storage = botStorage(opts.config, opts.tag)
   const recipient = await resolveRecipient({
     recipient: opts.recipient,
-    contacts: createContacts({ db: storage.db }),
+    contacts: createContacts({ db: storage.db, now: Date.now }),
     storage,
     resolveTag: makeResolveTag(opts.config),
   })

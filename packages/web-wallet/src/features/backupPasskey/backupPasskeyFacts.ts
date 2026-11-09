@@ -6,7 +6,6 @@ import {
   fundingFits,
   isSavingsMoveSettled,
   operationIndex,
-  readyValue,
   unreadDeposits,
   useAfter,
   useStore,
@@ -21,25 +20,23 @@ import {
   type RecordSet,
   type SavingsMoveRecord,
   type WithdrawalRecord,
-  useResource,
+  serviceStatus,
 } from "@obsidion/front-core"
 import {
-  type ContractService,
   fundingAmount,
   readBridgeDestination,
   RotationRouteNotLiveError,
   type FundingAmount,
-  type ObsidionWallet,
   type SpendShape,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { wallClock } from "../../lib/clock"
 import { useSession, type Session } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { useSavingsMovesReplayed } from "../savings/savingsTasks"
+import { gatedLinks } from "./backupEntryGate"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 import { moveCount, readMoveBalances, type MoveBalance } from "./backupMoveTokens"
 
@@ -93,15 +90,17 @@ export function chainFacts(
 
 /** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
 export async function readChainReads(
-  session: Pick<Session, "auth" | "page">,
-  wallet: ObsidionWallet,
-  contractService: ContractService,
+  session: Pick<Session, "auth" | "page" | "wallet" | "contractService">,
 ): Promise<ChainReads & { token: string }> {
+  const [wallet, contractService] = await Promise.all([
+    session.wallet.ready(),
+    session.contractService.ready(),
+  ])
   const keys = await unlockedSessionKeys(session, wallet)
   if (!keys) throw new WalletError("account.locked", "wallet locked")
   const { config, chain } = session.page
   const client = l1PublicClient(config)
-  const envTuple = await readyValue(chain.feeTokenBridgeTuple)
+  const envTuple = await chain.feeTokenBridgeTuple.read()
   const [funding, [main, ...others]] = await Promise.all([
     readBridgeDestination(client, envTuple).then((tuple) =>
       fundingAmount(client, {
@@ -142,12 +141,12 @@ function useBackupLinks(
   token: string | undefined,
 ): { open: PaylinkRecord[]; hold?: BackupLinkHold } | "unreadable" | undefined {
   const rescanned = useStore(useSession().paylinkSweep.rescanned)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const network = useResource(useSession().wallet)?.networkId
+  const network = useStore(useSession().page.networkId)
   // The links still in escrow, once loaded: a link not yet read is not "none".
   const links = useStore(useSession().reads.open)
   const ops = useStore(useSession().operations.view)
   // Ticks, so an expiry or a closing cancel window changes the hold while the sheet stays open.
+  const { wallClock } = useSession().page
   const nowSec = Math.floor(useStore(wallClock) / 1000)
   return useMemo(
     () => selectBackupLinks(rescanned, links, ops, { account, network, token, nowSec }),
@@ -187,40 +186,41 @@ export type EntryFacts = ChainFacts & {
   historicBalance: boolean
 }
 
-/** A fresh device stores a Savings move it has no record of only once the replay adopts it. */
+/** A fresh device has a Savings move it has no record of only once the replay rebuilds its burn. */
 const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
 
 /**
  * The entry's facts for the signed-in account: the chain's read once the device has synced, and
- * again on `refresh`; the rest kept current. `checking` while they are read, `unreadable` when a
- * read failed, the Savings moves replay included, since a move it missed would land after the
- * switch, unclaimed; `refresh` also starts a paylink rescan. Saved Savings moves that do not read stay
- * unreadable until the page reloads.
+ * again on `refresh`; the rest kept current and gated by `gatedLinks`. `refresh` also starts a
+ * paylink rescan. Saved Savings moves that do not read stay unreadable until the page reloads.
  */
-export function useBackupEntryFacts(
-  wallet: ObsidionWallet | undefined,
-  contractService: ContractService | null,
-  active: boolean,
-): { facts: "checking" | "unreadable" | EntryFacts; refresh: () => void } {
+export function useBackupEntryFacts(active: boolean): {
+  facts: "checking" | "unreadable" | EntryFacts
+  refresh: () => void
+} {
   const [chain, setChain] = useState<"checking" | "unreadable" | (ChainReads & { token: string })>(
     "checking",
   )
   const [run, setRun] = useState(0)
   const withdrawals = useWithdrawals()
   const holdings = useOldVersionHoldings()
-  const { auth, page } = useSession()
+  const session = useSession()
+  const wallet = useStore(session.wallet, serviceStatus)
+  const contracts = useStore(session.contractService, serviceStatus)
+  const built = wallet === "ready" && contracts === "ready"
   const identity = useStore(useSession().identity, (s) => s.value?.address)
   const upgrade = useUpgradeLock(identity).state
   const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
   const synced = useAfter(useSession().milestones, READ_AFTER)
   const savingsMoves = useStore(useSession().savingsMoves.view)
-  const replayed = useSavingsMovesReplayed(identity)
+  const replayed = useSavingsMovesReplayed()
+  const adopted = useStore(useSession().savingsSettleDue, (due) => due.unadopted === 0)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!active || !wallet || !contractService || !synced) return
+    if (!active || !built || !synced) return
     let stale = false
     setChain("checking")
-    readChainReads({ auth, page }, wallet, contractService).then(
+    readChainReads(session).then(
       (facts) => {
         if (!stale) setChain(facts)
       },
@@ -232,23 +232,28 @@ export function useBackupEntryFacts(
     return () => {
       stale = true
     }
-  }, [active, auth, page, wallet, contractService, synced, run])
+  }, [active, session, built, synced, run])
   const sweep = useSession().paylinkSweep
   const refresh = useCallback(() => {
     setRun((n) => n + 1)
     sweep.recheck()
   }, [sweep])
   if (typeof chain === "string") return { facts: chain, refresh }
-  if (links === "unreadable" || replayed === false || savingsMoves.failed)
-    return { facts: "unreadable", refresh }
-  const loaded =
-    withdrawals.hydrated && !holdings.pending && savingsMoves.loaded && replayed !== undefined
-  if (!synced || !loaded || links === undefined) return { facts: "checking", refresh }
+  const open = gatedLinks({
+    links,
+    replayed,
+    adopted,
+    savingsMoves,
+    withdrawalsHydrated: withdrawals.hydrated,
+    holdingsPending: holdings.pending,
+    synced,
+  })
+  if (typeof open === "string") return { facts: open, refresh }
   return {
     facts: {
-      ...chainFacts({ ...chain, refunds: links.open.map((row) => row.amountAtomic) }),
-      links: links.open.length,
-      ...(links.hold && { linkHold: links.hold }),
+      ...chainFacts({ ...chain, refunds: open.open.map((row) => row.amountAtomic) }),
+      links: open.open.length,
+      ...(open.hold && { linkHold: open.hold }),
       savingsMoving: savingsMoving(savingsMoves.records, withdrawals.records),
       withdrawalInFlight: withdrawalInFlight(withdrawals.records),
       historicBalance: holdings.total > 0n || upgrade === "held",

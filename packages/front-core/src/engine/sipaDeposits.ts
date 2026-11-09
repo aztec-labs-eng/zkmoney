@@ -399,6 +399,7 @@ export interface SipaDepositsDeps {
   account: boolean
   /** Hears a registration address show its first funds, once the write that shows them commits. */
   funded?(): void
+  now: () => number
 }
 
 /** The address holds funds, or a sweep took them. */
@@ -467,7 +468,7 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
   const applyAll: SipaDeposits["applyAll"] = (events, w) =>
     writing(w, async (w) => {
       const changed: SipaDeposit[] = []
-      const now = Date.now()
+      const now = deps.now()
       for (const [address, event] of events) {
         if (!deps.account && event.type === "seeded")
           throw new WalletError(
@@ -491,7 +492,7 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
     view: store.view,
     ready: store.ready,
     get: (address, w) => store.get(sipaDepositId(address), w),
-    byRecipient: (recipient) => loadRecords(store.query("recipient", recipient.toLowerCase())),
+    byRecipient: (recipient) => loadRecords(store.where("recipient", recipient.toLowerCase())),
     applyAll,
     async apply(address, event, w) {
       const [next] = await applyAll([[address, event]], w)
@@ -505,7 +506,7 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
       }),
     async oweBroadcast(address, owed) {
       const [next] = await applyAll([
-        [address, { type: "broadcastOwed", address, owed, at: Date.now() }],
+        [address, { type: "broadcastOwed", address, owed, at: deps.now() }],
       ])
       return next
     },

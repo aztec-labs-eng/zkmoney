@@ -120,6 +120,7 @@ const renderSheet = (amount: string | undefined, flavor: string) =>
         onHandOff={() => {}}
         onConfirm={onConfirm}
         planSwap={planSwap}
+        offersSpeed
       />,
     ),
   )

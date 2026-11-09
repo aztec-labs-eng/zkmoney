@@ -26,7 +26,6 @@ import {
   type After,
   dataKey,
   loadRecords,
-  useSavingsPosition,
   useStore,
   retryableStop,
   readSavingsPrice,
@@ -208,7 +207,9 @@ export function MigrationDetectionMount() {
   const session = useSession()
   // eslint-disable-next-line local/held-service -- ZKM-1625
   const obsidionWallet = useResource(session.wallet)
+  // eslint-disable-next-line local/held-service -- ZKM-1625
   const obsidionAccount = useResource(session.account)
+  // eslint-disable-next-line local/held-service -- ZKM-1625
   const tokenService = useResource(session.token)
   const { auth, balances, balanceStore, sipaDeposits, registrations, device, namespace, identity } =
     session
@@ -366,7 +367,7 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!oldHoldings.pending) milestones.mark("oldVersionsRead")
   }, [oldHoldings.pending, milestones])
-  const savings = useSavingsPosition()
+  const savings = useStore(useSession().savingsHolding)
 
   // A source moves into the pinned deployment, or into the product of its asset.
   const destinationOf = useCallback(
@@ -1734,7 +1735,7 @@ export function MigrationDetectionMount() {
             }
             // The user's own pass asks for the approvals and builds the proofs. It sends
             // nothing, and it ends before the send pass starts.
-            const prepared = await session.page.proving.runUserFlow(() =>
+            const prepared = await session.page.prover.runUserFlow(() =>
               runMetadataMigration(migration.controller, {
                 ...progress,
                 prepareOnly: true,

@@ -301,12 +301,12 @@ Where the v6 branch stands against this model:
 - **Index entries are written in the same transaction as their record.** The store diffs old against new, so an entry moves when its indexed field changes.
 - **A new schema version runs the store's async `migrate` at open, then rebuilds its indexes** in chunks of about 200 records, each committed with its cursor, so an interrupted build resumes. `ready` resolves after the build. Storage migrations, the code that reads or moves an older build's stored data, live under the package's `storageMigrations/` directory (web-wallet's under `platform/storage/storageMigrations/`). Each file states its removal condition. They read legacy keys through the `Database`, never through `walletStorage`'s copy.
 - **Migrate only what the chain can't give back.** Data the chain can rebuild migrates to empty and the scan refills it; data it cannot is carried forward. The old key is kept for one release.
-- **A store's memory is its declared load plus its open queries, nothing else.** `view` holds what the spec's `load` declares: all, a window, or one index value. `store.query(index, key | range)` is a shared, read-only store of `{ records, loaded, failed }`: it loads on first subscribe, updates after commits that touch its range, and is released when unsubscribed. A new consumer gets an index, never a bigger window.
+- **A store's memory is its declared load plus its open queries, nothing else.** `view` holds what the spec's `load` declares: all, a window, or one index value. `store.where(index, key | range)` is a shared, read-only store of `{ records, loaded, failed }`: it loads on first subscribe, updates after commits that touch its range, and is released when unsubscribed. A new consumer gets an index, never a bigger window.
 - **A failed commit rejects and changes nothing. A failed load or query reports `failed`, never empty.** Stores never retry; flows and the runtime's backoff do.
 - **`walletStorage` keeps its synchronous full load only for the rollup migration** (§12). `opfsBackend` shares its connection and commit queue, so legacy writes and new transactions commit in call order. Its copy leaves out the persistent stores' `acct/` keys, which only the `Database` reads.
 - **A store holds what two screens read.** Component state is only form input, focus and whether a sheet is open.
 - **Device keys** (the session tuple, the passkey identity map, the local settings and this browser's preferences) live in the wallet database beside the accounts' namespaces. The page loads them once into `Page.device` after the database opens, and each commit's writes update it. The account's identity is its own store, `acct/identity/current`. **Cross-navigation stashes** go through one `sessionStorage` helper, `tabStash`.
-- **Nothing else touches storage.** `localStorage` keeps four keys, all read or captured before a database opens: `webwallet.endpoints`, `zkm_bid`, `webwallet.attribution` and `webwallet.inbound-invite`. A lint rule bans direct `localStorage` and `walletStorage` access outside platform storage. `scripts/store-map.mjs` lists every file that still keeps state through a legacy channel, and `slice-check` fails on one its baseline does not list.
+- **Nothing else touches storage.** `localStorage` keeps four keys, all read or captured before a database opens: `webwallet.endpoints`, `zkm_bid`, `webwallet.attribution` and `webwallet.inbound-invite`. A lint rule bans direct `localStorage` and `walletStorage` access outside platform storage. `scripts/store-map.mjs` lists every file that still keeps state through a legacy channel, and lint (`local/legacy-store`) fails on one that carries no disable naming its issue.
 
 **What each store loads**
 
@@ -359,7 +359,7 @@ const saved = persistentStore<StoredRequest, "status">(db, {
 // 3. A screen's read of one request: the request, and the activity rows filed under its id, read
 //    through activity's `request` index. A query loads on first subscribe and follows commits.
 const request = useStore(saved.view, ({ records }) => records.find((r) => r.id === id))
-const payments = useStore(activity.query("request", id))
+const payments = useStore(activity.where("request", id))
 
 // 4. What it shows is a pure selector over loaded records: computed, never stored.
 const status = selectRequestStatus(request, payments.records)
@@ -399,14 +399,14 @@ Steps 1–6 are the shape `createRequests` and the scan take on the async storag
 | `batch(fn)` | Several store writes, heard as one change. |
 | `openDatabase(backend)` | The `Database` over a platform's `DatabaseBackend`: committed `get`, `getMany` and `range`, `scoped(prefix)`, and one serialized writer. |
 | `db.write(fn)` | One transaction. `fn` stages writes through its `w`, and `w.get` sees them. They commit when `fn` resolves, and nothing commits if it throws. |
-| `persistentStore(db, spec)` | Saved records with indexes. `view` holds what `load` declares; `query(index, key \| range)` is a shared live read of `{ records, loaded, failed }`; `get`, `put`, `remove` and `apply` take an optional `w`; `ready` settles after the open's migration and index build. |
+| `persistentStore(db, spec)` | Saved records with indexes. `view` holds what `load` declares; `where(index, key \| range)` is a shared live read of `{ records, loaded, failed }`; `get`, `put`, `remove` and `apply` take an optional `w`; `ready` settles after the open's migration and index build. |
 | `useStore(store, select?)` | The React read. Re-renders when the selection changes. |
 
 `memoryStore` or `persistentStore`? If losing it on reload would be wrong, it is persistent. If it is rebuilt every session anyway (a running flag, sync progress, the clock), it is a memory store.
 
 Derived values are selectors (`select*`), never state: the activity feed, arriving funds, balance plus arriving, notification text, the contact chat. They work in bigint end to end. Multi-step flows (onboarding, sign-in, deposit, withdraw, claim) are typed reducers; the screen flows below hold onboarding's and sign-in's. One shared clock store replaces the per-component `setNow(Date.now())` intervals. There is no event bus: "something happened" is a record in a store. Hooks never return JSX.
 
-**Screen flows.** A screen whose steps span several async commands (signup, sign-in) builds one flow per mount with `useScreenFlow` (`ui/useScreenFlow.ts`): a `memoryStore` of the screen's state, one pure `<screen>Transition` over it, and the commands, which read the latest render's inputs through `live()`. The flow starts once the screen shows and aborts when it goes, so a command that ends after that commits nothing. The screen reads the state with `useStore` and calls the commands. The reducers (`signupTransition`, `signInTransition`) live beside their screens in `web-wallet`, not in the engine, because they classify `passkey-web` errors, which front-core does not import.
+**Screen flows.** A screen whose steps span several async commands (signup, sign-in) builds one flow per mount with `useScreenFlow` (`ui/useScreenFlow.ts`): a `memoryStore` of the screen's state, one pure `<screen>Transition` over it, and the commands, which read the latest render's inputs through `latest()`. The flow starts once the screen shows and aborts when it goes, so a command that ends after that commits nothing. The screen reads the state with `useStore` and calls the commands. The reducers (`signupTransition`, `signInTransition`) live beside their screens in `web-wallet`, not in the engine, because they classify `passkey-web` errors, which front-core does not import.
 
 ### 4.5 Task runtime
 
@@ -763,7 +763,6 @@ What the code still holds that the design above does not. A change that resolves
 | The rollup migration's page-wide singletons (`getOldVersionWithdrawalStore`, `UpgradeActivity.get`) hold one account's records for the page: the old-version withdrawals load once, on an account session's first read. One account per page depends on the reload | ZKM-1625, with the stores above. |
 | Requests load all, and so do the activity rows that pay a request (the `request` index's full range). `resolveRequests` reads a request's status from its payments every time, so only the rows tell a paid request from a pending one | ZKM-1628: a time-ordered `paying` activity index and a lower bound that moves with the oldest open request; nothing computed is stored (§4.4 rule 3). |
 | `walletStorage` full load for the rollup migration: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by the rollup migration, the demo seed and auth's cross-rollup reads. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | ZKM-1625: the load goes with the last rollup-migration reader. |
-| Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
 | Old-version withdrawal bell entries keep their start time after they settle; the record stores no settle time. | Converting old-version withdrawals to a persistent store with a settle time. |
 | Four suites mock `session/session`: the migration suites `createWebMetadataMigrationSession`, `migrationDetectionMount`, `migrationScanBudget` and `sourceFrozenEscrows` | The generations slice: converting them to the real `openSession`. |
 | Balances written outside the sync coordinator: `MigrationDetectionMount.tsx` and `createWebMetadataMigration.ts` record old-version holdings through the session's balance store | The generations slice. |

@@ -109,20 +109,14 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
   return committed.session
 }
 
-/** Token row + scoped balance record — the pair the balances store reads the home figure from. */
+/** The scoped balance record, named, that the balances store reads the home figure from. */
 async function seedBalance(session: Session, networkType: string, balance: bigint): Promise<void> {
   // The fixture has no sync: a balance written once the session's balances start is its read.
   void session.balances
-  const { balanceStore, tokenRows } = session
-  if (!balanceStore || !tokenRows)
-    throw new WalletError("wallet.notReady", "the demo seeds an account session")
-  await tokenRows.put({
-    address: DEMO_L2_TOKEN,
-    name: WALLET_TOKEN_SYMBOL,
-    symbol: WALLET_TOKEN_SYMBOL,
-    decimals: 18,
-  })
-  await balanceStore.write(`${networkType}:${DEMO_COMPLETE_ADDRESS}`, DEMO_L2_TOKEN, balance)
+  const { balanceStore } = session
+  if (!balanceStore) throw new WalletError("wallet.notReady", "the demo seeds an account session")
+  const scope = `${networkType}:${DEMO_COMPLETE_ADDRESS}`
+  await balanceStore.write(scope, DEMO_L2_TOKEN, balance, undefined, undefined, WALLET_TOKEN_SYMBOL)
 }
 
 async function seedDeposits(session: Session, records: SipaDeposit[]): Promise<void> {

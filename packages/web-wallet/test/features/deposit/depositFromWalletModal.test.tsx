@@ -28,6 +28,7 @@ import sendCopy from "../../../src/features/deposit/sendFromWallet.copy"
 import amountCopy from "../../../src/ui/flow/AmountStep/AmountStep.copy"
 import flowCopy from "../../../src/ui/flow/flow.copy"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
+import { testQuery } from "../../support/query"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
 const balanceLine = (figure: string) => `${amountCopy.balance} ${figure}`
@@ -108,9 +109,6 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() 
 vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
   mockLoadDepositFacts(importOriginal, () => (rowCap.twoRows ? twoRowTokens() : mainnetTokens())),
 )
-vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
-  useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
-}))
 const fireEvent = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/lib/analytics", () => ({
   fireEvent,
@@ -261,7 +259,7 @@ beforeEach(() => {
       if (capacity.fail) return Promise.reject(new Error("rpc down"))
       return Promise.resolve(snapshot())
     },
-    visibility: { isVisible: () => true, onResume: () => () => {} },
+    query: testQuery(),
   })
 })
 afterEach(async () => {

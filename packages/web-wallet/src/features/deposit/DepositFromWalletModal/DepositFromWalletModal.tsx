@@ -247,7 +247,7 @@ export function DepositFromWalletModal({
   const [sendingFrom, setSendingFrom] = useState<Hex | null>()
   const account = phase === "depositing" && sendingFrom !== undefined ? sendingFrom : l1.account
   // Read through the app's own L1 node, so the wallet's current chain does not matter.
-  const balance = useL1TokenBalance({ account, token: token.address, pace: useSession().page.pace })
+  const balance = useL1TokenBalance({ account, token: token.address })
   // A later read supersedes the balance a rejected transfer reported.
   const [read, setRead] = useState(balance)
   if (read !== balance) {

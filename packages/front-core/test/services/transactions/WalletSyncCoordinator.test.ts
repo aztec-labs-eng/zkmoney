@@ -69,6 +69,7 @@ function harness(
         balance: bigint,
         anchor?: number,
         readAt?: number,
+        symbol?: string,
       ) => Promise<boolean>
     >(
       async (scope, token, balance, anchor) => (
@@ -101,9 +102,10 @@ function harness(
     milestones: { after: async () => true, reached: () => false },
     visible: memoryStore(true).readonly,
     pace: createPace(),
+    now: () => Date.now(),
   })
   const wake = () => runtime.wake(scan)
-  const detach = coordinator.attach({ wake, live: () => true })
+  const detach = coordinator.attach({ wake, canRun: () => true })
   const stop = () => {
     runtime.stop()
     detach()
@@ -127,6 +129,17 @@ function harness(
     tags,
     balanceStore,
   }
+}
+
+/** Backs the harness's balance writes with a real store, and returns its entry for a token. */
+function storedBalances(h: ReturnType<typeof harness>) {
+  const storage = createBalanceStore({ db: openDatabase(memoryBackend()), now: () => Date.now() })
+  const write = h.balanceStore.write.getMockImplementation()!
+  h.balanceStore.write.mockImplementation(async (...args) => {
+    await write(...args)
+    return storage.write(...args)
+  })
+  return (token: string) => selectEntry(storage.view.get(), "net:me", token)
 }
 
 /** Fires the debounce and lets the resulting tick settle. */
@@ -263,7 +276,7 @@ describe("WalletSyncCoordinator", () => {
       return late.promise
     })
     h.readBalance.mockResolvedValue(20n)
-    const storage = createBalanceStore({ db: openDatabase(memoryBackend()) })
+    const storage = createBalanceStore({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     h.balanceStore.write.mockImplementation(storage.write)
     const stored = () => selectEntry(storage.view.get(), "net:me", "0xtok")?.atomic
     const started = h.start()
@@ -385,8 +398,9 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
-  it("writes every token the snapshot read at its anchor, Main's first", async () => {
+  it("writes every token the snapshot read at its anchor, Main's first and named", async () => {
     const h = harness({ balance: () => 42n, others: () => ({ "0xsav": 7n }) })
+    const stored = storedBalances(h)
     await h.start()
     expect(h.writes).toEqual([
       { scope: "net:me", token: "0xtok", balance: 42n, anchor: 100 },
@@ -397,6 +411,10 @@ describe("WalletSyncCoordinator", () => {
       { scope: "net:me", token: "0xtok", balance: 42n, anchor: 101 },
       { scope: "net:me", token: "0xsav", balance: 7n, anchor: 101 },
     ])
+    // Only Main's read is named: a named share count would be a second candidate at boot.
+    expect(stored("0xtok")).toMatchObject({ atomic: 42n, anchor: 101, symbol: "DAI" })
+    expect(stored("0xsav")).toMatchObject({ atomic: 7n, anchor: 101 })
+    expect(stored("0xsav")).not.toHaveProperty("symbol")
     h.stop()
   })
 
@@ -459,11 +477,12 @@ describe("WalletSyncCoordinator", () => {
     it("confirms a read stored durably after the call", async () => {
       let balance = 5n
       const h = harness({ balance: () => balance })
+      const stored = storedBalances(h)
       await h.start()
       balance = 9n
 
       expect(await WalletSyncCoordinator.confirmBalance()).toBe(true)
-      expect(h.balanceStore.write).toHaveBeenLastCalledWith("net:me", "0xtok", 9n, 101, undefined)
+      expect(stored("0xtok")).toMatchObject({ atomic: 9n, anchor: 101, symbol: "DAI" })
       h.stop()
     })
 

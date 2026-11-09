@@ -77,6 +77,7 @@ function start() {
     milestones: { after: async () => true, reached: () => false },
     visible: memoryStore(true).readonly,
     pace: createPace(),
+    now: () => Date.now(),
   })
   const off = store.list.subscribe(() => void runtime.wake(tracker))
   stops.push(off, () => runtime.stop())

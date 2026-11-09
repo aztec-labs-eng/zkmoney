@@ -28,7 +28,7 @@ describe("a balance read in flight across a claim", () => {
     const read = deferred()
     // The snapshot's closing header read queues in PXE behind the claim's store_deposit job.
     const release = deferred()
-    const storage = createBalanceStore({ db: openDatabase(memoryBackend()) })
+    const storage = createBalanceStore({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     const transfers = seededActivity()
     const coordinator = new WalletSyncCoordinator({
       source: {
@@ -71,7 +71,7 @@ describe("a balance read in flight across a claim", () => {
 
     const entry = selectEntry(storage.view.get(), "net:me", SHARES)!
     expect(entry.atomic).toBe(6n * E18)
-    // What the balances and useSavingsContext report as the read time.
+    // What the balances and the Savings holding report as the read time.
     expect(entry.readAt).toBeLessThan(storedAt)
   })
 })

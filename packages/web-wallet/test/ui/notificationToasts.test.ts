@@ -1,6 +1,16 @@
 // @vitest-environment node
 /** The bell toasts an outcome once: never a live row, a read entry, or the backlog behind it. */
-import type { NotificationEntry } from "@obsidion/front-core"
+import {
+  notificationsStamped,
+  selectNotifications,
+  type NotificationEntry,
+  type NotificationSources,
+  type NotificationState,
+  type SipaDeposit,
+  type Transaction,
+  type UpgradeBatchItem,
+  type UpgradePricing,
+} from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
 import {
   freshToasts,
@@ -58,9 +68,9 @@ describe("freshToasts", () => {
 })
 
 describe("nextToasts", () => {
-  const start: Toasts = { seen: null, queue: [], open: false }
+  const start: Toasts = { seen: null, backlog: new Map(), queue: [], open: false }
   const read = (toasts: Toasts, entries: NotificationEntry[], open = false, hydrated = true) =>
-    nextToasts(toasts, { entries, hydrated, open, since: 0 })
+    nextToasts(toasts, { entries, state: new Map(), hydrated, open, since: 0 })
   const a = entry({ id: "a" })
   const b = entry({ id: "b" })
 
@@ -86,5 +96,81 @@ describe("nextToasts", () => {
   it("drops a queued entry that left the list", () => {
     const queued = read(read(start, []), [a, b])
     expect(read(queued, [b]).queue).toEqual([b])
+  })
+})
+
+describe("the bell's starting list beside an upgrade waiting on its price", () => {
+  const NOW = 1_800_000_000_000
+  const E18 = 10n ** 18n
+  const MAIN = `0x${"da".repeat(20)}`
+  const SIPA = `0x${"d1".repeat(20)}`
+  const DONE = "migration-run:r1:done:1"
+  const RECEIVE = "transfer:receive:0xr1"
+  const batch = {
+    id: "first",
+    run: "r1",
+    recipient: SIPA,
+    amount: "20",
+    exitFee: "0",
+    state: "sent",
+    approved: true,
+    first: true,
+    startTime: NOW - 7_200_000,
+  } as unknown as UpgradeBatchItem
+  const arrival = {
+    sipaAddress: SIPA,
+    tokenAddress: MAIN,
+    phase: "claimed",
+    amount: "20",
+    netAmount: (20n * E18).toString(),
+    fee: "0",
+    startTime: NOW - 7_200_000,
+    endTime: NOW - 3_600_000,
+  } as SipaDeposit
+  const receive = {
+    id: "0xr1",
+    action: "receive",
+    amountAtomic: 5n * E18,
+    timestamp: NOW,
+    status: "success",
+    txHash: "0xR1",
+  } as Transaction
+  const sources = (rows: Transaction[], upgradePricing: UpgradePricing): NotificationSources => ({
+    rows,
+    links: [],
+    oldVersionWithdrawals: [],
+    deposits: { records: [arrival], loaded: true, failed: false },
+    withdrawals: { records: [], hydrated: true },
+    bridgeIns: { records: [], hydrated: true },
+    upgrades: { items: [batch], recipients: new Set([SIPA]), loaded: true },
+    upgradePricing,
+    processing: new Map(),
+    registrations: [],
+    operations: { ended: [], running: [] },
+    loaded: true,
+  })
+  const rows = (...ids: [string, number][]) =>
+    new Map<string, NotificationState>(ids.map(([id, firstSeenAt]) => [id, { id, firstSeenAt }]))
+  const bell = (toasts: Toasts, s: NotificationSources, state: Map<string, NotificationState>) =>
+    nextToasts(toasts, {
+      entries: selectNotifications(s, state, new Map(), NOW),
+      state,
+      hydrated: notificationsStamped(s, state, new Map(), NOW),
+      open: false,
+      since: NOW - 1,
+    })
+
+  it("toasts a receive that lands while the price is pending, and not the upgrade once priced", () => {
+    const pending: UpgradePricing = { settled: false }
+    const started = bell(
+      { seen: null, backlog: new Map(), queue: [], open: false },
+      sources([], pending),
+      rows([DONE, NOW]),
+    )
+    const landed = rows([DONE, NOW], [RECEIVE, NOW + 1])
+    const received = bell(started, sources([receive], pending), landed)
+    expect(received.queue.map((e) => e.id)).toEqual([RECEIVE])
+    const priced = bell(received, sources([receive], { mainToken: MAIN, settled: true }), landed)
+    expect(priced.queue.map((e) => e.id)).toEqual([RECEIVE])
   })
 })

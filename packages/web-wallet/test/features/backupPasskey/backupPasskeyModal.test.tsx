@@ -90,7 +90,6 @@ const h = vi.hoisted(() => ({
   probePhoneReach: vi.fn(),
   addInputs: [] as unknown[],
   refresh: vi.fn(),
-  allowance: { status: "loading", scope: "s" } as unknown,
   deps: undefined as unknown,
   flowDeps: undefined as unknown,
   facts: undefined as unknown,
@@ -116,9 +115,6 @@ vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOrigina
   authenticatorFor: (_map: string | null, pubkeyHex: string) => h.authenticators[pubkeyHex],
 }))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys, probePhoneReach: h.probePhoneReach })
-vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
-  useSponsoredAllowance: () => ({ snapshot: h.allowance, refresh: h.refresh }),
-}))
 vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
   buildBackupAddDeps: async (input: unknown) => {
     h.addInputs.push(input)
@@ -142,11 +138,13 @@ import {
   loadRecords,
   memoryBackend,
   memoryStore,
+  type AllowanceSnapshot,
   type BackupRotations,
   type MemoryBackend,
+  type QueryState,
   type Store,
 } from "@obsidion/front-core"
-import type { RailPending } from "../../../src/features/registration/sponsoredRailReadiness"
+import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
 import type { AuthenticatorRecord } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import {
   OWNER,
@@ -175,11 +173,13 @@ const ROOT_KEY = key(0x10)
 const ROOT_METADATA = credentialIdToMetadata("root-credential-id-000001")
 const ready = {
   status: "ready",
-  scope: "s",
   read: {},
   state: { kind: "available", available: 10 },
   refreshing: false,
 }
+/** The session's sponsored allowance, as each test sets it. */
+const allowance = memoryStore<AllowanceSnapshot>({ status: "loading" })
+const setAllowance = (snapshot: object) => allowance.set(snapshot as AllowanceSnapshot)
 const DAI = 10n ** 18n
 const FACTS = {
   routeLive: true,
@@ -233,18 +233,22 @@ function listKeys(count: number) {
 
 let backend: MemoryBackend
 let rotations: BackupRotations
-let rail: Store<RailPending>
+let rail: Store<QueryState<RegistrationPending | false>>
+/** The sponsored-rail query's answer. */
+const answer = (value: RegistrationPending | false) =>
+  ({ status: "ready", value, refreshing: false } as const)
 const chain = () => ({ wallet: h.obsidionWallet, contractService: {} })
 
 beforeEach(async () => {
   backend = memoryBackend()
   rotations = testRotations(backend)
-  rail = memoryStore<RailPending>(false)
+  rail = memoryStore<QueryState<RegistrationPending | false>>(answer(false))
   openTestSession({
     auth: fakeAuth(),
     ...chain(),
     backupRotations: rotations,
     railPending: rail.readonly,
+    sponsoredAllowance: { snapshot: allowance.readonly, refresh: h.refresh },
   })
   localStorage.clear()
   page.extension = "none"
@@ -259,7 +263,7 @@ beforeEach(async () => {
   h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(ROOT_KEY) })
   h.depsFailures = 0
   h.depsBuilt = 0
-  h.allowance = ready
+  setAllowance(ready)
   h.facts = FACTS
   h.factsRefresh.mockReset()
   h.resolveOxideIdentity.mockResolvedValue({
@@ -320,31 +324,31 @@ describe("the Passkeys modal's add entry", () => {
 
   it("opens on an account with no subscription yet, whose first allowance covers the flow", async () => {
     // The publish, the funding and two moves.
-    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 4, renews: true } }
+    setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 4, renews: true } })
     await mount()
     expect(entry()?.disabled).toBe(false)
     expect(entryLine()).toBeUndefined()
     await act(async () => root.unmount())
     container.remove()
-    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 3, renews: true } }
+    setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 3, renews: true } })
     await mount()
     expect(entryLine()).toBe("Not enough sponsored transactions left this period")
   })
 
   it("waits while the sign-up registration is still reaching the rollup", async () => {
-    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } }
-    rail.set({ pending: "message" })
+    setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } })
+    rail.set(answer({ pending: "message" }))
     await mount()
     expect(entry()?.disabled).toBe(true)
     expect(entryLine()).toBe("Your registration is still finishing. Try again in a moment.")
     await act(async () => root.unmount())
     container.remove()
-    rail.set(undefined)
+    rail.set({ status: "pending" })
     await mount()
     expect(entryLine()).toBe("Checking…")
     await act(async () => root.unmount())
     container.remove()
-    rail.set({ pending: "read-error" })
+    rail.set(answer({ pending: "read-error" }))
     await mount()
     expect(entryLine()).toBe("Could not check, try again")
   })
@@ -359,20 +363,20 @@ describe("the Passkeys modal's add entry", () => {
     await act(async () => root.unmount())
     container.remove()
     // The publish, the funding, two refunds and two moves: one more than five uses.
-    h.allowance = { ...ready, state: { kind: "available", available: 5 } }
+    setAllowance({ ...ready, state: { kind: "available", available: 5 } })
     await mount()
     expect(entryLine()).toBe("Not enough sponsored transactions left this period")
     expect(container.querySelector('[data-testid="backup-add-links"]')).toBeNull()
   })
 
   it("says it is checking while a read is pending, and to try again when one failed", async () => {
-    h.allowance = { status: "loading", scope: "s" }
+    setAllowance({ status: "loading" })
     await mount()
     expect(entry()?.disabled).toBe(true)
     expect(entryLine()).toBe("Checking…")
     await act(async () => root.unmount())
     container.remove()
-    h.allowance = { status: "unavailable", scope: "s", error: new Error("rpc") }
+    setAllowance({ status: "unavailable", error: new Error("rpc") })
     await mount()
     expect(entryLine()).toBe("Could not check, try again")
     const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-entry-retry"]')

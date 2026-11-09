@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from "react"
 import {
   createPublicClient,
-  erc20Abi,
   formatUnits,
   http,
   isAddressEqual,
@@ -18,7 +17,10 @@ import {
   useStore,
   type BridgeInProvider,
   type BridgeInQuote,
+  type BridgeInQuoteRequest,
   type BridgeInRecord,
+  type QueryState,
+  type ReadonlyStore,
   upsertDepositL1WalletContact,
 } from "@obsidion/front-core"
 import type { ConfigBridge } from "@obsidion/config-client"
@@ -43,6 +45,7 @@ import {
   addDollars,
   bridgeChainFor,
   bridgeCharged,
+  bridgeInQuotes,
   bridgeDepositFee,
   bridgeDollarFee,
   bridgeFeeUsd,
@@ -53,7 +56,9 @@ import {
   bridgeRoutes,
   isNativeToken,
   isUnreachable,
+  originReads,
   tokenAddress,
+  type BridgeInAnswer,
 } from "./bridgeChains"
 import { getL1Clients, isWalletRejection, type useL1Wallet } from "../../session/l1Wallet"
 import type { DepositTokenOption } from "../sipa/loadDepositFacts"
@@ -68,6 +73,10 @@ import { mockPay } from "../../dev/mockPay"
 type Step = "amount" | "chain" | "token" | "progress" | "status"
 /** A clock that never ticks, read where no journey plays. */
 const STILL = memoryStore(0).readonly
+/** No origin wallet or token to read. */
+const UNREAD: ReadonlyStore<QueryState<never>> = memoryStore({
+  status: "pending",
+} as const).readonly
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<Step, number> = {
   amount: 0,
@@ -147,11 +156,6 @@ export function SwitchAccountModal({
     </Modal>
   )
 }
-
-/** A bridge-in quote's answer: the quote, or the refusal or failure it came back with. */
-type BridgeInAnswer =
-  | { quote: BridgeInQuote; error?: undefined }
-  | { quote?: undefined; error: unknown }
 
 /** The quote shown for one typed request: the lookup's answer, or a review's or send's quote. */
 interface HeldQuote {
@@ -319,37 +323,20 @@ export function BridgeInModal({
   const originAddress = origin && tokenAddress(origin)
   // The origin wallet's balance of the picked token, and its decimals there.
   const native = !!originAddress && isNativeToken(originAddress)
-  const originReader = () => createPublicClient({ chain: originChain, transport: http() })
-  const balanceRead = useLookup(
-    !seed && originChain && originAddress && account
-      ? `${originChain.id}:${originAddress}:${account}`
-      : undefined,
-    () =>
-      native
-        ? originReader().getBalance({ address: account! })
-        : originReader().readContract({
-            address: originAddress!,
-            abi: erc20Abi,
-            functionName: "balanceOf",
-            args: [account!],
-          }),
-    { delayMs: 0 },
+  const [origins] = useState(() => originReads(page.query))
+  const balanceRead = useStore(
+    !seed && routeChain && originAddress && account
+      ? origins.balance(routeChain, originAddress, account)
+      : UNREAD,
   )
-  const decimalsRead = useLookup(
-    !seed && originChain && originAddress && !native && account
-      ? `${originChain.id}:${originAddress}`
-      : undefined,
-    () =>
-      originReader().readContract({
-        address: originAddress!,
-        abi: erc20Abi,
-        functionName: "decimals",
-      }),
-    { delayMs: 0 },
+  const decimalsRead = useStore(
+    !seed && routeChain && originAddress && !native && account
+      ? origins.decimals(routeChain, originAddress)
+      : UNREAD,
   )
   const balance = seed
     ? seed.balance
-    : balanceRead.status === "answered"
+    : balanceRead.status === "ready"
     ? balanceRead.value
     : undefined
   // The last decimals read hold until the next token's are, or while no wallet is connected.
@@ -362,7 +349,7 @@ export function BridgeInModal({
     ? heldDecimals
     : native
     ? originChain.nativeCurrency.decimals
-    : decimalsRead.status === "answered"
+    : decimalsRead.status === "ready"
     ? decimalsRead.value
     : heldDecimals
   if (originDecimals !== heldDecimals) setHeldDecimals(originDecimals)
@@ -404,34 +391,28 @@ export function BridgeInModal({
   }
 
   // A quote for what was typed, priced to a placeholder recipient until the address is taken.
-  const quoteTyped = (depositor: Address) =>
-    provider.quote({
-      originChainId: route!.chain.chainId,
-      inputToken: originAddress!,
-      destinationChainId: l1ChainId,
-      outputToken: landing!.address as Address,
-      ...size.request!,
-      depositor,
-      recipient: depositor,
-    })
+  const quoteRequest = (depositor: Address): BridgeInQuoteRequest => ({
+    originChainId: route!.chain.chainId,
+    inputToken: originAddress!,
+    destinationChainId: l1ChainId,
+    outputToken: landing!.address as Address,
+    ...size.request!,
+    depositor,
+    recipient: depositor,
+  })
+  const quoteTyped = (depositor: Address) => provider.quote(quoteRequest(depositor))
   // The newest review asked for; only its answer is kept.
   const asked = useRef(0)
   const quoteKey =
     route && originAddress && landing && typedAtomic && outputAtomic && account
       ? `${route.chain.chainId}:${originAddress}:${landing.address}:${typedAtomic}:${outputAtomic}:${exactOutput}:${account}:${l1ChainId}`
       : undefined
-  const quoteRead = useLookup(
-    quoteKey,
-    (): Promise<BridgeInAnswer> =>
-      quoteTyped(account!).then(
-        (next) => ({ quote: next }),
-        (e: unknown) => {
-          console.warn("[bridge-in] quote failed", e)
-          return { error: e }
-        },
-      ),
-    { delayMs: 400 },
-  )
+  // The request for `quoteKey`, held so the lookup's key changes only with it.
+  const [asking, setAsking] = useState<{ key: string; request: BridgeInQuoteRequest }>()
+  if (asking?.key !== quoteKey)
+    setAsking(quoteKey ? { key: quoteKey, request: quoteRequest(account!) } : undefined)
+  const quotes = useMemo(() => bridgeInQuotes(page.query, provider), [page, provider])
+  const quoteRead = useLookup(asking?.request, quotes, { delayMs: 400 })
   const quoting = quoteRead.status === "waiting"
   if (held.key !== quoteKey) setHeld({ key: quoteKey, lastQuote })
   else if (quoteRead.status === "answered" && quoteRead.value !== held.answer) {

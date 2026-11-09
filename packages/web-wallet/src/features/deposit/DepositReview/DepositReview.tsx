@@ -3,7 +3,7 @@ import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import flowStyles from "../../../ui/flow/flow.module.css"
 import { Hops, MoveReview, type MoveHop, type MoveRoute } from "../../../ui/MoveReview"
-import { WalletCallout } from "../../../ui/WaitingBlock"
+import { WalletCallout } from "../WaitingBlock"
 import copy from "./DepositReview.copy"
 
 export interface DepositReviewProps {

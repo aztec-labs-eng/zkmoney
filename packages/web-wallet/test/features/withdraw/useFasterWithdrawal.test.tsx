@@ -11,9 +11,9 @@ import {
   memoryBackend,
   openDatabase,
   type WithdrawalSpeedupEstimate,
-  type WithdrawalSpeedupNode,
 } from "@obsidion/front-core"
 import type { ProverTipQuote } from "@obsidion/sdk"
+import { answered } from "../../support/query"
 
 const PROVER_SUBSIDY = `0x${"33".repeat(20)}`
 const sdkQuote = vi.hoisted(() => vi.fn())
@@ -43,7 +43,6 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
-const NODE = {} as WithdrawalSpeedupNode
 const TIP = 42n * 10n ** 16n
 const speedup = (speedupSeconds: number): WithdrawalSpeedupEstimate => ({
   epoch: 10 as WithdrawalSpeedupEstimate["epoch"],
@@ -65,7 +64,7 @@ const resolves =
   (seconds: number, tip = TIP): Load =>
   async () => ({ estimate: speedup(seconds), quote: tipQuote(tip) })
 
-beforeEach(() => void openTestSession())
+beforeEach(() => void openTestSession({ wallet: {} }))
 afterEach(closeSession)
 
 describe("useFasterWithdrawal", () => {
@@ -82,7 +81,7 @@ describe("useFasterWithdrawal", () => {
   }
   const render = (props: Partial<Parameters<typeof useFasterWithdrawal>[0]>) =>
     act(async () => {
-      root.render(<Harness active node={NODE} load={resolves(1_200)} {...props} />)
+      root.render(<Harness active load={resolves(1_200)} {...props} />)
     })
 
   beforeEach(() => {
@@ -115,7 +114,7 @@ describe("useFasterWithdrawal", () => {
     await render({ load: () => new Promise((r) => (answer = r)) })
     expect(loading).toBe(true)
     expect(offer).toBeUndefined()
-    await act(async () => answer(await resolves(1_200)(NODE)))
+    await act(async () => answer(await resolves(1_200)()))
     expect(loading).toBe(false)
     expect(offer?.proverTip).toBe(TIP)
 
@@ -168,9 +167,9 @@ it("drops the offer when a re-quote runs past two refreshes", async () => {
   const root = createRoot(container)
   let offer: Offer
   let calls = 0
-  const load: Load = () => (++calls === 1 ? resolves(1_200)(NODE) : new Promise(() => {}))
+  const load: Load = () => (++calls === 1 ? resolves(1_200)() : new Promise(() => {}))
   function Harness() {
-    offer = useFasterWithdrawal({ active: true, node: NODE, load, refreshMs: 1_000 }).offer
+    offer = useFasterWithdrawal({ active: true, load, refreshMs: 1_000 }).offer
     return null
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -195,12 +194,11 @@ describe("loadFasterWithdrawal", () => {
     sdkQuote.mockResolvedValue(tipQuote(TIP))
 
     const result = await loadFasterWithdrawal(
-      NODE,
       createBurnDurations({ db: openDatabase(memoryBackend()) }),
       {
         config: { network: "mainnet", l1ChainId: 1 },
-        chain: { oxideTuple: fixed("oxideTuple", { proverSubsidy: PROVER_SUBSIDY }) },
-        speedupEstimators: new WeakMap(),
+        chain: { oxideTuple: answered({ proverSubsidy: PROVER_SUBSIDY }) },
+        speedupEstimator: fixed("speedupEstimator", { estimate }),
       } as never,
     )
 

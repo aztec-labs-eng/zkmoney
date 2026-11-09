@@ -39,7 +39,7 @@ export interface HandOutInputs {
  * refused one waits for a counted address in `records` to land or be funded.
  */
 export function openDepositHandOutFlow(
-  live: () => HandOutInputs,
+  latest: () => HandOutInputs,
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>,
   friendlyError: (e: unknown) => string,
 ) {
@@ -51,10 +51,10 @@ export function openDepositHandOutFlow(
     const all = records.get().records
     const held =
       addressesPublishing(broadcastJobs(all)) >= PUBLISHING_LIMIT ||
-      unpublishedSlots(all, live().account ?? "", Date.now()) >= SELF_SLOTS.lookahead
+      unpublishedSlots(all, latest().account ?? "", Date.now()) >= SELF_SLOTS.lookahead
     if (!state.get().capped || held) return
     set({ capped: false })
-    if (live().sheetOpen) void handOut()
+    if (latest().sheetOpen) void handOut()
   }
 
   const run = async (derive: () => ReturnType<SipaAddresses["depositAddress"]>, limit: number) => {
@@ -113,7 +113,7 @@ export function openDepositHandOutFlow(
     if (address) return Promise.resolve(true)
     if (running)
       return running.limit >= limit ? running.run : running.run.then((ok) => ok || handOut(limit))
-    const { handle, addresses } = live()
+    const { handle, addresses } = latest()
     if (!handle || !addresses || screen?.aborted) return Promise.resolve(false)
     const stageLap = lapTimer()
     const onStage = (stage: DepositStage) =>

@@ -1,4 +1,3 @@
-import { readyValue } from "@obsidion/front-core"
 import { useEffect, useState } from "react"
 import { DEFAULT_DECIMALS, Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -128,14 +127,14 @@ function routeFee(
  * no amount at all prices the route on a reference amount.
  */
 const simulateSwap: SimulateSwap = async (args, page) =>
-  simulateSwapForTuple(args, await readyValue(page.chain.oxideTuple), page)
+  simulateSwapForTuple(args, await page.chain.oxideTuple.read(), page)
 
 export async function simulateSwapForTuple(
   args: SwapArgs,
   tuple: OxideEnvTuple,
   page: PageFacts,
 ): Promise<SwapQuote> {
-  const simulator = await readyValue(page.chain.swapSimulator(tuple))
+  const simulator = await page.chain.swapSimulator(tuple).ready()
   const proverTip = args.proverTip ?? 0n
   const daiForGas = args.daiForGas ?? 0n
   const executor = await withdrawalExecutor(page.chain, tuple)

@@ -167,6 +167,7 @@ function render() {
         onHandOff={m.handOff}
         onConfirm={m.confirm}
         planSwap={async () => undefined}
+        offersSpeed
       />,
     ),
   )

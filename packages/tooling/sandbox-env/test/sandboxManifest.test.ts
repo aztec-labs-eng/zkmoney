@@ -101,6 +101,7 @@ const sandboxDeployment = (...args: Parameters<typeof sandboxBridges>) => {
 }
 
 const META = {
+  deployedAtBlock: "7",
   enclaveUrl: "http://localhost:5071/rpc",
   pcr0: "0x" + "c".repeat(96),
   chainId: "31337",
@@ -114,6 +115,12 @@ const META = {
 }
 
 describe("sandboxDeployment", () => {
+  it("starts each bridge that names no block of its own at the deployment's block", () => {
+    const entries = [sandboxDeployment(outputs("1"), META)].flat()
+    expect(entries.length).toBeGreaterThan(0)
+    for (const entry of entries) expect(entry).toMatchObject({ deployedAtBlock: "7" })
+  })
+
   it("carries every field the oxide entry schema requires, labelled sandbox", () => {
     const entry = sandboxDeployment(outputs("1"), META)
     for (const field of REQUIRED_ENTRY_FIELDS) expect(entry, field).toHaveProperty(field)

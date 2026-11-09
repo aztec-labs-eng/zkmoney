@@ -8,7 +8,6 @@ import {
   useFasterWithdrawal,
   type FasterWithdrawal,
   type LoadFasterWithdrawal,
-  type SpeedupNodeSource,
   type WithdrawalEta,
 } from "./useFasterWithdrawal"
 import {
@@ -52,7 +51,6 @@ export const opensOnFaster = (offer: FasterWithdrawal, amount: bigint) =>
 
 export function useSpeedChoice({
   active,
-  node,
   amount,
   initialSpeed,
   preferFaster = false,
@@ -61,7 +59,6 @@ export function useSpeedChoice({
   held,
 }: {
   active: boolean
-  node?: SpeedupNodeSource
   /** What the burn moves, in the tip's token; the opening choice weighs the tip against it. */
   amount?: bigint
   /** Overrides the opening choice, which is otherwise decided once by {@link opensOnFaster}. */
@@ -73,7 +70,7 @@ export function useSpeedChoice({
   held?: FasterWithdrawal
 }): SpeedChoice {
   const [chosen, setSpeed] = useState<WithdrawalSpeed | undefined>(initialSpeed)
-  const live = useFasterWithdrawal({ active, node, answerWithinMs, load })
+  const live = useFasterWithdrawal({ active, answerWithinMs, load })
   const offer = held ?? live.offer
   // Fixed by the first offer, so re-quotes around the limit never flip it; reopened with the flow.
   const [opening, setOpening] = useState<WithdrawalSpeed>()

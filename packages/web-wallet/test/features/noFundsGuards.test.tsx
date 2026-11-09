@@ -10,6 +10,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedOnboarded } from "../support/identity"
 import { liveBalances } from "../support/balances"
+import { memoryStore } from "@obsidion/front-core"
 import { openTestSession } from "../support/session"
 import { testContacts } from "../support/contacts"
 
@@ -235,10 +236,11 @@ beforeEach(async () => {
     contractService: {},
     account: {},
     token: { metadata: { decimals: 18 } },
+    mainToken: memoryStore({ address: "0xd4", name: "DAI", symbol: "DAI", decimals: 18 }).readonly,
     teeSigner: {},
     balances: liveBalances(() => ({
       main: balance.walletAsset?.balanceAtomic,
-      live: assetsLoaded,
+      readThisSession: assetsLoaded,
     })),
   })
 })

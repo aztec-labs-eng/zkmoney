@@ -19,7 +19,6 @@ import type {
   WithdrawalPhase,
   WithdrawalRecord,
   WithdrawalSpeedupEstimate,
-  WithdrawalSpeedupNode,
 } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/front-core"
 import type { BridgeOutQuote, BridgeOutToken } from "@obsidion/sdk"
@@ -136,8 +135,7 @@ export interface WithdrawMock {
   routes: BridgeOutChain[]
   /** The reads of each fake address, by lowercase address. */
   reads: Map<string, AddressReads>
-  /** The speed offer's node and loader; stable for the mock's life. */
-  speedNode: WithdrawalSpeedupNode
+  /** The speed offer's loader; stable for the mock's life. */
   loadSpeed: LoadFasterWithdrawal
   /** Unset once the flow closes, and on `list`. */
   seed?: WithdrawSeed
@@ -741,8 +739,6 @@ function speedLoader(speed: Speed): LoadFasterWithdrawal {
   }
 }
 
-const SPEED_NODE = {} as WithdrawalSpeedupNode
-
 /** The page a withdraw mock reads its config from and keeps its state on. */
 type WithdrawMockPage = { config: WebWalletConfig; mocks?: Page["mocks"] }
 
@@ -795,7 +791,6 @@ function parse(search: string, config: WebWalletConfig): WithdrawMock | undefine
     ),
     routes,
     reads,
-    speedNode: SPEED_NODE,
     loadSpeed: speedLoader(def?.speed ?? "ready"),
     seed: def?.seed?.(routes, config.l1ChainId),
   }
@@ -811,7 +806,7 @@ export function endWithdrawMock(page: WithdrawMockPage): void {
 export const mockBalances = (view: BalanceView, atomic: bigint): BalanceView => ({
   ...view,
   main: { atomic },
-  live: true,
+  readThisSession: true,
   known: true,
 })
 

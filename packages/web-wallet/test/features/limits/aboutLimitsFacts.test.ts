@@ -24,7 +24,6 @@ const allowance = (overrides: Partial<ClaimFpcAllowance> = {}): ClaimFpcAllowanc
 
 const ready = (read: ClaimFpcAllowance): AllowanceSnapshot => ({
   status: "ready",
-  scope: "account|sandbox",
   read: { fpcAddress: "0xfpc", railId: 1, payer: "account", allowance: read },
   state: deriveAllowanceState(read),
   refreshing: false,
@@ -32,11 +31,8 @@ const ready = (read: ClaimFpcAllowance): AllowanceSnapshot => ({
 
 describe("sponsorshipFacts", () => {
   it("maps a pending or failed read without inventing a state", () => {
-    expect(sponsorshipFacts({ status: "signed-out" })).toEqual({ state: "loading" })
-    expect(sponsorshipFacts({ status: "loading", scope: "s" })).toEqual({ state: "loading" })
-    expect(
-      sponsorshipFacts({ status: "unavailable", scope: "s", error: new Error("rpc") }),
-    ).toEqual({
+    expect(sponsorshipFacts({ status: "loading" })).toEqual({ state: "loading" })
+    expect(sponsorshipFacts({ status: "unavailable", error: new Error("rpc") })).toEqual({
       state: "unavailable",
     })
   })

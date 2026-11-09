@@ -23,9 +23,9 @@ import {
   type Sourced,
   type WalletIdentity,
   type Transaction,
+  type UpgradePricing,
 } from "@obsidion/front-core"
 import { mergedRows } from "../../ui/activity/feedSources"
-import { wallClock } from "../../lib/clock"
 import type { FeedBase } from "../../ui/activity/feedSources"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
@@ -70,8 +70,8 @@ const UNREAD_ROWS: BellRows = { records: [], links: [], loaded: false, failed: f
  * still in escrow. The range is set once the unread notifications load.
  */
 export function bellRows(
-  transfers: Pick<Transfers, "query">,
-  paylinks: Pick<Paylinks, "query">,
+  transfers: Pick<Transfers, "where">,
+  paylinks: Pick<Paylinks, "where">,
   notifications: Pick<Notifications, "unread">,
   open: ReadonlyStore<RecordSet<PaylinkRecord>>,
 ): ReadonlyStore<BellRows> {
@@ -90,8 +90,8 @@ export function bellRows(
         since = Math.min(since, state.firstSeenAt)
     }
     const after = timeKey(since - NOTIFICATION_WINDOW_MS)
-    const links = mergedRows([open, paylinks.query("claimed", { after })])
-    rows = derived([transfers.query("time", { after }), links] as const, (rows, links) => ({
+    const links = mergedRows([open, paylinks.where("claimed", { after })])
+    rows = derived([transfers.where("time", { after }), links] as const, (rows, links) => ({
       ...rows,
       links: links.records,
       loaded: rows.loaded && links.loaded,
@@ -190,12 +190,31 @@ export interface Bell {
   now: number
 }
 
+/**
+ * What the bell shows: the sources with the pricing that values upgrade runs. Only the bell reads
+ * the pricing, so the stamping writer keeps no price poll alive.
+ */
 export function bell(
   sources: ReadonlyStore<NotificationSources>,
+  pricing: ReadonlyStore<UpgradePricing>,
   notifications: Notifications,
+  wallClock: ReadonlyStore<number>,
 ): ReadonlyStore<Bell> {
   return derived(
-    [sources, notifications.state, notifications.events, notifications.stamped, wallClock] as const,
-    (sources, state, events, stamped, now) => ({ sources, state, events, stamped, now }),
+    [
+      sources,
+      pricing,
+      notifications.state,
+      notifications.events,
+      notifications.stamped,
+      wallClock,
+    ] as const,
+    (sources, upgradePricing, state, events, stamped, now) => ({
+      sources: { ...sources, upgradePricing },
+      state,
+      events,
+      stamped,
+      now,
+    }),
   )
 }

@@ -60,19 +60,22 @@ const notes = vi.hoisted(() => ({
 vi.mock("../../../src/session/session", async () => {
   const core = await import("@obsidion/front-core")
   const { notificationText } = await import("../../../src/ui/notificationText")
-  const bell = core.createNotifications(core.openDatabase(core.memoryBackend()))
+  const bell = core.createNotifications({
+    db: core.openDatabase(core.memoryBackend()),
+    now: () => Date.now(),
+  })
   // Watched, as the session's are, so its loaded records follow its writes.
   bell.state.subscribe(() => {})
   bell.events.subscribe(() => {})
-  const none = { records: [], hydrated: true }
   const sources = {
     rows: [],
     links: [],
     oldVersionWithdrawals: [],
     deposits: { records: [], loaded: true, failed: false },
-    withdrawals: none,
-    bridgeIns: none,
+    withdrawals: { records: [], hydrated: true },
+    bridgeIns: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+    upgradePricing: { settled: true },
     processing: new Map(),
     registrations: [],
     operations: { ended: [], running: [] },
@@ -117,15 +120,21 @@ vi.mock("../../../src/session/session", async () => {
     },
   }
   entered.store = core.memoryStore<IdentityView>({ value: null, loaded: true, failed: false })
-  const operations = core.createOperations({ db: core.openDatabase(core.memoryBackend()) })
-  stored.balances = core.createBalanceStore({ db: core.openDatabase(core.memoryBackend()) })
+  const operations = core.createOperations({
+    db: core.openDatabase(core.memoryBackend()),
+    now: () => Date.now(),
+  })
+  stored.balances = core.createBalanceStore({
+    db: core.openDatabase(core.memoryBackend()),
+    now: () => Date.now(),
+  })
   // Stable, like the session's; the page's wallet, the account, the token and the balances are
   // read at each render.
   const session = {
     identity: entered.store,
     operations,
     page: {
-      proving: core.createProvingGate(),
+      prover: core.createProver({ now: () => Date.now() }),
       config: h.config,
       liveProfilePortal: h.live,
       pace: (await import("@obsidion/core/cadence")).createPace(),
@@ -147,6 +156,7 @@ vi.mock("../../../src/session/session", async () => {
     },
     balanceStore: stored.balances,
     registrations,
+    savingsHolding: { get: () => h.savings, subscribe: () => () => {} },
   }
   return {
     openedSession: core.memoryStore({ operations }).readonly,
@@ -161,7 +171,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     WalletSyncCoordinator: Object.assign(Object.create(real.WalletSyncCoordinator), {
       refresh: () => h.asset.current.loadAssets(),
     }),
-    useSavingsPosition: () => h.savings,
     checkSpentViaPaylinkService: () => async () => new Map(),
     runMetadataMigration: h.runMetadata,
     readSavingsVault: async () => "0x" + "0e".repeat(20),

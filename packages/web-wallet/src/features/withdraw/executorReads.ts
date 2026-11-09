@@ -7,29 +7,23 @@ import {
   readExecutorSubsidy,
   readWithdrawalExecutor,
   SwapOnWithdrawSimulator,
+  type WithdrawalExecutor,
   type WithdrawalExecutorKind,
 } from "@obsidion/sdk"
 import {
-  keyedResource,
+  keyedService,
   findBlockAtTime,
   readSkyFactoryPortals,
   resolveWithdrawalWiring,
   type FillReader,
+  type QueryFactory,
+  type SkyFactoryPortals,
   type TrackerRails,
 } from "@obsidion/front-core"
-import {
-  createPublicClient,
-  getAddress,
-  http,
-  type Address,
-  type Hex,
-  type PublicClient,
-} from "viem"
+import { createPublicClient, http, type Address, type Hex, type PublicClient } from "viem"
 import { requireTupleField } from "../../config/oxideTuple"
 import { bridgeChainFor } from "../../session/walletChains"
 import { fillReader } from "../deposit/bridgeChains"
-
-const key = (address: Address) => getAddress(address)
 
 /**
  * The tracker's L1 readers over `tuple`, and its readers of `bridge`'s fills; null when the tuple
@@ -86,38 +80,37 @@ export function trackerRails(
 }
 
 /** The page's reads of executor and escrow-factory immutables, each read once. */
-export function withdrawalReads(client: () => PublicClient) {
-  // Each keeps the deployment reads (escrow implementation, feed, balance slot) across simulations.
-  const simulators = keyedResource(
-    "swapSimulator",
-    async (_key: string, tuple: OxideEnvTuple) =>
-      new SwapOnWithdrawSimulator(client(), {
-        swapEscrowFactoryV2: requireTupleField(tuple, "swapEscrowFactoryV2") as Address,
-        operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
-        token: requireTupleField(tuple, "token") as Address,
-      }),
+export function withdrawalReads(client: () => PublicClient, query: QueryFactory) {
+  const executors = query<[Address, WithdrawalExecutorKind], WithdrawalExecutor>(
+    "withdrawalExecutor",
+    { load: (address, kind) => readWithdrawalExecutor(client(), address, kind) },
   )
   return {
-    swapSimulator: (tuple: OxideEnvTuple) =>
-      simulators(
-        [tuple.swapEscrowFactoryV2, tuple.operationExecutor, tuple.token].join("|"),
-        tuple,
-      ),
-    withdrawalExecutorAt: keyedResource(
-      "withdrawalExecutor",
-      (address: Address, kind: WithdrawalExecutorKind = "plain") =>
-        readWithdrawalExecutor(client(), address, kind),
-      { key: (address, kind = "plain") => `${kind}:${getAddress(address)}` },
+    // Each keeps the deployment reads (escrow implementation, feed, balance slot) across simulations.
+    swapSimulator: keyedService(
+      "swapSimulator",
+      {
+        retry: "manual",
+        key: (tuple: OxideEnvTuple) => [
+          tuple.swapEscrowFactoryV2,
+          tuple.operationExecutor,
+          tuple.token,
+        ],
+      },
+      async ([tuple]) =>
+        new SwapOnWithdrawSimulator(client(), {
+          swapEscrowFactoryV2: requireTupleField(tuple, "swapEscrowFactoryV2") as Address,
+          operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
+          token: requireTupleField(tuple, "token") as Address,
+        }),
     ),
-    executorSubsidyAt: keyedResource(
-      "executorSubsidy",
-      (address: Address) => readExecutorSubsidy(client(), address),
-      { key },
-    ),
-    skyFactoryPortalsAt: keyedResource(
-      "skyFactoryPortals",
-      (factory: Address) => readSkyFactoryPortals(client(), factory),
-      { key },
-    ),
+    withdrawalExecutorAt: (address: Address, kind: WithdrawalExecutorKind = "plain") =>
+      executors(address, kind),
+    executorSubsidyAt: query<[Address], Address>("executorSubsidy", {
+      load: (address) => readExecutorSubsidy(client(), address),
+    }),
+    skyFactoryPortalsAt: query<[Address], SkyFactoryPortals>("skyFactoryPortals", {
+      load: (factory) => readSkyFactoryPortals(client(), factory),
+    }),
   }
 }

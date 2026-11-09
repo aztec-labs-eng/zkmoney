@@ -23,8 +23,10 @@ import {
   type BridgeInDepositLookup,
   type BridgeInProvider,
   type BridgeInQuote,
+  type BridgeInQuoteRequest,
   type FillReader,
   type OriginChain,
+  type QueryFactory,
 } from "@obsidion/front-core"
 import type { ConfigBridge, ConfigBridgeChain } from "@obsidion/config-client"
 import type { WebWalletConfig } from "../../config/env"
@@ -267,7 +269,9 @@ export function firstDepositNetwork({
 }
 
 /** The bridge provider `config` names, when this build speaks it. */
-export function bridgeInProvider(config: Pick<WebWalletConfig, "bridge">): BridgeInProvider | undefined {
+export function bridgeInProvider(
+  config: Pick<WebWalletConfig, "bridge">,
+): BridgeInProvider | undefined {
   const bridge = profileBridge(config)
   if (!bridge) return undefined
   // Dev demo: quotes and fills with no provider behind them.
@@ -278,6 +282,50 @@ export function bridgeInProvider(config: Pick<WebWalletConfig, "bridge">): Bridg
     })
   return createBridgeIn({ provider: "across", apiUrl: bridge.apiUrl })
 }
+/** A wallet's balance of an origin token, and the token's decimals, on the origin chain's RPC. */
+export function originReads(query: QueryFactory) {
+  const reader = (chain: ConfigBridgeChain) =>
+    createPublicClient({ chain: bridgeChainFor(chain), transport: http() })
+  return {
+    balance: query<[ConfigBridgeChain, Address, Address], bigint>("originBalance", {
+      load: (chain, token, account) =>
+        isNativeToken(token)
+          ? reader(chain).getBalance({ address: account })
+          : reader(chain).readContract({
+              address: token,
+              abi: erc20Abi,
+              functionName: "balanceOf",
+              args: [account],
+            }),
+      stale: 0,
+    }),
+    decimals: query<[ConfigBridgeChain, Address], number>("originDecimals", {
+      load: (chain, token) =>
+        reader(chain).readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
+    }),
+  }
+}
+
+/** A bridge-in quote's answer: the quote, or the refusal or failure it came back with. */
+export type BridgeInAnswer =
+  | { quote: BridgeInQuote; error?: undefined }
+  | { quote?: undefined; error: unknown }
+
+/** `provider`'s quote per request, read again on every lookup. */
+export function bridgeInQuotes(query: QueryFactory, provider: BridgeInProvider) {
+  return query<[BridgeInQuoteRequest], BridgeInAnswer>("bridgeInQuote", {
+    load: (request) =>
+      provider.quote(request).then(
+        (quote) => ({ quote }),
+        (e: unknown) => {
+          console.warn("[bridge-in] quote failed", e)
+          return { error: e }
+        },
+      ),
+    stale: 0,
+  })
+}
+
 /** Origin-chain reads on `chains`' RPCs. A chain not listed cannot be read. */
 export function originChainReader(chains: () => readonly ConfigBridgeChain[]): OriginChain {
   const readers = new Map<number, PublicClient>()
@@ -368,11 +416,13 @@ export function fillReader(client: Pick<PublicClient, "getTransactionReceipt">):
   }
 }
 
-
 /** Bridge fills on `config`'s L1, over a client built on the first read. */
 export function bridgeFills(config: WebWalletConfig): FillReader {
   let reader: FillReader | undefined
-  return { fill: (hash, recipient) => (reader ??= fillReader(l1PublicClient(config))).fill(hash, recipient) }
+  return {
+    fill: (hash, recipient) =>
+      (reader ??= fillReader(l1PublicClient(config))).fill(hash, recipient),
+  }
 }
 
 const DEMO_FILL = `0x${"d".repeat(64)}` as const

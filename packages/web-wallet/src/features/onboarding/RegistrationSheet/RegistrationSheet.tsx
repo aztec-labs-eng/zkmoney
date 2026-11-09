@@ -14,7 +14,7 @@ import {
 } from "../steps/DepositAddress/DepositAddress"
 import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
 import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
-import { CheckAgainPill, WaitingBlock } from "../../../ui/WaitingBlock"
+import { CheckAgainPill, WaitingBlock } from "../../deposit/WaitingBlock"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../../limits/capacitySources"
 import { InfoButton } from "../../limits/InfoButton"

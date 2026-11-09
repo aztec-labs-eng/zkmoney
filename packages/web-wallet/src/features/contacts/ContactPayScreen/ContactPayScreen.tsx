@@ -9,8 +9,9 @@ import {
   useStore,
   TxInFlightError,
   type Contact,
-  useResource,
   WalletError,
+  NO_SERVICE,
+  serviceStatus,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
@@ -86,15 +87,14 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const { idOrTag } = useParams()
   const routerState = useLocation().state as PayScreenState | null
   const request = routerState?.request
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
-  const tokenService = useResource(useSession().token)
   const session = useSession()
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
+  const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
+  const tokenBuilt = useStore(session.token ?? NO_SERVICE, serviceStatus) === "ready"
+  const contracts = useStore(session.contractService, serviceStatus) === "ready"
+  const allBuilt = walletBuilt && unlocked && tokenBuilt && contracts
   const balances = session.balances
   const { identity } = session
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
   const balance = useStore(balances.view)
   const main = balance.main
 
@@ -152,7 +152,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
-  const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
+  const decimals = useStore(session.mainToken)?.decimals ?? DEFAULT_DECIMALS
   const overspent =
     isSend && exceedsBalance(balance, validAmount ? parseUnits(amount, decimals) : undefined)
   // A request over the limit is one its payer can't send.
@@ -174,9 +174,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // says why itself.
   const [refused, setRefused] = useState(false)
   const railReady = useActionVerdict("send") === "open"
-  const ready = isSend
-    ? railReady && !!(obsidionWallet && obsidionAccount && tokenService && contractService)
-    : !!tokenService
+  const ready = isSend ? railReady && allBuilt : tokenBuilt
   const busy = useUserFlowActive()
   // Paying a request saves an unsaved payee; a sender the wallet added from a transfer is approved by
   // paying their request.
@@ -235,15 +233,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       // Behind WalletGate, which already applied the stricter onboarded-identity read.
       const senderTag = identity.get().value?.handle
       // The confirm CTA gates on `ready`, so the wallet, account and services are present here.
-      if (
-        !tag ||
-        !senderTag ||
-        !obsidionWallet ||
-        !obsidionAccount ||
-        !tokenService ||
-        !contractService
-      )
-        throw new WalletError("contact.unavailable")
+      if (!tag || !senderTag || !allBuilt) throw new WalletError("contact.unavailable")
       const result = await runContactPay(
         isSend
           ? {
@@ -381,7 +371,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               walletBalance={fixedCents(main && { ...main, decimals })}
               maxAmount={main ? floorToCents(main.atomic, decimals) : undefined}
               overspent={overspent}
-              balanceUnconfirmed={!balance.live}
+              balanceUnconfirmed={!balance.readThisSession}
               limitError={limitError}
               validAmount={validAmount}
               onAmount={setAmount}
@@ -399,7 +389,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               ready={ready}
               busy={busy}
               overspent={overspent}
-              balanceUnconfirmed={!balance.live}
+              balanceUnconfirmed={!balance.readThisSession}
               limitError={limitError}
               isSend={isSend}
               payee={paying ? { tag: handle, savesContact: savesPayee } : undefined}

@@ -22,7 +22,12 @@ import {
 import { upgradeBatchArrived } from "../core/migration/upgradeActivity"
 import { chainUpgradeBatches } from "../core/migration/chainUpgradeBatches"
 import { sipaCredits, sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
-import { upgradeRunsOf, type UpgradeRun } from "../core/migration/upgradeRuns"
+import {
+  upgradeRunValue,
+  upgradeRunsOf,
+  type UpgradePricing,
+  type UpgradeRun,
+} from "../core/migration/upgradeRuns"
 import {
   sipaReasonShown,
   type SipaProcessingKind,
@@ -81,7 +86,8 @@ export type BridgeAbout =
       outcome: "done" | "failed"
       migration: boolean
     }
-  | { kind: "upgradeRun"; run: UpgradeRun; done: boolean }
+  /** `value`: the run's dollar value, unknown until its tokens and Savings price are, if ever. */
+  | { kind: "upgradeRun"; run: UpgradeRun; done: boolean; value?: bigint }
 
 export interface BridgeEntry {
   id: string
@@ -107,6 +113,11 @@ export interface BridgeSources {
   processing: ReadonlyMap<string, SipaProcessingState>
   /** A rotated wallet's previous account. */
   previousAccount?: string
+  /**
+   * What values an upgrade run in dollars. The stamping writer reads none: an entry's id and time
+   * do not depend on its value.
+   */
+  upgradePricing?: UpgradePricing
 }
 
 const DONE = { icon: "checkmark.circle.fill", severity: "success" } as const
@@ -249,6 +260,10 @@ function migrationMatcher(items: BridgeActivityItem[], upgradeArrivals: Readonly
       : isAccountMoveSipa(item.record) || arrivals.has(item.record.sipaAddress.toLowerCase())
 }
 
+/** A finished run whose value has not come while the pricing may still give one. */
+const awaitsValue = (run: UpgradeRun, value: bigint | undefined, pricing?: UpgradePricing) =>
+  run.complete && value === undefined && pricing?.settled === false
+
 export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[] {
   const items = activityItems(sources, now)
   const all = items.filter(
@@ -308,24 +323,27 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
   for (const run of runs) {
     const live = `migration-run:${run.run}`
     const target = { type: "upgrade.run", run: run.run } as const
+    const pricing = sources.upgradePricing
+    const value = pricing && upgradeRunValue(run, pricing)
     if (!run.settled)
       out.push({
         id: live,
-        about: { kind: "upgradeRun", run, done: false },
+        about: { kind: "upgradeRun", run, done: false, value },
         timestampMs: Math.min(...run.legs.map((leg) => leg.batch.startTime)),
         severity: "info",
         icon: "arrow.down.left",
         pending: true,
         target,
       })
-    if (!run.complete || upgrading) continue
+    // Complete reports what the run is worth, so it waits for the value while one may come.
+    if (!run.complete || upgrading || awaitsValue(run, value, pricing)) continue
     // Funds that reach the old version later join the run: its larger whole reports anew. An
     // inferred run's legs join as discovery finds them, so it keeps one report.
     const count = run.inferred ? "" : `:${run.legs.length}`
     const at = Math.max(...run.legs.map((leg) => leg.arrival?.endTime ?? 0))
     out.push({
       id: `${live}:done${count}`,
-      about: { kind: "upgradeRun", run, done: true },
+      about: { kind: "upgradeRun", run, done: true, value },
       timestampMs: at,
       ...DONE,
       pending: false,

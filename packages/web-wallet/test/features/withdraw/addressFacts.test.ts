@@ -186,7 +186,8 @@ describe("useAddressFacts", () => {
     read?.kind === "read" ? verdictFromFacts(read.facts) : read?.kind
 
   const Probe = ({ address, waitMs }: { address: Address | null; waitMs: number }) => {
-    seen = useAddressFacts(address, waitMs)
+    const { retry: _retry, ...read } = useAddressFacts(address, waitMs)
+    seen = read
     renders.push(seen)
     return null
   }

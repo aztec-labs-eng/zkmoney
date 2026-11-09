@@ -75,9 +75,10 @@ import { logger } from "../utils/logger"
 import { makeLimiter } from "../utils/makeLimiter"
 import type { Database, Write } from "./database"
 import type { Operations } from "./operations"
+import type { ProvingProgress } from "./prover"
 import type { ReadonlyStore } from "./store"
 import { bestEffort, WalletError } from "./errors"
-import type { Resource } from "./resource"
+import type { Service } from "./service"
 import { task, within, type Task } from "./runtime"
 import type { Withdrawals } from "./withdrawals"
 import type { WithdrawalPatch } from "./withdrawalTransition"
@@ -123,12 +124,13 @@ export function stampWithdrawal(
 }
 
 export function trackWithdrawalSubmission(
+  progress: ReadonlyStore<ProvingProgress>,
   store: Withdrawals,
   localId: string,
   operationId: string,
   own?: { db: Database; operations: Pick<Operations, "apply"> },
 ) {
-  const submission = trackSubmission(operationId)
+  const submission = trackSubmission(progress, operationId)
   const stampIn = (txHash: string, w?: Write): Promise<void> =>
     stampRecord(store, localId, operationId, own?.operations, txHash, w)
   return {
@@ -238,7 +240,7 @@ function rebuiltSettledAt(record: WithdrawalRecord): number | undefined {
 export function withdrawalStepper(
   store: Withdrawals,
   wiring: TrackerWiring,
-  now: () => number = Date.now,
+  now: () => number,
 ): () => Promise<void> {
   const {
     node,
@@ -532,12 +534,12 @@ export function withdrawalStepper(
 }
 
 export interface WithdrawalTrackerDeps {
-  wallet: Resource<Pick<ObsidionWallet, "node">>
+  wallet: Service<Pick<ObsidionWallet, "node">>
   store: Withdrawals
   operations: Pick<Operations, "live">
   /** The manifest's withdrawal rails; null where it has none. */
   rails(): Promise<TrackerRails | null>
-  now?: () => number
+  now: () => number
 }
 
 /**

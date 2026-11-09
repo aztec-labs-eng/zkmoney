@@ -1,4 +1,4 @@
-import { fixed, type Balances } from "@obsidion/front-core"
+import { fixed, memoryStore, type Balances } from "@obsidion/front-core"
 import { activeNamespace, switchSession, type Session } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
@@ -18,7 +18,10 @@ export interface SessionValues {
   token?: unknown
   teeSigner?: unknown
   savings?: unknown
+  savingsHolding?: unknown
   balances?: Pick<Balances, "view" | "records">
+  /** Main's token row, a store. */
+  mainToken?: unknown
   sipaProcessingObserver?: unknown
   sipaAddresses?: unknown
   fundDeposit?: unknown
@@ -32,12 +35,15 @@ export interface SessionValues {
   registrationSchedule?: unknown
   receiveCodes?: unknown
   railPending?: unknown
+  sponsoredAllowance?: unknown
 }
 
-/** Values the session holds as they are, not as resources. */
+/** Values the session holds as they are, not as services. */
 const PLAIN = new Set([
   "auth",
   "balances",
+  "mainToken",
+  "savingsHolding",
   "sipaProcessingObserver",
   "sipaAddresses",
   "fundDeposit",
@@ -47,9 +53,13 @@ const PLAIN = new Set([
   "backupRotations",
   "receiveCodes",
   "railPending",
+  "sponsoredAllowance",
 ])
 
-const isResource = (value: unknown) => typeof value === "object" && !!value && "start" in value
+/** Services the session builds once something asks: a value stands as the one each builds. */
+const ASKED = new Set(["sipaDiscovery"])
+
+const isService = (value: unknown) => typeof value === "object" && !!value && "ready" in value
 
 /**
  * A test page, `over` in place, whose `switchTo` opens real sessions. `testPage` stubs it, so it
@@ -66,8 +76,8 @@ export function sessionPage(auth?: unknown, over: Partial<Page> = {}, primed?: P
 
 /**
  * Makes the committed namespace's real session current, with each given value in place of its
- * resource, ready from the start; a resource given stands as it is. A value left out keeps the
- * session's own resource.
+ * service, ready from the start; a service given stands as it is. A value left out keeps the
+ * session's own service.
  */
 export function openTestSession(values: SessionValues = {}): Session {
   const page = sessionPage(values.auth, values.config && { config: values.config }, values.primed)
@@ -76,8 +86,20 @@ export function openTestSession(values: SessionValues = {}): Session {
     if (value === undefined || name === "config" || name === "primed") continue
     Object.defineProperty(session, name, {
       configurable: true,
-      value: PLAIN.has(name) || isResource(value) ? value : fixed(name, value),
+      value:
+        PLAIN.has(name) || isService(value)
+          ? value
+          : ASKED.has(name)
+          ? () => fixed(name, value)
+          : fixed(name, value),
     })
   }
+  // A wallet given as a value names the page's rollup, as the built wallet does.
+  const networkId = (values.wallet as { networkId?: unknown } | undefined)?.networkId
+  if (typeof networkId === "string")
+    Object.defineProperty(session, "page", {
+      configurable: true,
+      value: { ...session.page, networkId: memoryStore(networkId).readonly },
+    })
   return session
 }

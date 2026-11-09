@@ -43,7 +43,7 @@ export const DEMO_PASSKEY_PUBKEY_HEX = "c1".repeat(64)
 export const DEMO_L2_ADDRESS = `0x${"1f".repeat(32)}`
 export const DEMO_COMPLETE_ADDRESS = `0x${"ab".repeat(288)}`
 
-/** L2 oxide token — the address the token rows and the balance store agree on. */
+/** L2 oxide token: the address the demo balance is stored under. */
 export const DEMO_L2_TOKEN = `0x${"5c".repeat(32)}`
 
 /** The network every seeded record is stamped with: demo mode boots no wallet. */
@@ -61,6 +61,7 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   gitSha: "0".repeat(40),
   timestamp: new Date(0).toISOString(),
   deployedAt: new Date(0).toISOString(),
+  deployedAtBlock: "0",
   portal: DEMO_PORTAL,
   token: DEMO_L1_TOKEN,
   l2Token: DEMO_L2_TOKEN,

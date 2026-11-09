@@ -2,6 +2,7 @@
  * What the chain and this wallet know about one L1 address, read once. The fresh verdict and the
  * privacy rating both derive from it.
  */
+import { useState } from "react"
 import type { Address, PublicClient } from "viem"
 import { useLookup } from "@obsidion/front-core"
 import type { Contact, WithdrawalRecord } from "@obsidion/front-core"
@@ -132,27 +133,29 @@ const liveDeps = (open: Pick<Session, "withdrawals" | "contacts" | "page">): Add
   client: l1PublicClient(open.page.config),
   withdrawals: () => open.withdrawals.all(),
   contacts: async () => (open.contacts ? open.contacts.all() : []),
-  ens: (address) => open.page.chain.ensName(address),
+  ens: (address) => open.page.chain.ensName(address).read(),
 })
 
 /**
  * The facts for the address passed: `idle` while there is none, `checking` through the debounce
  * and the reads, and `timeout` once `waitMs` passes without an answer, until a late one lands.
- * A new `attempt` reads again.
+ * `retry` reads again.
  */
 export function useAddressFacts(
   address: Address | null,
   waitMs: number,
-  attempt = 0,
-): AddressFactsRead {
+): AddressFactsRead & { retry(): void } {
   const session = useSession()
-  const lookup = useLookup(
-    address ? `${address}:${attempt}` : undefined,
-    (key) => readAddressFacts(key.split(":")[0] as Address, liveDeps(session)),
-    { delayMs: DEBOUNCE_MS, lateMs: waitMs },
+  const [facts] = useState(() =>
+    session.page.query<[Address], AddressFacts>("addressFacts", {
+      load: (a) => readAddressFacts(a, liveDeps(session)),
+      stale: 0,
+    }),
   )
-  if (lookup.status === "idle") return { kind: "idle" }
-  if (lookup.status === "answered") return { kind: "read", facts: lookup.value }
-  if (lookup.status === "failed" || lookup.late) return { kind: "timeout" }
-  return { kind: "checking" }
+  const lookup = useLookup(address ?? undefined, facts, { delayMs: DEBOUNCE_MS, lateMs: waitMs })
+  const { retry } = lookup
+  if (lookup.status === "idle") return { kind: "idle", retry }
+  if (lookup.status === "answered") return { kind: "read", facts: lookup.value, retry }
+  if (lookup.status === "failed" || lookup.late) return { kind: "timeout", retry }
+  return { kind: "checking", retry }
 }

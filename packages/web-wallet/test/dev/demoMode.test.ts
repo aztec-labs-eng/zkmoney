@@ -10,7 +10,6 @@
  */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { readyValue } from "@obsidion/front-core"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import type { WebWalletConfig } from "../../src/config/env"
@@ -224,7 +223,7 @@ describe("seeded session", () => {
       const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
       expect(openTestSession({ config }).identity.get().value).toBeNull()
       expect(window.ethereum).toBe(provider)
-      expect(await readyValue(seeded.chain.oxideTuple)).toEqual(DEMO_OXIDE_TUPLE)
+      expect(await seeded.chain.oxideTuple.read()).toEqual(DEMO_OXIDE_TUPLE)
       // Only the L1 endpoint is answered locally, so the token lists read the table.
       expect((await loadDepositTokens(seeded)).options.map((t) => t.symbol)).toEqual([
         "DAI",
@@ -268,23 +267,19 @@ describe("seeded session", () => {
     expect(help).not.toContain("(no description)")
   })
 
-  it("seeds the token + balance pair the home figure hydrates from", async () => {
+  it("seeds the named balance the home figure hydrates from", async () => {
     await seed("fresh")
     const { loadRecords, selectEntry } = await import("@obsidion/front-core")
     const { DEMO_BALANCE_RAW, DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import(
       "../../src/dev/demoFixtures"
     )
-    const { tokenRows, balanceStore } = (await import("../support/session")).openTestSession({
-      config,
-    })
-    expect(await loadRecords(tokenRows!.view)).toEqual([
-      { address: DEMO_L2_TOKEN, name: "DAI", symbol: "DAI", decimals: 18 },
-    ])
+    const { balanceStore } = (await import("../support/session")).openTestSession({ config })
     const scope = `${config.network}:${DEMO_COMPLETE_ADDRESS}`
     await loadRecords(balanceStore!.view)
-    expect(selectEntry(balanceStore!.view.get(), scope, DEMO_L2_TOKEN)?.atomic).toBe(
-      DEMO_BALANCE_RAW,
-    )
+    expect(selectEntry(balanceStore!.view.get(), scope, DEMO_L2_TOKEN)).toMatchObject({
+      atomic: DEMO_BALANCE_RAW,
+      symbol: "DAI",
+    })
   })
 
   it("seeds the empty scenario with a known zero balance and no transactions", async () => {
@@ -440,7 +435,7 @@ describe("recovery scenario", () => {
   it("carries the manifest surface the sweep binds its CREATE2 args to", async () => {
     await seed("recovery")
     const { sweepManifestFrom } = await import("../../src/features/sipa/sipaSweep")
-    const tuple = await readyValue(seeded.chain.oxideTuple)
+    const tuple = await seeded.chain.oxideTuple.read()
     // Thin fixtures would fail here, naming the field — not at the wallet prompt.
     expect(sweepManifestFrom(tuple).sipaFactory).toBe(tuple.sipaFactory)
   })
@@ -1002,7 +997,7 @@ describe("withdrawal self-finalize", () => {
 
   const wiring = async () => {
     const { resolveWithdrawalWiring } = await import("@obsidion/front-core")
-    return resolveWithdrawalWiring(await readyValue(seeded.chain.oxideTuple))
+    return resolveWithdrawalWiring(await seeded.chain.oxideTuple.read())
   }
 
   it("resolves the withdrawal rails from the fixture manifest", async () => {

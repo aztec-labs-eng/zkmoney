@@ -147,7 +147,7 @@ export interface BridgeInTrackerDeps {
   /** The profile's bridge provider; undefined where this build has none. */
   provider(): BridgeInProvider | undefined
   origin: OriginChain
-  now?: () => number
+  now: () => number
 }
 
 /**
@@ -155,12 +155,7 @@ export interface BridgeInTrackerDeps {
  * back with nobody watching. A read that fails leaves its record pending; a pass where every read
  * failed backs off.
  */
-export function bridgeInTracker({
-  store,
-  provider,
-  origin,
-  now = Date.now,
-}: BridgeInTrackerDeps): Task {
+export function bridgeInTracker({ store, provider, origin, now }: BridgeInTrackerDeps): Task {
   return task("bridgeInTracker", {
     needs: {},
     every: 10_000,

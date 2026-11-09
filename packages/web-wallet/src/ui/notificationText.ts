@@ -267,14 +267,30 @@ export function notificationText(
     case "bridgeEnded":
       return bridgeEnded(about)
     case "upgradeRun": {
-      const { run, done } = about
-      const figure = dollars(run.total)
+      const { run, done, value } = about
       const n = run.legs.length
+      // A run with no value names no figure.
       if (!done)
         return {
           title: copy.bridge.upgrading,
-          description: fmt(copy.upgrade.arrived, { figure, arrived: run.arrived, total: n }),
+          description:
+            value === undefined
+              ? fmt(copy.upgrade.arrivedUnpriced, { arrived: run.arrived, total: n })
+              : fmt(copy.upgrade.arrived, {
+                  figure: dollars(value),
+                  arrived: run.arrived,
+                  total: n,
+                }),
         }
+      if (value === undefined)
+        return {
+          title: copy.bridge.upgradeComplete,
+          description:
+            n === 1
+              ? copy.upgrade.oneTransferUnpriced
+              : fmt(copy.upgrade.transfersUnpriced, { count: n }),
+        }
+      const figure = dollars(value)
       return {
         title: copy.bridge.upgradeComplete,
         description:

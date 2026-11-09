@@ -1,5 +1,5 @@
 import { Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
-import { useCallback, useSyncExternalStore } from "react"
+import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   bestEffort,
@@ -7,9 +7,9 @@ import {
   selectNotifications,
   useStore,
   type NotificationEntry,
+  type NotificationState,
   type OperationRecord,
 } from "@obsidion/front-core"
-import { createExternalState } from "../../lib/externalState"
 import { fmt } from "../../lib/fmt"
 import { rowTimestamp } from "../format"
 import { Modal } from "../Modal"
@@ -27,12 +27,10 @@ import { pendingTicketRegistration } from "../../features/paylink/ticketContinua
 import { TabLine, type TabPlace } from "../../features/operations/TabLine"
 import styles from "./NotificationsPanel.module.css"
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const panelOpen = createExternalState(false)
-
-/** Panel visibility, shared so any flow can open what the bell owns. */
+/** Panel visibility, the page's, so any flow can open what the bell owns. */
 export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] {
-  return [useSyncExternalStore(panelOpen.subscribe, panelOpen.get), panelOpen.set]
+  const open = useSession().page.notificationsOpen
+  return [useStore(open), open.set]
 }
 
 /** SF Symbol names the entries carry → web-ds glyphs. */
@@ -159,20 +157,22 @@ export function toastKey(entry: NotificationEntry): string {
 
 /**
  * Entries the bell should toast: unread, not yet shown, settled, and either first seen since
- * `since` or seen live by this bell. A live row is status; an entry first seen settled before is
- * the backlog behind the bell.
+ * `since` and not in `backlog`, or seen live by this bell. A live row is status; an entry first seen
+ * settled before is the backlog behind the bell.
  */
 export function freshToasts(
   entries: NotificationEntry[],
   seen: Set<string>,
   since: number,
+  backlog: ReadonlyMap<string, number> = new Map(),
 ): NotificationEntry[] {
   return entries.filter(
     (e) =>
       !e.read &&
       !e.pending &&
       !seen.has(toastKey(e)) &&
-      (e.firstSeenAt >= since || seen.has(toastKey({ ...e, pending: true }))),
+      ((e.firstSeenAt >= since && backlog.get(e.id) !== e.firstSeenAt) ||
+        seen.has(toastKey({ ...e, pending: true }))),
   )
 }
 
@@ -180,6 +180,11 @@ export function freshToasts(
 export interface Toasts {
   /** Null until the list first hydrates. */
   seen: Set<string> | null
+  /**
+   * Each state row's `firstSeenAt` when the list first hydrated, listed or not, such as an upgrade
+   * waiting on its value. That row listed later is backlog.
+   */
+  backlog: ReadonlyMap<string, number>
   queue: NotificationEntry[]
   open: boolean
 }
@@ -191,20 +196,27 @@ export interface Toasts {
  */
 export function nextToasts(
   toasts: Toasts,
-  list: { entries: NotificationEntry[]; hydrated: boolean; open: boolean; since: number },
+  list: {
+    entries: NotificationEntry[]
+    state: ReadonlyMap<string, NotificationState>
+    hydrated: boolean
+    open: boolean
+    since: number
+  },
 ): Toasts {
-  let { seen, queue } = toasts
+  let { seen, backlog, queue } = toasts
   if (list.hydrated) {
     const keys = new Set(list.entries.map(toastKey))
-    const fresh = seen ? freshToasts(list.entries, seen, list.since) : []
+    const fresh = seen ? freshToasts(list.entries, seen, list.since, backlog) : []
     if (fresh.length) queue = [...queue, ...fresh]
+    if (!seen) backlog = new Map([...list.state.values()].map((row) => [row.id, row.firstSeenAt]))
     if (!seen || keys.size !== seen.size || [...keys].some((k) => !seen?.has(k))) seen = keys
   }
   if (list.open && !toasts.open && queue.length) queue = []
   const listed = new Set(list.entries.map((e) => e.id))
   if (queue.some((e) => !listed.has(e.id))) queue = queue.filter((e) => listed.has(e.id))
   if (seen === toasts.seen && queue === toasts.queue && list.open === toasts.open) return toasts
-  return { seen, queue, open: list.open }
+  return { seen, backlog, queue, open: list.open }
 }
 
 /**
@@ -284,6 +296,7 @@ export function useNotificationList(scope?: NotificationScope) {
   return {
     entries,
     running,
+    state,
     hydrated: loaded && stamped,
     unreadCount: entries.filter((e) => !e.read).length,
     dismiss,

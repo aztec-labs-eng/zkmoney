@@ -15,6 +15,7 @@ import {
   type RecoveredCandidates,
   type WebAuthnData,
   WalletError,
+  type SigningReport,
 } from "@obsidion/front-core"
 import {
   type BackupAddChoice,
@@ -291,6 +292,8 @@ export type WebAlphaAuthServiceOptions = {
   rpId: string
   rpName?: string
   ceremony?: PasskeyCeremony
+  /** Hears each transaction signature, which a proof waits for: the page's prover. */
+  signing?: SigningReport
   posture?: () => DevicePosture
   /** Whether the browser labels a cross-device answer as its own; tests fix it, production reads
    * the user agent. */
@@ -337,6 +340,7 @@ export type WebAlphaAuthServiceOptions = {
  */
 export class WebAlphaAuthService implements AlphaAuthService {
   private readonly ceremony: PasskeyCeremony
+  private readonly signing: SigningReport | undefined
   private readonly identityMap: WebPasskeyIdentityMap
   private readonly database: Database
   /** The page's device keys: the session tuple and the passkey map. */
@@ -384,10 +388,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private writeSigner?: (signer: WebAuthnData) => Promise<void>
   private readonly derivedKeys = new Map<string, Uint8Array>()
   /** The window in which one flow may end the session signer's passkey prompt. */
-  private signing?: AbortController
+  private signingWindow?: AbortController
 
   constructor(options: WebAlphaAuthServiceOptions) {
     this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
+    this.signing = options.signing
     this.database = options.database
     this.device = options.device
     this.environment = {
@@ -859,7 +864,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     pubkey: Uint8Array,
     credentialId: string,
     passkeys: readonly string[],
-    signalOf: () => AbortSignal | undefined = () => this.signing?.signal,
+    signalOf: () => AbortSignal | undefined = () => this.signingWindow?.signal,
   ): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
     if (!memberOf(passkeys, buf.toString("hex"))) {
@@ -871,6 +876,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       credentialId,
       pubkey,
       this.steeringFor(credentialId),
+      this.signing,
     )
     const sign: typeof signFn = async (challenge, opts) => {
       const signal = opts?.signal ?? signalOf()
@@ -890,13 +896,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   /** Opens a flow's signing window; aborting the controller ends the prompt it is waiting on. */
   beginSigning(): AbortController {
-    this.signing = new AbortController()
-    return this.signing
+    this.signingWindow = new AbortController()
+    return this.signingWindow
   }
 
   /** Closes the window `controller` opened, so later prompts are unaffected. */
   endSigning(controller: AbortController): void {
-    if (this.signing === controller) this.signing = undefined
+    if (this.signingWindow === controller) this.signingWindow = undefined
   }
 
   /**

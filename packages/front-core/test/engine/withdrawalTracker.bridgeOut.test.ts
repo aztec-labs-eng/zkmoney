@@ -39,7 +39,7 @@ function stepper({ store, ...wiring }: Partial<TrackerWiring> & { store: Withdra
     live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
     ...wiring,
   } as TrackerWiring
-  return { syncOnce: withdrawalStepper(store, full) }
+  return { syncOnce: withdrawalStepper(store, full, () => Date.now()) }
 }
 
 function makeReader(
@@ -68,7 +68,7 @@ function makeNode(status: TxStatus): WithdrawalTrackerNode {
 }
 
 async function seedStore(): Promise<Withdrawals> {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()) })
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   await store.ready
   return store
 }

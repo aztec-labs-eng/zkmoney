@@ -9,7 +9,7 @@ import {
   type LimitsTopic,
 } from "./aboutLimitsView"
 import { LIMITS_DOCS_URL } from "../../lib/links"
-import { CheckAgainPill } from "../../ui/WaitingBlock"
+import { CheckAgainPill } from "../deposit/WaitingBlock"
 import * as copy from "./limitsCopy"
 import { useDomEffect } from "../../ui/useDomEffect"
 import "./aboutLimits.css"

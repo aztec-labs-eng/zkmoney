@@ -16,6 +16,7 @@ import type {
 } from "@obsidion/front-core"
 import type { ConfigBridge } from "@obsidion/config-client"
 import { BridgeInModal } from "../../../src/features/deposit/BridgeInModal"
+import { testQuery } from "../../support/query"
 import moveCopy from "../../../src/ui/MoveReview.copy"
 import reviewCopy from "../../../src/features/deposit/DepositReview/DepositReview.copy"
 import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
@@ -126,6 +127,7 @@ function openTestSession() {
     store: bridgeIns,
     provider: () => live.provider,
     origin: originChainReader(() => bridge.chains),
+    now: () => Date.now(),
   })
   const paymentBridgeIns = createPaymentBridgeIns()
   const payments = paymentBridgeInTracker({
@@ -137,12 +139,13 @@ function openTestSession() {
     milestones: { after: async () => true, reached: () => false },
     visible: core.memoryStore(true).readonly,
     pace: createPace(),
+    now: () => Date.now(),
   })
   const stopPayments = paymentBridgeIns.list.subscribe(() => void runtime.wake(payments))
-  const contacts = core.createContacts({ db })
-  const sipaDeposits = core.createSipaDeposits({ db, account: true })
+  const contacts = core.createContacts({ db, now: () => Date.now() })
+  const sipaDeposits = core.createSipaDeposits({ db, account: true, now: () => Date.now() })
   // The sheet reads the dev mock's seed off the page's config, with demo mode off.
-  const page = { config: {} }
+  const page = { config: {}, query: testQuery() }
   return {
     bridgeIns,
     paymentBridgeIns,

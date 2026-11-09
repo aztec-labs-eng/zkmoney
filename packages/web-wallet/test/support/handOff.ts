@@ -1,5 +1,4 @@
 import { act } from "react"
-import { provingProgress } from "@obsidion/proving-progress"
 import { runOperation, type OperationFlow } from "../../src/features/operations/operations"
 import { testSession } from "./operations"
 
@@ -23,5 +22,5 @@ export function asOperation<A extends unknown[], R>(
 
 /** End the passkey ceremony: the flow's modal hands off to the bell. */
 export async function endSigningAndHandOff(): Promise<void> {
-  await act(async () => provingProgress.emitSigningEnd())
+  await act(async () => testSession().page.prover.signing.end())
 }

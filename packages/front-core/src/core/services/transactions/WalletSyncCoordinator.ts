@@ -15,6 +15,7 @@
  * Its first published balance reaches `firstBalance`; its first pass to reach head, `historyAtHead`.
  */
 
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { type WalletBalanceRead, type WalletSyncSource, TokenActionEnum } from "@obsidion/sdk"
 import type { Transaction } from "../../../types/transactions"
 import type { WithdrawalRecord } from "../bridge/types"
@@ -61,7 +62,7 @@ export interface SyncLink {
   /** Runs a full pass; settles once a pass begun after the call ends. */
   wake(): Promise<void>
   /** Passes may run now: the page is visible. */
-  live(): boolean
+  canRun(): boolean
 }
 
 export class WalletSyncCoordinator {
@@ -71,9 +72,9 @@ export class WalletSyncCoordinator {
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
   private static pending: { promise: Promise<void>; settle: () => void } | null = null
 
-  private static live(): { coordinator: WalletSyncCoordinator; link: SyncLink } | null {
+  private static runningSession(): { coordinator: WalletSyncCoordinator; link: SyncLink } | null {
     const session = WalletSyncCoordinator.session
-    return session?.link.live() ? session : null
+    return session?.link.canRun() ? session : null
   }
 
   /**
@@ -82,7 +83,7 @@ export class WalletSyncCoordinator {
    * spinner can never hang on a pass that never comes.
    */
   static refresh(): Promise<void> {
-    const live = WalletSyncCoordinator.live()
+    const live = WalletSyncCoordinator.runningSession()
     if (live) return live.link.wake()
     WalletSyncCoordinator.pending ??= WalletSyncCoordinator.request()
     return WalletSyncCoordinator.pending.promise
@@ -106,7 +107,7 @@ export class WalletSyncCoordinator {
 
   /** The balance alone at a fresh anchor; without a running task, same as `refresh()`. */
   static refreshBalance(): Promise<void> {
-    const live = WalletSyncCoordinator.live()
+    const live = WalletSyncCoordinator.runningSession()
     if (!live) return WalletSyncCoordinator.refresh()
     return live.coordinator.readBalanceCoalesced().then(
       () => {},
@@ -121,7 +122,7 @@ export class WalletSyncCoordinator {
    * read.
    */
   static async confirmBalance(): Promise<boolean> {
-    const live = WalletSyncCoordinator.live()
+    const live = WalletSyncCoordinator.runningSession()
     if (!live) return false
     await live.coordinator.drained()
     try {
@@ -252,8 +253,17 @@ export class WalletSyncCoordinator {
       throw new WalletError("balance.unread", "wallet snapshot omitted its balance")
     let stored = false
     for (const [token, value] of Object.entries(balances)) {
-      const wrote = await store.write(scope, token, value, anchor, readAt?.[token])
-      if (token === tokenAddress) stored = wrote
+      const main = token === tokenAddress
+      const wrote = await store.write(
+        scope,
+        token,
+        value,
+        anchor,
+        readAt?.[token],
+        // Named, Main's cached read shows on the next boot before the token builds.
+        main ? WALLET_TOKEN_SYMBOL : undefined,
+      )
+      if (main) stored = wrote
     }
     return stored
   }

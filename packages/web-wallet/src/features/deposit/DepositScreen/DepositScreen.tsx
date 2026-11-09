@@ -17,7 +17,7 @@ import {
   type SIPADepositPhase,
   type SipaDeposit,
   type UnresolvedSend,
-  useResource,
+  serviceStatus,
 } from "@obsidion/front-core"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
@@ -122,7 +122,7 @@ import {
   type DepositSheetPhase,
   type DepositSpottedProblem,
 } from "../DepositAddressSheet/DepositAddressSheet"
-import { CheckAgainPill } from "../../../ui/WaitingBlock"
+import { CheckAgainPill } from "../WaitingBlock"
 import { AddressesPublishingError } from "../addressesPublishing"
 import { openDepositHandOutFlow } from "../depositHandOutFlow"
 import { openDepositScreenFlow } from "../depositScreenFlow"
@@ -290,10 +290,8 @@ function DepositScreenBody({
       else navigate("/", { replace: true })
     }
   }, [owed, navigate, onClose])
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
+  const contracts = useStore(session.contractService, serviceStatus) === "ready"
   const { sipaAddresses } = session
   const { config } = session.page
   const { l1Chain, l1ChainId, l1RpcUrl, oxideProfile } = config
@@ -310,11 +308,11 @@ function DepositScreenBody({
   // Read by callbacks the funding poll holds, so a new ask does not restart the poll.
   const targetRef = useRef(target)
   targetRef.current = target
-  const addresses = (obsidionWallet && contractService && !claiming && sipaAddresses) || undefined
+  const addresses = (walletBuilt && contracts && !claiming && sipaAddresses) || undefined
   const [sheetOpen, setSheetOpen] = useState(!!seed?.address)
   const account = identity?.address
-  const handOut = useScreenFlow({ handle, account, addresses, sheetOpen }, (live) => {
-    const flow = openDepositHandOutFlow(live, session.sipaDeposits.view, friendlyError)
+  const handOut = useScreenFlow({ handle, account, addresses, sheetOpen }, (latest) => {
+    const flow = openDepositHandOutFlow(latest, session.sipaDeposits.view, friendlyError)
     if (opening?.address) flow.show(opening.address)
     return flow
   })
@@ -586,7 +584,7 @@ function DepositScreenBody({
   const maxSend = maximumSendAtomic(route, valuation)
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity({ kind: "active", token: token.settlesIn })
-  const nodeArrivalMinutes = useDepositArrivalMinutes(obsidionWallet?.node)
+  const nodeArrivalMinutes = useDepositArrivalMinutes()
   // Dev `/deposit?mock=` seeds the arrival the demo has no node to time.
   const arrivalMinutes = mock?.seed?.arrivalMinutes ?? nodeArrivalMinutes
   const capacityEligibility = targetEligibility(capacity, { status: "unknown" })

@@ -49,6 +49,9 @@ export default {
     oneTransfer: "{figure} · 1 transfer",
     transfers: "{figure} · {count} transfers",
     arrived: "{figure} · {arrived} of {total} arrived",
+    arrivedUnpriced: "{arrived} of {total} arrived",
+    oneTransferUnpriced: "1 transfer",
+    transfersUnpriced: "{count} transfers",
   },
   registration: {
     claimingTag: "Claiming your tag",

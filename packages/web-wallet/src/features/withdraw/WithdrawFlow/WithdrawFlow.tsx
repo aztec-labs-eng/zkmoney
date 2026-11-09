@@ -1,17 +1,18 @@
-import { Fragment, useRef, useState } from "react"
+import { Fragment, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import type { ReactNode } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
+  NO_SERVICE,
   NOMINAL_USD_VALUATION,
   exceedsBalance,
-  readyValue,
+  memoryStore,
+  serviceStatus,
   upsertSavedL1WalletContact,
   useEnsAddress,
   useLookup,
-  useResource,
   useStore,
   withdrawalMaxNet,
 } from "@obsidion/front-core"
@@ -155,6 +156,13 @@ export interface WithdrawFlowEntry {
 }
 
 /** A bridge quote's answer, with the least burn its quote or refusal named. */
+interface BridgeOutAsk {
+  chainId: number
+  token: BridgeOutToken
+  amount: bigint
+  proverTip: bigint
+}
+
 interface BridgeOutAnswer {
   quote?: BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint }
   floor?: bigint
@@ -217,6 +225,8 @@ const shownAmount = (display: string, symbol: string) => {
 
 /** How long the address reads and the screening may run before they count as unanswered. */
 const READ_WAIT_MS = 5_000
+/** Stands in for the clock while there is no address to screen. */
+const STILL = memoryStore(0).readonly
 /** Dollars of the wallet asset that land as ETH, on top of the funds. At most `MAX_DAI_FOR_GAS`. */
 const GAS_CHIPS = [0, 1, 5, 10, 15]
 /** Where an address without ETH starts, when the balance covers it; then $1, then None. */
@@ -305,15 +315,16 @@ export function WithdrawFlow({
 }) {
   // Dev `/withdraw?mock=` starts at the mocked view, on fakes (src/dev/mockWithdraw/mockWithdraw.tsx).
   const session = useSession()
-  const { config, chain } = session.page
+  const { config } = session.page
   const { l1AddressUrl } = l1Links(config)
   const mock = import.meta.env.DEV ? mockWithdraw(session.page) : undefined
   const seed = mock?.seed
-  const walletReady = useStore(session.wallet, (s) => s.status === "ready")
-  const [speedNode] = useState(() => async () => (await readyValue(session.wallet)).node)
-  const obsidionAccount = useResource(session.account)
-  const tokenService = useResource(session.token)
-  const serviceReady = useStore(session.contractService, (s) => s.status === "ready")
+  const statuses = [
+    useStore(session.wallet, serviceStatus),
+    useStore(session.account ?? NO_SERVICE, serviceStatus),
+    useStore(session.token ?? NO_SERVICE, serviceStatus),
+    useStore(session.contractService, serviceStatus),
+  ]
   const balances = useStore(session.balances.view)
   const wallet = import.meta.env.DEV && mock ? mockBalances(balances, mock.balance) : balances
   const txAmountCap = useTxAmountCap()
@@ -404,7 +415,7 @@ export function WithdrawFlow({
 
   // The address and ether.fi steps read the field; later steps read the chosen address.
   const search = query.trim()
-  const ensRead = useEnsAddress(search, chain.ensClient)
+  const ensRead = useEnsAddress(search, session.page.ensAddress)
   const ens = (import.meta.env.DEV && mock && mockEns(search)) || ensRead
   const raw = usingSaved ? savedEtherfi : onEtherfi ? search : ens.name ? ens.address ?? "" : search
   const target = raw && isAddress(raw) ? getAddress(raw) : null
@@ -420,14 +431,12 @@ export function WithdrawFlow({
 
   // A mocked address answers from its fake reads; any other address reads for real.
   const fake = recipient ? mock?.reads.get(recipient.toLowerCase()) : undefined
-  // Retry bumps the one for each read that failed.
-  const [attempts, setAttempts] = useState({ facts: 0, etherfi: 0, screening: 0 })
   const screening = useScreenedAddress(recipient, "withdraw", { debounceMs: 300 })
   const screened =
     import.meta.env.DEV && fake && recipient
       ? mockScreened(screening, recipient, fake.screening)
       : screening
-  const factsRead = useAddressFacts(recipient, READ_WAIT_MS, attempts.facts)
+  const factsRead = useAddressFacts(recipient, READ_WAIT_MS)
   const read = fake?.facts ?? factsRead
   const facts = read.kind === "read" ? read.facts : undefined
   const freshRead =
@@ -437,20 +446,22 @@ export function WithdrawFlow({
       ? "unknown"
       : read.kind
   // The ether.fi step asks ether.fi even about a saved Cash address.
-  const etherfiVerdict = useEtherfiAddressVerdict(
+  const etherfiCheck = useEtherfiAddressVerdict(
     etherfiContact && !onEtherfi ? null : recipient,
     READ_WAIT_MS,
-    attempts.etherfi,
-  ).kind
-  const etherfiRead = fake?.etherfi ?? etherfiVerdict
+  )
+  const etherfiRead = fake?.etherfi ?? etherfiCheck.kind
   const privacy = facts && ratePrivacy(facts, etherfiContact)
   const etherfiCash = etherfiContact || isEtherfiCash(etherfiRead)
   const contract = freshRead === "contract"
-  // Answers once the same address and attempt have held for the screening window.
-  const late =
-    useLookup(recipient ? `${recipient}:${attempts.screening}` : undefined, async () => true, {
-      delayMs: READ_WAIT_MS,
-    }).status === "answered"
+  // When the address, or a retry of its screening, opened the screening window.
+  const [screenFrom, setScreenFrom] = useState({ recipient, at: session.page.seconds.get() })
+  if (screenFrom.recipient !== recipient)
+    setScreenFrom({ recipient, at: session.page.seconds.get() })
+  const late = useStore(
+    recipient ? session.page.seconds : STILL,
+    (now) => now - screenFrom.at >= READ_WAIT_MS,
+  )
   const screenAnswer = screened.verdict?.status ?? "screening"
   const screenStatus = screenAnswer === "screening" && !fake && late ? "timeout" : screenAnswer
   // A timed-out read stops counting as in flight.
@@ -464,12 +475,12 @@ export function WithdrawFlow({
     (!!facts &&
       (facts.code === undefined || facts.nonce === undefined || facts.balance === undefined))
   const retryReads = () => {
-    setAttempts((a) => ({
-      facts: a.facts + (readFailed ? 1 : 0),
-      etherfi: a.etherfi + (etherfiRead === "unknown" ? 1 : 0),
-      screening: a.screening + (screenFailed ? 1 : 0),
-    }))
-    if (screenFailed) screened.rescreen()
+    if (readFailed) factsRead.retry()
+    if (etherfiRead === "unknown") etherfiCheck.retry()
+    if (screenFailed) {
+      setScreenFrom({ recipient, at: session.page.seconds.get() })
+      screened.rescreen()
+    }
   }
 
   const connected = l1.account
@@ -557,7 +568,7 @@ export function WithdrawFlow({
     max?.status === "available" ? (max.bound === "balance" ? balance : max.atomic) : undefined
   // MAX waits for this session's balance read: a cached figure can be high.
   const maxAmount =
-    wallet.live && maxAtomic !== undefined && maxAtomic > 0n
+    wallet.readThisSession && maxAtomic !== undefined && maxAtomic > 0n
       ? formatUnits(maxAtomic, DEFAULT_DECIMALS)
       : undefined
   const fundsAtomic =
@@ -578,7 +589,6 @@ export function WithdrawFlow({
 
   const speed = useSpeedChoice({
     active: !choosingAddress,
-    node: mock ? mock.speedNode : walletReady ? speedNode : undefined,
     amount: fundsAtomic,
     initialSpeed: seed?.speed,
     preferFaster: true,
@@ -655,29 +665,38 @@ export function WithdrawFlow({
       : undefined
   const tip = speed.pricedTip
   const floorRoute = `${bridgeChain}:${coin}:${tip}`
-  const quoteBridge = import.meta.env.DEV && mock ? mockQuoteBridgeOut : quoteBridgeOut
-  const bridgeLookup = useLookup(
-    bridgeKey && `${bridgeKey}:${tip}`,
-    (): Promise<BridgeOutAnswer> =>
-      quoteBridge(session.page, {
-        chainId: bridgeChain!,
-        token: coin as BridgeOutToken,
-        amount: quotedAtomic!,
-        proverTip: tip,
-      }).then(
-        // The escrow tip and Across's fee at this size: near the floor's own, as both are mostly gas.
-        (quote) => ({
-          quote,
-          floor: bridgeFloor(quote, quote.tip.relayerTip + quote.acrossFee * ACROSS_INPUT_TO_DAI),
-        }),
-        (e: unknown) => {
-          if (e instanceof BridgeBelowFloorError) return { below: true, floor: e.floor }
-          console.warn("[withdraw] bridge quote failed", e)
-          return { failed: true }
-        },
-      ),
-    { delayMs: 400 },
+  const [bridgeQuotes] = useState(() => {
+    const quoteBridge = import.meta.env.DEV && mock ? mockQuoteBridgeOut : quoteBridgeOut
+    return session.page.query<[BridgeOutAsk], BridgeOutAnswer>("bridgeOutQuote", {
+      load: (ask) =>
+        quoteBridge(session.page, ask).then(
+          // The escrow tip and Across's fee at this size: near the floor's own, as both are mostly gas.
+          (quote) => ({
+            quote,
+            floor: bridgeFloor(quote, quote.tip.relayerTip + quote.acrossFee * ACROSS_INPUT_TO_DAI),
+          }),
+          (e: unknown) => {
+            if (e instanceof BridgeBelowFloorError) return { below: true, floor: e.floor }
+            console.warn("[withdraw] bridge quote failed", e)
+            return { failed: true }
+          },
+        ),
+      stale: 0,
+    })
+  })
+  const bridgeAsk = useMemo(
+    () =>
+      bridgeKey && bridgeChain !== undefined && quotedAtomic
+        ? {
+            chainId: bridgeChain,
+            token: coin as BridgeOutToken,
+            amount: quotedAtomic,
+            proverTip: tip,
+          }
+        : undefined,
+    [bridgeKey, bridgeChain, coin, quotedAtomic, tip],
   )
+  const bridgeLookup = useLookup(bridgeAsk, bridgeQuotes, { delayMs: 400 })
   if (
     bridgeKey &&
     bridgeLookup.status === "answered" &&
@@ -846,7 +865,7 @@ export function WithdrawFlow({
     !overspent &&
     !ethOnContract &&
     screened.cleared
-  const ready = !!(walletReady && obsidionAccount && tokenService && serviceReady)
+  const ready = statuses.every((status) => status === "ready")
 
   const name = chosen?.name
   const short4 = recipient ? shortL1Addr(recipient) : ""
@@ -1482,7 +1501,7 @@ export function WithdrawFlow({
           },
           balance: {
             figure: coinFigure(floorTo(balance, DEFAULT_DECIMALS, displayDecimals("DAI")), "DAI"),
-            loading: !wallet.live,
+            loading: !wallet.readThisSession,
           },
           max: { disabled: !maxAmount, onClick: () => setMaxed(true) },
           asset: {
@@ -1544,9 +1563,9 @@ export function WithdrawFlow({
           </>
         }
         button={{
-          title: wallet.live ? copy.continue : balanceCopy.checking,
+          title: wallet.readThisSession ? copy.continue : balanceCopy.checking,
           testId: "withdraw-amount-continue",
-          disabled: !wallet.live || !valid,
+          disabled: !wallet.readThisSession || !valid,
           onClick: () => {
             if (!gasStep) return enterReview()
             setGas(defaultGas)

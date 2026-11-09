@@ -150,6 +150,7 @@ try {
     unrouteEnclave()
   }
   // The profile the wallet build bakes as its fallback: every endpoint a placeholder, so one build serves every world.
+  // The world and the build are cached by content hash, so the profile never expires.
   const { buildSandboxProfile } = await import(
     "../../../../backend/config-service/src/generateSandboxProfile.js"
   )
@@ -168,6 +169,7 @@ try {
     },
     readSymbol: (token: string) =>
       l1.readContract({ address: token as `0x${string}`, abi: erc20Abi, functionName: "symbol" }),
+    expires: false,
   })
   writeFileSync(join(out, "profile-placeholder.json"), JSON.stringify(placeholderProfile, null, 2))
   rmSync(join(out, "world"), { recursive: true, force: true })

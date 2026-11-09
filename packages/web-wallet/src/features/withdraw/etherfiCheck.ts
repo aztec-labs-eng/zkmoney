@@ -6,6 +6,7 @@
  * still passes. A refusal from both blocks the sheet: funds sent elsewhere never reach the Cash
  * balance.
  */
+import { useState } from "react"
 import { useLookup } from "@obsidion/front-core"
 import { bestEffort } from "@obsidion/core/errors"
 import { makeBackoff, retry } from "@aztec-labs/foundation/retry"
@@ -105,24 +106,30 @@ const liveDeps = (config: WebWalletConfig): EtherfiCheckDeps => ({
 /**
  * The verdict for the address in the field: `idle` while there is none, `checking` through the
  * debounce and the read, and a result only for the address still there. With `waitMs`, a read
- * still running by then reads `unknown` until its answer lands. A new `attempt` reads again.
+ * still running by then reads `unknown` until its answer lands. `retry` reads again.
  */
 export function useEtherfiAddressVerdict(
   address: Address | null,
   waitMs?: number,
-  attempt = 0,
-): EtherfiAddressVerdict {
-  const { config } = useSession().page
-  const lookup = useLookup(
-    address ? `${address}:${attempt}` : undefined,
-    (key): Promise<EtherfiAddressVerdict> =>
-      bestEffort(
-        "unknown",
-        checkEtherfiAddress(key.split(":")[0] as Address, liveDeps(config)),
-      ).then((v) => v ?? { kind: "unknown" }),
-    { delayMs: DEBOUNCE_MS, lateMs: waitMs },
+): EtherfiAddressVerdict & { retry(): void } {
+  const { config, query } = useSession().page
+  const [verdicts] = useState(() =>
+    query<[Address], EtherfiAddressVerdict>("etherfiVerdict", {
+      load: (a) =>
+        bestEffort("unknown", checkEtherfiAddress(a, liveDeps(config))).then(
+          (v) => v ?? { kind: "unknown" },
+        ),
+      stale: 0,
+    }),
   )
-  if (!address) return { kind: "idle" }
-  if (lookup.status === "answered") return lookup.value
-  return lookup.status === "waiting" && lookup.late ? { kind: "unknown" } : { kind: "checking" }
+  const lookup = useLookup(address ?? undefined, verdicts, {
+    delayMs: DEBOUNCE_MS,
+    lateMs: waitMs,
+  })
+  const { retry } = lookup
+  if (!address) return { kind: "idle", retry }
+  if (lookup.status === "answered") return { ...lookup.value, retry }
+  return lookup.status === "waiting" && lookup.late
+    ? { kind: "unknown", retry }
+    : { kind: "checking", retry }
 }

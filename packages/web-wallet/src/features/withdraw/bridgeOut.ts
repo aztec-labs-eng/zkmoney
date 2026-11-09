@@ -4,7 +4,6 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   acrossBelowFee,
-  readyValue,
   WalletError,
   deriveSwapEscrowRecoverySalt,
   type WithdrawalRecord,
@@ -143,7 +142,7 @@ export async function quoteBridgeOut(
   },
 ): Promise<BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint }> {
   const proverTip = args.proverTip ?? 0n
-  const tuple = await readyValue(chain.oxideTuple)
+  const tuple = await chain.oxideTuple.read()
   const route = acrossBridgeRoute(args.token, args.chainId)
   if (!route) throw new WalletError("invariant", "Across has no route there")
   const { fee: withdrawalFee } = await withdrawalExecutor(chain, tuple)
@@ -275,7 +274,7 @@ export function submitBridgeOut(
       const { decimals } = await kit.tokenService.fetchTokenInformation()
       const amount = parseUnits(args.amountDisplay, decimals)
       const { page } = deps.session
-      assertWithinWithdrawalLimit(amount, await readyValue(page.chain.currentTxAmountCap))
+      assertWithinWithdrawalLimit(amount, await page.chain.currentTxAmountCap.read())
       const ctx = await burnContext(kit, args.recipient)
       const leg = await planBridgeLeg(page, kit, ctx.tuple, {
         ...args,

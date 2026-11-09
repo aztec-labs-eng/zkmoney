@@ -208,6 +208,7 @@ describe("bridgeInRebuild task", () => {
       milestones: { after: async () => true, reached: () => false },
       visible: memoryStore(true).readonly,
       pace: createPace(),
+      now: () => Date.now(),
     })
     runtimes.push(runtime)
     return () => runtime.wake(task)
