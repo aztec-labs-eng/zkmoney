@@ -12,6 +12,7 @@ import {
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { l2TxUrl } from "../../lib/explorer"
+import copy from "./SavingsMoveDetailModal.copy"
 import { l1Links, whenLabel } from "../../ui/detailRows"
 import { tokenAmount, usdAtomic, usdAtomicFloor } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
@@ -214,9 +215,9 @@ export function SavingsMoveDetailModal({
             url={l1TxUrl(burn.finalizeTxHash)}
           />
         )}
-        {escrow && <DepositHashFact label="Escrow" hash={escrow} url={l1AddressUrl(escrow)} />}
+        {escrow && <DepositHashFact label={copy.escrow} hash={escrow} url={l1AddressUrl(escrow)} />}
         {recoveryTx && (
-          <DepositHashFact label="Recovery tx" hash={recoveryTx} url={l1TxUrl(recoveryTx)} />
+          <DepositHashFact label={copy.recoveryTx} hash={recoveryTx} url={l1TxUrl(recoveryTx)} />
         )}
       </div>
       {move.recoveredTo && <p className="ww-sheet__note">{recoveredTo(move)}.</p>}

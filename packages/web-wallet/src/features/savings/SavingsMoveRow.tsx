@@ -23,6 +23,9 @@ export const savingsMoveDestination = (move: Pick<MoveRecord, "direction">): Sav
 export const isStrandedMove = (move: Pick<MoveRecord, "phase">): boolean =>
   move.phase === "migrated"
 
+/** A stranded move's status. */
+export const STRANDED_STATUS: StatusLabel = "Needs recovery"
+
 /**
  * One state from submit until the destination claims the deposit, like a deposit's row; nothing
  * once claimed. A move whose escrow's DAI was recovered ends there.
@@ -31,7 +34,7 @@ export function savingsMoveStatus(
   move: Pick<MoveRecord, "phase" | "direction">,
   state: MoveState,
 ): StatusLabel | undefined {
-  if (isStrandedMove(move)) return "Needs recovery"
+  if (isStrandedMove(move)) return STRANDED_STATUS
   switch (state.kind) {
     case "failed":
     case "dropped":

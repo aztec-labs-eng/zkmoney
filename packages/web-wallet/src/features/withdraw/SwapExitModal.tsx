@@ -10,6 +10,7 @@
  */
 import type { Pace } from "@obsidion/core/cadence"
 import { useState } from "react"
+import exitCopy from "./SwapExitModal.copy"
 import { isAddress, type Address, type Hex } from "viem"
 import {
   truncateMiddle,
@@ -72,9 +73,6 @@ const EXECUTE_COPY =
   "No relayer has run this swap. You can run it yourself: the recipient is paid in the asset you chose, the tip this withdrawal set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything."
 
 const RECOVER_SECONDARY_COPY = "Or send the DAI to an Ethereum address instead of swapping it."
-
-const MOVE_RECOVER_COPY =
-  "No relayer has run this move, and none will. Send the DAI to an Ethereum address instead."
 
 export function SwapExitModal({
   record,
@@ -236,7 +234,7 @@ export function SwapExitModal({
         {phase === "form" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              {move ? MOVE_RECOVER_COPY : canExecute ? EXECUTE_COPY : unswappableCopy(record)}
+              {move ? exitCopy.moveRecover : canExecute ? EXECUTE_COPY : unswappableCopy(record)}
             </p>
 
             {!bridgeMode && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
@@ -277,7 +275,7 @@ export function SwapExitModal({
 
             {canExecute && (
               <PrimaryGradientButton
-                title="Run the swap now"
+                title={exitCopy.runSwap}
                 isDisabled={!readyToExecute}
                 onClick={() => void submit("execute")}
               />

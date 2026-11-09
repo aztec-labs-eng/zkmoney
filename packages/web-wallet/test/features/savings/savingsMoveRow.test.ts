@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   isMoveSettled,
+  savingsMoveLabel,
   type MoveDeposit,
   type MoveQuote,
   type MoveState,
@@ -9,6 +10,7 @@ import {
   recoveredTo,
   savingsMoveFigure,
   savingsMoveStatus,
+  STRANDED_STATUS,
 } from "../../../src/features/savings/SavingsMoveRow"
 import { savingsEtaCopy } from "../../../src/features/savings/savingsMoveTiming"
 import { moveRecord as move } from "../../support/moves"
@@ -75,10 +77,10 @@ describe("savingsEtaCopy", () => {
 describe("savingsMoveStatus", () => {
   it("ends a move an old version's record left unfinished, as one that needs recovery", () => {
     const stranded = move({ phase: "migrated" })
-    expect(savingsMoveStatus(stranded, { kind: "done" })).toBe("Needs recovery")
+    expect(savingsMoveStatus(stranded, { kind: "done" })).toBe(STRANDED_STATUS)
     expect(isMoveSettled(stranded)).toBe(true)
     // A move here, and an old move that finished, keep their states.
-    expect(savingsMoveStatus(move(), PENDING)).toBe("Moving to Savings")
+    expect(savingsMoveStatus(move(), PENDING)).toBe(savingsMoveLabel("in"))
     expect(savingsMoveStatus(move({ phase: "claimed" }), { kind: "done" })).toBeUndefined()
   })
 
@@ -101,8 +103,8 @@ describe("savingsMoveStatus", () => {
       { kind: "delayed", reason: "vaultFull", dropped: false },
     ]
     for (const state of states) {
-      expect(savingsMoveStatus(move(), state)).toBe("Moving to Savings")
-      expect(savingsMoveStatus(move({ direction: "out" }), state)).toBe("Moving to Main Account")
+      expect(savingsMoveStatus(move(), state)).toBe(savingsMoveLabel("in"))
+      expect(savingsMoveStatus(move({ direction: "out" }), state)).toBe(savingsMoveLabel("out"))
     }
     expect(savingsMoveStatus(move({ phase: "claimed" }), { kind: "done" })).toBeUndefined()
   })
