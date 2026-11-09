@@ -38,6 +38,10 @@ pub fn check_config(config: PotConfig, invites: [Field; MAX_MEMBERS]) {
     assert(config.transfer_cap > 0, "transfer cap required");
     assert(config.transfer_cap <= MAX_MEMBER_SHARES, "transfer cap above the share cap");
     assert(config.min_contribution > 0, "minimum contribution required");
+    assert(
+        config.min_contribution <= config.transfer_cap,
+        "minimum contribution above the transfer cap",
+    );
     assert(config.threshold >= 2, "threshold must be at least two");
     assert(config.threshold <= config.max_members, "threshold above the member cap");
     assert(config.max_members as u32 <= MAX_MEMBERS, "member cap above 8");
@@ -130,6 +134,21 @@ mod test {
     fn rejects_zero_transfer_cap() {
         let mut c = config(2, 5);
         c.transfer_cap = 0;
+        check_config(c, invites(5));
+    }
+
+    #[test]
+    fn accepts_a_minimum_of_the_transfer_cap() {
+        let mut c = config(2, 5);
+        c.min_contribution = c.transfer_cap;
+        check_config(c, invites(5));
+    }
+
+    // Nobody could join.
+    #[test(should_fail_with = "minimum contribution above the transfer cap")]
+    fn rejects_a_minimum_above_the_transfer_cap() {
+        let mut c = config(2, 5);
+        c.min_contribution = c.transfer_cap + 1;
         check_config(c, invites(5));
     }
 
