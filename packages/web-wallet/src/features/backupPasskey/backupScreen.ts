@@ -39,6 +39,7 @@ import {
 } from "./backupPasskeyEntry"
 import type { EntryFacts } from "./backupPasskeyFacts"
 import type { BackupRotationState } from "./backupRotations"
+import type { FundFit } from "./fundFitFlow"
 
 /** A passkey on the account, as the key list read it. */
 export interface BackupKey {
@@ -81,6 +82,8 @@ export interface BackupScreenInput {
   drive?: RotationDrive
   /** Read only while a new add can show; see `entryShows`. */
   entry?: EntryInput
+  /** Whether one transfer funds the add; read only while the funding waits on the user. */
+  fit?: FundFit
   /** A new add may start from this build. */
   addable: boolean
   laptop: boolean
@@ -123,7 +126,10 @@ export interface BackupProgress {
 /** Why a step is slower than it should be (C6). */
 export type BackupDelay = "route" | "uses"
 
+/** The funding's figures, priced without a tip; a speed's tip is priced on `plan` over them. */
 export interface BackupPayFacts extends BackupFundingQuote {
+  plan: BackupRotationPlan
+  fit?: FundFit
   /** The two-key account the funds move to. */
   address: string
   /** Prompts now, then one per paylink taken back and per part of the balance moved. */
@@ -264,7 +270,11 @@ export interface BackupActions {
   /** Moves through the start screens; undefined is the key list. */
   start(to?: "intro" | "place"): void
   approve(): void
-  fund(): void
+  /**
+   * Sends the funding with the chosen speed's tip inside it; without one, the last send's, which a
+   * failure's retry repeats.
+   */
+  fund(proverTip?: bigint): void
   approveMove(): void
   retryMove(): void
   /** Asks the driver about the record again now. */
@@ -548,7 +558,7 @@ function recordScreen(
       return {
         id: "approve",
         ...at("published"),
-        ...(answer.wait === "funding" && record.plan && { pay: payFacts(record.plan) }),
+        ...(answer.wait === "funding" && record.plan && { pay: payFacts(record.plan, input.fit) }),
       }
     case "funded":
     case "swept":
@@ -614,8 +624,10 @@ function recoveryScreen(
   }
 }
 
-const payFacts = (plan: BackupRotationPlan): BackupPayFacts => ({
+const payFacts = (plan: BackupRotationPlan, fit?: FundFit): BackupPayFacts => ({
   ...backupFundingQuote(plan),
+  plan,
+  ...(fit && { fit }),
   address: plan.address,
   approvals: plan.approvals,
   refunds: plan.refunds ?? 0,

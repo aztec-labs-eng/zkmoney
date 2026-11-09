@@ -28,9 +28,8 @@ const KEYS: KeysRead = {
   keys: [{ pubkeyHex: "aa", role: "sign-up", signsHere: true, provider: PROVIDER }],
   count: 1,
 }
-const READY: AllowanceSnapshot = {
+const READY: Extract<AllowanceSnapshot, { status: "ready" }> = {
   status: "ready",
-  scope: "s",
   read: {
     fpcAddress: "0x1",
     railId: 0,
