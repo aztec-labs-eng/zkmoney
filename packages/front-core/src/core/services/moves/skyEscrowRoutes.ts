@@ -253,13 +253,18 @@ export function skyEscrowRoutes(
         range.from,
         range.to,
       )
-      return (
-        found && {
-          deposit: { inboxIndex: found.index, amount: found.amount, messageKey: found.key },
-          txHash: found.txHash,
-          blockNumber: found.blockNumber,
-        }
-      )
+      if (!found) return undefined
+      const { timestamp } = await l1.getBlock({ blockNumber: found.blockNumber })
+      return {
+        deposit: {
+          inboxIndex: found.index,
+          amount: found.amount,
+          messageKey: found.key,
+          at: Number(timestamp) * 1000,
+        },
+        txHash: found.txHash,
+        blockNumber: found.blockNumber,
+      }
     },
 
     withdrawalSpent: (route, direction, withdrawalId) =>
