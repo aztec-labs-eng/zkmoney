@@ -37,7 +37,8 @@ const quote: SavingsQuote = {
 const SKY_EXECUTOR = `0x${"5e".repeat(20)}` as Address
 
 const deps = (main: OxideEnvTuple) => ({
-  broadcaster: {} as never,
+  // Main's binding: the gateway registers Main's broadcaster for either direction.
+  broadcaster: { address: AztecAddress.fromStringUnsafe(main.l2Broadcaster!) } as never,
   deployments: { main, savings: tuple("2"), skyExecutor: SKY_EXECUTOR },
   factory: {
     address: `0x${"fa".repeat(20)}` as Address,
@@ -81,5 +82,6 @@ describe("buildSavingsMove", () => {
     expect(args.withdrawalExecutor.address.toString()).toBe(SKY_EXECUTOR)
     expect(args.portal.toString()).toBe(tuple("2").portal)
     expect(build.escrowOptions.executor).toBe(SKY_EXECUTOR)
+    expect(build.escrowOptions.broadcaster).toBe(tuple("1").l2Broadcaster)
   })
 })
