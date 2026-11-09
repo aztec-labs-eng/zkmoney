@@ -159,10 +159,7 @@ export function moveRoutesContract<
   it("quotes either way less than the burn, with floors at or below its figures", async () => {
     const { routes, route } = await open()
     for (const direction of DIRECTIONS) {
-      const { built, quote } = await build(routes, route, direction)
-      const burn: BuiltBurn = built
-      const paid = burn.rail === "skyEscrow" ? burn.escrow.tip : undefined
-      expect(paid).toBe(subject.escrowTip(quote))
+      const quote = await routes.quote(route, direction, amount)
       expect(quote.routed).toBeGreaterThan(0n)
       expect(quote.routed + quote.relayerTip).toBeLessThanOrEqual(amount)
       expect(quote.minOut).toBeLessThanOrEqual(quote.expectedOut)
@@ -170,14 +167,16 @@ export function moveRoutesContract<
     }
   })
 
-  it("builds either way a burn of its rail; an escrow burn carries its args", async () => {
+  it("builds either way a burn of its rail; an escrow burn carries its args and tip", async () => {
     const { routes, route } = await open()
     expect(routes.rail).toBe(holding.rail)
     const skyRoutes = new Set<unknown>()
     for (const direction of DIRECTIONS) {
-      const { built, args } = await build(routes, route, direction)
+      const { built, args, quote } = await build(routes, route, direction)
       const burn: BuiltBurn = built
       expect(burn.rail).toBe(holding.rail)
+      const tip = burn.rail === "skyEscrow" ? burn.escrow.tip : undefined
+      expect(tip).toBe(subject.escrowTip(quote))
       if (burn.rail !== "skyEscrow") continue
       expect(isAddressEqual(burn.target, burn.escrow.address)).toBe(true)
       const paid = burn.withdrawal.escrow

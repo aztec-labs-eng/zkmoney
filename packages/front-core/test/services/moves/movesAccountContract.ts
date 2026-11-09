@@ -31,6 +31,9 @@ export interface MovesAccountSubject<
   burnedAt: (l1: L1, txHash: string) => Promise<number>
 }
 
+/** How long the first burn in flight waits for the second to start. */
+const SECOND_BURN_MS = 2_000
+
 const ofTx = <B extends { txHash: string }>(burns: readonly B[], txHash: string) =>
   burns.filter((burn) => burn.txHash === txHash)
 
@@ -110,11 +113,23 @@ export function movesAccountContract<
   it("gives two burns in flight at once their own hash and withdrawal id", async () => {
     const opened = await open()
     let entered = 0
-    let release = () => {}
-    const both = new Promise<void>((resolve) => (release = resolve))
+    let secondStarted = () => {}
+    const started = new Promise<void>((resolve) => (secondStarted = resolve))
     const hold = async () => {
-      if (++entered === 2) release()
-      await both
+      if (++entered === 2) {
+        secondStarted()
+        return
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const late = new Promise<never>((_, reject) => {
+        const stalled = new Error("the second burn did not start while the first was in flight")
+        timer = setTimeout(() => reject(stalled), SECOND_BURN_MS)
+      })
+      try {
+        await Promise.race([started, late])
+      } finally {
+        clearTimeout(timer)
+      }
     }
     const sent = await Promise.all([burnIn(opened, hold), burnIn(opened, hold, OTHER_NONCE)])
     const hashes = sent.map(({ result }) => result.txHash)
