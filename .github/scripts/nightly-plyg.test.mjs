@@ -3,98 +3,53 @@ import { test } from "node:test"
 import { decide, summary } from "./nightly-plyg.mjs"
 
 const PORTAL = "0xfd541e05A185aa3c340561083875399d58F29896"
-const CLAIM_FPC = "0x0a5f4c297d20b7571b8c82430121d7b55dae095f76961e6ad24595788564667c"
 const OXIDE_SHA = "8b653072654335bcd97e9341c3c000072637c2c6"
 const MAIN_SHA = "9e352f3df3c7405c6703b1d76572c467dc68a415"
 
 const entry = (overrides = {}) => ({
   deploymentId: "dep-5bc06a0c",
   gitSha: OXIDE_SHA,
-  ensDomain: "oxidedev.eth",
-  accountFactory: "0x9704e100d59aa1dbd62886abaa3837815249e07c",
   bridges: [
-    { key: "dai", portal: PORTAL, fpcBeneficiary: CLAIM_FPC },
+    { key: "dai", portal: PORTAL },
     { key: "susds", portal: "0xF699d5394f5d864146dbF9D17880d7AF67132D94" },
   ],
   ...overrides,
 })
 
-const served = (overrides = {}) => ({
+const served = {
   current: "0.2.0",
   versions: {
     "0.2.0": {
       gitSha: MAIN_SHA,
       oxide: { portal: PORTAL.toLowerCase(), expectedGitSha: OXIDE_SHA },
-      ...overrides,
     },
   },
-})
+}
 
-const run = ({
-  current = entry(),
-  others = [],
-  profile = served(),
-  mainSha = MAIN_SHA,
-  manual = false,
-}) => decide({ current, releases: { deployments: [current, ...others] }, profile, mainSha, manual })
+const run = ({ current = entry(), profile = served, mainSha = MAIN_SHA, manual = false }) =>
+  decide({ current, profile, mainSha, manual })
 
-test("deploys when Oxide or main moved, and refuses an Oxide entry the deploy cannot use", () => {
+test("deploys the DAI Portal when Oxide or main moved, or on a manual run", () => {
   const cases = [
-    { name: "nothing moved", input: {}, deploy: false, blocked: null },
-    { name: "manual run, nothing moved", input: { manual: true }, deploy: true, blocked: null },
-    { name: "main moved", input: { mainSha: "f".repeat(40) }, deploy: true, blocked: null },
+    { name: "nothing moved", input: {}, deploy: false },
+    { name: "manual run, nothing moved", input: { manual: true }, deploy: true },
+    { name: "main moved", input: { mainSha: "f".repeat(40) }, deploy: true },
     {
       name: "Oxide revised its entry",
       input: { current: entry({ gitSha: "a".repeat(40) }) },
       deploy: true,
-      blocked: null,
-    },
-    { name: "first deploy", input: { profile: null }, deploy: true, blocked: null },
-    {
-      name: "new Oxide entry without ensDomain",
-      input: {
-        current: entry({ deploymentId: "dep-11112222", gitSha: "c".repeat(40), ensDomain: "" }),
-      },
-      deploy: false,
-      blocked: /dep-11112222 has no ensDomain/,
     },
     {
-      name: "ClaimFPC already bound to another factory",
-      input: {
-        current: entry({ gitSha: "a".repeat(40) }),
-        others: [
-          {
-            deploymentId: "dep-mig-v6-1",
-            accountFactory: "0x0648",
-            bridges: [{ fpcBeneficiary: CLAIM_FPC }],
-          },
-        ],
-      },
-      deploy: false,
-      blocked: /reuses ClaimFPC .* of dep-mig-v6-1/,
-    },
-    {
-      name: "ClaimFPC shared with an entry on the same factory",
-      input: {
-        current: entry({ gitSha: "a".repeat(40) }),
-        others: [
-          {
-            deploymentId: "dep-older",
-            accountFactory: entry().accountFactory,
-            bridges: [{ fpcBeneficiary: CLAIM_FPC }],
-          },
-        ],
-      },
+      name: "Oxide moved the DAI Portal",
+      input: { current: entry({ bridges: [{ key: "dai", portal: "0x" + "1".repeat(40) }] }) },
       deploy: true,
-      blocked: null,
     },
+    { name: "first deploy", input: { profile: null }, deploy: true },
   ]
-  for (const { name, input, deploy, blocked } of cases) {
+  for (const { name, input, deploy } of cases) {
     const decision = run(input)
     assert.equal(decision.deploy, deploy, name)
-    if (blocked) assert.match(decision.blocked, blocked, name)
-    else assert.equal(decision.blocked ?? null, null, name)
-    if (deploy) assert.equal(decision.oxide.portal, PORTAL, name)
+    assert.equal(decision.oxide.portal, (input.current ?? entry()).bridges[0].portal, name)
   }
 })
 

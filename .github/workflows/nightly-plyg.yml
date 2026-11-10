@@ -1,5 +1,5 @@
 # Deploys playground/nightly once a day when Oxide's v6-dev nightly entry or main changed since
-# what it serves; a manual run always deploys. A refusal or failure posts to #obsidion-ci.
+# what it serves; a manual run always deploys. A failure posts to #obsidion-ci.
 # See docs/named-deployments.md#nightly-playground.
 name: Nightly Playground
 
@@ -29,7 +29,6 @@ jobs:
       deploy: ${{ steps.decide.outputs.deploy }}
       portal: ${{ steps.decide.outputs.portal }}
       manifest_url: ${{ env.OXIDE_MANIFEST_URL }}
-      blocked: ${{ steps.decide.outputs.blocked }}
       inputs: ${{ steps.decide.outputs.inputs }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -51,14 +50,6 @@ jobs:
           MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           VENDOR_PIN="$(git rev-parse HEAD:vendor/oxide)" node .github/scripts/nightly-plyg.mjs decide
-
-      - name: Refuse an Oxide entry the deploy cannot use
-        if: steps.decide.outputs.blocked != ''
-        env:
-          BLOCKED: ${{ steps.decide.outputs.blocked }}
-        run: |
-          echo "::error::$BLOCKED"
-          exit 1
 
   deploy:
     needs: decide
@@ -96,9 +87,8 @@ jobs:
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           FAILURE:
-            ${{ needs.decide.outputs.blocked || (needs.decide.result == 'failure' && 'could not read
-            the Oxide entry or the served profile') || format('the deploy failed ({0})',
-            needs.decide.outputs.inputs) }}
+            ${{ needs.decide.result == 'failure' && 'could not read the Oxide entry or the served
+            profile' || format('the deploy failed ({0})', needs.decide.outputs.inputs) }}
           RUN_URL:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node .github/scripts/nightly-plyg.mjs notify
