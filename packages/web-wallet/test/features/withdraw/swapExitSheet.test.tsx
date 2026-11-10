@@ -14,7 +14,8 @@ import {
   type MoveRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import type { MoveSendWatch } from "../../../src/features/withdraw/swapRecovery"
+import { l1ExitChannel, type MoveSendWatch } from "../../../src/features/withdraw/swapRecovery"
+import type { Session } from "../../../src/session/session"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { moveRecord } from "../../support/moves"
 import { testScreenings } from "../../support/page"
@@ -128,6 +129,7 @@ function SlotProbe() {
 describe("SwapExitModal", () => {
   let container: HTMLDivElement
   let root: Root
+  let session: Session
 
   const button = (title: RegExp) =>
     Array.from(container.querySelectorAll("button")).find((b) => title.test(b.textContent ?? ""))
@@ -173,7 +175,7 @@ describe("SwapExitModal", () => {
     h.recoverSwapWithdrawal.mockResolvedValue(L1_TX)
     h.recoverMove.mockResolvedValue(L1_TX)
     h.runMove.mockResolvedValue(L1_TX)
-    openTestSession({ moveCommands: { recover: h.recoverMove, run: h.runMove } })
+    session = openTestSession({ moveCommands: { recover: h.recoverMove, run: h.runMove } })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -331,6 +333,25 @@ describe("SwapExitModal", () => {
       })
       await act(async () => button(/^Run the move now$/)!.click())
       expect(container.textContent).toContain(page)
+    })
+
+    it("shows the burned amount on the desktop helper page the move's run opens", async () => {
+      const shown: string[][] = []
+      vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
+      // The launcher takes the request and never answers: the run stays open.
+      vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => {
+        const { display } = JSON.parse(String(init?.body)) as { display: { lines: string[][] } }
+        shown.push(display.lines.map(([, value]) => value!))
+        return new Promise<Response>(() => {})
+      })
+      h.runMove.mockImplementationOnce(async (_id: string, watch?: MoveSendWatch) => {
+        const paid = { label: "Escrow", address: escrow! }
+        const channel = await l1ExitChannel(session, "Run", paid, watch)
+        return channel.sendTransaction(escrow!, "0x")
+      })
+      await act(async () => button(/^Run the move now$/)!.click())
+      vi.unstubAllGlobals()
+      expect(shown[0]).toContain([burn.amount, burn.tokenSymbol].join(" "))
     })
 
     it("frees the slot once the move's recovery is confirming, before the receipt lands", async () => {

@@ -172,7 +172,7 @@ export function SwapExitModal({
         ? recoverSwapWithdrawal(swap, opts)
         : executeSwapWithdrawal(swap, opts)
     if (!moved) throw new WalletError("invariant", "an exit needs a withdrawal or a move")
-    return exitMove(moved, next, target, opts)
+    return exitMove(moved, next, target, { ...opts, burn: record })
   }
 
   const submit = async (next: ExitAction) => {
