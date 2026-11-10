@@ -40,6 +40,8 @@ export interface MoveL1 {
   release: (portal: Address, withdrawalId: Hex) => Promise<L1Tx>
   /** A relayer runs the burn's escrow; `assets`: what the vault took in or paid out. */
   run: (burn: BuiltBurn<"skyEscrow">) => Promise<L1Tx & { assets: bigint }>
+  /** A release pays `escrow` `amount` of the token a recovery returns, and nothing runs it. */
+  fund: (escrow: Address, amount: bigint) => Promise<L1Tx>
   /** Any account sends `call`. */
   send: (call: L1Call) => Promise<L1Tx>
   /** What `shares` of the held token redeem for now; `assetsOf` rounds down from it. */
@@ -283,12 +285,15 @@ export function moveRoutesContract<
   )
 
   it.runIf(isEscrowRail)(
-    "recovers an unrun escrow's token to an address either way, which its outcome reads",
+    "recovers an unrun escrow's token to an address either way, which its outcome reads, and none of an empty escrow",
     async () => {
       for (const direction of DIRECTIONS) {
         const { l1, routes, route } = await open()
         const mine = await build(routes, route, direction)
         const other = await build(routes, route, direction, OTHER_NONCE)
+        const empty = { code: "move.escrowEmpty" }
+        await expect(recovery(routes, route, mine)).rejects.toMatchObject(empty)
+        for (const { built } of [mine, other]) await l1.fund(escrowBurn(built).escrow.address, 97n)
         const otherSent = await l1.send(await recovery(routes, route, other))
         const atOther = { from: otherSent.blockNumber, to: otherSent.blockNumber }
         expect(await routes.outcome(route, mine.move, atOther)).toBeUndefined()
@@ -311,6 +316,7 @@ export function moveRoutesContract<
     async () => {
       const { l1, routes, route } = await open()
       const made = await build(routes, route, "in")
+      await l1.fund(escrowBurn(made.built).escrow.address, 97n)
       const call = await recovery(routes, route, made)
       const ran = await l1.run(escrowBurn(made.built))
       const sent = await l1.send(call)

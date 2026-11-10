@@ -116,6 +116,7 @@ describe("replayPass", () => {
     const made = await first.service.add(SKY, 100n, "op-1")
     const withdrawalId = await first.withdrawalId(made)
     await first.l1.release(SKY_HOLDING.base.portal as Address, withdrawalId!)
+    await first.l1.fund(first.l1.escrowFor(made.nonce), 97n)
     const txHash = await first.service.recover(made.id, TO)
 
     await fresh.replay()

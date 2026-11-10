@@ -5,7 +5,6 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { OxideBridge } from "@obsidion/core/oxide"
 import {
   buildSkyEscrowMove,
-  buildSkyEscrowRecoverCall,
   isWithdrawalSpent,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
@@ -18,8 +17,7 @@ import {
   SkyTipExceedsFundingError,
 } from "@obsidion/sdk"
 import type { SkyEscrowMoveArgs, WithdrawalExecutor, WithdrawEventSource } from "@obsidion/sdk"
-import { predictSkyEscrowAddressLocally, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
-import type { SkyEscrowArgs } from "@oxide/experiments/sky/sky_savings.js"
+import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { erc20Abi, erc4626Abi, getAddress, isAddressEqual, maxUint256 } from "viem"
@@ -27,7 +25,9 @@ import type { Address, Hex, PublicClient } from "viem"
 import { WalletError } from "../../../engine/errors"
 import type { MoveDirection, MoveQuote } from "../../../engine/moveTransition"
 import { findBlockAtTime } from "../../../oxide/deploymentScanRange"
-import { signEscrowERC20Recovery } from "../../../oxide/swapEscrowRecovery"
+import { signEscrowRecovery } from "../../../oxide/swapEscrowRecovery"
+import { escrowRecoverCall } from "../bridge/escrowLeg"
+import { skyEscrow, skyLeg } from "../bridge/skyEscrowLeg"
 import { readSkyFactoryPortals } from "../savings/savingsDeployment"
 import type { MoveBurn, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
@@ -294,10 +294,11 @@ export function skyEscrowRoutes(
       burn.rail === "skyEscrow" && isAddressEqual(burn.escrow.factory, route.factory),
 
     // Before its run, either route's escrow holds DAI: the Sky executor pays an unstake's release
-    // in DAI.
+    // in DAI. One that holds none, unpaid yet or emptied, is refused before the account signs.
     recover: async (route, move, keys, to) => {
       const { factory, address: escrow, tip } = move.escrow
-      const args: SkyEscrowArgs = {
+      const recovery = { salt: keys.salt, account: keys.account }
+      const leg = skyLeg(factory, escrow, {
         route: skyRoute(move.direction),
         recipientCommitment: move.recipientCommitment,
         recoveryCommitment: deriveRecoveryCommitment(
@@ -306,30 +307,47 @@ export function skyEscrowRoutes(
         ).toString() as Hex,
         relayerTip: tip,
         nonce: move.nonce,
-      }
+      })
       // An escrow nobody ran is deployed from these args, so they must derive its address.
-      if (!isAddressEqual(predictSkyEscrowAddressLocally(factory, args), escrow))
+      if (!isAddressEqual(skyEscrow.predict(factory, leg.args), escrow))
         throw new WalletError("move.recoveryKeysMismatch", move.id)
       const token = route.base.token
-      const [block, code] = await Promise.all([
-        l1.getBlock({ blockTag: "latest" }),
-        l1.getCode({ address: escrow }),
+      const reader = {
+        tokenBalance: (erc20: Address, holder: Address) =>
+          l1.readContract({
+            address: erc20,
+            abi: erc20Abi,
+            functionName: "balanceOf",
+            args: [holder],
+          }),
+        isDeployed: async (address: Address) => {
+          const code = await l1.getCode({ address })
+          return code !== undefined && code !== "0x"
+        },
+      }
+      const [balance, deployed] = await Promise.all([
+        reader.tokenBalance(token, escrow),
+        reader.isDeployed(escrow),
       ])
-      const signed = await signEscrowERC20Recovery({
+      if (balance === 0n) throw new WalletError("move.escrowEmpty", move.id)
+      const signed = await signEscrowRecovery(
+        {
+          reader,
+          recovery,
+          signAccount: (_account, digest) => keys.sign(digest),
+          target: to,
+          chainId: route.chainId,
+          makeNonce: deps.nonce,
+          chainNow: async () => (await l1.getBlock({ blockTag: "latest" })).timestamp,
+        },
         escrow,
-        chainId: route.chainId,
+        leg.recoveryCommitment,
         token,
-        target: to,
-        sign: keys.sign,
-        latestTimestamp: block.timestamp,
-        makeNonce: deps.nonce,
-      })
-      return buildSkyEscrowRecoverCall({
-        deployed: code !== undefined && code !== "0x",
-        factory,
-        escrow,
-        args,
-        recovery: { salt: keys.salt, account: keys.account },
+        { owner: "move" },
+      )
+      return escrowRecoverCall(leg, {
+        deployed,
+        recovery,
         target: to,
         token,
         ...signed,

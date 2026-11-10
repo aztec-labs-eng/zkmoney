@@ -154,6 +154,8 @@ export type ErrorCode =
   | "move.tipsExceedAmount"
   /** The recovery keys do not open the move's escrow. */
   | "move.recoveryKeysMismatch"
+  /** The move's escrow holds none of the token a recovery returns: unpaid yet, or emptied. */
+  | "move.escrowEmpty"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
