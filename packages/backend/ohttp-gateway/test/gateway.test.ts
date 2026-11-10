@@ -181,6 +181,10 @@ describe("refusals", () => {
     "/api/a%zz",
     '/api/"<>',
     "/api/a|b",
+    "/api/..;/admin",
+    "/api/a;b",
+    "/api/..%3B/admin",
+    "/api/a%3bb",
   ])("refuses %s, a path URL parsing would change, before matching", async (path) => {
     const upstream = await startUpstream((_req, res) => res.end("{}"))
     const gateway = await startGateway(
@@ -213,7 +217,7 @@ describe("refusals", () => {
       "/api/a%20b",
       "/api/x.json",
       "/api/...",
-      "/api/a:b@c;d=e,f",
+      "/api/a:b@c=e,f",
       "/api/x?a=../b&c=/d?e",
       "/api/%E2%82%AC",
     ]

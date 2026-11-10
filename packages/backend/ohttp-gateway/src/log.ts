@@ -55,22 +55,26 @@ function percentile(latency: readonly number[], total: number, p: number): numbe
 
 /**
  * Counts requests per target and writes one line per target for each minute that had traffic,
- * after the minute ends. A line carries counts, bucketed byte totals and bucketed percentiles,
- * never one request's time, size or latency, so it cannot be joined to the relay's records.
+ * at a random time within the next minute. A line carries counts, bucketed byte totals and
+ * bucketed percentiles, never one request's time, size or latency, so it cannot be joined to the
+ * relay's records.
  */
 export class MinuteLog {
   private window = -1
   private readonly totals = new Map<string, Totals>()
+  /** Lines of ended minutes; only the timer, `flush` or `stop` writes them. */
+  private readonly pending: string[] = []
   private timer: NodeJS.Timeout | undefined
 
   constructor(
     private readonly environment: string | undefined,
     private readonly write: (line: string) => void = (line) => console.log(line),
     private readonly now: () => number = Date.now,
+    private readonly random: () => number = Math.random,
   ) {}
 
   readonly record: GatewayLog = (event) => {
-    this.flushDue()
+    if (this.window >= 0 && this.now() >= this.window + MINUTE) this.close()
     if (this.window < 0) this.window = this.now() - (this.now() % MINUTE)
     let t = this.totals.get(event.target)
     if (!t) {
@@ -94,13 +98,23 @@ export class MinuteLog {
     t.latency[bucket < 0 ? LATENCY_BUCKETS_MS.length - 1 : bucket]!++
   }
 
-  /** Writes the open minute once it has ended. */
+  /** Writes the minutes that have ended. */
   flushDue(): void {
-    if (this.window >= 0 && this.now() >= this.window + MINUTE) this.flush()
+    if (this.window >= 0 && this.now() >= this.window + MINUTE) this.close()
+    this.writePending()
   }
 
-  /** Writes the open minute now. */
+  /** Writes every minute now, the open one too. */
   flush(): void {
+    if (this.window >= 0) this.close()
+    this.writePending()
+  }
+
+  private writePending(): void {
+    for (const line of this.pending.splice(0)) this.write(line)
+  }
+
+  private close(): void {
     const timestamp = new Date(this.window)
     for (const [target, t] of this.totals) {
       const fields: Record<string, LogPrimitive> = {
@@ -125,25 +139,26 @@ export class MinuteLog {
         },
         () => timestamp,
       )
-      this.write(JSON.stringify(record))
+      this.pending.push(JSON.stringify(record))
     }
     this.totals.clear()
     this.window = -1
   }
 
-  /** Flushes each minute shortly after it ends. */
+  /** Writes each minute at a random time within the minute after it. */
   start(): void {
     const tick = () => {
       this.flushDue()
-      this.timer = setTimeout(tick, MINUTE - (this.now() % MINUTE) + 1000)
+      const delay = MINUTE - (this.now() % MINUTE) + Math.floor(this.random() * MINUTE)
+      this.timer = setTimeout(tick, delay)
       this.timer.unref()
     }
     tick()
   }
 
-  /** Stops the timer and writes what is open. */
+  /** Stops the timer and writes every minute. */
   stop(): void {
     clearTimeout(this.timer)
-    if (this.window >= 0) this.flush()
+    this.flush()
   }
 }

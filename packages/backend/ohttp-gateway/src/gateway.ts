@@ -95,18 +95,19 @@ export function createGateway({
     res.end(Buffer.from(keys.keyList))
   })
 
-  async function answer(request: BhttpRequest): Promise<Forwarded & { target?: string }> {
+  /** The target's slot is held until the sealed answer is written, so it bounds live responses. */
+  async function answer(
+    request: BhttpRequest,
+    res: Response,
+  ): Promise<Forwarded & { target?: string }> {
     const { target, allowed } = matchTarget(targets, request)
     if (!target || !allowed) return { ...refusal("notAllowed"), target: target?.name }
     const refused = checkContent(target, request)
     if (refused) return { ...refused, target: target.name }
     const admitted = admission.admit(target)
     if (typeof admitted !== "function") return { ...admitted, target: target.name }
-    try {
-      return { ...(await forward(target, request, fetchImpl)), target: target.name }
-    } finally {
-      admitted()
-    }
+    res.on("close", admitted)
+    return { ...(await forward(target, request, fetchImpl)), target: target.name }
   }
 
   /** Seals the answer. A target field the codec refuses turns the answer into a fixed 502. */
@@ -145,11 +146,11 @@ export function createGateway({
       if (!(cause instanceof OhttpError)) throw cause
     }
     const answered: Forwarded & { target?: string } = decoded
-      ? await answer(decoded)
+      ? await answer(decoded, res)
       : refusal("malformed")
     const { sealed, sent } = await seal(opened, answered)
     res.set({ "content-type": MEDIA_TYPE_RESPONSE, "cache-control": "no-store" })
-    res.end(Buffer.from(sealed))
+    res.end(sealed)
     return {
       target: answered.target ?? "none",
       outcome: sent.outcome,

@@ -3,7 +3,7 @@ import {
   ENCAPSULATED_RESPONSE_OVERHEAD,
   MEDIA_TYPE_REQUEST,
 } from "@obsidion/ohttp"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { LATENCY_BUCKETS_MS, MinuteLog, bucketBytes, type GatewayEvent } from "../src/log.js"
 import {
   MINUTE_START,
@@ -75,6 +75,44 @@ describe("MinuteLog", () => {
       },
     ])
     expect(lines.join("\n")).not.toMatch(/1117|1053|30123|777/)
+  })
+})
+
+describe("MinuteLog's timer", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("writes a minute at a random time in the next minute, never on a request", () => {
+    vi.useFakeTimers({ now: MINUTE_START + 5_000 })
+    const written: [number, string][] = []
+    const log = new MinuteLog(
+      "test",
+      (line) => written.push([Date.now(), (JSON.parse(line) as { timestamp: string }).timestamp]),
+      () => Date.now(),
+      () => 0.5,
+    )
+    const event: GatewayEvent = {
+      target: "node",
+      outcome: "ok",
+      status: 200,
+      requestBytes: 1024,
+      responseBytes: 1024,
+      latencyMs: 40,
+    }
+    log.start()
+    log.record(event)
+    vi.advanceTimersByTime(55_200)
+    log.record(event)
+    expect(written).toEqual([])
+
+    vi.advanceTimersByTime(29_799)
+    expect(written).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(written).toEqual([[MINUTE_START + 90_000, "2026-11-10T12:34:00.000Z"]])
+    vi.advanceTimersByTime(60_000)
+    expect(written.at(-1)).toEqual([MINUTE_START + 150_000, "2026-11-10T12:35:00.000Z"])
+    log.stop()
   })
 })
 

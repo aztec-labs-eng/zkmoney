@@ -45,14 +45,16 @@ function bypasses(path: string): string[] {
     "/x%5c..",
     "/x%00",
     "/%2561dmin",
+    "/..;",
+    "/..%3B",
   ].flatMap((insert) => [`${head}${insert}${tail}`, `${head}${insert}/admin`])
 }
 
 describe("targets.example.json", () => {
-  it("parses, and fits the budget the tier sets (half of 1024 MiB)", () => {
+  it("parses, and fits the budget the tier sets (half of 2048 MiB)", () => {
     expect(targets.map((t) => t.name)).toEqual(["node", "l1", "account", "predicate", "resolver"])
     expect(() =>
-      requestBudget(targets, { ...LIMITS, memoryBudgetBytes: 512 * 1024 * 1024 }),
+      requestBudget(targets, { ...LIMITS, memoryBudgetBytes: 1024 * 1024 * 1024 }),
     ).not.toThrow()
   })
 

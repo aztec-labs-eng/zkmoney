@@ -241,11 +241,11 @@ Every request comes from the relay, so the gateway's WAF counts all callers toge
 
 Until the account-service POSTs are idempotent, `TARGETS` keeps them `"enabled": false`: the gateway keeps no replay cache, so a relay could replay a claim. Enable none of them before that lands.
 
-The task holds requests and responses whole. The gateway refuses to boot unless every target's `concurrency` × padded `maxResponseBytes` × 3 fits in `MEMORY_BUDGET_BYTES` (half of `ohttp_gateway_memory`) with room for one largest request; a raise in a target's caps or concurrency may need more memory. Past the budget, or `MAX_IN_FLIGHT`, it answers 503 before reading the body.
+The task holds requests and responses whole. The gateway refuses to boot unless every target's `concurrency` × padded `maxResponseBytes` × 4 fits in `MEMORY_BUDGET_BYTES` (half of `ohttp_gateway_memory`) with room for one largest request; a raise in a target's caps or concurrency may need more memory. Past the budget, or `MAX_IN_FLIGHT`, it answers 503 before reading the body.
 
 ### Logs and alarms
 
-No line per request. Each minute, one JSON line per target that had traffic (`event: ohttp.minute`): `target` (a `TARGETS` name, or `none`), `requests`, `status2xx`/`status4xx`/`status5xx`, a count per outcome (`ok`, `notAllowed`, `timeout`, `keyRejected`, `undecryptable`, …), byte totals rounded up to a power of two, and `latencyP50Ms`/`latencyP95Ms` as histogram bucket bounds. Never a body, path, method, JSON-RPC id, origin, error message, or one request's time, size or latency. The tier alarms on each target's 4xx, 5xx and p95 latency and on refused key ids and undecryptable requests, from these lines; a target's own 4xx counts too.
+No line per request. Each minute, one JSON line per target that had traffic (`event: ohttp.minute`), written at a random time within the next minute: `target` (a `TARGETS` name, or `none`), `requests`, `status2xx`/`status4xx`/`status5xx`, a count per outcome (`ok`, `notAllowed`, `timeout`, `keyRejected`, `undecryptable`, …), byte totals rounded up to a power of two, and `latencyP50Ms`/`latencyP95Ms` as histogram bucket bounds. Never a body, path, method, JSON-RPC id, origin, error message, or one request's time, size or latency. The tier alarms on each target's 4xx, 5xx and p95 latency and on refused key ids and undecryptable requests, from these lines; a target's own 4xx counts too.
 
 A gateway that answers `ohttp.rejected` to every wallet usually holds a key the build does not pin: compare `GET https://gateway.$ZONE/ohttp-keys` (base64) with the pin.
 

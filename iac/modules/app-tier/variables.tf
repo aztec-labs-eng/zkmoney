@@ -272,7 +272,7 @@ variable "ohttp_gateway_cpu" {
 variable "ohttp_gateway_memory" {
   description = "Fargate memory in MiB for ohttp-gateway. Half is MEMORY_BUDGET_BYTES, which TARGETS' concurrency × response caps must fit; the gateway refuses to boot otherwise."
   type        = number
-  default     = 1024
+  default     = 2048
 }
 
 variable "ohttp_gateway_autoscale" {

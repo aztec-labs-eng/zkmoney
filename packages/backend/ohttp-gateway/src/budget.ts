@@ -12,8 +12,11 @@ export const FIELD_ALLOWANCE = 16 * 1024
  */
 export const REQUEST_COPIES = 4
 
-/** Copies a response holds at once: the read chunks, the padded encoding and the sealed answer. */
-export const RESPONSE_COPIES = 3
+/**
+ * Copies a response holds at once at its peak: the upstream body and the padded encoding, plus,
+ * while it is sealed, the ciphertext and either WebCrypto's input copy or the sealed answer.
+ */
+export const RESPONSE_COPIES = 4
 
 /** The size the codec pads `length` to. */
 export function padded(length: number): number {
