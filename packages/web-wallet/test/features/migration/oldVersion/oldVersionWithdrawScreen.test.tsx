@@ -45,7 +45,7 @@ vi.mock("../../../../src/ui/screening", () => ({
   ScreeningNotice: () => null,
 }))
 vi.mock("../../../../src/ui/detailRows", () => ({ HashRow: () => null, useL1Links: () => ({}) }))
-vi.mock("../../../../src/session/l1Wallet", () => ({
+vi.mock("../../../../src/session/useL1Wallet", () => ({
   useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
 }))

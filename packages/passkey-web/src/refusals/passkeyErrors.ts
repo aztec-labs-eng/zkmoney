@@ -451,8 +451,7 @@ function backupRefusalCopy(
 export class NoWalletForPasskeyError extends PasskeyPolicyError {
   constructor() {
     super(
-      "No wallet was found for this passkey. Open zk.money on the device you signed up on, or " +
-        "contact support.",
+      "Try the passkey you signed up with.",
     )
     this.name = "NoWalletForPasskeyError"
   }
@@ -480,7 +479,10 @@ export class RotatedCredentialError extends PasskeyPolicyError {
 /** More than one candidate key was anchored: nothing was written. */
 export class AmbiguousPasskeyError extends PasskeyPolicyError {
   constructor() {
-    super("This passkey matches more than one wallet. Contact support before continuing.")
+    super(
+      "This passkey matches more than one wallet, so zk.money can't tell which one to open. Nothing " +
+        "was changed. Sign in with a different passkey.",
+    )
     this.name = "AmbiguousPasskeyError"
   }
 }
@@ -499,8 +501,7 @@ export class RelatedOriginPasskeyError extends PasskeyPolicyError {
         options.iosBelowFloor
           ? IOS_FLOOR_COPY
           : "A browser extension, such as a password manager, may have blocked the passkey request on this site. " +
-              "Turn off the extension's passkey option for this site, or use another browser, then try again. " +
-              "If it still fails, contact support.",
+              "Turn off the extension's passkey option for this site, or use another browser, then try again.",
         options.advice,
       ),
       { cause },

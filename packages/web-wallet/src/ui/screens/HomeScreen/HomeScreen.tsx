@@ -69,6 +69,7 @@ import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
 import shareTag from "../../../assets/home/share-tag.webp"
 import { useFreshAddressAvailable } from "../../../features/withdraw/freshAddressAvailability"
+import type { WithdrawLocationState } from "../../../session/routeStates"
 import { useCopy, useLinkSharing } from "../../hooks"
 import styles from "./HomeScreen.module.css"
 import copy from "./HomeScreen.copy"
@@ -88,7 +89,8 @@ const QUICK_SLIDES = [
     body: copy.quick.fresh.body,
     className: styles.quickSlideFresh,
     art: quickFresh,
-    path: "/withdraw/fresh",
+    path: "/withdraw",
+    state: { withdraw: {} } satisfies WithdrawLocationState,
     action: "withdraw" as const,
   },
   {
@@ -173,11 +175,12 @@ function QuickActions() {
             type="button"
             className={`zkm-btn-reset ww-banner ${styles.quickSlide} ${slide.className}`}
             aria-label={slide.label}
-            onClick={() =>
-              "action" in slide
-                ? guard(slide.action, () => navigate(slide.path))
-                : navigate(slide.path)
-            }
+            onClick={() => {
+              const go = () =>
+                navigate(slide.path, { state: "state" in slide ? slide.state : null })
+              if ("action" in slide) guard(slide.action, go)
+              else go()
+            }}
           >
             <span className="ww-banner__text">
               <span className="ww-banner__title">{slide.title}</span>

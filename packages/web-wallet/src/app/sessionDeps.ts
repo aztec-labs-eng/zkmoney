@@ -13,6 +13,7 @@ import {
   queries,
   screenings,
   syncCatchUp,
+  type BridgeInProvider,
   type Database,
   type Prover,
   type Turn,
@@ -38,6 +39,7 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Config } from "wagmi"
+import type { Address } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
@@ -95,18 +97,28 @@ import { highFees, type HighFees } from "../features/fees/highFees"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
-import { swapQuotes, type SwapQuotes } from "../features/withdraw/swapQuotes"
-import { simulateSwapForTuple } from "../features/withdraw/withdrawQuote"
 import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
 import { pageFpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
+import { openL1Wallet, type L1Wallet } from "../session/l1Wallet"
 import type { PageChain } from "../session/pageChain"
-import { createPageChain, depositTokenReads, slotGrids, type PrimedReads } from "./pageChain"
+import {
+  createPageChain,
+  createPageReads,
+  depositTokenReads,
+  slotGrids,
+  type PageLoaders,
+  type PageReads,
+  type PrimedReads,
+} from "./pageChain"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
+import type { DepositStart } from "../features/deposit/depositStart"
+import type { WithdrawStart } from "../features/withdraw/WithdrawFlow/withdrawStart"
+import type { PayStart } from "../features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 
 /** Whether the tab is shown: the page's polls pause while it is not. */
@@ -119,7 +131,7 @@ export const documentVisible: ReadonlyStore<boolean> = {
 }
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
-export interface Page extends PageSessions, PageWallet {
+export interface Page extends PageSessions, PageWallet, PageReads {
   /** The resolved config ContractService was built from. */
   config: WebWalletConfig
   chain: PageChain
@@ -152,6 +164,8 @@ export interface Page extends PageSessions, PageWallet {
   verifyTag: (tag: string) => ReturnType<typeof verifyTag>
   teeSignerSource: TeeSignerSource
   wagmi: Config
+  /** The connected L1 wallet. */
+  l1Wallet: L1Wallet
   contractService: Service<ContractService>
   /** Fails on a mainnet manifest the contract service refused. */
   manifestGate: Service<true>
@@ -182,8 +196,6 @@ export interface Page extends PageSessions, PageWallet {
   /** ENS names' addresses, looked up again on every read. */
   ensAddress: ReturnType<typeof ensAddresses>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
-  /** The swap simulations a withdrawal prices its route with, keyed by its inputs. */
-  swapQuote: SwapQuotes
   savingsMoveTiming: SavingsMoveTimings
   /** The clock the Savings figure ticks on while it shows. */
   savingsEstimateClock: ReadonlyStore<number>
@@ -194,6 +206,8 @@ export interface Page extends PageSessions, PageWallet {
   onboardingMock?: () => OnboardingMock | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
+  /** A demo page's screens, each opening where its start says on its first showing. */
+  screens?: PageScreens
   /** Every session of the page reads these. */
   rollup: RollupMigrationStores
   /** The one prover every proof of the page goes through: user flows go before background proofs. */
@@ -217,6 +231,13 @@ export interface Page extends PageSessions, PageWallet {
   theme: PageTheme
 }
 
+/** Where each screen of a demo page opens. */
+export interface PageScreens {
+  deposit?: DepositStart
+  withdraw?: WithdrawStart
+  pay?: PayStart
+}
+
 /** The boot's result: the resolved config and the page built over it. */
 export type PageBoot = WebBootConfig & { page: Page }
 
@@ -225,11 +246,20 @@ export function openPage(
   {
     primed,
     pace = pagePace(),
+    l1Wallet: devL1Wallet,
+    bridgeInProvider,
+    loaders,
     ...dev
-  }: Pick<Page, "onboardingMock" | "demoDepositAddress"> & {
+  }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
     primed?: PrimedReads
     /** The boot's, so the configuration read and the page's polls wait on one pace. */
     pace?: Pace
+    /** A demo page's bridge in place of the profile's. */
+    bridgeInProvider?: BridgeInProvider
+    /** A demo page's reads in place of the remote ones. */
+    loaders?: Partial<PageLoaders>
+    /** A demo page's fake wallet, built over the page's pace and wagmi config. */
+    l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
   } = {},
 ): Page {
   const database = openDatabase(opfsBackend)
@@ -308,6 +338,7 @@ export function openPage(
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource,
     wagmi,
+    l1Wallet: devL1Wallet?.({ pace, wagmi }) ?? openL1Wallet({ wagmi }),
     ...wallet,
     contractService,
     manifestGate: manifestGate(contractService),
@@ -315,7 +346,9 @@ export function openPage(
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),
-    slotGrid: slotGrids(query, () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))),
+    slotGrid: loaders?.slotGrid
+      ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
+      : slotGrids(query, () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))),
     depositTokens: depositTokenReads(query, { config, chain }),
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, auth),
@@ -326,22 +359,27 @@ export function openPage(
     ),
     screening: screenings(
       query,
-      config.predicate ? new PredicateScreeningService(config.predicate) : passThroughScreener,
+      loaders?.screening
+        ? { screen: loaders.screening }
+        : config.predicate
+        ? new PredicateScreeningService(config.predicate)
+        : passThroughScreener,
     ),
-    ensAddress: ensAddresses(query, () => chain.ensClient()),
+    ensAddress: loaders?.ensAddress
+      ? query<[name: string], Address | null>("ensAddress", { load: loaders.ensAddress, stale: 0 })
+      : ensAddresses(query, () => chain.ensClient()),
     notificationsOpen: memoryStore(false),
     backupReminder: pageBackupReminder(),
-    swapQuote: swapQuotes(query, {
-      active: (signal) => chain.oxideTuple.read(signal),
-      token: async (token) =>
-        (await import("../features/paylink/paylinkSource")).paylinkTuple({ config, chain }, token),
-      simulate: (args, tuple) => simulateSwapForTuple(args, tuple, { config, chain }),
-    }),
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, documentVisible),
     fpcRefuel: pageFpcRefuel(wallet.wallet, config),
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
+    ...createPageReads({ config, chain }, query, {
+      bridgeOut: chain.bridgeOut,
+      bridgeInProvider,
+      loaders,
+    }),
     ...dev,
   }
   const sessions = pageSessionDeps(page)

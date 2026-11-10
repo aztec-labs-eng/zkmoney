@@ -56,7 +56,7 @@ The script:
 4. Removes any maintenance-page copies.
 5. Invalidates `/`, `/index.html`, `/link`, `/link.html`, `/request`, `/request.html`, `/pay/*`, `/pay.html` and the sqlite pair.
 
-Every published build compiles Oxide's refund circuits with the pinned Aztec toolchain (`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them, and the wallet refuses a stub. A workstation build sets the variable itself.
+Every published build extracts Oxide's pinned refund circuits and fails without them (`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them, and the wallet refuses a stub. A workstation build sets the variable itself.
 
 The build bakes in the live config profile as a boot fallback. On the first deploy of a new profile id (a new tier, or a `MANIFEST_AZTEC_VERSION` bump) there is no live profile yet, so run `Deploy zkMoney` with `bootstrap_generation` and without `web_wallet` first, then again with only `web_wallet`. For production, select `bootstrap` in `Release Prod` for the first run; its `-bootstrap` tag selects these inputs. After it succeeds, use a wallet-only dispatch from `main` or a regular release to publish the wallet.
 

@@ -73,6 +73,7 @@ vi.mock("../../../src/session/session", async () => {
     oldVersionWithdrawals: [],
     deposits: { records: [], loaded: true, failed: false },
     withdrawals: { records: [], hydrated: true },
+    bridgeIns: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
     upgradePricing: { settled: true },
     processing: new Map(),
@@ -203,6 +204,7 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,
   ProgressSpinner: () => null,
   Shimmer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  SkeletonBlock: () => <div aria-hidden />,
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       {label} {value}

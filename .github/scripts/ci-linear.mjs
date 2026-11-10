@@ -45,15 +45,30 @@ export function linear(env) {
 export const people = () =>
   JSON.parse(readFileSync(new URL("../ci-people.json", import.meta.url), "utf8"))
 
-/** Posts text to #obsidion-ci as the CI bot. */
-export async function postToCiChannel(env, text) {
+/** Posts text to #obsidion-ci as the CI bot, in the thread of threadTs when it is given. */
+export async function postToCiChannel(env, text, threadTs) {
   const reply = await post(
     "https://slack.com/api/chat.postMessage",
-    JSON.stringify({ channel: "C0CFDNFTTEE", text }),
+    JSON.stringify({ channel: "C0CFDNFTTEE", text, thread_ts: threadTs }),
     {
       "Authorization": `Bearer ${env.SLACK_BOT_TOKEN}`,
       "Content-Type": "application/json; charset=utf-8",
     },
   )
   if (!reply.ok) throw new Error(`slack: ${reply.error}`)
+}
+
+/** The top-level messages of the last hour in #obsidion-ci, newest first. */
+export async function recentCiMessages(env) {
+  const reply = await post(
+    "https://slack.com/api/conversations.history",
+    new URLSearchParams({
+      channel: "C0CFDNFTTEE",
+      oldest: String(Date.now() / 1000 - 3600),
+      limit: "100",
+    }),
+    { Authorization: `Bearer ${env.SLACK_BOT_TOKEN}` },
+  )
+  if (!reply.ok) throw new Error(`slack: ${reply.error}`)
+  return reply.messages
 }

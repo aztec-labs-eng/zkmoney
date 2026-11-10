@@ -11,6 +11,7 @@ import {
   signUpOptionsFor,
 } from "@obsidion/passkey-web"
 import type { IconName } from "@obsidion/web-ds"
+import { backupPasskeySettingsEnabled } from "../../config/features"
 import { localRefusalsOverLimit } from "../../platform/auth/localRefusals"
 
 /**
@@ -35,6 +36,7 @@ export function signUpSheetOptions(input: {
     refusedOften: localRefusalsOverLimit(extension !== "none", refusals),
     ignoresHints: ignoresHintsFor(ua),
     os: ua.osFamily,
+    backupAddable: backupPasskeySettingsEnabled,
   })
 }
 

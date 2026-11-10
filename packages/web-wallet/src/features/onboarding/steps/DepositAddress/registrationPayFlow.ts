@@ -141,8 +141,10 @@ export function openRegistrationPayFlow(session: Session, latest: () => PayInput
           return
         }
         // A new read of the address's own bucket right before the wallet prompt. It reserves nothing.
-        if (!funding.store) throw new FundingPreflightError("capacity", copy.capacityUnconfirmed)
-        await runFundingPreflight({ store: funding.store, required: funding.required })
+        const { store, admission } = funding
+        if (!store || !admission || admission.problem)
+          throw new FundingPreflightError("capacity", copy.capacityUnconfirmed)
+        await runFundingPreflight({ store, required: admission.required })
         // Saved before the wallet is asked: after a reload, the wallet may still send it.
         await session.unresolvedSends.apply({
           type: "held",

@@ -469,6 +469,7 @@ export function openClaimFlow(
           choice.zkProof,
           choice.swap,
           choice.proverTip,
+          choice.bridge,
         )
         .then(() => clearClaimStash(tabStash, fragment))
         .finally(finish)

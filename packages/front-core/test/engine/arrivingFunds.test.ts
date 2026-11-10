@@ -244,6 +244,18 @@ describe("arrivingFunds beside an upgrade", () => {
   })
 })
 
+describe("arrivingFunds during a backup passkey add", () => {
+  it("counts what the move still owes, Main as is and Savings' shares at their price", () => {
+    const backupMove = { main: 2n * E18, shares: 4n * E18 }
+    const oldVersions = { main: E18, savings: 0n }
+    expect(arrivingFunds({ ...none, oldVersions, backupMove, sharePrice: E18 / 2n })).toEqual({
+      main: 3n * E18,
+      savings: 2n * E18,
+    })
+    expect(arrivingFunds({ ...none, backupMove }).savings).toBe(0n)
+  })
+})
+
 /** A rotated wallet's previous account shows its own arrivals on Home, apart from Main. */
 describe("arrivingFunds beside a previous account", () => {
   const NET = 50n * E18

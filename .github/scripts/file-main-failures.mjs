@@ -20,6 +20,14 @@ const OPEN = {
 export const marker = (cmd) =>
   `ci-test:${createHash("sha256").update(cmd).digest("hex").slice(0, 16)}`
 
+/** The test file a command names, which a person's issue about the test names too. */
+export const testFile = (cmd) =>
+  cmd.match(/[^\s/:]+\.(?:test|spec|e2e|browser)\.[cm]?[jt]sx?\b/)?.[0]
+
+/** Whether text names file itself, not a longer file name that ends with it. */
+export const namesFile = (text, file) =>
+  new RegExp(`(?:^|[^\\w.-])${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i").test(text ?? "")
+
 /**
  * Command -> log, for the tests that failed in the attempt that started at `since`. ci3 posts a
  * status only when a test fails, so an earlier attempt's failure stays the latest status of its
@@ -72,6 +80,31 @@ async function fileFailures(env) {
       console.log(`${issues.nodes[0].identifier}: ${cmd}`)
       continue
     }
+    const file = testFile(cmd)
+    // A failed search must not stop the failure from being filed.
+    const related = file
+      ? await query(
+          "query($f: IssueFilter) { issues(filter: $f, first: 20) { nodes { id identifier title description } } }",
+          {
+            f: {
+              ...OPEN,
+              or: [
+                { title: { containsIgnoreCase: file } },
+                { description: { containsIgnoreCase: file } },
+              ],
+            },
+          },
+        ).then(
+          ({ issues }) =>
+            issues.nodes
+              .filter((other) => namesFile(`${other.title}\n${other.description}`, file))
+              .slice(0, 5),
+          (error) => {
+            console.error(`file-main-failures: could not search for ${file}: ${error}`)
+            return []
+          },
+        )
+      : []
     const { issueCreate } = await query(
       "mutation($i: IssueCreateInput!) { issueCreate(input: $i) { issue { id identifier url } } }",
       {
@@ -101,7 +134,18 @@ async function fileFailures(env) {
         console.error(`file-main-failures: could not assign ${issue.url}: ${error}`),
       )
     }
-    filed.push(`• \`${cmd}\`: ${issue.url} (log: ${log})`)
+    for (const other of related) {
+      await query(
+        "mutation($i: IssueRelationCreateInput!) { issueRelationCreate(input: $i) { success } }",
+        { i: { issueId: issue.id, relatedIssueId: other.id, type: "related" } },
+      ).catch((error) =>
+        console.error(`file-main-failures: could not relate ${other.identifier}: ${error}`),
+      )
+    }
+    const seeAlso = related.length
+      ? `, see also ${related.map((other) => other.identifier).join(", ")}`
+      : ""
+    filed.push(`• \`${cmd}\`: ${issue.url} (log: ${log}${seeAlso})`)
   }
   if (!filed.length) return
 

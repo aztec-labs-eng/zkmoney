@@ -33,7 +33,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   savingsValue: h.savingsValue,
   WalletSyncCoordinator: {},
 }))
-vi.mock("@obsidion/sdk", () => ({
+// The escrow leg reads the sdk's address predictors at load, so the real module stands under the stubs.
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   createLocalMetadataMigrationSource: h.localSource,
   FrozenMetadataMigrationSource: class {
     constructor(readonly options: unknown) {
