@@ -16,6 +16,7 @@ import {
 import { errorMessage } from "../../src/errors/catalog"
 import copy from "../../src/errors/catalog.copy"
 import { boundNameGrantOwner } from "../../src/features/onboarding/recoveryProbes"
+import { setBakedOhttpPin } from "../fixtures/bakedConfigProfile"
 import { serve, testnetProfile } from "../fixtures/sandboxProfile"
 
 const RELAY = "https://relay.example/gateway"
@@ -37,13 +38,27 @@ const KEY_CONFIGS = Uint8Array.from(
     .map((byte) => parseInt(byte, 16)),
 )
 
-const OHTTP: OhttpConfig = {
-  relayUrl: RELAY,
+const STANDIN = "https://standin.zk.example/relay"
+
+const PIN = {
   gatewayOrigin: "https://gateway.example",
-  keyConfigs: KEY_CONFIGS,
+  keyConfigs: btoa(String.fromCharCode(...KEY_CONFIGS)),
+  relays: [
+    { name: "vendor", url: RELAY, independent: true },
+    { name: "standin", url: STANDIN, independent: false },
+  ],
 }
 
-const boot = async (ohttp?: OhttpConfig) =>
+const OHTTP: OhttpConfig = {
+  relayUrl: RELAY,
+  gatewayOrigin: PIN.gatewayOrigin,
+  keyConfigs: KEY_CONFIGS,
+  relayName: "vendor",
+  degraded: false,
+}
+
+/** Boots on the testnet profile carrying `live` as its ohttp block, with `pin` as the build's. */
+const boot = async (pin?: unknown, live?: unknown) =>
   (
     await resolveBootConfig({
       env: {
@@ -51,9 +66,9 @@ const boot = async (ohttp?: OhttpConfig) =>
         VITE_CONFIG_PROFILE_URL: "https://cdn.zk.money/profiles/v5/current.json",
         VITE_CONFIG_EXPECTED_PROFILE_ID: testnetProfile().profileId,
       },
-      fetchImpl: serve(testnetProfile()),
+      fetchImpl: serve({ ...testnetProfile(), ...(live ? { ohttp: live } : {}) }),
       readEndpointOverrides: () => ({}),
-      ...(ohttp ? { ohttp } : {}),
+      ohttpPin: pin,
     })
   ).config
 
@@ -103,7 +118,7 @@ describe("the page's OHTTP fetch", () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it("is built at boot from the build's relay, and its failures show the relay's copy", async () => {
-    const config = await boot(OHTTP)
+    const config = await boot(PIN)
 
     const error = await createNode(
       config.nodeUrl,
@@ -119,7 +134,7 @@ describe("the page's OHTTP fetch", () => {
   })
 
   it("refuses a key list with no usable key at boot", async () => {
-    await expect(boot({ ...OHTTP, keyConfigs: new Uint8Array(0) })).rejects.toMatchObject({
+    await expect(boot({ ...PIN, keyConfigs: "AAAA" })).rejects.toMatchObject({
       code: "config.invalid",
     })
   })
@@ -197,5 +212,75 @@ describe("the page's OHTTP fetch", () => {
         expect.objectContaining({ code: "invariant" }),
       )
     }
+  })
+})
+
+describe("the build's OHTTP pin at boot", () => {
+  afterEach(() => setBakedOhttpPin(undefined))
+
+  it("applies on a boot that passes none", async () => {
+    setBakedOhttpPin(PIN)
+    const { ohttpFetch, ...config } = await resolveBootConfig({
+      env: {
+        VITE_NETWORK: "testnet",
+        VITE_CONFIG_PROFILE_URL: "https://cdn.zk.money/profiles/v5/current.json",
+        VITE_CONFIG_EXPECTED_PROFILE_ID: testnetProfile().profileId,
+      },
+      fetchImpl: serve(testnetProfile()),
+      readEndpointOverrides: () => ({}),
+    }).then((b) => b.config)
+
+    expect(config.ohttp).toEqual(OHTTP)
+    expect(ohttpFetch).toBeTypeOf("function")
+  })
+
+  it.each<[string, unknown, Partial<OhttpConfig>]>([
+    ["no block", undefined, {}],
+    ["the pin itself", PIN, {}],
+    [
+      "a pick of the stand-in",
+      { ...PIN, relay: "standin" },
+      { relayUrl: STANDIN, relayName: "standin", degraded: true },
+    ],
+    [
+      "a rotated key list and a relay the build lacks",
+      {
+        ...PIN,
+        keyConfigs: "AAAA",
+        relays: [...PIN.relays, { name: "next", url: "https://next.example/", independent: true }],
+      },
+      {},
+    ],
+  ])("boots on the pin's keys, given a live profile with %s", async (_, live, route) => {
+    expect((await boot(PIN, live)).ohttp).toEqual({ ...OHTTP, ...route })
+  })
+
+  it.each<[string, unknown]>([
+    ["names another gateway", { ...PIN, gatewayOrigin: "https://other.example" }],
+    [
+      "gives a pinned relay another URL",
+      { ...PIN, relays: [{ ...PIN.relays[0], url: "https://evil.example/" }, PIN.relays[1]] },
+    ],
+    [
+      "makes the stand-in independent",
+      { ...PIN, relays: [PIN.relays[0], { ...PIN.relays[1], independent: true }] },
+    ],
+    [
+      "picks a relay the build lacks",
+      {
+        ...PIN,
+        relays: [...PIN.relays, { name: "next", url: "https://next.example/", independent: true }],
+        relay: "next",
+      },
+    ],
+  ])("refuses a live profile that %s", async (_, live) => {
+    await expect(boot(PIN, live)).rejects.toMatchObject({ code: "config.invalid" })
+  })
+
+  it("goes direct, whatever the profile names, on a build with no pin", async () => {
+    const config = await boot(undefined, { ...PIN, relay: "standin" })
+
+    expect(config.ohttp).toBeUndefined()
+    expect(config.ohttpFetch).toBeUndefined()
   })
 })

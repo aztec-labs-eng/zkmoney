@@ -4,7 +4,13 @@
  * wallet would refuse at boot cannot be baked. Nothing here may import browser or sdk code.
  */
 
-import { assertProfileUrlShape, type ResolvedWalletProfile } from "@obsidion/config-client"
+import {
+  assertProfileUrlShape,
+  ohttpKeyConfigBytes,
+  type ConfigOhttpBlock,
+  type OhttpPin,
+  type ResolvedWalletProfile,
+} from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvProfile } from "@obsidion/core/types"
@@ -78,4 +84,52 @@ export function assertProfilePolicy(boot: PolicyInput, network: Network): OxideE
     )
   }
   return { ...oxide }
+}
+
+/** The relay and gateway the page's OHTTP fetch uses. */
+export interface OhttpRoute {
+  relayUrl: string
+  gatewayOrigin: string
+  /** The gateway's `application/ohttp-keys` list. */
+  keyConfigs: Uint8Array
+  relayName: string
+  /** The relay is one we run, so we can see the client's IP. */
+  degraded: boolean
+}
+
+/**
+ * The build's pin, with the relay the live document picks by name, else the first independent
+ * one. A live block that names another gateway, or gives a relay of the pin another URL or
+ * independence, is refused. Keys and relays the pin lacks are never used, so a rotation release
+ * leaves older builds booting. Without a pin the page goes direct, whatever the document says.
+ */
+export function resolveOhttpRoute(
+  pin: OhttpPin | undefined,
+  live: ConfigOhttpBlock | undefined,
+  profileId: string,
+): OhttpRoute | undefined {
+  if (!pin) return undefined
+  const refuse = (why: string) => {
+    throw new WalletError("config.invalid", `profile "${profileId}" ${why}`)
+  }
+  if (live && live.gatewayOrigin !== pin.gatewayOrigin) {
+    refuse(`names the OHTTP gateway ${live.gatewayOrigin}; this build pins ${pin.gatewayOrigin}`)
+  }
+  for (const relay of live?.relays ?? []) {
+    const pinned = pin.relays.find((r) => r.name === relay.name)
+    if (pinned && (pinned.url !== relay.url || pinned.independent !== relay.independent)) {
+      refuse(`redefines the OHTTP relay "${relay.name}" this build pins`)
+    }
+  }
+  const relay = live?.relay
+    ? pin.relays.find((r) => r.name === live.relay)
+    : pin.relays.find((r) => r.independent)
+  if (!relay) return refuse(`picks the OHTTP relay "${live?.relay}", which this build does not pin`)
+  return {
+    relayUrl: relay.url,
+    gatewayOrigin: pin.gatewayOrigin,
+    keyConfigs: ohttpKeyConfigBytes(pin),
+    relayName: relay.name,
+    degraded: !relay.independent,
+  }
 }

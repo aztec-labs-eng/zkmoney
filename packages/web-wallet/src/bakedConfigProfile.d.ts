@@ -5,6 +5,8 @@ declare module "virtual:baked-config-profile" {
    */
   const bakedProfile: unknown
   export default bakedProfile
+  /** The profile's committed OHTTP pin, or undefined when it has none and under `vite dev`. */
+  export const bakedOhttpPin: unknown
 }
 
 declare module "virtual:baked-features" {
