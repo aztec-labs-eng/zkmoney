@@ -1,5 +1,6 @@
 import type { BhttpRequest, BhttpResponse, Field } from "@obsidion/ohttp"
-import { RESERVED_FIELDS, type Target } from "./config.js"
+import type { Target } from "./config.js"
+import { isCanonicalPath } from "./path.js"
 
 /** Why a request did not get the target's own answer; `ok` when it did. */
 export type Outcome =
@@ -37,32 +38,14 @@ export function refusal(outcome: Exclude<Outcome, "ok">, retryAfter?: number): F
   return { outcome, response: { status, headers, content: new Uint8Array(0), trailers: [] } }
 }
 
-/**
- * Client fields never sent upstream: the fields the gateway owns, the client's network identity
- * and cookies, and `accept-encoding`, so the response cap counts decoded bytes.
- */
-const DROPPED_FIELDS: ReadonlySet<string> = new Set([
-  ...RESERVED_FIELDS,
-  "proxy-authorization",
-  "proxy-authenticate",
-  "cookie",
-  "forwarded",
-  "via",
-  "x-real-ip",
-  "origin",
-  "referer",
-  "accept-encoding",
-])
-
-const isDropped = (name: string) => DROPPED_FIELDS.has(name) || name.startsWith("x-forwarded-")
-
 /** Response fields the client gets: what our clients read. The rest fingerprints the target. */
 const isPassed = (name: string) =>
   name === "content-type" || name === "retry-after" || name.startsWith("x-aztec-")
 
 /**
  * The target whose origin the request names, and whether one of its routes allows the method and
- * path. No target when the origin is not one.
+ * path. No target when the origin is not one. A path URL parsing would change is never allowed,
+ * so the pattern sees what the upstream receives.
  */
 export function matchTarget(
   targets: readonly Target[],
@@ -71,9 +54,9 @@ export function matchTarget(
   const origin = `${request.scheme}://${request.authority.toLowerCase()}`
   const target = targets.find((t) => t.origin === origin)
   if (!target) return { allowed: false }
-  const allowed = target.routes.some(
-    (r) => r.method === request.method && r.path.test(request.path),
-  )
+  const allowed =
+    isCanonicalPath(request.path) &&
+    target.routes.some((r) => r.method === request.method && r.path.test(request.path))
   return { target, allowed }
 }
 
@@ -84,8 +67,10 @@ export class Admission {
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  /** A release function, or the refusal when the target is full. */
+  /** A release function, or the refusal when the target is full. Only an admitted request counts. */
   admit(target: Target): (() => void) | Forwarded {
+    const active = this.active.get(target.name) ?? 0
+    if (active >= target.concurrency) return refusal("busy", 1)
     if (target.ratePerMinute !== undefined) {
       const now = this.now()
       const start = now - (now % 60_000)
@@ -97,8 +82,6 @@ export class Admission {
       current.count++
       this.windows.set(target.name, current)
     }
-    const active = this.active.get(target.name) ?? 0
-    if (active >= target.concurrency) return refusal("busy", 1)
     this.active.set(target.name, active + 1)
     let released = false
     return () => {
@@ -109,15 +92,28 @@ export class Admission {
   }
 }
 
-/** The upstream URL is the base and the validated path joined as text, never URL-resolved. */
-function upstreamUrl(target: Target, path: string): string {
-  return path === "/" ? target.upstream : `${target.upstream}${path}`
+/** A refusal for content the target does not take, checked before admission. */
+export function checkContent(target: Target, request: BhttpRequest): Forwarded | undefined {
+  if (request.content.length > target.maxRequestBytes) return refusal("tooLarge")
+  const bodyless = request.method === "GET" || request.method === "HEAD"
+  if (bodyless && request.content.length > 0) return refusal("malformed")
+  return undefined
+}
+
+/**
+ * The base and the canonical path joined as text, or undefined when URL parsing would not keep
+ * the result as `upstreamPath` + `path`: what was matched is what the upstream receives.
+ */
+function upstreamUrl(target: Target, path: string): URL | undefined {
+  const joined = path === "/" ? target.upstreamPath || "/" : `${target.upstreamPath}${path}`
+  const url = new URL(`${new URL(target.upstream).origin}${joined}`)
+  return url.pathname + url.search === joined ? url : undefined
 }
 
 function upstreamHeaders(target: Target, request: BhttpRequest): Headers {
   const headers = new Headers()
   for (const [name, value] of request.headers) {
-    if (!isDropped(name) && !target.headers.has(name)) headers.append(name, value)
+    if (target.requestHeaders.has(name) && !target.headers.has(name)) headers.append(name, value)
   }
   for (const [name, value] of target.headers) headers.set(name, value)
   return headers
@@ -144,18 +140,21 @@ async function readCapped(body: ReadableStream<Uint8Array> | null, max: number) 
   return Buffer.concat(chunks)
 }
 
-/** Sends `request` to `target` and maps every upstream failure to a fixed refusal. */
+/**
+ * Sends an allowed, admitted `request` to `target` and maps every upstream failure to a fixed
+ * refusal.
+ */
 export async function forward(
   target: Target,
   request: BhttpRequest,
   fetchImpl: typeof fetch,
 ): Promise<Forwarded> {
-  if (request.content.length > target.maxRequestBytes) return refusal("tooLarge")
+  const url = upstreamUrl(target, request.path)
+  if (!url) return refusal("notAllowed")
   const bodyless = request.method === "GET" || request.method === "HEAD"
-  if (bodyless && request.content.length > 0) return refusal("malformed")
   const signal = AbortSignal.timeout(target.timeoutMs)
   try {
-    const upstream = await fetchImpl(upstreamUrl(target, request.path), {
+    const upstream = await fetchImpl(url.href, {
       method: request.method,
       headers: upstreamHeaders(target, request),
       ...(bodyless ? {} : { body: request.content }),

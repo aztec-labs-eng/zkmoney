@@ -5,14 +5,27 @@ const fromEnv = z.object({ env: z.string().regex(/^[A-Z][A-Z0-9_]*$/) }).strict(
 const value = z.union([z.string().min(1), fromEnv])
 
 const FIELD_NAME = /^[!#$%&'*+\-.^_`|~0-9a-z]+$/
+// RFC 9110 §5.5, non-empty: what `Headers` accepts without throwing on every request.
+const FIELD_VALUE = /^[\x21-\x7e](?:[\t\x20-\x7e]*[\x21-\x7e])?$/
 const METHOD = /^[A-Z]+$/
 const MIB = 1024 * 1024
+
+/**
+ * Below CloudFront's 60 s origin read timeout (`ohttp-gateway.tf`), so a slow target gets the
+ * gateway's sealed 504, never the edge's own.
+ */
+export const MAX_TARGET_TIMEOUT_MS = 45_000
+
+/** Client fields every target receives; a target names any others in `requestHeaders`. */
+export const BASE_REQUEST_FIELDS: readonly string[] = ["content-type", "accept"]
 
 const routeSchema = z
   .object({
     method: z.string().regex(METHOD),
     /** A regular expression the whole path, with its query, must match. */
     path: z.string().min(1),
+    /** False keeps the route listed but refused, until it is safe to replay (plan D5). */
+    enabled: z.boolean().default(true),
   })
   .strict()
 
@@ -25,6 +38,8 @@ const targetSchema = z
     /** Where the gateway sends it; may hold a secret path. The origin when absent. */
     upstream: value.optional(),
     routes: z.array(routeSchema).min(1),
+    /** Client fields sent upstream besides `BASE_REQUEST_FIELDS`; every other one is dropped. */
+    requestHeaders: z.array(z.string().regex(FIELD_NAME)).default([]),
     /** Fields the gateway sets on every upstream request, replacing the client's. */
     headers: z.record(z.string().regex(FIELD_NAME), value).default({}),
     maxRequestBytes: z
@@ -37,7 +52,7 @@ const targetSchema = z
       .int()
       .positive()
       .max(8 * MIB),
-    timeoutMs: z.number().int().min(100).max(120_000),
+    timeoutMs: z.number().int().min(100).max(MAX_TARGET_TIMEOUT_MS),
     concurrency: z.number().int().min(1).max(100_000),
     /** Requests per minute for this target, per gateway task. Unlimited when absent. */
     ratePerMinute: z.number().int().positive().optional(),
@@ -56,7 +71,12 @@ export interface Target {
   readonly origin: string
   /** The upstream base URL without a trailing "/". */
   readonly upstream: string
+  /** The upstream base URL's path without a trailing "/"; empty at the root. */
+  readonly upstreamPath: string
+  /** The enabled routes. */
   readonly routes: readonly Route[]
+  /** Client fields passed upstream. */
+  readonly requestHeaders: ReadonlySet<string>
   readonly headers: ReadonlyMap<string, string>
   readonly maxRequestBytes: number
   readonly maxResponseBytes: number
@@ -137,20 +157,33 @@ export function parseTargets(json: string, env: NodeJS.ProcessEnv): Target[] {
     names.add(t.name)
     origins.add(t.origin)
     const upstream = resolve(t.upstream ?? t.origin, env, `${what} upstream`)
-    parseHttpUrl(upstream, `${what} upstream`)
+    const upstreamUrl = parseHttpUrl(upstream, `${what} upstream`)
     const headers = new Map<string, string>()
     for (const [name, v] of Object.entries(t.headers)) {
       if (RESERVED_FIELDS.has(name)) throw new Error(`${what} may not inject ${name}`)
-      headers.set(name, resolve(v, env, `${what} header ${name}`))
+      const resolved = resolve(v, env, `${what} header ${name}`)
+      if (!FIELD_VALUE.test(resolved))
+        throw new Error(`${what} header ${name} is not a field value`)
+      headers.set(name, resolved)
     }
+    const requestHeaders = new Set([...BASE_REQUEST_FIELDS, ...t.requestHeaders])
+    for (const name of requestHeaders) {
+      if (RESERVED_FIELDS.has(name)) throw new Error(`${what} may not pass ${name}`)
+    }
+    // Compiled even when disabled, so a bad pattern fails at boot either way.
+    const upstreamPath = upstreamUrl.pathname.replace(/\/+$/, "")
+    const routes = t.routes.map((r, i) => ({
+      enabled: r.enabled,
+      method: r.method,
+      path: compilePath(r.path, `${what} route ${i}`),
+    }))
     return {
       name: t.name,
       origin: t.origin,
-      upstream: upstream.replace(/\/+$/, ""),
-      routes: t.routes.map((r, i) => ({
-        method: r.method,
-        path: compilePath(r.path, `${what} route ${i}`),
-      })),
+      upstream: `${upstreamUrl.origin}${upstreamPath}`,
+      upstreamPath,
+      routes: routes.filter((r) => r.enabled).map(({ method, path }) => ({ method, path })),
+      requestHeaders,
       headers,
       maxRequestBytes: t.maxRequestBytes,
       maxResponseBytes: t.maxResponseBytes,

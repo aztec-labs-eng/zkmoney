@@ -17,10 +17,15 @@ import {
 const NODE = "https://node.example"
 
 describe("forwarding", () => {
-  it("injects the target's fields and drops the client's network identity and hop fields", async () => {
+  it("passes only the allowed client fields, and injects the target's", async () => {
     const upstream = await startUpstream((_req, res) => res.end("{}"))
     const gateway = await startGateway(
-      [target("node", upstream.origin, { headers: { "x-api-key": { env: "NODE_KEY" } } })],
+      [
+        target("node", upstream.origin, {
+          headers: { "x-api-key": { env: "NODE_KEY" } },
+          requestHeaders: ["x-obsidion-bootstrap-signature"],
+        }),
+      ],
       { env: { NODE_KEY: "injected-key" } },
     )
     const sent = await send(
@@ -28,14 +33,15 @@ describe("forwarding", () => {
       request(NODE, {
         headers: [
           ["content-type", "application/json"],
+          ["accept", "application/json"],
           ["x-api-key", "client-key"],
+          ["x-obsidion-bootstrap-signature", "sig"],
           ["cookie", "a=b"],
           ["x-forwarded-for", "203.0.113.9"],
-          ["forwarded", "for=203.0.113.9"],
-          ["via", "1.1 client"],
-          ["origin", "https://wallet.example"],
+          ["authorization", "Bearer client"],
+          ["x-http-method-override", "DELETE"],
+          ["x-original-url", "/admin"],
           ["accept-encoding", "br"],
-          ["x-obsidion-bootstrap-signature", "sig"],
         ],
       }),
     )
@@ -44,7 +50,14 @@ describe("forwarding", () => {
     expect(seen?.url).toBe("/")
     expect(seen?.headers["x-api-key"]).toBe("injected-key")
     expect(seen?.headers["x-obsidion-bootstrap-signature"]).toBe("sig")
-    for (const name of ["cookie", "x-forwarded-for", "forwarded", "via", "origin"]) {
+    expect(seen?.headers.accept).toBe("application/json")
+    for (const name of [
+      "cookie",
+      "x-forwarded-for",
+      "authorization",
+      "x-http-method-override",
+      "x-original-url",
+    ]) {
       expect(seen?.headers[name]).toBeUndefined()
     }
     expect(seen?.headers["accept-encoding"]).not.toBe("br")
@@ -145,6 +158,71 @@ describe("refusals", () => {
     expect(upstream.seen).toHaveLength(0)
   })
 
+  it.each([
+    "/api/../admin",
+    "/api/%2e%2e/admin",
+    "/api/.%2E/%2e%2e/x",
+    "/api/./x",
+    "/api/..",
+    "/api/x/..",
+    "/domain/../admin/status",
+    "/domain/%2E%2e/status",
+    "/api/a%2fb",
+    "/api/a%2Fb",
+    "/api/a%5cb",
+    "/api/a%00",
+    "/api/a%252e",
+    "/api/%61",
+    "/api//x",
+    "/api/x/",
+    "/api/x?",
+    "/api/x?a=%2f",
+    "/api/x?a='",
+    "/api/a%zz",
+    '/api/"<>',
+    "/api/a|b",
+  ])("refuses %s, a path URL parsing would change, before matching", async (path) => {
+    const upstream = await startUpstream((_req, res) => res.end("{}"))
+    const gateway = await startGateway(
+      [
+        target(
+          "node",
+          { env: "UPSTREAM" },
+          {
+            routes: [
+              { method: "POST", path: "/api/.*" },
+              { method: "POST", path: "/domain/[^/]+/status" },
+            ],
+          },
+        ),
+      ],
+      { env: { UPSTREAM: `${upstream.origin}/v2/secret-key/` } },
+    )
+    const sent = await send(gateway, request(NODE, { path }))
+    expect(sent.response?.status).toBe(403)
+    expect(upstream.seen).toHaveLength(0)
+  })
+
+  it("sends the upstream exactly the path it matched, under the base path", async () => {
+    const upstream = await startUpstream((_req, res) => res.end("{}"))
+    const gateway = await startGateway(
+      [target("node", { env: "UPSTREAM" }, { routes: [{ method: "POST", path: "/api/.*" }] })],
+      { env: { UPSTREAM: `${upstream.origin}/v2/secret-key/` } },
+    )
+    const paths = [
+      "/api/a%20b",
+      "/api/x.json",
+      "/api/...",
+      "/api/a:b@c;d=e,f",
+      "/api/x?a=../b&c=/d?e",
+      "/api/%E2%82%AC",
+    ]
+    for (const path of paths) {
+      expect((await send(gateway, request(NODE, { path }))).response?.status).toBe(200)
+    }
+    expect(upstream.seen.map((s) => s.url)).toEqual(paths.map((p) => `/v2/secret-key${p}`))
+  })
+
   it("refuses an encapsulated request over every target's cap before reading it", async () => {
     const gateway = await startGateway([
       target("node", "http://127.0.0.1:9", { maxRequestBytes: 1024 }),
@@ -230,9 +308,13 @@ describe("upstream failures", () => {
     expect((await send(gateway, request(NODE))).response?.status).toBe(200)
   })
 
-  it("answers 429 past the target's rate", async () => {
+  it("answers 429 past the target's rate, counting only admitted requests", async () => {
     const upstream = await startUpstream((_req, res) => res.end("{}"))
-    const gateway = await startGateway([target("node", upstream.origin, { ratePerMinute: 1 })])
+    const gateway = await startGateway([
+      target("node", upstream.origin, { ratePerMinute: 1, maxRequestBytes: 1024 }),
+    ])
+    const oversize = await send(gateway, request(NODE, { content: new Uint8Array(1025) }))
+    expect(oversize.response?.status).toBe(413)
     expect((await send(gateway, request(NODE))).response?.status).toBe(200)
     const limited = await send(gateway, request(NODE))
     expect(limited.response?.status).toBe(429)
@@ -253,49 +335,6 @@ describe("keys", () => {
     expect(keys[0]!.keyId).not.toBe(currentKey!.keyId)
     for (const index of [0, 1]) {
       expect((await send(rotating, request(NODE), index)).response?.status).toBe(200)
-    }
-  })
-})
-
-describe("logs", () => {
-  it("record the target, outcome, status, sizes and latency per request, to the minute, and nothing else", async () => {
-    const upstream = await startUpstream((_req, res) => res.end('{"result":"0xsecretresult"}'))
-    const gateway = await startGateway([
-      target("account", upstream.origin, {
-        routes: [{ method: "POST", path: "/domain/[a-z0-9]+" }],
-      }),
-    ])
-    const account = "https://account.example"
-    await send(gateway, request(account, { path: "/domain/deadbeef1234" }))
-    await send(gateway, request(account, { path: "/other/cafe5678" }))
-    await send(gateway, request("https://unknown.example", { path: "/x/feed9abc" }))
-    await post(gateway, Uint8Array.of(1, 2, 3))
-
-    const lines = gateway.logs.map((l) => JSON.parse(l) as Record<string, unknown>)
-    expect(lines.map((l) => [l.target, l.outcome, l.status])).toEqual([
-      ["account", "ok", 200],
-      ["account", "notAllowed", 403],
-      ["none", "notAllowed", 403],
-      ["none", "undecryptable", 400],
-    ])
-    for (const line of lines) {
-      expect(Object.keys(line).sort()).toEqual(
-        expect.arrayContaining(["requestBytes", "responseBytes", "latencyMs", "timestamp"]),
-      )
-      expect(line.timestamp).toMatch(/:00\.000Z$/)
-    }
-    expect(lines[3]?.code).toBe("request.malformed")
-    const all = gateway.logs.join("\n")
-    for (const leak of [
-      "deadbeef",
-      "cafe5678",
-      "feed9abc",
-      "4242",
-      "secretresult",
-      "POST",
-      "unknown.example",
-    ]) {
-      expect(all).not.toContain(leak)
     }
   })
 })

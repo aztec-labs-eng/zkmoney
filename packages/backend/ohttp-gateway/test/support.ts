@@ -10,10 +10,11 @@ import {
   parseKeyConfigs,
 } from "@obsidion/ohttp"
 import { afterEach } from "vitest"
+import type { Limits } from "../src/budget.js"
 import { parseTargets } from "../src/config.js"
-import { createGateway } from "../src/gateway.js"
+import { createGateway, createGatewayServer } from "../src/gateway.js"
 import { loadKeys } from "../src/keys.js"
-import { jsonLog } from "../src/log.js"
+import { MinuteLog } from "../src/log.js"
 
 export const SEED = "11".repeat(32)
 export const NEXT_SEED = "22".repeat(32)
@@ -93,21 +94,45 @@ export function target(
 
 export interface Gateway {
   readonly url: string
+  /** Lines written so far; `log.flush()` writes the open minute. */
   readonly logs: string[]
+  readonly log: MinuteLog
 }
+
+export const LIMITS: Limits = {
+  memoryBudgetBytes: 64 * 1024 * 1024,
+  maxInFlight: 64,
+  maxConnections: 64,
+}
+
+/** 12:34:00 UTC, the minute the gateway's clock stays in unless a test moves it. */
+export const MINUTE_START = Date.UTC(2026, 10, 10, 12, 34)
 
 export async function startGateway(
   targets: unknown[],
-  { env = {}, next }: { env?: Record<string, string>; next?: string } = {},
+  {
+    env = {},
+    next,
+    limits = LIMITS,
+    now = () => MINUTE_START + 1234,
+  }: {
+    env?: Record<string, string>
+    next?: string
+    limits?: Partial<Limits>
+    now?: () => number
+  } = {},
 ): Promise<Gateway> {
   const logs: string[] = []
+  const log = new MinuteLog("test", (line) => logs.push(line), now)
+  const full = { ...LIMITS, ...limits }
   const app = createGateway({
     keys: await loadKeys(SEED, next),
     targets: parseTargets(JSON.stringify(targets), env),
-    log: jsonLog("test", (line) => logs.push(line)),
+    limits: full,
+    log: log.record,
+    now,
   })
-  const server = createServer(app)
-  return { url: await listen(server), logs }
+  return { url: await listen(createGatewayServer(app, full)), logs, log }
 }
 
 export async function keyList(gateway: Gateway) {

@@ -34,15 +34,31 @@ describe("TARGETS", () => {
     ["an upstream with a query", [target("l1", `${SECRET}?key=1`)], /query/],
     ["an injected host field", [target("node", SECRET, { headers: { host: "x" } })], /inject host/],
     [
+      "an injected value with a line break",
+      [target("node", SECRET, { headers: { "x-api-key": { env: "L1" } } })],
+      /header x-api-key is not a field value/,
+      { L1: "very-secret-key\r\nx-evil: 1" },
+    ],
+    [
+      "a passed field the gateway owns",
+      [target("node", SECRET, { requestHeaders: ["host"] })],
+      /may not pass host/,
+    ],
+    [
+      "a timeout past the edge's",
+      [target("node", SECRET, { timeoutMs: 60_000 })],
+      /invalid at 0.timeoutMs/,
+    ],
+    [
       "an invalid path pattern",
       [target("node", SECRET, { routes: [{ method: "POST", path: "(" }] })],
       /regular expression/,
     ],
-  ])("refuses %s, without naming a value", (_name, targets, message) => {
+  ])("refuses %s, without naming a value", (_name, targets, message, env = { L1: SECRET }) => {
     const json = typeof targets === "string" ? targets : JSON.stringify(targets)
-    expect(() => parseTargets(json, { L1: SECRET })).toThrow(message)
+    expect(() => parseTargets(json, env)).toThrow(message)
     try {
-      parseTargets(json, { L1: SECRET })
+      parseTargets(json, env)
     } catch (error) {
       expect(String(error)).not.toContain("very-secret-key")
     }

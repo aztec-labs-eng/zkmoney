@@ -8,10 +8,11 @@
 import { pathToFileURL } from "node:url"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
+import { parseLimits } from "./src/budget.js"
 import { parseTargets } from "./src/config.js"
-import { createGateway } from "./src/gateway.js"
+import { createGateway, createGatewayServer } from "./src/gateway.js"
 import { loadKeys } from "./src/keys.js"
-import { jsonLog } from "./src/log.js"
+import { MinuteLog } from "./src/log.js"
 
 async function main() {
   if (process.env.OBSIDION_TIER) {
@@ -25,10 +26,14 @@ async function main() {
   if (!TARGETS) throw new Error("TARGETS is unset")
   const keys = await loadKeys(KEY_SEED, KEY_SEED_NEXT || undefined)
   const targets = parseTargets(TARGETS, process.env)
-  const app = createGateway({ keys, targets, log: jsonLog(process.env.OBSIDION_TIER) })
+  const limits = parseLimits(process.env)
+  const log = new MinuteLog(process.env.OBSIDION_TIER)
+  const app = createGateway({ keys, targets, limits, log: log.record })
+  log.start()
 
   const port = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.ohttpGateway
-  const server = app.listen(port, () => {
+  const server = createGatewayServer(app, limits)
+  server.listen(port, () => {
     console.log(
       `ohttp-gateway listening on :${port}; key ids ${keys.keys
         .map((k) => k.config.keyId)
@@ -37,7 +42,10 @@ async function main() {
   })
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => {
-      server.close(() => process.exit(0))
+      server.close(() => {
+        log.stop()
+        process.exit(0)
+      })
     })
   }
 }

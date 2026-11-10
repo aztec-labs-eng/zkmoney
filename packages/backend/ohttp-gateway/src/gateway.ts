@@ -1,7 +1,6 @@
+import { type Server, createServer } from "node:http"
 import express, { type Express, type NextFunction, type Request, type Response } from "express"
 import {
-  DEFAULT_PADDING_BUCKETS,
-  ENCAPSULATED_REQUEST_OVERHEAD,
   MEDIA_TYPE_KEYS,
   MEDIA_TYPE_REQUEST,
   MEDIA_TYPE_RESPONSE,
@@ -12,32 +11,28 @@ import {
   type BhttpRequest,
   type GatewayRequest,
 } from "@obsidion/ohttp"
+import { InFlight, type Limits, maxEncapsulatedRequest, requestBudget } from "./budget.js"
 import type { Target } from "./config.js"
-import { Admission, type Forwarded, forward, matchTarget, refusal } from "./forward.js"
+import {
+  Admission,
+  type Forwarded,
+  checkContent,
+  forward,
+  matchTarget,
+  refusal,
+} from "./forward.js"
 import type { GatewayKeys } from "./keys.js"
 import type { GatewayEvent, GatewayLog } from "./log.js"
 
 export interface GatewayOptions {
   readonly keys: GatewayKeys
   readonly targets: readonly Target[]
+  readonly limits: Limits
   readonly log: GatewayLog
   /** The fetch that reaches the targets. */
   readonly fetchImpl?: typeof fetch
-}
-
-/** Room for the request line and fields beside the largest content a target takes. */
-const FIELD_ALLOWANCE = 16 * 1024
-
-/** The size a client pads `length` to, as the codec does. */
-function padded(length: number): number {
-  const largest = DEFAULT_PADDING_BUCKETS[DEFAULT_PADDING_BUCKETS.length - 1]!
-  return DEFAULT_PADDING_BUCKETS.find((b) => b >= length) ?? Math.ceil(length / largest) * largest
-}
-
-/** The largest `message/ohttp-req` body any target could need; a larger one is refused unread. */
-export function maxEncapsulatedRequest(targets: readonly Target[]): number {
-  const content = Math.max(...targets.map((t) => t.maxRequestBytes))
-  return padded(content + FIELD_ALLOWANCE) + ENCAPSULATED_REQUEST_OVERHEAD
+  /** The clock of the per-target rate windows. */
+  readonly now?: () => number
 }
 
 /** RFC 9458 §5.3: the request names a key id or suite the gateway does not hold. */
@@ -48,6 +43,29 @@ const KEY_PROBLEM = JSON.stringify({
 
 type Event = Omit<GatewayEvent, "requestBytes" | "latencyMs">
 
+/** The body, read up to its declared length; a client that sends more is cut off. */
+function readBody(req: Request, length: number): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const body = new Uint8Array(length)
+    let offset = 0
+    req.on("data", (chunk: Buffer) => {
+      if (offset + chunk.length > length) {
+        req.destroy()
+        reject(new Error("body over its content-length"))
+        return
+      }
+      body.set(chunk, offset)
+      offset += chunk.length
+    })
+    req.on("end", () => {
+      if (offset === length) resolve(body)
+      else reject(new Error("body under its content-length"))
+    })
+    req.on("error", reject)
+    req.on("aborted", () => reject(new Error("aborted")))
+  })
+}
+
 /**
  * The Oblivious Gateway Resource (RFC 9458): `POST /gateway` (and `/.well-known/ohttp-gateway`,
  * where relays that follow RFC 9540 post) opens a request, forwards it to the target its origin
@@ -56,10 +74,14 @@ type Event = Omit<GatewayEvent, "requestBytes" | "latencyMs">
 export function createGateway({
   keys,
   targets,
+  limits,
   log,
   fetchImpl = (input, init) => fetch(input, init),
+  now = Date.now,
 }: GatewayOptions): Express {
-  const admission = new Admission()
+  const admission = new Admission(now)
+  const inFlight = new InFlight(limits.maxInFlight, requestBudget(targets, limits))
+  const maxBody = maxEncapsulatedRequest(targets)
   const app = express()
   app.disable("x-powered-by")
   app.set("etag", false)
@@ -76,6 +98,8 @@ export function createGateway({
   async function answer(request: BhttpRequest): Promise<Forwarded & { target?: string }> {
     const { target, allowed } = matchTarget(targets, request)
     if (!target || !allowed) return { ...refusal("notAllowed"), target: target?.name }
+    const refused = checkContent(target, request)
+    if (refused) return { ...refused, target: target.name }
     const admitted = admission.admit(target)
     if (typeof admitted !== "function") return { ...admitted, target: target.name }
     try {
@@ -111,16 +135,14 @@ export function createGateway({
       if (unknown) res.type("application/problem+json").send(KEY_PROBLEM)
       else res.end()
       const outcome = unknown ? "keyRejected" : "undecryptable"
-      return { target: "none", outcome, status: 400, code: cause.code, responseBytes: 0 }
+      return { target: "none", outcome, status: 400, responseBytes: 0 }
     }
     // RFC 9458 §5.2: once the request is open, every error goes back as an encapsulated response.
     let decoded: BhttpRequest | undefined
-    let code: OhttpError["code"] | undefined
     try {
       decoded = decodeRequest(opened.request)
     } catch (cause) {
       if (!(cause instanceof OhttpError)) throw cause
-      code = cause.code
     }
     const answered: Forwarded & { target?: string } = decoded
       ? await answer(decoded)
@@ -132,45 +154,71 @@ export function createGateway({
       target: answered.target ?? "none",
       outcome: sent.outcome,
       status: sent.response.status,
-      code,
       responseBytes: sealed.length,
     }
   }
 
+  /**
+   * Checks the declared length and the in-flight budget before reading a byte, so a body the
+   * gateway cannot hold is never buffered. These answers come before opening, so they are plain.
+   */
   const gateway = (req: Request, res: Response, next: NextFunction) => {
     const started = performance.now()
+    let requestBytes = 0
     const done = (event: Event) =>
-      log({
-        ...event,
-        requestBytes: req.body instanceof Buffer ? req.body.length : 0,
-        latencyMs: Math.round(performance.now() - started),
-      })
-    if (!req.is(MEDIA_TYPE_REQUEST) || !(req.body instanceof Buffer)) {
-      res.status(415).end()
-      done({ target: "none", outcome: "malformed", status: 415, responseBytes: 0 })
-      return
+      log({ ...event, requestBytes, latencyMs: Math.round(performance.now() - started) })
+    const refuse = (status: number, outcome: Event["outcome"], retryAfter?: number) => {
+      res.set("connection", "close")
+      if (retryAfter !== undefined) res.set("retry-after", String(retryAfter))
+      res.status(status).end()
+      done({ target: "none", outcome, status, responseBytes: 0 })
     }
-    handle(new Uint8Array(req.body), res).then(done, (cause: unknown) => {
-      done({ target: "none", outcome: "internal", status: 500, responseBytes: 0 })
-      next(cause)
-    })
+    if (!req.is(MEDIA_TYPE_REQUEST)) return refuse(415, "unsupportedMedia")
+    const declared = req.headers["content-length"]
+    if (declared === undefined || req.headers["transfer-encoding"] !== undefined) {
+      return refuse(411, "lengthRequired")
+    }
+    const length = Number(declared)
+    if (length > maxBody) return refuse(413, "tooLarge")
+    const release = inFlight.take(length)
+    if (!release) return refuse(503, "overloaded", 1)
+    res.on("close", release)
+    requestBytes = length
+    readBody(req, length)
+      .then(
+        (body) => handle(body, res),
+        (): Event => {
+          res.set("connection", "close").status(400).end()
+          return { target: "none", outcome: "malformed", status: 400, responseBytes: 0 }
+        },
+      )
+      .then(done, (cause: unknown) => {
+        done({ target: "none", outcome: "internal", status: 500, responseBytes: 0 })
+        next(cause)
+      })
   }
-  const raw = express.raw({ type: () => true, limit: maxEncapsulatedRequest(targets) })
-  app.post(["/gateway", "/.well-known/ohttp-gateway"], raw, gateway)
+  app.post(["/gateway", "/.well-known/ohttp-gateway"], gateway)
 
   app.use((_req, res) => {
     res.status(404).end()
   })
   // Answers with a bare status: no cause reaches the response or the logs.
-  app.use((err: { type?: unknown }, _req: Request, res: Response, _next: NextFunction) => {
-    // A body-parser error (it has a type) was never logged; the gateway logged its own.
-    const tooLarge = err.type === "entity.too.large"
-    const status = tooLarge ? 413 : err.type !== undefined ? 400 : 500
-    if (err.type !== undefined) {
-      const outcome = tooLarge ? "tooLarge" : "malformed"
-      log({ target: "none", outcome, status, requestBytes: 0, responseBytes: 0, latencyMs: 0 })
-    }
-    if (!res.headersSent) res.status(status).end()
+  app.use((_err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (!res.headersSent) res.status(500).end()
+    else res.destroy()
   })
   return app
+}
+
+/**
+ * The gateway's HTTP server, with bounds on connections and on how long a client may take to
+ * send. The keep-alive outlasts the ALB's idle timeout (at most 180 s), so the ALB closes first.
+ */
+export function createGatewayServer(app: Express, limits: Limits): Server {
+  const server = createServer(
+    { headersTimeout: 10_000, requestTimeout: 30_000, keepAliveTimeout: 185_000 },
+    app,
+  )
+  server.maxConnections = limits.maxConnections
+  return server
 }

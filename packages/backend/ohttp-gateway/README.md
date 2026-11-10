@@ -15,35 +15,25 @@ The Oblivious HTTP gateway (RFC 9458) the wallet reaches through a third-party r
 | `KEY_SEED` | 32 bytes of hex. The key id is derived from the seed, so a seed keeps its id when it is promoted from `KEY_SEED_NEXT` |
 | `KEY_SEED_NEXT` | Optional, during a rotation only. Both keys open requests |
 | `TARGETS` | JSON array of targets, below |
+| `MEMORY_BUDGET_BYTES` | Request and response bytes the task may hold. Default 256 MiB; the tier sets half the task's memory |
+| `MAX_IN_FLIGHT` | Requests in flight across targets. Default 256 |
+| `MAX_CONNECTIONS` | Open client connections. Default 1024 |
 | `PORT` | Default 5080 |
 
-Each target:
-
-```json
-{
-  "name": "node",
-  "origin": "https://aztec-node.example",
-  "upstream": { "env": "NODE_UPSTREAM_URL" },
-  "routes": [{ "method": "POST", "path": "/" }],
-  "headers": { "x-api-key": { "env": "AZTEC_NODE_API_KEY" } },
-  "maxRequestBytes": 262144,
-  "maxResponseBytes": 4194304,
-  "timeoutMs": 30000,
-  "concurrency": 256,
-  "ratePerMinute": 60000
-}
-```
+[`targets.example.json`](./targets.example.json) is the reference `TARGETS`: the routes the wallet calls, with placeholder origins and no secret. A target:
 
 - `origin` is what the wallet names; the request's scheme and authority must equal it. `upstream` is where the gateway sends it, and may hold a key in its path (Alchemy). It defaults to `origin`. A `{ "env": NAME }` value is read from the environment at boot, so `TARGETS` holds no secret.
-- `routes[].path` is a regular expression the whole path, query included, must match.
-- The upstream URL is `upstream` and the path joined as text, never URL-resolved; a path of `/` is `upstream` itself.
+- `routes[].path` is a regular expression, anchored at both ends, that the whole path and query must match. A route with `"enabled": false` is listed but refused: the account-service POSTs stay so until they are safe to replay.
+- `requestHeaders` names the client fields passed upstream besides `content-type` and `accept`. Every other client field is dropped. `headers` are injected, replacing the client's.
+- `timeoutMs` is at most 45 000, below CloudFront's 60 s origin read timeout, so a slow target gets a sealed 504.
 - `ratePerMinute` is per task and optional.
+- Boot fails unless every target's `concurrency` × padded `maxResponseBytes` × 3 fits in `MEMORY_BUDGET_BYTES` with room for one request of the largest size. Pick caps just under a padding bucket: the cost counts the padded size.
 
 ## Rules
 
-- **Refusals after opening are sealed.** RFC 9458 §5.2: once the request opens, every error is an encapsulated response, so the relay cannot tell a refusal from an answer. An origin, method or path outside the allow-list is a sealed 403, content over the target's cap 413, a full target 503 (`retry-after: 1`), a rate past `ratePerMinute` 429, a timeout 504, and any other upstream failure, a redirect or a response over the cap 502. These carry no body and no upstream detail.
-- **Refusals before opening are not.** An unknown key id or suite is a 400 `application/problem+json` of type `ohttp-key` (RFC 9458 §5.3), another undecryptable body a bare 400, a body over every target's cap 413, another media type 415.
-- **Client fields.** The gateway drops connection and hop-by-hop fields, `host`, `content-length`, `cookie`, `forwarded`, `via`, `x-forwarded-*`, `x-real-ip`, `origin`, `referer` and `accept-encoding`, and replaces any field the target injects.
+- **Paths are canonical or refused.** A dot or empty segment, an escaped `/`, `\`, `%`, NUL, control or unreserved character, or any character URL parsing would rewrite is a sealed 403 before any route is tried. The upstream URL is `upstream` and the path joined as text, and the gateway checks that URL parsing keeps it, so the upstream receives exactly the path the route matched, under `upstream`'s own path.
+- **Refusals after opening are sealed.** RFC 9458 §5.2: once the request opens, every error is an encapsulated response, so the relay cannot tell a refusal from an answer. An origin, method or path outside the allow-list is a sealed 403, content over the target's cap 413, a full target 503 (`retry-after: 1`), a rate past `ratePerMinute` 429, a timeout 504, and any other upstream failure, a redirect or a response over the cap 502. These carry no body and no upstream detail. The relay can still tell a fast refusal from a forwarded request by its timing.
+- **Refusals before opening are not.** Before reading a byte, a body without `content-length` is a 411, one over every target's cap a 413, and one that does not fit the in-flight budget a 503 (`retry-after: 1`). An unknown key id or suite is a 400 `application/problem+json` of type `ohttp-key` (RFC 9458 §5.3), another undecryptable body a bare 400, another media type 415.
 - **Response fields.** Only `content-type`, `retry-after` and `x-aztec-*` reach the client. The rest fingerprints the target and costs bytes in every response. Responses are padded to the codec's buckets.
-- **No replay cache.** The gateway keeps no `enc` cache. Node reads and `sendTx` are safe to replay; account-service POSTs are not yet idempotent.
-- **Logs.** One line per request: target name, a closed outcome, the status the client sees, the codec's error code, encapsulated sizes and latency, timestamped to the minute. Never a body, path, method, JSON-RPC id, key id, origin or error message.
+- **No replay cache.** The gateway keeps no `enc` cache. Node reads and `sendTx` are safe to replay; the account-service POSTs are not yet, so `TARGETS` keeps them disabled.
+- **Logs.** No line per request. Each minute, one line per target that had traffic: request count, counts per status class and per outcome, request and response byte totals rounded up to a power of two, and p50 and p95 latency as histogram bucket bounds. Never a body, path, method, JSON-RPC id, key id, origin, error message or one request's time, size or latency. A minute with a single request still names its target.
