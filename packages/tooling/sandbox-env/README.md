@@ -88,6 +88,124 @@ What does not work on a fork:
 - **Tests that read the Sky mocks' own interface.** `packages/front-core/test/e2e/sipaRowSweeps.e2e.ts` and `test/holdings/nodeAccount.sandbox.test.ts` find the vault's asset through the mock's `USDS()`, which mainnet sUSDS does not have, and `test/holdings/moves.sandbox.test.ts` breaks the converter through the mock's `owner()`, which mainnet's lacks. So `pnpm test:sandbox` is for a plain sandbox.
 - **Other mainnet vaults.** They are on the L1, but the deployment bridges none of them.
 
+### Runbook: a move into Sky and back
+
+From a clean checkout to a completed move. The times and balances are one run's, on an 8-core machine against the public `https://eth.drpc.org` at block 26335681; another block prices the shares differently. It needs Docker, Foundry and the Node version in `.nvmrc`.
+
+1. Build what the sandbox runs. Once per checkout; 121 s the first time and 55 s after.
+
+   ```shell
+   pnpm bootstrap
+   ```
+
+   It ends with `==> done in 121s`.
+
+2. Start from nothing (9 s). It ends with `>>> sandbox torn down — all ports clear`.
+
+   ```shell
+   pnpm sandbox:down --wipe
+   ```
+
+3. Bring the sandbox up on the fork (133 s). Keep the block ticker: without it (`--no-ticker`) a move's deposit never becomes claimable.
+
+   ```shell
+   export SANDBOX_L1_FORK_URL=<mainnet archive RPC>
+   export SANDBOX_L1_FORK_BLOCK=26335681
+   pnpm sandbox:up
+   ```
+
+   ```
+   >>> forking https://eth.drpc.org at block 26335681
+   >>> starting anvil
+   >>> cleared the dev accounts' mainnet delegations and Uniswap's StateView
+   ...
+   >>> config profile OK (http://localhost:8083/profiles/sandbox.json)
+   ...
+   Stack is up. Next:
+   ```
+
+4. Make an account (6 s) and fund it with mainnet DAI (8 s). The other commands run from this package too. Each prints a few lines of the sdk's own first, left out below.
+
+   ```shell
+   cd packages/tooling/sandbox-env
+   pnpm holdings account create
+   pnpm holdings account fund --amount 100
+   ```
+
+   ```
+   account default: 0x25b02d498fa6a12e4d3cd32a5bc25577beb4639d4a0bba51177b1b0e2a60070b
+   funded 100 DAI
+   ```
+
+5. See the holding the fork serves (7 s): the base and held tokens are mainnet's DAI and sUSDS.
+
+   ```shell
+   pnpm holdings list
+   ```
+
+   ```
+   fea-sky-sandbox: rail skyEscrow, base DAI 0x6B175474E89094C44Da98b954EedeAC495271d0F, held sUSDS 0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD, moves in open
+   ```
+
+6. Move 10 DAI into Sky (37 s). The first two lines are the balances before, the last two the balances after.
+
+   ```shell
+   pnpm holdings in --holding fea-sky-sandbox --amount 10
+   ```
+
+   ```
+   Main: 100 DAI
+   fea-sky-sandbox: 0 sUSDS, worth 0 DAI
+   quote: lands 8.65408006852523605 sUSDS
+     costs 0.3430410570128728 DAI, withdrawal fee 0.1 DAI of it
+   move wdraw_mwb0dpiq_u6tsbag8: pending
+   move wdraw_mwb0dpiq_u6tsbag8: done
+   Main: 90 DAI
+   fea-sky-sandbox: 8.654077755489019595 sUSDS, worth 9.656956361904493445 DAI
+   ```
+
+7. Read the balance again (6 s). The shares are worth more than a moment ago: the vault accrues with the chain's clock, as it does on mainnet.
+
+   ```shell
+   pnpm holdings balance
+   ```
+
+   ```
+   Main: 90 DAI
+   fea-sky-sandbox: 8.654077755489019595 sUSDS, worth 9.65695966249258611 DAI
+   ```
+
+8. Move the shares back (27 s). `out` takes its amount in shares, so pass what `balance` shows.
+
+   ```shell
+   pnpm holdings out --holding fea-sky-sandbox --amount 8.654077755489019595
+   ```
+
+   ```
+   Main: 90 DAI
+   fea-sky-sandbox: 8.654077755489019595 sUSDS, worth 9.656960484784604799 DAI
+   quote: lands 9.4507121203472203 DAI
+     costs 0.2062483644373845 DAI, withdrawal fee 0 DAI of it
+   move wdraw_mwb0eqet_g60zef2x: pending
+   move wdraw_mwb0eqet_g60zef2x: done
+   Main: 99.450713764931467729 DAI
+   fea-sky-sandbox: 0 sUSDS, worth 0 DAI
+   ```
+
+9. List the moves (7 s), then stop the sandbox. A fork's accounts belong to its chain, and `--wipe` removes them.
+
+   ```shell
+   pnpm holdings moves
+   pnpm sandbox:down --wipe
+   ```
+
+   ```
+   wdraw_mwb0eqet_g60zef2x: out fea-sky-sandbox, 8.654077755489019595 sUSDS, done, 2026-11-10T18:14:20.213Z
+   wdraw_mwb0dpiq_u6tsbag8: in fea-sky-sandbox, 10 DAI, done, 2026-11-10T18:13:32.402Z
+   ```
+
+A move that does not end `done` exits 1; `pnpm holdings moves` shows where it stands, and [Holdings CLI](#holdings-cli) has `recover`.
+
 ## The Obsidion contracts
 
 `pnpm deploy:contracts [--version <slot>]` runs [`@obsidion/l2-contracts-deployer`](../l2-contracts-deployer/README.md) against the sandbox. The deployer reads its oxide manifest, portal and domain-owner key from env on every network; this command fills them from the files the oxide deploy wrote, with the newest deployment's fee-token bridge as the portal, reads `ADMIN_SECRET_KEY` from this package's `.env` (`sandbox-up` generates it), and has the run write its contracts envelope to the deployer's `.deploy-state/sandbox/manifest-slice.json`, from which `pnpm generate:sandbox` in config-service builds the sandbox profile: an asset for every bridge of that deployment, named by its token's L1 symbol, and the contracts of its features. Other deployer flags pass through.
