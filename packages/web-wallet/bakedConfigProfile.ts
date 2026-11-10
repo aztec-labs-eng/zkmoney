@@ -30,7 +30,7 @@ import { assertProfilePolicy, parseNetwork, resolveOhttpRoute } from "./src/conf
  * `dist/build-target.json` records what was baked.
  *
  * It also bakes the profile's committed OHTTP pin, never a gateway's live keys: the pin keeps every
- * user of a build on the same key config.
+ * user of a build on the same key config. A pinned build must bake its profile.
  */
 
 export const BAKED_PROFILE_MODULE_ID = "virtual:baked-config-profile"
@@ -245,6 +245,8 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
       try {
         ohttpPin = bakeOhttpPin(env, options.ohttpPinDir)
         baked = await bakeConfigProfile(env, options.fetchImpl, ohttpPin?.pin)
+        // A pinned build reads its OHTTP targets' URLs from the baked profile.
+        if (ohttpPin && !baked) throw new Error("the build pins OHTTP but bakes no profile")
       } catch (e) {
         throw new Error(`cannot bake the config profile: ${(e as Error).message}`)
       }

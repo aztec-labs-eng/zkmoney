@@ -308,17 +308,27 @@ describe("the vite plugin", () => {
     expect(JSON.parse(emitFile.mock.calls[0][0].source).VITE_DESKTOP_BUILD).toBe(recorded)
   })
 
-  it("bakes the profile's committed OHTTP pin, even when the store holds no profile yet", async () => {
+  it("bakes the profile's committed OHTTP pin beside the profile", async () => {
     const payload = JSON.stringify(PIN)
-    const plugin = drive(ENV, "build", serve({}, 404), pinDir("sandbox", payload))
+    const plugin = drive(ENV, "build", serve(sandboxProfile()), pinDir("sandbox", payload))
     await (plugin.buildStart as Hook)()
 
     const source = (plugin.load as Hook)(("\0" + BAKED_PROFILE_MODULE_ID) as never) as string
-    expect(evaluateModule(source)).toEqual({ default: undefined, bakedOhttpPin: PIN })
+    expect(evaluateModule(source)).toMatchObject({
+      default: { profileId: "sandbox" },
+      bakedOhttpPin: PIN,
+    })
     const emitFile = vi.fn()
     ;(plugin.generateBundle as Hook).call({ emitFile } as never)
     expect(JSON.parse(emitFile.mock.calls[0][0].source).ohttpPinSha256).toBe(
       createHash("sha256").update(payload).digest("hex"),
+    )
+  })
+
+  it("fails a pinned build that bakes no profile, as when the store holds none yet", async () => {
+    const plugin = drive(ENV, "build", serve({}, 404), pinDir("sandbox", JSON.stringify(PIN)))
+    await expect((plugin.buildStart as Hook)() as Promise<void>).rejects.toThrow(
+      /pins OHTTP but bakes no profile/,
     )
   })
 })
