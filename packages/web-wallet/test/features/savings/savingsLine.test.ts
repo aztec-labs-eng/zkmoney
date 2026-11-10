@@ -1,7 +1,13 @@
 // @vitest-environment node
 // The Savings line prices the holding it shows, so shares of an unlisted holding can leave.
 import { describe, expect, it } from "vitest"
-import type { DeploymentHoldings, OxideBridge, SkyEscrowHolding } from "@obsidion/core/oxide"
+import {
+  pinnedHoldings,
+  pinnedOxideDeployment,
+  type DeploymentHoldings,
+  type OxideBridge,
+  type SkyEscrowHolding,
+} from "@obsidion/core/oxide"
 import type { BalanceEntry, MoveRecord, RecordSet } from "@obsidion/front-core"
 import {
   moveOutSource,
@@ -10,6 +16,7 @@ import {
   selectSavingsEarned,
   selectSavingsLine,
 } from "../../../src/features/savings/savingsLine"
+import prodReleases from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import { moveRecord } from "../../support/moves"
 import type { SavingsPrice, SavingsPriceRead } from "../../../src/session/pageChain"
 
@@ -177,5 +184,32 @@ describe("selectSavingsLine", () => {
     expect(savingsTotal(savings)).toBeUndefined()
     // Its shares cannot be sized without a price: a move out takes the line that has one.
     expect(moveOutSource(savings)).toMatchObject({ line: { id: LISTED.id } })
+  })
+})
+
+describe("on production's deployment", () => {
+  const DAI_PORTAL = "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042"
+  const PROD = pinnedHoldings(pinnedOxideDeployment(prodReleases, { portal: DAI_PORTAL }))
+  const SKY = PROD.holdings[0] as SkyEscrowHolding
+  const shares = (atomic: bigint): RecordSet<BalanceEntry> => ({
+    ...balances,
+    records: atomic > 0n ? [{ scope: SCOPE, token: SKY.l2Token, atomic, readAt: 1 }] : [],
+  })
+  const line = (listed: readonly string[] | undefined, atomic: bigint) =>
+    selectSavingsLine(listed, ready(PROD), ready([price(SKY, WAD)]), shares(atomic), SCOPE, [], [])
+
+  it("offers Savings under a profile that names no holdings: a move in, and a move out", () => {
+    expect(line(undefined, 0n).line).toMatchObject({ id: "fea-sky-v6", exitOnly: false })
+    const funded = line(undefined, 10n * WAD)
+    expect(funded.line).toMatchObject({ id: "fea-sky-v6", exitOnly: false })
+    expect(moveOutSource(funded)).toMatchObject({
+      line: { id: "fea-sky-v6" },
+      position: { shares: 10n * WAD },
+    })
+  })
+
+  it("shows no Savings under an empty list, and only a move out of shares already held", () => {
+    expect(line([], 0n).line).toBeUndefined()
+    expect(line([], 10n * WAD).line).toMatchObject({ id: "fea-sky-v6", exitOnly: true })
   })
 })

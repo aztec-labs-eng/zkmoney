@@ -145,6 +145,17 @@ describe("profile mode", () => {
     ])
   })
 
+  it("keeps a document with no holdings list apart from one whose list is empty", async () => {
+    expect((await boot(PROFILE_ENV, serve(sandboxProfile()))).config.holdings).toBeUndefined()
+    const listing = (holdings: string[]) => {
+      const profile = sandboxProfile() as Record<string, any>
+      profile.versions["0.0.1"].holdings = holdings
+      return boot(PROFILE_ENV, serve(profile))
+    }
+    expect((await listing([])).config.holdings).toEqual([])
+    expect((await listing(["fea-sky-v6"])).config.holdings).toEqual(["fea-sky-v6"])
+  })
+
   it("exposes the version's assets, and none where the document lists none", async () => {
     expect((await boot(PROFILE_ENV, serve(sandboxProfile()))).config.assets).toEqual([])
     const profile = sandboxProfile()

@@ -3,7 +3,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   bridgeOfTuple,
-  deploymentHoldings,
+  pinnedHoldings,
   feeTokenBridge,
   isRetiredRollupSource,
   loadOxideDeployment,
@@ -184,7 +184,7 @@ export function createPageChain(
           }),
   })()
   const holdings = query<[], DeploymentHoldings>("holdings", {
-    load: async (signal) => deploymentHoldings((await deployment.read(signal)).deployment),
+    load: async (signal) => pinnedHoldings(await deployment.read(signal)),
   })()
   const holdingPrice = holdingPrices(query, client, now)
   const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {
