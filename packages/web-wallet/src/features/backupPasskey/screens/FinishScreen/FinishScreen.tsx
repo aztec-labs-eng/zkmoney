@@ -7,7 +7,6 @@ import {
   approveLabel,
   approverOf,
   closeAction,
-  lineFor,
   retryAction,
 } from "../AddTracker/AddTracker"
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
@@ -47,7 +46,7 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
       >
         <AddTracker
           screen={screen}
-          {...(screen.paused && { line: { detail: copy.paused.detail, tone: "warning" } })}
+          {...(screen.paused && { prompt: { detail: copy.paused.detail, tone: "warning" } })}
         />
       </SheetShell>
     )
@@ -68,7 +67,7 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
           testId: "backup-move-approve",
         }}
       >
-        <AddTracker screen={screen} line={{ detail: prompts }} />
+        <AddTracker screen={screen} prompt={{ detail: prompts }} />
       </SheetShell>
     )
   }
@@ -92,9 +91,9 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
     >
       <AddTracker
         screen={screen}
-        line={lineFor(screen, {
+        line={{
           detail: screen.linkExpiring ? copy.working.linkExpiring : copy.working.detail,
-        })}
+        }}
       />
     </SheetShell>
   )

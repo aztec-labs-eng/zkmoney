@@ -36,6 +36,8 @@ export function stepIndex({ stage }: BackupProgress): number {
 
 /** While a reorg dropped the sweep and the relayer's re-sweep has yet to settle. */
 export const relandingCopy = {
+  // Proposed: titles the note beside the step's own line, and on the done screen.
+  title: "Confirming again",
   // Proposed.
   line: "The network is confirming your backup again. Your funds are safe.",
 } as const

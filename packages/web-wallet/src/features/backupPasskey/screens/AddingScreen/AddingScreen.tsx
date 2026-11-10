@@ -4,7 +4,6 @@ import type { BackupScreenProps } from "../../backupScreen"
 import {
   AddTracker,
   closeAction,
-  lineFor,
   minutes,
   retryAction,
   type StepLine,
@@ -32,7 +31,7 @@ export function AddingScreen({ screen, actions }: BackupScreenProps<"adding">) {
       primary={failure ? retryAction(screen, actions) : closeAction(actions, "plain")}
       secondary={failure ? closeAction(actions) : undefined}
     >
-      <AddTracker screen={screen} line={lineFor(screen, line)} />
+      <AddTracker screen={screen} line={line} />
     </SheetShell>
   )
 }

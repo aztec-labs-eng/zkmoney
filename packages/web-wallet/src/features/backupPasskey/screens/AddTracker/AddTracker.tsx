@@ -1,5 +1,5 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { StepTracker, type SheetAction, type TrackerStep } from "@obsidion/web-ds"
+import { InfoBox, StepTracker, type SheetAction, type TrackerStep } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import { fmt } from "../../../../lib/fmt"
 import { usdFigure } from "../../../../ui/format"
@@ -35,12 +35,7 @@ const failedLine = (failure: BackupFailure): StepLine => ({
   tone: "warning",
 })
 
-/** The step's line: the sweep re-landing while it does, else `fallback`. */
-export const lineFor = (
-  { progress }: Pick<Tracked, "progress">,
-  fallback?: StepLine,
-): StepLine | undefined =>
-  progress.relanding ? { detail: relandingCopy.line, tone: "warning" } : fallback
+const RELANDING: StepLine = { detail: relandingCopy.line, tone: "warning" }
 
 /** C6's line: how long ago the chain was last read for the add. */
 export function delayedLine({ checkedAgoMs }: Pick<Tracked, "checkedAgoMs">): StepLine {
@@ -80,11 +75,25 @@ const savedLine = (saved?: BackupSaved) =>
     ? copy.savedOnKey
     : fmt(copy.savedIn, { manager: saved.manager })
 
-/** The add's four steps, the current one showing the attempt's failure, else `line`. */
-export function AddTracker({ screen, line }: { screen: Tracked; line?: StepLine }) {
-  const { step } = screen.progress
+/**
+ * The add's four steps. The current one shows the attempt's failure, else `prompt`, else the
+ * sweep re-landing while it does, else `line`. A failure or prompt keeps the step's line, and the
+ * re-landing shows as a note below.
+ */
+export function AddTracker({
+  screen,
+  line,
+  prompt,
+}: {
+  screen: Tracked
+  line?: StepLine
+  /** What the step asks the user to do. */
+  prompt?: StepLine
+}) {
+  const { step, relanding } = screen.progress
   const approver = approverOf(screen)
-  const shown = screen.failure ? failedLine(screen.failure) : line
+  const kept = screen.failure ? failedLine(screen.failure) : prompt
+  const shown = kept ?? (relanding ? RELANDING : line)
   const at = (n: number): Pick<TrackerStep, "state" | "detail" | "tone"> =>
     n === step ? { state: "current", detail: shown?.detail, tone: shown?.tone } : { state: "todo" }
   const steps: TrackerStep[] = [
@@ -112,6 +121,7 @@ export function AddTracker({ screen, line }: { screen: Tracked; line?: StepLine 
           {shown.say ?? shown.detail}
         </p>
       )}
+      {relanding && kept && <InfoBox title={relandingCopy.title}>{relandingCopy.line}</InfoBox>}
     </>
   )
 }

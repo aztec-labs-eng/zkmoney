@@ -40,7 +40,7 @@ export function DoneScreen({ screen, actions }: BackupScreenProps<"done">) {
         )}
       </SheetCard>
       {paid !== undefined && <FactBox facts={[{ label: copy.cost, value: dollars(paid) }]} />}
-      {relanding && <InfoBox title={copy.relanding}>{relandingCopy.line}</InfoBox>}
+      {relanding && <InfoBox title={relandingCopy.title}>{relandingCopy.line}</InfoBox>}
       {failure && (
         <p className="zkm-field__error" role="alert" style={{ margin: 0 }}>
           {failureLine(failure)}

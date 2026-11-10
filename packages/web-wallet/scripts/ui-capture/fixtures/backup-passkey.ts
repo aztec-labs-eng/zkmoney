@@ -363,6 +363,11 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: saved(moving({ sweep: GONE }), { watch: true }),
   },
+  "finish-relanding-approve": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: saved(moving({ sweep: GONE }), { wait: "approval", watch: true }),
+  },
   // A7
   "done": { screen: "done", keys: BOTH, input: saved(signed({ phase: "done" })) },
   "done-relanding": {

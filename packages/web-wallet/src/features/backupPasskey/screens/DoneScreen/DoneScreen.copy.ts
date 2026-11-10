@@ -14,7 +14,5 @@ export default {
   first: "Your first passkey",
   securityKey: "Security key",
   cost: "Cost",
-  // Proposed: titles the note while a reorg dropped the sweep.
-  relanding: "Confirming again",
   done: "Done",
 } as const
