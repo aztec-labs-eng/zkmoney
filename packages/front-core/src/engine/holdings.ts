@@ -82,5 +82,8 @@ export function savingsHoldingRef(
   listed: readonly string[],
 ): SkyHoldingRef | undefined {
   const sky = savingsHolding(deployment, listed)
-  return sky && { id: sky.id, factory: sky.escrow.factory as Address }
+  if (!sky) return undefined
+  const blocks = [sky.base, sky.held].map((bridge) => BigInt(bridge.tuple.deployedAtBlock ?? 0))
+  const fromBlock = blocks.reduce((first, block) => (block < first ? block : first))
+  return { id: sky.id, factory: sky.escrow.factory as Address, fromBlock }
 }
