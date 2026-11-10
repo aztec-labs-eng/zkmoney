@@ -288,6 +288,16 @@ describe("converting what a move's records cannot place", () => {
     },
   )
 
+  it("logs why a move did not convert, once for its id", async () => {
+    const warn = warnings()
+    const entries = edited(CURRENT, "burned", { move: (m) => (m.amount = "12.5") })
+    await converted(entries)
+    const id = caseOf("burned").withdrawalLocalId
+    const named = warn.mock.calls.filter((call) => call.some((arg) => String(arg).includes(id)))
+    expect(named).toHaveLength(1)
+    expect(named[0]?.some((arg) => arg instanceof SyntaxError)).toBe(true)
+  })
+
   it("logs the malformed moves once, with their count", async () => {
     const warn = warnings()
     const one = edited(CURRENT, "burned", { move: (m) => (m.amount = "12.5") })
