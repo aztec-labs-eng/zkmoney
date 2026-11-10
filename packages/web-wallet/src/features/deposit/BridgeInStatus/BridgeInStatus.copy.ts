@@ -1,7 +1,7 @@
 export default {
   bridging: {
     title: "Bridging your {coin}",
-    line: "{amount} from {chain} to your private funds.",
+    line: "{amount} from {chain} to your private balance.",
   },
   arriving: {
     line: "Your {amount} reached {network} as ≈ {landing}.",
