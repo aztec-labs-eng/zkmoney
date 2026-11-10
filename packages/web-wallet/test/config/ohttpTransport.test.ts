@@ -62,6 +62,9 @@ const OHTTP: OhttpConfig = {
 interface BootOptions {
   /** Merged into the live document's current version. */
   liveVersion?: Record<string, string>
+  /** Added to the live document as an older version, before `liveVersion` applies. */
+  olderVersion?: Record<string, string>
+  env?: Record<string, string>
   bakedProfile?: unknown
   overrides?: EndpointOverrides
 }
@@ -73,6 +76,9 @@ interface BootOptions {
 async function boot(pin?: unknown, live?: unknown, options: BootOptions = {}) {
   setBakedOhttpPin(pin)
   const document = testnetProfile()
+  if (options.olderVersion) {
+    document.versions["0.0.0"] = { ...document.versions[document.current], ...options.olderVersion }
+  }
   Object.assign(document.versions[document.current], options.liveVersion)
   try {
     const { config } = await resolveBootConfig({
@@ -80,6 +86,7 @@ async function boot(pin?: unknown, live?: unknown, options: BootOptions = {}) {
         VITE_NETWORK: "testnet",
         VITE_CONFIG_PROFILE_URL: "https://cdn.zk.money/profiles/v5/current.json",
         VITE_CONFIG_EXPECTED_PROFILE_ID: testnetProfile().profileId,
+        ...options.env,
       },
       fetchImpl: serve({ ...document, ...(live ? { ohttp: live } : {}) }),
       readEndpointOverrides: () => options.overrides ?? {},
@@ -296,26 +303,49 @@ describe("the build's OHTTP pin at boot", () => {
     accountServiceUrl: "https://account.example",
   }
 
-  it.each([
-    ["ignores", "a pinned build", PIN, BAKED],
-    ["honors", "a build with no pin", undefined, TAGGED],
-  ])("%s the live profile's OHTTP target URLs on %s", async (_, __, pin, expected) => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    try {
-      const config = await boot(pin, undefined, { liveVersion: TAGGED })
+  const BUILD = {
+    VITE_NODE_URL: "https://build-node.example",
+    VITE_L1_RPC_URL: "https://build-l1.example",
+  }
 
-      expect({
-        nodeUrl: config.nodeUrl,
-        l1RpcUrl: config.l1RpcUrl,
-        accountServiceUrl: config.accountServiceUrl,
-      }).toEqual(expected)
-      expect(warn.mock.calls.filter(([m]) => String(m).endsWith("; ignored"))).toHaveLength(
-        pin ? 3 : 0,
-      )
-    } finally {
-      warn.mockRestore()
-    }
-  })
+  // An older version on the baked node is a source rollup only while the live node differs.
+  it.each([
+    ["ignores", "a pinned build", PIN, {}, BAKED, 3, []],
+    [
+      "ignores, warning only of the account service,",
+      "a pinned build whose node and L1 come from the build",
+      PIN,
+      BUILD,
+      { ...BAKED, nodeUrl: BUILD.VITE_NODE_URL, l1RpcUrl: BUILD.VITE_L1_RPC_URL },
+      1,
+      [],
+    ],
+    ["honors", "a build with no pin", undefined, {}, TAGGED, 0, [BAKED.nodeUrl]],
+  ])(
+    "%s the live profile's OHTTP target URLs on %s",
+    async (_, __, pin, env, expected, warnings, sources) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      try {
+        const config = await boot(pin, undefined, {
+          liveVersion: TAGGED,
+          olderVersion: { nodeUrl: BAKED.nodeUrl },
+          env,
+        })
+
+        expect({
+          nodeUrl: config.nodeUrl,
+          l1RpcUrl: config.l1RpcUrl,
+          accountServiceUrl: config.accountServiceUrl,
+        }).toEqual(expected)
+        expect((config.sourceRollups ?? []).map((source) => source.nodeUrl)).toEqual(sources)
+        expect(warn.mock.calls.filter(([m]) => String(m).endsWith("; ignored"))).toHaveLength(
+          warnings,
+        )
+      } finally {
+        warn.mockRestore()
+      }
+    },
+  )
 
   it("keeps a node set in Settings, direct, on a pinned build", async () => {
     const node = "https://my-node.example/"

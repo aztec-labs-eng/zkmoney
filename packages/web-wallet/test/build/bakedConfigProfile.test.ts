@@ -379,9 +379,9 @@ describe("bakeOhttpPin", () => {
   it.each([
     ["names another gateway", { ...PIN, gatewayOrigin: "https://other.example" }, /gateway/],
     ["picks the primary", { ...PIN, relay: "vendor" }, undefined],
-    ["picks a relay the pin lacks", { ...PIN, relay: "next" }, /"next"/],
+    ["picks a relay the pin lacks, a pick the bake drops", { ...PIN, relay: "next" }, undefined],
   ])(
-    "bakes a profile whose OHTTP block %s only if it agrees with the pin",
+    "bakes a profile whose OHTTP block %s only if its gateway and relays agree with the pin",
     async (_, ohttp, error) => {
       const baked = bakeConfigProfile(ENV, serve({ ...sandboxProfile(), ohttp }), PIN)
 

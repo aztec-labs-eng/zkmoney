@@ -46,7 +46,11 @@ export function failureCodeOf(e: unknown): ErrorCode {
   return e instanceof Error && e.cause !== undefined ? failureCodeOf(e.cause) : "unknown"
 }
 
-/** A failure a later try may get past: a read that timed out or could not answer. */
+/**
+ * A failure a later try may get past: a read that timed out or could not answer. A timeout or a
+ * relay cut mid-response may come after the target acted, so a retried write can find that its
+ * first try landed.
+ */
 export function retryableFailure(code: ErrorCode | undefined): boolean {
   return code === "timeout" || code === "paylink.voucherUnread" || code === "ohttp.relayUnreachable"
 }

@@ -22,7 +22,8 @@ import { assertProfilePolicy, parseNetwork, resolveOhttpRoute } from "./src/conf
 
 /**
  * Bakes the config profile into the bundle so the wallet can boot when the config service is
- * unreachable. `vite build` reads `VITE_BAKED_CONFIG_PROFILE_FILE` byte for byte, the release's
+ * unreachable. `vite build` reads `VITE_BAKED_CONFIG_PROFILE_FILE` byte for byte, less any relay
+ * pick, the release's
  * own profile before it is published, or else fetches `VITE_CONFIG_PROFILE_URL`. It runs the
  * checks the wallet runs at boot (identity, network, `current`, the oxide-pointer policy), and
  * serves the result as `virtual:baked-config-profile`; the build fails if any of that fails. No
@@ -112,11 +113,11 @@ export async function bakeConfigProfile(
     network,
   })
   assertProfilePolicy(resolved, network)
-  resolveOhttpRoute(ohttpPin, profile.ohttp, (why) => {
-    throw new WalletError("config.invalid", `profile "${profile.profileId}" ${why}`)
-  })
   // A stand-in pick belongs to the emergency it was published for, not to the bundle's lifetime.
   if (profile.ohttp?.relay !== undefined) payload = withoutRelayPick(payload)
+  resolveOhttpRoute(ohttpPin, profile.ohttp && { ...profile.ohttp, relay: undefined }, (why) => {
+    throw new WalletError("config.invalid", `profile "${profile.profileId}" ${why}`)
+  })
   return {
     payload,
     stamp: {
@@ -170,7 +171,9 @@ async function fetchProfile(
     // stand-up. The baked copy only boots the wallet when the config service is unreachable, so
     // refusing to build for a fallback that cannot exist yet deadlocks the deploy that would
     // publish it. Every other failure still fails the build. This is build time only — at boot a
-    // 404 stays fatal, because there a missing document means one that was torn down.
+    // 404 stays fatal, because there a missing document means one that was torn down. A pinned
+    // build still fails here, since it needs the baked profile, so a new id's pin ships with the
+    // full deploy that bakes the planned file.
     if (e instanceof ConfigProfileError && e.code === "NOT_FOUND") {
       console.warn(
         `[bakedConfigProfile] ${profileUrl} does not exist yet — building with no baked profile`,

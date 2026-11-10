@@ -669,7 +669,7 @@ export async function resolveBootConfig(
   const merged = mergeProfileConfig(
     env,
     base,
-    ohttp ? withPinnedTargets(boot, input.bakedProfile, request, ignored) : boot,
+    ohttp ? withPinnedTargets(env, boot, input.bakedProfile, request, ignored) : boot,
     features.features,
     input.readEndpointOverrides ?? readEndpointOverrides,
   )
@@ -703,8 +703,12 @@ export async function resolveBootConfig(
   }
 }
 
-/** The boot with its OHTTP targets' URLs read from the profile this pinned build baked. */
+/**
+ * The boot with its OHTTP targets' URLs read from the profile this pinned build baked, and its
+ * source rollups judged against the pinned node.
+ */
 function withPinnedTargets(
+  env: Record<string, string | undefined>,
   boot: WalletProfileBoot,
   bakedProfile: unknown,
   expect: { expectedProfileId?: string; network: string },
@@ -725,8 +729,19 @@ function withPinnedTargets(
       { cause },
     )
   }
-  const urls = pinOhttpTargets(baked, boot.version, ignored)
-  return { ...boot, nodeUrl: urls.nodeUrl, version: { ...boot.version, ...urls } }
+  // A build-time URL wins over both, so a live one that differs there changes nothing.
+  const live = {
+    ...boot.version,
+    ...(env.VITE_NODE_URL ? { nodeUrl: baked.nodeUrl } : {}),
+    ...(env.VITE_L1_RPC_URL ? { l1RpcUrl: baked.l1RpcUrl } : {}),
+  }
+  const urls = pinOhttpTargets(baked, live, ignored)
+  return {
+    ...boot,
+    nodeUrl: urls.nodeUrl,
+    version: { ...boot.version, ...urls },
+    sourceRollups: boot.sourceRollups.filter((source) => source.nodeUrl !== urls.nodeUrl),
+  }
 }
 
 function readOhttpPin(pin: unknown): OhttpPin | undefined {
