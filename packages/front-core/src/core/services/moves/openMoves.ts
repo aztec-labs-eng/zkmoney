@@ -4,7 +4,7 @@ import { WalletError } from "../../../engine/errors"
 import type { MoveDirection, MoveQuote, MoveRail, MoveRecord } from "../../../engine/moveTransition"
 import { service, type Service } from "../../../engine/service"
 import { newWithdrawalLocalId } from "../../../engine/withdrawals"
-import { onRail, type MovesDeps } from "./settleMoves"
+import { moveAtHead, onRail, type MovesDeps } from "./settleMoves"
 import type { MovePorts, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
 /** The commands a view's flow runs on the account's moves. */
@@ -26,7 +26,11 @@ export interface Moves {
     operationId: string,
     reviewed?: MoveQuote,
   ): Promise<MoveRecord>
-  /** Sends the move's funds back to `to` on L1; resolves to the mined recovery's hash. */
+  /**
+   * Sends the move's funds back to `to` on L1; resolves to the mined recovery's hash. Reads the
+   * move up to the L1 head before it sends and before it records: a move whose route ran takes the
+   * run's phase, and the recovery is refused with `move.escrowRan`.
+   */
   recover(moveId: string, to: Address): Promise<Hash>
   /** Runs the move's route as its relayer would; resolves to the mined run's hash. */
   run(moveId: string): Promise<Hash>
@@ -159,12 +163,28 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
         if (!routes.recover || !onRail(record, routes.rail) || !BEFORE_RELEASE.has(record.phase)) {
           throw new WalletError("move.noRecovery", `${moveId}: ${record.rail}, ${record.phase}`)
         }
+        const at = { holding, routes, route: await routes.read(holding) }
+        // A route that ran wins: its escrow can hold the token again, which is not the move's.
+        const unlessRan = async (move: typeof record) => {
+          // The command has no run to abort its reads.
+          const { signal } = new AbortController()
+          const seen = await moveAtHead(deps, at, move, await routes.head(), signal)
+          if (seen.phase === "released" || seen.phase === "depositSeen")
+            throw new WalletError("move.escrowRan", moveId)
+          return seen
+        }
+        const current = await unlessRan(record)
+        if (!BEFORE_RELEASE.has(current.phase))
+          throw new WalletError("move.noRecovery", `${moveId}: ${current.phase}`)
         const salts = account.salts(record.nonce, record.rail)
         const keys = { salt: salts.recovery, account: account.recoveryAccount, ...account.recovery }
-        const call = await routes.recover(await routes.read(holding), record, keys, to)
-        return account.recovery.send(call, to)
+        const call = await routes.recover(at.route, current, keys, to)
+        const sent = await account.recovery.send(call, to)
+        // The route may have run while the recovery was signed.
+        await unlessRan(current)
+        return sent
       })
-      // A settle pass may have read the same recovery from L1 first; the transition keeps one.
+      // The read above may have saved the same recovery from L1 first; the transition keeps one.
       await deps.moves.apply(moveId, { type: "recovered", txHash, to, at: deps.now() })
       return txHash
     },
