@@ -35,6 +35,7 @@ import {
   markPasskeyWritten,
 } from "./refusals/passkeyErrors.js"
 import {
+  type CreationRoute,
   localManagerFor,
   localProviderVerdict,
   protonPassAdmitted,
@@ -44,7 +45,7 @@ import {
   refusalKindFor,
 } from "./rules/passkeyProviders.js"
 import { creationProvenanceFor } from "./rules/provenance.js"
-import { bitwardenLineFor } from "./refusals/refusalCopy.js"
+import { SAMSUNG_PASS_PHONE_COPY, bitwardenLineFor } from "./refusals/refusalCopy.js"
 import {
   LAPTOP_CREATION_HINTS,
   LAPTOP_LOCAL_HINTS,
@@ -168,6 +169,14 @@ function bitwardenAdvice(posture: DevicePosture, bitwarden: boolean): string | u
   return host ? bitwardenLineFor(host) : undefined
 }
 
+/** Samsung Pass works only on its own phone, so a laptop's QR refusal points there. */
+function samsungPassAdvice(route: CreationRoute, aaguid: string | undefined): string | undefined {
+  if (providerSlugFor(aaguid) !== "samsung_pass") return undefined
+  return route.posture === "laptop" && route.attachment === "cross-platform"
+    ? SAMSUNG_PASS_PHONE_COPY
+    : undefined
+}
+
 /** On a related origin Bitwarden refuses before it creates anything; that refusal keeps the line. */
 function withBitwardenAdvice(error: unknown, posture: DevicePosture): unknown {
   if (!(error instanceof RelatedOriginPasskeyError) || !error.bitwarden) return error
@@ -256,16 +265,21 @@ export async function runPasskeyCreation(
         extensionAllowed: options.extensionAllowed,
         withdrawn: options.withdrawnManagers,
       })
+    const route = {
+      posture,
+      attachment: created.authenticatorAttachment,
+      userAgent: options.userAgent,
+    }
     if (
       !windowsHello &&
       !proton &&
-      !providerAllowed(created.aaguid, securityKey, options.extraProviders)
+      !providerAllowed(created.aaguid, securityKey, options.extraProviders, route)
     ) {
       throw new UnsupportedProviderError(refusalKindFor(created.aaguid, securityKey), {
         providerName: providerNameFor(created.aaguid),
         keyOfferable: true,
         localManagers,
-        advice,
+        advice: advice ?? samsungPassAdvice(route, created.aaguid),
         userAgent: options.userAgent,
       })
     }

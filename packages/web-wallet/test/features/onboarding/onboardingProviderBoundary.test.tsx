@@ -2,7 +2,7 @@
 import { act, Component, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
@@ -17,8 +17,11 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({ readContract: async () => 0n }),
 }))
-vi.mock("../../../src/session/l1Wallet", () => ({
+vi.mock("../../../src/session/useL1Wallet", () => ({
   useL1Wallet: () => ({ account: null, walletName: null, connect: vi.fn() }),
+}))
+vi.mock("../../../src/session/l1Wallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/l1Wallet")>()),
   getL1Clients: vi.fn(),
 }))
 vi.mock("../../../src/ui/screening", () => ({
@@ -121,13 +124,12 @@ let root: Root
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-/** The session's token and co-signer were started. */
-let started: Mock<() => void>
+/** Whether a host asked for the session's token and co-signer. */
+let started: () => boolean
 beforeEach(async () => {
-  // The page's wallet is up; the token and co-signer start only when a host asks.
+  // The page's wallet is up; the token and co-signer build only when a host asks.
   const session = openTestSession({ wallet: { wallet: true, networkId: "0xrollup" }, sweepFee: 0n })
-  started = vi.fn<() => void>()
-  session.teeSigner.demand = started
+  started = () => session.assetsWanted.get()
   await session.registrations.ready
 })
 afterEach(closeSession)
@@ -171,7 +173,7 @@ describe("the signup wizard with the token started", () => {
     )
     expect(crash()).toBeNull()
     expect(container.textContent).toContain("@taga")
-    expect(started).toHaveBeenCalled()
+    expect(started()).toBe(true)
   })
 
   it("/claim resumes an externally funded registration without the token", async () => {
@@ -184,6 +186,6 @@ describe("the signup wizard with the token started", () => {
     )
     expect(crash()).toBeNull()
     expect(container.textContent).toContain("@taga")
-    expect(started).not.toHaveBeenCalled()
+    expect(started()).toBe(false)
   })
 })

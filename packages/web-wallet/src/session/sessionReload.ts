@@ -11,7 +11,10 @@ import { stillCommitted } from "./stillCommitted"
  * goes first when it names another address than `l2Address`. `session` is the session the sign-in
  * started under.
  */
-export function reloadIfSessionSwitched(session: Session, l2Address: string): boolean {
+export function reloadIfSessionSwitched(
+  session: Pick<Session, "database" | "device" | "auth" | "namespace">,
+  l2Address: string,
+): boolean {
   const cleared = bestEffort(
     "unknown",
     session.database.write(async (w) => {

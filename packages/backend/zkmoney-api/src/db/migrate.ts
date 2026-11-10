@@ -2,7 +2,7 @@
  * Apply SQL migrations from src/db/migrations/ in lexical order. Every statement is guarded with
  * `IF NOT EXISTS`, so re-running is a no-op. Mirrors account-service/src/db/migrate.ts.
  *
- * Runs as a one-off ECS task on the image about to be deployed (.github/scripts/db-migrate.sh), so
+ * Runs as a one-off ECS task on the image about to be deployed (packages/tooling/deployctl/bash/backend/run_db_migration.sh), so
  * it resolves DATABASE_URL from SSM exactly as app.ts does rather than expecting it in the task
  * definition.
  */

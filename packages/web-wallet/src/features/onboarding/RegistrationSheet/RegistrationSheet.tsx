@@ -14,10 +14,11 @@ import {
 } from "../steps/DepositAddress/DepositAddress"
 import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
 import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
-import { CheckAgainPill, WaitingBlock } from "../../deposit/WaitingBlock"
+import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
+import { WaitingBlock } from "../../deposit/WaitingBlock/WaitingBlock"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../../limits/capacitySources"
-import { InfoButton } from "../../limits/InfoButton"
+import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import type { LimitsTopic } from "../../limits/aboutLimitsView"
 import {
   DepositTermsRows,
@@ -246,7 +247,7 @@ function RegistrationSheetPayment({
   return (
     <>
       <p className="ww-reg-sheet__summary" data-testid="registration-sheet-summary">
-        <Icon name="coins" size={20} color="#fff" />
+        <Icon name="coins" size={20} color="var(--ink)" />
         <span>
           {total === undefined ? (
             <>
@@ -389,7 +390,7 @@ function PaylinkSettlementBlock({
   return (
     <>
       <p className="ww-reg-sheet__summary">
-        <Icon name="coins" size={20} color="#fff" />
+        <Icon name="coins" size={20} color="var(--ink)" />
         <span>{copy.paylink}</span>
       </p>
       <div className={styles.details}>

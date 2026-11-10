@@ -12,9 +12,10 @@ import {
   walletConnectWallet,
   zerionWallet,
 } from "@rainbow-me/rainbowkit/wallets"
-import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
+import { l1Transport, type WebWalletConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { rabbyWallet } from "./rabbyWallet"
+import { walletChains } from "./walletChains"
 import { createConfig, type Config } from "wagmi"
 
 const base = darkTheme({
@@ -61,16 +62,17 @@ const projectId =
   (import.meta.env.VITE_WALLETCONNECT_PROJECT_ID as string | undefined) ||
   "119816ec622bbdb56824439b1e72e824"
 
-/** wagmi config for RainbowKit: the active network's L1 chain only, over the shared transport. */
+/** wagmi config for RainbowKit: the L1 over the shared transport, then the bridge's chains. */
 export function wagmiConfig(config: WebWalletConfig): Config {
-  const chain = l1ChainFor(config.l1ChainId)
+  const { chains, transports: bridgeTransports } = walletChains(config)
+  const transports = { ...bridgeTransports, [chains[0].id]: l1Transport(config) }
   // Capture fixtures do not initialize wallet connectors or their remote configuration clients.
   if (import.meta.env.DEV && isDemoMode()) {
     return createConfig({
-      chains: [chain],
+      chains,
       connectors: [],
       multiInjectedProviderDiscovery: false,
-      transports: { [chain.id]: l1Transport(config) },
+      transports,
       storage: null,
     })
   }
@@ -111,8 +113,8 @@ export function wagmiConfig(config: WebWalletConfig): Config {
         ],
       },
     ],
-    chains: [chain],
-    transports: { [chain.id]: l1Transport(config) },
+    chains,
+    transports,
     // No storage. A persisted connection is never revived (reconnectOnMount is off), but wagmi
     // rehydrates it as a method-less {id,name,type,uid} stub with `current` set — and a cancelled
     // connect then flips status back to "connected" on that stub, so the app claims a session the

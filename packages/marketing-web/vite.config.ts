@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from "vite"
+import { fillCopy } from "./src/fillCopy"
 import { faqPage, sitemap } from "./src/structuredData"
 
 // FAQPage JSON-LD comes from the FAQ markup, and the sitemap's lastmod is the build date.
@@ -15,4 +16,9 @@ const seo = (): Plugin => ({
   },
 })
 
-export default defineConfig({ plugins: [seo()] })
+const copy = (): Plugin => ({
+  name: "zk-money-copy",
+  transformIndexHtml: { order: "pre", handler: fillCopy },
+})
+
+export default defineConfig({ plugins: [copy(), seo()] })

@@ -17,7 +17,6 @@ import {
   persistedRotation,
   PUBLISH_BOUND,
   publishLanded,
-  readyValue,
   recordPublishHash,
   recordPublishLanded,
   recordPublishSend,
@@ -42,7 +41,6 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
@@ -121,9 +119,10 @@ export function rotationExecutor(
       const keys = await unlockedSessionKeys(session, wallet)
       if (!keys) throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
       const { config, chain } = session.page
-      const contractService = await readyValue(session.contractService)
+
+      const contractService = await session.contractService.ready()
       const sponsorDeps = { session, wallet, account: keys.account, contractService }
-      const tuple = await readyValue(chain.feeTokenBridgeTuple)
+      const tuple = await chain.feeTokenBridgeTuple.read()
       const sipa = rotation.sipa
       const [sponsor, token, broadcaster, deployed, routes] = await Promise.all([
         claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
@@ -188,12 +187,7 @@ export function rotationExecutor(
         fee: claimFpcSponsoredFee(policy, innerCalls),
       })
       if (subscribe) noteSubscribed({ session, account: keys.account }, fpcAddress, railId)
-      maybeRefuelFpc({
-        session,
-        wallet,
-        contractService,
-        fpc: { address: fpcAddress, artifact: fpcArtifact },
-      })
+      session.oweFpcRefuel({ address: fpcAddress, artifact: fpcArtifact })
       return receipt.txHash.toString()
     },
     // The landing's block is what a republish is judged against; a receipt that no longer shows the

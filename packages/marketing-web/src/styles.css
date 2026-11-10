@@ -587,7 +587,9 @@ button.btn--ghost:hover {
   color: var(--accent-green);
 }
 .is-public [data-scramble] {
-  color: rgba(191, 194, 215, 0.55);
+  color: rgba(191, 194, 215, 0.4);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: -0.04em;
 }
 
 /* ---- Showcase: the film still ---- */

@@ -170,8 +170,11 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         "onboarding_tag_custody",
         "no current build sends it; listed only to match the hourly index",
       ],
-      ["backup_passkey_add", "no screen sends it yet; a panel follows once backups have data"],
-      ["backup_passkey_sign_in", "no screen sends it yet; a panel follows once backups have data"],
+      ["backup_passkey_add", "behind the backup passkey flag; a panel follows once it has data"],
+      [
+        "backup_passkey_sign_in",
+        "behind the backup passkey flag; a panel follows once it has data",
+      ],
     ])
     const referenced = new Set<string>()
     for (const dashboard of DASHBOARDS) {

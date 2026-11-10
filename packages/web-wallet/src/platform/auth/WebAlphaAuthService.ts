@@ -14,7 +14,9 @@ import {
   type Database,
   type RecoveredCandidates,
   type WebAuthnData,
+  type Write,
   WalletError,
+  type SigningReport,
 } from "@obsidion/front-core"
 import {
   type BackupAddChoice,
@@ -59,7 +61,7 @@ import {
   withoutManager,
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
-import { type BackupSignInFacts, noteBackupSignIn } from "../../features/onboarding/backupSignIn"
+import { type BackupSignInFacts, noteBackupSignIn } from "../../features/identity/backupSignIn"
 import type { BackupCreation, BackupCreationDriver } from "./backupCreation"
 import { openBackupEnvelope } from "./backupEnvelope"
 import {
@@ -291,6 +293,8 @@ export type WebAlphaAuthServiceOptions = {
   rpId: string
   rpName?: string
   ceremony?: PasskeyCeremony
+  /** Hears each transaction signature, which a proof waits for: the page's prover. */
+  signing?: SigningReport
   posture?: () => DevicePosture
   /** Whether the browser labels a cross-device answer as its own; tests fix it, production reads
    * the user agent. */
@@ -337,6 +341,7 @@ export type WebAlphaAuthServiceOptions = {
  */
 export class WebAlphaAuthService implements AlphaAuthService {
   private readonly ceremony: PasskeyCeremony
+  private readonly signing: SigningReport | undefined
   private readonly identityMap: WebPasskeyIdentityMap
   private readonly database: Database
   /** The page's device keys: the session tuple and the passkey map. */
@@ -383,9 +388,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readAccount?: () => Promise<StoredAccountSnapshot | null>
   private writeSigner?: (signer: WebAuthnData) => Promise<void>
   private readonly derivedKeys = new Map<string, Uint8Array>()
+  /** The window in which one flow may end the session signer's passkey prompt. */
+  private signingWindow?: AbortController
 
   constructor(options: WebAlphaAuthServiceOptions) {
     this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
+    this.signing = options.signing
     this.database = options.database
     this.device = options.device
     this.environment = {
@@ -857,7 +865,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     pubkey: Uint8Array,
     credentialId: string,
     passkeys: readonly string[],
-    signalOf?: () => AbortSignal | undefined,
+    signalOf: () => AbortSignal | undefined = () => this.signingWindow?.signal,
   ): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
     if (!memberOf(passkeys, buf.toString("hex"))) {
@@ -869,15 +877,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
       credentialId,
       pubkey,
       this.steeringFor(credentialId),
+      this.signing,
     )
-    const sign: typeof signFn = signalOf
-      ? async (challenge, opts) => {
-          const signal = opts?.signal ?? signalOf()
-          // Before the signing UI starts, so an aborted request shows nothing.
-          signal?.throwIfAborted()
-          return signFn(challenge, signal ? { ...opts, signal } : opts)
-        }
-      : signFn
+    const sign: typeof signFn = async (challenge, opts) => {
+      const signal = opts?.signal ?? signalOf()
+      // Before the signing UI starts, so an aborted request shows nothing.
+      signal?.throwIfAborted()
+      return signFn(challenge, signal ? { ...opts, signal } : opts)
+    }
     const provider = new WebAuthnAlphaAuthProvider(
       buf.subarray(0, 32),
       buf.subarray(32, 64),
@@ -886,6 +893,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
     )
     this.providerCredential.set(provider, credentialId)
     return provider
+  }
+
+  /** Opens a flow's signing window; aborting the controller ends the prompt it is waiting on. */
+  beginSigning(): AbortController {
+    this.signingWindow = new AbortController()
+    return this.signingWindow
+  }
+
+  /** Closes the window `controller` opened, so later prompts are unaffected. */
+  endSigning(controller: AbortController): void {
+    if (this.signingWindow === controller) this.signingWindow = undefined
   }
 
   /**
@@ -1290,28 +1308,46 @@ export class WebAlphaAuthService implements AlphaAuthService {
     meta: StoredRecoveryMetadata,
     stillOwns?: () => boolean,
   ): Promise<void> {
+    await this.identityMap.upsert(this.withCreation(meta), stillOwns)
+    await this.recordLearned(meta.credentialId, stillOwns)
+  }
+
+  /**
+   * `recordRecoveryMetadata` for several records, staged in `w`, a write on the page database. The
+   * caller records what this page learned of each once the write lands (`recordLearned`).
+   */
+  async stageRecoveryMetadata(w: Write, metas: readonly StoredRecoveryMetadata[]): Promise<void> {
+    await this.identityMap.upsertIn(
+      w,
+      metas.map((meta) => this.withCreation(meta)),
+    )
+  }
+
+  /** `meta` with what this page's creation of the passkey knew. */
+  private withCreation(meta: StoredRecoveryMetadata): StoredRecoveryMetadata {
     const userHandle = meta.userHandle ?? this.createdHandles.get(meta.credentialId)
     const securityKey = meta.securityKey || this.createdSecurityKeys.has(meta.credentialId)
     const backupEligible = meta.backupEligible ?? this.backupFlags.get(meta.credentialId)
-    await this.identityMap.upsert(
-      {
-        ...meta,
-        ...(userHandle ? { userHandle } : {}),
-        ...(securityKey ? { securityKey: true } : {}),
-        ...(backupEligible !== undefined ? { backupEligible } : {}),
-      },
-      stillOwns,
-    )
-    const where = this.answerSeen(meta.credentialId)
+    return {
+      ...meta,
+      ...(userHandle ? { userHandle } : {}),
+      ...(securityKey ? { securityKey: true } : {}),
+      ...(backupEligible !== undefined ? { backupEligible } : {}),
+    }
+  }
+
+  /** Where the passkey answered and the transports its assertions implied, as this page saw them. */
+  async recordLearned(credentialId: string, stillOwns?: () => boolean): Promise<void> {
+    const where = this.answerSeen(credentialId)
     if (where) {
       await this.identityMap
-        .setAnswered(meta.credentialId, where, stillOwns)
+        .setAnswered(credentialId, where, stillOwns)
         .catch((err) => console.warn("passkey answer not recorded", err))
     }
-    const implied = this.implied.get(meta.credentialId)
+    const implied = this.implied.get(credentialId)
     if (!implied || implied === "refused") return
     await this.identityMap
-      .setInferredTransports(meta.credentialId, implied, stillOwns)
+      .setInferredTransports(credentialId, implied, stillOwns)
       .catch((err) => console.warn("passkey transports not recorded", err))
   }
 
@@ -1362,6 +1398,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   sessionHeld(generation: number): boolean {
     return this.epoch === generation && this.sessionWritesInFlight === 0
+  }
+
+  /**
+   * The session as it is now, signed in as `credentialId`: the check fails once it is replaced or
+   * being replaced, and as soon as a sign-out begins, which drops the key at once. A generation
+   * alone would miss a sign-out that began before this call, since it leaves a generation of its
+   * own.
+   */
+  holdsSession(credentialId: string): () => boolean {
+    const epoch = this.epoch
+    return () => this.msk !== undefined && !this.sessionMoved(epoch, credentialId)
   }
 
   /** The address this browser's record names for the session's credential; none without a passkey session. */

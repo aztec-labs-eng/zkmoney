@@ -51,7 +51,7 @@ const chainRow = (txHash: string) => ({
 
 /** A row another writer saves under an account's namespace. */
 const commitRow = (db: Database, prefix: string, txHash: string) =>
-  createTransfers({ db: db.scoped(prefix) }).record(chainRow(txHash))
+  createTransfers({ db: db.scoped(prefix), now: () => Date.now() }).record(chainRow(txHash))
 
 const deps = pageSessionDeps(testPage())
 const opened: Session[] = []
@@ -215,7 +215,7 @@ describe("switchSession", () => {
     it("reach back to an unread receive, never to an older entry of another kind", async () => {
       const { db, backend } = page()
       const now = Date.now()
-      const transfers = createTransfers({ db: db.scoped("a.") })
+      const transfers = createTransfers({ db: db.scoped("a."), now: () => Date.now() })
       await transfers.record(receive("0xold", now - 3 * DAY))
       await transfers.record(receive("0xancient", now - 30 * DAY))
       entry(backend, "transfer:receive:0xold", now - 3 * DAY)
@@ -251,7 +251,7 @@ describe("switchSession", () => {
   it("holds for Home its window and pending rows, and every link apart from its funding row", async () => {
     const { db } = page()
     const now = Date.now()
-    const transfers = createTransfers({ db: db.scoped("a.") })
+    const transfers = createTransfers({ db: db.scoped("a."), now: () => Date.now() })
     const paylinks = createPaylinks({ db: db.scoped("a."), transfers })
     const link = async (txHash: string, over: object) => {
       const row = {

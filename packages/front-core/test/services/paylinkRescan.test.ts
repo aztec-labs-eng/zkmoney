@@ -118,7 +118,7 @@ const payouts = (store: { record: unknown }): Transaction[] =>
 
 /** Every row, each link on its funding row. */
 const rowsOf = (store: Storage) =>
-  linkedActivity(store, store.paylinks, createOperations({ db: store.db }))
+  linkedActivity(store, store.paylinks, createOperations({ db: store.db, now: () => Date.now() }))
 
 /** The links the rescan filed, on their funding rows, oldest first. */
 const filed = async (store: Storage) =>
@@ -599,6 +599,7 @@ describe("a rebuilt claim in the bell", () => {
       rows: await storage.all(),
       links: await loadRecords(storage.paylinks.view),
       oldVersionWithdrawals: [],
+      bridgeIns: { records: [], hydrated: true },
       deposits: { records: [], loaded: true, failed: false },
       withdrawals: { records: [], hydrated: true },
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },

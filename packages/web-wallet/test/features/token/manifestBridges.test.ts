@@ -3,9 +3,9 @@
  * the kept list lacks is looked up in a fresh fetch.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { readyValue } from "@obsidion/front-core"
 import { Network } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../../src/config/env"
+import { testChain } from "../../support/query"
 
 const h = vi.hoisted(() => ({ loadOxideManifestTuple: vi.fn() }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -36,11 +36,14 @@ const manifest = (...bridges: ReturnType<typeof bridge>[]) => ({
 })
 
 const reads = (sourceRollups: unknown[] = [], pin = portal(1)) =>
-  createPageChain({
-    oxideProfile: { manifestUrl: MANIFEST_URL, portal: pin },
-    network: Network.TESTNET,
-    sourceRollups,
-  } as unknown as WebWalletConfig)
+  createPageChain(
+    {
+      oxideProfile: { manifestUrl: MANIFEST_URL, portal: pin },
+      network: Network.TESTNET,
+      sourceRollups,
+    } as unknown as WebWalletConfig,
+    testChain(),
+  )
 
 let served: unknown
 const fetchMock = vi.fn(async () => new Response(JSON.stringify(served)))
@@ -56,8 +59,8 @@ describe("manifestBridges", () => {
   it("keeps a complete list for the profile", async () => {
     served = manifest(bridge(1))
     const { manifestBridges } = reads()
-    expect((await readyValue(manifestBridges)).map((b) => b.l2Token)).toEqual([token(1)])
-    await readyValue(manifestBridges)
+    expect((await manifestBridges.read()).map((b) => b.l2Token)).toEqual([token(1)])
+    await manifestBridges.read()
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
@@ -68,9 +71,9 @@ describe("manifestBridges", () => {
       portal(2),
     )
     h.loadOxideManifestTuple.mockRejectedValueOnce(new Error("v5 manifest down"))
-    expect((await readyValue(manifestBridges)).map((b) => b.l2Token)).toEqual([token(1)])
+    expect((await manifestBridges.read()).map((b) => b.l2Token)).toEqual([token(1)])
     h.loadOxideManifestTuple.mockResolvedValueOnce({ ...bridge(5), enclaveUrl: "https://v5/rpc" })
-    expect((await readyValue(manifestBridges)).map((b) => b.l2Token)).toEqual([1, 5].map(token))
+    expect((await manifestBridges.read()).map((b) => b.l2Token)).toEqual([1, 5].map(token))
   })
 })
 
@@ -78,14 +81,14 @@ describe("bridgeOfToken", () => {
   it("finds a bridge added since the list was fetched", async () => {
     const pinned = reads()
     served = manifest(bridge(1))
-    await readyValue(pinned.manifestBridges)
+    await pinned.manifestBridges.read()
     served = manifest(bridge(1), bridge(2))
-    expect((await readyValue(pinned.bridgeOfToken(token(2)))).portal).toBe(portal(2))
+    expect((await pinned.bridgeOfToken(token(2)).read()).portal).toBe(portal(2))
   })
 
   it("names a token no manifest lists", async () => {
     served = manifest(bridge(1))
-    await expect(readyValue(reads().bridgeOfToken(token(9)))).rejects.toThrow(
+    await expect(reads().bridgeOfToken(token(9)).read()).rejects.toThrow(
       `No oxide bridge lists the token ${token(9)}`,
     )
   })

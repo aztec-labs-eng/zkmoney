@@ -242,7 +242,7 @@ export interface Paylinks {
   readonly ready: Promise<void>
   /** Every link: a feed joins them to whichever rows it lists. */
   readonly view: ReadonlyStore<RecordSet<PaylinkRecord>>
-  query(index: PaylinkIndex, at: string | IndexRange): ReadonlyStore<RecordSet<PaylinkRecord>>
+  where(index: PaylinkIndex, at: string | IndexRange): ReadonlyStore<RecordSet<PaylinkRecord>>
   get(id: string, w?: Write): Promise<PaylinkRecord | undefined>
   /** The link funded, or refunded, by this transaction. */
   byHash(txHash: string, w?: Write): Promise<PaylinkRecord | undefined>
@@ -281,11 +281,11 @@ export function createPaylinks({
   return {
     ready: store.ready,
     view: store.view,
-    query: (index, at) => store.query(index, at),
+    where: (index, at) => store.where(index, at),
     get: (id, w) => store.get(id, w),
     async byHash(txHash, w) {
       const hash = txHash.toLowerCase()
-      const ids = (await loadRecords(store.query("hash", hash))).map((link) => link.id)
+      const ids = (await loadRecords(store.where("hash", hash))).map((link) => link.id)
       const links = await Promise.all(ids.map((id) => store.get(id, w)))
       return links.find((link) => link && INDEXES.hash(link).includes(hash))
     },

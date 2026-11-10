@@ -14,6 +14,7 @@ import { sepolia } from "viem/chains"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import * as copy from "../../../src/features/limits/limitsCopy"
 import errorWords from "../../../src/errors/catalog.copy"
+import { testScreenings } from "../../support/page"
 
 const EXPLORER = "https://sepolia.etherscan.io"
 const SWEEP_HASH = `0x${"5e".repeat(32)}` as Hex
@@ -34,16 +35,6 @@ const h = vi.hoisted(() => ({
   observer: { retry: (sipa: string) => h.retry(sipa) },
 }))
 
-vi.mock("../../../src/session/l1Wallet", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/session/l1Wallet")>()),
-  useL1Wallet: () => ({
-    account: "0x00000000000000000000000000000000000000aa",
-    connecting: false,
-    wrongChain: false,
-    connect: vi.fn(),
-    switchNetwork: vi.fn(),
-  }),
-}))
 vi.mock("../../../src/features/sipa/sipaSweep", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/sipa/sipaSweep")>()),
   selfSweep: h.selfSweep,
@@ -77,10 +68,6 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) =>
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
   useRowTxAmountCap: (rowToken?: string) => (rowToken ? 2_583n * 10n ** 18n : undefined),
-}))
-// The exit sheet sits inside AccountGate; this suite renders without the provider.
-vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
-  useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
 }))
 // The passkey helper drags the onboarding flow in; the registration tests only need its keys.
 vi.mock("../../../src/features/identity/passkeyAccount", () => ({
@@ -152,12 +139,21 @@ const { StrandedRecoveryModal } = await import(
 const { SweepRefusedError } = await import("../../../src/features/sipa/sipaSweep")
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { closeSession } = await import("../../../src/session/session")
-const { openTestSession } = await import("../../support/session")
+const support = await import("../../support/session")
+const { fakeL1Wallet, withL1Wallet } = await import("../../support/fakeL1Wallet")
+/** A session whose page has a wallet connected on the L1. */
+const openTestSession = (...args: Parameters<typeof support.openTestSession>) => {
+  const session = support.openTestSession(...args)
+  const wallet = fakeL1Wallet()
+  wallet.connect("0x00000000000000000000000000000000000000aa", session.page.config.l1ChainId)
+  wallet.set({ walletName: null })
+  withL1Wallet(session, wallet.wallet)
+  return session
+}
 const { defaultConfig } = await import("../../support/page")
 const config = { ...defaultConfig, l1ChainId: sepolia.id, l1Chain: sepolia }
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
@@ -194,7 +190,7 @@ describe("DepositExitModal — stuck deposit", () => {
   const render = async (screener: AddressScreener = passThroughScreener) => {
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={screener}>
+        <ScreeningProvider screenings={testScreenings(screener)}>
           <DepositExitModal record={stuck} reason="stuck" canSweep onClose={vi.fn()} />
         </ScreeningProvider>,
       )
@@ -264,7 +260,7 @@ describe("DepositExitModal — network capacity", () => {
   const render = async (props: { reason: "stuck" | "unsweepable" | null; canSweep: boolean }) => {
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
           <DepositExitModal record={stuck} {...props} onClose={vi.fn()} />
         </ScreeningProvider>,
       )
@@ -417,7 +413,7 @@ describe("DepositExitModal — network capacity", () => {
     const open = async (reason: "stuck" | "unsweepable", canSweep: boolean) => {
       await act(async () => {
         root.render(
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <DepositExitModal
               key={reason}
               record={stuck}
@@ -475,7 +471,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
     root = createRoot(container)
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
           <DepositExitModal record={stuck} reason="stuck" canSweep onClose={vi.fn()} />
         </ScreeningProvider>,
       )
@@ -597,7 +593,7 @@ describe("DepositExitModal — opened from Recover", () => {
   const render = async (sweepable?: boolean) => {
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
           <DepositExitModal
             record={stuck}
             reason="stuck"
@@ -733,7 +729,7 @@ describe("DepositExitModal waiting on the wallet", () => {
     root = createRoot(container)
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
           <DepositExitModal record={stuck} reason="stuck" canSweep onClose={vi.fn()} />
           <SlotProbe />
         </ScreeningProvider>,
@@ -828,7 +824,7 @@ describe("StrandedRecoveryModal", () => {
     })
     await act(async () =>
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
           <StrandedRecoveryModal onClose={vi.fn()} />
         </ScreeningProvider>,
       ),

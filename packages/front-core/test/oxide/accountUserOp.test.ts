@@ -16,7 +16,12 @@ import {
   type R1PublicKeyArg,
   type WebAuthnAuthArg,
 } from "@oxide/l1-contracts"
-import { buildAddPasskeySipa, type AddPasskeySipa } from "@oxide/oxide-client/add_passkey.js"
+import {
+  MAX_ADD_PASSKEY_CALL_GAS,
+  buildAddPasskeySipa,
+  type AddPasskeySipa,
+} from "@oxide/oxide-client/add_passkey.js"
+import { USER_OP_VERIFICATION_GAS } from "@oxide/oxide-client/record_update.js"
 import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { slice, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { beforeAll, describe, expect, it, vi } from "vitest"
@@ -119,8 +124,11 @@ function fakeClient(state: { nonce: bigint; keys: AuthKeyEntry[] }): PublicClien
         throw new Error(`unexpected read ${params.functionName}`)
     }
   })
-  return { chain: { id: CHAIN_ID }, readContract } as unknown as PublicClient
+  const estimateGas = vi.fn(async () => 1_200_000n)
+  return { chain: { id: CHAIN_ID }, readContract, estimateGas } as unknown as PublicClient
 }
+
+const gasLimits = (callGas: bigint) => packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS, callGas)
 
 const expected: ExpectedUserOp = {
   owner: OWNER,
@@ -158,6 +166,14 @@ describe("checkAddPasskeyIntent", () => {
     expect(() => checkAddPasskeyIntent(rotation.intent, expected)).not.toThrow()
   })
 
+  it.each([
+    ["the old fixed call gas", 400_000n],
+    ["call gas at oxide's cap", MAX_ADD_PASSKEY_CALL_GAS],
+  ])("accepts %s", (_, callGas) => {
+    const intent = { ...rotation.intent, accountGasLimits: gasLimits(callGas) }
+    expect(() => checkAddPasskeyIntent(intent, expected)).not.toThrow()
+  })
+
   it("hashes the intent over the expected targets as oxide's builder did", () => {
     expect(rotationUserOpHash(fakeClient({ nonce: 7n, keys: [] }), rotation.intent, expected)).toBe(
       rotation.userOpHash,
@@ -168,12 +184,16 @@ describe("checkAddPasskeyIntent", () => {
     ["another sender", (i) => ({ ...i, owner: addr(0xff) })],
     ["another rollup version", (i) => ({ ...i, rollupVersion: 5n })],
     [
-      "other call gas",
-      (i) => ({ ...i, accountGasLimits: packU128LimbsToBytes32(400_000n, 400_001n) }),
+      "call gas above oxide's cap",
+      (i) => ({ ...i, accountGasLimits: gasLimits(MAX_ADD_PASSKEY_CALL_GAS + 1n) }),
     ],
+    ["no call gas", (i) => ({ ...i, accountGasLimits: gasLimits(0n) })],
     [
       "other verification gas",
-      (i) => ({ ...i, accountGasLimits: packU128LimbsToBytes32(400_001n, 400_000n) }),
+      (i) => ({
+        ...i,
+        accountGasLimits: packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS + 1n, 400_000n),
+      }),
     ],
     [
       "another record address",

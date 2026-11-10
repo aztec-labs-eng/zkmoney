@@ -111,7 +111,6 @@ import {
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
 import type { WebWalletConfig } from "../../config/env"
 import { emailLockedLinksEnabled } from "../../config/features"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import {
@@ -125,7 +124,7 @@ import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { runLinkBurn } from "./linkBurn"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { canCancelAt, linkMadeBy, readyValue } from "@obsidion/front-core"
+import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   currentDeployment,
@@ -138,6 +137,7 @@ import {
   type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
+import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 import {
@@ -198,10 +198,10 @@ export type ReadyPaylinkDeps = Required<SponsoredPaylinkDeps> & Chain
 
 export async function readyPaylinkDeps(deps: SponsoredPaylinkDeps): Promise<ReadyPaylinkDeps> {
   const { session } = deps
-  const account = deps.account ?? (session.account && (await readyValue(session.account)))
-  const tokenService = deps.tokenService ?? (session.token && (await readyValue(session.token)))
+  const account = deps.account ?? (session.account && (await session.account.ready()))
+  const tokenService = deps.tokenService ?? (session.token && (await session.token.ready()))
   if (!account || !tokenService) throw new WalletError("wallet.notReady", "no account session")
-  const teeSigner = deps.teeSigner ?? (await readyValue(session.teeSigner))
+  const teeSigner = deps.teeSigner ?? (await session.teeSigner.ready())
   return { ...deps, ...(await chainOf(session)), account, tokenService, teeSigner }
 }
 
@@ -393,7 +393,7 @@ async function linkOfOperation(
   { paylinks }: LinkStores,
   operationId: string,
 ): Promise<PaylinkRecord | undefined> {
-  const [link] = await loadRecords(paylinks.query("operation", operationId.toLowerCase()))
+  const [link] = await loadRecords(paylinks.where("operation", operationId.toLowerCase()))
   return link
 }
 
@@ -816,7 +816,7 @@ async function createSponsoredLinkFlow(
   })
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
   let link: PaymentLink | undefined
-  const submission = trackSubmission(operationId)
+  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
   try {
     // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
     // proving marker around it (the fine-grained sheet is the passkey prompt itself).
@@ -854,7 +854,7 @@ async function createSponsoredLinkFlow(
       },
     )
     if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
+    deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     onStage?.("submitting")
     if (!link) throw new Error("sponsored paylink create never prepared its link")
     // The link now carries the tx-bearing URL: later copies let a claimer read the memo.
@@ -968,7 +968,7 @@ async function claimSponsoredLinkFlow(
   let txHash: string
   let burn: Awaited<ReturnType<typeof seedRegistrationBurn>> | undefined
   let publish: Awaited<ReturnType<typeof registrationPublish>> | undefined
-  const submission = trackSubmission(operationId)
+  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
   try {
     const slice = await prepare.within(
       registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration)),
@@ -1032,7 +1032,7 @@ async function claimSponsoredLinkFlow(
     await publish?.landed()
     await burn?.mined(txHash)
     if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
+    deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     onStage?.("submitting")
     await bestEffort(
       "unknown",
@@ -1177,7 +1177,7 @@ export async function registrationSlice(
   if (noteAmount === undefined) {
     throw new RegistrationFundingError("unpriced", "the link's amount is unknown")
   }
-  const tuple = await readyValue(deps.session.page.chain.oxideTuple)
+  const tuple = await deps.session.page.chain.oxideTuple.read()
   const unpriced = (what: string, err: unknown) =>
     new RegistrationFundingError(
       "unpriced",
@@ -1333,8 +1333,8 @@ async function seedRegistrationBurn(
   const store = deps.session.withdrawals
   await store.ready
   const token = await deps.tokenService.fetchTokenInformation()
-  const tuple = await readyValue(deps.session.page.chain.oxideTuple)
-  const localId = newWithdrawalLocalId()
+  const tuple = await deps.session.page.chain.oxideTuple.read()
+  const localId = newWithdrawalLocalId(deps.session.page.now())
   const startTime = Date.now()
   await store.create({
     localId,
@@ -1358,7 +1358,12 @@ async function seedRegistrationBurn(
     deployment: await currentDeployment(tuple),
   })
   // The claim's own write sends the operation.
-  const submission = trackWithdrawalSubmission(store, localId, operationId)
+  const submission = trackWithdrawalSubmission(
+    deps.session.page.prover.progress,
+    store,
+    localId,
+    operationId,
+  )
   return {
     /** Saves the burn's hash on its record; rejects when it did not persist. */
     stamp: (hash: string, w?: Write) => submission.stampIn(hash, w),
@@ -1442,6 +1447,8 @@ export function claimLinkToL1(
   swap?: SwapLeg,
   /** Paid to the first prover of the burn's checkpoint; a planned leg's must match. */
   proverTip = 0n,
+  /** Land on another chain: the burn pays an Across escrow instead of a swap. */
+  bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   const summary = `Paylink to ${recipientAlias?.trim() || "Ethereum"}`
   return runLinkBurn(deps.session, fragment, summary, (op) =>
@@ -1458,6 +1465,7 @@ export function claimLinkToL1(
       zkProof,
       swap,
       proverTip,
+      bridge,
     ),
   )
 }
@@ -1500,6 +1508,7 @@ async function claimLinkToL1Flow(
   zkProof?: PaylinkL1Proof,
   planned?: SwapLeg,
   proverTip = 0n,
+  bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   const startedAt = Date.now()
   onStage("building")
@@ -1519,7 +1528,7 @@ async function claimLinkToL1Flow(
   const decimals = tokenDecimalsForNetwork(config.network)
   assertWithinWithdrawalLimit(
     amount,
-    await readyValue(chain.txAmountCap(tuple.portal as Address)),
+    await chain.txAmountCap(tuple.portal as Address).read(),
     "link",
     decimals,
   )
@@ -1536,19 +1545,32 @@ async function claimLinkToL1Flow(
   }
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
-  const swap =
-    planned ??
-    (await planLinkClaimSwap(
-      deps.session,
-      fragment,
+  const bridgeLeg =
+    bridge &&
+    (await planBridgeLeg(input.session.page, deps, tuple, {
+      ...bridge,
+      from: deps.account.getAddress(),
       amount,
       recipient,
-      receiveAsset,
-      quote,
       proverTip,
-    ))
+      recoverer: await sessionSwapRecoverer(deps.session, tuple),
+    }))
+  const swap = bridgeLeg
+    ? undefined
+    : planned ??
+      (await planLinkClaimSwap(
+        deps.session,
+        fragment,
+        amount,
+        recipient,
+        receiveAsset,
+        quote,
+        proverTip,
+      ))
   assertPaylinkSwapSource(swap, tuple)
-  const withdrawal = withdrawalOptions(config, tuple, swap)
+  const withdrawal = bridgeLeg
+    ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
+    : withdrawalOptions(config, tuple, swap)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
@@ -1578,7 +1600,7 @@ async function claimLinkToL1Flow(
       phase: "submitting",
       startTime: Date.now(),
       deployment: await currentDeployment(tuple),
-      ...swapRecordFields(swap, quote),
+      ...(bridgeLeg ? bridgeLeg.record : swapRecordFields(swap, quote)),
     },
     burn: (seeded, onTxHash) => {
       onStage("proving")
@@ -1618,7 +1640,7 @@ async function claimLinkToL1Flow(
         mined
     }
     if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
+    deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     await markLinkClaimed(deps.session, params, deps.account.getAddress().toString())
     if (deps.session.contacts)
       void upsertSavedL1WalletContact(deps.session.contacts, {
@@ -1749,7 +1771,7 @@ async function recoverSponsoredLinkFlow(
   )
   onStage?.("proving")
   const account = deps.account.getAddress().toString()
-  const submission = trackSubmission(operationId)
+  const submission = trackSubmission(liveDeps.session.page.prover.progress, operationId)
   let txHash: string
   try {
     txHash = await svc.refundSponsoredPaylink(params, sponsor, {
@@ -1762,7 +1784,7 @@ async function recoverSponsoredLinkFlow(
       },
     })
     if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
+    deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     onStage?.("submitting")
     await bestEffort("unknown", markLinkRefunded(stores, params, account, txHash, refundKind))
   } catch (e) {

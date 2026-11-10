@@ -155,6 +155,12 @@ describe("sandbox profile document", () => {
     expect(profile.expiresAt).toBe("2026-08-13T09:00:00.000Z")
   })
 
+  it("never expires when built with expires: false", async () => {
+    const profile = await build({ expires: false })
+    expect(profile.expiresAt).toBeUndefined()
+    expect(() => parseConfigProfile(JSON.parse(JSON.stringify(profile)))).not.toThrow()
+  })
+
   it("names its sole version as current", async () => {
     const profile = await build()
     expect(profile.current).toBe(SANDBOX_VERSION_ID)
@@ -483,6 +489,35 @@ describe("assets", () => {
     ])
     expect(readSymbol).toHaveBeenCalledWith(SUSDS)
     expect(version.contracts.skyEscrowFactory).toEqual({ address: SKY_FACTORY })
+  })
+
+  it("lists a usable Sky feature as a holding, whatever id the deployer gave it", async () => {
+    const manifest = twoBridges()
+    const [deployment] = manifest.deployments
+    const [sky, dai] = deployment!.bridges
+    deployment!.bridges = [
+      { ...sky!, bridgeId: "brg-susds-v4" },
+      { ...dai!, bridgeId: "brg-dai-v4" },
+    ] as typeof deployment.bridges
+    deployment!.features["savings"] = {
+      project: "sky",
+      bridges: { sUsds: "brg-susds-v4", dai: "brg-dai-v4" },
+      contracts: {
+        skyEscrowFactory: SKY_FACTORY,
+        skyWithdrawalExecutor: "0x5555555555555555555555555555555555555555",
+      },
+    } as (typeof deployment.features)[string]
+    expect(liveVersion(await build({ manifest, readSymbol })).holdings).toEqual(["savings"])
+  })
+
+  it("lists no holding without a usable Sky feature, and warns of the one it leaves out", async () => {
+    expect(liveVersion(await build()).holdings).toBeUndefined()
+    const warn = vi.fn()
+    const version = liveVersion(await build({ manifest: twoBridges(), readSymbol, warn }))
+    expect(version.holdings).toBeUndefined()
+    expect(warn.mock.calls.flat().some((m) => /fea-sky-v4.*holding\.missingRole/.test(m))).toBe(
+      true,
+    )
   })
 
   it("leaves out the bridges of another deployment", async () => {
