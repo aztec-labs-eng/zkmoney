@@ -409,10 +409,10 @@ describe("skyEscrowMoveBurns", () => {
     ...(memo ? { sky: memo } : {}),
   })
   const source = (burns: ScannedWithdrawEvent[], timestampMs?: number) => ({
-    listWithdrawals: async () => burns,
+    scanWithdrawals: async () => ({ withdrawals: burns, unread: [] }),
     blockTimestampMs: async () => timestampMs,
   })
-  const range = { factory: SKY_FACTORY, fromBlock: 0, toBlockExclusive: 10 }
+  const range = { factories: [SKY_FACTORY], fromBlock: 0, toBlockExclusive: 10 }
 
   // A swap's or a bridge-out's burn pays an escrow too, here one of a factory at the same address.
   const { route: _, recipientCommitment: __, ...escrow } = sky(SKY_FACTORY)
@@ -433,7 +433,7 @@ describe("skyEscrowMoveBurns", () => {
     minReceived: 2n,
   }
 
-  it("reads the factory's escrow burns as moves, carrying each burn's withdrawal", async () => {
+  it("reads the factories' escrow burns as moves, carrying each burn's withdrawal", async () => {
     const burns: ScannedWithdrawEvent[] = [
       burn(1, sky(SKY_FACTORY)),
       burn(2),
@@ -441,7 +441,8 @@ describe("skyEscrowMoveBurns", () => {
       { ...burn(4), swap },
       { ...burn(5), bridge },
     ]
-    expect(await skyEscrowMoveBurns(source(burns, 12_000), range)).toEqual([
+    const { burns: read } = await skyEscrowMoveBurns(source(burns, 12_000), range)
+    expect(read).toEqual([
       {
         rail: "skyEscrow",
         escrow: { factory: SKY_FACTORY, address: ESCROW, tip: 7n },
