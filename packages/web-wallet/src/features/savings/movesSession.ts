@@ -2,6 +2,8 @@
  * The session's moves ports: the Sky escrow rail over the pinned deployment's holdings, and this
  * browser's account. Each burn runs as one user operation through the withdrawal burn sequence.
  */
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { OxideBridge, SkyEscrowHolding } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -234,6 +236,7 @@ function browserAccount(
     },
     balance: async (bridge) => (await tokenOf(bridge)).getBalance(),
     burn,
+    messageReady: (messageKey) => isL1ToL2MessageReady(wallet.node, Fr.fromHexString(messageKey)),
     async claim(bridge, deposit, signal) {
       signal.throwIfAborted()
       await (
