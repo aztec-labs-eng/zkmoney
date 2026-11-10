@@ -412,7 +412,7 @@ export function frontAccount(
 ): MovesAccount {
   return {
     ...account,
-    burn: async (request, onTxHash) => {
+    burn: async (request) => {
       if (burns === "refused") throw new Error("the node refused the burn")
       const { withdrawalLocalId: localId, source } = request
       await withdrawals.create({
@@ -432,7 +432,7 @@ export function frontAccount(
         await withdrawals.apply(localId, { type: "patch", fields })
         throw new Error("the burn failed")
       }
-      const result = await account.burn(request, onTxHash)
+      const result = await account.burn(request)
       const mined = { l2TxHash: result.txHash, blockNumber: result.blockNumber }
       await withdrawals.apply(localId, { type: "mined", ...mined })
       const read = (await account.moveBurns(source, "skyEscrow")).burns.find(

@@ -115,6 +115,7 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
         move.withdrawalId,
         await head(),
         at,
+        signal,
       )
       const events: MoveEvent[] = [{ type: "replayed", record: move }, ...chain]
       const wrote = await deps.db.write(async (w) => {
