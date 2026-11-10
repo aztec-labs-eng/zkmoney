@@ -27,9 +27,10 @@ export interface Moves {
     reviewed?: MoveQuote,
   ): Promise<MoveRecord>
   /**
-   * Sends the move's funds back to `to` on L1; resolves to the mined recovery's hash. Reads the
-   * move up to the L1 head before it sends and before it records: a move whose route ran takes the
-   * run's phase, and the recovery is refused with `move.escrowRan`.
+   * Sends the move's funds back to `to` on L1; resolves to the mined recovery's hash. Refused with
+   * `move.noRecovery` before the move's release: its escrow holds nothing of the move yet. Reads
+   * the move up to the L1 head before it sends and before it records: a move whose route ran takes
+   * the run's phase, and the recovery is refused with `move.escrowRan`.
    */
   recover(moveId: string, to: Address): Promise<Hash>
   /** Runs the move's route as its relayer would; resolves to the mined run's hash. */
@@ -164,6 +165,16 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
           throw new WalletError("move.noRecovery", `${moveId}: ${record.rail}, ${record.phase}`)
         }
         const at = { holding, routes, route: await routes.read(holding) }
+        // Before its release nothing of the move is in its escrow, whatever the escrow holds.
+        const withdrawalId =
+          record.withdrawalId ??
+          (record.withdrawalLocalId === undefined
+            ? undefined
+            : (await deps.withdrawals.get(record.withdrawalLocalId))?.withdrawalId)
+        const released =
+          withdrawalId !== undefined &&
+          (await routes.withdrawalSpent(at.route, record.direction, withdrawalId))
+        if (!released) throw new WalletError("move.noRecovery", `${moveId}: not released`)
         // A route that ran wins: its escrow can hold the token again, which is not the move's.
         const unlessRan = async (move: typeof record) => {
           // The command has no run to abort its reads.

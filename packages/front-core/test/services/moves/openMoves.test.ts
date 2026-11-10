@@ -64,11 +64,14 @@ describe("openMoves", () => {
     const rails = recoverableRails(world.ports)
     const move = await world.service.add(SKY, 100n, "op-1")
     expect(selectMoveRecoverable(move, rails)).toBe(true)
-    // Before its release funds the escrow there is nothing to recover.
+    // Before its release there is nothing to recover, and after it nothing until the escrow is paid.
+    await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
+      code: "move.noRecovery",
+    })
+    await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
     await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
       code: "move.escrowEmpty",
     })
-    await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
     await world.l1.fund(world.l1.escrowFor(move.nonce), 97n)
     const txHash = await world.service.recover(move.id, TO)
     expect(await world.read(move.id)).toMatchObject({
@@ -105,6 +108,24 @@ describe("openMoves", () => {
     await world.settle()
     expect((await world.read(move.id)).phase).toBe("claimed")
     expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
+  })
+
+  it("refuses a recovery before the move's release, though its escrow holds the token", async () => {
+    const world = await moveWorld()
+    const move = await world.service.add(SKY, 100n, "op-1")
+    const escrow = world.l1.escrowFor(move.nonce)
+    // Someone paid the escrow dust before the release funded it.
+    await world.l1.fund(escrow, 1n)
+
+    await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
+      code: "move.noRecovery",
+    })
+    expect(world.l1.fundsOf(escrow)).toBe(1n)
+    expect((await world.read(move.id)).phase).toBe("burned")
+    // The release, run and deposit that follow are still the move's.
+    await runRoute(world, move, { assets: 97n, deposit: 90n })
+    await world.settle()
+    expect((await world.read(move.id)).phase).toBe("claimed")
   })
 
   it("reads a run more than one search span past the move's cursor before it recovers", async () => {
