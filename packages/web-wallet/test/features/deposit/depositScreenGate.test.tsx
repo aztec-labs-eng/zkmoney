@@ -91,25 +91,11 @@ vi.mock("../../../src/features/registration/registrationDepositTarget", async (i
     },
   }
 })
-// No WagmiProvider in the test tree; the gate under test never touches the L1 wallet. `connect`
-// raises the picker the way RainbowKit's does, in the same render as the click.
-const l1 = vi.hoisted(() => ({
-  account: null as string | null,
-  accounts: [] as string[],
-  chainId: null as number | null,
-  connecting: false,
-  wrongChain: false,
-  pickerOpen: false,
-  connect: vi.fn(() => {
-    l1.pickerOpen = true
-  }),
-  disconnect: vi.fn(),
-}))
-vi.mock("../../../src/session/l1Wallet", () => ({
-  useL1Wallet: () => l1,
-}))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const { backToMethod, openDepositSheet, toDepositCoinStep } = await import(
+  "../../support/depositFlow"
+)
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { seedRegistration } = await import("../../support/registrationFixtures")
@@ -130,15 +116,20 @@ const { openTestSession } = await import("../../support/session")
 const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
 const { testPage } = await import("../../support/page")
 const deviceDb = testPage().database
+const { fakeL1Wallet, withL1Wallet } = await import("../../support/fakeL1Wallet")
+let wallet: ReturnType<typeof fakeL1Wallet>
 beforeEach(async () => {
   // An account's session: a visitor's files no registration.
   await writeDeviceKeys(deviceDb, { storageId: "a1" })
-  await openTestSession({
+  const session = openTestSession({
     wallet: aztec.obsidionWallet,
     contractService: {},
     account: { getAddress: () => "0xaztec" },
     sipaAddresses: gateway,
-  }).registrations.ready
+  })
+  wallet = fakeL1Wallet()
+  withL1Wallet(session, wallet.wallet)
+  await session.registrations.ready
 })
 afterEach(closeSession)
 
@@ -180,10 +171,13 @@ describe("DepositScreen — claiming gate", () => {
     }
   }
 
-  const render = () =>
+  /** `start` opens on the flow's first step, whose picks lead to the method step. */
+  const render = (start = false) =>
     act(async () => {
       root.render(
-        <MemoryRouter initialEntries={["/deposit"]}>
+        <MemoryRouter
+          initialEntries={[{ pathname: "/deposit", state: start ? { startDeposit: true } : null }]}
+        >
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
@@ -193,8 +187,14 @@ describe("DepositScreen — claiming gate", () => {
 
   const coinRow = () =>
     container.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-TEST']")
+  const openCoin = async () => {
+    const row = coinRow()
+    if (row) await act(async () => row.click())
+    else await openDepositSheet("TEST")
+  }
   const tagRow = () => container.querySelector("[data-testid='deposit-tag-row']")
-  const fundSheet = () => document.querySelector("dialog[aria-label='Deposit from wallet']")
+  // The funding sheet's amount field: the sheet is a step of the deposit flow's dialog.
+  const fundSheet = () => document.querySelector("[aria-label='Amount to send']")
 
   /** First visit opens the privacy disclaimer in front of the coin list. */
   const dismissDisclaimer = () =>
@@ -214,8 +214,6 @@ describe("DepositScreen — claiming gate", () => {
       held,
       token: () => MANIFEST_TOKEN as Hex,
     })
-    l1.account = null
-    l1.pickerOpen = false
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -251,9 +249,7 @@ describe("DepositScreen — claiming gate", () => {
     })
     expect(container.innerHTML).not.toContain("0xdeadbeef")
 
-    const generate = coinRow()
-    expect(generate).not.toBeNull()
-    await act(async () => generate!.click())
+    await openCoin()
     expect(depositAddress).toHaveBeenCalledTimes(2)
     expect(depositAddress).toHaveBeenLastCalledWith("alice", {
       onStage: expect.any(Function),
@@ -274,7 +270,6 @@ describe("DepositScreen — claiming gate", () => {
     // address while the name is still landing.
     expect(container.textContent).toContain("still being claimed")
     expect(container.querySelector("[data-testid='deposit-connect-link']")).toBeNull()
-    expect(l1.connect).not.toHaveBeenCalled()
     expect(depositAddress).not.toHaveBeenCalled()
   })
 
@@ -301,7 +296,7 @@ describe("DepositScreen — claiming gate", () => {
     )
     await act(async () => keep!.click())
     expect(tagRow()?.textContent).toBe("Your name@alice")
-    await act(async () => coinRow()!.click())
+    await openCoin()
     expect(container.innerHTML).toContain(`0x${"5a".repeat(20)}`)
     // The registration's address reports from its record's creation, never as a plain deposit's.
     expect(fireEvent.mock.calls.map(([e]) => e)).not.toContain("deposit_address_shown")
@@ -312,7 +307,6 @@ describe("DepositScreen — claiming gate", () => {
     )
     expect(connect!.disabled).toBe(false)
     await act(async () => connect!.click())
-    expect(l1.connect).toHaveBeenCalled()
     expect(depositAddress).not.toHaveBeenCalled()
   })
 
@@ -349,8 +343,7 @@ describe("DepositScreen — claiming gate", () => {
     await render()
     await dismissDisclaimer()
 
-    const generate = coinRow()
-    await act(async () => generate!.click())
+    await openCoin()
 
     // Desktop layout: the code sits in the sheet.
     const qr = container.querySelector("[aria-label='Deposit address QR code']")
@@ -373,7 +366,7 @@ describe("DepositScreen — claiming gate", () => {
     try {
       await render()
       await dismissDisclaimer()
-      await act(async () => coinRow()!.click())
+      await openCoin()
       held.mockResolvedValue(floor - 1n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(check).toHaveBeenCalled()
@@ -393,21 +386,18 @@ describe("DepositScreen — claiming gate", () => {
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     // A pool hit gives the sheet an address to fund without a derivation.
     depositAddress.mockResolvedValueOnce({ address: "0xp001ed", name: "alice.oxide.eth" })
-    await render()
+    await render(true)
+    await openCoin()
 
-    const connect = container.querySelector<HTMLButtonElement>(
-      "[data-testid='deposit-connect-link']",
-    )
-    expect(connect?.textContent).toBe("Or connect a wallet to fund")
+    const connect = await backToMethod()
     await act(async () => connect!.click())
 
     // The wallet picker is open and there is still nothing to fund from.
-    expect(l1.connect).toHaveBeenCalledOnce()
+    await act(async () => wallet.set({ connecting: true }))
     expect(fundSheet()).toBeNull()
 
     // The account arrives a render later; the held intent opens the sheet with no second click.
-    l1.account = ACCOUNT
-    await render()
+    await act(async () => wallet.connect(ACCOUNT))
     expect(fundSheet()).not.toBeNull()
   })
 })
@@ -469,6 +459,7 @@ describe("DepositScreen — a target", () => {
     vi.useFakeTimers()
     try {
       await render(target())
+      await toDepositCoinStep()
       await act(async () =>
         document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-select']")!.click(),
       )
@@ -495,6 +486,7 @@ describe("DepositScreen — a target", () => {
     })
     try {
       await render(target())
+      await toDepositCoinStep()
       await press("Continue")
       held.mockResolvedValue(fee)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))

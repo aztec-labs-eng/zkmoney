@@ -45,6 +45,7 @@ export type WithdrawalEvent =
 /** Phases reached only by observing the L1 release; nothing local outranks or unwinds them. */
 const RELEASED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "swapping",
+  "bridging",
   "recoverable",
   "recovered",
   "done",

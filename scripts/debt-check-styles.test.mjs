@@ -18,6 +18,7 @@ test("a component with shared classes and a unique data-testid needs no CSS modu
 test("a class no other file uses is a style of its own", () => {
   assert.equal(ownStylesOf(`<div className="ww-send-to__note ww-only-here">`), true)
   assert.equal(ownStylesOf(`import styles from "./Foo.module.css"`), true)
+  assert.equal(ownStylesOf(`import flow from "../../ui/flow/flow.module.css"`), false)
 })
 
 test("reads template text, ternary branches and arrays, but not comparison operands", () => {

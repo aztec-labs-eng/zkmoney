@@ -387,6 +387,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readAccount?: () => Promise<StoredAccountSnapshot | null>
   private writeSigner?: (signer: WebAuthnData) => Promise<void>
   private readonly derivedKeys = new Map<string, Uint8Array>()
+  /** The window in which one flow may end the session signer's passkey prompt. */
+  private signingWindow?: AbortController
 
   constructor(options: WebAlphaAuthServiceOptions) {
     this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
@@ -862,7 +864,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     pubkey: Uint8Array,
     credentialId: string,
     passkeys: readonly string[],
-    signalOf?: () => AbortSignal | undefined,
+    signalOf: () => AbortSignal | undefined = () => this.signingWindow?.signal,
   ): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
     if (!memberOf(passkeys, buf.toString("hex"))) {
@@ -876,14 +878,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
       this.steeringFor(credentialId),
       this.signing,
     )
-    const sign: typeof signFn = signalOf
-      ? async (challenge, opts) => {
-          const signal = opts?.signal ?? signalOf()
-          // Before the signing UI starts, so an aborted request shows nothing.
-          signal?.throwIfAborted()
-          return signFn(challenge, signal ? { ...opts, signal } : opts)
-        }
-      : signFn
+    const sign: typeof signFn = async (challenge, opts) => {
+      const signal = opts?.signal ?? signalOf()
+      // Before the signing UI starts, so an aborted request shows nothing.
+      signal?.throwIfAborted()
+      return signFn(challenge, signal ? { ...opts, signal } : opts)
+    }
     const provider = new WebAuthnAlphaAuthProvider(
       buf.subarray(0, 32),
       buf.subarray(32, 64),
@@ -892,6 +892,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
     )
     this.providerCredential.set(provider, credentialId)
     return provider
+  }
+
+  /** Opens a flow's signing window; aborting the controller ends the prompt it is waiting on. */
+  beginSigning(): AbortController {
+    this.signingWindow = new AbortController()
+    return this.signingWindow
+  }
+
+  /** Closes the window `controller` opened, so later prompts are unaffected. */
+  endSigning(controller: AbortController): void {
+    if (this.signingWindow === controller) this.signingWindow = undefined
   }
 
   /**

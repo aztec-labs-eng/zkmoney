@@ -11,7 +11,12 @@ import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import type { Address, Hex } from "viem"
-import type { SwapEscrowReader, WithdrawalFinalizationReader } from "@obsidion/sdk"
+import {
+  encodeSwapEscrowExecute,
+  predictSwapEscrow,
+  type SwapEscrowReader,
+  type WithdrawalFinalizationReader,
+} from "@obsidion/sdk"
 
 import { openDatabase } from "../../src/engine/database"
 import { createOperations } from "../../src/engine/operations"
@@ -91,14 +96,26 @@ function makeReader(
   }
 }
 
-const ESCROW = `0x${"e5".repeat(20)}` as Address
 const FACTORY = `0x${"fa".repeat(20)}` as Address
+/** What the swap record below commits its escrow to: a legacy layout, as it names none. */
+const SWAP_COMMITMENT = {
+  layout: "legacy",
+  args: {
+    route: 0,
+    recipient: RECIPIENT,
+    recoveryCommitment: `0x${"5a".repeat(32)}` as Hex,
+    relayerTip: 5n * 10n ** 18n,
+    nonce: ("0x" + "77".repeat(32)) as Hex,
+  },
+} as const
+const ESCROW = predictSwapEscrow(FACTORY, SWAP_COMMITMENT)
 const EXEC_TX = ("0x" + "5e".repeat(32)) as Hex
 
 /** A funded escrow whose swap fills: the state right after the release. */
 function makeEscrowReader(overrides: Partial<SwapEscrowReader> = {}): SwapEscrowReader {
   return {
     daiBalance: vi.fn(async () => 95n * 10n ** 18n),
+    tokenBalance: vi.fn(async () => 0n),
     isDeployed: vi.fn(async () => false),
     deploySimulates: vi.fn(async () => true),
     executedTxHash: vi.fn(async () => undefined),
@@ -870,14 +887,8 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect((await store.get("w1"))?.phaseEnteredAt).toBeGreaterThan(0)
       expect(reader.deploySimulates).toHaveBeenCalledWith(
         FACTORY,
-        expect.objectContaining({
-          layout: "legacy",
-          args: expect.objectContaining({
-            route: 0,
-            recipient: RECIPIENT,
-            nonce: swapFields().swapNonce,
-          }),
-        }),
+        encodeSwapEscrowExecute(SWAP_COMMITMENT),
+        RECIPIENT,
       )
       await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("swapping")
