@@ -43,6 +43,9 @@ type Stored = { depositScanFloor?: string; depositScanFrom?: string; vault?: { a
 
 const [PROD] = oxideManifestDeployments(prodReleases)
 const SKY = savingsHoldingRef(deploymentHoldings(PROD!), ["fea-sky-v6"])!
+/** The fake escrow rail over the one listed Sky holding, under `id`. */
+const skyRail = (routes: ReturnType<typeof fakeEscrowRoutes>, id = SKY.id) =>
+  bindRail({ routes, holdings: [{ ...SKY_HOLDING, id }], listed: new Set([id]) })
 const CURRENT: Record<string, string> = base.databases.current
 const ACCOUNT = AztecAddress.fromStringUnsafe(base.recipient)
 const salts = (nonce: Hex) => deriveSkyEscrowSalts(base.secret as Hex, nonce)
@@ -188,7 +191,7 @@ describe("converting the base build's Savings moves", () => {
         : [],
     )
     const ports: MovePorts = {
-      rails: [bindRail({ routes: fakeEscrowRoutes(l1), holdings: [SKY_HOLDING] })],
+      rails: [skyRail(fakeEscrowRoutes(l1), SKY_HOLDING.id)],
       account: { ...account, moveBurns: async () => ({ burns, unread: false }) },
     }
     const signal = new AbortController().signal
@@ -336,9 +339,7 @@ describe("a converted move still works", () => {
     const l1 = fakeL1()
     const claims: DepositClaim[] = []
     const ports: MovePorts = {
-      rails: [
-        bindRail({ routes: fakeEscrowRoutes(l1), holdings: [{ ...SKY_HOLDING, id: SKY.id }] }),
-      ],
+      rails: [skyRail(fakeEscrowRoutes(l1))],
       account: {
         ...fakeAccount(l1),
         address: ACCOUNT,
@@ -412,7 +413,7 @@ describe("a move saved without its search floor", () => {
     expect(BigInt(saved.cursor)).toBeGreaterThan(DEPOSIT_BLOCK)
     const claims: DepositClaim[] = []
     const ports: MovePorts = {
-      rails: [bindRail({ routes, holdings: [{ ...SKY_HOLDING, id: SKY.id }] })],
+      rails: [skyRail(routes)],
       account: {
         ...fakeAccount(l1),
         address: ACCOUNT,
