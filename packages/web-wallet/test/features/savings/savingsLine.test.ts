@@ -8,11 +8,11 @@ import {
   type OxideBridge,
   type SkyEscrowHolding,
 } from "@obsidion/core/oxide"
-import type { BalanceEntry, MoveRecord, RecordSet } from "@obsidion/front-core"
+import type { BalanceEntry, MoveRecord, QueryState, RecordSet } from "@obsidion/front-core"
 import {
   moveOutSource,
   savingsTotal,
-  selectMoveSharePrice,
+  selectHoldingPrices,
   selectOtherLines,
   selectSavingsEarned,
   selectSavingsLine,
@@ -43,6 +43,7 @@ const deployment: DeploymentHoldings = { holdings: [LISTED, HELD], rejected: [] 
 const price = (holding: SkyEscrowHolding, sharePrice: bigint): SavingsPrice => ({
   sharePrice,
   shareDecimals: 18,
+  assetDecimals: 18,
   readAt: 1,
   holding,
 })
@@ -189,24 +190,32 @@ describe("selectSavingsLine", () => {
   })
 })
 
-describe("selectMoveSharePrice", () => {
+describe("selectHoldingPrices", () => {
   const prices = ready([price(LISTED, 2n * WAD), price(HELD, (11n * WAD) / 10n)])
+  const sharePrice = (
+    holdings: DeploymentHoldings,
+    read: QueryState<readonly SavingsPriceRead[]> = prices,
+  ) => new Map([...selectHoldingPrices(ready(holdings), read)].map(([id, p]) => [id, p.sharePrice]))
 
-  it("prices a move at its own holding's share price, not the first line's", () => {
-    expect(selectMoveSharePrice(ready(deployment), prices, HELD.id)).toBe((11n * WAD) / 10n)
-    expect(selectMoveSharePrice(ready(deployment), prices, LISTED.id)).toBe(2n * WAD)
+  it("prices each holding at its own share price, not the first line's", () => {
+    expect(sharePrice(deployment)).toEqual(
+      new Map([
+        [LISTED.id, 2n * WAD],
+        [HELD.id, (11n * WAD) / 10n],
+      ]),
+    )
   })
 
-  it("prices a move of an older feature on the same token at that token's price", () => {
+  it("prices an older feature on the same token at that token's price", () => {
     const older = { ...HELD, id: "fea-sky-older" }
     const both = { ...deployment, holdings: [...deployment.holdings, older] }
-    expect(selectMoveSharePrice(ready(both), prices, older.id)).toBe((11n * WAD) / 10n)
+    expect(sharePrice(both).get(older.id)).toBe((11n * WAD) / 10n)
   })
 
   it("has no price for a holding whose price failed or is not the deployment's", () => {
     const failed = ready([price(LISTED, 2n * WAD), { holding: HELD, failed: true as const }])
-    expect(selectMoveSharePrice(ready(deployment), failed, HELD.id)).toBeUndefined()
-    expect(selectMoveSharePrice(ready(deployment), prices, "fea-gone")).toBeUndefined()
+    expect([...sharePrice(deployment, failed).keys()]).toEqual([LISTED.id])
+    expect(sharePrice(deployment).has("fea-gone")).toBe(false)
   })
 })
 

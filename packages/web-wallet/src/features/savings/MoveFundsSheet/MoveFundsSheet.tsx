@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
+  assetUsd,
   bestEffort,
   savingsMoveEta,
   savingsPaybackYears,
@@ -95,9 +96,17 @@ interface SheetQuote {
   quote: MoveQuote
 }
 
-const sheetQuote = (direction: SavingsDirection, amount: bigint, quote: MoveQuote): SheetQuote => {
-  const value = direction === "in" ? amount : quote.expectedOut
-  return { amount, value, net: quote.conversionOut, fee: value - quote.conversionOut, quote }
+/** `assetDecimals`: the vault's asset's, which the quote's vault side is in. */
+export function sheetQuote(
+  direction: SavingsDirection,
+  amount: bigint,
+  quote: MoveQuote,
+  assetDecimals: number,
+): SheetQuote {
+  const usd = (assets: bigint) => assetUsd(assets, { assetDecimals })
+  const value = direction === "in" ? amount : usd(quote.expectedOut)
+  const net = direction === "in" ? usd(quote.conversionOut) : quote.conversionOut
+  return { amount, value, net, fee: value - net, quote }
 }
 
 /** The tips a quote refused for exceeding the burn, in the burn's units. */
@@ -106,7 +115,7 @@ const tipsOf = (err: unknown): bigint | undefined =>
     ? BigInt(err.data.tips)
     : undefined
 
-/** The shares worth `value` DAI at the position's price; every share for the whole value. */
+/** The shares worth `value` dollars, at the position's dollar value; every share for all of it. */
 export function sharesFor(
   position: Pick<SavingsPosition, "shares" | "value">,
   value: bigint,
@@ -145,6 +154,9 @@ export function MoveFundsSheet({
   const source = direction === "out" ? moveOutSource(savings, valueAtomic) : undefined
   const line = source?.line ?? savings.line
   const position = source?.position ?? savings.position
+  const assetDecimals = position?.assetDecimals ?? savings.price?.assetDecimals
+  // What the shares are worth, in dollars like the typed figure.
+  const worth = position ? assetUsd(position.value, position) : undefined
   const savingsCap = useStore(
     line ? session.page.chain.txAmountCap(line.held.portal as Address) : UNREAD,
     (state) => (state.status === "ready" ? state.value : undefined),
@@ -178,15 +190,15 @@ export function MoveFundsSheet({
 
   const from = direction === "in" ? copy.main : copy.savings
   const to = direction === "in" ? copy.savings : copy.main
-  const available = direction === "in" ? wallet.main?.atomic ?? 0n : position?.value ?? 0n
+  const available = direction === "in" ? wallet.main?.atomic ?? 0n : worth ?? 0n
   const availableKnown = direction === "in" ? wallet.readThisSession : position !== null
   const maxShares = position ? sharesBurnMax(position.shares, savingsCap) : undefined
   // MAX moving in stops at Main's withdrawal limit; moving out, at the per-burn share maximum.
   const maxValue =
     direction === "in"
       ? withdrawalMaxAtomic(available, txAmountCap) ?? 0n
-      : position && maxShares !== undefined && position.shares > 0n
-      ? (position.value * maxShares) / position.shares
+      : position && worth !== undefined && maxShares !== undefined && position.shares > 0n
+      ? (worth * maxShares) / position.shares
       : available
   // MAX shows the balance to the cent, rounded down; while it stands, the move takes the whole
   // balance, so a move out leaves no share behind and a move in none of the DAI past the cent.
@@ -203,8 +215,8 @@ export function MoveFundsSheet({
       ? undefined
       : direction === "in"
       ? valueAtomic
-      : position
-      ? sharesFor(position, valueAtomic)
+      : position && worth !== undefined
+      ? sharesFor({ shares: position.shares, value: worth }, valueAtomic)
       : undefined
   // A move in pays its fee on top, so Savings receives what was typed; MAX has nothing on top.
   const feeOnTop = direction === "in" && !maxed
@@ -225,7 +237,13 @@ export function MoveFundsSheet({
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!key || burnAtomic === undefined || burnAtomic <= 0n || overspent) {
+    if (
+      !key ||
+      burnAtomic === undefined ||
+      burnAtomic <= 0n ||
+      overspent ||
+      assetDecimals === undefined
+    ) {
       setPriced(null)
       setQuoting(false)
       return
@@ -235,7 +253,7 @@ export function MoveFundsSheet({
     const quoteOf = async (amount: bigint) => {
       if (!line || !session.moveQuote) throw new WalletError("invariant", "a move without Savings")
       const quote = await session.moveQuote(line.id, direction, amount).read(stale.signal)
-      return sheetQuote(direction, amount, quote)
+      return sheetQuote(direction, amount, quote, assetDecimals)
     }
     const priceMove = async () => {
       if (!feeOnTop) return quoteOf(burnAtomic)
@@ -268,9 +286,9 @@ export function MoveFundsSheet({
               error: (() => {
                 const tips = tipsOf(err)
                 const fee =
-                  tips === undefined || direction === "in" || !position
+                  tips === undefined || direction === "in" || !position || worth === undefined
                     ? tips
-                    : (tips * position.value) / (position.shares || 1n)
+                    : (tips * worth) / (position.shares || 1n)
                 return fee === undefined
                   ? FEE_UNAVAILABLE_COPY
                   : fmt(copy.feeNotCovered, { fee: usdAtomic(fee) })
@@ -283,7 +301,18 @@ export function MoveFundsSheet({
       stale.abort()
       clearTimeout(timer)
     }
-  }, [key, direction, burnAtomic, overspent, feeOnTop, session, line, position])
+  }, [
+    key,
+    direction,
+    burnAtomic,
+    overspent,
+    feeOnTop,
+    session,
+    line,
+    position,
+    worth,
+    assetDecimals,
+  ])
 
   const current = priced?.key === key ? priced : null
   const quoted = current?.quote
@@ -354,8 +383,8 @@ export function MoveFundsSheet({
         const entry = session.moveQuote?.(line.id, direction, quoted.amount)
         entry?.refresh()
         const now = entry && (await bestEffort("unknown", entry.read()))
-        if (now) {
-          const next = sheetQuote(direction, quoted.amount, now)
+        if (now && assetDecimals !== undefined) {
+          const next = sheetQuote(direction, quoted.amount, now, assetDecimals)
           setPriced({ key, quote: next })
           setRequoted(fmt(copy.quoteChanged, { fee: usdAtomic(next.fee) }))
         }
