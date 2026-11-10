@@ -94,10 +94,14 @@ export async function startSession(parts: SessionParts) {
     milestones,
     sinceLoad,
   })
-  const close = async () => {
+  const stop = () => {
     runtime.stop()
     milestones.stop()
   }
+  let closed: Promise<void> | undefined
+  // The replay reads the account's own store: one more pass ends every read of it before the
+  // store's owner closes it.
+  const close = () => (closed ??= runtime.wake(replay).then(stop))
   try {
     await refreshBalance()
     milestones.mark("firstBalance")
@@ -117,7 +121,7 @@ export async function startSession(parts: SessionParts) {
       close,
     }
   } catch (error) {
-    await close()
+    stop()
     throw error
   }
 }
