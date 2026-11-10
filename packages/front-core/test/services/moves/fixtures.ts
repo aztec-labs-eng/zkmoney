@@ -770,8 +770,7 @@ export function fakeAccount(
       signal?.throwIfAborted()
       const made = l1.depositAt(b.portal as Address, deposit.inboxIndex)
       const matches =
-        made?.deposit.messageKey === deposit.messageKey &&
-        made.deposit.amount === deposit.amount &&
+        made?.deposit.amount === deposit.amount &&
         made.recipientCommitment === l1.knownCommitment(deposit.secret, address)
       if (!matches) throw new Error("the fake L1 holds no such deposit to this account")
       if (l1.inTransit.has(made.deposit.messageKey))

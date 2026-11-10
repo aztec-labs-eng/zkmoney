@@ -215,7 +215,8 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   const record =
     move.phase === "depositSeen" ? move : await readMove(deps, at, move, head(), signal)
   if (record?.phase !== "depositSeen" || !record.deposit) return
-  // A deposit an older build's record carried has no message key: only its claim tells.
+  // A deposit an older build's record carried has no message key: its claim tells, and one made
+  // early is the move's own fault, left to the next pass.
   const { messageKey } = record.deposit
   if (messageKey && !(await account.messageReady(messageKey))) return
   const destination = record.direction === "in" ? at.holding.held : at.holding.base
