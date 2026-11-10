@@ -7,7 +7,7 @@
 
 import { pathToFileURL } from "node:url"
 import { setTimeout as sleep } from "node:timers/promises"
-import { linear, people, postToCiChannel, recentCiMessages } from "./ci-linear.mjs"
+import { linear, people, postToCiChannel, recentCiMessages, slackEscape } from "./ci-linear.mjs"
 
 /** The ZKM issues a PR body links. */
 export const linkedIssues = (body) => [
@@ -19,9 +19,6 @@ export const linkedIssues = (body) => [
     ].map((match) => match[1].toUpperCase()),
   ),
 ]
-
-const slackEscape = (text) =>
-  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 
 async function assignee(env, team) {
   const query = linear(env)
