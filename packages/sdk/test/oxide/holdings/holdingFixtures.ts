@@ -64,3 +64,21 @@ export const USDS_VAULT: HoldingDeployment = { ...base, held: held(USDS) }
 
 /** A vault of USDC, reached through the PSM. */
 export const USDC_VAULT: HoldingDeployment = { ...base, held: held(USDC) }
+
+/** A chain that answers the reads a vault's route binds with: its vault's asset and the converter's tokens. */
+export const fakeChain = (asset: Address = USDS, converter = { dai: DAI, usds: USDS }) => ({
+  getChainId: async () => 1,
+  getBlock: async () => {
+    throw new Error("unexpected getBlock")
+  },
+  readContract: async (read: { address: Address; functionName: string }) => {
+    const answers: Record<string, unknown> = {
+      [`${VAULT}.asset`]: asset,
+      [`${SKY_CONVERTER_ADAPTER}.DAI`]: converter.dai,
+      [`${SKY_CONVERTER_ADAPTER}.USDS`]: converter.usds,
+    }
+    const answer = answers[`${read.address}.${read.functionName}`]
+    if (answer === undefined) throw new Error(`unexpected ${read.functionName} on ${read.address}`)
+    return answer
+  },
+})
