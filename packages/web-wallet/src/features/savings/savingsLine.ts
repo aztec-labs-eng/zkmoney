@@ -109,6 +109,16 @@ export function selectMoveSharePrice(
   return read && !("failed" in read) ? read.sharePrice : undefined
 }
 
+/** Whether the wallet lists a Sky holding: what offers Savings to an account that holds no shares. */
+export function selectSavingsListed(
+  holdings: QueryState<DeploymentHoldings>,
+  listed: readonly string[] | undefined,
+): boolean {
+  const deployment = ready(holdings)
+  if (!deployment) return false
+  return holdingCatalog(deployment, listed).holdings.some((h) => h.rail === "skyEscrow")
+}
+
 /** The account's Sky lines and their figures, from what is already read. */
 export function selectSavingsLine(
   listed: readonly string[] | undefined,

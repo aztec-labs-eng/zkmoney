@@ -16,6 +16,7 @@ import {
   selectOtherLines,
   selectSavingsEarned,
   selectSavingsLine,
+  selectSavingsListed,
 } from "../../../src/features/savings/savingsLine"
 import prodReleases from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import { moveRecord } from "../../support/moves"
@@ -233,5 +234,12 @@ describe("on production's deployment", () => {
   it("shows no Savings under an empty list, and only a move out of shares already held", () => {
     expect(line([], 0n).line).toBeUndefined()
     expect(line([], 10n * WAD).line).toMatchObject({ id: "fea-sky-v6", exitOnly: true })
+  })
+
+  it("lists Savings for the nav under a profile that names no holdings, and not under an empty list", () => {
+    expect(selectSavingsListed(ready(PROD), undefined)).toBe(true)
+    expect(selectSavingsListed(ready(PROD), ["fea-sky-v6"])).toBe(true)
+    expect(selectSavingsListed(ready(PROD), [])).toBe(false)
+    expect(selectSavingsListed({ status: "pending" }, undefined)).toBe(false)
   })
 })
