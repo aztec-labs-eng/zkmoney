@@ -72,9 +72,10 @@ export function selectMoveState(
 }
 
 /**
- * A move whose release waits on L1 since `since`, held to the terms' limits in their own units: a
- * move in by what its conversion delivers in the vault's asset, a move out by the shares it redeems.
- * A replayed move keeps no quote: moving out its burn's shares bound it, moving in nothing does.
+ * A move whose release waits on L1 since `since`, held to the terms' limits in their own units:
+ * a move in by what its conversion delivers in the vault's asset, a move out by the shares it
+ * redeems. A replayed move keeps no quote: moving out its burn's shares bound it, moving in nothing
+ * does.
  */
 function waiting(
   move: Pick<MoveRecord, "direction" | "amount" | "quote" | "observed">,
