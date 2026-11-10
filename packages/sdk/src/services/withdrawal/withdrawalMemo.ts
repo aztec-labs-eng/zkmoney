@@ -206,11 +206,14 @@ export function encodeWithdrawalMemo(memo: BurnMemo): Buffer {
   return Buffer.concat([Buffer.from([VERSION]), ...entries])
 }
 
+/** The kind entries of an escrow's memo. */
+const ESCROW_KIND_TYPES = [TYPE_SWAP_ROUTE, TYPE_SKY_ROUTE, TYPE_BRIDGE_PROVIDER]
+
 /**
  * A wrong version, a truncated entry, a duplicate (the first wins) or a malformed value never throws. A swap missing
  * an entry, naming the zero address or a zero recovery commitment, or naming a route no output maps to decodes as no
- * swap. A Sky move and a bridge-out likewise, a vault move nonce of other than 32 bytes decodes as no vault move, and
- * two kind entries decode as nothing.
+ * swap. A Sky move and a bridge-out likewise, and two kind entries decode as nothing. A vault move nonce decodes only
+ * as 32 bytes with no other kind entry, well formed or not.
  */
 export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
   if (memo[0] !== VERSION) return {}
@@ -245,14 +248,14 @@ export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
   const skyRoute = value(TYPE_SKY_ROUTE, 1)?.[0]
   const provider = value(TYPE_BRIDGE_PROVIDER, 1)?.[0]
   const moveNonce = values.get(TYPE_VAULT_MOVE_NONCE)
-  const kinds = [route, skyRoute, provider, moveNonce].filter((kind) => kind !== undefined)
-  if (kinds.length !== 1) return {}
   if (moveNonce) {
-    return moveNonce.length === WORD_LEN
+    const alone = ESCROW_KIND_TYPES.every((type) => !values.has(type))
+    return alone && moveNonce.length === WORD_LEN
       ? { vaultMove: { nonce: `0x${moveNonce.toString("hex")}` } }
       : {}
   }
-  if (!escrow) return {}
+  const kinds = [route, skyRoute, provider].filter((kind) => kind !== undefined)
+  if (kinds.length !== 1 || !escrow) return {}
   const recipient = nonZeroAddress(value(TYPE_SWAP_RECIPIENT, ADDRESS_LEN))
   if (route) {
     const output = swapOutputForRoute(route[0]!)

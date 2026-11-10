@@ -288,6 +288,15 @@ describe("withdrawalMemo", () => {
     }
   })
 
+  it("decodes a vault move nonce beside a malformed kind entry as nothing", () => {
+    for (const tag of [0x01, 0x09, 0x0b]) {
+      for (const value of [[], [1, 2]]) {
+        expect(decode([...vaultMoveBytes(), ...entry(tag, value)])).toEqual({})
+        expect(decode([...entry(tag, value), ...vaultMoveBytes()])).toEqual({})
+      }
+    }
+  })
+
   it("decodes a malformed vault move nonce as nothing, and keeps the first of two", () => {
     for (const nonce of [[], Array(31).fill(0xaa), Array(33).fill(0xaa)]) {
       expect(decode(vaultMoveBytes(nonce))).toEqual({})
