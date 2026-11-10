@@ -91,11 +91,37 @@ contract MockVaultTest {
         _eq(vault.redeem(shares, USER, USER), worth);
     }
 
+    function test_feesComeOutOfWhatEntersAndLeavesGoToTheOwnerAndThePreviewsQuoteThem() external {
+        vault.setFees(100, 50);
+        uint256 kept = asset.balanceOf(address(this));
+
+        uint256 quoted = vault.previewDeposit(10e18);
+        uint256 shares = _deposit(10e18);
+        _eq(shares, quoted);
+        _eq(shares, vault.convertToShares(10e18 - 99009900990099010));
+        _eq(asset.balanceOf(address(this)) - kept, 99009900990099010);
+
+        kept = asset.balanceOf(address(this));
+        uint256 gross = vault.convertToAssets(shares);
+        quoted = vault.previewRedeem(shares);
+        vm.prank(USER);
+        uint256 paid = vault.redeem(shares, USER, USER);
+        _eq(paid, quoted);
+        require(paid < gross, "no redeem fee");
+        _eq(asset.balanceOf(address(this)) - kept, gross - paid);
+
+        vm.expectRevert(abi.encodeWithSelector(MockVault.FeeTooHigh.selector));
+        vault.setFees(10_001, 0);
+    }
+
     function test_onlyTheOwnerTurnsTheKnobs() external {
         bytes memory unauthorized = abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, USER);
         vm.expectRevert(unauthorized);
         vm.prank(USER);
         vault.setLiquidity(0);
+        vm.expectRevert(unauthorized);
+        vm.prank(USER);
+        vault.setFees(1, 1);
         vm.expectRevert(unauthorized);
         vm.prank(USER);
         vault.pause();
@@ -105,12 +131,12 @@ contract MockVaultTest {
         vault.unpause();
     }
 
-    function _deposit(uint256 assets) private {
+    function _deposit(uint256 assets) private returns (uint256) {
         asset.mint(USER, assets);
         vm.prank(USER);
         asset.approve(address(vault), assets);
         vm.prank(USER);
-        vault.deposit(assets, USER);
+        return vault.deposit(assets, USER);
     }
 
     function _eq(uint256 actual, uint256 expected) private pure {
