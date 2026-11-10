@@ -144,6 +144,7 @@ describe("nodeAccount keeps the MovesAccount contract", () => {
       nodeAccount({
         opened: account(),
         sky,
+        vaults: [],
         withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
         live: memoryStore<ReadonlySet<string>>(new Set()),
         now: Date.now,
