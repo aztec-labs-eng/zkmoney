@@ -306,8 +306,16 @@ describe("SwapExitModal", () => {
     })
 
     it("recovers the escrow's DAI to the typed address", async () => {
+      const input = container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!
       const typed = `0x${"55".repeat(20)}`
-      await typeDestination(typed)
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+        setter.call(input, typed)
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0))
+      })
       await act(async () => button(/^Recover DAI to/)!.click())
       expect(h.recoverMove).toHaveBeenCalledWith(move.id, typed, expect.anything())
       expect(h.executeSwapWithdrawal).not.toHaveBeenCalled()

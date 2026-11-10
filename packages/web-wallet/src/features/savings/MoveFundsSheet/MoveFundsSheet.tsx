@@ -40,7 +40,7 @@ import {
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
 import { SavingsTermsAccept } from "../SavingsTerms"
-import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
+import { failureCodeOf, useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
 import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
@@ -136,8 +136,13 @@ export function MoveFundsSheet({
   const [chosen, setDirection] = useState(initialDirection)
   // A line the profile no longer lists only lets its shares leave.
   const direction: SavingsDirection = savings.line?.exitOnly ? "out" : chosen
-  // A move in goes to the first line. A move out empties a line the profile no longer lists first.
-  const source = direction === "out" ? moveOutSource(savings) : undefined
+  const [amount, setAmount] = useState(initialAmount)
+  const parsed = parseAmount(amount)
+  const valueAtomic =
+    !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
+  // A move in goes to the first line. A move out empties a line the profile no longer lists first,
+  // and takes from the next what that line cannot cover.
+  const source = direction === "out" ? moveOutSource(savings, valueAtomic) : undefined
   const line = source?.line ?? savings.line
   const position = source?.position ?? savings.position
   const savingsCap = useStore(
@@ -145,7 +150,6 @@ export function MoveFundsSheet({
     (state) => (state.status === "ready" ? state.value : undefined),
   )
   const wallet = useStore(session.balances.view)
-  const [amount, setAmount] = useState(initialAmount)
   const [maxed, setMaxed] = useState(false)
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   const [priced, setPriced] = useState<{
@@ -176,9 +180,6 @@ export function MoveFundsSheet({
   const to = direction === "in" ? copy.savings : copy.main
   const available = direction === "in" ? wallet.main?.atomic ?? 0n : position?.value ?? 0n
   const availableKnown = direction === "in" ? wallet.readThisSession : position !== null
-  const parsed = parseAmount(amount)
-  const valueAtomic =
-    !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
   const maxShares = position ? sharesBurnMax(position.shares, savingsCap) : undefined
   // MAX moving in stops at Main's withdrawal limit; moving out, at the per-burn share maximum.
   const maxValue =
@@ -216,8 +217,11 @@ export function MoveFundsSheet({
       : direction === "in"
       ? withdrawalLimitProblem(burnAtomic, txAmountCap)
       : sharesBurnLimitProblem(burnAtomic, savingsCap)
+  // The line is in the key: a quote of one line never prices a move out of another.
   const key =
-    burnAtomic === undefined ? "" : `${direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
+    burnAtomic === undefined
+      ? ""
+      : `${line?.id}:${direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
@@ -337,7 +341,9 @@ export function MoveFundsSheet({
       outcome.finish()
       if (!left.current) onClose()
     } catch (e) {
-      if (cancel.signal.aborted || isPasskeyCancelled(e)) {
+      // A cancel taken after the burn went out stops nothing: what the burn then throws is shown.
+      const cancelled = cancel.signal.aborted && failureCodeOf(e) === "aborted"
+      if (cancelled || isPasskeyCancelled(e)) {
         outcome.cancel()
         setPhase("confirm")
         return

@@ -7,9 +7,10 @@ import type { Address } from "viem"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
-import { memoryStore, type MoveQuote } from "@obsidion/front-core"
+import { memoryStore, WalletError, type MoveQuote } from "@obsidion/front-core"
 import type { SavingsLine, SavingsPosition } from "../../../src/features/savings/savingsLine"
 import type { Session } from "../../../src/session/session"
+import { usdAtomicFloor } from "../../../src/ui/format"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
@@ -355,12 +356,21 @@ describe("MoveFundsSheet", () => {
 
     it("moves out of that vault first, up to what it holds", async () => {
       act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
-      expect(host.textContent).toContain("Available: $21.00")
+      expect(host.textContent).toContain(usdAtomicFloor(21n * ONE))
       type("10")
       await settle()
       act(() => button("Review").click())
       await act(async () => button("Confirm move").click())
       expect(movedHoldings).toEqual([OLD.id])
+    })
+
+    it("takes a move that vault cannot cover from the first line", async () => {
+      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      type("50")
+      await settle()
+      act(() => button("Review").click())
+      await act(async () => button("Confirm move").click())
+      expect(movedHoldings).toEqual([LINE!.id])
     })
 
     it("still moves in to the first line, and lets the direction swap", async () => {
@@ -470,9 +480,10 @@ describe("MoveFundsSheet, confirm step", () => {
   })
 
   it("cancels a move while it builds, and comes back to the review", async () => {
+    // As the account's burn refuses one cancelled before it proves.
     building = (_operationId, signal) =>
       new Promise<never>((_, reject) =>
-        signal?.addEventListener("abort", () => reject(signal.reason)),
+        signal?.addEventListener("abort", () => reject(new WalletError("aborted", "Cancelled"))),
       )
     await review()
     accept()
@@ -480,6 +491,18 @@ describe("MoveFundsSheet, confirm step", () => {
     await act(async () => button("Cancel").click())
     expect(button("Confirm move")).toBeTruthy()
     expect(reported).not.toHaveBeenCalled()
+  })
+
+  it("shows a failure that follows a cancel taken too late to stop the burn", async () => {
+    building = (_operationId, signal) =>
+      new Promise<never>((_, reject) =>
+        signal?.addEventListener("abort", () => reject(new WalletError("move.overspent"))),
+      )
+    await review()
+    accept()
+    await act(async () => button("Confirm move").click())
+    await act(async () => button("Cancel").click())
+    expect(reported).toHaveBeenCalledTimes(1)
   })
 
   it("withholds the cancel once the move's burn is seeded: it is past stopping", async () => {
