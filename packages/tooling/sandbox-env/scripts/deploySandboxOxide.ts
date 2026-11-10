@@ -1248,6 +1248,9 @@ export async function deployLocalOxideSandbox(params: {
 
   const forkedSky = await readForkSky(publicClient)
   if (forkedSky) await wardDevAccounts(publicClient, [forkedSky.dai, forkedSky.usds])
+  const adopted = params.adoptShared?.token
+  if (params.sky && forkedSky && adopted && adopted.toLowerCase() !== forkedSky.dai.toLowerCase())
+    throw new Error(`a fork's Sky converts mainnet DAI, not the adopted fee token ${adopted}`)
 
   // Shared L1 contracts: adopt the source band's set (both bands then share one token/registry/
   // factory set — the migration reclaim needs the exited token to be the destination portal's
@@ -1307,8 +1310,6 @@ export async function deployLocalOxideSandbox(params: {
   }
   const accountMetadataRegistry = shared.accountMetadataRegistry
   const token = shared.token
-  if (params.sky && forkedSky && token.toLowerCase() !== forkedSky.dai.toLowerCase())
-    throw new Error(`a fork's Sky converts mainnet DAI, not the adopted fee token ${token}`)
 
   console.log("Deploying L1 TEE registry and portal factory (per-generation)...")
   const rollupVersion = BigInt(nodeInfo.rollupVersion)
