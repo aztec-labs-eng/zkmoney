@@ -23,7 +23,6 @@ import type {
   WithdrawalExecutor,
   WithdrawEventSource,
 } from "@obsidion/sdk"
-import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { erc20Abi, erc4626Abi, getAddress, isAddressEqual, maxUint256 } from "viem"
@@ -33,7 +32,7 @@ import type { MoveDirection, MoveQuote } from "../../../engine/moveTransition"
 import { findBlockAtTime } from "../../../oxide/deploymentScanRange"
 import { signEscrowRecovery } from "../../../oxide/swapEscrowRecovery"
 import { escrowRecoverCall, escrowRunCall, type SkyLeg } from "../bridge/escrowLeg"
-import { skyEscrow, skyLeg } from "../bridge/skyEscrowLeg"
+import { skyEscrow, skyLeg, skyRoute } from "../bridge/skyEscrowLeg"
 import { readSkyFactoryPortals } from "../savings/savingsDeployment"
 import type { MoveBurn, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
@@ -92,10 +91,6 @@ export interface SkyEscrowRoutesDeps {
   /** A recovery's 32 random nonce bytes. */
   nonce?: () => Uint8Array
 }
-
-/** The Sky route an escrow of `direction` runs. */
-export const skyRoute = (direction: MoveDirection) =>
-  direction === "in" ? SkyRoute.Stake : SkyRoute.Unstake
 
 const portals = (route: MoveRoute, direction: MoveDirection) =>
   direction === "in"
