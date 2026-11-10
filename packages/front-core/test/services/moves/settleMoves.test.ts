@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { settlePass } from "../../../src/core/services/moves/settleMoves"
 import { MOVE_SCAN_MARGIN, MOVE_SCAN_SPAN } from "../../../src/engine/moveScanCursor"
 import type { MoveStore } from "../../../src/engine/moves"
@@ -95,7 +95,8 @@ describe("settlePass", () => {
         event.type === "scanned" ? Promise.reject(new Error("crash")) : moves.apply(id, event, w),
     }
     const crashed = { ...world.deps, refreshBalance: async () => undefined, moves: crashing }
-    await expect(settlePass(crashed, world.ports, new AbortController().signal)).rejects.toThrow()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    await settlePass(crashed, world.ports, new AbortController().signal)
     expect(await world.read(move.id)).toMatchObject({ phase: "burned" })
     expect((await world.read(move.id)).scannedTo).toBeUndefined()
 
@@ -223,7 +224,21 @@ describe("a deposit's claim", () => {
     expect(await world.account.balance(SKY_HOLDING.held)).toBe(180n)
   })
 
-  it("fails a pass whose claim faults only once it has settled the other moves", async () => {
+  it("fails the pass when the head, every move's read, cannot be read", async () => {
+    let down: Error | undefined
+    const world = await moveWorld({
+      routes: (routes) => ({
+        ...routes,
+        head: () => (down ? Promise.reject(down) : routes.head()),
+      }),
+    })
+    await world.service.add(SKY, 100n, "op-1")
+    down = new Error("rpc down")
+    await expect(world.settle()).rejects.toBe(down)
+  })
+
+  it("leaves a move whose claim faults for the next pass, and settles the others", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
     const first = await moveWorld()
     const fault = new Error("the claim faulted")
     let faulty: bigint | undefined
@@ -243,9 +258,13 @@ describe("a deposit's claim", () => {
     await runRoute(world, sound, { assets: 97n, deposit: 90n })
     faulty = made.deposit.inboxIndex
 
-    await expect(world.settle()).rejects.toBe(fault)
+    await world.settle()
     expect(await world.read(broken.id)).toMatchObject({ phase: "depositSeen" })
     expect(await world.read(sound.id)).toMatchObject({ phase: "claimed" })
+
+    faulty = undefined
+    await world.settle()
+    expect(await world.read(broken.id)).toMatchObject({ phase: "claimed" })
   })
 })
 

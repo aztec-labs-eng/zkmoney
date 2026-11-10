@@ -209,11 +209,11 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   account: MovesAccount,
   at: HoldingRoute<H, R, Q>,
   move: MoveRecord & RailMove<H["rail"]>,
-  head: Promise<bigint>,
+  head: () => Promise<bigint>,
   signal: AbortSignal,
 ): Promise<void> {
   const record =
-    move.phase === "depositSeen" ? move : await readMove(deps, at, move, head, signal)
+    move.phase === "depositSeen" ? move : await readMove(deps, at, move, head(), signal)
   if (record?.phase !== "depositSeen" || !record.deposit) return
   // A deposit an older build's record carried has no message key: only its claim tells.
   const { messageKey } = record.deposit
@@ -225,7 +225,11 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   await bestEffort("balance.unread", deps.refreshBalance())
 }
 
-/** Settles one holding's open moves over its route, read once. Resolves to their failures. */
+/**
+ * Settles one holding's open moves over its route, read once. A move's own fault, in its reads or
+ * its claim, is logged and left to the next pass: it never holds back another move or the cadence.
+ * The route and the head are every move's reads, so their failure fails the pass.
+ */
 async function settleHolding<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: SettleDeps,
   account: MovesAccount,
@@ -233,24 +237,19 @@ async function settleHolding<H extends RouteHolding, R extends MoveRoute, Q exte
   moves: readonly (MoveRecord & RailMove<H["rail"]>)[],
   head: () => Promise<bigint>,
   signal: AbortSignal,
-): Promise<unknown[]> {
+): Promise<void> {
   const at = { holding, routes, route: await routes.read(holding) }
-  const failures: unknown[] = []
+  if (moves.some((move) => move.phase !== "depositSeen")) await head()
   for (const move of moves) {
     if (signal.aborted) break
-    try {
-      await settleMove(deps, account, at, move, head(), signal)
-    } catch (error) {
-      failures.push(error)
-    }
+    await bestEffort("unknown", settleMove(deps, account, at, move, head, signal))
   }
-  return failures
 }
 
 /**
  * One pass over every open move, each holding's route read once. Every port reads the same L1,
- * whose head is read once a pass. A move whose read or claim fails leaves the others their pass;
- * the first failure then fails it, as does a move no bound rail serves.
+ * whose head is read once a pass. A holding whose route or head read fails leaves the others their
+ * pass; the first such failure then fails it, as does a move no bound rail serves.
  */
 export async function settlePass(
   deps: SettleDeps,
@@ -273,9 +272,7 @@ export async function settlePass(
         served += moves.length
         if (moves.length === 0 || signal.aborted) continue
         try {
-          failures.push(
-            ...(await settleHolding(deps, ports.account, { routes, holding }, moves, head, signal)),
-          )
+          await settleHolding(deps, ports.account, { routes, holding }, moves, head, signal)
         } catch (error) {
           failures.push(error)
         }
