@@ -31,6 +31,8 @@ const wallet = (readThisSession = true, main = dai("100")): BalanceView => ({
   syncing: false,
   progress: null,
   readAt: undefined,
+  token: null,
+  anchor: undefined,
 })
 
 const ROUTE: BridgeOutChain = {
