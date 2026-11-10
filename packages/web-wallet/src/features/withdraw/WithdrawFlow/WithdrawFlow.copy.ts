@@ -162,6 +162,9 @@ export default {
     title: "Withdrawing to {chain}",
     releasing: "Releasing to {chain}",
     chip: "Releasing",
+    /** The release landed and the bridge's leg runs. */
+    bridging: "Bridging to {chain}",
+    bridgeChip: "Bridging",
     chipAbout: "{chip} · about {minutes} min",
     line: "{amount} is leaving zk.money privately to {name}.",
     onItsWay: "{amount} is on its way to {name}.",

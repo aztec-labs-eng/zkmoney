@@ -1078,7 +1078,7 @@ export function WithdrawFlow({
       )
     }
     const speedName = v.fast ? copy.review.fast : copy.review.standard
-    const eta = v.etaSeconds
+    const eta = v.etaMinutes
     return card(
       copy.title,
       <>
@@ -1120,7 +1120,7 @@ export function WithdrawFlow({
               <b>
                 {eta === undefined
                   ? speedName
-                  : fmt(copy.review.speed, { speed: speedName, eta: etaLabel(eta) })}
+                  : fmt(copy.review.speed, { speed: speedName, eta: etaLabel(eta * 60) })}
               </b>
             </DepositFact>
           }
@@ -1209,6 +1209,11 @@ export function WithdrawFlow({
         ? "burning"
         : "releasing"
     const failed = phase === "failed"
+    // Released, a bridge-out's leg is what is left; its pill counts that leg alone.
+    const bridging = phase === "bridging"
+    const legMinutes =
+      p.route.kind === "bridge" && bridging ? p.route.choice.chain.etaMinutes : p.etaMinutes
+    const legChip = bridging ? copy.status.bridgeChip : copy.status.chip
     const sentDai = fmt(copy.review.send, {
       amount: shownAmount(p.amountAtomic, DEFAULT_DECIMALS, "DAI"),
     })
@@ -1244,12 +1249,12 @@ export function WithdrawFlow({
         key: "releasing",
         chip: {
           text:
-            p.etaMinutes === undefined
-              ? copy.status.chip
-              : fmt(copy.status.chipAbout, { chip: copy.status.chip, minutes: p.etaMinutes }),
+            legMinutes === undefined
+              ? legChip
+              : fmt(copy.status.chipAbout, { chip: legChip, minutes: legMinutes }),
           tone: "live",
         },
-        title: fmt(copy.status.releasing, { chain }),
+        title: fmt(bridging ? copy.status.bridging : copy.status.releasing, { chain }),
         line: gasFigure
           ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
           : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
