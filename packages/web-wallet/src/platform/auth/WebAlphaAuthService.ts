@@ -14,6 +14,7 @@ import {
   type Database,
   type RecoveredCandidates,
   type WebAuthnData,
+  type Write,
   WalletError,
   type SigningReport,
 } from "@obsidion/front-core"
@@ -1307,28 +1308,46 @@ export class WebAlphaAuthService implements AlphaAuthService {
     meta: StoredRecoveryMetadata,
     stillOwns?: () => boolean,
   ): Promise<void> {
+    await this.identityMap.upsert(this.withCreation(meta), stillOwns)
+    await this.recordLearned(meta.credentialId, stillOwns)
+  }
+
+  /**
+   * `recordRecoveryMetadata` for several records, staged in `w`, a write on the page database. The
+   * caller records what this page learned of each once the write lands (`recordLearned`).
+   */
+  async stageRecoveryMetadata(w: Write, metas: readonly StoredRecoveryMetadata[]): Promise<void> {
+    await this.identityMap.upsertIn(
+      w,
+      metas.map((meta) => this.withCreation(meta)),
+    )
+  }
+
+  /** `meta` with what this page's creation of the passkey knew. */
+  private withCreation(meta: StoredRecoveryMetadata): StoredRecoveryMetadata {
     const userHandle = meta.userHandle ?? this.createdHandles.get(meta.credentialId)
     const securityKey = meta.securityKey || this.createdSecurityKeys.has(meta.credentialId)
     const backupEligible = meta.backupEligible ?? this.backupFlags.get(meta.credentialId)
-    await this.identityMap.upsert(
-      {
-        ...meta,
-        ...(userHandle ? { userHandle } : {}),
-        ...(securityKey ? { securityKey: true } : {}),
-        ...(backupEligible !== undefined ? { backupEligible } : {}),
-      },
-      stillOwns,
-    )
-    const where = this.answerSeen(meta.credentialId)
+    return {
+      ...meta,
+      ...(userHandle ? { userHandle } : {}),
+      ...(securityKey ? { securityKey: true } : {}),
+      ...(backupEligible !== undefined ? { backupEligible } : {}),
+    }
+  }
+
+  /** Where the passkey answered and the transports its assertions implied, as this page saw them. */
+  async recordLearned(credentialId: string, stillOwns?: () => boolean): Promise<void> {
+    const where = this.answerSeen(credentialId)
     if (where) {
       await this.identityMap
-        .setAnswered(meta.credentialId, where, stillOwns)
+        .setAnswered(credentialId, where, stillOwns)
         .catch((err) => console.warn("passkey answer not recorded", err))
     }
-    const implied = this.implied.get(meta.credentialId)
+    const implied = this.implied.get(credentialId)
     if (!implied || implied === "refused") return
     await this.identityMap
-      .setInferredTransports(meta.credentialId, implied, stillOwns)
+      .setInferredTransports(credentialId, implied, stillOwns)
       .catch((err) => console.warn("passkey transports not recorded", err))
   }
 
@@ -1379,6 +1398,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   sessionHeld(generation: number): boolean {
     return this.epoch === generation && this.sessionWritesInFlight === 0
+  }
+
+  /**
+   * The session as it is now, signed in as `credentialId`: the check fails once it is replaced or
+   * being replaced, and as soon as a sign-out begins, which drops the key at once. A generation
+   * alone would miss a sign-out that began before this call, since it leaves a generation of its
+   * own.
+   */
+  holdsSession(credentialId: string): () => boolean {
+    const epoch = this.epoch
+    return () => this.msk !== undefined && !this.sessionMoved(epoch, credentialId)
   }
 
   /** The address this browser's record names for the session's credential; none without a passkey session. */

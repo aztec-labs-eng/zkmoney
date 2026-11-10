@@ -1033,7 +1033,9 @@ describe("the re-root", () => {
     openTestSession({ contractService: {} })
     Object.assign(h.auth, {
       accountRecord: async () => undefined,
-      recordRecoveryMetadata: async () => {},
+      stageRecoveryMetadata: async () => {},
+      recordLearned: async () => {},
+      holdsSession: () => () => true,
       commitSecret: async () => 1,
       sessionHeld: () => true,
     })
