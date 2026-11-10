@@ -762,6 +762,32 @@ describe("moving", () => {
     expect(watcher.state.get().moved).toBe(false)
   })
 
+  it("drops the amounts a finished move moved when its closing read fails", async () => {
+    h.balance = 5n * ONE
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+    await watcher.check(pxe.wallet)
+    h.tokenService.getBalance!.mockRejectedValueOnce(new Error("node timeout"))
+
+    expect(await watcher.move()).toEqual({ kind: "done" })
+    expect(watcher.state.get()).toMatchObject({ moving: false, moved: true })
+    expect(watcher.state.get().holdings).toBeUndefined()
+  })
+
+  it("shows a stopped move as neither sent nor moved", async () => {
+    h.balance = 5n * ONE
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+    await watcher.check(pxe.wallet)
+    const leave = new AbortController()
+    leave.abort()
+
+    expect(await watcher.move({ signal: leave.signal })).toEqual({ kind: "stopped" })
+    expect(watcher.state.get()).toMatchObject({ moving: false, sent: false, moved: false })
+  })
+
   it("takes no pass over a token the last check found nothing in", async () => {
     h.savingsTuple = { portal: SAVINGS_PORTAL, l2Token: SAVINGS_L2 }
     h.balance = ONE

@@ -22,7 +22,7 @@ export type CheckStatus =
       note?: FoundNote
       action?: "move" | "retry"
     }
-  /** `sent` once the transfer left and the move waits for its block to settle. */
+  /** `sent` while the move's transfer is out and its block settles. */
   | { kind: "moving"; sent?: true }
   /** The move this sheet ran left nothing behind. */
   | { kind: "moved" }
@@ -74,8 +74,9 @@ function checkStatus(
   const held = (state.holdings ?? []).filter(worthMoving)
   if (held.length === 0) {
     if (state.checkFailed) return { kind: "incomplete" }
+    // A move that left nothing says so, unless deposits may still wait unclaimed.
+    if (state.moved && !state.claimsIncomplete) return { kind: "moved" }
     if (!state.holdings || !state.address) return { kind: "unchecked" }
-    if (state.moved) return { kind: "moved" }
     // A claims pass that fell short can't tell an empty address from one with deposits waiting.
     if (!state.claimsIncomplete) return { kind: "empty" }
     // Only the first passkey claims the account's deposits, so a backup session can't finish.
