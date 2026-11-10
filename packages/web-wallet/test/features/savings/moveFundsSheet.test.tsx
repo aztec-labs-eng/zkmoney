@@ -125,9 +125,19 @@ import {
 } from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as SavingsLine["line"]
-const line = memoryStore<SavingsLine>({ line: LINE, position: null, hydrated: true })
+const line = memoryStore<SavingsLine>({
+  line: LINE,
+  position: null,
+  others: [],
+  hydrated: true,
+})
 const setPosition = (next: Omit<SavingsPosition, "shareDecimals">) =>
-  line.set({ line: LINE, position: { ...next, shareDecimals: 18 }, hydrated: true })
+  line.set({
+    line: LINE,
+    position: { ...next, shareDecimals: 18 },
+    others: [],
+    hydrated: true,
+  })
 /** `state.quote`'s figures as the rail's quote: what lands, and the value the burn is worth. */
 const railQuote = (q: {
   value: bigint
@@ -304,7 +314,7 @@ describe("MoveFundsSheet", () => {
 
   it("only lets an exit-only line's shares leave, however it was opened", async () => {
     const position = line.get().position
-    line.set({ line: { ...LINE!, exitOnly: true }, position, hydrated: true })
+    line.set({ line: { ...LINE!, exitOnly: true }, position, others: [], hydrated: true })
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     const swap = host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!
     expect(swap.disabled).toBe(true)
