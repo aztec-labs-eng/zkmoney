@@ -25,6 +25,7 @@ locals {
     "observability/edge-alert-topic-arn"      = coalesce(module.app_tier.edge_alert_topic_arn, "NONE")
     "services/account-service/url"            = module.app_tier.account_service_url
     "services/zkmoney-api/url"                = module.app_tier.zkmoney_api_url
+    "services/ohttp-gateway/url"              = coalesce(module.app_tier.ohttp_gateway_url, "NONE")
     # NONE on raw-key tiers. run_contract_deployer.sh exports it as CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN
     # so the ClaimFPC pubkey comes from the live signing key (GetPublicKey) instead of a seeded pin.
     "services/account-service/domain-owner-key-arn" = coalesce(module.app_tier.domain_owner_key_arn, "NONE")

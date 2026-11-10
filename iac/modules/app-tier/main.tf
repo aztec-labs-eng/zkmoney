@@ -18,6 +18,7 @@ locals {
     ["common", "account-service"],
     var.enable_zkmoney_api ? ["zkmoney-api"] : [],
     var.enable_web_wallet ? ["web-wallet"] : [],
+    var.enable_ohttp_gateway ? ["ohttp-gateway"] : [],
   )
 }
 

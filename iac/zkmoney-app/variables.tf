@@ -82,6 +82,18 @@ variable "zkmoney_api_track_deployed_image" {
   default     = null
 }
 
+variable "ohttp_gateway_image_tag" {
+  description = "Container tag for ohttp-gateway. CI sets this to the commit SHA; used on first bring-up while ohttp_gateway_track_deployed_image is false."
+  type        = string
+  default     = "latest"
+}
+
+variable "ohttp_gateway_track_deployed_image" {
+  description = "Reuse the live task-def image (true) vs pin ohttp_gateway_image_tag (false). Null is false until the tier's first gateway roll registers a task definition; then set it to true."
+  type        = bool
+  default     = null
+}
+
 # ─── account-service ─────────────────────────────────────────────────────────
 
 variable "account_service_enabled_services" {
