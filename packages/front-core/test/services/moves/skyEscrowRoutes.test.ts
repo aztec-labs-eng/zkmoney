@@ -73,6 +73,9 @@ const argsFor = async (routes: ReturnType<typeof routesOver>, direction: MoveDir
   recovery: { salt: RECOVERY_KEYS.salt, account: RECOVERY_KEYS.account },
 })
 
+/** Sky's recovery takes its escrow's DAI and releases no withdrawal. */
+const noRelease = () => Promise.reject(new Error("a Sky recovery releases nothing"))
+
 /** An unstake built on `route`, and the move a store keeps of it. */
 const unstake = async (routes: ReturnType<typeof routesOver>, route: SkyEscrowRoute) => {
   const args = await argsFor(routes, "out")
@@ -88,6 +91,7 @@ const unstake = async (routes: ReturnType<typeof routesOver>, route: SkyEscrowRo
     scanFrom: 0n,
     phase: "burned" as const,
     startTime: 0,
+    withdrawalId: `0x${"5a".repeat(32)}` as Hex,
   }
   return { built, move }
 }
@@ -292,7 +296,7 @@ describe("skyEscrowRoutes", () => {
     const strayOnly = { from: first.blockNumber, to: first.blockNumber }
     expect(await routes.outcome(route, move, strayOnly)).toBeUndefined()
     await l1.fund(built.escrow.address, FUNDED)
-    const sent = await l1.send(await routes.recover!(route, move, RECOVERY_KEYS, OTHER))
+    const sent = await l1.send(await routes.recover!(route, move, RECOVERY_KEYS, OTHER, noRelease))
     const both = { from: first.blockNumber, to: sent.blockNumber }
     expect(await routes.outcome(route, move, both)).toMatchObject({
       kind: "recovered",
@@ -306,7 +310,7 @@ describe("skyEscrowRoutes", () => {
     const { built, move } = await unstake(routes, route)
     await l1.fund(built.escrow.address, FUNDED)
     const head = await l1.client.getBlock()
-    const call = await routes.recover!(route, move, RECOVERY_KEYS, OTHER)
+    const call = await routes.recover!(route, move, RECOVERY_KEYS, OTHER, noRelease)
     expect(call.to).toBe(MULTICALL3_ADDRESS)
     const { args } = decodeFunctionData({ abi: multicall3Abi, data: call.data })
     const [deploy, recover] = args[0] as readonly { target: Address; callData: Hex }[]
@@ -337,10 +341,10 @@ describe("skyEscrowRoutes", () => {
     const { built, move } = await unstake(routes, route)
     await l1.run(built)
     await l1.fund(built.escrow.address, FUNDED)
-    const call = await routes.recover!(route, move, RECOVERY_KEYS, OTHER)
+    const call = await routes.recover!(route, move, RECOVERY_KEYS, OTHER, noRelease)
     expect(isAddressEqual(call.to, built.escrow.address)).toBe(true)
     const others = { ...RECOVERY_KEYS, salt: new Fr(99n) }
-    await expect(routes.recover!(route, move, others, OTHER)).rejects.toMatchObject({
+    await expect(routes.recover!(route, move, others, OTHER, noRelease)).rejects.toMatchObject({
       code: "move.recoveryKeysMismatch",
     })
   })
@@ -357,10 +361,10 @@ describe("skyEscrowRoutes", () => {
       },
     }
     const empty = { code: "move.escrowEmpty" }
-    await expect(routes.recover!(route, move, keys, OTHER)).rejects.toMatchObject(empty)
+    await expect(routes.recover!(route, move, keys, OTHER, noRelease)).rejects.toMatchObject(empty)
     await l1.fund(built.escrow.address, FUNDED)
     await l1.run(built)
-    await expect(routes.recover!(route, move, keys, OTHER)).rejects.toMatchObject(empty)
+    await expect(routes.recover!(route, move, keys, OTHER, noRelease)).rejects.toMatchObject(empty)
     expect(signed).toEqual([])
   })
 })
