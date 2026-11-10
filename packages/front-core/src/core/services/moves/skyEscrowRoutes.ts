@@ -13,10 +13,16 @@ import {
   readPortalDeposits,
   readSkyEscrowOutcome,
   readWithdrawalExecutor,
+  readWithdrawalRelease,
   recoverSkyEscrowBurns,
   SkyTipExceedsFundingError,
 } from "@obsidion/sdk"
-import type { SkyEscrowMoveArgs, WithdrawalExecutor, WithdrawEventSource } from "@obsidion/sdk"
+import type {
+  SkyEscrowMoveArgs,
+  SwapRecovery,
+  WithdrawalExecutor,
+  WithdrawEventSource,
+} from "@obsidion/sdk"
 import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
@@ -26,7 +32,7 @@ import { WalletError } from "../../../engine/errors"
 import type { MoveDirection, MoveQuote } from "../../../engine/moveTransition"
 import { findBlockAtTime } from "../../../oxide/deploymentScanRange"
 import { signEscrowRecovery } from "../../../oxide/swapEscrowRecovery"
-import { escrowRecoverCall } from "../bridge/escrowLeg"
+import { escrowRecoverCall, escrowRunCall, type SkyLeg } from "../bridge/escrowLeg"
 import { skyEscrow, skyLeg } from "../bridge/skyEscrowLeg"
 import { readSkyFactoryPortals } from "../savings/savingsDeployment"
 import type { MoveBurn, MoveRoute, MoveRoutes, RouteHolding } from "./types"
@@ -45,6 +51,7 @@ type SkyBroadcaster = SkyEscrowMoveArgs["broadcaster"]
 interface SourceExecutor {
   address: Address
   fee: bigint
+  beneficiary?: Address
   subsidy: Address
 }
 
@@ -86,7 +93,8 @@ export interface SkyEscrowRoutesDeps {
   nonce?: () => Uint8Array
 }
 
-const skyRoute = (direction: MoveDirection) =>
+/** The Sky route an escrow of `direction` runs. */
+export const skyRoute = (direction: MoveDirection) =>
   direction === "in" ? SkyRoute.Stake : SkyRoute.Unstake
 
 const portals = (route: MoveRoute, direction: MoveDirection) =>
@@ -123,11 +131,12 @@ export function skyEscrowRoutes(
     address: Address,
     kind: WithdrawalExecutor["kind"],
   ): Promise<SourceExecutor & { portal: Address }> => {
-    const [{ fee, portal }, subsidy] = await Promise.all([
+    const [executor, subsidy] = await Promise.all([
       readWithdrawalExecutor(l1, address, kind),
       readExecutorSubsidy(l1, address),
     ])
-    return { address, fee, portal, subsidy }
+    const { fee, portal, beneficiary } = executor
+    return { address, fee, portal, subsidy, ...(beneficiary ? { beneficiary } : {}) }
   }
 
   async function readRoute(holding: SkyEscrowHolding): Promise<SkyEscrowRoute> {
@@ -202,18 +211,22 @@ export function skyEscrowRoutes(
         },
       )
       const net = escrowFunding - escrowTip
-      const tips = { releaseTip, escrowTip, conversionMinOut: 0n, minOut: 0n }
+      const fee = {
+        withdrawalFee: executor.fee,
+        ...(executor.beneficiary ? { feeBeneficiary: executor.beneficiary } : {}),
+      }
+      const terms = { ...fee, releaseTip, escrowTip, conversionMinOut: 0n, minOut: 0n }
       // The escrow holds no floor. Moving in, DAI converts to USDS one to one before the deposit.
       // Moving out, the burn redeems for `value` at the quoted rate, and the tips come off that
       // DAI, so they read in shares as the rest.
       if (direction === "in") {
         const shares = await vault(route, "convertToShares", net)
         const figures = { routed: net, conversionOut: net, expectedOut: shares }
-        return { ...tips, ...figures, relayerTip: releaseTip + escrowTip }
+        return { ...terms, ...figures, relayerTip: releaseTip + escrowTip }
       }
       const routed = await vault(route, "convertToShares", net)
       const figures = { routed, conversionOut: net, expectedOut: value }
-      return { ...tips, ...figures, relayerTip: amount - routed }
+      return { ...terms, ...figures, relayerTip: amount - routed }
     },
 
     build: (route, args, quote) => {
@@ -238,6 +251,7 @@ export function skyEscrowRoutes(
         escrow: { factory: route.factory, address: move.escrow, tip: quote.escrowTip },
         target: move.escrow,
         withdrawal: { escrow: move.options },
+        releaseTip: quote.releaseTip,
       }
     },
 
@@ -273,6 +287,14 @@ export function skyEscrowRoutes(
     withdrawalSpent: (route, direction, withdrawalId) =>
       isWithdrawalSpent(l1, portals(route, direction).source, withdrawalId),
 
+    release: async (route, direction, withdrawalId, range) => {
+      const { source } = portals(route, direction)
+      const found = await readWithdrawalRelease(l1, source, withdrawalId, range.from, range.to)
+      if (!found) return undefined
+      const { timestamp } = await l1.getBlock({ blockNumber: found.blockNumber })
+      return { txHash: found.txHash, at: Number(timestamp) * 1000 }
+    },
+
     // Only a recovery of the DAI `recover` takes back is the move's.
     outcome: async (route, move, range, signal) => {
       signal?.throwIfAborted()
@@ -301,21 +323,9 @@ export function skyEscrowRoutes(
     // Before its run, either route's escrow holds DAI: the Sky executor pays an unstake's release
     // in DAI. One that holds none, unpaid yet or emptied, is refused before the account signs.
     recover: async (route, move, keys, to) => {
-      const { factory, address: escrow, tip } = move.escrow
+      const { address: escrow } = move.escrow
       const recovery = { salt: keys.salt, account: keys.account }
-      const leg = skyLeg(factory, escrow, {
-        route: skyRoute(move.direction),
-        recipientCommitment: move.recipientCommitment,
-        recoveryCommitment: deriveRecoveryCommitment(
-          keys.salt,
-          EthAddress.fromString(keys.account),
-        ).toString() as Hex,
-        relayerTip: tip,
-        nonce: move.nonce,
-      })
-      // An escrow nobody ran is deployed from these args, so they must derive its address.
-      if (!isAddressEqual(skyEscrow.predict(factory, leg.args), escrow))
-        throw new WalletError("move.recoveryKeysMismatch", move.id)
+      const leg = moveLeg(move, keys)
       const token = route.base.token
       const reader = {
         tokenBalance: (erc20: Address, holder: Address) =>
@@ -359,6 +369,18 @@ export function skyEscrowRoutes(
       })
     },
 
+    run: async (route, move, keys) => {
+      const leg = moveLeg(move, keys)
+      const held = await l1.readContract({
+        address: route.base.token,
+        abi: erc20Abi,
+        functionName: "balanceOf",
+        args: [move.escrow.address],
+      })
+      if (held === 0n) throw new WalletError("move.escrowRan", move.id)
+      return escrowRunCall(leg)
+    },
+
     // sUSDS caps neither deposits nor redeems.
     limits: async () => ({ maxDeposit: maxUint256, maxRedeem: maxUint256 }),
 
@@ -381,21 +403,53 @@ export function skyEscrowRoutes(
   }
 }
 
+/** The leg of a move's escrow; an escrow nobody ran is deployed from its args, so they must derive its address. */
+function moveLeg(
+  move: { id: string; direction: MoveDirection; recipientCommitment: Hex; nonce: Hex } & {
+    escrow: { factory: Address; address: Address; tip: bigint }
+  },
+  keys: SwapRecovery,
+): SkyLeg {
+  const { factory, address, tip } = move.escrow
+  const leg = skyLeg(factory, address, {
+    route: skyRoute(move.direction),
+    recipientCommitment: move.recipientCommitment,
+    recoveryCommitment: deriveRecoveryCommitment(
+      keys.salt,
+      EthAddress.fromString(keys.account),
+    ).toString() as Hex,
+    relayerTip: tip,
+    nonce: move.nonce,
+  })
+  if (!isAddressEqual(skyEscrow.predict(factory, leg.args), address))
+    throw new WalletError("move.recoveryKeysMismatch", move.id)
+  return leg
+}
+
 /**
- * The executor terms a portal's withdrawal source reads. An executor of the held portal reads as a
+ * The executor terms a portal's withdrawal source reads. An executor of a held portal reads as a
  * Sky withdrawal executor, retired ones included: it has no `FEE`, so read as plain, the source
  * would drop its moves out.
  */
 export function skyEscrowExecutors(
-  l1: Pick<PublicClient, "readContract">,
-  holding: SkyEscrowHolding,
+  reads: {
+    portalOf: (executor: Address) => Promise<Address>
+    executor: (address: Address, kind: "sky" | "plain") => Promise<WithdrawalExecutor>
+  },
+  holdings: readonly Pick<SkyEscrowHolding, "held">[],
 ): (address: Address) => Promise<WithdrawalExecutor> {
-  const held = getAddress(holding.held.portal)
   return async (address) => {
-    const portal = await readExecutorPortal(l1, address)
-    return readWithdrawalExecutor(l1, address, isAddressEqual(portal, held) ? "sky" : "plain")
+    const portal = await reads.portalOf(address)
+    const held = holdings.some((h) => isAddressEqual(portal, h.held.portal as Address))
+    return reads.executor(address, held ? "sky" : "plain")
   }
 }
+
+/** `skyEscrowExecutors`' reads, straight from L1. */
+export const l1ExecutorReads = (l1: Pick<PublicClient, "readContract">) => ({
+  portalOf: (executor: Address) => readExecutorPortal(l1, executor),
+  executor: (address: Address, kind: "sky" | "plain") => readWithdrawalExecutor(l1, address, kind),
+})
 
 /**
  * The account's burns through `source`'s portal into an escrow of one of `factories`, in L2 blocks

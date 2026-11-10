@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { MovesAccount } from "../../../src/core/services/moves/types"
@@ -44,13 +44,13 @@ describe("replayPass", () => {
     const { first, fresh } = await devices()
     const made = await first.service.add(SKY, 100n, "op-1")
     const hash = (await first.withdrawals.get(made.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
-    first.l1.unindexed.add(hash)
-    expect(await fresh.replay()).toEqual({ written: 0, unindexed: true })
+    first.l1.unread.add(hash)
+    expect(await fresh.replay()).toEqual({ written: 0, unread: true, skipped: 0 })
 
-    first.l1.unindexed.delete(hash)
-    expect(await fresh.replay()).toEqual({ written: 1, unindexed: false })
+    first.l1.unread.delete(hash)
+    expect(await fresh.replay()).toEqual({ written: 1, unread: false, skipped: 0 })
     const [move] = (await fresh.moves.view.get()).records
-    first.l1.unindexed.add(hash)
+    first.l1.unread.add(hash)
     expect((await fresh.replay()).written).toBe(0)
     expect((await fresh.moves.view.get()).records).toEqual([move])
   })
@@ -155,7 +155,20 @@ describe("replayPass", () => {
     const { first } = await devices()
     await first.service.add(SKY, 100n, "op-1")
     const other = await moveWorld({ l1: first.l1, account: scanned(first.account) })
-    expect((await other.replay()).written).toBe(0)
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(await other.replay()).toMatchObject({ written: 0, skipped: 1 })
     expect((await other.moves.view.get()).records).toEqual([])
+  })
+
+  it("skips, and counts, a burn no holding's route owns", async () => {
+    const { first } = await devices()
+    await first.service.add(SKY, 100n, "op-1")
+    const other = await moveWorld({
+      l1: first.l1,
+      account: first.account,
+      routes: (routes) => ({ ...routes, owns: (_route, _burn): _burn is never => false }),
+    })
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(await other.replay()).toMatchObject({ written: 0, skipped: 1 })
   })
 })

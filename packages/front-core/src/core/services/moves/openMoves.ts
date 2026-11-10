@@ -1,33 +1,63 @@
 import type { Address, Hash } from "viem"
 import { bytesToHex } from "viem"
 import { WalletError } from "../../../engine/errors"
-import type { MoveDirection, MoveQuote, MoveRecord } from "../../../engine/moveTransition"
+import type { MoveDirection, MoveQuote, MoveRail, MoveRecord } from "../../../engine/moveTransition"
 import { service, type Service } from "../../../engine/service"
 import { newWithdrawalLocalId } from "../../../engine/withdrawals"
 import { onRail, type MovesDeps } from "./settleMoves"
 import type { MovePorts, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
-/** What a view's flow does with the account's moves. */
+/** The commands a view's flow runs on the account's moves. */
 export interface Moves {
-  /** The holdings a move can run through: every bound rail's. */
-  list(): readonly RouteHolding[]
-  /** The account's balances on the holding's two bridges, and what its held balance redeems for. */
-  balance(holdingId: string): Promise<{ held: bigint; value: bigint; base: bigint }>
-  quote(holdingId: string, direction: MoveDirection, amount: bigint): Promise<MoveQuote>
-  /** Moves `amount` of the base's token into the holding; resolves once its burn is mined. */
-  add(holdingId: string, amount: bigint, operationId: string): Promise<MoveRecord>
-  /** Moves `amount` of the holding's token to its base; resolves once its burn is mined. */
-  withdraw(holdingId: string, amount: bigint, operationId: string): Promise<MoveRecord>
-  /** The move's rail can send its funds back, and its route has not run. */
-  recoverable(move: Pick<MoveRecord, "rail" | "phase">): boolean
+  /**
+   * Moves `amount` of the base's token into the holding; resolves once its burn is mined. With
+   * `reviewed`, refuses with `move.quoteChanged` before anything is sent when less would now land.
+   */
+  add(
+    holdingId: string,
+    amount: bigint,
+    operationId: string,
+    reviewed?: MoveQuote,
+  ): Promise<MoveRecord>
+  /** Moves `amount` of the holding's token to its base, as `add` does. */
+  withdraw(
+    holdingId: string,
+    amount: bigint,
+    operationId: string,
+    reviewed?: MoveQuote,
+  ): Promise<MoveRecord>
   /** Sends the move's funds back to `to` on L1; resolves to the mined recovery's hash. */
   recover(moveId: string, to: Address): Promise<Hash>
+  /** Runs the move's route as its relayer would; resolves to the mined run's hash. */
+  run(moveId: string): Promise<Hash>
 }
 
 const BEFORE_RELEASE: ReadonlySet<MoveRecord["phase"]> = new Set(["burning", "burned"])
 
+/** The rails whose port can send a move's funds back before its route runs. */
+export const recoverableRails = (ports: Pick<MovePorts, "rails">): ReadonlySet<MoveRail> =>
+  new Set(
+    ports.rails.flatMap((bound) =>
+      bound(({ routes }) => (routes.recover === undefined ? [] : [routes.rail])),
+    ),
+  )
+
+/** The rails whose route anyone can run. */
+export const runnableRails = (ports: Pick<MovePorts, "rails">): ReadonlySet<MoveRail> =>
+  new Set(
+    ports.rails.flatMap((bound) =>
+      bound(({ routes }) => (routes.run === undefined ? [] : [routes.rail])),
+    ),
+  )
+
+/** Whether the move's rail can send its funds back, and its route has not run. */
+export const selectMoveRecoverable = (
+  move: Pick<MoveRecord, "rail" | "phase">,
+  rails: ReadonlySet<MoveRail>,
+): boolean => BEFORE_RELEASE.has(move.phase) && rails.has(move.rail)
+
 /** Runs `use` with the holding `holdingId` names and its rail's port, in the port's types. */
-async function withHolding<T>(
+export async function withHolding<T>(
   ports: MovePorts,
   holdingId: string,
   use: <H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
@@ -55,18 +85,25 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
     direction: MoveDirection,
     amount: bigint,
     operationId: string,
+    reviewed: MoveQuote | undefined,
   ): Promise<MoveRecord> {
     const route = await routes.read(holding)
     const [quote, scanFrom] = await Promise.all([
       routes.quote(route, direction, amount),
       routes.head(),
     ])
+    if (reviewed && quote.conversionOut < reviewed.conversionOut) {
+      throw new WalletError(
+        "move.quoteChanged",
+        `${quote.conversionOut} < ${reviewed.conversionOut}`,
+      )
+    }
     const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
     const salts = account.salts(nonce, holding.rail)
     const recipientCommitment = await routes.commitment(salts.recipient, account.address)
     const recovery = { salt: salts.recovery, account: account.recoveryAccount }
     const args = { direction, amount, from: account.address, nonce, recipientCommitment, recovery }
-    const { target, withdrawal, ...rail } = routes.build(route, args, quote)
+    const { target, withdrawal, releaseTip, ...rail } = routes.build(route, args, quote)
     const startTime = deps.now()
     const id = newWithdrawalLocalId(startTime)
     const record = {
@@ -84,7 +121,16 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
     })
     if (!built) throw new WalletError("invariant", `move ${id} exists`)
     const source = direction === "in" ? holding.base : holding.held
-    const request = { operationId, withdrawalLocalId: id, source, amount, target, withdrawal }
+    const request = {
+      operationId,
+      withdrawalLocalId: id,
+      direction,
+      source,
+      amount,
+      target,
+      withdrawal,
+      releaseTip,
+    }
     try {
       await account.burn(request)
     } catch (error) {
@@ -97,37 +143,15 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
     return (await deps.moves.apply(id, { type: "burnMined" })) ?? built
   }
 
-  const recoverable = (record: Pick<MoveRecord, "rail" | "phase">) =>
-    BEFORE_RELEASE.has(record.phase) &&
-    ports.rails.some((bound) =>
-      bound(({ routes }) => routes.rail === record.rail && routes.recover !== undefined),
-    )
-
   return {
-    list: () =>
-      ports.rails.flatMap((bound) => bound(({ holdings }): RouteHolding[] => [...holdings])),
-    balance: (holdingId) =>
-      withHolding(ports, holdingId, async (routes, holding) => {
-        const [route, held, base] = await Promise.all([
-          routes.read(holding),
-          account.balance(holding.held),
-          account.balance(holding.base),
-        ])
-        return { held, value: await routes.assetsOf(route, held), base }
-      }),
-    quote: (holdingId, direction, amount) =>
-      withHolding(ports, holdingId, async (routes, holding) =>
-        routes.quote(await routes.read(holding), direction, amount),
-      ),
-    add: (holdingId, amount, operationId) =>
+    add: (holdingId, amount, operationId, reviewed) =>
       withHolding(ports, holdingId, (routes, holding) =>
-        move(routes, holding, "in", amount, operationId),
+        move(routes, holding, "in", amount, operationId, reviewed),
       ),
-    withdraw: (holdingId, amount, operationId) =>
+    withdraw: (holdingId, amount, operationId, reviewed) =>
       withHolding(ports, holdingId, (routes, holding) =>
-        move(routes, holding, "out", amount, operationId),
+        move(routes, holding, "out", amount, operationId, reviewed),
       ),
-    recoverable,
     async recover(moveId, to) {
       const record = await deps.moves.get(moveId)
       if (!record) throw new WalletError("invariant", `no move ${moveId}`)
@@ -138,11 +162,28 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
         const salts = account.salts(record.nonce, record.rail)
         const keys = { salt: salts.recovery, account: account.recoveryAccount, ...account.recovery }
         const call = await routes.recover(await routes.read(holding), record, keys, to)
-        return account.recovery.send(call)
+        return account.recovery.send(call, to)
       })
       // A settle pass may have read the same recovery from L1 first; the transition keeps one.
       await deps.moves.apply(moveId, { type: "recovered", txHash, to, at: deps.now() })
       return txHash
+    },
+
+    // The settle pass reads the run from L1, as it reads a relayer's.
+    async run(moveId) {
+      const record = await deps.moves.get(moveId)
+      if (!record) throw new WalletError("invariant", `no move ${moveId}`)
+      // What the signer is shown: the escrow the run empties.
+      const shown = record.rail === "skyEscrow" ? record.escrow.address : undefined
+      return withHolding(ports, record.holdingId, async (routes, holding) => {
+        if (!routes.run || !onRail(record, routes.rail))
+          throw new WalletError("invariant", `${moveId}: no run on ${record.rail}`)
+        if (!BEFORE_RELEASE.has(record.phase)) throw new WalletError("move.escrowRan", moveId)
+        const salts = account.salts(record.nonce, record.rail)
+        const keys = { salt: salts.recovery, account: account.recoveryAccount }
+        const call = await routes.run(await routes.read(holding), record, keys)
+        return account.runRoute(call, shown ?? call.to)
+      })
     },
   }
 }
