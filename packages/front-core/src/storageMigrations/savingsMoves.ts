@@ -195,7 +195,7 @@ const lacksFloor = (move: SavedSavingsMove, burn: SavedBurn | undefined): boolea
  * Its search starts at the floor it kept, else the L1 head its burn kept, else `floor`. A move
  * whose burn is no Sky burn, or another factory's, is skipped: the replay rebuilds the first from
  * the chain when it is one, and the second is another deployment's. So is a move that holds a
- * figure or field that does not read.
+ * figure or field that does not read, and the log names it and why.
  */
 export function savedMoveRecord(
   move: SavedSavingsMove,
@@ -205,8 +205,10 @@ export function savedMoveRecord(
 ): MoveRecord | SkippedMove {
   try {
     return placedMoveRecord(move, burn, sky, floor)
-  } catch {
-    return "malformed" // the decode boundary: one move's bad figure never stops the rest
+  } catch (cause) {
+    // The decode boundary: one move's bad figure never stops the rest.
+    logger.warn(`[savingsMoves] saved move ${move.withdrawalLocalId} does not convert:`, cause)
+    return "malformed"
   }
 }
 
@@ -218,7 +220,10 @@ function placedMoveRecord(
 ): MoveRecord | SkippedMove {
   // Settling reads the chain by these: a move without one would fail its pass, every pass.
   const named = [move.escrow, move.nonce, move.recipientCommitment]
-  if (!named.every((field) => typeof field === "string")) return "malformed"
+  if (!named.every((field) => typeof field === "string")) {
+    logger.warn(`[savingsMoves] saved move ${move.withdrawalLocalId} lacks a field settling reads`)
+    return "malformed"
+  }
   const meta = burn?.skyMove
   if (!meta) return "noSkyMeta"
   const factory = move.factory ?? meta?.factory ?? sky.factory
