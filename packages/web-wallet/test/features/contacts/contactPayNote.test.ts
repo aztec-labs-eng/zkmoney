@@ -72,9 +72,9 @@ vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({
   getXmtpUiState: () => ({}),
   xmtpUnavailableCode: () => "messaging.starting",
 }))
-vi.mock("../../../src/features/registration/claimSponsorship", () => ({
+vi.mock("../../../src/features/registration/claimSponsorship", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
   claimSponsorContext: async () => ({ subscribe: false, fpcAddress: "0xfpc" }),
-  noteSubscribed: () => {},
 }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveTagForCommit: async (_page: unknown, tag: string) =>

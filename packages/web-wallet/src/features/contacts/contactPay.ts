@@ -10,9 +10,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { nextOperationId } from "@obsidion/sdk"
 import {
   RequestBroadcaster,
-  trackSubmission,
   TxInFlightError,
-  resolveAssetConstants,
   WalletError,
   type Contacts,
 } from "@obsidion/front-core"
@@ -25,8 +23,9 @@ import {
   getXmtpUiState,
   xmtpUnavailableCode,
 } from "../../platform/xmtp/xmtpLifecycle"
-import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
+import { claimSponsorContext, sendSponsored } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
+import { rowToken } from "../token/rowToken"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
@@ -161,21 +160,13 @@ async function sendResolved(
 
   onStage("proving")
   const { operationId } = op
-  const walletAsset = resolveAssetConstants(deps.session.network).DAI
+  const amountAtomic = parseUnits(args.amountDisplay, token.decimals)
   await op.transfer({
     kind: "send",
     payload: {
       networkId: deps.wallet.networkId.toLowerCase(),
-      token: {
-        address: token.address,
-        name: token.name,
-        symbol: token.symbol,
-        decimals: token.decimals,
-        logo: walletAsset.logo,
-        price: walletAsset.price,
-        amount: Number(args.amountDisplay),
-      },
-      amountAtomic: parseUnits(args.amountDisplay, token.decimals).toString(),
+      token: rowToken(deps.session.network, token, amountAtomic),
+      amountAtomic: amountAtomic.toString(),
       to: l2Address,
       toTag: args.tag,
       ...(args.note ? { memo: args.note } : {}),
@@ -183,13 +174,11 @@ async function sendResolved(
       ...(args.requestId ? { requestId: args.requestId } : {}),
     },
   })
-  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
 
   // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
   // so there is no pre-mine handle to broadcast against.
-  let result
-  try {
-    result = await deps.tokenService.sendTokenSponsored(
+  const { txHash } = await sendSponsored(deps, sponsor, operationId, () =>
+    deps.tokenService.sendTokenSponsored(
       AztecAddress.fromStringUnsafe(l2Address),
       args.amountDisplay,
       sponsor,
@@ -204,19 +193,8 @@ async function sendResolved(
         // The operation is the send's record: one that did not save the hash sends nothing.
         onTxHash: op.sent,
       },
-    )
-  } catch (err) {
-    // Failed only if the send never reached the node or a receipt says so; past the submit boundary
-    // the operation stays sent for the chain to settle.
-    const inFlight = await submission.survived(deps.wallet.node)
-    if (inFlight) throw new TxInFlightError(inFlight, err)
-    throw err
-  } finally {
-    submission.stop()
-  }
-  if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-  deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
-  const txHash = result.txHash
+    ),
+  )
   onStage("submitting")
   // Paying someone makes them a contact whose requests show as a contact's.
   if (args.saveContact) void deps.contacts.addEntry(contact).catch(console.warn)

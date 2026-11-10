@@ -21,6 +21,8 @@ import {
   requireVerifiedIdentity,
   resolveOxideAccountFactory,
   resolveOxideIdentity,
+  trackSubmission,
+  TxInFlightError,
   type IdentityGeneration,
   type NameClaimRecord,
   type NameClaims,
@@ -305,6 +307,31 @@ export function noteSubscribed(
   railId: number,
 ): void {
   deps.session.subscriptionChecks.landed(subscriptionKey(deps.account, fpcAddress, railId))
+}
+
+/**
+ * Sends operation `operationId`'s sponsored batch, then notes a landed subscribe and owes the FPC
+ * a refuel. A send that may have reached the node throws `TxInFlightError`: the chain settles it.
+ */
+export async function sendSponsored<T>(
+  deps: { session: Session; account: ObsidionAccount; wallet: Pick<ObsidionWallet, "node"> },
+  sponsor: ClaimSponsorContext,
+  operationId: string,
+  send: () => Promise<T>,
+): Promise<T> {
+  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
+  let sent: T
+  try {
+    sent = await send()
+  } catch (err) {
+    const inFlight = await submission.survived(deps.wallet.node)
+    throw inFlight ? new TxInFlightError(inFlight, err) : err
+  } finally {
+    submission.stop()
+  }
+  if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
+  deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
+  return sent
 }
 
 /**
