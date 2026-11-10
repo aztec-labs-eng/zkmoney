@@ -1,6 +1,6 @@
 import type { Address, Hash } from "viem"
 import { bytesToHex } from "viem"
-import { WalletError } from "../../../engine/errors"
+import { bestEffort, WalletError } from "../../../engine/errors"
 import type { MoveDirection, MoveQuote, MoveRail, MoveRecord } from "../../../engine/moveTransition"
 import { service, type Service } from "../../../engine/service"
 import { newWithdrawalLocalId } from "../../../engine/withdrawals"
@@ -30,7 +30,8 @@ export interface Moves {
    * Sends the move's funds back to `to` on L1; resolves to the mined recovery's hash. Refused with
    * `move.noRecovery` before the move's release: its escrow holds nothing of the move yet. Reads
    * the move up to the L1 head before it sends and before it records: a move whose route ran takes
-   * the run's phase, and the recovery is refused with `move.escrowRan`.
+   * the run's phase, and the recovery is refused with `move.escrowRan`. A mined recovery whose
+   * second read fails resolves unrecorded, and the settle pass records what L1 shows.
    */
   recover(moveId: string, to: Address): Promise<Hash>
   /** Runs the move's route as its relayer would; resolves to the mined run's hash. */
@@ -160,7 +161,7 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
     async recover(moveId, to) {
       const record = await deps.moves.get(moveId)
       if (!record) throw new WalletError("invariant", `no move ${moveId}`)
-      const txHash = await withHolding(ports, record.holdingId, async (routes, holding) => {
+      return withHolding(ports, record.holdingId, async (routes, holding) => {
         if (!routes.recover || !onRail(record, routes.rail) || !BEFORE_RELEASE.has(record.phase)) {
           throw new WalletError("move.noRecovery", `${moveId}: ${record.rail}, ${record.phase}`)
         }
@@ -176,28 +177,31 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
           (await routes.withdrawalSpent(at.route, record.direction, withdrawalId))
         if (!released) throw new WalletError("move.noRecovery", `${moveId}: not released`)
         // A route that ran wins: its escrow can hold the token again, which is not the move's.
-        const unlessRan = async (move: typeof record) => {
-          // The command has no run to abort its reads.
-          const { signal } = new AbortController()
-          const seen = await moveAtHead(deps, at, move, await routes.head(), signal)
-          if (seen.phase === "released" || seen.phase === "depositSeen")
+        // The command has no run to abort its reads.
+        const { signal } = new AbortController()
+        const atHead = async (move: typeof record) =>
+          moveAtHead(deps, at, move, await routes.head(), signal)
+        const refuseRun = ({ phase }: Pick<MoveRecord, "phase">) => {
+          if (phase === "released" || phase === "depositSeen")
             throw new WalletError("move.escrowRan", moveId)
-          return seen
         }
-        const current = await unlessRan(record)
+        const current = await atHead(record)
+        refuseRun(current)
         if (!BEFORE_RELEASE.has(current.phase))
           throw new WalletError("move.noRecovery", `${moveId}: ${current.phase}`)
         const salts = account.salts(record.nonce, record.rail)
         const keys = { salt: salts.recovery, account: account.recoveryAccount, ...account.recovery }
         const call = await routes.recover(at.route, current, keys, to)
-        const sent = await account.recovery.send(call, to)
-        // The route may have run while the recovery was signed.
-        await unlessRan(current)
-        return sent
+        const txHash = await account.recovery.send(call, to)
+        // The route may have run while the recovery was signed. A check that cannot read L1
+        // records nothing: the recovery is mined, and the settle pass reads which it was.
+        const after = await bestEffort("unknown", atHead(current))
+        if (!after) return txHash
+        refuseRun(after)
+        // The check may have saved the same recovery from L1 first; the transition keeps one.
+        await deps.moves.apply(moveId, { type: "recovered", txHash, to, at: deps.now() })
+        return txHash
       })
-      // The read above may have saved the same recovery from L1 first; the transition keeps one.
-      await deps.moves.apply(moveId, { type: "recovered", txHash, to, at: deps.now() })
-      return txHash
     },
 
     // The settle pass reads the run from L1, as it reads a relayer's.
