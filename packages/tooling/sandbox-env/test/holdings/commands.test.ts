@@ -144,6 +144,28 @@ describe("the holdings commands", () => {
     expect((await settledMove(session, move.id)).phase).toBe("claimed")
   })
 
+  it("closes only once the replay's read of the account ended", async () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let reading = 0
+    const slow = (account: MovesAccount): MovesAccount => ({
+      ...account,
+      moveBurns: async (...read) => {
+        reading++
+        await held
+        return account.moveBurns(...read).finally(() => reading--)
+      },
+    })
+    const { session } = await world([SKY], slow)
+    let ended = false
+    const closed = session.close().then(() => (ended = true))
+    await new Promise(setImmediate)
+    expect([reading > 0, ended]).toEqual([true, false])
+    release()
+    await closed
+    expect(reading).toBe(0)
+  })
+
   it("lists a move with where it stands, and recovers one whose escrow stalled", async () => {
     const { session, l1, withdrawalId } = await world()
     const move = await startMove(session, "in", SKY, 100n)
