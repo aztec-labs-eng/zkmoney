@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Composes the infra slice into the local profile version for <full-sha>: the service, paylink and
-# public L1 RPC URLs from the resolved target, and $NODE_URL (SSM common/AZTEC_NODE_URL fallback).
+# public L1 RPC URLs and the optional `bridge` block from the resolved target, and $NODE_URL (SSM
+# common/AZTEC_NODE_URL fallback).
 #
 # Usage: compose_infra_slice.sh <target> <full-sha>
 
@@ -27,9 +28,11 @@ doc="$(echo "${doc}" | jq --arg ver "${ver}" \
   --arg node "${node_url}" --arg l1rpc "${l1_rpc_url}" \
   --arg account "$(jq -r .accountServiceUrl "${TARGET_FILE}")" \
   --arg zkmoney "$(jq -r '.zkmoneyApiUrl // "NONE"' "${TARGET_FILE}")" \
-  --arg paylink "$(jq -r .paylinkDomain "${TARGET_FILE}")" '
+  --arg paylink "$(jq -r .paylinkDomain "${TARGET_FILE}")" \
+  --argjson bridge "$(jq -c .bridge "${TARGET_FILE}")" '
   .versions[$ver] += {nodeUrl: $node, l1RpcUrl: $l1rpc,
-                      accountServiceUrl: $account, paylinkDomain: $paylink}
+                      accountServiceUrl: $account, paylinkDomain: $paylink, bridge: $bridge}
+  | del(.versions[$ver].bridge | nulls)
   | if $zkmoney == "NONE" then del(.versions[$ver].zkmoneyApiUrl)
     else .versions[$ver].zkmoneyApiUrl = $zkmoney end')"
 save_config_profile_version

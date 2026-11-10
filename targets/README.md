@@ -12,6 +12,7 @@ One JSON file per legacy deploy target, read by `@obsidion/deployctl`. Playgroun
 | `domain`       | DNS suffix the tier's hosts live under. `deployctl` builds the wallet, CDN, paylink, account-service and zkmoney-api URLs from it. |
 | `zkmoneyApi`   | Whether the tier runs zkmoney-api, so whether it has an `api.<domain>` URL. |
 | `assets`       | Optional. The assets the wallet holds beside DAI, each `{symbol, portal}` with its portal in the tier's oxide manifest. The deploy's profile lists DAI at its pinned deployment, then these, each pinned to the cut its manifest entry names. |
+| `bridge`       | Optional. The profile version's cross-chain `bridge` block, copied verbatim into each deploy's profile. It is hand-copied from Across; only the profile schema checks it, at publish. |
 Account-bootstrap identity (`iac/accounts/` itself) is deliberately absent: it mints these
 roles, so it is not a target the tooling can act on. GitHub Actions resolves those roles from
 repository or environment secrets; local runs use the ambient AWS credential chain.
