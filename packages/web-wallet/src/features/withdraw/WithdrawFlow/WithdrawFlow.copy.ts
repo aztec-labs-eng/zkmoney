@@ -188,7 +188,7 @@ export default {
     bridge:
       "The withdrawal went through, but the bridge to {chain} didn't fill. Your funds are waiting on Ethereum.",
     swap: "The withdrawal went through, but the swap didn't run. Your funds are waiting on Ethereum.",
-    failedLine: "The proof expired before it was included · no fee charged",
+    failedLine: "The transaction wasn't included · no fee charged",
     bridgeLine:
       "The route expired before it filled · no bridge fee charged. Recover the funds from Activity.",
     swapLine: "Recover the funds from Activity.",
