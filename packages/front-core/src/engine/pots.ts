@@ -51,10 +51,13 @@ export type PotRecord = DomainRecord<{
 
 export type PotEvent =
   /** Made here, or opened from an invite link. */
-  { type: "added"; record: PotRecord } | { type: "hidden"; at: number }
+  | { type: "added"; record: PotRecord }
+  /** A later link's invite for an account that has not joined: the saved one may be taken. */
+  | { type: "invited"; invite: string }
+  | { type: "hidden"; at: number }
 
 /**
- * The one place a pot record changes; `undefined` leaves it as it is. A pot added again keeps its
+ * The one place a pot record changes; `null` leaves it as it is. A pot added again keeps its
  * record and shows again, so a second invite link never replaces the keys already held.
  */
 export function potTransition(current: PotRecord | null, event: PotEvent): PotRecord | null {
@@ -65,6 +68,11 @@ export function potTransition(current: PotRecord | null, event: PotEvent): PotRe
       const { hiddenAt: _shown, ...shown } = current
       return shown
     }
+    case "invited":
+      // A creator never hands out its own invite, so only an invitee's can be taken.
+      return current && !current.invites && current.invite !== event.invite
+        ? { ...current, invite: event.invite }
+        : null
     case "hidden":
       return current && current.hiddenAt === undefined ? { ...current, hiddenAt: event.at } : null
   }
@@ -122,13 +130,12 @@ export interface PotServiceDeps {
   teeSigner: Service<RegisteredTeeSigner>
 }
 
-/** The pots on chain as this account reaches them: the reads, and the service that sends. */
+/** The pots on chain as this account reaches them: each pot opened in this PXE, and its reads. */
 export interface PotChain {
-  readonly service: Service<PotService>
-  /** The pot `secret` derives, its keys in this PXE once. `classId` absent: today's class. */
+  /** The pot `secret` derives under `classId`, its keys in this PXE once. */
   open(
     secret: string,
-    classId?: string,
+    classId: string,
     signal?: AbortSignal,
   ): Promise<{ pots: PotService; pot: Pot }>
   /** A pot's state, read while a view subscribes. It fails until the pot's `open` lands. */
@@ -147,16 +154,16 @@ export function openPotChain(query: QueryFactory, deps: PotServiceDeps): PotChai
       new PotService({ wallet, contractService, account, tokenService, teeSigner }),
   )
   const opened = new WeakMap<PotService, Map<string, Promise<Pot>>>()
-  async function open(secret: string, classId?: string, signal?: AbortSignal) {
+  async function open(secret: string, classId: string, signal?: AbortSignal) {
     const pots = await potService.ready(signal)
     const byKey = opened.get(pots) ?? new Map<string, Promise<Pot>>()
     opened.set(pots, byKey)
-    const key = `${secret}:${classId ?? ""}`
+    const key = `${secret}:${classId}`
     let pot = byKey.get(key)
     if (!pot) {
       // A failed registration is tried again on the next open.
       pot = pots
-        .pot(Fr.fromHexString(secret), classId ? Fr.fromHexString(classId) : undefined)
+        .pot(Fr.fromHexString(secret), Fr.fromHexString(classId))
         .catch((error: unknown) => {
           byKey.delete(key)
           throw error
@@ -166,7 +173,6 @@ export function openPotChain(query: QueryFactory, deps: PotServiceDeps): PotChai
     return { pots, pot: await pot }
   }
   return {
-    service: potService,
     open,
     state: query<[string, string], PotState>("potState", {
       load: async (secret, classId, signal) => {
@@ -190,8 +196,6 @@ export interface PotSummary {
   phase: PotPhase
   /** What the pot holds now. */
   balance: bigint
-  /** What every member paid in, before any refund. */
-  paidIn: bigint
   /** This account's seat; undefined until it joins. */
   me?: PotMember
   /** Proposals that can still run, newest first. */
@@ -212,23 +216,21 @@ export function potSummary(state: PotState, account: string): PotSummary {
     : state.anchorTime >= state.config.expiresAt
     ? "expired"
     : "open"
-  const balance = state.refunds ? state.refunds.balance - refunded : shares - state.paid
+  // What `close_down` counts: runs can also spend notes sent to the pot outside the shares.
+  const left = shares > state.paid ? shares - state.paid : 0n
+  const balance = state.refunds ? state.refunds.balance - refunded : left
   const newest = [...state.proposals].reverse()
-  const pending = newest.filter(
-    (p) => !p.executed && p.validUntil > state.anchorTime && phase === "open",
-  )
   const owed =
     me && me.shares > 0n && phase !== "open"
       ? state.refunds
         ? potRefund(me.shares, state.refunds.shares, state.refunds.balance)
-        : potRefund(me.shares, shares, shares - state.paid)
+        : potRefund(me.shares, shares, left)
       : undefined
   return {
     phase,
     balance,
-    paidIn: state.refunds ? state.refunds.shares : shares,
     ...(me ? { me } : {}),
-    pending,
+    pending: newest.filter((p) => p.live),
     paidOut: newest.filter((p) => p.executed),
     ...(owed !== undefined ? { refund: owed } : {}),
   }

@@ -1,21 +1,12 @@
-import type { ReactNode } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
-import { PhoneIcon } from "../../../ui/PhoneIcon"
-import { useBack } from "../../../ui/hooks"
-import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import copy from "./PotHeader.copy"
-import styles from "./PotHeader.module.css"
+import { PhoneIcon } from "../PhoneIcon"
+import { useBack } from "../hooks"
+import { usePhoneLayout } from "../usePhoneLayout"
+import copy from "./BackHeader.copy"
+import styles from "./BackHeader.module.css"
 
-/** A pot screen's head: back to `fallback` when there is no history, the title, a trailing slot. */
-export function PotHeader({
-  title,
-  fallback,
-  trailing,
-}: {
-  title: string
-  fallback: string
-  trailing?: ReactNode
-}) {
+/** A screen's head: the title, and back to `fallback` when there is no history. */
+export function BackHeader({ title, fallback }: { title: string; fallback: string }) {
   const phone = usePhoneLayout()
   const back = useBack(fallback)
   return (
@@ -27,7 +18,7 @@ export function PotHeader({
           aria-label={copy.back}
           onClick={back}
         >
-          <span className="zkm-glass-circle zkm-glass-circle--faint ww-contacts__back-disc">
+          <span className={`zkm-glass-circle zkm-glass-circle--faint ${styles.disc}`}>
             <PhoneIcon name="arrow-left" size={24} color="#fff" />
           </span>
         </button>
@@ -37,7 +28,6 @@ export function PotHeader({
       <GradientText size={24} weight={700} className={styles.title}>
         {title}
       </GradientText>
-      {trailing}
     </div>
   )
 }

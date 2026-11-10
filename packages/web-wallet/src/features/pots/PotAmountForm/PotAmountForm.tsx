@@ -11,16 +11,19 @@ import copy from "./PotAmountForm.copy"
 import styles from "./PotAmountForm.module.css"
 
 /**
- * An amount from the balance and the button that sends it, disabled while the text is no amount
- * the balance covers or `limit` refuses.
+ * An amount and the button that sends it, disabled while the text is no amount what it `spends`
+ * from covers, or one `limit` refuses.
  */
 export function PotAmountForm({
+  spends,
   initial,
   limit,
   action,
   run,
   testId,
 }: {
+  /** The wallet's balance, or what the pot holds. */
+  spends: "wallet" | { pot: bigint }
   initial: string
   /** Why the amount cannot go, if it cannot. */
   limit: (atomic: bigint) => string | undefined
@@ -31,18 +34,26 @@ export function PotAmountForm({
 }) {
   const session = useSession()
   const decimals = useDecimals()
-  const balance = useStore(session.balances.view)
+  const wallet = useStore(session.balances.view)
   const flowActive = useUserFlowActive()
   const busyLabel = useBusyLabel()
   const [text, setText] = useState(initial)
   const atomic = typedAmount(text, decimals)
+  const fromWallet = spends === "wallet"
+  const over =
+    atomic !== undefined && (fromWallet ? exceedsBalance(wallet, atomic) : atomic > spends.pot)
   const problem = text
     ? atomic === undefined
       ? copy.invalid
-      : exceedsBalance(balance, atomic)
-      ? copy.overBalance
+      : over
+      ? fromWallet
+        ? copy.overBalance
+        : copy.overPot
       : limit(atomic)
     : undefined
+  const available = fromWallet
+    ? wallet.main && fmt(copy.available, { amount: usdAtomic(wallet.main.atomic, decimals) })
+    : fmt(copy.inPot, { amount: usdAtomic(spends.pot, decimals) })
   return (
     <>
       <TextField
@@ -52,11 +63,7 @@ export function PotAmountForm({
         onChange={(v) => setText(decimalInput(v))}
         error={problem}
       />
-      {balance.main && (
-        <span className={styles.available}>
-          {fmt(copy.available, { amount: usdAtomic(balance.main.atomic, decimals) })}
-        </span>
-      )}
+      {available && <span className={styles.available}>{available}</span>}
       <PrimaryGradientButton
         title={flowActive ? busyLabel : action(atomic ? usdAtomic(atomic, decimals) : "")}
         isDisabled={!atomic || !!problem || flowActive}

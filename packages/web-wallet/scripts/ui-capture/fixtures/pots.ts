@@ -10,7 +10,8 @@ export * from "../../../src/features/pots/usePot"
 const NOW = 1_788_264_000n
 const DAY = 86_400n
 const UNIT = 10n ** 18n
-const address = (n: number) => AztecAddress.fromStringUnsafe(`0x${n.toString(16).padStart(64, "0")}`)
+const address = (n: number) =>
+  AztecAddress.fromStringUnsafe(`0x${n.toString(16).padStart(64, "0")}`)
 const hex = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
 
 export const ME = address(0xa11ce)
@@ -19,7 +20,12 @@ const SAM = address(0x5a3)
 const LEO = address(0x1e0)
 const LODGE = address(0x10d6e)
 
-const member = (invitee: number, account: AztecAddress, dollars: bigint, tag?: string): PotMember => ({
+const member = (
+  invitee: number,
+  account: AztecAddress,
+  dollars: bigint,
+  tag?: string,
+): PotMember => ({
   invitee: new Fr(BigInt(invitee)),
   account,
   shares: dollars * UNIT,
@@ -41,6 +47,7 @@ const proposal = (
   amount: dollars * UNIT,
   approvers,
   executed,
+  live: !executed,
 })
 
 const config = (members: number, threshold: number, expiresAt: bigint) => ({
@@ -60,12 +67,18 @@ const record = (n: number, name: string, invites?: number): PotRecord => ({
   rollupVersion: 1,
   name,
   invite: hex(0x7000 + n * 10),
-  ...(invites ? { invites: Array.from({ length: invites }, (_, i) => hex(0x7000 + n * 10 + i + 1)) } : {}),
+  ...(invites
+    ? { invites: Array.from({ length: invites }, (_, i) => hex(0x7000 + n * 10 + i + 1)) }
+    : {}),
   addedAt: 1_000 - n,
 })
 
 /** Three pots: one waiting for this account's approval, one ready to pay out, one ended. */
-export const POTS: PotRecord[] = [record(1, "Ski trip", 3), record(2, "Sam's 30th gift"), record(3, "Lisbon flat")]
+export const POTS: PotRecord[] = [
+  record(1, "Ski trip", 3),
+  record(2, "Sam's 30th gift"),
+  record(3, "Lisbon flat"),
+]
 
 const STATES: Record<string, PotState> = {
   [POTS[0]!.secret]: {
@@ -74,7 +87,10 @@ const STATES: Record<string, PotState> = {
     members: [member(11, ME, 200n), member(12, MAYA, 150n, "maya"), member(13, SAM, 150n, "sam")],
     paid: 120n * UNIT,
     refunded: [],
-    proposals: [proposal(1, LODGE, 120n, [MAYA, SAM, ME], true), proposal(2, MAYA, 300n, [MAYA, SAM])],
+    proposals: [
+      proposal(1, LODGE, 120n, [MAYA, SAM, ME], true),
+      proposal(2, MAYA, 300n, [MAYA, SAM]),
+    ],
     anchorBlock: 100,
     anchorTime: NOW,
   },
@@ -134,3 +150,5 @@ export const usePot: typeof actual.usePot = (key) => {
 }
 
 export const useDecimals: typeof actual.useDecimals = () => 18
+
+export const useTransferCap: typeof actual.useTransferCap = () => 2_583n * UNIT

@@ -1,7 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { PotRecord } from "@obsidion/front-core"
-import { inviteOf, JOIN_PATH, potInviteUrl, typedAmount } from "../../../src/features/pots/potView"
+import {
+  endOfDay,
+  inviteOf,
+  JOIN_PATH,
+  potInviteUrl,
+  typedAmount,
+} from "../../../src/features/pots/potView"
 
 const hex = (byte: string) => `0x${byte.repeat(32)}`
 
@@ -42,5 +48,16 @@ describe("pot view", () => {
     ["", undefined],
   ])("reads %j as %s base units", (text, atomic) => {
     expect(typedAmount(text, 18)).toBe(atomic)
+  })
+
+  it("ends a picked day at its last second", () => {
+    const end = endOfDay("2026-12-09")
+    expect(end).toBeDefined()
+    expect(new Date(Number(end) * 1000).getDate()).toBe(9)
+    expect(new Date(Number(end! + 1n) * 1000).getDate()).toBe(10)
+  })
+
+  it.each(["", "20266-12-09"])("names no day for a date input that reads %j", (day) => {
+    expect(endOfDay(day)).toBeUndefined()
   })
 })

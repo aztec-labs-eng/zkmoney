@@ -75,7 +75,7 @@ export interface Pot {
   contract: PotContract
 }
 
-export interface PotProposalState extends Omit<PotProposalSeen, "live"> {
+export interface PotProposalState extends PotProposalSeen {
   /** The members who approved it; read only while it can still run. */
   approvers: AztecAddress[]
 }
@@ -332,9 +332,9 @@ export class PotService {
     )
     const proposals = await Promise.all(
       seen.map(
-        async ({ live, ...proposal }): Promise<PotProposalState> => ({
+        async (proposal): Promise<PotProposalState> => ({
           ...proposal,
-          approvers: live ? await this.approvers(pot, proposal.hash, accounts) : [],
+          approvers: proposal.live ? await this.approvers(pot, proposal.hash, accounts) : [],
         }),
       ),
     )

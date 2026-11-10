@@ -1,11 +1,11 @@
 import { approvedBy, potReady, type PotRecord, type PotSummary } from "@obsidion/front-core"
 import type { PotProposalState, PotState } from "@obsidion/sdk"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { usdAtomic } from "../../../ui/format"
 import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
+import { reportPotError } from "../potErrors"
 import { approvePayment, payOut } from "../potFlows"
 import { useDecimals } from "../usePot"
 import { usePotName } from "../usePotName"
@@ -23,11 +23,14 @@ function Pending({
   state,
   proposal,
   me,
+  member,
 }: {
   record: PotRecord
   state: PotState
   proposal: PotProposalState
   me: string
+  /** Only members approve; anyone runs a payment that has its approvals. */
+  member: boolean
 }) {
   const session = useSession()
   const decimals = useDecimals()
@@ -60,7 +63,7 @@ function Pending({
         await approvePayment(session, record, proposal.hash, fmt(copy.approveSummary, { amount }))
       }
     } catch (e) {
-      showReportableError(e, ready ? "pot:pay" : "pot:approve")
+      reportPotError(e, ready ? "pot:pay" : "pot:approve")
     }
   }
 
@@ -81,7 +84,7 @@ function Pending({
       <div className={shared.bar}>
         <div className={shared.barFill} style={{ width: `${progress * 100}%` }} />
       </div>
-      {(ready || !mine) && (
+      {(ready || (member && !mine)) && (
         <PrimaryGradientButton
           title={flowActive ? busyLabel : ready ? copy.payOut : copy.approve}
           buttonStyle={ready ? "gradient" : "dark"}
@@ -142,6 +145,7 @@ export function PotProposals({
               state={state}
               proposal={proposal}
               me={me}
+              member={summary.me !== undefined}
             />
           ))}
         </section>

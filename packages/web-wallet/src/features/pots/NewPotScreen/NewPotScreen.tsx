@@ -1,17 +1,18 @@
-import { useRef, useState } from "react"
+import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { exceedsBalance, POT_NAME_MAX_BYTES, useStore } from "@obsidion/front-core"
 import { POT_MAX_MEMBERS } from "@obsidion/sdk"
 import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
+import { BackHeader } from "../../../ui/BackHeader/BackHeader"
 import { decimalInput, usdAtomic } from "../../../ui/format"
+import { Segment, Segments } from "../../../ui/Segment/Segment"
 import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
-import { PotHeader } from "../PotHeader/PotHeader"
-import { createPot } from "../potFlows"
+import { reportPotError } from "../potErrors"
+import { createPot, joinPot } from "../potFlows"
 import { dayFrom, endOfDay, potDate, potPath, typedAmount } from "../potView"
-import { useDecimals } from "../usePot"
+import { useDecimals, useTransferCap } from "../usePot"
 import shared from "../pots.module.css"
 import copy from "./NewPotScreen.copy"
 import styles from "./NewPotScreen.module.css"
@@ -19,11 +20,12 @@ import styles from "./NewPotScreen.module.css"
 const SIZES = Array.from({ length: POT_MAX_MEMBERS - 1 }, (_, i) => i + 2)
 const DEFAULT_DAYS = 30
 
-/** Names a pot and its rules, then opens it with the creator's own buy-in. */
+/** Names a pot and its rules, opens it, then joins it with the creator's own buy-in. */
 export function NewPotScreen() {
   const session = useSession()
   const navigate = useNavigate()
   const decimals = useDecimals()
+  const cap = useTransferCap()
   const balance = useStore(session.balances.view)
   const now = useStore(session.page.wallClock)
   const flowActive = useUserFlowActive()
@@ -35,58 +37,55 @@ export function NewPotScreen() {
   const [amount, setAmount] = useState("10")
   const [day, setDay] = useState(() => dayFrom(now, DEFAULT_DAYS))
   const [busy, setBusy] = useState(false)
-  const left = useRef(false)
 
   const approvals = Math.min(threshold, members)
   const minAtomic = typedAmount(minimum, decimals)
   const amountAtomic = typedAmount(amount, decimals)
   const expiresAt = endOfDay(day)
+  const overCap = (atomic: bigint | undefined) =>
+    atomic !== undefined && cap !== undefined && atomic > cap
   const errors = {
     name: new TextEncoder().encode(name.trim()).length > POT_NAME_MAX_BYTES ? copy.nameLong : "",
-    minimum: minimum && !minAtomic ? copy.invalid : "",
+    minimum: minimum && !minAtomic ? copy.invalid : overCap(minAtomic) ? copy.overCap : "",
     amount:
       amount && !amountAtomic
         ? copy.invalid
         : amountAtomic !== undefined && minAtomic !== undefined && amountAtomic < minAtomic
         ? copy.belowMinimum
+        : overCap(amountAtomic)
+        ? copy.overCap
         : exceedsBalance(balance, amountAtomic)
         ? copy.overBalance
         : "",
-    day: Number(expiresAt) * 1000 <= now ? copy.pastDate : "",
+    day: expiresAt === undefined || Number(expiresAt) * 1000 <= now ? copy.pastDate : "",
   }
   const valid =
     !!name.trim() && !!minAtomic && !!amountAtomic && !Object.values(errors).some(Boolean)
 
   const create = async () => {
-    if (!valid || !minAtomic || !amountAtomic) return
+    if (!valid || !minAtomic || !amountAtomic || expiresAt === undefined) return
     setBusy(true)
     try {
-      await createPot(
-        session,
-        {
-          name: name.trim(),
-          members,
-          threshold: approvals,
-          minimum: minAtomic,
-          amount: amountAtomic,
-          expiresAt,
-        },
-        (record) => {
-          left.current = true
-          navigate(potPath(record.address), { replace: true })
-        },
+      const record = await createPot(session, {
+        name: name.trim(),
+        members,
+        threshold: approvals,
+        minimum: minAtomic,
+        expiresAt,
+      })
+      navigate(potPath(record.address), { replace: true })
+      await joinPot(session, record, amountAtomic).catch((e: unknown) =>
+        reportPotError(e, "pot:join"),
       )
     } catch (e) {
-      // Once its screen shows the pot, the pot's operations report how it ends.
-      if (!left.current) showReportableError(e, "pot:create")
-    } finally {
-      if (!left.current) setBusy(false)
+      reportPotError(e, "pot:create")
+      setBusy(false)
     }
   }
 
   return (
     <div className={`ww-panel ${shared.page}`}>
-      <PotHeader title={copy.title} fallback="/pots" />
+      <BackHeader title={copy.title} fallback="/pots" />
       <div className={`ww-panel__scroll ${shared.body}`}>
         <TextField
           label={copy.name}
@@ -97,39 +96,23 @@ export function NewPotScreen() {
         />
         <div className={styles.field}>
           <span className={styles.label}>{copy.members}</span>
-          <div className={shared.segments} role="radiogroup" aria-label={copy.members}>
+          <Segments label={copy.members}>
             {SIZES.map((n) => (
-              <button
-                key={n}
-                type="button"
-                role="radio"
-                aria-checked={members === n}
-                className={`zkm-btn-reset ${shared.segment}`}
-                data-on={members === n || undefined}
-                onClick={() => setMembers(n)}
-              >
+              <Segment key={n} on={members === n} pick={() => setMembers(n)}>
                 {n}
-              </button>
+              </Segment>
             ))}
-          </div>
+          </Segments>
         </div>
         <div className={styles.field}>
           <span className={styles.label}>{copy.approvals}</span>
-          <div className={shared.segments} role="radiogroup" aria-label={copy.approvals}>
+          <Segments label={copy.approvals}>
             {SIZES.filter((n) => n <= members).map((n) => (
-              <button
-                key={n}
-                type="button"
-                role="radio"
-                aria-checked={approvals === n}
-                className={`zkm-btn-reset ${shared.segment}`}
-                data-on={approvals === n || undefined}
-                onClick={() => setThreshold(n)}
-              >
+              <Segment key={n} on={approvals === n} pick={() => setThreshold(n)}>
                 {fmt(copy.ofMembers, { n, members })}
-              </button>
+              </Segment>
             ))}
-          </div>
+          </Segments>
         </div>
         <TextField
           label={copy.minimum}
@@ -163,9 +146,11 @@ export function NewPotScreen() {
           />
           {errors.day && <span className={shared.error}>{errors.day}</span>}
         </label>
-        <p className={shared.hint}>
-          {fmt(copy.rule, { threshold: approvals, members, date: potDate(expiresAt) })}
-        </p>
+        {expiresAt !== undefined && (
+          <p className={shared.hint}>
+            {fmt(copy.rule, { threshold: approvals, members, date: potDate(expiresAt) })}
+          </p>
+        )}
         <PrimaryGradientButton
           title={busy ? copy.creating : flowActive ? busyLabel : copy.create}
           isLoading={busy}

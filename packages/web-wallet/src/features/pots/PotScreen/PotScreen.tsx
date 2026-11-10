@@ -7,7 +7,7 @@ import { usdAtomic } from "../../../ui/format"
 import { ActivityListSkeleton } from "../../../ui/Skeletons"
 import { PotActions } from "../PotActions/PotActions"
 import { PotEnded } from "../PotEnded/PotEnded"
-import { PotHeader } from "../PotHeader/PotHeader"
+import { BackHeader } from "../../../ui/BackHeader/BackHeader"
 import { PotMembers } from "../PotMembers/PotMembers"
 import { PotProposals } from "../PotProposals/PotProposals"
 import { potDate } from "../potView"
@@ -54,7 +54,7 @@ export function PotScreen() {
 
   return (
     <div className={`ww-panel ${shared.page}`}>
-      <PotHeader title={record?.name ?? copy.title} fallback="/pots" />
+      <BackHeader title={record?.name ?? copy.title} fallback="/pots" />
       <div className={`ww-panel__scroll ${shared.body}`}>
         {!record && loaded && (
           <section className={shared.card}>

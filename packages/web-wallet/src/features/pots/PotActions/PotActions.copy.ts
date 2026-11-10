@@ -2,10 +2,9 @@
 export default {
   add: "Add funds",
   propose: "Propose",
-  inPot: "In the pot: {amount}",
   addTo: "Add {amount}",
   overCap: "More than one member can put in",
-  overPot: "More than the pot holds",
+  overTransfer: "More than the pot can pay at once",
   to: "Pay to",
   someoneElse: "Someone else",
   tag: "Their @tag",

@@ -1,11 +1,11 @@
 import type { PotRecord, PotSummary } from "@obsidion/front-core"
 import type { PotState } from "@obsidion/sdk"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { usdAtomic } from "../../../ui/format"
 import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
+import { reportPotError } from "../potErrors"
 import { closeAndRefund } from "../potFlows"
 import { potDate } from "../potView"
 import { useDecimals } from "../usePot"
@@ -32,9 +32,9 @@ export function PotEnded({
 
   const take = async () => {
     try {
-      if (refund) await closeAndRefund(session, record, summary.phase === "closed", refund)
+      if (refund) await closeAndRefund(session, record, refund)
     } catch (e) {
-      showReportableError(e, "pot:refund")
+      reportPotError(e, "pot:refund")
     }
   }
 

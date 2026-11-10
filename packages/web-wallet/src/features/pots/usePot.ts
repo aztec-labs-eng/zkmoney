@@ -56,6 +56,15 @@ export function usePot(key: Pick<PotRecord, "secret" | "classId"> | undefined): 
   return { read, ...(summary ? { summary } : {}), ...(me ? { me } : {}) }
 }
 
+/** The most one transfer of the wallet token moves, which caps each member's shares. */
+export function useTransferCap(): bigint | undefined {
+  const session = useSession()
+  const token = useStore(session.mainToken)
+  return useStore(token ? session.page.chain.tokenImmutablesOf(token.address) : UNREAD, (read) =>
+    read.status === "ready" ? read.value.maxNoteAmount : undefined,
+  )
+}
+
 /** The wallet token's decimals, which every pot amount is in. */
 export const useDecimals = (): number =>
   useStore(useSession().mainToken, (token) => token?.decimals ?? DEFAULT_DECIMALS)

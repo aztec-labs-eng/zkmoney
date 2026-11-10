@@ -38,10 +38,20 @@ const potsOver = (entries = new Map<string, string>()) =>
 describe("pot transition", () => {
   const hidden = record({ hiddenAt: 2_000 })
   const other = record({ secret: `0x${"09".repeat(32)}`, name: "Other" })
+  const fresh = `0x${"04".repeat(32)}`
+  const created = record({ invites: [`0x${"05".repeat(32)}`] })
   it.each<[string, PotRecord | null, PotEvent, PotRecord | null]>([
     ["adds a new pot", null, { type: "added", record: record() }, record()],
     ["keeps the keys a pot already has", record(), { type: "added", record: other }, null],
     ["shows a hidden pot added again", hidden, { type: "added", record: other }, record()],
+    [
+      "takes a later link's invite in place of one that may be taken",
+      record(),
+      { type: "invited", invite: fresh },
+      record({ invite: fresh }),
+    ],
+    ["keeps the creator's own invite", created, { type: "invited", invite: fresh }, null],
+    ["takes no invite for a pot it lacks", null, { type: "invited", invite: fresh }, null],
     ["hides a pot", record(), { type: "hidden", at: 2_000 }, hidden],
     ["hides a pot once", hidden, { type: "hidden", at: 3_000 }, null],
     ["hides no pot it lacks", null, { type: "hidden", at: 3_000 }, null],
@@ -81,6 +91,7 @@ describe("pot summary", () => {
     amount: 4n,
     approvers: [ALICE],
     executed: false,
+    live: true,
     ...over,
   })
   const state = (over: Partial<PotState> = {}): PotState => ({
@@ -106,8 +117,8 @@ describe("pot summary", () => {
   })
 
   it("holds what members paid in less what ran, and lists the proposals that can still run", () => {
-    const ran = proposal({ hash: new Fr(3n), executed: true })
-    const lapsed = proposal({ hash: new Fr(4n), validUntil: 900n })
+    const ran = proposal({ hash: new Fr(3n), executed: true, live: false })
+    const lapsed = proposal({ hash: new Fr(4n), validUntil: 900n, live: false })
     const live = proposal({ hash: new Fr(5n) })
     const summary = potSummary(state({ proposals: [ran, lapsed, live] }), BOB.toString())
 
@@ -143,6 +154,12 @@ describe("pot summary", () => {
     expect(summary.balance).toBe(balance)
     expect(summary.refund).toBe(refund)
     expect(summary.pending).toEqual([])
+  })
+
+  it("holds nothing, and refunds nothing, once runs paid out more than the shares", () => {
+    const summary = potSummary(state({ anchorTime: 5_000n, paid: 12n }), BOB.toString())
+    expect(summary.balance).toBe(0n)
+    expect(summary.refund).toBe(0n)
   })
 
   it("owes no refund to an account that is not a member", () => {

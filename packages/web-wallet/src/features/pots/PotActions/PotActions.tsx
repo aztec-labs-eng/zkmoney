@@ -3,15 +3,14 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { normalizeTag, WalletError, type PotRecord, type PotSummary } from "@obsidion/front-core"
 import type { PotState } from "@obsidion/sdk"
 import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { usdAtomic } from "../../../ui/format"
+import { Segment, Segments } from "../../../ui/Segment/Segment"
 import { resolveTagForCommit } from "../../contacts/registryResolution"
 import { PotAmountForm } from "../PotAmountForm/PotAmountForm"
 import { PotJoinCard } from "../PotJoinCard/PotJoinCard"
+import { reportPotError } from "../potErrors"
 import { addToPot, joinPot, proposePayment } from "../potFlows"
-import { useDecimals } from "../usePot"
 import { usePotName } from "../usePotName"
 import shared from "../pots.module.css"
 import copy from "./PotActions.copy"
@@ -34,16 +33,9 @@ function MemberChoice({
 }) {
   const name = usePotName(account, me, tag)
   return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={on}
-      className={`zkm-btn-reset ${shared.segment}`}
-      data-on={on || undefined}
-      onClick={pick}
-    >
+    <Segment on={on} pick={pick}>
       {name}
-    </button>
+    </Segment>
   )
 }
 
@@ -71,7 +63,6 @@ function ProposeForm({
   done: () => void
 }) {
   const session = useSession()
-  const decimals = useDecimals()
   const others = state.members.filter(
     (m) => m.account.toString().toLowerCase() !== me.toLowerCase(),
   )
@@ -92,14 +83,14 @@ function ProposeForm({
       )
       done()
     } catch (e) {
-      showReportableError(e, "pot:propose")
+      reportPotError(e, "pot:propose")
     }
   }
 
   return (
     <section className={shared.card}>
       <span className={styles.label}>{copy.to}</span>
-      <div className={shared.segments} role="radiogroup" aria-label={copy.to}>
+      <Segments label={copy.to}>
         {others.map((m) => (
           <MemberChoice
             key={m.account.toString()}
@@ -110,17 +101,10 @@ function ProposeForm({
             pick={() => setTo(m.account.toString())}
           />
         ))}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={someoneElse}
-          className={`zkm-btn-reset ${shared.segment}`}
-          data-on={someoneElse || undefined}
-          onClick={() => setTo("")}
-        >
+        <Segment on={someoneElse} pick={() => setTo("")}>
           {copy.someoneElse}
-        </button>
-      </div>
+        </Segment>
+      </Segments>
       {someoneElse && (
         <TextField
           label={copy.tag}
@@ -129,12 +113,11 @@ function ProposeForm({
           onChange={setTag}
         />
       )}
-      <span className={shared.hint}>
-        {fmt(copy.inPot, { amount: usdAtomic(summary.balance, decimals) })}
-      </span>
       <PotAmountForm
+        spends={{ pot: summary.balance }}
         initial=""
-        limit={(atomic) => (atomic > summary.balance ? copy.overPot : undefined)}
+        // A run pays in one token transfer.
+        limit={(atomic) => (atomic > state.config.transferCap ? copy.overTransfer : undefined)}
         action={(amount) => (amount ? fmt(copy.proposeAmount, { amount }) : copy.propose)}
         run={propose}
         testId="pot-propose"
@@ -179,6 +162,7 @@ export function PotActions({
       {mode === "add" && (
         <section className={shared.card}>
           <PotAmountForm
+            spends="wallet"
             initial=""
             limit={(atomic) =>
               held + atomic > state.config.transferCap ? copy.overCap : undefined
@@ -189,7 +173,7 @@ export function PotActions({
                 await addToPot(session, record, atomic, label)
                 setMode(undefined)
               } catch (e) {
-                showReportableError(e, "pot:add")
+                reportPotError(e, "pot:add")
               }
             }}
             testId="pot-add-send"

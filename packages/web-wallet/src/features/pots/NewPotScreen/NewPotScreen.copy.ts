@@ -13,6 +13,7 @@ export default {
   available: "Available: {amount}",
   ends: "Refunds everyone on",
   belowMinimum: "Put in at least the minimum",
+  overCap: "More than one member can put in",
   overBalance: "More than your balance",
   pastDate: "Pick a day after today",
   invalid: "Enter an amount",

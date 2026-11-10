@@ -55,9 +55,14 @@ export const potDate = (seconds: bigint): string =>
     year: "numeric",
   })
 
-/** The unix seconds a `YYYY-MM-DD` date input names: the end of that day, here. */
-export const endOfDay = (day: string): bigint =>
-  BigInt(Math.floor(new Date(`${day}T23:59:59`).getTime() / 1000))
+/**
+ * The unix seconds a `YYYY-MM-DD` date input names: the end of that day, here. Undefined while the
+ * input names no day, as when it is cleared or half typed.
+ */
+export function endOfDay(day: string): bigint | undefined {
+  const ms = new Date(`${day}T23:59:59`).getTime()
+  return Number.isNaN(ms) ? undefined : BigInt(Math.floor(ms / 1000))
+}
 
 /** A date input's value `days` from `nowMs`. */
 export function dayFrom(nowMs: number, days: number): string {

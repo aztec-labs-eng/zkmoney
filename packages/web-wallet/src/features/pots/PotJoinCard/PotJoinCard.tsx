@@ -1,8 +1,8 @@
 import type { PotState } from "@obsidion/sdk"
-import { showReportableError } from "../../../errors/errorModal"
 import { fmt } from "../../../lib/fmt"
 import { floorToCents, usdAtomic } from "../../../ui/format"
 import { PotAmountForm } from "../PotAmountForm/PotAmountForm"
+import { reportPotError } from "../potErrors"
 import { useDecimals } from "../usePot"
 import shared from "../pots.module.css"
 import copy from "./PotJoinCard.copy"
@@ -24,6 +24,7 @@ export function PotJoinCard({
       <span className={styles.title}>{copy.title}</span>
       <span className={shared.hint}>{fmt(copy.body, { amount: minimum })}</span>
       <PotAmountForm
+        spends="wallet"
         initial={floorToCents(minContribution, decimals)}
         limit={(atomic) =>
           atomic < minContribution
@@ -33,7 +34,7 @@ export function PotJoinCard({
             : undefined
         }
         action={(amount) => (amount ? fmt(copy.join, { amount }) : copy.joinNone)}
-        run={(atomic) => join(atomic).catch((e: unknown) => showReportableError(e, "pot:join"))}
+        run={(atomic) => join(atomic).catch((e: unknown) => reportPotError(e, "pot:join"))}
         testId="pot-join"
       />
     </section>

@@ -29,6 +29,8 @@ export default {
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
   "contact.cannotReceive": "This contact can't receive requests yet",
+  // Proposed copy, pending review.
+  "pot.inviteTaken": "Someone already joined with this invite link. Ask for a new one.",
   "request.undelivered": "Request delivery failed: {reason}",
   "messaging.anotherTab": "Wallet open in another tab — messaging paused here",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",

@@ -38,6 +38,8 @@ export type ErrorCode =
   | "contact.duplicate"
   | "contact.nameTaken"
   | "request.undelivered"
+  /** Another account joined with the pot invite this link carries. */
+  | "pot.inviteTaken"
   | "messaging.anotherTab"
   | "messaging.unsupported"
   | "messaging.failed"
