@@ -220,6 +220,19 @@ The scheduled backend is retired: it has no image recipe, ECS task, hourly sched
 
 Apply the prod account root's Sentinel subscription removal before applying the app tier removal, so the subscription no longer refers to the cron log group. The app apply updates `backend/services` in SSM to exclude the cron; backend CI reads that fact. Apply this infrastructure change before running backend-only deployments from this source against an existing tier. Cron-scoped SSM secret copies and the old fingerprint state are not Terraform-owned and may be removed separately after retirement; the deploy gate no longer requires those mirrors.
 
+## OHTTP gateway keys
+
+The wallet reaches its data-plane targets through an Oblivious HTTP relay and our gateway. Which gateway, which keys and which relays is pinned in each build, never read from a live gateway: `packages/backend/config-service/ohttp/<profileId>.json` holds the gateway origin, its `application/ohttp-keys` list (base64) and the relays, each marked `independent` or not. `vite build` bakes that file and `publish:profile` embeds it in the profile. A live profile can only pick a relay of the pin by name; one that names another gateway or redefines a pinned relay is refused at boot. No tier runs a gateway yet, so no profile has a pin.
+
+A client uses the first P-256 / AES-128-GCM config in the list, and never refetches keys mid-session: a gateway that no longer holds that key answers 4xx, which the wallet shows as `ohttp.rejected` until the user updates. A rotation is therefore a sequence of releases:
+
+1. Give the gateway the next key (a new key id) beside the current one, and check that `GET /ohttp-keys` serves both.
+2. Put the new config first in the pin, keep the old one after it, and release. New builds use the new key; older builds keep the old one.
+3. Release again with only the new config in the pin.
+4. Remove the old key from the gateway only once the oldest supported Desktop build no longer carries it.
+
+To move users to the stand-in relay when the independent relay is down, publish with `--ohttp-relay <stand-in name>`. Later publishes keep that pick until one passes `--ohttp-relay <relay name>` again. The wallet marks a pick of a relay that is not independent as degraded, because the operator can then see client IP addresses.
+
 ## Add a backend service
 
 A new container service touches the package, the image recipe, Terraform, secrets and possibly the database. Use account-service and zkmoney-api as templates.
