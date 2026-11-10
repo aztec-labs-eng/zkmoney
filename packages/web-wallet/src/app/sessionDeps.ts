@@ -277,7 +277,7 @@ export function openPage(
   const query = queries({ pace, visible: documentVisible, now })
   const chain = createPageChain(
     config,
-    { query, database },
+    { query, database, now },
     contractServiceOptions.resolveClassArtifact,
     primed,
   )

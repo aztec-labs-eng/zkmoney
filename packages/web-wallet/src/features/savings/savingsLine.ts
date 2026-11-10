@@ -1,0 +1,122 @@
+import { holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
+import {
+  memoryStore,
+  holdingLedger,
+  holdingValue,
+  selectHoldings,
+  type BalanceEntry,
+  type HoldingLine,
+  type HoldingLedger,
+  type LedgerBurn,
+  type MoveRecord,
+  type QueryState,
+  type ReadonlyStore,
+  type RecordSet,
+  type WithdrawalRecord,
+  WalletError,
+} from "@obsidion/front-core"
+import type { PageChain, SavingsPrice } from "../../session/pageChain"
+
+/** The shares held, valued at the vault's price. */
+export interface SavingsPosition {
+  shares: bigint
+  /** What the shares redeem for, in the vault asset's base units. */
+  value: bigint
+  /** What one whole share redeems for. */
+  sharePrice: bigint
+  /** The yearly rate at `RATE_SCALE`; absent when unread. */
+  rate?: bigint
+  /** When the price was read. */
+  readAt: number
+  shareDecimals: number
+  /** When the balance store last wrote the shares: a claim counts as arriving until then. */
+  sharesReadAt?: number
+}
+
+/** The account's Sky line, valued at the vault's price. */
+export interface SavingsLine {
+  /** The profile's Sky holding, or an unlisted one the account holds shares of, exit-only. */
+  line?: HoldingLine
+  /** The price of the line's shares; undefined until read, or where it is another line's. */
+  price?: SavingsPrice
+  /** Null until the shares and their price are read. */
+  position: SavingsPosition | null
+  /** What the line's moves say its shares cost; absent without a line. */
+  ledger?: HoldingLedger
+  /** The shares are read and the first price read has answered, with a price or not. */
+  hydrated: boolean
+}
+
+/** A visitor's: it holds no Savings. */
+export const NO_SAVINGS: ReadonlyStore<SavingsLine> = memoryStore<SavingsLine>({
+  position: null,
+  hydrated: false,
+}).readonly
+
+/** What one whole share of the holding held at `portal` redeems for. */
+export async function sharePriceAt(
+  chain: Pick<PageChain, "holdings" | "holdingPrice">,
+  portal: string,
+  signal?: AbortSignal,
+): Promise<bigint> {
+  const { holdings } = await chain.holdings.read(signal)
+  const holding = holdings.find((h) => h.held.portal.toLowerCase() === portal.toLowerCase())
+  if (!holding) throw new WalletError("invariant", `no holding is held at ${portal}`)
+  return (await chain.holdingPrice(holding).read(signal)).sharePrice
+}
+
+const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.value : undefined)
+
+/** The line, its price and figures, from what is already read. */
+export function selectSavingsLine(
+  listed: readonly string[],
+  holdings: QueryState<DeploymentHoldings>,
+  prices: QueryState<readonly SavingsPrice[]>,
+  balances: RecordSet<BalanceEntry>,
+  scope: string | undefined,
+  moves: readonly MoveRecord[],
+  burns: readonly WithdrawalRecord[],
+): SavingsLine {
+  const deployment = ready(holdings)
+  const lines =
+    deployment && scope !== undefined
+      ? selectHoldings(holdingCatalog(deployment.holdings, listed), deployment, balances, scope)
+      : []
+  const line = lines.find((l) => l.rail === "skyEscrow")
+  const read =
+    line &&
+    ready(prices)?.find((p) => p.holding.l2Token.toLowerCase() === line.l2Token.toLowerCase())
+  const own = read !== undefined
+  const entry =
+    line &&
+    balances.records.find(
+      (e) => e.scope === scope && e.token.toLowerCase() === line.l2Token.toLowerCase(),
+    )
+  const shares = entry?.atomic
+  const position: SavingsPosition | null =
+    entry && read && own && shares !== undefined
+      ? {
+          shares,
+          value: holdingValue(shares, read),
+          sharePrice: read.sharePrice,
+          ...(read.rate === undefined ? {} : { rate: read.rate }),
+          readAt: read.readAt,
+          shareDecimals: read.shareDecimals,
+          ...(entry.readAt === undefined ? {} : { sharesReadAt: entry.readAt }),
+        }
+      : null
+  const byId = new Map<string, LedgerBurn>(burns.map((b) => [b.localId, b]))
+  const ledger =
+    line &&
+    holdingLedger(
+      moves.filter((m) => line.holdingIds.includes(m.holdingId)),
+      byId,
+    )
+  return {
+    ...(line ? { line } : {}),
+    ...(own ? { price: read } : {}),
+    position,
+    ...(ledger ? { ledger } : {}),
+    hydrated: prices.status !== "pending" && !!entry,
+  }
+}

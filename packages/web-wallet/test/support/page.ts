@@ -135,9 +135,14 @@ export function testPage(
   const wallet = createPageWallet({} as never)
   const pace = createPace()
   const visible = memoryStore(true).readonly
-  const query = queries({ pace, visible, now: () => Date.now() })
   const now = () => Date.now()
-  const chain = createPageChain(config, { query, database: testCore().database }, undefined, primed)
+  const query = queries({ pace, visible, now })
+  const chain = createPageChain(
+    config,
+    { query, database: testCore().database, now },
+    undefined,
+    primed,
+  )
   const page: Page = {
     ...testCore(),
     config,

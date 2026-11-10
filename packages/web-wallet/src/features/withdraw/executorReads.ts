@@ -2,6 +2,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
+  readExecutorPortal,
   readExecutorSubsidy,
   readWithdrawalExecutor,
   SwapOnWithdrawSimulator,
@@ -79,6 +80,9 @@ export function withdrawalReads(client: () => PublicClient, query: QueryFactory)
     ),
     withdrawalExecutorAt: (address: Address, kind: WithdrawalExecutorKind = "plain") =>
       executors(address, kind),
+    executorPortalAt: query<[Address], Address>("executorPortal", {
+      load: (address) => readExecutorPortal(client(), address),
+    }),
     executorSubsidyAt: query<[Address], Address>("executorSubsidy", {
       load: (address) => readExecutorSubsidy(client(), address),
     }),
