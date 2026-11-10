@@ -2,7 +2,7 @@ import { useId, type CSSProperties, type ReactNode } from "react"
 import { Icon } from "./Icon"
 
 export interface ShimmerProps {
-  /** false renders children untouched at full opacity. Default true. */
+  /** false shows the blocks without the light. Default true. */
   active?: boolean
   children: ReactNode
   className?: string
@@ -10,8 +10,8 @@ export interface ShimmerProps {
 }
 
 /**
- * Loading shimmer: dims its children to 35% opacity and sweeps a white
- * highlight band across them every 1.4s while active.
+ * Loading shimmer: while active, one soft light sweeps across every `SkeletonBlock` inside it,
+ * and only across the blocks.
  */
 export function Shimmer({ active = true, children, className, style }: ShimmerProps) {
   return (
@@ -21,9 +21,27 @@ export function Shimmer({ active = true, children, className, style }: ShimmerPr
         .join(" ")}
       style={style}
     >
-      <div className="zkm-shimmer__content">{children}</div>
-      {active && <div className="zkm-shimmer__band" />}
+      {children}
     </div>
+  )
+}
+
+export interface SkeletonBlockProps {
+  width: number | string
+  height: number
+  /** Default 8. */
+  radius?: number
+  style?: CSSProperties
+}
+
+/** Placeholder sized like the content it stands in for. Put it inside a `Shimmer`. */
+export function SkeletonBlock({ width, height, radius = 8, style }: SkeletonBlockProps) {
+  return (
+    <div
+      aria-hidden
+      className="zkm-skeleton"
+      style={{ width, height, clipPath: `inset(0 round ${radius}px)`, ...style }}
+    />
   )
 }
 

@@ -235,12 +235,10 @@ export function ExternalWalletPayModal({
     }
   }, [payOnConnect, canFund, l1.pickerOpen, over])
   // A payment that becomes known not to fit is no longer offered: its QR and warning close.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!over) return
+  if (over && (qr || warning !== undefined)) {
     setQr(false)
     setWarning(undefined)
-  }, [over])
+  }
 
   return (
     <>

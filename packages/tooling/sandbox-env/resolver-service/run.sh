@@ -17,10 +17,7 @@ REPO_ROOT="$(git -C "$SERVICE_DIR" rev-parse --show-toplevel)"
 VENDOR="$REPO_ROOT/vendor/oxide"
 WORKDIR="${RESOLVER_WORKDIR:-$SERVICE_DIR/runtime}"
 STAMP="$WORKDIR/.vendor-sha"
-# oxide's in-process rate limiter (OXIDE_RESOLVER_REDIS_URL=memory:), applied to the copy until the pin carries it
-# (docs/conventions/dependency-patches.md). A change to the patch rebuilds the copy.
-PATCH="$SERVICE_DIR/patches/memory-rate-limiter.patch"
-VENDOR_SHA="$(git -C "$VENDOR" rev-parse HEAD) $(sha256sum "$PATCH" | cut -c1-64)"
+VENDOR_SHA="$(git -C "$VENDOR" rev-parse HEAD)"
 
 CIRCUIT_JSON="$VENDOR/noir-projects/resolver_circuit/pinned/resolver_circuit.json"
 CIRCUIT_VK="$VENDOR/noir-projects/resolver_circuit/pinned/vk"
@@ -58,8 +55,6 @@ if [[ ! -f "$WORKDIR/yarn-project/resolver-service/dest/main.js" || "$REBUILD" =
   echo "== building resolver-service runtime copy in $WORKDIR (vendor $VENDOR_SHA) =="
   mkdir -p "$WORKDIR"
   rsync -a --delete --exclude node_modules --exclude dest "$VENDOR/yarn-project" "$WORKDIR/"
-  # The copy is no repository. Inside the wallet's, git apply would skip every path outside the current directory.
-  (cd "$WORKDIR" && GIT_CEILING_DIRECTORIES="$(dirname "$WORKDIR")" git apply "$PATCH")
   mkdir -p "$WORKDIR/noir-projects/resolver_circuit/pinned"
   cp "$CIRCUIT_JSON" "$CIRCUIT_VK" "$WORKDIR/noir-projects/resolver_circuit/pinned/"
   # resolver-service's dependency chain (@oxide/oxide-client / @oxide/noir-contracts.js) also reads
@@ -70,19 +65,18 @@ if [[ ! -f "$WORKDIR/yarn-project/resolver-service/dest/main.js" || "$REBUILD" =
     cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
   done
   # @oxide/noir-contracts.js also binds oxide's test contracts, which the wallet does not bundle;
-  # the vendor tree compiles them (packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh runs
-  # that bootstrap).
+  # sandbox-up.sh extracts their Oxide pins into the vendor tree.
   for pkg in passkey_test_account_contract:PasskeyTestAccount name_notification_test_contract:NameNotificationTest; do
     dir="${pkg%%:*}"
     target="$VENDOR/noir-projects/$dir/target"
     [[ -f "$target/$dir-${pkg##*:}.json" ]] || {
-      echo "ERROR: $target has no compiled artifact. Run: (cd $VENDOR/noir-projects && ./bootstrap.sh $dir)" >&2
+      echo "ERROR: $target has no artifact. Run: node packages/oxide-build/scripts/oxide-pins.mjs $dir" >&2
       exit 1
     }
     mkdir -p "$WORKDIR/noir-projects/$dir"
     rsync -a "$target" "$WORKDIR/noir-projects/$dir/"
   done
-  # oxide-client's refund-proof re-export pulls in these checked-in stub artifacts too, even though
+  # oxide-client's refund-proof re-export pulls in these refund circuits too, even though
   # the resolver never exercises the frozen-archive refund path.
   rsync -a "$VENDOR/noir-projects/frozen_deposits_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
     "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"

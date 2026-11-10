@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import { testScreenings } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
@@ -84,7 +85,7 @@ describe("DepositScreen — deposit quote", () => {
     act(async () => {
       root.render(
         <MemoryRouter>
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
         </MemoryRouter>,

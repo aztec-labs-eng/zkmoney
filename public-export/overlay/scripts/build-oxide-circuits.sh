@@ -21,13 +21,13 @@ L1_CONTRACTS="$REPO_ROOT/vendor/oxide/l1-contracts"
 # The refund verifiers use --disable_zk. The resolver verifier keeps zk on.
 CIRCUITS=(
   "frozen_notes_refund:src/generated/FrozenNotesRefundVerifier.sol:--disable_zk"
-  "frozen_deposit_refund:src/generated/FrozenDepositRefundVerifier.sol:--disable_zk"
+  "frozen_deposits_refund:src/generated/FrozenDepositsRefundVerifier.sol:--disable_zk"
   "unprocessed_deposit_refund:src/generated/UnprocessedDepositRefundVerifier.sol:--disable_zk"
   "resolver_circuit:src/pinned/PinnedResolverVerifier.sol:"
 )
 
 for tool in aztec-nargo aztec-bb jq; do
-  command -v "$tool" >/dev/null 2>&1 || { echo "ERROR: $tool not found on PATH. Install the Aztec toolchain 5.2.0." >&2; exit 1; }
+  command -v "$tool" >/dev/null 2>&1 || { echo "ERROR: $tool not found on PATH. Install the Aztec toolchain 6.0.0." >&2; exit 1; }
 done
 
 WORK_DIR=$(mktemp -d)

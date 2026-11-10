@@ -45,7 +45,7 @@ resolve_node() {
       return
     fi
   done
-  echo "node is required but was not found. Load nvm or install Node.js >= 20.10.0."
+  echo "node is required but was not found. Run nvm use, or install the Node.js release in .nvmrc."
   exit 1
 }
 

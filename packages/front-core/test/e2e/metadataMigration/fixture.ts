@@ -386,7 +386,7 @@ export async function userOperationCost(
 /** A deposit store and database of its own, as each device keeps. */
 function deviceStore() {
   const db = openDatabase(memoryBackend())
-  return { db, store: createSipaDeposits({ db, account: true }) }
+  return { db, store: createSipaDeposits({ db, account: true, now: () => Date.now() }) }
 }
 
 /**

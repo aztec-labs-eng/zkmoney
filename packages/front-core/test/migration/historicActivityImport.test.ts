@@ -118,10 +118,17 @@ const readOf =
 
 function setup() {
   const storage = new InMemoryStorageAdapter()
-  const transactions = createTransfers({ db: openDatabase(memoryBackend()) })
+  const transactions = createTransfers({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   const sipaBackend = memoryBackend()
-  const sipaDeposits = createSipaDeposits({ db: openDatabase(sipaBackend), account: true })
-  const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })
+  const sipaDeposits = createSipaDeposits({
+    db: openDatabase(sipaBackend),
+    account: true,
+    now: () => Date.now(),
+  })
+  const withdrawals = createWithdrawals({
+    db: openDatabase(memoryBackend()),
+    now: () => Date.now(),
+  })
   const savingsMoves = createSavingsMoves({ db: openDatabase(memoryBackend()) })
   const deps = (dbs: RetiredDatabase[], ownsStorage?: () => boolean) => ({
     storage,

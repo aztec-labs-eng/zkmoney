@@ -3,10 +3,11 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { JSDOM } from "jsdom"
 import { describe, expect, it } from "vitest"
+import { fillCopy } from "../src/fillCopy"
 import { faqPage } from "../src/structuredData"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-const html = readFileSync(join(root, "index.html"), "utf-8")
+const html = fillCopy(readFileSync(join(root, "index.html"), "utf-8"))
 const document = new JSDOM(html).window.document as unknown as Document
 
 /** Every host the page may send a visitor to. A link anywhere else is a mistake, not a feature. */
@@ -150,6 +151,10 @@ describe("search metadata", () => {
     expect(types).toEqual(
       expect.arrayContaining(["Organization", "WebSite", "SoftwareApplication"]),
     )
+    const app = blocks
+      .flatMap((b) => b["@graph"] ?? [b])
+      .find((n) => n["@type"] === "SoftwareApplication")
+    expect(app.description).toBe(meta('meta[name="description"]'))
   })
 
   it("builds FAQPage from every FAQ item", () => {

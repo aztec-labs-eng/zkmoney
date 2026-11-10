@@ -43,7 +43,7 @@ describe("recovery", () => {
     return made
   }
 
-  it("ends a stranded attempt at recovered once its recovery is final, and a reload reads it", async () => {
+  it("ends a stranded attempt at recovered once its recovery is settled, and a reload reads it", async () => {
     const { deps, store, storage } = await stranded()
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "stranded" })
@@ -101,7 +101,7 @@ describe("recovery", () => {
     })
     expect(recoveryState(waiting.record)).toBe("sent")
     expect(await reopen(storage).get(OWNER)).toEqual(waiting.record)
-    world.l1Finalized = 130
+    world.l1Settled = 130
     const ended = (await resumeRotation(deps, waiting.record)).record
     expect(ended).toMatchObject({ phase: "recovered", recovered: { txHash: RECOVERY } })
   })
@@ -124,7 +124,7 @@ describe("recovery", () => {
   })
 
   // The install drops the salt later through the same empty-address read, so it waits as well.
-  it("installs a change that ran anyway only once the recovery is final", async () => {
+  it("installs a change that ran anyway only once the recovery is settled", async () => {
     const { deps, store, world } = await stranded(
       { balance: 0n, recoveryBlock: 120 },
       { recovery: { txHash: RECOVERY } },
@@ -135,7 +135,7 @@ describe("recovery", () => {
       record: { phase: "attention", attention: "stranded" },
       wait: "recovery",
     })
-    world.l1Finalized = 130
+    world.l1Settled = 130
     const record = (await resumeRotation(deps, waiting.record)).record
     expect(record).toMatchObject({ phase: "rerooted" })
     expect(record.recovery).toBeUndefined()
@@ -170,7 +170,7 @@ describe("recovery", () => {
         record: { phase: "attention", recovery: { txHash: LATER } },
         wait: "recovery",
       })
-      world.l1Finalized = 130
+      world.l1Settled = 130
       const ended = (await resumeRotation(deps, waiting.record)).record
       expect(ended).toMatchObject({ phase: "recovered", recovered: { txHash: LATER } })
       expect(ended.rotation?.sharedSecretSalt).toBeUndefined()
@@ -218,7 +218,7 @@ describe("recovery", () => {
     expect(deps.verify).toHaveBeenCalledTimes(0)
   })
 
-  it("ends a damaged record whose recovery confirmed after the tab closed, re-checking until it is final", async () => {
+  it("ends a damaged record whose recovery confirmed after the tab closed, re-checking until it is settled", async () => {
     const { deps, store, world } = await stranded({}, { attention: "corrupt" })
     const parked = await resumeRotation(deps, (await store.get(OWNER))!)
     expect(parked.record).toMatchObject({ phase: "attention", attention: "corrupt" })
@@ -235,8 +235,8 @@ describe("recovery", () => {
     expect(deps.verify).not.toHaveBeenCalled()
   })
 
-  // A deposit not final reads 0 at the finalized block, and the recovery takes the latest to 0.
-  it("holds a stranded attempt at Recovering while its deposit and recovery are above the finalized block", async () => {
+  // A deposit not settled reads 0 at the settled block, and the recovery takes the latest to 0.
+  it("holds a stranded attempt at Recovering while its deposit and recovery are above the settled block", async () => {
     const { deps, store, world } = harness({ recoveryBlock: 120 })
     await store.put(
       signedRecord("attention", {
@@ -252,13 +252,13 @@ describe("recovery", () => {
     })
     expect(waiting.record.rotation?.sharedSecretSalt).toBe(word(9))
     expect(deps.l1.txBlock).toHaveBeenCalledWith(RECOVERY)
-    world.l1Finalized = 130
+    world.l1Settled = 130
     const ended = (await resumeRotation(deps, waiting.record)).record
     expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
     expect(ended.rotation?.sharedSecretSalt).toBeUndefined()
   })
 
-  it("holds a finished attempt parked over late money until the recovery that took it is final", async () => {
+  it("holds a finished attempt parked over late money until the recovery that took it is settled", async () => {
     const { deps, store, world } = harness({ recovery: RECOVERY, recoveryBlock: 120 })
     await store.put(
       finish(
@@ -276,7 +276,7 @@ describe("recovery", () => {
       wait: "recovery",
     })
     expect(waiting.record.rotation?.sharedSecretSalt).toBe(word(9))
-    world.l1Finalized = 130
+    world.l1Settled = 130
     const done = (await resumeRotation(deps, waiting.record)).record
     expect(done.phase).toBe("done")
     expect(done.rotation?.sharedSecretSalt).toBeUndefined()
@@ -302,7 +302,7 @@ describe("recovery", () => {
     return made
   }
 
-  it("ends a record parked as corrupt over a mismatched funding row once its recovery is final", async () => {
+  it("ends a record parked as corrupt over a mismatched funding row once its recovery is settled", async () => {
     const { deps, store, world } = await misfiled({ recoveryBlock: 120 }, "pending")
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED, true))
     const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
@@ -315,10 +315,21 @@ describe("recovery", () => {
       },
       wait: "recovery",
     })
-    world.l1Finalized = 130
+    world.l1Settled = 130
     const ended = (await resumeRotation(deps, waiting.record)).record
     expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
     expect(ended.rotation?.sharedSecretSalt).toBeUndefined()
+  })
+
+  it("keeps polling a corrupt record whose mismatched funding is included but not yet mined", async () => {
+    const { deps, store, world } = await misfiled({}, "pending")
+    world.receipts.set(word(30), receipt(TxStatus.PROVEN))
+    const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(waiting).toMatchObject({
+      record: { attention: "corrupt", fundings: [{ outcome: "pending" }] },
+      wait: "recovery",
+    })
+    expect(deps.l1.releaseSettled).not.toHaveBeenCalled()
   })
 
   it("keeps a corrupt record at Recovering, with no wait to poll, while a mismatched row leaves its mined funding unreleased", async () => {
@@ -331,7 +342,7 @@ describe("recovery", () => {
     })
     expect(held.wait).toBeUndefined()
     expect(held.record.rotation?.sharedSecretSalt).toBe(word(9))
-    expect(deps.l1.releaseFinal).not.toHaveBeenCalled()
+    expect(deps.l1.releaseSettled).not.toHaveBeenCalled()
   })
 
   it("notes a recovery only on an attempt parked over its money", async () => {

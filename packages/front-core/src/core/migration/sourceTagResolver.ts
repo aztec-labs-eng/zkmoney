@@ -5,7 +5,7 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { readPortalFreezeBlock } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
-import type { DeploymentScans } from "../../oxide/resolverOperatorRecords"
+import { deploymentScanRange } from "../../oxide/deploymentScanRange"
 import { RegistryTagResolver } from "../services/RegistryTagResolver"
 
 /**
@@ -15,7 +15,6 @@ import { RegistryTagResolver } from "../services/RegistryTagResolver"
  * registry or wire domain.
  */
 export function sourceTagResolver(
-  scans: DeploymentScans,
   client: PublicClient,
   tuple: OxideEnvTuple,
   head: bigint,
@@ -34,8 +33,7 @@ export function sourceTagResolver(
   return (tag) => {
     let run = resolved.get(tag)
     if (!run) {
-      snapshot ??= scans
-        .range(client, tuple, head)
+      snapshot ??= deploymentScanRange(client, tuple, head)
         .then((range) => readPortalFreezeBlock(client, tuple.portal as Address, range))
         .then((frozenAt) => frozenAt ?? head)
       run = snapshot

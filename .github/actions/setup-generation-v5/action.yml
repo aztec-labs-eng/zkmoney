@@ -2,7 +2,8 @@ name: Setup the v5 source generation
 description: >-
   packages/generation-v5/dist holding the pinned wallet commit's bundle. A deploy downloads the
   published bundle, and builds it only when the release has none yet. The bundle CI always builds
-  it from the pinned v5 wallet commit with the Aztec 5.2.0 toolchain. Runs after setup-aztec,
+  it from the pinned v5 wallet commit and its pinned Noir artifacts with the Aztec 5.2.0 toolchain.
+  Runs after setup-aztec,
   which installs aztec-up and Foundry, and before anvil starts: the 5.2.0 install runs foundryup,
   which refuses to run while anvil is running.
 
@@ -42,6 +43,7 @@ runs:
         KEY: >-
           generation-v5-${{ hashFiles('packages/generation-v5/source.json',
           'packages/generation-v5/adapter/**', 'packages/generation-v5/scripts/**',
+          'packages/generation-v5/pinned/**',
           'packages/core/src/types/sourceGeneration.ts') }}
       run: echo "key=$KEY" >> "$GITHUB_OUTPUT"
 

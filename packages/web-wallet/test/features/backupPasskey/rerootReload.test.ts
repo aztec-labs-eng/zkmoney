@@ -46,6 +46,7 @@ const service = () =>
   walletAuth(testAuth(), { deriveAccountAddress: derive } as never, () =>
     createAccountRecord({
       db: testCore().database.scoped(activeNamespace(testCore().device).prefix),
+      now: () => Date.now(),
     }),
   )
 

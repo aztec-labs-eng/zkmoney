@@ -6,14 +6,13 @@
  */
 import { useState } from "react"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { goldenTicketCoverage, type WithdrawalSpeedupNode } from "@obsidion/front-core"
+import { goldenTicketCoverage } from "@obsidion/front-core"
 import {
   useSpeedChoice,
   useSpeedOutcome,
   type SpeedChoice,
   type SpeedOutcome,
 } from "../withdraw/speedChoice"
-import type { LoadFasterWithdrawal } from "../withdraw/useFasterWithdrawal"
 import type { WithdrawalSpeed } from "../withdraw/WithdrawalSpeedPicker"
 
 /** A registration waits this long for its first quote, then goes ahead without a tip. */
@@ -54,29 +53,23 @@ export interface RegistrationSpeed {
 /** The speed choice a split surface shows while `active`, and the decision a tap commits. */
 export function useRegistrationSpeed({
   active,
-  node,
   noteAmount,
   schedule,
   withdrawalFee,
   initialSpeed,
-  load,
 }: {
   active: boolean
-  node?: WithdrawalSpeedupNode
   noteAmount?: bigint
   schedule?: RegistrationSchedule
   /** The source executor's withdrawal fee. */
   withdrawalFee?: bigint
   initialSpeed?: WithdrawalSpeed
-  load?: LoadFasterWithdrawal
 }): RegistrationSpeed {
   const choice = useSpeedChoice({
     active,
-    node,
     amount: noteAmount,
     initialSpeed,
     answerWithinMs: REGISTRATION_OFFER_TIMEOUT_MS,
-    load,
   })
   const offer = choice.offer
   const covers =

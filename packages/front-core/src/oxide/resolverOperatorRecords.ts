@@ -1,53 +1,77 @@
 /**
- * The resolver-operator records a registry holds over a deployment's life. Reading them scans the
- * deployment's whole operator log history, so signup, SIPA discovery and migration share one scan
- * for a few minutes. A failed scan is never kept.
+ * The resolver-operator records a registry holds over a deployment's life, read from its
+ * `ResolverOperatorUpdated` events. Signup, SIPA discovery and migration share one read for a few
+ * minutes. The events read so far are saved with the block they reach, so a later read scans only
+ * the blocks after it.
  */
 
 import type { Address, PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { fetchSipaResolverOperators, type SipaResolverOperatorRecord } from "@obsidion/sdk"
-import { deploymentScanRange } from "./deploymentScanRange"
+import {
+  readSipaResolverOperatorEvents,
+  sipaResolverOperatorsOf,
+  type SipaResolverOperatorEvent,
+  type SipaResolverOperatorRecord,
+} from "@obsidion/sdk"
+import type { Database } from "../engine/database"
+import { persistentStore } from "../engine/persistentStore"
+import type { QueryFactory } from "../engine/query"
+import { keyedService } from "../engine/service"
+import { deploymentStartBlock } from "./deploymentScanRange"
 
-/** How long one scan answers for; a record written after it shows in the next. */
+/** How long one read answers for; a record written after it shows in the next. */
 export const RESOLVER_RECORDS_REUSE_MS = 5 * 60_000
 
-/** A page's deployment scans, which every scan about one deployment shares. */
-export function deploymentScans() {
-  const starts = new Map<string, Promise<bigint | undefined>>()
-  const scans = new Map<string, { at: number; records: Promise<SipaResolverOperatorRecord[]> }>()
-  /** {@link deploymentScanRange}, each deployment's start block searched once. */
-  const range = (
-    publicClient: Parameters<typeof deploymentScanRange>[1],
-    tuple: OxideEnvTuple,
-    head?: bigint,
-  ) => deploymentScanRange(starts, publicClient, tuple, head)
-  return {
-    range,
-    /**
-     * Every operator `registry` recorded since `tuple`'s deployment started. `scanHead` bounds a
-     * scan this call starts; a reused one answers with the head it was read at.
-     */
-    operatorRecords(
-      publicClient: PublicClient,
-      registry: Address,
-      tuple: OxideEnvTuple,
-      scanHead?: bigint,
-    ): Promise<SipaResolverOperatorRecord[]> {
-      const key = `${tuple.chainId ?? "?"}:${registry.toLowerCase()}:${
-        tuple.deployedAtBlock ?? tuple.deployedAt
-      }`
-      const known = scans.get(key)
-      if (known && Date.now() - known.at <= RESOLVER_RECORDS_REUSE_MS) return known.records
-      const records = range(publicClient, tuple, scanHead).then((window) =>
-        fetchSipaResolverOperators(publicClient, registry, window),
-      )
-      scans.set(key, { at: Date.now(), records })
-      records.catch(() => {
-        if (scans.get(key)?.records === records) scans.delete(key)
-      })
-      return records
+/** Blocks read again below a saved scan's end, so an event a reorg dropped or moved is corrected. */
+export const OPERATOR_SCAN_REORG_MARGIN = 128n
+
+/** One registry's events over a deployment, from its start block to `through`. */
+export interface OperatorScan {
+  /** `<chain>:<registry>:<start block>`. */
+  id: string
+  events: SipaResolverOperatorEvent[]
+  through: bigint
+}
+
+/** A page's operator-record reads over its L1 `client`, saved in `db`. */
+export function deploymentScans(query: QueryFactory, client: () => PublicClient, db: Database) {
+  const saved = keyedService("operatorScans", { retry: "manual" }, async () => {
+    const store = persistentStore<OperatorScan>(db, {
+      prefix: "scans/operatorRecords",
+      version: 1,
+      id: (scan) => scan.id,
+      load: "all",
+    })
+    await store.ready
+    return store
+  })
+  const records = query<[string | undefined, Address, bigint], SipaResolverOperatorRecord[]>(
+    "operatorRecords",
+    {
+      load: async (chainId, registry, start, signal) => {
+        const store = await saved().ready(signal)
+        const id = `${chainId ?? "?"}:${registry.toLowerCase()}:${start}`
+        const scan = await store.get(id)
+        const publicClient = client()
+        const head = await publicClient.getBlockNumber({ cacheTime: 0 })
+        const resume = scan ? scan.through + 1n - OPERATOR_SCAN_REORG_MARGIN : start
+        const from = resume > start ? resume : start
+        if (scan && head < from) return sipaResolverOperatorsOf(scan.events)
+        const fresh = await readSipaResolverOperatorEvents(publicClient, registry, {
+          fromBlock: from,
+          toBlock: head,
+        })
+        const events = [...(scan?.events.filter((e) => e.blockNumber < from) ?? []), ...fresh]
+        await store.put({ id, events, through: head })
+        return sipaResolverOperatorsOf(events)
+      },
+      stale: RESOLVER_RECORDS_REUSE_MS,
     },
+  )
+  return {
+    /** Every operator `registry` recorded since `tuple`'s deployment started, up to the head. */
+    operatorRecords: (registry: Address, tuple: OxideEnvTuple) =>
+      records(tuple.chainId, registry, deploymentStartBlock(tuple)),
   }
 }
 

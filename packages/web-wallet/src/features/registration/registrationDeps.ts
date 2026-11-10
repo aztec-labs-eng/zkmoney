@@ -16,7 +16,6 @@ import {
   type OxideRegistrationSessionDeps,
   type OxideRegistrationStage,
   type OxideSignDeps,
-  readyValue,
   type RegistrationStore,
   type SipaDeposits,
   type Turn,
@@ -97,7 +96,7 @@ export async function registrationAddressDeps(
   l1Client?: PublicClient,
   grantToken?: string,
 ) {
-  const { tuple, env, publicClient: envClient } = await readyValue(page.chain.oxideEnv)
+  const { tuple, env, publicClient: envClient } = await page.chain.oxideEnv.read()
   const publicClient = l1Client ?? envClient
   return {
     tag: handle,
@@ -172,7 +171,7 @@ export async function buildRetrySignDeps(
   deposits: Pick<SipaDeposits, "get" | "apply">,
   account: AccountOf,
 ): Promise<OxideSignDeps> {
-  const { tuple, env, publicClient } = await readyValue(page.chain.oxideEnv)
+  const { tuple, env, publicClient } = await page.chain.oxideEnv.read()
   return {
     masterSecret: keys.secretKey,
     accountService: accountServiceFor(page.config, keys, grantToken),
@@ -225,7 +224,7 @@ export async function buildClaimSubscribeWitness(
   { chain }: PageFacts,
   nameHash?: Hex,
 ): Promise<NameClaimWitness> {
-  const tuple = await readyValue(chain.oxideTuple)
+  const tuple = await chain.oxideTuple.read()
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const node = nameHash ?? composeWireNameHash(handle, ensDomain)
   return {
