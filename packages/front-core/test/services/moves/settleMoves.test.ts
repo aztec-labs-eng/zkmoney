@@ -224,6 +224,27 @@ describe("a deposit's claim", () => {
     expect(await world.account.balance(SKY_HOLDING.held)).toBe(180n)
   })
 
+  it("leaves a deposit with no message key, claimed before its message is on L2, for the next pass", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const world = await moveWorld()
+    const early = await world.service.add(SKY, 100n, "op-1")
+    const other = await world.service.add(SKY, 100n, "op-2")
+    const { made } = await runRoute(world, early, { assets: 97n, deposit: 90n })
+    await runRoute(world, other, { assets: 97n, deposit: 90n })
+    // As an older build's record carries it: the deposit seen, its message key not kept.
+    const { messageKey, ...deposit } = made.deposit
+    await world.moves.apply(early.id, { type: "depositSeen", txHash: made.txHash, deposit })
+    world.l1.inTransit.add(messageKey)
+
+    await world.settle()
+    expect(await world.read(early.id)).toMatchObject({ phase: "depositSeen" })
+    expect(await world.read(other.id)).toMatchObject({ phase: "claimed" })
+
+    world.l1.inTransit.delete(messageKey)
+    await world.settle()
+    expect(await world.read(early.id)).toMatchObject({ phase: "claimed" })
+  })
+
   it("fails the pass when the head, every move's read, cannot be read", async () => {
     let down: Error | undefined
     const world = await moveWorld({
