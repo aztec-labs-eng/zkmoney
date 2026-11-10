@@ -149,6 +149,8 @@ export type ErrorCode =
   | "move.exitOnly"
   /** A move route's escrow factory or executor serves other portals than its holding's bridges. */
   | "move.routeMismatch"
+  /** L1 failed while a move's route was read or quoted, its simulated run included. */
+  | "move.routeUnread"
   /**
    * A move's costs leave nothing of its amount. `data.tips` is the bridge fee plus both tips,
    * in the burned token.

@@ -150,6 +150,27 @@ describe("skyEscrowRoutes", () => {
     },
   )
 
+  it("reports an L1 failure while it reads or quotes a route under a code, the fault as its cause", async () => {
+    const l1 = fakeL1()
+    const fault = new Error("execution reverted")
+    const failing = (method: "readContract" | "simulateBlocks") =>
+      skyEscrowRoutes({
+        l1: { ...l1.client, [method]: () => Promise.reject(fault) },
+        broadcaster,
+        nonce: () => NONCE_BYTES,
+      })
+    await expect(failing("readContract").read(SKY_HOLDING)).rejects.toMatchObject({
+      code: "move.routeUnread",
+      cause: fault,
+    })
+    const { route } = await open(l1)
+    // The sdk tries the run through both executor shapes and reports the two faults together.
+    await expect(failing("simulateBlocks").quote(route, "in", AMOUNT)).rejects.toMatchObject({
+      code: "move.routeUnread",
+      cause: { errors: [fault, fault] },
+    })
+  })
+
   it("prices each direction's release with the subsidy of the executor its burn pays", async () => {
     const { l1, routes, route } = await open()
     l1.subsidies.set(SKY_SUBSIDY.toLowerCase(), COVERING)
