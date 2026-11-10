@@ -115,6 +115,8 @@ export async function bakeConfigProfile(
   resolveOhttpRoute(ohttpPin, profile.ohttp, (why) => {
     throw new WalletError("config.invalid", `profile "${profile.profileId}" ${why}`)
   })
+  // A stand-in pick belongs to the emergency it was published for, not to the bundle's lifetime.
+  if (profile.ohttp?.relay !== undefined) payload = withoutRelayPick(payload)
   return {
     payload,
     stamp: {
@@ -127,6 +129,12 @@ export async function bakeConfigProfile(
       sha256: createHash("sha256").update(payload).digest("hex"),
     },
   }
+}
+
+function withoutRelayPick(payload: string): string {
+  const doc = JSON.parse(payload) as { ohttp: Record<string, unknown> }
+  delete doc.ohttp.relay
+  return JSON.stringify(doc)
 }
 
 /** The expected profile's committed OHTTP pin, if any. A pin with no usable key fails the build. */

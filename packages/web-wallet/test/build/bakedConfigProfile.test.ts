@@ -357,6 +357,25 @@ describe("bakeOhttpPin", () => {
     expect(() => bakeOhttpPin(env, pinDir("sandbox", contents))).toThrow(message)
   })
 
+  it("bakes a fetched or a file profile without its stand-in pick", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "profile-")), "sandbox.json")
+    writeFileSync(
+      file,
+      JSON.stringify({ ...sandboxProfile(), ohttp: { ...PIN, relay: "standin" } }),
+    )
+
+    for (const baked of [
+      await bakeConfigProfile(
+        ENV,
+        serve({ ...sandboxProfile(), ohttp: { ...PIN, relay: "standin" } }),
+        PIN,
+      ),
+      await bakeConfigProfile({ ...ENV, VITE_BAKED_CONFIG_PROFILE_FILE: file }, undefined, PIN),
+    ]) {
+      expect(JSON.parse(baked!.payload).ohttp).toEqual(PIN)
+    }
+  })
+
   it.each([
     ["names another gateway", { ...PIN, gatewayOrigin: "https://other.example" }, /gateway/],
     ["picks the primary", { ...PIN, relay: "vendor" }, undefined],
