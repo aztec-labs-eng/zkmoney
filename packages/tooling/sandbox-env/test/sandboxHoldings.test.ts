@@ -32,9 +32,15 @@ const L1 = (n: string) => "0x" + n.repeat(40)
 const L2 = (n: string) => "0x" + n.repeat(64)
 
 describe("holdings.json", () => {
-  it("lists the sandbox's mock vault", () => {
+  it("lists the sandbox's mock vault, and a mainnet USDC vault a fork alone has", () => {
     expect(readSandboxVaults()).toEqual([
       { tag: "svdai", name: "Sandbox Vault", conversion: "None", vault: { mock: "svDAI" } },
+      {
+        tag: "steakusdc",
+        name: "Steakhouse Prime USDC",
+        conversion: "Psm",
+        vault: { address: "0xbeef088055857739C12CD3765F20b7679Def0f51" },
+      },
     ])
   })
 
@@ -44,7 +50,8 @@ describe("holdings.json", () => {
     ["a tag twice", [svdai, svdai], /lists a tag twice/],
     ["a tag that is no row key", [{ ...svdai, tag: "Sv_DAI" }], /tag Sv_DAI/],
     ["no name", [{ ...svdai, name: "" }], /name is missing/],
-    ["a conversion it cannot deploy", [{ ...svdai, conversion: "Psm" }], /conversion Psm/],
+    ["a conversion it cannot deploy", [{ ...svdai, conversion: "DaiUsds" }], /conversion DaiUsds/],
+    ["a mock that converts", [{ ...svdai, conversion: "Psm" }], /conversion None/],
     ["an address that is none", [{ ...svdai, vault: { address: "0x12" } }], /vault must be/],
     ["an unknown field", [{ ...svdai, riskText: "x" }], /unknown fields riskText/],
   ])("refuses %s", (_, list, error) => {

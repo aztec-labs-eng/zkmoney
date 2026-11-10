@@ -1,7 +1,7 @@
 /**
  * The sandbox's vault holdings, from `holdings.json`. A vault is a MockVault the deploy makes over
  * Main's token (`mock`, its share symbol), or one already on L1 (`address`), which the deploy skips
- * where it has no code. Each gets a bridge of its shares.
+ * where it has no code, as a mainnet vault on a plain sandbox. Each gets a bridge of its shares.
  */
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
@@ -73,12 +73,14 @@ function sandboxVault(entry: unknown, where: string): SandboxVault {
     typeof value === "string" &&
     ((kind === "mock" && value) || (kind === "address" && isAddress(value)))
   if (!valid) fail("vault must be one of { mock: <symbol> }, { address }")
+  if (kind === "mock" && conversion !== "None")
+    fail("a mock vault holds Main's token: conversion None")
   return entry as SandboxVault
 }
 
 /**
- * Each vault over Main's token, with a Portal of its shares from `deployPortal`. A vault already on
- * L1 must hold Main's token: the sandbox converts nothing on the way.
+ * Each vault, with a Portal of its shares from `deployPortal`. A vault already on L1 with conversion
+ * `None` must hold Main's token; the sdk checks a converting vault's asset when it binds the route.
  */
 export async function deployVaults(params: {
   client: ExtendedViemWalletClient
@@ -114,7 +116,7 @@ export async function deployVaults(params: {
         abi: erc4626Abi,
         functionName: "asset",
       })
-      if (asset.toLowerCase() !== params.asset.toLowerCase()) {
+      if (vault.conversion === "None" && asset.toLowerCase() !== params.asset.toLowerCase()) {
         throw new Error(`vault ${vault.tag} holds ${asset}, not Main's token ${params.asset}`)
       }
     }

@@ -73,6 +73,14 @@ Each vault gets a bridge of its shares, with a Portal from the deployment's fact
 
 `pnpm test:native` runs the mock's forge tests.
 
+`holdings.json` also lists Steakhouse Prime USDC (`steakusdc`), a mainnet MetaMorpho vault over USDC with conversion `Psm`: a move in sells DAI to Maker's LitePSM for USDC, and a move out swaps the USDC back to DAI on Uniswap V3. Only a mainnet fork has the vault, so only a fork deploys its bridge and feature.
+
+### Moving a vault
+
+The [Holdings CLI](#holdings-cli) moves a vault as it moves Sky: `pnpm holdings in --holding fea-vault-svdai-sandbox --amount 10`, and `out` with the shares. A move's burn pays the executor, the relayer's release runs the route into the vault and deposits the shares (or, moving out, the DAI) into the other bridge's portal, and the account claims that deposit. On a fresh sandbox a move each way settles in about 25 seconds.
+
+A route that reverts does not revert on L1: the relayer simulates the release first, defers it while the simulation reverts, and retries with a backoff that doubles from 30 seconds to 15 minutes. The move waits in `burned` and its burn's record in `finalizing_l1`, with no failure. Once the route can run again, such as after `pnpm sandbox:vault unpause`, the next retry releases it and the move settles. The relayer drops an operation still pending after 14 days, and the wallet cannot release or recover a vault move itself.
+
 ## Mainnet fork
 
 `SANDBOX_L1_FORK_URL=<rpc> SANDBOX_L1_FORK_BLOCK=<n> pnpm sandbox:up` starts anvil as a fork of Ethereum mainnet at block `n` and brings the same stack up on it: the Aztec local network, the Oxide stack, the Obsidion contracts and the services. Start from `pnpm sandbox:down --wipe`. The bring-up refuses a fork request while the anvil on 8545 is a plain one or forked another block, and the relayer and resolver keep state per sandbox. Without `SANDBOX_L1_FORK_URL` a bring-up from `--wipe` is the plain one, and a re-run over a live fork completes that fork's stack.
@@ -106,7 +114,7 @@ What does not work on a fork:
 - **Uniswap's `StateView`.** The bring-up removes it (see L2 fees), so a call to that lens reverts.
 - **Exact share prices.** sUSDS accrues every second, so a share price read at another block differs from the one a move ran at. `fund-sipa --asset sUSDS --amount 5` delivers about 4.9999999 sUSDS, and `packages/sdk/test/sandbox/skySavings.relayer.test.ts` compares a move's shares with a later `convertToShares`, which a fork does not satisfy.
 - **Tests that read the Sky mocks' own interface.** `packages/front-core/test/e2e/sipaRowSweeps.e2e.ts` and `test/holdings/nodeAccount.sandbox.test.ts` find the vault's asset through the mock's `USDS()`, which mainnet sUSDS does not have, and `test/holdings/moves.sandbox.test.ts` breaks the converter through the mock's `owner()`, which mainnet's lacks. So `pnpm test:sandbox` is for a plain sandbox.
-- **Other mainnet vaults.** They are on the L1, but the deployment bridges none of them.
+- **Other mainnet vaults.** They are on the L1, but the deployment bridges none but the vaults `holdings.json` lists.
 
 ### Runbook: a move into Sky and back
 
@@ -278,6 +286,8 @@ It took 38 seconds: the burn is proven and mined on L2, the relayer releases it 
 ### Tests
 
 `pnpm test` covers the CLI with the argument parser's tests, the commands against the engine's fakes, and the file store against the engine's storage contract. `pnpm test:sandbox` needs the running sandbox and is not part of `pnpm test`. CI runs the same two files, each in an in-process E2E world of its own, with no sandbox: `scripts/run_test.sh packages/tooling/sandbox-env <file>` at the repo root, after `make e2e-world`. They run the account against the engine's account contract (`test/holdings/nodeAccount.sandbox.test.ts`), and the commands' own functions through a move in, a move out, a stalled escrow's recovery and a replay on an empty database (`test/holdings/moves.sandbox.test.ts`). Under `pnpm test:sandbox` with the sandbox down, each file fails where it reads the profile, with `no sandbox config at <url>: is it up?`. The recovery case breaks the sandbox's DAI/USDS converter while it runs and mends it after, so run no other Savings move on the sandbox during the suite.
+
+`pnpm test:sandbox:vault` runs the vault's suite (`test/holdings/vaultMoves.sandbox.test.ts`), which `pnpm test:sandbox` also runs: a move in, a move out, a move whose vault is paused until the relayer has deferred its release, and a replay on an empty database. An E2E world deploys no vault, so CI does not run it. It pauses the mock vault while it runs and unpauses it after, so run no other vault move on the sandbox during the suite.
 
 ## Portal roll (`pnpm oxide:sandbox:roll-portal`)
 
