@@ -36,6 +36,11 @@ What every change to the build or the tests holds to. A change that breaks one s
 - **A real network is the exception.** A test that needs one (today only the v5 migration suite) runs
   in a container of its own (CI3's `ISOLATE=1`) and only under `ci-full`. Every test runner sources
   `scripts/stand-ins-only.sh`, whose `anvil`, `aztec` and `docker` refuse to run and say why.
+- **A browser test runs in a container with only loopback.** The web wallet's Playwright tests run
+  under CI3's `ISOLATE=1` on every run, though they need no network. Chromium aborts its in-flight requests with
+  `ERR_NETWORK_CHANGED` whenever a network interface appears or goes on the host, as another test's
+  Docker network does, and its flags cannot turn that off. A container of its own hides the host's
+  interfaces from the browser. The test inside is unchanged: everything it needs is still in its process.
 - **`ci-full` runs on the `ci-full` label and on every push to the default branch.**
 - **Tests share no state.** A test writes only to memory or to a temporary directory of its own: never
   a tracked file, a build output or another test's input. Fixtures are part of the build (a target
@@ -157,7 +162,7 @@ with GNU parallel, slowest kinds first, and writes each command's output and exi
 | A unit test file of a vitest package | None: the package's vitest, one worker. |
 | An SDK `*.sandbox.test.ts`, a deployer FPC suite or a front-core `test/e2e/*.e2e.ts` suite | Its own light node and L1, in the test process. |
 | A front-core `*.l1.test.ts` | Its own [L1 sim](../../packages/tooling/l1-sim). |
-| A web wallet E2E test | Its own E2E world in the Playwright worker. |
+| A web wallet E2E test | Its own E2E world in the Playwright worker, in a container with only loopback (CI3's `ISOLATE=1`), so a Docker network appearing on the host cannot make its browser drop requests. |
 | A package typecheck, a repository check | As the package defines it. |
 | A Postgres suite (`test:pg`, the web wallet's `test:reports`) | A disposable Postgres 16 beside it, as a CI3 compose project (`scripts/postgres-suite.sh`), on the host's network: a project network's interface would make the E2E tests' browsers drop requests. The suite reads `TEST_DATABASE_URL` and runs no docker. |
 | The reader provisioner's suites (`zkmoney-api`'s `test:provisioner`, `ci-full` only) | Postgres 16's server and `psql`, fetched without root into a temporary directory of a container of its own (CI3's `ISOLATE=1`). |
