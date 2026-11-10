@@ -13,13 +13,16 @@ const { loadClaimFpcPolicy, loadClaimFpcPolicyAt, registerSponsorFpc, hasClaimFp
     registerSponsorFpc: vi.fn(),
     hasClaimFpcSubscription: vi.fn(),
   }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  loadClaimFpcPolicy,
-  loadClaimFpcPolicyAt,
-  registerSponsorFpc,
-  hasClaimFpcSubscription,
-}))
+async function sdkMock(importOriginal: () => Promise<typeof import("@obsidion/sdk")>) {
+  return {
+    ...(await importOriginal()),
+    loadClaimFpcPolicy,
+    loadClaimFpcPolicyAt,
+    registerSponsorFpc,
+    hasClaimFpcSubscription,
+  }
+}
+vi.mock("@obsidion/sdk", sdkMock) // debt-check-ignore: claimSponsorship takes no ClaimFPC seam; as claimSponsorContext.test.ts
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
