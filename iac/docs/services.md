@@ -241,7 +241,7 @@ The wallet's Oblivious HTTP gateway (RFC 9458). A relay posts each sealed reques
 
 The comments on `targetSchema` in [`src/config.ts`](../../packages/backend/ohttp-gateway/src/config.ts) say what each `TARGETS` field means. Keep the account-service POSTs `"enabled": false`: they are not idempotent and the gateway keeps no replay cache, so a relay could replay a claim.
 
-The gateway refuses to boot unless `MEMORY_BUDGET_BYTES` holds four copies of every target's `concurrency` × padded `maxResponseBytes`, of 64 KiB per `MAX_IN_FLIGHT`, and of the largest padded request. Raising a cap, a concurrency or `MAX_IN_FLIGHT` may need more `ohttp_gateway_memory`.
+Every request comes from the relay, so the gateway's WAF counts all callers together (`ohttp_gateway_rate_limit_per_5min`), not per IP, and blocks every path but the four routes. Keep the rate rules in count mode (`ohttp_gateway_waf_count_mode`) until `ohttp_gateway_relay_egress_cidrs` holds the vendor's egress ranges: in block mode, one direct caller could fill the shared limit and shut out every user. Targets are inside the ciphertext, so per-target limits are `concurrency` and `ratePerMinute` in `TARGETS`. While the independent relay is down, users move to a stand-in relay ([emergency path](#ohttp-emergency-path)); the gateway is unchanged.
 
 Every request comes from a relay, so the WAF limits all callers together, not per IP. Keep its rate rules in count mode (`ohttp_gateway_waf_count_mode`) until `ohttp_gateway_relay_egress_cidrs` holds the relay's egress ranges: in block mode, one direct caller could use up the shared limit.
 
@@ -255,7 +255,7 @@ When every wallet gets `ohttp.rejected`, the gateway usually lacks the key the b
 
 A wallet build pins its OHTTP gateway, keys and relays: `vite build` bakes `packages/config-client/ohttp/<profileId>.json`, which holds the gateway origin, its `application/ohttp-keys` list (base64) and the relays. One relay is the primary, run by a third party. Any others are stand-ins we run, marked `independent: false`. A profile with no pin file sends every request direct. No profile has one yet.
 
-The live profile can only pick one of the build's stand-ins by name. To pick one, commit its name to `packages/backend/config-service/ohttp/<profileId>.relay` and deploy. Delete the file and deploy to return to the primary. The wallet shows privacy as degraded on a stand-in, because we see client IP addresses there.
+The only live input is the profile's relay pick. The wallet uses the primary unless the profile picks a stand-in its build pins, and then shows privacy as degraded, because the operator can see client IP addresses at a stand-in. It ignores, with a console warning, any other pick and any gateway or relay the profile defines otherwise than the build's pin. A pinned build also reads the node, L1 RPC and account-service URLs from the profile it baked, and ignores, with a console warning, a live profile that serves others: a URL served to one user could tag that user's requests at the gateway. Changing one of those URLs is a release, and a pinned build that bakes no profile fails.
 
 A build uses the first usable key in its pin and never refetches keys. A gateway without that key answers 4xx, which the wallet shows as `ohttp.rejected` until the user updates. To rotate:
 
@@ -263,7 +263,16 @@ A build uses the first usable key in its pin and never refetches keys. A gateway
 2. Put the new key first in the pin and release.
 3. Once the oldest supported Desktop build that pins the old key is retired, copy `KEY_SEED_NEXT` into `KEY_SEED`, delete `KEY_SEED_NEXT`, and re-roll. A key id is derived from its seed, so the promoted key keeps its id.
 
-A relay or gateway URL moves the same way: change the pin, release, and keep the old URL serving until the builds that pin it are retired.
+To move a relay or the gateway to another URL, change the pin and release; older builds keep their own pinned URLs, so keep the old ones serving until those builds are retired.
+
+## OHTTP emergency path
+
+The wallet has no direct path to its targets: while the independent relay is down, every request fails with `ohttp.relayUnreachable`, and the wallet retries on its own backoff. Wait out a short outage. For a long one, in order:
+
+1. **Stand-in relay.** The on-call engineer decides. Turn on the stand-in ([`ohttp-standin-relay`](../modules/ohttp-standin-relay/README.md), in its own account), check that it reaches the gateway, then commit the stand-in's name to `packages/backend/config-service/ohttp/<profileId>.relay` and deploy. Only builds whose pin lists that stand-in follow the pick. Every later deploy keeps the pick while the file exists, and a build does not bake it. A pick is a commit and a deploy, never a store edit, so a routine deploy cannot undo it. Users see privacy as degraded in Settings once that line ships, since we can see their IP addresses at the stand-in.
+2. **Keyed direct build, last resort.** Only when the stand-in cannot run either, and with the engineering lead's sign-off: the release drops OHTTP for everyone on it. On a release branch, delete `packages/config-client/ohttp/<profileId>.json` and any `<profileId>.relay`, and release as usual. A build with no pin sends every request direct to the profile's URLs, with the keys the build and the `/svc/predicate` proxy hold today (`VITE_NODE_API_KEY`, `web-wallet/PREDICATE_API_KEY`); if a later change has removed them from builds, restore them for this release. The published profile then carries no `ohttp` block, so pinned Desktop builds stay on the primary.
+
+To return, reverse the step taken: delete the `.relay` file and deploy, or release with the pin restored. Users of a direct build stay direct until they update; Desktop users need the new release. Turn the stand-in off once no deploy picks it.
 
 ## Add a backend service
 
