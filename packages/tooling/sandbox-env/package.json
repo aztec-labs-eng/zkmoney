@@ -11,6 +11,7 @@
     "test": "vitest run && node --test test/dev-env/*.test.mjs",
     "test:native": "node --test test/native/*.test.mjs && forge test --root contracts",
     "test:sandbox": "vitest run --config vitest.sandbox.config.ts",
+    "test:sandbox:vault": "vitest run --config vitest.sandbox.config.ts test/holdings/vaultMoves.sandbox.test.ts",
     "deploy:contracts": "pnpm --workspace-root build:service-runtime && tsx scripts/deployContracts.ts",
     "oxide:sandbox:deploy": "node ../../oxide-build/scripts/build-oxide-tee.mjs && tsx scripts/deploySandboxOxide.ts",
     "oxide:sandbox:roll-portal": "tsx scripts/rollSandboxPortal.ts",
