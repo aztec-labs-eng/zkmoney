@@ -16,6 +16,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { registerBroadcaster } from "@obsidion/sdk"
 import { depositThroughPortal } from "@obsidion/sdk/test"
+import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
 import { MockSUsdsAbi } from "@oxide/l1-contracts/abis/MockSUsds.js"
 import { createWalletClient, http, parseAbi, type Address, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
@@ -105,6 +106,14 @@ async function mintShares(key: Hex, vault: Address, shares: bigint) {
     await l1.waitForTransactionReceipt({ hash })
 }
 
+/** Proves the epoch of `txHash`'s block, as the sandbox's prover would in time. */
+const provenAt = async (txHash: string) => {
+  const { node } = account().wallet
+  const { blockNumber } = await node.getTxReceipt(TxHash.fromString(txHash))
+  if (blockNumber === undefined) throw new Error(`${txHash} is not mined`)
+  await waitForProvenBlock(node, nodeDebug(served.nodeUrl), Number(blockNumber))
+}
+
 const routes = () => {
   const { l1, wallet } = account()
   return skyEscrowRoutes({
@@ -184,6 +193,13 @@ describe("nodeAccount keeps the MovesAccount contract", () => {
     unindex: async (_, txHash) => {
       const index = withheld.withholdEffect(txHash)
       return async () => index()
+    },
+    unprove: async (_, txHash) => {
+      const prove = withheld.withholdProof(txHash)
+      return async () => {
+        prove()
+        await provenAt(txHash)
+      }
     },
     burnedAt: async (_, txHash) => {
       const { node } = account().wallet
