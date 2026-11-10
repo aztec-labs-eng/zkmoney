@@ -5,6 +5,7 @@ import { getAddress, type Address } from "viem"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { TxHash } from "@aztec-labs/stdlib/tx"
+import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { readRecoveredWithdrawals } from "../../../src/services/withdrawal/withdrawEventSource.js"
 import type { WithdrawalExecutor } from "../../../src/oxide/withdrawal/withdrawalExecutor.js"
 
@@ -50,5 +51,43 @@ describe("readRecoveredWithdrawals", () => {
       withdrawals: [],
       unread: [UNINDEXED.toString()],
     })
+  })
+
+  it("reports a burn whose receipt names no block unread, and returns it once the block is mined", async () => {
+    const recipient = EthAddress.fromNumber(0xa1)
+    const [burn] = recovered.withdrawals
+    const userPayload = encodePlainWithdrawalPayload({ recipient, relayerTip: 2n })
+    const sent = {
+      withdrawals: [{ ...burn!, finalizationData: { ...burn!.finalizationData, userPayload } }],
+      failures: [],
+    } as unknown as typeof recovered
+    let mined = false
+    const pending = {
+      getTxEffect: async () => undefined,
+      getTxReceipt: async () => (mined ? { blockNumber: 3 } : {}),
+    } as unknown as typeof node
+    const plain = { address: EXECUTOR, kind: "plain", portal: PORTAL, fee: 1n } as const
+    const scan = () =>
+      readRecoveredWithdrawals(sent, {
+        node: pending,
+        portal: PORTAL,
+        readExecutor: async () => plain,
+      })
+
+    expect(await scan()).toEqual({ withdrawals: [], unread: [TX.toString()] })
+    mined = true
+    const { withdrawals, unread } = await scan()
+    expect(unread).toEqual([])
+    expect(withdrawals).toMatchObject([
+      {
+        txHash: TX.toString(),
+        blockNumber: 3,
+        executor: EXECUTOR,
+        withdrawalFee: 1n,
+        l1Recipient: getAddress(recipient.toString()),
+        amount: 5n,
+        relayerTip: 2n,
+      },
+    ])
   })
 })
