@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest"
 import { executePublish, planPublish } from "../src/publish.ts"
 import { parseConfigProfile } from "@obsidion/config-client"
 import {
+  PIN,
   STAGING_PROFILE_ID,
   STAGING_PROFILE_PATH,
+  ohttpDirs,
   stagingDoc,
   writeProfilesDir,
 } from "./helpers.ts"
@@ -140,9 +142,7 @@ describe("planPublish", () => {
         versionId,
         classes: { [`0x${"1".repeat(64)}`]: { name: "sipaBroadcaster", artifact } },
       })
-      doc.versions[versionId].artifactManifestSha256 = createHash("sha256")
-        .update(body)
-        .digest("hex")
+      doc.versions[versionId].artifactManifestSha256 = createHash("sha256").update(body).digest("hex")
       const dir = mkdtempSync(join(tmpdir(), "artifact-url-test-"))
       const manifestPath = join(dir, `${versionId}.json`)
       writeFileSync(manifestPath, body)
@@ -273,64 +273,15 @@ describe("executePublish", () => {
   })
 })
 
-describe("the OHTTP pin", () => {
-  const PIN = {
-    gatewayOrigin: "https://gateway.example",
-    keyConfigs: "AAAA",
-    relays: [
-      { name: "vendor", url: "https://relay.example/", independent: true },
-      { name: "standin", url: "https://standin.example/", independent: false },
-    ],
-  }
-  const pinDir = (pin: unknown = PIN) => {
-    const dir = mkdtempSync(join(tmpdir(), "ohttp-pin-"))
-    writeFileSync(join(dir, `${STAGING_PROFILE_ID}.json`), JSON.stringify(pin))
-    return dir
-  }
-  const withBlock = (ohttp: unknown) => {
-    const doc = { ...stagingDoc(), ohttp }
-    return join(writeProfilesDir([doc]), `${STAGING_PROFILE_ID}.json`)
-  }
-  const published = (p: ReturnType<typeof plan>) =>
-    p.objects.map((o) => parseConfigProfile(JSON.parse(o.body)).ohttp)
-
-  it.each<[string, Partial<Parameters<typeof planPublish>[0]>, unknown]>([
-    ["embeds the committed pin", {}, PIN],
-    [
-      "carries the document's relay pick over",
-      { profilePath: withBlock({ ...PIN, relay: "standin" }) },
-      { ...PIN, relay: "standin" },
-    ],
-    [
-      "replaces a stale block with the pin, and a pick with --ohttp-relay",
-      {
-        profilePath: withBlock({ ...PIN, gatewayOrigin: "https://old.example", relay: "standin" }),
-        ohttpRelay: "vendor",
-      },
-      { ...PIN, relay: "vendor" },
-    ],
-  ])("%s", (_, overrides, block) => {
-    const p = plan({ ohttpPinDir: pinDir(), ...overrides })
-    expect(published(p)).toEqual(p.objects.map(() => block))
-  })
-
-  it("publishes no block for a profile with no committed pin", () => {
+describe("the OHTTP block", () => {
+  it("is the committed pin and pick on every object, never the document's", () => {
+    const doc = { ...stagingDoc(), ohttp: { ...PIN, gatewayOrigin: "https://old.example" } }
     const p = plan({
-      profilePath: withBlock(PIN),
-      ohttpPinDir: mkdtempSync(join(tmpdir(), "none-")),
+      profilePath: join(writeProfilesDir([doc]), `${STAGING_PROFILE_ID}.json`),
+      ohttpDirs: ohttpDirs(PIN, "standin"),
     })
-    expect(published(p)).toEqual(p.objects.map(() => undefined))
-  })
 
-  it.each<[string, Partial<Parameters<typeof planPublish>[0]>, RegExp]>([
-    ["a pick the pin lacks", { ohttpPinDir: pinDir(), ohttpRelay: "elsewhere" }, /not in the list/],
-    [
-      "a pick with no pin",
-      { ohttpPinDir: mkdtempSync(join(tmpdir(), "none-")), ohttpRelay: "vendor" },
-      /not committed/,
-    ],
-    ["an invalid pin", { ohttpPinDir: pinDir({ ...PIN, relays: [] }) }, /staging-v5\.json: /],
-  ])("refuses %s", (_, overrides, message) => {
-    expect(() => plan(overrides)).toThrow(message)
+    const blocks = p.objects.map((o) => parseConfigProfile(JSON.parse(o.body)).ohttp)
+    expect(blocks).toEqual(p.objects.map(() => ({ ...PIN, relay: "standin" })))
   })
 })

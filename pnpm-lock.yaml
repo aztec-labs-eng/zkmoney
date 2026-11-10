@@ -1510,6 +1510,9 @@ importers:
       '@obsidion/generation-v5':
         specifier: workspace:*
         version: link:../generation-v5
+      '@obsidion/ohttp':
+        specifier: workspace:*
+        version: link:../ohttp
       '@obsidion/passkey-web':
         specifier: workspace:*
         version: link:../passkey-web

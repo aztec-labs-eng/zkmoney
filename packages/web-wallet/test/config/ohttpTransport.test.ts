@@ -57,10 +57,11 @@ const OHTTP: OhttpConfig = {
   degraded: false,
 }
 
-/** Boots on the testnet profile carrying `live` as its ohttp block, with `pin` as the build's. */
-const boot = async (pin?: unknown, live?: unknown) =>
-  (
-    await resolveBootConfig({
+/** Boots on the testnet profile carrying `live` as its ohttp block, with `pin` baked. */
+async function boot(pin?: unknown, live?: unknown) {
+  setBakedOhttpPin(pin)
+  try {
+    const { config } = await resolveBootConfig({
       env: {
         VITE_NETWORK: "testnet",
         VITE_CONFIG_PROFILE_URL: "https://cdn.zk.money/profiles/v5/current.json",
@@ -68,9 +69,12 @@ const boot = async (pin?: unknown, live?: unknown) =>
       },
       fetchImpl: serve({ ...testnetProfile(), ...(live ? { ohttp: live } : {}) }),
       readEndpointOverrides: () => ({}),
-      ohttpPin: pin,
     })
-  ).config
+    return config
+  } finally {
+    setBakedOhttpPin(undefined)
+  }
+}
 
 /** Answers each JSON-RPC call in a batch: block 42, hex for an L1 node, a number for an Aztec one. */
 async function answer(request: Request) {
@@ -216,65 +220,54 @@ describe("the page's OHTTP fetch", () => {
 })
 
 describe("the build's OHTTP pin at boot", () => {
-  afterEach(() => setBakedOhttpPin(undefined))
+  const NEXT = { name: "next", url: "https://next.example/", independent: false }
+  const VENDOR_DOWN = { relayUrl: STANDIN, relayName: "standin", degraded: true }
 
-  it("applies on a boot that passes none", async () => {
-    setBakedOhttpPin(PIN)
-    const { ohttpFetch, ...config } = await resolveBootConfig({
-      env: {
-        VITE_NETWORK: "testnet",
-        VITE_CONFIG_PROFILE_URL: "https://cdn.zk.money/profiles/v5/current.json",
-        VITE_CONFIG_EXPECTED_PROFILE_ID: testnetProfile().profileId,
-      },
-      fetchImpl: serve(testnetProfile()),
-      readEndpointOverrides: () => ({}),
-    }).then((b) => b.config)
-
-    expect(config.ohttp).toEqual(OHTTP)
-    expect(ohttpFetch).toBeTypeOf("function")
-  })
-
-  it.each<[string, unknown, Partial<OhttpConfig>]>([
-    ["no block", undefined, {}],
-    ["the pin itself", PIN, {}],
+  it.each<[string, unknown, Partial<OhttpConfig>, boolean]>([
+    ["no block", undefined, {}, false],
+    ["the pin itself", PIN, {}, false],
+    ["a pick of the primary", { ...PIN, relay: "vendor" }, {}, false],
+    ["a pick of the stand-in", { ...PIN, relay: "standin" }, VENDOR_DOWN, false],
+    ["a rotated key list", { ...PIN, keyConfigs: "AAAA" }, {}, false],
+    ["a relay the build lacks", { ...PIN, relays: [...PIN.relays, NEXT] }, {}, false],
+    ["another gateway", { ...PIN, gatewayOrigin: "https://other.example" }, {}, true],
     [
-      "a pick of the stand-in",
-      { ...PIN, relay: "standin" },
-      { relayUrl: STANDIN, relayName: "standin", degraded: true },
-    ],
-    [
-      "a rotated key list and a relay the build lacks",
-      {
-        ...PIN,
-        keyConfigs: "AAAA",
-        relays: [...PIN.relays, { name: "next", url: "https://next.example/", independent: true }],
-      },
-      {},
-    ],
-  ])("boots on the pin's keys, given a live profile with %s", async (_, live, route) => {
-    expect((await boot(PIN, live)).ohttp).toEqual({ ...OHTTP, ...route })
-  })
-
-  it.each<[string, unknown]>([
-    ["names another gateway", { ...PIN, gatewayOrigin: "https://other.example" }],
-    [
-      "gives a pinned relay another URL",
+      "another URL for the primary",
       { ...PIN, relays: [{ ...PIN.relays[0], url: "https://evil.example/" }, PIN.relays[1]] },
+      {},
+      true,
     ],
     [
-      "makes the stand-in independent",
-      { ...PIN, relays: [PIN.relays[0], { ...PIN.relays[1], independent: true }] },
-    ],
-    [
-      "picks a relay the build lacks",
+      "the stand-in made independent, and picked",
       {
         ...PIN,
-        relays: [...PIN.relays, { name: "next", url: "https://next.example/", independent: true }],
-        relay: "next",
+        relays: [PIN.relays[0], { ...PIN.relays[1], independent: true }],
+        relay: "standin",
       },
+      VENDOR_DOWN,
+      true,
     ],
-  ])("refuses a live profile that %s", async (_, live) => {
-    await expect(boot(PIN, live)).rejects.toMatchObject({ code: "config.invalid" })
+    [
+      "a pick of a relay the build lacks",
+      { ...PIN, relays: [...PIN.relays, NEXT], relay: "next" },
+      {},
+      true,
+    ],
+  ])("boots on the pin, given a live profile with %s", async (_, live, route, warns) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const config = await boot(PIN, live)
+
+      expect(config.ohttp).toEqual({ ...OHTTP, ...route })
+      expect(config.ohttpFetch).toBeTypeOf("function")
+      expect(warn.mock.calls.some(([m]) => String(m).endsWith("; ignored"))).toBe(warns)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("refuses an invalid baked pin", async () => {
+    await expect(boot({ ...PIN, relays: [] })).rejects.toMatchObject({ code: "config.invalid" })
   })
 
   it("goes direct, whatever the profile names, on a build with no pin", async () => {

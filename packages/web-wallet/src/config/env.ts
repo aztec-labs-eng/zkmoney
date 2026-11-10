@@ -405,8 +405,6 @@ export interface ResolveBootConfigInput {
   bakedFeatures?: unknown
   /** Demo mode: its own partition and an in-memory wallet database; nothing persistent is touched. */
   demoStorage?: boolean
-  /** The build's OHTTP pin; defaults to the one baked into this build. */
-  ohttpPin?: unknown
 }
 
 export interface WebBootConfig {
@@ -657,10 +655,8 @@ export async function resolveBootConfig(
   for (const { id, reason } of features.rejected)
     console.warn(`[bootConfig] feature "${id}" is off: ${reason}`)
 
-  const ohttp = resolveOhttpRoute(
-    readOhttpPin("ohttpPin" in input ? input.ohttpPin : bakedOhttpPin),
-    boot.profile.ohttp,
-    boot.profile.profileId,
+  const ohttp = resolveOhttpRoute(readOhttpPin(bakedOhttpPin), boot.profile.ohttp, (why) =>
+    console.warn(`[bootConfig] profile "${boot.profile.profileId}" ${why}; ignored`),
   )
   if (!ohttp && boot.profile.ohttp) {
     console.warn("[bootConfig] the profile names an OHTTP gateway this build does not pin; direct")

@@ -26,6 +26,10 @@ This is not precedent for putting HTTP clients outside `front-core`. It is the o
 | `toContractServiceConfig.ts` | Profile → `ContractServiceConfig`. The one place the two vocabularies meet, so no consumer maps by hand and a key rename stays a one-file change. |
 | `walletProfile.ts` | `resolveWalletProfile` — the whole wallet boot sequence in one call: obtain the document, `profileId` then `network` identity, rollup binding, live-version resolution, vkey-skew compare, snapshot. Both wallets share it so the checks cannot drift apart. Everything after "obtain the document" is `resolveWalletProfileDocument`, a pure function, so a caller-supplied `bakedProfile` — consulted only when the live fetch is `UNREACHABLE` — and a build-time check run exactly the checks a served document runs; the result says `bootedFromBakedProfile` and carries the live failure it stood in for. Identity failures are fatal; a network mismatch raises a distinct type, because it is the one case a root may answer by booting the registry path instead. |
 
+## `ohttp/`: the committed OHTTP pins
+
+`ohttp/<profileId>.json` is a profile's OHTTP pin (`ohttpPinSchema`). It lives here, not with the profile documents, because both of its readers already depend on this package: the web wallet build bakes it, and the config service embeds it in the published profile. A consumer finds the directory beside this package's `package.json` ([runbook](../../iac/docs/services.md#ohttp-gateway-keys)).
+
 ## Network constants are pinned to core, not derived from it
 
 `PROFILE_NETWORKS` and `NETWORK_L1_CHAIN_IDS` restate values `@obsidion/core/constants` also carries (`Network`, `L1_CHAIN_ID_BY_NETWORK`). Restating them is deliberate: these literals are a **wire contract**. They govern what a document already published to a bucket, and read by already-shipped binaries, is allowed to contain — so they should move by a deliberate schema change, never by silently following an app constant, which would retroactively invalidate documents that were valid when published.

@@ -29,10 +29,17 @@ function evaluateModule(source: string): { default: unknown; bakedOhttpPin: unkn
   return new Function(`${body}; return { default: d, bakedOhttpPin: p }`)()
 }
 
+/** One P-256 / HKDF-SHA256 / AES-128-GCM key config. */
+const KEYS =
+  "AEoBABAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9QAEAAEAAQ=="
+
 const PIN = {
   gatewayOrigin: "https://gateway.example",
-  keyConfigs: "AAAA",
-  relays: [{ name: "vendor", url: "https://relay.example/", independent: true }],
+  keyConfigs: KEYS,
+  relays: [
+    { name: "vendor", url: "https://relay.example/", independent: true },
+    { name: "standin", url: "https://standin.example/", independent: false },
+  ],
 }
 
 /** A pin directory holding `<profileId>.json` with these contents. */
@@ -328,15 +335,28 @@ describe("bakeOhttpPin", () => {
       JSON.stringify({ ...PIN, relays: [] }),
       /sandbox\.json: [\s\S]*relays/,
     ],
+    [
+      "a pin with no usable key",
+      "sandbox",
+      JSON.stringify({ ...PIN, keyConfigs: "AAAA" }),
+      /sandbox\.json: /,
+    ],
     ["a profile id that is not one", "../x", "{}", /not a profile id/],
   ])("refuses %s", (_, profileId, contents, message) => {
     const env = { ...ENV, VITE_CONFIG_EXPECTED_PROFILE_ID: profileId }
     expect(() => bakeOhttpPin(env, pinDir("sandbox", contents))).toThrow(message)
   })
 
-  it("fails the bake of a profile whose own OHTTP block the boot would refuse", async () => {
-    const doc = { ...sandboxProfile(), ohttp: { ...PIN, gatewayOrigin: "https://other.example" } }
+  it.each([
+    ["names another gateway", { ...PIN, gatewayOrigin: "https://other.example" }, /gateway/],
+    ["picks the primary", { ...PIN, relay: "vendor" }, undefined],
+    ["picks a relay the pin lacks", { ...PIN, relay: "next" }, /"next"/],
+  ])(
+    "bakes a profile whose OHTTP block %s only if it agrees with the pin",
+    async (_, ohttp, error) => {
+      const baked = bakeConfigProfile(ENV, serve({ ...sandboxProfile(), ohttp }), PIN)
 
-    await expect(bakeConfigProfile(ENV, serve(doc), PIN)).rejects.toThrow(/OHTTP gateway/)
-  })
+      await (error ? expect(baked).rejects.toThrow(error) : expect(baked).resolves.toBeDefined())
+    },
+  )
 })

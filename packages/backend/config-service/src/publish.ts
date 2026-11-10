@@ -6,7 +6,7 @@ import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from 
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront"
 import { readFileSync } from "fs"
 import { assertProfileL1RpcSimulates } from "./checkL1Rpc.ts"
-import { DEFAULT_OHTTP_PIN_DIR, embedOhttpPin } from "./ohttpPin.ts"
+import { type OhttpDirs, embedOhttpPin } from "./ohttpPin.ts"
 import { loadProfileFile } from "./profiles.ts"
 import {
   type ArtifactManifest,
@@ -22,7 +22,7 @@ import {
  * them as a byte copy of the one `current` names. Bucket, distribution and generation arrive as flags or env;
  * deliberately no environment-name switch anywhere, so one invocation shape serves every tier.
  *
- *   pnpm publish:profile -- --profile profiles/staging-v5.json --generation v5 --bucket <b> --distribution <id> [--dry-run] [--no-stamp] [--ohttp-relay <name>]
+ *   pnpm publish:profile -- --profile profiles/staging-v5.json --generation v5 --bucket <b> --distribution <id> [--dry-run] [--no-stamp]
  *
  * A version object already in the store is left alone when its bytes match ours and refused when they differ:
  * versions are immutable, so a changed one is a new key. Feeding a legacy multi-version document through here with
@@ -40,10 +40,8 @@ export interface PublishOptions {
   now?: () => Date
   artifactManifestPaths?: string[]
   artifactBlobPaths?: string[]
-  /** Where the committed OHTTP pins are; defaults to `ohttp/`. */
-  ohttpPinDir?: string
-  /** The live relay pick, by name in the pin; absent, the document's pick carries over. */
-  ohttpRelay?: string
+  /** Where the committed OHTTP pins and picks are. */
+  ohttpDirs?: OhttpDirs
 }
 
 export interface PublishObject {
@@ -128,11 +126,7 @@ export function planPublish(options: PublishOptions): PublishPlan {
       `generation "${options.generation}" must be lowercase alphanumeric + dashes (e.g. v5)`,
     )
   }
-  const profile = embedOhttpPin(
-    loadProfileFile(options.profilePath).profile,
-    options.ohttpPinDir ?? DEFAULT_OHTTP_PIN_DIR,
-    options.ohttpRelay,
-  )
+  const profile = embedOhttpPin(loadProfileFile(options.profilePath).profile, options.ohttpDirs)
   const stamp = options.stamp ?? true
   const stamped: ConfigProfile = stamp
     ? parseConfigProfile({
@@ -342,7 +336,6 @@ interface CliArgs {
   artifactManifestPaths: string[]
   artifactBlobPaths: string[]
   artifactsOnly: boolean
-  ohttpRelay?: string
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -355,7 +348,6 @@ function parseArgs(argv: string[]): CliArgs {
   const artifactManifestPaths: string[] = []
   const artifactBlobPaths: string[] = []
   let artifactsOnly = false
-  let ohttpRelay: string | undefined
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === "--") continue // pnpm forwards the script-arg separator verbatim
@@ -368,7 +360,6 @@ function parseArgs(argv: string[]): CliArgs {
     else if (arg === "--artifact-manifest") artifactManifestPaths.push(argv[++i])
     else if (arg === "--artifact-blob") artifactBlobPaths.push(argv[++i])
     else if (arg === "--artifacts-only") artifactsOnly = true
-    else if (arg === "--ohttp-relay") ohttpRelay = argv[++i]
     else throw new Error(`unknown argument: ${arg}`)
   }
   if (!profilePath) throw new Error("--profile <path> is required")
@@ -384,7 +375,6 @@ function parseArgs(argv: string[]): CliArgs {
     artifactManifestPaths,
     artifactBlobPaths,
     artifactsOnly,
-    ohttpRelay,
   }
 }
 

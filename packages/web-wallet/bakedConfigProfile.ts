@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { createRequire } from "node:module"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Plugin } from "vite"
+import { parseKeyConfigs, selectKeyConfig } from "@obsidion/ohttp"
 import {
   ConfigProfileError,
   fetchConfigProfile,
+  isConfigProfileId,
+  ohttpKeyConfigBytes,
   parseOhttpPin,
   parseServedFeatures,
   parseServedProfile,
@@ -25,9 +29,9 @@ import { assertProfilePolicy, parseNetwork, resolveOhttpRoute } from "./src/conf
  * source, a profile id the store does not hold yet, or `vite dev`, bakes nothing.
  * `dist/build-target.json` records what was baked.
  *
- * It also bakes the profile's committed OHTTP pin, `<profileId>.json` in the config service's
- * `ohttp/` directory, the file a publish embeds. Never a gateway's live keys: the pin is what
- * keeps every user of a build on the same key config.
+ * It also bakes the profile's committed OHTTP pin, `<profileId>.json` in config-client's `ohttp/`
+ * directory, the file a publish embeds. Never a gateway's live keys: the pin is what keeps every
+ * user of a build on the same key config.
  */
 
 export const BAKED_PROFILE_MODULE_ID = "virtual:baked-config-profile"
@@ -48,8 +52,9 @@ export interface BakedProfileStamp {
   sha256: string
 }
 
-export const OHTTP_PIN_DIR = fileURLToPath(
-  new URL("../backend/config-service/ohttp/", import.meta.url),
+export const OHTTP_PIN_DIR = join(
+  dirname(createRequire(import.meta.url).resolve("@obsidion/config-client/package.json")),
+  "ohttp",
 )
 
 export interface BakedOhttpPin {
@@ -108,7 +113,9 @@ export async function bakeConfigProfile(
     network,
   })
   assertProfilePolicy(resolved, network)
-  resolveOhttpRoute(ohttpPin, profile.ohttp, profile.profileId)
+  resolveOhttpRoute(ohttpPin, profile.ohttp, (why) => {
+    throw new Error(`profile "${profile.profileId}" ${why}`)
+  })
   return {
     payload,
     stamp: {
@@ -123,18 +130,23 @@ export async function bakeConfigProfile(
   }
 }
 
-/** The expected profile's committed OHTTP pin; undefined when that profile has none. */
+/**
+ * The expected profile's committed OHTTP pin; undefined when that profile has none. A pin whose
+ * key list holds no key the wallet can use fails the build, as its boot would.
+ */
 export function bakeOhttpPin(env: Env, dir = OHTTP_PIN_DIR): BakedOhttpPin | undefined {
   const profileId = env.VITE_CONFIG_EXPECTED_PROFILE_ID
   if (!profileId) return undefined
-  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(profileId)) {
+  if (!isConfigProfileId(profileId)) {
     throw new Error(`VITE_CONFIG_EXPECTED_PROFILE_ID "${profileId}" is not a profile id`)
   }
-  const file = `${dir}/${profileId}.json`
+  const file = join(dir, `${profileId}.json`)
   if (!existsSync(file)) return undefined
   const payload = readFileSync(file, "utf8")
   try {
-    return { payload, pin: parseOhttpPin(JSON.parse(payload)) }
+    const pin = parseOhttpPin(JSON.parse(payload))
+    selectKeyConfig(parseKeyConfigs(ohttpKeyConfigBytes(pin)))
+    return { payload, pin }
   } catch (e) {
     throw new Error(`${file}: ${(e as Error).message}`)
   }

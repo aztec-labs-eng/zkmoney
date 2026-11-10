@@ -40,6 +40,10 @@ const versionId = z
   .string()
   .regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, "version id: x.y.z (no leading zeros)")
 
+export function isConfigProfileId(value: unknown): value is string {
+  return profileId.safeParse(value).success
+}
+
 export function isConfigVersionId(value: unknown): value is string {
   return versionId.safeParse(value).success
 }
@@ -279,7 +283,7 @@ const ohttpFields = {
   ),
   /** The gateway's `application/ohttp-keys` list. The wallet parses it; this checks the encoding. */
   keyConfigs: base64,
-  /** In order of preference. `independent` is false for a relay we run (the stand-in). */
+  /** `independent` is false for a stand-in, a relay we run. */
   relays: z
     .array(z.strictObject({ name: relayName, url: httpsUrl, independent: z.boolean() }))
     .min(1),
@@ -292,39 +296,36 @@ function originOf(url: string): string | undefined {
 
 type OhttpFields = z.infer<z.ZodObject<typeof ohttpFields>>
 
-function checkOhttp(ctx: z.core.ParsePayload<OhttpFields & { relay?: string }>) {
-  const { gatewayOrigin, relays, relay } = ctx.value
+function checkOhttpPin(ctx: z.core.ParsePayload<OhttpFields>) {
+  const { gatewayOrigin, relays } = ctx.value
   const names = new Set<string>()
+  const origins = new Set<string | undefined>([gatewayOrigin])
   relays.forEach(({ name, url }, index) => {
     const issue = (message: string, field: string) =>
       ctx.issues.push({ code: "custom", message, input: name, path: ["relays", index, field] })
     if (names.has(name)) issue(`relay "${name}" is listed twice`, "name")
     names.add(name)
-    if (originOf(url) === gatewayOrigin) issue(`relay "${name}" is the gateway`, "url")
+    const origin = originOf(url)
+    if (origin === gatewayOrigin) issue(`relay "${name}" is the gateway`, "url")
+    else if (origins.has(origin)) issue(`relay "${name}" shares its origin with another`, "url")
+    origins.add(origin)
   })
-  if (!relays.some((r) => r.independent)) {
+  // Two independent relays would let a live pick split users between them unseen.
+  if (relays.filter((r) => r.independent).length !== 1) {
     ctx.issues.push({
       code: "custom",
-      message: "at least one relay must be independent of us",
+      message: "exactly one relay must be independent of us",
       input: relays,
       path: ["relays"],
-    })
-  }
-  if (relay !== undefined && !names.has(relay)) {
-    ctx.issues.push({
-      code: "custom",
-      message: `relay "${relay}" is not in the list`,
-      input: relay,
-      path: ["relay"],
     })
   }
 }
 
 /**
  * The OHTTP gateway and relays a build pins: a committed public file, which a build bakes and a
- * publish embeds. The wallet's profile policy keeps a live document from changing them.
+ * publish embeds. One relay is independent of us, the primary; the others are stand-ins.
  */
-export const ohttpPinSchema = z.strictObject(ohttpFields).check(checkOhttp)
+export const ohttpPinSchema = z.strictObject(ohttpFields).check(checkOhttpPin)
 
 export type OhttpPin = z.infer<typeof ohttpPinSchema>
 
@@ -332,10 +333,11 @@ export function parseOhttpPin(data: unknown): OhttpPin {
   return ohttpPinSchema.parse(data)
 }
 
-/** A document's block: the pin plus `relay`, the live pick by name. */
-const ohttpBlockSchema = z
-  .strictObject({ ...ohttpFields, relay: relayName.optional() })
-  .check(checkOhttp)
+/**
+ * A document's block: the pin it was published with, plus `relay`, the live pick of a stand-in by
+ * name. A wallet reads only `relay` and checks it against its own pin, so this checks the shape.
+ */
+const ohttpBlockSchema = z.strictObject({ ...ohttpFields, relay: relayName.optional() })
 
 export type ConfigOhttpBlock = z.infer<typeof ohttpBlockSchema>
 

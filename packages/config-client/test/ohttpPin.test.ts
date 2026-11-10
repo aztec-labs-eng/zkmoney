@@ -30,7 +30,13 @@ describe("the OHTTP pin", () => {
     ["an http gateway", (p) => (p.gatewayOrigin = "http://gateway.example"), /gatewayOrigin/],
     ["a relay at the gateway", (p) => (p.relays[1]!.url = "https://gateway.example/r"), /gateway/],
     ["two relays of one name", (p) => (p.relays[1]!.name = "vendor"), /twice/],
-    ["no independent relay", (p) => (p.relays[0]!.independent = false), /independent/],
+    [
+      "two relays at one origin",
+      (p) => (p.relays[1]!.url = "https://relay.vendor.example/other"),
+      /shares its origin/,
+    ],
+    ["no independent relay", (p) => (p.relays[0]!.independent = false), /exactly one/],
+    ["two independent relays", (p) => (p.relays[1]!.independent = true), /exactly one/],
     ["no relay", (p) => (p.relays = []), /relays/],
     ["keys that are not base64", (p) => (p.keyConfigs = "00:4a"), /base64/],
     ["empty keys", (p) => (p.keyConfigs = ""), /keyConfigs/],
@@ -46,12 +52,12 @@ describe("the OHTTP pin", () => {
 })
 
 describe("a document's ohttp block", () => {
-  it("may pick a listed relay by name, and no other", () => {
+  it("is the pin plus a relay pick by name", () => {
     const doc = stagingDoc()
     doc.ohttp = { ...pin(), relay: "standin" }
     expect(parseConfigProfile(doc).ohttp?.relay).toBe("standin")
 
-    doc.ohttp.relay = "elsewhere"
-    expect(() => parseConfigProfile(doc)).toThrow(/relay \\"elsewhere\\" is not in the list/)
+    doc.ohttp.relay = "Not A Name"
+    expect(() => parseConfigProfile(doc)).toThrow(/relay name/)
   })
 })

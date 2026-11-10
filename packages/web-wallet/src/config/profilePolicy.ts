@@ -98,33 +98,34 @@ export interface OhttpRoute {
 }
 
 /**
- * The build's pin, with the relay the live document picks by name, else the first independent
- * one. A live block that names another gateway, or gives a relay of the pin another URL or
- * independence, is refused. Keys and relays the pin lacks are never used, so a rotation release
- * leaves older builds booting. Without a pin the page goes direct, whatever the document says.
+ * The build's pin, on its one independent relay, or on a stand-in of the pin that the live
+ * document picks by name, which is `degraded`. Only the pick is read from the live document:
+ * `conflict` hears of a pick this build cannot honor, and of a gateway or relay the document
+ * defines otherwise than the pin. Without a pin the page goes direct, whatever the document says.
  */
 export function resolveOhttpRoute(
   pin: OhttpPin | undefined,
   live: ConfigOhttpBlock | undefined,
-  profileId: string,
+  conflict: (why: string) => void,
 ): OhttpRoute | undefined {
   if (!pin) return undefined
-  const refuse = (why: string) => {
-    throw new WalletError("config.invalid", `profile "${profileId}" ${why}`)
-  }
+  const primary = pin.relays.find((r) => r.independent)
+  if (!primary) throw new WalletError("invariant", "the OHTTP pin has no independent relay")
   if (live && live.gatewayOrigin !== pin.gatewayOrigin) {
-    refuse(`names the OHTTP gateway ${live.gatewayOrigin}; this build pins ${pin.gatewayOrigin}`)
+    conflict(`names the OHTTP gateway ${live.gatewayOrigin}; this build pins ${pin.gatewayOrigin}`)
   }
   for (const relay of live?.relays ?? []) {
     const pinned = pin.relays.find((r) => r.name === relay.name)
     if (pinned && (pinned.url !== relay.url || pinned.independent !== relay.independent)) {
-      refuse(`redefines the OHTTP relay "${relay.name}" this build pins`)
+      conflict(`defines the OHTTP relay "${relay.name}" otherwise than this build's pin`)
     }
   }
-  const relay = live?.relay
-    ? pin.relays.find((r) => r.name === live.relay)
-    : pin.relays.find((r) => r.independent)
-  if (!relay) return refuse(`picks the OHTTP relay "${live?.relay}", which this build does not pin`)
+  let relay = primary
+  if (live?.relay && live.relay !== primary.name) {
+    const standIn = pin.relays.find((r) => r.name === live.relay && !r.independent)
+    if (standIn) relay = standIn
+    else conflict(`picks the OHTTP relay "${live.relay}", which is not a stand-in of this build`)
+  }
   return {
     relayUrl: relay.url,
     gatewayOrigin: pin.gatewayOrigin,

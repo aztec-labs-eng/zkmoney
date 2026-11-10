@@ -15,7 +15,8 @@
       "types": "./dist/features/url.d.ts",
       "import": "./dist/features/url.js",
       "require": "./dist/features/url.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "scripts": {
     "build": "rm -rf dist && tsc -b tsconfig.build.json",

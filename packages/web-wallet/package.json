@@ -57,6 +57,7 @@
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
     "@obsidion/generation-v5": "workspace:*",
+    "@obsidion/ohttp": "workspace:*",
     "@obsidion/passkey-web": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@obsidion/web-ds": "workspace:*",

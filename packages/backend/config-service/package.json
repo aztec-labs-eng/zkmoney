@@ -15,6 +15,7 @@
     "prepare:artifact-release": "pnpm --filter @obsidion/config-client build && tsx src/prepareArtifactRelease.ts",
     "publish:profile": "tsx src/publish.ts",
     "publish:features": "tsx src/publishFeatures.ts",
+    "embed:ohttp": "tsx src/ohttpPin.ts",
     "migrate:legacy-artifacts": "tsx src/migrateLegacyArtifacts.ts",
     "test": "vitest run"
   },
