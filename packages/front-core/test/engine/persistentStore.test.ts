@@ -10,7 +10,6 @@ import {
   type PersistentStoreSpec,
   type RecordSet,
 } from "../../src/engine/persistentStore"
-import { liveStore } from "../../src/engine/liveStore"
 import type { ReadonlyStore } from "../../src/engine/store"
 import { WalletError } from "../../src/engine/errors"
 
@@ -69,18 +68,15 @@ function heldBackend(inner: DatabaseBackend) {
 
 describe("loadRecords", () => {
   it("takes a read that lands while it subscribes, and stops listening", async () => {
-    const teardown = vi.fn()
-    const view = liveStore<RecordSet<Row>>(
-      { records: [], loaded: false, failed: false },
-      {
-        whileSubscribed: (set) => {
-          set({ records: [row("a", 1)], loaded: true, failed: false })
-          return teardown
-        },
-      },
-    )
-    expect(await loadRecords(view)).toEqual([row("a", 1)])
-    expect(teardown).toHaveBeenCalledOnce()
+    const { rows } = open()
+    await rows.put(row("a", 10))
+    const at = { after: timeKey(5), before: timeKey(30) }
+    const [held, once] = [rows.where("time", at), rows.where("time", at)]
+    const holder = watch(held)
+    await settle()
+    expect((await loadRecords(once)).map((r) => r.id)).toEqual(["a"])
+    expect(once.get().loaded).toBe(false)
+    holder.off()
   })
 })
 
