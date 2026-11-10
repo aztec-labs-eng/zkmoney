@@ -4,6 +4,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PotProposalState, PotState } from "@obsidion/sdk"
 import {
+  completesApprovals,
   createPots,
   encodeRecord,
   loadRecords,
@@ -19,6 +20,7 @@ const NS = "obsidion.acct."
 const ADDRESS = `0x${"0a".repeat(32)}`
 const ALICE = AztecAddress.fromStringUnsafe(`0x0${"a1".repeat(31)}a`)
 const BOB = AztecAddress.fromStringUnsafe(`0x0${"b0".repeat(31)}b`)
+const CAROL = AztecAddress.fromStringUnsafe(`0x0${"c0".repeat(31)}c`)
 
 const record = (over: Partial<PotRecord> = {}): PotRecord => ({
   address: ADDRESS,
@@ -164,5 +166,16 @@ describe("pot summary", () => {
 
   it("owes no refund to an account that is not a member", () => {
     expect(potSummary(state({ anchorTime: 5_000n }), `0x${"ee".repeat(32)}`).refund).toBeUndefined()
+  })
+
+  it.each([
+    ["the one approval left", [ALICE], BOB, 2, true],
+    ["an approval of one who approved", [ALICE], ALICE, 2, false],
+    ["one of two approvals left", [ALICE], BOB, 3, false],
+    ["an approval past the threshold", [ALICE, BOB], CAROL, 2, false],
+  ])("counts %s as completing the approvals", (_, approvers, account, threshold, completes) => {
+    expect(completesApprovals(proposal({ approvers }), account.toString(), threshold)).toBe(
+      completes,
+    )
   })
 })

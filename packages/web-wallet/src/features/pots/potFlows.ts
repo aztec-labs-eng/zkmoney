@@ -1,6 +1,6 @@
 /**
  * A pot's transactions, one operation each: open, join, add, propose, approve, pay, close and
- * refund. The pot's record is saved before its first send, since it holds the only copy of the
+ * refund. The last approval a payment lacks also pays it. The pot's record is saved before its first send, since it holds the only copy of the
  * pot's secret here.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -245,11 +245,13 @@ export function approvePayment(session: Session, record: PotRecord, hash: Fr, su
   )
 }
 
+type Approved = Parameters<PotService["execute"]>[1] & { approvers: AztecAddress[] }
+
 /** Runs an approved payment; one that pays this account shows its funds coming in. */
 export function payOut(
   session: Session,
   record: PotRecord,
-  proposal: Parameters<PotService["execute"]>[1] & { approvers: AztecAddress[] },
+  proposal: Approved,
   summary: string,
   toMe: boolean,
 ) {
@@ -259,6 +261,24 @@ export function payOut(
     "pot",
     summary,
     (a) => a.pots.execute(a.pot, proposal, proposal.approvers, a.sponsor, a.opts),
+    toMe ? { amount: proposal.amount, direction: "in" } : undefined,
+  )
+}
+
+/** Gives a payment the last approval it lacks and runs it, in one transaction. */
+export function approveAndPayOut(
+  session: Session,
+  record: PotRecord,
+  proposal: Approved,
+  summary: string,
+  toMe: boolean,
+) {
+  return send(
+    session,
+    record,
+    "pot",
+    summary,
+    (a) => a.pots.approveAndExecute(a.pot, proposal, proposal.approvers, a.sponsor, a.opts),
     toMe ? { amount: proposal.amount, direction: "in" } : undefined,
   )
 }

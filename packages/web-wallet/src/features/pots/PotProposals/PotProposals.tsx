@@ -1,4 +1,10 @@
-import { approvedBy, potReady, type PotRecord, type PotSummary } from "@obsidion/front-core"
+import {
+  approvedBy,
+  completesApprovals,
+  potReady,
+  type PotRecord,
+  type PotSummary,
+} from "@obsidion/front-core"
 import type { PotProposalState, PotState } from "@obsidion/sdk"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
@@ -6,7 +12,7 @@ import { useSession } from "../../../session/session"
 import { usdAtomic } from "../../../ui/format"
 import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { reportPotError } from "../potErrors"
-import { approvePayment, payOut } from "../potFlows"
+import { approveAndPayOut, approvePayment, payOut } from "../potFlows"
 import { useDecimals } from "../usePot"
 import { usePotName } from "../usePotName"
 import shared from "../pots.module.css"
@@ -47,23 +53,23 @@ function Pending({
   const { threshold } = state.config
   const ready = potReady(proposal, threshold)
   const mine = approvedBy(proposal, me)
+  const last = member && completesApprovals(proposal, me, threshold)
   const progress = Math.min(1, proposal.approvers.length / threshold)
 
   const act = async () => {
+    const toMe = recipient.toLowerCase() === me.toLowerCase()
     try {
       if (ready) {
-        await payOut(
-          session,
-          record,
-          proposal,
-          fmt(copy.paySummary, { amount, name: record.name }),
-          recipient.toLowerCase() === me.toLowerCase(),
-        )
+        const summary = fmt(copy.paySummary, { amount, name: record.name })
+        await payOut(session, record, proposal, summary, toMe)
+      } else if (last) {
+        const summary = fmt(copy.approveAndPaySummary, { amount, name: record.name })
+        await approveAndPayOut(session, record, proposal, summary, toMe)
       } else {
         await approvePayment(session, record, proposal.hash, fmt(copy.approveSummary, { amount }))
       }
     } catch (e) {
-      reportPotError(e, ready ? "pot:pay" : "pot:approve")
+      reportPotError(e, ready ? "pot:pay" : last ? "pot:approve-pay" : "pot:approve")
     }
   }
 
@@ -86,12 +92,14 @@ function Pending({
       </div>
       {(ready || (member && !mine)) && (
         <PrimaryGradientButton
-          title={flowActive ? busyLabel : ready ? copy.payOut : copy.approve}
-          buttonStyle={ready ? "gradient" : "dark"}
+          title={
+            flowActive ? busyLabel : ready ? copy.payOut : last ? copy.approveAndPay : copy.approve
+          }
+          buttonStyle={ready || last ? "gradient" : "dark"}
           className={styles.action}
           isDisabled={flowActive}
           onClick={() => void act()}
-          testId={ready ? "pot-pay" : "pot-approve"}
+          testId={ready ? "pot-pay" : last ? "pot-approve-pay" : "pot-approve"}
         />
       )}
       {!ready && mine && <span className={shared.hint}>{copy.waiting}</span>}

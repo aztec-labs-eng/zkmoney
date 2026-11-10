@@ -243,3 +243,10 @@ export const approvedBy = (proposal: PotProposalState, account: string): boolean
 /** Whether the proposal has the approvals to run. */
 export const potReady = (proposal: PotProposalState, threshold: number): boolean =>
   proposal.approvers.length >= threshold
+
+/** Whether `account`'s approval is the last one the proposal lacks, so it can run with it. */
+export const completesApprovals = (
+  proposal: PotProposalState,
+  account: string,
+  threshold: number,
+): boolean => !approvedBy(proposal, account) && proposal.approvers.length + 1 === threshold
