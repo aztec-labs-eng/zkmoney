@@ -15,11 +15,17 @@ import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
+import { withdrawalRecoveryChunks } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
 import {
+  KIND_BY_ADDRESS,
   KIND_BY_ANY,
   buildClaimFpcPolicy,
   buildClaimSponsorPayload,
 } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import {
+  claimFpcBatchGas,
+  claimFpcSponsoredFee,
+} from "../../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
 import { buildIntentCapsule } from "../../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
 
 const interaction = (name: string) => ({ request: async () => ({ calls: [{ name }] }) } as never)
@@ -118,6 +124,48 @@ describe("buildSponsoredTeeOperation batch layout", () => {
     await expect(
       build({ teeUnsignedInteractions: [interaction("a"), interaction("b")] }),
     ).rejects.toThrow(/6 calls.*at most 5/)
+  })
+})
+
+describe("buildSponsoredTeeOperation per-call pricing", () => {
+  // Names each broadcast by its size tier, as the real Broadcaster does.
+  const tiered = {
+    methods: new Proxy({}, { get: (_, method) => () => interaction(String(method)) }),
+  }
+  const fourChunkBurn = {
+    ...withdrawOp(),
+    recoveryMemo: Buffer.alloc(800, 7),
+    finalizationRequestBroadcastParams: {
+      ...withdrawOp().finalizationRequestBroadcastParams,
+      broadcaster: tiered,
+    },
+  }
+  const accountCall = { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } }
+
+  it.each([
+    ["with", accountCall],
+    ["without", undefined],
+  ])("prices a four-chunk burn at its four chunks %s the account call", async (_, account) => {
+    expect(withdrawalRecoveryChunks(fourChunkBurn as never)).toBe(4)
+    const policy = await buildClaimFpcPolicy([
+      { kind: KIND_BY_ADDRESS, target: new Fr(0x101n), selector: new Fr(0x202n), max_fee: 1n },
+    ])
+    sponsorSpy.mockClear()
+    const result = await buildSponsoredTeeOperation(
+      ctx,
+      args({ operations: [fourChunkBurn], accountCall: account, policy }),
+      { ...(deps as object), claimFpcSponsoredFee } as never,
+    )
+    const { innerCalls } = sponsorSpy.mock.calls[0]![0] as unknown as {
+      innerCalls: { name: string }[]
+    }
+    const sent = [...innerCalls, { name: "publish_da" }]
+    const at = (recoveryChunks: number) =>
+      claimFpcBatchGas(sent.map((c) => (c.name === "withdraw" ? { ...c, recoveryChunks } : c)))
+    const { gasLimits } = (result as { sendOpts: { fee: ReturnType<typeof claimFpcSponsoredFee> } })
+      .sendOpts.fee.gasSettings
+    expect({ daGas: gasLimits.daGas, l2Gas: gasLimits.l2Gas }).toEqual(at(4))
+    expect(at(4).l2Gas).toBeGreaterThan(at(2).l2Gas)
   })
 })
 
