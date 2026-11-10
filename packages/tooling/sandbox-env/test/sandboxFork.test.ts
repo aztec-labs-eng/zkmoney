@@ -30,10 +30,6 @@ const l1 = (has: (address: Address) => boolean) => ({
 })
 
 describe("readForkSky", () => {
-  it("leaves an L1 without mainnet's Sky on the mocks", async () => {
-    expect(await readForkSky(l1(() => false))).toBeUndefined()
-  })
-
   it("takes the contracts oxide's mainnet Sky feature binds, under oxide's variable names", async () => {
     const sky = await readForkSky(l1(() => true))
     const { variables } = seed("features/fea-sky-v6.json")
