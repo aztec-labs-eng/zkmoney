@@ -48,23 +48,29 @@ test("matches an issue that names the file, not one that names a longer file", (
 })
 
 test("links the run, issue and log from their words rather than showing the URLs", () => {
-  const cmd = "scripts/run_test.sh packages/web-wallet typecheck"
-  const filed = [
-    {
-      cmd,
-      issue: { title: `Test failed on main: ${cmd} <a&b>`, url: "https://linear.app/i/ZKM-1" },
-      log: "http://ci.aztec-labs.com/l",
-      seeAlso: ["ZKM-2"],
-    },
-    { cmd, issue: { title: "T", url: "https://linear.app/i/ZKM-3" }, log: "none", seeAlso: [] },
-  ]
+  const sha = "0dafafab9710bad0"
+  const run = "https://github.com/r/actions/runs/1"
+  const issue = { title: "Test failed on main: a <b&c>", url: "https://linear.app/i/ZKM-1" }
+  const log = "http://ci.aztec-labs.com/l"
   assert.equal(
-    failurePost("<@U1>", "0dafafab9710bad0", "https://github.com/r/actions/runs/1", filed),
-    "<@U1>: 2 test(s) <https://github.com/r/actions/runs/1|failed on main at 0dafafab97>. " +
-      "LabsBox is looking into it.\n" +
-      `• \`${cmd}\`: Linear issue assigned to you: ` +
-      `<https://linear.app/i/ZKM-1|Test failed on main: ${cmd} &lt;a&amp;b&gt;>. ` +
-      "<http://ci.aztec-labs.com/l|See CI log>. See also ZKM-2.\n" +
-      `• \`${cmd}\`: Linear issue assigned to you: <https://linear.app/i/ZKM-3|T>.`,
+    failurePost("<@U1>", sha, run, [{ issue, log, seeAlso: ["ZKM-2"] }]),
+    `<@U1>: 1 test(s) <${run}|failed on main at 0dafafab97>. ` +
+      `See failure in <${log}|CI log>. LabsBox is looking into it.\n` +
+      "• Issue assigned to you: " +
+      "<https://linear.app/i/ZKM-1|Test failed on main: a &lt;b&amp;c&gt;>. See also ZKM-2.",
+  )
+})
+
+test("keeps each log beside its issue when several tests failed", () => {
+  const issue = { title: "T", url: "https://linear.app/i/ZKM-3" }
+  assert.equal(
+    failurePost("<@U1>", "0dafafab9710bad0", "https://r/1", [
+      { issue, log: "http://ci.aztec-labs.com/l", seeAlso: [] },
+      { issue, log: "none", seeAlso: [] },
+    ]),
+    "<@U1>: 2 test(s) <https://r/1|failed on main at 0dafafab97>. LabsBox is looking into it.\n" +
+      "• Issue assigned to you: <https://linear.app/i/ZKM-3|T>. " +
+      "See failure in <http://ci.aztec-labs.com/l|CI log>.\n" +
+      "• Issue assigned to you: <https://linear.app/i/ZKM-3|T>.",
   )
 })

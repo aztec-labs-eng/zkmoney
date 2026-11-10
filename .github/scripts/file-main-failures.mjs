@@ -46,20 +46,28 @@ export const failedTests = (statuses, since) =>
       .map((s) => [s.context.slice(3), s.target_url ?? "none"]),
   )
 
-/** The #obsidion-ci post for the failures filed: { cmd, issue: { title, url }, log, seeAlso }. */
-export const failurePost = (who, sha, run, filed) =>
-  `${who}: ${filed.length} test(s) <${run}|failed on main at ${sha.slice(0, 10)}>. ` +
-  "LabsBox is looking into it.\n" +
-  filed
-    .map(({ cmd, issue, log, seeAlso }) => {
-      const logLink = log.startsWith("http") ? ` <${log}|See CI log>.` : ""
-      const related = seeAlso.length ? ` See also ${seeAlso.join(", ")}.` : ""
-      return (
-        `• \`${cmd}\`: Linear issue assigned to you: <${issue.url}|${slackEscape(issue.title)}>.` +
-        `${logLink}${related}`
-      )
-    })
-    .join("\n")
+/**
+ * The #obsidion-ci post for the failures filed: { issue: { title, url }, log, seeAlso }. The title
+ * names the test, so the post does not repeat the command. One failure's log goes on the first line,
+ * and several failures each keep their log on their own line.
+ */
+export const failurePost = (who, sha, run, filed) => {
+  const logLink = (log) => (log.startsWith("http") ? ` See failure in <${log}|CI log>.` : "")
+  const single = filed.length === 1
+  return (
+    `${who}: ${filed.length} test(s) <${run}|failed on main at ${sha.slice(0, 10)}>.` +
+    `${single ? logLink(filed[0].log) : ""} LabsBox is looking into it.\n` +
+    filed
+      .map(({ issue, log, seeAlso }) => {
+        const related = seeAlso.length ? ` See also ${seeAlso.join(", ")}.` : ""
+        return (
+          `• Issue assigned to you: <${issue.url}|${slackEscape(issue.title)}>.` +
+          `${single ? "" : logLink(log)}${related}`
+        )
+      })
+      .join("\n")
+  )
+}
 
 const gh = (...args) => JSON.parse(execFileSync("gh", ["api", ...args], { encoding: "utf8" }))
 
@@ -157,7 +165,7 @@ async function fileFailures(env) {
         console.error(`file-main-failures: could not relate ${other.identifier}: ${error}`),
       )
     }
-    filed.push({ cmd, issue, log, seeAlso: related.map((other) => other.identifier) })
+    filed.push({ issue, log, seeAlso: related.map((other) => other.identifier) })
   }
   if (!filed.length) return
 
