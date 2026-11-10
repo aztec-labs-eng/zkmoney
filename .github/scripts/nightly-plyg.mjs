@@ -1,6 +1,5 @@
 // Decides whether the nightly playground deploys, from Oxide's current v6-dev app entry and the
 // profile the playground serves. Run by nightly-plyg.yml; see docs/named-deployments.md.
-import { createHash } from "node:crypto"
 import { appendFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { postToCiChannel } from "./ci-linear.mjs"
@@ -11,30 +10,29 @@ const short = (sha) => (sha ?? "none").slice(0, 10)
 
 /**
  * The deploy decision. `profile` is the playground's served profile, or null before its first
- * deploy. `daily` is the one run a day that also deploys a change on main alone. `key` names the
- * inputs a deploy would use, so a run tries each set once.
+ * deploy. A `manual` run deploys even when nothing changed.
  */
-export function decide({ current, releases, profile, mainSha, daily }) {
+export function decide({ current, releases, profile, mainSha, manual }) {
   const dai = current.bridges?.find((bridge) => bridge.key === "dai")
   const oxide = {
     deploymentId: current.deploymentId,
     gitSha: current.gitSha,
     ensDomain: current.ensDomain,
     portal: dai?.portal,
-    claimFpc: dai?.fpcBeneficiary,
   }
-  const oxideKey = createHash("sha256").update(JSON.stringify(oxide)).digest("hex").slice(0, 16)
   const served = profile?.versions?.[profile.current]
   const oxideChanged =
     !same(served?.oxide?.portal, oxide.portal) || !same(served?.oxide?.expectedGitSha, oxide.gitSha)
-  const mainChanged = served?.gitSha !== mainSha
   const base = { oxide, served: served ?? null, mainSha }
 
-  if (!oxideChanged && !(daily && mainChanged)) {
-    return { ...base, deploy: false, reason: "nothing to deploy" }
-  }
-  const key = oxideChanged && !daily ? `oxide-${oxideKey}` : `daily-${oxideKey}-${short(mainSha)}`
-  const reason = oxideChanged ? `Oxide entry ${oxide.deploymentId} changed` : "main changed"
+  const reason = manual
+    ? "manual run"
+    : oxideChanged
+    ? `Oxide entry ${oxide.deploymentId} changed`
+    : served?.gitSha !== mainSha
+    ? "main changed"
+    : null
+  if (!reason) return { ...base, deploy: false, reason: "nothing to deploy", blocked: null }
 
   // The deploy refuses both of these; naming the Oxide-side cause here is clearer.
   const blocked = !dai
@@ -42,7 +40,7 @@ export function decide({ current, releases, profile, mainSha, daily }) {
     : !oxide.ensDomain
     ? `Oxide entry ${oxide.deploymentId} has no ensDomain (run ens_cutover)`
     : reusedClaimFpc(current, dai, releases)
-  return { ...base, deploy: !blocked, key, reason, blocked: blocked || null }
+  return { ...base, deploy: !blocked, reason, blocked: blocked || null }
 }
 
 /** ClaimFPC binds the account factory once, so a pin another factory already holds is unusable. */
@@ -120,12 +118,11 @@ async function main(env) {
     releases,
     profile,
     mainSha: env.MAIN_SHA,
-    daily: env.DAILY === "true",
+    manual: env.MANUAL === "true",
   })
   appendFileSync(env.GITHUB_STEP_SUMMARY, summary(decision, env.VENDOR_PIN))
   const outputs = {
     deploy: String(decision.deploy),
-    key: decision.key ?? "",
     portal: decision.oxide.portal ?? "",
     blocked: decision.blocked ?? "",
     reason: decision.reason,

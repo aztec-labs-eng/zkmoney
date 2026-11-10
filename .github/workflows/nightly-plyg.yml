@@ -1,24 +1,17 @@
-# Deploys playground/nightly when Oxide's v6-dev nightly publishes a change, and once a day for a
-# change on main alone. Each set of inputs is tried once; a failure posts to #obsidion-ci.
+# Deploys playground/nightly once a day when Oxide's v6-dev nightly entry or main changed since
+# what it serves; a manual run always deploys. A refusal or failure posts to #obsidion-ci.
 # See docs/named-deployments.md#nightly-playground.
 name: Nightly Playground
 
 on:
   schedule:
-    # Oxide's nightly starts at 02:00 UTC and has finished as late as 11:30.
-    - cron: "*/30 2-12 * * *"
-    - cron: "0 13 * * *"
+    # Oxide's nightly starts at 02:00 UTC and normally finishes by 03:30.
+    - cron: "0 4 * * *"
   workflow_dispatch:
-    inputs:
-      force:
-        description: "Deploy even when nothing changed or these inputs were already tried"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
-# One run at a time, so each run decides from the profile the previous deploy left.
 concurrency:
   group: nightly-plyg
   cancel-in-progress: false
@@ -33,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      deploy: ${{ steps.gate.outputs.deploy }}
+      deploy: ${{ steps.decide.outputs.deploy }}
       portal: ${{ steps.decide.outputs.portal }}
       manifest_url: ${{ env.OXIDE_MANIFEST_URL }}
       blocked: ${{ steps.decide.outputs.blocked }}
@@ -51,59 +44,21 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Compare Oxide's entry with what the playground serves
+      - name: Compare Oxide's entry and main with what the playground serves
         id: decide
         env:
           MAIN_SHA: ${{ github.sha }}
-          DAILY:
-            ${{ github.event.schedule == '0 13 * * *' || github.event_name == 'workflow_dispatch' }}
-        run:
-          VENDOR_PIN="$(git rev-parse HEAD:vendor/oxide)" node .github/scripts/nightly-plyg.mjs
-          decide
-
-      - name: Look up an earlier attempt with these inputs
-        id: tried
-        if: steps.decide.outputs.key != ''
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: .nightly-plyg-attempt
-          key: nightly-plyg-${{ steps.decide.outputs.key }}
-          lookup-only: true
-
-      # Before the deploy, so a failed deploy is not retried every half hour.
-      - name: Record this attempt
-        if: steps.decide.outputs.key != '' && steps.tried.outputs.cache-hit != 'true'
-        env:
-          KEY: ${{ steps.decide.outputs.key }}
-        run: echo "$KEY" > .nightly-plyg-attempt
-      - if: steps.decide.outputs.key != '' && steps.tried.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: .nightly-plyg-attempt
-          key: nightly-plyg-${{ steps.decide.outputs.key }}
-
-      - name: Decide
-        id: gate
-        env:
-          DEPLOY: ${{ steps.decide.outputs.deploy }}
-          BLOCKED: ${{ steps.decide.outputs.blocked }}
-          TRIED: ${{ steps.tried.outputs.cache-hit == 'true' }}
-          FORCE: ${{ inputs.force == true }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
-          if [ -n "$BLOCKED" ]; then
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-            [ "$TRIED" = true ] && { echo "::notice::Still blocked, already reported: $BLOCKED"; exit 0; }
-            echo "::error::$BLOCKED"
-            exit 1
-          fi
-          if [ "$FORCE" = true ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-          elif [ "$TRIED" = true ]; then
-            echo "::notice::These inputs were already tried; dispatch with force to retry"
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "deploy=$DEPLOY" >> "$GITHUB_OUTPUT"
-          fi
+          VENDOR_PIN="$(git rev-parse HEAD:vendor/oxide)" node .github/scripts/nightly-plyg.mjs decide
+
+      - name: Refuse an Oxide entry the deploy cannot use
+        if: steps.decide.outputs.blocked != ''
+        env:
+          BLOCKED: ${{ steps.decide.outputs.blocked }}
+        run: |
+          echo "::error::$BLOCKED"
+          exit 1
 
   deploy:
     needs: decide

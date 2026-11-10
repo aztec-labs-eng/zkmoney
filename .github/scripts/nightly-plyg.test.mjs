@@ -35,24 +35,14 @@ const run = ({
   others = [],
   profile = served(),
   mainSha = MAIN_SHA,
-  daily = false,
-}) => decide({ current, releases: { deployments: [current, ...others] }, profile, mainSha, daily })
+  manual = false,
+}) => decide({ current, releases: { deployments: [current, ...others] }, profile, mainSha, manual })
 
 test("deploys when Oxide or main moved, and refuses an Oxide entry the deploy cannot use", () => {
   const cases = [
     { name: "nothing moved", input: {}, deploy: false, blocked: null },
-    {
-      name: "only main moved, between dailies",
-      input: { mainSha: "f".repeat(40) },
-      deploy: false,
-      blocked: null,
-    },
-    {
-      name: "only main moved, daily",
-      input: { mainSha: "f".repeat(40), daily: true },
-      deploy: true,
-      blocked: null,
-    },
+    { name: "manual run, nothing moved", input: { manual: true }, deploy: true, blocked: null },
+    { name: "main moved", input: { mainSha: "f".repeat(40) }, deploy: true, blocked: null },
     {
       name: "Oxide revised its entry",
       input: { current: entry({ gitSha: "a".repeat(40) }) },
@@ -106,19 +96,6 @@ test("deploys when Oxide or main moved, and refuses an Oxide entry the deploy ca
     else assert.equal(decision.blocked ?? null, null, name)
     if (deploy) assert.equal(decision.oxide.portal, PORTAL, name)
   }
-})
-
-test("tries each set of inputs once: main moving between dailies does not retry an Oxide change", () => {
-  const revised = entry({ gitSha: "a".repeat(40) })
-  const first = run({ current: revised })
-  assert.equal(run({ current: revised, mainSha: "f".repeat(40) }).key, first.key)
-  assert.notEqual(run({ current: revised, daily: true }).key, first.key)
-  assert.notEqual(run({ current: entry({ gitSha: "b".repeat(40) }) }).key, first.key)
-  // Oxide writes ensDomain without a new gitSha; the fix must unblock the next run.
-  const next = { deploymentId: "dep-1", gitSha: "c".repeat(40) }
-  const blocked = run({ current: entry({ ...next, ensDomain: "" }) })
-  assert.ok(blocked.blocked && blocked.key)
-  assert.notEqual(run({ current: entry(next) }).key, blocked.key)
 })
 
 test("the summary flags a vendor pin behind the Oxide commit the nightly runs", () => {
