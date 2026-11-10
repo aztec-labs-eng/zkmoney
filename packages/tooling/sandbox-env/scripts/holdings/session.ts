@@ -92,9 +92,13 @@ export async function startSession(parts: SessionParts) {
     milestones.stop()
   }
   let closed: Promise<void> | undefined
-  // The replay reads the account's own store: one more pass ends every read of it before the
-  // store's owner closes it.
-  const close = () => (closed ??= runtime.wake(replay).then(stop))
+  // A run in flight reads the account's store and writes the database: one more pass of each
+  // task, the replay first as it wakes the settle, ends them before their owners close.
+  const close = () =>
+    (closed ??= runtime
+      .wake(replay)
+      .then(() => Promise.all([...parts.tasks, settle].map((task) => runtime.wake(task))))
+      .then(stop))
   try {
     await refreshBalance()
     milestones.mark("firstBalance")
