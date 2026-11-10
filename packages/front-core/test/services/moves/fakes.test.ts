@@ -51,6 +51,10 @@ describe("fakeAccount keeps the MovesAccount contract", () => {
       l1.unread.add(txHash)
       return async () => void l1.unread.delete(txHash)
     },
+    withhold: async (l1, messageKey) => {
+      l1.inTransit.add(messageKey)
+      return async () => void l1.inTransit.delete(messageKey)
+    },
   })
 })
 
@@ -74,6 +78,10 @@ describe("frontAccount keeps the MovesAccount contract", () => {
     unindex: async (l1, txHash) => {
       l1.unread.add(txHash)
       return async () => void l1.unread.delete(txHash)
+    },
+    withhold: async (l1, messageKey) => {
+      l1.inTransit.add(messageKey)
+      return async () => void l1.inTransit.delete(messageKey)
     },
   })
 })

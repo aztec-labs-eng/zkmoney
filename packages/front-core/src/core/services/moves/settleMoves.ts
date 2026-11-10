@@ -148,7 +148,10 @@ async function burnEvents(
   }
 }
 
-/** Carries one move as far as the chain allows, then claims its deposit once seen. */
+/**
+ * Carries one move as far as the chain allows, then claims its deposit once its message is on L2.
+ * Until then the move stays `depositSeen` for a later pass.
+ */
 async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: SettleDeps,
   account: MovesAccount,
@@ -180,6 +183,9 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
     record = await commit(deps, move.id, [...burn.events, ...chain])
   }
   if (record?.phase !== "depositSeen" || !record.deposit) return
+  // A deposit an older build's record carried has no message key: only its claim tells.
+  const { messageKey } = record.deposit
+  if (messageKey && !(await account.messageReady(messageKey))) return
   const destination = record.direction === "in" ? at.holding.held : at.holding.base
   const { recipient } = account.salts(record.nonce, record.rail)
   await account.claim(destination, { ...record.deposit, secret: recipient }, signal)

@@ -1,5 +1,5 @@
 // The cases every `MovesAccount` implementation passes.
-import { isAddressEqual } from "viem"
+import { isAddressEqual, type Hex } from "viem"
 import { expect, it } from "vitest"
 import type { MoveQuote } from "../../../src/engine/moveTransition"
 import type {
@@ -24,7 +24,9 @@ export interface MovesAccountSubject<
   holding: H
   amount: bigint
   /** A deposit to `account` on the holding's held bridge that it has not claimed. */
-  claimable: (l1: L1, account: MovesAccount) => Promise<DepositClaim>
+  claimable: (l1: L1, account: MovesAccount) => Promise<DepositClaim & { messageKey: Hex }>
+  /** Keeps a deposit's L1→L2 message off L2; the returned call lands it. */
+  withhold: (l1: L1, messageKey: Hex) => Promise<() => Promise<void>>
   /** Withholds a burn's tx effect from the node; the returned call indexes it. */
   unindex: (l1: L1, txHash: string) => Promise<() => Promise<void>>
   /** The time, in ms, the harness's L2 stamped a burn's block with. */
@@ -163,6 +165,21 @@ export function movesAccountContract<
     const before = await account.balance(holding.held)
     const { signal } = new AbortController()
     await account.claim(holding.held, deposit, signal)
+    await account.claim(holding.held, deposit, signal)
+    expect(await account.balance(holding.held)).toBe(before + deposit.amount)
+  })
+
+  it("reads a deposit's message as off L2, where no claim lands, until it is on it", async () => {
+    const { l1, account } = await open()
+    const deposit = await subject.claimable(l1, account)
+    const land = await subject.withhold(l1, deposit.messageKey)
+    const before = await account.balance(holding.held)
+    const { signal } = new AbortController()
+    expect(await account.messageReady(deposit.messageKey)).toBe(false)
+    await expect(account.claim(holding.held, deposit, signal)).rejects.toThrow()
+    expect(await account.balance(holding.held)).toBe(before)
+    await land()
+    expect(await account.messageReady(deposit.messageKey)).toBe(true)
     await account.claim(holding.held, deposit, signal)
     expect(await account.balance(holding.held)).toBe(before + deposit.amount)
   })
