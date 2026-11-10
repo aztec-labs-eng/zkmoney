@@ -10,7 +10,6 @@ import {
   fundingLocalId,
   memoryStore,
   queries,
-  SWEEP_PICKUP_SECONDS,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
 import { formatUnits } from "viem"
@@ -618,9 +617,9 @@ describe("the pay step's speed", () => {
   const cost = (tip: bigint) => usd(2n * DAI + tip - BigInt(PLAN.credited))
   /** The Withdrawal fee in the cost's breakdown, over the plan's 1.8 DAI deposit. */
   const withdrawalFee = (tip: bigint) => usd(2n * DAI + tip - BigInt(PLAN.deposited))
-  /** The whole wait at a speed: the landing, the release, then two relayer pickups and the settle. */
+  /** The whole wait at a speed: the landing, the release, two relayer pickups, then the settle. */
   const wait = (releaseSeconds: number) => {
-    const tail = 2 * SWEEP_PICKUP_SECONDS + Number(L1_SETTLED_DEPTH) * RELEASE.l1SlotSeconds
+    const tail = (2 * 2 + Number(L1_SETTLED_DEPTH)) * RELEASE.l1SlotSeconds
     const minutes = Math.ceil((RELEASE.landingSeconds + releaseSeconds + tail) / 60)
     return fmt(approveCopy.pay.timeValue, { minutes })
   }

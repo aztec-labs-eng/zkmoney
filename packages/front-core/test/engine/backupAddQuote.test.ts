@@ -1,7 +1,6 @@
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
-import { SWEEP_PICKUP_SECONDS } from "../../src/core/services/deposits/depositArrival"
 import {
   BACKUP_ADD_DELAYED_AFTER_MS,
   BACKUP_ADD_TAKES_MS,
@@ -122,8 +121,10 @@ describe("backupAddEta", () => {
     l1SlotSeconds: 12,
   }
   const settle = Number(L1_SETTLED_DEPTH) * release.l1SlotSeconds
+  /** A relayer step: two Ethereum slots. */
+  const pickup = 2 * release.l1SlotSeconds
   /** The relayer's release and sweep, then the sweep settled. */
-  const tail = 2 * SWEEP_PICKUP_SECONDS + settle
+  const tail = 2 * pickup + settle
   const paid = signedRecord("funded")
   const row = (phase: WithdrawalRecord["phase"], extra: Partial<WithdrawalRecord> = {}) =>
     ({ phase, startTime: NOW - 20 * MIN, ...extra } as WithdrawalRecord)
@@ -186,7 +187,7 @@ describe("backupAddEta", () => {
     const releasedAt = NOW - MIN
     const released = row("done", { phaseEnteredAt: NOW - 3 * MIN, endTime: releasedAt })
     expect(backupAddEta(paid, released, release, NOW, standard)).toEqual({
-      seconds: releasedAt / 1000 + SWEEP_PICKUP_SECONDS + settle - NOW / 1000,
+      seconds: releasedAt / 1000 + pickup + settle - NOW / 1000,
       remaining: true,
     })
   })
@@ -209,7 +210,7 @@ describe("backupAddEta", () => {
     expect(backupAddEta(paid, row("swapping"), release, NOW, standard)).toBeUndefined()
   })
 
-  it("settles for the depth's blocks at the slot length given", () => {
+  it("counts the relayer steps and the settled depth in slots of the length given", () => {
     const narrow = backupAddEta(undefined, undefined, release, NOW, standard)!.seconds
     const wide = backupAddEta(
       undefined,
@@ -218,7 +219,8 @@ describe("backupAddEta", () => {
       NOW,
       standard,
     )!.seconds
-    expect(wide - narrow).toBe(Number(L1_SETTLED_DEPTH) * 12)
+    // Twice the slot adds the tail once more: two relayer steps of two slots, then the depth.
+    expect(wide - narrow).toBe((2 * 2 + Number(L1_SETTLED_DEPTH)) * 12)
   })
 })
 

@@ -5,7 +5,6 @@
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import type { FundingAmount } from "@obsidion/sdk"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
-import { SWEEP_PICKUP_SECONDS } from "../core/services/deposits/depositArrival"
 import {
   fundingLanding,
   type BackupRotationPhase,
@@ -124,9 +123,12 @@ export type BackupFundingRow = Pick<
   "phase" | "startTime" | "minedAt" | "phaseEnteredAt" | "endTime" | "proverTip"
 >
 
+/** The Ethereum slots a relayer takes to send the release or the sweep once it can. */
+const RELAYER_PICKUP_SLOTS = 2
+
 /** The sweep's pickup, then its block settled. */
 const sweepSeconds = (l1SlotSeconds: number) =>
-  SWEEP_PICKUP_SECONDS + Number(L1_SETTLED_DEPTH) * l1SlotSeconds
+  (RELAYER_PICKUP_SLOTS + Number(L1_SETTLED_DEPTH)) * l1SlotSeconds
 
 /**
  * The add's wait on the network, from the funding's send to its sweep settled: the typical wait
@@ -147,7 +149,7 @@ export function backupAddEta(
   if (phase === "swept" || phase === "installed") return { seconds: 0, remaining: true }
   const tipped = funding ? BigInt(funding.proverTip ?? 0) > 0n : speed.tipped
   const eta = tipped ? release.tippedEtaSeconds : release.standardEtaSeconds
-  const tail = SWEEP_PICKUP_SECONDS + sweepSeconds(release.l1SlotSeconds)
+  const tail = RELAYER_PICKUP_SLOTS * release.l1SlotSeconds + sweepSeconds(release.l1SlotSeconds)
   const now = nowMs / 1000
   const left = (atMs: number, seconds: number): BackupAddEta => ({
     seconds: Math.max(0, atMs / 1000 + seconds - now),

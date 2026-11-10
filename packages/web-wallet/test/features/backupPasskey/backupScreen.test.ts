@@ -4,7 +4,6 @@ import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import {
   RootPasskeyRequiredError,
   RotationFlowError,
-  SWEEP_PICKUP_SECONDS,
   type AllowanceSnapshot,
   type BackupAddRelease,
   type BackupFundingRow,
@@ -114,8 +113,8 @@ const RELEASE: BackupAddRelease = {
   tippedEtaSeconds: 180,
   l1SlotSeconds: 12,
 }
-/** The wait after the release, in seconds: two relayer pickups and the sweep's settle. */
-const TAIL = 2 * SWEEP_PICKUP_SECONDS + Number(L1_SETTLED_DEPTH) * RELEASE.l1SlotSeconds
+/** The wait after the release, in seconds: two relayer pickups of two slots, then the settle. */
+const TAIL = (2 * 2 + Number(L1_SETTLED_DEPTH)) * RELEASE.l1SlotSeconds
 const parked = (attention: BackupRotationRecord["attention"], over = {}) =>
   signedRecord({ phase: "attention", attention, suspended: "funded", ...over })
 const movedRecord = (over: Partial<BackupRotationRecord> = {}) =>

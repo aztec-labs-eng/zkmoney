@@ -105,7 +105,6 @@ import {
   memoryBackend,
   memoryStore,
   RootPasskeyRequiredError,
-  SWEEP_PICKUP_SECONDS,
   type AllowanceSnapshot,
   type BackupAddRelease,
   type BackupRotations,
@@ -311,7 +310,7 @@ describe("the Passkeys modal's start screens", () => {
       l1SlotSeconds: 12,
     }
     await act(async () => release.set({ status: "ready", value, refreshing: false }))
-    const tail = 2 * SWEEP_PICKUP_SECONDS + Number(L1_SETTLED_DEPTH) * 12
+    const tail = (2 * 2 + Number(L1_SETTLED_DEPTH)) * 12
     const minutes = Math.ceil((60 + 600 + tail) / 60)
     expect(text()).toContain(fmt(introCopy.timeValue, { minutes }))
     // A wait counted from now goes once its refresh fails.
