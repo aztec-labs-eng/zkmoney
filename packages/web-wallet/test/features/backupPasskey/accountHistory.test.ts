@@ -31,6 +31,10 @@ const rotation = (phase: BackupRotationPhase, source = PREVIOUS) =>
     phase,
     rotation: { builtOver: { l2Address: source } },
   } as unknown as BackupRotationRecord)
+const parked = (
+  attention: NonNullable<BackupRotationRecord["attention"]>,
+  suspended: BackupRotationPhase,
+) => ({ ...rotation("attention"), attention, suspended } as BackupRotationRecord)
 
 const FOUND: PreviousAccountState = {
   address: PREVIOUS,
@@ -41,8 +45,13 @@ const FOUND: PreviousAccountState = {
   refusals: 0,
 }
 const NOTHING: PreviousAccountState = { signs: false, checking: false, moving: false, refusals: 0 }
-const status = (state: Partial<PreviousAccountState>, rotations: unknown = []) => {
-  const history = selectAccountHistory({ ...FOUND, ...state }, undefined, rotations as never)
+const UNCHECKED: PreviousAccountState = { ...NOTHING, address: PREVIOUS, signs: true }
+const status = (
+  state: Partial<PreviousAccountState>,
+  rotations: unknown = [],
+  base: PreviousAccountState = FOUND,
+) => {
+  const history = selectAccountHistory({ ...base, ...state }, undefined, rotations as never)
   if (history.kind !== "rotation") throw new Error("expected the rotation's event")
   return history.status
 }
@@ -91,16 +100,52 @@ describe("selectAccountHistory", () => {
     expect(status({ signs: false })).not.toHaveProperty("action")
   })
 
-  it("offers no move while this device's rotations are loading or unreadable", () => {
-    expect(status({}, "loading")).toMatchObject({ note: "rotationsUnread" })
-    expect(status({}, "unreadable")).not.toHaveProperty("action")
+  it("offers no check or move while this device's rotations are loading or unreadable", () => {
+    expect(status({}, "loading", UNCHECKED)).toEqual({ kind: "setupUnread" })
+    expect(status({}, "unreadable")).toEqual({ kind: "setupUnread" })
   })
 
-  it("leaves the move to an unfinished rotation of this account, and to none of another's", () => {
-    expect(status({}, [rotation("rerooted")])).toMatchObject({ note: "resume" })
+  it("offers no check or move while a rotation of this account still moves its balance", () => {
+    for (const phase of ["rerooted", "moved", "installed"] as const) {
+      expect(status({}, [rotation(phase)], UNCHECKED)).toEqual({ kind: "settingUp" })
+      expect(status({}, [rotation(phase)])).toEqual({ kind: "settingUp" })
+    }
+    expect(status({}, [parked("move", "rerooted")], UNCHECKED)).toEqual({ kind: "settingUp" })
+    expect(selectAccountHistory(NOTHING, PREVIOUS, [rotation("moved")])).toMatchObject({
+      status: { kind: "settingUp" },
+    })
+  })
+
+  it("offers the check and the move once the rotation no longer moves the balance", () => {
+    for (const record of [
+      rotation("done"),
+      rotation("conflict"),
+      rotation("recovered"),
+      parked("stranded", "done"),
+      parked("stranded", "recovered"),
+    ]) {
+      expect(status({}, [record], UNCHECKED)).toEqual({ kind: "unchecked" })
+      expect(status({}, [record])).toMatchObject({ action: "move" })
+    }
+  })
+
+  it("takes over a damaged rotation's balance, since that rotation never moves on", () => {
+    expect(status({}, [parked("corrupt", "rerooted")], UNCHECKED)).toEqual({ kind: "unchecked" })
+    expect(status({}, [parked("corrupt", "moved")])).toMatchObject({ action: "move" })
+  })
+
+  it("waits for no rotation of another account, nor one that recorded no change", () => {
+    const unsigned = { owner: "0x01", phase: "created" } as unknown as BackupRotationRecord
+    expect(status({}, [rotation("rerooted", ELSEWHERE)], UNCHECKED)).toEqual({ kind: "unchecked" })
+    expect(status({}, [unsigned], UNCHECKED)).toEqual({ kind: "unchecked" })
     expect(status({}, [rotation("done"), rotation("rerooted", ELSEWHERE)])).toMatchObject({
       action: "move",
     })
+  })
+
+  it("shows a running move or check over a rotation it waits for", () => {
+    expect(status({ moving: true }, [rotation("rerooted")])).toEqual({ kind: "moving" })
+    expect(status({ checking: true }, "loading")).toEqual({ kind: "checking" })
   })
 
   it("stops offering a move after three spend refusals, or once the cap leaves no chunk", () => {
@@ -128,6 +173,9 @@ describe("selectHistoryRow", () => {
     expect(selectHistoryRow(selectAccountHistory(NOTHING, undefined, []))).toBe("none")
     expect(selectHistoryRow(selectAccountHistory(NOTHING, PREVIOUS, []))).toBe("one")
     expect(selectHistoryRow(selectAccountHistory(FOUND, undefined, []))).toBe("found")
+    expect(selectHistoryRow(selectAccountHistory(FOUND, undefined, [rotation("moved")]))).toBe(
+      "one",
+    )
   })
 })
 

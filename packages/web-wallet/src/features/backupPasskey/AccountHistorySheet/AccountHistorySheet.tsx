@@ -7,7 +7,7 @@ import {
   IconCircle,
   PrimaryGradientButton,
 } from "@obsidion/web-ds"
-import { useStore, serviceStatus, bestEffort } from "@obsidion/front-core"
+import { WalletError, useStore, serviceStatus, bestEffort } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
 import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
@@ -95,6 +95,10 @@ function Status({
   amount: (atomic: bigint) => string
 }) {
   switch (status.kind) {
+    case "settingUp":
+      return <p className={`ww-sheet__note ${styles.note}`}>{copy.settingUp}</p>
+    case "setupUnread":
+      return <p className={`ww-sheet__note ${styles.note}`}>{copy.setupUnread}</p>
     case "unchecked":
       return (
         <>
@@ -200,6 +204,13 @@ function Status({
             onClick={check}
           />
         </>
+      )
+    }
+    default: {
+      const unhandled: never = status
+      throw new WalletError(
+        "invariant",
+        `AccountHistorySheet: unhandled status ${(unhandled as { kind: string }).kind}`,
       )
     }
   }
