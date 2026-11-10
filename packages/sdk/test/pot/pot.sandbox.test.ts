@@ -50,7 +50,7 @@ import {
 
 const UNIT = 10n ** 18n
 const FUNDS = 20n * UNIT
-const LIFETIME_SECONDS = 600
+const LIFETIME_SECONDS = 3600
 
 interface Member {
   account: ObsidionAccount
