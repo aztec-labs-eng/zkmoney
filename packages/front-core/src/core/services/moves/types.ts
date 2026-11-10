@@ -192,8 +192,11 @@ export interface DepositClaim extends MoveDeposit {
   secret: Fr
 }
 
-/** The account's L2 side, which each front supplies. */
-export interface MovesAccount {
+/**
+ * The account's L2 side, which each front supplies. `Watch` is what the front's caller follows an
+ * L1 send by, such as its progress: the front's own, which the engine hands over unread.
+ */
+export interface MovesAccount<Watch = never> {
   address: AztecAddress
   /** The L1 account a move's recovery opens to. */
   recoveryAccount: Address
@@ -204,10 +207,10 @@ export interface MovesAccount {
      * Sends a recovery of funds to `to`, which the signer is shown; resolves to the tx hash once
      * mined; throws on a revert.
      */
-    send: (call: L1Call, to: Address) => Promise<Hash>
+    send: (call: L1Call, to: Address, watch?: Watch) => Promise<Hash>
   }
   /** Sends the call that runs a move's route at `target`; resolves once mined, throws on a revert. */
-  runRoute: (call: L1Call, target: Address) => Promise<Hash>
+  runRoute: (call: L1Call, target: Address, watch?: Watch) => Promise<Hash>
   /**
    * A move's deposit secret and recovery salt from the master secret and nonce, as the rail's
    * derivation defines them.
@@ -265,7 +268,7 @@ export function bindRail<H extends RouteHolding, R extends MoveRoute, Q extends 
 }
 
 /** What moves run through: each bound rail, and the account. */
-export interface MovePorts {
+export interface MovePorts<Watch = never> {
   rails: readonly BoundRail[]
-  account: MovesAccount
+  account: MovesAccount<Watch>
 }
