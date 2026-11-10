@@ -1,9 +1,10 @@
-import { readFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { keccak256, type Address, type Hex } from "viem"
 import { holdingCatalog, pinnedHoldings, pinnedOxideDeployment } from "@obsidion/core/oxide"
-import { etherplanSource, featureContracts } from "../scripts/lib/etherplan.js"
+import { etherplanSource, featureContracts, publishBuild } from "../scripts/lib/etherplan.js"
 import { MULTI_STEP_KEY, vaultFeature, vaultFeatureKey } from "../scripts/lib/holdingFeatures.js"
 import { parseSandboxVaults, readSandboxVaults } from "../scripts/lib/sandboxHoldings.js"
 import {
@@ -91,6 +92,20 @@ describe("Etherplan", () => {
       commit: expect.stringMatching(/^[0-9a-f]{40}$/),
     })
     expect(() => etherplanSource("")).toThrow(/no etherplan commit/)
+  })
+
+  it("keeps the build another deploy finished first, which that deploy may be running", () => {
+    const root = mkdtempSync(join(tmpdir(), "etherplan-"))
+    const built = (name: string) => {
+      const dir = join(root, name)
+      mkdirSync(join(dir, "dist"), { recursive: true })
+      writeFileSync(join(dir, "dist/cli.js"), name)
+      return dir
+    }
+    const cache = join(root, "commit")
+    publishBuild(built("first"), cache)
+    publishBuild(built("second"), cache)
+    expect(readFileSync(join(cache, "dist/cli.js"), "utf8")).toBe("first")
   })
 
   it("names each contract of its output by its id, past its externals", () => {

@@ -34,6 +34,16 @@ export function etherplanSource(yarnLock: string): EtherplanSource {
 const cacheRoot = () =>
   join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "obsidion-wallet", "etherplan")
 
+/** Moves `build` into the cache at `dir`, unless another deploy's build got there first. */
+export function publishBuild(build: string, dir: string): void {
+  try {
+    renameSync(build, dir)
+  } catch (error) {
+    // A rename onto a directory that holds files fails: the other build is there.
+    if (!existsSync(join(dir, "dist/cli.js"))) throw error
+  }
+}
+
 /** The Etherplan CLI at oxide's pin, built once into the cache. */
 export async function etherplanCli(): Promise<string> {
   const { repo, commit } = etherplanSource(readFileSync(join(OXIDE, "yarn.lock"), "utf8"))
@@ -49,8 +59,7 @@ export async function etherplanCli(): Promise<string> {
     await run("git", ["-C", build, "checkout", "--quiet", "FETCH_HEAD"])
     // `prepare` builds dist/.
     await run("npm", ["ci", "--no-audit", "--no-fund", "--loglevel", "error"], { cwd: build })
-    rmSync(dir, { recursive: true, force: true })
-    renameSync(build, dir)
+    publishBuild(build, dir)
   } finally {
     rmSync(build, { recursive: true, force: true })
   }
