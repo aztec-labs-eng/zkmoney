@@ -971,7 +971,8 @@ function moveItems(
       {
         kind: "move",
         id: `move:${move.id}`,
-        ts: move.startTime,
+        // Where the row sorts: its burn's withdrawal's end, once it has ended.
+        ts: burn ? bridgeItemTime({ kind: "bridge.withdrawal", record: burn }) : move.startTime,
         // Into a holding is out of the balance.
         direction: move.direction === "in" ? "out" : "in",
         pending: !SETTLED_MOVE.has(state.kind),

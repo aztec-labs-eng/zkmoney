@@ -24,8 +24,18 @@ const move = (over: Partial<MoveRecord> = {}): MoveRecord =>
 
 describe("selectFeed: holding moves", () => {
   it("shows each move as one item with its burn, which leaves the withdrawals", () => {
-    const own = burn({ localId: "w-move", phase: "finalizing_l1", minedAt: NOW - HOUR })
-    const replayedBurn = burn({ localId: "w-rebuilt", l2TxHash: `0x${"0b".repeat(32)}` as Hash })
+    const own = burn({
+      localId: "w-move",
+      phase: "finalizing_l1",
+      minedAt: NOW - HOUR,
+      startTime: NOW - HOUR,
+      endTime: undefined,
+    })
+    const replayedBurn = burn({
+      localId: "w-rebuilt",
+      l2TxHash: `0x${"0b".repeat(32)}` as Hash,
+      endTime: NOW - 2 * HOUR,
+    })
     const plain = burn({ localId: "w-plain" })
     const feed = feedOf({
       withdrawals: [own, replayedBurn, plain],
@@ -58,7 +68,13 @@ describe("selectFeed: holding moves", () => {
   })
 
   it("shows a bridging withdrawal and a move once each, neither as the other", () => {
-    const own = burn({ localId: "w-move", phase: "finalizing_l1", minedAt: NOW - HOUR })
+    const own = burn({
+      localId: "w-move",
+      phase: "finalizing_l1",
+      minedAt: NOW - HOUR,
+      startTime: NOW - HOUR,
+      endTime: undefined,
+    })
     const bridged = burn({
       localId: "w-bridge",
       phase: "bridging",
@@ -81,6 +97,22 @@ describe("selectFeed: holding moves", () => {
     expect(kinds(feed.items)).toEqual(["move:move:m1", "withdrawal:w-bridge"])
     expect(feed.items[0]).toMatchObject({ burn: own, pending: true })
     expect(feed.items[1]).toMatchObject({ record: bridged, direction: "out", pending: true })
+  })
+
+  it("orders a move by when its burn's withdrawal ended, and one with no burn by its start", () => {
+    const ended = burn({ localId: "w-move", startTime: NOW - 3 * HOUR, endTime: NOW - HOUR })
+    const between = burn({ localId: "w-plain", startTime: NOW - 2 * HOUR, endTime: NOW - 2 * HOUR })
+    const replayed = move({
+      id: "m2",
+      withdrawalLocalId: undefined,
+      replayedFrom: `0x${"0b".repeat(32)}`,
+      startTime: NOW - 4 * HOUR,
+    })
+    const feed = feedOf({
+      withdrawals: [ended, between],
+      moves: [move({ startTime: NOW - 3 * HOUR }), replayed],
+    })
+    expect(kinds(feed.items)).toEqual(["move:move:m1", "withdrawal:w-plain", "move:move:m2"])
   })
 
   it("lists Savings' moves as Savings sees them, and hides a Sky burn no move carries yet", () => {
