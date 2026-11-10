@@ -244,7 +244,8 @@ export function skyEscrowRoutes(
     commitment: async (secret, recipient) =>
       (await computeRecipientCommitment(secret, recipient)).toString() as Hex,
 
-    findDeposit: async (route, direction, recipientCommitment, range) => {
+    findDeposit: async (route, direction, recipientCommitment, range, signal) => {
+      signal?.throwIfAborted()
       const { destination } = portals(route, direction)
       const [found] = await readPortalDeposits(
         l1,
@@ -253,8 +254,10 @@ export function skyEscrowRoutes(
         range.from,
         range.to,
       )
+      signal?.throwIfAborted()
       if (!found) return undefined
       const { timestamp } = await l1.getBlock({ blockNumber: found.blockNumber })
+      signal?.throwIfAborted()
       return {
         deposit: {
           inboxIndex: found.index,
@@ -271,12 +274,14 @@ export function skyEscrowRoutes(
       isWithdrawalSpent(l1, portals(route, direction).source, withdrawalId),
 
     // Only a recovery of the DAI `recover` takes back is the move's.
-    outcome: async (route, move, range) => {
+    outcome: async (route, move, range, signal) => {
+      signal?.throwIfAborted()
       const found = await readSkyEscrowOutcome(l1, {
         escrow: move.escrow.address,
         fromBlock: range.from,
         toBlock: range.to,
       })
+      signal?.throwIfAborted()
       if (found?.kind !== "recovered") return found
       const back = found.recoveries.find((r) => isAddressEqual(r.token, route.base.token))
       return (

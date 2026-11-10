@@ -102,6 +102,7 @@ describe("skyEscrowRoutes keeps the MoveRoutes contract", () => {
     limits: { maxDeposit: maxUint256, maxRedeem: maxUint256 },
     keys: RECOVERY_KEYS,
     escrowTip: (quote) => quote.escrowTip,
+    recoveredToken: (route) => route.base.token,
   })
 })
 
@@ -285,11 +286,11 @@ describe("skyEscrowRoutes", () => {
     })
     const first = await l1.send(stray)
     const strayOnly = { from: first.blockNumber, to: first.blockNumber }
-    expect(await routes.outcome(route, built, strayOnly)).toBeUndefined()
+    expect(await routes.outcome(route, move, strayOnly)).toBeUndefined()
     await l1.fund(built.escrow.address, FUNDED)
     const sent = await l1.send(await routes.recover!(route, move, RECOVERY_KEYS, OTHER))
     const both = { from: first.blockNumber, to: sent.blockNumber }
-    expect(await routes.outcome(route, built, both)).toMatchObject({
+    expect(await routes.outcome(route, move, both)).toMatchObject({
       kind: "recovered",
       txHash: sent.txHash,
       token: getAddress(DAI),
@@ -320,7 +321,7 @@ describe("skyEscrowRoutes", () => {
     })
     const sent = await l1.send(call)
     const at = { from: sent.blockNumber, to: sent.blockNumber }
-    expect(await routes.outcome(route, built, at)).toMatchObject({
+    expect(await routes.outcome(route, move, at)).toMatchObject({
       kind: "recovered",
       txHash: sent.txHash,
       to: getAddress(OTHER),
