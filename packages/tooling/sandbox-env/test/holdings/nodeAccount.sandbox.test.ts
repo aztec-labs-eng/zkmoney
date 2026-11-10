@@ -30,11 +30,11 @@ import {
   type OpenedAccount,
 } from "../../scripts/holdings/account"
 import { nodeAccount } from "../../scripts/holdings/nodeAccount"
-import { readServed } from "../../scripts/holdings/served"
+import { readServed, servedProfileUrl } from "../../scripts/holdings/served"
 import { fundedDepositorKey } from "../../scripts/lib/sandboxTokenDeposit"
 import { withholdingNode } from "./withholdingNode"
 
-const PROFILE_URL = process.env.SANDBOX_PROFILE_URL ?? "http://localhost:8083/profiles/sandbox.json"
+const PROFILE_URL = servedProfileUrl()
 const AMOUNT = 10n * 10n ** 18n
 const ALIAS = "contract"
 const erc20Abi = parseAbi([

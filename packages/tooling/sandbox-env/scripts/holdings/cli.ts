@@ -18,11 +18,9 @@ import {
   settledMove,
   startMove,
 } from "./commands.js"
-import { readServed } from "./served.js"
+import { readServed, servedProfileUrl } from "./served.js"
 import { openSession, type HoldingsSession, type TokenFacts } from "./session.js"
 import { HOLDINGS_STATE_DIR } from "../sandboxPaths.js"
-
-const PROFILE_URL = process.env.CONFIG_PROFILE_URL ?? "http://localhost:8083/profiles/sandbox.json"
 
 const USAGE = `holdings <command> [--account <alias>]
   list                                          the holdings the account sees
@@ -127,7 +125,10 @@ function parsed(argv: readonly string[]): Command {
 
 async function main(argv: readonly string[]) {
   const command = parsed(argv)
-  const env: AccountEnv = { stateDir: HOLDINGS_STATE_DIR, served: await readServed(PROFILE_URL) }
+  const env: AccountEnv = {
+    stateDir: HOLDINGS_STATE_DIR,
+    served: await readServed(servedProfileUrl()),
+  }
   if (command.name === "account create") {
     const { address } = await createAccount(env, command.alias, command.replace)
     return out(`account ${command.alias}: ${address}`)
