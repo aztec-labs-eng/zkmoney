@@ -1,3 +1,4 @@
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   memoryStore,
@@ -33,23 +34,37 @@ export interface SavingsPosition {
   sharesReadAt?: number
 }
 
-/** The account's Sky line, valued at the vault's price. */
-export interface SavingsLine {
-  /** The profile's Sky holding, or an unlisted one the account holds shares of, exit-only. */
-  line?: HoldingLine
-  /** The price of the line's shares; undefined until read, or where it is another line's. */
+/** One Sky line's shares, valued at its own vault's price. */
+export interface SavingsLineFigures {
+  line: HoldingLine
+  /** The line's price; undefined until read, and when its read failed with none kept. */
   price?: SavingsPrice
   /** Null until the shares and their price are read. */
   position: SavingsPosition | null
-  /** What the line's moves say its shares cost; absent without a line. */
-  ledger?: HoldingLedger
-  /** The shares are read and the first price read has answered, with a price or not. */
+  /** What the line's moves say its shares cost. */
+  ledger: HoldingLedger
+}
+
+/**
+ * The account's Savings: its first Sky line, and every other Sky line it holds shares of. The
+ * first is the profile's Sky holding, where a move in goes, or an unlisted one the account holds
+ * shares of, exit-only.
+ */
+export interface SavingsLine extends Partial<SavingsLineFigures> {
+  position: SavingsPosition | null
+  /**
+   * The other Sky lines the account holds shares of, such as a vault the profile no longer lists:
+   * each counts in Savings, and its shares can leave.
+   */
+  others: readonly SavingsLineFigures[]
+  /** The first line's shares are read and the first price read has answered, with a price or not. */
   hydrated: boolean
 }
 
 /** A visitor's: it holds no Savings. */
 export const NO_SAVINGS: ReadonlyStore<SavingsLine> = memoryStore<SavingsLine>({
   position: null,
+  others: [],
   hydrated: false,
 }).readonly
 
@@ -67,7 +82,7 @@ export async function sharePriceAt(
 
 const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.value : undefined)
 
-/** The line, its price and figures, from what is already read. */
+/** The account's Sky lines and their figures, from what is already read. */
 export function selectSavingsLine(
   listed: readonly string[],
   holdings: QueryState<DeploymentHoldings>,
@@ -82,43 +97,87 @@ export function selectSavingsLine(
     deployment && scope !== undefined
       ? selectHoldings(holdingCatalog(deployment.holdings, listed), deployment, balances, scope)
       : []
-  const line = lines.find((l) => l.rail === "skyEscrow")
-  const found =
-    line &&
-    ready(prices)?.find((p) => p.holding.l2Token.toLowerCase() === line.l2Token.toLowerCase())
-  // A line whose own price read failed is unpriced: its shares never count as nothing.
-  const read = found && !("failed" in found) ? found : undefined
-  const own = read !== undefined
-  const entry =
-    line &&
-    balances.records.find(
-      (e) => e.scope === scope && e.token.toLowerCase() === line.l2Token.toLowerCase(),
-    )
-  const shares = entry?.atomic
-  const position: SavingsPosition | null =
-    entry && read && own && shares !== undefined
-      ? {
-          shares,
-          value: holdingValue(shares, read),
-          sharePrice: read.sharePrice,
-          ...(read.rate === undefined ? {} : { rate: read.rate }),
-          readAt: read.readAt,
-          shareDecimals: read.shareDecimals,
-          ...(entry.readAt === undefined ? {} : { sharesReadAt: entry.readAt }),
-        }
-      : null
   const byId = new Map<string, LedgerBurn>(burns.map((b) => [b.localId, b]))
-  const ledger =
-    line &&
-    holdingLedger(
+  const figures = (line: HoldingLine) => {
+    const token = line.l2Token.toLowerCase()
+    const read = ready(prices)?.find((p) => p.holding.l2Token.toLowerCase() === token)
+    const price = read && !("failed" in read) ? read : undefined
+    const entry = balances.records.find((e) => e.scope === scope && e.token.toLowerCase() === token)
+    const position: SavingsPosition | null =
+      entry && price
+        ? {
+            shares: entry.atomic,
+            value: holdingValue(entry.atomic, price),
+            sharePrice: price.sharePrice,
+            ...(price.rate === undefined ? {} : { rate: price.rate }),
+            readAt: price.readAt,
+            shareDecimals: price.shareDecimals,
+            ...(entry.readAt === undefined ? {} : { sharesReadAt: entry.readAt }),
+          }
+        : null
+    const ledger = holdingLedger(
       moves.filter((m) => line.holdingIds.includes(m.holdingId)),
       byId,
     )
-  return {
-    ...(line ? { line } : {}),
-    ...(own ? { price: read } : {}),
-    position,
-    ...(ledger ? { ledger } : {}),
-    hydrated: prices.status !== "pending" && !!entry,
+    const own: SavingsLineFigures = {
+      line,
+      ...(price ? { price } : {}),
+      position,
+      ledger,
+    }
+    return { own, shares: entry?.atomic }
   }
+  const [first, ...rest] = lines.filter((l) => l.rail === "skyEscrow").map(figures)
+  return {
+    ...first?.own,
+    position: first?.own.position ?? null,
+    others: rest.filter((other) => (other.shares ?? 0n) > 0n).map((other) => other.own),
+    hydrated: prices.status !== "pending" && first?.shares !== undefined,
+  }
+}
+
+/** The first line and each other with shares: the lines whose shares Savings holds. */
+const fundedLines = (savings: SavingsLine): readonly Pick<SavingsLineFigures, "position">[] => [
+  { position: savings.position },
+  ...savings.others,
+]
+
+/**
+ * What Savings is worth: every line's shares at their own vault's price. Undefined while a line
+ * with shares is unpriced, since its shares must never count as nothing.
+ */
+export function savingsTotal(savings: SavingsLine): bigint | undefined {
+  let value = 0n
+  for (const { position } of fundedLines(savings)) {
+    if (!position) return undefined
+    value += position.value
+  }
+  return value
+}
+
+/** Shares worth less cannot pay for a move. */
+const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
+
+/**
+ * The line a move out of `amount` takes shares from. A line the profile no longer lists comes
+ * first, so it empties; one that cannot cover `amount` passes it to the next, so shares too few to
+ * move never hold back another line's. An unpriced line is passed over: its shares cannot be
+ * sized. Undefined while no line is priced.
+ */
+export function moveOutSource(
+  savings: SavingsLine,
+  amount = 0n,
+): { line: HoldingLine; position: SavingsPosition } | undefined {
+  const priced = ({ line, position }: Partial<Pick<SavingsLineFigures, "line" | "position">>) =>
+    line && position ? [{ line, position }] : []
+  const others = savings.others.flatMap(priced)
+  const first = priced(savings)
+  const lines = [
+    ...others.filter((other) => other.line.exitOnly),
+    ...first,
+    ...others.filter((other) => !other.line.exitOnly),
+  ]
+  const covers = ({ position }: (typeof lines)[number]) =>
+    position.value >= CENT && position.value >= amount
+  return lines.find(covers) ?? first[0] ?? lines[0]
 }

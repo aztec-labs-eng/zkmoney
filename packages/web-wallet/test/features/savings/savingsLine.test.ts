@@ -3,8 +3,12 @@
 import { describe, expect, it } from "vitest"
 import type { DeploymentHoldings, OxideBridge, SkyEscrowHolding } from "@obsidion/core/oxide"
 import type { BalanceEntry, RecordSet } from "@obsidion/front-core"
-import { selectSavingsLine } from "../../../src/features/savings/savingsLine"
-import type { SavingsPrice } from "../../../src/session/pageChain"
+import {
+  moveOutSource,
+  savingsTotal,
+  selectSavingsLine,
+} from "../../../src/features/savings/savingsLine"
+import type { SavingsPrice, SavingsPriceRead } from "../../../src/session/pageChain"
 
 const SCOPE = "sandbox:0xacc"
 const WAD = 10n ** 18n
@@ -50,5 +54,64 @@ describe("selectSavingsLine", () => {
     const line = selectSavingsLine([], ready(deployment), kept, balances, SCOPE, [], [])
     expect(line.position).toMatchObject({ shares: 10n * WAD, value: 11n * WAD })
     expect(line.position?.rate).toBeUndefined()
+  })
+
+  /** Shares of the listed vault and of one the profile no longer lists. */
+  const both: RecordSet<BalanceEntry> = {
+    ...balances,
+    records: [
+      ...balances.records,
+      { scope: SCOPE, token: LISTED.l2Token, atomic: 5n * WAD, readAt: 1 },
+    ],
+  }
+  const priced: SavingsPriceRead[] = [price(LISTED, 2n * WAD), price(HELD, (11n * WAD) / 10n)]
+  const select = (held: RecordSet<BalanceEntry>, prices = priced) =>
+    selectSavingsLine([LISTED.id], ready(deployment), ready(prices), held, SCOPE, [], [])
+
+  it("counts an unlisted vault's shares in Savings beside the listed line's", () => {
+    const savings = select(both)
+    expect(savings.line).toMatchObject({ id: LISTED.id, exitOnly: false })
+    expect(savings.position).toMatchObject({ shares: 5n * WAD, value: 10n * WAD })
+    expect(savings.others).toHaveLength(1)
+    expect(savings.others[0]).toMatchObject({
+      line: { id: HELD.id, exitOnly: true },
+      position: { shares: 10n * WAD, value: 11n * WAD },
+    })
+    expect(savingsTotal(savings)).toBe(21n * WAD)
+  })
+
+  it("takes a move out from a funded unlisted vault first, and a move in never reaches it", () => {
+    const savings = select(both)
+    expect(moveOutSource(savings)).toMatchObject({
+      line: { id: HELD.id },
+      position: { shares: 10n * WAD },
+    })
+    expect(savings.line?.exitOnly).toBe(false)
+    const listedOnly = { ...both, records: both.records.filter((e) => e.token !== HELD.l2Token) }
+    expect(moveOutSource(select(listedOnly))).toMatchObject({ line: { id: LISTED.id } })
+  })
+
+  it("passes a move the unlisted vault cannot cover to the listed line, so shares too few to move hold nothing back", () => {
+    // The unlisted vault's 10 shares are worth 11; the listed line's 5 are worth 10.
+    const savings = select(both)
+    expect(moveOutSource(savings, 11n * WAD)).toMatchObject({ line: { id: HELD.id } })
+    expect(moveOutSource(savings, 11n * WAD + 1n)).toMatchObject({ line: { id: LISTED.id } })
+    // Under a cent's worth is left in the unlisted vault: no move can carry it.
+    const dust = {
+      ...both,
+      records: both.records.map((e) =>
+        e.token === HELD.l2Token ? { ...e, atomic: WAD / 1000n } : e,
+      ),
+    }
+    expect(moveOutSource(select(dust))).toMatchObject({ line: { id: LISTED.id } })
+  })
+
+  it("reads a line whose own price failed as unpriced, never as nothing, and keeps the others'", () => {
+    const savings = select(both, [price(LISTED, 2n * WAD), { holding: HELD, failed: true }])
+    expect(savings.position).toMatchObject({ value: 10n * WAD })
+    expect(savings.others[0]).toMatchObject({ line: { id: HELD.id }, position: null })
+    expect(savingsTotal(savings)).toBeUndefined()
+    // Its shares cannot be sized without a price: a move out takes the line that has one.
+    expect(moveOutSource(savings)).toMatchObject({ line: { id: LISTED.id } })
   })
 })
