@@ -109,13 +109,23 @@ P256_PROBE_INPUT=0x0b92600a3fc4f95111f4db01f5fff1d12fe27e40eb0d5ed003eca1746f890
 anvil_up() { curl -sf -m 2 -X POST http://127.0.0.1:8545 -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' >/dev/null 2>&1; }
 
 fork_anvil_args || exit 1
-# An anvil that reports no fork URL is a plain one.
-anvil_is_fork() { cast rpc anvil_nodeInfo --rpc-url http://127.0.0.1:8545 2>/dev/null | grep -q '"forkUrl":"'; }
+# The block the anvil on 8545 forked at; empty when it is not a fork.
+anvil_fork_block() {
+  cast rpc anvil_nodeInfo --rpc-url http://127.0.0.1:8545 2>/dev/null |
+    grep -o '"forkBlockNumber":[0-9]*' | cut -d: -f2 || true
+}
 
 if anvil_up; then
   say "anvil already on 8545"
-  if [ -n "${SANDBOX_L1_FORK_URL:-}" ] && ! anvil_is_fork; then
+  running_fork_block=$(anvil_fork_block)
+  if [ -n "${SANDBOX_L1_FORK_URL:-}" ] && [ -z "$running_fork_block" ]; then
     echo "SANDBOX_L1_FORK_URL is set, but the anvil on 8545 is not a fork. Start from:"
+    echo ""
+    echo "  pnpm sandbox:down --wipe"
+    exit 1
+  fi
+  if [ -n "${SANDBOX_L1_FORK_BLOCK:-}" ] && [ "$running_fork_block" != "$SANDBOX_L1_FORK_BLOCK" ]; then
+    echo "SANDBOX_L1_FORK_BLOCK is $SANDBOX_L1_FORK_BLOCK, but the anvil on 8545 forked block $running_fork_block. Start from:"
     echo ""
     echo "  pnpm sandbox:down --wipe"
     exit 1
@@ -150,16 +160,23 @@ else
   else
     nohup anvil $ANVIL_FLAGS ${FORK_ANVIL_ARGS[@]+"${FORK_ANVIL_ARGS[@]}"} --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
   fi
-  for _ in $(seq 1 "$ANVIL_BOOT_SECS"); do anvil_up && break; sleep 1; done
-  anvil_up || { echo "anvil did not come up (see $LOG_DIR/anvil.log)"; exit 1; }
-  if [ -n "${SANDBOX_L1_FORK_URL:-}" ]; then
-    # On mainnet each dev account delegates (EIP-7702) to a sweeper that forwards what it receives.
-    for i in $(seq 0 9); do
-      dev=$(cast wallet address --mnemonic 'test test test test test test test test test test test junk' --mnemonic-index "$i")
-      cast rpc anvil_setCode "$dev" 0x --rpc-url http://127.0.0.1:8545 > /dev/null
-    done
-    say "cleared the dev accounts' mainnet delegations"
-    # The Aztec node refuses an L1 whose newest block is old, so the fork resumes at wall-clock time.
+  # An anvil that exits, as a fork does on a block its endpoint cannot serve, ends the wait.
+  wait_until_pid "$!" "$ANVIL_BOOT_SECS" anvil_up || { echo "anvil did not come up (see $LOG_DIR/anvil.log)"; exit 1; }
+fi
+
+# Every run prepares a fork: an anvil that outlived a failed bring-up has not been.
+if [ -n "$(anvil_fork_block)" ]; then
+  # On mainnet each dev account delegates (EIP-7702) to a sweeper that forwards what it receives.
+  for i in $(seq 0 9); do
+    dev=$(cast wallet address --mnemonic 'test test test test test test test test test test test junk' --mnemonic-index "$i")
+    cast rpc anvil_setCode "$dev" 0x --rpc-url http://127.0.0.1:8545 > /dev/null
+  done
+  # With Uniswap's StateView on the L1 the Aztec sequencer moves the L2 fee toward mainnet's pool
+  # price by 1% a block, and a transaction priced a block earlier is refused.
+  cast rpc anvil_setCode 0x7ffe42c4a5deea5b0fec41c94c136cf115597227 0x --rpc-url http://127.0.0.1:8545 > /dev/null
+  say "cleared the dev accounts' mainnet delegations and Uniswap's StateView"
+  # The Aztec node refuses an L1 whose newest block is old, so the fork resumes at wall-clock time.
+  if [ "$(cast block latest -f timestamp --rpc-url http://127.0.0.1:8545)" -lt "$(date +%s)" ]; then
     cast rpc evm_setNextBlockTimestamp "$(date +%s)" --rpc-url http://127.0.0.1:8545 > /dev/null
     cast rpc evm_mine --rpc-url http://127.0.0.1:8545 > /dev/null
   fi

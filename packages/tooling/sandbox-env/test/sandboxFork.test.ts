@@ -1,32 +1,65 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
-import { forkSky, wardSlot, type ForkProbe } from "../scripts/lib/sandboxFork.js"
+import type { Address } from "viem"
+import { readForkSky, skyVariables, wardDevAccounts } from "../scripts/lib/sandboxFork.js"
 
-const ALL: ForkProbe["deployed"] = { dai: true, usds: true, sUsds: true, daiUsds: true }
+/** Oxide's mainnet Sky seeds, at its pin. */
+const seed = (path: string) =>
+  JSON.parse(
+    readFileSync(
+      resolve(process.cwd(), "../../../vendor/oxide/environments/deployments/seeds/v6-prod", path),
+      "utf8",
+    ),
+  )
 
-describe("forkSky", () => {
-  it("leaves a plain anvil on the mocks, whatever sits at mainnet's addresses", () => {
-    expect(forkSky({ forkBlock: undefined, deployed: ALL })).toBeUndefined()
+/** An L1 with code at the addresses `has` picks. */
+const l1 = (has: (address: Address) => boolean) => ({
+  getCode: async ({ address }: { address: Address }) =>
+    has(address) ? ("0x60" as const) : undefined,
+})
+
+describe("readForkSky", () => {
+  it("leaves an L1 without mainnet's Sky on the mocks", async () => {
+    expect(await readForkSky(l1(() => false))).toBeUndefined()
   })
 
-  it("takes mainnet's DAI and Sky on a fork that has them", () => {
-    expect(forkSky({ forkBlock: 26335681, deployed: ALL })).toEqual({
-      dai: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
-      usds: "0xdC035D45d973E3EC169d2276DDab16f1e407384F",
-      sUsds: "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD",
-      daiUsds: "0x3225737a9Bbb6473CB4a45b7244ACa2BeFdB276A",
+  it("takes the contracts oxide's mainnet Sky feature binds, under oxide's variable names", async () => {
+    const sky = await readForkSky(l1(() => true))
+    const { variables } = seed("features/fea-sky-v6.json")
+    expect(skyVariables(sky!)).toEqual({
+      skyDaiAddress: variables.skyDaiAddress,
+      skyUsdsAddress: variables.skyUsdsAddress,
+      skyDaiUsdsAddress: variables.skyDaiUsdsAddress,
     })
+    expect(sky!.sUsds.toLowerCase()).toBe(
+      seed("bridges/brg-susds-v6.json").deployment.underlyingAddress,
+    )
   })
 
-  it("refuses a fork without one of them, naming it and the block", () => {
-    const probe = { forkBlock: 19000000, deployed: { ...ALL, sUsds: false, daiUsds: false } }
-    expect(() => forkSky(probe)).toThrow(/19000000.*sUsds, daiUsds/)
+  it("refuses a fork from before Sky launched", async () => {
+    const dai = (await readForkSky(l1(() => true)))!.dai
+    await expect(readForkSky(l1((address) => address === dai))).rejects.toThrow(/sUsds/)
   })
 })
 
-describe("wardSlot", () => {
-  it("is the slot of wards[minter], as `cast index address <minter> 0` computes it", () => {
-    expect(wardSlot("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")).toBe(
-      "0x723077b8a1b173adc35e5f0e7e3662fd1208212cb629f9c128551ea7168da722",
-    )
+describe("wardDevAccounts", () => {
+  it("sets each token's ward for the ten dev accounts, at the slot Solidity gives `wards`", async () => {
+    const storage = new Map<string, unknown>()
+    const client = {
+      request: async ({ params: [token, slot, value] }: { params: unknown[] }) =>
+        storage.set(`${token}:${slot}`, value),
+    }
+    await wardDevAccounts(client, ["0xdai", "0xusds"] as Address[])
+
+    // `cast index address <dev account> 0` for the first and the last dev account.
+    const first = "0x723077b8a1b173adc35e5f0e7e3662fd1208212cb629f9c128551ea7168da722"
+    const last = "0xa1d47ef1a6916dfbe65888f77739da164feb3a9a6afc95ee57e8b3e85ea5e955"
+    const one = `0x${"0".repeat(63)}1`
+    expect(storage.size).toBe(20)
+    for (const token of ["0xdai", "0xusds"]) {
+      expect(storage.get(`${token}:${first}`)).toBe(one)
+      expect(storage.get(`${token}:${last}`)).toBe(one)
+    }
   })
 })
