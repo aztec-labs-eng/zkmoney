@@ -590,8 +590,8 @@ describe("the move's tokens", () => {
     })
     // Main's 3 under a cap of 2 is two sends; Savings' 10 under a cap of 7 is two more.
     expect(plan.moves).toBe(4)
-    // No burns yet and no proofs this node can show: 600 s, 32 slots of 36 s, 900 s, 15 min.
-    expect(plan.takesMs).toBe(3_552_000)
+    // No burns yet and no proofs this node can show: 600 s, 32 slots of 36 s, 300 s, 15 min.
+    expect(plan.takesMs).toBe(2_952_000)
   })
 })
 

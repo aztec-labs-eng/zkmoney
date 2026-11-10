@@ -31,7 +31,12 @@ const constants: L1RollupConstants = {
 const start = (epoch: number) => GENESIS + epoch * EPOCH
 /** A landing known exactly. */
 const at = (seconds: number) => ({ expected: seconds, earliest: seconds, latest: seconds })
-const fallback: ProofCalibration = { ...DEFAULT_PROOF_LATENCY, confidence: "fallback" }
+/** Latencies the estimate tests price with, apart from the estimator's own defaults. */
+const fallback: ProofCalibration = {
+  fullProofSeconds: 900,
+  partialProofSeconds: 180,
+  confidence: "fallback",
+}
 
 describe("estimateWithdrawalSpeedup", () => {
   it("bounds an early-epoch tip by the unproven predecessor's projected proof", () => {
@@ -208,28 +213,41 @@ const PROOFS = [
 ]
 
 describe("WithdrawalSpeedupEstimator", () => {
-  it("calibrates both latencies from recent L1 proofs", async () => {
-    const node = mockNode(7 * EPOCH_SLOTS + 10, lastOf(6))
-    const publicClient = mockClient(PROOFS)
-    const estimator = new WithdrawalSpeedupEstimator(
-      { node, publicClient },
-      { now: () => start(7) + 2000 },
-    )
+  it.each([
+    ["", PROOFS],
+    [
+      ", each landing three times",
+      PROOFS.flatMap((p) => [0, 600, 1_800].map((d) => ({ ...p, at: p.at + d }))),
+    ],
+    [
+      ", one of a lower checkpoint landing late",
+      [...PROOFS, { checkpoint: 6 * EPOCH_SLOTS + 10, at: start(7) + 1400 }],
+    ],
+  ])(
+    "calibrates both latencies from the L1 proofs that advance the proven tip%s",
+    async (_, proofs) => {
+      const node = mockNode(7 * EPOCH_SLOTS + 10, lastOf(6))
+      const publicClient = mockClient(proofs)
+      const estimator = new WithdrawalSpeedupEstimator(
+        { node, publicClient },
+        { now: () => start(7) + 2000 },
+      )
 
-    expect(await estimator.calibrate()).toEqual({
-      fullProofSeconds: 950,
-      // Median of 350, 550 and 330.
-      partialProofSeconds: 350,
-      confidence: "measured",
-    })
-    expect(publicClient.getContractEvents).toHaveBeenCalledWith(
-      expect.objectContaining({
-        eventName: "L2ProofVerified",
-        fromBlock: 10_000n - 6n * 192n,
-        toBlock: 10_000n,
-      }),
-    )
-  })
+      expect(await estimator.calibrate()).toEqual({
+        fullProofSeconds: 950,
+        // Median of 350, 550 and 330.
+        partialProofSeconds: 350,
+        confidence: "measured",
+      })
+      expect(publicClient.getContractEvents).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventName: "L2ProofVerified",
+          fromBlock: 10_000n - 6n * 192n,
+          toBlock: 10_000n,
+        }),
+      )
+    },
+  )
 
   it("falls back when there are too few partial-proof samples", async () => {
     const node = mockNode(6 * EPOCH_SLOTS + 10, lastOf(5))
@@ -283,7 +301,10 @@ describe("WithdrawalSpeedupEstimator", () => {
     publicClient.getContractEvents.mockRejectedValueOnce(new Error("rpc down"))
     const estimator = new WithdrawalSpeedupEstimator({ node, publicClient }, { now: () => now })
 
-    expect(await estimator.calibrate()).toEqual(fallback)
+    expect(await estimator.calibrate()).toEqual({
+      ...DEFAULT_PROOF_LATENCY,
+      confidence: "fallback",
+    })
     expect((await estimator.calibrate()).confidence).toBe("measured")
     now += 299
     await estimator.calibrate()
@@ -311,7 +332,8 @@ describe("WithdrawalSpeedupEstimator", () => {
         node: mockNode(7 * EPOCH_SLOTS + 1, 6 * EPOCH_SLOTS + 5),
         publicClient: clientWithoutProofs,
       },
-      { now: () => 0 },
+      // A slow full proof, so the unproven predecessor holds the tipped release back.
+      { now: () => 0, fallback },
     )
     const unprovenEstimate = await unproven.estimate(at(60))
     expect(now + 60 + unprovenEstimate.tippedEtaSeconds).toBe(start(7) + 900)
