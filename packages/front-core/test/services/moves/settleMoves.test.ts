@@ -204,6 +204,51 @@ describe("settlePass", () => {
   })
 })
 
+describe("a deposit's claim", () => {
+  it("waits for a deposit's message to reach L2 without failing the pass or the other claims", async () => {
+    const world = await moveWorld()
+    const late = await world.service.add(SKY, 100n, "op-1")
+    const landed = await world.service.add(SKY, 100n, "op-2")
+    const { made } = await runRoute(world, late, { assets: 97n, deposit: 90n })
+    await runRoute(world, landed, { assets: 97n, deposit: 90n })
+    world.l1.inTransit.add(made.deposit.messageKey)
+
+    await world.settle()
+    expect(await world.read(late.id)).toMatchObject({ phase: "depositSeen" })
+    expect(await world.read(landed.id)).toMatchObject({ phase: "claimed" })
+
+    world.l1.inTransit.delete(made.deposit.messageKey)
+    await world.settle()
+    expect(await world.read(late.id)).toMatchObject({ phase: "claimed" })
+    expect(await world.account.balance(SKY_HOLDING.held)).toBe(180n)
+  })
+
+  it("fails a pass whose claim faults only once it has settled the other moves", async () => {
+    const first = await moveWorld()
+    const fault = new Error("the claim faulted")
+    let faulty: bigint | undefined
+    const world = await moveWorld({
+      l1: first.l1,
+      account: {
+        ...first.account,
+        claim: async (bridge, deposit, signal) => {
+          if (deposit.inboxIndex === faulty) throw fault
+          return first.account.claim(bridge, deposit, signal)
+        },
+      },
+    })
+    const broken = await world.service.add(SKY, 100n, "op-1")
+    const sound = await world.service.add(SKY, 100n, "op-2")
+    const { made } = await runRoute(world, broken, { assets: 97n, deposit: 90n })
+    await runRoute(world, sound, { assets: 97n, deposit: 90n })
+    faulty = made.deposit.inboxIndex
+
+    await expect(world.settle()).rejects.toBe(fault)
+    expect(await world.read(broken.id)).toMatchObject({ phase: "depositSeen" })
+    expect(await world.read(sound.id)).toMatchObject({ phase: "claimed" })
+  })
+})
+
 describe("a move whose burn never went out", () => {
   it("ends dropped when the burn is refused before its record is seeded", async () => {
     const world = await moveWorld({ burns: "refused" })

@@ -220,9 +220,11 @@ export interface MovesAccount {
    * resolves on its L2 receipt.
    */
   burn: (request: BurnRequest) => Promise<BurnResult>
+  /** Whether the L1→L2 message `messageKey` is on L2, where a claim of its deposit reads it. */
+  messageReady: (messageKey: Hex) => Promise<boolean>
   /**
-   * Claims the deposit once its L1→L2 message is on L2; resolves too when it was claimed. An abort
-   * of `signal` stops it before it claims.
+   * Claims the deposit; resolves too when it was claimed, and throws while its L1→L2 message is
+   * not on L2. An abort of `signal` stops it before it claims.
    */
   claim: (bridge: OxideBridge, deposit: DepositClaim, signal?: AbortSignal) => Promise<void>
   /**

@@ -231,12 +231,12 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     },
     deposit: async (portal: Address, recipientCommitment: Hex, amount: bigint) => {
       const tx = mined()
-      const deposit: MoveDeposit = {
+      const deposit = {
         inboxIndex: BigInt(deposits.length),
         amount,
         messageKey: stub(0x4d, deposits.length, 32),
         at: head().timeMs,
-      }
+      } satisfies MoveDeposit
       deposits.push({ ...tx, deposit, portal, recipientCommitment })
       return { ...tx, deposit }
     },
@@ -302,6 +302,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       deposits.find((d) => isAddressEqual(d.portal, portal) && d.deposit.inboxIndex === inboxIndex),
     /** Tx hashes whose effects the L2 node has not indexed. */
     unread: new Set<string>(),
+    /** Message keys of deposits whose L1→L2 message is not on L2 yet. */
+    inTransit: new Set<string>(),
     /** The stub `commitment` gave for a secret and recipient, if it gave one. */
     knownCommitment: (secret: Fr, recipient: AztecAddress) =>
       commitments.get(commitmentKey(secret, recipient)),
@@ -763,6 +765,7 @@ export function fakeAccount(
       }
       return { txHash, blockNumber: n }
     },
+    messageReady: async (messageKey) => !l1.inTransit.has(messageKey),
     claim: async (b, deposit, signal) => {
       signal?.throwIfAborted()
       const made = l1.depositAt(b.portal as Address, deposit.inboxIndex)
@@ -771,6 +774,8 @@ export function fakeAccount(
         made.deposit.amount === deposit.amount &&
         made.recipientCommitment === l1.knownCommitment(deposit.secret, address)
       if (!matches) throw new Error("the fake L1 holds no such deposit to this account")
+      if (l1.inTransit.has(made.deposit.messageKey))
+        throw new Error("the fake L2 holds no such L1 to L2 message")
       const id = `${key(b)}:${deposit.inboxIndex}`
       if (claimed.has(id)) return
       claimed.add(id)
