@@ -13,7 +13,11 @@ export type TermsClient = Pick<PublicClient, "readContract">
 export interface TermsReader {
   maxDeposit(receiver: Address): Promise<bigint>
   maxRedeem(owner: Address): Promise<bigint>
-  convertToShares(assets: bigint): Promise<bigint>
+  /** The shares a deposit of `assets` mints now, after any fee the vault takes. */
+  previewDeposit(assets: bigint): Promise<bigint>
+  /** The assets a redeem of `shares` pays now, after any fee the vault takes. */
+  previewRedeem(shares: bigint): Promise<bigint>
+  /** What `shares` are worth now, before fees: a balance's value, never a floor. */
   convertToAssets(shares: bigint): Promise<bigint>
 }
 

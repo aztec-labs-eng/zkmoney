@@ -130,11 +130,17 @@ export async function quoteMove(
   assertMoveFits(route, direction, args.recoveryMemo)
   try {
     const token = direction === "in" ? PAR_TIP_TOKEN : await vaultShareTipPrice(client, route)
+    // The route's gas does not depend on its amount, so it is measured before the tip is priced, on
+    // an amount the route gets at least: the whole of it with the tips on top, else half.
+    const probe = tipsOnTop ? executed : executed / 2n
     const [block, feeValues, prices, routeGas] = await Promise.all([
       client.getBlock({ blockTag: "latest" }),
       estimateL1OperationFeeValues(client),
       readTipPrices(client, { eth: args.eth, token }),
-      simulateRouteGas(client, route, direction, executed),
+      simulateMove(client, route, direction, {
+        executed: probe + SIMULATION_TIP,
+        relayerTip: SIMULATION_TIP,
+      }),
     ])
     const gasUsed = RELEASE_GAS_WITHOUT_ROUTE + routeGas
     // The relayer covers the two gas-cost words of the executor call, as oxide's quote does.
@@ -149,8 +155,23 @@ export async function quoteMove(
     if (amount - proverTip <= relayerTip + feePoolCut) {
       throw tipsExceedAmount(amount, proverTip + relayerTip + feePoolCut)
     }
-    const routed = checkedMultiStepRemainder({ amount, proverTip, relayerTip, feePoolCut, fixed: [] })
+    const routed = checkedMultiStepRemainder({
+      amount,
+      proverTip,
+      relayerTip,
+      feePoolCut,
+      fixed: [],
+    })
     const terms = await readMoveTerms(route, direction, routed, bufferBps)
+    if (!tipsOnTop) {
+      // The route as the release runs it: what it gets once the tip is paid, held to its floors.
+      await simulateMove(client, route, direction, {
+        executed: amount - proverTip,
+        relayerTip,
+        minOut: terms.minOut,
+        conversionMinOut: terms.conversion.minOut,
+      })
+    }
     return {
       direction,
       amount,
@@ -244,47 +265,48 @@ async function readMoveTerms(
   if (direction === "in") {
     const converted = await conversion.quote("in", routed)
     const [expectedOut, floor] = await Promise.all([
-      reader.convertToShares(converted.out),
-      reader.convertToShares(converted.minOut),
+      reader.previewDeposit(converted.out),
+      reader.previewDeposit(converted.minOut),
     ])
     return { expectedOut, minOut: bufferedMinOut(floor, bufferBps), conversion: converted }
   }
-  const expectedOut = await reader.convertToAssets(routed)
+  const expectedOut = await reader.previewRedeem(routed)
   const minOut = bufferedMinOut(expectedOut, bufferBps)
   return { expectedOut, minOut, conversion: await conversion.quote("out", minOut) }
 }
 
-/** The gas of the route alone, as the source portal calls the executor with `executed`. */
-function simulateRouteGas(
+/** The gas of the move's route alone, as the source portal calls the executor. */
+function simulateMove(
   client: Pick<PublicClient, "simulateBlocks" | "readContract">,
   holding: HoldingRoute,
   direction: MoveDirection,
-  executed: bigint,
+  run: { executed: bigint; relayerTip: bigint; minOut?: bigint; conversionMinOut?: bigint },
 ): Promise<bigint> {
   const { deployment } = holding
   const { route } = compileMove(holding, {
     direction,
-    minOut: 1n,
-    conversionMinOut: 1n,
+    minOut: run.minOut ?? 1n,
+    conversionMinOut: run.conversionMinOut ?? 1n,
     recipientCommitment: SIMULATION_COMMITMENT,
   })
   const { source } = moveEnds(deployment, direction)
-  return simulateExecutorRoute(client, deployment, source, route, executed)
+  return simulateExecutorRoute(client, deployment, source, route, run)
 }
 
 /**
  * The gas `route` takes on the executor, called by `source.portal` with `executed` of its token,
- * which a state override gives the executor. Throws `move.routeUnread` when the route reverts.
+ * which a state override gives the executor; the route gets what `relayerTip` leaves. Throws
+ * `move.routeUnread` when the route reverts.
  */
 export async function simulateExecutorRoute(
   client: Pick<PublicClient, "simulateBlocks" | "readContract">,
   deployment: Pick<HoldingDeployment, "executor">,
   source: { portal: Address; token: Address },
   route: CompiledRoute,
-  executed: bigint,
+  { executed, relayerTip }: { executed: bigint; relayerTip: bigint },
 ): Promise<bigint> {
   const payload: MultiStepPayload = {
-    relayerTip: SIMULATION_TIP,
+    relayerTip,
     recoveryCommitment: SIMULATION_COMMITMENT,
     ...route,
     remainderRecipient: route.remainderRecipient ?? zeroAddress,

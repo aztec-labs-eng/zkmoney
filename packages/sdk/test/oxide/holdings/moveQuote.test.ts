@@ -7,8 +7,10 @@ import {
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
 } from "@oxide/oxide-client/l1_operation_quote.js"
-import { parseGwei } from "viem"
-import type { Address, PublicClient, StateOverride } from "viem"
+import { MultiStepExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
+import { decodeMultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
+import { decodeFunctionData, hexToBytes, parseGwei } from "viem"
+import type { Address, Hex, PublicClient, StateOverride } from "viem"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
 import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
 import { readHoldingRoute } from "../../../src/oxide/holdings/holdingDeployment.js"
@@ -45,12 +47,30 @@ const ROUTE_GAS = SIMULATED_GAS - 21_000n
 const AMOUNT = 1_000n * ONE
 const NO_MEMO = Buffer.alloc(0)
 
-/** A USDS vault paying `RATE` per share, an ETH/USD feed, and a route that runs in `SIMULATED_GAS`. */
+/** What the executor's simulated `execute` routes: its amount less the relayer tip it pays. */
+function routedBy(data: Hex): bigint {
+  const { args } = decodeFunctionData({ abi: MultiStepExecutorAbi, data })
+  if (args.length !== 4) throw new Error("not the executor's execute")
+  const [, amount, payload] = args
+  return amount - decodeMultiStepPayload(Buffer.from(hexToBytes(payload))).relayerTip
+}
+
+const BPS = 10_000n
+
+/**
+ * A USDS vault paying `RATE` per share, less its fees, an ETH/USD feed, and a route that runs in
+ * `SIMULATED_GAS` unless it routes more than `capacity`.
+ */
 function fakeChain({
   reverts = false,
   /** Each block read sees a base fee this much higher, as gas drifts between quotes. */
   baseFeeStep = 0n,
+  depositFeeBps = 0n,
+  redeemFeeBps = 0n,
+  capacity = undefined as bigint | undefined,
 } = {}) {
+  /** The amount each simulated route got. */
+  const routes: bigint[] = []
   let baseFee = BASE_FEE
   const readContract = async ({
     address,
@@ -77,6 +97,10 @@ function fakeChain({
         const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
         return hit ? BigInt(hit.value) : 0n
       }
+      case "previewDeposit":
+        return (((arg * ONE) / RATE) * (BPS - depositFeeBps)) / BPS
+      case "previewRedeem":
+        return (((arg * RATE) / ONE) * (BPS - redeemFeeBps)) / BPS
       case "convertToShares":
         return (arg * ONE) / RATE
       case "convertToAssets":
@@ -85,16 +109,22 @@ function fakeChain({
         throw new Error(`unexpected read ${functionName} on ${address}`)
     }
   }
-  const simulateBlocks = async () => [
-    {
-      calls: [
-        reverts
-          ? { status: "failure", error: new Error("ERC4626Adapter__InsufficientOutput") }
-          : { status: "success", gasUsed: SIMULATED_GAS },
-      ],
-    },
-  ]
+  const simulateBlocks = async ({ blocks: [block] }: { blocks: [{ calls: [{ data: Hex }] }] }) => {
+    const routed = routedBy(block.calls[0].data)
+    routes.push(routed)
+    const full = capacity !== undefined && routed > capacity
+    return [
+      {
+        calls: [
+          reverts || full
+            ? { status: "failure", error: new Error("ERC4626Adapter__InsufficientOutput") }
+            : { status: "success", gasUsed: SIMULATED_GAS },
+        ],
+      },
+    ]
+  }
   return {
+    routes,
     getChainId: async () => 1,
     readContract,
     simulateBlocks,
@@ -181,6 +211,34 @@ describe("quoteMove", () => {
       // Quoting that gross again prices a newer tip, so the route comes up short.
       const again = await quote(chain, direction, { proverTip: ONE, amount: onTop.amount })
       expect(again.routed).toBeLessThan(AMOUNT)
+    },
+  )
+
+  it("floors a move into a vault with a deposit fee on the shares the deposit mints", async () => {
+    const quoted = await quote(fakeChain({ depositFeeBps: 50n }), "in")
+    const minted = (((quoted.routed * ONE) / RATE) * 9_950n) / BPS
+    expect(quoted.expectedOut).toBe(minted)
+    expect(quoted.minOut).toBeLessThanOrEqual(minted)
+  })
+
+  it("floors a move out of a vault with a redeem fee on the assets the redeem pays", async () => {
+    const quoted = await quote(fakeChain({ redeemFeeBps: 50n }), "out")
+    const paid = (((quoted.routed * RATE) / ONE) * 9_950n) / BPS
+    expect(quoted.expectedOut).toBe(paid)
+    expect(quoted.minOut).toBeLessThanOrEqual(paid)
+  })
+
+  it.each(["in", "out"] as const)(
+    "quotes a move %s that fits what the vault takes once its tips are paid",
+    async (direction) => {
+      const room = await quote(fakeChain(), direction)
+      const chain = fakeChain({ capacity: room.routed })
+      const quoted = await quote(chain, direction)
+      expect(quoted.routed).toBe(room.routed)
+      expect(chain.routes.at(-1)).toBe(quoted.routed)
+      expect(chain.routes.every((routed) => routed <= quoted.routed)).toBe(true)
+      const over = fakeChain({ capacity: room.routed - 1n })
+      await expect(quote(over, direction)).rejects.toMatchObject({ code: "move.routeUnread" })
     },
   )
 
