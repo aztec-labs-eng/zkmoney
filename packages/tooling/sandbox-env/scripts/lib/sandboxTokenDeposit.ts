@@ -8,23 +8,31 @@ import {
   http,
   parseAbi,
   parseEther,
+  publicActions,
   type Address,
   type Hex,
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
+import { wardOnFork } from "./sandboxFork.js"
 
 const DRIVE_TIMEOUT_MS = 3 * 60 * 1000
 const erc20Abi = parseAbi(["function mint(address to, uint256 amount)"])
 
 /**
- * A new L1 key holding ETH. A depositor of its own shares a nonce with no sandbox signer: the
- * relayer signs as the deployer.
+ * A new L1 key holding ETH, which may mint a fork's DAI. A depositor of its own shares a nonce with
+ * no sandbox signer: the relayer signs as the deployer.
  */
 export async function fundedDepositorKey(l1RpcUrl: string): Promise<Hex> {
   const key = generatePrivateKey()
-  const anvil = createTestClient({ mode: "anvil", chain: foundry, transport: http(l1RpcUrl) })
-  await anvil.setBalance({ address: privateKeyToAccount(key).address, value: parseEther("1") })
+  const { address } = privateKeyToAccount(key)
+  const anvil = createTestClient({
+    mode: "anvil",
+    chain: foundry,
+    transport: http(l1RpcUrl),
+  }).extend(publicActions)
+  await anvil.setBalance({ address, value: parseEther("1") })
+  await wardOnFork(anvil, address)
   return key
 }
 
