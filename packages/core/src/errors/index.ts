@@ -131,6 +131,8 @@ export type ErrorCode =
   | "refund.receiptUnread"
   | "paylink.voucherUnread"
   | "paylink.termsMismatch"
+  /** A pot invite link's fragment does not read. */
+  | "pot.linkInvalid"
   | "backupPasskey.changeMismatch"
   | "config.invalid"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */

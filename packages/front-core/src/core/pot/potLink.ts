@@ -15,6 +15,7 @@ import {
   readField,
   readPositiveInt,
 } from "@obsidion/sdk"
+import { WalletError } from "../../engine/errors"
 
 /** Bump on a layout change: decode refuses any other value. */
 const FORMAT = 1
@@ -49,9 +50,9 @@ const fitsName = (name: unknown): name is string =>
 
 export function encodePotInvite(invite: PotInvite): string {
   if (!isPositiveInt(invite.chainId) || !isPositiveInt(invite.rollupVersion)) {
-    throw new Error("invalid chain")
+    throw new WalletError("invariant", "pot invite: invalid chain")
   }
-  if (!fitsName(invite.name)) throw new Error("name too long")
+  if (!fitsName(invite.name)) throw new WalletError("invariant", "pot invite: name too long")
   const m = new Map<number, unknown>([
     [LINK_KEY_FORMAT, FORMAT],
     [KEY_CLASS_ID, fieldBytes(invite.classId)],
@@ -66,19 +67,23 @@ export function encodePotInvite(invite: PotInvite): string {
 
 /** Fail-closed: any malformed or oversized fragment throws one opaque error. */
 export function decodePotInvite(fragment: string): PotInvite {
+  let invite: PotInvite | undefined
   try {
     const m = decodeLinkMap(base64UrlToBytes(fragment), FORMAT, MAX_FRAGMENT_BYTES)
     const name = m.get(KEY_NAME)
-    if (!fitsName(name)) throw new Error("name")
-    return {
-      classId: readField(m, KEY_CLASS_ID),
-      chainId: readPositiveInt(m, KEY_CHAIN_ID),
-      rollupVersion: readPositiveInt(m, KEY_ROLLUP_VERSION),
-      potSecret: readField(m, KEY_POT_SECRET),
-      inviteSecret: readField(m, KEY_INVITE_SECRET),
-      name,
+    if (fitsName(name)) {
+      invite = {
+        classId: readField(m, KEY_CLASS_ID),
+        chainId: readPositiveInt(m, KEY_CHAIN_ID),
+        rollupVersion: readPositiveInt(m, KEY_ROLLUP_VERSION),
+        potSecret: readField(m, KEY_POT_SECRET),
+        inviteSecret: readField(m, KEY_INVITE_SECRET),
+        name,
+      }
     }
-  } catch {
-    throw new Error("Invalid pot invite")
+  } catch (cause) {
+    throw new WalletError("pot.linkInvalid", undefined, { cause })
   }
+  if (!invite) throw new WalletError("pot.linkInvalid", "name")
+  return invite
 }
