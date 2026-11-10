@@ -48,6 +48,7 @@ export function BootErrorScreen({
             className="zkm-type-body"
             style={{ color: "var(--text-secondary)", overflowWrap: "anywhere" }}
           >
+            {/* eslint-disable-next-line local/message-in-state -- ZKM-1895 */}
             {error.message}
           </span>
         </>

@@ -3,7 +3,11 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
-import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
+import {
+  admitDeposit,
+  createPortalCapacityStore,
+  NOMINAL_USD_VALUATION,
+} from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
   writeContract: vi.fn(),
@@ -16,10 +20,7 @@ const h = vi.hoisted(() => ({
   retry: vi.fn(),
 }))
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
-vi.mock("../../../../src/session/l1Wallet", () => ({
-  isWalletRejection: (e: { code?: number }) => e?.code === 4001,
-  isWalletDisconnect: () => false,
-  isWrongNetwork: () => false,
+vi.mock("../../../../src/session/useL1Wallet", () => ({
   useL1Wallet: () => ({
     account: h.account,
     walletName: "Rainbow",
@@ -27,6 +28,12 @@ vi.mock("../../../../src/session/l1Wallet", () => ({
     disconnect: vi.fn(),
     connect: vi.fn(),
   }),
+}))
+vi.mock("../../../../src/session/l1Wallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/session/l1Wallet")>()),
+  isWalletRejection: (e: { code?: number }) => e?.code === 4001,
+  isWalletDisconnect: () => false,
+  isWrongNetwork: () => false,
   getL1Clients: async () => ({
     walletClient: { writeContract: h.writeContract },
     account: ACCOUNT,
@@ -97,6 +104,7 @@ import { testWalletDbs } from "../../../support/fakeWalletDb"
 import { defaultConfig, seedDeviceKeys } from "../../../support/page"
 import { pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
 import { openTestSession } from "../../../support/session"
+import { testQuery } from "../../../support/query"
 
 testWalletDbs()
 
@@ -107,7 +115,15 @@ const BUCKET = {
   portal: "0x9999999999999999999999999999999999999999",
   token: "0x00000000000000000000000000000000000000dd",
 } as const
-const REQUIRED: RequiredCredit = { status: "known", atomic: 1n, token: BUCKET.token, decimals: 18 }
+/** An ask of 11 that credits 1. */
+const ADMISSION = admitDeposit(
+  {
+    token: { symbol: "DAI", decimals: 18, settlesIn: BUCKET.token, swapped: false },
+    depositFeeAtomic: 10n,
+    minimumAtomic: 0n,
+  },
+  { landedAtomic: 11n, gross: { atomic: 11n, decimals: 18, valuation: NOMINAL_USD_VALUATION } },
+)
 function fundingStore() {
   let reads = 0
   return createPortalCapacityStore(BUCKET, {
@@ -122,7 +138,7 @@ function fundingStore() {
       txAmountCapAtomic: 10_000n * DAI,
     }),
     policy: { maxHeadAgeMs: Infinity },
-    visibility: { isVisible: () => true, onResume: () => () => {} },
+    query: testQuery(),
   })
 }
 
@@ -171,7 +187,7 @@ beforeEach(async () => {
     token: BUCKET.token,
     chainId: 11155111,
     total: 11n,
-    funding: { store: fundingStore(), required: REQUIRED, canFund: true },
+    funding: { store: fundingStore(), admission: ADMISSION, canFund: true },
   }
   await seedDeviceKeys({ storageId: "a1" })
   await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: true })

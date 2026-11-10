@@ -15,6 +15,8 @@ import {
 } from "../NotificationsPanel/NotificationsPanel"
 import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
+import { useSession } from "../../session/session"
+import { profileBridge } from "../../session/walletChains"
 import { PhoneIcon } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import styles from "./NotificationsBell.module.css"
@@ -60,7 +62,7 @@ function BellButton({
       onClick={onClick}
     >
       {ring && <span className={`ww-notifications__bell-ring ${ring}`} />}
-      {phone ? <PhoneIcon name="bell" color="#fff" /> : <Icon name="bell" size={24} />}
+      {phone ? <PhoneIcon name="bell" color="var(--ink)" /> : <Icon name="bell" size={24} />}
       {unread && <span className={styles.notificationsBellDot} />}
     </button>
   )
@@ -77,9 +79,10 @@ export function NotificationsBell({
 }) {
   const byRoute = useRouteOpener()
   const opener = openEntry ?? byRoute
+  const bridge = profileBridge(useSession().page.config)
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
-  const { entries, hydrated, unreadCount, opened, markAllRead } = useNotificationList(scope)
+  const { entries, state, hydrated, unreadCount, opened, markAllRead } = useNotificationList(scope)
   const inScope = (op: { operationId: string } | undefined) =>
     !!op && (!scope || scope.operation(op.operationId))
   // Every unfinished operation, including a sent one this page no longer runs.
@@ -101,14 +104,15 @@ export function NotificationsBell({
   // holds once it is first complete (`hydrated`), stays behind the bell. An id leaves the queue once
   // its toast has shown.
   const [since] = useState(Date.now)
-  const [toasts, setToasts] = useState<Toasts>({ seen: null, queue: [], open })
-  const next = nextToasts(toasts, { entries, hydrated, open, since })
+  const [toasts, setToasts] = useState<Toasts>({ seen: null, backlog: new Map(), queue: [], open })
+  const next = nextToasts(toasts, { entries, state, hydrated, open, since })
   if (next !== toasts) setToasts(next)
   const toast = next.queue[0] ?? null
   const dropToast = useCallback(() => setToasts((t) => ({ ...t, queue: t.queue.slice(1) })), [])
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!toast) return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const t = setTimeout(dropToast, 8000)
     return () => clearTimeout(t)
   }, [toast, dropToast])
@@ -158,7 +162,7 @@ export function NotificationsBell({
         <Toast
           className="ww-notifications__toast"
           kind={toast.severity === "error" ? "error" : "success"}
-          message={fmt(copy.panel.toast, notificationText(toast))}
+          message={fmt(copy.panel.toast, notificationText(toast, bridge))}
           actionLabel={opener(toast) ? copy.panel.open : undefined}
           onAction={openToast}
           onDismiss={dropToast}

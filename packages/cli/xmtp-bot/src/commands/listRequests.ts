@@ -20,7 +20,7 @@ export interface ListRequestsOptions {
  */
 export async function runListRequests(opts: ListRequestsOptions): Promise<void> {
   const storage = botStorage(opts.config, opts.tag)
-  const transfers = createTransfers({ db: storage.db })
+  const transfers = createTransfers({ db: storage.db, now: Date.now })
   const { requests } = botRequests(storage.db, transfers)
   // The requests with their payments read; a failed read throws, and the CLI prints it.
   let rows = [...(await requests.all())]

@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import { testScreenings } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
@@ -55,24 +56,11 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) =>
     () => ({ failed: demo.failed, retry: demo.retry }),
   )
 })
-vi.mock("../../../src/session/l1Wallet", () => ({
-  useL1Wallet: () => ({
-    account: null,
-    accounts: [],
-    chainId: null,
-    connecting: false,
-    wrongChain: false,
-    connect: vi.fn(),
-    disconnect: vi.fn(),
-  }),
-}))
-vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
-  useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
-}))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const noClaim = () => async () => {}
 const { setIdentity } = await import("../../support/identity")
+const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
 import * as copy from "../../../src/features/limits/limitsCopy"
 import { ROW_USDC } from "../../support/depositTokens"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
@@ -86,7 +74,6 @@ const FACTS = {
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-const { seedDeviceKeys } = await import("../../support/page")
 beforeEach(
   () =>
     openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway, primed })
@@ -104,10 +91,8 @@ describe("DepositScreen limits in the address sheet", () => {
   const aboutLimits = () => document.querySelector(`dialog[aria-label="${copy.SHEET_TITLE}"]`)
   const warningDialog = () =>
     document.querySelector("dialog[aria-label='One-time deposit address']")
-  /** Opens the sheet for the one coin the sandbox lists. */
   /** Opens the sheet for the one coin the sandbox lists, or the named one. */
-  const openSheet = (symbol = "TEST") =>
-    act(async () => byTestId(`deposit-coin-${symbol}`)!.click())
+  const openSheet = (symbol = "TEST") => openDepositSheet(symbol)
   const openDrawer = () =>
     act(async () =>
       document.querySelector<HTMLButtonElement>('[data-testid="address-limits"] button')!.click(),
@@ -131,7 +116,7 @@ describe("DepositScreen limits in the address sheet", () => {
     act(async () => {
       root.render(
         <MemoryRouter>
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
         </MemoryRouter>,
@@ -141,7 +126,7 @@ describe("DepositScreen limits in the address sheet", () => {
     act(async () => {
       root.render(
         <MemoryRouter>
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <DepositScreen claimName={noClaim} onClose={() => {}} />
           </ScreeningProvider>
         </MemoryRouter>,
@@ -160,7 +145,6 @@ describe("DepositScreen limits in the address sheet", () => {
     demo.pinnedSavings = false
     capacity.rowTokens = []
     localStorage.clear()
-    await seedDeviceKeys({ hideDepositPrivacyDisclaimer: "true" })
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -210,9 +194,9 @@ describe("DepositScreen limits in the address sheet", () => {
       sweepFeeAtomic: 100_000n,
       txAmountCap: 5_166n * 10n ** 6n,
     }
-    const sheet = () => document.querySelector("dialog[aria-label='Deposit address']")!
+    const sheet = () => depositAddressSheet()!
 
-    it("says the USDC row credits USDC, prices its fee in USDC and names no DAI", async () => {
+    it("says the USDC row credits USDC, prices its fee in dollars and names no DAI", async () => {
       demo.rows = true
       loadDepositDisplayFacts.mockImplementation(async (_page, token?: { settlesIn: string }) =>
         token?.settlesIn === ROW_USDC ? usdcFacts : FACTS,
@@ -221,7 +205,7 @@ describe("DepositScreen limits in the address sheet", () => {
       await openSheet("USDC")
       await openDrawer()
 
-      expect(byTestId("deposit-fee")?.textContent).toContain("0.10 USDC")
+      expect(byTestId("deposit-fee")?.textContent).toBe("$0.10")
       expect(byTestId("deposit-swap-note")).toBeNull()
       expect(sheet().textContent).not.toContain("DAI")
       const credit = maxCredit(await openLimit())

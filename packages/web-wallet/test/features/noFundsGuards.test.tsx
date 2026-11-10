@@ -1,5 +1,5 @@
 /**
- * The "no funds" guards: paylink / withdraw / contact-send for more than the balance can't be
+ * The "no funds" guards: paylink / contact-send for more than the balance can't be
  * started, and none takes an amount until a read from this session confirms the balance: a cached
  * one can be stale. The unpaid-deposit-address guard the feed applies is `isUnfundedSipaDeposit`,
  * covered in front-core alongside the store it reads.
@@ -10,7 +10,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedOnboarded } from "../support/identity"
 import { liveBalances } from "../support/balances"
-import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
+import { memoryStore } from "@obsidion/front-core"
 import { openTestSession } from "../support/session"
 import { testContacts } from "../support/contacts"
 
@@ -118,9 +118,6 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { NewLinkScreen } = await import("../../src/features/paylink/NewLinkScreen/NewLinkScreen")
-const { WithdrawToWalletModal } = await import(
-  "../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal"
-)
 const { ContactPayScreen } = await import(
   "../../src/features/contacts/ContactPayScreen/ContactPayScreen"
 )
@@ -155,27 +152,6 @@ describe.each([
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
     prep: async (_c: HTMLDivElement) => {},
     upTo: "10",
-  },
-  {
-    name: "WithdrawToWalletModal",
-    render: () => (
-      <ScreeningProvider screener={passThroughScreener}>
-        <WithdrawToWalletModal
-          recipient="0x1111111111111111111111111111111111111111"
-          onClose={vi.fn()}
-          onDone={vi.fn()}
-        />
-      </ScreeningProvider>
-    ),
-    amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    prep: async (_c: HTMLDivElement) => {
-      // The sheet screens the recipient before its CTA can enable.
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 350))
-      })
-    },
-    // The fee rides on top of the typed amount: the 0.1 relayer tip.
-    upTo: "9.9",
   },
   {
     name: "ContactPayScreen (send)",
@@ -260,10 +236,11 @@ beforeEach(async () => {
     contractService: {},
     account: {},
     token: { metadata: { decimals: 18 } },
+    mainToken: memoryStore({ address: "0xd4", name: "DAI", symbol: "DAI", decimals: 18 }).readonly,
     teeSigner: {},
     balances: liveBalances(() => ({
       main: balance.walletAsset?.balanceAtomic,
-      live: assetsLoaded,
+      readThisSession: assetsLoaded,
     })),
   })
 })

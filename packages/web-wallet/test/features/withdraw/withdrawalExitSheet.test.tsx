@@ -33,7 +33,7 @@ vi.mock("../../../src/lib/analytics", () => ({
   lapTimer: () => () => 0,
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("../../../src/session/l1Wallet", () => ({
+vi.mock("../../../src/session/useL1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => l1,
 }))
@@ -63,6 +63,7 @@ vi.mock("@obsidion/web-ds", () => ({
       {title}
     </button>
   ),
+  RowChevron: () => null,
   Spinner: () => null,
   TopNavIconButton: () => null,
 }))
@@ -71,7 +72,6 @@ const { WithdrawalExitModal } = await import("../../../src/features/withdraw/Wit
 const { ManualExitSheet } = await import("../../../src/features/withdraw/ManualExitSheet")
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 

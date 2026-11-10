@@ -1,13 +1,15 @@
 // @vitest-environment node
 /** The tag pick sheets' flow, over the real availability probe with the account service stubbed. */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { composeWireNameHash, fixed } from "@obsidion/front-core"
+import { composeWireNameHash } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PageFacts, PageChain } from "../../../src/session/pageChain"
+import type { PageChain } from "../../../src/session/pageChain"
+import type { ProbePage } from "../../../src/features/registration/nameAvailability"
 import { createSignupStash } from "../../../src/features/registration/signupStash"
 import { openTagPickFlow, type TagPickDeps } from "../../../src/features/registration/tagPickFlow"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { fakeTabStash } from "../../support/tabStash"
+import { answered, testQuery } from "../../support/query"
 
 const ENS = "obsidion.eth"
 const DEBOUNCE = 350
@@ -16,11 +18,11 @@ const DEBOUNCE = 350
 let answers: Record<string, "available" | "reserved" | "blocked">
 const reads: string[] = []
 
-let page: PageFacts
+let page: ProbePage
 beforeAll(async () => {
   const tuple = { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple
-  const chain = { oxideTuple: fixed("oxideTuple", tuple) } as PageChain
-  page = { config: await sandboxConfig(), chain }
+  const chain = { oxideTuple: answered(tuple) } as unknown as PageChain
+  page = { config: await sandboxConfig(), chain, query: testQuery() }
 })
 
 beforeEach(() => {

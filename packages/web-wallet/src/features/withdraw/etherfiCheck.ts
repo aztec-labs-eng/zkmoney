@@ -6,7 +6,7 @@
  * still passes. A refusal from both blocks the sheet: funds sent elsewhere never reach the Cash
  * balance.
  */
-import { useLookup } from "@obsidion/front-core"
+import { useLookup, type QueryFactory } from "@obsidion/front-core"
 import { bestEffort } from "@obsidion/core/errors"
 import { makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import { createPublicClient, http, parseAbi, type Address, type PublicClient } from "viem"
@@ -76,20 +76,6 @@ export async function checkEtherfiAddress(
   return { kind: "rejected" }
 }
 
-/**
- * Asked as a withdrawal is confirmed: true to go on. An address ether.fi knows calls `toEtherfi`
- * instead, since Cash credits neither DAI nor ETH. One ether.fi could not be asked about goes on;
- * the flow has warned the user.
- */
-export function confirmNotEtherfi(
-  kind: EtherfiAddressVerdict["kind"],
-  toEtherfi: () => void,
-): boolean {
-  if (!isEtherfiCash(kind)) return true
-  toEtherfi()
-  return false
-}
-
 /** Open RPCs that serve browsers from any origin, for builds that name none of their own. */
 export const PUBLIC_MAINNET_RPC_URL = "https://ethereum-rpc.publicnode.com"
 export const PUBLIC_OPTIMISM_RPC_URL = "https://optimism-rpc.publicnode.com"
@@ -116,25 +102,35 @@ const liveDeps = (config: WebWalletConfig): EtherfiCheckDeps => ({
   optimism: etherfiOptimismClient(),
 })
 
+/** Each address's verdict, read again on every read; a read that throws is `unknown`. */
+export function etherfiVerdicts(query: QueryFactory, config: WebWalletConfig) {
+  return query<[Address], EtherfiAddressVerdict>("etherfiVerdict", {
+    load: (address) =>
+      bestEffort("unknown", checkEtherfiAddress(address, liveDeps(config))).then(
+        (v) => v ?? { kind: "unknown" },
+      ),
+    stale: 0,
+  })
+}
+
 /**
  * The verdict for the address in the field: `idle` while there is none, `checking` through the
  * debounce and the read, and a result only for the address still there. With `waitMs`, a read
- * still running by then reads `unknown` until its answer lands.
+ * still running by then reads `unknown` until its answer lands. `retry` reads again.
  */
 export function useEtherfiAddressVerdict(
   address: Address | null,
   waitMs?: number,
-): EtherfiAddressVerdict {
-  const { config } = useSession().page
-  const lookup = useLookup(
-    address ?? undefined,
-    (a): Promise<EtherfiAddressVerdict> =>
-      bestEffort("unknown", checkEtherfiAddress(a, liveDeps(config))).then(
-        (v) => v ?? { kind: "unknown" },
-      ),
-    { delayMs: DEBOUNCE_MS, lateMs: waitMs },
-  )
-  if (!address) return { kind: "idle" }
-  if (lookup.status === "answered") return lookup.value
-  return lookup.status === "waiting" && lookup.late ? { kind: "unknown" } : { kind: "checking" }
+): EtherfiAddressVerdict & { retry(): void } {
+  const { etherfiVerdict } = useSession().page
+  const lookup = useLookup(address ?? undefined, etherfiVerdict, {
+    delayMs: DEBOUNCE_MS,
+    lateMs: waitMs,
+  })
+  const { retry } = lookup
+  if (!address) return { kind: "idle", retry }
+  if (lookup.status === "answered") return { ...lookup.value, retry }
+  return lookup.status === "waiting" && lookup.late
+    ? { kind: "unknown", retry }
+    : { kind: "checking", retry }
 }

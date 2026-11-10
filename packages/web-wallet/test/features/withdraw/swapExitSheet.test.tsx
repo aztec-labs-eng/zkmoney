@@ -14,6 +14,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
+import { testScreenings } from "../../support/page"
 const pace = createPace()
 
 const h = vi.hoisted(() => ({
@@ -24,7 +25,7 @@ const h = vi.hoisted(() => ({
   showReportableError: vi.fn(),
 }))
 
-vi.mock("../../../src/session/l1Wallet", () => ({
+vi.mock("../../../src/session/useL1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => ({
     account: "0x00000000000000000000000000000000000000aa",
@@ -70,6 +71,7 @@ vi.mock("@obsidion/web-ds", () => ({
       {title}
     </button>
   ),
+  RowChevron: () => null,
   Spinner: () => null,
   TextField: ({
     label,
@@ -93,7 +95,6 @@ const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
@@ -139,7 +140,7 @@ describe("SwapExitModal", () => {
   ) => {
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
           <SwapExitModal record={rec} reason={reason} move={move} pace={pace} onClose={vi.fn()} />
           <SlotProbe />
         </ScreeningProvider>,
@@ -281,7 +282,7 @@ describe("SwapExitModal", () => {
 
     it("runs the escrow from the button and says where the funds went", async () => {
       await act(async () => button(/^Run the move now$/)!.click())
-      expect(h.runSkyEscrowMove).toHaveBeenCalledWith(move, burn, expect.anything())
+      expect(h.runSkyEscrowMove).toHaveBeenCalledWith(burn, expect.anything())
       expect(h.executeSwapWithdrawal).not.toHaveBeenCalled()
       expect(container.textContent).toContain("Move sent on")
       expect(container.textContent).toMatch(/Sent on to Main Account/)

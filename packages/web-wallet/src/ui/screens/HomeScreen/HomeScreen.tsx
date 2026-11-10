@@ -13,13 +13,11 @@ import {
   savingsEarningsPending,
   selectHome,
   selectHomeMain,
-  useSavings,
   useStore,
-  useResource,
 } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
-import { HighGasNotice, HighL2FeeNotice } from "../../HighGasNotice"
+import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNotice/HighGasNotice"
 import { PhoneIcon } from "../../PhoneIcon"
 import { usePhoneLayout } from "../../usePhoneLayout"
 import { LostRegistrationNoticeCard } from "../../../features/onboarding/LostRegistrationNoticeCard/LostRegistrationNoticeCard"
@@ -28,6 +26,7 @@ import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeC
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
 import { useActionGuard } from "../../../features/actionGate"
+import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
@@ -37,6 +36,7 @@ import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/E
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards"
+import { useSavings } from "../../../features/savings/useSavings"
 import {
   ESTIMATE_TITLE,
   splitTicking,
@@ -57,8 +57,9 @@ import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/Acti
 import earnCoin from "../../../assets/home/earn-coin.webp"
 import gift from "../../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../../features/migration/UpgradeIntro"
-import { BackupReminderLine } from "../../../features/backupPasskey/BackupReminderLine/BackupReminderLine"
+import { BackupNudge } from "../../../features/backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../../features/backupPasskey/RotationApprovalLine"
+import { MovedAccountLine } from "../../../features/identity/MovedAccountLine/MovedAccountLine"
 import { useOldVersionHoldings } from "../../../features/migration/oldVersionBalance"
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
 import { oldVersionLeftovers } from "../../../features/migration/oldVersionLeftovers"
@@ -68,6 +69,7 @@ import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
 import shareTag from "../../../assets/home/share-tag.webp"
 import { useFreshAddressAvailable } from "../../../features/withdraw/freshAddressAvailability"
+import type { WithdrawLocationState } from "../../../session/routeStates"
 import { useCopy, useLinkSharing } from "../../hooks"
 import styles from "./HomeScreen.module.css"
 import copy from "./HomeScreen.copy"
@@ -87,7 +89,8 @@ const QUICK_SLIDES = [
     body: copy.quick.fresh.body,
     className: styles.quickSlideFresh,
     art: quickFresh,
-    path: "/withdraw/fresh",
+    path: "/withdraw",
+    state: { withdraw: {} } satisfies WithdrawLocationState,
     action: "withdraw" as const,
   },
   {
@@ -152,7 +155,7 @@ function QuickActions() {
               aria-label={copy.quick.back}
               onClick={() => scrollRow(-1)}
             >
-              <Icon name="chevron-right" size={8.5} color="#fff" />
+              <Icon name="chevron-right" size={8.5} color="var(--ink)" />
             </button>
             <button
               type="button"
@@ -160,7 +163,7 @@ function QuickActions() {
               aria-label={copy.quick.forward}
               onClick={() => scrollRow(1)}
             >
-              <Icon name="chevron-right" size={8.5} color="#fff" />
+              <Icon name="chevron-right" size={8.5} color="var(--ink)" />
             </button>
           </span>
         )}
@@ -172,11 +175,12 @@ function QuickActions() {
             type="button"
             className={`zkm-btn-reset ww-banner ${styles.quickSlide} ${slide.className}`}
             aria-label={slide.label}
-            onClick={() =>
-              "action" in slide
-                ? guard(slide.action, () => navigate(slide.path))
-                : navigate(slide.path)
-            }
+            onClick={() => {
+              const go = () =>
+                navigate(slide.path, { state: "state" in slide ? slide.state : null })
+              if ("action" in slide) guard(slide.action, go)
+              else go()
+            }}
           >
             <span className="ww-banner__text">
               <span className="ww-banner__title">{slide.title}</span>
@@ -254,8 +258,7 @@ export function HomeScreen() {
 
 function Home() {
   const { identity } = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const networkId = useResource(useSession().wallet)?.networkId
+  const networkId = useStore(useSession().page.networkId)
   const navigate = useNavigate()
   const phone = usePhoneLayout()
   const [inviteOpen, setInviteOpen] = useState(true)
@@ -555,8 +558,8 @@ function Home() {
         )}
       </div>
       <UpgradeBanner />
-      <RotationApprovalLine />
-      <BackupReminderLine />
+      {backupPasskeySettingsEnabled ? <BackupNudge /> : <RotationApprovalLine />}
+      <MovedAccountLine />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
         savingsHydrated && savingsItems.length === 0 ? (
@@ -646,7 +649,7 @@ function Home() {
                 <span className="ww-banner__body">{copy.shareTag.body}</span>
               </span>
               <span className="ww-banner__chevron">
-                <Icon name="chevron-right" size={8.5} color="#fff" />
+                <Icon name="chevron-right" size={8.5} color="var(--ink)" />
               </span>
             </button>
 
@@ -688,7 +691,7 @@ function Home() {
                     onClick={() => void shareInvite()}
                   >
                     {inviteShared ? copy.invite.shared : copy.invite.share}
-                    <Icon name="share-box" size={20} color="#fff" />
+                    <Icon name="share-box" size={20} color="var(--ink)" />
                   </button>
                 </div>
               </div>

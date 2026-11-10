@@ -25,6 +25,7 @@ import {
   type SipaDepositEvent,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { testQuery } from "../../../support/query"
 const pace = createPace()
 
 const SIPA = `0x${"11".repeat(20)}` as Address
@@ -51,7 +52,10 @@ const bridge = vi.hoisted(() => ({
   isDesktopL1SubmitActive: vi.fn(() => false),
 }))
 
-vi.mock("../../../../src/session/l1Wallet", () => l1Clients)
+vi.mock("../../../../src/session/l1Wallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/session/l1Wallet")>()),
+  ...l1Clients,
+}))
 vi.mock("../../../../src/platform/desktopBridge", () => bridge)
 
 const { SELF_BROADCAST_RESWEEPABLE, buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } =
@@ -426,10 +430,10 @@ describe("selfSweepDeposit", () => {
       }))
       const registry = createPortalCapacityRegistry({
         read,
-        visibility: { isVisible: () => true, onResume: () => () => {} },
+        query: testQuery(),
         policy: { maxHeadAgeMs: Infinity },
       })
-      const readTerms = vi.fn(async () => ({
+      const readTerms = vi.fn(async (_route: unknown) => ({
         portal: PORTAL,
         token: TUPLE_TOKEN,
         depositFee: FEE,
@@ -438,7 +442,7 @@ describe("selfSweepDeposit", () => {
       const observer = createSipaProcessingObserver({
         deposits: memoryStore({ records: [stored], loaded: true, failed: false }).readonly,
         capacity: (key) => registry.store(key),
-        readTerms,
+        terms: testQuery()("terms", { load: (route) => readTerms(route) }),
         l1ChainId: 11155111,
       })
       const sweep = selfSweepDeposit(stored, {

@@ -112,7 +112,11 @@ export function TagSearchBar({
           dismiss()
       }}
     >
-      {phone ? <PhoneIcon name="search-field" size={18} color="#fdfdfd" /> : <Icon name="search" size={18} />}
+      {phone ? (
+        <PhoneIcon name="search-field" size={18} color="var(--text-primary)" />
+      ) : (
+        <Icon name="search" size={18} />
+      )}
       <input
         ref={input}
         type="search"
@@ -151,7 +155,11 @@ export function TagSearchBar({
               name={c.name}
               isL1={c.addressKind === "ethereum-l1"}
               colors={avatarColors(c.tag)}
-              trailing={phone ? <PhoneIcon name="chevron-right" size={16} color="#bfc2d7" /> : undefined}
+              trailing={
+                phone ? (
+                  <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
+                ) : undefined
+              }
               onClick={() => go(c.id)}
             />
           ))}
@@ -175,7 +183,11 @@ export function TagSearchBar({
                 trailing={
                   <span className="ww-search__trailing">
                     Not a contact
-                    {phone ? <PhoneIcon name="chevron-right" size={16} color="#bfc2d7" /> : <RowChevron />}
+                    {phone ? (
+                      <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
+                    ) : (
+                      <RowChevron />
+                    )}
                   </span>
                 }
               />
@@ -208,7 +220,13 @@ export function TagSearchBar({
                 title={recipientNotUpgradedCopy.title(panel.tag)}
                 subtitle={recipientNotUpgradedCopy.searchSubtitle}
                 leading={<IconCircle name="user-unfollow" glyphSize={24} />}
-                trailing={phone ? <PhoneIcon name="chevron-right" size={16} color="#bfc2d7" /> : <RowChevron />}
+                trailing={
+                  phone ? (
+                    <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
+                  ) : (
+                    <RowChevron />
+                  )
+                }
               />
             </button>
           )}
@@ -226,7 +244,13 @@ export function TagSearchBar({
                 title="See all contacts"
                 subtitle="Your contacts list"
                 leading={<IconCircle name="person" glyphSize={24} />}
-                trailing={phone ? <PhoneIcon name="chevron-right" size={16} color="#bfc2d7" /> : <RowChevron />}
+                trailing={
+                  phone ? (
+                    <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
+                  ) : (
+                    <RowChevron />
+                  )
+                }
               />
             </button>
           )}

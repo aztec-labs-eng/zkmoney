@@ -10,8 +10,8 @@ import {
   registrationPayment,
   unresolvedSendState,
   useStore,
+  type DepositAdmission,
   type PortalCapacityStore,
-  type RequiredCredit,
 } from "@obsidion/front-core"
 import {
   GradientText,
@@ -26,13 +26,13 @@ import { useCopy } from "../../../../ui/hooks"
 import { Modal } from "../../../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../../../ui/screening"
 import { useScreenFlow } from "../../../../ui/useScreenFlow"
-import { useL1Wallet } from "../../../../session/l1Wallet"
+import { useL1Wallet } from "../../../../session/useL1Wallet"
 import { useSession } from "../../../../session/session"
 import { useDepositTokensRead, type DepositTokenOption } from "../../../sipa/loadDepositFacts"
 import { DepositTokensStatus } from "../../../deposit/DepositCoinModal/DepositCoinModal"
 import {
   capacityHold,
-  registrationRequiredCredit,
+  registrationAdmission,
   targetEligibility,
   useTargetCapacity,
   type CapacityHold,
@@ -68,7 +68,8 @@ const OVER_LIMIT_COPY: Record<OverLimit | CapacityHold, string> = {
 export interface RegistrationFunding {
   /** The bucket of the portal the address forwards to; unset while it is not known. */
   store?: PortalCapacityStore
-  required: RequiredCredit
+  /** The portal's answer for the ask; unset until the address's fee is read. */
+  admission?: DepositAdmission
   /** A fresh reading fits the ask, so a new payment may start. */
   canFund: boolean
   /** Why a new payment is held, when it is. */
@@ -96,8 +97,11 @@ export function useRegistrationFunding(input: {
   const capacity = useTargetCapacity(
     input.address ? { kind: "recorded", sipaAddress: input.address } : { kind: "unproven" },
   )
-  const required = registrationRequiredCredit(capacity, input.askAtomic, input.decimals)
-  const eligibility = targetEligibility(capacity, required)
+  const admission = registrationAdmission(capacity, input.askAtomic, {
+    symbol: input.tokenSymbol,
+    decimals: input.decimals,
+  })
+  const eligibility = targetEligibility(capacity, admission?.required ?? { status: "unknown" })
   const view = fundingCapacityView({
     eligibility,
     mode: "fixed",
@@ -114,7 +118,7 @@ export function useRegistrationFunding(input: {
     capacityWarning: capacityShareWarning(share),
     funding: {
       store: capacity.store,
-      required,
+      admission,
       canFund,
       reason: canFund ? undefined : view.statusText ?? copy.capacityUnconfirmed,
     },
@@ -188,7 +192,7 @@ export function DepositAddressRow({
             {copied ? (
               <Icon name="check-circle" size={16} color="var(--accent-green)" />
             ) : (
-              <Icon name="copy" size={16} color="#fff" />
+              <Icon name="copy" size={16} color="var(--ink)" />
             )}
           </span>
         </button>
@@ -284,7 +288,7 @@ function ConnectedWalletPay(target: PayTarget) {
     tokens,
     pick,
   }
-  const flow = useScreenFlow(inputs, (live) => openRegistrationPayFlow(session, live))
+  const flow = useScreenFlow(inputs, (latest) => openRegistrationPayFlow(session, latest))
   const { run, refusal, confirming } = useStore(flow.state)
   const record = useStore(session.registrations.view, (v) => registrationAt(v.records, address))
   const hold = unresolvedSendState(useStore(session.unresolvedSends.view))

@@ -45,7 +45,7 @@ export interface ZkJwtProofs {
     sealer: ProofSealer,
     caller: string,
     commitment: string,
-    now?: number,
+    at?: number,
   ): Promise<ZkJwtProof | undefined>
   /** Saves a proof, dropping the oldest beyond the cap. */
   save(sealer: ProofSealer, proof: ZkJwtProof): Promise<void>
@@ -71,7 +71,7 @@ const usable = ({ publicInputs, metadata }: ZkJwtProof, now: number) =>
  * Version 1 opens empty: a lost proof costs one more OAuth sign-in. Version 2 removes the keys of
  * the namespace's deleted stores. Record ids are random, so no key names an email commitment.
  */
-export function createZkJwtProofs({ db }: { db: Database }): ZkJwtProofs {
+export function createZkJwtProofs({ db, now }: { db: Database; now: () => number }): ZkJwtProofs {
   const store = persistentStore<SealedProof>(db, {
     prefix: PREFIX,
     version: 2,
@@ -89,11 +89,11 @@ export function createZkJwtProofs({ db }: { db: Database }): ZkJwtProofs {
 
   return {
     ready: store.ready,
-    async find(sealer, caller, commitment, now = Date.now()) {
+    async find(sealer, caller, commitment, at = now()) {
       await store.ready
       for (const record of await loadRecords(store.view)) {
         const proof = await open(sealer, record)
-        if (!usable(proof, now)) {
+        if (!usable(proof, at)) {
           await store.remove(record.id)
           continue
         }

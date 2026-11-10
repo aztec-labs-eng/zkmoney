@@ -1,5 +1,11 @@
 /** The analytics a session owes from its withdrawals: the withdraw funnel and link claims. */
-import type { OwedClaims, WithdrawFunnel, Withdrawals } from "@obsidion/front-core"
+import {
+  task,
+  type OwedClaims,
+  type Task,
+  type WithdrawFunnel,
+  type Withdrawals,
+} from "@obsidion/front-core"
 import { reportPaylinkClaims } from "../features/paylink/paylinkClaimReport"
 import { reportWithdrawFunnel } from "../features/withdraw/withdrawFunnel"
 
@@ -7,9 +13,9 @@ import { reportWithdrawFunnel } from "../features/withdraw/withdrawFunnel"
  * Reports both each time the withdrawals change, once they are read: before that, an expired claim
  * whose burn mined would be dropped unsent. Each report fires an event once, on durable state, so a
  * report again finds nothing new. An L1 leg that completed while the wallet was closed is reported
- * from the record's own timestamps. Returns the stop.
+ * from the record's own timestamps.
  */
-export function watchWithdrawReports({
+export function withdrawReports({
   withdrawals,
   funnel,
   claims,
@@ -17,14 +23,17 @@ export function watchWithdrawReports({
   withdrawals: Pick<Withdrawals, "list">
   funnel: WithdrawFunnel
   claims: OwedClaims
-}): () => void {
-  const report = () => {
-    const { records, hydrated } = withdrawals.list.get()
-    if (!hydrated) return
-    void reportWithdrawFunnel(records, funnel)
-    void reportPaylinkClaims(records, claims)
-  }
-  const stop = withdrawals.list.subscribe(report)
-  report()
-  return stop
+}): Task {
+  return task("withdrawReports", {
+    needs: {},
+    on: { list: withdrawals.list },
+    every: "once",
+    run: async ({ list: { records, hydrated } }) => {
+      if (!hydrated) return
+      await Promise.all([
+        reportWithdrawFunnel(records, funnel),
+        reportPaylinkClaims(records, claims),
+      ])
+    },
+  })
 }

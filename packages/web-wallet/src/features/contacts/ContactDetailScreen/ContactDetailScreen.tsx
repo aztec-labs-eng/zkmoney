@@ -1,6 +1,7 @@
 import { amountError, decimalInput, parseAmount } from "../../../ui/format"
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
+import type { Address } from "viem"
 import { useActionGuard } from "../../actionGate"
 import {
   WalletError,
@@ -13,7 +14,6 @@ import {
   useStore,
   type Contact,
   type SipaDeposit,
-  useResource,
 } from "@obsidion/front-core"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -34,7 +34,6 @@ import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/k
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { accountContacts, contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
-import { wallClock } from "../../../lib/clock"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -49,7 +48,7 @@ import {
 } from "../../../platform/xmtp/xmtpLifecycle"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "../ChatBubble/ChatBubble"
-import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
+import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
 import { TxDetailModal } from "../../../ui/screens/TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
 import { chatContactOf, chatMessageOf, type ChatMessage } from "../contactChat"
@@ -70,6 +69,7 @@ import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
 import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
+import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "./ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
@@ -96,9 +96,8 @@ function ContactDetail() {
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
-  const tokenService = useResource(session.token)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const networkId = useResource(session.wallet)?.networkId
+  const tokenAddress = useStore(session.mainToken)?.address
+  const networkId = useStore(session.page.networkId)
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
   const book = contactBook(session)
   const stored = useStore(book, (b) => findContactEntry(b.records, idOrTag ?? ""))
@@ -146,6 +145,7 @@ function ContactDetail() {
   )
   const { feed } = useFeed({ rows: chatRows })
   // Kept while the bubbles and their day labels say the same, so a clock tick changes nothing.
+  const { wallClock } = useSession().page
   const thread = useStore(
     wallClock,
     (now) => ({
@@ -308,7 +308,6 @@ function ContactDetail() {
       setRequestDraft(undefined)
       const broadcaster = getRequestBroadcaster()
       const requesterTag = session.identity.get().value?.handle
-      const tokenAddress = tokenService?.tokenAddress?.toString()
       if (!broadcaster || !requesterTag || !tokenAddress || !networkId) return
       void announceOutgoingRequest(row, {
         broadcaster,
@@ -345,7 +344,7 @@ function ContactDetail() {
     )
   }
 
-  const { remind, stateOf: remindStateOf } = useRemind(tokenService?.tokenAddress?.toString())
+  const { remind, stateOf: remindStateOf } = useRemind(tokenAddress)
 
   // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {
@@ -405,7 +404,7 @@ function ContactDetail() {
       <div className="ww-panel">
         <div className="ww-chat__head">
           <GlassCircleButton ariaLabel={copy.back} onClick={back}>
-            <Icon name="arrow-left" size={20} color="#fff" />
+            <Icon name="arrow-left" size={20} color="var(--ink)" />
           </GlassCircleButton>
           <span>{copy.contact}</span>
           <span style={{ width: 40 }} />
@@ -442,7 +441,7 @@ function ContactDetail() {
     <div className="ww-panel" ref={setPanel}>
       <div className="ww-chat__head">
         <GlassCircleButton ariaLabel={copy.back} onClick={back}>
-          <Icon name="arrow-left" size={20} color="#fff" />
+          <Icon name="arrow-left" size={20} color="var(--ink)" />
         </GlassCircleButton>
         <span className={styles.chatWho}>
           {renamable ? (
@@ -466,7 +465,7 @@ function ContactDetail() {
         <span className={styles.chatHeadActions}>
           {renamable && !renaming && (
             <GlassCircleButton ariaLabel={copy.rename} size={32} onClick={startRename}>
-              <Icon name="pencil" size={14} color="#fff" />
+              <Icon name="pencil" size={14} color="var(--ink)" />
             </GlassCircleButton>
           )}
           {saved && !confirmingDelete && (
@@ -478,7 +477,7 @@ function ContactDetail() {
                 setConfirmingDelete(true)
               }}
             >
-              <Icon name="trash" size={14} color="#fff" />
+              <Icon name="trash" size={14} color="var(--ink)" />
             </GlassCircleButton>
           )}
           <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarKey)} size={40} />
@@ -565,8 +564,14 @@ function ContactDetail() {
               style={{ flex: 1 }}
               onClick={() =>
                 guard("withdraw", () =>
-                  navigate("/withdraw/existing", {
-                    state: { recipient: entry.address, alias: entry.name },
+                  navigate("/withdraw", {
+                    state: {
+                      withdraw: {
+                        recipient: entry.address as Address,
+                        name: entry.name,
+                        atAmount: true,
+                      },
+                    } satisfies WithdrawLocationState,
                   }),
                 )
               }

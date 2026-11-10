@@ -14,6 +14,12 @@
  *                 → swapping → recoverable       (funded, and `deployAndExecute` reverts: the route cannot deliver)
  *                            → recovered         (the user's recoverERC20 emptied it: the escrow's recovery log)
  *
+ * A bridge-out's escrow run deposits to the bridge, so it waits once more, on the bridge's report:
+ *
+ *   swapping → bridging → done                 (filled on the other chain)
+ *                       → recoverable          (the bridge refunded the escrow its input token)
+ *                                  → recovered (the user's recoverERC20 emptied it)
+ *
  * The flow (`runBurn`) writes the pre-mine `submitting` row, submits the burn, marks it mined and
  * wakes the tracker. Each pass reads chain for every record past submit:
  *   - lazily derive + stamp the `withdrawalId` (needs the burn's tx effect,
@@ -51,8 +57,10 @@ import {
   type SwapEscrowReader,
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
+import type { BridgeOutProviderId } from "@obsidion/sdk"
 import type { Hex } from "viem"
-import { swapEscrowTarget } from "../core/services/bridge/swapEscrowArgs"
+import type { BridgeOutTracking } from "../core/services/bridge/bridgeOutProvider"
+import { escrowLeg, escrowRunCall, escrowRunPayee } from "../core/services/bridge/escrowLeg"
 import { withdrawalRecipients } from "../core/services/bridge/withdrawalRecipients"
 import type {
   WithdrawalDeployment,
@@ -69,9 +77,10 @@ import { logger } from "../utils/logger"
 import { makeLimiter } from "../utils/makeLimiter"
 import type { Database, Write } from "./database"
 import type { Operations } from "./operations"
+import type { ProvingProgress } from "./prover"
 import type { ReadonlyStore } from "./store"
 import { bestEffort, WalletError } from "./errors"
-import type { Resource } from "./resource"
+import type { Service } from "./service"
 import { task, within, type Task } from "./runtime"
 import type { Withdrawals } from "./withdrawals"
 import type { WithdrawalPatch } from "./withdrawalTransition"
@@ -117,12 +126,13 @@ export function stampWithdrawal(
 }
 
 export function trackWithdrawalSubmission(
+  progress: ReadonlyStore<ProvingProgress>,
   store: Withdrawals,
   localId: string,
   operationId: string,
   own?: { db: Database; operations: Pick<Operations, "apply"> },
 ) {
-  const submission = trackSubmission(operationId)
+  const submission = trackSubmission(progress, operationId)
   const stampIn = (txHash: string, w?: Write): Promise<void> =>
     stampRecord(store, localId, operationId, own?.operations, txHash, w)
   return {
@@ -198,6 +208,8 @@ export interface TrackerRails {
    * way a direct withdrawal does, and the swap leg goes unwatched.
    */
   swapEscrowReader?: SwapEscrowReader
+  /** The bridge a bridge-out record names, for its deposit's report; null where the page has none. */
+  bridgeOut?: (provider: BridgeOutProviderId) => BridgeOutTracking | null
   /** The first L1 block at or after a time (ms). The release search starts at the burn's, not the
    *  reader's default look-back, which misses an older release. */
   l1BlockAt?: (ms: number) => Promise<bigint | undefined>
@@ -228,7 +240,7 @@ function rebuiltSettledAt(record: WithdrawalRecord): number | undefined {
 export function withdrawalStepper(
   store: Withdrawals,
   wiring: TrackerWiring,
-  now: () => number = Date.now,
+  now: () => number,
 ): () => Promise<void> {
   const {
     node,
@@ -237,6 +249,7 @@ export function withdrawalStepper(
     deployment,
     readerForDeployment,
     swapEscrowReader,
+    bridgeOut,
     l1BlockAt,
     withdrawalIds = fetchWithdrawalIds,
   } = wiring
@@ -400,6 +413,36 @@ export function withdrawalStepper(
 
     if (record.phase === "swapping" || record.phase === "recoverable") {
       await stepSwap(record)
+    } else if (record.phase === "bridging") {
+      await stepBridge(record)
+    }
+  }
+
+  /** A bridge-out's deposit, once its escrow ran: filled on the other chain, or refunded to the escrow. */
+  const stepBridge = async (record: WithdrawalRecord): Promise<void> => {
+    if (!record.swapExecuteTxHash || !record.bridgeOut) return
+    const provider = bridgeOut?.(record.bridgeOut.provider)
+    if (!provider) return
+    const status = await provider.status(record.swapExecuteTxHash)
+    if (status?.status === "filled") {
+      // A failed read throws: the record stays bridging and the next pass reads it again.
+      const filled = await provider.fill(
+        record.bridgeOut.chainId,
+        status.fillTxHash,
+        record.recipient,
+      )
+      await patch(record.l2TxHash!, {
+        phase: "done",
+        bridgeOut: {
+          ...record.bridgeOut,
+          fillTxHash: status.fillTxHash,
+          ...(filled === undefined ? {} : { filledAmount: filled.toString() }),
+        },
+        endTime: rebuiltSettledAt(record),
+        reorgEpoch: record.reorgEpoch,
+      })
+    } else if (status?.status === "refunded") {
+      await advancePhase(record, "recoverable")
     }
   }
 
@@ -410,7 +453,7 @@ export function withdrawalStepper(
    */
   const stepSwap = async (record: WithdrawalRecord): Promise<void> => {
     const reader = swapEscrowReader
-    const target = swapEscrowTarget(record)
+    const leg = escrowLeg(record)
     if (!reader || !record.swapEscrow) return
     const l2TxHash = record.l2TxHash!
     const [balance, deployed] = await Promise.all([
@@ -421,18 +464,32 @@ export function withdrawalStepper(
     if (balance === 0n) {
       if (!deployed) return // release not indexed yet, or balance read raced it — defer
       // A failed log read throws and the step retries: read as "no log" it would misreport.
-      const factory = target?.factory ?? record.swapEscrowFactory
+      const factory = leg?.factory ?? record.swapEscrowFactory
       const [executed, recovered] = await Promise.all([
         factory ? reader.executedTxHash(factory, record.swapEscrow) : undefined,
         reader.recoveredTxHash(record.swapEscrow),
       ])
-      if (recovered && !executed) {
+      // A bridge-out's escrow can run and then be recovered: its bridge refunds to the escrow.
+      if (recovered && (!executed || record.bridgeOut)) {
         await patch(l2TxHash, {
           phase: "recovered",
           recoveryTxHash: recovered.txHash,
           recoveryTarget: recovered.target,
           reorgEpoch: record.reorgEpoch,
         })
+        return
+      }
+      // A bridge-out's run only deposits to the bridge; its fill is read off the run's tx.
+      if (record.bridgeOut) {
+        // A refunded deposit stays recoverable: the escrow holds the refund, not DAI.
+        if (!executed || (record.phase === "recoverable" && record.swapExecuteTxHash)) return
+        const bridging = await patch(l2TxHash, {
+          phase: "bridging",
+          phaseEnteredAt: now(),
+          swapExecuteTxHash: executed,
+          reorgEpoch: record.reorgEpoch,
+        })
+        await stepBridge(bridging)
         return
       }
       await patch(l2TxHash, {
@@ -444,9 +501,13 @@ export function withdrawalStepper(
       return
     }
 
-    // Funded. Without rebuildable args nothing can be simulated: the record waits on a relayer.
-    if (!target) return
-    const fillable = await reader.deploySimulates(target.factory, target)
+    // Funded. Without a rebuildable leg nothing can be simulated: the record waits on a relayer.
+    if (!leg) return
+    const fillable = await reader.deploySimulates(
+      leg.factory,
+      escrowRunCall(leg).data,
+      escrowRunPayee(leg),
+    )
     if (!fillable && record.phase === "swapping") {
       await advancePhase(record, "recoverable")
     } else if (fillable && record.phase === "recoverable") {
@@ -477,12 +538,12 @@ export function withdrawalStepper(
 }
 
 export interface WithdrawalTrackerDeps {
-  wallet: Resource<Pick<ObsidionWallet, "node">>
+  wallet: Service<Pick<ObsidionWallet, "node">>
   store: Withdrawals
   operations: Pick<Operations, "live">
   /** The manifest's withdrawal rails; null where it has none. */
   rails(): Promise<TrackerRails | null>
-  now?: () => number
+  now: () => number
 }
 
 /**

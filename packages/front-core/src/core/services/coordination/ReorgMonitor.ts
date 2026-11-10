@@ -41,7 +41,7 @@ export type ConfirmationListener = (outcome: ConfirmationOutcome) => void
 
 export type ReorgTransactionStore = Pick<
   Transfers,
-  "query" | "byHash" | "apply" | "demoteByTxHash" | "settleByHash"
+  "where" | "byHash" | "apply" | "demoteByTxHash" | "settleByHash"
 >
 export type ReorgWithdrawalStore = Pick<Withdrawals, "all" | "apply">
 export type ReorgOperationStore = Pick<Operations, "view" | "apply">
@@ -141,8 +141,8 @@ export class ReorgMonitor {
     const txStore = this.deps.transactionStorage
     if (txStore) {
       const [recent, pending] = await Promise.all([
-        loadRecords(txStore.query("time", { after: timeKey(this.now() - REORG_MARGIN_MS) })),
-        loadRecords(txStore.query("pending", PENDING)),
+        loadRecords(txStore.where("time", { after: timeKey(this.now() - REORG_MARGIN_MS) })),
+        loadRecords(txStore.where("pending", PENDING)),
       ])
       const read = new Map([...recent, ...pending].map((row) => [row.id, row]))
       const rows = [...read.values()].filter(

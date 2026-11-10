@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react"
-import { readyValue } from "@obsidion/front-core"
 import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
 
@@ -18,9 +17,10 @@ export function useNotUpgradedTags(tags: readonly string[]): ReadonlySet<string>
     void Promise.all(
       key.split("\n").map(async (tag) => {
         // Each list visit reads again. A failed read gives undefined.
-        const resolution = await readyValue(session.page.chain.tagResolution(tag)).catch(
-          () => undefined,
-        )
+        const resolution = await session.page.chain
+          .tagResolution(tag)
+          .read()
+          .catch(() => undefined)
         if (resolution?.status === "resolved") {
           await accountContacts(session)
             .updateL2Address(tag, resolution.l2Address)

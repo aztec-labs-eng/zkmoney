@@ -9,10 +9,10 @@ import {
 } from "@obsidion/sdk"
 import {
   contractServiceFactory,
-  contractServiceResource,
-  type ContractServiceResourceDeps,
+  openContractService,
+  type OpenContractServiceDeps,
 } from "../../src/engine/contractService"
-import { fixed, resource, valueOf } from "../../src/engine/resource"
+import { fixed, service as buildService, valueOf } from "../../src/engine/service"
 
 const flush = () => vi.advanceTimersByTimeAsync(0)
 
@@ -34,8 +34,8 @@ function fakeService() {
 
 let service: ReturnType<typeof fakeService>
 
-function build(o: Partial<ContractServiceResourceDeps> = {}) {
-  return contractServiceResource({
+function build(o: Partial<OpenContractServiceDeps> = {}) {
+  return openContractService({
     wallet: fixed(
       "wallet",
       walletOver(() => service as never),
@@ -45,7 +45,7 @@ function build(o: Partial<ContractServiceResourceDeps> = {}) {
   })
 }
 
-describe("contractServiceResource", () => {
+describe("openContractService", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -59,9 +59,9 @@ describe("contractServiceResource", () => {
 
   it("takes the wallet's service once a late wallet arrives", async () => {
     let ready!: (w: ObsidionWallet) => void
-    const late = resource(
+    const late = buildService(
       "wallet",
-      { from: [], backoff: "manual" },
+      { from: [], retry: "manual" },
       () => new Promise<ObsidionWallet>((r) => (ready = r)),
     )
     const built = build({ wallet: late })
@@ -120,7 +120,6 @@ describe("contractServiceResource", () => {
     expect(built.get()).toMatchObject({
       status: "failed",
       error: expect.objectContaining({ code: "invariant" }),
-      retryAt: expect.any(Number),
     })
   })
 })

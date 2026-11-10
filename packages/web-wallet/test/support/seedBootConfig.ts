@@ -15,6 +15,13 @@ export const sandboxConfig = async () => (await sandboxBoot()).config
 export const testnetConfig = async () =>
   (await boot(testnetProfile(), "https://cdn.zk.money/profiles/v5/current.json")).config
 
+/** The testnet profile's config with `bridge` as its version's bridge block. */
+export const bridgeConfig = async (bridge: unknown) => {
+  const profile = testnetProfile()
+  profile.versions[profile.current].bridge = bridge
+  return (await boot(profile, "https://cdn.zk.money/profiles/v5/current.json")).config
+}
+
 async function boot(profile: { profileId: string; network: string }, profileUrl: string) {
   const { resolveBootConfig } = await import("../../src/config/env")
   return resolveBootConfig({

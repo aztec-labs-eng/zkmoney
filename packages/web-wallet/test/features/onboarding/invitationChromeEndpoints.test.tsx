@@ -2,7 +2,7 @@
 import { StrictMode, act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { endpointsHeld, useHoldEndpoints } from "../../../src/ui/endpointsHold"
+import { endpointsHeld, useHoldEndpoints } from "../../../src/session/endpointsHold"
 
 const h = vi.hoisted(() => ({ bootStatus: "ready" as "booting" | "ready" | "error" }))
 

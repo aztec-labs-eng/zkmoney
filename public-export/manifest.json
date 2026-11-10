@@ -24,15 +24,14 @@
     "@obsidion/metrics-policy",
     "@obsidion/oxide-build",
     "@obsidion/passkey-web",
-    "@obsidion/proving-progress",
     "@obsidion/sdk",
     "@obsidion/web-ds",
     "@obsidion/web-wallet"
   ],
   "excludedTestDependencies": {
-    "@obsidion/front-core": ["@obsidion/e2e-harness", "@oxide/migration-lib"],
-    "@obsidion/sdk": ["@obsidion/account-service", "@obsidion/e2e-harness"],
-    "@obsidion/web-wallet": ["@obsidion/e2e-harness", "@obsidion/zkmoney-api"]
+    "@obsidion/front-core": ["@obsidion/e2e-harness", "@obsidion/l1-sim", "@oxide/migration-lib"],
+    "@obsidion/sdk": ["@obsidion/account-service", "@obsidion/e2e-harness", "@obsidion/l1-sim"],
+    "@obsidion/web-wallet": ["@obsidion/e2e-harness", "@obsidion/sandbox-env", "@obsidion/zkmoney-api"]
   },
   "oxideSeeds": [
     "@oxide/experiments",
@@ -60,13 +59,15 @@
   "oxideSourceRoots": [
     "l1-contracts",
     "noir-projects/broadcaster_contract",
-    "noir-projects/frozen_deposit_refund",
+    "noir-projects/frozen_deposits_refund",
     "noir-projects/frozen_notes_refund",
     "noir-projects/name_notification_test_contract",
     "noir-projects/oxide_lib",
     "noir-projects/oxide_token_contract",
     "noir-projects/oxide_token_lib",
     "noir-projects/passkey_test_account_contract",
+    "noir-projects/pinned-noir-artifacts.json",
+    "noir-projects/pinned-noir-artifacts.tar.gz",
     "noir-projects/refund_lib",
     "noir-projects/resolver_circuit",
     "noir-projects/unprocessed_deposit_refund"

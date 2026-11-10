@@ -8,9 +8,8 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { pathToFileURL } from "node:url"
-import { TEAM_ID, linear, people } from "./ci-linear.mjs"
+import { TEAM_ID, linear, people, postToCiChannel, slackEscape } from "./ci-linear.mjs"
 
-const CHANNEL = "C0CFDNFTTEE" // #obsidion-ci
 const LABEL = "test-failure"
 const OPEN = {
   state: { type: { nin: ["completed", "canceled", "duplicate"] } },
@@ -20,6 +19,14 @@ const OPEN = {
 /** The key at the end of a command's issue, which each later failure finds it by. */
 export const marker = (cmd) =>
   `ci-test:${createHash("sha256").update(cmd).digest("hex").slice(0, 16)}`
+
+/** The test file a command names, which a person's issue about the test names too. */
+export const testFile = (cmd) =>
+  cmd.match(/[^\s/:]+\.(?:test|spec|e2e|browser)\.[cm]?[jt]sx?\b/)?.[0]
+
+/** Whether text names file itself, not a longer file name that ends with it. */
+export const namesFile = (text, file) =>
+  new RegExp(`(?:^|[^\\w.-])${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i").test(text ?? "")
 
 /**
  * Command -> log, for the tests that failed in the attempt that started at `since`. ci3 posts a
@@ -38,6 +45,29 @@ export const failedTests = (statuses, since) =>
       )
       .map((s) => [s.context.slice(3), s.target_url ?? "none"]),
   )
+
+/**
+ * The #obsidion-ci post for the failures filed: { issue: { title, url }, log, seeAlso }. The title
+ * names the test, so the post does not repeat the command. One failure's log goes on the first line,
+ * and several failures each keep their log on their own line.
+ */
+export const failurePost = (who, sha, run, filed) => {
+  const logLink = (log) => (log.startsWith("http") ? ` See failure in <${log}|CI log>.` : "")
+  const single = filed.length === 1
+  return (
+    `${who}: ${filed.length} test(s) <${run}|failed on main at ${sha.slice(0, 10)}>.` +
+    `${single ? logLink(filed[0].log) : ""} LabsBox is looking into it.\n` +
+    filed
+      .map(({ issue, log, seeAlso }) => {
+        const related = seeAlso.length ? ` See also ${seeAlso.join(", ")}.` : ""
+        return (
+          `• Issue assigned to you: <${issue.url}|${slackEscape(issue.title)}>.` +
+          `${single ? "" : logLink(log)}${related}`
+        )
+      })
+      .join("\n")
+  )
+}
 
 const gh = (...args) => JSON.parse(execFileSync("gh", ["api", ...args], { encoding: "utf8" }))
 
@@ -73,8 +103,33 @@ async function fileFailures(env) {
       console.log(`${issues.nodes[0].identifier}: ${cmd}`)
       continue
     }
+    const file = testFile(cmd)
+    // A failed search must not stop the failure from being filed.
+    const related = file
+      ? await query(
+          "query($f: IssueFilter) { issues(filter: $f, first: 20) { nodes { id identifier title description } } }",
+          {
+            f: {
+              ...OPEN,
+              or: [
+                { title: { containsIgnoreCase: file } },
+                { description: { containsIgnoreCase: file } },
+              ],
+            },
+          },
+        ).then(
+          ({ issues }) =>
+            issues.nodes
+              .filter((other) => namesFile(`${other.title}\n${other.description}`, file))
+              .slice(0, 5),
+          (error) => {
+            console.error(`file-main-failures: could not search for ${file}: ${error}`)
+            return []
+          },
+        )
+      : []
     const { issueCreate } = await query(
-      "mutation($i: IssueCreateInput!) { issueCreate(input: $i) { issue { id identifier url } } }",
+      "mutation($i: IssueCreateInput!) { issueCreate(input: $i) { issue { id identifier title url } } }",
       {
         i: {
           teamId: TEAM_ID,
@@ -102,7 +157,15 @@ async function fileFailures(env) {
         console.error(`file-main-failures: could not assign ${issue.url}: ${error}`),
       )
     }
-    filed.push(`• \`${cmd}\`: ${issue.url} (log: ${log})`)
+    for (const other of related) {
+      await query(
+        "mutation($i: IssueRelationCreateInput!) { issueRelationCreate(input: $i) { success } }",
+        { i: { issueId: issue.id, relatedIssueId: other.id, type: "related" } },
+      ).catch((error) =>
+        console.error(`file-main-failures: could not relate ${other.identifier}: ${error}`),
+      )
+    }
+    filed.push({ issue, log, seeAlso: related.map((other) => other.identifier) })
   }
   if (!filed.length) return
 
@@ -111,22 +174,9 @@ async function fileFailures(env) {
     : author
     ? `${author} (not in .github/ci-people.json)`
     : "No author found"
-  const text = `${who}: ${filed.length} test(s) failed on main at ${sha.slice(
-    0,
-    10,
-  )} (${run}). Assigned to you:\n${filed.join("\n")}`
+  const text = failurePost(who, sha, run, filed)
   if (!env.SLACK_BOT_TOKEN) return console.log(`slack (no token): ${text}`)
-  const response = await fetch("https://slack.com/api/chat.postMessage", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${env.SLACK_BOT_TOKEN}`,
-      "Content-Type": "application/json; charset=utf-8",
-    },
-    body: JSON.stringify({ channel: CHANNEL, text }),
-    signal: AbortSignal.timeout(20_000),
-  })
-  const reply = await response.json()
-  if (!reply.ok) throw new Error(`slack: ${reply.error}`)
+  await postToCiChannel(env, text)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

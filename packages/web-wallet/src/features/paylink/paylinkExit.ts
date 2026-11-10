@@ -11,7 +11,7 @@
  * The burn lands in the shared withdrawal store, so oxide's relayer finalizes it and the tracker
  * walks it to `done` like any other. Its provenance says nobody here owns the destination.
  */
-import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { formatUnits, type Address } from "viem"
 import {
   decodePaylinkInline,
@@ -26,7 +26,6 @@ import {
 } from "@obsidion/core/constants"
 import {
   bestEffort,
-  readyValue,
   withdrawalRecipients,
   paylinkIdentity,
   type AddressScreener,
@@ -55,6 +54,7 @@ import {
   type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
+import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import { chainOf, type ChainSession, type Session } from "../../session/session"
 
 /** What a bearer exit needs beside the session's wallet and contracts: no account. */
@@ -123,9 +123,26 @@ export function cashOutLink(
   zkProof?: PaylinkL1Proof,
   /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
   swap?: SwapLeg,
+  /** Land on another chain: the burn pays an Across escrow instead of a swap. */
+  bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
-  return runLinkBurn(deps.session, fragment, "Cash-out to Ethereum", (op) =>
-    cashOutLinkFlow(op, deps, fragment, recipient, onStage, receiveAsset, quote, zkProof, swap),
+  return runLinkBurn(
+    deps.session,
+    fragment,
+    `Cash-out to ${bridge?.chain.name ?? "Ethereum"}`,
+    (op) =>
+      cashOutLinkFlow(
+        op,
+        deps,
+        fragment,
+        recipient,
+        onStage,
+        receiveAsset,
+        quote,
+        zkProof,
+        swap,
+        bridge,
+      ),
   )
 }
 
@@ -160,6 +177,7 @@ async function cashOutLinkFlow(
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
   planned?: SwapLeg,
+  bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
 
@@ -176,7 +194,7 @@ async function cashOutLinkFlow(
   const decimals = tokenDecimalsForNetwork(deps.session.page.config.network)
   assertWithinWithdrawalLimit(
     amount,
-    await readyValue(deps.session.page.chain.txAmountCap(tuple.portal as Address)),
+    await deps.session.page.chain.txAmountCap(tuple.portal as Address).read(),
     "link",
     decimals,
   )
@@ -187,18 +205,33 @@ async function cashOutLinkFlow(
   const tokenAddress = note.tokenAddress
   const [signer, token] = await Promise.all([
     historicTeeSigner(deps.session.page.chain, tuple),
-    readyValue(deps.session.page.chain.tokenImmutablesOf(tuple.l2Token)),
+    deps.session.page.chain.tokenImmutablesOf(tuple.l2Token).read(),
   ])
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   // A bearer has no passkey secret; its destination wallet owns escrow recovery.
-  const swap =
-    planned ??
-    (await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote))
+  // A bridge leg's refund is the destination's to recover too, salted from the link's secret.
+  const bridgeLeg =
+    bridge &&
+    (await planBridgeLeg(deps.session.page, voucher, tuple, {
+      ...bridge,
+      // The builder's own withdraw operation is never sent; only its payload and run are used.
+      from: AztecAddress.ZERO,
+      amount,
+      recipient,
+      recoverer: { account: recipient, secret: params.secret },
+    }))
+  const swap = bridgeLeg
+    ? undefined
+    : planned ??
+      (await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote))
   assertPaylinkSwapSource(swap, tuple)
-  const withdrawal = withdrawalOptions(deps.session.page.config, tuple, swap)
+  const { config } = deps.session.page
+  const withdrawal = bridgeLeg
+    ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
+    : withdrawalOptions(config, tuple, swap)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
-  op.describe(`$${net} to Ethereum`)
+  op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
   if (deps.rollupAddress) {
     await owePaylinkClaim(deps.session.owedClaims, paylinkId, {
@@ -229,7 +262,7 @@ async function cashOutLinkFlow(
       phase: "submitting",
       startTime: Date.now(),
       deployment: await currentDeployment(tuple),
-      ...swapRecordFields(swap, quote),
+      ...(bridgeLeg ? bridgeLeg.record : swapRecordFields(swap, quote)),
     },
     burn: (seeded, onTxHash) => {
       onStage?.("proving")
