@@ -160,7 +160,7 @@ export const copy = {
     title: "Questions, answered.",
     custody: {
       q: "Does zk.money hold my funds?",
-      a: "No. zk.money is a self-custodial wallet. Only your passkey can sign a payment. A zk.money or Oxide service can refuse or delay a transaction, but none can move your funds. There is no admin role and no server with keys to your wallet.",
+      a: "No. No zk.money or Oxide service holds your signing key, and no service or operator in the zk.money system can move your funds without a signature from your device. An operator, such as an Oxide enclave, a relayer, or an Aztec node, can decline to take part in your transaction, but no operator can spend funds for you. You may also choose to run your own Oxide enclave, relayer and/or an Aztec node.",
     },
     visibility: {
       q: "Who can see my payments?",

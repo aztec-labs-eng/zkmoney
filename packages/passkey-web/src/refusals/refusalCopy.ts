@@ -40,7 +40,7 @@ export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   PhoneUnreachableError: { title: "Update this browser, or use Chrome", retry: false },
   NoWalletForPasskeyError: { title: "No wallet for this passkey", retry: true },
   RotatedCredentialError: { title: "This passkey's key changed", retry: false },
-  AmbiguousPasskeyError: { title: "Contact support", retry: false },
+  AmbiguousPasskeyError: { title: "Can't tell which wallet to open", retry: false },
 }
 
 export const REFUSAL_FALLBACK: RefusalRow = { title: "Couldn't use this passkey", retry: true }
@@ -215,6 +215,10 @@ export const PHONE_STEPS_COPY = {
     note:
       "Your security key keeps the only copy of your passkey, and there is no account recovery. " +
       "Add a backup passkey in Settings once you're in; until then, lose the key, lose the wallet.",
+    /** The note where the front offers no backup passkey. */
+    noteNoBackup:
+      "Your security key keeps the only copy of your passkey. A second key can't be added as a " +
+      "backup, and there is no account recovery: lose the key, lose the wallet.",
     /** The key families the wallet admits; not every model of each is measured. */
     models: "YubiKey 5 series, Trezor and Ledger keys are supported today",
     /** Back to the phone variant; offered only where a phone route exists. */
@@ -422,6 +426,12 @@ export const SIGN_UP_SHEET_COPY = {
   keyWarning: {
     label: PHONE_STEPS_COPY.noPhone.detailsLabel,
     note: PHONE_STEPS_COPY.noPhone.note,
+    models: PHONE_STEPS_COPY.noPhone.models,
+  },
+  /** The same line where the front offers no backup passkey. */
+  keyWarningNoBackup: {
+    label: PHONE_STEPS_COPY.noPhone.detailsLabel,
+    note: PHONE_STEPS_COPY.noPhone.noteNoBackup,
     models: PHONE_STEPS_COPY.noPhone.models,
   },
 } as const

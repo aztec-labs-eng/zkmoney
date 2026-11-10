@@ -8,9 +8,8 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { pathToFileURL } from "node:url"
-import { TEAM_ID, linear, people } from "./ci-linear.mjs"
+import { TEAM_ID, linear, people, postToCiChannel } from "./ci-linear.mjs"
 
-const CHANNEL = "C0CFDNFTTEE" // #obsidion-ci
 const LABEL = "test-failure"
 const OPEN = {
   state: { type: { nin: ["completed", "canceled", "duplicate"] } },
@@ -20,6 +19,14 @@ const OPEN = {
 /** The key at the end of a command's issue, which each later failure finds it by. */
 export const marker = (cmd) =>
   `ci-test:${createHash("sha256").update(cmd).digest("hex").slice(0, 16)}`
+
+/** The test file a command names, which a person's issue about the test names too. */
+export const testFile = (cmd) =>
+  cmd.match(/[^\s/:]+\.(?:test|spec|e2e|browser)\.[cm]?[jt]sx?\b/)?.[0]
+
+/** Whether text names file itself, not a longer file name that ends with it. */
+export const namesFile = (text, file) =>
+  new RegExp(`(?:^|[^\\w.-])${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i").test(text ?? "")
 
 /**
  * Command -> log, for the tests that failed in the attempt that started at `since`. ci3 posts a
@@ -73,6 +80,31 @@ async function fileFailures(env) {
       console.log(`${issues.nodes[0].identifier}: ${cmd}`)
       continue
     }
+    const file = testFile(cmd)
+    // A failed search must not stop the failure from being filed.
+    const related = file
+      ? await query(
+          "query($f: IssueFilter) { issues(filter: $f, first: 20) { nodes { id identifier title description } } }",
+          {
+            f: {
+              ...OPEN,
+              or: [
+                { title: { containsIgnoreCase: file } },
+                { description: { containsIgnoreCase: file } },
+              ],
+            },
+          },
+        ).then(
+          ({ issues }) =>
+            issues.nodes
+              .filter((other) => namesFile(`${other.title}\n${other.description}`, file))
+              .slice(0, 5),
+          (error) => {
+            console.error(`file-main-failures: could not search for ${file}: ${error}`)
+            return []
+          },
+        )
+      : []
     const { issueCreate } = await query(
       "mutation($i: IssueCreateInput!) { issueCreate(input: $i) { issue { id identifier url } } }",
       {
@@ -102,7 +134,18 @@ async function fileFailures(env) {
         console.error(`file-main-failures: could not assign ${issue.url}: ${error}`),
       )
     }
-    filed.push(`• \`${cmd}\`: ${issue.url} (log: ${log})`)
+    for (const other of related) {
+      await query(
+        "mutation($i: IssueRelationCreateInput!) { issueRelationCreate(input: $i) { success } }",
+        { i: { issueId: issue.id, relatedIssueId: other.id, type: "related" } },
+      ).catch((error) =>
+        console.error(`file-main-failures: could not relate ${other.identifier}: ${error}`),
+      )
+    }
+    const seeAlso = related.length
+      ? `, see also ${related.map((other) => other.identifier).join(", ")}`
+      : ""
+    filed.push(`• \`${cmd}\`: ${issue.url} (log: ${log}${seeAlso})`)
   }
   if (!filed.length) return
 
@@ -114,19 +157,9 @@ async function fileFailures(env) {
   const text = `${who}: ${filed.length} test(s) failed on main at ${sha.slice(
     0,
     10,
-  )} (${run}). Assigned to you:\n${filed.join("\n")}`
+  )} (${run}). LabsBox is looking into it. Assigned to you:\n${filed.join("\n")}`
   if (!env.SLACK_BOT_TOKEN) return console.log(`slack (no token): ${text}`)
-  const response = await fetch("https://slack.com/api/chat.postMessage", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${env.SLACK_BOT_TOKEN}`,
-      "Content-Type": "application/json; charset=utf-8",
-    },
-    body: JSON.stringify({ channel: CHANNEL, text }),
-    signal: AbortSignal.timeout(20_000),
-  })
-  const reply = await response.json()
-  if (!reply.ok) throw new Error(`slack: ${reply.error}`)
+  await postToCiChannel(env, text)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

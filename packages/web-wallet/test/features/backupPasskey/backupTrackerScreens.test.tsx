@@ -48,6 +48,22 @@ const PAY = {
   moves: 1,
 }
 const finish = { approving: false, declined: false, paused: false, linkExpiring: false }
+const failedRead: BackupScreen = { id: "approve", ...at(2, "publish"), failure: unknown }
+const c7: BackupScreen = {
+  id: "finish",
+  ...at(4, "moving"),
+  ...finish,
+  ask: "retry",
+  declined: true,
+  failure: closed,
+}
+const pausedMove: BackupScreen = {
+  id: "finish",
+  ...at(4, "moving"),
+  ...finish,
+  ask: "retry",
+  paused: true,
+}
 
 let root: Root | undefined
 let container: HTMLDivElement
@@ -104,12 +120,7 @@ describe("the tracker screens", () => {
       "backup-fund-continue",
       "fund",
     ],
-    [
-      "a failed read before paying checks again",
-      { id: "approve", ...at(2, "publish"), failure: unknown },
-      "backup-watch-retry",
-      "check",
-    ],
+    ["a failed read before paying checks again", failedRead, "backup-watch-retry", "check"],
     [
       "A5 closes",
       { id: "adding", ...at(3, "funded"), timing: { leftMs: 1 } },
@@ -128,25 +139,8 @@ describe("the tracker screens", () => {
       "backup-move-approve",
       "approveMove",
     ],
-    [
-      "C7 asks again",
-      {
-        id: "finish",
-        ...at(4, "moving"),
-        ...finish,
-        ask: "retry",
-        declined: true,
-        failure: closed,
-      },
-      "backup-move-retry",
-      "retryMove",
-    ],
-    [
-      "a paused move tries again",
-      { id: "finish", ...at(4, "moving"), ...finish, ask: "retry", paused: true },
-      "backup-move-retry",
-      "retryMove",
-    ],
+    ["C7 asks again", c7, "backup-move-retry", "retryMove"],
+    ["a paused move tries again", pausedMove, "backup-move-retry", "retryMove"],
     [
       "step 4 held on the sponsor's uses checks again",
       { id: "finish", ...at(4, "moving"), ...finish, delay: "uses" },
@@ -158,6 +152,20 @@ describe("the tracker screens", () => {
     const actions = render(screen)
     tap(testId)
     expect(actions[action]).toHaveBeenCalledTimes(1)
+  })
+
+  it.each<[string, boolean, BackupScreen]>([
+    ["A5 waits", true, { id: "adding", ...at(3, "funded"), timing: { takesMs: 1, leftMs: 1 } }],
+    ["C6 waits", true, { id: "adding", ...at(3, "funded"), delay: "late" }],
+    ["a failed read", false, failedRead],
+    ["a failed read checked again", true, { ...failedRead, checking: true }],
+    ["a paused move", false, pausedMove],
+    ["C7 asking again", true, { ...c7, busy: true }],
+  ])("%s: the current step's ring turns = %s", (_, spins, screen) => {
+    render(screen)
+    const current = '[aria-current="step"]'
+    expect(container.querySelector(`${current} [role="progressbar"]`)).not.toBeNull()
+    expect(container.querySelector(`${current} .zkm-spinner-icon`) !== null).toBe(spins)
   })
 
   it("announces a failure on the step, and a delay once rather than its minute count", () => {

@@ -114,20 +114,19 @@ if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$
   echo "== building relayer runtime copy in $WORKDIR (vendor $VENDOR_SHA) =="
   mkdir -p "$WORKDIR"
   rsync -a --delete --exclude node_modules --exclude dest "$VENDOR/yarn-project" "$WORKDIR/"
-  # noir artifacts the yarn build's codegen steps read (built in-tree by
-  # `pnpm build-contracts`; the refund-circuit JSONs are the checked-in stubs).
+  # noir artifacts the yarn build's codegen steps read (extracted by
+  # `pnpm build-contracts`; build-oxide-tee.mjs extracts the refund circuits).
   for pkg in oxide_token_contract broadcaster_contract; do
     mkdir -p "$WORKDIR/noir-projects/$pkg/target"
     cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
   done
   # @oxide/noir-contracts.js also binds oxide's test contracts, which the wallet does not bundle;
-  # the vendor tree compiles them (packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh runs
-  # that bootstrap).
+  # sandbox-up.sh extracts their Oxide pins into the vendor tree.
   for pkg in passkey_test_account_contract:PasskeyTestAccount name_notification_test_contract:NameNotificationTest; do
     dir="${pkg%%:*}"
     target="$VENDOR/noir-projects/$dir/target"
     [[ -f "$target/$dir-${pkg##*:}.json" ]] || {
-      echo "ERROR: $target has no compiled artifact. Run: (cd $VENDOR/noir-projects && ./bootstrap.sh $dir)" >&2
+      echo "ERROR: $target has no artifact. Run: node packages/oxide-build/scripts/oxide-pins.mjs $dir" >&2
       exit 1
     }
     mkdir -p "$WORKDIR/noir-projects/$dir"
