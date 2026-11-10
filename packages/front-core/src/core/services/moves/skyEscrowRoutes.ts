@@ -116,6 +116,13 @@ const tipsExceedAmount = (amount: bigint, tips: bigint) =>
     data: { tips: tips.toString() },
   })
 
+/** An L1 failure while a route is read or quoted, under a code; a `WalletError` keeps its own. */
+function routeUnread(error: unknown): never {
+  if (error instanceof WalletError) throw error
+  const detail = error instanceof Error ? error.message : String(error)
+  throw new WalletError("move.routeUnread", detail, { cause: error })
+}
+
 /** The Sky escrow rail's port over `deps.l1`. */
 export function skyEscrowRoutes(
   deps: SkyEscrowRoutesDeps,
@@ -174,60 +181,65 @@ export function skyEscrowRoutes(
     }
   }
 
+  // Both tips are DAI. The release pays the relayer its tip at the escrow; the escrow's run pays
+  // its own tip from what reached it.
+  async function quote(
+    route: SkyEscrowRoute,
+    direction: MoveDirection,
+    amount: bigint,
+  ): Promise<SkyEscrowQuote> {
+    const executor = route.executors[direction]
+    const [value, release] = await Promise.all([
+      direction === "in" ? amount : vault(route, "convertToAssets", amount),
+      quoteSkyReleaseTip(l1, executor.subsidy, skyRoute(direction)),
+    ])
+    const releaseTip = release.relayerTip
+    const burned = async (dai: bigint) =>
+      direction === "in" ? dai : vault(route, "convertToShares", dai)
+    const escrowFunding = value - executor.fee - releaseTip
+    if (escrowFunding <= 0n) throw tipsExceedAmount(amount, await burned(executor.fee + releaseTip))
+    const escrowTip = await quoteSkyEscrowTip(
+      l1,
+      {
+        skyEscrowFactory: route.factory,
+        operationExecutor: route.operationExecutor,
+        dai: route.base.token,
+        withdrawalSubsidy: executor.subsidy,
+      },
+      { route: skyRoute(direction), escrowFunding, sender: route.factory },
+    ).then(
+      (tip) => tip.relayerTip,
+      async (error: unknown) => {
+        if (!(error instanceof SkyTipExceedsFundingError)) throw error
+        const tips = executor.fee + releaseTip + error.tip.relayerTip
+        throw tipsExceedAmount(amount, await burned(tips))
+      },
+    )
+    const net = escrowFunding - escrowTip
+    const fee = {
+      withdrawalFee: executor.fee,
+      ...(executor.beneficiary ? { feeBeneficiary: executor.beneficiary } : {}),
+    }
+    const terms = { ...fee, releaseTip, escrowTip, conversionMinOut: 0n, minOut: 0n }
+    // The escrow holds no floor. Moving in, DAI converts to USDS one to one before the deposit.
+    // Moving out, the burn redeems for `value` at the quoted rate, and the tips come off that
+    // DAI, so they read in shares as the rest.
+    if (direction === "in") {
+      const shares = await vault(route, "convertToShares", net)
+      const figures = { routed: net, conversionOut: net, expectedOut: shares }
+      return { ...terms, ...figures, relayerTip: releaseTip + escrowTip }
+    }
+    const routed = await vault(route, "convertToShares", net)
+    const figures = { routed, conversionOut: net, expectedOut: value }
+    return { ...terms, ...figures, relayerTip: amount - routed }
+  }
+
   return {
     rail: "skyEscrow",
 
-    read: readRoute,
+    read: (holding) => readRoute(holding).catch(routeUnread),
 
-    // Both tips are DAI. The release pays the relayer its tip at the escrow; the escrow's run pays
-    // its own tip from what reached it.
-    quote: async (route, direction, amount) => {
-      const executor = route.executors[direction]
-      const [value, release] = await Promise.all([
-        direction === "in" ? amount : vault(route, "convertToAssets", amount),
-        quoteSkyReleaseTip(l1, executor.subsidy, skyRoute(direction)),
-      ])
-      const releaseTip = release.relayerTip
-      const burned = async (dai: bigint) =>
-        direction === "in" ? dai : vault(route, "convertToShares", dai)
-      const escrowFunding = value - executor.fee - releaseTip
-      if (escrowFunding <= 0n)
-        throw tipsExceedAmount(amount, await burned(executor.fee + releaseTip))
-      const escrowTip = await quoteSkyEscrowTip(
-        l1,
-        {
-          skyEscrowFactory: route.factory,
-          operationExecutor: route.operationExecutor,
-          dai: route.base.token,
-          withdrawalSubsidy: executor.subsidy,
-        },
-        { route: skyRoute(direction), escrowFunding, sender: route.factory },
-      ).then(
-        (tip) => tip.relayerTip,
-        async (error: unknown) => {
-          if (!(error instanceof SkyTipExceedsFundingError)) throw error
-          const tips = executor.fee + releaseTip + error.tip.relayerTip
-          throw tipsExceedAmount(amount, await burned(tips))
-        },
-      )
-      const net = escrowFunding - escrowTip
-      const fee = {
-        withdrawalFee: executor.fee,
-        ...(executor.beneficiary ? { feeBeneficiary: executor.beneficiary } : {}),
-      }
-      const terms = { ...fee, releaseTip, escrowTip, conversionMinOut: 0n, minOut: 0n }
-      // The escrow holds no floor. Moving in, DAI converts to USDS one to one before the deposit.
-      // Moving out, the burn redeems for `value` at the quoted rate, and the tips come off that
-      // DAI, so they read in shares as the rest.
-      if (direction === "in") {
-        const shares = await vault(route, "convertToShares", net)
-        const figures = { routed: net, conversionOut: net, expectedOut: shares }
-        return { ...terms, ...figures, relayerTip: releaseTip + escrowTip }
-      }
-      const routed = await vault(route, "convertToShares", net)
-      const figures = { routed, conversionOut: net, expectedOut: value }
-      return { ...terms, ...figures, relayerTip: amount - routed }
-    },
+    quote: (route, direction, amount) => quote(route, direction, amount).catch(routeUnread),
 
     build: (route, args, quote) => {
       const executor = route.executors[args.direction]
