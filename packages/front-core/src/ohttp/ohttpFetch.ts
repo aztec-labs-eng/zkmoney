@@ -1,4 +1,6 @@
 import {
+  DEFAULT_PADDING_BUCKETS,
+  ENCAPSULATED_RESPONSE_OVERHEAD,
   MEDIA_TYPE_REQUEST,
   MEDIA_TYPE_RESPONSE,
   OhttpError,
@@ -11,10 +13,14 @@ import {
   type Field,
   type KeyConfig,
 } from "@obsidion/ohttp"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 
-/** Provisional until the spike measures the largest node response. */
-export const DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+/**
+ * Four of the largest padding buckets, sealed: far above the largest measured node response (about
+ * 400 KB). It bounds memory, not traffic.
+ */
+export const DEFAULT_MAX_RESPONSE_BYTES =
+  4 * DEFAULT_PADDING_BUCKETS[DEFAULT_PADDING_BUCKETS.length - 1]! + ENCAPSULATED_RESPONSE_OVERHEAD
 
 export interface OhttpFetchOptions {
   /** The relay resource that the client posts each encapsulated request to. */
@@ -37,11 +43,11 @@ const isNullBodyStatus = (status: number) => status === 204 || status === 205 ||
  * which makes the request to its target. It holds no state between requests and never retries:
  * the Runtime's backoff owns retries.
  *
- * Failures are `WalletError`s: `ohttp.relayUnreachable` for a network error or a relay 5xx,
- * `ohttp.rejected` for a relay or gateway 4xx, and `ohttp.invalidResponse` for a response that is
- * not `message/ohttp-res`, is over the cap, or does not open or decode. An abort rejects with the
- * signal's reason, as `fetch` does. A target's own status comes back as the returned `Response`'s
- * status.
+ * Failures are `WalletError`s: `ohttp.relayUnreachable` for a network error, a redirect or a relay
+ * 5xx, `ohttp.rejected` for a relay or gateway 4xx, and `ohttp.invalidResponse` for a response that
+ * is not `message/ohttp-res`, is over the cap, or does not open or decode. A relative request URL,
+ * or a request that cannot be sealed, is an `invariant`. An abort rejects with the signal's reason,
+ * as `fetch` does. A target's own status comes back as the returned `Response`'s status.
  */
 export function createOhttpFetch(options: OhttpFetchOptions): typeof fetch {
   const relay = absoluteUrl(options.relayUrl, "relayUrl")
@@ -55,9 +61,13 @@ export function createOhttpFetch(options: OhttpFetchOptions): typeof fetch {
   const relayUrl = relay.href
 
   return async (input, init) => {
+    // A browser would resolve a relative URL against the page and send the page origin as target.
+    if (typeof input === "string" && !isAbsolute(input)) {
+      throw new WalletError("invariant", `OHTTP request URL is not absolute: ${input}`)
+    }
     const request = new Request(input, init)
     const { signal } = request
-    const sealed = await encapsulateRequest(keyConfig, encode(await toBhttpRequest(request)))
+    const sealed = await seal(keyConfig, encode(await toBhttpRequest(request)))
 
     let response: Response
     try {
@@ -77,14 +87,14 @@ export function createOhttpFetch(options: OhttpFetchOptions): typeof fetch {
 
     const status = response.status
     if (status !== 200) {
-      await response.body?.cancel()
+      await discard(response)
       if (status >= 500) throw new WalletError("ohttp.relayUnreachable", `relay answered ${status}`)
       if (status >= 400) throw new WalletError("ohttp.rejected", `relay answered ${status}`)
       throw new WalletError("ohttp.invalidResponse", `relay answered ${status}`)
     }
     const mediaType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()
     if (mediaType !== MEDIA_TYPE_RESPONSE) {
-      await response.body?.cancel()
+      await discard(response)
       throw new WalletError(
         "ohttp.invalidResponse",
         `relay answered ${mediaType ?? "no"} media type`,
@@ -100,6 +110,15 @@ export function createOhttpFetch(options: OhttpFetchOptions): typeof fetch {
   }
 }
 
+function isAbsolute(url: string): boolean {
+  try {
+    new URL(url)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function absoluteUrl(value: string, name: string): URL {
   let url: URL
   try {
@@ -111,6 +130,20 @@ function absoluteUrl(value: string, name: string): URL {
     throw new WalletError("config.invalid", `OHTTP ${name} is not an http(s) URL`)
   }
   return url
+}
+
+/** Drops a body the client will not read; a failure to drop it must not hide the mapped error. */
+async function discard(response: Response): Promise<void> {
+  if (response.body) await bestEffort("unknown", response.body.cancel())
+}
+
+/** A request that cannot be sealed, for example without WebCrypto in an insecure context. */
+async function seal(keyConfig: KeyConfig, request: Uint8Array) {
+  try {
+    return await encapsulateRequest(keyConfig, request)
+  } catch (cause) {
+    throw new WalletError("invariant", `OHTTP request not sealed: ${String(cause)}`, { cause })
+  }
 }
 
 /** A request the codec refuses, such as a non-latin-1 header, is a caller's bug. */
@@ -133,16 +166,38 @@ function selectKey(keyConfigs: Uint8Array): KeyConfig {
   }
 }
 
-/** The target comes from the request's own absolute URL; the fragment never leaves the client. */
+/**
+ * Fields a binary HTTP request must not carry (RFC 9113 §8.2.2, RFC 9458 §5.1). The URL names the
+ * host and the framing carries the length, so dropping them changes nothing the target sees.
+ */
+const HOP_FIELDS: readonly string[] = [
+  "host",
+  "connection",
+  "keep-alive",
+  "proxy-connection",
+  "transfer-encoding",
+  "upgrade",
+  "te",
+  "expect",
+  "content-length",
+]
+
+/**
+ * The target comes from the request's parsed absolute URL; the fragment never leaves the client.
+ * URL parsing leaves a backslash raw in a query, which the codec refuses, so it is percent-encoded.
+ * The codec refuses a path that starts with "//", as another host could be read from it.
+ */
 async function toBhttpRequest(request: Request): Promise<BhttpRequest> {
   const url = new URL(request.url)
   const headers: Field[] = []
-  request.headers.forEach((value, name) => headers.push([name, value]))
+  request.headers.forEach((value, name) => {
+    if (!HOP_FIELDS.includes(name)) headers.push([name, value])
+  })
   return {
     method: request.method,
     scheme: url.protocol.slice(0, -1),
     authority: url.host,
-    path: `${url.pathname}${url.search}`,
+    path: `${url.pathname}${url.search.replaceAll("\\", "%5C")}`,
     headers,
     content: new Uint8Array(await request.arrayBuffer()),
     trailers: [],
@@ -153,7 +208,7 @@ async function toBhttpRequest(request: Request): Promise<BhttpRequest> {
 async function readCapped(response: Response, max: number, signal: AbortSignal) {
   const declared = Number(response.headers.get("content-length"))
   if (declared > max) {
-    await response.body?.cancel()
+    await discard(response)
     throw new WalletError("ohttp.invalidResponse", `response declares ${declared} bytes`)
   }
   const reader = response.body?.getReader()
@@ -169,13 +224,13 @@ async function readCapped(response: Response, max: number, signal: AbortSignal) 
       throw new WalletError("ohttp.relayUnreachable", String(cause), { cause })
     }
     if (signal.aborted) {
-      await reader.cancel()
+      await bestEffort("unknown", reader.cancel())
       throw signal.reason
     }
     if (next.done) break
     size += next.value.length
     if (size > max) {
-      await reader.cancel()
+      await bestEffort("unknown", reader.cancel())
       throw new WalletError("ohttp.invalidResponse", `response is over ${max} bytes`)
     }
     chunks.push(next.value)

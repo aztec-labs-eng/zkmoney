@@ -18,7 +18,7 @@ function recordingFetch(result: unknown) {
 describe("createNode", () => {
   it("sends every JSON-RPC call through fetchImpl, with the API key", async () => {
     const { fetchImpl, requests } = recordingFetch(42)
-    const node = createNode("https://node.test/rpc", { apiKey: "k", fetchImpl })
+    const node = createNode("https://node.test/rpc", "k", undefined, { fetchImpl })
 
     expect(await node.getBlockNumber()).toBe(42)
     expect(requests).toHaveLength(1)
@@ -31,13 +31,25 @@ describe("createNode", () => {
     ])
   })
 
+  it("puts at most maxBatchSize calls in one request", async () => {
+    const { fetchImpl, requests } = recordingFetch(42)
+    const node = createNode("https://node.test/rpc", undefined, undefined, {
+      fetchImpl,
+      maxBatchSize: 1,
+    })
+
+    await Promise.all([node.getBlockNumber(), node.getChainId()])
+    const batches = await Promise.all(requests.map((r) => r.json() as Promise<unknown[]>))
+    expect(batches.map((b) => b.length)).toEqual([1, 1])
+  })
+
   it("fails a call whose response is not JSON-RPC, without a second request", async () => {
     const requests: string[] = []
     const fetchImpl: typeof fetch = async (input) => {
       requests.push(String(input))
       return new Response("bad gateway", { status: 502 })
     }
-    const node = createNode("https://node.test/rpc", { fetchImpl })
+    const node = createNode("https://node.test/rpc", undefined, undefined, { fetchImpl })
 
     await expect(node.getBlockNumber()).rejects.toThrow(/502/)
     expect(requests).toEqual(["https://node.test/rpc"])

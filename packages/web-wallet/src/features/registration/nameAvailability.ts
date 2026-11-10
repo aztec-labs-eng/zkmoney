@@ -10,7 +10,7 @@ import {
 } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 import type { DrawnNameResponse } from "@obsidion/core/types"
-import type { WebWalletConfig } from "../../config/env"
+import { ohttpFetchOf, type WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import type { SignupStash } from "./signupStash"
@@ -40,7 +40,7 @@ const accountServiceReader = (config: WebWalletConfig) =>
   new AccountServiceClient(config.accountServiceUrl, {
     readOnly: true,
     timeoutMs: TIMEOUT_MS,
-    fetchImpl: config.ohttpFetch,
+    fetchImpl: ohttpFetchOf(config),
   })
 
 export type NameProbe = { status: NameAvailability; grantValid: boolean; grantBound: boolean }
@@ -58,7 +58,7 @@ export async function drawTag({ config, chain }: PageFacts): Promise<DrawnNameRe
   const tuple = await chain.oxideTuple.read()
   return new AccountServiceClient(config.accountServiceUrl, {
     readOnly: true,
-    fetchImpl: config.ohttpFetch,
+    fetchImpl: ohttpFetchOf(config),
   }).drawName(requireTupleField(tuple, "ensDomain"))
 }
 

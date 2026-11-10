@@ -42,7 +42,7 @@ export async function placeholder(): Promise<Placeholder> {
   const nodeUrl = boot.nodeUrl
   console.log(`Network: ${network}, node: ${nodeUrl}`)
 
-  const node = createNode(nodeUrl, { apiKey: process.env.AZTEC_NODE_API_KEY })
+  const node = createNode(nodeUrl, process.env.AZTEC_NODE_API_KEY)
   const wallet = await ObsidionWalletBackend.create(node, {
     proverEnabled: network !== Network.SANDBOX,
   })

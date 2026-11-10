@@ -2,6 +2,7 @@ import { createAztecNodeClient, type AztecNode } from "@aztec-labs/aztec.js/node
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { jsonStringify } from "@aztec-labs/foundation/json-rpc"
 import { defaultFetch, type JsonRpcFetch } from "@aztec-labs/foundation/json-rpc/client"
+import { NoRetryError } from "@aztec-labs/foundation/retry"
 import { AZTEC_API_KEY_HEADER } from "@obsidion/core/constants"
 
 /**
@@ -62,11 +63,13 @@ function withNodeMemo(node: AztecNode): AztecNode {
 }
 
 export interface CreateNodeOptions {
-  /** Sent as {@link AZTEC_API_KEY_HEADER} on every request. */
-  apiKey?: string
-  batchWindowMS?: number
-  /** The fetch every JSON-RPC request goes through, for example the wallet's OHTTP fetch. */
+  /**
+   * The fetch every JSON-RPC request goes through, for example the wallet's OHTTP fetch. Each
+   * request is sent once, with no retry.
+   */
   fetchImpl?: typeof fetch
+  /** The most calls the client puts in one JSON-RPC batch. */
+  maxBatchSize?: number
 }
 
 /**
@@ -78,11 +81,13 @@ export interface CreateNodeOptions {
  * A node behind an API gateway rejects unauthenticated JSON-RPC with 403; the key rides every
  * request as {@link AZTEC_API_KEY_HEADER}, injected by wrapping the client's fetch. Passing no
  * key produces a plain unauthenticated client, which is what an open node (sandbox) wants.
- *
- * With `fetchImpl`, every request goes through it once, with no retry, as with a key today.
  */
-export function createNode(url: string, options: CreateNodeOptions = {}): AztecNode {
-  const { apiKey, batchWindowMS, fetchImpl } = options
+export function createNode(
+  url: string,
+  apiKey?: string,
+  batchWindowMS?: number,
+  { fetchImpl, maxBatchSize }: CreateNodeOptions = {},
+): AztecNode {
   const keyHeader: Record<string, string> = apiKey ? { [AZTEC_API_KEY_HEADER]: apiKey } : {}
   const fetch: JsonRpcFetch | undefined = fetchImpl
     ? jsonRpcFetch(fetchImpl, keyHeader)
@@ -91,12 +96,17 @@ export function createNode(url: string, options: CreateNodeOptions = {}): AztecN
         defaultFetch(host, body, { ...extraHeaders, ...keyHeader }, noRetry)
     : undefined
 
-  return withNodeMemo(createAztecNodeClient(url, { fetch, batchWindowMS }))
+  return withNodeMemo(createAztecNodeClient(url, { fetch, batchWindowMS, maxBatchSize }))
 }
 
-/** The stdlib client's `fetch` option over `fetchImpl`: one POST, its body parsed as JSON. */
+/**
+ * stdlib's `defaultFetch` over `fetchImpl`: `defaultFetch` calls the global fetch and has no seam.
+ * A recorded exception to the no-copy rule (`docs/conventions/node-fetch-seam.md`), held to
+ * `defaultFetch` by a parity test. A throw from `fetchImpl` passes through unwrapped, so its
+ * wallet error code survives.
+ */
 function jsonRpcFetch(fetchImpl: typeof fetch, keyHeader: Record<string, string>): JsonRpcFetch {
-  return async (host, body, extraHeaders = {}) => {
+  return async (host, body, extraHeaders = {}, noRetry = false) => {
     const response = await fetchImpl(host, {
       method: "POST",
       body: jsonStringify(body),
@@ -111,7 +121,10 @@ function jsonRpcFetch(fetchImpl: typeof fetch, keyHeader: Record<string, string>
     }
     if (!response.ok) {
       const message = (parsed as { error?: { message?: unknown } } | null)?.error?.message
-      throw new Error(`Node ${host} answered ${response.status}: ${String(message ?? text)}`)
+      const error = `Node ${host} answered ${response.status}: ${String(message ?? text)}`
+      if (noRetry || (response.status >= 400 && response.status < 500))
+        throw new NoRetryError(error)
+      throw new Error(error)
     }
     return { response: parsed, headers: response.headers }
   }

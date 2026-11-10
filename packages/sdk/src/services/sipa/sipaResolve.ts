@@ -16,6 +16,7 @@ import {
   BaseError,
   HttpRequestError,
   isHex,
+  stringify,
   type Address,
   type CcipRequestParameters,
   type Hex,
@@ -63,10 +64,11 @@ export async function resolveSipaAddress(
 
 /**
  * A client's `ccipRead` option that sends the CCIP-read (EIP-3668) gateway request through
- * `fetchImpl`. viem's own request calls the global fetch, not the transport's. Each URL is tried
- * in order, as viem does, and a refusal is an `HttpRequestError` with its status, so
- * {@link resolveSipaAddress} still sees a 409. A fetch that throws ends the lookup with its own
- * error, so a wallet error code from `fetchImpl` reaches the caller.
+ * `fetchImpl`, because viem's own request calls the global fetch. It follows viem's `ccipRequest`:
+ * each URL in order, a refusal as an `HttpRequestError` with its status (so
+ * {@link resolveSipaAddress} still sees a 409), and a body that is not hex data moves on to the
+ * next URL. Unlike viem, an unreadable error body keeps the status, and a throw from `fetchImpl`
+ * ends the lookup as itself, so a wallet error code stays in the cause chain.
  */
 export function ccipReadOver(fetchImpl: typeof fetch): {
   request: (parameters: CcipRequestParameters) => Promise<Hex>
@@ -75,6 +77,8 @@ export function ccipReadOver(fetchImpl: typeof fetch): {
     request: async ({ data, sender, urls, requestOptions }) => {
       let error: Error = new Error("CCIP-read: no gateway URL")
       for (const url of urls) {
+        const signal = requestOptions?.signal
+        if (signal?.aborted) throw signal.reason
         const post = !url.includes("{data}")
         const body = post ? { data, sender } : undefined
         const response = await fetchImpl(
@@ -84,16 +88,28 @@ export function ccipReadOver(fetchImpl: typeof fetch): {
             ...(post
               ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } }
               : {}),
-            ...(requestOptions?.signal ? { signal: requestOptions.signal } : {}),
+            ...(signal ? { signal } : {}),
           },
         )
-        const result: unknown = response.headers.get("content-type")?.startsWith("application/json")
-          ? ((await response.json()) as { data?: unknown }).data
-          : await response.text()
-        if (!response.ok) {
+        let result: unknown
+        try {
+          result = response.headers.get("content-type")?.startsWith("application/json")
+            ? ((await response.json()) as { data?: unknown } | null)?.data
+            : await response.text()
+        } catch (cause) {
           error = new HttpRequestError({
             body,
-            details: response.statusText,
+            details: (cause as Error).message,
+            ...(response.ok ? {} : { status: response.status }),
+            url,
+          })
+          continue
+        }
+        if (!response.ok) {
+          const reason = (result as { error?: unknown } | undefined)?.error
+          error = new HttpRequestError({
+            body,
+            details: reason ? stringify(reason) : response.statusText,
             headers: response.headers,
             status: response.status,
             url,

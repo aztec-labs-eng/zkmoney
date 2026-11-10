@@ -164,7 +164,7 @@ async function main() {
 
   // 1. Initialize wallet
   console.log("📡 Connecting to Aztec node...")
-  const node = createNode(nodeUrl, { apiKey: AZTEC_NODE_API_KEY })
+  const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
   const proverEnabled = !isSandbox
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
   console.log(`   Prover: ${proverEnabled ? "enabled" : "disabled"}`)

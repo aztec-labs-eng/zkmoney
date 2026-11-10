@@ -5,7 +5,7 @@ import {
   type QueryFactory,
   type QueryState,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
+import { ohttpFetchOf, type WebWalletConfig } from "../../config/env"
 import { isBaseUnits } from "./ticketThreshold"
 
 /** What the claim server offers a paylink signup: the threshold and the reduced schedule it buys. */
@@ -22,7 +22,7 @@ export interface GoldenTicketOffer {
 async function fetchGoldenTicketOffer(config: WebWalletConfig): Promise<GoldenTicketOffer | null> {
   const info = await new AccountServiceClient(config.accountServiceUrl, {
     readOnly: true,
-    fetchImpl: config.ohttpFetch,
+    fetchImpl: ohttpFetchOf(config),
   }).domainInfo()
   const ticket = info.goldenTicket
   if (!ticket?.schedule) return null

@@ -9,11 +9,12 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("@obsidion/sdk", () => ({
-  createNode: (url: string, options?: { apiKey?: string }) => ({
-    getNodeInfo: () => h.getNodeInfo(url, options?.apiKey),
+  createNode: (url: string, apiKey?: string) => ({
+    getNodeInfo: () => h.getNodeInfo(url, apiKey),
   }),
   WebAuthnAlphaAuthProvider: class {},
 }))
+vi.mock("../../src/config/env", () => ({ nodeOptions: () => ({}) }))
 const config = {
   nodeUrl: "https://v6.rpc.example",
   nodeApiKey: "key",

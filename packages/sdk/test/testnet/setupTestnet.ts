@@ -132,7 +132,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   console.log(`[setupTestnet] profile: ${profilePath}`)
   console.log(`[setupTestnet] oxide manifest: ${oxideManifestUrl} (${oxidePortal})`)
 
-  const node = createNode(nodeUrl, { apiKey: AZTEC_NODE_API_KEY })
+  const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
   // The harness owns its address store: the deployed contracts are seeded from the staging
   // profile document's live version below, so we resolve the Obsidion sponsorFPC deployment (rather
   // than the upstream Aztec SponsoredFPC, which is a different contract). oxideToken is deliberately

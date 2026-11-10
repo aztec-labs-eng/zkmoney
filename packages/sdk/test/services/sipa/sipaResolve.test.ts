@@ -10,11 +10,15 @@ import { describe, expect, it } from "vitest"
 import {
   BaseError,
   createPublicClient,
+  custom,
+  encodeErrorResult,
   HttpRequestError,
   http,
+  offchainLookupAbiItem,
   type Address,
   type PublicClient,
 } from "viem"
+import { toFailure, WalletError } from "@obsidion/core/errors"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import { readDepositSIPAImplementation } from "../../../src/services/sipa/sipaIntents.js"
 import {
@@ -127,13 +131,67 @@ describe("ccipReadOver", () => {
     expect(JSON.parse(String(calls[1]!.init?.body))).toEqual({ data: "0x1234", sender: SENDER })
   })
 
-  it("keeps a 409's status, so the resolve still names the name undepositable", async () => {
-    const { fetchImpl } = answers(json({ message: "on a retired rollup" }, 409))
+  it.each([
+    ["a JSON body", json({ message: "on a retired rollup" }, 409)],
+    [
+      "a JSON-labelled body that does not parse",
+      new Response("{", { status: 409, headers: { "content-type": "application/json" } }),
+    ],
+  ])("keeps a 409's status with %s", async (_, response) => {
+    const { fetchImpl } = answers(response)
     const err = await ccipReadOver(fetchImpl)
       .request({ data: "0x1234", sender: SENDER, urls: ["https://a.test/lookup"] })
       .catch((e: unknown) => e)
     expect(err).toBeInstanceOf(HttpRequestError)
     expect((err as HttpRequestError).status).toBe(409)
+  })
+
+  it("names a refusal by the gateway's error, and moves past a null body", async () => {
+    const { fetchImpl } = answers(json(null), json({ data: { error: "no such name" } }, 404))
+    const err = await ccipReadOver(fetchImpl)
+      .request({ data: "0x1234", sender: SENDER, urls: ["https://a.test/1", "https://b.test/2"] })
+      .catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(HttpRequestError)
+    expect((err as HttpRequestError).details).toContain("no such name")
+  })
+})
+
+describe("resolveSipaAddress over ccipReadOver and a viem client", () => {
+  /** A client whose resolver reverts with OffchainLookup to one gateway URL. */
+  function lookupClient(fetchImpl: typeof fetch) {
+    const revert = encodeErrorResult({
+      abi: [offchainLookupAbiItem],
+      errorName: "OffchainLookup",
+      args: [REGISTRY, ["https://gateway.test/lookup"], "0x1234", "0x12345678", "0x"],
+    })
+    const request = async ({ method }: { method: string }) => {
+      if (method === "eth_call") throw { code: 3, message: "execution reverted", data: revert }
+      throw new Error(`unexpected ${method}`)
+    }
+    return createPublicClient({
+      transport: custom({ request }, { retryCount: 0 }),
+      ccipRead: ccipReadOver(fetchImpl),
+    }) as PublicClient
+  }
+
+  it("names a gateway 409 as an undepositable name", async () => {
+    const fetchImpl: typeof fetch = async () =>
+      new Response(JSON.stringify({ message: "retired" }), {
+        status: 409,
+        headers: { "content-type": "application/json" },
+      })
+    await expect(
+      resolveSipaAddress(lookupClient(fetchImpl), REGISTRY, "bob.oxidestaging.eth"),
+    ).rejects.toBeInstanceOf(SipaNameUndepositableError)
+  })
+
+  it("keeps a wallet error code the fetch throws", async () => {
+    const fetchImpl: typeof fetch = () =>
+      Promise.reject(new WalletError("ohttp.relayUnreachable", "relay answered 503"))
+    const err = await resolveSipaAddress(lookupClient(fetchImpl), REGISTRY, "bob.oxidestaging.eth")
+      .then(() => undefined)
+      .catch((e: unknown) => e)
+    expect(toFailure(err).code).toBe("ohttp.relayUnreachable")
   })
 })
 

@@ -78,6 +78,37 @@ describe("createOhttpFetch", () => {
     )
   })
 
+  it("drops the fields a binary HTTP request cannot carry", async () => {
+    const seen: BhttpRequest[] = []
+    const relay = await fakeRelay((request) => (seen.push(request), { status: 200 }))
+    const ohttpFetch = createOhttpFetch({ relayUrl: RELAY, gatewayOrigin: GATEWAY, ...relay })
+
+    const response = await ohttpFetch("https://node.example/rpc", {
+      method: "POST",
+      headers: {
+        "host": "elsewhere.example",
+        "connection": "keep-alive",
+        "keep-alive": "timeout=5",
+        "te": "gzip",
+        "expect": "100-continue",
+        "content-length": "999",
+        "x-api-key": "k",
+      },
+      body: "{}",
+    })
+
+    expect(response.status).toBe(200)
+    expect(seen[0]?.authority).toBe("node.example")
+    expect(seen[0]?.headers.map(([name]) => name).sort()).toEqual(["content-type", "x-api-key"])
+  })
+
+  it("reads a response padded to the largest bucket under the default cap", async () => {
+    const big = "x".repeat(4 * 1024 * 1024 - 64)
+    const relay = await fakeRelay(() => ({ status: 200, body: big }))
+    const ohttpFetch = createOhttpFetch({ relayUrl: RELAY, gatewayOrigin: GATEWAY, ...relay })
+    expect((await (await ohttpFetch("https://node.example/")).text()).length).toBe(big.length)
+  })
+
   it("returns a target's error status as the response, not as a relay failure", async () => {
     const targetBody = '{"error":"not found"}'
     const relay = await fakeRelay(() => ({ status: 404, body: targetBody }))
@@ -111,6 +142,44 @@ describe("createOhttpFetch", () => {
     })
     await expect(ohttpFetch("https://node.example/")).rejects.toEqual(code(expected))
     expect(relay.posts).toEqual([RELAY])
+  })
+
+  it("keeps the mapped error when the refused body cannot be dropped", async () => {
+    const { keyConfigs } = await fakeRelay(() => ({ status: 200 }))
+    const broken = new ReadableStream({ start: (controller) => controller.error(new Error("x")) })
+    const ohttpFetch = createOhttpFetch({
+      relayUrl: RELAY,
+      gatewayOrigin: GATEWAY,
+      keyConfigs,
+      fetchImpl: relayAnswering(() => new Response(broken, { status: 503 })).fetchImpl,
+    })
+    await expect(ohttpFetch("https://node.example/")).rejects.toEqual(
+      code("ohttp.relayUnreachable"),
+    )
+  })
+
+  it("percent-encodes a backslash in the query", async () => {
+    const seen: BhttpRequest[] = []
+    const relay = await fakeRelay((request) => (seen.push(request), { status: 200 }))
+    const ohttpFetch = createOhttpFetch({ relayUrl: RELAY, gatewayOrigin: GATEWAY, ...relay })
+    await ohttpFetch("https://node.example/a?q=x\\y")
+    expect(seen[0]?.path).toBe("/a?q=x%5Cy")
+  })
+
+  it.each([
+    ["a relative request URL", "/svc/predicate/v2/attestation"],
+    ["a path another host can be read from", "https://node.example//evil.example/x"],
+  ])("refuses %s before anything leaves the client", async (_, url) => {
+    const { keyConfigs } = await fakeRelay(() => ({ status: 200 }))
+    const relay = relayAnswering(() => new Response(null, { status: 500 }))
+    const ohttpFetch = createOhttpFetch({
+      relayUrl: RELAY,
+      gatewayOrigin: GATEWAY,
+      keyConfigs,
+      fetchImpl: relay.fetchImpl,
+    })
+    await expect(ohttpFetch(url)).rejects.toEqual(code("invariant"))
+    expect(relay.posts).toEqual([])
   })
 
   it("maps a network error to ohttp.relayUnreachable", async () => {

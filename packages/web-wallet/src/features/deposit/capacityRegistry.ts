@@ -26,7 +26,13 @@ export function capacityRegistry(
     // The booted node's synced L1 time bounds a lagging capacity RPC even with a slow device clock.
     reference: nodeCapacityReference(
       () =>
-        valueOf(wallet)?.node ?? (preBootNode ??= createNode(config.nodeUrl, nodeOptions(config))),
+        valueOf(wallet)?.node ??
+        (preBootNode ??= createNode(
+          config.nodeUrl,
+          config.nodeApiKey,
+          undefined,
+          nodeOptions(config),
+        )),
     ),
     // The sandbox L1 mines on demand, so its head can be old or unchanged while still current.
     policy: config.network === Network.SANDBOX ? { maxHeadAgeMs: Infinity } : undefined,

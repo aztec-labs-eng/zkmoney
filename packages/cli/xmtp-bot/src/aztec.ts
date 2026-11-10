@@ -148,7 +148,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   const { identity, nodeUrl, network } = opts
 
   log.info("connecting to Aztec node", { nodeUrl })
-  const aztecNode = createNode(nodeUrl, { apiKey: AZTEC_NODE_API_KEY })
+  const aztecNode = createNode(nodeUrl, AZTEC_NODE_API_KEY)
 
   // Prover off on sandbox (fast iteration), on for testnet/mainnet where the
   // network rejects unproven txs.

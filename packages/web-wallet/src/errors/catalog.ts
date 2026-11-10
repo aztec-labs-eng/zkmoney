@@ -1,4 +1,4 @@
-import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { walletErrorIn, type ErrorCode } from "@obsidion/core/errors"
 import { isPasskeyPolicyError } from "@obsidion/passkey-web"
 import copy from "./catalog.copy"
 
@@ -12,9 +12,13 @@ export function errorMessage(e: unknown): string {
   return errorCopy(e) ?? (isPasskeyPolicyError(e) ? e.message : copy.unknown)
 }
 
-/** A `WalletError`'s words, its data filled in; undefined for any other error and a code with none. */
+/**
+ * The words of the first `WalletError` in `e`'s causes, its data filled in; undefined when there is
+ * none or its code has none.
+ */
 export function errorCopy(e: unknown): string | undefined {
-  if (!(e instanceof WalletError)) return undefined
-  const data = e.data ?? {}
-  return words[e.code]?.replace(/\{(\w+)\}/g, (slot, name: string) => data[name] ?? slot)
+  const found = walletErrorIn(e)
+  if (!found) return undefined
+  const data = found.data ?? {}
+  return words[found.code]?.replace(/\{(\w+)\}/g, (slot, name: string) => data[name] ?? slot)
 }

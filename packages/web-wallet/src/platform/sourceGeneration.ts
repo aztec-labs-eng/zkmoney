@@ -22,9 +22,9 @@ const identities = new Map<string, Promise<{ major: string; rollupAddress: strin
 function nodeIdentity(config: WebWalletConfig, nodeUrl: string) {
   let identity = identities.get(nodeUrl)
   if (!identity) {
-    const options =
-      nodeUrl === config.nodeUrl ? nodeOptions(config) : { apiKey: config.sourceRollupApiKey }
-    identity = createNode(nodeUrl, options)
+    const active = nodeUrl === config.nodeUrl
+    const apiKey = active ? config.nodeApiKey : config.sourceRollupApiKey
+    identity = createNode(nodeUrl, apiKey, undefined, active ? nodeOptions(config) : undefined)
       .getNodeInfo()
       .then((info) => ({
         major: majorOf(info.nodeVersion),

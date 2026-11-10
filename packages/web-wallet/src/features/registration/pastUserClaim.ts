@@ -5,7 +5,7 @@ import {
   composeWireNameHash,
   deriveBootstrapKey,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
+import { ohttpFetchOf, type WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import type { OnboardingKeys } from "../../session/account"
@@ -65,7 +65,7 @@ export async function grantPastUser(
   try {
     const client = new AccountServiceClient(config.accountServiceUrl, {
       readOnly: true,
-      fetchImpl: config.ohttpFetch,
+      fetchImpl: ohttpFetchOf(config),
     })
     const { grantToken } = await client.pastUserGrant({
       proof: proven.proof,

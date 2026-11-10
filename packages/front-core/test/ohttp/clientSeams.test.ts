@@ -64,4 +64,15 @@ describe("clients that take a fetchImpl", () => {
     expect(seen[0]).toMatchObject({ authority: "api.predicate.io", path: "/v2/attestation" })
     expect(JSON.parse(text(seen[0]!.content))).toMatchObject({ from: "0xAaBb" })
   })
+
+  it("PredicateScreeningService on a same-origin proxy base fails instead of screening", async () => {
+    const { fetchImpl, seen } = await throughRelay(() => json({ is_compliant: true }))
+    const screener = new PredicateScreeningService(
+      { verificationHash: "x", chain: "ethereum-sepolia", baseUrl: "/svc/predicate" },
+      fetchImpl,
+    )
+
+    await expect(screener.screen("0xAaBb")).rejects.toMatchObject({ code: "invariant" })
+    expect(seen).toEqual([])
+  })
 })
