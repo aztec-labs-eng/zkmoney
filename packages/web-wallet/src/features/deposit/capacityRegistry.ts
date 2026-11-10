@@ -9,7 +9,7 @@ import {
   type Service,
   valueOf,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
+import { nodeOptions, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 
 /** Before boot (request landing, registration terms), its node is one built like the app's. */
@@ -26,7 +26,7 @@ export function capacityRegistry(
     // The booted node's synced L1 time bounds a lagging capacity RPC even with a slow device clock.
     reference: nodeCapacityReference(
       () =>
-        valueOf(wallet)?.node ?? (preBootNode ??= createNode(config.nodeUrl, config.nodeApiKey)),
+        valueOf(wallet)?.node ?? (preBootNode ??= createNode(config.nodeUrl, nodeOptions(config))),
     ),
     // The sandbox L1 mines on demand, so its head can be old or unchanged while still current.
     policy: config.network === Network.SANDBOX ? { maxHeadAgeMs: Infinity } : undefined,

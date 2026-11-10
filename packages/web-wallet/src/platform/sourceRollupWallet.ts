@@ -74,7 +74,7 @@ async function open(
   auth: SessionKeys,
 ): Promise<SourceRollupWallet> {
   const { secretKey, authProvider } = await sessionPair(account, auth)
-  const node = createNode(nodeUrl, sourceRollupApiKey)
+  const node = createNode(nodeUrl, { apiKey: sourceRollupApiKey })
   const { rollupAddress } = await node.getL1ContractAddresses()
   const store = await createPxeStore(rollupAddress.toString(), sourceNodeEndpointDigest)
   try {

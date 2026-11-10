@@ -29,7 +29,7 @@ import type { Address } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
-import type { WebBootConfig, WebWalletConfig } from "../config/env"
+import { nodeOptions, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl } from "../config/oxideTuple"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
@@ -274,7 +274,7 @@ export function openPage(
     chainClock: chainClock(query, wallet),
     slotGrid: loaders?.slotGrid
       ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
-      : slotGrids(query, () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))),
+      : slotGrids(query, () => (node ??= createNode(config.nodeUrl, nodeOptions(config)))),
     depositTokens: depositTokenReads(query, { config, chain }),
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, auth),
@@ -288,7 +288,7 @@ export function openPage(
       loaders?.screening
         ? { screen: loaders.screening }
         : config.predicate
-        ? new PredicateScreeningService(config.predicate)
+        ? new PredicateScreeningService(config.predicate, config.ohttpFetch)
         : passThroughScreener,
     ),
     ensAddress: loaders?.ensAddress

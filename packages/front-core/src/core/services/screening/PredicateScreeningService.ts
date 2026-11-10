@@ -57,13 +57,17 @@ export class PredicateScreeningService implements AddressScreener {
   private readonly baseUrl: string
   private readonly timeoutMs: number
 
-  constructor(private readonly config: PredicateScreeningConfig) {
+  /** `fetchImpl` carries every attestation request; the global fetch when absent. */
+  constructor(
+    private readonly config: PredicateScreeningConfig,
+    private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init),
+  ) {
     this.baseUrl = config.baseUrl ?? PREDICATE_BASE_URL
     this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
   }
 
   async screen(address: string, chainId?: number): Promise<ScreeningVerdict> {
-    const response = await fetch(`${this.baseUrl}/v2/attestation`, {
+    const response = await this.fetchImpl(`${this.baseUrl}/v2/attestation`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

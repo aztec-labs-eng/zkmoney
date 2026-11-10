@@ -111,7 +111,7 @@ export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOpti
     )
   }
 
-  const node = createNode(options.nodeUrl, options.nodeApiKey)
+  const node = createNode(options.nodeUrl, { apiKey: options.nodeApiKey })
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled: !options.local })
   const admin = await getDeployAdminAccount(wallet, options.adminSecretKey)
   const l1 = options.l1FunderKey

@@ -40,7 +40,7 @@ export interface BenchContext {
 export async function initBench(boot: BenchBootConfig): Promise<BenchContext> {
   console.log("[bench] initializing...")
 
-  const node = createNode(boot.nodeUrl, AZTEC_NODE_API_KEY)
+  const node = createNode(boot.nodeUrl, { apiKey: AZTEC_NODE_API_KEY })
   // Seeded from the profile snapshot. No registry fetch: the addresses arrived with the document.
   const storage = new NodeContractServiceStorage(Network.SANDBOX)
   const wallet = await ObsidionWallet.create(node, { proverEnabled: true }, undefined, {

@@ -22,6 +22,7 @@ export interface GoldenTicketOffer {
 async function fetchGoldenTicketOffer(config: WebWalletConfig): Promise<GoldenTicketOffer | null> {
   const info = await new AccountServiceClient(config.accountServiceUrl, {
     readOnly: true,
+    fetchImpl: config.ohttpFetch,
   }).domainInfo()
   const ticket = info.goldenTicket
   if (!ticket?.schedule) return null

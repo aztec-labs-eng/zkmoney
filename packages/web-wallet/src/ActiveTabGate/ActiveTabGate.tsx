@@ -11,6 +11,7 @@ import type { ChainIdentity } from "@obsidion/core/types"
 import { WalletError, stageIdentity } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { createNode } from "@obsidion/sdk"
+import { nodeOptions } from "../config/env"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
 import { isDemoMode } from "../dev/demoFlag"
@@ -89,7 +90,7 @@ async function openPxeStore(
 
 function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   const { config } = page
-  const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey))
+  const node = sendOnlyWhileActive(createNode(config.nodeUrl, nodeOptions(config)))
   let reads: ReturnType<typeof identityReads> | undefined
   let identity: Promise<ChainIdentity> | undefined
   let l1RpcSimulates: Promise<void> | undefined
@@ -199,7 +200,7 @@ function DemoWallet({ boot }: { boot: PageBoot }) {
   const [activeTab] = useState<ActiveTabBoot>(() => {
     const { config } = boot.page
     return {
-      node: createNode(config.nodeUrl, config.nodeApiKey),
+      node: createNode(config.nodeUrl, nodeOptions(config)),
       pxeBoot: { kind: "demo" },
     }
   })

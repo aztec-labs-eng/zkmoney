@@ -18,6 +18,7 @@ import {
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import { readDepositSIPAImplementation } from "../../../src/services/sipa/sipaIntents.js"
 import {
+  ccipReadOver,
   predictSIPA,
   resolveSipaAddress,
   SipaNameUndepositableError,
@@ -92,6 +93,47 @@ describe("resolveSipaAddress", () => {
     await expect(
       resolveSipaAddress(refusingClient(refusal), REGISTRY, "bob.oxidestaging.eth"),
     ).rejects.toBe(refusal)
+  })
+})
+
+describe("ccipReadOver", () => {
+  const SENDER = "0xAbCd000000000000000000000000000000000001" as Address
+  const answers = (...responses: Response[]) => {
+    const calls: { url: string; init?: RequestInit }[] = []
+    const fetchImpl: typeof fetch = async (input, init) => {
+      calls.push({ url: String(input), init })
+      return responses.shift()!
+    }
+    return { fetchImpl, calls }
+  }
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+
+  it("sends the lookup through the given fetch and tries the next URL after a refusal", async () => {
+    const { fetchImpl, calls } = answers(
+      new Response("down", { status: 502 }),
+      json({ data: "0x2a" }),
+    )
+    const result = await ccipReadOver(fetchImpl).request({
+      data: "0x1234",
+      sender: SENDER,
+      urls: ["https://a.test/{sender}/{data}.json", "https://b.test/lookup"],
+    })
+    expect(result).toBe("0x2a")
+    expect(calls.map((c) => [c.url, c.init?.method])).toEqual([
+      [`https://a.test/${SENDER.toLowerCase()}/0x1234.json`, "GET"],
+      ["https://b.test/lookup", "POST"],
+    ])
+    expect(JSON.parse(String(calls[1]!.init?.body))).toEqual({ data: "0x1234", sender: SENDER })
+  })
+
+  it("keeps a 409's status, so the resolve still names the name undepositable", async () => {
+    const { fetchImpl } = answers(json({ message: "on a retired rollup" }, 409))
+    const err = await ccipReadOver(fetchImpl)
+      .request({ data: "0x1234", sender: SENDER, urls: ["https://a.test/lookup"] })
+      .catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(HttpRequestError)
+    expect((err as HttpRequestError).status).toBe(409)
   })
 })
 

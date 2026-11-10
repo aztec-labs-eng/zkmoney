@@ -12,7 +12,15 @@
  * a contract call.
  */
 
-import { BaseError, HttpRequestError, type Address, type PublicClient } from "viem"
+import {
+  BaseError,
+  HttpRequestError,
+  isHex,
+  type Address,
+  type CcipRequestParameters,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { resolveName } from "@oxide/l1-contracts"
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
@@ -51,6 +59,56 @@ export async function resolveSipaAddress(
     throw new Error(`SIPA resolve returned the zero address for "${name}"`)
   }
   return address
+}
+
+/**
+ * A client's `ccipRead` option that sends the CCIP-read (EIP-3668) gateway request through
+ * `fetchImpl`. viem's own request calls the global fetch, not the transport's. Each URL is tried
+ * in order, as viem does, and a refusal is an `HttpRequestError` with its status, so
+ * {@link resolveSipaAddress} still sees a 409. A fetch that throws ends the lookup with its own
+ * error, so a wallet error code from `fetchImpl` reaches the caller.
+ */
+export function ccipReadOver(fetchImpl: typeof fetch): {
+  request: (parameters: CcipRequestParameters) => Promise<Hex>
+} {
+  return {
+    request: async ({ data, sender, urls, requestOptions }) => {
+      let error: Error = new Error("CCIP-read: no gateway URL")
+      for (const url of urls) {
+        const post = !url.includes("{data}")
+        const body = post ? { data, sender } : undefined
+        const response = await fetchImpl(
+          url.replace("{sender}", sender.toLowerCase()).replace("{data}", data),
+          {
+            method: post ? "POST" : "GET",
+            ...(post
+              ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } }
+              : {}),
+            ...(requestOptions?.signal ? { signal: requestOptions.signal } : {}),
+          },
+        )
+        const result: unknown = response.headers.get("content-type")?.startsWith("application/json")
+          ? ((await response.json()) as { data?: unknown }).data
+          : await response.text()
+        if (!response.ok) {
+          error = new HttpRequestError({
+            body,
+            details: response.statusText,
+            headers: response.headers,
+            status: response.status,
+            url,
+          })
+          continue
+        }
+        if (!isHex(result)) {
+          error = new Error(`CCIP-read gateway ${url} answered without hex data`)
+          continue
+        }
+        return result
+      }
+      throw error
+    },
+  }
 }
 
 /**

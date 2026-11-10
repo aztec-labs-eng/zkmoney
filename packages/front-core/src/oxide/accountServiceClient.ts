@@ -348,6 +348,7 @@ export class AccountServiceClient {
   private readonly sessionProvider?: SessionCredentialProvider
   private readonly bootstrapProvider?: BootstrapKeyProvider
   private readonly grantToken?: string
+  private readonly fetchImpl: typeof fetch
 
   constructor(
     baseUrl: string,
@@ -366,6 +367,8 @@ export class AccountServiceClient {
       bootstrapProvider?: BootstrapKeyProvider
       /** Single-use token from a `?grant=` link, waiving the blocklist for the one name it names. */
       grantToken?: string
+      /** The fetch every request goes through; the global one when absent. */
+      fetchImpl?: typeof fetch
     } = {},
   ) {
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
@@ -390,6 +393,7 @@ export class AccountServiceClient {
     this.sessionProvider = opts.sessionProvider
     this.bootstrapProvider = opts.bootstrapProvider
     this.grantToken = opts.grantToken
+    this.fetchImpl = opts.fetchImpl ?? ((input, init) => fetch(input, init))
   }
 
   /** The subject gated calls must carry as `keyId` (bootstrap-key or session credential). */
@@ -577,7 +581,7 @@ export class AccountServiceClient {
       controller.abort()
     }, req.timeoutMs)
     try {
-      const res = await fetch(`${this.baseUrl}${path}`, {
+      const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
         method: "POST",
         headers,
         body: JSON.stringify({ keyId, timestamp }),
@@ -749,7 +753,7 @@ export class AccountServiceClient {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this.timeoutMs)
     try {
-      return await fetch(url, { ...init, signal: controller.signal })
+      return await this.fetchImpl(url, { ...init, signal: controller.signal })
     } finally {
       clearTimeout(timer)
     }

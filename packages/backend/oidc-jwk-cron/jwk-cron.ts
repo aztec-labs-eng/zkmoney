@@ -108,7 +108,7 @@ async function main() {
 
   // Key read here, not from the @obsidion/core constant: that one snapshots process.env at module
   // load, which is before loadSecretsIntoEnv above puts the AWS bundle there.
-  const node = createNode(nodeUrl, process.env.AZTEC_NODE_API_KEY)
+  const node = createNode(nodeUrl, { apiKey: process.env.AZTEC_NODE_API_KEY })
   const proverEnabled = NETWORK !== Network.SANDBOX
   // ObsidionWalletBackend.create + getDeployAdminAccount + node.getBlock all hit
   // the Aztec node — retry the whole boot sequence so a transient node

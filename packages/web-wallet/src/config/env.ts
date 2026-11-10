@@ -1,5 +1,10 @@
 import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
-import { Network, createClassArtifactResolver } from "@obsidion/sdk"
+import {
+  Network,
+  ccipReadOver,
+  createClassArtifactResolver,
+  type CreateNodeOptions,
+} from "@obsidion/sdk"
 import {
   createArtifactCatalog,
   retiredRollupNodes,
@@ -32,7 +37,12 @@ import type { SavingsPortal } from "@obsidion/core/oxide"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { loadWalletFeatures } from "./walletFeatures"
-import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
+import {
+  WalletError,
+  createOhttpFetch,
+  type OhttpFetchOptions,
+  type PredicateScreeningConfig,
+} from "@obsidion/front-core"
 import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
@@ -49,6 +59,9 @@ export interface EndpointProvenance {
   source: EndpointSource
   isDefault: boolean
 }
+
+/** Where the wallet's OHTTP relay and gateway are, and the gateway's keys. */
+export type OhttpConfig = Omit<OhttpFetchOptions, "fetchImpl">
 
 export type WebWalletConfig = {
   network: Network
@@ -153,6 +166,13 @@ export type WebWalletConfig = {
   portals: { main: readonly string[]; savings: readonly SavingsPortal[] } | undefined
   /** Empty where the profile carries none. */
   holdingCopy: HoldingCopy
+  /**
+   * The build's OHTTP relay and gateway. Absent means every request goes direct, as on the sandbox
+   * and on any tier without a gateway. No build sets it yet: the baked config block is P3.
+   */
+  ohttp?: OhttpConfig
+  /** The one OHTTP fetch of the page, built at boot from `ohttp`. */
+  ohttpFetch?: typeof fetch
 }
 
 /** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
@@ -323,6 +343,7 @@ export type BaseWebWalletConfig = Omit<
   | "holdings"
   | "portals"
   | "holdingCopy"
+  | "ohttpFetch"
 >
 
 export function loadConfig(
@@ -638,7 +659,7 @@ export async function resolveBootConfig(
   })
   const resolveClassArtifact = createClassArtifactResolver(artifacts.resolvePin, input.fetchImpl)
   return {
-    config: merged,
+    config: withOhttpFetch(merged),
     contractServiceOptions: {
       source: "profile",
       config: boot.snapshot,
@@ -659,10 +680,40 @@ export async function resolveBootConfig(
   }
 }
 
+/** `config` with the page's one OHTTP fetch when the build names a relay; unchanged otherwise. */
+export function withOhttpFetch(config: WebWalletConfig): WebWalletConfig {
+  return config.ohttp ? { ...config, ohttpFetch: createOhttpFetch(config.ohttp) } : config
+}
+
+/**
+ * The fetch for the endpoint of `kind`: the OHTTP fetch when the build or profile chose the URL,
+ * else undefined (the global fetch). A URL the user set in Settings goes direct.
+ */
+export function endpointFetch(
+  config: WebWalletConfig,
+  kind: EndpointKind,
+): typeof fetch | undefined {
+  return config.ohttpFetch && config.endpoints[kind].isDefault ? config.ohttpFetch : undefined
+}
+
+/** `createNode`'s options for the page's node. */
+export function nodeOptions(config: WebWalletConfig): CreateNodeOptions {
+  return { apiKey: config.nodeApiKey, fetchImpl: endpointFetch(config, "node") }
+}
+
 /**
  * The L1 transport every browser-side public client shares — one seam for endpoint policy.
  * Same-tick requests coalesce into one JSON-RPC batch, so parallel reads cost one round trip.
  */
 export function l1Transport(config: WebWalletConfig) {
-  return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
+  return http(config.l1RpcUrl, {
+    timeout: 15_000,
+    batch: true,
+    fetchFn: endpointFetch(config, "l1Rpc"),
+  })
+}
+
+/** A public client's `ccipRead` option: the CCIP-read gateway request goes over OHTTP too. */
+export function ccipRead(config: WebWalletConfig) {
+  return config.ohttpFetch ? ccipReadOver(config.ohttpFetch) : undefined
 }

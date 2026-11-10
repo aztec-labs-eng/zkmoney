@@ -9,8 +9,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("@obsidion/sdk", () => ({
-  createNode: (url: string, apiKey?: string) => ({
-    getNodeInfo: () => h.getNodeInfo(url, apiKey),
+  createNode: (url: string, options?: { apiKey?: string }) => ({
+    getNodeInfo: () => h.getNodeInfo(url, options?.apiKey),
   }),
   WebAuthnAlphaAuthProvider: class {},
 }))

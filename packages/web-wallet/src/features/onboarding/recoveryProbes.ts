@@ -57,6 +57,7 @@ export function reservedNameHashes(
 ): Promise<Hex[]> {
   return new AccountServiceClient(config.accountServiceUrl, {
     bootstrapProvider: bootstrapKeyProvider(bootstrap),
+    fetchImpl: config.ohttpFetch,
   }).claimedNames({ timeoutMs: RESERVATION_TIMEOUT_MS })
 }
 
@@ -84,6 +85,7 @@ export async function boundNameGrantOwner(
   const details = await new AccountServiceClient(config.accountServiceUrl, {
     readOnly: true,
     timeoutMs: RESERVATION_TIMEOUT_MS,
+    fetchImpl: config.ohttpFetch,
   }).availableNameDetails(nameHash, token, bootstrap.address)
   return details.grantBound === true && details.grantValid === true
 }

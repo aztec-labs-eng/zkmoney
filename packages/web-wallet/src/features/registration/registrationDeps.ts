@@ -62,6 +62,7 @@ export function accountServiceFor(
   // entitlements) to the same subject production does.
   return new AccountServiceClient(config.accountServiceUrl, {
     testMode: config.accountServiceTestMode,
+    fetchImpl: config.ohttpFetch,
     // Sandbox testMode skips the HTTP gate; the bootstrap subject still names the ticket owner
     // and the NameClaim's keyId, so the ticket's entitlement prices the claim.
     bootstrapProvider: bootstrapProviderFor(keys.secretKey),

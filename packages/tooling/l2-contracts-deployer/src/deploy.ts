@@ -305,7 +305,7 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
     network,
   )
   if (process.env.TARGET_DEPLOYMENT) {
-    const info = await createNode(env.nodeUrl, AZTEC_NODE_API_KEY).getNodeInfo()
+    const info = await createNode(env.nodeUrl, { apiKey: AZTEC_NODE_API_KEY }).getNodeInfo()
     if (
       String(info.rollupVersion) !== oxideTuple.rollupVersion ||
       info.l1ChainId !== env.l1ChainId
@@ -544,7 +544,7 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
     spec: {
       // Sandbox passes the URL so the framework can reach the debug API for time-warping while
       // bridges settle; testnet+ passes a connected client so the node API key applies.
-      node: isSandbox ? env.nodeUrl : createNode(env.nodeUrl, AZTEC_NODE_API_KEY),
+      node: isSandbox ? env.nodeUrl : createNode(env.nodeUrl, { apiKey: AZTEC_NODE_API_KEY }),
       local: isSandbox,
       label: `${network}/${version}`,
       salt: slotSalt(version),

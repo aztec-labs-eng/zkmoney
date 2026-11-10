@@ -63,7 +63,10 @@ export async function grantPastUser(
   const tuple = await chain.oxideTuple.read()
   const nameHash = composeWireNameHash(tag, requireTupleField(tuple, "ensDomain"))
   try {
-    const client = new AccountServiceClient(config.accountServiceUrl, { readOnly: true })
+    const client = new AccountServiceClient(config.accountServiceUrl, {
+      readOnly: true,
+      fetchImpl: config.ohttpFetch,
+    })
     const { grantToken } = await client.pastUserGrant({
       proof: proven.proof,
       publicInputs: proven.publicInputs,
