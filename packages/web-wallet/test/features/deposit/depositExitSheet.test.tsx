@@ -35,16 +35,6 @@ const h = vi.hoisted(() => ({
   observer: { retry: (sipa: string) => h.retry(sipa) },
 }))
 
-vi.mock("../../../src/session/l1Wallet", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/session/l1Wallet")>()),
-  useL1Wallet: () => ({
-    account: "0x00000000000000000000000000000000000000aa",
-    connecting: false,
-    wrongChain: false,
-    connect: vi.fn(),
-    switchNetwork: vi.fn(),
-  }),
-}))
 vi.mock("../../../src/features/sipa/sipaSweep", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/sipa/sipaSweep")>()),
   selfSweep: h.selfSweep,
@@ -78,10 +68,6 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) =>
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
   useRowTxAmountCap: (rowToken?: string) => (rowToken ? 2_583n * 10n ** 18n : undefined),
-}))
-// The exit sheet sits inside AccountGate; this suite renders without the provider.
-vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
-  useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
 }))
 // The passkey helper drags the onboarding flow in; the registration tests only need its keys.
 vi.mock("../../../src/features/identity/passkeyAccount", () => ({
@@ -153,7 +139,17 @@ const { StrandedRecoveryModal } = await import(
 const { SweepRefusedError } = await import("../../../src/features/sipa/sipaSweep")
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { closeSession } = await import("../../../src/session/session")
-const { openTestSession } = await import("../../support/session")
+const support = await import("../../support/session")
+const { fakeL1Wallet, withL1Wallet } = await import("../../support/fakeL1Wallet")
+/** A session whose page has a wallet connected on the L1. */
+const openTestSession = (...args: Parameters<typeof support.openTestSession>) => {
+  const session = support.openTestSession(...args)
+  const wallet = fakeL1Wallet()
+  wallet.connect("0x00000000000000000000000000000000000000aa", session.page.config.l1ChainId)
+  wallet.set({ walletName: null })
+  withL1Wallet(session, wallet.wallet)
+  return session
+}
 const { defaultConfig } = await import("../../support/page")
 const config = { ...defaultConfig, l1ChainId: sepolia.id, l1Chain: sepolia }
 

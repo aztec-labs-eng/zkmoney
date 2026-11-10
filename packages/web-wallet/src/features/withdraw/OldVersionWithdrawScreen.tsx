@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { isAddress, type Address, type Hex } from "viem"
 import { WALLET_TOKEN_SYMBOL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { savingsValue, useSavingsPosition } from "@obsidion/front-core"
+import { savingsValue, useStore } from "@obsidion/front-core"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
@@ -17,7 +17,8 @@ import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { tokenAtomicFloor, usdAtomicFloor } from "../../ui/format"
 import { useScreenedAddress } from "../../ui/screening"
-import { isWalletRejection, useL1Wallet } from "../../session/l1Wallet"
+import { isWalletRejection } from "../../session/l1Wallet"
+import { useL1Wallet } from "../../session/useL1Wallet"
 import {
   desktopBridgeChannel,
   injectedWalletChannel,
@@ -106,7 +107,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const sources = useWithdrawableSources()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const bridgeMode = isDesktopL1SubmitActive()
-  const sharePrice = useSavingsPosition().position?.sharePrice
+  const sharePrice = useStore(session.savingsHolding, (h) => h.position?.sharePrice)
   // The sources the screen opened with: a scan after the withdrawal must not reset them.
   const opened = useRef(sources)
   const [destination, setDestination] = useState("")
@@ -410,9 +411,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     : "…"
   const notes = [
     ...(missing
-      ? [
-          "The refund couldn't find some of your payment links. Contact support before you clear this browser's data.",
-        ]
+      ? ["The refund couldn't find some of your payment links. Don't clear this browser's data."]
       : []),
     ...(funds?.savingsFailed ? ["Couldn't check Savings. Try again later."] : []),
     ...(waiting ? [`${usdAtomicFloor(waiting)} is not withdrawable yet.`] : []),

@@ -2,6 +2,7 @@
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import type { BridgeInRecord } from "../../src/core/services/crossChain/types"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { BackupRotationRecord } from "../../src/engine/backupRotations"
 import type { ContactRow } from "../../src/engine/contacts"
@@ -104,6 +105,8 @@ export function feedOf(
     requests: PaymentRequest[]
     deposits: SipaDeposit[]
     withdrawals: WithdrawalRecord[]
+    bridgeIns: BridgeInRecord[]
+    bridgeInsHydrated: boolean
     upgrades: UpgradeBatchItem[]
     upgradesLoaded: boolean
     oldVersionWithdrawals: OldVersionWithdrawal[]
@@ -119,6 +122,7 @@ export function feedOf(
     requests: over.requests ?? [],
     deposits: { records: over.deposits ?? [], loaded: true, failed: false },
     withdrawals: { records: over.withdrawals ?? [], hydrated: true },
+    bridgeIns: { records: over.bridgeIns ?? [], hydrated: over.bridgeInsHydrated ?? true },
     upgrades: {
       items: over.upgrades ?? [],
       recipients: new Set((over.upgrades ?? []).map((b) => b.recipient.toLowerCase())),

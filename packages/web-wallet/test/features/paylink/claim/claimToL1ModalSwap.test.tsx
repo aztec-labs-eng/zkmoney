@@ -13,9 +13,8 @@ const { EXECUTOR } = vi.hoisted(() => ({ EXECUTOR: `0x${"e8".repeat(20)}` }))
 vi.mock("../../../../src/features/paylink/paylinkSource", () => ({
   paylinkTuple: async () => ({ plainWithdrawalExecutor: EXECUTOR }),
 }))
-vi.mock("../../../../src/session/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
-vi.mock("../../../../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
-vi.mock("../../../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal", () => ({}))
+vi.mock("../../../../src/session/useL1Wallet", () => ({ useL1Wallet: () => ({}) }))
+vi.mock("../../../../src/session/savedL1Wallets", () => ({ useSavedL1Wallets: () => [] }))
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
 vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => ({ screener: {}, cleared: true }),
@@ -65,7 +64,7 @@ vi.mock("../../../../src/features/withdraw/useFasterWithdrawal", async (importOr
     typeof import("../../../../src/features/withdraw/useFasterWithdrawal")
   >()),
   useFasterWithdrawal: ({ active }: { active: boolean }) =>
-    active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
+    active ? { offer: faster.offer, current: true, loading: faster.loading } : { loading: false },
 }))
 
 const { ClaimToL1Modal } = await import("../../../../src/features/paylink/ClaimToL1Modal")

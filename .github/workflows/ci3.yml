@@ -22,6 +22,7 @@ jobs:
     permissions:
       id-token: write # OIDC assume-role with AWS
       contents: read
+      actions: read # v5-deps waits on the commit's ci-generation-v5 run
       statuses: write # per-job commit statuses posted with github.token
     steps:
       # No submodules here: ./bootstrap.sh init fetches ci3, and the build instance clones the rest itself.

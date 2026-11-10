@@ -18,11 +18,20 @@ import {
 } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
+import { openL1Wallet } from "../../src/session/l1Wallet"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
 import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
-import { createPageChain, type PrimedReads } from "../../src/app/pageChain"
+import {
+  createPageChain,
+  createPageReads,
+  depositTokenReads,
+  slotGrids,
+  type PrimedReads,
+} from "../../src/app/pageChain"
+import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
+import { pageTheme } from "../../src/platform/storage/theme"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -42,6 +51,7 @@ import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { createPageWallet } from "../../src/platform/wallet"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
 import { chainClock } from "../../src/features/paylink/chainClock"
+import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
 import { highFees } from "../../src/features/fees/highFees"
 import { l1Balances } from "../../src/features/deposit/l1Balances"
@@ -127,10 +137,12 @@ export function testPage(
   const visible = memoryStore(true).readonly
   const query = queries({ pace, visible, now: () => Date.now() })
   const now = () => Date.now()
+  const chain = createPageChain(config, { query, database: testCore().database }, undefined, primed)
   const page: Page = {
     ...testCore(),
     config,
-    chain: createPageChain(config, { query, database: testCore().database }, undefined, primed),
+    chain,
+    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible,
@@ -157,12 +169,14 @@ export function testPage(
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
     ticketOffer: pageTicketOffer(query, config),
+    theme: pageTheme({ dataset: {} }),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },
     // A suite's page reaches no fleet signer and builds no contract service.
     teeSignerSource: { label: "test", load: async () => undefined },
     wagmi: testWagmi,
+    l1Wallet: openL1Wallet({ wagmi: testWagmi }),
     ...wallet,
     contractService: never("contractService"),
     manifestGate: never("manifestGate"),
@@ -170,6 +184,11 @@ export function testPage(
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),
+    // A suite's page reads no slot grid.
+    slotGrid: slotGrids(query, () => ({ getL1Constants: () => new Promise<never>(() => {}) })),
+    depositTokens: depositTokenReads(query, { config, chain }),
+    userAgent: userAgentClaims(query),
+    phoneReach: phoneReach(query, pageAuth),
     networkReady: networkReadiness(query, wallet.wallet),
     highFees: highFees(query, config, wallet.wallet),
     // A suite's page reads no L1 balance.
@@ -180,6 +199,7 @@ export function testPage(
     backupReminder: pageBackupReminder(),
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
+    savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     fpcRefuel: never("fpcRefuel"),
   }
   return page

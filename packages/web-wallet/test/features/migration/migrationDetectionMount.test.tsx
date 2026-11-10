@@ -67,14 +67,15 @@ vi.mock("../../../src/session/session", async () => {
   // Watched, as the session's are, so its loaded records follow its writes.
   bell.state.subscribe(() => {})
   bell.events.subscribe(() => {})
-  const none = { records: [], hydrated: true }
   const sources = {
     rows: [],
     links: [],
     oldVersionWithdrawals: [],
     deposits: { records: [], loaded: true, failed: false },
-    withdrawals: none,
+    withdrawals: { records: [], hydrated: true },
+    bridgeIns: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+    upgradePricing: { settled: true },
     processing: new Map(),
     registrations: [],
     operations: { ended: [], running: [] },
@@ -155,6 +156,7 @@ vi.mock("../../../src/session/session", async () => {
     },
     balanceStore: stored.balances,
     registrations,
+    savingsHolding: { get: () => h.savings, subscribe: () => () => {} },
   }
   return {
     openedSession: core.memoryStore({ operations }).readonly,
@@ -169,7 +171,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     WalletSyncCoordinator: Object.assign(Object.create(real.WalletSyncCoordinator), {
       refresh: () => h.asset.current.loadAssets(),
     }),
-    useSavingsPosition: () => h.savings,
     checkSpentViaPaylinkService: () => async () => new Map(),
     runMetadataMigration: h.runMetadata,
     readSavingsVault: async () => "0x" + "0e".repeat(20),
@@ -203,6 +204,7 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,
   ProgressSpinner: () => null,
   Shimmer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  SkeletonBlock: () => <div aria-hidden />,
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       {label} {value}
@@ -2148,7 +2150,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     boot({ phase: "needsAttention", plan: "p", error: "x", bootstrapTx: "0xb" } as RunRecord)
     await render()
     expect(detectedModal()?.textContent).toContain("Something went wrong")
-    await act(async () => button("Contact support")!.click())
+    await act(async () => button("Report this issue")!.click())
     expect(document.body.textContent).toContain("Report a bug")
     await act(async () => {
       document

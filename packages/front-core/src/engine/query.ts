@@ -3,19 +3,22 @@ import { logger } from "../utils/logger"
 import { WalletError } from "./errors"
 import type { Backoff } from "./service"
 import { subscribedStore } from "./liveStore"
-import type { ReadonlyStore } from "./store"
+import { memoryStore, type ReadonlyStore } from "./store"
 
 /**
  * A remote value per key, read once and cached. Subscribing to an entry starts its read when it is
  * pending or stale, and polls it while subscribed. `read()` returns a fresh value,
  * and every reader in the meantime shares one load. A value stays on screen, marked refreshing,
- * while it is read again. A failed re-read keeps it and sets `error`, which the next good read
- * clears.
+ * while it is read again or the next subscribe would read it again. A failed re-read keeps it and
+ * sets `error`, which the next good read clears.
  */
 
 export type QueryState<T> =
   | { status: "pending" }
-  /** `error`: the last re-read failed, so `value` is from an earlier read. */
+  /**
+   * `refreshing`: a read is out, or the next subscribe reads again. `error`: the last re-read
+   * failed, so `value` is from an earlier read.
+   */
   | { status: "ready"; value: T; refreshing: boolean; error?: unknown }
   /** `retryAt`: a backoff retry is scheduled. */
   | { status: "failed"; error: unknown; retryAt?: number }
@@ -54,6 +57,11 @@ export interface QueryDeps {
 }
 
 export type Query<A extends unknown[], T> = (...args: A) => QueryEntry<T>
+
+/** The state of a read no view starts: for a view with nothing to read yet. */
+export const UNREAD: ReadonlyStore<QueryState<never>> = memoryStore<QueryState<never>>({
+  status: "pending",
+}).readonly
 
 const HEX = /^0x[0-9a-f]*$/i
 
@@ -126,6 +134,13 @@ export function queries({ pace, visible, now }: QueryDeps) {
         s.status === "ready" &&
         !refreshed &&
         (latched || (dueAt === undefined && !stale(s.value, now() - loadedAt)))
+
+      /** A backoff holds the retry a failed load is owed. */
+      const held = () => dueAt !== undefined && dueAt > now()
+      /** A subscribe now would load `s` again. */
+      const due = (s: QueryState<T>) => !run && !held() && !fresh(s)
+      /** `s` marked refreshing, kept so equal reads get the same object. */
+      let marked: { from: QueryState<T>; to: QueryState<T> } | undefined
 
       const stopPoll = () => {
         cancelPoll?.()
@@ -213,11 +228,10 @@ export function queries({ pace, visible, now }: QueryDeps) {
             if (!visible.get()) return stopPoll()
             if (!latched && !run) load()
           })
+        if (due(state.get())) return load()
         if (run) return
         // A retry owed outlives the subscription, whether the entry failed or kept its value.
-        if (dueAt !== undefined && dueAt > now()) return arm()
-        const s = state.get()
-        if (!fresh(s)) return load()
+        if (held()) return arm()
         if (spec.poll && !latched && visible.get())
           cancelPoll = pace.after(Math.max(0, spec.poll - (now() - loadedAt)), load)
       }
@@ -234,6 +248,13 @@ export function queries({ pace, visible, now }: QueryDeps) {
 
       return {
         ...state.readonly,
+        /** A value a subscribe reads again shows as refreshing from the first `get()`. */
+        get() {
+          const s = state.get()
+          if (s.status !== "ready" || s.refreshing || subscribed || !due(s)) return s
+          if (marked?.from !== s) marked = { from: s, to: { ...s, refreshing: true } }
+          return marked.to
+        },
         name: entryName,
         read(signal) {
           if (signal?.aborted)

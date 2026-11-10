@@ -1,5 +1,7 @@
 /** One config and one set of reads per page: every session reads what ContractService was built from. */
 import { expect, it, vi } from "vitest"
+import { valueOf, type BridgeInProvider } from "@obsidion/front-core"
+import { createPace } from "@obsidion/core/cadence"
 import { openPage, pageSessionDeps } from "../../src/app/sessionDeps"
 import { namespaceOf } from "../../src/session/session"
 import { sandboxBoot } from "../support/seedBootConfig"
@@ -13,6 +15,11 @@ it("hands every session its page, over the boot's config", async () => {
   expect(page.config).toBe(boot.config)
   expect(boot.contractServiceOptions.oxideEnvProfile).toBe(boot.config.oxideProfile)
   for (const deps of [visitor, account]) expect(deps.page).toBe(page)
+})
+
+it("polls on the pace the boot hands it", async () => {
+  const pace = createPace()
+  expect(openPage(await sandboxBoot(), { pace }).pace).toBe(pace)
 })
 
 it("counts its tab as active from the page's start until the gate says when", async () => {
@@ -54,4 +61,15 @@ it("stops the PXE of a wallet it lets go", async () => {
   await page.wallet.ready()
   page.wallet.close()
   await vi.waitFor(() => expect(stopped).toHaveBeenCalledOnce())
+})
+
+it("bridges in through a demo's bridge in place of the profile's, and none without a bridge", async () => {
+  const boot = await sandboxBoot()
+  const bridge = { provider: "across" as const, apiUrl: "https://across.example/api", chains: [] }
+  const fake: BridgeInProvider = { quote: vi.fn(), status: vi.fn() }
+  const demo = openPage({ ...boot, config: { ...boot.config, bridge } }, { bridgeInProvider: fake })
+  expect(valueOf(demo.bridgeInProvider)).toBe(fake)
+  expect(valueOf(demo.bridgeInDeposits)).toBeNull()
+  const none = openPage({ ...boot, config: { ...boot.config, bridge: undefined } })
+  expect(valueOf(none.bridgeInProvider)).toBeNull()
 })

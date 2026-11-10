@@ -162,12 +162,15 @@ describe("an address paid twice", () => {
     inboxIndex: "7",
     sweepTxHash: first.sweepTxHash,
   } as never)
-  // As a fresh device replays it: dated by the first funding, ended at the last sweep.
+  // As a fresh device replays it: dated by the first funding, ended at the last sweep, its funding
+  // read as a plain transfer rather than a bridge-in.
   const replayed = deposit({
     ...twice,
     startTime: FIRST_AT - 60_000,
     endTime: SECOND_AT,
     replayed: true,
+    fundingTxHash: `0x${"f1".repeat(32)}`,
+    funding: "transfer",
   } as never)
 
   const rows = (record: SipaDeposit) =>

@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
+import { mainnet } from "viem/chains"
 import type { Config } from "wagmi"
 import { ContractFunctionExecutionError, UserRejectedRequestError, erc20Abi, type Hex } from "viem"
 
 vi.mock("wagmi/actions", () => ({ getAccount: () => ({}), switchChain: vi.fn() }))
 
-// wagmi/actions is mocked, so the config is never read.
-const WAGMI = {} as Config
+// wagmi/actions is mocked: only the config's chains are read.
+const WAGMI = { chains: [mainnet] } as unknown as Config
 
 const { getL1Clients, isWalletRejection, isWrongNetwork } = await import(
   "../../../../src/session/l1Wallet"

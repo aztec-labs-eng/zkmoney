@@ -7,7 +7,7 @@ import { serviceStatus, useAfter, useStore, type After } from "@obsidion/front-c
 import type { Address } from "viem"
 import { handOffAccount, useSession } from "../../session/session"
 import { usePxeBoot } from "../../ui/PxeBoot"
-import { warnFailure } from "./BackupPasskeyPanel"
+import { warnFailure } from "./backupFailure"
 import { buildBackupFlowDeps } from "./backupPasskeyRuntime"
 import { getRotationDriver, ownsRotation } from "./rotationDrive"
 

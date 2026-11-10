@@ -16,6 +16,7 @@ const FIELDS: Record<Field, true> = {
   manifestDeployments: true,
   oxideEnv: true,
   currentTxAmountCap: true,
+  activeWithdrawalExecutor: true,
   skySavings: true,
   savingsTuple: true,
 }

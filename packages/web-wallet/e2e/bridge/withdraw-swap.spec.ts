@@ -15,7 +15,13 @@ import {
   type Hex,
 } from "viem"
 import { mineBlocks } from "../support/chain"
-import { continueToAmount, startExistingWithdrawal } from "../support/wallet"
+import {
+  continueToAmount,
+  continueToReview,
+  fillWithdrawalAddress,
+  leaveWithdrawalStatus,
+  startExistingWithdrawal,
+} from "../support/wallet"
 import {
   addVirtualAuthenticator,
   forwardBrowserProblems,
@@ -104,34 +110,27 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
 
   await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
   const sheet = await startExistingWithdrawal(page)
-  await sheet.getByLabel("Address", { exact: true }).fill(RECIPIENT)
-  await continueToAmount(page, sheet)
+  await fillWithdrawalAddress(sheet, RECIPIENT)
+  await continueToAmount(sheet)
 
-  const amountDialog = page.getByRole("dialog", { name: "Withdraw", exact: true })
-  // The picker button is named by its "Receive as" label; its text is the selected asset.
-  const receiveAs = amountDialog.getByRole("button", { name: "Receive as" })
+  // The To coin opens the network and coin picker; its chip reads the selected asset.
+  const receiveAs = sheet.getByTestId("withdraw-to").getByTestId("transfer-asset")
   await expect(receiveAs).toHaveText(/DAI/, { timeout: 30_000 })
   await receiveAs.click()
-  await amountDialog.getByRole("option", { name: /USDC/ }).click()
-  await amountDialog.getByRole("textbox", { name: "Amount" }).fill(WITHDRAW_AMOUNT)
-  // The route is priced once an amount is in: the note states the L1 gas inside the fee.
-  await expect(amountDialog.getByText(/Includes \$.* for L1 gas at .* gwei\./)).toBeVisible({
-    timeout: 60_000,
-  })
-  await expect(amountDialog.locator('[data-quote-state="ready"]')).toBeVisible({ timeout: 60_000 })
-  await expect(amountDialog.locator('[data-quote-state="ready"]')).toContainText("USDC")
+  await sheet.getByTestId("picker-USDC").click()
+  await sheet.getByTestId("withdraw-amount").fill(WITHDRAW_AMOUNT)
+  // The route is priced once an amount is in: the fee note under To carries a figure.
+  await expect(sheet.getByTestId("withdraw-receive")).not.toHaveValue("", { timeout: 60_000 })
 
   // The registration change is credited by event discovery after onboarding settles, so the
   // overspend gate can still be up when the amount goes in; under --no-ticker (CI) the credit only
   // ripens with mined L2 blocks, so drive between checks.
-  const withdrawMoney = amountDialog.getByRole("button", { name: "Review" })
-  for (let i = 0; i < 12 && !(await withdrawMoney.isEnabled()); i++) {
+  const amountContinue = sheet.getByTestId("withdraw-amount-continue")
+  for (let i = 0; i < 12 && !(await amountContinue.isEnabled()); i++) {
     await mineBlocks(2)
     await page.waitForTimeout(30_000)
   }
-  await expect(withdrawMoney).toBeEnabled({ timeout: 60_000 })
-  await withdrawMoney.click()
-  const confirm = amountDialog.getByRole("button", { name: "Confirm withdrawal" })
+  const confirm = await continueToReview(sheet)
   await expect(confirm).toBeEnabled({ timeout: 180_000 })
   await confirm.click()
 
@@ -197,7 +196,10 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   }
   expect(swap!.phase).toBe("done")
   expect(swap!.swapExecuteTxHash).toBeTruthy()
-  await expect(page.getByText(/Withdrawal complete/)).toBeVisible({ timeout: 30_000 })
+  // The sheet's status step reads the record as done; leaving it lands on the withdraw page.
+  await expect(sheet.getByRole("button", { name: "Done" })).toBeVisible({ timeout: 30_000 })
+  await leaveWithdrawalStatus(sheet)
+  expect(new URL(page.url()).pathname).toBe("/withdraw")
 
   // What L1 paid, against what the wallet simulated. The execution log names the tip recipient;
   // the escrow's DAI transfer to it in that tx is the tip, and it must be the committed one — the

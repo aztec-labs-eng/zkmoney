@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type Context,
   type ReactNode,
 } from "react"
 import type { Network } from "@obsidion/sdk"
@@ -24,8 +25,6 @@ import {
   savingsMoveExitOffer,
   savingsMoveOfWithdrawal,
   tagPriceOf,
-  useSavingsPosition,
-  useSavingsSource,
   useStore,
   withdrawalExit,
   worstWithdrawalPhase,
@@ -56,10 +55,13 @@ import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMo
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
 import { declineRequestById } from "../../../features/contacts/requestActions"
 import { useRemind, type RemindState } from "../../../features/contacts/useRemind"
+import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
 import { settlementDecimals, useDepositTokens } from "../../../features/sipa/loadDepositFacts"
+import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
+import { profileBridge } from "../../../session/walletChains"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
-import { upgradeRunAccount, upgradeRunToken } from "../../../features/migration/upgradeRunAccount"
+import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import {
   useRegistrationDepositEntry,
@@ -71,7 +73,10 @@ import { CancelRequestLinkModal } from "../../../features/requests/CancelRequest
 import { IncomingRequestDetailModal } from "../../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal"
-import { savingsFinalizeDeployment } from "../../../features/savings/savingsGateway"
+import {
+  savingsFinalizeDeployment,
+  useSavingsAsset,
+} from "../../../features/savings/savingsGateway"
 import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
@@ -79,8 +84,11 @@ import { useWithdrawals } from "../../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitModal"
 import { writeClipboard } from "../../hooks"
 import { usdFigure } from "../../format"
-import { PasskeysModal } from "../../PasskeysModal"
-import { DepositDetailModal, TagPurchaseModal } from "../../screens/DepositDetailModal"
+import { PasskeysSheet } from "../../PasskeysSheet/PasskeysSheet"
+import {
+  DepositDetailModal,
+  TagPurchaseModal,
+} from "../../screens/DepositDetailModal/DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "../../screens/FreshWithdrawalDetailModal"
 import { TxDetailModal } from "../../screens/TxDetailModal/TxDetailModal"
 import { UpgradeBatchDetailModal } from "../../screens/UpgradeBatchDetailModal"
@@ -131,6 +139,8 @@ export type DetailTarget =
   | { kind: "cancelRequest"; id: string }
   | { kind: "sentRequest"; id: string }
   | { kind: "incomingRequest"; id: string }
+  /** A bridge-in from another chain, by origin hash. */
+  | { kind: "bridgeIn"; id: string }
 
 /**
  * The open exit sheet, held by value: a submitted exit advances its record out of the list under
@@ -178,6 +188,10 @@ export interface ActivityHost {
   copyLink(id: string, url: string): void
   /** The page's network, which names the short-link host. */
   network: Network
+  /** The profile's L1. */
+  l1ChainId: number
+  /** A bridge chain's name from the profile; empty for a chain it does not list. */
+  chainName(chainId: number): string
   copiedLinkId: string | null
   registration?: RegistrationDepositEntry
   sharePrice?: bigint
@@ -188,7 +202,10 @@ export interface ActivityHost {
   savingsEta(move: SavingsMoveRecord, burn?: WithdrawalRecord): SavingsMoveEta | undefined
 }
 
-const HostContext = createContext<ActivityHost | null>(null)
+// Kept across hot updates: a re-run module's new context would leave mounted rows outside its host.
+const hot = import.meta.hot?.data as { hostContext?: Context<ActivityHost | null> } | undefined
+const HostContext = hot?.hostContext ?? createContext<ActivityHost | null>(null)
+if (hot) hot.hostContext = HostContext
 
 export function useActivityHost(): ActivityHost {
   const host = useContext(HostContext)
@@ -205,6 +222,8 @@ interface RouterState {
   openUpgradeRun?: string
   /** A request link's id: its share sheet. */
   openRequestId?: string
+  /** A bridge-in's origin hash. */
+  openBridgeIn?: string
   /** Full text of the notification that opened the detail. */
   notice?: string
   noticeStaleOn?: "success"
@@ -239,23 +258,17 @@ export function ActivityDetailHost({
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
-  const savingsSource = useSavingsSource()
-  const sharePrice = useSavingsPosition().position?.sharePrice
+  const savingsAsset = useSavingsAsset() ?? undefined
+  const savingsPosition = useStore(session.savingsHolding).position
+  const sharePrice = savingsPosition?.sharePrice
+  const settleTask = session.tasks.savingsSettle
   const depositTokens = useDepositTokens()
-  const upgradePricing: UpgradePricing = {
-    mainToken: depositTokens?.settlement.address,
-    savingsToken: savingsSource?.assetAddress,
-    sharePrice,
-    runToken: (run) =>
-      upgradeRunToken(session.page.config, run, {
-        main: depositTokens?.settlement.address,
-        savings: savingsSource?.assetAddress,
-      }),
-  }
+  const upgradePricing = useStore(session.upgradePricing)
   const timing = useSavingsMoveTiming()
   const { wallClock } = useSession().page
   const now = useStore(wallClock)
   const registrationDeposit = useRegistrationDepositEntry()
+  const savedWallets = useSavedL1Wallets(Infinity)
   // A just-created paylink or a tapped notification lands here with its row key in router state;
   // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
   const {
@@ -265,6 +278,7 @@ export function ActivityDetailHost({
     openDepositAddress,
     openUpgradeRun,
     openRequestId,
+    openBridgeIn,
     notice: routedText,
     noticeStaleOn: routedStale,
   } = (useLocation().state as RouterState | null) ?? {}
@@ -375,7 +389,8 @@ export function ActivityDetailHost({
         routedText ? { text: routedText } : undefined,
       )
     if (openRequestId && feed.csv.requests.some((r) => r.id === openRequestId))
-      settle({ kind: "requestLink", id: openRequestId })
+      return settle({ kind: "requestLink", id: openRequestId })
+    if (openBridgeIn) settle({ kind: "bridgeIn", id: openBridgeIn })
   }, [
     openTxHash,
     openPaylink,
@@ -383,6 +398,7 @@ export function ActivityDetailHost({
     openDepositAddress,
     openUpgradeRun,
     openRequestId,
+    openBridgeIn,
     routedText,
     routedStale,
     feed,
@@ -391,7 +407,7 @@ export function ActivityDetailHost({
 
   // The savings ledger's figure may be off: the console says why, once per change.
   const { ledger } = feed.savings
-  const position = useSavingsPosition().position
+  const position = savingsPosition
   const ledgerKey =
     ledger && position
       ? `${ledger.shares}/${position.shares}/${ledger.excluded
@@ -454,6 +470,9 @@ export function ActivityDetailHost({
     shareLink,
     copyLink: (id, url) => void copyLink(id, url),
     network: session.network,
+    l1ChainId: session.page.config.l1ChainId,
+    chainName: (chainId) =>
+      profileBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name ?? "",
     copiedLinkId,
     registration: registrationDeposit ?? undefined,
     sharePrice,
@@ -474,7 +493,7 @@ export function ActivityDetailHost({
     if (exit) return exitModal(exit)
     if (sheet && "passkeys" in sheet) {
       const from = sheet.passkeys
-      return <PasskeysModal onClose={() => open(from)} />
+      return <PasskeysSheet onClose={() => open(from)} onLeave={close} />
     }
     if (!detail) return null
     switch (detail.kind) {
@@ -597,9 +616,26 @@ export function ActivityDetailHost({
           registration: registrationFor(regs, record.sipaAddress),
           now,
         })
+        const bridgeIn = feed.items.flatMap((i) =>
+          i.kind === "deposit" && i.record.sipaAddress === record.sipaAddress && i.bridgeIn
+            ? [i.bridgeIn]
+            : [],
+        )[0]
+        const funder =
+          bridgeIn &&
+          savedWallets.find((w) => w.address.toLowerCase() === bridgeIn.depositor.toLowerCase())
         return (
           <DepositDetailModal
             record={record}
+            bridgeIn={
+              bridgeIn && {
+                record: bridgeIn,
+                walletName: funder?.name,
+                chainName: profileBridge(session.page.config)?.chains.find(
+                  (c) => c.chainId === bridgeIn.originChainId,
+                )?.name,
+              }
+            }
             registrationTag={registrationTagForDeposit(regs, record)}
             exit={
               offer
@@ -645,12 +681,7 @@ export function ActivityDetailHost({
             sharePrice={sharePrice}
             eta={savingsEta(move, burn)}
             onCheckAgain={
-              savingsSource
-                ? () =>
-                    void savingsSource
-                      .settle()
-                      .catch((err) => console.warn("[savings] settle failed:", err))
-                : undefined
+              savingsAsset && settleTask ? () => void session.wake(settleTask) : undefined
             }
             exit={
               burn && offer
@@ -687,6 +718,8 @@ export function ActivityDetailHost({
           />
         ) : null
       }
+      case "bridgeIn":
+        return <BridgeInDetailModal id={detail.id} onClose={close} />
       case "cancelLink":
         return <CancelRequestLinkModal requestId={detail.id} onClose={close} />
       case "cancelRequest":

@@ -6,23 +6,11 @@ import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
+import { memoryStore, type SavingsHolding } from "@obsidion/front-core"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
 const state = vi.hoisted(() => ({
-  position: {
-    shares: 100n * 10n ** 18n,
-    value: 105n * 10n ** 18n,
-    sharePrice: 105n * 10n ** 16n,
-    apy: 0.055,
-    readAt: 1,
-  } as {
-    shares: bigint
-    value: bigint
-    sharePrice: bigint
-    apy?: number
-    readAt: number
-  } | null,
   quote: vi.fn(),
   move: vi.fn(),
   balance: 50n * 10n ** 18n,
@@ -36,7 +24,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
       super("fee")
     }
   },
-  useSavings: () => ({ position: state.position, quote: state.quote, move: state.move }),
   SHARE: 10n ** 18n,
   savingsPaybackYears: (net: bigint, fee: bigint, apy: number) =>
     fee <= 0n
@@ -148,19 +135,29 @@ import {
   sharesFor,
 } from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
 
+type Position = NonNullable<SavingsHolding["position"]>
+const holding = memoryStore<SavingsHolding>({ position: null, hydrated: true })
+const setPosition = (next: Position) => holding.set({ position: next, hydrated: true })
+const source = {
+  quote: (...args: unknown[]) => state.quote(...args),
+  move: (...args: unknown[]) => state.move(...args),
+}
+
 let host: HTMLDivElement
 let root: Root
 beforeEach(() => {
   openTestSession({
     balances: liveBalances(() => ({ main: state.balance, readThisSession: true })),
+    savings: source,
+    savingsHolding: holding.readonly,
   })
-  state.position = {
+  setPosition({
     shares: 100n * 10n ** 18n,
     value: 105n * 10n ** 18n,
     sharePrice: 105n * 10n ** 16n,
     apy: 0.055,
     readAt: 1,
-  }
+  })
   state.balance = 50n * 10n ** 18n
   limits.cap = 10n ** 30n
   limits.dollars = 10n ** 30n
@@ -242,13 +239,13 @@ describe("MoveFundsSheet", () => {
 
   it("moves out in shares worth the typed dollars, and every share for MAX", async () => {
     // A position worth $714.287899…: MAX shows the cents, rounded down, and takes every share.
-    state.position = {
+    setPosition({
       shares: 700n * ONE,
       value: 714287899390558444472n,
       sharePrice: 714287899390558444472n / 700n,
       apy: 0.055,
       readAt: 1,
-    }
+    })
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
     expect(host.textContent).toContain("Move to Main Account")
     expect(host.textContent).toContain("Available: $714.28")

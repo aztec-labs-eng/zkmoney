@@ -34,7 +34,7 @@ import {
   type UserAgentInfo,
   parseUserAgent,
 } from "@obsidion/passkey-web"
-import { backupReminderApplies } from "../../../src/features/backupPasskey/backupReminder"
+import { backupNudge } from "../../../src/features/backupPasskey/backupReminder"
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"
@@ -52,11 +52,14 @@ import { testWalletDbs } from "../../support/fakeWalletDb"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
 import { testPage, pageOver, testCore, seedDeviceKeys } from "../../support/page"
+import { adoptRecoveredAccount } from "../../../src/features/identity/passkeyAccount"
+import { recordingAccounts } from "../../support/accountRecord"
+import { sessionPage } from "../../support/session"
 
 const deviceDb = testPage().database
 
 const h = vi.hoisted(() => ({ noteBackupSignIn: vi.fn() }))
-vi.mock("../../../src/features/onboarding/backupSignIn", () => ({
+vi.mock("../../../src/features/identity/backupSignIn", () => ({
   noteBackupSignIn: h.noteBackupSignIn,
 }))
 
@@ -615,14 +618,8 @@ describe("a Windows Hello account from Chrome on Windows 11", () => {
     const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
     expect(entry?.backupEligible).toBe(false)
     expect(
-      backupReminderApplies({
-        enabled: true,
-        record: entry,
-        noAddSaved: true,
-        backupOnChain: false,
-        dismissed: false,
-      }),
-    ).toBe(true)
+      backupNudge({ enabled: true, record: entry, noAddSaved: true, backupOnChain: false }),
+    ).toBe("oneDevice")
   })
 
   it("signs back in with the same secret on Windows: on its record, by tag, and with no record", async () => {
@@ -707,13 +704,7 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
       userAgent: on(userAgent),
     })
   const reminded = (record: BackupRecord | undefined) =>
-    backupReminderApplies({
-      enabled: true,
-      record,
-      noAddSaved: true,
-      backupOnChain: false,
-      dismissed: false,
-    })
+    backupNudge({ enabled: true, record, noAddSaved: true, backupOnChain: false }) === "oneDevice"
   /** The record a sign-in writes, as the app does: no provider id of its own. */
   const signedIn = (recovered: { credentialId: string; pubkey: string }) =>
     ({
@@ -724,7 +715,7 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
       isMskRoot: true,
       passkeySet: [recovered.pubkey],
       authenticatorType: "platform",
-    }) as const
+    } as const)
 
   it("sends the pick to the kept wrapper, steered to this device, and records a synced passkey Home still reminds", async () => {
     const { ceremony, storage, created } = await signUp()
@@ -2922,6 +2913,61 @@ describe("WebAlphaAuthService cached key restore", () => {
       expect(ceremonies()).toBe(before)
       // The cached key is proved under the record's key set: the signing key alone when none was recorded.
       expect(derive).toHaveBeenCalledWith(created.secretKey, [created.pubkey])
+    } finally {
+      restore()
+    }
+  })
+
+  it("the boot catch-up's writes restore the two-key account from the cache with no ceremony", async () => {
+    const { restore, service, storage, created, fresh, inject, snapshot, ceremonies } =
+      await committed()
+    try {
+      const NEW = `0x${"bb".repeat(32)}`
+      const passkeys = [created.pubkey, "ef".repeat(64)]
+      const accounts = recordingAccounts()
+      const wallet = {
+        createObsidionAccount: async () => ({
+          getAddress: () => ({ toString: () => NEW }),
+          getCompleteAddress: () => ({ toString: () => `${NEW}:complete` }),
+        }),
+      } as never
+      // What the catch-up hands the adoption: the session's record under the chain's two keys.
+      await adoptRecoveredAccount(
+        wallet,
+        {
+          session: { auth: service, device: pageOver(storage).device, page: sessionPage(service) },
+          accounts,
+        },
+        {
+          credentialId: created.credentialId,
+          pubkey: created.pubkey,
+          passkeys,
+          staleSet: [created.pubkey],
+          expectedAddress: ADDR,
+          authProvider: service.providerFor({
+            credentialId: created.credentialId,
+            pubkeyHex: created.pubkey,
+            passkeys,
+          }),
+        },
+        created.secretKey,
+        created.prfSlot!,
+        NEW,
+        new AbortController().signal,
+      )
+      expect(service.recordsStale()).toBe(true)
+      expect(await service.sessionAddress()).toBe(NEW)
+      expect((await accounts().get())?.completeAddress).toBe(`${NEW}:complete`)
+      // The reload restores the key under the record's new set, with no assertion request.
+      const before = ceremonies()
+      inject({
+        derive: deriveFor(created, NEW, passkeys),
+        read: async () => ({ ...snapshot, address: NEW }),
+      })
+      expect((await fresh.getSecretKey())?.toString()).toBe(created.secretKey.toString())
+      expect(fresh.isUnlocked()).toBe(true)
+      expect(ceremonies()).toBe(before)
+      expect(await fresh.sessionAddress()).toBe(NEW)
     } finally {
       restore()
     }

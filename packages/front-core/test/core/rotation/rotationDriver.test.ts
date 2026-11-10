@@ -146,6 +146,50 @@ describe("RotationDriver", () => {
     }
   })
 
+  it("keeps when a run last read the chain, which a failed or unverified run leaves as it was", async () => {
+    const t0 = Date.now()
+    resume.mockImplementation(async (_d, record) => ({ record, wait: "sweep" }))
+    start([funded()])
+    expect(driver.drive(OWNER)?.checkedAt).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(driver.drive(OWNER)?.checkedAt).toBe(t0)
+    resume.mockRejectedValueOnce(new Error("rpc down"))
+    await vi.advanceTimersByTimeAsync(POLL)
+    expect(driver.drive(OWNER)).toMatchObject({
+      checkedAt: t0,
+      resume: { error: expect.anything() },
+    })
+    resume.mockImplementationOnce(async (_d, record) => ({ record, wait: "unverifiable" }))
+    await vi.advanceTimersByTimeAsync(POLL)
+    expect(driver.drive(OWNER)).toMatchObject({ checkedAt: t0, resume: { wait: "unverifiable" } })
+    await vi.advanceTimersByTimeAsync(POLL)
+    expect(driver.drive(OWNER)?.checkedAt).toBe(t0 + 3 * POLL)
+  })
+
+  it("keeps the last answer through a poll and the user's recheck, which shows until it ends", async () => {
+    const poll = held()
+    const recheck = held()
+    resume.mockImplementationOnce(async (_d, record) => ({ record, wait: "uses" }))
+    resume.mockReturnValueOnce(poll.promise)
+    resume.mockReturnValueOnce(recheck.promise)
+    start([funded()])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(driver.drive(OWNER)?.resume).toEqual({ wait: "uses" })
+    await vi.advanceTimersByTimeAsync(POLL)
+    expect(resume).toHaveBeenCalledTimes(2)
+    expect(driver.drive(OWNER)?.resume).toEqual({ wait: "uses" })
+    poll.settle({ record: funded(), wait: "uses" })
+    await vi.advanceTimersByTimeAsync(0)
+    driver.check(OWNER)
+    expect(driver.drive(OWNER)).toMatchObject({ resume: { wait: "uses" }, rechecking: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(resume).toHaveBeenCalledTimes(3)
+    recheck.settle({ record: funded(), wait: "sweep" })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(driver.drive(OWNER)?.resume).toEqual({ wait: "sweep" })
+    expect(driver.drive(OWNER)?.rechecking).toBeUndefined()
+  })
+
   it("prompts only on approve, which waits behind the running resume", async () => {
     const background = held()
     resume.mockReturnValueOnce(background.promise)

@@ -22,6 +22,7 @@ import {
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import type { Pace } from "@obsidion/core/cadence"
 import type { WebBootConfig } from "../config/env"
 import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
@@ -29,7 +30,8 @@ import { activateTab } from "../platform/storage/activeTab"
 import { writeDeviceKeys } from "../platform/storage/deviceKeys"
 import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
-import { openPage, type Page } from "../app/sessionDeps"
+import { openPage, type Page, type PageScreens } from "../app/sessionDeps"
+import { devMockRoute } from "../app/devRoutes"
 import type { PrimedReads } from "../app/pageChain"
 import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
 import type { Session } from "../session/session"
@@ -39,8 +41,10 @@ import {
   DEMO_SCENARIOS,
   type DemoScenario,
 } from "./demoFlag"
+import { profileBridge } from "../session/walletChains"
 import {
   activityDeposits,
+  demoBridgeIns,
   demoClaimFragments,
   demoContacts,
   demoRequests,
@@ -62,9 +66,16 @@ import {
 } from "./demoFixtures"
 import { longDemoContacts } from "./contactDemo"
 import { installFakeEthereum } from "./fakeEthereum"
+import { fakeL1Wallet } from "./fakeL1Wallet"
 import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
 import { mockOnboarding as onboardingMock } from "./mockOnboarding"
 import { demoDepositAddress } from "./demoDeposit"
+import { demoBridgeIn } from "./fakeBridgeIn"
+import { mockQuoteBridgeOut, withdrawMock } from "./mockWithdraw/mockWithdraw"
+import { depositMock } from "./mockDeposit"
+import { payMock } from "./mockPay"
+import type { DemoMock } from "./demoMock"
+import type { WebWalletConfig } from "../config/env"
 
 /**
  * Demo mode owns this origin's wallet state — seeding on top of whatever is there would duplicate
@@ -107,20 +118,14 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
   return committed.session
 }
 
-/** Token row + scoped balance record — the pair the balances store reads the home figure from. */
+/** The scoped balance record, named, that the balances store reads the home figure from. */
 async function seedBalance(session: Session, networkType: string, balance: bigint): Promise<void> {
   // The fixture has no sync: a balance written once the session's balances start is its read.
   void session.balances
-  const { balanceStore, tokenRows } = session
-  if (!balanceStore || !tokenRows)
-    throw new WalletError("wallet.notReady", "the demo seeds an account session")
-  await tokenRows.put({
-    address: DEMO_L2_TOKEN,
-    name: WALLET_TOKEN_SYMBOL,
-    symbol: WALLET_TOKEN_SYMBOL,
-    decimals: 18,
-  })
-  await balanceStore.write(`${networkType}:${DEMO_COMPLETE_ADDRESS}`, DEMO_L2_TOKEN, balance)
+  const { balanceStore } = session
+  if (!balanceStore) throw new WalletError("wallet.notReady", "the demo seeds an account session")
+  const scope = `${networkType}:${DEMO_COMPLETE_ADDRESS}`
+  await balanceStore.write(scope, DEMO_L2_TOKEN, balance, undefined, undefined, WALLET_TOKEN_SYMBOL)
 }
 
 async function seedDeposits(session: Session, records: SipaDeposit[]): Promise<void> {
@@ -136,6 +141,13 @@ async function seedDeposits(session: Session, records: SipaDeposit[]): Promise<v
 async function seedWithdrawals(session: Session, records: WithdrawalRecord[]): Promise<void> {
   const store = session.withdrawals
   for (const record of records) await store.create({ ...record, networkId: DEMO_NETWORK_ID })
+}
+
+async function seedBridgeIns(session: Session, now: number): Promise<void> {
+  const chains = (profileBridge(session.page.config)?.chains ?? []).map((c) => c.chainId)
+  if (!chains.length) return
+  const { bridgeIns } = session
+  for (const record of demoBridgeIns(now, chains)) await bridgeIns.rebuild(record)
 }
 
 /**
@@ -214,17 +226,45 @@ function demoHelp(): string {
   ].join("\n")
 }
 
+/** The `/dev/mock/<area>/<name>` page this URL opens; undefined anywhere else. */
+function urlMock(config: WebWalletConfig): DemoMock | undefined {
+  const route = devMockRoute(window.location.pathname, window.location.search)
+  if (!route) return undefined
+  const { area, name, query } = route
+  if (area === "deposit") return depositMock(name, query, config)
+  if (area === "withdraw") return withdrawMock(name, config)
+  return payMock(name, query, config)
+}
+
 /**
- * Seeds the scenario on a page it builds, its reads `primed`; null when this origin holds a real
- * wallet and was left untouched.
+ * Seeds the scenario on a page it builds over the boot's `pace`, its reads `primed`, and a
+ * `/dev/mock/` URL's mock over it; null when this origin holds a real wallet and was left untouched.
  */
 export async function seedDemo(
   scenario: DemoScenario,
   boot: WebBootConfig,
   primed: PrimedReads = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT },
+  pace?: Pace,
 ): Promise<Page | null> {
   const { config } = boot
-  const page = openPage(boot, { onboardingMock, demoDepositAddress, primed })
+  const mock = urlMock(config)
+  // Filled once the mock's records are seeded: a start names the records it opens on.
+  const screens: PageScreens = {}
+  const page = openPage(boot, {
+    onboardingMock,
+    demoDepositAddress,
+    primed,
+    pace,
+    ...(mock && { screens }),
+    bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(Date.now),
+    loaders: { bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask), ...mock?.loaders },
+    l1Wallet: (deps) =>
+      fakeL1Wallet(deps, {
+        chainId: config.l1ChainId,
+        connected: mock?.connected,
+        provider: () => window.ethereum,
+      }),
+  })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
   const foreign = await foreignWalletState(page, config.rpId)
@@ -274,10 +314,15 @@ export async function seedDemo(
     await seedTransactions(session, demoTransactions(now))
     await seedWithdrawals(session, demoWithdrawals(now))
     await seedDeposits(session, activityDeposits(now))
+    await seedBridgeIns(session, now)
     const claims = demoClaimFragments()
     console.info(
       `[demo] claimable paylinks:\n  direct: /link#${claims.direct}\n  email:  /link#${claims.email}`,
     )
+  }
+  if (mock) {
+    if (mock.balance !== undefined) await seedBalance(session, config.network, mock.balance)
+    Object.assign(screens, await mock.seed(session))
   }
   return page
 }

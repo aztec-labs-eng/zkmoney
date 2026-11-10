@@ -14,16 +14,19 @@ export type ScreeningVerdict = {
 /**
  * Screen one L1 address (the current field or account value) and hold the verdict only while it
  * still matches — a stale verdict must never clear a new address. A blocked verdict reports the
- * flow to analytics (never the address).
+ * flow to analytics (never the address). `late` once `waitMs` passes with no verdict.
  */
 export function useScreenedAddress(
   address: string | null,
   flow: "deposit" | "withdraw" | "deposit-exit",
-  opts: { debounceMs?: number } = {},
+  opts: { debounceMs?: number; waitMs?: number } = {},
 ) {
   const screener = useScreener()
   const asked = address?.trim().toLowerCase() || undefined
-  const lookup = useLookup(asked, useScreenings(), { delayMs: opts.debounceMs ?? 0 })
+  const lookup = useLookup(asked, useScreenings(), {
+    delayMs: opts.debounceMs ?? 0,
+    lateMs: opts.waitMs,
+  })
   const verdict: ScreeningVerdict = !asked
     ? null
     : lookup.status === "answered"
@@ -40,6 +43,7 @@ export function useScreenedAddress(
     screener,
     verdict,
     cleared: verdict?.status === "compliant",
+    late: lookup.status === "waiting" && lookup.late,
     rescreen: lookup.retry,
   }
 }

@@ -65,19 +65,18 @@ if [[ ! -f "$WORKDIR/yarn-project/resolver-service/dest/main.js" || "$REBUILD" =
     cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
   done
   # @oxide/noir-contracts.js also binds oxide's test contracts, which the wallet does not bundle;
-  # the vendor tree compiles them (packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh runs
-  # that bootstrap).
+  # sandbox-up.sh extracts their Oxide pins into the vendor tree.
   for pkg in passkey_test_account_contract:PasskeyTestAccount name_notification_test_contract:NameNotificationTest; do
     dir="${pkg%%:*}"
     target="$VENDOR/noir-projects/$dir/target"
     [[ -f "$target/$dir-${pkg##*:}.json" ]] || {
-      echo "ERROR: $target has no compiled artifact. Run: (cd $VENDOR/noir-projects && ./bootstrap.sh $dir)" >&2
+      echo "ERROR: $target has no artifact. Run: node packages/oxide-build/scripts/oxide-pins.mjs $dir" >&2
       exit 1
     }
     mkdir -p "$WORKDIR/noir-projects/$dir"
     rsync -a "$target" "$WORKDIR/noir-projects/$dir/"
   done
-  # oxide-client's refund-proof re-export pulls in these checked-in stub artifacts too, even though
+  # oxide-client's refund-proof re-export pulls in these refund circuits too, even though
   # the resolver never exercises the frozen-archive refund path.
   rsync -a "$VENDOR/noir-projects/frozen_deposits_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
     "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"

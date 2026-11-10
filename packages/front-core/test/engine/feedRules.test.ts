@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
+import { predictSkyEscrowAddressLocally, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
@@ -532,11 +533,18 @@ describe("savingsMoveExitOffer", () => {
       recoveryCommitment: `0x${"03".repeat(32)}`,
       relayerTip: "1",
       nonce: `0x${"01".repeat(32)}`,
-    }
+    } as const
+    // The burn pays the escrow its Sky meta derives.
+    const escrow = predictSkyEscrowAddressLocally(sky.factory, {
+      ...sky,
+      route: SkyRoute.Unstake,
+      relayerTip: 1n,
+    })
     const burn = (extra: object) =>
       ({
         localId: "w1",
         l2TxHash: "0xburn",
+        recipient: escrow,
         startTime: 0,
         phaseEnteredAt: 0,
         skyMove: sky,
@@ -546,7 +554,7 @@ describe("savingsMoveExitOffer", () => {
       ({
         direction,
         withdrawalLocalId: "w1",
-        escrow: "0x00000000000000000000000000000000000000ee",
+        escrow,
         nonce: sky.nonce,
         ...extra,
       } as never)

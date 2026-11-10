@@ -51,10 +51,7 @@ import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPa
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { tabStash } from "./platform/storage/tabStash"
-import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
-import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen/WithdrawEtherfiScreen"
-import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
-import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
+import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount/MigrationDetectionMount"
@@ -91,7 +88,10 @@ const ProfilePanel =
   import.meta.env.VITE_PROFILER === "true"
     ? lazy(() => import("./profiling/ProfilePanel").then((m) => ({ default: m.ProfilePanel })))
     : null
-import { WebSavingsProvider } from "./features/savings/SavingsProvider/SavingsProvider"
+// Dev `/dev/mock/<area>/<name>` pages; a production build folds this to null and drops the chunk.
+const DevMock = import.meta.env.DEV
+  ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
+  : null
 import { ActivityScreen } from "./ui/screens/ActivityScreen/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
@@ -220,11 +220,9 @@ function WalletGate() {
       {!isDemoMode() && <XmtpMount />}
       {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
       {!isDemoMode() && <BackupRotationMount />}
-      <WebSavingsProvider>
-        <Outlet />
-        {/* Last so the upgrade dialog stacks above route-level sheets. */}
-        <MigrationDetectionMount />
-      </WebSavingsProvider>
+      <Outlet />
+      {/* Last so the upgrade dialog stacks above route-level sheets. */}
+      <MigrationDetectionMount />
     </UnlockGate>
   )
 }
@@ -384,6 +382,24 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                             </Route>
                           </Route>
                         ))}
+                        {DevMock && (
+                          <Route
+                            path="dev/mock/pay/:name?"
+                            element={
+                              <Suspense fallback={null}>
+                                <DevMock
+                                  area="pay"
+                                  node={services.node}
+                                  chainIdentity={
+                                    activeTab.pxeBoot.kind === "pxe"
+                                      ? activeTab.pxeBoot.identity
+                                      : undefined
+                                  }
+                                />
+                              </Suspense>
+                            }
+                          />
+                        )}
                         {/* BootHold PXE-gates each surface. */}
                         <Route>
                           {/* Onboarding starts no token, except the resume of a registration a
@@ -439,22 +455,37 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         path="deposit"
                                         element={<DepositScreen claimName={claimChosenName} />}
                                       />
+                                      {DevMock && (
+                                        <Route
+                                          path="dev/mock/deposit/:name?"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <DevMock area="deposit" node={services.node} />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
                                     </Route>
                                     <Route element={<ActionGate action="link" />}>
                                       <Route path="links/new" element={<NewLinkScreen />} />
                                     </Route>
                                     <Route element={<ActionGate action="withdraw" />}>
-                                      <Route path="withdraw">
-                                        <Route element={<WithdrawMethodScreen />}>
-                                          <Route index element={null} />
-                                          <Route path="existing" element={<WithdrawScreen />} />
-                                          <Route
-                                            path="etherfi"
-                                            element={<WithdrawEtherfiScreen />}
-                                          />
-                                        </Route>
-                                        <Route path="fresh" element={<WithdrawFreshScreen />} />
+                                      <Route path="withdraw" element={<WithdrawMethodScreen />}>
+                                        <Route index element={null} />
+                                        <Route path="fresh" element={null} />
+                                        <Route path="bridge" element={null} />
+                                        <Route path="etherfi" element={null} />
                                       </Route>
+                                      {DevMock && (
+                                        <Route
+                                          path="dev/mock/withdraw/:name?"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <DevMock area="withdraw" node={services.node} />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
                                     </Route>
                                   </Route>
                                 </Route>

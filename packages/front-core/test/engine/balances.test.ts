@@ -8,7 +8,6 @@ import type { BalanceSync } from "../../src/engine/milestones"
 import {
   createBalanceStore,
   createBalances,
-  createTokenRows,
   exceedsBalance,
   selectBalanceView,
   selectEntry,
@@ -51,6 +50,8 @@ const live = (atomic: bigint, over: Partial<BalanceView> = {}): BalanceView => (
   syncing: false,
   progress: null,
   readAt: START,
+  token: MAIN,
+  anchor: undefined,
   ...over,
 })
 
@@ -90,7 +91,7 @@ describe("selectBalanceView", () => {
     expect(view([entry(MAIN, 7n), entry(OLD, 0n)], wallet(null, [OLD, MAIN])).main?.atomic).toBe(7n)
   })
 
-  it("holds Savings' shares out of the candidates: they have no token row", () => {
+  it("holds Savings' shares out of the candidates: their reads are not named", () => {
     expect(view([entry(MAIN, 7n), entry(SHARES, 3n)], wallet(null)).main?.atomic).toBe(7n)
   })
 
@@ -104,13 +105,17 @@ describe("selectBalanceView", () => {
     expect(view([], null)).toMatchObject({ main: null, readThisSession: false, known: false })
   })
 
-  it("has no read this session while neither the token nor a token row names Main", () => {
+  it("has no read this session while neither the token nor a named read names Main", () => {
     expect(view([entry(MAIN, 7n, START)], wallet(null, [])).readThisSession).toBe(false)
   })
 
-  it("reports when Main's balance was read, zero balances included", () => {
-    expect(view([entry(MAIN, 0n, 42)], wallet(MAIN)).readAt).toBe(42)
-    expect(view([entry(MAIN, 0n, 42)], wallet(null)).readAt).toBeUndefined()
+  it("reports when and at which block Main's balance was read, zero balances included", () => {
+    const read = [{ ...entry(MAIN, 0n, 42), anchor: 9 }]
+    expect(view(read, wallet(MAIN))).toMatchObject({ readAt: 42, token: MAIN, anchor: 9 })
+    expect(view(read, wallet(null))).toMatchObject({ readAt: undefined, token: MAIN, anchor: 9 })
+    expect(view(read, wallet(null, [OLD, MAIN]))).toMatchObject({ token: null, anchor: undefined })
+    const held = [{ ...entry(MAIN, 7n, 42), anchor: 9 }, entry(OLD, 0n)]
+    expect(view(held, wallet(null, [OLD, MAIN]))).toMatchObject({ token: MAIN, anchor: 9 })
   })
 
   it("counts a read as this session's by when it was written, and dates it by when it resolved", () => {
@@ -185,40 +190,29 @@ const ACCOUNT = {
   completeAddress: "0xacct",
   signer: { credentialId: "c", pubkey: "p" },
 } as const
-const ROW = { address: MAIN, name: "Main", symbol: WALLET_TOKEN_SYMBOL, decimals: 18 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe("createBalances", () => {
   /** Seeds through other instances, so the stores under test must read what is stored. */
-  async function setup(
-    seed: { account?: boolean; row?: boolean; symbol?: string; active?: string | null } = {},
-  ) {
+  async function setup(seed: { account?: boolean; active?: string | null } = {}) {
     const db = openDatabase(memoryBackend())
     if (seed.account ?? true)
       await createAccountRecord({ db, now: () => Date.now() }).apply(ACCOUNT)
-    if (seed.row ?? true)
-      await createTokenRows({ db }).put({ ...ROW, symbol: seed.symbol ?? ROW.symbol })
     const storage = createBalanceStore({ db, now: () => Date.now() })
     const accounts = createAccountRecord({ db, now: () => Date.now() })
-    const tokens = createTokenRows({ db })
     const sync = memoryStore<BalanceSync>(SETTLED)
     const active = memoryStore<string | null>(seed.active === undefined ? MAIN : seed.active)
     // Writes stamp the wall clock, long after this session start.
     const balances = createBalances(
       storage.view,
-      {
-        network: "sandbox",
-        account: accounts.view,
-        tokens: tokens.view,
-        activeToken: active,
-      },
+      { network: "sandbox", account: accounts.view, activeToken: active },
       sync.readonly,
       () => START,
     )
     balances.view.subscribe(() => {})
-    await Promise.all([storage.ready, tokens.ready])
+    await storage.ready
     await settle()
-    return { storage, accounts, tokens, active, sync, balances }
+    return { storage, accounts, active, sync, balances }
   }
 
   it("reads the stored records and follows every write as a live read", async () => {
@@ -237,17 +231,19 @@ describe("createBalances", () => {
     })
   })
 
-  it("dates a stored read by when it resolved", async () => {
+  it("dates a read by when it resolved and follows a newer block of one balance", async () => {
     const { storage, balances } = await setup()
     await storage.write(SCOPE, MAIN, 5n, 10, 7)
-    expect(balances.view.get()).toMatchObject({ readThisSession: true, readAt: 7 })
+    expect(balances.view.get()).toMatchObject({ readThisSession: true, readAt: 7, anchor: 10 })
+    await storage.write(SCOPE, MAIN, 5n, 11, 7)
+    expect(balances.view.get()).toMatchObject({ main: { atomic: 5n }, anchor: 11 })
   })
 
-  it("names Main when the token row is saved after the first balance read", async () => {
-    const { storage, tokens, balances } = await setup({ row: false, active: null })
-    await storage.write(SCOPE, MAIN, 5n, 10)
+  it("names Main before the token builds by the symbol its read saved", async () => {
+    const { storage, balances } = await setup({ active: null })
+    await storage.write(SCOPE, OLD, 7n, 10)
     expect(balances.view.get()).toMatchObject({ main: null, known: false })
-    await tokens.put(ROW)
+    await storage.write(SCOPE, MAIN, 5n, 10, undefined, WALLET_TOKEN_SYMBOL)
     expect(balances.view.get()).toMatchObject({
       main: { atomic: 5n },
       readThisSession: true,
@@ -255,9 +251,9 @@ describe("createBalances", () => {
     })
   })
 
-  it("names Main's row by the active address, whatever its symbol", async () => {
-    const { storage, balances } = await setup({ symbol: "USDC" })
-    await storage.write(SCOPE, MAIN, 5n, 10)
+  it("names Main by the active address, whatever symbol its read saved", async () => {
+    const { storage, balances } = await setup()
+    await storage.write(SCOPE, MAIN, 5n, 10, undefined, "USDC")
     expect(balances.view.get()).toMatchObject({
       main: { atomic: 5n },
       readThisSession: true,
@@ -265,8 +261,8 @@ describe("createBalances", () => {
     })
   })
 
-  it("names Main by the token's address, with no row stored", async () => {
-    const { storage, active, balances } = await setup({ row: false, active: null })
+  it("names Main by the token's address, with no symbol saved", async () => {
+    const { storage, active, balances } = await setup({ active: null })
     await storage.write(SCOPE, MAIN, 5n, 10)
     expect(balances.view.get()).toMatchObject({ main: null, known: false })
     active.set(MAIN)
@@ -287,16 +283,11 @@ describe("createBalances", () => {
   })
 
   it("joins the boot sync, so a cached figure waits while it runs", async () => {
-    const { storage, accounts, tokens, active, sync } = await setup()
+    const { storage, accounts, active, sync } = await setup()
     await storage.write(SCOPE, MAIN, 5n, 1)
     const cached = createBalances(
       storage.view,
-      {
-        network: "sandbox",
-        account: accounts.view,
-        tokens: tokens.view,
-        activeToken: active,
-      },
+      { network: "sandbox", account: accounts.view, activeToken: active },
       sync.readonly,
       () => Date.now() + 60_000,
     )

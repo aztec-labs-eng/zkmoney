@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
+  backupAddFees,
   backupLinks,
   FUNDING_STATUS,
   fundingFits,
@@ -13,6 +14,7 @@ import {
   withOperation,
   WITHDRAWAL_TERMINAL_PHASES,
   type After,
+  type BackupAddQuote,
   type BackupLinkHold,
   type ChunkFit,
   type OperationRecord,
@@ -36,7 +38,9 @@ import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { useSavingsMovesReplayed } from "../savings/savingsTasks"
+import { gatedLinks } from "./backupEntryGate"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
+import { readBackupAddTakesMs } from "./backupAddTime"
 import { moveCount, readMoveBalances, type MoveBalance } from "./backupMoveTokens"
 
 /** What the entry reads off the chain before it can be pressed. */
@@ -49,11 +53,14 @@ export interface ChainFacts {
   plan: boolean
   /** How many sponsored transfers the move takes, at most, Savings' shares included. */
   moves: number
+  /** What the add costs and takes, before it starts; none while the route is not live. */
+  quote?: BackupAddQuote
 }
 
 /** What the entry reads off the chain, before it knows this device's open paylinks. */
 export interface ChainReads {
   funding: FundingAmount | undefined
+  takesMs: number
   /** Main Account's, which pays the funding and takes the paylink refunds. */
   shape: SpendShape
   cap: bigint
@@ -69,7 +76,7 @@ export function chainFacts(
     refunds?: readonly bigint[]
   },
 ): ChainFacts {
-  const { funding, shape, cap, others = [], refunds = [] } = input
+  const { funding, takesMs, shape, cap, others = [], refunds = [] } = input
   const amount = funding?.amount ?? 0n
   const deposits = unreadDeposits(shape)
   // A throw means no plan over this balance and cap; the entry says so.
@@ -84,12 +91,13 @@ export function chainFacts(
     chunk: fundingFits(amount, cap, shape, deposits),
     plan: moves !== undefined,
     moves: moves ?? 0,
+    ...(funding && { quote: { ...backupAddFees(funding), takesMs } }),
   }
 }
 
 /** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
 export async function readChainReads(
-  session: Pick<Session, "auth" | "page" | "wallet" | "contractService">,
+  session: Pick<Session, "auth" | "burnDurations" | "page" | "wallet" | "contractService">,
 ): Promise<ChainReads & { token: string }> {
   const [wallet, contractService] = await Promise.all([
     session.wallet.ready(),
@@ -100,7 +108,7 @@ export async function readChainReads(
   const { config, chain } = session.page
   const client = l1PublicClient(config)
   const envTuple = await chain.feeTokenBridgeTuple.read()
-  const [funding, [main, ...others]] = await Promise.all([
+  const [funding, takesMs, [main, ...others]] = await Promise.all([
     readBridgeDestination(client, envTuple).then((tuple) =>
       fundingAmount(client, {
         tuple,
@@ -111,9 +119,10 @@ export async function readChainReads(
         throw err
       }),
     ),
+    readBackupAddTakesMs(session.burnDurations, session.page, wallet.node),
     readMoveBalances(chain, wallet, contractService, keys.account.getAddress()),
   ])
-  return { funding, ...main!, others }
+  return { funding, takesMs, ...main!, others }
 }
 
 /**
@@ -185,15 +194,13 @@ export type EntryFacts = ChainFacts & {
   historicBalance: boolean
 }
 
-/** A fresh device stores a Savings move it has no record of only once the replay adopts it. */
+/** A fresh device has a Savings move it has no record of only once the replay rebuilds its burn. */
 const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
 
 /**
  * The entry's facts for the signed-in account: the chain's read once the device has synced, and
- * again on `refresh`; the rest kept current. `checking` while they are read, `unreadable` when a
- * read failed, the Savings moves replay included, since a move it missed would land after the
- * switch, unclaimed; `refresh` also starts a paylink rescan. Saved Savings moves that do not read stay
- * unreadable until the page reloads.
+ * again on `refresh`; the rest kept current and gated by `gatedLinks`. `refresh` also starts a
+ * paylink rescan. Saved Savings moves that do not read stay unreadable until the page reloads.
  */
 export function useBackupEntryFacts(active: boolean): {
   facts: "checking" | "unreadable" | EntryFacts
@@ -214,7 +221,8 @@ export function useBackupEntryFacts(active: boolean): {
   const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
   const synced = useAfter(useSession().milestones, READ_AFTER)
   const savingsMoves = useStore(useSession().savingsMoves.view)
-  const replayed = useSavingsMovesReplayed(identity)
+  const replayed = useSavingsMovesReplayed()
+  const adopted = useStore(useSession().savingsSettleDue, (due) => due.unadopted === 0)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!active || !built || !synced) return
@@ -239,16 +247,21 @@ export function useBackupEntryFacts(active: boolean): {
     sweep.recheck()
   }, [sweep])
   if (typeof chain === "string") return { facts: chain, refresh }
-  if (links === "unreadable" || replayed === false || savingsMoves.failed)
-    return { facts: "unreadable", refresh }
-  const loaded =
-    withdrawals.hydrated && !holdings.pending && savingsMoves.loaded && replayed !== undefined
-  if (!synced || !loaded || links === undefined) return { facts: "checking", refresh }
+  const open = gatedLinks({
+    links,
+    replayed,
+    adopted,
+    savingsMoves,
+    withdrawalsHydrated: withdrawals.hydrated,
+    holdingsPending: holdings.pending,
+    synced,
+  })
+  if (typeof open === "string") return { facts: open, refresh }
   return {
     facts: {
-      ...chainFacts({ ...chain, refunds: links.open.map((row) => row.amountAtomic) }),
-      links: links.open.length,
-      ...(links.hold && { linkHold: links.hold }),
+      ...chainFacts({ ...chain, refunds: open.open.map((row) => row.amountAtomic) }),
+      links: open.open.length,
+      ...(open.hold && { linkHold: open.hold }),
       savingsMoving: savingsMoving(savingsMoves.records, withdrawals.records),
       withdrawalInFlight: withdrawalInFlight(withdrawals.records),
       historicBalance: holdings.total > 0n || upgrade === "held",

@@ -1,4 +1,4 @@
-import { GradientInitialAvatar, Icon, ZkMoneyRoot } from "@obsidion/web-ds"
+import { GradientInitialAvatar, Icon, ZkMoneyRoot, type IconName } from "@obsidion/web-ds"
 import { useCallback, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
@@ -7,7 +7,7 @@ import { useActionGuard, type WalletAction } from "../../features/actionGate"
 import { useTagUnpicked } from "../../features/onboarding/useTagUnpicked"
 import { TagSearchBar } from "../../features/contacts/TagSearchBar"
 import { enteredIdentity } from "../../session/account"
-import { logout, stopPageWallet } from "../../features/identity/logout"
+import { LogoutPrompt, type LogoutKind } from "../../features/identity/LogoutPrompt/LogoutPrompt"
 import {
   isLogoutBlockedByRegistration,
   isTagPresentationPending,
@@ -15,14 +15,13 @@ import {
 } from "../../features/registration/webRegistration"
 import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
+import { nextTheme, type Theme } from "../../platform/storage/theme"
 import { ScannerModal } from "../../features/scan/ScannerModal"
 import { scanPayload } from "../../features/scan/scanPayload"
 import { useScanNavigation } from "../../features/scan/ScanNavigation"
 import { useScanShare } from "../../features/scan/useScanShare"
 import { BrandLockup } from "../BrandLockup"
 import { BootSplash } from "../PxeBoot"
-import { LogoutBlockedModal } from "../LogoutBlockedModal"
-import { LogoutModal } from "../LogoutModal"
 import { MobileMenu } from "../MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
@@ -33,6 +32,7 @@ import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useSavingsAvailable } from "../../features/savings/savingsGateway"
 import { UpgradeKeepOpenBanner } from "../../features/migration/UpgradeIntro"
+import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
 import "../shell.css"
 import styles from "./AppShell.module.css"
@@ -65,6 +65,9 @@ export function ShellRoot({ children }: { children: ReactNode }) {
 }
 
 type NavItem = { label: string; icon: PhoneIconName; path: string }
+
+/** The theme control shows the theme it switches to. */
+const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
 
 const NAV_MAIN: NavItem[] = [
   { label: copy.nav.home, icon: "home", path: "/" },
@@ -154,6 +157,7 @@ export function SidebarLayout({
   const navigate = useNavigate()
   const location = useLocation()
   const session = useSession()
+  const theme = useStore(session.page.theme.current)
   const identityView = useStore(session.identity)
   const identity = identityView.value
   const { passkeyMap } = useStore(session.device)
@@ -166,14 +170,10 @@ export function SidebarLayout({
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
-  const [logoutPrompt, setLogoutPrompt] = useState<null | "confirm" | "blocked">(null)
+  const [logoutPrompt, setLogoutPrompt] = useState<LogoutKind | null>(null)
   const main = useRef<HTMLElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
-  const finishLogout = useCallback(
-    () => logout(session.page, () => stopPageWallet(session.page)),
-    [session],
-  )
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked =
@@ -300,6 +300,7 @@ export function SidebarLayout({
     >
       {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
       <span>{item.label}</span>
+      {item === NAV_SETTINGS && <BackupNudgeBadge className={styles.navBadge} />}
     </button>
   )
 
@@ -329,7 +330,7 @@ export function SidebarLayout({
     <div className={styles.sidebarAccount}>
       <button
         type="button"
-        className={`zkm-btn-reset zkm-pressable ww-iconbtn ${styles.iconbtnBrand}`}
+        className={`zkm-btn-reset zkm-pressable ww-iconbtn zkm-on-brand ${styles.iconbtnBrand}`}
         aria-label={copy.receiveCode}
         onClick={openReceive}
       >
@@ -346,6 +347,18 @@ export function SidebarLayout({
     </div>
   )
 
+  // The phone keeps it in the menu's head, which leaves the top bar's search its width.
+  const themeButton = (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
+      aria-label={copy.theme[nextTheme(theme)]}
+      onClick={() => session.page.theme.set(nextTheme(theme))}
+    >
+      <Icon name={THEME_ICONS[nextTheme(theme)]} size={22} />
+    </button>
+  )
+
   const navigation = (
     <nav
       className={phone ? "ww-sidebar ww-sidebar--open" : "ww-sidebar"}
@@ -354,10 +367,11 @@ export function SidebarLayout({
       <div className={styles.sidebarHead}>
         {drawerAccount || <BrandLockup />}
         <div className={styles.sidebarHeadActions}>
+          {phone && themeButton}
           {!drawerAccount && !unpicked && (
             <button
               type="button"
-              className={`zkm-btn-reset zkm-pressable ww-iconbtn ${styles.iconbtnBrand}`}
+              className={`zkm-btn-reset zkm-pressable ww-iconbtn zkm-on-brand ${styles.iconbtnBrand}`}
               aria-label={copy.receiveCode}
               onClick={openReceive}
             >
@@ -378,7 +392,11 @@ export function SidebarLayout({
             aria-label={copy.closeMenu}
             onClick={() => setOpen(false)}
           >
-            {phone ? <PhoneIcon name="x" size={32} color="#fff" /> : <Icon name="x" size={24} />}
+            {phone ? (
+              <PhoneIcon name="x" size={32} color="var(--ink)" />
+            ) : (
+              <Icon name="x" size={24} />
+            )}
           </button>
         </div>
       </div>
@@ -471,6 +489,7 @@ export function SidebarLayout({
                   )}
                   {phone && !unlocked && <BrandLockup />}
                   <div className={styles.topbarActions}>
+                    {!phone && themeButton}
                     {unlocked && <NotificationsBell />}
                     {!phone && !unpicked && (
                       <button
@@ -493,7 +512,7 @@ export function SidebarLayout({
                         aria-controls={open ? "wallet-menu" : undefined}
                         onClick={openMenu}
                       >
-                        <PhoneIcon name="menu" size={30} color="#fff" />
+                        <PhoneIcon name="menu" size={30} color="var(--ink)" />
                       </button>
                     )}
                   </div>
@@ -506,12 +525,7 @@ export function SidebarLayout({
         </main>
         {tabBar}
         {unlocked && <AnalyticsConsentPrompt />}
-        {logoutPrompt === "blocked" && (
-          <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
-        )}
-        {logoutPrompt === "confirm" && (
-          <LogoutModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
-        )}
+        {logoutPrompt && <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />}
         {scanShare.session?.surface === "scan" && (
           <ScannerModal
             key={scanShare.session.id}

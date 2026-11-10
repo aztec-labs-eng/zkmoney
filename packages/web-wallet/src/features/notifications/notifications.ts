@@ -23,6 +23,7 @@ import {
   type Sourced,
   type WalletIdentity,
   type Transaction,
+  type UpgradePricing,
 } from "@obsidion/front-core"
 import { mergedRows } from "../../ui/activity/feedSources"
 import type { FeedBase } from "../../ui/activity/feedSources"
@@ -149,6 +150,7 @@ export function notificationSources(
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
       deposits: feed.deposits,
       withdrawals: feed.withdrawals,
+      bridgeIns: feed.bridgeIns,
       upgrades: feed.upgrades,
       processing: feed.processing,
       // Newest first: the bell speaks for the account's latest registration.
@@ -168,6 +170,7 @@ export function notificationSources(
         feed.deposits.loaded &&
         !feed.deposits.failed &&
         feed.withdrawals.hydrated &&
+        feed.bridgeIns.hydrated &&
         feed.upgrades.loaded &&
         registrations.loaded &&
         !registrations.failed &&
@@ -187,13 +190,31 @@ export interface Bell {
   now: number
 }
 
+/**
+ * What the bell shows: the sources with the pricing that values upgrade runs. Only the bell reads
+ * the pricing, so the stamping writer keeps no price poll alive.
+ */
 export function bell(
   sources: ReadonlyStore<NotificationSources>,
+  pricing: ReadonlyStore<UpgradePricing>,
   notifications: Notifications,
   wallClock: ReadonlyStore<number>,
 ): ReadonlyStore<Bell> {
   return derived(
-    [sources, notifications.state, notifications.events, notifications.stamped, wallClock] as const,
-    (sources, state, events, stamped, now) => ({ sources, state, events, stamped, now }),
+    [
+      sources,
+      pricing,
+      notifications.state,
+      notifications.events,
+      notifications.stamped,
+      wallClock,
+    ] as const,
+    (sources, upgradePricing, state, events, stamped, now) => ({
+      sources: { ...sources, upgradePricing },
+      state,
+      events,
+      stamped,
+      now,
+    }),
   )
 }

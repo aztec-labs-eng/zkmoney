@@ -10,7 +10,10 @@ import {
   useRegistrationSpeed,
   type RegistrationSpeed,
 } from "../../../src/features/paylink/registrationProverTip"
+import { fasterOffers } from "../../../src/features/withdraw/fasterOffers"
+import type { FasterWithdrawalQuote } from "../../../src/features/withdraw/useFasterWithdrawal"
 import { closeSession } from "../../../src/session/session"
+import { testQuery } from "../../support/query"
 import { openTestSession } from "../../support/session"
 
 declare global {
@@ -53,6 +56,13 @@ describe("useRegistrationSpeed", () => {
     })
     return null
   }
+  /** A session whose faster option quotes off `load`. */
+  const quoting = (load: () => Promise<FasterWithdrawalQuote>) => {
+    void openTestSession({
+      wallet: {},
+      fasterOffer: fasterOffers(testQuery(), load, () => Date.now()),
+    })
+  }
   const render = (props: Partial<Parameters<typeof useRegistrationSpeed>[0]>) =>
     act(async () => {
       root.render(<Harness {...props} />)
@@ -60,7 +70,6 @@ describe("useRegistrationSpeed", () => {
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    openTestSession({ wallet: {} })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -73,7 +82,8 @@ describe("useRegistrationSpeed", () => {
   })
 
   it("falls back to Standard when the note cannot cover the tip", async () => {
-    await render({ load: async () => loaded(600), noteAmount: BURN + TIP })
+    quoting(async () => loaded(600))
+    await render({ noteAmount: BURN + TIP })
     expect(seen.outcome.blocked).toBe(REGISTRATION_TIP_BLOCKED_COPY)
     expect(seen.choice.speed).toBe("standard")
     expect(seen.proverTip).toBe(0n)
@@ -81,7 +91,8 @@ describe("useRegistrationSpeed", () => {
 
   it("settles a tap before the quote on Standard, and a later quote keeps it", async () => {
     let answer: (value: ReturnType<typeof loaded>) => void = () => {}
-    await render({ load: () => new Promise((resolve) => (answer = resolve)) })
+    quoting(() => new Promise((resolve) => (answer = resolve)))
+    await render({})
     expect(seen.decision).toBeUndefined()
     let settled: unknown
     await act(async () => void (settled = seen.settle()))
@@ -93,9 +104,10 @@ describe("useRegistrationSpeed", () => {
   })
 
   it("decides nothing while the schedule is unread, or while inactive", async () => {
-    await render({ load: async () => loaded(600), schedule: undefined })
+    quoting(async () => loaded(600))
+    await render({ schedule: undefined })
     expect(seen.decision).toBeUndefined()
-    await render({ load: async () => loaded(600), active: false })
+    await render({ active: false })
     expect(seen.decision).toBeUndefined()
   })
 })
