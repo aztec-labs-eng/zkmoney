@@ -8,6 +8,6 @@ output "alb_zone_id" {
 }
 
 output "egress_ip" {
-  description = "Add to the tier's ohttp_gateway_relay_egress_cidrs as <ip>/32, or the gateway's WAF blocks this relay."
-  value       = one(aws_eip.egress[*].public_ip)
+  description = "Allocated even while disabled. Add to every tier's ohttp_gateway_relay_egress_cidrs as <ip>/32 when the module is first applied, or the gateway's WAF blocks this relay."
+  value       = aws_eip.egress.public_ip
 }

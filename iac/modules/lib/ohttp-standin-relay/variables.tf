@@ -25,17 +25,24 @@ variable "gateway_origin" {
 }
 
 variable "certificate_arn" {
-  description = "ACM certificate, in this account and region, for the relay's host name."
+  description = "ACM certificate, in this account and region, for the relay's host name. Required when enabled."
   type        = string
+  default     = null
+
+  validation {
+    condition     = !var.enabled || var.certificate_arn != null
+    error_message = "certificate_arn is required when enabled."
+  }
 }
 
 variable "image" {
-  description = "The relay image built from this module's Dockerfile, pinned by digest (<repo>@sha256:<digest>)."
+  description = "The relay image built from this module's Dockerfile, pinned by digest (<repo>@sha256:<digest>). Required when enabled."
   type        = string
+  default     = null
 
   validation {
-    condition     = can(regex("@sha256:[0-9a-f]{64}$", var.image))
-    error_message = "image must be pinned by digest."
+    condition     = !var.enabled || can(regex("@sha256:[0-9a-f]{64}$", var.image))
+    error_message = "image must be pinned by digest when enabled."
   }
 }
 
@@ -43,6 +50,12 @@ variable "idle_timeout_seconds" {
   description = "ALB idle timeout: how long a request may wait for the gateway's answer."
   type        = number
   default     = 60
+}
+
+variable "rate_limit_per_ip_per_5min" {
+  description = "Requests per client IP over 300 seconds. 30000 (~100 RPS) is far above one wallet's sync, which also leaves room for users behind one NAT, and is a tenth of the gateway's default shared budget."
+  type        = number
+  default     = 30000
 }
 
 variable "desired_count" {

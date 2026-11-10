@@ -38,10 +38,6 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 | `web-wallet/preview-host` | The prod-backed preview host for `*.preview.zk.money` (staging) |
 | [`cloud-console-reader`](app-tier/modules/cloud-console-reader/README.md) | Deprecated. IAM role and KMS key so the cloud console can read one tier's error reports |
 
-## ohttp-standin-relay
-
-[`ohttp-standin-relay`](ohttp-standin-relay/README.md) is the wallet's OHTTP stand-in relay, for an AWS account apart from every tier's. No root calls it yet.
-
 ## lib
 
 | Module | Creates | Key inputs | Used by |
@@ -56,6 +52,7 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 | `github-oidc-role` | IAM role GitHub Actions can assume through OIDC | `role_name`, `repo`, `sub_claim_prefix`, `allowed_refs`, policies, boundary | `accounts/*`, `zkmoney-app` |
 | `kms-signing-key` | secp256k1 signing key, AWS-generated or BYOK; key policy grants the account root only | `name`, `byok` | app-tier (domain owner) |
 | `lambda-function` | Lambda with role and log group; ignores code changes after creation | `zip_path`, `handler`, `runtime`, `runtime_secret_arns`, VPC settings | app-tier (svc proxy) |
+| [`ohttp-standin-relay`](lib/ohttp-standin-relay/README.md) | payjoin's OHTTP relay on Fargate behind an ALB and WAF, with its own VPC and a fixed egress IP, for an account apart from the tiers | `enabled`, `gateway_origin`, `certificate_arn`, `image` | No root yet |
 | `observability` | Alarms, log metric filters, RDS event subscriptions, dashboard, its own SNS topic | `alarms`, `actions_enabled`, `notification_topic_arn` | app-tier |
 | `service-secret` | Nothing; outputs a service's SSM path and IAM patterns (`path_prefix`, `arn_pattern`, `path_arn`) | `env`, `service` | app-tier |
 | [`static-site`](lib/static-site/README.md) | Private versioned S3 + CloudFront with OAC and origin-controlled caching | `bucket_name`, `aliases`, `acm_certificate_arn`, `tags` | `static-sites` |

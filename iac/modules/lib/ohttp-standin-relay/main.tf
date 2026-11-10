@@ -15,8 +15,8 @@ data "aws_availability_zones" "available" {
 data "aws_region" "current" {}
 
 # ─── Network: the ALB in public subnets, the tasks behind one NAT ────────────
-# One NAT address, so the gateway's relay allow-list (ohttp_gateway_relay_egress_cidrs) can name
-# this relay's egress.
+# One NAT address, kept while the relay is off, so every tier's gateway allow-list
+# (ohttp_gateway_relay_egress_cidrs) names it before an emergency.
 
 resource "aws_vpc" "this" {
   count                = local.count
@@ -49,14 +49,13 @@ resource "aws_subnet" "private" {
 }
 
 resource "aws_eip" "egress" {
-  count  = local.count
   domain = "vpc"
   tags   = merge(var.tags, { Name = "${var.name_prefix}-egress" })
 }
 
 resource "aws_nat_gateway" "this" {
   count         = local.count
-  allocation_id = aws_eip.egress[0].id
+  allocation_id = aws_eip.egress.id
   subnet_id     = aws_subnet.public[0].id
   tags          = var.tags
   depends_on    = [aws_internet_gateway.this]
@@ -295,6 +294,27 @@ resource "aws_wafv2_web_acl" "this" {
     visibility_config {
       cloudwatch_metrics_enabled = true
       metric_name                = "${var.name_prefix}-body-cap"
+      sampled_requests_enabled   = false
+    }
+  }
+
+  # The one hop that sees client IPs: one IP must not spend the gateway's shared rate budget.
+  rule {
+    name     = "PerIpRate"
+    priority = 2
+    action {
+      block {}
+    }
+    statement {
+      rate_based_statement {
+        limit                 = var.rate_limit_per_ip_per_5min
+        aggregate_key_type    = "IP"
+        evaluation_window_sec = 300
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${var.name_prefix}-per-ip-rate"
       sampled_requests_enabled   = false
     }
   }
