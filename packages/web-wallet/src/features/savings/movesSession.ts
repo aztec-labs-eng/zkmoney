@@ -5,7 +5,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import type { OxideBridge, SkyEscrowHolding } from "@obsidion/core/oxide"
+import { holdingCatalog, type OxideBridge, type SkyEscrowHolding } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   bindRail,
@@ -76,6 +76,7 @@ export function movesPorts(
       ])
       if (!secret) throw new WalletError("account.locked", "moves need the unlocked key")
       const sky = holdings.filter((h): h is SkyEscrowHolding => h.rail === "skyEscrow")
+      const { holdings: listed } = holdingCatalog(holdings, page.config.holdings)
       const l1 = l1PublicClient(page.config)
       const routes = skyEscrowRoutes({
         l1,
@@ -83,7 +84,7 @@ export function movesPorts(
       })
       const { account: recoveryAccount } = await walletRecoverer(session, l1)
       return {
-        rails: [bindRail({ routes, holdings: sky })],
+        rails: [bindRail({ routes, holdings: sky, listed: new Set(listed.map((h) => h.id)) })],
         account: browserAccount(
           { session, wallet, account, main, contractService, sky, recoveryAccount },
           secret,
