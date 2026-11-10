@@ -61,6 +61,51 @@ The sUSDS bridge is laid out as staging's: mock USDS, DaiUsds and sUSDS, the sUS
 
 For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the local sandbox DAI (`MintableToken`) to the sandbox token-owner EOA, transfers it to the provided SIPA address, and verifies the amount is above the deposit fee of the manifest forwarding table's deposit row. `--asset sUSDS` funds the sUSDS row instead: it mints mock USDS, approves the vault and deposits it for the SIPA, so the SIPA receives the shares, and checks the amount against the sUSDS row's fee. It uses the generated sandbox manifest to find the token and table addresses, so no MetaMask custom network setup is required. `pnpm oxide:sandbox:fund-resolver` tops up the resolver's L2 account, which pays for every `broadcast_sipa`.
 
+## Holdings CLI
+
+`pnpm holdings <command>` moves a sandbox account's funds between Main and the holdings the sandbox serves. Every command but the two `account` ones runs the wallet's moves engine from `@obsidion/front-core/headless`: the `Moves` service starts and recovers a move, and the engine's settle and replay tasks carry it on, so a move here goes through what a move in the wallet goes through.
+
+| Command | What it does |
+| --- | --- |
+| `account create [--replace]` | Makes the account and saves its keys. `--replace` drops a saved one first. |
+| `account fund --amount <n>` | Mints Main's L1 token and deposits it to the account. |
+| `list` | The holdings the account sees: rail, base and held token, and whether moves in are open. |
+| `balance [--holding <id>]` | Main's balance, and each holding's shares with what they redeem for. |
+| `in --holding <id> --amount <n> [--no-wait]` | Moves `n` of Main's token into the holding. |
+| `out --holding <id> --amount <n> [--no-wait]` | Moves `n` of the holding's shares back to Main. |
+| `moves` | Every move the account made, newest first, with where it stands. |
+| `recover --id <id> [--to <address>]` | Sends a stalled move's funds back on L1, to `--to` or the account's recovery address. |
+
+Every command takes `--account <alias>` (default `default`). Amounts are in whole tokens, with as many decimals as the token has.
+
+`in` and `out` wait for the move to settle and exit 1 when it ends any other way than done. `--no-wait` returns once the burn is mined; the move then settles during later commands, and `moves` shows where it stands. `recover` is refused with `move.noRecovery` until the move's release is spent on L1 and its burn's record carries the withdrawal id, which the session's withdrawal tracker reads on a pass of its own, every 20 seconds.
+
+Every command needs the running sandbox (`pnpm sandbox:up` at the repo root): the config service on 8083 for the profile, the Aztec node and anvil. A move also needs the mock enclave, which co-signs its burn, the relayer, which runs its L1 leg, and the block ticker, without which (`--no-ticker`) its deposit never becomes claimable. `CONFIG_PROFILE_URL` names another profile.
+
+An account's keys, PXE store and engine records live under `.holdings/` in this package. They belong to the chain that made them: `pnpm sandbox:down --wipe` removes them, and `sandbox:up` does when it finds the chain gone. Run one command at a time per account. Two at once each load the records file, and the later save wins.
+
+### Example
+
+A move in on a fresh sandbox, after `pnpm holdings account create` and `pnpm holdings account fund --amount 100`:
+
+```
+$ pnpm holdings in --holding fea-sky-sandbox --amount 10
+Main: 100 DAI
+fea-sky-sandbox: 0 sUSDS, worth 0 DAI
+quote: lands 9.673560575091666 sUSDS
+  costs 0.326439424908334 DAI, withdrawal fee 0.1 DAI of it
+move wdraw_mwav641k_rggxl0dt: pending
+move wdraw_mwav641k_rggxl0dt: done
+Main: 90 DAI
+fea-sky-sandbox: 9.673560575091666 sUSDS, worth 9.673560575091666 DAI
+```
+
+It took 38 seconds: the burn is proven and mined on L2, the relayer releases it on L1 and runs the escrow, and the account claims the deposit the escrow made. The sdk prints a few lines of its own before the first balance.
+
+### Tests
+
+`pnpm test` covers the CLI with the argument parser's tests, the commands against the engine's fakes, and the file store against the engine's storage contract. `pnpm test:sandbox` needs the running sandbox and is not part of `pnpm test`. It runs the account against the engine's account contract (`test/holdings/nodeAccount.sandbox.test.ts`), and the commands' own functions through a move in, a move out, a stalled escrow's recovery and a replay on an empty database (`test/holdings/moves.sandbox.test.ts`). With the sandbox down, each file fails where it reads the profile, with `no sandbox config at <url>: is it up?`. The recovery case breaks the sandbox's DAI/USDS converter while it runs and mends it after, so run no other Savings move on the sandbox during the suite.
+
 ## Portal roll (`pnpm oxide:sandbox:roll-portal`)
 
 Deploys a second oxide portal stack on the **running** sandbox (same ERC20 / registry), a DAI bridge alone, and appends it to `deployments[]` under its own label (`sandbox-<n>`). Sky savings stays on A's deployment, whose escrow factory is bound to A's DAI Portal. The roll writes `sandbox.historic.json` holding portal A alone for a second relayer that still finalizes withdrawals there, and moves the sandbox pin (`OXIDE_PORTAL` in `oxide-relayer/.env.sandbox`) to B. Fund private notes on A **before** rolling — `fund-sipa` / `fund-asserted` read the pinned tuple and would hit B afterwards. Do not re-run `oxide:sandbox:deploy` or restart `mock-oxide-tee`.
