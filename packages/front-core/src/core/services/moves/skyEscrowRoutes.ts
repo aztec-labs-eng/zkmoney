@@ -398,17 +398,17 @@ export function skyEscrowExecutors(
 }
 
 /**
- * The account's burns into escrows of `factory` that `source` reads in L2 blocks
- * `[fromBlock, toBlockExclusive)`, as moves. A source reads one portal: Main's holds the stakes,
- * the holding's the unstakes.
+ * The account's burns through `source`'s portal into an escrow of one of `factories`, in L2 blocks
+ * `[fromBlock, toBlockExclusive)`, as a replay reads them. `unread`: a burn this read could
+ * not read, which a later pass reads.
  */
 export async function skyEscrowMoveBurns(
-  source: Pick<WithdrawEventSource, "listWithdrawals" | "blockTimestampMs">,
-  args: { factory: Address; fromBlock: number; toBlockExclusive: number },
-): Promise<MoveBurn<"skyEscrow">[]> {
-  const burns = await recoverSkyEscrowBurns(source, args)
-  return Promise.all(
-    burns.map(async (burn) => {
+  source: Pick<WithdrawEventSource, "scanWithdrawals" | "blockTimestampMs">,
+  args: { factories: readonly Address[]; fromBlock: number; toBlockExclusive: number },
+): Promise<{ burns: MoveBurn<"skyEscrow">[]; unread: boolean }> {
+  const { burns, unread } = await recoverSkyEscrowBurns(source, args)
+  const read = await Promise.all(
+    burns.map(async (burn): Promise<MoveBurn<"skyEscrow">> => {
       const timestampMs = await source.blockTimestampMs(burn.blockNumber)
       if (timestampMs === undefined)
         throw new WalletError("scan.incomplete", `L2 block ${burn.blockNumber} unread`)
@@ -425,4 +425,5 @@ export async function skyEscrowMoveBurns(
       }
     }),
   )
+  return { burns: read, unread }
 }

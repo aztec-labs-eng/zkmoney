@@ -156,6 +156,16 @@ export type ErrorCode =
   | "move.recoveryKeysMismatch"
   /** The move's escrow holds none of the token a recovery returns: unpaid yet, or emptied. */
   | "move.escrowEmpty"
+  /** The move's escrow holds nothing to run: it has run. */
+  | "move.escrowRan"
+  /** Less would land than the move's review showed; nothing was sent. */
+  | "move.quoteChanged"
+  /** A move out burns more shares than the network takes in one withdrawal. */
+  | "move.overNetworkLimit"
+  /** The source holds less than the move burns. */
+  | "move.overspent"
+  /** The co-signer a burn out of Savings needs could not be reached. */
+  | "move.signerUnreachable"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
