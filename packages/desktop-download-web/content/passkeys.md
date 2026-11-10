@@ -16,46 +16,23 @@ Your passkey gives zk.money two keys: one for your funds and one for your privac
 
 ## <span id="which-passkeys-work"></span>Which passkeys work
 
-| Passkey saved in | Works | Where the passkey is kept |
-| --- | --- | --- |
-| iCloud Keychain (Apple Passwords) | Yes | Synced to your Apple devices |
-| Google Password Manager | Yes | Synced through your Google account |
-| 1Password | Yes | Synced through your 1Password account |
-| Samsung Pass | Yes, on a Galaxy phone | Synced to your Galaxy devices |
-| YubiKey 5 | Yes | The key only |
-| Trezor or Ledger | Yes, from a computer | The device, restorable from its recovery phrase |
-| Another security key | Not supported yet | The key only |
+zk.money works with a passkey saved in:
 
-Samsung Pass works only when the passkey is made on the device itself, never through the QR code.
-Sign up on the Galaxy phone itself, in any browser. A computer may not reach a Samsung Pass passkey
-through the QR code, so expect to open that wallet on the phone.
+- iCloud Keychain (Apple Passwords)
+- Google Password Manager
+- 1Password
+- Samsung Pass, on a Samsung Galaxy phone: sign up on the phone, in any browser. A computer may not
+  reach a Samsung Pass passkey through the QR code, so expect to open your wallet with it on the
+  phone.
+- a YubiKey 5, Trezor or Ledger security key (a Ledger's passkey is reached only by typing your
+  account name on the sign-in screen: it does not appear under **Show passkeys**)
 
-zk.money refuses other passkey managers, such as Bitwarden, Proton Pass, LastPass, Dashlane and
-NordPass, and Windows Hello. It has not confirmed that they give the same secret key on every
-device, and a secret key that changes would lock you out of your wallet.
+It refuses other passkey managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello.
+zk.money has not tested that they give the same secret key on every device, and a secret key that
+changes would lock you out of your wallet.
 
 A password manager syncs your passkey to your other devices, and that sync is your backup. A
-YubiKey holds the only copy: lose the key and you lose the wallet. A Trezor or Ledger can be
-restored from its recovery phrase (see [Trezor and Ledger](#trezor-ledger)).
-
-## <span id="trezor-ledger"></span>Trezor and Ledger
-
-A Trezor or Ledger hardware wallet can hold your zk.money passkey in the same way as a security
-key. The key that approves your payments then stays on the device you already trust with your
-coins.
-
-- **Trezor.** The Safe 3, Safe 5, Safe 7 and Model T work on the universal firmware. The Model One
-  and the Bitcoin-only firmware cannot hold a passkey.
-- **Ledger.** Install the Security Key app from Ledger Live. A Ledger does not store your account
-  name with the passkey, so the passkey never appears under **Show passkeys**. To sign in, type
-  your tag on the sign-in screen, and zk.money asks the Ledger for it.
-
-Use either device from a computer. Plug it in and unlock it, then confirm on its screen when the
-browser asks. zk.money has tested both in Chrome.
-
-Both devices make their passkeys from the recovery phrase you already keep. If you lose the device,
-restore that phrase onto a new device of the same make, and your zk.money passkey comes back with
-it.
+security key holds the only copy: lose the key and you lose the wallet.
 
 ## <span id="reaching-your-passkey"></span>Reaching your passkey
 
@@ -76,8 +53,7 @@ places this browser can use. Pick one, then choose **Continue**:
   the browser's own prompt.
 - **Your phone**: the browser shows a QR code. Scan it with your phone to save the passkey there.
 - **Security key**: a YubiKey 5, Trezor or Ledger you plug in or tap. Open **About security keys**
-  under it first: the key keeps the only copy of your passkey. See also
-  [Trezor and Ledger](#trezor-ledger).
+  under it first: the key keeps the only copy of your passkey.
 
 While the passkey is being created, whichever option you picked, a red line above the button or
 spinner asks you to close a browser extension's own pop-up if one opens and to use the native
@@ -109,7 +85,7 @@ Mac with no QR code.
   Chrome signed in to the same Google account, the 1Password browser extension, or the 1Password app
   as the Mac's passkey provider
 - your phone, through the QR code
-- a security key or hardware wallet; a Ledger answers only after you type your tag
+- a security key
 
 For zk.money Desktop, see [How to run the desktop app](/docs/desktop).
 
