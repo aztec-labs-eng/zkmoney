@@ -59,13 +59,13 @@
   gap: 12px;
   padding: 16px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: rgba(var(--ink-rgb), 0.05);
 }
 /* The total is what a sender acts on; the split below it is the explanation. */
 .amounts :global(.ww-deposit-terms) > :first-child {
   padding-bottom: 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(var(--ink-rgb), 0.1);
 }
 .amounts :global(.ww-deposit-terms) {
   display: flex;

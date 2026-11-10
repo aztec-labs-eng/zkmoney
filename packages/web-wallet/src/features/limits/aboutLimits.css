@@ -16,7 +16,7 @@
 .ww-about-limits__section + .ww-about-limits__section {
   margin-top: 4px;
   padding-top: 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.08);
 }
 .ww-about-limits__title {
   margin: 0;
@@ -72,9 +72,9 @@
   width: 100%;
   margin: 0;
   padding: 12px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--ink-rgb), 0.05);
   font-size: 13px;
 }
 .ww-about-limits__row {

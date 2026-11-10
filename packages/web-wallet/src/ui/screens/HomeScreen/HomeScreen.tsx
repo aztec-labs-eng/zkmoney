@@ -155,7 +155,7 @@ function QuickActions() {
               aria-label={copy.quick.back}
               onClick={() => scrollRow(-1)}
             >
-              <Icon name="chevron-right" size={8.5} color="#fff" />
+              <Icon name="chevron-right" size={8.5} color="var(--ink)" />
             </button>
             <button
               type="button"
@@ -163,7 +163,7 @@ function QuickActions() {
               aria-label={copy.quick.forward}
               onClick={() => scrollRow(1)}
             >
-              <Icon name="chevron-right" size={8.5} color="#fff" />
+              <Icon name="chevron-right" size={8.5} color="var(--ink)" />
             </button>
           </span>
         )}
@@ -649,7 +649,7 @@ function Home() {
                 <span className="ww-banner__body">{copy.shareTag.body}</span>
               </span>
               <span className="ww-banner__chevron">
-                <Icon name="chevron-right" size={8.5} color="#fff" />
+                <Icon name="chevron-right" size={8.5} color="var(--ink)" />
               </span>
             </button>
 
@@ -691,7 +691,7 @@ function Home() {
                     onClick={() => void shareInvite()}
                   >
                     {inviteShared ? copy.invite.shared : copy.invite.share}
-                    <Icon name="share-box" size={20} color="#fff" />
+                    <Icon name="share-box" size={20} color="var(--ink)" />
                   </button>
                 </div>
               </div>
