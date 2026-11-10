@@ -116,6 +116,8 @@ const MAIN: BalanceView = {
   syncing: false,
   progress: null,
   readAt: undefined,
+  token: null,
+  anchor: undefined,
 }
 const mainBalance = memoryStore(MAIN)
 
