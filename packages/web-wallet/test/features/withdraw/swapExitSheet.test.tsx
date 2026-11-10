@@ -14,6 +14,7 @@ import {
   type MoveRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import type { MoveSendWatch } from "../../../src/features/withdraw/swapRecovery"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { moveRecord } from "../../support/moves"
 import { testScreenings } from "../../support/page"
@@ -153,6 +154,19 @@ describe("SwapExitModal", () => {
     })
   }
 
+  /** Types the recovery's destination, and lets its screening settle. */
+  const typeDestination = async (typed: string) => {
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+      setter.call(input, typed)
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+  }
+
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     h.executeSwapWithdrawal.mockResolvedValue(L1_TX)
@@ -279,7 +293,7 @@ describe("SwapExitModal", () => {
 
     it("runs the escrow from the button and says where the funds went", async () => {
       await act(async () => button(/^Run the move now$/)!.click())
-      expect(h.runMove).toHaveBeenCalledWith(move.id)
+      expect(h.runMove).toHaveBeenCalledWith(move.id, expect.anything())
       expect(h.executeSwapWithdrawal).not.toHaveBeenCalled()
       expect(container.textContent).toContain("Move sent on")
       expect(container.textContent).toMatch(/Sent on to Main Account/)
@@ -292,20 +306,38 @@ describe("SwapExitModal", () => {
     })
 
     it("recovers the escrow's DAI to the typed address", async () => {
-      const input = container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!
       const typed = `0x${"55".repeat(20)}`
-      await act(async () => {
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
-        setter.call(input, typed)
-        input.dispatchEvent(new Event("input", { bubbles: true }))
-      })
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 0))
-      })
+      await typeDestination(typed)
       await act(async () => button(/^Recover DAI to/)!.click())
-      expect(h.recoverMove).toHaveBeenCalledWith(move.id, typed)
+      expect(h.recoverMove).toHaveBeenCalledWith(move.id, typed, expect.anything())
       expect(h.executeSwapWithdrawal).not.toHaveBeenCalled()
       expect(container.textContent).toContain("Move recovered")
+    })
+
+    it("shows where the browser's page opened while the move's run waits on it", async () => {
+      const page = "http://127.0.0.1:4173/l1-submit#run"
+      h.runMove.mockImplementationOnce((_id: string, watch?: MoveSendWatch) => {
+        watch?.onStage?.("awaiting-browser")
+        watch?.onHelperOpened?.(page)
+        return new Promise<never>(() => {})
+      })
+      await act(async () => button(/^Run the move now$/)!.click())
+      expect(container.textContent).toContain(page)
+    })
+
+    it("frees the slot once the move's recovery is confirming, before the receipt lands", async () => {
+      let stage: MoveSendWatch["onStage"]
+      h.recoverMove.mockImplementationOnce((_id: string, _to: Address, watch?: MoveSendWatch) => {
+        stage = watch?.onStage
+        stage?.("signing")
+        return new Promise<never>(() => {})
+      })
+      await render("stuck", undefined, { record: move, run: false })
+      await typeDestination(`0x${"55".repeat(20)}`)
+      await act(async () => button(/^Recover DAI to/)!.click())
+      expect(slotOpen()).toBe("true")
+      await act(async () => stage?.("confirming"))
+      expect(slotOpen()).toBe("false")
     })
   })
 

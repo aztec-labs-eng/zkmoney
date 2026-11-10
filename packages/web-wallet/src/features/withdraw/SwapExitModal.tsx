@@ -50,7 +50,7 @@ import {
 import type { WalletPromptToken } from "../../session/walletPrompt"
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
-import { executeSwapWithdrawal, recoverSwapWithdrawal } from "./swapRecovery"
+import { executeSwapWithdrawal, recoverSwapWithdrawal, type MoveSendWatch } from "./swapRecovery"
 import type { SwapExitReason } from "@obsidion/front-core"
 import { escrowHeldSymbol, unswappableCopy } from "./unswappableCopy"
 import { fmt } from "../../lib/fmt"
@@ -149,13 +149,21 @@ export function SwapExitModal({
   const startedAt = record?.startTime ?? moved?.startTime ?? 0
   const enteredAt = record?.phaseEnteredAt ?? startedAt
 
-  /** The move's run or recovery, with the account's keys; each opens its own L1 channel. */
-  const exitMove = async (record: MoveRecord, next: ExitAction, to: Address | null) => {
+  /**
+   * The move's run or recovery, with the account's keys; each opens its own L1 channel, which
+   * reports to `watch`.
+   */
+  const exitMove = async (
+    record: MoveRecord,
+    next: ExitAction,
+    to: Address | null,
+    watch: MoveSendWatch,
+  ) => {
     const moves = await session.moveCommands?.ready()
     if (!moves) throw new WalletError("account.locked", "moves need a signed-in account")
-    if (next === "execute") return moves.run(record.id)
+    if (next === "execute") return moves.run(record.id, watch)
     if (!to) throw new WalletError("invariant", "a recovery needs an address")
-    return moves.recover(record.id, to)
+    return moves.recover(record.id, to, watch)
   }
 
   const send = (next: ExitAction, opts: Parameters<typeof executeSwapWithdrawal>[1]) => {
@@ -164,7 +172,7 @@ export function SwapExitModal({
         ? recoverSwapWithdrawal(swap, opts)
         : executeSwapWithdrawal(swap, opts)
     if (!moved) throw new WalletError("invariant", "an exit needs a withdrawal or a move")
-    return exitMove(moved, next, target)
+    return exitMove(moved, next, target, opts)
   }
 
   const submit = async (next: ExitAction) => {
