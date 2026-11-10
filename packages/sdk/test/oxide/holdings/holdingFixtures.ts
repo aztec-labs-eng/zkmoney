@@ -68,6 +68,9 @@ export const USDC_VAULT: HoldingDeployment = { ...base, held: held(USDC) }
 /** A chain that answers the reads a vault's route binds with: its vault's asset and the converter's tokens. */
 export const fakeChain = (asset: Address = USDS, converter = { dai: DAI, usds: USDS }) => ({
   getChainId: async () => 1,
+  simulateBlocks: async () => {
+    throw new Error("unexpected simulateBlocks")
+  },
   getBlock: async () => {
     throw new Error("unexpected getBlock")
   },

@@ -3,13 +3,15 @@
 import type { ConversionKind, ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
 import type { Step } from "@oxide/l1-contracts/multi_step/index.js"
+import { BaseError, erc20Abi, keccak256, numberToHex, slice } from "viem"
 import type { PublicClient } from "viem"
+import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
 import type { HoldingDeployment } from "./holdingDeployment.js"
 
 /** Into the vault, or out of it. */
 export type MoveDirection = "in" | "out"
 
-export type ConversionClient = Pick<PublicClient, "readContract" | "getBlock">
+export type ConversionClient = Pick<PublicClient, "readContract" | "getBlock" | "simulateBlocks">
 
 /** What a conversion of an amount returns now, and the least its steps are built to accept. */
 export interface ConversionQuote {
@@ -63,4 +65,51 @@ export async function bindConversion(
     )
   }
   return adapter.bind(client, deployment, holding.executor)
+}
+
+/** A fresh account the simulated step pays, so its balance is the step's output alone. */
+const QUOTE_RECIPIENT = slice(
+  keccak256(new TextEncoder().encode("obsidion.vault-move.step-quote-recipient")),
+  12,
+)
+
+/**
+ * What `step` pays now for `amount` of its input, read from a simulation of its adapter holding
+ * `amount`. Throws `move.routeUnread` when the step reverts.
+ */
+export async function quoteStep(
+  client: Pick<PublicClient, "readContract" | "simulateBlocks">,
+  step: Step,
+  amount: bigint,
+): Promise<bigint> {
+  const balanceOfSlot = await findBalanceOfSlot(client, step.in)
+  const [block] = await client.simulateBlocks({
+    blocks: [
+      {
+        stateOverrides: [
+          {
+            address: step.in,
+            stateDiff: [
+              {
+                slot: mappingSlot(step.adapter, balanceOfSlot),
+                value: numberToHex(amount, { size: 32 }),
+              },
+            ],
+          },
+        ],
+        calls: [
+          { to: step.adapter, data: step.encode({ amount, recipient: QUOTE_RECIPIENT }) },
+          { to: step.out, abi: erc20Abi, functionName: "balanceOf", args: [QUOTE_RECIPIENT] },
+        ],
+      },
+    ],
+  })
+  const [run, balance] = block?.calls ?? []
+  const failed = [run, balance].find((call) => call?.status !== "success")
+  if (failed || balance?.status !== "success") {
+    const error = failed?.status === "failure" ? failed.error : undefined
+    const reason = error instanceof BaseError ? error.shortMessage : (error?.message ?? "no call")
+    throw new WalletError("move.routeUnread", `${step.fn} reverts: ${reason}`, { cause: error })
+  }
+  return balance.result as bigint
 }
