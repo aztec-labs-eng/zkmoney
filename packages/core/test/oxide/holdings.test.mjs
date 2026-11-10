@@ -395,3 +395,23 @@ test("an executor feature without a vault is read as no holding", () => {
   })
   assert.deepEqual(deploymentHoldings(d).rejected, [])
 })
+
+test("a vault whose base is another holding's held token keeps its own line", () => {
+  const all = deploymentHoldings(
+    deployment({
+      "fea-sky-v6": skyFeature(),
+      "fea-multistep-v6": executorFeature(),
+      "fea-vault-steakusdc-v6": vaultFeature("None", {
+        main: "brg-susds-v6",
+        position: "brg-steakusdc-v6",
+      }),
+    }),
+  )
+  const [sky, vault] = all.holdings
+
+  assert.equal(vault.base, sky.held)
+  assert.deepEqual(
+    holdingCatalog(all, ["fea-sky-v6", "fea-vault-steakusdc-v6"]).holdings.map((h) => h.id),
+    ["fea-sky-v6", "fea-vault-steakusdc-v6"],
+  )
+})
