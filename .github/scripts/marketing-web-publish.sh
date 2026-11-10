@@ -41,10 +41,10 @@ if [ "${TARGET}" = staging ]; then
 fi
 
 read -r BUCKET DIST_ID < <(
-  .github/scripts/read-ssm-facts.sh -o "${TARGET}" apex/bucket apex/distribution-id | paste -sd' ' -
+  packages/tooling/deployctl/bash/shared/read_ssm_facts.sh -o "${TARGET}" apex/bucket apex/distribution-id | paste -sd' ' -
 )
 [ "${BUCKET}" != NONE ] && [ "${DIST_ID}" != NONE ] || {
-  echo "${TARGET} has no apex site facts — it does not serve the site (serve_site in iac/apex)" >&2
+  echo "${TARGET} has no apex site facts — apply iac/apex for it first" >&2
   exit 1
 }
 

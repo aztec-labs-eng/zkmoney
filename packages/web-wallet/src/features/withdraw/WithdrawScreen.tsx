@@ -39,7 +39,9 @@ import {
 import { confirmNotEtherfi, isEtherfiCash, useEtherfiAddressVerdict } from "./etherfiCheck"
 import etherfiCopy from "./etherfiCheck.copy"
 import freshCopy from "./WithdrawFreshScreen.copy"
+import copy from "./WithdrawScreen.copy"
 import walletIcon from "../../assets/deposit/wallet-line.svg"
+import { useOpened } from "../../ui/useScreenFlow"
 
 export interface SavedL1Wallet {
   address: Address
@@ -75,14 +77,14 @@ const VERDICT_WAIT_MS = 5_000
  * next step on its own once its address clears screening and its history is read.
  */
 export function WithdrawScreen() {
-  const { config, chain } = useSession().page
+  const { config, ensAddress } = useSession().page
   const navigate = useNavigate()
   const close = useBack("/withdraw")
   // Prefill from contact-detail navigation.
   const prefill = (useLocation().state ?? {}) as { recipient?: string; alias?: string }
   const [query, setQuery] = useState(prefill.recipient ?? "")
   const [picked, setPicked] = useState<Address | "connected">()
-  const [naming, setNaming] = useState(false)
+  // The name for a new address, asked only once one is in the field. Cleared whenever it changes.
   const [typedName, setTypedName] = useState("")
   const [step, setStep] = useState<"pick" | "privacy" | "amount">("pick")
   // A pressed row, waiting on the checks before it leaves the step.
@@ -101,9 +103,15 @@ export function WithdrawScreen() {
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const freshOffered = useFreshAddressAvailable() === true
   const connected = l1.account
+  // Connecting is a pick, and only while nothing else is chosen.
+  const [account, setAccount] = useState<Address | null>(null)
+  if (account !== connected) {
+    setAccount(connected)
+    if (connected) setPicked((current) => current ?? "connected")
+  }
 
   const search = query.trim()
-  const ens = useEnsAddress(search, chain.ensClient)
+  const ens = useEnsAddress(search, ensAddress)
   const raw = ens.name
     ? ens.address ?? ""
     : search || (picked === "connected" ? connected : picked) || ""
@@ -111,8 +119,10 @@ export function WithdrawScreen() {
   const same = (address?: string | null) =>
     !!target && address?.toLowerCase() === target.toLowerCase()
   const match = saved.find((w) => same(w.address))
+  // An address in the field that no saved wallet answers to gets a row of its own, and a name.
+  const typed = !!search && !!target && !match
   const name =
-    (naming && typedName.trim()) ||
+    (typed && typedName.trim()) ||
     (match && match.name !== L1_PLACEHOLDER_NAME && match.name) ||
     (same(connected) && l1.walletName) ||
     (same(prefill.recipient) && prefill.alias) ||
@@ -136,16 +146,7 @@ export function WithdrawScreen() {
   const toEtherfi = (recipient: Address) =>
     navigate("/withdraw/etherfi", { replace: true, state: { recipient } })
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    fireEvent("withdraw_opened", { method: "existing" })
-  }, [])
-
-  // Connecting is a pick, and only while nothing else is chosen.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (connected) setPicked((current) => current ?? "connected")
-  }, [connected])
+  useOpened(() => fireEvent("withdraw_opened", { method: "existing" }))
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
@@ -170,16 +171,15 @@ export function WithdrawScreen() {
     ? saved.filter((w) => `${w.name} ${w.address}`.toLowerCase().includes(search.toLowerCase()))
     : saved.filter((w, i) => i < 3 || same(w.address))
 
-  // An address in the field that no saved wallet answers to gets a row of its own.
-  const typed = !!search && !!target && !match
   const type = (value: string) => {
     setQuery(value)
+    setTypedName("")
     setPicked(undefined)
     setGoing(false)
   }
   const pick = (address: Address | "connected") => {
     setQuery("")
-    setNaming(false)
+    setTypedName("")
     setPicked(address)
     setGoing(true)
   }
@@ -282,44 +282,6 @@ export function WithdrawScreen() {
                 </span>
               )
             )}
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-withdraw__howto"
-              onClick={() => {
-                setNaming(true)
-                setPicked(undefined)
-                setGoing(false)
-              }}
-            >
-              <span
-                className="ww-deposit__connect-icon"
-                style={{
-                  width: 38,
-                  height: 38,
-                  borderRadius: 4,
-                  background: "rgba(255,255,255,.1)",
-                }}
-              >
-                <Icon name="plus" size={20} color="#fff" />
-              </span>
-              <span className="ww-deposit__connect-text">
-                <b>New address</b>
-                <span>Name an address you own</span>
-              </span>
-            </button>
-            {naming && (
-              <label className="ww-withdraw__field">
-                <span>Wallet name (optional)</span>
-                <span className="ww-withdraw__box">
-                  <input
-                    autoFocus
-                    placeholder="e.g. Rainbow"
-                    value={typedName}
-                    onChange={(e) => setTypedName(e.target.value)}
-                  />
-                </span>
-              </label>
-            )}
             {(typed || rows.length > 0) && (
               <Card>
                 <div className="ww-withdraw__saved">
@@ -407,6 +369,18 @@ export function WithdrawScreen() {
                   })}
                 </div>
               </Card>
+            )}
+            {typed && (
+              <label className="ww-withdraw__field">
+                <span>{copy.name.label}</span>
+                <span className="ww-withdraw__box">
+                  <input
+                    placeholder={copy.name.placeholder}
+                    value={typedName}
+                    onChange={(e) => setTypedName(e.target.value)}
+                  />
+                </span>
+              </label>
             )}
           </div>
           {!isDesktopL1SubmitActive() && (

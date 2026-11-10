@@ -5,8 +5,5 @@ export AZTEC_NODE_URL=http://127.0.0.1:1 SANDBOX_L1_RPC_URL=http://127.0.0.1:1 L
 # One thread per pool in native and Go code (bb and world state, rayon, esbuild), which otherwise each size a pool to the
 # host's cores: with a test per core, that is cores squared threads, past the host's task limit.
 export HARDWARE_CONCURRENCY=1 RAYON_NUM_THREADS=1 GOMAXPROCS=1
-# Node 25 and later define localStorage and sessionStorage themselves (undefined without --localstorage-file), which
-# hides jsdom's from a vitest test: off, as on Node 24. CI3's devbox image has Node 26.
-export NODE_OPTIONS="--no-experimental-webstorage${NODE_OPTIONS:+ $NODE_OPTIONS}"
 # Benchmark reports from test runs (packages/sdk/test/utils/bench/benchmarkReporter.ts), not the committed ones.
 export BENCHMARK_OUTPUT_DIR="$(git rev-parse --show-toplevel)/.test-all/benchmark"

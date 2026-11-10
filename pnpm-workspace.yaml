@@ -5,7 +5,6 @@ packages:
   - packages/config-client
   - packages/passkey-web
   - packages/contracts
-  - packages/proving-progress
   - packages/oxide-build
   - packages/sdk
   - packages/front-core
@@ -27,11 +26,8 @@ packages:
   - packages/design-system
   - packages/e2e-harness
   - packages/lint-config
-  # Operator and developer tooling: deployment, local environments, and CI planning.
+  # Operator and developer tooling: deployment, local environments, and the package graph check.
   - packages/tooling/*
-  # Graph-only CI capability owners. They have no runtime code or tasks; their dependencies state
-  # which package changes can invalidate each environment-backed suite.
-  - packages/ci/*
   # packages/web-wallet-desktop is deliberately NOT a member: it's the Electron launcher
   # around web-wallet's built dist, with its own npm lockfile, so the Electron toolchain
   # stays out of the pnpm graph (and out of every root `pnpm i`).

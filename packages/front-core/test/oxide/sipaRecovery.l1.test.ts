@@ -56,7 +56,11 @@ import { createSipaDeposits, type SipaDeposit } from "../../src/engine/sipaDepos
 
 /** A real store holding `record` as the recovery screen finds it. */
 async function savedDeposit(record: Pick<SipaDeposit, "sipaAddress"> & Partial<SipaDeposit>) {
-  const store = createSipaDeposits({ db: openDatabase(memoryBackend()), account: true })
+  const store = createSipaDeposits({
+    db: openDatabase(memoryBackend()),
+    account: true,
+    now: () => Date.now(),
+  })
   await store.apply(record.sipaAddress, {
     type: "discovered",
     fields: {

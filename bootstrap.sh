@@ -30,6 +30,12 @@ export AZTEC_VERSION=$(grep -m 1 '"update-versions":' package.json | grep -o -- 
 export test_cmds_file=/tmp/test_cmds
 # The toolchain's bin, for a cache miss's compile.
 export PATH=$HOME/.aztec/current/bin:$PATH
+# On CI the guard stands in front of the toolchain: CI compiles no Noir (docs/conventions/pinned-contracts.md).
+if [ "${CI:-0}" -eq 1 ]; then
+  export NOIR_COMPILE_GUARD_DIR=$root/.test-all/noir-compile-guard
+  "$root/.github/scripts/install-noir-compile-guard.sh" "$NOIR_COMPILE_GUARD_DIR"
+  export PATH=$NOIR_COMPILE_GUARD_DIR:$PATH
+fi
 # On CI, nargo's git dependencies are seeded into the checkout (nargo-seed.mjs); here they stay in ~/.nargo.
 [ "${CI:-0}" -eq 1 ] && export NARGO_HOME=$root/.nargo-home
 # Playwright's browsers: the image's, when it has them (the ones @playwright/test is pinned to), else the checkout's.
@@ -145,11 +151,11 @@ function init_oxide {
   fi
 }
 
-# The workspace and the tools the tests run: vendor/oxide, node_modules (CI3's cache, by the lockfile), the Terraform CI
-# pin, Playwright's browser, and vitest's module cache checked once.
+# The workspace and the tools the tests run: vendor/oxide, node_modules (CI3's cache, by the lockfile and .nvmrc), the
+# Terraform CI pin, Playwright's browser, and vitest's module cache checked once.
 function deps {
   init_oxide
-  "$ci3/npm_install_deps"
+  "$ci3/npm_install_deps" '^\.nvmrc$'
   # The Terraform pin ci-infra.yml uses, for the repository's Terraform check.
   local tf_version=1.10.5 tf_bin=$root/.test-all/bin/terraform-1.10.5
   if [ ! -x "$tf_bin/terraform" ]; then
@@ -169,7 +175,7 @@ function deps {
 
 # The desktop app's own npm install (not a workspace member), which its check and tests run against.
 function desktop_deps_patterns {
-  printf '%s\n' '^bootstrap\.sh$' '^packages/web-wallet-desktop/package(-lock)?\.json$'
+  printf '%s\n' '^bootstrap\.sh$' '^\.nvmrc$' '^packages/web-wallet-desktop/package(-lock)?\.json$'
 }
 function build_desktop_deps {
   (cd packages/web-wallet-desktop &&
@@ -182,9 +188,8 @@ function desktop_deps {
   cached desktop-deps "${DESKTOP_DEPS_HASH:-$(hash_of desktop_deps_patterns)}" build_desktop_deps desktop_deps_outputs
 }
 
-# The Aztec toolchain, only to compile what a cache lacks: a contract (contracts), the oxide refund circuits (a web-deps
-# miss) or the two oxide test contracts (an E2E runtime miss). No test needs it. Under a lock, as those steps run side
-# by side.
+# The Aztec toolchain: for a contract the pins lack (contracts) and the v5 suite's local network (v5-deps). Under a
+# lock, as those steps run side by side.
 function toolchain {
   (
     flock 9
@@ -226,9 +231,7 @@ function oxide_build_outputs {
   done
 }
 function build_oxide_build {
-  # The frozen-source refund circuits compiled, as a release builds them, not stubbed: the two-rollup migration suite
-  # proves with them.
-  toolchain
+  # The frozen-source refund circuits from Oxide's pins, not stubbed: the two-rollup migration suite proves with them.
   OXIDE_REFUND_CIRCUITS=required pnpm --filter @obsidion/oxide-build build
 }
 function oxide_build {
@@ -248,7 +251,7 @@ function web_deps {
 }
 
 # What the E2E world and its tests run: the vendored @oxide/noir-contracts.js and the two oxide test contracts it
-# compiles, and the resolver's and relayer's runtime copies (scripts/e2e-world/prepare.sh).
+# extracts from Oxide's pins, and the resolver's and relayer's runtime copies (scripts/e2e-world/prepare.sh).
 function e2e_runtime_outputs {
   local njs=vendor/oxide/yarn-project/noir-contracts.js
   # Everything its codegen writes: the artifacts dest imports, the generated sources and the cache, not just dest.
@@ -261,7 +264,6 @@ function e2e_runtime_outputs {
   echo packages/tooling/sandbox-env/resolver-service/runtime packages/tooling/sandbox-env/oxide-relayer/runtime
 }
 function build_e2e_runtime {
-  toolchain
   packages/tooling/sandbox-env/scripts/e2e-world/prepare.sh
 }
 function e2e_runtime {
@@ -311,8 +313,34 @@ function app_builds {
 function v5_deps_patterns {
   printf '%s\n' "${roots[@]}" '^packages/generation-v5/' '^packages/core/src/types/sourceGeneration\.ts$'
 }
+# A push that changes the bundle inputs starts ci-generation-v5 beside this run, and it publishes the new bundle about
+# 12 minutes in. So a push run (no PR_NUMBER) waits, up to 30 minutes, while that commit's ci-generation-v5 run is
+# unfinished; fetch.mjs exits 2 while the bundle is absent. A PR run never gets a published bundle, so it fails at once.
+function v5_bundle_building {
+  curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/ci-generation-v5.yml/runs?head_sha=$(git rev-parse HEAD)" |
+    node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () =>
+      process.exit(JSON.parse(s).workflow_runs.some((r) => r.status !== "completed") ? 0 : 1))'
+}
+function fetch_v5_bundle {
+  local deadline=$((SECONDS + 1800)) code building
+  while true; do
+    # Checked before the fetch, so a run that finishes in between still has its bundle fetched.
+    building=0
+    if [ "${CI:-0}" = 1 ] && [ -z "${PR_NUMBER:-}" ] && [ "$SECONDS" -lt "$deadline" ] && v5_bundle_building; then
+      building=1
+    fi
+    code=0
+    (cd packages/generation-v5 && node scripts/fetch.mjs) || code=$?
+    if [ "$code" -ne 2 ] || [ "$building" = 0 ]; then
+      return "$code"
+    fi
+    echo_stderr "Waiting for ci-generation-v5 to publish the bundle..."
+    sleep 60
+  done
+}
 function build_v5_deps {
-  pnpm --filter @obsidion/generation-v5 fetch:bundle
+  fetch_v5_bundle
   local fetch="import(\"$root/packages/front-core/test/e2e/metadataMigration/v5Runner.ts\")"
   fetch+='.then((m) => m.downloadPinnedV5Runner(process.argv[1]))'
   # Through sandbox-env's tsx, a dependency of that package (front-core has none).
@@ -369,6 +397,22 @@ function test {
   source scripts/test-env.sh
   test_cmds | filter_test_cmds | parallelize
 }
+
+### NODE.JS ############################################################################################################
+# The .nvmrc release first on the PATH (scripts/node-env.sh), from CI3's cache after the first run downloads it.
+function node_patterns {
+  echo '^\.nvmrc$'
+}
+function node_outputs {
+  echo ".test-all/node-v$(cat .nvmrc)"
+}
+function node_download {
+  source scripts/node-env.sh
+}
+if [ "$(node --version 2>/dev/null)" != "v$(cat .nvmrc)" ] && [ ! -x "$(node_outputs)/bin/node" ]; then
+  cached "node-$(uname -s)-$(uname -m)" "$(hash_of node_patterns)" node_download node_outputs >&2
+fi
+source scripts/node-env.sh
 
 ### CLEANUP ON EXIT ####################################################################################################
 function cleanup {

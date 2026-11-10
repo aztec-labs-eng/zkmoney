@@ -1659,18 +1659,6 @@ async function scanOne(due: DueScan): Promise<void> {
   }
 
   if (sweeps.length === 0) {
-    // An event means the resolver broadcast, so a sweep should follow within
-    // moments — a persistent zero here is the derivation-mismatch signature
-    // (derived address ≠ the funded SIPA) or a stuck relayer. Once a sweep has
-    // been claimed off this SIPA an empty window is just the steady state.
-    if (!record?.claimedInboxIndexes?.length) {
-      logger.log(
-        `[sipaScan] event → ${sipaAddress.slice(
-          0,
-          10,
-        )}… has no sweeps on L1 yet (sweep in flight, or derived address mismatch)`,
-      )
-    }
     // Each row's floor and ceiling at once, and settled: an RPC failure on one row must not cost the
     // event its funding and sweep reads, nor price a balance on another row. A table with no row
     // for the intent prices nothing, and the balance is still read.

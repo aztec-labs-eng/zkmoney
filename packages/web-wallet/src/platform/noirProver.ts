@@ -1,4 +1,4 @@
-/** Proves a plain Noir circuit in the browser, on bb.js UltraHonk's default verifier target. */
+/** Proves a plain Noir circuit in the browser, on bb.js UltraHonk. */
 import initACVM, {
   compressWitness,
   executeCircuit,
@@ -8,11 +8,11 @@ import initABI, {
   abiDecodeError,
   abiEncode,
 } from "@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js"
-import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
-import { createLogger } from "@aztec-labs/foundation/log"
+import { UltraHonkBackend } from "@aztec-foundation/bb.js"
+import type { VerifierTarget } from "@aztec-foundation/bb.js"
 import { WalletError } from "@obsidion/core/errors"
-import { barretenbergWasm } from "./bbWasmPath"
-import type { IosSettings } from "./bbWasmPath"
+import { proverBackend } from "./barretenberg"
+import type { IosSettings } from "./barretenberg"
 
 export interface NoirCircuit {
   bytecode: string
@@ -29,18 +29,6 @@ export type NoirWasm = () => Promise<void>
 /** A proof's laps, each reported with the ms since the proof started. */
 export type NoirProofLap = "wasm" | "witness" | "backend" | "proof"
 type OnLap = (lap: NoirProofLap, ms: number) => void
-
-/**
- * bb.js's instance for this thread, which the page's PXE prover takes too, so the wasm module, its
- * worker pool and the reference string load once. Its first start sets its options, and it outlives
- * every proof. The logger is the one the PXE's prover would pass, so its thread-count line prints.
- */
-export function proverBackend(ios?: IosSettings): Promise<Barretenberg> {
-  return Barretenberg.initSingleton({
-    logger: createLogger("pxe:prover").verbose,
-    ...barretenbergWasm(ios),
-  })
-}
 
 /** Starts the witness wasm and the proving backend, so a later proof finds both ready. */
 export function warmNoirProver(wasm: NoirWasm): Promise<void> {
@@ -63,7 +51,12 @@ export async function proveNoirCircuit(
   circuit: NoirCircuit,
   inputs: Record<string, unknown>,
   label: string,
-  { wasm, onLap, ios }: { wasm: NoirWasm; onLap?: OnLap; ios?: IosSettings },
+  {
+    wasm,
+    onLap,
+    ios,
+    verifierTarget,
+  }: { wasm: NoirWasm; onLap?: OnLap; ios?: IosSettings; verifierTarget?: VerifierTarget },
 ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
   const started = performance.now()
   await wasm()
@@ -88,7 +81,7 @@ export async function proveNoirCircuit(
   step("witness", "witness solved")
   const backend = new UltraHonkBackend(circuit.bytecode, await proverBackend(ios))
   step("backend", "backend ready")
-  const result = await backend.generateProof(compressWitness(solved))
+  const result = await backend.generateProof(compressWitness(solved), { verifierTarget })
   console.log(`[${label}] proof in ${lap("proof")}ms`)
   return result
 }

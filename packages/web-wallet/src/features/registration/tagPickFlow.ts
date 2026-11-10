@@ -1,9 +1,8 @@
 /** A sheet that picks a tag: what is typed, whether it is free, and the pick it runs. */
 import { derived, memoryStore, normalizeTag } from "@obsidion/front-core"
 import { fireOnboardingEvent } from "../../lib/analytics"
-import { nameCheck, type NameAvailability } from "./nameAvailability"
+import { nameCheck, type NameAvailability, type ProbePage } from "./nameAvailability"
 import type { SignupStash } from "./signupStash"
-import type { PageFacts } from "../../session/pageChain"
 
 const VERDICTS: Partial<Record<NameAvailability, string>> = {
   "available": "available",
@@ -13,7 +12,7 @@ const VERDICTS: Partial<Record<NameAvailability, string>> = {
 }
 
 export interface TagPickDeps {
-  page: PageFacts
+  page: ProbePage
   screen: "activation" | "deposit" | "settings"
   /** The tag already held, which a pick must differ from; only this sheet's pick changes it. */
   current?: string

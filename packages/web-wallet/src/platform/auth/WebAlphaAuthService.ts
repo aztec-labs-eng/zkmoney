@@ -15,6 +15,7 @@ import {
   type RecoveredCandidates,
   type WebAuthnData,
   WalletError,
+  type SigningReport,
 } from "@obsidion/front-core"
 import {
   type BackupAddChoice,
@@ -291,6 +292,8 @@ export type WebAlphaAuthServiceOptions = {
   rpId: string
   rpName?: string
   ceremony?: PasskeyCeremony
+  /** Hears each transaction signature, which a proof waits for: the page's prover. */
+  signing?: SigningReport
   posture?: () => DevicePosture
   /** Whether the browser labels a cross-device answer as its own; tests fix it, production reads
    * the user agent. */
@@ -337,6 +340,7 @@ export type WebAlphaAuthServiceOptions = {
  */
 export class WebAlphaAuthService implements AlphaAuthService {
   private readonly ceremony: PasskeyCeremony
+  private readonly signing: SigningReport | undefined
   private readonly identityMap: WebPasskeyIdentityMap
   private readonly database: Database
   /** The page's device keys: the session tuple and the passkey map. */
@@ -386,6 +390,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   constructor(options: WebAlphaAuthServiceOptions) {
     this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
+    this.signing = options.signing
     this.database = options.database
     this.device = options.device
     this.environment = {
@@ -869,6 +874,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       credentialId,
       pubkey,
       this.steeringFor(credentialId),
+      this.signing,
     )
     const sign: typeof signFn = signalOf
       ? async (challenge, opts) => {

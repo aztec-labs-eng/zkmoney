@@ -17,7 +17,7 @@ export async function readSourceHistory(
     accountTag: o.handle ?? session.address,
     linkBase: `${location.origin}/link#`,
     deployments: o.deployments,
-    resolveTag: sourceTagResolver(o.page.chain.scans, publicClient, tuple, scanHead),
+    resolveTag: sourceTagResolver(publicClient, tuple, scanHead),
   })
   if (short.length) console.warn(`[migration] ${tuple.portal} read short: ${short.join(", ")}`)
   return retiredDatabaseOf(tuple.rollupVersion, entries, short.length > 0)

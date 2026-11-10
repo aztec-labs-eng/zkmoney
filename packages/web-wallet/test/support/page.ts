@@ -3,12 +3,17 @@ import { http } from "viem"
 import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
 import {
-  createProvingGate,
+  createProver,
   createTurn,
-  fixed,
+  createClock,
+  ensAddresses,
   memoryStore,
   openDatabase,
-  resource,
+  passThroughScreener,
+  queries,
+  screenings,
+  service,
+  type AddressScreener,
   type Database,
 } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
@@ -17,7 +22,13 @@ import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
 import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
-import { createPageChain, type PrimedReads } from "../../src/app/pageChain"
+import {
+  createPageChain,
+  depositTokenReads,
+  slotGrids,
+  type PrimedReads,
+} from "../../src/app/pageChain"
+import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -36,7 +47,27 @@ import { rollupMigrationStores } from "../../src/features/migration/rollupMigrat
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { createPageWallet } from "../../src/platform/wallet"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
-import { chainClocks } from "../../src/features/paylink/chainClock"
+import { chainClock } from "../../src/features/paylink/chainClock"
+import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
+import { networkReadiness } from "../../src/features/cutover/networkReadiness"
+import { highFees } from "../../src/features/fees/highFees"
+import { l1Balances } from "../../src/features/deposit/l1Balances"
+import { pageTokenServices } from "../../src/features/token/tokenServices"
+import { pageBackupReminder } from "../../src/features/backupPasskey/backupReminder"
+import { swapQuotes } from "../../src/features/withdraw/swapQuotes"
+import { simulateSwapForTuple } from "../../src/features/withdraw/withdrawQuote"
+import { paylinkTuple } from "../../src/features/paylink/paylinkSource"
+
+/** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
+export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
+  screenings(
+    queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
+    screener,
+  )
+
+/** A service a suite's page never builds. */
+const never = (name: string) =>
+  service(name, { from: [], retry: "manual" }, () => new Promise<never>(() => {}))
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
@@ -103,14 +134,22 @@ export function testPage(
   const noirWasm = pageNoirWasm()
   const wallet = createPageWallet({} as never)
   const pace = createPace()
+  const visible = memoryStore(true).readonly
+  const query = queries({ pace, visible, now: () => Date.now() })
+  const now = () => Date.now()
+  const chain = createPageChain(config, { query, database: testCore().database }, undefined, primed)
   const page: Page = {
     ...testCore(),
     config,
-    chain: createPageChain(config, undefined, primed),
+    chain,
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
-    visible: memoryStore(true).readonly,
+    visible,
     pace,
+    query,
+    now,
+    seconds: createClock(1000, now),
+    wallClock: createClock(30_000, now),
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
@@ -118,15 +157,17 @@ export function testPage(
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),
-    proving: createProvingGate(),
+    prover: createProver({ now: () => Date.now() }),
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(pageAuth),
-    landingRate: fixed("landingRate", { apy: undefined }),
+    landingRate: query<[], { apy: undefined }>("landingRate", {
+      load: async () => ({ apy: undefined }),
+    })(),
     preBoot: createPreBoot(),
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
-    ticketOffer: pageTicketOffer(config),
+    ticketOffer: pageTicketOffer(query, config),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },
@@ -134,18 +175,34 @@ export function testPage(
     teeSignerSource: { label: "test", load: async () => undefined },
     wagmi: testWagmi,
     ...wallet,
-    contractService: resource(
-      "contractService",
-      { from: [], lazy: true, backoff: "manual" },
-      () => new Promise<never>(() => {}),
-    ),
-    capacity: capacityRegistry(config, wallet.wallet),
+    contractService: never("contractService"),
+    manifestGate: never("manifestGate"),
+    capacity: capacityRegistry(config, wallet.wallet, query),
     activeTab: { attempts: 0 },
-    tokenServices: new WeakMap(),
-    chainClock: chainClocks(pace),
-    speedupEstimators: new WeakMap(),
-    savingsMoveTiming: {},
-    fpcRefuel: {},
+    tokenServices: pageTokenServices(wallet.wallet),
+    chainClock: chainClock(query, wallet.wallet),
+    // A suite's page reads no slot grid.
+    slotGrid: slotGrids(query, () => ({ getL1Constants: () => new Promise<never>(() => {}) })),
+    depositTokens: depositTokenReads(query, { config, chain }),
+    userAgent: userAgentClaims(query),
+    phoneReach: phoneReach(query, pageAuth),
+    networkReady: networkReadiness(query, wallet.wallet),
+    highFees: highFees(query, config, wallet.wallet),
+    // A suite's page reads no L1 balance.
+    l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
+    screening: screenings(query, passThroughScreener),
+    ensAddress: ensAddresses(query, () => page.chain.ensClient()),
+    notificationsOpen: memoryStore(false),
+    backupReminder: pageBackupReminder(),
+    swapQuote: swapQuotes(query, {
+      active: (signal) => chain.oxideTuple.read(signal),
+      token: (token) => paylinkTuple({ config, chain }, token),
+      simulate: (args, tuple) => simulateSwapForTuple(args, tuple, { config, chain }),
+    }),
+    speedupEstimator: never("speedupEstimator"),
+    savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
+    savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
+    fpcRefuel: never("fpcRefuel"),
   }
   return page
 }

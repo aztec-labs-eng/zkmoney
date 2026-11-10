@@ -2,12 +2,13 @@ import { useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { useStore } from "@obsidion/front-core"
 import { currentDevicePosture, PHONE_STEPS_COPY } from "@obsidion/passkey-web"
+import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useSession } from "../../../session/session"
 import { EndpointsModal } from "../../../ui/EndpointsModal"
-import { useHoldEndpoints } from "../../../ui/endpointsHold"
+import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useCeremonyGate } from "../../identity/ceremonyGate"
@@ -35,6 +36,9 @@ import copy from "./EnterAppScreen.copy"
 import styles from "./EnterAppScreen.module.css"
 import { openSignInFlow } from "./signInFlow"
 import type { ConfirmError } from "./signInTransition"
+
+/** The refusal for a passkey that opens no wallet: `NoWalletForPasskeyError`'s name. */
+const NO_WALLET = "NoWalletForPasskeyError"
 
 /** The confirm step's line for why it refused the typed tag. */
 const confirmErrorText = (error: ConfirmError): string =>
@@ -79,7 +83,7 @@ export function EnterAppScreen() {
   })
   const flow = useScreenFlow(
     { navigate, params, nextRoute, gate: { gate, cancel: cancelGate } },
-    (live) => openSignInFlow({ session: opened, origin: location.origin }, live),
+    (latest) => openSignInFlow({ session: opened, origin: location.origin }, latest),
   )
   const s = useStore(flow.state)
   const { refusal, confirming, reserved, shown: start, busy } = s
@@ -119,10 +123,24 @@ export function EnterAppScreen() {
       (notOffered && !laptop) || refusal.name === PASSKEY_NOT_ON_DEVICE
         ? promptCauses(currentDevicePosture())
         : undefined
+    // The plain exits: another passkey (where the phone leads), another tag, and the close.
+    const plainExits = !resumeTag && !resuming && !refusal.committed && !refusal.probeCommitted
+    // A passkey with no wallet has no retry here (NO_RETRY), so the way on is another passkey.
+    const noWallet = plainExits && refusal.name === NO_WALLET
     const retryable = flow.retryable(refusal)
     return (
       <InvitationChrome landing page={page}>
         <div className={styles.sheet}>
+          {plainExits && (
+            <div className={styles.close}>
+              <TopNavIconButton
+                icon="x"
+                ariaLabel={copy.cancel}
+                testId="enter-cancel"
+                onClick={cancelSignIn}
+              />
+            </div>
+          )}
           <IosFloorNotice />
           <PasskeyRefusal
             error={refusal}
@@ -149,6 +167,8 @@ export function EnterAppScreen() {
                     onClick: () => flow.resume(resumeTag),
                     testId: "enter-continue",
                   }
+                : noWallet
+                ? { title: copy.showPasskeys, onClick: showPasskeys, testId: "enter-show-passkeys" }
                 : undefined
             }
             testId="enter-refused"
@@ -172,9 +192,23 @@ export function EnterAppScreen() {
                 pill(copy.cancel, "enter-cancel", cancelSignIn)
               ) : (
                 <>
-                  {refusal.macPhone && pill(copy.showPasskeys, "enter-show-passkeys", showPasskeys)}
-                  {pill(copy.back, "enter-back", back)}
-                  {pill(copy.cancel, "enter-cancel", cancelSignIn)}
+                  {refusal.macPhone && (
+                    <PrimaryGradientButton
+                      title={copy.showPasskeys}
+                      buttonStyle="dark"
+                      testId="enter-show-passkeys"
+                      onClick={showPasskeys}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className={`zkm-btn-reset ww-invite__link ${styles.otherTag}`}
+                    data-testid="enter-back"
+                    onClick={back}
+                  >
+                    {/* Other cards' text says "go back", so only this one names the tag. */}
+                    {noWallet ? copy.otherTag : copy.back}
+                  </button>
                 </>
               )
             }

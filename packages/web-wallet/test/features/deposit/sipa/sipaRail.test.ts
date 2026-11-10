@@ -3,7 +3,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { describe, expect, it } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { fixed, readyValue } from "@obsidion/front-core"
+import { fixed } from "@obsidion/front-core"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -14,15 +14,16 @@ import {
   sipaNullifierHidingKey,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { sipaKeysResource } from "../../../../src/features/deposit/sipaRail"
+import { openSipaKeys } from "../../../../src/features/deposit/sipaRail"
 import { defaultConfig } from "../../../support/page"
+import { answered } from "../../../support/query"
 
 const TUPLE = {
   rollupVersion: "1",
   accountFactory: "0x00000000000000000000000000000000000000af",
 } as OxideEnvTuple
 
-describe("sipaKeysResource", () => {
+describe("openSipaKeys", () => {
   it("hands the scan the account's nullifier hiding key", async () => {
     // Only registration uses the contract service and the PXE. The test never registers.
     const contractService = new ContractService(
@@ -46,14 +47,12 @@ describe("sipaKeysResource", () => {
       rollupVersion: 1,
     })
 
-    const keys = await readyValue(
-      sipaKeysResource(
-        { config: defaultConfig, chain: { oxideTuple: fixed("tuple", TUPLE) } } as never,
-        fixed("wallet", undefined as unknown as ObsidionWallet),
-        fixed("account", account),
-        async () => msk,
-      ),
-    )
+    const keys = await openSipaKeys(
+      { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
+      fixed("wallet", undefined as unknown as ObsidionWallet),
+      fixed("account", account),
+      async () => msk,
+    ).ready()
 
     expect(keys.nullifierHidingKey.equals(await sipaNullifierHidingKey(account))).toBe(true)
   })

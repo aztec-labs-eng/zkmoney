@@ -17,7 +17,7 @@ Plan: `docs/plans/2026-07-30-001-feat-xmtp-bot-web-counterparty-plan.md`. The or
 ## Prerequisites
 
 - The sandbox stack up (`cd packages/web-wallet && pnpm sandbox:up`)
-- Node `>= 20.10.0`
+- Node.js: the release in `.nvmrc`
 - Funding: send the bot tokens from any wallet (they arrive spendable), or via the portal rail:
   `cd packages/tooling/sandbox-env && pnpm sandbox:fund-oxide <botL2> <amountWei>` then paste its
   DEPOSIT_PARAMS into `pnpm start claim-deposit <leafIndex> <amount> <messageSecret>`

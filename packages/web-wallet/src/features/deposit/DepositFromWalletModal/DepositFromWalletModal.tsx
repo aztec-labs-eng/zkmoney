@@ -1,5 +1,5 @@
 import { Modal } from "../../../ui/Modal"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
 import { errorMessage } from "../../../errors/catalog"
@@ -181,11 +181,13 @@ export function DepositFromWalletModal({
     account: l1.account,
     wrongChain: l1.wrongChain,
     token: token.address,
-    pace: useSession().page.pace,
   })
   // A later read supersedes the balance a rejected transfer reported.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => setShortfall(undefined), [balance])
+  const [read, setRead] = useState(balance)
+  if (read !== balance) {
+    setRead(balance)
+    setShortfall(undefined)
+  }
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
   const prompt = useWalletPrompt()
   const session = useSession()
@@ -347,6 +349,7 @@ export function DepositFromWalletModal({
       })
     } catch (e) {
       if (e instanceof WalletPromptOpenError) {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setPreflightNote(e.message)
         setPhase("confirm")
         return
@@ -381,6 +384,7 @@ export function DepositFromWalletModal({
         e instanceof DesktopSendOpenError
       ) {
         if (e instanceof FundingPreflightError && e.reason === "quote-changed") onFeeChanged?.()
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setPreflightNote(e.message)
         setPhase("form")
         return
