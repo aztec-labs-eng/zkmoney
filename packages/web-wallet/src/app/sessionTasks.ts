@@ -433,7 +433,13 @@ export function sessionTasks(session: Core) {
           milestones,
         }),
     })
-    const ports = movesPorts({ ...session, auth: deps.auth, account, token })
+    const ports = movesPorts({
+      ...session,
+      auth: deps.auth,
+      account,
+      token,
+      balances: balanceStore.view,
+    })
     const movesDeps = { db, moves: session.moves, withdrawals, now: page.now, ports }
     const moves = openMoves(movesDeps)
     const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
