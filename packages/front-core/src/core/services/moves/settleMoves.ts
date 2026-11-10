@@ -48,7 +48,8 @@ export function onRail<Rail extends MoveRail>(
  * What L1 shows of a move: its release, read by `withdrawalId` until the move is released, its
  * route's run or recovery, and its deposit, one bounded range a pass. A run and the deposit it
  * makes are searched from the same cursor. `rail`: the move's rail fields, in the port's types.
- * `releaseTx`: the release's hash, where the burn's record has it.
+ * `signal` aborts the range's reads. `releaseTx`: the release's hash, where the burn's record has
+ * it.
  */
 export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   { routes, route }: Pick<HoldingRoute<H, R, Q>, "routes" | "route">,
@@ -57,6 +58,7 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
   withdrawalId: Hex | undefined,
   head: bigint,
   at: number,
+  signal: AbortSignal,
   releaseTx?: Hash,
 ): Promise<MoveEvent[]> {
   const from = (move.scannedTo ?? move.scanFrom - 1n) + 1n
@@ -69,7 +71,8 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
     if (!(await routes.withdrawalSpent(route, move.direction, withdrawalId))) {
       return [{ type: "observed", limits: await routes.limits(route), at }]
     }
-    const outcome = range && (await routes.outcome(route, rail, range))
+    const outcome =
+      range && (await routes.outcome(route, { ...rail, direction: move.direction }, range, signal))
     if (outcome?.kind === "recovered") {
       return [{ type: "recovered", txHash: outcome.txHash, to: outcome.to, at }]
     }
@@ -79,7 +82,8 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
     released.push({ type: "released", txHash: releaseTx, assets: outcome.assets })
   }
   const found =
-    range && (await routes.findDeposit(route, move.direction, move.recipientCommitment, range))
+    range &&
+    (await routes.findDeposit(route, move.direction, move.recipientCommitment, range, signal))
   if (!found) return [...released, ...scanned]
   return [...released, { type: "depositSeen", txHash: found.txHash, deposit: found.deposit }]
 }
@@ -128,6 +132,7 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   at: HoldingRoute<H, R, Q>,
   move: MoveRecord & RailMove<H["rail"]>,
   head: Promise<bigint>,
+  signal: AbortSignal,
 ): Promise<void> {
   const now = deps.now()
   let record: MoveRecord | undefined = move
@@ -139,13 +144,22 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
     const ended = burn.events.some((e) => e.type === "dropped" || e.type === "failed")
     const chain = ended
       ? []
-      : await chainEvents(at, move, move, burn.withdrawalId, await head, now, burn.releaseTx)
+      : await chainEvents(
+          at,
+          move,
+          move,
+          burn.withdrawalId,
+          await head,
+          now,
+          signal,
+          burn.releaseTx,
+        )
     record = await commit(deps, move.id, [...burn.events, ...chain])
   }
   if (record?.phase !== "depositSeen" || !record.deposit) return
   const destination = record.direction === "in" ? at.holding.held : at.holding.base
   const { recipient } = account.salts(record.nonce, record.rail)
-  await account.claim(destination, { ...record.deposit, secret: recipient })
+  await account.claim(destination, { ...record.deposit, secret: recipient }, signal)
   await deps.moves.apply(record.id, { type: "claimed", at: deps.now() })
 }
 
@@ -163,7 +177,7 @@ async function settleHolding<H extends RouteHolding, R extends MoveRoute, Q exte
   for (const move of moves) {
     if (signal.aborted) break
     try {
-      await settleMove(deps, account, at, move, head())
+      await settleMove(deps, account, at, move, head(), signal)
     } catch (error) {
       failures.push(error)
     }

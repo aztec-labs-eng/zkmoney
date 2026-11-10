@@ -117,6 +117,45 @@ describe("settlePass", () => {
     expect(await world.read(move.id)).toMatchObject({ phase: "claimed" })
   })
 
+  it.each([
+    { during: "withdrawalSpent", phase: "burned" },
+    { during: "outcome", phase: "burned" },
+    { during: "findDeposit", phase: "depositSeen" },
+  ] as const)(
+    "reads and claims nothing more once the pass's signal aborts during $during",
+    async ({ during, phase }) => {
+      const aborting = new AbortController()
+      /** The reads that answered after the abort. */
+      const late: string[] = []
+      const watched =
+        <A extends unknown[], T>(name: string, read: (...args: A) => Promise<T>) =>
+        async (...args: A) => {
+          const aborted = aborting.signal.aborted
+          const value = await read(...args)
+          if (aborted) late.push(name)
+          if (name === during) aborting.abort()
+          return value
+        }
+      const world = await moveWorld({
+        routes: (routes) => ({
+          ...routes,
+          withdrawalSpent: watched("withdrawalSpent", routes.withdrawalSpent),
+          outcome: watched("outcome", routes.outcome),
+          findDeposit: watched("findDeposit", routes.findDeposit),
+        }),
+      })
+      const move = await world.service.add(SKY, 100n, "op-1")
+      await runRoute(world, move, { assets: 97n, deposit: 90n })
+
+      await expect(settlePass(world.deps, world.ports, aborting.signal)).rejects.toMatchObject({
+        name: "AbortError",
+      })
+      expect(late).toEqual([])
+      expect(await world.read(move.id)).toMatchObject({ phase })
+      expect(await world.account.balance(SKY_HOLDING.held)).toBe(0n)
+    },
+  )
+
   it("spends a fixed number of reads per open move, and reads a route and the head once a pass", async () => {
     const calls: Record<string, number> = {}
     const counted = <T extends object>(routes: T): T =>

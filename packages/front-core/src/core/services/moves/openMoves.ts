@@ -86,8 +86,7 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
     const source = direction === "in" ? holding.base : holding.held
     const request = { operationId, withdrawalLocalId: id, source, amount, target, withdrawal }
     try {
-      // The burn's record holds its hash: the move reads it from there.
-      await account.burn(request, async () => undefined)
+      await account.burn(request)
     } catch (error) {
       // A burn whose record was dropped never went out; one kept settles through it.
       if (!(await deps.withdrawals.get(id))) {
