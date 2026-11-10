@@ -39,6 +39,10 @@ export interface SavingsPosition {
   shareDecimals: number
   /** When the balance store last wrote the shares: a claim counts as arriving until then. */
   sharesReadAt?: number
+  /** The PXE block the shares were read at; shares moved in a later block are not in them. */
+  sharesAnchor?: number
+  /** The token the balance store keeps the shares under. */
+  sharesToken?: string
 }
 
 /** One Sky line's shares, valued at its own vault's price. */
@@ -120,6 +124,8 @@ export function selectSavingsLine(
             readAt: price.readAt,
             shareDecimals: price.shareDecimals,
             ...(entry.readAt === undefined ? {} : { sharesReadAt: entry.readAt }),
+            ...(entry.anchor === undefined ? {} : { sharesAnchor: entry.anchor }),
+            sharesToken: entry.token,
           }
         : null
     const ledger = holdingLedger(
