@@ -7,8 +7,11 @@ import { newWithdrawalLocalId } from "../../../engine/withdrawals"
 import { moveAtHead, onRail, type MovesDeps } from "./settleMoves"
 import type { MovePorts, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
-/** The commands a view's flow runs on the account's moves. */
-export interface Moves {
+/**
+ * The commands a view's flow runs on the account's moves. A `watch` goes to the account that makes
+ * the command's L1 send.
+ */
+export interface Moves<Watch = never> {
   /**
    * Moves `amount` of the base's token into the holding; resolves once its burn is mined. With
    * `reviewed`, refuses with `move.quoteChanged` before anything is sent when less would now land.
@@ -36,9 +39,9 @@ export interface Moves {
    * the run's phase, and the recovery is refused with `move.escrowRan`. A mined recovery whose
    * second read fails resolves unrecorded, and the settle pass records what L1 shows.
    */
-  recover(moveId: string, to: Address): Promise<Hash>
+  recover(moveId: string, to: Address, watch?: Watch): Promise<Hash>
   /** Runs the move's route as its relayer would; resolves to the mined run's hash. */
-  run(moveId: string): Promise<Hash>
+  run(moveId: string, watch?: Watch): Promise<Hash>
 }
 
 const BEFORE_RELEASE: ReadonlySet<MoveRecord["phase"]> = new Set(["burning", "burned"])
@@ -84,7 +87,7 @@ export async function withHolding<T>(
   throw new WalletError("holding.noRoute", `no holding ${holdingId}`)
 }
 
-function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
+function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> {
   const { account } = ports
 
   /** Builds the move through its port, saves it, then burns. */
@@ -162,7 +165,7 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
       withHolding(ports, holdingId, (routes, holding) =>
         move(routes, holding, "out", amount, operationId, reviewed, signal),
       ),
-    async recover(moveId, to) {
+    async recover(moveId, to, watch) {
       const record = await deps.moves.get(moveId)
       if (!record) throw new WalletError("invariant", `no move ${moveId}`)
       return withHolding(ports, record.holdingId, async (routes, holding) => {
@@ -196,7 +199,7 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
         const salts = account.salts(record.nonce, record.rail)
         const keys = { salt: salts.recovery, account: account.recoveryAccount, ...account.recovery }
         const call = await routes.recover(at.route, current, keys, to)
-        const txHash = await account.recovery.send(call, to)
+        const txHash = await account.recovery.send(call, to, watch)
         // The route may have run while the recovery was signed. A check that cannot read L1
         // records nothing: the recovery is mined, and the settle pass reads which it was.
         const after = await bestEffort("unknown", atHead(current))
@@ -209,7 +212,7 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
     },
 
     // The settle pass reads the run from L1, as it reads a relayer's.
-    async run(moveId) {
+    async run(moveId, watch) {
       const record = await deps.moves.get(moveId)
       if (!record) throw new WalletError("invariant", `no move ${moveId}`)
       // What the signer is shown: the escrow the run empties.
@@ -221,14 +224,16 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
         const salts = account.salts(record.nonce, record.rail)
         const keys = { salt: salts.recovery, account: account.recoveryAccount }
         const call = await routes.run(await routes.read(holding), record, keys)
-        return account.runRoute(call, shown ?? call.to)
+        return account.runRoute(call, shown ?? call.to, watch)
       })
     },
   }
 }
 
 /** The account's moves, built once the ports are bound and rebuilt when they change. */
-export function openMoves(deps: MovesDeps & { ports: Service<MovePorts> }): Service<Moves> {
+export function openMoves<Watch = never>(
+  deps: MovesDeps & { ports: Service<MovePorts<Watch>> },
+): Service<Moves<Watch>> {
   return service("moves", { from: [deps.ports], retry: "manual" }, async ([ports]) =>
     movesOf(deps, ports),
   )

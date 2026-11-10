@@ -4,10 +4,12 @@ import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { moveQuotes } from "../../../src/core/services/moves/moveQuotes"
 import {
+  openMoves,
   recoverableRails,
   runnableRails,
   selectMoveRecoverable,
 } from "../../../src/core/services/moves/openMoves"
+import type { MovesAccount } from "../../../src/core/services/moves/types"
 import { MOVE_SCAN_SPAN } from "../../../src/engine/moveScanCursor"
 import { queries } from "../../../src/engine/query"
 import { fixed } from "../../../src/engine/service"
@@ -270,5 +272,32 @@ describe("openMoves", () => {
     await world.settle()
     expect((await world.read(move.id)).phase).toBe("released")
     await expect(world.service.run(move.id)).rejects.toMatchObject({ code: "move.escrowRan" })
+  })
+
+  it("hands the caller's watch of an L1 send to the account that sends it", async () => {
+    const world = await moveWorld()
+    type Watch = (sent: "run" | "recovery") => void
+    const { account } = world.ports
+    const watched: MovesAccount<Watch> = {
+      ...account,
+      recovery: {
+        ...account.recovery,
+        send: (call, to, watch) => (watch?.("recovery"), account.recovery.send(call, to)),
+      },
+      runRoute: (call, target, watch) => (watch?.("run"), account.runRoute(call, target)),
+    }
+    const ports = fixed("ports", { ...world.ports, account: watched })
+    const service = await openMoves({ ...world.deps, ports }).ready()
+    const seen: string[] = []
+    const fund = async (operationId: string) => {
+      const move = await world.service.add(SKY, 100n, operationId)
+      if (move.rail !== "skyEscrow") throw new Error("the move is not on the escrow rail")
+      await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
+      await world.l1.fund(move.escrow.address, 97n)
+      return move
+    }
+    await service.run((await fund("op-1")).id, (sent) => void seen.push(sent))
+    await service.recover((await fund("op-2")).id, TO, (sent) => void seen.push(sent))
+    expect(seen).toEqual(["run", "recovery"])
   })
 })
