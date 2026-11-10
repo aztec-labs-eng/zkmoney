@@ -1,7 +1,7 @@
 import type { EncryptionContext } from "@hpke/core"
 import { ascii, concat } from "./bytes.js"
 import { OhttpError } from "./errors.js"
-import { NK, NN, TAG_SIZE } from "./suite.js"
+import { NK, NN, P256_ENC_SIZE, TAG_SIZE } from "./suite.js"
 
 /** max(Nn, Nk): the length of the exported secret and of the response nonce. */
 export const RESPONSE_NONCE_SIZE = Math.max(NN, NK)
@@ -74,6 +74,10 @@ export async function openResponse(
 
 /** The 7-byte request header: key_id, kem_id, kdf_id, aead_id. */
 export const HEADER_SIZE = 7
+
+/** Bytes that sealing adds to a binary HTTP message; size a cap as a bucket plus these. */
+export const ENCAPSULATED_REQUEST_OVERHEAD = HEADER_SIZE + P256_ENC_SIZE + TAG_SIZE
+export const ENCAPSULATED_RESPONSE_OVERHEAD = RESPONSE_NONCE_SIZE + TAG_SIZE
 
 export function requestInfo(header: Uint8Array): Uint8Array {
   return concat(ascii("message/bhttp request"), Uint8Array.of(0), header)

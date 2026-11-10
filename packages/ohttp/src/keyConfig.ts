@@ -17,7 +17,7 @@ export interface KeyConfig {
 
 /** Npk for the registered HPKE KEMs; a config's public key length depends on its KEM. */
 const PUBLIC_KEY_SIZE: ReadonlyMap<number, number> = new Map([
-  [0x0010, 65],
+  [KEM_P256_HKDF_SHA256, 65],
   [0x0011, 97],
   [0x0012, 133],
   [0x0020, 32],
@@ -145,6 +145,6 @@ export function selectKeyConfig(configs: readonly KeyConfig[]): KeyConfig {
   return config
 }
 
-function isUint(value: number, max: number): boolean {
+export function isUint(value: number, max: number): boolean {
   return Number.isInteger(value) && value >= 0 && value <= max
 }

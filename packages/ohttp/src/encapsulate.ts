@@ -46,7 +46,7 @@ export async function encapsulateWith(
   const context = await suite.createSenderContext({
     recipientPublicKey,
     info: requestInfo(header),
-    ekm: await ephemeralKey(),
+    ...(ephemeralKey === undefined ? {} : { ekm: await ephemeralKey() }),
   })
   const enc = new Uint8Array(context.enc)
   const ct = new Uint8Array(await context.seal(request))

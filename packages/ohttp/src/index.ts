@@ -18,6 +18,7 @@ export {
   supportsSuite,
 } from "./keyConfig.js"
 export { type ClientRequest, encapsulateRequest } from "./encapsulate.js"
+export { ENCAPSULATED_REQUEST_OVERHEAD, ENCAPSULATED_RESPONSE_OVERHEAD } from "./response.js"
 export {
   type GatewayKey,
   type GatewayRequest,

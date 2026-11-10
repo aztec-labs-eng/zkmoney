@@ -12,7 +12,7 @@ import { hex, toHex } from "./hex.js"
 
 const code = (c: string) => expect.objectContaining({ code: c })
 
-// RFC 9292 Figure 8: a known-length request with its empty content and trailers written out.
+// RFC 9292 Figure 8: a known-length request that names its host in a `host` field.
 const FIGURE_8 = `
   00034745 54056874 74707300 0a2f6865 6c6c6f2e 74787440 6c0a7573 65722d61
   67656e74 34637572 6c2f372e 31362e33 206c6962 6375726c 2f372e31 362e3320
@@ -26,11 +26,10 @@ const FIGURE_13 =
 const request: BhttpRequest = {
   method: "GET",
   scheme: "https",
-  authority: "",
+  authority: "www.example.com",
   path: "/hello.txt",
   headers: [
     ["user-agent", "curl/7.16.3 libcurl/7.16.3 OpenSSL/0.9.7l zlib/1.2.3"],
-    ["host", "www.example.com"],
     ["accept-language", "en, mi"],
   ],
   content: new Uint8Array(0),
@@ -44,11 +43,29 @@ const response: BhttpResponse = {
 }
 
 describe("binary HTTP", () => {
-  it("decodes the RFC 9292 examples and encodes them back, truncating empty trailing parts", () => {
-    expect(decodeRequest(hex(FIGURE_8))).toEqual(request)
-    expect(toHex(encodeRequest(request, []))).toBe(toHex(hex(FIGURE_8)).slice(0, -4))
+  it("decodes the RFC 9292 response example and encodes it back", () => {
     expect(decodeResponse(hex(FIGURE_13))).toEqual(response)
     expect(toHex(encodeResponse(response, []))).toBe(toHex(hex(FIGURE_13)))
+  })
+
+  it.each([
+    [
+      "only empty trailers",
+      { ...response, trailers: [] },
+      `0140c8 00 1d ${toHex(response.content)}`,
+    ],
+    [
+      "empty content and trailers",
+      { ...response, content: new Uint8Array(0), trailers: [] },
+      "0140c8 00",
+    ],
+    [
+      "nothing before the trailers",
+      { ...response, content: new Uint8Array(0) },
+      "0140c8 00 00 0d 07747261696c6572 0474657874",
+    ],
+  ])("truncates %s but never the header section", (_, message, expected) => {
+    expect(toHex(encodeResponse(message, []))).toBe(toHex(hex(expected)))
   })
 
   // Near 4 KiB the response's framing, status, sections and length prefixes take 20 bytes.
@@ -62,7 +79,9 @@ describe("binary HTTP", () => {
     const big = { ...response, content: new Uint8Array(size).fill(7) }
     const encoded = encodeResponse(big)
     expect(encoded.length).toBe(padded)
-    expect(decodeResponse(encoded)).toEqual(big)
+    const { content, ...rest } = decodeResponse(encoded)
+    expect(rest).toEqual({ status: big.status, headers: big.headers, trailers: big.trailers })
+    expect(Buffer.compare(content, big.content)).toBe(0)
   })
 
   it("pads to the buckets it is given", () => {
@@ -86,6 +105,7 @@ describe("binary HTTP", () => {
     ["a request as a response", () => decodeResponse(hex("00034745540568747470730000"))],
     ["truncated control data", () => decodeRequest(hex("0003474554056874"))],
     ["a truncated header section", () => decodeRequest(hex(FIGURE_8).subarray(0, 40))],
+    ["RFC 9292 Figure 8, which has a host field", () => decodeRequest(hex(FIGURE_8))],
     ["non-zero padding", () => decodeResponse(hex("0140c8 000000 0001"))],
     ["a status outside 100..599", () => decodeResponse(hex("01 4258"))],
     ["an uppercase field name", () => decodeResponse(hex("0140c8 04 0141 0178"))],
@@ -125,6 +145,7 @@ describe("binary HTTP", () => {
     ["an authority with a space", { authority: "a .com" }],
     ["an authority with a CTL", { authority: "a.com\r\n" }],
     ["an authority with a path", { authority: "a.com/x" }],
+    ["an empty authority", { authority: "" }],
     ["an empty path", { path: "" }],
     ["a path without a leading slash", { path: "x" }],
     ["a path with CRLF", { path: "/x\r\nHost: y" }],
@@ -132,6 +153,15 @@ describe("binary HTTP", () => {
     ["a path with a fragment", { path: "/a#b" }],
     ["an asterisk path for a method other than OPTIONS", { path: "*" }],
     ["a 100-continue expectation", { headers: [["expect", "100-Continue"]] }],
+    ["a 100-continue expectation in a list", { headers: [["expect", "x, 100-continue"]] }],
+    ["a host field", { headers: [["host", "www.example.com"]] }],
+    ["a host field in trailers", { trailers: [["host", "evil.example"]] }],
+    ...["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"].map(
+      (name): [string, Partial<BhttpRequest>] => [`a ${name} field`, { headers: [[name, "x"]] }],
+    ),
+    ["a te field other than trailers", { headers: [["te", "gzip"]] }],
+    ["a content-length that is not the content's", { headers: [["content-length", "1"]] }],
+    ["a content-length that is not a number", { headers: [["content-length", "0x0"]] }],
   ]
 
   it.each(controlRefusals)("refuses to encode or decode %s", (_, change) => {
@@ -145,6 +175,15 @@ describe("binary HTTP", () => {
     ["http with an authority and port", { scheme: "http", authority: "[::1]:8080" }],
     ["a path with a query", { path: "/a?b=c&d=%20" }],
     ["a field value with an inner tab and obs-text", { headers: [["x", "a\tb\xe9"]] as const }],
+    ["te: trailers", { headers: [["te", "trailers"]] as const }],
+    [
+      "a content-length that matches",
+      { headers: [["content-length", "2"]] as const, content: Uint8Array.of(1, 2) },
+    ],
+    [
+      "an expectation that only contains 100-continue",
+      { headers: [["expect", "x100-continuex"]] as const },
+    ],
   ])("accepts %s", (_, change) => {
     const ok = { ...request, ...change }
     expect(decodeRequest(encodeRequest(ok, []))).toEqual(ok)

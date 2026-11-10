@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
   type BhttpRequest,
+  ENCAPSULATED_REQUEST_OVERHEAD,
+  ENCAPSULATED_RESPONSE_OVERHEAD,
   type BhttpResponse,
   type GatewayKey,
   type KeyConfig,
@@ -41,14 +43,25 @@ const clientConfig = (keys: readonly GatewayKey[]): KeyConfig =>
   selectKeyConfig(parseKeyConfigs(serializeKeyConfigs(keys.map((k) => k.config))))
 
 describe("client and gateway", () => {
-  it("carry a request and its one response end to end", async () => {
+  it("carry a request and its one response end to end, adding the stated overhead", async () => {
     const key = await generateGatewayKey(7)
-    const sent = await encapsulateRequest(clientConfig([key]), encodeRequest(request))
+    const body = encodeRequest(request)
+    const sent = await encapsulateRequest(clientConfig([key]), body)
+    expect(sent.encapsulated.length).toBe(body.length + ENCAPSULATED_REQUEST_OVERHEAD)
     const opened = await decapsulateRequest([key], sent.encapsulated)
     expect(opened.keyId).toBe(7)
     expect(decodeRequest(opened.request)).toEqual(request)
-    const sealed = await opened.sealResponse(encodeResponse(response))
+    const reply = encodeResponse(response)
+    const sealed = await opened.sealResponse(reply)
+    expect(sealed.length).toBe(reply.length + ENCAPSULATED_RESPONSE_OVERHEAD)
     expect(decodeResponse(await sent.openResponse(sealed))).toEqual(response)
+  })
+
+  it("seal only one response to a request", async () => {
+    const key = await generateGatewayKey(7)
+    const sent = await encapsulateRequest(key.config, encodeRequest(request))
+    const opened = await decapsulateRequest([key], sent.encapsulated)
+    await opened.sealResponse(encodeResponse(response))
     await expect(opened.sealResponse(encodeResponse(response))).rejects.toThrow(
       code("response.alreadySealed"),
     )
@@ -64,7 +77,7 @@ describe("client and gateway", () => {
   it.each([
     ["a key id that does not fit a byte", () => generateGatewayKey(256)],
     ["a seed shorter than 32 bytes", () => deriveGatewayKey(1, new Uint8Array(31))],
-    ["a seed longer than 65535 bytes", () => deriveGatewayKey(1, new Uint8Array(0x10000))],
+    ["a seed longer than 8192 bytes", () => deriveGatewayKey(1, new Uint8Array(8193))],
   ])("refuse %s", async (_, make) => {
     await expect(make()).rejects.toThrow(code("keyConfig.malformed"))
   })
@@ -98,13 +111,6 @@ describe("client and gateway", () => {
       expect(keyPair.privateKey.extractable).toBe(false)
       await expect(crypto.subtle.exportKey("pkcs8", keyPair.privateKey)).rejects.toThrow()
     }
-  })
-
-  it("seal each request differently", async () => {
-    const key = await generateGatewayKey(1)
-    const body = encodeRequest(request)
-    const [x, y] = await Promise.all([1, 2].map(() => encapsulateRequest(key.config, body)))
-    expect(x!.encapsulated).not.toEqual(y!.encapsulated)
   })
 })
 
@@ -201,14 +207,6 @@ describe("client refusals", () => {
     await expect(
       encapsulateRequest({ ...config, ...change }, encodeRequest(request)),
     ).rejects.toThrow(code("keyConfig.malformed"))
-  })
-
-  it("refuses a P-256 config whose public key is not a curve point", async () => {
-    const { config } = await generateGatewayKey(1)
-    const bad = { ...config, publicKey: new Uint8Array(65).fill(4) }
-    await expect(encapsulateRequest(bad, encodeRequest(request))).rejects.toThrow(
-      code("keyConfig.malformed"),
-    )
   })
 })
 

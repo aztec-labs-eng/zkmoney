@@ -19,12 +19,14 @@ export const MEDIA_TYPE_RESPONSE = "message/ohttp-res"
 export const NK = 16
 export const NN = 12
 export const TAG_SIZE = 16
+/** DHKEM(P-256) Nenc: an uncompressed point. */
+export const P256_ENC_SIZE = 65
 
 /** The KEM and the randomness that sealing takes. The RFC vectors pass fixed ones. */
 export interface Primitives {
   readonly kem: KemInterface
-  /** The sender's ephemeral key pair. */
-  readonly ephemeralKey: () => Promise<CryptoKeyPair>
+  /** A fixed ephemeral key pair for the vectors; without it HPKE generates one. */
+  readonly ephemeralKey?: () => Promise<CryptoKeyPair>
   readonly randomBytes: (length: number) => Uint8Array
 }
 
@@ -38,10 +40,8 @@ export function p256(): KemInterface {
 }
 
 export function p256Primitives(): Primitives {
-  const kem = p256()
   return {
-    kem,
-    ephemeralKey: () => kem.generateKeyPair(),
+    kem: p256(),
     randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
   }
 }

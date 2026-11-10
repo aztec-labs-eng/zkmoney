@@ -55,7 +55,7 @@ describe("RFC 9458 Appendix A", () => {
     )
   })
 
-  it("decodes and re-encodes the binary request and response", () => {
+  it("decodes the binary request and response, and re-encodes them with the header section", () => {
     const request = decodeRequest(hex(A.request))
     expect(request).toEqual({
       method: "GET",
@@ -66,10 +66,10 @@ describe("RFC 9458 Appendix A", () => {
       content: new Uint8Array(0),
       trailers: [],
     })
-    expect(toHex(encodeRequest(request, []))).toBe(A.request)
+    expect(toHex(encodeRequest(request, []))).toBe(`${A.request}00`)
     const response = decodeResponse(hex(A.response))
     expect(response.status).toBe(200)
-    expect(toHex(encodeResponse(response, []))).toBe(A.response)
+    expect(toHex(encodeResponse(response, []))).toBe(`${A.response}00`)
   })
 
   it("reproduces the encapsulated request and opens the encapsulated response", async () => {

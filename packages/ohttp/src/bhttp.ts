@@ -39,9 +39,9 @@ const FIELD_NAME = /^[!#$%&'*+\-.^_`|~0-9a-z]+$/
 const FIELD_VALUE = /^(?:[\x21-\x7e\x80-\xff](?:[\t\x20-\x7e\x80-\xff]*[\x21-\x7e\x80-\xff])?)?$/
 // RFC 9110 §9.1: a method is a token.
 const METHOD = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
-// RFC 3986 §3.2 host and port characters: no userinfo ("@"), no CTL, no space. Empty is allowed:
-// the request then names its host in a `host` field (RFC 9292 §3.5).
-const AUTHORITY = /^[A-Za-z0-9\-._~%!$&'()*+,;=:[\]]*$/
+// RFC 3986 §3.2 host and port characters: no userinfo ("@"), no CTL, no space. Never empty: the
+// authority is the request's only host.
+const AUTHORITY = /^[A-Za-z0-9\-._~%!$&'()*+,;=:[\]]+$/
 // RFC 9113 §8.3.1: not empty and starts with "/"; visible ASCII without a fragment ("#"). "*" is
 // allowed only for OPTIONS.
 const PATH = /^\/[\x21\x22\x24-\x7e]*$/
@@ -80,10 +80,31 @@ function checkControl({ method, scheme, authority, path }: BhttpRequest): void {
   }
 }
 
-/** RFC 9458 §5.1: a 100-continue expectation cannot be used. */
-function checkNoContinue(headers: readonly Field[]): void {
-  if (headers.some(([name, value]) => name === "expect" && /100-continue/i.test(value))) {
-    throw new OhttpError("bhttp.malformed", "100-continue expectation")
+// RFC 9113 §8.2.2 connection-specific fields; `te` is allowed only as "trailers".
+const CONNECTION_FIELDS = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-connection",
+  "transfer-encoding",
+  "upgrade",
+])
+
+/**
+ * Refuses a `host` field (the authority is the only host), connection-specific fields, a
+ * `content-length` that is not the content's length, and a 100-continue expectation (RFC 9458 §5.1).
+ */
+function checkRequestFields({ headers, trailers, content }: BhttpRequest): void {
+  for (const [name, value] of [...headers, ...trailers]) {
+    const lower = value.toLowerCase()
+    if (
+      name === "host" ||
+      CONNECTION_FIELDS.has(name) ||
+      (name === "te" && lower !== "trailers") ||
+      (name === "content-length" && value !== String(content.length)) ||
+      (name === "expect" && lower.split(",").some((t) => t.trim() === "100-continue"))
+    ) {
+      throw new OhttpError("bhttp.malformed", `${name} field`)
+    }
   }
 }
 
@@ -109,14 +130,20 @@ function readFields(r: Reader): Field[] {
   return fields
 }
 
-/** Header section, content and trailers, with trailing empty parts truncated (RFC 9292 §3.8). */
+/**
+ * Header section, content and trailers. Empty trailers, and then empty content, are truncated; the
+ * header section never is (RFC 9292 §3.8).
+ */
 function encodeBody(m: BhttpRequest | BhttpResponse): Uint8Array {
   const parts = [encodeFields(m.headers), prefixed(m.content), encodeFields(m.trailers)]
-  while (parts.length > 0 && parts[parts.length - 1]!.length === 1) parts.pop()
+  while (parts.length > 1 && parts[parts.length - 1]!.length === 1) parts.pop()
   return concat(...parts)
 }
 
-/** A truncated part reads as empty; what follows the trailers must be zero padding. */
+/**
+ * A truncated part reads as empty, the header section included, as RFC 9458 Appendix A writes it.
+ * What follows the trailers must be zero padding.
+ */
 function readBody(r: Reader): Pick<BhttpResponse, "headers" | "content" | "trailers"> {
   const headers = r.remaining === 0 ? [] : readFields(r)
   const content = r.remaining === 0 ? new Uint8Array(0) : r.prefixed().slice()
@@ -142,14 +169,14 @@ function pad(message: Uint8Array, buckets: readonly number[]): Uint8Array {
 
 /**
  * Encodes a known-length request, zero-padded to `buckets`; `[]` turns padding off. Bad control
- * data and a 100-continue expectation are refused.
+ * data and the fields `checkRequestFields` names are refused.
  */
 export function encodeRequest(
   request: BhttpRequest,
   buckets: readonly number[] = DEFAULT_PADDING_BUCKETS,
 ): Uint8Array {
   checkControl(request)
-  checkNoContinue(request.headers)
+  checkRequestFields(request)
   const control = [request.method, request.scheme, request.authority, request.path]
   const message = concat(
     varint(REQUEST_FRAMING),
@@ -174,8 +201,8 @@ export function encodeResponse(
 }
 
 /**
- * Decodes a known-length request. Indeterminate-length framing, bad control data and a
- * 100-continue expectation are refused.
+ * Decodes a known-length request. Indeterminate-length framing, bad control data and the fields
+ * `checkRequestFields` names are refused.
  */
 export function decodeRequest(bytes: Uint8Array): BhttpRequest {
   const r = new Reader(bytes, "bhttp.malformed")
@@ -186,7 +213,7 @@ export function decodeRequest(bytes: Uint8Array): BhttpRequest {
   const path = decodeString(r.prefixed())
   const request = { method, scheme, authority, path, ...readBody(r) }
   checkControl(request)
-  checkNoContinue(request.headers)
+  checkRequestFields(request)
   return request
 }
 

@@ -1,7 +1,7 @@
 import type { KemInterface } from "@hpke/core"
 import { Reader } from "./bytes.js"
 import { OhttpError } from "./errors.js"
-import { type KeyConfig, checkUnique } from "./keyConfig.js"
+import { type KeyConfig, checkUnique, isUint } from "./keyConfig.js"
 import { HEADER_SIZE, requestInfo, responseSealer } from "./response.js"
 import {
   AEAD_AES_128_GCM,
@@ -32,7 +32,7 @@ export interface GatewayRequest {
 }
 
 function checkKeyId(keyId: number): void {
-  if (!Number.isInteger(keyId) || keyId < 0 || keyId > 0xff) {
+  if (!isUint(keyId, 0xff)) {
     throw new OhttpError("keyConfig.malformed", "key id")
   }
 }
@@ -71,10 +71,11 @@ export async function generateGatewayKey(keyId: number): Promise<GatewayKey> {
   return gatewayKey(keyId, await kem.generateKeyPair(), kem)
 }
 
-/** The gateway key that HPKE's DeriveKeyPair gives for `seed` (32 to 65535 bytes). */
+/** The gateway key that HPKE's DeriveKeyPair gives for `seed` (32 to 8192 bytes). */
 export async function deriveGatewayKey(keyId: number, seed: Uint8Array): Promise<GatewayKey> {
   checkKeyId(keyId)
-  if (seed.length < 32 || seed.length > 0xffff) {
+  // @hpke/core refuses input keying material over 8192 bytes.
+  if (seed.length < 32 || seed.length > 8192) {
     throw new OhttpError("keyConfig.malformed", "seed length")
   }
   const kem = p256()
