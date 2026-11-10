@@ -4,8 +4,20 @@ import {
   MOVE_SCAN_MARGIN,
   MOVE_SCAN_SPAN,
   scannedTo,
+  moveScanRange,
   scanRange,
 } from "../../src/engine/moveScanCursor"
+
+describe("moveScanRange", () => {
+  it("starts at scanFrom with no cursor, and past the cursor with one", () => {
+    expect(moveScanRange({ scanFrom: 100n }, 150n)).toEqual({ from: 100n, to: 150n })
+    expect(moveScanRange({ scanFrom: 100n, scannedTo: 120n }, 150n)).toEqual({
+      from: 121n,
+      to: 150n,
+    })
+    expect(moveScanRange({ scanFrom: 100n, scannedTo: 150n }, 150n)).toBeUndefined()
+  })
+})
 
 describe("scanRange", () => {
   it("covers one span from the cursor, cut at the head", () => {
