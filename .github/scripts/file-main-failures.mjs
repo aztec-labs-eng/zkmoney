@@ -8,7 +8,7 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { pathToFileURL } from "node:url"
-import { TEAM_ID, linear, people, postToCiChannel } from "./ci-linear.mjs"
+import { TEAM_ID, linear, people, postToCiChannel, slackEscape } from "./ci-linear.mjs"
 
 const LABEL = "test-failure"
 const OPEN = {
@@ -45,6 +45,21 @@ export const failedTests = (statuses, since) =>
       )
       .map((s) => [s.context.slice(3), s.target_url ?? "none"]),
   )
+
+/** The #obsidion-ci post for the failures filed: { cmd, issue: { title, url }, log, seeAlso }. */
+export const failurePost = (who, sha, run, filed) =>
+  `${who}: ${filed.length} test(s) <${run}|failed on main at ${sha.slice(0, 10)}>. ` +
+  "LabsBox is looking into it.\n" +
+  filed
+    .map(({ cmd, issue, log, seeAlso }) => {
+      const logLink = log.startsWith("http") ? ` <${log}|See CI log>.` : ""
+      const related = seeAlso.length ? ` See also ${seeAlso.join(", ")}.` : ""
+      return (
+        `• \`${cmd}\`: Linear issue assigned to you: <${issue.url}|${slackEscape(issue.title)}>.` +
+        `${logLink}${related}`
+      )
+    })
+    .join("\n")
 
 const gh = (...args) => JSON.parse(execFileSync("gh", ["api", ...args], { encoding: "utf8" }))
 
@@ -106,7 +121,7 @@ async function fileFailures(env) {
         )
       : []
     const { issueCreate } = await query(
-      "mutation($i: IssueCreateInput!) { issueCreate(input: $i) { issue { id identifier url } } }",
+      "mutation($i: IssueCreateInput!) { issueCreate(input: $i) { issue { id identifier title url } } }",
       {
         i: {
           teamId: TEAM_ID,
@@ -142,10 +157,7 @@ async function fileFailures(env) {
         console.error(`file-main-failures: could not relate ${other.identifier}: ${error}`),
       )
     }
-    const seeAlso = related.length
-      ? `, see also ${related.map((other) => other.identifier).join(", ")}`
-      : ""
-    filed.push(`• \`${cmd}\`: ${issue.url} (log: ${log}${seeAlso})`)
+    filed.push({ cmd, issue, log, seeAlso: related.map((other) => other.identifier) })
   }
   if (!filed.length) return
 
@@ -154,10 +166,7 @@ async function fileFailures(env) {
     : author
     ? `${author} (not in .github/ci-people.json)`
     : "No author found"
-  const text = `${who}: ${filed.length} test(s) failed on main at ${sha.slice(
-    0,
-    10,
-  )} (${run}). LabsBox is looking into it. Assigned to you:\n${filed.join("\n")}`
+  const text = failurePost(who, sha, run, filed)
   if (!env.SLACK_BOT_TOKEN) return console.log(`slack (no token): ${text}`)
   await postToCiChannel(env, text)
 }

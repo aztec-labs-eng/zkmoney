@@ -45,6 +45,10 @@ export function linear(env) {
 export const people = () =>
   JSON.parse(readFileSync(new URL("../ci-people.json", import.meta.url), "utf8"))
 
+/** Text with Slack's control characters escaped, for use inside a message or link label. */
+export const slackEscape = (text) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+
 /** Posts text to #obsidion-ci as the CI bot, in the thread of threadTs when it is given. */
 export async function postToCiChannel(env, text, threadTs) {
   const reply = await post(
