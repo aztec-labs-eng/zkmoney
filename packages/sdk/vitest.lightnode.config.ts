@@ -9,6 +9,8 @@ export default defineConfig({
     ...parallel.test,
     globalSetup: ["test/lightnode/snapshot-dir.ts"],
     setupFiles: ["test/lightnode/setup.ts"],
+    // A light node runs no relayer and its L1 has no vault.
+    exclude: [...(parallel.test?.exclude ?? []), "test/sandbox/vaultMoves.sandbox.test.ts"],
     env: { ...parallel.test?.env, LIGHT_NODE: "1" },
   },
 })
