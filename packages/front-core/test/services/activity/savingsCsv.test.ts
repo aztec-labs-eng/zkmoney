@@ -97,6 +97,14 @@ describe("savings", () => {
     expect(row?.fee).toBeUndefined()
   })
 
+  it("names the Ethereum transaction that ran the move's escrow, not its burn's release", () => {
+    const l1 = { releaseTx: "0xrelease", depositTx: "0xrun" } as MoveRecord["l1"]
+    const ran = move({ rail: "skyEscrow", l1 })
+    expect(buildSavingsCsvRows({ walletToken: DAI, moves: [ran], burns })[0]?.ethereumTxHash).toBe(
+      "0xrun",
+    )
+  })
+
   it("a move whose deposit is not yet claimed has no row", () => {
     const pending = move({ phase: "depositSeen" })
     expect(
