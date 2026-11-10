@@ -569,10 +569,13 @@ describe("an upgraded device shows what the base build showed", () => {
       now: base.now,
     }
     const sharePrice = BigInt(base.base.sharePrice)
+    // The app prices each move at its own holding's price: every holding here is Sky's.
+    const price = { sharePrice, shareDecimals: 18, assetDecimals: 18, readAt: 0 }
     const feed = selectFeed(sources, {
       contacts: { rows: [], hydrated: true, failed: false },
       registrations: { records: [] },
       sharePrice,
+      holdingPrices: new Map(moves.map((move) => [move.holdingId, price])),
       balanceReadAt: readAt,
     })
     const ledger = holdingLedger(moves, new Map(withdrawals.map((w) => [w.localId, w])))
