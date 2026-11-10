@@ -3,7 +3,7 @@
  * real oxide-relayer. Each move is one burn to the `MultiStepExecutor`, sponsored through a
  * ClaimFPC; the relayer releases it, and the route deposits into the other bridge's portal, where
  * the account claims it.
- * Run: pnpm --dir packages/sdk test:sandbox test/sandbox/vaultMoves.sandbox.test.ts
+ * Run: pnpm --dir packages/sdk exec vitest run -c vitest.relayer.config.ts test/sandbox/vaultMoves.relayer.test.ts
  */
 import { expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
