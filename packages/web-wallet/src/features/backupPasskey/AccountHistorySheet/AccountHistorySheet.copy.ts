@@ -26,6 +26,8 @@ export default {
   move: "Move funds",
   approve: "You'll approve each step with your first passkey.",
   moving: "Moving your previous account's funds…",
+  sent: "Sent. Confirming on Ethereum…",
+  moved: "Funds moved",
   note: {
     resume: "Your backup passkey is still being set up.",
     rotationsUnread: "Your backup passkey's setup can't be read yet.",
