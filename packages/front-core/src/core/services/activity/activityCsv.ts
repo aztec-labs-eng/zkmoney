@@ -313,7 +313,7 @@ export function buildSavingsCsvRows({
       const paid = move.assets
       const hashes = {
         aztecTxHash: burn?.l2TxHash ?? move.replayedFrom,
-        ethereumTxHash: move.l1?.releaseTx ?? move.l1?.depositTx,
+        ethereumTxHash: move.l1?.depositTx ?? move.l1?.releaseTx,
       }
       if (move.direction === "in") {
         const took = move.assets ?? move.quote?.conversionOut ?? move.amount
