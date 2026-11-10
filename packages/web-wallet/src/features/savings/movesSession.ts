@@ -125,11 +125,7 @@ function browserAccount(
     sky,
   )
 
-  const burn = async (
-    request: BurnRequest,
-    onTxHash: (txHash: string) => Promise<void>,
-    signal?: AbortSignal,
-  ): Promise<BurnResult> => {
+  const burn = async (request: BurnRequest, signal?: AbortSignal): Promise<BurnResult> => {
     const { source, amount, direction } = request
     const holding = sky.find((h) =>
       isAddressEqual(h.held.portal as Address, source.portal as Address),
@@ -154,8 +150,9 @@ function browserAccount(
       const tokenInfo = await sourceToken.fetchTokenInformation()
       const options = withdrawalOptions(page.config, source.tuple)
       const { escrow } = request.withdrawal
-      const skyArgs = escrow?.sky
-      if (!escrow || !skyArgs) throw new WalletError("invariant", "a Sky move's burn has no escrow")
+      if (!escrow || !("sky" in escrow.memo))
+        throw new WalletError("invariant", "a Sky move's burn has no escrow")
+      const skyArgs = escrow.memo.sky
       const { record, result } = await runBurn({
         op,
         session,
@@ -199,10 +196,7 @@ function browserAccount(
               userAccount: account,
               useRawAmount: true,
               withdrawal: { ...options, ...request.withdrawal },
-              onTxHash: async (txHash) => {
-                await stamp(txHash)
-                await onTxHash(txHash)
-              },
+              onTxHash: stamp,
             },
           )
         },
@@ -248,7 +242,7 @@ function browserAccount(
     burn,
     messageReady: (messageKey) => isL1ToL2MessageReady(wallet.node, Fr.fromHexString(messageKey)),
     async claim(bridge, deposit, signal) {
-      signal.throwIfAborted()
+      signal?.throwIfAborted()
       await (
         await tokenOf(bridge)
       ).ensureSweptDeposit({
