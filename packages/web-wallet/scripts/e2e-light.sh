@@ -3,6 +3,7 @@
 # sandbox stack, no service process, no port.
 #
 #   scripts/e2e-light.sh [playwright args]     e.g. scripts/e2e-light.sh e2e/onboarding/smoke.spec.ts
+#   E2E_CONFIG=playwright.perf.config.ts ...   another config over the same worlds (scripts/perf.sh)
 #
 # Runs Playwright only. What it runs against is built by the repository's Makefile (`make wallet-dist`, or
 # ./bootstrap.sh): the world snapshot (E2E_WORLD_SNAPSHOT, default .test-all/e2e-world), the wallet built against its
@@ -22,4 +23,4 @@ fi
 export CI=true VITE_PROVER_ENABLED=false
 # The in-process services log through synchronous streams; at info that alone stalls a worker for seconds.
 [ -n "${TEST_LOGS:-}" ] || export LOG_LEVEL="${LOG_LEVEL:-warn}"
-cd "$WALLET" && exec npx playwright test -c playwright.light.config.ts "$@"
+cd "$WALLET" && exec npx playwright test -c "${E2E_CONFIG:-playwright.light.config.ts}" "$@"

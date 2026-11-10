@@ -72,6 +72,10 @@ export interface Milestones {
 
 const has = (s: MilestoneState, m: Milestone) => s.at[m] !== undefined
 
+/** A User Timing mark per boot step, read by the perf suite and shown in DevTools traces. */
+const timingMark = (step: Milestone | "balanceSettled", startTime?: number) =>
+  performance.mark(`boot:${step}`, { startTime })
+
 const settled = (s: MilestoneState) =>
   has(s, "firstBalance") &&
   ((has(s, "depositsReplayed") && has(s, "movesReplayed")) || s.depositsWaitEnded)
@@ -108,15 +112,19 @@ export function createMilestones(deps: {
 
   const write = (change: (s: MilestoneState) => MilestoneState) => {
     if (ended.signal.aborted) return
+    const before = state.get()
     state.update((s) => {
       const next = change(s)
       return { ...next, shown: selectSync(next).progress ?? next.shown }
     })
     const s = state.get()
+    for (const step of Object.keys(s.at) as Milestone[])
+      if (!has(before, step)) timingMark(step, s.at[step])
     if (!logged && settled(s)) {
       logged = true
       unwatch()
       logger.log(`[boot] balance settled at ${Math.round(now())}ms`)
+      timingMark("balanceSettled")
     }
     if (hold && !selectSync(s).syncing) hold = void hold()
   }

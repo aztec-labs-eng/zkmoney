@@ -123,6 +123,8 @@ ds-bundle/
 
 # scripts/test-all.sh run output
 /.test-all/
+# ./bootstrap.sh ci-bench output
+/bench-out/
 
 # CI3 test engine output
 joblog.txt

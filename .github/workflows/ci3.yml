@@ -80,6 +80,84 @@ jobs:
       - name: Post-Actions
         run: ./.github/ci3_success.sh
 
+  # The web wallet's perf samples (docs/web-wallet/performance.md), beside `ci`.
+  bench:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.draft == false || contains(github.event.pull_request.labels.*.name, 'ci-draft') || github.event_name != 'pull_request'
+    permissions:
+      id-token: write # OIDC assume-role with AWS
+      contents: read
+      statuses: write # the bench instance's commit status, with its log
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ github.event.pull_request.commits || 1 }}
+          persist-credentials: true
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_OIDC_ROLE_ARN }}
+          aws-region: us-east-2
+          role-session-name: ci3-bench-${{ github.run_id }}
+          role-duration-seconds: 9000
+
+      - name: Determine CI Mode
+        env:
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          PR_LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          mapfile -t LABELS < <(echo "$PR_LABELS_JSON" | jq -r '.[]')
+          ./.github/ci3_labels_to_env.sh "${LABELS[@]}"
+
+      - name: Run
+        if: env.CI_MODE != 'skip'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RUN_ID: ${{ github.run_id }}
+          CI3_INSTANCE_PROFILE_NAME: ${{ vars.CI3_INSTANCE_PROFILE_NAME }}
+          CI3_SECURITY_GROUP_ID: ${{ vars.CI3_SECURITY_GROUP_ID }}
+          AWS_OIDC_ROLE_ARN: ${{ vars.AWS_OIDC_ROLE_ARN }}
+        run: ./.github/ci3.sh bench
+
+  # The bench results in the PR's description (docs/web-wallet/performance.md).
+  bench-report:
+    needs: bench
+    runs-on: ubuntu-latest
+    # After a failed bench too, so the section stops showing an older head's numbers.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.bench.result != 'skipped' }}
+    continue-on-error: true
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write # the report's section of the PR description
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: ${{ github.event.pull_request.commits }}
+          persist-credentials: true
+
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          # No AWS credentials here: ci3/bench_compare's S3 fallback fails at once rather than waiting on instance metadata.
+          AWS_EC2_METADATA_DISABLED: "true"
+        run: ./.github/perf-report.sh
+
   # Each test that failed on main gets a Linear issue assigned to the commit's author, and a Slack ping.
   file-failures:
     needs: ci
