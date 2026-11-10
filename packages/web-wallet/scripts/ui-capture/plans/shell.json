@@ -40,7 +40,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Pending",
+      "name": "Pending payments",
       "exact": true
     },
     {

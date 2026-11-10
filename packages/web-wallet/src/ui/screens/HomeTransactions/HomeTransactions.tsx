@@ -1,4 +1,5 @@
 import { Fragment, useState, type ReactNode } from "react"
+import { Icon } from "@obsidion/web-ds"
 import { ActivityListSkeleton } from "../../Skeletons"
 import copy from "./HomeTransactions.copy"
 import styles from "./HomeTransactions.module.css"
@@ -43,6 +44,9 @@ export function HomeTransactions<T extends { id: string; pending: boolean }>({
           onClick={onViewAll}
         >
           {copy.viewAll}
+          <span className={styles.homeTxnsViewallIcon}>
+            <Icon name="chevron-right" size={7} />
+          </span>
         </button>
       </div>
       <div className={styles.homeTxnsRows}>
