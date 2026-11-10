@@ -58,7 +58,7 @@ import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
  * args, which disambiguate the flavors that share a name. */
 export type SponsorableCall = Pick<FunctionCall, "name"> & {
   args?: readonly unknown[]
-  /** The recovery chunks a `withdraw` emits; without it, the budget's. */
+  /** The recovery chunks a `withdraw` emits; without it, an escrow burn's. */
   recoveryChunks?: number
 }
 
@@ -135,9 +135,7 @@ const budgets = () => (cached ??= deriveClaimFpcGasBudgets())
  * declares the caps, and any call it dispatches is by definition outside the inventory.
  */
 export function claimFpcCallGas(call: SponsorableCall): ClaimFpcMeasuredTx {
-  if (call.name === "withdraw" && call.recoveryChunks !== undefined) {
-    return withdrawCallGas(call.recoveryChunks)
-  }
+  if (call.name === "withdraw") return withdrawCallGas(call.recoveryChunks)
   if (call.name === "claim_to_l1" && carriesZkJwt(call)) {
     return budgets().mPaylinkEmailClaimToL1
   }
@@ -154,9 +152,9 @@ export function claimFpcCallGas(call: SponsorableCall): ClaimFpcMeasuredTx {
 
 /**
  * A burn declares the chunks it emits, within the budget priced at the most any burn may emit. One
- * that emits fewer than an escrow burn is priced as one.
+ * that declares none, or fewer than an escrow burn emits, is priced as an escrow burn.
  */
-function withdrawCallGas(recoveryChunks: number): ClaimFpcMeasuredTx {
+function withdrawCallGas(recoveryChunks = WITHDRAWAL_RECOVERY_CHUNKS): ClaimFpcMeasuredTx {
   if (recoveryChunks > MAX_WITHDRAWAL_RECOVERY_CHUNKS) {
     throw new Error(
       `ClaimFPC budgets a withdraw at ${MAX_WITHDRAWAL_RECOVERY_CHUNKS} recovery chunks, ` +

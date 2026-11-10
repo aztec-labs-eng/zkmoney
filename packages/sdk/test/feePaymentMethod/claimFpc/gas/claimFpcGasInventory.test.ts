@@ -168,7 +168,6 @@ describe("ClaimFPC per-call inventory", () => {
     )
     expect(claimFpcCallGas({ name: "gift_voucher" })).toEqual(budgets.mGift)
     expect(claimFpcCallGas({ name: "transfer" })).toEqual(budgets.mTransfer)
-    expect(claimFpcCallGas({ name: "withdraw" })).toEqual(budgets.mWithdraw)
     expect(claimFpcCallGas({ name: "withdraw", recoveryChunks: 6 })).toEqual(budgets.mWithdraw)
     expect(claimFpcCallGas({ name: "deposit" })).toEqual(budgets.mPaylinkDeposit)
     expect(claimFpcCallGas({ name: "claim" })).toEqual(budgets.mPaylinkClaim)
@@ -234,19 +233,21 @@ const OPEN_POLICY_ONLY = new Set([
 ])
 
 describe("ClaimFPC withdraw declarations", () => {
-  /** A burn's price before burns declared their recovery chunks. */
+  /** An escrow burn's price, which every burn of up to two chunks keeps. */
   const ESCROW_BURN = { daGas: 2944, l2Gas: 1233214 }
 
-  it("prices a burn of one or two recovery chunks as an escrow burn", () => {
+  it("prices a burn that declares no chunks, one or two as an escrow burn", () => {
     expect(
-      [1, 2].map((recoveryChunks) => claimFpcCallGas({ name: "withdraw", recoveryChunks })),
-    ).toEqual([ESCROW_BURN, ESCROW_BURN])
+      [undefined, 1, 2].map((recoveryChunks) =>
+        claimFpcCallGas({ name: "withdraw", recoveryChunks }),
+      ),
+    ).toEqual([ESCROW_BURN, ESCROW_BURN, ESCROW_BURN])
   })
 
   it("prices a longer burn by its chunks, up to the budget's, and refuses more", () => {
     const four = claimFpcCallGas({ name: "withdraw", recoveryChunks: 4 })
     expect(four.l2Gas).toBeGreaterThan(ESCROW_BURN.l2Gas)
-    expect(four.l2Gas).toBeLessThan(claimFpcCallGas({ name: "withdraw" }).l2Gas)
+    expect(four.l2Gas).toBeLessThan(claimFpcCallGas({ name: "withdraw", recoveryChunks: 6 }).l2Gas)
     expect(() => claimFpcCallGas({ name: "withdraw", recoveryChunks: 7 })).toThrow(/6 recovery/)
   })
 })
