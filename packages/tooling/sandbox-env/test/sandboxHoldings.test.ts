@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import { keccak256, type Address, type Hex } from "viem"
 import {
   extractPinnedOxideEnvTuple,
+  holdingCatalog,
   pinnedHoldings,
   pinnedOxideDeployment,
 } from "@obsidion/core/oxide"
@@ -201,8 +202,19 @@ describe("a deployment with a vault", () => {
     ])
   })
 
-  it("leaves a profile without a holdings list on Sky alone", () => {
+  it("reads as a vault on the executor, beside Sky, which alone a profile without a list shows", () => {
     const { deployment, pinned } = pinnedOxideDeployment(doc, { portal: L1("1") })
-    expect(pinnedHoldings({ deployment, pinned }).listedByDefault).toBe("fea-sky-sandbox")
+    const holdings = pinnedHoldings({ deployment, pinned })
+    expect(holdings.rejected).toEqual([])
+    expect(holdings.holdings.find(({ id }) => id === "fea-vault-svdai-sandbox")).toMatchObject({
+      rail: "executor",
+      conversion: "None",
+      base: { id: "brg-dai-sandbox" },
+      held: { id: "brg-svdai-sandbox" },
+      executor: { id: "fea-multistep-sandbox", address: A("70") },
+    })
+    expect(holdingCatalog(holdings, undefined).holdings.map(({ id }) => id)).toEqual([
+      "fea-sky-sandbox",
+    ])
   })
 })
