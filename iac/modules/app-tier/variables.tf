@@ -241,9 +241,14 @@ variable "zkmoney_api_track_deployed_image" {
 # ─── ohttp-gateway ───────────────────────────────────────────────────────────
 
 variable "enable_ohttp_gateway" {
-  description = "Stand up the OHTTP gateway (+ its secret bundle, WAF and alarms) at gateway.<zone>."
+  description = "Stand up the OHTTP gateway (+ its secret bundle, WAF and alarms) at gateway.<zone>. Tiers only: a deployment's two listener priorities have no room for it."
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.enable_ohttp_gateway || var.listener_priority == null
+    error_message = "enable_ohttp_gateway is for tiers only; a deployment has no listener priority for it."
+  }
 }
 
 variable "ohttp_gateway_image_tag" {
@@ -265,9 +270,9 @@ variable "ohttp_gateway_cpu" {
 }
 
 variable "ohttp_gateway_memory" {
-  description = "Fargate memory in MiB for ohttp-gateway. A task holds each in-flight request and response whole."
+  description = "Fargate memory in MiB for ohttp-gateway. Half is MEMORY_BUDGET_BYTES, which TARGETS' concurrency × response caps must fit; the gateway refuses to boot otherwise."
   type        = number
-  default     = 512
+  default     = 1024
 }
 
 variable "ohttp_gateway_autoscale" {
@@ -299,7 +304,7 @@ variable "ohttp_gateway_keys_rate_limit_per_5min" {
 }
 
 variable "ohttp_gateway_waf_count_mode" {
-  description = "Count the gateway's rate rules instead of blocking, for rollout."
+  description = "Count the gateway's rate rules instead of blocking. Keep true until ohttp_gateway_relay_egress_cidrs is set: the rules count every caller together, so blocking lets one direct caller shut out every user."
   type        = bool
   default     = true
 }
@@ -317,7 +322,7 @@ variable "ohttp_gateway_4xx_alarm_per_5min" {
 }
 
 variable "ohttp_gateway_p95_alarm_ms" {
-  description = "p95 latency per target, in ms, that raises a warning when held for fifteen minutes."
+  description = "Per-minute p95 latency per target, in ms, whose fifteen-minute mean raises a warning."
   type        = number
   default     = 5000
 }
