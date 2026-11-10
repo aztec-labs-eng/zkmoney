@@ -207,6 +207,41 @@ function edited(
   return { ...entries, [moveKey]: JSON.stringify(move), [burnKey]: JSON.stringify(burn) }
 }
 
+/** `console.warn` silenced, holding the calls made from here on. */
+function warnings() {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  warn.mockClear()
+  return warn
+}
+
+/** Saved moves that pass the shape check and hold a figure or field that does not read. */
+const MALFORMED: [string, Case, Parameters<typeof edited>[2]][] = [
+  ["an amount that is no whole number", "burned", { move: (m) => (m.amount = "12.5") }],
+  [
+    "a deposit with no inbox index",
+    "depositSeen",
+    { move: (m) => (m.deposit = { amount: "5", claimed: false }) },
+  ],
+  [
+    "a deposit amount that is no whole number",
+    "claimed",
+    { move: (m) => (m.deposit = { inboxIndex: "1", amount: "1e3", claimed: true }) },
+  ],
+  ["a quote figure that is no number", "burned", { move: (m) => (m.net = "n/a") }],
+  ["a search cursor that is no number", "burned", { move: (m) => (m.depositScanFloor = "latest") }],
+  ["a vault figure that is missing", "claimed", { move: (m) => (m.vault = {}) }],
+  [
+    "a recovery with no transactions",
+    "recovered",
+    { move: (m) => (m.recovered = { to: base.recoveredTo }) },
+  ],
+  ["a factory that is no address", "burned", { move: (m) => (m.factory = 7) }],
+  ["no escrow", "burned", { move: (m) => delete m.escrow }],
+  ["no nonce", "depositSeen", { move: (m) => delete m.nonce }],
+  ["no recipient commitment", "burned", { move: (m) => delete m.recipientCommitment }],
+  ["a burn tip that is no whole number", "burned", { burn: (b) => (b.relayerTip = "0.42") }],
+]
+
 describe("converting what a move's records cannot place", () => {
   it("converts a move whose escrow ran as released, so it offers no recovery", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -225,6 +260,33 @@ describe("converting what a move's records cannot place", () => {
     expect(byId.has(caseOf("burned").withdrawalLocalId)).toBe(false)
     expect(byId.has(caseOf("claimed").withdrawalLocalId)).toBe(false)
     expect(byId.size).toBe(PHASES.length - 2)
+  })
+
+  it.each(MALFORMED)(
+    "skips a move with %s, logging it, and converts the rest",
+    async (_label, name, edit) => {
+      const warn = warnings()
+      const entries = edited(CURRENT, name, edit)
+      const { byId, backend } = await converted(entries)
+      expect(byId.has(caseOf(name).withdrawalLocalId)).toBe(false)
+      expect(byId.size).toBe(PHASES.length - 1)
+      expect(warn.mock.calls.flat().join(" ")).toMatch(/skipped 1 saved move\(s\): malformed/)
+      // As for a damaged move: its old keys stay, and the store's version is saved.
+      const kept = Object.fromEntries(Object.keys(entries).map((k) => [k, backend.entries.get(k)]))
+      expect(kept).toEqual(entries)
+      expect(backend.entries.has("acct/meta/moves")).toBe(true)
+    },
+  )
+
+  it("logs the malformed moves once, with their count", async () => {
+    const warn = warnings()
+    const one = edited(CURRENT, "burned", { move: (m) => (m.amount = "12.5") })
+    const two = edited(one, "depositSeen", { move: (m) => (m.deposit = { amount: "5" }) })
+    const { byId } = await converted(two)
+    expect(byId.size).toBe(PHASES.length - 2)
+    const logged = warn.mock.calls.map((call) => call.join(" ")).filter((l) => /malformed/.test(l))
+    expect(logged).toHaveLength(1)
+    expect(logged[0]).toMatch(/skipped 2 saved move\(s\)/)
   })
 
   it("fails the open with no Sky holding, keeping the old keys for a later open to convert", async () => {

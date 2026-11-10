@@ -56,8 +56,11 @@ export type SavedBurn = Pick<
   "phase" | "skyMove" | "withdrawalId" | "failure" | "l1TxHash" | "relayerTip" | "withdrawalFee"
 >
 
-/** Why a saved move was not converted. Each is logged. */
-export type SkippedMove = "damaged" | "noSkyMeta" | "otherFactory"
+/**
+ * Why a saved move was not converted. Each is logged. `damaged` does not read as a move;
+ * `malformed` does, and holds a figure or field that does not.
+ */
+export type SkippedMove = "damaged" | "malformed" | "noSkyMeta" | "otherFactory"
 
 const isSaved = (value: unknown): value is SavedSavingsMove => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false
@@ -153,13 +156,29 @@ function quoteOf(move: SavedSavingsMove, burn: SavedBurn | undefined): MoveQuote
  * A saved move as the moves store keeps it, under its burn's id, in the phase its record and burn
  * show. A retired rollup's move that never settled is `migrated`. The vault's figure is its cost.
  * A move whose burn is no Sky burn, or another factory's, is skipped: the replay rebuilds the first
- * from the chain when it is one, and the second is another deployment's.
+ * from the chain when it is one, and the second is another deployment's. So is a move that holds a
+ * figure or field that does not read.
  */
 export function savedMoveRecord(
   move: SavedSavingsMove,
   burn: SavedBurn | undefined,
   sky: SkyHoldingRef,
 ): MoveRecord | SkippedMove {
+  try {
+    return placedMoveRecord(move, burn, sky)
+  } catch {
+    return "malformed" // the decode boundary: one move's bad figure never stops the rest
+  }
+}
+
+function placedMoveRecord(
+  move: SavedSavingsMove,
+  burn: SavedBurn | undefined,
+  sky: SkyHoldingRef,
+): MoveRecord | SkippedMove {
+  // Settling reads the chain by these: a move without one would fail its pass, every pass.
+  const named = [move.escrow, move.nonce, move.recipientCommitment]
+  if (!named.every((field) => typeof field === "string")) return "malformed"
   const meta = burn?.skyMove
   if (!meta) return "noSkyMeta"
   const factory = move.factory ?? meta?.factory ?? sky.factory
@@ -227,6 +246,7 @@ export async function convertSavingsMoves(
   })
   const skipped: Record<SkippedMove, number> = {
     damaged,
+    malformed: 0,
     noSkyMeta: 0,
     otherFactory: 0,
   }
