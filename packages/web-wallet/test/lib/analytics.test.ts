@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { describe, expect, it, vi } from "vitest"
 import {
   baseMetricsId,
@@ -203,6 +204,15 @@ describe("failureCode", () => {
     expect(failureCode("Google sign-in was cancelled")).toBe("signin_cancelled")
   })
 
+  it("names a locked wallet by its code", () => {
+    expect(failureCode(new WalletError("account.locked", "no session keys"))).toBe("wallet_locked")
+  })
+
+  it("names a tag the passkey did not claim by its code", () => {
+    const err = new WalletError("onboarding.tagMismatch", undefined, { data: { handle: "bob" } })
+    expect(failureCode(err)).toBe("tag_mismatch")
+  })
+
   it("maps a backup passkey whose envelope did not open by the error's name", () => {
     const err = new Error("passkey envelope: decrypt")
     err.name = "PasskeyEnvelopeError"
@@ -241,5 +251,32 @@ describe("lapTimer", () => {
     now.mockReturnValueOnce(1400)
     expect(lap()).toBe(150)
     now.mockRestore()
+  })
+})
+
+describe("reportLanding", () => {
+  it("reports the first landing page in a tab, once", async () => {
+    vi.resetModules()
+    vi.stubEnv("VITE_ZKMONEY_API_URL", "/svc/usage")
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true } as Response))
+    vi.stubGlobal("fetch", fetch)
+    sessionStorage.removeItem("zkm.once.landing_viewed")
+    try {
+      const analytics = await import("../../src/lib/analytics")
+      analytics.reportLanding("paylink")
+      analytics.reportLanding("signup")
+      expect(fetch).toHaveBeenCalledOnce()
+      const [url, init] = fetch.mock.calls[0]!
+      expect(url).toBe("/svc/usage/events")
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        event: "landing_viewed",
+        props: { page: "paylink" },
+      })
+    } finally {
+      vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
+      vi.resetModules()
+      sessionStorage.removeItem("zkm.once.landing_viewed")
+    }
   })
 })

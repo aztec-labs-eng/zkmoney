@@ -8,6 +8,7 @@ import {
   type Page,
   type Route,
 } from "@playwright/test"
+import { forwardRoute } from "./worldRoute"
 
 export { collectPageErrors, forwardBrowserProblems } from "./console"
 
@@ -131,8 +132,8 @@ export async function hideL1AccountCode(page: Page, rpcUrl: string) {
   const handler = async (route: Route) => {
     const body = route.request().postDataJSON() as JsonRpcRequest | JsonRpcRequest[] | null
     const requests = body === null ? [] : Array.isArray(body) ? body : [body]
-    if (!requests.some((request) => request.method === "eth_getCode")) return route.continue()
-    const response = await route.fetch()
+    if (!requests.some((request) => request.method === "eth_getCode")) return route.fallback()
+    const response = await forwardRoute(route)
     const answered = (await response.json()) as JsonRpcResponse | JsonRpcResponse[]
     const byId = new Map((Array.isArray(answered) ? answered : [answered]).map((a) => [a.id, a]))
     const hadCode: string[] = []
@@ -257,6 +258,23 @@ export async function assertionCount({
 }
 
 /**
+ * Leave the wallet for a same-origin page that runs no wallet code, and wait there until the old
+ * page's Web Locks are gone: each open store holds one, and they drop only once its OPFS handles do.
+ * A wallet page opened before then finds its store still held. Returns the wallet's origin.
+ */
+export async function releaseWalletStores(page: Page): Promise<string> {
+  const origin = new URL(page.url()).origin
+  await page.goto("about:blank")
+  await page.goto(`${origin}/favicon.png`)
+  await page.waitForFunction(
+    async () => (await navigator.locks.query()).held?.length === 0,
+    undefined,
+    { timeout: 30_000, polling: 250 },
+  )
+  return origin
+}
+
+/**
  * Wipe this origin's browser data the way a user clearing site data would — every storage backend,
  * not just `localStorage`.
  *
@@ -273,40 +291,36 @@ export async function assertionCount({
  * would block every click of the recovery the wipe sets up.
  */
 export async function wipeBrowserData(context: BrowserContext, page: Page): Promise<void> {
-  const origin = new URL(page.url()).origin
-  await page.goto("about:blank")
-  await page.goto(`${origin}/favicon.png`)
-  await page.waitForFunction(
-    async () => (await navigator.locks.query()).held?.length === 0,
-    undefined,
-    { timeout: 30_000, polling: 250 },
-  )
+  const origin = await releaseWalletStores(page)
   const cdp = await context.newCDPSession(page)
   await cdp.send("Storage.clearDataForOrigin", { origin, storageTypes: "all" })
   await page.addInitScript(() => {
     window.__zkmWalletSeed = {
       ...window.__zkmWalletSeed,
-      "obsidion.obsidion_config:analyticsAsked": "true",
+      // An answered consent question: a decline, so nothing is sent.
+      "obsidion.obsidion_config:analyticsConsent": "false",
     }
   })
 }
 
-/** Wait for `successText`, failing FAST with the modal report if an error surfaces instead. */
+/**
+ * Wait for `successText`, failing FAST with the modal report if an error surfaces instead. One wait
+ * covers both, so none outlives the call: when two pending actions reach a locator handler at the
+ * same moment, Playwright resumes only one, and the other waits out its whole timeout.
+ */
 export async function raceErrorModal(page: Page, successText: string, timeout = 300_000) {
-  await Promise.race([
-    page.getByText(successText).waitFor({ timeout }),
-    page
-      .getByRole("alertdialog")
-      .waitFor({ timeout })
-      .then(async () => {
-        throw new Error(
-          `flow surfaced an error instead of "${successText}": ${(await bodyText(page)).slice(
-            0,
-            400,
-          )}`,
-        )
-      }),
-  ])
+  const success = page.getByText(successText)
+  const alert = page.getByRole("alertdialog").filter({ visible: true })
+  // `first()` picks in page order, so a hidden match must not be in the running.
+  await success.filter({ visible: true }).or(alert).first().waitFor({ timeout })
+  if ((await alert.count()) > 0) {
+    throw new Error(
+      `flow surfaced an error instead of "${successText}": ${(await bodyText(page)).slice(0, 400)}`,
+    )
+  }
+  // As strict as a plain wait on the text: more than one match, hidden ones included, fails.
+  const matches = await success.count()
+  if (matches > 1) throw new Error(`"${successText}" matches ${matches} elements`)
 }
 
 /**
@@ -374,8 +388,14 @@ export function storedRecords<T>(entries: Record<string, string>, name: string):
 
 /** The rollup the e2e build's config profile names, whose wallet database a page opens. */
 export async function profileRollupVersion(request: APIRequestContext): Promise<string> {
-  const response = await request.get(e2eBuildEnv.VITE_CONFIG_PROFILE_URL)
-  const profile = (await response.json()) as { shared: { rollupVersion: string | number } }
+  // A per-test world serves its own profile in this process, which only `fetch` reaches (support/test.ts); the
+  // shared stack serves the build's.
+  const worldProfile = process.env.E2E_PROFILE_URL
+  const profile = (await (worldProfile
+    ? (await fetch(worldProfile)).json()
+    : (await request.get(e2eBuildEnv.VITE_CONFIG_PROFILE_URL)).json())) as {
+    shared: { rollupVersion: string | number }
+  }
   return String(profile.shared.rollupVersion)
 }
 

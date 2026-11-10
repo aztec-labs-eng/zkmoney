@@ -62,7 +62,25 @@ export async function setupFeesTestHarness(
   options: FeesTestHarnessOptions = {},
 ): Promise<FeesTestHarness> {
   const node = createAztecNodeClient(AZTEC_NODE_URL)
-  const wallet = await ObsidionWalletTest.create(node)
+  // Its own store: files run side by side, each against its own chain.
+  const wallet = await ObsidionWalletTest.create(
+    node,
+    { dataDirectory: `pxe-fpc-${process.pid}-${Math.random().toString(16).slice(2, 10)}` },
+    undefined,
+    {
+      contractService: (node, pxe) =>
+        new ContractService(
+          new NodeContractServiceStorage(Network.SANDBOX),
+          node,
+          pxe,
+          Network.SANDBOX,
+          {
+            source: "local-ledger",
+          },
+        ),
+    },
+  )
+  const contractService = wallet.contractService
 
   const accountsData = await getInitialTestAccountsData()
   const accounts = await Promise.all(
@@ -82,17 +100,6 @@ export async function setupFeesTestHarness(
   if (!deployerAccount || !recipientAccount) {
     throw new Error("Expected at least two initial Aztec test accounts")
   }
-
-  const storage = new NodeContractServiceStorage(Network.SANDBOX)
-
-  ContractService.resetInstance()
-  const contractService = ContractService.getInstance(
-    storage,
-    wallet.node,
-    wallet.pxe,
-    Network.SANDBOX,
-    { source: "local-ledger" },
-  )
 
   const fpcDeployer = new FPCDeployer(wallet as unknown as ObsidionWalletBackend, contractService)
 

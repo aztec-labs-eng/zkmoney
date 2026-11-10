@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest"
+import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
 import {
   CONNECT_FORMAT_VERSION,
   HandshakeDecodeError,
@@ -87,7 +88,7 @@ describe("handshake inline codec (bot mirror)", () => {
   })
 
   test("an out-of-charset tag fails closed — the bot runs no registry cross-check", () => {
-    for (const tag of ["Bot", "-bot", "бot", "b".repeat(33)]) {
+    for (const tag of ["Bot", "-bot", "бot", "b".repeat(MAX_TAG_LENGTH + 1)]) {
       expect(() => encodeInline({ ...packet, tag })).toThrow()
     }
   })

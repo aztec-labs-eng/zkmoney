@@ -8,11 +8,6 @@ const PREVIEW_LABEL = /^wallet-pr-\d+$/;
 const PAY_PAGE = /^\/pay\/[A-Za-z0-9_-]+$/;
 const WALLET_HOSTNAME = '${wallet_hostname}';
 const BASIC_AUTH_REQUIRED = ${basic_auth_required};
-const RP_HOSTNAME = '${rp_hostname}';
-const ASSET_LINKS = ${asset_links};
-const APEX_LINKS = ${apex_links};
-// Short link path on the apex -> the wallet page that opens it (packages/web-wallet shortLinks.ts).
-const APEX_LINK_PAGES = { '/p': '/link', '/r': '/request', '/connect': '/connect' };
 const CREDENTIAL_KEY = 'basic-auth';
 // Name and derivation match viewer-response.js; viewer-request.test.mjs fails when they drift.
 const REMEMBER_COOKIE = '__Host-basic-auth';
@@ -82,46 +77,6 @@ function robotsTxt(request) {
   };
 }
 
-function assetLinks(request) {
-  const read = request.method === 'GET' || request.method === 'HEAD';
-  if (!read || request.uri !== '/.well-known/assetlinks.json') {
-    return { statusCode: 404, statusDescription: 'Not Found' };
-  }
-  return {
-    statusCode: 200,
-    headers: { 'content-type': { value: 'application/json' } },
-    body: request.method === 'HEAD' ? '' : ASSET_LINKS,
-  };
-}
-
-function query(parts) {
-  return parts.length ? '?' + parts.join('&') : '';
-}
-
-// utm_* tags ride the redirect so the wallet can attribute the visit; no other parameter does.
-function utmParams(querystring) {
-  const parts = [];
-  for (const name in querystring || {}) {
-    if (name.startsWith('utm_')) parts.push(name + '=' + querystring[name].value);
-  }
-  return parts;
-}
-
-function apexHost(request) {
-  const read = request.method === 'GET' || request.method === 'HEAD';
-  const uri = request.uri;
-  const page = APEX_LINK_PAGES[uri] || (PAY_PAGE.test(uri) ? uri : '');
-  if (!APEX_LINKS || !read || !page) return assetLinks(request);
-  return {
-    statusCode: 302,
-    statusDescription: 'Found',
-    headers: {
-      location: { value: 'https://' + WALLET_HOSTNAME + page + query(utmParams(request.querystring)) },
-      'cache-control': { value: 'no-store' },
-    },
-  };
-}
-
 function remembered(request, credential) {
   const cookie = request.cookies[REMEMBER_COOKIE];
   if (!cookie) return false;
@@ -135,8 +90,6 @@ async function handler(event) {
   const label = host ? host.split('.')[0] : '';
   const uri = request.uri;
   const preview = PREVIEW_LABEL.test(label);
-
-  if (!!RP_HOSTNAME && host === RP_HOSTNAME) return apexHost(request);
 
   if (host === WALLET_HOSTNAME && uri === '/robots.txt' &&
     (request.method === 'GET' || request.method === 'HEAD')) {

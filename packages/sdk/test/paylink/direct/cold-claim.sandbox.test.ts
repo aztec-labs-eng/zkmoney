@@ -121,7 +121,12 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
     // Isolated claimer PXE — registers ONLY the recipient account. The creator
     // is deliberately never added, so it is absent from `keyStore.getAccounts()`
     // and the discovery sender set.
-    claimerWallet = await ObsidionWalletTest.create(node, { dataDirectory: "pxe-coldclaim" })
+    claimerWallet = await ObsidionWalletTest.create(
+      node,
+      { dataDirectory: "pxe-coldclaim" },
+      undefined,
+      { contractService: () => contractService },
+    )
     const accountsData = await getInitialTestAccountsData()
     const recipientData = accountsData[RECEIVER_ACCOUNT_INDEX]!
     const manager = await claimerWallet.createSchnorrAccount(

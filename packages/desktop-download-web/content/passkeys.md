@@ -21,6 +21,9 @@ zk.money works with a passkey saved in:
 - iCloud Keychain (Apple Passwords)
 - Google Password Manager
 - 1Password
+- Samsung Pass, on a Samsung Galaxy phone: sign up on the phone, in any browser. A computer may not
+  reach a Samsung Pass passkey through the QR code, so expect to open your wallet with it on the
+  phone.
 - a YubiKey 5, Trezor or Ledger security key (a Ledger's passkey is reached only by typing your
   account name on the sign-in screen: it does not appear under **Show passkeys**)
 
@@ -59,8 +62,8 @@ It shows when the sheet has recognized an extension zk.money cannot use.
 
 Safari and Firefox can't be asked to open their prompt on a phone or on a security key, so there the
 two are one option, **Your phone or a security key**, and you pick the device in the browser's
-prompt. In Firefox on Windows, choose "iPhone, iPad or Android device" for your phone, or "Security
-key", not Windows Hello.
+prompt. In Firefox on Windows, after picking **Your phone or a security key**, choose "iPhone, iPad
+or Android device" for your phone, or "Security key", not Windows Hello.
 
 1Password works on the computer through its browser extension: on Windows or Linux in Chrome, Edge,
 Brave or another Chromium browser, and on a Mac in Chrome, Edge, Brave or Safari 26.4 or later (see
@@ -94,7 +97,8 @@ When zk.money refuses a passkey at sign-up, the passkey may already have been sa
 ### <span id="provider-refused"></span>"That passkey provider isn't supported"
 
 The passkey was saved in a manager zk.money does not accept. Pick one from
-[Which passkeys work](#which-passkeys-work) and sign up again.
+[Which passkeys work](#which-passkeys-work) and sign up again. Samsung Pass works only on a Galaxy
+phone: open zk.money there and sign up.
 
 Bitwarden's browser extension answers every passkey request on a computer, whatever you pick, so
 the message says how to keep it out: in the extension's settings, add the site's address the
@@ -256,4 +260,4 @@ Desktop.
 - Otherwise, a password manager's browser extension may have blocked the request. Turn off the
   extension's passkey option for this site, or use another browser. If the message names Bitwarden,
   add the address it gives to Bitwarden's excluded domains. An out-of-date browser can also refuse,
-  so update it. If it still fails, contact support.
+  so update it.

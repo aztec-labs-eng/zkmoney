@@ -3,7 +3,7 @@
 # blocked. `environment: staging` gates the dispatch.
 #
 # The tag is a marker, not a trigger: nothing fires off it. Deploy the tier by
-# dispatching CD — Backend APIs on main.
+# dispatching Deploy zkMoney on main.
 
 name: Release Staging
 

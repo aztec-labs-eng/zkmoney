@@ -67,7 +67,7 @@ Each step names the terminal it runs in:
    ```shell
    rm -f vendor/oxide/dist/l1_contracts/.vendor-sha && node packages/oxide-build/scripts/build-oxide-tee.mjs
    ```
-3. [A] Frozen-source refunds only (§6b, §6c), once per oxide pin, then step 1. A plain build stubs missing refund circuits, and the wallet refuses to prove with a stub. Compiled circuits survive later plain builds.
+3. [A] Frozen-source refunds only (§6b, §6c): every build extracts Oxide's pinned refund circuits. This command fails when a circuit has no pin, where a plain build stubs it, and the wallet refuses to prove with a stub.
    ```shell
    pnpm --filter @obsidion/oxide-build build:refund-circuits
    ```
@@ -264,7 +264,7 @@ Automated:
   pnpm --filter @obsidion/web-wallet test:e2e:qa:two-rollup
   ```
   `QA_REFUSE_SECOND=1` refuses the second prompt, `QA_RELOAD_PREPARING=1` reloads while approving, and `QA_CLOSE_PREPARING=1` closes the dialog during the last proof; each run checks that no approval is asked twice.
-- The SDK-level equivalent is `test:e2e:metadata-settlement` in `packages/front-core`, with `METADATA_SOURCE_NODE_URL` set to rollup 1 and `AZTEC_NODE_URL` / `AZTEC_NODE_ADMIN_URL` to rollup 2.
+- The SDK-level run is `test:e2e:metadata-settlement` in `packages/front-core`, with `METADATA_SOURCE_NODE_URL` set to rollup 1 and `AZTEC_NODE_URL` / `AZTEC_NODE_ADMIN_URL` to rollup 2. CI runs the same modes on two light nodes on one L1 sim, with no sandbox: `METADATA_TWO_ROLLUP=1 packages/front-core/scripts/run_test.sh test/e2e/metadataSettlement.e2e.ts`.
 - `METADATA_V5_SOURCE=1` on the same command migrates from Oxide's v5 release instead. Oxide's v5 source runner starts its own Aztec 5.2.0 rollup on the sandbox's anvil, and the wallet's v5 bundle refunds it in a headless browser. Fetch or build that bundle first ([generation-v5](../packages/generation-v5/README.md)). Only `aztec start --local-network` must run.
 
 ## 6d. Email paylink withdrawals
@@ -293,7 +293,7 @@ Teardown exits non-zero while a sandbox port still has a listener. It polls for 
 | `fund:sipa` keeps sending empty txs and the wallet never credits | funded an address the wallet isn't waiting on | fund the address from the wallet's copy button |
 | Deposit accepted, never credited; resolver logs `broadcast failed … Insufficient fee payer balance` | the resolver's L2 account ran out of fee juice | [A] `pnpm --filter @obsidion/sandbox-env oxide:sandbox:fund-resolver` |
 | Registration deposit stuck "Waiting to be swept"; relayer logs `deposit_sweep_deferred` / `gas_estimate_failed` | the claim expired (`RegistrationController__TermsExpired()`); the ticker runs the chain clock fast | claims are signed with a 24h window (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`); on an older stack, restart and onboard again |
-| The wallet refuses to prove a refund (stub circuit) | refund circuits not compiled | §2b step 3 |
+| The wallet refuses to prove a refund (stub circuit) | refund circuits not extracted | §2b step 3 |
 | Blank page, or a `SyntaxError` / "sourcemap points to missing source files" | stale `dist` from another branch or pin | §2b |
 | Nothing on 5070; `servers.log` says `all mode requires OXIDE_RESOLVER_REDIS_URL` | no redis | start Docker; the launcher runs redis from `packages/tooling/sandbox-env/resolver-service/docker-compose.yml` |
 | `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` drifted from the vendored relayer CLI | rename the flag in `run.sh`; see `runtime/yarn-project/oxide-relayer/src/cli/options.ts` |

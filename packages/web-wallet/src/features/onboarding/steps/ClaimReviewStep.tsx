@@ -4,7 +4,7 @@ import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
 import { OperationHandOff, type OperationHandOffHandle } from "../../operations/OperationHandOff"
 import { OnboardingCard } from "../OnboardingCard"
 import { ticketAmountFigure } from "./GoldenTicketHead"
-import { PaylinkSignupRows } from "./PaylinkSignupRows"
+import { PaylinkSignupRows } from "./PaylinkSignupRows/PaylinkSignupRows"
 import { SignupStepper } from "./SignupStepper"
 import { senderLine } from "../../paylink/senderLine"
 

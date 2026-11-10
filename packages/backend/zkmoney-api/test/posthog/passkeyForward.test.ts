@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, type MockInstance, vi } from "vitest"
 
 import type { Pool } from "../../src/db/pool.js"
 import { PosthogForwarder } from "../../src/posthog/forwarder.js"
@@ -179,7 +179,7 @@ const seeded = (seed: number): RandomInt => {
 const run = (now = "2026-09-16T11:05:00Z", options: PasskeyForwardOptions = {}) =>
   forwardPasskeyEvents(pool, posthog, { now: () => at(now), random: seeded(7), ...options })
 
-let errorLog: ReturnType<typeof vi.spyOn>
+let errorLog: MockInstance<typeof console.error>
 
 beforeEach(() => {
   nextId = 1
@@ -192,6 +192,8 @@ beforeEach(() => {
   query.mockClear()
   release.mockClear()
   errorLog = vi.spyOn(console, "error").mockImplementation(() => {})
+  // The previous test's spy, calls included: vi.spyOn returns it again.
+  errorLog.mockClear()
 })
 
 describe("forwardPasskeyEvents", () => {

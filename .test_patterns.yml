@@ -1,0 +1,51 @@
+# How CI3 treats the tests whose command matches an entry's "regex" (ci3/filter_test_cmds, ci3/internal/run_test_cmd).
+# With an optional error_regex, the test's output must also match for the entry to apply.
+#   skip: true       Never run the test.
+#   retry: true      Retry a failing test once; a pass on the retry is a flake and does not fail the build.
+#   notify_on: [...] The events that post to Slack: flake, fail, or both. Default: [flake].
+#   channel: "#..."  The Slack channel those posts go to. Set it to *ci_channel; CI3's own default is #aztec3-ci.
+#   owners: [...]    Who those posts tag, by Slack member id (from names below).
+# CI3 posts only on main runs.
+
+channels:
+  - ci: &ci_channel "#obsidion-ci"
+
+names:
+  - gregorio: &gregorio "U0689QRCE9L"
+  - david: &david "U03T2QRT1NW"
+
+tests:
+  # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
+  # the aztec-node#551 fix.
+  - regex: 'scripts/run_test\.sh packages/web-wallet e2e/'
+    error_regex: 'SAH pool is full'
+    retry: true
+    channel: *ci_channel
+  # ZKM-1924: the golden-ticket visitor reaches Home but its balance card never shows. Remove this entry
+  # once ZKM-1924 finds why the visitor's Home stalls.
+  - regex: 'web-wallet e2e/paylink-swap/ticket-signup\.spec\.ts'
+    error_regex: 'Locator: getByText\(/\^\(Balance\|Main account\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*gregorio]
+  # ZKM-1953: Node crashes (SIGSEGV) as Vitest exits, after every test passed, in unit tests of more than one
+  # package. Remove this entry once the deflake finds the crash.
+  - regex: 'scripts/run_test\.sh packages/[^ ]+ test/'
+    error_regex: 'the monitored command dumped core'
+    retry: true
+    channel: *ci_channel
+    owners: [*david]
+  # ZKM-1958, ZKM-1689: a claim link's page never shows "You're in!" within 60 s, with no poll left waiting. Remove
+  # this entry once ZKM-1689 finds why the claim page's boot stalls.
+  - regex: 'web-wallet e2e/onboarding/invitation\.spec\.ts'
+    error_regex: 'Locator: getByRole\(''heading'', \{ name: ''You\\''re in!'' \}\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*gregorio]
+  # ZKM-1688: after a send to a registry-resolved tag, the sender's balance never drops within 180 s. Remove
+  # this entry once ZKM-1688 finds why the send does not settle.
+  - regex: 'web-wallet e2e/payments/send\.spec\.ts'
+    error_regex: 'Timeout 180000ms exceeded while waiting on the predicate'
+    retry: true
+    channel: *ci_channel
+    owners: [*david]

@@ -9,7 +9,7 @@
 # Prod-backed publishes use the previews/*-only role from the publish-only `web-wallet-preview-prod`
 # environment (default-branch policy); the PR build's `preview-prod` environment holds no role.
 #
-# Not under the `deploy-web-staging` mutex: a preview writes its own prefix and never rolls the Lambda.
+# Not under the `deploy-staging` lock: a preview writes its own prefix and never rolls the Lambda.
 
 name: Deploy Web Wallet Preview
 
@@ -151,7 +151,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24.22.1"
+          node-version-file: .nvmrc
 
       - name: Download the PR bundle
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -174,7 +174,7 @@ jobs:
         run: |
           zone="$STAGING_HOST_ZONE"
           if [ "$TARGET" = prod-preview ]; then
-            zone="$(.github/scripts/read-ssm-facts.sh staging web-wallet/prod-preview/host-zone)"
+            zone="$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging web-wallet/prod-preview/host-zone)"
             [ "$zone" != NONE ] || { echo "::error::web-wallet/prod-preview/host-zone fact is NONE — apply iac/zkmoney-app as staging"; exit 1; }
           fi
           echo "host_zone=$zone" >> "$GITHUB_OUTPUT"
@@ -190,7 +190,7 @@ jobs:
         run: |
           args=(staging "$HANDLE")
           [ "$TARGET" != prod-preview ] || args+=(--prod-backed)
-          .github/scripts/web-wallet-publish.sh "${args[@]}"
+          packages/tooling/deployctl/bash/web/publish_wallet_bundle.sh "${args[@]}"
 
       - name: Report preview on PR (sticky comment)
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0

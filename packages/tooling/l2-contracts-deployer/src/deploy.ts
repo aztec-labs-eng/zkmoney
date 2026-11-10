@@ -26,11 +26,10 @@ import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { ContractBase } from "@aztec-labs/aztec.js/contracts"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import { sha256ToField } from "@aztec-labs/foundation/crypto/sha256"
-import { runDeployment } from "@aztec-labs/aztec/deploy"
+import { planDeployment, runDeployment } from "@aztec-labs/aztec/deploy"
 import type {
   Ctx,
   DeploymentSpec,
-  FeePolicy,
   GeneratedContractClass,
   StepSpec,
   Steps,
@@ -89,7 +88,11 @@ import {
 import { parseGoogleClientIds } from "./googleClientIds.js"
 import { resolveDeployStateDir } from "./deployStateDir.js"
 import { deploymentSlotSeed } from "./deploymentScope.js"
-import { bootstrapPasswordFpcForDeploy } from "./fpc/bootstrapPasswordFpcForDeploy.js"
+import {
+  bootstrapPasswordFpcForDeploy,
+  type DeployBootstrapOptions,
+} from "./fpc/bootstrapPasswordFpcForDeploy.js"
+import { derivePasswordFpcInstance } from "./fpc/bootstrapPasswordFpc.js"
 import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
 import { ensureFunderBeneficiary } from "./registrationBeneficiary.js"
 import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
@@ -230,11 +233,24 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
   }
 }
 
-/**
- * Deploy the Obsidion contracts for one network + registry slot. Idempotent and resumable; safe to
- * re-run at any time.
- */
-export async function deployContracts(options: DeployOptions): Promise<void> {
+// The graph contracts the envelope records.
+const CATALOG = [
+  DEFAULT_CONTRACTS.sponsorFPC,
+  DEFAULT_CONTRACTS.oidcKeyRegistry,
+  DEFAULT_CONTRACTS.claimFpc,
+] as const
+
+/** A run's inputs, all read before anything is sent. */
+interface ResolvedDeployment {
+  spec: Omit<DeploymentSpec<Steps>, "fees" | "output">
+  /** Set when the graph pays through a PasswordFPC, which has to be live before fees resolve. */
+  passwordFpc?: DeployBootstrapOptions
+  claimFpcCounterfactual: AztecAddress
+  /** Writes the contracts envelope; absent without a manifest handoff. */
+  writeEnvelope?: (addresses: Record<string, string>) => Promise<void>
+}
+
+async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeployment> {
   const manifestHandoff = resolveManifestHandoff(options)
   // The previous generation's envelope, parsed and shape-checked before any chain call.
   const seedEnvelope = manifestHandoff ? readSeedEnvelope(manifestHandoff.slicePath) : undefined
@@ -247,7 +263,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   // coverage that is not a production deploy.
   const usePasswordFpc = !isSandbox || process.env.PASSWORD_FPC_ON_SANDBOX === "true"
 
-  console.log(`\n🚀 Deploying to ${network} (slot ${version}, node ${env.nodeUrl})`)
+  console.log(`\n🚀 ${network} (slot ${version}, node ${env.nodeUrl})`)
 
   // Always the locally compiled artifacts. Every binding below is by contract name, so the step
   // graph and the slice's class ids cannot come to disagree about which artifact belongs to which
@@ -516,93 +532,137 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         }
       : {}),
     // PasswordFPC is not in the graph: it pays for this deploy, so it has to exist before the
-    // framework resolves fees. It is bootstrapped above; refilling a live one is an operator
-    // action, not something this run does.
+    // framework resolves fees. `deployContracts` bootstraps it first; refilling a live one is an
+    // operator action, not something this run does.
   }
 
-  // ─── Catalog: the instances this run deploys — the envelope's addresses come from it ───
-
-  // PasswordFPC's address comes from the bootstrap, not from `ctx.contract(alias)`.
-  const catalog: { alias: string }[] = [
-    { alias: DEFAULT_CONTRACTS.sponsorFPC },
-    { alias: DEFAULT_CONTRACTS.oidcKeyRegistry },
-    { alias: DEFAULT_CONTRACTS.claimFpc },
-  ]
-
-  // The admin is a governance key and must never hold fee juice, so the graph pays through a
-  // PasswordFPC that funded its own deployment. It has to be live before `fees` is built, not
-  // merely before `runDeployment` — the framework resolves the whole fee session up front.
-  const passwordFpc = !usePasswordFpc
-    ? undefined
-    : await bootstrapPasswordFpcForDeploy({
-        nodeUrl: env.nodeUrl,
-        nodeApiKey: AZTEC_NODE_API_KEY,
-        adminSecretKey: env.adminSecretKey,
-        l1FunderKey: env.l1FunderKey,
-        l1RpcUrl: env.l1RpcUrl,
-        l1ChainId: env.l1ChainId,
-        salt: slotSalt(version),
-        password: isSandbox ? SANDBOX_FPC_PASSWORD : assertFpcPassword(),
-        maxFee: FPC_MAX_FEE,
-        threshold: FPC_MIN_BALANCE,
-        bridgeAmount: FPC_FEE_JUICE_AMOUNT,
-        artifact: passwordFpcArtifact,
-        stateDir: resolveDeployStateDir(network),
-        local: isSandbox,
-      })
-
-  const fees: FeePolicy = passwordFpc ? passwordFpc.fees : { kind: "sponsored" }
-
-  const spec: DeploymentSpec<Steps> = {
-    // Sandbox passes the URL so the framework can reach the debug API for time-warping while
-    // bridges settle; testnet+ passes a connected client so the node API key applies.
-    node: isSandbox ? env.nodeUrl : createNode(env.nodeUrl, AZTEC_NODE_API_KEY),
-    local: isSandbox,
-    label: `${network}/${version}`,
-    salt: slotSalt(version),
-    stateDir: resolveDeployStateDir(network),
-    accounts: { admin: { secret: env.adminSecretKey, salt: Fr.ZERO } },
-    steps,
-    fees,
-    output: async (ctx) => {
-      // The framework must land ClaimFPC exactly on the pinned counterfactual (oxide's skim pool
-      // deposits there) — never record a divergent derivation.
-      if (!ctx.contract("claimFpc").equals(claimFpcCounterfactual.address)) {
-        throw new Error(
-          `ClaimFPC resolved to ${ctx.contract("claimFpc").toString()} instead of the ` +
-            `counterfactual ${claimFpcCounterfactual.address.toString()}`,
-        )
-      }
-      if (!manifestHandoff) return
-
-      // The profile records only what this run deployed, and pins the oxide entry it read.
-      const addresses: Record<string, string> = { adminAccount: ctx.account("admin").toString() }
-      for (const entry of catalog) {
-        addresses[entry.alias] = ctx.contract(entry.alias).toString()
-      }
-      if (passwordFpc) {
-        addresses[DEFAULT_CONTRACTS.passwordFPC] = passwordFpc.result.instance.address.toString()
-      }
-      const classIds = await manifestClassIds(manifestArtifacts(artifactByContract))
-      writeManifestEnvelope(manifestHandoff.slicePath, {
-        network,
-        slot: version,
-        gitSha: manifestHandoff.gitSha,
-        oxide: manifestOxideProvenance({ manifestUrl: oxideManifestUrl, tuple: oxideTuple }),
-        ...buildManifestSlice({
-          classIds,
-          addresses,
-          claimFpcMeta: {
-            configHash: claimFpcConfigHash,
-            policyManifest: claimFpcPolicyManifest,
-            retired: retiredClaimFpc,
-          },
-          zkJwtVkeyHash: ZKJWT_VKEY_HASH,
-        }),
-      })
-      console.log(`📄 wrote the manifest contracts envelope to ${manifestHandoff.slicePath}`)
+  return {
+    spec: {
+      // Sandbox passes the URL so the framework can reach the debug API for time-warping while
+      // bridges settle; testnet+ passes a connected client so the node API key applies.
+      node: isSandbox ? env.nodeUrl : createNode(env.nodeUrl, AZTEC_NODE_API_KEY),
+      local: isSandbox,
+      label: `${network}/${version}`,
+      salt: slotSalt(version),
+      stateDir: resolveDeployStateDir(network),
+      accounts: { admin: { secret: env.adminSecretKey, salt: Fr.ZERO } },
+      steps,
     },
+    // The admin is a governance key and must never hold fee juice, so the graph pays through a
+    // PasswordFPC that funded its own deployment.
+    passwordFpc: usePasswordFpc
+      ? {
+          nodeUrl: env.nodeUrl,
+          nodeApiKey: AZTEC_NODE_API_KEY,
+          adminSecretKey: env.adminSecretKey,
+          l1FunderKey: env.l1FunderKey,
+          l1RpcUrl: env.l1RpcUrl,
+          l1ChainId: env.l1ChainId,
+          salt: slotSalt(version),
+          password: isSandbox ? SANDBOX_FPC_PASSWORD : assertFpcPassword(),
+          maxFee: FPC_MAX_FEE,
+          threshold: FPC_MIN_BALANCE,
+          bridgeAmount: FPC_FEE_JUICE_AMOUNT,
+          artifact: passwordFpcArtifact,
+          stateDir: resolveDeployStateDir(network),
+          local: isSandbox,
+        }
+      : undefined,
+    claimFpcCounterfactual: claimFpcCounterfactual.address,
+    // The profile records only what this run deployed, and pins the oxide entry it read.
+    writeEnvelope: manifestHandoff
+      ? async (addresses) => {
+          writeManifestEnvelope(manifestHandoff.slicePath, {
+            network,
+            slot: version,
+            gitSha: manifestHandoff.gitSha,
+            oxide: manifestOxideProvenance({ manifestUrl: oxideManifestUrl, tuple: oxideTuple }),
+            ...buildManifestSlice({
+              classIds: await manifestClassIds(manifestArtifacts(artifactByContract)),
+              addresses,
+              claimFpcMeta: {
+                configHash: claimFpcConfigHash,
+                policyManifest: claimFpcPolicyManifest,
+                retired: retiredClaimFpc,
+              },
+              zkJwtVkeyHash: ZKJWT_VKEY_HASH,
+            }),
+          })
+          console.log(`📄 wrote the manifest contracts envelope to ${manifestHandoff.slicePath}`)
+        }
+      : undefined,
   }
+}
 
-  await runDeployment(spec)
+function envelopeAddresses(
+  admin: AztecAddress,
+  contract: (alias: string) => AztecAddress,
+  passwordFpc: AztecAddress | undefined,
+): Record<string, string> {
+  const addresses: Record<string, string> = { adminAccount: admin.toString() }
+  for (const alias of CATALOG) addresses[alias] = contract(alias).toString()
+  if (passwordFpc) addresses[DEFAULT_CONTRACTS.passwordFPC] = passwordFpc.toString()
+  return addresses
+}
+
+// Oxide's skim pool deposits to the pinned counterfactual, so a divergent derivation is never
+// recorded.
+function assertClaimFpcAt(resolved: AztecAddress, counterfactual: AztecAddress): void {
+  if (!resolved.equals(counterfactual)) {
+    throw new Error(
+      `ClaimFPC resolved to ${resolved.toString()} instead of the counterfactual ` +
+        counterfactual.toString(),
+    )
+  }
+}
+
+/**
+ * Deploy the Obsidion contracts for one network + registry slot. Idempotent and resumable; safe to
+ * re-run at any time.
+ */
+export async function deployContracts(options: DeployOptions): Promise<void> {
+  const run = await resolveDeployment(options)
+  // Live before `fees` is built, not merely before `runDeployment`: the framework resolves the
+  // whole fee session up front.
+  const passwordFpc = run.passwordFpc
+    ? await bootstrapPasswordFpcForDeploy(run.passwordFpc)
+    : undefined
+  await runDeployment({
+    ...run.spec,
+    fees: passwordFpc ? passwordFpc.fees : { kind: "sponsored" },
+    output: async (ctx) => {
+      assertClaimFpcAt(ctx.contract("claimFpc"), run.claimFpcCounterfactual)
+      await run.writeEnvelope?.(
+        envelopeAddresses(
+          ctx.account("admin"),
+          (alias) => ctx.contract(alias),
+          passwordFpc?.result.instance.address,
+        ),
+      )
+    },
+  })
+}
+
+/**
+ * Resolve the addresses a deploy of the same inputs lands on, funding and sending nothing, and
+ * write the contracts envelope from them.
+ */
+export async function planContracts(options: DeployOptions): Promise<Record<string, string>> {
+  const run = await resolveDeployment(options)
+  // The plan uses fees only to label each account's funding.
+  const plan = await planDeployment({ ...run.spec, fees: { kind: "sponsored" } })
+  const admin = plan.accounts.find((account) => account.alias === "admin")?.address
+  if (!admin) throw new Error("the plan resolved no admin account")
+  const resolved = (alias: string): AztecAddress => {
+    const address = plan.steps.find((step) => step.id === alias)?.address
+    if (!address) throw new Error(`the plan resolved no address for ${alias}`)
+    return address
+  }
+  assertClaimFpcAt(resolved("claimFpc"), run.claimFpcCounterfactual)
+  const passwordFpc = run.passwordFpc
+    ? (await derivePasswordFpcInstance(run.passwordFpc, admin)).address
+    : undefined
+  const addresses = envelopeAddresses(admin, resolved, passwordFpc)
+  await run.writeEnvelope?.(addresses)
+  return addresses
 }

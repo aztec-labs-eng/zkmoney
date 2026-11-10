@@ -65,6 +65,7 @@ import {
   restoreFetch,
   getChainTimestamp,
   waitForPaylinkDepositMined,
+  additionalWallet,
 } from "../utils/index.js"
 import { generateZkJwtFixtureForCaller } from "../utils/jwt/generateZkJwtFixture.js"
 import {
@@ -224,9 +225,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   }
 
   /** A wallet over a fresh PXE holding no account at all: what a recipient without zk.money has. */
-  async function linkHolder(): Promise<ObsidionWalletTest> {
-    return ObsidionWalletTest.create(sandbox.node, { dataDirectory: `pxe-holder-${Date.now()}` })
-  }
+  const linkHolder = () => additionalWallet(sandbox, `pxe-holder-${Date.now()}`)
 
   const usesOf = (holder: ObsidionWalletTest, params: PaylinkParams) =>
     paylinkVoucherUses(

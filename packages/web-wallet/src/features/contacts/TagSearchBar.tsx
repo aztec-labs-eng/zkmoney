@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { normalizeTag, useContactsDirectory } from "@obsidion/front-core"
+import { normalizeTag } from "@obsidion/front-core"
+import { useContactDirectory } from "../../session/contacts"
 import {
   ContactRow,
   GradientSpinner,
@@ -37,12 +38,12 @@ export function TagSearchBar({
   const location = useLocation()
   const input = useRef<HTMLInputElement>(null)
   const consumed = useRef<string | undefined>(undefined)
-  const { contacts, refresh } = useContactsDirectory()
+  const { contacts } = useContactDirectory()
   const [query, setQuery] = useState(initialQuery)
   const [focused, setFocused] = useState(false)
   const resultId = useId()
   const root = useRef<HTMLDivElement>(null)
-  const inline = useInlineContactSearch(contacts, query, refresh)
+  const inline = useInlineContactSearch(contacts, query)
 
   const dismiss = () => {
     inline.cancel()
@@ -51,6 +52,7 @@ export function TagSearchBar({
   const dismissRef = useRef(dismiss)
   dismissRef.current = dismiss
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) dismissRef.current()
@@ -59,6 +61,7 @@ export function TagSearchBar({
     return () => document.removeEventListener("pointerdown", onDown)
   }, [])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const state = location.state as Record<string, unknown> | null
     const seed = typeof state?.searchTag === "string" ? state.searchTag : undefined

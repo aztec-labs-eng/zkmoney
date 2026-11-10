@@ -25,7 +25,7 @@ Do not unset a capture key to stop report exports. That also stops usage, passke
 
 Cut over staging and production separately. A ready staging environment does not release production.
 
-- Staging backend deployments are manual. After the forwarding-free commit is on `main`, the next staging backend deployment cuts over staging. Use **CD — Backend APIs** (`deploy-backend.yml`) on `main` with `services: zkmoney-api`. A full staging **Deploy zkMoney** run also deploys it, so merge the commit only after staging is ready, or hold staging backend deployments until then.
+- Staging backend deployments are manual. After the forwarding-free commit is on `main`, the next staging backend deployment cuts over staging. Use **Deploy zkMoney** on `main` with only `backend` ticked and `services: zkmoney-api`. A full staging **Deploy zkMoney** run also deploys it, so merge the commit only after staging is ready, or hold staging backend deployments until then.
 - Production deploys every service from a `v` release tag of `main` through **Deploy Production Release**. The first production release that contains the forwarding-free commit is the production cutover. Do not create that release tag until the production prerequisites below are met.
 
 ## Prerequisites for each environment

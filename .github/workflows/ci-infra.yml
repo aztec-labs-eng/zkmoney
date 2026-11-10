@@ -1,11 +1,7 @@
 name: CI — Infra
 
-# fmt every iac root and validate all but accounts/prod (tf-check.sh says why), then plan
-# iac/zkmoney-app as staging — which also PR-proves the code prod applies. iac/zkmoney-app applies
-# in deploy-infra.yml.
-#
-# `check` is where the account roots get their coverage: it needs no credentials, and reaching it
-# through ci.yml puts them behind the required gate. CI never plans or applies them.
+# Plans iac/zkmoney-app as staging on a pull request that changes iac/, which also PR-proves the code prod applies.
+# iac/zkmoney-app applies in deploy-infra.yml. The fmt and validate check (tf-check.sh) runs in CI3.
 #
 # Every job checks out the default `refs/pull/<n>/merge`, not the pull request's head: a plan run
 # against the head alone omits whatever the base gained since the branch point, so Terraform reads
@@ -14,13 +10,18 @@ name: CI — Infra
 # answers the question a reviewer is actually asking — what merging this does — and carries the
 # base's copy of the shared scripts these jobs run.
 
-# Reached only through ci.yml, which owns the trigger and the flag. Neither job takes an input —
-# reaching this workflow at all is the gate.
-
 on:
-  workflow_call:
-    secrets:
-      AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: { required: true }
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "iac/**"
+      - "packages/tooling/deployctl/**"
+      - ".github/workflows/ci-infra.yml"
+
+permissions:
+  id-token: write # OIDC -> the read-only staging plan role
+  contents: read
+  pull-requests: write # upserts the plan comment
 
 env:
   AWS_REGION: eu-west-2
@@ -33,21 +34,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: "24.22.1"
-
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-      - run: .github/scripts/tf-check.sh
-
   # No `environment:` — the staging plan role's trust accepts subject
   # `repo:<repo>:pull_request`, which an environment would replace and break.
   plan-staging-app:
@@ -57,7 +43,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24.22.1"
+          node-version-file: .nvmrc
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -70,5 +56,5 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          packages/tooling/deployctl/bin/deployctl infra plan --target staging
+          packages/tooling/deployctl/bin/deployctl infra prepare --target staging
           --pr "${{ github.event.pull_request.number }}"

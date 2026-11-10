@@ -8,6 +8,16 @@ variable "environment" {
   }
 }
 
+variable "service_domain" {
+  description = "DNS zone and suffix the tier's hosts live under: targets/<tier>.json `domain`."
+  type        = string
+}
+
+variable "enable_zkmoney_api" {
+  description = "Whether the tier runs zkmoney-api: targets/<tier>.json `zkmoneyApi`."
+  type        = bool
+}
+
 # The interlock: `-var environment=<x>` against the other tier's credentials or backend must die
 # before anything is planned. A postcondition (not a `check` block) so the failure is an error.
 data "aws_caller_identity" "current" {
@@ -50,8 +60,8 @@ module "app_tier" {
   aws_region = var.aws_region
   azs        = ["${var.aws_region}a", "${var.aws_region}b"]
   # Prod is the apex; dev and staging use delegated subzones.
-  service_domain_zone   = var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
-  service_domain_suffix = var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
+  service_domain_zone   = var.service_domain
+  service_domain_suffix = var.service_domain
   publish_dns           = var.publish_dns
 
   # Prod: HA NAT (one per AZ, ~$32/mo more than single) + synchronous RDS standby; staging is
@@ -91,7 +101,7 @@ module "app_tier" {
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
   address_registry_bucket_name = var.environment == "staging" ? "obsidion-address-registry-staging" : "obsidion-${var.environment}-address-registry"
 
-  enable_zkmoney_api = true
+  enable_zkmoney_api = var.enable_zkmoney_api
   # The profile store is the boot source for profile-backed workloads.
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
@@ -112,16 +122,6 @@ module "app_tier" {
   web_wallet_waf_count_mode          = var.web_wallet_waf_count_mode
   web_wallet_waf_rate_limit_per_5min = var.web_wallet_waf_rate_limit_per_5min
   web_wallet_geo_enforce             = var.environment == "prod"
-  # Android shells that may use the tier's passkeys (Digital Asset Links on the RP apex). Staging
-  # lists the Android POC's debug signing key; prod's RP is auth.zk.money, served by auth-web.
-  # Staging's apex already sits on the wallet distribution, so it serves short links too.
-  web_wallet_apex_links = var.environment == "staging"
-  web_wallet_android_apps = var.environment == "staging" ? [
-    {
-      package_name             = "money.zk.android.poc"
-      sha256_cert_fingerprints = ["DB:18:96:84:F2:5A:52:F5:CB:42:C9:E7:9F:01:EB:5D:64:D2:D9:F4:72:66:DC:46:4D:2D:35:B7:7A:EF:C9:51"]
-    },
-  ] : []
 
   # Each tier feeds account-service from its profile document: the image boots from
   # CONFIG_PROFILE_URL and has no other address source.

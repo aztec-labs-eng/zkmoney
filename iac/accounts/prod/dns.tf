@@ -165,15 +165,8 @@ locals {
 # aliases work: targets resolve by DNS name, not ownership.
 
 locals {
-  a_alias_records = {
-    ""    = "dbxgvn2ahohf9.cloudfront.net"
-    "www" = "df5s6hcxbm1xr.cloudfront.net"
+  cloudfront_a_records = {
     "old" = "d1duyizygu40we.cloudfront.net"
-  }
-
-  # Only distributions with IPv6 enabled get an AAAA
-  aaaa_alias_records = {
-    "" = "dbxgvn2ahohf9.cloudfront.net"
   }
 
   # CloudFront's fixed hosted zone ID — same for every distribution
@@ -254,24 +247,11 @@ resource "aws_route53_record" "mx" {
   records  = each.value.records
 }
 
-resource "aws_route53_record" "a_alias" {
-  for_each = local.a_alias_records
+resource "aws_route53_record" "cloudfront_a" {
+  for_each = local.cloudfront_a_records
   zone_id  = aws_route53_zone.zk_money.zone_id
   name     = each.key
   type     = "A"
-
-  alias {
-    name                   = each.value
-    zone_id                = local.cloudfront_zone_id
-    evaluate_target_health = false
-  }
-}
-
-resource "aws_route53_record" "aaaa_alias" {
-  for_each = local.aaaa_alias_records
-  zone_id  = aws_route53_zone.zk_money.zone_id
-  name     = each.key
-  type     = "AAAA"
 
   alias {
     name                   = each.value

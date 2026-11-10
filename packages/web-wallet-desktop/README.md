@@ -52,7 +52,7 @@ npm run build:web
 # SKIP_MONOREPO_BUILD=1 npm run build:web     # fast path when front-core is already built
 
 # For a real tier, override the target via shell env (shell wins over desktop.env),
-# e.g. testnet — the same values deploy-web-wallet.yml bakes (account-service is optional); the two RPC URLs
+# e.g. testnet — the same values deploy-new-version.yml bakes (account-service is optional); the two RPC URLs
 # are keyed-provider secrets:
 VITE_NETWORK=testnet VITE_NODE_URL=https://… VITE_L1_RPC_URL=https://… \
   VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/v5/current.json \
@@ -260,7 +260,7 @@ User-facing caveats (single window, per-profile state, per-platform passkey avai
 ## Releasing
 
 `.github/workflows/release-web-wallet-desktop.yml` builds the bundle once on Linux (same
-`WEB_WALLET_*` vars/secrets and caches as `deploy-web-wallet.yml`), packages installers on a
+`WEB_WALLET_*` vars/secrets and caches as `deploy-new-version.yml`), packages installers on a
 macos/windows/ubuntu matrix (composing `config/default.json` from the bundle metadata, with page hostname independent of RP and no enclave proxy), and attaches them — plus a `SHA256SUMS` file,
 electron-updater's `latest*.yml` metadata, and the docs site's own `content/desktop.md` and
 `content/how-it-works.md` — to a draft GitHub release. The notes link each guide's source on GitHub,
@@ -327,7 +327,7 @@ downloadable).
 
 1. **GitHub settings** (Settings → Secrets and variables → Actions): set the repo variable
    `WEB_WALLET_DESKTOP_RELEASE_ENABLED` to `true`, and make sure the `WEB_WALLET_*` build vars and
-   secrets used by `deploy-web-wallet.yml` exist (the desktop bundle bakes the same tier). Signing
+   secrets used by `deploy-new-version.yml` exist (the desktop bundle bakes the same tier). Signing
    is optional and independently switchable — the macOS and Windows secret tables above; unsigned
    releases still ship.
 2. **Cut a release**: push a `desktop-v*` tag, wait for the draft release, check it, publish

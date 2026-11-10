@@ -33,7 +33,7 @@ aws sts get-caller-identity --query Account --output text   # must match the tie
 Look up any published resource name with the facts helper or a Terraform output:
 
 ```sh
-.github/scripts/read-ssm-facts.sh $ENV web-wallet/bucket config-service/distribution-id
+packages/tooling/deployctl/bash/shared/read_ssm_facts.sh $ENV web-wallet/bucket config-service/distribution-id
 iac/scripts/tf.sh $ENV zkmoney-app output                # all outputs
 ```
 
@@ -145,8 +145,8 @@ Every published profile is kept as `profiles/v5/<version>.json`. `current.json` 
 live one. Rolling back means copying an older version over it.
 
 ```sh
-BUCKET=$(.github/scripts/read-ssm-facts.sh $ENV config-service/bucket)
-DIST=$(.github/scripts/read-ssm-facts.sh $ENV config-service/distribution-id)
+BUCKET=$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh $ENV config-service/bucket)
+DIST=$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh $ENV config-service/distribution-id)
 aws s3 ls "s3://$BUCKET/profiles/v5/"                         # pick the previous version
 aws s3 cp "s3://$BUCKET/profiles/v5/<version>.json" "s3://$BUCKET/profiles/v5/current.json" \
   --cache-control "max-age=60, must-revalidate" --content-type application/json --metadata-directive REPLACE
@@ -161,8 +161,7 @@ run; wallets on their next load.
 The wallet bucket is versioned and old hashed assets are never deleted, so restoring the three HTML
 entry pages restores the whole app.
 
-- **Easiest:** re-run the publish at the last good commit (`Deploy zkMoney` with only `web_wallet`,
-  or `CD — Web Wallet` on staging).
+- **Easiest:** re-run the publish at the last good commit (`Deploy zkMoney` with only `web_wallet`).
 - **Fast, by hand:** restore the previous versions of `index.html`, `link.html`, `request.html` and
   `pay.html`, then invalidate `/`, `/index.html`, `/link`, `/link.html`, `/request`,
   `/request.html`, `/pay/*`, `/pay.html`. See
@@ -184,8 +183,8 @@ Or by hand, with that tier's AWS credentials. Do not run it by hand while a wall
 running:
 
 ```sh
-.github/scripts/web-wallet-maintenance.sh $ENV on maintenance "2026-10-26 13:00"
-.github/scripts/web-wallet-maintenance.sh $ENV off
+packages/tooling/deployctl/bash/web/toggle_maintenance_page.sh $ENV on maintenance "2026-10-26 13:00"
+packages/tooling/deployctl/bash/web/toggle_maintenance_page.sh $ENV off
 ```
 
 The v5 wallet also freezes itself at 2026-10-26 07:30 UTC, 30 minutes before the v6 payload, with or

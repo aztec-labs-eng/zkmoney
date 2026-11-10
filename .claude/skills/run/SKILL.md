@@ -1,6 +1,6 @@
 ---
 name: run
-description: Bring up the full local stack (Aztec sandbox, contracts, backend services) and the web wallet dev server from a clean checkout. Use when asked to run, start, open, or screenshot the web wallet locally, or to see a change working in the real app.
+description: Bring up the full local stack (Aztec sandbox, contracts, backend services) and the web wallet dev server from a clean checkout. Use when asked to run, start, or open the web wallet locally, or to see a change working in the real app. For screenshots that the demo fixtures can show, use the pr-screenshots skill.
 ---
 
 # Run the local stack and web wallet

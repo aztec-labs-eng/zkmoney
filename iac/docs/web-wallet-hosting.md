@@ -40,11 +40,11 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 
 ## Publish
 
-Every path ends in [`.github/scripts/web-wallet-publish.sh`](../../.github/scripts/web-wallet-publish.sh).
+Every path ends in [`packages/tooling/deployctl/bash/web/publish_wallet_bundle.sh`](../../packages/tooling/deployctl/bash/web/publish_wallet_bundle.sh).
 
 | From | Command |
 | --- | --- |
-| CI, manual staging publish | Dispatch `CD — Web Wallet` |
+| CI, manual staging publish | Dispatch `Deploy zkMoney` with only `web_wallet` |
 | CI, any tier | `Deploy zkMoney` with `web_wallet` ticked (prod: the release, or a code-only dispatch from `main`) |
 | Workstation, after building the bundle | `pnpm deployctl web deploy --target <env>` |
 
@@ -56,7 +56,7 @@ The script:
 4. Removes any maintenance-page copies.
 5. Invalidates `/`, `/index.html`, `/link`, `/link.html`, `/request`, `/request.html`, `/pay/*`, `/pay.html` and the sqlite pair.
 
-Every published build compiles Oxide's refund circuits with the pinned Aztec toolchain (`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them, and the wallet refuses a stub. A workstation build sets the variable itself.
+Every published build extracts Oxide's pinned refund circuits and fails without them (`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them, and the wallet refuses a stub. A workstation build sets the variable itself.
 
 The build bakes in the live config profile as a boot fallback. On the first deploy of a new profile id (a new tier, or a `MANIFEST_AZTEC_VERSION` bump) there is no live profile yet, so run `Deploy zkMoney` with `bootstrap_generation` and without `web_wallet` first, then again with only `web_wallet`. For production, select `bootstrap` in `Release Prod` for the first run; its `-bootstrap` tag selects these inputs. After it succeeds, use a wallet-only dispatch from `main` or a regular release to publish the wallet.
 
@@ -86,13 +86,13 @@ Add `-u user:pass` while the basic-auth gate is on. In a browser: `crossOriginIs
 
 Old hashed assets are never deleted, so the three HTML entry pages decide which release users get.
 
-The simple way: re-publish the last good commit (`Deploy zkMoney` with only `web_wallet`, or `CD — Web Wallet` on staging at that commit).
+The simple way: re-publish the last good commit (`Deploy zkMoney` with only `web_wallet`).
 
 The fast way, by hand:
 
 ```sh
-BUCKET=$(.github/scripts/read-ssm-facts.sh $ENV web-wallet/bucket)
-DIST=$(.github/scripts/read-ssm-facts.sh $ENV web-wallet/distribution-id)
+BUCKET=$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh $ENV web-wallet/bucket)
+DIST=$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh $ENV web-wallet/distribution-id)
 aws s3api list-object-versions --bucket "$BUCKET" --prefix index.html --max-items 5 \
   --query 'Versions[].[VersionId,LastModified,IsLatest]' --output table
 # Repeat for each page with the version from the same release:
@@ -134,7 +134,7 @@ The proxy runs in the VPC, so its calls to `api.<zone>` leave through the tier's
 
 An Android app can use the tier's passkeys only when `https://<rpId>/.well-known/assetlinks.json` lists its package and signing-key fingerprint; Credential Manager reads it before every passkey request from the app. On dev and staging the RP ID is the zone apex, which serves nothing else.
 
-`web_wallet_android_apps` in `iac/zkmoney-app/environment.tf` lists the apps per tier. When a tier lists any, the apex becomes an alias of the wallet distribution (the edge certificate gains the apex as a second name) and an A record points it there. The viewer-request function answers the apex with the generated JSON for GET and HEAD `/.well-known/assetlinks.json`, without basic auth, and 404 for everything else.
+The apex is served by [`iac/apex`](../apex/README.md). Its `android_apps` lists the apps per tier, and its viewer-request function answers GET and HEAD `/.well-known/assetlinks.json` with the generated JSON.
 
 Check it with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://staging.zk.money&relation=delegate_permission/common.get_login_creds`.
 
@@ -241,9 +241,9 @@ Staging (canonical wallet, then every wallet preview in both preview buckets):
 
 ```bash
 if account_is staging; then
-  bucket="$(.github/scripts/read-ssm-facts.sh staging web-wallet/bucket)"
+  bucket="$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging web-wallet/bucket)"
   seed_link_pages "${bucket}" "" no-cache
-  for b in "${bucket}" "$(.github/scripts/read-ssm-facts.sh staging web-wallet/prod-preview/bucket)"; do
+  for b in "${bucket}" "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging web-wallet/prod-preview/bucket)"; do
     for prefix in $(aws s3api list-objects-v2 --bucket "${b}" --prefix previews/wallet-pr- --delimiter / \
       --query 'CommonPrefixes[].Prefix' --output text); do
       [ "${prefix}" = None ] || seed_link_pages "${b}" "${prefix}" "no-store,max-age=0"
@@ -255,7 +255,7 @@ fi
 Prod, before the release tag whose run first applies these functions:
 
 ```bash
-account_is prod && seed_link_pages "$(.github/scripts/read-ssm-facts.sh prod web-wallet/bucket)" "" no-cache
+account_is prod && seed_link_pages "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh prod web-wallet/bucket)" "" no-cache
 ```
 
 Rolling back to a release older than the link pages: after its `index.html` is live, replace the pages from it and invalidate.
@@ -263,9 +263,9 @@ Rolling back to a release older than the link pages: after its `index.html` is l
 ```bash
 target=prod
 account_is "${target}" &&
-  seed_link_pages "$(.github/scripts/read-ssm-facts.sh "${target}" web-wallet/bucket)" "" no-cache replace &&
+  seed_link_pages "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh "${target}" web-wallet/bucket)" "" no-cache replace &&
   aws cloudfront create-invalidation --no-cli-pager \
-    --distribution-id "$(.github/scripts/read-ssm-facts.sh "${target}" web-wallet/distribution-id)" \
+    --distribution-id "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh "${target}" web-wallet/distribution-id)" \
     --paths / /index.html /link /link.html /request /request.html '/pay/*' /pay.html
 ```
 

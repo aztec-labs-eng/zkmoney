@@ -2,24 +2,25 @@ import { useEffect, useState } from "react"
 import {
   type PendingRegistrationRecord,
   type SipaDeposit,
-  useResource,
   WalletError,
+  serviceStatus,
+  useStore,
 } from "@obsidion/front-core"
-import { errorCopy } from "../../../errors/catalog"
+import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { getConfig } from "../../../config/env"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
 import { GateStep } from "../../identity/PhoneSteps"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
-import { reusePasskeyAccount, type OnboardingKeys } from "../oxideOnboarding"
-import { reloadIfSessionSwitched } from "../sessionReload"
-import { prepareRegistrationRefund, useRegistrationRefunded } from "../registrationQuoteRecovery"
-import { askedTotal } from "../registrationAsk"
-import { formatDepositDue } from "../steps/DepositTermsRows"
-import { useSession } from "../../../platform/session"
+import type { OnboardingKeys } from "../../../session/account"
+import { reusePasskeyAccount } from "../../identity/passkeyAccount"
+import { reloadIfSessionSwitched } from "../../../session/sessionReload"
+import { useRegistrationRefunded } from "../../registration/registrationRecovery"
+import { askedTotal } from "../../registration/registrationAsk"
+import { formatDepositDue } from "../../registration/depositAmounts"
+import { useSession, signedInAccount } from "../../../session/session"
 import copy from "./RegistrationRefundAction.copy"
 import { fmt } from "../../../lib/fmt"
 
@@ -40,14 +41,16 @@ export function RegistrationRefundAction({
   /** The live registration-token balance is not zero. */
   holdsFunds?: boolean
 }) {
-  const obsidionWallet = useResource(useSession().wallet)
+  const session = useSession()
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const { gate, state, cancel } = useCeremonyGate()
   const recovered = useRegistrationRefunded(record)
   const restart = !holdsFunds && (recovered || unfunded)
   const earnedAsk = formatDepositDue(
     askedTotal("earned_tag"),
-    tokenDecimalsForNetwork(getConfig().network),
+    tokenDecimalsForNetwork(session.page.config.network),
   )
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => cancel, [cancel])
   const [deposit, setDeposit] = useState<SipaDeposit>()
   const [busy, setBusy] = useState(false)
@@ -59,19 +62,22 @@ export function RegistrationRefundAction({
     setError(undefined)
     setRefusal(undefined)
     try {
-      if (!obsidionWallet) throw new WalletError("wallet.notReady")
-      const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address, undefined, gate)
-      if (reloadIfSessionSwitched(null, record.l2Address)) return
+      if (!walletBuilt) throw new WalletError("wallet.notReady")
+      const obsidionWallet = await session.wallet.ready()
+      const keys = await reusePasskeyAccount(
+        obsidionWallet,
+        { session, accounts: () => signedInAccount(session) },
+        record.l2Address,
+        undefined,
+        gate,
+      )
+      if (reloadIfSessionSwitched(session, record.l2Address)) return
       if (restart) await onRestart(keys)
-      else
-        setDeposit(await prepareRegistrationRefund(record, getConfig(), obsidionWallet.networkId))
+      else setDeposit(await session.registrationRecovery.prepare(record, obsidionWallet.networkId))
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
-      if (isPasskeyPolicyError(err)) setRefusal({ name: err.name, message: err.message })
-      else
-        setError(
-          errorCopy(err) ?? (err instanceof Error ? err.message : copy.failed), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
-        )
+      if (isPasskeyPolicyError(err)) setRefusal({ name: err.name, message: errorMessage(err) })
+      else setError(errorCopy(err) ?? copy.failed)
     } finally {
       setBusy(false)
     }

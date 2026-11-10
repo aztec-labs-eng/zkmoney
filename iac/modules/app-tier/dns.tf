@@ -37,24 +37,22 @@ resource "aws_acm_certificate_validation" "alb" {
 }
 
 resource "aws_acm_certificate" "edge" {
-  provider    = aws.us_east_1
-  domain_name = "*.${var.service_domain_zone}"
-  # The wildcard does not cover the apex, which the wallet distribution answers as the passkey RP
-  # host and the short-link host.
-  subject_alternative_names = local.web_wallet_apex ? [var.service_domain_zone] : []
-  validation_method         = "DNS"
+  provider          = aws.us_east_1
+  domain_name       = "*.${var.service_domain_zone}"
+  validation_method = "DNS"
 
   lifecycle { create_before_destroy = true }
 }
 
 resource "aws_route53_record" "edge_validation" {
+  # The zone apex, when listed, shares the wildcard's validation record.
   for_each = {
     for dvo in aws_acm_certificate.edge.domain_validation_options :
     dvo.domain_name => {
       name   = dvo.resource_record_name
       record = dvo.resource_record_value
       type   = dvo.resource_record_type
-    }
+    } if dvo.domain_name == "*.${var.service_domain_zone}"
   }
 
   zone_id         = data.aws_route53_zone.service.zone_id

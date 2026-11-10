@@ -17,7 +17,7 @@ export OXIDE_PORTAL="0x..."
 pnpm run:deploy -n testnet
 ```
 
-A manual run loads `.env` from this directory; `.env.example` lists the keys and the table below describes them. In CI the secrets come from SSM through `.github/scripts/contracts-deploy.sh`; never commit a real key.
+A manual run loads `.env` from this directory; `.env.example` lists the keys and the table below describes them. In CI the secrets come from SSM through `packages/tooling/deployctl/bash/contracts/run_contract_deployer.sh`; never commit a real key.
 
 ## Network defaults
 
@@ -53,6 +53,7 @@ The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec-labs/
 | `--l1ChainId`      | L1 chain ID                                                          | per network                                        |
 | `--adminSecretKey` | Admin account secret key (hex)                                       | from env                                           |
 | `--dryRun`         | Print the resolved deploy params and exit (deploys/persists nothing) | false                                              |
+| `--plan`           | Resolve every address and write the envelope (funds/sends nothing)   | false                                              |
 | `-h, --help`       | Show help message                                                    | -                                                  |
 
 ## Contracts

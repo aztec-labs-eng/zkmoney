@@ -15,24 +15,16 @@ import {
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
 import { deploymentScanRange } from "./deploymentScanRange"
-import { readResolverOperatorRecords } from "./resolverOperatorRecords"
+import type { DeploymentScans } from "./resolverOperatorRecords"
 
-/** The narrow PXE surface the setup drives. Registration shape is per-generation:
- * the 4.3.0 PXE takes the combined `{ instance, artifact }`, the v5 PXE splits
- * class and instance registration. */
+/** The narrow PXE surface the setup drives. */
 export interface SipaDiscoveryPxe {
-  /** 4.3.0 sender registration; the v5 PXE replaced it with registerTaggingSecretSource. */
-  registerSender?(sender: AztecAddress): Promise<unknown>
-  registerTaggingSecretSource?(source: {
+  registerTaggingSecretSource(source: {
     kind: "address-derived"
     sender: AztecAddress
   }): Promise<unknown>
   registerContractClass(artifact: ContractArtifact): Promise<unknown>
-  registerContract(
-    contract:
-      | ContractInstanceWithAddress
-      | { instance: ContractInstanceWithAddress; artifact: ContractArtifact },
-  ): Promise<unknown>
+  registerContract(contract: ContractInstanceWithAddress): Promise<unknown>
   getContractInstance?(address: AztecAddress): Promise<unknown>
   getContractArtifact?(classId: unknown): Promise<unknown>
 }
@@ -51,12 +43,13 @@ export interface SipaDiscoverySetup {
 
 /**
  * Wire SIPA event discovery into the PXE against the resolved oxide env tuple.
- * Idempotent: `registerSender` / `registerContract` are PXE upserts, so
+ * Idempotent: `registerTaggingSecretSource` / `registerContract` are PXE upserts, so
  * re-running on a later boot is safe.
  */
 export async function setupSipaDiscovery(deps: {
   pxe: SipaDiscoveryPxe
   node: SipaDiscoveryNode
+  scans: DeploymentScans
   publicClient: PublicClient
   tuple: OxideEnvTuple
   network: Network
@@ -70,7 +63,7 @@ export async function setupSipaDiscovery(deps: {
   artifactFor?: (address: AztecAddress) => Promise<ContractArtifact>
   sponsorFpc?: AztecAddress
   /**
-   * Upper bound for the operator scan. A caller running several scans over one deployment passes
+   * Upper bound for a historical scan. A caller running several scans over one deployment passes
    * the head it bounded the others by, so one pass reports against one tip; absent, the head is
    * read here.
    */
@@ -102,12 +95,7 @@ export async function setupSipaDiscovery(deps: {
       )
     : [
         selectManifestResolverOperator(
-          await readResolverOperatorRecords(
-            publicClient,
-            accountMetadataRegistry as Address,
-            tuple,
-            deps.scanHead,
-          ),
+          await deps.scans.operatorRecords(accountMetadataRegistry as Address, tuple).read(),
           manifest,
         ),
       ]
@@ -124,16 +112,6 @@ export async function setupSipaDiscovery(deps: {
   return { resolver, broadcaster }
 }
 
-// Duck-typed like registerContractInPXE: the v5 PXE registers senders via
-// registerTaggingSecretSource; the 4.3.0 PXE via registerSender.
 async function registerSender(pxe: SipaDiscoveryPxe, sender: AztecAddress): Promise<void> {
-  if (typeof pxe.registerTaggingSecretSource === "function") {
-    await pxe.registerTaggingSecretSource({ kind: "address-derived", sender })
-  } else if (typeof pxe.registerSender === "function") {
-    await pxe.registerSender(sender)
-  } else {
-    throw new Error(
-      "SIPA discovery: PXE exposes neither registerTaggingSecretSource nor registerSender",
-    )
-  }
+  await pxe.registerTaggingSecretSource({ kind: "address-derived", sender })
 }

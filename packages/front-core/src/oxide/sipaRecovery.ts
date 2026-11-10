@@ -48,9 +48,9 @@ export interface SipaRecoveryDeps {
     /** Whether the SIPA already has code (`getCode` non-empty). */
     readDeployed: (sipa: Address) => Promise<boolean>
     /** Candidate CREATE2 origins (e.g. per manifest generation × resweepable flag). */
-    candidates: SipaRecoverCandidate[]
+    candidates: (SipaRecoverCandidate | EncodedSipaDeploy)[]
     /** CREATE2 prediction for one candidate, against its own factory. */
-    predict: (candidate: SipaRecoverCandidate) => Promise<Address>
+    predict: (candidate: SipaRecoverCandidate | EncodedSipaDeploy) => Promise<Address>
   }
   /** L1 submission channel (connected wallet); resolves to the tx hash. */
   sendTransaction: (to: Address, data: Hex) => Promise<Hex>
@@ -65,6 +65,9 @@ export interface SipaRecoveryDeps {
 export type SipaRecoverCandidate =
   | { protocol: "legacy-eoa"; sipaFactory: Address; args: LegacySipaDeployArgs }
   | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs }
+
+/** A `deploySIPA` call another generation encoded: its factory's ABI is that generation's. */
+export type EncodedSipaDeploy = { protocol: "account"; sipaFactory: Address; deployCall: Hex }
 
 /**
  * CREATE2 candidates for `record` over the deployments it may have been derived under (the current
@@ -131,7 +134,7 @@ export function sipaDeployArgCandidates(
 async function matchDeployArgs(
   deployment: SipaRecoveryDeps["deployment"],
   sipa: Address,
-): Promise<SipaRecoverCandidate | null> {
+): Promise<SipaRecoverCandidate | EncodedSipaDeploy | null> {
   for (const candidate of deployment.candidates) {
     if ((await deployment.predict(candidate)).toLowerCase() === sipa.toLowerCase()) {
       return candidate
@@ -150,13 +153,13 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   for (const token of rest) recoveries.push(await signRecovery(deps, messageSecret, token))
 
   const deployed = await deps.deployment.readDeployed(record.sipaAddress)
-  let origin: SipaRecoverCandidate | null = null
+  let origin: SipaRecoverCandidate | EncodedSipaDeploy | null = null
   if (!deployed) {
     origin = await matchDeployArgs(deps.deployment, record.sipaAddress)
     if (!origin) {
       throw new Error(
         "This deposit's address has not been deployed yet, and its deployment details could not " +
-          "be reconstructed. The funds are safe at the deposit address — contact support.",
+          "be reconstructed. The funds are safe at the deposit address.",
       )
     }
   }
