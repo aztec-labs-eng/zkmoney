@@ -1,0 +1,301 @@
+import { setTimeout as sleep } from "node:timers/promises"
+import { ENCAPSULATED_RESPONSE_OVERHEAD, encapsulateRequest, encodeRequest } from "@obsidion/ohttp"
+import { describe, expect, it } from "vitest"
+import {
+  NEXT_SEED,
+  closedOrigin,
+  keyList,
+  post,
+  request,
+  send,
+  startGateway,
+  startUpstream,
+  target,
+  text,
+} from "./support.js"
+
+const NODE = "https://node.example"
+
+describe("forwarding", () => {
+  it("injects the target's fields and drops the client's network identity and hop fields", async () => {
+    const upstream = await startUpstream((_req, res) => res.end("{}"))
+    const gateway = await startGateway(
+      [target("node", upstream.origin, { headers: { "x-api-key": { env: "NODE_KEY" } } })],
+      { env: { NODE_KEY: "injected-key" } },
+    )
+    const sent = await send(
+      gateway,
+      request(NODE, {
+        headers: [
+          ["content-type", "application/json"],
+          ["x-api-key", "client-key"],
+          ["cookie", "a=b"],
+          ["x-forwarded-for", "203.0.113.9"],
+          ["forwarded", "for=203.0.113.9"],
+          ["via", "1.1 client"],
+          ["origin", "https://wallet.example"],
+          ["accept-encoding", "br"],
+          ["x-obsidion-bootstrap-signature", "sig"],
+        ],
+      }),
+    )
+    expect(sent.response?.status).toBe(200)
+    const [seen] = upstream.seen
+    expect(seen?.url).toBe("/")
+    expect(seen?.headers["x-api-key"]).toBe("injected-key")
+    expect(seen?.headers["x-obsidion-bootstrap-signature"]).toBe("sig")
+    for (const name of ["cookie", "x-forwarded-for", "forwarded", "via", "origin"]) {
+      expect(seen?.headers[name]).toBeUndefined()
+    }
+    expect(seen?.headers["accept-encoding"]).not.toBe("br")
+    expect(seen?.body.toString()).toContain('"id":4242')
+  })
+
+  it("joins the upstream base and the path as text, so the base's own path is kept", async () => {
+    const upstream = await startUpstream((_req, res) => res.end("{}"))
+    const gateway = await startGateway(
+      [
+        target(
+          "l1",
+          { env: "L1_RPC_URL" },
+          {
+            routes: [
+              { method: "POST", path: "/" },
+              { method: "GET", path: "/status\\?q=[a-z]+" },
+            ],
+          },
+        ),
+      ],
+      { env: { L1_RPC_URL: `${upstream.origin}/v2/secret-key/` } },
+    )
+    await send(gateway, request("https://l1.example"))
+    await send(
+      gateway,
+      request("https://l1.example", {
+        method: "GET",
+        path: "/status?q=ok",
+        content: new Uint8Array(0),
+      }),
+    )
+    expect(upstream.seen.map((s) => s.url)).toEqual([
+      "/v2/secret-key",
+      "/v2/secret-key/status?q=ok",
+    ])
+  })
+
+  it("passes only content-type, retry-after and x-aztec-* back, and pads to a bucket", async () => {
+    const upstream = await startUpstream((req, res) => {
+      res.setHeader("content-type", "application/json")
+      res.setHeader("retry-after", "7")
+      res.setHeader("x-aztec-version", "6.0.0")
+      res.setHeader("set-cookie", "s=1")
+      res.setHeader("server", "upstream/1.2")
+      res.setHeader("x-amzn-requestid", "abc")
+      res.statusCode = req.url === "/" ? 429 : 200
+      res.end(req.url === "/" ? "{}" : "x".repeat(5000))
+    })
+    const gateway = await startGateway([
+      target("node", upstream.origin, { routes: [{ method: "POST", path: "/(big)?" }] }),
+    ])
+    const small = await send(gateway, request(NODE))
+    expect(small.response?.status).toBe(429)
+    expect(Object.fromEntries(small.response!.headers)).toEqual({
+      "content-type": "application/json",
+      "retry-after": "7",
+      "x-aztec-version": "6.0.0",
+    })
+    expect(small.sealedBytes).toBe(1024 + ENCAPSULATED_RESPONSE_OVERHEAD)
+    const big = await send(gateway, request(NODE, { path: "/big" }))
+    expect(text(big.response)).toHaveLength(5000)
+    expect(big.sealedBytes).toBe(16384 + ENCAPSULATED_RESPONSE_OVERHEAD)
+  })
+
+  it("serves the RFC 9540 path that relays post to", async () => {
+    const upstream = await startUpstream((_req, res) => res.end("{}"))
+    const gateway = await startGateway([target("node", upstream.origin)])
+    const sent = await send(gateway, request(NODE), 0, "/.well-known/ohttp-gateway")
+    expect(sent.response?.status).toBe(200)
+  })
+})
+
+describe("refusals", () => {
+  it.each([
+    ["an origin that is no target", request("https://elsewhere.example"), 403],
+    ["the target's origin over another scheme", request("http://node.example"), 403],
+    ["a method the target does not allow", request(NODE, { method: "PUT" }), 403],
+    ["a path the target does not allow", request(NODE, { path: "/admin" }), 403],
+    ["a query on an exact path", request(NODE, { path: "/?x=1" }), 403],
+    ["content over the target's cap", request(NODE, { content: new Uint8Array(1025) }), 413],
+    ["content on a GET", request(NODE, { method: "GET" }), 400],
+  ])("refuses %s inside a sealed response, without calling it", async (_name, bhttp, status) => {
+    const upstream = await startUpstream((_req, res) => res.end("{}"))
+    const gateway = await startGateway([
+      target("node", upstream.origin, {
+        routes: [
+          { method: "POST", path: "/" },
+          { method: "GET", path: "/" },
+        ],
+        maxRequestBytes: 1024,
+      }),
+    ])
+    const sent = await send(gateway, bhttp)
+    expect(sent.status).toBe(200)
+    expect(sent.response?.status).toBe(status)
+    expect(sent.response?.headers).toEqual([])
+    expect(upstream.seen).toHaveLength(0)
+  })
+
+  it("refuses an encapsulated request over every target's cap before reading it", async () => {
+    const gateway = await startGateway([
+      target("node", "http://127.0.0.1:9", { maxRequestBytes: 1024 }),
+    ])
+    const sent = await post(gateway, new Uint8Array(65 * 1024 + 1))
+    expect(sent.status).toBe(413)
+  })
+
+  it("refuses an unknown key id with the ohttp-key problem, and garbage with a bare 400", async () => {
+    const gateway = await startGateway([target("node", "http://127.0.0.1:9")])
+    const [config] = await keyList(gateway)
+    const other = { ...config!, keyId: (config!.keyId + 1) % 256 }
+    const sealed = await encapsulateRequest(other, encodeRequest(request(NODE)))
+    const unknown = await post(gateway, sealed.encapsulated)
+    expect(unknown.status).toBe(400)
+    expect(unknown.contentType).toContain("application/problem+json")
+    expect(JSON.parse(unknown.text).type).toBe(
+      "https://iana.org/assignments/http-problem-types#ohttp-key",
+    )
+    const garbage = await post(gateway, Uint8Array.of(config!.keyId, 0, 0x10, 0, 1, 0, 1, 4, 5))
+    expect(garbage).toMatchObject({ status: 400, text: "" })
+  })
+})
+
+describe("upstream failures", () => {
+  it("answers a fixed 504 when the target is slower than its timeout", async () => {
+    const upstream = await startUpstream(async (_req, res) => {
+      await sleep(1000)
+      res.end("{}")
+    })
+    const gateway = await startGateway([target("node", upstream.origin, { timeoutMs: 100 })])
+    const sent = await send(gateway, request(NODE))
+    expect(sent.response).toMatchObject({ status: 504, headers: [] })
+    expect(sent.response?.content).toHaveLength(0)
+  })
+
+  it.each([
+    [
+      "declares a body over the cap",
+      (res: import("node:http").ServerResponse) => res.end("x".repeat(2048)),
+    ],
+    [
+      "streams a body over the cap",
+      (res: import("node:http").ServerResponse) => {
+        res.write("x".repeat(1000))
+        res.end("x".repeat(1100))
+      },
+    ],
+    [
+      "redirects",
+      (res: import("node:http").ServerResponse) => {
+        res.writeHead(302, { location: "https://elsewhere.example/" }).end()
+      },
+    ],
+  ])("answers a fixed 502 when the target %s", async (_name, reply) => {
+    const upstream = await startUpstream((_req, res) => reply(res))
+    const gateway = await startGateway([
+      target("node", upstream.origin, { maxResponseBytes: 2000 }),
+    ])
+    const sent = await send(gateway, request(NODE))
+    expect(sent.response).toMatchObject({ status: 502, headers: [] })
+  })
+
+  it("answers a fixed 502 when the target cannot be reached", async () => {
+    const gateway = await startGateway([target("node", await closedOrigin())])
+    expect((await send(gateway, request(NODE))).response?.status).toBe(502)
+  })
+
+  it("answers 503 past the concurrency limit, and admits again once a request finishes", async () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const upstream = await startUpstream(async (_req, res) => {
+      await held
+      res.end("{}")
+    })
+    const gateway = await startGateway([target("node", upstream.origin, { concurrency: 1 })])
+    const first = send(gateway, request(NODE))
+    while (upstream.seen.length === 0) await sleep(5)
+    const second = await send(gateway, request(NODE))
+    expect(second.response).toMatchObject({ status: 503, headers: [["retry-after", "1"]] })
+    release()
+    expect((await first).response?.status).toBe(200)
+    expect((await send(gateway, request(NODE))).response?.status).toBe(200)
+  })
+
+  it("answers 429 past the target's rate", async () => {
+    const upstream = await startUpstream((_req, res) => res.end("{}"))
+    const gateway = await startGateway([target("node", upstream.origin, { ratePerMinute: 1 })])
+    expect((await send(gateway, request(NODE))).response?.status).toBe(200)
+    const limited = await send(gateway, request(NODE))
+    expect(limited.response?.status).toBe(429)
+    expect(Number(limited.response?.headers[0]?.[1])).toBeGreaterThan(0)
+    expect(upstream.seen).toHaveLength(1)
+  })
+})
+
+describe("keys", () => {
+  it("lists the next key first and opens requests to both during a rotation", async () => {
+    const upstream = await startUpstream((_req, res) => res.end("{}"))
+    const current = await startGateway([target("node", upstream.origin)])
+    const rotating = await startGateway([target("node", upstream.origin)], { next: NEXT_SEED })
+    const [currentKey] = await keyList(current)
+    const keys = await keyList(rotating)
+    expect(keys).toHaveLength(2)
+    expect(keys[1]).toEqual(currentKey)
+    expect(keys[0]!.keyId).not.toBe(currentKey!.keyId)
+    for (const index of [0, 1]) {
+      expect((await send(rotating, request(NODE), index)).response?.status).toBe(200)
+    }
+  })
+})
+
+describe("logs", () => {
+  it("record the target, outcome, status, sizes and latency per request, to the minute, and nothing else", async () => {
+    const upstream = await startUpstream((_req, res) => res.end('{"result":"0xsecretresult"}'))
+    const gateway = await startGateway([
+      target("account", upstream.origin, {
+        routes: [{ method: "POST", path: "/domain/[a-z0-9]+" }],
+      }),
+    ])
+    const account = "https://account.example"
+    await send(gateway, request(account, { path: "/domain/deadbeef1234" }))
+    await send(gateway, request(account, { path: "/other/cafe5678" }))
+    await send(gateway, request("https://unknown.example", { path: "/x/feed9abc" }))
+    await post(gateway, Uint8Array.of(1, 2, 3))
+
+    const lines = gateway.logs.map((l) => JSON.parse(l) as Record<string, unknown>)
+    expect(lines.map((l) => [l.target, l.outcome, l.status])).toEqual([
+      ["account", "ok", 200],
+      ["account", "notAllowed", 403],
+      ["none", "notAllowed", 403],
+      ["none", "undecryptable", 400],
+    ])
+    for (const line of lines) {
+      expect(Object.keys(line).sort()).toEqual(
+        expect.arrayContaining(["requestBytes", "responseBytes", "latencyMs", "timestamp"]),
+      )
+      expect(line.timestamp).toMatch(/:00\.000Z$/)
+    }
+    expect(lines[3]?.code).toBe("request.malformed")
+    const all = gateway.logs.join("\n")
+    for (const leak of [
+      "deadbeef",
+      "cafe5678",
+      "feed9abc",
+      "4242",
+      "secretresult",
+      "POST",
+      "unknown.example",
+    ]) {
+      expect(all).not.toContain(leak)
+    }
+  })
+})
