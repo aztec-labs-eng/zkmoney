@@ -7,6 +7,7 @@ import {
   moveOutSource,
   savingsTotal,
   selectOtherLines,
+  selectSavingsEarned,
   selectSavingsLine,
 } from "../../../src/features/savings/savingsLine"
 import { moveRecord } from "../../support/moves"
@@ -108,7 +109,7 @@ describe("selectSavingsLine", () => {
     expect(moveOutSource(select(dust))).toMatchObject({ line: { id: LISTED.id } })
   })
 
-  it("adds the other lines' value, and what the ones with a known cost earned, to the first's", () => {
+  describe("what the lines earned", () => {
     // The unlisted vault's ten shares went in for 9: at 1.1 a share they have earned 2.
     const put = moveRecord({
       holdingId: HELD.id,
@@ -116,13 +117,39 @@ describe("selectSavingsLine", () => {
       assets: 9n * WAD,
       deposit: { amount: 10n * WAD } as MoveRecord["deposit"],
     })
-    const lines = (moves: MoveRecord[]) =>
-      selectSavingsLine([LISTED.id], ready(deployment), ready(priced), both, SCOPE, moves, [])
-    expect(selectOtherLines(lines([put]))).toEqual({ value: 11n * WAD, earned: 2n * WAD })
-    // With no move the cost is unknown: the value counts, and nothing reads as earned.
-    expect(selectOtherLines(lines([]))).toEqual({ value: 11n * WAD, earned: 0n })
-    const unpriced = select(both, [price(LISTED, 2n * WAD), { holding: HELD, failed: true }])
-    expect(selectOtherLines(unpriced)).toBeUndefined()
+    // The listed line's five shares went in for 8: at 2 a share they have earned 2.
+    const listedPut = moveRecord({
+      id: "m2",
+      holdingId: LISTED.id,
+      phase: "claimed",
+      assets: 8n * WAD,
+      deposit: { amount: 5n * WAD } as MoveRecord["deposit"],
+    })
+    const lines = (moves: MoveRecord[], held = both) =>
+      selectSavingsLine([LISTED.id], ready(deployment), ready(priced), held, SCOPE, moves, [])
+
+    it("adds the other lines' value and what they earned to the first's", () => {
+      expect(selectOtherLines(lines([put]))).toEqual({ value: 11n * WAD, earned: 2n * WAD })
+      const all = lines([put, listedPut])
+      expect(selectSavingsEarned(all, all.position!.value)).toBe(4n * WAD)
+      const unpriced = select(both, [price(LISTED, 2n * WAD), { holding: HELD, failed: true }])
+      expect(selectOtherLines(unpriced)).toBeUndefined()
+    })
+
+    it("reads Earned as unknown while a line's cost is, since its balance would read as earnings", () => {
+      expect(selectOtherLines(lines([]))).toEqual({ value: 11n * WAD, earned: undefined })
+      const some = lines([listedPut])
+      expect(selectSavingsEarned(some, some.position!.value)).toBeUndefined()
+    })
+
+    it("shows what an unlisted vault earned when it alone holds shares", () => {
+      const only = lines([put], balances)
+      expect(only.line).toMatchObject({ id: LISTED.id })
+      expect(selectSavingsEarned(only, 0n)).toBe(2n * WAD)
+      // Nothing held and nothing moved: there is no Earned to show.
+      const none = lines([], { ...balances, records: [] })
+      expect(selectSavingsEarned(none, 0n)).toBeUndefined()
+    })
   })
 
   it("reads a line whose own price failed as unpriced, never as nothing, and keeps the others'", () => {
