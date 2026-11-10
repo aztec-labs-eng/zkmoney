@@ -77,6 +77,7 @@ import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDet
 import { moveFinalizeDeployment } from "../../../features/savings/movesSession"
 import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
+import { useMoveSharePrice } from "../../../features/savings/useSavings"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
 import { useWithdrawals } from "../../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitModal"
@@ -192,7 +193,8 @@ export interface ActivityHost {
   chainName(chainId: number): string
   copiedLinkId: string | null
   registration?: RegistrationDepositEntry
-  sharePrice?: bigint
+  /** The share price of the holding a move is in. */
+  moveSharePrice(holdingId: string): bigint | undefined
   /** What values an upgrade run in its credited asset. */
   upgradePricing: UpgradePricing
   /** The decimals of the row a deposit of `token` settles on. */
@@ -258,7 +260,7 @@ export function ActivityDetailHost({
   const { checkAgain } = useWithdrawals()
   const savingsLine = useStore(session.savingsLine)
   const savingsPosition = savingsLine.position
-  const sharePrice = savingsPosition?.sharePrice
+  const moveSharePrice = useMoveSharePrice()
   const settleTask = session.tasks.settleMoves
   const recoverable = useStore(session.recoverableRails)
   const runnable = useStore(session.runnableRails)
@@ -466,7 +468,7 @@ export function ActivityDetailHost({
       acrossBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name ?? "",
     copiedLinkId,
     registration: registrationDeposit ?? undefined,
-    sharePrice,
+    moveSharePrice,
     upgradePricing,
     depositDecimals: (token) => settlementDecimals(depositTokens, token),
     savingsEta,
@@ -670,7 +672,7 @@ export function ActivityDetailHost({
             move={move}
             state={item.state}
             burn={burn}
-            sharePrice={sharePrice}
+            sharePrice={moveSharePrice(move.holdingId)}
             eta={savingsEta(move, burn)}
             onCheckAgain={settleTask ? () => void session.wake(settleTask) : undefined}
             exit={

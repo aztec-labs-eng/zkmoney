@@ -7,8 +7,9 @@ import {
   type After,
   type QueryState,
 } from "@obsidion/front-core"
+import { useCallback } from "react"
 import { useSession } from "../../session/session"
-import type { SavingsLine } from "./savingsLine"
+import { selectMoveSharePrice, type SavingsLine } from "./savingsLine"
 
 /** The Savings surfaces show after the first balance. */
 const SHOWN_AFTER: After = { firstBalance: true }
@@ -39,4 +40,15 @@ export function useSavingsAsset(): string | null | undefined {
 export function useSavingsAvailable(): boolean {
   const { page } = useSession()
   return useStore(page.chain.holdings, (s) => skyAsset(page.config.holdings)(s) != null)
+}
+
+/** Values a move's shares at its own holding's share price; a visitor has none. */
+export function useMoveSharePrice(): (holdingId: string) => bigint | undefined {
+  const { moveCommands, page } = useSession()
+  const holdings = useStore(moveCommands ? page.chain.holdings : NO_HOLDINGS)
+  const prices = useStore(moveCommands ? page.chain.savingsPrices : NO_HOLDINGS)
+  return useCallback(
+    (holdingId) => selectMoveSharePrice(holdings, prices, holdingId),
+    [holdings, prices],
+  )
 }
