@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { readForkSky, skyVariables, wardDevAccounts } from "../scripts/lib/sandboxFork.js"
@@ -8,7 +8,12 @@ import { readForkSky, skyVariables, wardDevAccounts } from "../scripts/lib/sandb
 const seed = (path: string) =>
   JSON.parse(
     readFileSync(
-      resolve(process.cwd(), "../../../vendor/oxide/environments/deployments/seeds/v6-prod", path),
+      fileURLToPath(
+        new URL(
+          `../../../../vendor/oxide/environments/deployments/seeds/v6-prod/${path}`,
+          import.meta.url,
+        ),
+      ),
       "utf8",
     ),
   )

@@ -124,7 +124,7 @@ if anvil_up; then
     echo "  pnpm sandbox:down --wipe"
     exit 1
   fi
-  if [ -n "${SANDBOX_L1_FORK_BLOCK:-}" ] && [ "$running_fork_block" != "$SANDBOX_L1_FORK_BLOCK" ]; then
+  if [ -n "${SANDBOX_L1_FORK_BLOCK:-}" ] && [ "$running_fork_block" != "$((10#$SANDBOX_L1_FORK_BLOCK))" ]; then
     echo "SANDBOX_L1_FORK_BLOCK is $SANDBOX_L1_FORK_BLOCK, but the anvil on 8545 forked block $running_fork_block. Start from:"
     echo ""
     echo "  pnpm sandbox:down --wipe"
