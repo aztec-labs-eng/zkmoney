@@ -70,14 +70,14 @@ export function movesPorts(
     "movePorts",
     { from: [wallet, account, token, contractService], retry: RETRY },
     async ([wallet, account, main, contractService], signal) => {
-      const [{ holdings }, pinned, secret] = await Promise.all([
+      const [deployment, pinned, secret] = await Promise.all([
         page.chain.holdings.read(signal),
         page.chain.oxideTuple.read(signal),
         session.auth.getSecretKey(),
       ])
       if (!secret) throw new WalletError("account.locked", "moves need the unlocked key")
-      const sky = holdings.filter(isSky)
-      const { holdings: listed } = holdingCatalog(holdings, page.config.holdings)
+      const sky = deployment.holdings.filter(isSky)
+      const { holdings: listed } = holdingCatalog(deployment, page.config.holdings)
       const l1 = l1PublicClient(page.config)
       const routes = skyEscrowRoutes({
         l1,

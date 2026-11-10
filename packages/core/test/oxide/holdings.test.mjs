@@ -3,6 +3,7 @@ import { test } from "node:test"
 import {
   deploymentHoldings,
   holdingCatalog,
+  pinnedHoldings,
   pinnedOxideDeployment,
 } from "../../dist/oxide/index.js"
 
@@ -31,7 +32,7 @@ const skyFeature = (overrides = {}) => ({
   ...overrides,
 })
 
-const deployment = (features) =>
+const pinnedTo = (features, portal = DAI_PORTAL) =>
   pinnedOxideDeployment(
     {
       schemaVersion: "5",
@@ -60,8 +61,10 @@ const deployment = (features) =>
         },
       ],
     },
-    { portal: DAI_PORTAL },
-  ).deployment
+    { portal },
+  )
+
+const deployment = (features) => pinnedTo(features).deployment
 
 const skyHolding = () => deploymentHoldings(deployment({ "fea-sky-v6": skyFeature() })).holdings[0]
 
@@ -145,7 +148,7 @@ test("the catalog holds the listed holdings in profile order, the first listed p
   const sky = skyHolding()
   const other = { ...sky, id: "fea-sky-v5", l2Token: l2("c3") }
   const upper = { ...sky, id: "fea-sky-v7", l2Token: `0x${"B2".repeat(32)}` }
-  const all = [sky, other, upper]
+  const all = { holdings: [sky, other, upper], rejected: [] }
 
   assert.deepEqual(holdingCatalog(all, ["fea-sky-v5", "fea-gone-v6", "fea-sky-v7", "fea-sky-v6"]), {
     holdings: [other, upper],
@@ -157,7 +160,7 @@ test("an executor holding takes its token's line from an escrow one, in either o
   const sky = skyHolding()
   const { escrow: _escrow, ...common } = sky
   const executor = { ...common, id: "fea-vault-sky-v6", rail: "executor" }
-  const all = [sky, executor]
+  const all = { holdings: [sky, executor], rejected: [] }
 
   assert.deepEqual(holdingCatalog(all, ["fea-sky-v6", "fea-vault-sky-v6"]), {
     holdings: [executor],
@@ -165,4 +168,53 @@ test("an executor holding takes its token's line from an escrow one, in either o
   assert.deepEqual(holdingCatalog(all, ["fea-vault-sky-v6", "fea-sky-v6"]), {
     holdings: [executor],
   })
+})
+
+/** The ids a wallet lists on `features`, pinned to `portal`, under the profile's `list`. */
+const listedOn = (features, list, portal) =>
+  holdingCatalog(pinnedHoldings(pinnedTo(features, portal)), list).holdings.map((h) => h.id)
+
+const VAULT = {
+  project: "multistep",
+  bridges: {},
+  contracts: { multiStepExecutor: "0x00000000000000000000000000000000000000e7" },
+}
+
+test("a profile that names no holdings lists the first Sky feature's holding on the pinned bridge", () => {
+  const sky = { "fea-sky-v6": skyFeature() }
+  const d = pinnedTo(sky)
+
+  assert.deepEqual(pinnedHoldings(d).holdings, deploymentHoldings(d.deployment).holdings)
+  assert.deepEqual(listedOn(sky, undefined), ["fea-sky-v6"])
+  // A later Sky feature, here on the same token, is not listed beside the first.
+  assert.deepEqual(listedOn({ ...sky, "fea-sky-usds-v7": skyFeature() }, undefined), ["fea-sky-v6"])
+  // Its base is the DAI bridge: a wallet pinned to another bridge has no Savings to move to.
+  assert.deepEqual(listedOn(sky, undefined, SUSDS_PORTAL), [])
+  assert.deepEqual(listedOn({}, undefined), [])
+})
+
+test("an unusable first Sky feature lists none, not the next one", () => {
+  const features = {
+    "fea-sky-v5": skyFeature({ bridges: { sUsds: "brg-susds-v6" } }),
+    "fea-sky-v6": skyFeature(),
+  }
+  const holdings = pinnedHoldings(pinnedTo(features))
+
+  assert.deepEqual(holdings.rejected, deploymentHoldings(deployment(features)).rejected)
+  assert.deepEqual(listedOn(features, undefined), [])
+  assert.deepEqual(listedOn(features, ["fea-sky-v6"]), ["fea-sky-v6"])
+})
+
+test("a vault feature is never listed unless the profile names it", () => {
+  assert.deepEqual(listedOn({ "fea-multistep-v6": VAULT }, undefined), [])
+  const both = { "fea-multistep-v6": VAULT, "fea-sky-v6": skyFeature() }
+  assert.deepEqual(listedOn(both, undefined), ["fea-sky-v6"])
+})
+
+test("the profile's list is authoritative, an empty one too", () => {
+  const features = { "fea-sky-v6": skyFeature(), "fea-sky-usds-v7": skyFeature() }
+
+  assert.deepEqual(listedOn(features, []), [])
+  assert.deepEqual(listedOn(features, ["fea-sky-usds-v7"]), ["fea-sky-usds-v7"])
+  assert.deepEqual(listedOn(features, ["fea-gone-v6"]), [])
 })
