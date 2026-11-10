@@ -649,10 +649,12 @@ async function etchRelayerPriceFeed(
     params: [MAINNET_ETH_USD_FEED, runtime] as never,
   })
   const word = (v: bigint) => `0x${v.toString(16).padStart(64, "0")}`
-  // Slot 0 feedDecimals, slot 1 answer; slot 2 (updatedAtOverride) stays 0 = always fresh.
+  // Slot 0 feedDecimals, slot 1 answer, slot 2 updatedAtOverride: 0 = always fresh. A forked L1
+  // holds the proxy's own word in slot 2.
   for (const [slot, value] of [
     [0n, 8n],
     [1n, 1_00000000n],
+    [2n, 0n],
   ] as const) {
     await publicClient.request({
       method: "anvil_setStorageAt" as never,
@@ -1245,7 +1247,6 @@ export async function deployLocalOxideSandbox(params: {
   }
 
   const forkedSky = await readForkSky(publicClient)
-  // A fork's DAI and USDS mint only for a ward.
   if (forkedSky) await wardDevAccounts(publicClient, [forkedSky.dai, forkedSky.usds])
 
   // Shared L1 contracts: adopt the source band's set (both bands then share one token/registry/
@@ -1306,6 +1307,8 @@ export async function deployLocalOxideSandbox(params: {
   }
   const accountMetadataRegistry = shared.accountMetadataRegistry
   const token = shared.token
+  if (params.sky && forkedSky && token.toLowerCase() !== forkedSky.dai.toLowerCase())
+    throw new Error(`a fork's Sky converts mainnet DAI, not the adopted fee token ${token}`)
 
   console.log("Deploying L1 TEE registry and portal factory (per-generation)...")
   const rollupVersion = BigInt(nodeInfo.rollupVersion)
@@ -1375,7 +1378,7 @@ export async function deployLocalOxideSandbox(params: {
             const deployed = await deployPortal(underlying)
             return { portal: deployed.portal.address, l2Token: deployed.l2Token.toString() }
           },
-          ...(forkedSky ? { existing: forkedSky } : {}),
+          existing: forkedSky,
         })
       : undefined
 
@@ -1520,7 +1523,7 @@ export async function deployLocalOxideSandbox(params: {
             },
             skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
             skyEscrowFactory: sky.skyEscrowFactory,
-            ...(forkedSky ? { variables: skyVariables(forkedSky) } : {}),
+            variables: forkedSky && skyVariables(forkedSky),
           })
         : {}
 

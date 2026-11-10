@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "fs"
 import { resolve } from "path"
 import dotenv from "dotenv"
 import {
+  SKY_PROJECT,
+  SKY_ROLES,
   bridgeUnderlying,
   extractPinnedOxideEnvTuple,
   oxideManifestEntries,
@@ -114,10 +116,7 @@ export type SandboxFeature = {
   variables?: Record<string, string>
 }
 
-/**
- * The sUSDS bridge and the Sky feature of a deployment's outputs, under the roles and contract names core's holdings
- * reader takes a Sky feature by.
- */
+/** The sUSDS bridge and the Sky feature of a deployment's outputs, as core's holdings reader takes them. */
 export function skyOutputs(sky: {
   /** The fee token's row key. */
   daiRow: string
@@ -131,13 +130,13 @@ export function skyOutputs(sky: {
     bridges: [sky.bridge],
     features: {
       sky: {
-        project: "sky",
-        bridges: { sUsds: sky.bridge.key, dai: sky.daiRow },
+        project: SKY_PROJECT,
+        bridges: { [SKY_ROLES.held]: sky.bridge.key, [SKY_ROLES.base]: sky.daiRow },
         contracts: {
           skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
           skyEscrowFactory: sky.skyEscrowFactory,
         },
-        ...(sky.variables ? { variables: sky.variables } : {}),
+        variables: sky.variables,
       },
     },
   }

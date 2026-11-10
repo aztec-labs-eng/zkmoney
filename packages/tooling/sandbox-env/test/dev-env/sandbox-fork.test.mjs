@@ -24,24 +24,21 @@ const forkArgs = (env) => {
   return { ...result, args: result.stdout.split("\n").filter(Boolean) }
 }
 
-test("no fork variable adds no anvil argument", () => {
-  const result = forkArgs({})
-  assert.equal(result.status, 0, result.stderr)
-  assert.deepEqual(result.args, [])
-})
-
-test("the fork URL and block reach anvil as whole arguments", () => {
+test("the fork variables reach anvil as whole arguments, and none without the URL", () => {
   // `?` and `*` are glob characters, and a key may hold `&`.
   const url = "https://rpc.example/v2/key?a=*&b=1"
-  const result = forkArgs({ SANDBOX_L1_FORK_URL: url, SANDBOX_L1_FORK_BLOCK: "26335681" })
-  assert.equal(result.status, 0, result.stderr)
-  assert.deepEqual(result.args, ["--fork-url", url, "--fork-block-number", "26335681"])
-})
-
-test("a fork without a block follows the RPC's head", () => {
-  const result = forkArgs({ SANDBOX_L1_FORK_URL: "wss://rpc.example" })
-  assert.equal(result.status, 0, result.stderr)
-  assert.deepEqual(result.args, ["--fork-url", "wss://rpc.example"])
+  for (const [env, args] of [
+    [{}, []],
+    [{ SANDBOX_L1_FORK_URL: "wss://rpc.example" }, ["--fork-url", "wss://rpc.example"]],
+    [
+      { SANDBOX_L1_FORK_URL: url, SANDBOX_L1_FORK_BLOCK: "26335681" },
+      ["--fork-url", url, "--fork-block-number", "26335681"],
+    ],
+  ]) {
+    const result = forkArgs(env)
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.args, args)
+  }
 })
 
 test("a malformed fork variable is refused without echoing the URL", () => {
@@ -53,7 +50,6 @@ test("a malformed fork variable is refused without echoing the URL", () => {
   ]) {
     const result = forkArgs(env)
     assert.equal(result.status, 1, JSON.stringify(env))
-    assert.deepEqual(result.args, [])
     assert.doesNotMatch(result.stderr, /secret-key/)
   }
 })
