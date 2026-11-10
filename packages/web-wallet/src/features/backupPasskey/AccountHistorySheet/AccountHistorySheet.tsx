@@ -140,12 +140,13 @@ function Status({
         </>
       )
     case "empty":
+    case "moved":
       return (
         <>
           <div className={styles.status}>
             <IconCircle name="check-circle" size={56} glyphSize={26} />
             <GradientText gradient="title" size={20} weight={700}>
-              {copy.nothing}
+              {status.kind === "moved" ? copy.moved : copy.nothing}
             </GradientText>
           </div>
           <PrimaryGradientButton
@@ -157,7 +158,7 @@ function Status({
         </>
       )
     case "moving":
-      return <Busy title={copy.moving} />
+      return <Busy title={status.sent ? copy.sent : copy.moving} />
     case "found": {
       const total = selectHeldTotal(status.held)
       return (

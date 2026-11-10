@@ -720,6 +720,62 @@ describe("moving", () => {
     }
   })
 
+  it("shows the transfer as sent while it settles, and ends with the holdings read and the funds moved", async () => {
+    h.balance = 5n * ONE
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+    await watcher.check(pxe.wallet)
+    h.tokenService.sendTokenSponsored!.mockImplementation(
+      async (
+        _to: unknown,
+        amount: string,
+        _sponsor: unknown,
+        opts: { onTxHash: TxHashCallback },
+      ) => {
+        await opts.onTxHash(HASH, { expiresAtMs: Date.now() + 60_000 })
+        h.balance -= BigInt(amount)
+      },
+    )
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    try {
+      const run = watcher.move()
+      expect(watcher.state.get()).toMatchObject({ moving: true, sent: false })
+      await vi.waitFor(() => expect(pxe.receipts).toHaveBeenCalled())
+      expect(watcher.state.get()).toMatchObject({ moving: true, sent: true })
+
+      h.txStatus = TxStatus.FINALIZED
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(await run).toEqual({ kind: "done" })
+      // No frame shows the move over with the moved funds still listed.
+      expect(watcher.state.get()).toMatchObject({
+        moving: false,
+        sent: false,
+        moved: true,
+        holdings: [main(0n)],
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+
+    await watcher.check(pxe.wallet)
+    expect(watcher.state.get().moved).toBe(false)
+  })
+
+  it("takes no pass over a token the last check found nothing in", async () => {
+    h.savingsTuple = { portal: SAVINGS_PORTAL, l2Token: SAVINGS_L2 }
+    h.balance = ONE
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+    await watcher.check(pxe.wallet)
+
+    expect(await watcher.move()).toEqual({ kind: "done" })
+    const shapesRead = h.shape.mock.calls.map(([, token]) => (token as { l2Token: string }).l2Token)
+    expect(shapesRead).not.toContain(SAVINGS_L2)
+    expect(h.savingsService.sendTokenSponsored).not.toHaveBeenCalled()
+  })
+
   it("waits out a move an earlier session started, then moves for the new session", async () => {
     h.balance = 5n * ONE
     const pxe = fakeWallet()

@@ -22,7 +22,10 @@ export type CheckStatus =
       note?: FoundNote
       action?: "move" | "retry"
     }
-  | { kind: "moving" }
+  /** `sent` once the transfer left and the move waits for its block to settle. */
+  | { kind: "moving"; sent?: true }
+  /** The move this sheet ran left nothing behind. */
+  | { kind: "moved" }
 
 /** Settings → Account history: no event, or the backup passkey's with its earlier address. */
 export type AccountHistory =
@@ -60,7 +63,7 @@ function checkStatus(
   earlier: string,
   rotations: SavedRotations,
 ): CheckStatus {
-  if (state.moving) return { kind: "moving" }
+  if (state.moving) return state.sent ? { kind: "moving", sent: true } : { kind: "moving" }
   if (state.checking) return { kind: "checking" }
   if (typeof rotations === "string") return { kind: "setupUnread" }
   // An unfinished rotation still moves this balance itself: a check would list it as found, and a
@@ -72,6 +75,7 @@ function checkStatus(
   if (held.length === 0) {
     if (state.checkFailed) return { kind: "incomplete" }
     if (!state.holdings || !state.address) return { kind: "unchecked" }
+    if (state.moved) return { kind: "moved" }
     // A claims pass that fell short can't tell an empty address from one with deposits waiting.
     if (!state.claimsIncomplete) return { kind: "empty" }
     // Only the first passkey claims the account's deposits, so a backup session can't finish.

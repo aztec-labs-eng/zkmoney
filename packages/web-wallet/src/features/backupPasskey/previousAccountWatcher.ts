@@ -9,6 +9,7 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   bestEffort,
   deriveBootstrapKey,
+  isDust,
   memoryStore,
   movePreviousBalance,
   previousRootKey,
@@ -65,6 +66,10 @@ export interface PreviousAccountState {
   /** The session signs for it: the session's key is its root key. */
   signs: boolean
   moving: boolean
+  /** The running move's transfer left and waits for its block to settle. */
+  sent?: boolean
+  /** The last move ended with everything moved; the next check clears it. */
+  moved?: boolean
   lastResult?: PreviousMoveOutcome
   /** Spend refusals in a row, and the chunk cap the next move takes after one. */
   refusals: number
@@ -195,7 +200,7 @@ export class PreviousAccountWatcher {
       },
     )
     this.checkRun = run
-    this.patch({ checking: true })
+    this.patch({ checking: true, moved: false })
     return run
   }
 
@@ -217,7 +222,10 @@ export class PreviousAccountWatcher {
     const { cap } = this.state.get()
     const run: Promise<PreviousMoveOutcome> = this.runMove(this.life, cap, controller.signal)
       .catch((error: unknown) => ({ kind: "failed" as const, error }))
-      .then((outcome) => {
+      .then(async (outcome) => {
+        // The holdings are read before the move shows as over, so the sheet never offers the
+        // moved funds again.
+        await bestEffort("balance.unread", this.refresh())
         const stale = this.stale === run
         if (stale) this.stale = undefined
         if (this.running === run) {
@@ -227,15 +235,20 @@ export class PreviousAccountWatcher {
         const moving = !!this.running
         this.patch(
           stale
-            ? { moving }
-            : { lastResult: outcome, moving, ...streak(this.state.get(), outcome) },
+            ? { moving, sent: false }
+            : {
+                lastResult: outcome,
+                moving,
+                sent: false,
+                moved: outcome.kind === "done",
+                ...streak(this.state.get(), outcome),
+              },
         )
-        void bestEffort("balance.unread", this.refresh())
         return outcome
       })
     this.running = run
     this.abortRun = controller
-    this.patch({ moving: true })
+    this.patch({ moving: true, sent: false, moved: false })
     return run
   }
 
@@ -382,8 +395,15 @@ export class PreviousAccountWatcher {
     if (!previous) throw new WalletError("invariant", "no previous account to move from")
     if (!previous.signs) throw new WalletError("invariant", "a backup session cannot move it")
     const account = await this.registered(previous)
+    const held = this.state.get().holdings
+    const sent = (left: boolean) => {
+      if (life === this.life) this.patch({ sent: left })
+    }
     for (const token of await tokensOf(previous)) {
-      const deps = await moveDeps(life.parts, previous, account, token, cap, signal)
+      // A token the last check found nothing worth moving in takes no pass.
+      const holding = held?.find(({ kind }) => kind === token.kind)
+      if (holding && isDust(holding.amount, holding.dust)) continue
+      const deps = await moveDeps(life.parts, previous, account, token, cap, signal, sent)
       const result = await movePreviousBalance(deps, signal)
       if (result.kind !== "done") return result
     }
@@ -453,6 +473,8 @@ async function moveDeps(
   token: HeldToken,
   cap: bigint | undefined,
   signal: AbortSignal,
+  /** Told when a transfer starts (false) and once it left (true). */
+  sent: (left: boolean) => void,
 ): Promise<PreviousMoveDeps> {
   const { wallet, session } = previous
   const keys = await unlockedSessionKeys(session, wallet)
@@ -476,6 +498,7 @@ async function moveDeps(
     cap: cap ?? (await moveCap(session.page.chain, token.l2Token)),
     dust: await dustOf(previous, account, token),
     send: async (amount, onTxHash, signal) => {
+      sent(false)
       const [tokenService, sponsor] = await Promise.all([
         sponsoredTokenService(session.page, account, token.l2Token),
         claimSponsorContext({ session, wallet, account, contractService }, RAIL_REGISTERED),
@@ -487,6 +510,7 @@ async function moveDeps(
         onTxHash,
         signal,
       })
+      sent(true)
       session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     },
     outcome: (txHash, expiresAtMs) => txOutcome(node, txHash, expiresAtMs),

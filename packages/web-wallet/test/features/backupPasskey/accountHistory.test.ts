@@ -74,6 +74,15 @@ describe("selectAccountHistory", () => {
     expect(status({ checking: true })).toEqual({ kind: "checking" })
   })
 
+  it("shows a move whose transfer left as sent", () => {
+    expect(status({ moving: true, sent: true })).toEqual({ kind: "moving", sent: true })
+  })
+
+  it("says the funds moved once a move left nothing, and offers what a move left behind", () => {
+    expect(status({ holdings: [main(0n)], moved: true })).toEqual({ kind: "moved" })
+    expect(status({ moved: true })).toMatchObject({ kind: "found", action: "move" })
+  })
+
   it("calls the address empty only once a check read it and claimed all, leaving out dust", () => {
     expect(status({ holdings: [main(CENT - 1n), savings(0n, 0n)] })).toEqual({ kind: "empty" })
     expect(status({ holdings: [], checkFailed: true })).toEqual({ kind: "incomplete" })
