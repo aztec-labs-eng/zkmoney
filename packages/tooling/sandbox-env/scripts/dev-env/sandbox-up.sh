@@ -5,6 +5,8 @@
 #
 #   1. Anvil on 8545 with the P256 precompile (Odyssey flag on foundry ≤1.3,
 #      `--hardfork osaka` on newer anvils — EIP-7951 puts P256VERIFY at 0x100).
+#      SANDBOX_L1_FORK_URL makes it a fork of Ethereum mainnet, at SANDBOX_L1_FORK_BLOCK when set
+#      (packages/tooling/sandbox-env/README.md, "Mainnet fork").
 #   2. Aztec local network on 8080, pointed at that anvil (never the embedded
 #      one).
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
@@ -106,9 +108,31 @@ P256_PROBE_INPUT=0x0b92600a3fc4f95111f4db01f5fff1d12fe27e40eb0d5ed003eca1746f890
 
 anvil_up() { curl -sf -m 2 -X POST http://127.0.0.1:8545 -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' >/dev/null 2>&1; }
 
+fork_anvil_args || exit 1
+# An anvil that reports no fork URL is a plain one.
+anvil_is_fork() { cast rpc anvil_nodeInfo --rpc-url http://127.0.0.1:8545 2>/dev/null | grep -q '"forkUrl":"'; }
+
 if anvil_up; then
   say "anvil already on 8545"
+  if [ -n "${SANDBOX_L1_FORK_URL:-}" ] && ! anvil_is_fork; then
+    echo "SANDBOX_L1_FORK_URL is set, but the anvil on 8545 is not a fork. Start from:"
+    echo ""
+    echo "  pnpm sandbox:down --wipe"
+    exit 1
+  fi
 else
+  ANVIL_BOOT_SECS=15
+  if [ -n "${SANDBOX_L1_FORK_URL:-}" ]; then
+    # The chain id stays 31337, so anvil cannot say later which chain it forked.
+    fork_chain=$(cast chain-id --rpc-url "$SANDBOX_L1_FORK_URL" 2>/dev/null || true)
+    if [ "$fork_chain" != "1" ]; then
+      echo "SANDBOX_L1_FORK_URL must be an Ethereum mainnet RPC (chain id 1, got '${fork_chain:-no answer}')."
+      exit 1
+    fi
+    say "forking $(rpc_origin "$SANDBOX_L1_FORK_URL") at block ${SANDBOX_L1_FORK_BLOCK:-latest}"
+    # A fork fetches its block before it answers.
+    ANVIL_BOOT_SECS=60
+  fi
   say "starting anvil"
   # Foundry ≤1.3 ships --odyssey; later anvils reach the same P256 precompile via osaka.
   if anvil --help 2>/dev/null | grep -q -- --odyssey; then
@@ -121,13 +145,24 @@ else
     # those blocks below the EIP-1559 target; the one-wei floor prevents live swap quotes from
     # becoming hundreds of sandbox tokens as the base fee compounds across the run.
     say "using deterministic Anvil fees for shared E2E"
-    nohup anvil $ANVIL_FLAGS --base-fee 1 --gas-price 1 --gas-limit 1000000000 \
+    nohup anvil $ANVIL_FLAGS ${FORK_ANVIL_ARGS[@]+"${FORK_ANVIL_ARGS[@]}"} --base-fee 1 --gas-price 1 --gas-limit 1000000000 \
       --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
   else
-    nohup anvil $ANVIL_FLAGS --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
+    nohup anvil $ANVIL_FLAGS ${FORK_ANVIL_ARGS[@]+"${FORK_ANVIL_ARGS[@]}"} --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
   fi
-  for _ in $(seq 1 15); do anvil_up && break; sleep 1; done
+  for _ in $(seq 1 "$ANVIL_BOOT_SECS"); do anvil_up && break; sleep 1; done
   anvil_up || { echo "anvil did not come up (see $LOG_DIR/anvil.log)"; exit 1; }
+  if [ -n "${SANDBOX_L1_FORK_URL:-}" ]; then
+    # On mainnet each dev account delegates (EIP-7702) to a sweeper that forwards what it receives.
+    for i in $(seq 0 9); do
+      dev=$(cast wallet address --mnemonic 'test test test test test test test test test test test junk' --mnemonic-index "$i")
+      cast rpc anvil_setCode "$dev" 0x --rpc-url http://127.0.0.1:8545 > /dev/null
+    done
+    say "cleared the dev accounts' mainnet delegations"
+    # The Aztec node refuses an L1 whose newest block is old, so the fork resumes at wall-clock time.
+    cast rpc evm_setNextBlockTimestamp "$(date +%s)" --rpc-url http://127.0.0.1:8545 > /dev/null
+    cast rpc evm_mine --rpc-url http://127.0.0.1:8545 > /dev/null
+  fi
 fi
 
 probe=$(cast call 0x0000000000000000000000000000000000000100 "$P256_PROBE_INPUT" --rpc-url http://127.0.0.1:8545 2>/dev/null || true)
