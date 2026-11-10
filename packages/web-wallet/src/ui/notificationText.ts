@@ -18,6 +18,7 @@ import {
   type PaylinkRecord,
   type TokenTransaction,
   type WithdrawalPhase,
+  bridgeInReturned,
 } from "@obsidion/front-core"
 import type { ConfigBridge } from "@obsidion/config-client"
 import { itemNote } from "../features/migration/residualNotes"
@@ -205,24 +206,35 @@ function bridgeInEnded(
         }
       : { title: words.filled, description: fmt(words.filledDescription, { amount }) }
   }
-  const amount = tokenFigure(
+  // What comes back is what Across bridged, which an origin swap or wrap makes another token: the
+  // refund then names both.
+  const sent = tokenFigure(
     formatUnits(BigInt(record.inputAmount), record.inputDecimals),
     record.symbol,
   )
+  const back = bridgeInReturned(record)
+  const returned = tokenFigure(formatUnits(back.amount, back.decimals), back.symbol)
   const network =
     bridge?.chains.find((c) => c.chainId === record.originChainId)?.name ?? words.otherChain
+  const figures = { amount: sent, returned, network }
   switch (record.status) {
     case "refunded":
       return {
         title: words.refunded,
-        description: fmt(words.refundedDescription, { amount, network }),
+        description: fmt(
+          back.other ? words.refundedAsDescription : words.refundedDescription,
+          figures,
+        ),
       }
     case "failed":
-      return { title: words.failed, description: fmt(words.failedDescription, { amount, network }) }
+      return { title: words.failed, description: fmt(words.failedDescription, figures) }
     default:
       return {
         title: words.expired,
-        description: fmt(words.expiredDescription, { amount, network }),
+        description: fmt(
+          back.other ? words.expiredAsDescription : words.expiredDescription,
+          figures,
+        ),
       }
   }
 }

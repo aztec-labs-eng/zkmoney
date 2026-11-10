@@ -4,6 +4,7 @@ import {
   sipaSweepsReceived,
   useStore,
   type BridgeInRecord,
+  bridgeInReturned,
 } from "@obsidion/front-core"
 import { tokenFigure } from "../../../ui/format"
 import { coinFigure } from "../../../ui/coinDecimals"
@@ -77,13 +78,23 @@ export function BridgeInStatus({
   const landing =
     arriving ?? (credit?.approx ? fmt(sendCopy.arrived.approx, { amount: figure }) : figure)
 
+  // A refund of another token than the one sent names both.
+  const returned = bridgeInReturned(record)
   const failedLine = fmt(
     record.status === "failed"
       ? copy.failed.notSent
       : record.status === "refunded"
-      ? copy.failed.refunded
+      ? returned.other
+        ? copy.failed.refundedAs
+        : copy.failed.refunded
+      : returned.other
+      ? copy.failed.expiredAs
       : copy.failed.expired,
-    { amount, chain: chainName },
+    {
+      amount,
+      returned: coinFigure(returned.amount, returned.decimals, returned.symbol),
+      chain: chainName,
+    },
   )
   const blocks: RingStageBlock[] = [
     {

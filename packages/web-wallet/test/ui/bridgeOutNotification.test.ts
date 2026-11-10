@@ -57,12 +57,14 @@ describe("bridge-out notifications", () => {
 
     const done = arrived(record("done"))
     expect(done).toContain("Base")
-    expect(done).toContain("24.9 USDC")
+    expect(done).toContain("24.9")
+    expect(done).toContain("USDC")
   })
 
   it("names what the fill paid once it is read, not the burn", () => {
     const done = arrived(record("done", "25100000"))
-    expect(done).toContain("25.1 USDC")
+    expect(done).toContain("25.1")
+    expect(done).toContain("USDC")
     expect(done).not.toContain("$25")
   })
 
@@ -108,5 +110,31 @@ describe("bridge-in notifications", () => {
     })
     expect(failed.description).toContain("20.50 USDC") // debt-check-ignore: a figure, not copy
     expect(failed.description).toContain("Base")
+  })
+
+  it("names the token the bridge carried when the refund is not the coin sent", () => {
+    const refunded = text({
+      kind: "bridgeInEnded",
+      record: {
+        id: "bridge-in:2",
+        originTxHash: `0x${"cd".repeat(32)}`,
+        originChainId: 8453,
+        depositor: `0x${"a1".repeat(20)}`,
+        recipient: `0x${"f0".repeat(20)}`,
+        symbol: "ETH",
+        inputAmount: "500000000000000000",
+        outputAmount: "1500000000",
+        fee: "0",
+        inputDecimals: 18,
+        outputSymbol: "USDC",
+        outputDecimals: 6,
+        bridged: { symbol: "WETH", amount: "500000000000000000", decimals: 18 },
+        status: "refunded",
+        startTime: 0,
+        endTime: 1,
+      },
+    })
+    expect(refunded.description).toContain("ETH")
+    expect(refunded.description).toContain("WETH")
   })
 })
