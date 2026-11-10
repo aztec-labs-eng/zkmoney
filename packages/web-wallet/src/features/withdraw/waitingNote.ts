@@ -74,10 +74,10 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
 
 const RELEASES_ON_ITS_OWN =
   "Ethereum releases the funds on its own. Reopen this link to check on it."
-/** "…, about 12 min left." once the burn has landed; "…, usually about 25 min." before. */
+/** "…, about 12 min left." once the burn has landed; "…, usually in about 25 min." before. */
 const releasesIn = (eta: WithdrawalReleaseEta) => {
   const about = etaLabel(eta.seconds).replace(/^About/, "about")
-  const when = eta.remaining ? `${about} left` : `usually ${about}`
+  const when = eta.remaining ? `${about} left` : `usually in ${about}`
   return `Ethereum releases the funds on its own, ${when}. Reopen this link to check on it.`
 }
 const RELEASE_DELAYED = "This is taking longer than usual."

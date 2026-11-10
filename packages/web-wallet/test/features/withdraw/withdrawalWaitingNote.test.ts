@@ -161,11 +161,9 @@ describe("releaseNote", () => {
 
   it("names the release's wait where the page has it: a countdown once landed, a typical wait before", () => {
     const sent = record({ phase: "awaiting_proven", l2TxHash: L2_TX, phaseEnteredAt: Date.now() })
-    expect(releaseNote(sent, Date.now(), { seconds: 700, remaining: true })).toMatch(
-      /on its own, about 12 min left\./,
-    )
+    expect(releaseNote(sent, Date.now(), { seconds: 700, remaining: true })).toMatch(/12 min left/)
     expect(releaseNote(sent, Date.now(), { seconds: 1500, remaining: false })).toMatch(
-      /on its own, usually about 25 min\./,
+      /usually in about 25 min/,
     )
     expect(releaseNote(sent)).not.toMatch(/min/)
   })

@@ -14,7 +14,10 @@ const PICKUP = 120
 const record = (
   phase: WithdrawalRecord["phase"],
   over: Partial<WithdrawalRecord> = {},
-): Pick<WithdrawalRecord, "phase" | "l2TxHash" | "startTime" | "phaseEnteredAt" | "minedAt"> => ({
+): Pick<
+  WithdrawalRecord,
+  "phase" | "l2TxHash" | "startTime" | "phaseEnteredAt" | "minedAt" | "reorgEpoch"
+> => ({
   phase,
   l2TxHash: L2_TX,
   startTime: NOW - 20 * MIN,
@@ -36,8 +39,9 @@ describe("withdrawalReleaseEta", () => {
     ["l2_mined", { minedAt: NOW - 4 * MIN }],
     ["awaiting_proven", { minedAt: NOW - 4 * MIN, phaseEnteredAt: NOW - MIN }],
     ["awaiting_proven", { phaseEnteredAt: NOW - 4 * MIN }],
+    ["l2_mined", { minedAt: NOW - 20 * MIN, phaseEnteredAt: NOW - 4 * MIN, reorgEpoch: 1 }],
   ] as const)(
-    "counts down to the release from a %s burn's landing, by minedAt before the phase entry",
+    "counts down to the release from a %s burn's landing: minedAt, else the phase entry, which a reorg makes the landing again",
     (phase, over) => {
       expect(withdrawalReleaseEta(record(phase, over), release, NOW)).toEqual({
         seconds: 360 + PICKUP,

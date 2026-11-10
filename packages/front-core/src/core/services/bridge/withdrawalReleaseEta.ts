@@ -8,7 +8,7 @@ import type { WithdrawalRecord } from "./types"
 
 export interface WithdrawalReleaseEta {
   seconds: number
-  /** True where `seconds` counts down from the burn's landing; false for a typical duration. */
+  /** True where `seconds` counts down from a known start; false for a typical duration. */
   remaining: boolean
 }
 
@@ -16,7 +16,10 @@ const remainingOr = (seconds: number): WithdrawalReleaseEta | undefined =>
   seconds > 0 ? { seconds, remaining: true } : undefined
 
 export function withdrawalReleaseEta(
-  record: Pick<WithdrawalRecord, "phase" | "l2TxHash" | "startTime" | "phaseEnteredAt" | "minedAt">,
+  record: Pick<
+    WithdrawalRecord,
+    "phase" | "l2TxHash" | "startTime" | "phaseEnteredAt" | "minedAt" | "reorgEpoch"
+  >,
   /** Seconds from a burn landing at `landedAtSeconds` until its release is finalizable on L1. */
   releaseSeconds: (landedAtSeconds: number) => number,
   nowMs: number,
@@ -29,7 +32,9 @@ export function withdrawalReleaseEta(
         : undefined
     case "l2_mined":
     case "awaiting_proven": {
-      const landed = (record.minedAt ?? record.phaseEnteredAt ?? record.startTime) / 1000
+      // After a reorg the burn lands again, at the phase's re-entry; `minedAt` keeps its first.
+      const landedMs = record.reorgEpoch ? record.phaseEnteredAt : record.minedAt
+      const landed = (landedMs ?? record.phaseEnteredAt ?? record.startTime) / 1000
       return remainingOr(landed + releaseSeconds(landed) + SWEEP_PICKUP_SECONDS - now)
     }
     case "finalizing_l1": {
