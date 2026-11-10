@@ -23,9 +23,14 @@ import {
   buildClaimSponsorPayload,
 } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import {
+  CLAIM_FPC_BATCH_CAPS,
   claimFpcBatchGas,
   claimFpcSponsoredFee,
 } from "../../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
+import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
+import { readHoldingRoute } from "../../../src/oxide/holdings/holdingDeployment.js"
+import { buildMove } from "../../../src/oxide/holdings/moveRoute.js"
+import { fakeChain, vaultHolding } from "../../oxide/holdings/holdingFixtures.js"
 import { buildIntentCapsule } from "../../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
 
 const interaction = (name: string) => ({ request: async () => ({ calls: [{ name }] }) } as never)
@@ -166,6 +171,73 @@ describe("buildSponsoredTeeOperation per-call pricing", () => {
       .sendOpts.fee.gasSettings
     expect({ daGas: gasLimits.daGas, l2Gas: gasLimits.l2Gas }).toEqual(at(4))
     expect(at(4).l2Gas).toBeGreaterThan(at(2).l2Gas)
+  })
+})
+
+describe("a vault move's burn under the open policy every network commits", () => {
+  const tiered = {
+    methods: new Proxy({}, { get: (_, method) => () => interaction(String(method)) }),
+  }
+  const accountCall = { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } }
+
+  /** A move into a USDS vault whose memo is the shortest that makes its burn emit `chunks`. */
+  const burnOf = async (chunks: number) => {
+    const route = await readHoldingRoute(
+      fakeChain() as never,
+      HOLDING_ADAPTERS,
+      vaultHolding("DaiUsds"),
+    )
+    for (let length = 0; ; length += 8) {
+      const { operation, recoveryChunks } = buildMove(route, {
+        direction: "in",
+        minOut: 1n,
+        conversionMinOut: 1n,
+        recipientCommitment: `0x${"01".repeat(32)}`,
+        from: addr(2),
+        amount: 10n ** 21n,
+        proverTip: 0n,
+        relayerTip: 10n ** 18n,
+        recovery: { salt: new Fr(3n), account: `0x${"0a".repeat(20)}` },
+        recoveryMemo: Buffer.alloc(length, 7),
+      })
+      if (recoveryChunks === chunks) {
+        const broadcast = {
+          ...withdrawOp().finalizationRequestBroadcastParams,
+          broadcaster: tiered,
+        }
+        return { ...operation, finalizationRequestBroadcastParams: broadcast }
+      }
+    }
+  }
+
+  it.each(
+    [4, 5, 6].flatMap((chunks) => [
+      [chunks, "with", accountCall],
+      [chunks, "without", undefined],
+    ]),
+  )("fits the batch caps at %i chunks, %s the account call", async (chunks, _, account) => {
+    const policy = await buildClaimFpcPolicy([
+      { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 1n },
+    ])
+    sponsorSpy.mockClear()
+    const result = await buildSponsoredTeeOperation(
+      ctx,
+      args({ operations: [await burnOf(chunks as number)], accountCall: account, policy }),
+      { ...(deps as object), claimFpcSponsoredFee } as never,
+    )
+    const { innerCalls } = sponsorSpy.mock.calls[0]![0] as unknown as {
+      innerCalls: { name: string }[]
+    }
+    const metered = claimFpcBatchGas(
+      [...innerCalls, { name: "publish_da" }].map((call) =>
+        call.name === "withdraw" ? { ...call, recoveryChunks: chunks as number } : call,
+      ),
+    )
+    expect(metered.daGas).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.daGas)
+    expect(metered.l2Gas).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.l2Gas)
+    const { gasLimits } = (result as { sendOpts: { fee: ReturnType<typeof claimFpcSponsoredFee> } })
+      .sendOpts.fee.gasSettings
+    expect({ daGas: gasLimits.daGas, l2Gas: gasLimits.l2Gas }).toEqual(CLAIM_FPC_BATCH_CAPS)
   })
 })
 
