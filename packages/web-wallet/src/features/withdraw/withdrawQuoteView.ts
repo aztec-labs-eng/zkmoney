@@ -347,16 +347,6 @@ export function selectWithdrawQuote(
   // What leaves the wallet: From, and on Ethereum the gas share and what the gas adds to the fee.
   const burnAtomic =
     fundsAtomic === undefined ? undefined : onL1 ? fundsAtomic + gasAtomic + topUp : fundsAtomic
-  const committed: FreshQuote | undefined =
-    onL1 && quote.status === "ready" && quote.fee && quote.estimate
-      ? {
-          ...quote.estimate,
-          relayerTip: quote.fee.swapRelayerTip,
-          floorAtomic: quote.fee.floorAtomic,
-          proverTip: quote.fee.proverTip,
-        }
-      : undefined
-
   // Off Ethereum the main quote is direct DAI: its floor is the executor fee, the relayer tip and
   // the speed tip, all of which a bridge takes out of the amount before its own fees.
   const fixedBridgeFee = onL1 ? undefined : quote.fee?.floorAtomic
@@ -415,6 +405,18 @@ export function selectWithdrawQuote(
       ? gaslessQuote.estimate?.amountOut
       : undefined
     : bridgeQuote?.minReceived
+  // The burn's quote, landing what the review shows: the burn adds the gas share and its fee on top
+  // of the quoted From, so the main quote's own output falls short of it by that fee.
+  const committed: FreshQuote | undefined =
+    onL1 && quote.status === "ready" && quote.fee && quote.estimate && receivedAtomic !== undefined
+      ? {
+          ...quote.estimate,
+          amountOut: receivedAtomic,
+          relayerTip: quote.fee.swapRelayerTip,
+          floorAtomic: quote.fee.floorAtomic,
+          proverTip: quote.fee.proverTip,
+        }
+      : undefined
 
   /** The From a typed To starts at: its value in DAI plus the fee last quoted. */
   const guessFrom = (toAtomic: bigint): bigint => {

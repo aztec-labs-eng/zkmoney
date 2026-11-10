@@ -11,6 +11,7 @@ import {
   continueToReview,
   depositIntoWallet,
   fillWithdrawalAddress,
+  leaveWithdrawalStatus,
   navigateTo,
 } from "../support/wallet"
 import {
@@ -123,10 +124,8 @@ test("fresh address: one sponsored burn lands USDC and ETH for gas", async ({ co
     )
   const released = (phase?: string) => phase === "swapping" || phase === "done"
 
-  // The sheet leaves before the burn has mined; no record yet passes too.
-  await expect(sheet).toBeHidden({ timeout: 180_000 })
-  expect(new URL(page.url()).pathname).toBe("/")
-
+  // The sheet stays on its status step; the record, not the sheet, is the signal. No record yet
+  // passes too.
   let burn = await record()
   for (let i = 0; i < 48 && !released(burn?.phase); i++) {
     await mineBlocks(1)
@@ -135,6 +134,8 @@ test("fresh address: one sponsored burn lands USDC and ETH for gas", async ({ co
   }
   expect(burn, "the withdrawal must be recorded").toBeTruthy()
   expect(released(burn!.phase), `the withdrawal released (${burn!.phase})`).toBe(true)
+  await leaveWithdrawalStatus(sheet)
+  expect(new URL(page.url()).pathname).toBe("/withdraw")
   expect((await assertionCount(authenticator)) - signedBefore, "passkey signatures").toBe(1)
   expect(burn!.groupId).toBeUndefined()
   expect(burn!.swapOutput).toBe("USDC")

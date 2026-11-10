@@ -156,8 +156,8 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     // The CTA reads "Connecting…" until the TEE signer connect lands; bound that wait.
     await expect(confirm).toBeEnabled({ timeout: 180_000 })
     await confirm.click()
-    // The burn hands off at the passkey ceremony — no sheet follows — so the stored record's
-    // phase is the signal that it mined. Both no record and a record stuck pre-mine read as not-yet.
+    // The sheet stays on its status step, so the stored record's phase is the signal that the
+    // burn mined. Both no record and a record stuck pre-mine read as not-yet.
     await expect
       .poll(
         async () => {

@@ -14,6 +14,7 @@ import {
   continueToAmount,
   continueToReview,
   fillWithdrawalAddress,
+  leaveWithdrawalStatus,
   startExistingWithdrawal,
   navigateTo,
   pollBalance,
@@ -25,8 +26,9 @@ import {
  * the sandbox relayer finalizes it through the portal. The L1 token balance of a recipient
  * nothing else in the suite touches is the only assertion that cannot be faked by local state.
  *
- * The withdraw modal closes as the passkey ceremony ends and the burn runs on under the bell. The
- * durable record and the L1 balance verify that it completed; its Activity row opens the details.
+ * The sheet stays on its status step once the burn is signed; leaving it hands the burn to the
+ * bell. The durable record and the L1 balance verify that it completed; its Activity row opens the
+ * details.
  */
 const DEPOSIT_TOKENS = 40n
 const WITHDRAW_AMOUNT = "10"
@@ -59,11 +61,6 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   const confirm = await continueToReview(sheet)
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
-  // Signed, the sheet leaves and the wallet is home; the bell carries the burn.
-  await expect(page.getByRole("dialog", { name: "Withdraw", exact: true })).toBeHidden({
-    timeout: 180_000,
-  })
-  expect(new URL(page.url()).pathname).toBe("/")
 
   // The record is seeded at Confirm as `submitting` and advances once the burn mines. Both the
   // absence of a record and a record stuck pre-mine have to read as not-yet, or the poll passes on
@@ -75,6 +72,10 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
     })
     .toMatch(/l2_mined|awaiting_proven|finalizing_l1|done/)
   expect((await withdrawals(page))[0]!.recipient.toLowerCase()).toBe(L1_RECIPIENT.toLowerCase())
+
+  // Signed and mined, the sheet can be left; the bell carries the release.
+  await leaveWithdrawalStatus(sheet)
+  expect(new URL(page.url()).pathname).toBe("/withdraw")
 
   // Finalization is oxide's relayer calling the portal. It needs the burn proven, which needs
   // blocks — nothing mines on its own under --no-ticker.

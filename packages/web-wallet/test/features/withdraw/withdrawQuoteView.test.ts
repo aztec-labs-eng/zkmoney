@@ -132,16 +132,25 @@ describe("selectWithdrawQuote", () => {
     expect(plain.plan()?.route.kind).toBe("swap")
 
     const withGas = { ...s, history: [...s.history, "gas" as const], gasAtomic: dai("5") }
+    // The main quote prices From and the gas share without the top-up, so its output falls short.
+    const short = received - parseUnits("0.12", 6)
     const v = selectWithdrawQuote(
       withGas,
-      quotes({ swap: quoted("0.42", received, 6), gasless: quoted("0.3", received, 6) }),
+      quotes({ swap: quoted("0.42", short, 6), gasless: quoted("0.3", received, 6) }),
       { wallet: wallet() },
     )
     expect(v.gasAtomic).toBe(dai("5"))
     expect(v.topUp).toBe(dai("0.12"))
     expect(v.burnAtomic).toBe(dai("25.12"))
     expect(v.wholeAtomic).toBe(dai("0.42"))
-    expect(v.plan()).toMatchObject({ gasAtomic: dai("5"), burnAtomic: dai("25.12"), fresh: true })
+    expect(v.receivedAtomic).toBe(received)
+    expect(v.plan()).toMatchObject({
+      gasAtomic: dai("5"),
+      burnAtomic: dai("25.12"),
+      receivedAtomic: received,
+      route: { kind: "swap", quote: { amountOut: received, relayerTip: expect.anything() } },
+      fresh: true,
+    })
   })
 
   it("prices a bridge from its kept answer: the fee is From less what lands", () => {
