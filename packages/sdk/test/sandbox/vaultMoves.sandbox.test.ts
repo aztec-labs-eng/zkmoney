@@ -244,7 +244,7 @@ it.each(vaults.map((h) => [h.id, h] as const))(
       expect(await base.getBalance()).toBe(mainBefore - FUNDED)
 
       const moveOut = await move("out", moveIn.deposited)
-      expect(moveOut.deposited).toBeGreaterThanOrEqual(moveOut.quoted.minOut)
+      expect(moveOut.deposited).toBeGreaterThanOrEqual(moveOut.quoted.conversionMinOut)
       expect(await held.getBalance()).toBe(0n)
       expect(await base.getBalance()).toBe(mainBefore - FUNDED + moveOut.deposited)
     } finally {
