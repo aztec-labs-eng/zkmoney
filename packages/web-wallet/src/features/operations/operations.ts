@@ -48,7 +48,7 @@ export function failureCodeOf(e: unknown): ErrorCode {
 
 /** A failure a later try may get past: a read that timed out or could not answer. */
 export function retryableFailure(code: ErrorCode | undefined): boolean {
-  return code === "timeout" || code === "paylink.voucherUnread"
+  return code === "timeout" || code === "paylink.voucherUnread" || code === "ohttp.relayUnreachable"
 }
 
 export type OperationInput = {

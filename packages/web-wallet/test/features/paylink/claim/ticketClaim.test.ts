@@ -475,10 +475,13 @@ it("hands a link whose window closed to the review's tap", async () => {
   expect(h.calls.claims).toBe(0)
 })
 
-it("backs off after a failure a later try may get past, kept across a restart, and tries again", async () => {
+it.each([
+  ["a read that timed out", new Error("voucher read", { cause: new TimeoutError(1) })],
+  ["a relay that could not be reached", new WalletError("ohttp.relayUnreachable")],
+])("backs off after %s, kept across a restart, and tries again", async (_, error) => {
   vi.useFakeTimers()
   const h = await harness()
-  h.fail(new Error("voucher read", { cause: new TimeoutError(1) }))
+  h.fail(error)
   h.start()
   h.ready()
   await vi.advanceTimersByTimeAsync(0)
