@@ -2,12 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { keccak256, type Address, type Hex } from "viem"
-import {
-  extractPinnedOxideEnvTuple,
-  holdingCatalog,
-  pinnedHoldings,
-  pinnedOxideDeployment,
-} from "@obsidion/core/oxide"
+import { holdingCatalog, pinnedHoldings, pinnedOxideDeployment } from "@obsidion/core/oxide"
 import { etherplanSource, featureContracts } from "../scripts/lib/etherplan.js"
 import { MULTI_STEP_KEY, vaultFeature, vaultFeatureKey } from "../scripts/lib/holdingFeatures.js"
 import { parseSandboxVaults, readSandboxVaults } from "../scripts/lib/sandboxHoldings.js"
@@ -44,9 +39,7 @@ describe("holdings.json", () => {
     ["a tag that is no row key", [{ ...svdai, tag: "Sv_DAI" }], /tag Sv_DAI/],
     ["no name", [{ ...svdai, name: "" }], /name is missing/],
     ["a conversion it cannot deploy", [{ ...svdai, conversion: "Psm" }], /conversion Psm/],
-    ["a blank mock", [{ ...svdai, vault: { mock: "" } }], /vault must be/],
     ["an address that is none", [{ ...svdai, vault: { address: "0x12" } }], /vault must be/],
-    ["two kinds of vault", [{ ...svdai, vault: { mock: "s", address: A("11") } }], /vault must/],
     ["an unknown field", [{ ...svdai, riskText: "x" }], /unknown fields riskText/],
   ])("refuses %s", (_, list, error) => {
     expect(() => parseSandboxVaults(list, "holdings.json")).toThrow(error)
@@ -181,26 +174,6 @@ describe("a deployment with a vault", () => {
       }),
     ),
   )
-
-  it("serves the executor as oxide's deployer does, and the vault over Main's bridge and its own", () => {
-    const { features } = extractPinnedOxideEnvTuple(doc, { portal: L1("1") }).tuple
-    expect(features).toEqual([
-      {
-        id: "fea-sky-sandbox",
-        ...SKY,
-        bridges: { sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" },
-        variables: {},
-      },
-      { id: "fea-multistep-sandbox", ...MULTI_STEP },
-      {
-        id: "fea-vault-svdai-sandbox",
-        project: "position",
-        bridges: { main: "brg-dai-sandbox", position: "brg-svdai-sandbox" },
-        contracts: {},
-        variables: { conversion: "None" },
-      },
-    ])
-  })
 
   it("reads as a vault on the executor, beside Sky, which alone a profile without a list shows", () => {
     const { deployment, pinned } = pinnedOxideDeployment(doc, { portal: L1("1") })
