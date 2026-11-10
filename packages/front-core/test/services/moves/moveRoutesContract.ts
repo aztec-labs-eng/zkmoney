@@ -253,6 +253,22 @@ export function moveRoutesContract<
     expect(await routes.withdrawalSpent(route, "in", OTHER_WITHDRAWAL)).toBe(false)
   })
 
+  it("finds a withdrawal's release on its source portal, only in its block, at its time", async () => {
+    const { l1, routes, route } = await open()
+    const prior = await l1.mine()
+    const made = await l1.release(sides(route, "in").source.portal, WITHDRAWAL)
+    const after = await l1.mine()
+    const at = { from: made.blockNumber, to: made.blockNumber }
+    const found = await routes.release(route, "in", WITHDRAWAL, at)
+    expect(found?.txHash).toBe(made.txHash)
+    expect(found?.at).toBeGreaterThanOrEqual(prior.timeMs)
+    expect(found?.at).toBeLessThanOrEqual(after.timeMs)
+    const later = { from: made.blockNumber + 1n, to: after.number }
+    expect(await routes.release(route, "in", WITHDRAWAL, later)).toBeUndefined()
+    expect(await routes.release(route, "out", WITHDRAWAL, at)).toBeUndefined()
+    expect(await routes.release(route, "in", OTHER_WITHDRAWAL, at)).toBeUndefined()
+  })
+
   it("owns the burns its route builds, and none of another factory or rail", async () => {
     const { routes, route } = await open()
     const { built, args } = await build(routes, route, "in")

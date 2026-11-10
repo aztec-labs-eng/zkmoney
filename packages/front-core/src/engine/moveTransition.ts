@@ -89,6 +89,8 @@ interface MoveFields {
   phase: MovePhase
   startTime: number
   endTime?: number
+  /** When the burn's release paid the route's L1 target, read off L1 for a replayed move. */
+  releasedAt?: number
   /** The terms' limits, read while the release waits. */
   observed?: { at: number } & MoveLimits
   l1?: { releaseTx?: Hash; depositTx?: Hash; recoveryTx?: Hash }
@@ -142,6 +144,8 @@ export type MoveEvent =
   | { type: "migrated"; record: MoveRecord; at: number }
   | { type: "burnMined" }
   | { type: "released"; txHash?: Hash; assets?: bigint }
+  /** The burn's release, read off L1 before the route runs. */
+  | { type: "releaseSeen"; txHash: Hash; at: number }
   /** The deposit search reached `to` without finding it. */
   | { type: "scanned"; to: bigint }
   | { type: "depositSeen"; txHash: Hash; deposit: MoveDeposit }
@@ -178,7 +182,8 @@ const quoteFigures = (quote: MoveQuote): MoveQuote => ({
  * `recovered`. Terminal phases take nothing. Only a move not yet released can fail or be recovered:
  * after the release its funds sit in the destination portal, and only their claim remains. Limits
  * apply in the order they were read. Only a move still burning can be dropped. The search cursor
- * only moves forward, and stops once the deposit is seen.
+ * only moves forward, and stops once the deposit is seen. A release is seen once, before the route
+ * runs.
  */
 export function moveTransition(
   record: MoveRecord | undefined,
@@ -208,6 +213,9 @@ export function moveTransition(
         ...(event.txHash ? { l1: { ...record.l1, releaseTx: event.txHash } } : {}),
         ...(event.assets === undefined ? {} : { assets: event.assets }),
       }
+    case "releaseSeen":
+      if (!BEFORE_RELEASE.has(record.phase) || record.releasedAt !== undefined) return undefined
+      return { ...record, releasedAt: event.at, l1: { ...record.l1, releaseTx: event.txHash } }
     case "scanned":
       if (record.phase === "depositSeen") return undefined
       if (record.scannedTo !== undefined && event.to <= record.scannedTo) return undefined

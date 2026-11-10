@@ -142,7 +142,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   const commitments = new Map<string, Hex>()
   const commitmentKey = (secret: Fr, recipient: AztecAddress) =>
     `${secret.toString()}:${recipient.toString()}`
-  const spent: { portal: Address; withdrawalId: Hex }[] = []
+  const spent: (L1Tx & { portal: Address; withdrawalId: Hex })[] = []
   const runs: (L1Tx & { escrow: Address; assets: bigint })[] = []
   const recoveries: (Recovery & L1Tx)[] = []
   const built = new Map<Hex, Recovery>()
@@ -239,8 +239,9 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       return { ...tx, deposit }
     },
     release: async (portal: Address, withdrawalId: Hex) => {
-      spent.push({ portal, withdrawalId })
-      return mined()
+      const tx = mined()
+      spent.push({ ...tx, portal, withdrawalId })
+      return tx
     },
     /** `assets` stands in for the vault's figure on the run's receipt. */
     run: async (burn: BuiltBurn<"skyEscrow">, assets = 1n) => {
@@ -313,6 +314,15 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     },
     spentOn: (portal: Address, withdrawalId: Hex) =>
       spent.some((s) => isAddressEqual(s.portal, portal) && s.withdrawalId === withdrawalId),
+    releaseIn: (portal: Address, withdrawalId: Hex, range: BlockRange) => {
+      const found = spent.find(
+        (s) =>
+          isAddressEqual(s.portal, portal) &&
+          s.withdrawalId === withdrawalId &&
+          within(s.blockNumber, range),
+      )
+      return found && { txHash: found.txHash, at: blockOf(found.blockNumber).timeMs }
+    },
     escrowOutcome: (escrow: Address, range: BlockRange): MoveOutcome | undefined => {
       const ran = runs.find((r) => isAddressEqual(r.escrow, escrow) && within(r.blockNumber, range))
       if (ran) return { kind: "ran", assets: ran.assets }
@@ -346,7 +356,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   }
   l1 satisfies MoveL1
   return Object.assign(l1, {
-    client: fakeClient(l1, { head, blockOf, deposits, runs, recoveries, funds }),
+    client: fakeClient(l1, { head, blockOf, deposits, spent, runs, recoveries, funds }),
   })
 }
 
@@ -360,6 +370,7 @@ interface FakeChain {
   head(): { number: bigint; timeMs: number }
   blockOf(number: bigint): { number: bigint; timeMs: number }
   deposits: readonly (FoundDeposit & { portal: Address; recipientCommitment: Hex })[]
+  spent: readonly (L1Tx & { portal: Address; withdrawalId: Hex })[]
   runs: readonly (L1Tx & { escrow: Address; assets: bigint })[]
   recoveries: readonly (Recovery & L1Tx)[]
   funds: ReadonlyMap<string, bigint>
@@ -502,6 +513,17 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
             }),
           )
       }
+      case "WithdrawalOrRefund":
+        return chain.spent
+          .filter((s) => listed(s.portal) && s.withdrawalId === args.nullifier && within(s))
+          .map((s) =>
+            log(s, s.portal, {
+              flow: 0,
+              nullifier: s.withdrawalId,
+              executor: zeroAddress,
+              executionAmount: 0n,
+            }),
+          )
       case "SkyEscrowExecuted":
         return chain.runs
           .filter((r) => listed(r.escrow) && within(r))
@@ -640,6 +662,8 @@ export function fakeEscrowRoutes(
       l1.depositIn(sides(route, direction).destination.portal, recipientCommitment, range),
     withdrawalSpent: async (route, direction, withdrawalId) =>
       l1.spentOn(sides(route, direction).source.portal, withdrawalId),
+    release: async (route, direction, withdrawalId, range) =>
+      l1.releaseIn(sides(route, direction).source.portal, withdrawalId, range),
     outcome: async (_route, move, range) => l1.escrowOutcome(move.escrow.address, range),
     owns: (route, burn): burn is MoveBurn<"skyEscrow"> =>
       burn.rail === "skyEscrow" && isAddressEqual(burn.escrow.factory, route.factory),

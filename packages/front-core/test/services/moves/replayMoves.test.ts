@@ -2,7 +2,10 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { SWAP_STUCK_THRESHOLD_MS } from "../../../src/core/services/bridge/withdrawalPhases"
+import { moveExitOffer } from "../../../src/engine/feedRules"
 import { holdingEarned, holdingLedger } from "../../../src/engine/holdingLedger"
+import { selectMoveState } from "../../../src/engine/moveState"
 import type { MoveItem } from "../../../src/engine/activityFeed"
 import { feedOf } from "../../engine/feedFixtures"
 import { SKY_HOLDING } from "./fixtures"
@@ -127,6 +130,34 @@ describe("replayPass", () => {
         [out.nonce, "out"],
       ]),
     )
+  })
+
+  it("times a rebuilt move's release from L1, so its run is offered once the swap's wait passes", async () => {
+    const { first, fresh } = await devices()
+    const made = await first.service.add(SKY, 100n, "op-1")
+    if (made.rail !== "skyEscrow") throw new Error("the move is not on the escrow rail")
+    const released = await first.l1.release(
+      SKY_HOLDING.base.portal as Address,
+      (await first.withdrawalId(made))!,
+    )
+    await first.l1.fund(made.escrow.address, 97n)
+    const block = await first.l1.client.getBlock({ blockNumber: released.blockNumber })
+    const releasedAt = Number(block.timestamp) * 1000
+
+    await fresh.replay()
+    const [move] = (await fresh.moves.view.get()).records
+    if (!move) throw new Error("the replay wrote no move")
+    expect(move).toMatchObject({ phase: "burned", releasedAt, l1: { releaseTx: released.txHash } })
+    const rails = { recoverable: true, runnable: true }
+    const offer = (now: number) =>
+      moveExitOffer({ state: selectMoveState(move, undefined, now), move }, rails, now)
+    const stuck = releasedAt + SWAP_STUCK_THRESHOLD_MS
+    expect(offer(stuck - 1)).toBeNull()
+    expect(offer(stuck)).toBe("run")
+
+    await fresh.service.run(move.id)
+    await fresh.settle()
+    expect((await fresh.read(move.id)).phase).toBe("released")
   })
 
   it("rebuilds a recovered move as recovered, to where its funds went", async () => {

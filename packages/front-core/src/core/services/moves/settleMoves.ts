@@ -8,6 +8,7 @@ import { task, type Task } from "../../../engine/runtime"
 import type { Service } from "../../../engine/service"
 import { WITHDRAWAL_SUBMIT_TIMEOUT_MS, type Withdrawals } from "../../../engine/withdrawals"
 import type {
+  BlockRange,
   MovePorts,
   MoveRoute,
   MoveRoutes,
@@ -50,6 +51,19 @@ export function onRail<Rail extends MoveRail>(
   return move.rail === rail
 }
 
+/** The release of a move no burn record times, once found in `range`. */
+async function releaseSeen<R extends MoveRoute>(
+  routes: Pick<MoveRoutes<RouteHolding, R>, "release">,
+  route: R,
+  move: MoveRecord,
+  withdrawalId: Hex,
+  range: BlockRange,
+): Promise<MoveEvent | undefined> {
+  if (move.withdrawalLocalId !== undefined || move.releasedAt !== undefined) return undefined
+  const found = await routes.release(route, move.direction, withdrawalId, range)
+  return found && { type: "releaseSeen", txHash: found.txHash, at: found.at }
+}
+
 /**
  * What L1 shows of a move: its release, read by `withdrawalId` until the move is released, its
  * route's run or recovery, and its deposit, one bounded range a pass. A run and the deposit it
@@ -75,12 +89,14 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
     if (!(await routes.withdrawalSpent(route, move.direction, withdrawalId))) {
       return [{ type: "observed", limits: await routes.limits(route), at }]
     }
+    const seen = range && (await releaseSeen(routes, route, move, withdrawalId, range))
+    if (seen) released.push(seen)
     const outcome = range && (await routes.outcome(route, rail, range))
     if (outcome?.kind === "recovered") {
       return [{ type: "recovered", txHash: outcome.txHash, to: outcome.to, at }]
     }
     if (outcome?.kind !== "ran") {
-      return [...scanned, { type: "observed", limits: await routes.limits(route), at }]
+      return [...released, ...scanned, { type: "observed", limits: await routes.limits(route), at }]
     }
     released.push({ type: "released", txHash: releaseTx, assets: outcome.assets })
   }

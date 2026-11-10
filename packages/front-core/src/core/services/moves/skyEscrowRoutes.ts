@@ -15,6 +15,7 @@ import {
   readPortalDeposits,
   readSkyEscrowOutcome,
   readWithdrawalExecutor,
+  readWithdrawalRelease,
   recoverSkyEscrowBurns,
   SkyTipExceedsFundingError,
 } from "@obsidion/sdk"
@@ -303,6 +304,14 @@ export function skyEscrowRoutes(
 
     withdrawalSpent: (route, direction, withdrawalId) =>
       isWithdrawalSpent(l1, portals(route, direction).source, withdrawalId),
+
+    release: async (route, direction, withdrawalId, range) => {
+      const { source } = portals(route, direction)
+      const found = await readWithdrawalRelease(l1, source, withdrawalId, range.from, range.to)
+      if (!found) return undefined
+      const { timestamp } = await l1.getBlock({ blockNumber: found.blockNumber })
+      return { txHash: found.txHash, at: Number(timestamp) * 1000 }
+    },
 
     // Only a recovery of the DAI `recover` takes back is the move's.
     outcome: async (route, move, range) => {

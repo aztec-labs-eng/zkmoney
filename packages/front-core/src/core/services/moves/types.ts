@@ -128,6 +128,13 @@ export interface MoveRoutes<
    * `outcome`, not this read.
    */
   withdrawalSpent: (route: R, direction: MoveDirection, withdrawalId: Hex) => Promise<boolean>
+  /** `direction`'s source portal's release of the withdrawal in `range`, and its block's time. */
+  release: (
+    route: R,
+    direction: MoveDirection,
+    withdrawalId: Hex,
+    range: BlockRange,
+  ) => Promise<{ txHash: Hash; at: number } | undefined>
   /**
    * What became of the released funds, from `range`'s chain events; undefined while they wait. A
    * run wins over a recovery in the same range. The caller keeps the move's cursor, one bounded

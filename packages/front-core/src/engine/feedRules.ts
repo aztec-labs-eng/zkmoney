@@ -545,13 +545,18 @@ export function backupFundingQuote(
  * dropped it. The run's sheet offers recovery too.
  */
 export function moveExitOffer(
-  item: { state: MoveState; move: Pick<MoveRecord, "phase">; burn?: WithdrawalRecord },
+  item: {
+    state: MoveState
+    move: Pick<MoveRecord, "phase" | "releasedAt">
+    burn?: WithdrawalRecord
+  },
   rail: { recoverable: boolean; runnable: boolean },
   now: number,
 ): "finalize" | "run" | "recover" | null {
   const { burn } = item
   if (burn && canSelfFinalizeWithdrawal(burn, now)) return "finalize"
-  const released = burn?.phase === "done" ? burn.endTime ?? burn.startTime : undefined
+  const doneAt = burn?.phase === "done" ? burn.endTime ?? burn.startTime : undefined
+  const released = burn ? doneAt : item.move.releasedAt
   if (
     rail.runnable &&
     rail.recoverable &&
