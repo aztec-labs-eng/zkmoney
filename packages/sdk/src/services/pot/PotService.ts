@@ -47,6 +47,7 @@ import {
   potInvitesArgs,
   potMembers,
   potProposalArgs,
+  potProposalHash,
   potProposals,
   potTagField,
   type PotConfig,
@@ -235,7 +236,33 @@ export class PotService {
     opts: PotSendOptions = {},
   ): Promise<string> {
     const call = pot.contract.methods.execute(potProposalArgs(proposal), potApprovers(approvers))
-    return this.sendPayOut(pot, call, sponsor, opts)
+    return this.sendPayOut(pot, [call], sponsor, opts)
+  }
+
+  /**
+   * Approves a proposal that lacks only the account's approval and runs it in the same tx.
+   * `approvers`: the members who approved before.
+   */
+  async approveAndExecute(
+    pot: Pot,
+    proposal: PotProposal,
+    approvers: AztecAddress[],
+    sponsor: ClaimSponsorContext,
+    opts: PotSignedSendOptions = {},
+  ): Promise<string> {
+    const args = potProposalArgs(proposal)
+    const approve = pot.contract.methods.approve(
+      this.user(),
+      await potProposalHash(args),
+      Fr.random(),
+    )
+    const execute = pot.contract.methods.execute(args, potApprovers([...approvers, this.user()]))
+    const authorized = await this.authorize(
+      sponsor,
+      [await this.intent(sponsor.fpcAddress, approve)],
+      opts.signal,
+    )
+    return this.sendPayOut(pot, [approve, execute], sponsor, opts, authorized)
   }
 
   /** Counts every member's shares once the pot has expired, so refunds can start. */
@@ -254,7 +281,7 @@ export class PotService {
     sponsor: ClaimSponsorContext,
     opts: PotSendOptions = {},
   ): Promise<string> {
-    return this.sendPayOut(pot, pot.contract.methods.refund(account), sponsor, opts)
+    return this.sendPayOut(pot, [pot.contract.methods.refund(account)], sponsor, opts)
   }
 
   private user(): AztecAddress {
@@ -434,7 +461,7 @@ export class PotService {
       [await this.intent(sponsor.fpcAddress, call), await this.intent(pot.instance.address, pull)],
       opts.signal,
     )
-    return this.sendTee(pot, call, sponsor, opts, {
+    return this.sendTee(pot, [call], sponsor, opts, {
       authorized,
       resolveSpendMetadata: await account.makeSpendMetadataResolver(),
       // The pull may claim the account's unclaimed deposits on the way.
@@ -442,21 +469,23 @@ export class PotService {
     })
   }
 
-  /** `execute` or `refund`: the pot spends its own notes, and the account signs nothing. */
+  /** Calls that end in `execute` or `refund`: the pot spends its own notes. */
   private async sendPayOut(
     pot: Pot,
-    call: ContractFunctionInteraction,
+    calls: ContractFunctionInteraction[],
     sponsor: ClaimSponsorContext,
     opts: PotSendOptions,
+    authorized?: Authorized,
   ): Promise<string> {
-    return this.sendTee(pot, call, sponsor, opts, {
+    return this.sendTee(pot, calls, sponsor, opts, {
+      authorized,
       resolveSpendMetadata: await potSpendMetadataResolver(pot.instance, pot.secret),
     })
   }
 
   private async sendTee(
     pot: Pot,
-    call: ContractFunctionInteraction,
+    calls: ContractFunctionInteraction[],
     sponsor: ClaimSponsorContext,
     opts: PotSendOptions,
     spend: {
@@ -469,6 +498,7 @@ export class PotService {
     const user = this.user()
     const fpcArtifact = await registerSponsorFpc(wallet, sponsor)
     const paying = sponsoredAccounts(sponsor, user)
+    const potWitness = await contractClassWitness(pot.instance)
     const op = await buildSponsoredTeeOperation(
       { wallet, node: wallet.node as never, operationId: opts.operationId },
       {
@@ -479,13 +509,15 @@ export class PotService {
         ...paying.args,
         tokenContract: await tokenService.getTokenContract(),
         signer: teeSigner,
-        operations: [
-          { kind: "outerCall", interaction: call, additionalScopes: [pot.instance.address] },
-        ],
+        operations: calls.map((interaction) => ({
+          kind: "outerCall" as const,
+          interaction,
+          additionalScopes: [pot.instance.address],
+        })),
         buildOperationCall: buildOuterCall,
         resolveSpendMetadata: spend.resolveSpendMetadata,
         resolveDepositSpendMetadata: spend.resolveDepositSpendMetadata,
-        operationClassWitnesses: [await contractClassWitness(pot.instance)],
+        operationClassWitnesses: calls.map(() => potWitness),
         ...spend.authorized,
         gate: sponsor.subscribe?.gate,
       },

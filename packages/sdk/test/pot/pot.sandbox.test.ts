@@ -1,8 +1,8 @@
 /**
  * A pot on the real token, every call ClaimFPC-sponsored, between two wallets with their own PXEs.
  * Alice opens the pot and joins it. Bob finds it from the pot's secret alone and joins with his
- * invite. Alice proposes a payment, Bob approves it and Alice runs it. Once the pot expires Bob
- * closes it down and both take their refunds.
+ * invite. Alice proposes a payment, Bob approves it and Alice runs it. Bob then approves and runs a
+ * second in one tx. Once the pot expires Bob closes it down and both take their refunds.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -267,24 +267,44 @@ describe("pot (e2e)", () => {
   )
 
   it(
+    "pays a proposal in the tx of its last approval",
+    async () => {
+      const proposal: PotProposal = {
+        salt: Fr.random(),
+        validUntil: config.expiresAt,
+        recipient: vendor,
+        amount: UNIT,
+      }
+      await alice.pots.propose(pot.alice, proposal, sponsor)
+      const seen = (await bob.pots.read(pot.bob)).proposals[1]!
+
+      await bob.pots.approveAndExecute(pot.bob, proposal, seen.approvers, sponsor)
+      const state = await alice.pots.read(pot.alice)
+      expect(state.paid).toBe(5n * UNIT)
+      expect(state.proposals[1]!.executed).toBe(true)
+    },
+    TIMEOUT,
+  )
+
+  it(
     "refunds every member their part of what is left once the pot expires",
     async () => {
       await warpPast(config.expiresAt)
       await bob.pots.closeDown(pot.bob, sponsor)
       const closed = await bob.pots.read(pot.bob)
-      // 10 shares paid in, 4 paid out.
-      expect(closed.refunds).toEqual({ shares: 10n * UNIT, balance: 6n * UNIT })
+      // 10 shares paid in, 5 paid out.
+      expect(closed.refunds).toEqual({ shares: 10n * UNIT, balance: 5n * UNIT })
 
       const bobBefore = await balance(bob)
       await bob.pots.refund(pot.bob, bob.account.getAddress(), sponsor)
       await bob.pots.refund(pot.bob, alice.account.getAddress(), sponsor)
-      expect((await balance(bob)) - bobBefore).toBe(potRefund(3n * UNIT, 10n * UNIT, 6n * UNIT))
+      expect((await balance(bob)) - bobBefore).toBe(potRefund(3n * UNIT, 10n * UNIT, 5n * UNIT))
 
       const state = await alice.pots.read(pot.alice)
       expect(state.refunded).toHaveLength(2)
       expect(shares(state, alice)).toBe(0n)
       expect(await balance(alice)).toBe(
-        FUNDS - 7n * UNIT + potRefund(7n * UNIT, 10n * UNIT, 6n * UNIT),
+        FUNDS - 7n * UNIT + potRefund(7n * UNIT, 10n * UNIT, 5n * UNIT),
       )
     },
     TIMEOUT,
