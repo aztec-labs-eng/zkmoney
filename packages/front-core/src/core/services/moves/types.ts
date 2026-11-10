@@ -177,7 +177,9 @@ export interface MoveRoutes<
   blockAt: (timeMs: number) => Promise<bigint>
 }
 
-export interface BurnRequest extends Pick<BuiltBurn, "target" | "withdrawal" | "releaseTip"> {
+export interface BurnRequest
+  extends Pick<BuiltBurn, "target" | "withdrawal" | "releaseTip">,
+    Pick<MoveRecord, "holdingId" | "nonce"> {
   direction: MoveDirection
   /** Tags the sdk's progress events, so the submission tracker sees the hash. */
   operationId: string

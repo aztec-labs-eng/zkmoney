@@ -506,6 +506,11 @@ describe("notification target -> bridge row", () => {
     expect(
       bridgeDetailTarget(withdrawal({ localId: "m1", skyMove: { direction: "out" } })),
     ).toEqual({ kind: "savings", id: "m1" })
+    const vault = { holdingId: "fea-vault", nonce: "0x01" }
+    expect(bridgeDetailTarget(withdrawal({ localId: "v1", vaultMove: vault }))).toEqual({
+      kind: "savings",
+      id: "v1",
+    })
     expect(bridgeDetailTarget(withdrawal({ localId: "w2", groupId: "g1" }))).toEqual({
       kind: "withdrawal",
       id: "g1",

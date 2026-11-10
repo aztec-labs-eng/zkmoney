@@ -263,6 +263,9 @@ function browserAccount(
                 },
               }
             : {}),
+          ...(multiStep
+            ? { vaultMove: { holdingId: request.holdingId, nonce: request.nonce } }
+            : {}),
         },
         burn: (_record, stamp) => {
           // Only here: past the proof the burn is away, and a cancel would erase a real move.

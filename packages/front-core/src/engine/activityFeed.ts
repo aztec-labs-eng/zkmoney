@@ -1049,7 +1049,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
         const { record } = item
         if (record.groupId || holdingMoves.burns.has(record.localId)) return []
         // A move's burn no move here carries yet: the move replay rebuilds it.
-        if (record.skyMove) return []
+        if (record.skyMove || record.vaultMove) return []
         return [withdrawalItem(record, sources, ctx)]
       }
       if (item.kind === "bridge.sipaDeposit") return depositItems(item, sources, ctx, hide)
