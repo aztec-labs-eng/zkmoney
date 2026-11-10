@@ -247,7 +247,7 @@ function RegistrationSheetPayment({
   return (
     <>
       <p className="ww-reg-sheet__summary" data-testid="registration-sheet-summary">
-        <Icon name="coins" size={20} color="#fff" />
+        <Icon name="coins" size={20} color="var(--ink)" />
         <span>
           {total === undefined ? (
             <>
@@ -390,7 +390,7 @@ function PaylinkSettlementBlock({
   return (
     <>
       <p className="ww-reg-sheet__summary">
-        <Icon name="coins" size={20} color="#fff" />
+        <Icon name="coins" size={20} color="var(--ink)" />
         <span>{copy.paylink}</span>
       </p>
       <div className={styles.details}>

@@ -192,7 +192,7 @@ export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowP
             <Icon
               name={a.icon}
               size={26}
-              color={a.disabled ? "rgba(255,255,255,0.35)" : "var(--text-secondary)"}
+              color={a.disabled ? "rgba(var(--ink-rgb), 0.35)" : "var(--text-secondary)"}
             />
           </span>
           <span className="zkm-quick-action__caption">{a.title}</span>
