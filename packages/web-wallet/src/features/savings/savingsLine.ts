@@ -93,6 +93,22 @@ export async function sharePriceAt(
 
 const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.value : undefined)
 
+/**
+ * The share price a move in `holdingId` is valued at: its own holding's, read by its share token.
+ * Undefined until read, and for a holding the deployment does not have.
+ */
+export function selectMoveSharePrice(
+  holdings: QueryState<DeploymentHoldings>,
+  prices: QueryState<readonly SavingsPriceRead[]>,
+  holdingId: string,
+): bigint | undefined {
+  const token = ready(holdings)
+    ?.holdings.find((h) => h.id === holdingId)
+    ?.l2Token.toLowerCase()
+  const read = ready(prices)?.find((p) => p.holding.l2Token.toLowerCase() === token)
+  return read && !("failed" in read) ? read.sharePrice : undefined
+}
+
 /** The account's Sky lines and their figures, from what is already read. */
 export function selectSavingsLine(
   listed: readonly string[] | undefined,

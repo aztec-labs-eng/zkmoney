@@ -12,6 +12,7 @@ import type { BalanceEntry, MoveRecord, RecordSet } from "@obsidion/front-core"
 import {
   moveOutSource,
   savingsTotal,
+  selectMoveSharePrice,
   selectOtherLines,
   selectSavingsEarned,
   selectSavingsLine,
@@ -184,6 +185,27 @@ describe("selectSavingsLine", () => {
     expect(savingsTotal(savings)).toBeUndefined()
     // Its shares cannot be sized without a price: a move out takes the line that has one.
     expect(moveOutSource(savings)).toMatchObject({ line: { id: LISTED.id } })
+  })
+})
+
+describe("selectMoveSharePrice", () => {
+  const prices = ready([price(LISTED, 2n * WAD), price(HELD, (11n * WAD) / 10n)])
+
+  it("prices a move at its own holding's share price, not the first line's", () => {
+    expect(selectMoveSharePrice(ready(deployment), prices, HELD.id)).toBe((11n * WAD) / 10n)
+    expect(selectMoveSharePrice(ready(deployment), prices, LISTED.id)).toBe(2n * WAD)
+  })
+
+  it("prices a move of an older feature on the same token at that token's price", () => {
+    const older = { ...HELD, id: "fea-sky-older" }
+    const both = { ...deployment, holdings: [...deployment.holdings, older] }
+    expect(selectMoveSharePrice(ready(both), prices, older.id)).toBe((11n * WAD) / 10n)
+  })
+
+  it("has no price for a holding whose price failed or is not the deployment's", () => {
+    const failed = ready([price(LISTED, 2n * WAD), { holding: HELD, failed: true as const }])
+    expect(selectMoveSharePrice(ready(deployment), failed, HELD.id)).toBeUndefined()
+    expect(selectMoveSharePrice(ready(deployment), prices, "fea-gone")).toBeUndefined()
   })
 })
 
