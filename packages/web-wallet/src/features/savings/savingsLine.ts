@@ -164,19 +164,34 @@ export function savingsTotal(savings: SavingsLine): bigint | undefined {
 
 /**
  * What the other lines add to the first line's figures: their value at its last read, and what
- * those with a known cost have earned. Undefined while one of them is unpriced.
+ * they have earned, unknown while one's cost is. Undefined while one of them is unpriced.
  */
 export function selectOtherLines(
   savings: SavingsLine,
-): { value: bigint; earned: bigint } | undefined {
+): { value: bigint; earned: bigint | undefined } | undefined {
   let value = 0n
-  let earned = 0n
+  let earned: bigint | undefined = 0n
   for (const { position, ledger } of savings.others) {
     if (!position) return undefined
     value += position.value
-    earned += holdingEarned(ledger, position.value, position.shares, position.shareDecimals) ?? 0n
+    const own = holdingEarned(ledger, position.value, position.shares, position.shareDecimals)
+    earned = earned === undefined || own === undefined ? undefined : earned + own
   }
   return { value, earned }
+}
+
+/**
+ * What Savings has earned with the first line worth `value`: each line's value less what its
+ * shares cost. Unknown while a line's cost is, and with no shares held and no move counted.
+ */
+export function selectSavingsEarned(savings: SavingsLine, value: bigint): bigint | undefined {
+  const { ledger, position } = savings
+  const others = selectOtherLines(savings)
+  if (!ledger || others?.earned === undefined) return undefined
+  const shares = position?.shares ?? 0n
+  if (shares === 0n && ledger.counted === 0 && savings.others.length === 0) return undefined
+  const first = holdingEarned(ledger, value, shares, position?.shareDecimals ?? 18)
+  return first === undefined ? undefined : first + others.earned
 }
 
 /** Shares worth less cannot pay for a move. */

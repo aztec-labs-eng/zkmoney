@@ -8,7 +8,6 @@ import {
 } from "@obsidion/web-ds"
 import {
   type SavingsDirection,
-  holdingEarned,
   holdingEarnedPending,
   selectHome,
   selectHomeMain,
@@ -39,6 +38,7 @@ import { useSavings } from "../../../features/savings/useSavings"
 import {
   savingsTotal,
   selectOtherLines,
+  selectSavingsEarned,
   type SavingsPosition,
 } from "../../../features/savings/savingsLine"
 import {
@@ -341,22 +341,16 @@ function Home() {
       ? mainShown + savingsShown
       : undefined
   const savingsText = hideBal ? HIDDEN_BALANCE : savingsValueText ?? "—"
-  // What the shares held now have earned: their value (ticking when it ticks) less what they cost.
-  // Shown once the position's value is read, while there is a position or a counted move.
-  const earnable =
-    savingsLedger !== undefined &&
-    estimate.value !== undefined &&
-    ((savings.position?.shares ?? 0n) > 0n || savingsLedger.counted > 0)
-  const sharesHeld = savings.position?.shares ?? 0n
-  const shareDecimals = savings.position?.shareDecimals ?? 18
-  const firstEarned =
-    earnable && savingsLedger && estimate.value !== undefined
-      ? holdingEarned(savingsLedger, estimate.value, sharesHeld, shareDecimals)
-      : undefined
-  const earned = firstEarned === undefined || !others ? undefined : firstEarned + others.earned
+  // What every Sky line's shares have earned: their value (the first line's ticking when it ticks)
+  // less what they cost.
+  const earned =
+    estimate.value === undefined ? undefined : selectSavingsEarned(savings, estimate.value)
   // Figures still being read from the escrow runs: the slot says so instead of going blank.
   const calculating =
-    earnable && !!savingsLedger && earned === undefined && holdingEarnedPending(savingsLedger)
+    !!savingsLedger &&
+    estimate.value !== undefined &&
+    earned === undefined &&
+    holdingEarnedPending(savingsLedger)
   // Nothing in the slot: the console says why, with every input, once per change.
   const hiddenKey =
     onSavings && !hideBal && earned === undefined && !calculating
@@ -544,19 +538,16 @@ function Home() {
                 {apyLabel}
               </span>
             )}
-            {!hideBal && earned !== undefined && others && (
+            {!hideBal && earned !== undefined && (
               <span className="ww-home__earned" title={copy.earnedTitle}>
                 <b data-positive={earned > 0n || undefined}>
                   {earned > 0n ? "+" : ""}
-                  {earned < 0n || !savingsLedger ? (
+                  {earned < 0n ? (
                     usdAtomicFloor(earned)
                   ) : (
                     <TickingUsd
                       position={savings.position}
-                      at={(value) => {
-                        const first = holdingEarned(savingsLedger, value, sharesHeld, shareDecimals)
-                        return first === undefined ? earned : first + others.earned
-                      }}
+                      at={(value) => selectSavingsEarned(savings, value) ?? earned}
                     />
                   )}{" "}
                   {copy.earned}
