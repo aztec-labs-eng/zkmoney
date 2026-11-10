@@ -2,7 +2,13 @@ import { mkdtempSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describe, expect, it } from "vitest"
-import { extractPinnedOxideEnvTuple, migrationSources } from "@obsidion/core/oxide"
+import {
+  deploymentHoldings,
+  extractPinnedOxideEnvTuple,
+  migrationSources,
+  pinnedOxideDeployment,
+} from "@obsidion/core/oxide"
+import { MAINNET_SKY, skyVariables } from "../scripts/lib/sandboxFork.js"
 import {
   newestPortal,
   nextSandboxLabel,
@@ -12,6 +18,7 @@ import {
   sandboxManifest,
   sandboxPortal,
   sandboxTuple,
+  skyOutputs,
   upsertDeployment,
   withDeploymentFeature,
   type OxideSandboxOutputs,
@@ -527,5 +534,53 @@ describe("a deployment with two bridges", () => {
     expect(() => withDeploymentFeature(live, "sandbox-9", "x", migration(A("51")))).toThrow(
       /no deployment sandbox-9/,
     )
+  })
+})
+
+describe("a mainnet fork's deployment", () => {
+  const A = (n: string) => "0x" + n.repeat(20)
+  const forked = (): OxideSandboxOutputs => ({
+    ...outputs("1"),
+    token: MAINNET_SKY.dai,
+    feeToken: MAINNET_SKY.dai,
+    ...skyOutputs({
+      daiRow: "dai",
+      bridge: {
+        key: "susds",
+        token: MAINNET_SKY.sUsds,
+        portal: A("51"),
+        l2Token: L2("5"),
+        depositSubsidy: A("62"),
+        withdrawalSubsidy: A("5f"),
+        proverSubsidy: A("60"),
+        plainWithdrawalExecutor: A("5a"),
+      },
+      skyWithdrawalExecutor: A("5e"),
+      skyEscrowFactory: A("61"),
+      variables: skyVariables(MAINNET_SKY),
+    }),
+  })
+
+  it("reads as one Sky escrow holding of mainnet sUSDS over mainnet DAI, and names the converter", () => {
+    const doc = sandboxManifestDocument(sandboxManifest(sandboxBridges(forked(), META)))
+    const { deployment } = pinnedOxideDeployment(doc, { portal: L1("1") })
+    const { holdings, rejected } = deploymentHoldings(deployment)
+    expect(rejected).toEqual([])
+    expect(holdings).toHaveLength(1)
+    const [holding] = holdings
+    expect(holding).toMatchObject({
+      id: "fea-sky-sandbox",
+      rail: "skyEscrow",
+      conversion: "DaiUsds",
+      l2Token: L2("5"),
+      escrow: { factory: A("61"), withdrawalExecutor: A("5e") },
+    })
+    expect(holding!.held).toMatchObject({ underlying: MAINNET_SKY.sUsds, portal: A("51") })
+    expect(holding!.base).toMatchObject({ underlying: MAINNET_SKY.dai, portal: L1("1") })
+    expect(deployment.features?.[0]?.variables).toEqual({
+      skyDaiAddress: MAINNET_SKY.dai.toLowerCase(),
+      skyUsdsAddress: MAINNET_SKY.usds.toLowerCase(),
+      skyDaiUsdsAddress: MAINNET_SKY.daiUsds.toLowerCase(),
+    })
   })
 })

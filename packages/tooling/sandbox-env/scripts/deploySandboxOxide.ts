@@ -12,6 +12,7 @@ import {
   sandboxManifest,
   sandboxManifestDocument,
   sandboxTuple,
+  skyOutputs,
 } from "./sandboxManifest.js"
 import {
   SANDBOX_GOLDEN_TICKET_THRESHOLD,
@@ -56,6 +57,7 @@ import {
 } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
+import { readForkSky, skyVariables, wardDevAccounts } from "./lib/sandboxFork.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
   MOCK_TEE_ENV_PATH,
@@ -947,6 +949,8 @@ async function deploySharedContracts(c: {
   domainOwnerKey: Hex
   /** The Aztec L1 Registry, which the NamePortal resolves a rollup version's Inbox through. */
   aztecRegistry: Address
+  /** A DAI already on the L1, taken in place of deploying the sandbox's. */
+  feeToken?: Address
 }): Promise<SharedAddresses> {
   console.log("Deploying L1 account/registry stack (shared)...")
   const publicClient = anvilPublicClient(c.l1RpcUrl)
@@ -975,17 +979,20 @@ async function deploySharedContracts(c: {
   )
   // Deploy the fee token before the registry: the RegistrationController constructor binds
   // FEE_TOKEN as an immutable (registration deposits must arrive in it), so it must exist first.
-  // Sandbox DAI is an 18-dp MintableToken, which the L2 OxideToken mirrors.
-  const tokenHash = await walletClient.deployContract({
-    account: deployer,
-    chain: foundry,
-    abi: MintableTokenAbi,
-    bytecode: MintableTokenBytecode,
-    args: ["DAI", "DAI", 18],
-  })
-  const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
-  const token = tokenReceipt.contractAddress
-  if (!token) throw new Error("DAI deployment returned no contract address")
+  // The sandbox's DAI is an 18-dp MintableToken, which the L2 OxideToken mirrors.
+  const deployDai = async (): Promise<Address> => {
+    const hash = await walletClient.deployContract({
+      account: deployer,
+      chain: foundry,
+      abi: MintableTokenAbi,
+      bytecode: MintableTokenBytecode,
+      args: ["DAI", "DAI", 18],
+    })
+    const { contractAddress } = await publicClient.waitForTransactionReceipt({ hash })
+    if (!contractAddress) throw new Error("DAI deployment returned no contract address")
+    return contractAddress
+  }
+  const token = c.feeToken ?? (await deployDai())
   // Registration wiring (registration-by-deposit). Beneficiary id 0 is the domain owner; the operator
   // adds the real FPC funder later via addBeneficiary.
   const domainOwnerAddress = privateKeyToAccount(c.domainOwnerKey).address
@@ -1237,6 +1244,10 @@ export async function deployLocalOxideSandbox(params: {
     )
   }
 
+  const forkedSky = await readForkSky(publicClient)
+  // A fork's DAI and USDS mint only for a ward.
+  if (forkedSky) await wardDevAccounts(publicClient, [forkedSky.dai, forkedSky.usds])
+
   // Shared L1 contracts: adopt the source band's set (both bands then share one token/registry/
   // factory set — the migration reclaim needs the exited token to be the destination portal's
   // underlying), or deploy fresh when running a standalone band.
@@ -1249,6 +1260,7 @@ export async function deployLocalOxideSandbox(params: {
       bundlerKey,
       domainOwnerKey,
       aztecRegistry: l1.registryAddress.toString() as Address,
+      feeToken: forkedSky?.dai,
     }))
   if (params.adoptShared) {
     console.log(`Adopting shared L1 contracts (token ${shared.token}, registry ${shared.registry})`)
@@ -1363,6 +1375,7 @@ export async function deployLocalOxideSandbox(params: {
             const deployed = await deployPortal(underlying)
             return { portal: deployed.portal.address, l2Token: deployed.l2Token.toString() }
           },
+          ...(forkedSky ? { existing: forkedSky } : {}),
         })
       : undefined
 
@@ -1490,40 +1503,30 @@ export async function deployLocalOxideSandbox(params: {
         owner,
         priceFeed,
       ))
-    const skyOutputs: Pick<OxideSandboxOutputs, "bridges" | "features"> =
+    const skyRows: Pick<OxideSandboxOutputs, "bridges" | "features"> =
       sky && sUsdsPlain
-        ? {
-            bridges: [
-              {
-                key: SKY_ROW,
-                token: sky.sUsds,
-                portal: sky.portal,
-                l2Token: sky.l2Token,
-                deployedAtBlock: sky.deployedAtBlock,
-                depositSubsidy: (
-                  await depositSubsidyOf(EthAddress.fromString(sky.portal))
-                ).toString(),
-                withdrawalSubsidy: sUsdsPlain.withdrawalSubsidy.toString(),
-                proverSubsidy: sky.proverSubsidy,
-                plainWithdrawalExecutor: sUsdsPlain.executor.toString(),
-              },
-            ],
-            features: {
-              sky: {
-                project: "sky",
-                bridges: { sUsds: SKY_ROW, dai: DAI_ROW },
-                contracts: {
-                  skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
-                  skyEscrowFactory: sky.skyEscrowFactory,
-                },
-              },
+        ? skyOutputs({
+            daiRow: DAI_ROW,
+            bridge: {
+              key: SKY_ROW,
+              token: sky.sUsds,
+              portal: sky.portal,
+              l2Token: sky.l2Token,
+              deployedAtBlock: sky.deployedAtBlock,
+              depositSubsidy: (await depositSubsidyOf(EthAddress.fromString(sky.portal))).toString(),
+              withdrawalSubsidy: sUsdsPlain.withdrawalSubsidy.toString(),
+              proverSubsidy: sky.proverSubsidy,
+              plainWithdrawalExecutor: sUsdsPlain.executor.toString(),
             },
-          }
+            skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
+            skyEscrowFactory: sky.skyEscrowFactory,
+            ...(forkedSky ? { variables: skyVariables(forkedSky) } : {}),
+          })
         : {}
 
     return {
       bridgeKey: DAI_ROW,
-      ...skyOutputs,
+      ...skyRows,
       token: shared.token,
       registry: shared.registry,
       accountMetadataRegistry,

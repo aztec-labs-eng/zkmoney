@@ -114,6 +114,35 @@ export type SandboxFeature = {
   variables?: Record<string, string>
 }
 
+/**
+ * The sUSDS bridge and the Sky feature of a deployment's outputs, under the roles and contract names core's holdings
+ * reader takes a Sky feature by.
+ */
+export function skyOutputs(sky: {
+  /** The fee token's row key. */
+  daiRow: string
+  /** The sUSDS bridge. */
+  bridge: SandboxBridgeOutputs
+  skyWithdrawalExecutor: string
+  skyEscrowFactory: string
+  variables?: Record<string, string>
+}): { bridges: SandboxBridgeOutputs[]; features: Record<string, SandboxFeature> } {
+  return {
+    bridges: [sky.bridge],
+    features: {
+      sky: {
+        project: "sky",
+        bridges: { sUsds: sky.bridge.key, dai: sky.daiRow },
+        contracts: {
+          skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
+          skyEscrowFactory: sky.skyEscrowFactory,
+        },
+        ...(sky.variables ? { variables: sky.variables } : {}),
+      },
+    },
+  }
+}
+
 /** A deployment's contracts. The top-level bridge fields are the fee token's bridge. */
 export type OxideSandboxOutputs = {
   /** The fee token's row key. */
