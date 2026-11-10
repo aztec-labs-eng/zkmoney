@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createPace } from "@obsidion/core/cadence"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { moveQuotes } from "../../../src/core/services/moves/moveQuotes"
 import {
@@ -126,6 +126,48 @@ describe("openMoves", () => {
     await runRoute(world, move, { assets: 97n, deposit: 90n })
     await world.settle()
     expect((await world.read(move.id)).phase).toBe("claimed")
+  })
+
+  it("resolves a mined recovery whose check cannot read L1, and leaves the record to settle", async () => {
+    const first = await moveWorld()
+    let down = false
+    const world = await moveWorld({
+      l1: first.l1,
+      account: {
+        ...first.account,
+        recovery: {
+          ...first.account.recovery,
+          send: async (call, to) => {
+            const sent = await first.account.recovery.send(call, to)
+            down = true
+            return sent
+          },
+        },
+      },
+      routes: (routes) => ({
+        ...routes,
+        head: async () => {
+          if (down) throw new Error("rpc down")
+          return routes.head()
+        },
+      }),
+    })
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const move = await world.service.add(SKY, 100n, "op-1")
+    await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
+    await world.l1.fund(world.l1.escrowFor(move.nonce), 97n)
+
+    const txHash = await world.service.recover(move.id, TO)
+    expect(world.l1.fundsOf(world.l1.escrowFor(move.nonce))).toBe(0n)
+    // Unchecked, the recovery is not recorded: the settle pass reads it from L1.
+    expect((await world.read(move.id)).phase).toBe("burned")
+    down = false
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({
+      phase: "recovered",
+      recoveredTo: TO,
+      l1: { recoveryTx: txHash },
+    })
   })
 
   it("reads a run more than one search span past the move's cursor before it recovers", async () => {
