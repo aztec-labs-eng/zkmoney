@@ -52,13 +52,12 @@ test("links the run, issue and log, with one log on the first line and several o
   const log = "http://ci.aztec-labs.com/l"
   const issue = { title: "Test failed on main: a <b&c>", url: "https://linear.app/i/ZKM-1" }
   const [first, bullet] = failurePost("<@U1>", "0dafafab9710bad0", run, [
-    { issue, log, seeAlso: ["ZKM-2"], assigned: true },
+    { issue, log, seeAlso: ["ZKM-2"] },
   ]).split("\n")
   assert.ok(first.includes(`<${run}|`) && first.includes("0dafafab97"), first)
   assert.ok(first.includes(`<${log}|`), first)
   assert.ok(bullet.includes("<https://linear.app/i/ZKM-1|Test failed on main: a &lt;b&amp;c&gt;>"))
   assert.ok(bullet.includes("ZKM-2") && !bullet.includes(log), bullet)
-  assert.ok(bullet.startsWith("• Issue assigned to you: "), bullet)
 
   const [head, withLog, withoutLog] = failurePost("<@U1>", "0dafafab9710bad0", run, [
     { issue, log, seeAlso: [] },
@@ -67,5 +66,4 @@ test("links the run, issue and log, with one log on the first line and several o
   assert.ok(!head.includes(log), head)
   assert.ok(withLog.includes(`<${log}|`), withLog)
   assert.ok(!withoutLog.includes("none") && !withoutLog.includes("http://ci"), withoutLog)
-  assert.ok(withLog.startsWith("• Issue: "), withLog)
 })
