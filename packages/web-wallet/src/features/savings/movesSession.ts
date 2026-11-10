@@ -44,7 +44,7 @@ import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../limits/withdrawalLimit"
 import { l2TokenService } from "../token/l2TokenService"
 import { portalContract } from "../token/oxideToken"
-import { l1ExitChannel, walletRecoverer } from "../withdraw/swapRecovery"
+import { l1ExitChannel, walletRecoverer, type MoveSendWatch } from "../withdraw/swapRecovery"
 import {
   noteSponsoredMine,
   runBurn,
@@ -63,7 +63,7 @@ export type MovesSession = BurnSession &
 /** The account's moves ports, once its wallet is up. A locked key fails the build, which retries. */
 export function movesPorts(
   session: MovesSession & { account: Service<ObsidionAccount>; token: Service<TokenService> },
-): Service<MovePorts> {
+): Service<MovePorts<MoveSendWatch>> {
   const { wallet, account, token, contractService, page } = session
   return service(
     "movePorts",
@@ -109,7 +109,7 @@ function browserAccount(
   parts: AccountParts,
   secret: Parameters<typeof deriveSkyEscrowSalts>[0],
   mainPortal: string,
-): MovesAccount {
+): MovesAccount<MoveSendWatch> {
   const { session, wallet, account, main, sky } = parts
   const { page } = session
   const l1 = l1PublicClient(page.config)
@@ -128,6 +128,7 @@ function browserAccount(
   const burn = async (
     request: BurnRequest,
     onTxHash: (txHash: string) => Promise<void>,
+    signal?: AbortSignal,
   ): Promise<BurnResult> => {
     const { source, amount, direction } = request
     const holding = sky.find((h) =>
@@ -185,8 +186,11 @@ function browserAccount(
             nonce: skyArgs.nonce,
           },
         },
-        burn: (_record, stamp) =>
-          sourceToken.exitToL1PrivateSponsored(
+        burn: (_record, stamp) => {
+          // Only here: past the proof the burn is away, and a cancel would erase a real move.
+          // The burn sequence reads the detail as a cancel, and drops the seed.
+          if (signal?.aborted) throw new WalletError("aborted", "Cancelled")
+          return sourceToken.exitToL1PrivateSponsored(
             EthAddress.fromString(request.target),
             amount.toString(),
             sponsor,
@@ -200,7 +204,8 @@ function browserAccount(
                 await onTxHash(txHash)
               },
             },
-          ),
+          )
+        },
       })
       // Sent, not yet mined: the chain settles it, and the move follows its record.
       if (!result) throw new TxInFlightError(record.l2TxHash ?? "", "burn sent, not yet mined")
@@ -209,8 +214,13 @@ function browserAccount(
     })
   }
 
-  const sendL1 = async (call: L1Call, title: string, paid: { label: string; address: Address }) => {
-    const channel = await l1ExitChannel(session, title, paid)
+  const sendL1 = async (
+    call: L1Call,
+    title: string,
+    paid: { label: string; address: Address },
+    watch?: MoveSendWatch,
+  ) => {
+    const channel = await l1ExitChannel(session, title, paid, watch)
     const txHash = await channel.sendTransaction(call.to, call.data)
     if (!(await channel.waitForReceipt(txHash)))
       throw new WalletError("tx.failed", `${title}: ${txHash} reverted`)
@@ -225,11 +235,11 @@ function browserAccount(
         const { account: signer, signAccount } = await walletRecoverer(session, l1)
         return signAccount(signer, digest)
       },
-      send: (call, to) =>
-        sendL1(call, "Recover your zk.money move", { label: "Recovered to", address: to }),
+      send: (call, to, watch) =>
+        sendL1(call, "Recover your zk.money move", { label: "Recovered to", address: to }, watch),
     },
-    runRoute: (call, target) =>
-      sendL1(call, "Run your zk.money move", { label: "Escrow", address: target }),
+    runRoute: (call, target, watch) =>
+      sendL1(call, "Run your zk.money move", { label: "Escrow", address: target }, watch),
     salts: (nonce, rail) => {
       if (rail !== "skyEscrow") throw new WalletError("invariant", `no salts for rail ${rail}`)
       return deriveSkyEscrowSalts(secret, nonce)
