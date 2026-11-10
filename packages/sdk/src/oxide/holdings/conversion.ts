@@ -29,7 +29,10 @@ export interface BoundConversion {
 }
 
 /** A conversion that returns what it takes. */
-export const atPar = async (_direction: MoveDirection, amount: bigint): Promise<ConversionQuote> => ({
+export const atPar = async (
+  _direction: MoveDirection,
+  amount: bigint,
+): Promise<ConversionQuote> => ({
   out: amount,
   fee: 0n,
   minOut: amount,
@@ -67,7 +70,9 @@ export async function bindConversion(
   return adapter.bind(client, deployment, holding.executor)
 }
 
-/** A fresh account the simulated step pays, so its balance is the step's output alone. */
+/**
+ * The account the simulated step pays. Anyone can fund it, so a quote reads what its balance gains.
+ */
 const QUOTE_RECIPIENT = slice(
   keccak256(new TextEncoder().encode("obsidion.vault-move.step-quote-recipient")),
   12,
@@ -83,6 +88,12 @@ export async function quoteStep(
   amount: bigint,
 ): Promise<bigint> {
   const balanceOfSlot = await findBalanceOfSlot(client, step.in)
+  const held = {
+    to: step.out,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: [QUOTE_RECIPIENT],
+  } as const
   const [block] = await client.simulateBlocks({
     blocks: [
       {
@@ -98,18 +109,19 @@ export async function quoteStep(
           },
         ],
         calls: [
+          held,
           { to: step.adapter, data: step.encode({ amount, recipient: QUOTE_RECIPIENT }) },
-          { to: step.out, abi: erc20Abi, functionName: "balanceOf", args: [QUOTE_RECIPIENT] },
+          held,
         ],
       },
     ],
   })
-  const [run, balance] = block?.calls ?? []
-  const failed = [run, balance].find((call) => call?.status !== "success")
-  if (failed || balance?.status !== "success") {
+  const [before, run, after] = block?.calls ?? []
+  const failed = [before, run, after].find((call) => call?.status !== "success")
+  if (failed || before?.status !== "success" || after?.status !== "success") {
     const error = failed?.status === "failure" ? failed.error : undefined
-    const reason = error instanceof BaseError ? error.shortMessage : (error?.message ?? "no call")
+    const reason = error instanceof BaseError ? error.shortMessage : error?.message ?? "no call"
     throw new WalletError("move.routeUnread", `${step.fn} reverts: ${reason}`, { cause: error })
   }
-  return balance.result as bigint
+  return (after.result as bigint) - (before.result as bigint)
 }

@@ -31,10 +31,18 @@ const ONE = 10n ** 18n
 interface Call {
   to: Address
   data?: Hex
+  functionName?: string
 }
 
-/** A LitePSM of `gem`, and simulations whose step pays `pays(step's adapter, amount in)`. */
-function fakeChain(pays: (adapter: Address, amount: bigint) => bigint, gem: Address = USDC) {
+/**
+ * A LitePSM of `gem`, and simulations whose step pays `pays(step's adapter, amount in)` to a
+ * recipient that already holds `prefunded`.
+ */
+function fakeChain(
+  pays: (adapter: Address, amount: bigint) => bigint,
+  gem: Address = USDC,
+  prefunded = 0n,
+) {
   const simulated: Call[][] = []
   const client = {
     getChainId: async () => 1,
@@ -67,9 +75,14 @@ function fakeChain(pays: (adapter: Address, amount: bigint) => bigint, gem: Addr
       }
       simulated.push(calls)
       const amount = BigInt(stateOverrides[0].stateDiff[0].value)
+      let held = prefunded
       return [
         {
-          calls: [{ status: "success" }, { status: "success", result: pays(calls[0]!.to, amount) }],
+          calls: calls.map((call) => {
+            if (call.functionName === "balanceOf") return { status: "success", result: held }
+            held += pays(call.to, amount)
+            return { status: "success" }
+          }),
         },
       ]
     },
@@ -122,7 +135,13 @@ describe("the Psm conversion", () => {
       fee: (20_000_000n * SCALE - out) / SCALE,
       minOut: (out * (10_000n - EXIT_BUFFER_BPS)) / 10_000n,
     })
-    expect(simulated.map(([step]) => step!.to)).toEqual([MAKER_PSM_ADAPTER, UNISWAP_V3_ADAPTER])
+    const steps = simulated.map((calls) => calls.find((call) => !call.functionName)!.to)
+    expect(steps).toEqual([MAKER_PSM_ADAPTER, UNISWAP_V3_ADAPTER])
+  })
+
+  it("quotes only what the step pays to a recipient someone already funded", async () => {
+    const { conversion } = await bind(fakeChain(atPsm, USDC, 5_000_000n).client)
+    expect(await conversion.quote("in", 20n * ONE)).toMatchObject({ out: 20_000_000n })
   })
 
   it("refuses a PSM that swaps other tokens than the holding's", async () => {
