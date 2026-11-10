@@ -10,6 +10,7 @@ import {
   type PersistentStoreSpec,
   type RecordSet,
 } from "../../src/engine/persistentStore"
+import { liveStore } from "../../src/engine/liveStore"
 import type { ReadonlyStore } from "../../src/engine/store"
 import { WalletError } from "../../src/engine/errors"
 
@@ -65,6 +66,23 @@ function heldBackend(inner: DatabaseBackend) {
   }
   return { backend, land: () => waiting.splice(0).forEach((go) => go()) }
 }
+
+describe("loadRecords", () => {
+  it("takes a read that lands while it subscribes, and stops listening", async () => {
+    const teardown = vi.fn()
+    const view = liveStore<RecordSet<Row>>(
+      { records: [], loaded: false, failed: false },
+      {
+        whileSubscribed: (set) => {
+          set({ records: [row("a", 1)], loaded: true, failed: false })
+          return teardown
+        },
+      },
+    )
+    expect(await loadRecords(view)).toEqual([row("a", 1)])
+    expect(teardown).toHaveBeenCalledOnce()
+  })
+})
 
 describe("record codec", () => {
   it("keeps bigints exact", () => {

@@ -47,10 +47,13 @@ export function loadRecords<R>(query: ReadonlyStore<RecordSet<R>>): Promise<read
       else resolve(records)
       return true
     }
+    // A live store can answer inside `subscribe`, before `off` is assigned.
+    let subscribed = false
     const off = query.subscribe(() => {
-      if (settled()) off()
+      if (settled() && subscribed) off()
     })
-    if (settled()) off()
+    subscribed = true
+    if (done || settled()) off()
   })
 }
 
