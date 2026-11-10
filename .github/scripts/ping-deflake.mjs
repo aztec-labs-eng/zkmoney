@@ -56,8 +56,7 @@ export async function ping(env, slack, wait) {
     for (let retry = 0; retry <= CARD_RETRIES; retry++) {
       if (retry > 0) await wait(10_000)
       const card = cardFor(await slack.recent(), env.PR_URL, since)
-      if (card)
-        return await slack.post(`${who}: LabsBox is deflaking this PR. You are the owner.`, card.ts)
+      if (card) return await slack.post(`${who}: LabsBox is deflaking this PR.`, card.ts)
     }
   } catch (error) {
     console.error(`ping-deflake: no thread reply: ${error}`)
