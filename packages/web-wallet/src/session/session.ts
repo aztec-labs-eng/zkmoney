@@ -18,6 +18,7 @@ import {
   createContacts,
   createMoveStore,
   savingsHoldingRef,
+  findBlockAtTime,
   createReceiveCodes,
   createXmtpCursors,
   createXmtpInbox,
@@ -79,6 +80,7 @@ import type {
 } from "@obsidion/sdk"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
+import { l1PublicClient } from "../config/oxideTuple"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
@@ -305,6 +307,11 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     withdrawals: withdrawals.ready,
     sky: async () =>
       savingsHoldingRef(await deps.page.chain.holdings.read(), deps.page.config.holdings),
+    blockAt: async (timeMs) => {
+      const l1 = l1PublicClient(deps.page.config)
+      const head = await l1.getBlockNumber()
+      return (await findBlockAtTime(l1, Math.ceil(timeMs / 1000), head)) ?? head
+    },
   })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
