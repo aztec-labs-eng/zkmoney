@@ -28,6 +28,7 @@ import {
 import {
   DEFAULT_PORTAL_CAPACITY_POLICY,
   ensNames,
+  bestEffort,
   deploymentScans,
   fetchSignupResolverRecord,
   fleetSignerConnector,
@@ -72,7 +73,7 @@ import {
   readTokenImmutables,
   readWithRetry,
 } from "../features/token/oxideToken"
-import type { PageChain, PageFacts, SavingsPrice } from "../session/pageChain"
+import type { PageChain, PageFacts, SavingsPrice, SavingsPriceRead } from "../session/pageChain"
 import {
   bridgeChainClients,
   bridgeInQueries,
@@ -192,11 +193,18 @@ export function createPageChain(
     load: async (signal) => deploymentHoldings((await deployment.read(signal)).deployment),
   })()
   const holdingPrice = holdingPrices(query, client, now)
-  const savingsPrices = query<[], readonly SavingsPrice[]>("savingsPrices", {
+  const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {
     load: async (signal) => {
       const sky = savingsHoldings(await holdings.read(signal), config.holdings)
       return Promise.all(
-        sky.map(async (holding) => ({ ...(await holdingPrice(holding).read(signal)), holding })),
+        sky.map(async (holding): Promise<SavingsPriceRead> => {
+          const entry = holdingPrice(holding)
+          const read = await bestEffort("unknown", entry.read(signal))
+          signal.throwIfAborted()
+          const kept = entry.get()
+          const price = read ?? (kept.status === "ready" ? kept.value : undefined)
+          return price ? { ...price, holding } : { holding, failed: true }
+        }),
       )
     },
     poll: HOLDING_PRICE_EVERY_MS,
@@ -488,7 +496,10 @@ export function createPageChain(
     holdingPrice,
     savingsPrices,
     savingsPrice: query<[], SavingsPrice | null>("savingsPrice", {
-      load: async (signal) => (await savingsPrices.read(signal))[0] ?? null,
+      load: async (signal) => {
+        const [holding] = savingsHoldings(await holdings.read(signal), config.holdings)
+        return holding ? { ...(await holdingPrice(holding).read(signal)), holding } : null
+      },
       poll: HOLDING_PRICE_EVERY_MS,
       stale: HOLDING_PRICE_EVERY_MS,
     })(),
