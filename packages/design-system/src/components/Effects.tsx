@@ -2,7 +2,7 @@ import { useId, type CSSProperties, type ReactNode } from "react"
 import { Icon } from "./Icon"
 
 export interface ShimmerProps {
-  /** false renders children untouched at full opacity. Default true. */
+  /** false shows the blocks without the light. Default true. */
   active?: boolean
   children: ReactNode
   className?: string
@@ -10,8 +10,8 @@ export interface ShimmerProps {
 }
 
 /**
- * Loading shimmer: dims its children to 35% opacity and sweeps a white
- * highlight band across them every 1.4s while active.
+ * Loading shimmer: while active, one soft light sweeps across every `SkeletonBlock` inside it,
+ * and only across the blocks.
  */
 export function Shimmer({ active = true, children, className, style }: ShimmerProps) {
   return (
@@ -21,9 +21,27 @@ export function Shimmer({ active = true, children, className, style }: ShimmerPr
         .join(" ")}
       style={style}
     >
-      <div className="zkm-shimmer__content">{children}</div>
-      {active && <div className="zkm-shimmer__band" />}
+      {children}
     </div>
+  )
+}
+
+export interface SkeletonBlockProps {
+  width: number | string
+  height: number
+  /** Default 8. */
+  radius?: number
+  style?: CSSProperties
+}
+
+/** Placeholder sized like the content it stands in for. Put it inside a `Shimmer`. */
+export function SkeletonBlock({ width, height, radius = 8, style }: SkeletonBlockProps) {
+  return (
+    <div
+      aria-hidden
+      className="zkm-skeleton"
+      style={{ width, height, clipPath: `inset(0 round ${radius}px)`, ...style }}
+    />
   )
 }
 
@@ -104,6 +122,8 @@ export interface ProgressSpinnerProps {
   thickness?: number
   /** Ends of the done arc. Default round. */
   cap?: "round" | "butt"
+  /** Turns the ring like `Spinner`, keeping its arc. */
+  spin?: boolean
 }
 
 /** `Spinner`'s stroke as a determinate ring: a faint track filled clockwise from the top. */
@@ -114,13 +134,14 @@ export function ProgressSpinner({
   gradient = false,
   thickness,
   cap = "round",
+  spin = false,
 }: ProgressSpinnerProps) {
   const gradId = `zkm-progress-grad-${useId().replace(/:/g, "")}`
   const strokeWidth = thickness ?? Math.max(1.5, size * 0.12)
   const r = (size - strokeWidth) / 2
   const circumference = 2 * Math.PI * r
   const done = Math.min(1, Math.max(0, progress))
-  return (
+  const ring = (
     <svg
       width={size}
       height={size}
@@ -159,6 +180,13 @@ export function ProgressSpinner({
         style={{ transition: "stroke-dasharray 300ms ease-out" }}
       />
     </svg>
+  )
+  return spin ? (
+    <span className="zkm-spinner-icon" style={{ width: size, height: size }}>
+      {ring}
+    </span>
+  ) : (
+    ring
   )
 }
 

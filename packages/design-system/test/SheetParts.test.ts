@@ -179,7 +179,7 @@ describe("ChoiceCard", () => {
 })
 
 describe("StepTracker", () => {
-  it("joins each step to the next, stops the rail at the last, and marks the current step", () => {
+  it("joins each step to the next, stops the rail at the last, and marks and spins the current step", () => {
     render(
       createElement(StepTracker, {
         label: "Adding",
@@ -198,5 +198,22 @@ describe("StepTracker", () => {
       false,
     ])
     expect(steps.map((step) => step.getAttribute("aria-current"))).toEqual([null, "step", null])
+    expect(steps.map((step) => step.querySelector(".zkm-spinner-icon") !== null)).toEqual([
+      false,
+      true,
+      false,
+    ])
+  })
+
+  it("stops a failed step's ring", () => {
+    render(
+      createElement(StepTracker, {
+        label: "Adding",
+        progress: "1 of 1",
+        steps: [{ label: "One", state: "current", failed: true }],
+      }),
+    )
+    expect(host.querySelector('[aria-current="step"] svg')).not.toBeNull()
+    expect(host.querySelector(".zkm-spinner-icon")).toBeNull()
   })
 })

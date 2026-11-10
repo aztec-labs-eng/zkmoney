@@ -27,12 +27,13 @@ export const approveLabel = (screen: Pick<Tracked, "approver">) =>
  * The current step's line. A warning or error is announced as `say`, else as the line itself, so
  * a line that changes every minute can say what holds the step once.
  */
-export type StepLine = Pick<TrackerStep, "detail" | "tone"> & { say?: string }
+export type StepLine = Pick<TrackerStep, "detail" | "tone" | "failed"> & { say?: string }
 
 /** A closed prompt names the step to retry; other failures say what stopped it. */
 const failedLine = (failure: BackupFailure): StepLine => ({
   detail: failure.kind === "declined" ? copy.closed : failureLine(failure),
   tone: "warning",
+  failed: true,
 })
 
 const RELANDING: StepLine = { detail: relandingCopy.line, tone: "warning" }
@@ -94,8 +95,17 @@ export function AddTracker({
   const approver = approverOf(screen)
   const kept = screen.failure ? failedLine(screen.failure) : prompt
   const shown = kept ?? (relanding ? RELANDING : line)
-  const at = (n: number): Pick<TrackerStep, "state" | "detail" | "tone"> =>
-    n === step ? { state: "current", detail: shown?.detail, tone: shown?.tone } : { state: "todo" }
+  // Any action in flight, such as a retry, turns a failed step's ring again.
+  const retrying = screen.busy || screen.checking
+  const at = (n: number): Omit<TrackerStep, "label"> =>
+    n === step
+      ? {
+          state: "current",
+          detail: shown?.detail,
+          tone: shown?.tone,
+          failed: shown?.failed && !retrying,
+        }
+      : { state: "todo" }
   const steps: TrackerStep[] = [
     { label: copy.saved, detail: savedLine(screen.savedIn), state: "done" },
     step > 2
