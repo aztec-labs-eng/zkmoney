@@ -5,7 +5,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
-import { formatUnits, type Address } from "viem"
+import { erc4626Abi, formatUnits, type Address } from "viem"
 import { createAccount, fundAccount, openAccount, type AccountEnv } from "./account.js"
 import { baseUnits, parseCommand, type Command } from "./args.js"
 import {
@@ -44,18 +44,24 @@ async function tokensOf(session: HoldingsSession, holding: Pick<Holding, "base" 
   return { base, held }
 }
 
+/** The token a vault's shares redeem for: the base's, or the one a conversion turns it into. */
+const assetOf = (session: HoldingsSession, vault: string) =>
+  session.l1.readContract({ address: vault as Address, abi: erc4626Abi, functionName: "asset" })
+
 async function printBalances(session: HoldingsSession, holdingId?: string) {
   const { main, holdings } = await readBalances(session, holdingId)
   out(`Main: ${show(main, await session.token(session.served.main.underlying as Address))}`)
   for (const { line, shares, value } of holdings) {
-    const { base, held } = await tokensOf(session, line)
-    out(`${line.id}: ${show(shares, held)}, worth ${show(value, base)}`)
+    const { held } = await tokensOf(session, line)
+    const asset = await session.token(await assetOf(session, line.held.underlying))
+    out(`${line.id}: ${show(shares, held)}, worth ${show(value, asset)}`)
   }
 }
 
 async function move(session: HoldingsSession, command: Command & { name: "in" | "out" }) {
   const { name: direction, holding } = command
-  const { base, held } = await tokensOf(session, holdingOf(session, holding))
+  const target = holdingOf(session, holding)
+  const { base, held } = await tokensOf(session, target)
   const amount = baseUnits(command.amount, direction === "in" ? base : held)
   await printBalances(session, holding)
   const quote = await session.quote(holding, direction, amount).read()
@@ -64,7 +70,11 @@ async function move(session: HoldingsSession, command: Command & { name: "in" | 
   const lands = direction === "in" ? show(quote.expectedOut, held) : show(quote.conversionOut, base)
   const fee = show(quote.withdrawalFee, base)
   out(`quote: lands ${lands}`)
-  out(`  costs ${show(value - quote.conversionOut, base)}, withdrawal fee ${fee} of it`)
+  // Across a conversion to a token of other decimals, such as Psm's USDC, the value and what the
+  // route nets are in different units.
+  const asset = await session.token(await assetOf(session, target.held.underlying))
+  if (asset.decimals === base.decimals)
+    out(`  costs ${show(value - quote.conversionOut, base)}, withdrawal fee ${fee} of it`)
   const { id } = await startMove(session, direction, holding, amount, quote)
   const state = moveState(session, id)
   const printState = () => out(`move ${id}: ${state.get() ?? "unsaved"}`)

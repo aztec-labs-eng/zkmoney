@@ -73,7 +73,7 @@ Each vault gets a bridge of its shares, with a Portal from the deployment's fact
 
 `pnpm test:native` runs the mock's forge tests.
 
-`holdings.json` also lists Steakhouse Prime USDC (`steakusdc`), a mainnet MetaMorpho vault over USDC with conversion `Psm`: a move in sells DAI to Maker's LitePSM for USDC, and a move out swaps the USDC back to DAI on Uniswap V3. Only a mainnet fork has the vault, so only a fork deploys its bridge and feature.
+`holdings.json` also lists Steakhouse Prime USDC (`steakusdc`), a mainnet MetaMorpho vault over USDC with conversion `Psm`: a move in sells DAI to Maker's LitePSM for USDC, and a move out swaps the USDC back to DAI on Uniswap V3. Only a mainnet fork has the vault, so only a fork deploys its bridge and feature. On a fork of block 26335681, 10 DAI moved in landed 9.6215 steakUSDC, worth 9.9999 USDC, and moving those shares out landed 9.9980 DAI, each move in about 27 seconds. The vault accrues every block, so its figures change between reads.
 
 ### Moving a vault
 
@@ -183,13 +183,13 @@ From a clean checkout to a completed move. The times and balances are one run's,
 
    ```
    Main: 100 DAI
-   fea-sky-sandbox: 0 sUSDS, worth 0 DAI
+   fea-sky-sandbox: 0 sUSDS, worth 0 USDS
    quote: lands 8.65408006852523605 sUSDS
      costs 0.3430410570128728 DAI, withdrawal fee 0.1 DAI of it
    move wdraw_mwb0dpiq_u6tsbag8: pending
    move wdraw_mwb0dpiq_u6tsbag8: done
    Main: 90 DAI
-   fea-sky-sandbox: 8.654077755489019595 sUSDS, worth 9.656956361904493445 DAI
+   fea-sky-sandbox: 8.654077755489019595 sUSDS, worth 9.656956361904493445 USDS
    ```
 
 7. Read the balance again (6 s). The shares are worth more than a moment ago: the vault accrues with the chain's clock, as it does on mainnet.
@@ -200,7 +200,7 @@ From a clean checkout to a completed move. The times and balances are one run's,
 
    ```
    Main: 90 DAI
-   fea-sky-sandbox: 8.654077755489019595 sUSDS, worth 9.65695966249258611 DAI
+   fea-sky-sandbox: 8.654077755489019595 sUSDS, worth 9.65695966249258611 USDS
    ```
 
 8. Move the shares back (27 s). `out` takes its amount in shares, so pass what `balance` shows.
@@ -211,13 +211,13 @@ From a clean checkout to a completed move. The times and balances are one run's,
 
    ```
    Main: 90 DAI
-   fea-sky-sandbox: 8.654077755489019595 sUSDS, worth 9.656960484784604799 DAI
+   fea-sky-sandbox: 8.654077755489019595 sUSDS, worth 9.656960484784604799 USDS
    quote: lands 9.4507121203472203 DAI
      costs 0.2062483644373845 DAI, withdrawal fee 0 DAI of it
    move wdraw_mwb0eqet_g60zef2x: pending
    move wdraw_mwb0eqet_g60zef2x: done
    Main: 99.450713764931467729 DAI
-   fea-sky-sandbox: 0 sUSDS, worth 0 DAI
+   fea-sky-sandbox: 0 sUSDS, worth 0 USDS
    ```
 
 9. List the moves (7 s), then stop the sandbox. A fork's accounts belong to its chain, and `--wipe` removes them.
@@ -251,7 +251,7 @@ For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount
 | `account create [--replace]` | Makes the account and saves its keys. `--replace` drops a saved one first. |
 | `account fund --amount <n>` | Mints Main's L1 token and deposits it to the account. |
 | `list` | The holdings the account sees: rail, base and held token, and whether moves in are open. |
-| `balance [--holding <id>]` | Main's balance, and each holding's shares with what they redeem for. |
+| `balance [--holding <id>]` | Main's balance, and each holding's shares with what they redeem for in the vault's asset. |
 | `in --holding <id> --amount <n> [--no-wait]` | Moves `n` of Main's token into the holding. |
 | `out --holding <id> --amount <n> [--no-wait]` | Moves `n` of the holding's shares back to Main. |
 | `moves` | Every move the account made, newest first, with where it stands. |
@@ -272,13 +272,13 @@ A move in on a fresh sandbox, after `pnpm holdings account create` and `pnpm hol
 ```
 $ pnpm holdings in --holding fea-sky-sandbox --amount 10
 Main: 100 DAI
-fea-sky-sandbox: 0 sUSDS, worth 0 DAI
+fea-sky-sandbox: 0 sUSDS, worth 0 USDS
 quote: lands 9.673560575091666 sUSDS
   costs 0.326439424908334 DAI, withdrawal fee 0.1 DAI of it
 move wdraw_mwav641k_rggxl0dt: pending
 move wdraw_mwav641k_rggxl0dt: done
 Main: 90 DAI
-fea-sky-sandbox: 9.673560575091666 sUSDS, worth 9.673560575091666 DAI
+fea-sky-sandbox: 9.673560575091666 sUSDS, worth 9.673560575091666 USDS
 ```
 
 It took 38 seconds: the burn is proven and mined on L2, the relayer releases it on L1 and runs the escrow, and the account claims the deposit the escrow made. The sdk prints a few lines of its own before the first balance.
