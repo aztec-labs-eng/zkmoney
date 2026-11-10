@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { Hex } from "viem"
+import type { VaultMoveBurn } from "@obsidion/sdk"
+import { getAddress, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
-import { executorRoutes } from "../../../src/core/services/moves/executorRoutes"
+import { executorMoveBurns, executorRoutes } from "../../../src/core/services/moves/executorRoutes"
 import type { MoveDirection } from "../../../src/engine/moveTransition"
 import { DAI, FEED, fakeL1, LIMITS, RECOVERY_KEYS, VAULT_HOLDING } from "./fixtures"
 import type { FakeL1 } from "./fixtures"
@@ -71,5 +72,45 @@ describe("executorRoutes", () => {
     await expect(routes.outcome(route, move, at)).rejects.toMatchObject({
       code: "move.routeUnread",
     })
+  })
+})
+
+describe("executorMoveBurns", () => {
+  const DESTINATION = getAddress(`0x${"d5".repeat(20)}`)
+  const burn = (n: number): VaultMoveBurn => ({
+    txHash: `0x${n.toString(16).padStart(64, "0")}`,
+    blockNumber: n,
+    withdrawalId: `0x${"1d".repeat(32)}`,
+    amount: 40n,
+    nonce: NONCE,
+    destination: DESTINATION,
+    recipientCommitment: OTHER_COMMITMENT,
+  })
+  const timestampMs = async (block: number) => (block === 9 ? undefined : block * 1_000)
+
+  it("reads each burn as the engine's executor move, stamped with its L2 block's time", async () => {
+    const read = await executorMoveBurns({ burns: [burn(3)], unread: ["0xab"] }, timestampMs)
+    expect(read).toEqual({
+      burns: [
+        {
+          rail: "executor",
+          destination: DESTINATION,
+          txHash: burn(3).txHash,
+          timestampMs: 3_000,
+          withdrawalId: burn(3).withdrawalId,
+          amount: 40n,
+          nonce: NONCE,
+          recipientCommitment: OTHER_COMMITMENT,
+        },
+      ],
+      unread: true,
+    })
+    expect((await executorMoveBurns({ burns: [], unread: [] }, timestampMs)).unread).toBe(false)
+  })
+
+  it("fails the scan when a burn's block time does not read", async () => {
+    await expect(
+      executorMoveBurns({ burns: [burn(3), burn(9)], unread: [] }, timestampMs),
+    ).rejects.toMatchObject({ code: "scan.incomplete" })
   })
 })
