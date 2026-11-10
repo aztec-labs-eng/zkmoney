@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
-import { readForkSky, skyVariables, wardDevAccounts } from "../scripts/lib/sandboxFork.js"
+import {
+  readForkSky,
+  skyVariables,
+  wardDevAccounts,
+  wardOnFork,
+} from "../scripts/lib/sandboxFork.js"
 
 /** Oxide's mainnet Sky seeds, at its pin. */
 const seed = (path: string) =>
@@ -66,5 +71,33 @@ describe("wardDevAccounts", () => {
       expect(storage.get(`${token}:${first}`)).toBe(one)
       expect(storage.get(`${token}:${last}`)).toBe(one)
     }
+  })
+})
+
+describe("wardOnFork", () => {
+  const minter: Address = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  /** An L1, forked or plain, that records the storage it is told to set. */
+  const recording = (forked: boolean) => {
+    const storage = new Map<string, unknown>()
+    const request = async ({ params: [token, slot, value] }: { params: unknown[] }) =>
+      storage.set(`${token}:${slot}`, value)
+    return { storage, client: { ...l1(() => forked), request } }
+  }
+
+  it("makes the minter a ward of a fork's DAI and USDS", async () => {
+    const { storage, client } = recording(true)
+    await wardOnFork(client, minter)
+
+    const sky = (await readForkSky(client))!
+    // `cast index address <minter> 0`.
+    const slot = "0x723077b8a1b173adc35e5f0e7e3662fd1208212cb629f9c128551ea7168da722"
+    expect([...storage.keys()].sort()).toEqual([`${sky.dai}:${slot}`, `${sky.usds}:${slot}`].sort())
+  })
+
+  it("writes nothing to a plain L1, whose token keeps its own storage", async () => {
+    const { storage, client } = recording(false)
+    await wardOnFork(client, minter)
+
+    expect(storage.size).toBe(0)
   })
 })
