@@ -54,4 +54,30 @@ describe("selectFeed: holding moves", () => {
       state: { kind: "done" },
     })
   })
+
+  it("shows a bridging withdrawal and a move once each, neither as the other", () => {
+    const own = burn({ localId: "w-move", phase: "finalizing_l1", minedAt: NOW - HOUR })
+    const bridged = burn({
+      localId: "w-bridge",
+      phase: "bridging",
+      startTime: NOW - 2 * HOUR,
+      endTime: undefined,
+      l2TxHash: `0x${"0a".repeat(32)}` as Hash,
+      swapExecuteTxHash: `0x${"0e".repeat(32)}` as Hash,
+      bridgeOut: {
+        provider: "across",
+        chainId: 8453,
+        chainName: "Base",
+        minReceived: "98",
+        acrossFee: "1",
+        nonce: `0x${"02".repeat(32)}` as Hex,
+        recoveryCommitment: `0x${"0d".repeat(32)}` as Hex,
+        relayerTip: "1",
+      },
+    })
+    const feed = feedOf({ withdrawals: [own, bridged], holdingMoves: [move()] })
+    expect(kinds(feed.items)).toEqual(["move:move:m1", "withdrawal:w-bridge"])
+    expect(feed.items[0]).toMatchObject({ burn: own, pending: true })
+    expect(feed.items[1]).toMatchObject({ record: bridged, direction: "out", pending: true })
+  })
 })

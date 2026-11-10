@@ -2,12 +2,14 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { MovesAccount } from "../../../src/core/services/moves/types"
 import { holdingEarned, holdingLedger } from "../../../src/engine/holdingLedger"
 import { SKY_HOLDING } from "./fixtures"
 import { moveWorld, runRoute } from "./moveWorld"
 
 const SKY = SKY_HOLDING.id
 const TO = `0x${"0d".repeat(20)}` as Address
+const OTHER_FACTORY = `0x${"ac".repeat(20)}` as Address
 
 /** A device that made moves, and a fresh one on the same account and L1. */
 async function devices() {
@@ -125,13 +127,34 @@ describe("replayPass", () => {
     })
   })
 
-  it("skips a burn whose deposit opens to another account's secret", async () => {
+  it.each<[string, (account: MovesAccount) => MovesAccount]>([
+    [
+      "whose deposit opens to another account's secret",
+      (account) => ({
+        ...account,
+        salts: () => ({ recipient: new Fr(9n), recovery: new Fr(8n) }),
+      }),
+    ],
+    [
+      "into a Sky escrow of a factory no route names",
+      (account) => ({
+        ...account,
+        moveBurns: async (bridge, rail) => {
+          const read = await account.moveBurns(bridge, rail)
+          const burns = read.burns.map((burn) =>
+            burn.rail === "skyEscrow"
+              ? { ...burn, escrow: { ...burn.escrow, factory: OTHER_FACTORY } }
+              : burn,
+          )
+          return { ...read, burns }
+        },
+      }),
+    ],
+  ])("skips a burn %s", async (_, scanned) => {
     const { first } = await devices()
     await first.service.add(SKY, 100n, "op-1")
-    const other = await moveWorld({
-      l1: first.l1,
-      account: { ...first.account, salts: () => ({ recipient: new Fr(9n), recovery: new Fr(8n) }) },
-    })
+    const other = await moveWorld({ l1: first.l1, account: scanned(first.account) })
     expect((await other.replay()).written).toBe(0)
+    expect((await other.moves.view.get()).records).toEqual([])
   })
 })
