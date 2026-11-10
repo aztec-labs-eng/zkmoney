@@ -77,9 +77,9 @@ export function movesAccountContract<
     }
     return { built, recipientCommitment, request }
   }
-  const burnIn = async (opened: Awaited<ReturnType<typeof open>>) => {
+  const burnIn = async (opened: Awaited<ReturnType<typeof open>>, signal?: AbortSignal) => {
     const { request, ...made } = await requestIn(opened)
-    return { ...made, result: await opened.account.burn(request) }
+    return { ...made, result: await opened.account.burn(request, signal) }
   }
 
   it("derives the same salts for a nonce, and others for another nonce or rail", async () => {
@@ -101,6 +101,13 @@ export function movesAccountContract<
     const before = await opened.account.balance(holding.base)
     await burnIn(opened)
     expect(await opened.account.balance(holding.base)).toBe(before - amount)
+  })
+
+  it("burns nothing under a signal already aborted", async () => {
+    const opened = await open()
+    const before = await opened.account.balance(holding.base)
+    await expect(burnIn(opened, AbortSignal.abort())).rejects.toThrow()
+    expect(await opened.account.balance(holding.base)).toBe(before)
   })
 
   it("gives two burns in flight at once their own hash and withdrawal id", async () => {

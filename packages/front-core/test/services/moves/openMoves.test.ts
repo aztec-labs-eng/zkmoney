@@ -59,6 +59,18 @@ describe("openMoves", () => {
     expect(await world.account.balance(SKY_HOLDING.base)).toBe(1_000n)
   })
 
+  it("ends a move cancelled before its burn proves dropped, and burns nothing", async () => {
+    const world = await moveWorld()
+    for (const cancelled of [
+      world.service.add(SKY, 100n, "op-1", undefined, AbortSignal.abort()),
+      world.service.withdraw(SKY, 100n, "op-2", undefined, AbortSignal.abort()),
+    ])
+      await expect(cancelled).rejects.toThrow()
+    const { records } = await world.moves.view.get()
+    expect(records.map((move) => move.phase)).toEqual(["dropped", "dropped"])
+    expect(await world.account.balance(SKY_HOLDING.base)).toBe(1_000n)
+  })
+
   it("recovers a move before its route runs, and refuses once it has", async () => {
     const world = await moveWorld()
     const rails = recoverableRails(world.ports)

@@ -217,9 +217,10 @@ export interface MovesAccount {
   balance: (bridge: OxideBridge) => Promise<bigint>
   /**
    * Signs, proves and sends the burn, writing its withdrawal record before the node takes it;
-   * resolves on its L2 receipt.
+   * resolves on its L2 receipt. An abort of `signal` stops a burn that is not yet proving, and
+   * leaves no record of it.
    */
-  burn: (request: BurnRequest) => Promise<BurnResult>
+  burn: (request: BurnRequest, signal?: AbortSignal) => Promise<BurnResult>
   /** Whether the L1→L2 message `messageKey` is on L2, where a claim of its deposit reads it. */
   messageReady: (messageKey: Hex) => Promise<boolean>
   /**

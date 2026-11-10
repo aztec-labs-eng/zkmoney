@@ -741,7 +741,8 @@ export function fakeAccount(
       return stubbed
     },
     balance: async (b) => held.get(key(b)) ?? 0n,
-    burn: async (request) => {
+    burn: async (request, signal) => {
+      signal?.throwIfAborted()
       const n = ++sent
       const txHash = stub(0xbb, n, 32)
       credit(request.source, -request.amount)
@@ -802,8 +803,10 @@ export function frontAccount(
 ): MovesAccount {
   return {
     ...account,
-    burn: async (request) => {
+    burn: async (request, signal) => {
       if (burns === "refused") throw new Error("the node refused the burn")
+      // A cancel leaves no seed.
+      signal?.throwIfAborted()
       const { withdrawalLocalId: localId, source } = request
       await withdrawals.create({
         localId,
@@ -822,7 +825,7 @@ export function frontAccount(
         await withdrawals.apply(localId, { type: "patch", fields })
         throw new Error("the burn failed")
       }
-      const result = await account.burn(request)
+      const result = await account.burn(request, signal)
       const mined = { l2TxHash: result.txHash, blockNumber: result.blockNumber }
       await withdrawals.apply(localId, { type: "mined", ...mined })
       const read = (await account.moveBurns(source, "skyEscrow")).burns.find(

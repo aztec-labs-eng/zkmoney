@@ -12,12 +12,14 @@ export interface Moves {
   /**
    * Moves `amount` of the base's token into the holding; resolves once its burn is mined. With
    * `reviewed`, refuses with `move.quoteChanged` before anything is sent when less would now land.
+   * An abort of `signal` before the burn proves sends nothing, and the move ends `dropped`.
    */
   add(
     holdingId: string,
     amount: bigint,
     operationId: string,
     reviewed?: MoveQuote,
+    signal?: AbortSignal,
   ): Promise<MoveRecord>
   /** Moves `amount` of the holding's token to its base, as `add` does. */
   withdraw(
@@ -25,6 +27,7 @@ export interface Moves {
     amount: bigint,
     operationId: string,
     reviewed?: MoveQuote,
+    signal?: AbortSignal,
   ): Promise<MoveRecord>
   /**
    * Sends the move's funds back to `to` on L1; resolves to the mined recovery's hash. Refused with
@@ -92,6 +95,7 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
     amount: bigint,
     operationId: string,
     reviewed: MoveQuote | undefined,
+    signal: AbortSignal | undefined,
   ): Promise<MoveRecord> {
     const route = await routes.read(holding)
     const [quote, scanFrom] = await Promise.all([
@@ -138,7 +142,7 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
       releaseTip,
     }
     try {
-      await account.burn(request)
+      await account.burn(request, signal)
     } catch (error) {
       // A burn whose record was dropped never went out; one kept settles through it.
       if (!(await deps.withdrawals.get(id))) {
@@ -150,13 +154,13 @@ function movesOf(deps: MovesDeps, ports: MovePorts): Moves {
   }
 
   return {
-    add: (holdingId, amount, operationId, reviewed) =>
+    add: (holdingId, amount, operationId, reviewed, signal) =>
       withHolding(ports, holdingId, (routes, holding) =>
-        move(routes, holding, "in", amount, operationId, reviewed),
+        move(routes, holding, "in", amount, operationId, reviewed, signal),
       ),
-    withdraw: (holdingId, amount, operationId, reviewed) =>
+    withdraw: (holdingId, amount, operationId, reviewed, signal) =>
       withHolding(ports, holdingId, (routes, holding) =>
-        move(routes, holding, "out", amount, operationId, reviewed),
+        move(routes, holding, "out", amount, operationId, reviewed, signal),
       ),
     async recover(moveId, to) {
       const record = await deps.moves.get(moveId)
