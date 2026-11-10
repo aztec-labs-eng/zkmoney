@@ -40,6 +40,8 @@ export interface WorldOptions {
   burns?: "sent" | "refused" | "failed"
   /** Wraps the escrow port, to count or hide its reads. */
   routes?: (routes: EscrowRoutes) => EscrowRoutes
+  /** The holdings the wallet lists; the Sky holding by default. */
+  listed?: readonly string[]
 }
 
 export async function moveWorld(opts: WorldOptions = {}) {
@@ -53,7 +55,13 @@ export async function moveWorld(opts: WorldOptions = {}) {
   const escrow = fakeEscrowRoutes(l1)
   const routes = opts.routes ? opts.routes(escrow) : escrow
   const ports: MovePorts = {
-    rails: [bindRail({ routes, holdings: [SKY_HOLDING] })],
+    rails: [
+      bindRail({
+        routes,
+        holdings: [SKY_HOLDING],
+        listed: new Set(opts.listed ?? [SKY_HOLDING.id]),
+      }),
+    ],
     account: frontAccount(account, withdrawals, now, opts.burns),
   }
   const deps: MovesDeps = { db, moves, withdrawals, now }

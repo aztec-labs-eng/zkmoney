@@ -145,6 +145,8 @@ export type ErrorCode =
   | "holding.noRoute"
   /** The move cannot be recovered: its rail or front cannot, or its route already ran. */
   | "move.noRecovery"
+  /** The wallet does not list the holding, so it takes no move in; its funds can still leave. */
+  | "move.exitOnly"
   /** A move route's escrow factory or executor serves other portals than its holding's bridges. */
   | "move.routeMismatch"
   /**
