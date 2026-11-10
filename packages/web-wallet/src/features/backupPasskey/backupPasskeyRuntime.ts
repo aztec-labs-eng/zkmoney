@@ -29,6 +29,7 @@ import {
 } from "@obsidion/passkey-web"
 import {
   assertBackupSweepProfitable,
+  backupSweepRefused,
   buildBackupSweep,
   fundingAmount,
   isWithdrawalSpent,
@@ -39,10 +40,8 @@ import {
   readRotationFundability,
   readSpendShape,
   readTokenBalanceAt,
-  RotationRouteNotLiveError,
   rotationUserOpHash,
   settledBlockNumber,
-  UnprofitableSweepError,
   verifyPersistedRotation,
   type BackupPasskeyAdd,
   type FundingAmount,
@@ -452,35 +451,29 @@ export async function buildBackupFlowDeps(input: {
     // The sweep is quoted over what the deposit address holds once the saved funding is released,
     // against the route's charges read live, with the tip the funding carried.
     route: async (rotation) => {
-      const plan = (await store.get(owner))?.plan
-      let live: FundingAmount
       try {
-        live = await liveFunding(BigInt(plan?.proverTip ?? 0))
-      } catch (err) {
-        if (err instanceof RotationRouteNotLiveError) return "route"
-        throw err
-      }
-      const funding = sweepFunding(live, plan?.fundingAmount)
-      if (funding === undefined) return "route"
-      const operation = await buildBackupSweep(
-        client,
-        await rotationIntent(rotation),
-        rotation.signature,
-        tuple,
-      )
-      const quote = await quoteSweep(client, tuple, {
-        operation,
-        owner,
-        sipa: rotation.sipa,
-        funding,
-      })
-      try {
+        const plan = (await store.get(owner))?.plan
+        const live = await liveFunding(BigInt(plan?.proverTip ?? 0))
+        const funding = sweepFunding(live, plan?.fundingAmount)
+        if (funding === undefined) return "route"
+        const operation = await buildBackupSweep(
+          client,
+          await rotationIntent(rotation),
+          rotation.signature,
+          tuple,
+        )
+        const quote = await quoteSweep(client, tuple, {
+          operation,
+          owner,
+          sipa: rotation.sipa,
+          funding,
+        })
         assertBackupSweepProfitable(quote)
+        return "ok"
       } catch (err) {
-        if (err instanceof UnprofitableSweepError) return "route"
+        if (backupSweepRefused(err)) return "route"
         throw err
       }
-      return "ok"
     },
 
     l1: {

@@ -18,6 +18,7 @@ import {
   type TxHashCallback,
 } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
+import { WalletError } from "../../engine/errors"
 import { INCLUDED_TIERS, type ReorgTxReceiptLike } from "../services/chain/receiptTypes"
 import {
   fundingLanding,
@@ -446,11 +447,12 @@ export async function signRotation(
 }
 
 /**
- * The checks before anything is published or funded: the route and the quote, then the
- * fundability read. Answers the phase the record goes to instead, or nothing to proceed. A change
- * the factory no longer clones restarts the attempt at `created`, since a funding of it would
- * strand; money there that could be the funding strands it instead. Every answer is written over
- * the record as read here, so a record that moved during the reads declines it.
+ * The checks before anything is published or funded: the fundability read, then the route and the
+ * quote. Only a change that can still run asks the route, since the sweep of any other fails its
+ * quote. Answers the phase the record goes to instead, or nothing to proceed. A change the factory
+ * no longer clones restarts the attempt at `created`, since a funding of it would strand; money
+ * there that could be the funding strands it instead. Every answer is written over the record as
+ * read here, so a record that moved during the reads declines it.
  */
 async function preconditions(
   deps: RotationFlowDeps,
@@ -461,8 +463,12 @@ async function preconditions(
     (patch: Patch): Patch =>
     (c) =>
       unmoved(c, record) ? patch(c) : null
-  if ((await deps.route(rotation)) !== "ok") return { patch: fenced((c) => attention(c, "route")) }
-  switch (await readFundability(deps, rotation)) {
+  const verdict = await readFundability(deps, rotation)
+  switch (verdict) {
+    case "fundable":
+      return (await deps.route(rotation)) === "ok"
+        ? undefined
+        : { patch: fenced((c) => attention(c, "route")) }
     case "conflict":
       return { patch: fenced(() => CONFLICT) }
     case "applied":
@@ -473,8 +479,11 @@ async function preconditions(
       const held = (await readDeposit(deps, rotation.sipa, fundingFloor(record.plan))).held
       return { patch: fenced((c) => (held ? attention(c, "stranded") : RESTART)) }
     }
-    default:
-      return undefined
+    default: {
+      // Returning nothing would publish or fund, so a verdict this switch does not know stops it.
+      const unknown: never = verdict
+      throw new WalletError("invariant", `backup rotation: unknown fundability ${String(unknown)}`)
+    }
   }
 }
 
