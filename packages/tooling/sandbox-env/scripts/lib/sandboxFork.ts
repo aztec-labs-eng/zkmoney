@@ -22,6 +22,12 @@ const MAINNET_SKY: SkyContracts = {
   daiUsds: "0x3225737a9Bbb6473CB4a45b7244ACa2BeFdB276A",
 }
 
+/** What this module asks of the L1's client. */
+interface L1 {
+  getCode: (args: { address: Address }) => Promise<Hex | undefined>
+  request: (args: never) => Promise<unknown>
+}
+
 /** The Sky feature's `variables` that name the contracts it binds, as oxide's deployment seed lists them. */
 export const skyVariables = (sky: SkyContracts): Record<string, string> => ({
   skyDaiAddress: sky.dai.toLowerCase(),
@@ -33,9 +39,7 @@ export const skyVariables = (sky: SkyContracts): Record<string, string> => ({
  * Mainnet's Sky when the L1 has all of it, which only a fork of mainnet does; undefined when it has none. An L1 with
  * part of it forked a block before Sky launched, and is refused.
  */
-export async function readForkSky(client: {
-  getCode: (args: { address: Address }) => Promise<Hex | undefined>
-}): Promise<SkyContracts | undefined> {
+export async function readForkSky(client: Pick<L1, "getCode">): Promise<SkyContracts | undefined> {
   const names = Object.keys(MAINNET_SKY) as (keyof SkyContracts)[]
   const codes = await Promise.all(
     names.map((name) => client.getCode({ address: MAINNET_SKY[name] })),
@@ -51,15 +55,12 @@ export async function readForkSky(client: {
   return MAINNET_SKY
 }
 
-/** Lets each anvil dev account mint `tokens`, whose first state variable is the `wards` mapping. */
-export async function wardDevAccounts(
-  client: { request: (args: never) => Promise<unknown> },
+/** Lets each of `minters` mint `tokens`, whose first state variable is the `wards` mapping. */
+async function ward(
+  client: Pick<L1, "request">,
   tokens: readonly Address[],
+  minters: readonly Address[],
 ): Promise<void> {
-  const minters = Array.from(
-    { length: 10 },
-    (_, addressIndex) => mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex }).address,
-  )
   for (const token of tokens) {
     for (const minter of minters) {
       const slot = keccak256(
@@ -71,4 +72,24 @@ export async function wardDevAccounts(
       } as never)
     }
   }
+}
+
+/** Lets each anvil dev account mint `tokens`. */
+export const wardDevAccounts = (
+  client: Pick<L1, "request">,
+  tokens: readonly Address[],
+): Promise<void> =>
+  ward(
+    client,
+    tokens,
+    Array.from(
+      { length: 10 },
+      (_, addressIndex) => mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex }).address,
+    ),
+  )
+
+/** Lets `minter` mint a fork's DAI and USDS. A plain L1's tokens mint for anyone. */
+export async function wardOnFork(client: L1, minter: Address): Promise<void> {
+  const sky = await readForkSky(client)
+  if (sky) await ward(client, [sky.dai, sky.usds], [minter])
 }
