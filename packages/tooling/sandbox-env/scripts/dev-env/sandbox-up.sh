@@ -235,6 +235,8 @@ if [ -f "$MANIFEST" ]; then
   if [ -z "$code" ] || [ "$code" = "0x" ]; then
     say "sandbox.json points at a dead chain (no code at Registry $registry_addr) — removing for redeploy"
     rm "$MANIFEST"
+    # The holdings CLI's accounts are of the chain that made them.
+    rm -rf "$SANDBOX_ENV_DIR/.holdings"
   fi
 fi
 

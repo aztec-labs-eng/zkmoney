@@ -46,6 +46,7 @@ export interface StoredAccount {
 export const accountPaths = (stateDir: string, alias: string) => ({
   keys: join(stateDir, "accounts", `${alias}.json`),
   pxe: join(stateDir, "pxe", alias),
+  db: join(stateDir, "db", `${alias}.json`),
 })
 
 export function readStoredAccount(stateDir: string, alias: string): StoredAccount {
@@ -97,6 +98,7 @@ export async function createAccount(
   if (existsSync(paths.keys) && !replace)
     throw new WalletError("config.invalid", `account ${alias} exists at ${paths.keys}`)
   rmSync(paths.pxe, { recursive: true, force: true })
+  rmSync(paths.db, { force: true })
   const { wallet } = await openWallet(env, alias)
   try {
     const keys = {
