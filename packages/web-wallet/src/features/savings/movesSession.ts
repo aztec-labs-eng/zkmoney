@@ -50,6 +50,7 @@ import {
   runBurn,
   withdrawalOptions,
   type BurnSession,
+  type RescanToken,
 } from "../withdraw/withdrawGateway"
 import type { Session } from "../../session/session"
 import { moveSummary } from "./moveSummary"
@@ -75,7 +76,7 @@ export function movesPorts(
         session.auth.getSecretKey(),
       ])
       if (!secret) throw new WalletError("account.locked", "moves need the unlocked key")
-      const sky = holdings.filter((h): h is SkyEscrowHolding => h.rail === "skyEscrow")
+      const sky = holdings.filter(isSky)
       const { holdings: listed } = holdingCatalog(holdings, page.config.holdings)
       const l1 = l1PublicClient(page.config)
       const routes = skyEscrowRoutes({
@@ -92,6 +93,42 @@ export function movesPorts(
         ),
       }
     },
+  )
+}
+
+const isSky = (holding: { rail: string }): holding is SkyEscrowHolding =>
+  holding.rail === "skyEscrow"
+
+/** The terms of an executor a Sky portal's burn names, each read by the portal it serves. */
+const skyExecutorReads = (
+  chain: Pick<Session["page"]["chain"], "executorPortalAt" | "withdrawalExecutorAt">,
+  sky: readonly SkyEscrowHolding[],
+) =>
+  skyEscrowExecutors(
+    {
+      portalOf: (executor) => chain.executorPortalAt(executor).read(),
+      executor: (address, kind) => chain.withdrawalExecutorAt(address, kind).read(),
+    },
+    sky,
+  )
+
+/**
+ * Each Sky holding's share token, for the withdrawal rescan: a fresh device rebuilds a move out's
+ * burn from it, stamped with the deployment its finalize by hand runs on.
+ */
+export async function shareRescanTokens(
+  page: Pick<Session["page"], "chain" | "tokenServices">,
+  account: ObsidionAccount,
+): Promise<RescanToken[]> {
+  const sky = (await page.chain.holdings.read()).holdings.filter(isSky)
+  const readExecutor = skyExecutorReads(page.chain, sky)
+  const held = new Map(sky.map((h) => [h.held.l2Token.toLowerCase(), h.held]))
+  return Promise.all(
+    [...held.values()].map(async (bridge) => ({
+      tokenService: await l2TokenService(page, account, bridge.l2Token),
+      tuple: bridge.tuple,
+      readExecutor,
+    })),
   )
 }
 
@@ -118,13 +155,7 @@ function browserAccount(
     isAddressEqual(bridge.portal as Address, mainPortal as Address)
   const tokenOf = async (bridge: OxideBridge) =>
     onMain(bridge) ? main : l2TokenService(page, account, bridge.l2Token)
-  const readExecutor = skyEscrowExecutors(
-    {
-      portalOf: (executor) => page.chain.executorPortalAt(executor).read(),
-      executor: (address, kind) => page.chain.withdrawalExecutorAt(address, kind).read(),
-    },
-    sky,
-  )
+  const readExecutor = skyExecutorReads(page.chain, sky)
 
   const burn = async (request: BurnRequest, signal?: AbortSignal): Promise<BurnResult> => {
     const { source, amount, direction } = request
