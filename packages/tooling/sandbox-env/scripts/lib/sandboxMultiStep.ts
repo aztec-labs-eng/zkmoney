@@ -2,7 +2,10 @@
  * The `MultiStepExecutor` every executor-rail move runs through, and its adapters: oxide's
  * `multistep` feature project, applied by Etherplan at oxide's pin.
  */
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { keccak256, type Address, type Hex, type PublicClient } from "viem"
+import { REPO_ROOT } from "../sandboxPaths.js"
 import { applyOxideFeature } from "./etherplan.js"
 import { MULTI_STEP_KEY, multiStepFeature } from "./holdingFeatures.js"
 import type { SandboxFeature } from "../sandboxManifest.js"
@@ -16,6 +19,27 @@ export const MULTI_STEP_EXTERNALS = [
   "usdc",
 ] as const
 export type MultiStepExternal = (typeof MULTI_STEP_EXTERNALS)[number]
+
+/** Oxide's seed of its mainnet `multistep` feature. */
+export const MAINNET_MULTI_STEP_SEED = resolve(
+  REPO_ROOT,
+  "vendor/oxide/environments/deployments/seeds/v6-prod/features/fea-multistep-v6.json",
+)
+
+/** The externals a seed names: on a fork of mainnet, the executor binds mainnet's, as oxide's does. */
+export function seedExternals(seed: unknown): Record<MultiStepExternal, Address> {
+  const variables = (seed as { variables?: Record<string, unknown> } | null)?.variables ?? {}
+  return Object.fromEntries(
+    MULTI_STEP_EXTERNALS.map((name) => {
+      const address = variables[`${name}Address`]
+      if (typeof address !== "string") throw new Error(`the multistep seed names no ${name}`)
+      return [name, address as Address]
+    }),
+  ) as Record<MultiStepExternal, Address>
+}
+
+export const mainnetExternals = (): Record<MultiStepExternal, Address> =>
+  seedExternals(JSON.parse(readFileSync(MAINNET_MULTI_STEP_SEED, "utf8")))
 
 /** The canonical CREATE2 factory Etherplan deploys through. */
 const CREATE2_FACTORY: Address = "0x4e59b44847b379578588920cA78FbF26c0B4956C"

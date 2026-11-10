@@ -60,7 +60,7 @@ import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { readForkSky, skyVariables, wardDevAccounts } from "./lib/sandboxFork.js"
 import { deployVaults, readSandboxVaults, type SandboxVault } from "./lib/sandboxHoldings.js"
-import { deployMultiStep } from "./lib/sandboxMultiStep.js"
+import { deployMultiStep, mainnetExternals } from "./lib/sandboxMultiStep.js"
 import { MULTI_STEP_KEY, vaultFeature, vaultFeatureKey } from "./lib/holdingFeatures.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
@@ -1599,6 +1599,7 @@ export async function deployLocalOxideSandbox(params: {
             deployerKey: relayerKey,
             deployer: deployer.address,
             stateRoot: ETHERPLAN_STATE_DIR,
+            externals: forkedSky && mainnetExternals(),
           })
         : undefined
 

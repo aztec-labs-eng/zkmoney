@@ -14,6 +14,8 @@ import {
   ABSENT_EXTERNAL,
   MULTI_STEP_EXTERNALS,
   externalVariables,
+  mainnetExternals,
+  seedExternals,
 } from "../scripts/lib/sandboxMultiStep.js"
 import {
   sandboxDeployment,
@@ -67,6 +69,15 @@ describe("the multistep feature's externals", () => {
       wethAddress: ABSENT_EXTERNAL,
       wethCodeHash: keccak256(CODE),
     })
+  })
+
+  it("binds mainnet's on a fork, as oxide's mainnet seed names them", () => {
+    const externals = mainnetExternals()
+    expect(Object.keys(externals)).toEqual([...MULTI_STEP_EXTERNALS])
+    expect(Object.values(externals).every((address) => /^0x[0-9a-fA-F]{40}$/.test(address))).toBe(
+      true,
+    )
+    expect(() => seedExternals({ variables: {} })).toThrow(/names no uniswapUniversalRouter/)
   })
 
   it("refuses an external with no code, which Etherplan would refuse after deploying the rest", async () => {
