@@ -135,7 +135,7 @@ const WITHDRAW_MOCKS = {
   "amount-bridge": { group: "Amount", about: "500 DAI to USDC on Base, bridge quote in" },
   "amount-etherfi": {
     group: "Amount",
-    about: "ether.fi Cash address: USDC or USDT on Ethereum only",
+    about: "ether.fi Cash address: USDC or USDT only",
   },
   "amount-max": { group: "Amount", about: "MAX: the whole balance, every fee inside it" },
   "amount-to-typed": {

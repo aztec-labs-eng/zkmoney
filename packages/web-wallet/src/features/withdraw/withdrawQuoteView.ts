@@ -201,7 +201,8 @@ export function withdrawAsks(
   const coins = offered(chainId)
   const coin = coins.includes(state.route.coin) ? state.route.coin : coins[0] ?? "DAI"
   const step = state.history.at(-1)
-  const gasStep = onL1 && ctx.gasOffered
+  // ETH lands as gas itself, so it never adds a share.
+  const gasStep = onL1 && ctx.gasOffered && coin !== "ETH"
   const gasApplied = gasStep && state.history.includes("gas")
   const balanceAtomic = wallet.main?.atomic ?? 0n
   const toDecimals = decimalsOf(onL1, coin, chainId)

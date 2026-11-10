@@ -22,7 +22,8 @@ import { UNREAD } from "../../fees/highFees"
 import { preferredBridgeChain } from "../../deposit/bridgeChains"
 import { useOxideTuple } from "../useOxideTuple"
 import { useFreshAddressAvailable } from "../freshAddressAvailability"
-import { ETHERFI_ASSETS_COPY, useEtherfiAvailable } from "../etherfi"
+import { useEtherfiAvailable } from "../etherfi"
+import etherfiCopy from "../etherfi.copy"
 import { WithdrawFlow } from "../WithdrawFlow/WithdrawFlow"
 import type { WithdrawFlowEntry, WithdrawLocationState } from "../../../session/routeStates"
 import type { WithdrawStart } from "../WithdrawFlow/withdrawStart"
@@ -383,7 +384,7 @@ export function WithdrawMethodScreen({
               >
                 <span className="ww-withdraw__tags">
                   <span className="ww-withdraw__tag" data-tone="warning">
-                    {ETHERFI_ASSETS_COPY}
+                    {etherfiCopy.assets}
                   </span>
                 </span>
               </MethodOption>

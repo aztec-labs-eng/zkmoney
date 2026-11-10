@@ -83,12 +83,13 @@ import { bridgeOutDecimals } from "../bridgeOutQuote"
 import type { BridgeOutChain } from "../bridgeOutQuote"
 import { useAddressFacts, verdictFromFacts } from "../addressFacts"
 import {
-  ETHERFI_ASSETS_COPY,
   ETHERFI_CONTACT_NAME,
   ETHERFI_RECEIVE_ASSETS,
+  etherfiRoutes,
   ETHERFI_SHARE_ADDRESS_URL,
   useSavedEtherfiAddress,
 } from "../etherfi"
+import etherfiCopy from "../etherfi.copy"
 import { isEtherfiCash, useEtherfiAddressVerdict } from "../etherfiCheck"
 import type { EtherfiAddressVerdict } from "../etherfiCheck"
 import { networkHasSwapStack, useFreshAddressAvailable } from "../freshAddressAvailability"
@@ -322,7 +323,7 @@ export function WithdrawFlow({
   const connected = l1.account
   const faster = useFasterWithdrawal({ active: !choosingAddress })
 
-  // Cash credits only its own assets, on Ethereum.
+  // Cash credits only its own assets, from its top-up chains.
   const ethCoins: readonly WithdrawalReceiveAsset[] = etherfiCash
     ? ETHERFI_RECEIVE_ASSETS
     : swapReady
@@ -331,7 +332,7 @@ export function WithdrawFlow({
   const ctx: WithdrawContext = {
     l1ChainId,
     l1Name: chainsCopy.ethereum,
-    routes: etherfiCash ? [] : routes,
+    routes: etherfiCash ? etherfiRoutes(routes) : routes,
     ethCoins,
     // Gas lands as a plain ETH transfer, on Ethereum, through the swap stack.
     gasOffered: swapReady && !etherfiCash && !contract,
@@ -725,7 +726,7 @@ export function WithdrawFlow({
     return card(
       ec.title,
       <>
-        <FlowHead title={ec.title} subtitle={fmt(ec.subtitle, { assets: ETHERFI_ASSETS_COPY })} />
+        <FlowHead title={ec.title} subtitle={fmt(ec.subtitle, { assets: etherfiCopy.assets })} />
         <div className="ww-fund__fields">
           {savedEtherfi === undefined ? null : usingSaved ? (
             <Card>
@@ -1017,7 +1018,7 @@ export function WithdrawFlow({
           <small className={styles.gasNote}>
             {chip === 0n
               ? fmt(copy.gas.noShare, lands)
-              : fmt(coin === "ETH" ? copy.gas.shareEth : copy.gas.share, {
+              : fmt(copy.gas.share, {
                   gas: gasFigure,
                   ...lands,
                 })}

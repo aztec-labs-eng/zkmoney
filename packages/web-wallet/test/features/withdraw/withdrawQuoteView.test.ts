@@ -153,6 +153,20 @@ describe("selectWithdrawQuote", () => {
     })
   })
 
+  it("offers no gas step to ETH, which lands as gas itself", () => {
+    const received = parseUnits("0.0065", 18)
+    const s = typed("20", { route: { chainId: L1, coin: "ETH" } })
+    const v = selectWithdrawQuote(s, quotes({ swap: quoted("0.3", received) }), {
+      wallet: wallet(),
+    })
+    expect(v.gasStep).toBe(false)
+    expect(v.burnAtomic).toBe(dai("20"))
+    expect(v.plan()).toMatchObject({
+      gasAtomic: 0n,
+      route: { kind: "swap", quote: { amountOut: received } },
+    })
+  })
+
   it("prices a bridge from its kept answer: the fee is From less what lands", () => {
     const amount = dai("100")
     const ask = { chainId: BASE, token: "USDC" as const, amount }

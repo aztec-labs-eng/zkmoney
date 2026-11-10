@@ -39,8 +39,8 @@ export default {
     subtitle: "Funds land in your ether.fi Cash balance. {assets}.",
     steps: [
       "Open ether.fi Cash and go to Add funds, then Crypto, then Share address.",
-      "Copy the Ethereum address it shows.",
-      "Paste it below. Only USDC or USDT on Ethereum reach your Cash balance.",
+      "Copy the address it shows.",
+      "Paste it below. Only USDC or USDT reach your Cash balance.",
     ],
     change: "Change",
     getAddress: "Get your ether.fi address",
@@ -126,7 +126,6 @@ export default {
     none: "None",
     chip: "${amount}",
     share: "≈ {gas} of ETH lands with {received} {coin}.",
-    shareEth: "≈ {gas} more ETH lands with {received} {coin}.",
     noShare: "{received} {coin} lands without ETH for gas.",
     extraFee: "+{fee} fee",
     quoting: "Quoting the fee…",
