@@ -53,13 +53,45 @@ Start the v5 source with `WS_NUM_HISTORIC_CHECKPOINTS=0` to retain its full hist
 
 The sUSDS bridge is laid out as staging's: mock USDS, DaiUsds and sUSDS, the sUSDS Portal with zk-sUSDS, the `SkyWithdrawalExecutor` that redeems a withdrawal's shares to DAI, and the `SkyEscrowFactory` that moves funds between the DAI and sUSDS Portals. Like every bridge, the sUSDS bridge deploys its own `PlainWithdrawalExecutor`, which the manifest names as its `plainWithdrawalExecutor` with that executor's subsidy as its `withdrawalSubsidy`. The deployment's `features` entry `fea-sky-<label>` lists the Sky executor and the escrow factory in oxide's shape, with the bridges they bind by role (`sUsds`, `dai`); the wallet reads Savings from it. The profile lists the bridge as its sUSDS asset, and the relayer serves both bridges.
 
+## Mainnet fork
+
+`SANDBOX_L1_FORK_URL=<rpc> SANDBOX_L1_FORK_BLOCK=<n> pnpm sandbox:up` starts anvil as a fork of Ethereum mainnet at block `n` and brings the same stack up on it: the Aztec local network, the Oxide stack, the Obsidion contracts and the services. Start from `pnpm sandbox:down --wipe`. The bring-up refuses a fork request while a plain anvil is on 8545, and the relayer and resolver keep state per sandbox. Without `SANDBOX_L1_FORK_URL` the bring-up is the plain one.
+
+What the fork changes:
+
+- **Fee token.** The DAI bridge's token, and so the fee token, is mainnet DAI (`0x6B175474E89094C44Da98b954EedeAC495271d0F`). The deploy does not create a sandbox DAI.
+- **Sky savings.** The sUSDS bridge, the `SkyWithdrawalExecutor` and the `SkyEscrowFactory` bind mainnet USDS (`0xdC035D45d973E3EC169d2276DDab16f1e407384F`), sUSDS (`0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD`) and the `DaiUsds` converter (`0x3225737a9Bbb6473CB4a45b7244ACa2BeFdB276A`). The deploy creates no Sky mock. The manifest's `fea-sky-sandbox` feature keeps its shape and also lists `variables` that name DAI, USDS and the converter, as oxide's own Sky feature does.
+- **Minting.** Mainnet DAI and USDS mint only for a ward. The deploy makes each of the ten anvil dev accounts a ward of both, so every funding path (`oxide:sandbox:fund-sipa`, `sandbox:fund-oxide`, `transfer:anvil` and the deploy's own funding) mints real DAI and USDS with the `mint(address,uint256)` call it makes on a plain sandbox.
+- **Dev accounts.** On mainnet each anvil dev account delegates (EIP-7702) to a sweeper, so the bring-up clears their code. Their mainnet nonces stay, so contract addresses differ from a plain sandbox's and change with the block.
+- **Clock.** After forking, the bring-up mines one block at wall-clock time, because the Aztec node refuses an L1 whose newest block is old. sUSDS accrues that gap in one step.
+
+What it needs:
+
+- **An archive-capable mainnet RPC.** The bring-up checks that the endpoint's chain id is 1. Anvil reads accounts and storage from it lazily, so it must serve the pinned block's state for the whole session; most full nodes drop state older than 128 blocks.
+- **A pinned block** after Sky launched, for a run that repeats. The deploy refuses a fork where DAI, USDS, sUSDS or the converter has no code. Without `SANDBOX_L1_FORK_BLOCK` the fork follows the endpoint's head.
+- **The URL kept secret** when it carries a key. Pass it in the environment only. The bring-up prints the scheme and host alone, but anvil prints the whole URL to `/tmp/webwallet-sandbox-logs/anvil.log` and carries it on its command line, so do not paste either.
+
+What it costs:
+
+- **Time.** A bring-up from `--wipe` took 165 s on an 8-core machine against the public `https://eth.drpc.org` at block 26335681, about what a plain one takes. Anvil fetches the block in about 2 s.
+- **Memory.** Anvil held 235 MB after the bring-up and two Sky moves, and the whole stack about 5 GB.
+- **RPC requests.** Anvil fetches each account and storage slot once per bring-up, and a new bring-up fetches them again. That public endpoint's free tier served the bring-up and the moves with no rate-limit error.
+
+What does not work on a fork:
+
+- **Chain-1 signatures.** The chain id stays 31337, so the profile's `sandbox` network and every service work as on a plain anvil, but a signature over a mainnet token's cached chain-1 domain separator, such as DAI's `permit`, does not verify.
+- **Minting from another account.** Only the ten dev accounts are wards. A mint from a browser wallet's own account, which the plain sandbox's DAI allows, reverts.
+- **Mainnet's ETH/USD feed.** The deploy etches its price-feed stub over Chainlink's ETH/USD proxy (`0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`), as on a plain sandbox. A mainnet protocol that reads the proxy sees ETH at $1.
+- **Exact share prices.** sUSDS accrues every second, so a share price read at another block differs from the one a move ran at. `fund-sipa --asset sUSDS --amount 5` delivers about 4.9999999 sUSDS, and `packages/sdk/test/sandbox/skySavings.relayer.test.ts` fails where it compares a move's shares with a later `convertToShares`.
+- **Other mainnet vaults.** They are on the L1, but the deployment bridges none of them.
+
 ## The Obsidion contracts
 
 `pnpm deploy:contracts [--version <slot>]` runs [`@obsidion/l2-contracts-deployer`](../l2-contracts-deployer/README.md) against the sandbox. The deployer reads its oxide manifest, portal and domain-owner key from env on every network; this command fills them from the files the oxide deploy wrote, with the newest deployment's fee-token bridge as the portal, reads `ADMIN_SECRET_KEY` from this package's `.env` (`sandbox-up` generates it), and has the run write its contracts envelope to the deployer's `.deploy-state/sandbox/manifest-slice.json`, from which `pnpm generate:sandbox` in config-service builds the sandbox profile: an asset for every bridge of that deployment, named by its token's L1 symbol, and the contracts of its features. Other deployer flags pass through.
 
 ## Funding
 
-For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the local sandbox DAI (`MintableToken`) to the sandbox token-owner EOA, transfers it to the provided SIPA address, and verifies the amount is above the deposit fee of the manifest forwarding table's deposit row. `--asset sUSDS` funds the sUSDS row instead: it mints mock USDS, approves the vault and deposits it for the SIPA, so the SIPA receives the shares, and checks the amount against the sUSDS row's fee. It uses the generated sandbox manifest to find the token and table addresses, so no MetaMask custom network setup is required. `pnpm oxide:sandbox:fund-resolver` tops up the resolver's L2 account, which pays for every `broadcast_sipa`.
+For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the local sandbox DAI (`MintableToken`) to the sandbox token-owner EOA, transfers it to the provided SIPA address, and verifies the amount is above the deposit fee of the manifest forwarding table's deposit row. `--asset sUSDS` funds the sUSDS row instead: it mints the vault's asset (USDS), approves the vault and deposits it for the SIPA, so the SIPA receives the shares, and checks the amount against the sUSDS row's fee. It uses the generated sandbox manifest to find the token and table addresses, so no MetaMask custom network setup is required. `pnpm oxide:sandbox:fund-resolver` tops up the resolver's L2 account, which pays for every `broadcast_sipa`.
 
 ## Holdings CLI
 
