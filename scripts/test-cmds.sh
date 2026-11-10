@@ -6,7 +6,8 @@
 #
 #   scripts/test-cmds.sh                 every command
 #   scripts/test-cmds.sh sdk e2e         only the commands containing one of these words
-#   scripts/test-cmds.sh --kind unit     one kind: unit (no chain), chain (light node or L1 sim) or e2e (web wallet)
+#   scripts/test-cmds.sh --kind unit     one kind: unit (no chain), chain (light node or L1 sim) or e2e (an E2E
+#                                        world: the web wallet's tests and sandbox-env's sandbox suites)
 #   scripts/test-cmds.sh --kind v5       the v5 migration suite (ci-full only, never in the default listing). It
 #                                        starts a local network, so its line starts with CI3's variables for a
 #                                        container of its own, which bootstrap.sh's test_cmds joins to the hash
@@ -125,6 +126,9 @@ const listed = execFileSync("npx", ["playwright", "test", "-c", "playwright.ligh
 })
 for (const m of listed.matchAll(/^\s+\[wallet\] › (\S+?\.spec\.ts):(\d+):\d+ › /gm))
   slow.push(runTest("packages/web-wallet", `e2e/${m[1]}:${m[2]}`))
+// sandbox-env's sandbox suites, each file in an E2E world of its own.
+for (const file of await vitestFiles(`${root}/packages/tooling/sandbox-env`, ["-c", "vitest.world.config.ts"]))
+  slow.push(runTest("packages/tooling/sandbox-env", file))
 }
 
 if (kind === "v5")
