@@ -125,6 +125,7 @@ import {
   testRotations,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
+import type { Session } from "../../../src/session/session"
 import introCopy from "../../../src/features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "../../../src/features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
@@ -208,16 +209,42 @@ async function walkTo(screen: "intro" | "place") {
   if (screen === "place") await act(async () => proceed()!.click())
 }
 
+const keysOf = (count: number) => ({
+  entries: Array.from({ length: count }, (_, i) => ({
+    key: i === 0 ? ROOT_KEY : key(0x20 + i),
+    metadata: ROOT_METADATA,
+  })),
+  authKeyCount: count,
+})
+
 function listKeys(count: number) {
-  h.readAuthKeysCounted.mockResolvedValue({
-    entries: Array.from({ length: count }, (_, i) => ({
-      key: i === 0 ? ROOT_KEY : key(0x20 + i),
-      metadata: ROOT_METADATA,
-    })),
-    authKeyCount: count,
-  })
+  h.readAuthKeysCounted.mockResolvedValue(keysOf(count))
 }
 
+/** The next key read, landed when the test says. */
+function holdRead() {
+  let land: (count: number) => void = () => {}
+  h.readAuthKeysCounted.mockReturnValueOnce(
+    new Promise((resolve) => (land = (count) => resolve(keysOf(count)))),
+  )
+  return async (count: number) => {
+    await act(async () => land(count))
+    await flush(2)
+  }
+}
+
+async function reopen() {
+  await act(async () => root.unmount())
+  container.remove()
+  await mount()
+}
+
+const renames = () => container.querySelectorAll('[data-testid="passkey-rename"]')
+const keysRetry = () => byTestId("backup-keys-retry")
+/** The read is out: neither the keys nor the failed read's sheet show. */
+const readOut = () => !start() && !keysRetry() && renames().length === 0
+
+let session: Session
 let backend: MemoryBackend
 let rotations: BackupRotations
 let rail: Store<QueryState<RegistrationPending | false>>
@@ -230,7 +257,7 @@ beforeEach(async () => {
   backend = memoryBackend()
   rotations = testRotations(backend)
   rail = memoryStore<QueryState<RegistrationPending | false>>(answer(false))
-  openTestSession({
+  session = openTestSession({
     auth: fakeAuth(),
     ...chain(),
     backupRotations: rotations,
@@ -561,6 +588,137 @@ describe("the Passkeys modal's add entry", () => {
     await act(async () => retry!.click())
     await flush(2)
     expect(panel()).not.toBeNull()
+  })
+})
+
+describe("the Passkeys modal's key read", () => {
+  it("reads nothing before the sheet opens, and shows the last read at once on a reopen", async () => {
+    expect(h.readAuthKeysCounted).not.toHaveBeenCalled()
+    await mount()
+    expect(start()?.disabled).toBe(false)
+    const land = holdRead()
+    await reopen()
+    // The last read's A1, its add waiting for this open's own count.
+    expect(start()?.disabled).toBe(true)
+    await land(1)
+    expect(start()?.disabled).toBe(false)
+  })
+
+  it("lists the second key once a reopen's read finds it", async () => {
+    await mount()
+    listKeys(2)
+    await reopen()
+    expect(start()).toBeNull()
+    expect(renames()).toHaveLength(2)
+  })
+
+  it("joins the read still out when the sheet reopens", async () => {
+    const land = holdRead()
+    await mount()
+    await reopen()
+    expect(readOut()).toBe(true)
+    await land(1)
+    expect(h.readAuthKeysCounted).toHaveBeenCalledTimes(1)
+    expect(start()?.disabled).toBe(false)
+  })
+
+  it("waits on a retry after a failed first read", async () => {
+    h.readAuthKeysCounted.mockRejectedValueOnce(new Error("rpc"))
+    await mount()
+    expect(keysRetry()).not.toBeNull()
+    const land = holdRead()
+    await act(async () => keysRetry()!.click())
+    expect(readOut()).toBe(true)
+    await land(1)
+    expect(start()?.disabled).toBe(false)
+  })
+
+  it("shows a failed re-read, and a retry from it waits rather than showing the last keys", async () => {
+    await mount()
+    h.readAuthKeysCounted.mockRejectedValueOnce(new Error("rpc"))
+    await reopen()
+    expect(keysRetry()).not.toBeNull()
+    const land = holdRead()
+    await act(async () => keysRetry()!.click())
+    expect(readOut()).toBe(true)
+    await land(1)
+    expect(start()?.disabled).toBe(false)
+  })
+
+  it("waits on a reopen's read after a failed first read", async () => {
+    h.readAuthKeysCounted.mockRejectedValueOnce(new Error("rpc"))
+    await mount()
+    expect(keysRetry()).not.toBeNull()
+    const land = holdRead()
+    await reopen()
+    expect(readOut()).toBe(true)
+    await land(1)
+    expect(start()?.disabled).toBe(false)
+  })
+
+  it("reads the keys again once a finished backup is closed", async () => {
+    await rotations.put(signedRecord({ phase: "done", ...sent(5, { outcome: "swept" }) }))
+    await mount()
+    await flush(2)
+    listKeys(2)
+    await act(async () => byTestId("backup-done")!.click())
+    await flush(3)
+    expect(renames()).toHaveLength(2)
+  })
+
+  it("reads the keys of the account the session moves to", async () => {
+    await mount()
+    const other = `0x${"34".repeat(32)}`
+    listKeys(2)
+    await act(async () => setIdentity({ address: other, handle: "calm-heron-7" }))
+    await flush(3)
+    expect(h.resolveOxideIdentity).toHaveBeenLastCalledWith(
+      GENERATIONS,
+      BOOTSTRAP,
+      other,
+      expect.anything(),
+    )
+    expect(renames()).toHaveLength(2)
+  })
+
+  it("waits on the read of an account it returns to after that account's read failed", async () => {
+    h.readAuthKeysCounted.mockRejectedValueOnce(new Error("rpc"))
+    await mount()
+    expect(keysRetry()).not.toBeNull()
+    await act(async () => setIdentity({ address: `0x${"34".repeat(32)}`, handle: "calm-heron-7" }))
+    await flush(3)
+    expect(start()?.disabled).toBe(false)
+    const land = holdRead()
+    await act(async () => setIdentity({ address: L2_ADDRESS, handle: "brave-otter-42" }))
+    await flush(2)
+    expect(readOut()).toBe(true)
+    await land(1)
+    expect(start()?.disabled).toBe(false)
+  })
+
+  it("marks the backup seen on chain from a landed read, not the last one shown", async () => {
+    listKeys(2)
+    await mount()
+    const seen = session.page.backupReminder.seenOnChain
+    expect(seen.get()).toBe(true)
+    seen.set(false)
+    const land = holdRead()
+    await reopen()
+    expect(renames()).toHaveLength(2)
+    expect(seen.get()).toBe(false)
+    await land(1)
+    expect(seen.get()).toBe(false)
+  })
+
+  it("leaves the backup unmarked when the read behind the last one fails", async () => {
+    listKeys(2)
+    await mount()
+    const seen = session.page.backupReminder.seenOnChain
+    seen.set(false)
+    h.readAuthKeysCounted.mockRejectedValueOnce(new Error("rpc"))
+    await reopen()
+    expect(keysRetry()).not.toBeNull()
+    expect(seen.get()).toBe(false)
   })
 })
 
