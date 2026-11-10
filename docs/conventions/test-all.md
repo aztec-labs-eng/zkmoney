@@ -41,6 +41,10 @@ What every change to the build or the tests holds to. A change that breaks one s
   `ERR_NETWORK_CHANGED` whenever a network interface appears or goes on the host, as another test's
   Docker network does, and its flags cannot turn that off. A container of its own hides the host's
   interfaces from the browser. The test inside is unchanged: everything it needs is still in its process.
+- **No test reaches the internet.** A browser test's every request beyond its world and the wallet's origin is
+  answered by `packages/web-wallet/e2e/support/outside.ts`, one entry per host: bb.js's CRS from the local cache
+  (`localCrs.ts`, a port of aztec-packages#25767), and a stand-in answer for every other service the wallet calls.
+  A request to an unlisted host fails the test, naming the URL.
 - **`ci-full` runs on the `ci-full` label and on every push to the default branch.**
 - **Tests share no state.** A test writes only to memory or to a temporary directory of its own: never
   a tracked file, a build output or another test's input. Fixtures are part of the build (a target

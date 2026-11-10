@@ -24,6 +24,9 @@ export const e2eBuildEnv = {
   VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox",
   VITE_METRICS_ENVIRONMENT: "staging",
   VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
+  // The ether.fi address check's RPCs, answered by web-wallet/e2e/support/outside.ts instead of public nodes.
+  VITE_ETHEREUM_MAINNET_RPC_URL: "http://etherfi-mainnet.e2e.invalid",
+  VITE_OPTIMISM_RPC_URL: "http://etherfi-optimism.e2e.invalid",
   VITE_E2E_VIRTUAL_AUTHENTICATORS: "true",
   VITE_E2E_WALLET_HOOK: "true",
   VITE_E2E_PAYLINK_GRACE_SECONDS: "600",
