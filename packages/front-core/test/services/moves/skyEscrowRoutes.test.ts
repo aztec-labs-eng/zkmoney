@@ -43,6 +43,8 @@ const AMOUNT = 100n * WAD
 /** More than any release costs, so the release tip it prices is zero. */
 const COVERING = 10n ** 30n
 const OTHER = `0x${"0f".repeat(20)}` as Address
+/** DAI a release leaves at an escrow. */
+const FUNDED = 97n * WAD
 
 /** The wallet's Broadcaster binding: the builder only names its broadcast methods. */
 const broadcaster = async (address: string) =>
@@ -284,6 +286,7 @@ describe("skyEscrowRoutes", () => {
     const first = await l1.send(stray)
     const strayOnly = { from: first.blockNumber, to: first.blockNumber }
     expect(await routes.outcome(route, built, strayOnly)).toBeUndefined()
+    await l1.fund(built.escrow.address, FUNDED)
     const sent = await l1.send(await routes.recover!(route, move, RECOVERY_KEYS, OTHER))
     const both = { from: first.blockNumber, to: sent.blockNumber }
     expect(await routes.outcome(route, built, both)).toMatchObject({
@@ -296,6 +299,7 @@ describe("skyEscrowRoutes", () => {
   it("recovers an unrun escrow's DAI after deploying it, in one Multicall3 call", async () => {
     const { l1, routes, route } = await open()
     const { built, move } = await unstake(routes, route)
+    await l1.fund(built.escrow.address, FUNDED)
     const head = await l1.client.getBlock()
     const call = await routes.recover!(route, move, RECOVERY_KEYS, OTHER)
     expect(call.to).toBe(MULTICALL3_ADDRESS)
@@ -323,16 +327,36 @@ describe("skyEscrowRoutes", () => {
     })
   })
 
-  it("recovers an escrow its run deployed directly, and none the keys do not open", async () => {
+  it("recovers DAI that reached an escrow its run deployed directly, and none the keys do not open", async () => {
     const { l1, routes, route } = await open()
     const { built, move } = await unstake(routes, route)
     await l1.run(built)
+    await l1.fund(built.escrow.address, FUNDED)
     const call = await routes.recover!(route, move, RECOVERY_KEYS, OTHER)
     expect(isAddressEqual(call.to, built.escrow.address)).toBe(true)
     const others = { ...RECOVERY_KEYS, salt: new Fr(99n) }
     await expect(routes.recover!(route, move, others, OTHER)).rejects.toMatchObject({
       code: "move.recoveryKeysMismatch",
     })
+  })
+
+  it("refuses to recover an escrow that holds no DAI, before the account signs", async () => {
+    const { l1, routes, route } = await open()
+    const { built, move } = await unstake(routes, route)
+    const signed: Hex[] = []
+    const keys = {
+      ...RECOVERY_KEYS,
+      sign: async (digest: Hex) => {
+        signed.push(digest)
+        return RECOVERY_KEYS.sign(digest)
+      },
+    }
+    const empty = { code: "move.escrowEmpty" }
+    await expect(routes.recover!(route, move, keys, OTHER)).rejects.toMatchObject(empty)
+    await l1.fund(built.escrow.address, FUNDED)
+    await l1.run(built)
+    await expect(routes.recover!(route, move, keys, OTHER)).rejects.toMatchObject(empty)
+    expect(signed).toEqual([])
   })
 })
 
