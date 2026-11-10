@@ -198,5 +198,10 @@ describe("StepTracker", () => {
       false,
     ])
     expect(steps.map((step) => step.getAttribute("aria-current"))).toEqual([null, "step", null])
+    expect(steps.map((step) => step.querySelector(".zkm-spinner-icon") !== null)).toEqual([
+      false,
+      true,
+      false,
+    ])
   })
 })

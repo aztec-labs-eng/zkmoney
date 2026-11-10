@@ -24,14 +24,16 @@ function StepMark({ state }: { state: TrackerStep["state"] }) {
       {state === "done" ? (
         <Icon name="check-circle-fill" size={24} color="var(--accent-green)" />
       ) : state === "current" ? (
-        <ProgressSpinner
-          size={24}
-          thickness={2.64}
-          progress={0.7}
-          cap="butt"
-          gradient
-          color="rgba(255, 255, 255, 0.48)"
-        />
+        <span className="zkm-spinner-icon" style={{ width: 24, height: 24 }}>
+          <ProgressSpinner
+            size={24}
+            thickness={2.64}
+            progress={0.7}
+            cap="butt"
+            gradient
+            color="rgba(255, 255, 255, 0.48)"
+          />
+        </span>
       ) : (
         <ProgressSpinner
           size={24}
