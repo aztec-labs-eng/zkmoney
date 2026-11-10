@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit && eslint scripts/e2e-world scripts/holdings test/holdings",
+    "typecheck": "tsc --noEmit && eslint scripts/e2e-world scripts/holdings test/holdings scripts/lib/etherplan.ts scripts/lib/holdingFeatures.ts scripts/lib/sandboxHoldings.ts scripts/lib/sandboxMultiStep.ts test/sandboxHoldings.test.ts",
     "test": "vitest run && node --test test/dev-env/*.test.mjs",
     "test:native": "node --test test/native/*.test.mjs && forge test --root contracts",
     "test:sandbox": "vitest run --config vitest.sandbox.config.ts",

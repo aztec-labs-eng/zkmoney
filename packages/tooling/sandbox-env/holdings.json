@@ -1,0 +1,8 @@
+[
+  {
+    "tag": "svdai",
+    "name": "Sandbox Vault",
+    "conversion": "None",
+    "vault": { "mock": "svDAI" }
+  }
+]
