@@ -19,10 +19,8 @@ your transaction, but no operator can spend funds for you. You may also choose t
 
 ## Before you start
 
-If you lose every passkey on your account, you lose the wallet. zk.money holds no copy of your
-passkeys, there is no escrow, and no one can restore your account. Add a
-[backup passkey](/docs/passkeys#backup-passkeys) so that one lost device does not cost you the
-wallet.
+If you lose your passkey, you lose the wallet. zk.money holds no copy of your passkey, and there is
+no escrow. No one can restore your account if the passkey is lost.
 
 Every deposit, payment, and withdrawal will initially be restricted to be below $5,000.
 
