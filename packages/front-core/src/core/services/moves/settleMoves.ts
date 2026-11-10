@@ -1,7 +1,7 @@
 import type { Hash, Hex } from "viem"
 import type { Database } from "../../../engine/database"
 import { bestEffort, WalletError } from "../../../engine/errors"
-import { scanRange, scannedTo } from "../../../engine/moveScanCursor"
+import { moveScanRange, scannedTo } from "../../../engine/moveScanCursor"
 import type { MoveStore } from "../../../engine/moves"
 import type { MoveEvent, MoveQuote, MoveRail, MoveRecord } from "../../../engine/moveTransition"
 import { task, type Task } from "../../../engine/runtime"
@@ -82,8 +82,7 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
   signal: AbortSignal,
   releaseTx?: Hash,
 ): Promise<MoveEvent[]> {
-  const from = (move.scannedTo ?? move.scanFrom - 1n) + 1n
-  const range = scanRange(from, head)
+  const range = moveScanRange(move, head)
   const to = range && scannedTo(move.scanFrom, range.to, head)
   const scanned: MoveEvent[] = to === undefined ? [] : [{ type: "scanned", to }]
   const released: MoveEvent[] = []
@@ -186,7 +185,7 @@ export async function moveAtHead<H extends RouteHolding, R extends MoveRoute, Q 
 ): Promise<MoveRecord & RailMove<H["rail"]>> {
   let current = move
   while (current.phase === "burning" || current.phase === "burned") {
-    const range = scanRange((current.scannedTo ?? current.scanFrom - 1n) + 1n, head)
+    const range = moveScanRange(current, head)
     // A read that changed nothing may have read a copy a settle pass has since moved on.
     const held =
       (await readMove(deps, at, current, Promise.resolve(head), signal)) ??
