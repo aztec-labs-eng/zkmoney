@@ -191,6 +191,12 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
+  /** The OHTTP relay could not be reached, or it answered 5xx. */
+  | "ohttp.relayUnreachable"
+  /** The OHTTP relay or gateway refused the request with a 4xx, for example an unknown key id. */
+  | "ohttp.rejected"
+  /** The OHTTP response could not be read: wrong media type, over the cap, or it did not open or decode. */
+  | "ohttp.invalidResponse"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
