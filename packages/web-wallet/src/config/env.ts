@@ -138,6 +138,8 @@ export type WebWalletConfig = {
   assets: ProfileAsset[]
   /** The one bridge the profile offers; absent keeps deposits and withdrawals on L1. */
   bridge?: ConfigBridge
+  /** The holding features the wallet shows, in order. Empty where the profile lists none. */
+  holdings: readonly string[]
 }
 
 /** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
@@ -305,6 +307,7 @@ export type BaseWebWalletConfig = Omit<
   | "assets"
   | "bridge"
   | "xmtpEnv"
+  | "holdings"
 >
 
 export function loadConfig(
@@ -453,6 +456,7 @@ function mergeProfileConfig(
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
     bridge: boot.version.bridge,
+    holdings: boot.version.holdings ?? [],
   }
 }
 

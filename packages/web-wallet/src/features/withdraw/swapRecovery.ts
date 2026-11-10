@@ -233,9 +233,27 @@ export async function recoverSkyEscrowMove(
   return hash
 }
 
+/** The L1 channel a recovery to `to` is signed and sent through, titled `title`. */
+/** The channel a move's L1 call goes out on; the desktop helper page shows `paid`. */
+export async function l1ExitChannel(
+  session: Pick<Session, "page">,
+  title: string,
+  paid: { label: string; address: Address },
+): Promise<L1ExitChannel> {
+  const { config, pace, wagmi } = session.page
+  if (!isDesktopL1SubmitActive()) return await injectedWalletChannel(config, { pace, wagmi })
+  return desktopBridgeChannel({
+    destination: paid.address,
+    chainId: config.l1ChainId,
+    publicClient: l1PublicClient(config),
+    display: { title, lines: [[paid.label, paid.address]] },
+    pace,
+  })
+}
+
 type Recoverer = SwapRecoverer & { signAccount: (account: Address, digest: Hex) => Promise<Hex> }
 
-async function walletRecoverer(
+export async function walletRecoverer(
   session: Pick<Session, "auth" | "page">,
   l1: ReturnType<typeof l1PublicClient>,
 ): Promise<Recoverer> {

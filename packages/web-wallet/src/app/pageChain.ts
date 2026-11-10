@@ -3,10 +3,12 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   bridgeOfTuple,
+  deploymentHoldings,
   feeTokenBridge,
   isRetiredRollupSource,
   loadOxideDeployment,
   loadRetiredRollupSources,
+  type DeploymentHoldings,
   type OxideDeployment,
   type OxideDeploymentTable,
   type PinnedOxideDeployment,
@@ -27,10 +29,13 @@ import {
   deploymentScans,
   fetchSignupResolverRecord,
   fleetSignerConnector,
+  HOLDING_PRICE_EVERY_MS,
+  holdingPrices,
   keyedService,
   loadOxideManifestTuple,
   readSavingsVault,
   rpcOriginChain,
+  savingsHoldings,
   sipaIntentName,
   fixed,
   type BridgeInProvider,
@@ -65,7 +70,7 @@ import {
   readTokenImmutables,
   readWithRetry,
 } from "../features/token/oxideToken"
-import type { PageChain, PageFacts } from "../session/pageChain"
+import type { PageChain, PageFacts, SavingsPrice } from "../session/pageChain"
 import {
   bridgeChainClients,
   bridgeInQueries,
@@ -160,7 +165,7 @@ export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
  */
 export function createPageChain(
   config: WebWalletConfig,
-  { query, database }: { query: QueryFactory; database: Database },
+  { query, database, now }: { query: QueryFactory; database: Database; now: () => number },
   resolve?: WebClassArtifactResolver,
   primed?: PrimedReads,
 ): PageChain & { bridgeOut: BridgeOutBuilder } {
@@ -180,6 +185,20 @@ export function createPageChain(
             network,
             ...(revalidate ? { cache: "no-cache" as const } : {}),
           }),
+  })()
+  const holdings = query<[], DeploymentHoldings>("holdings", {
+    load: async (signal) => deploymentHoldings((await deployment.read(signal)).deployment),
+  })()
+  const holdingPrice = holdingPrices(query, client, now)
+  const savingsPrices = query<[], readonly SavingsPrice[]>("savingsPrices", {
+    load: async (signal) => {
+      const sky = savingsHoldings(await holdings.read(signal), config.holdings)
+      return Promise.all(
+        sky.map(async (holding) => ({ ...(await holdingPrice(holding).read(signal)), holding })),
+      )
+    },
+    poll: HOLDING_PRICE_EVERY_MS,
+    stale: HOLDING_PRICE_EVERY_MS,
   })()
   const tuple = query<[], OxideEnvTuple>("oxideTuple", {
     load: async (signal) =>
@@ -463,6 +482,14 @@ export function createPageChain(
     savingsVault: query<[Address], Address>("savingsVault", {
       load: (portal) => readSavingsVault(client(), portal),
     }),
+    holdings,
+    holdingPrice,
+    savingsPrices,
+    savingsPrice: query<[], SavingsPrice | null>("savingsPrice", {
+      load: async (signal) => (await savingsPrices.read(signal))[0] ?? null,
+      poll: HOLDING_PRICE_EVERY_MS,
+      stale: HOLDING_PRICE_EVERY_MS,
+    })(),
     tagResolution: (tag) => tagResolutions(tag.toLowerCase()),
     retiredRollupMajor: retiredMajors,
     broadcasterArtifact: webBroadcasterArtifact(resolve),
