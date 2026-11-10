@@ -8,6 +8,7 @@ import {
   runnableRails,
   selectMoveRecoverable,
 } from "../../../src/core/services/moves/openMoves"
+import { MOVE_SCAN_SPAN } from "../../../src/engine/moveScanCursor"
 import { queries } from "../../../src/engine/query"
 import { fixed } from "../../../src/engine/service"
 import { memoryStore } from "../../../src/engine/store"
@@ -88,6 +89,100 @@ describe("openMoves", () => {
       code: "move.noRecovery",
     })
   })
+
+  it("refuses to recover a move whose escrow ran, though it holds the token again, and claims it", async () => {
+    const world = await moveWorld()
+    const move = await world.service.add(SKY, 100n, "op-1")
+    // The escrow ran and no settle pass has seen it; then someone paid the escrow dust.
+    await runRoute(world, move, { assets: 97n, deposit: 90n })
+    await world.l1.fund(world.l1.escrowFor(move.nonce), 1n)
+
+    await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
+      code: "move.escrowRan",
+    })
+    expect(world.l1.fundsOf(world.l1.escrowFor(move.nonce))).toBe(1n)
+    expect(await world.read(move.id)).toMatchObject({ phase: "depositSeen", assets: 97n })
+    await world.settle()
+    expect((await world.read(move.id)).phase).toBe("claimed")
+    expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
+  })
+
+  it("reads a run more than one search span past the move's cursor before it recovers", async () => {
+    const world = await moveWorld()
+    const move = await world.service.add(SKY, 100n, "op-1")
+    for (let i = 0; i < 2 * Number(MOVE_SCAN_SPAN) + 5; i++) await world.l1.mine()
+    await runRoute(world, move, { assets: 97n, deposit: 90n })
+    await world.l1.fund(world.l1.escrowFor(move.nonce), 1n)
+
+    await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
+      code: "move.escrowRan",
+    })
+    expect((await world.read(move.id)).phase).toBe("depositSeen")
+  })
+
+  it("refuses a recovery of a move a settle pass saw run while the command read it", async () => {
+    let pass = async () => {}
+    const world = await moveWorld({
+      routes: (routes) => ({
+        ...routes,
+        read: async (holding) => {
+          await pass()
+          return routes.read(holding)
+        },
+      }),
+    })
+    const move = await world.service.add(SKY, 100n, "op-1")
+    const escrow = world.l1.escrowFor(move.nonce)
+    const { made } = await runRoute(world, move, { assets: 97n, deposit: 90n })
+    world.l1.inTransit.add(made.deposit.messageKey)
+    await world.l1.fund(escrow, 1n)
+    // The pass saves the run after the command has read the move as burned.
+    pass = async () => {
+      pass = async () => {}
+      await world.settle()
+    }
+
+    await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
+      code: "move.escrowRan",
+    })
+    expect(world.l1.fundsOf(escrow)).toBe(1n)
+    expect((await world.read(move.id)).phase).toBe("depositSeen")
+  })
+
+  it("refuses a recovery its escrow's run overtook while it was signed, and claims the move", async () => {
+    const first = await moveWorld()
+    let overtake = async () => {}
+    const world = await moveWorld({
+      l1: first.l1,
+      account: {
+        ...first.account,
+        recovery: {
+          ...first.account.recovery,
+          send: async (call, to) => {
+            await overtake()
+            return first.account.recovery.send(call, to)
+          },
+        },
+      },
+    })
+    const move = await world.service.add(SKY, 100n, "op-1")
+    const escrow = world.l1.escrowFor(move.nonce)
+    await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
+    await world.l1.fund(escrow, 97n)
+    // A relayer runs the escrow before the recovery is mined, and the escrow is paid dust.
+    overtake = async () => {
+      await runRoute(world, move, { assets: 97n, deposit: 90n })
+      await world.l1.fund(escrow, 1n)
+    }
+
+    await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
+      code: "move.escrowRan",
+    })
+    expect(await world.read(move.id)).toMatchObject({ phase: "depositSeen", assets: 97n })
+    await world.settle()
+    expect((await world.read(move.id)).phase).toBe("claimed")
+  })
+
   it("runs a stalled move's escrow with the account's keys, and refuses once it ran", async () => {
     const world = await moveWorld()
     expect(runnableRails(world.ports)).toEqual(new Set(["skyEscrow"]))

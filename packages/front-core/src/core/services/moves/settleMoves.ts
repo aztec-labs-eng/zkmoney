@@ -149,6 +149,59 @@ async function burnEvents(
 }
 
 /**
+ * Saves what the burn's record and one bounded read of L1 show of `move`. The move as it is then,
+ * or undefined when the read changed nothing.
+ */
+async function readMove<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+  deps: MovesDeps,
+  at: HoldingRoute<H, R, Q>,
+  move: MoveRecord & RailMove<H["rail"]>,
+  head: Promise<bigint>,
+  signal: AbortSignal,
+): Promise<(MoveRecord & RailMove<H["rail"]>) | undefined> {
+  const now = deps.now()
+  const burn =
+    move.withdrawalLocalId === undefined
+      ? { events: [], withdrawalId: move.withdrawalId }
+      : await burnEvents(deps, move.withdrawalLocalId, move.startTime, now)
+  const ended = burn.events.some((e) => e.type === "dropped" || e.type === "failed")
+  const chain = ended
+    ? []
+    : await chainEvents(at, move, move, burn.withdrawalId, await head, now, signal, burn.releaseTx)
+  const saved = await commit(deps, move.id, [...burn.events, ...chain])
+  return saved && onRail(saved, at.routes.rail) ? saved : undefined
+}
+
+/**
+ * `move` as L1 shows it up to `head`: read a bounded range at a time until its route has run, it has
+ * ended, or the search is at the head. A command that acts on a move not yet released reads it so
+ * first, since a settle pass searches only one range. `signal` aborts the reads.
+ */
+export async function moveAtHead<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+  deps: MovesDeps,
+  at: HoldingRoute<H, R, Q>,
+  move: MoveRecord & RailMove<H["rail"]>,
+  head: bigint,
+  signal: AbortSignal,
+): Promise<MoveRecord & RailMove<H["rail"]>> {
+  let current = move
+  while (current.phase === "burning" || current.phase === "burned") {
+    const range = scanRange((current.scannedTo ?? current.scanFrom - 1n) + 1n, head)
+    // A read that changed nothing may have read a copy a settle pass has since moved on.
+    const held =
+      (await readMove(deps, at, current, Promise.resolve(head), signal)) ??
+      (await deps.moves.get(move.id))
+    const next = held && onRail(held, at.routes.rail) ? held : current
+    const searched = !range || range.to >= head
+    // An unspent release leaves the cursor where it was: the route cannot have run.
+    if (searched || (next.phase === current.phase && next.scannedTo === current.scannedTo))
+      return next
+    current = next
+  }
+  return current
+}
+
+/**
  * Carries one move as far as the chain allows, then claims its deposit once its message is on L2.
  * Until then the move stays `depositSeen` for a later pass.
  */
@@ -160,28 +213,8 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   head: Promise<bigint>,
   signal: AbortSignal,
 ): Promise<void> {
-  const now = deps.now()
-  let record: MoveRecord | undefined = move
-  if (move.phase !== "depositSeen") {
-    const burn =
-      move.withdrawalLocalId === undefined
-        ? { events: [], withdrawalId: move.withdrawalId }
-        : await burnEvents(deps, move.withdrawalLocalId, move.startTime, now)
-    const ended = burn.events.some((e) => e.type === "dropped" || e.type === "failed")
-    const chain = ended
-      ? []
-      : await chainEvents(
-          at,
-          move,
-          move,
-          burn.withdrawalId,
-          await head,
-          now,
-          signal,
-          burn.releaseTx,
-        )
-    record = await commit(deps, move.id, [...burn.events, ...chain])
-  }
+  const record =
+    move.phase === "depositSeen" ? move : await readMove(deps, at, move, head, signal)
   if (record?.phase !== "depositSeen" || !record.deposit) return
   // A deposit an older build's record carried has no message key: only its claim tells.
   const { messageKey } = record.deposit
