@@ -25,6 +25,13 @@ describe("importOrReload", () => {
     expect(reload).toHaveBeenCalledTimes(2)
   })
 
+  it("reloads after a failed stylesheet download", async () => {
+    const reload = vi.fn()
+    const css = new Error("Unable to preload CSS for /assets/walletBoot.css")
+    void importOrReload(() => Promise.reject(css), reload)
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+  })
+
   it("throws any other failure without a reload", async () => {
     const reload = vi.fn()
     await expect(importOrReload(() => Promise.reject(new Error("boom")), reload)).rejects.toThrow(

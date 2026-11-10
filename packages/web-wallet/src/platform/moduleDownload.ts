@@ -9,10 +9,13 @@ const DOWNLOAD_RELOADS_KEY = "pxeBoot.downloadReloads"
 const MAX_DOWNLOAD_RELOADS = 2
 const MODULE_DOWNLOAD_FAILURE =
   /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/
+// Vite's preload helper rejects a chunk's failed stylesheet with a plain Error.
+const CSS_DOWNLOAD_FAILURE = /^Unable to preload CSS for /
 
 export function isModuleDownloadFailure(e: unknown): boolean {
   if (e instanceof AggregateError) return e.errors.some(isModuleDownloadFailure)
-  return e instanceof TypeError && MODULE_DOWNLOAD_FAILURE.test(e.message)
+  if (e instanceof TypeError) return MODULE_DOWNLOAD_FAILURE.test(e.message)
+  return e instanceof Error && CSS_DOWNLOAD_FAILURE.test(e.message)
 }
 
 export function takeDownloadReload(): boolean {
