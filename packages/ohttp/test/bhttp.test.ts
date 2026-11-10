@@ -91,13 +91,85 @@ describe("binary HTTP", () => {
     ["an uppercase field name", () => decodeResponse(hex("0140c8 04 0141 0178"))],
     ["a pseudo-field", () => decodeResponse(hex("0140c8 0a 07 3a737461747573 01 31"))],
     ["a field value with a newline", () => decodeResponse(hex("0140c8 04 0161 010a"))],
+    [
+      "non-zero padding in a request",
+      () => decodeRequest(hex("00 034745 54 056874747073 00 012f 00 00 00 0001")),
+    ],
+    ["a field value with a leading space", () => decodeResponse(hex("0140c8 05 0161 022078"))],
+    ["a field value with a trailing tab", () => decodeResponse(hex("0140c8 05 0161 027809"))],
+    ["a field value with a NUL", () => decodeResponse(hex("0140c8 06 0161 03780078"))],
+    [
+      "a pseudo-field in trailers",
+      () => decodeResponse(hex("0140c8 00 00 0a 07 3a737461747573 01 31")),
+    ],
+    ["a 1xx response truncated before its header section", () => decodeResponse(hex("01 4066"))],
+    ["a length prefix past the end", () => decodeResponse(hex("0140c8 80ffffff 00"))],
+    [
+      "a length prefix past the safe integer range",
+      () => decodeResponse(hex("0140c8 ffffffffffffffff")),
+    ],
     ["an invalid status to encode", () => encodeResponse({ ...response, status: 103 })],
     ["a non-latin-1 field to encode", () => encodeRequest({ ...request, path: "/€" })],
   ])("refuses %s", (_, run) => {
     expect(run).toThrow(code("bhttp.malformed"))
   })
 
+  const controlRefusals: [string, Partial<BhttpRequest>][] = [
+    ["an empty method", { method: "" }],
+    ["a method with a space and CRLF", { method: "G T\r\n" }],
+    ["an empty scheme", { scheme: "" }],
+    ["a scheme other than http or https", { scheme: "ftp" }],
+    ["an authority with userinfo", { authority: "evil@a.com" }],
+    ["an authority with a space", { authority: "a .com" }],
+    ["an authority with a CTL", { authority: "a.com\r\n" }],
+    ["an authority with a path", { authority: "a.com/x" }],
+    ["an empty path", { path: "" }],
+    ["a path without a leading slash", { path: "x" }],
+    ["a path with CRLF", { path: "/x\r\nHost: y" }],
+    ["a path with a space", { path: "/a b" }],
+    ["a 100-continue expectation", { headers: [["expect", "100-Continue"]] }],
+  ]
+
+  it.each(controlRefusals)("refuses to encode or decode %s", (_, change) => {
+    const bad = { ...request, headers: [], ...change }
+    expect(() => encodeRequest(bad, [])).toThrow(code("bhttp.malformed"))
+    expect(() => decodeRequest(encodeUnchecked(bad))).toThrow(code("bhttp.malformed"))
+  })
+
+  it.each([
+    ["an asterisk path", { method: "OPTIONS", path: "*" }],
+    ["http with an authority and port", { scheme: "http", authority: "[::1]:8080" }],
+    ["a path with a query", { path: "/a?b=c&d=%20" }],
+  ])("accepts %s", (_, change) => {
+    const ok = { ...request, ...change }
+    expect(decodeRequest(encodeRequest(ok, []))).toEqual(ok)
+  })
+
+  it("freezes the default padding buckets", () => {
+    expect(Object.isFrozen(DEFAULT_PADDING_BUCKETS)).toBe(true)
+  })
+
   it.each([[[0]], [[100, 100]], [[200, 100]], [[1.5]]])("refuses padding buckets %j", (buckets) => {
     expect(() => encodeRequest(request, buckets)).toThrow(code("bhttp.invalidPadding"))
   })
 })
+
+/** RFC 9292 §3.4 known-length request framing with no control-data or field checks. */
+function encodeUnchecked(r: BhttpRequest): Uint8Array {
+  const latin1 = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0))
+  const prefixed = (b: Uint8Array) => {
+    if (b.length > 63) throw new Error("test helper takes only short parts")
+    return Uint8Array.of(b.length, ...b)
+  }
+  const fields = (list: BhttpRequest["headers"]) =>
+    prefixed(
+      Uint8Array.from(list.flatMap(([n, v]) => [...prefixed(latin1(n)), ...prefixed(latin1(v))])),
+    )
+  return Uint8Array.of(
+    0,
+    ...[r.method, r.scheme, r.authority, r.path].flatMap((p) => [...prefixed(latin1(p))]),
+    ...fields(r.headers),
+    ...prefixed(r.content),
+    ...fields(r.trailers),
+  )
+}

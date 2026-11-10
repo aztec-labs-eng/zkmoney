@@ -84,5 +84,9 @@ describe("application/ohttp-keys", () => {
       expect(() => serializeKeyConfig(bad)).toThrow(code("keyConfig.malformed"))
     }
     expect(() => serializeKeyConfigs([])).toThrow(code("keyConfig.malformed"))
+    expect(() => serializeKeyConfigs([p256, { ...p256, publicKey: new Uint8Array(65) }])).toThrow(
+      code("keyConfig.malformed"),
+    )
+    expect(serializeKeyConfigs([p256, { ...p256, keyId: 10 }]).length).toBeGreaterThan(0)
   })
 })

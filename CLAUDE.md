@@ -298,6 +298,17 @@ compiles the contract artifacts into whatever builds it) and because `front-core
 screens; only the rules and the ceremony live in the leaf. A change that relaxes a rule there
 reaches every front that composes it, the funded wallet among them.
 
+### Where the ohttp leaf sits
+
+`@obsidion/ohttp` is the third leaf beside the chain: it holds the Oblivious HTTP codec (RFC 9458)
+and the known-length Binary HTTP codec (RFC 9292), and it holds no network code. It imports only
+`@hpke/core`, not even `core`. It is a leaf because the OHTTP gateway is a backend service and
+cannot take `front-core`, and `core` stays dependency-free.
+
+**May import it:** `front-core` (the wallet's OHTTP fetch, P2) and `backend/ohttp-gateway` (P4).
+**Must not import it:** `core`. The fetch, the relay and gateway URLs and the error codes live in
+the importers; only the encapsulation and the message framing live in the leaf.
+
 ### Where the tooling packages sit
 
 `packages/tooling/*` sit above sdk, beside the backend services, and nothing in the chain imports them. `@obsidion/l2-contracts-deployer` is operator code: it deploys and calls the L2 contracts, but with L1 keys, secrets and resume state that do not belong in the client-bundled sdk, so the FPC deploy helpers live there too. It reads every network's inputs from env and never reaches into sandbox files. `@obsidion/sandbox-env` owns the local sandbox and depends on the deployer, never the other way round; its `deploy:contracts` supplies the sandbox's inputs to the deployer.
@@ -311,6 +322,7 @@ new code parses, fetches, or maps a config profile          → config-client
 validates or fetches an Oxide deployment manifest           → core/oxide
 browser passkey policy or a WebAuthn ceremony shared by
   the web fronts                                            → passkey-web
+OHTTP/BHTTP codec shared by the client and the gateway      → ohttp
 new code touches .nr / Noir / contract codegen / artifact loader
   (ContractService, ServiceContractBase)                    → contracts
 calls contract.methods.X() or models on-chain types         → sdk

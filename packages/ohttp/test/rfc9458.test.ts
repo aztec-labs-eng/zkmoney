@@ -73,9 +73,13 @@ describe("RFC 9458 Appendix A", () => {
 
   it("opens the encapsulated request and reproduces the encapsulated response", async () => {
     const kem = new DhkemX25519HkdfSha256()
+    const config = parseKeyConfig(hex(A.keyConfig))
     const key = {
-      config: parseKeyConfig(hex(A.keyConfig)),
-      privateKey: await kem.deserializePrivateKey(hex(A.skR)),
+      config,
+      keyPair: {
+        privateKey: await kem.deserializePrivateKey(hex(A.skR)),
+        publicKey: await kem.deserializePublicKey(config.publicKey),
+      },
     }
     const opened = await decapsulateWith(kem, [key], hex(A.encRequest), hex(A.responseNonce))
     expect(toHex(opened.request)).toBe(A.request)

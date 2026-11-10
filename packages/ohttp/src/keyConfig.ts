@@ -48,13 +48,28 @@ export function parseKeyConfig(bytes: Uint8Array): KeyConfig {
   return config
 }
 
-export function serializeKeyConfig(config: KeyConfig): Uint8Array {
-  const { keyId, kemId, publicKey, algorithms } = config
+/** Refuses a key id that does not fit a byte, or a public key whose length is not its KEM's Npk. */
+export function checkKey({ keyId, kemId, publicKey }: KeyConfig): void {
   const size = PUBLIC_KEY_SIZE.get(kemId)
   if (size === undefined) throw new OhttpError("keyConfig.unsupported", "unknown KEM")
-  if (!isUint(keyId, 0xff) || publicKey.length !== size || algorithms.length === 0) {
-    throw new OhttpError("keyConfig.malformed")
+  if (!isUint(keyId, 0xff)) throw new OhttpError("keyConfig.malformed", "key id")
+  if (publicKey.length !== size) throw new OhttpError("keyConfig.malformed", "public key length")
+}
+
+/** Refuses two configs with the same key id and KEM: a gateway could not tell their keys apart. */
+export function checkUnique(configs: readonly KeyConfig[]): void {
+  const seen = new Set<number>()
+  for (const { keyId, kemId } of configs) {
+    const id = keyId * 0x10000 + kemId
+    if (seen.has(id)) throw new OhttpError("keyConfig.malformed", "duplicate key id and KEM")
+    seen.add(id)
   }
+}
+
+export function serializeKeyConfig(config: KeyConfig): Uint8Array {
+  const { keyId, kemId, publicKey, algorithms } = config
+  checkKey(config)
+  if (algorithms.length === 0) throw new OhttpError("keyConfig.malformed", "algorithms")
   const list = algorithms.map(({ kdfId, aeadId }) => {
     if (!isUint(kdfId, 0xffff) || !isUint(aeadId, 0xffff))
       throw new OhttpError("keyConfig.malformed")
@@ -80,8 +95,10 @@ export function parseKeyConfigs(bytes: Uint8Array): KeyConfig[] {
   return configs
 }
 
+/** Serializes an `application/ohttp-keys` list. Duplicate key id and KEM pairs are refused. */
 export function serializeKeyConfigs(configs: readonly KeyConfig[]): Uint8Array {
   if (configs.length === 0) throw new OhttpError("keyConfig.malformed", "empty list")
+  checkUnique(configs)
   return concat(
     ...configs.map((c) => {
       const bytes = serializeKeyConfig(c)

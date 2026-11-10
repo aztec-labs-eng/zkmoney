@@ -1,7 +1,7 @@
 import type { KemInterface } from "@hpke/core"
 import { concat, u16 } from "./bytes.js"
 import { OhttpError } from "./errors.js"
-import { type KeyConfig, supportsSuite } from "./keyConfig.js"
+import { type KeyConfig, checkKey, supportsSuite } from "./keyConfig.js"
 import { openResponse, requestInfo } from "./response.js"
 import { AEAD_AES_128_GCM, KDF_HKDF_SHA256, hpkeSuite, p256 } from "./suite.js"
 
@@ -19,6 +19,7 @@ export async function encapsulateRequest(
   request: Uint8Array,
 ): Promise<ClientRequest> {
   if (!supportsSuite(config)) throw new OhttpError("keyConfig.unsupported")
+  checkKey(config)
   return encapsulateWith(p256(), config, request)
 }
 

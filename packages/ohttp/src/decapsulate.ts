@@ -1,14 +1,17 @@
 import type { KemInterface } from "@hpke/core"
 import { Reader } from "./bytes.js"
 import { OhttpError } from "./errors.js"
-import type { KeyConfig } from "./keyConfig.js"
+import { type KeyConfig, checkUnique } from "./keyConfig.js"
 import { HEADER_SIZE, RESPONSE_NONCE_SIZE, requestInfo, sealResponse } from "./response.js"
 import { AEAD_AES_128_GCM, KDF_HKDF_SHA256, TAG_SIZE, hpkeSuite, p256 } from "./suite.js"
 
-/** A gateway's private key and the public config clients receive for it. */
+/**
+ * A gateway's key pair and the public config clients receive for it. HPKE takes the whole pair, so
+ * it does not derive the public key from the private key on each request.
+ */
 export interface GatewayKey {
   readonly config: KeyConfig
-  readonly privateKey: CryptoKey
+  readonly keyPair: CryptoKeyPair
 }
 
 /** An opened request and the means to seal its one response. */
@@ -30,7 +33,24 @@ async function gatewayKey(
   }
   const publicKey = new Uint8Array(await kem.serializePublicKey(pair.publicKey))
   const algorithms = [{ kdfId: KDF_HKDF_SHA256, aeadId: AEAD_AES_128_GCM }]
-  return { config: { keyId, kemId: kem.id, publicKey, algorithms }, privateKey: pair.privateKey }
+  const keyPair = { publicKey: pair.publicKey, privateKey: await nonExtractable(pair.privateKey) }
+  return { config: { keyId, kemId: kem.id, publicKey, algorithms }, keyPair }
+}
+
+/** @hpke/core makes only extractable P-256 private keys; this copy cannot be exported. */
+async function nonExtractable(privateKey: CryptoKey): Promise<CryptoKey> {
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", privateKey))
+  try {
+    return await crypto.subtle.importKey(
+      "pkcs8",
+      pkcs8,
+      { name: "ECDH", namedCurve: "P-256" },
+      false,
+      ["deriveBits"],
+    )
+  } finally {
+    pkcs8.fill(0)
+  }
 }
 
 /** A new random gateway key. */
@@ -46,7 +66,10 @@ export async function deriveGatewayKey(keyId: number, seed: Uint8Array): Promise
   return gatewayKey(keyId, await kem.deriveKeyPair(seed), kem)
 }
 
-/** Opens a `message/ohttp-req` body with the key its key id names (RFC 9458 §4.3). */
+/**
+ * Opens a `message/ohttp-req` body with the key its key id names (RFC 9458 §4.3). Keys that share
+ * a key id and KEM are refused.
+ */
 export async function decapsulateRequest(
   keys: readonly GatewayKey[],
   encapsulated: Uint8Array,
@@ -61,6 +84,7 @@ export async function decapsulateWith(
   encapsulated: Uint8Array,
   responseNonce?: Uint8Array,
 ): Promise<GatewayRequest> {
+  checkUnique(keys.map((k) => k.config))
   const r = new Reader(encapsulated, "request.malformed")
   const header = r.take(HEADER_SIZE)
   const h = new Reader(header, "request.malformed")
@@ -83,7 +107,7 @@ export async function decapsulateWith(
   const suite = hpkeSuite(kem)
   const opened = await (async () => {
     const context = await suite.createRecipientContext({
-      recipientKey: key.privateKey,
+      recipientKey: key.keyPair,
       enc,
       info: requestInfo(header),
     })

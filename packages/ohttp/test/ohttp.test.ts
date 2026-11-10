@@ -74,6 +74,14 @@ describe("client and gateway", () => {
     )
   })
 
+  it("keep a private key that cannot be exported", async () => {
+    const keys = [await generateGatewayKey(1), await deriveGatewayKey(2, new Uint8Array(32))]
+    for (const { keyPair } of keys) {
+      expect(keyPair.privateKey.extractable).toBe(false)
+      await expect(crypto.subtle.exportKey("pkcs8", keyPair.privateKey)).rejects.toThrow()
+    }
+  })
+
   it("seal each request differently", async () => {
     const key = await generateGatewayKey(1)
     const body = encodeRequest(request)
@@ -103,6 +111,22 @@ describe("gateway refusals", () => {
     const sent = await encapsulateRequest(key.config, encodeRequest(request))
     await expect(decapsulateRequest([key], mutate(sent.encapsulated))).rejects.toThrow(
       code(expected),
+    )
+  })
+
+  it("refuses a request when it holds no keys", async () => {
+    const key = await generateGatewayKey(4)
+    const sent = await encapsulateRequest(key.config, encodeRequest(request))
+    await expect(decapsulateRequest([], sent.encapsulated)).rejects.toThrow(
+      code("request.unknownKey"),
+    )
+  })
+
+  it("refuses two keys with the same key id and KEM", async () => {
+    const [a, b] = await Promise.all([generateGatewayKey(1), generateGatewayKey(1)])
+    const sent = await encapsulateRequest(a.config, encodeRequest(request))
+    await expect(decapsulateRequest([a, b], sent.encapsulated)).rejects.toThrow(
+      code("keyConfig.malformed"),
     )
   })
 
@@ -148,6 +172,17 @@ describe("client refusals", () => {
         code("keyConfig.unsupported"),
       )
     }
+  })
+
+  it.each([
+    ["a key id above 255", { keyId: 257 }],
+    ["a negative key id", { keyId: -1 }],
+    ["a short public key", { publicKey: new Uint8Array(64) }],
+  ])("refuses to seal to a config with %s", async (_, change) => {
+    const { config } = await generateGatewayKey(1)
+    await expect(
+      encapsulateRequest({ ...config, ...change }, encodeRequest(request)),
+    ).rejects.toThrow(code("keyConfig.malformed"))
   })
 
   it("refuses a P-256 config whose public key is not a curve point", async () => {

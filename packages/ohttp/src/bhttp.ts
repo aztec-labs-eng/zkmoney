@@ -26,7 +26,7 @@ export interface BhttpResponse {
  * else the next multiple of the largest. Provisional until the spike measures real request and
  * response sizes.
  */
-export const DEFAULT_PADDING_BUCKETS: readonly number[] = [1024, 4096, 16384, 65536]
+export const DEFAULT_PADDING_BUCKETS: readonly number[] = Object.freeze([1024, 4096, 16384, 65536])
 
 const REQUEST_FRAMING = 0
 const RESPONSE_FRAMING = 1
@@ -35,6 +35,13 @@ const RESPONSE_FRAMING = 1
 const FIELD_NAME = /^[!#$%&'*+\-.^_`|~0-9a-z]+$/
 // RFC 9113 §8.2.1: no NUL, CR or LF, and no leading or trailing whitespace.
 const FIELD_VALUE = /^(?:[^\0\r\n \t](?:[^\0\r\n]*[^\0\r\n \t])?)?$/
+// RFC 9110 §9.1: a method is a token.
+const METHOD = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+// RFC 3986 §3.2 host and port characters: no userinfo ("@"), no CTL, no space. Empty is allowed:
+// the request then names its host in a `host` field (RFC 9292 §3.5).
+const AUTHORITY = /^[A-Za-z0-9\-._~%!$&'()*+,;=:[\]]*$/
+// RFC 9113 §8.3.1: not empty, starts with "/" or is "*"; visible ASCII only.
+const PATH = /^(?:\/[\x21-\x7e]*|\*)$/
 
 /** Each char is one byte (latin-1), as in fetch's ByteString. */
 function encodeString(text: string): Uint8Array {
@@ -58,6 +65,21 @@ const prefixed = (bytes: Uint8Array) => concat(varint(bytes.length), bytes)
 function checkField([name, value]: Field): void {
   if (!FIELD_NAME.test(name)) throw new OhttpError("bhttp.malformed", "field name")
   if (!FIELD_VALUE.test(value)) throw new OhttpError("bhttp.malformed", "field value")
+}
+
+/** RFC 9292 §3.4 control data, under the RFC 9113 §8.3.1 rules for http and https. */
+function checkControl({ method, scheme, authority, path }: BhttpRequest): void {
+  if (!METHOD.test(method)) throw new OhttpError("bhttp.malformed", "method")
+  if (scheme !== "https" && scheme !== "http") throw new OhttpError("bhttp.malformed", "scheme")
+  if (!AUTHORITY.test(authority)) throw new OhttpError("bhttp.malformed", "authority")
+  if (!PATH.test(path)) throw new OhttpError("bhttp.malformed", "path")
+}
+
+/** RFC 9458 §5.1: a 100-continue expectation cannot be used. */
+function checkNoContinue(headers: readonly Field[]): void {
+  if (headers.some(([name, value]) => name === "expect" && /100-continue/i.test(value))) {
+    throw new OhttpError("bhttp.malformed", "100-continue expectation")
+  }
 }
 
 function encodeFields(fields: readonly Field[]): Uint8Array {
@@ -113,11 +135,16 @@ function pad(message: Uint8Array, buckets: readonly number[]): Uint8Array {
   return out
 }
 
-/** Encodes a known-length request, zero-padded to `buckets`; `[]` turns padding off. */
+/**
+ * Encodes a known-length request, zero-padded to `buckets`; `[]` turns padding off. Bad control
+ * data and a 100-continue expectation are refused.
+ */
 export function encodeRequest(
   request: BhttpRequest,
   buckets: readonly number[] = DEFAULT_PADDING_BUCKETS,
 ): Uint8Array {
+  checkControl(request)
+  checkNoContinue(request.headers)
   const control = [request.method, request.scheme, request.authority, request.path]
   const message = concat(
     varint(REQUEST_FRAMING),
@@ -141,7 +168,10 @@ export function encodeResponse(
   )
 }
 
-/** Decodes a known-length request. Indeterminate-length framing is refused. */
+/**
+ * Decodes a known-length request. Indeterminate-length framing, bad control data and a
+ * 100-continue expectation are refused.
+ */
 export function decodeRequest(bytes: Uint8Array): BhttpRequest {
   const r = new Reader(bytes, "bhttp.malformed")
   if (r.varint() !== REQUEST_FRAMING) throw new OhttpError("bhttp.malformed", "framing indicator")
@@ -149,7 +179,10 @@ export function decodeRequest(bytes: Uint8Array): BhttpRequest {
   const scheme = decodeString(r.prefixed())
   const authority = decodeString(r.prefixed())
   const path = decodeString(r.prefixed())
-  return { method, scheme, authority, path, ...readBody(r) }
+  const request = { method, scheme, authority, path, ...readBody(r) }
+  checkControl(request)
+  checkNoContinue(request.headers)
+  return request
 }
 
 /**
