@@ -108,4 +108,36 @@ describe("the moves' tasks", () => {
       vi.useRealTimers()
     }
   })
+
+  it("keep settling every 10 s while one move's claim faults", async () => {
+    const first = await moveWorld()
+    let attempts = 0
+    const world = await moveWorld({
+      l1: first.l1,
+      account: {
+        ...first.account,
+        claim: async () => {
+          attempts++
+          throw new Error("the claim faulted")
+        },
+      },
+    })
+    const move = await world.service.add(SKY_HOLDING.id, 100n, "op-1")
+    await runRoute(world, move, { assets: 97n, deposit: 90n })
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      await table(
+        [
+          ["start", () => void start([settleTask(world)]), 0, 1],
+          ["10 s", () => {}, 10_000, 2],
+          ["20 s", () => {}, 10_000, 3],
+          ["30 s", () => {}, 10_000, 4],
+        ],
+        () => attempts,
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
