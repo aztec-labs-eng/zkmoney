@@ -1,5 +1,5 @@
 {
-  "about": "The Savings store as the base build wrote it: a generator test run on earn/f2-sky-escrow-rail@d3bb5e77bfa07555f3391a5a6ec022566e31f8e2 drove that build's own stores (createWithdrawals, createSavingsMoves, settleSavingsMoves, importHistoricActivity) over an in-memory Database, with a scripted chain and the production v6 factory and portals; `base` holds that build's rows, feed, ledger and arriving funds. See PR #3725.",
+  "about": "The Savings store as the base build wrote it: a generator test run on earn/f2-sky-escrow-rail@d3bb5e77bfa07555f3391a5a6ec022566e31f8e2 drove that build's own stores (createWithdrawals, createSavingsMoves, settleSavingsMoves, importHistoricActivity) over an in-memory Database, with a scripted chain and the production v6 factory and portals; `base` holds that build's rows, feed, ledger and arriving funds. See PR #3725. The cursorOnly and restored databases came from a second generator run on the same commit, over the scripted `chain`: a move kept with a cursor past its deposit and no floor, and a move that build's settle pass adopted from a rebuilt burn.",
   "now": 1794225600000,
   "secret": "0x2fb5c33780de0b267a6d1b10e983a2b3cc4cdf4a10a43cae2a3f070a40ef9a6b",
   "recipient": "0x0e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7",
@@ -68,6 +68,20 @@
       "acct/meta/withdrawals": "1",
       "acct/withdrawals.i/hash/0x22643dfef352d47b8f0a93320ea387c10e618ab3481bdd8d65db120bfd9f400a/case-blob-only": "",
       "acct/withdrawals/case-blob-only": "{\"recipient\":\"0x4bdfdd6608df3f5bb3495fb0dbbf569b9dc79136\",\"recipientProvenance\":\"saved-recipient\",\"recipientAlias\":\"Savings\",\"amount\":\"600\",\"rawAmount\":\"600000000000000000000\",\"relayerTip\":\"420000000000000000\",\"withdrawalFee\":\"250000000000000000\",\"tokenSymbol\":\"OXDAI\",\"tokenDecimals\":18,\"phase\":\"done\",\"startTime\":1793181600000,\"deployment\":{\"portal\":\"0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042\",\"l2Token\":\"0x11d2bed21a36289fd6f6a6af93a546b5be7115caf957f0f700f42d56e25fe0a3\",\"executor\":\"0x7c8c2147d1bb8b83e0a0501097372de170ee702a\"},\"skyMove\":{\"direction\":\"in\",\"factory\":\"0x7f890e5df3b4165d1ce4e9a42e97c44f1d7dcc09\",\"recipientCommitment\":\"0x17c5a038a5a2fe83718ab7e4dd74e81e9fb30717b80b80ed6066ec1a3a6b3062\",\"recoveryCommitment\":\"0x00c97d9aac02380094e1d560aebadfdb3e358ef36e6458f47bad03d20897c0d7\",\"relayerTip\":\"350000000000000000\",\"nonce\":\"0x09d8ceea8dca26e3a702005161b92ff6a4f79b6dfa65b1f6891bc38f42d5cdfd\",\"depositScanFrom\":\"26497400\",\"value\":\"600000000000000000000\"},\"localId\":\"case-blob-only\",\"operationId\":\"withdraw-mvry0xs0-blobOnly\",\"networkId\":\"0x1f2c3b4a5d6e7f8091a2b3c4d5e6f708192a3b4c\",\"version\":2,\"l2TxHash\":\"0x22643dfef352d47b8f0a93320ea387c10e618ab3481bdd8d65db120bfd9f400a\",\"blockNumber\":4132400,\"minedAt\":1793181780000,\"phaseEnteredAt\":1793184720000,\"withdrawalId\":\"0xd39d7df3d2fcb0ab3de0ac5a8ec8ec0aad6b6340f802a4d72dc648913a3c3ba6\",\"l1TxHash\":\"0x5f17e0de5198e2a9a7d904507026724b364432cbad50f2b1ebe768560f363878\",\"endTime\":1793184600000,\"receivedAmount\":\"599330000000000000000\"}"
+    },
+    "cursorOnly": {
+      "acct/meta/savingsMoves": "1",
+      "acct/meta/withdrawals": "1",
+      "acct/savingsMoves/case-cursor-only": "{\"direction\":\"in\",\"withdrawalLocalId\":\"case-cursor-only\",\"escrow\":\"0xc5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5\",\"nonce\":\"0x0c5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a\",\"recipientCommitment\":\"0x2a603ac2a9cfa1b53ca4c3b43f186aebbfbb9138b6e81406a924f9a11ddbfff7\",\"amount\":\"320000000000000000000\",\"factory\":\"0x7f890e5df3b4165d1ce4e9a42e97c44f1d7dcc09\",\"depositScanFrom\":\"26601200\",\"startTime\":1794307200000,\"value\":\"320000000000000000000\",\"net\":\"318980000000000000000\"}",
+      "acct/withdrawals.i/hash/0x1414141414141414141414141414141414141414141414141414141414141414/case-cursor-only": "",
+      "acct/withdrawals/case-cursor-only": "{\"localId\":\"case-cursor-only\",\"networkId\":\"0x1f2c3b4a5d6e7f8091a2b3c4d5e6f708192a3b4c\",\"recipient\":\"0xc5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5\",\"recipientProvenance\":\"saved-recipient\",\"amount\":\"320\",\"rawAmount\":\"320000000000000000000\",\"relayerTip\":\"420000000000000000\",\"withdrawalFee\":\"250000000000000000\",\"tokenSymbol\":\"OXDAI\",\"tokenDecimals\":18,\"phase\":\"done\",\"startTime\":1794307200000,\"deployment\":{\"portal\":\"0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042\",\"l2Token\":\"0x11d2bed21a36289fd6f6a6af93a546b5be7115caf957f0f700f42d56e25fe0a3\",\"executor\":\"0x7c8c2147d1bb8b83e0a0501097372de170ee702a\"},\"skyMove\":{\"direction\":\"in\",\"factory\":\"0x7f890e5df3b4165d1ce4e9a42e97c44f1d7dcc09\",\"recipientCommitment\":\"0x2a603ac2a9cfa1b53ca4c3b43f186aebbfbb9138b6e81406a924f9a11ddbfff7\",\"recoveryCommitment\":\"0x0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c\",\"relayerTip\":\"350000000000000000\",\"nonce\":\"0x0c5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a\"},\"l2TxHash\":\"0x1414141414141414141414141414141414141414141414141414141414141414\",\"blockNumber\":4200300,\"minedAt\":1794307380000,\"withdrawalId\":\"0x7474747474747474747474747474747474747474747474747474747474747474\",\"l1TxHash\":\"0x8484848484848484848484848484848484848484848484848484848484848484\",\"endTime\":1794310200000,\"version\":2}"
+    },
+    "restored": {
+      "acct/meta/savingsMoves": "1",
+      "acct/meta/withdrawals": "1",
+      "acct/savingsMoves/case-restored": "{\"direction\":\"in\",\"withdrawalLocalId\":\"case-restored\",\"escrow\":\"0xd6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6\",\"factory\":\"0x7f890e5df3b4165d1ce4e9a42e97c44f1d7dcc09\",\"nonce\":\"0x0d6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b\",\"recipientCommitment\":\"0x20cfb9abfef8b5b829bded16fb531f7d4b250fa19f97353b173f5b2924bb83c9\",\"amount\":\"700000000000000000000\",\"startTime\":1794324000000,\"depositScanFrom\":\"26602000\",\"depositScanFloor\":\"26602000\",\"deposit\":{\"inboxIndex\":\"91407\",\"amount\":\"653252336448598130841\",\"claimed\":true,\"txHash\":\"0xdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdf\",\"blockNumber\":\"26602150\",\"at\":1794325800000,\"storedAt\":1794328800000},\"lastCheck\":{\"at\":1794328800000,\"message\":\"claimed\"},\"endTime\":1794328800000}",
+      "acct/withdrawals.i/hash/0x1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f/case-restored": "",
+      "acct/withdrawals/case-restored": "{\"localId\":\"case-restored\",\"networkId\":\"0x1f2c3b4a5d6e7f8091a2b3c4d5e6f708192a3b4c\",\"recipient\":\"0xd6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6\",\"recipientProvenance\":\"saved-recipient\",\"amount\":\"700\",\"rawAmount\":\"700000000000000000000\",\"relayerTip\":\"420000000000000000\",\"withdrawalFee\":\"250000000000000000\",\"tokenSymbol\":\"OXDAI\",\"tokenDecimals\":18,\"phase\":\"done\",\"startTime\":1794324000000,\"deployment\":{\"portal\":\"0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042\",\"l2Token\":\"0x11d2bed21a36289fd6f6a6af93a546b5be7115caf957f0f700f42d56e25fe0a3\",\"executor\":\"0x7c8c2147d1bb8b83e0a0501097372de170ee702a\"},\"skyMove\":{\"direction\":\"in\",\"factory\":\"0x7f890e5df3b4165d1ce4e9a42e97c44f1d7dcc09\",\"recipientCommitment\":\"0x20cfb9abfef8b5b829bded16fb531f7d4b250fa19f97353b173f5b2924bb83c9\",\"recoveryCommitment\":\"0x0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c\",\"relayerTip\":\"350000000000000000\",\"nonce\":\"0x0d6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b\"},\"l2TxHash\":\"0x1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f\",\"blockNumber\":4200407,\"minedAt\":1794324180000,\"withdrawalId\":\"0x7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f\",\"l1TxHash\":\"0x8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f\",\"endTime\":1794327000000,\"rebuilt\":true,\"version\":2}"
     }
   },
   "cases": {
@@ -307,6 +321,30 @@
       "withdrawalLocalId": "case-damaged",
       "key": "acct/savingsMoves/case-damaged",
       "database": "current"
+    },
+    "cursorOnly": {
+      "withdrawalLocalId": "case-cursor-only",
+      "database": "cursorOnly",
+      "direction": "in",
+      "startTime": 1794307200000,
+      "amount": "320000000000000000000",
+      "nonce": "0x0c5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+      "escrow": "0xc5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5",
+      "recipientCommitment": "0x2a603ac2a9cfa1b53ca4c3b43f186aebbfbb9138b6e81406a924f9a11ddbfff7",
+      "withdrawalId": "0x7474747474747474747474747474747474747474747474747474747474747474",
+      "cursor": "26601200",
+      "head": "26601300"
+    },
+    "restored": {
+      "withdrawalLocalId": "case-restored",
+      "database": "restored",
+      "direction": "in",
+      "startTime": 1794324000000,
+      "amount": "700000000000000000000",
+      "nonce": "0x0d6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b",
+      "escrow": "0xd6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6",
+      "recipientCommitment": "0x20cfb9abfef8b5b829bded16fb531f7d4b250fa19f97353b173f5b2924bb83c9",
+      "withdrawalId": "0x7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f"
     }
   },
   "base": {
@@ -587,6 +625,55 @@
         "main": "0",
         "savings": "0"
       }
+    },
+    "cursorOnly": {
+      "note": "the cursorOnly device after one settle pass of this build",
+      "move": {
+        "direction": "in",
+        "withdrawalLocalId": "case-cursor-only",
+        "escrow": "0xc5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5",
+        "nonce": "0x0c5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        "recipientCommitment": "0x2a603ac2a9cfa1b53ca4c3b43f186aebbfbb9138b6e81406a924f9a11ddbfff7",
+        "amount": "320000000000000000000",
+        "factory": "0x7f890e5df3b4165d1ce4e9a42e97c44f1d7dcc09",
+        "depositScanFrom": "26600600",
+        "startTime": 1794307200000,
+        "value": "320000000000000000000",
+        "net": "318980000000000000000",
+        "depositScanFloor": "26600600",
+        "deposit": {
+          "inboxIndex": "91300",
+          "amount": "298112149532710280373",
+          "claimed": true,
+          "txHash": "0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+          "blockNumber": "26600700",
+          "at": 1794308400000,
+          "storedAt": 1794315600000
+        },
+        "lastCheck": {
+          "at": 1794315600000,
+          "message": "claimed"
+        },
+        "endTime": 1794315600000
+      },
+      "claims": 1
+    },
+    "restored": {
+      "note": "the restored device as this build's settle pass left it",
+      "held": "653252336448598130841",
+      "ledger": {
+        "basis": "699230000000000000000",
+        "shares": "653252336448598130841",
+        "counted": 1,
+        "excluded": 0,
+        "value": "698979999999999999999",
+        "earned": "-250000000000000001"
+      }
     }
+  },
+  "chain": {
+    "firstBlock": "26600000",
+    "firstBlockAt": 1794300000000,
+    "blockMs": 12000
   }
 }

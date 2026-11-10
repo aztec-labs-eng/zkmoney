@@ -24,6 +24,7 @@ import { createMoveStore } from "../../src/engine/moves"
 import { loadRecords } from "../../src/engine/persistentStore"
 import { createWithdrawals } from "../../src/engine/withdrawals"
 import { deriveSkyEscrowSalts } from "../../src/oxide/oxideAccountKeys"
+import { SAVED_START_MARGIN_MS } from "../../src/storageMigrations/savingsMoves"
 import base from "../fixtures/savingsStore.base.json"
 import prodReleases from "../fixtures/oxideReleases.v6-prod.json"
 import {
@@ -47,17 +48,23 @@ const keys = (nonce: Hex) => ({
   account: base.recoveryAccount as Address,
 })
 
-function open(entries: Record<string, string>) {
+/** The conversion reads L1 only for a move that kept no floor to search from. */
+const noL1 = async (): Promise<bigint> => {
+  throw new Error("this conversion reads no L1 block")
+}
+
+function open(entries: Record<string, string>, blockAt = noL1) {
   const backend = memoryBackend(new Map(Object.entries(entries)))
   const db = openDatabase(backend)
   const now = () => base.now
   const withdrawals = createWithdrawals({ db, now })
-  const moves = createMoveStore(db, { withdrawals: withdrawals.ready, sky: async () => SKY })
+  const saved = { withdrawals: withdrawals.ready, sky: async () => SKY, blockAt }
+  const moves = createMoveStore(db, saved)
   return { backend, db, now, withdrawals, moves }
 }
 
-async function converted(entries: Record<string, string> = CURRENT) {
-  const opened = open(entries)
+async function converted(entries: Record<string, string> = CURRENT, blockAt = noL1) {
+  const opened = open(entries, blockAt)
   await opened.moves.ready
   const byId = new Map((await loadRecords(opened.moves.view)).map((r) => [r.id, r]))
   return { ...opened, byId }
@@ -284,7 +291,9 @@ describe("converting what a move's records cannot place", () => {
     const two = edited(one, "depositSeen", { move: (m) => (m.deposit = { amount: "5" }) })
     const { byId } = await converted(two)
     expect(byId.size).toBe(PHASES.length - 2)
-    const logged = warn.mock.calls.map((call) => call.join(" ")).filter((l) => /malformed/.test(l))
+    const logged = warn.mock.calls
+      .map((call) => call.join(" "))
+      .filter((l) => /: malformed/.test(l))
     expect(logged).toHaveLength(1)
     expect(logged[0]).toMatch(/skipped 2 saved move\(s\)/)
   })
@@ -359,6 +368,84 @@ describe("a converted move still works", () => {
       const stray = { ...burn, escrow: { ...record.escrow, factory: SKY_FACTORY } } as MoveBurn
       expect(routes.owns(route, stray)).toBe(false)
     }
+  })
+})
+
+describe("a move saved without its search floor", () => {
+  const saved = base.cases.cursorOnly
+  const was = base.base.cursorOnly
+  const FIRST = BigInt(base.chain.firstBlock)
+  const DEPOSIT_BLOCK = BigInt(was.move.deposit.blockNumber)
+  const ENTRIES: Record<string, string> = base.databases.cursorOnly
+
+  /** The chain the base build's pass read: the release, the run, and the deposit at its block. */
+  async function chain() {
+    const l1 = fakeL1({ number: FIRST, timeMs: base.chain.firstBlockAt })
+    while (l1.head() < DEPOSIT_BLOCK - 3n) await l1.mine()
+    await l1.release(SKY_HOLDING.base.portal as Address, saved.withdrawalId as Hex)
+    const escrow = { factory: SKY_FACTORY, address: saved.escrow as Address, tip: 0n }
+    await l1.run({ rail: "skyEscrow", escrow, target: escrow.address, withdrawal: {} }, 1n)
+    const portal = SKY_HOLDING.held.portal as Address
+    await l1.deposit(portal, saved.recipientCommitment as Hex, BigInt(was.move.deposit.amount))
+    while (l1.head() < BigInt(saved.head)) await l1.mine()
+    return l1
+  }
+
+  it("finds the deposit below its cursor and claims it, as the base build did", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const l1 = await chain()
+    const routes = fakeEscrowRoutes(l1)
+    const opened = await converted(ENTRIES, routes.blockAt)
+    expect(BigInt(saved.cursor)).toBeGreaterThan(DEPOSIT_BLOCK)
+    const claims: DepositClaim[] = []
+    const ports: MovePorts = {
+      rails: [bindRail({ routes, holdings: [{ ...SKY_HOLDING, id: SKY.id }] })],
+      account: {
+        ...fakeAccount(l1),
+        address: ACCOUNT,
+        salts: (nonce) => salts(nonce),
+        claim: async (_bridge, claim) => void claims.push(claim),
+      },
+    }
+    const deps = { ...opened, refreshBalance: async () => undefined }
+    await settlePass(deps, ports, new AbortController().signal)
+    expect(await opened.moves.get(saved.withdrawalLocalId)).toMatchObject({
+      phase: was.move.deposit.claimed ? "claimed" : "depositSeen",
+      deposit: { amount: BigInt(was.move.deposit.amount) },
+    })
+    expect(claims).toHaveLength(was.claims)
+  })
+
+  const scanFromOf = async (entries: Record<string, string>, blockAt = noL1) =>
+    recordOf((await converted(entries, blockAt)).byId, "cursorOnly").scanFrom
+
+  it("searches from the head its burn kept, before its cursor", async () => {
+    const head = FIRST + 550n
+    const entries = edited(ENTRIES, "cursorOnly", {
+      burn: (b) => ((b.skyMove as Record<string, unknown>).depositScanFrom = String(head)),
+    })
+    expect(await scanFromOf(entries)).toBe(head)
+  })
+
+  it("searches from an hour before its start when its burn kept no head", async () => {
+    const l1 = await chain()
+    const hour = BigInt(SAVED_START_MARGIN_MS / 12_000)
+    const started = FIRST + BigInt((saved.startTime - base.chain.firstBlockAt) / 12_000)
+    expect(await scanFromOf(ENTRIES, fakeEscrowRoutes(l1).blockAt)).toBe(started - hour)
+  })
+
+  it("searches from the holding's first block when its burn's start time is a guess", async () => {
+    const entries = edited(ENTRIES, "cursorOnly", { burn: (b) => (b.startTimeEstimated = true) })
+    const first = BigInt(base.addresses.main.deployedAtBlock)
+    expect(first).toBeLessThan(BigInt(base.addresses.savings.deployedAtBlock))
+    expect(await scanFromOf(entries)).toBe(first)
+  })
+
+  it("fails the open when the floor's block cannot be read, for a later open to convert", async () => {
+    const down = new Error("rpc down")
+    const opened = open(ENTRIES, () => Promise.reject(down))
+    await expect(opened.moves.ready).rejects.toBe(down)
+    expect(opened.backend.entries.has("acct/meta/moves")).toBe(false)
   })
 })
 

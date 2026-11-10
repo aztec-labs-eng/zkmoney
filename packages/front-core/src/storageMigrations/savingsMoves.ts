@@ -48,13 +48,28 @@ export interface SavedSavingsMove {
 export interface SkyHoldingRef {
   id: string
   factory: Address
+  /** The first L1 block either of the holding's portals existed at; 0 when one is unknown. */
+  fromBlock: bigint
 }
 
 /** The burn fields a conversion reads. */
 export type SavedBurn = Pick<
   WithdrawalRecord,
-  "phase" | "skyMove" | "withdrawalId" | "failure" | "l1TxHash" | "relayerTip" | "withdrawalFee"
+  | "phase"
+  | "skyMove"
+  | "withdrawalId"
+  | "failure"
+  | "l1TxHash"
+  | "relayerTip"
+  | "withdrawalFee"
+  | "startTimeEstimated"
 >
+
+/** How far a device's clock may run ahead of L1's when it stamps a move's start. */
+export const SAVED_START_MARGIN_MS = 60 * 60_000
+
+/** The phases whose move still searches L1 for its run and its deposit. */
+const SEARCHING: ReadonlySet<MovePhase> = new Set(["burning", "burned", "released"])
 
 /**
  * Why a saved move was not converted. Each is logged. `damaged` does not read as a move;
@@ -153,19 +168,31 @@ function quoteOf(move: SavedSavingsMove, burn: SavedBurn | undefined): MoveQuote
 }
 
 /**
+ * Whether a saved move still searches L1 and kept nothing to start from. A cursor kept without its
+ * floor may sit past the deposit, so it is never the start.
+ */
+const lacksFloor = (move: SavedSavingsMove, burn: SavedBurn | undefined): boolean =>
+  move.depositScanFloor === undefined &&
+  !!burn?.skyMove &&
+  burn.skyMove.depositScanFrom === undefined &&
+  SEARCHING.has(phaseOf(move, burn))
+
+/**
  * A saved move as the moves store keeps it, under its burn's id, in the phase its record and burn
  * show. A retired rollup's move that never settled is `migrated`. The vault's figure is its cost.
- * A move whose burn is no Sky burn, or another factory's, is skipped: the replay rebuilds the first
- * from the chain when it is one, and the second is another deployment's. So is a move that holds a
+ * Its search starts at the floor it kept, else the L1 head its burn kept, else `floor`. A move
+ * whose burn is no Sky burn, or another factory's, is skipped: the replay rebuilds the first from
+ * the chain when it is one, and the second is another deployment's. So is a move that holds a
  * figure or field that does not read.
  */
 export function savedMoveRecord(
   move: SavedSavingsMove,
   burn: SavedBurn | undefined,
   sky: SkyHoldingRef,
+  floor?: bigint,
 ): MoveRecord | SkippedMove {
   try {
-    return placedMoveRecord(move, burn, sky)
+    return placedMoveRecord(move, burn, sky, floor)
   } catch {
     return "malformed" // the decode boundary: one move's bad figure never stops the rest
   }
@@ -175,6 +202,7 @@ function placedMoveRecord(
   move: SavedSavingsMove,
   burn: SavedBurn | undefined,
   sky: SkyHoldingRef,
+  floor: bigint | undefined,
 ): MoveRecord | SkippedMove {
   // Settling reads the chain by these: a move without one would fail its pass, every pass.
   const named = [move.escrow, move.nonce, move.recipientCommitment]
@@ -186,7 +214,8 @@ function placedMoveRecord(
   const { deposit } = move
   const phase = phaseOf(move, burn)
   const quote = quoteOf(move, burn)
-  const scanFrom = move.depositScanFloor ?? move.depositScanFrom ?? meta?.depositScanFrom ?? "0"
+  const scanFrom =
+    move.depositScanFloor ?? meta.depositScanFrom ?? floor ?? move.depositScanFrom ?? "0"
   const l1 = {
     ...(burn?.l1TxHash ? { releaseTx: burn.l1TxHash } : {}),
     ...(deposit?.txHash ? { depositTx: deposit.txHash } : {}),
@@ -225,14 +254,24 @@ function placedMoveRecord(
   }
 }
 
+/** What the conversion reads besides the database. */
+export interface SavedMovesChain {
+  /** The Sky holding the moves count in, read only when there are moves to convert. */
+  sky: () => Promise<SkyHoldingRef | undefined>
+  /** The first L1 block at or after a time, read only for a move that kept no search floor. */
+  blockAt: (timeMs: number) => Promise<bigint>
+}
+
 /**
  * The active database's saved moves as move records, each burn read from its withdrawal record.
- * Every move skipped is logged with its reason. With no Sky holding to count them in it throws, so
- * the store's open fails and the next open converts them. Undefined when the database holds none.
+ * Every move skipped is logged with its reason. A move still searching that kept no floor searches
+ * from the block an hour before its start, or from the holding's first block when its burn's start
+ * time is a guess. With no Sky holding to count the moves in, or no read of that block, it throws,
+ * so the store's open fails and the next open converts them. Undefined when the database holds none.
  */
 export async function convertSavingsMoves(
   db: Pick<Database, "range" | "getMany">,
-  sky: () => Promise<SkyHoldingRef | undefined>,
+  { sky, blockAt }: SavedMovesChain,
 ): Promise<{ records: MoveRecord[]; skipped: Record<SkippedMove, number> } | undefined> {
   const [stored, [blob]] = await Promise.all([
     db.range(`${SAVINGS_MOVES}/`),
@@ -261,13 +300,18 @@ export async function convertSavingsMoves(
     const burns = await db.getMany(
       moves.map((m) => `${WITHDRAWALS}/${m.withdrawalLocalId.toLowerCase()}`),
     )
-    moves.forEach((move, i) => {
+    for (const [i, move] of moves.entries()) {
       const raw = burns[i]
       const burn = raw === undefined ? undefined : (parsed(raw, decodeRecord) as SavedBurn)
-      const record = savedMoveRecord(move, burn, holding)
+      const floor = !lacksFloor(move, burn)
+        ? undefined
+        : burn?.startTimeEstimated
+        ? holding.fromBlock
+        : await blockAt(move.startTime - SAVED_START_MARGIN_MS)
+      const record = savedMoveRecord(move, burn, holding, floor)
       if (typeof record === "string") skipped[record]++
       else records.push(record)
-    })
+    }
   }
   for (const [reason, count] of Object.entries(skipped))
     if (count) logger.warn(`[savingsMoves] skipped ${count} saved move(s): ${reason}`)
