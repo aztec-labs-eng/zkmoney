@@ -45,6 +45,10 @@ describe("the holdings command line", () => {
 
   it("scales a typed amount by the token's decimals", () => {
     expect(baseUnits("1.5", { symbol: "DAI", decimals: 18 })).toBe(1_500_000_000_000_000_000n)
+    expect(baseUnits("0.000001", { symbol: "USDC", decimals: 6 })).toBe(1n)
+  })
+
+  it("takes zeros past the token's last decimal", () => {
     expect(baseUnits("0.0000010", { symbol: "USDC", decimals: 6 })).toBe(1n)
   })
 
