@@ -436,6 +436,9 @@ function build_and_test {
   echo_header "build and test"
   # CI3's test engine lists every test that ran longer than this as slow.
   export SLOW_TEST_SECONDS=180
+  # CI3's Slack posts about a test link its .test_patterns.yml entry and the entry's Linear issue.
+  export TEST_PATTERNS_URL="$(github_repo_url)/blob/$COMMIT_HASH/.test_patterns.yml#L{line}"
+  export ISSUE_URL="https://linear.app/aztec-labs/issue/{issue}"
   rm -f $test_cmds_file
   touch $test_cmds_file
   source scripts/test-env.sh
