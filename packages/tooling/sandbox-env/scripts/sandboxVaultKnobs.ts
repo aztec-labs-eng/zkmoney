@@ -5,6 +5,7 @@
  *   status               liquidity, assets, share price and whether it is paused
  *   liquidity <n|max>    what can leave now; a withdrawal past it reverts with NotEnoughLiquidity()
  *   yield <n>            mints Main's token to the vault, which raises the share price
+ *   fees <in> <out>      deposit and redeem fees, in basis points, paid to the owner
  *   pause | unpause      a paused vault takes and pays out nothing
  */
 import { readFileSync } from "node:fs"
@@ -34,7 +35,7 @@ const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
 const OWNER_KEY = (process.env.L1_PRIVATE_KEY ||
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80") as Hex
 const USAGE =
-  "usage: sandbox:vault [--vault <tag>] status | liquidity <n|max> | yield <n> | pause | unpause"
+  "usage: sandbox:vault [--vault <tag>] status | liquidity <n|max> | yield <n> | fees <in> <out> | pause | unpause"
 
 const mintAbi = parseAbi(["function mint(address to, uint256 amount)"])
 
@@ -42,6 +43,11 @@ const amountOf = (arg: string | undefined, decimals: number, max = false): bigin
   if (max && arg === "max") return maxUint256
   if (!arg || !/^\d+(\.\d+)?$/.test(arg)) throw new Error(USAGE)
   return parseUnits(arg, decimals)
+}
+
+const bpsOf = (arg: string | undefined): bigint => {
+  if (!arg || !/^\d+$/.test(arg) || BigInt(arg) > 10_000n) throw new Error(USAGE)
+  return BigInt(arg)
 }
 
 const shown = (value: bigint, decimals: number): string =>
@@ -52,7 +58,7 @@ async function main(): Promise<void> {
     options: { vault: { type: "string" } },
     allowPositionals: true,
   })
-  const [command = "status", arg] = positionals
+  const [command = "status", arg, second] = positionals
   const mocks = readSandboxVaults().filter(({ vault }) => "mock" in vault)
   const vault = values.vault ? mocks.find(({ tag }) => tag === values.vault) : mocks[0]
   if (!vault) throw new Error(`holdings.json lists no mock vault ${values.vault ?? ""}`)
@@ -84,6 +90,9 @@ async function main(): Promise<void> {
     case "yield":
       await write(base.underlying as Address, mintAbi, "mint", [address, amountOf(arg, decimals)])
       break
+    case "fees":
+      await write(address, abi, "setFees", [bpsOf(arg), bpsOf(second)])
+      break
     case "pause":
     case "unpause":
       await write(address, abi, command, [])
@@ -94,16 +103,19 @@ async function main(): Promise<void> {
       throw new Error(USAGE)
   }
 
-  const [liquidity, assets, price, paused] = await Promise.all([
+  const [liquidity, assets, price, depositFee, redeemFee, paused] = await Promise.all([
     read<bigint>("liquidity"),
     read<bigint>("totalAssets"),
     read<bigint>("convertToAssets", [10n ** BigInt(decimals)]),
+    read<bigint>("depositFeeBps"),
+    read<bigint>("redeemFeeBps"),
     read<boolean>("paused"),
   ])
   console.log(`${id} vault ${address} (portal ${held.portal})`)
   console.log(`  liquidity   ${shown(liquidity, decimals)}`)
   console.log(`  assets      ${shown(assets, decimals)}`)
   console.log(`  share price ${formatUnits(price, decimals)}`)
+  console.log(`  fees        deposit ${depositFee} bps, redeem ${redeemFee} bps`)
   console.log(`  paused      ${paused}`)
 }
 

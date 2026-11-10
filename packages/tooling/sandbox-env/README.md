@@ -68,6 +68,7 @@ Each vault gets a bridge of its shares, with a Portal from the deployment's fact
 | `status` | The vault's liquidity, assets, share price and whether it is paused. |
 | `liquidity <n\|max>` | What can leave now. A withdrawal past it reverts with `NotEnoughLiquidity()`. |
 | `yield <n>` | Mints `n` DAI to the vault, which raises the share price. |
+| `fees <in> <out>` | Deposit and redeem fees in basis points. Each comes out of what enters or leaves and goes to the owner; the vault's previews quote it. |
 | `pause`, `unpause` | A paused vault takes and pays out nothing (`EnforcedPause()`). |
 
 `pnpm test:native` runs the mock's forge tests.
