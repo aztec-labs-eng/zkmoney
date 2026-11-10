@@ -26,7 +26,7 @@ export function useSavings(): SavingsLine & { available: boolean } {
 
 const NO_HOLDINGS = memoryStore<QueryState<never>>({ status: "pending" }).readonly
 
-const skyAsset = (listed: readonly string[]) => (s: QueryState<DeploymentHoldings>) =>
+const skyAsset = (listed: readonly string[] | undefined) => (s: QueryState<DeploymentHoldings>) =>
   s.status === "ready" ? savingsHolding(s.value, listed)?.held.underlying ?? null : undefined
 
 /** The Savings asset once the deployment is read; null where it has none; pending for a visitor. */

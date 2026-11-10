@@ -95,7 +95,7 @@ const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.val
 
 /** The account's Sky lines and their figures, from what is already read. */
 export function selectSavingsLine(
-  listed: readonly string[],
+  listed: readonly string[] | undefined,
   holdings: QueryState<DeploymentHoldings>,
   prices: QueryState<readonly SavingsPriceRead[]>,
   balances: RecordSet<BalanceEntry>,
@@ -106,7 +106,7 @@ export function selectSavingsLine(
   const deployment = ready(holdings)
   const lines =
     deployment && scope !== undefined
-      ? selectHoldings(holdingCatalog(deployment.holdings, listed), deployment, balances, scope)
+      ? selectHoldings(holdingCatalog(deployment, listed), deployment, balances, scope)
       : []
   const byId = new Map<string, LedgerBurn>(burns.map((b) => [b.localId, b]))
   const figures = (line: HoldingLine) => {
