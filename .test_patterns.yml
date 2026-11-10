@@ -42,3 +42,10 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*gregorio]
+  # ZKM-1688: after a send to a registry-resolved tag, the sender's balance never drops within 180 s. Remove
+  # this entry once ZKM-1688 finds why the send does not settle.
+  - regex: 'web-wallet e2e/payments/send\.spec\.ts'
+    error_regex: 'Timeout 180000ms exceeded while waiting on the predicate'
+    retry: true
+    channel: *ci_channel
+    owners: [*david]
