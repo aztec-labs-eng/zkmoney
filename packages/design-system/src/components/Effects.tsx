@@ -104,6 +104,8 @@ export interface ProgressSpinnerProps {
   thickness?: number
   /** Ends of the done arc. Default round. */
   cap?: "round" | "butt"
+  /** Turns the ring like `Spinner`, keeping its arc. */
+  spin?: boolean
 }
 
 /** `Spinner`'s stroke as a determinate ring: a faint track filled clockwise from the top. */
@@ -114,13 +116,14 @@ export function ProgressSpinner({
   gradient = false,
   thickness,
   cap = "round",
+  spin = false,
 }: ProgressSpinnerProps) {
   const gradId = `zkm-progress-grad-${useId().replace(/:/g, "")}`
   const strokeWidth = thickness ?? Math.max(1.5, size * 0.12)
   const r = (size - strokeWidth) / 2
   const circumference = 2 * Math.PI * r
   const done = Math.min(1, Math.max(0, progress))
-  return (
+  const ring = (
     <svg
       width={size}
       height={size}
@@ -159,6 +162,13 @@ export function ProgressSpinner({
         style={{ transition: "stroke-dasharray 300ms ease-out" }}
       />
     </svg>
+  )
+  return spin ? (
+    <span className="zkm-spinner-icon" style={{ width: size, height: size }}>
+      {ring}
+    </span>
+  ) : (
+    ring
   )
 }
 
