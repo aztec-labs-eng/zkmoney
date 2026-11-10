@@ -178,10 +178,17 @@ const SEED = {
 } as Parameters<Session["withdrawals"]["create"]>[0]
 /** The move in a test holds open, as the account's burn would: its operation, and its cancel. */
 let building: ((operationId: string, signal?: AbortSignal) => Promise<never>) | undefined
+/** The holding each move named, in order. */
+let movedHoldings: string[] = []
 const moveCommands = {
-  add: (_holding: string, amount: bigint, operationId: string, _q?: MoveQuote, s?: AbortSignal) =>
-    building ? building(operationId, s) : state.move("in", amount),
-  withdraw: (_holding: string, amount: bigint) => state.move("out", amount),
+  add: (holding: string, amount: bigint, operationId: string, _q?: MoveQuote, s?: AbortSignal) => {
+    movedHoldings.push(holding)
+    return building ? building(operationId, s) : state.move("in", amount)
+  },
+  withdraw: (holding: string, amount: bigint) => {
+    movedHoldings.push(holding)
+    return state.move("out", amount)
+  },
 }
 
 let host: HTMLDivElement
@@ -189,6 +196,7 @@ let root: Root
 let session: Session
 beforeEach(() => {
   building = undefined
+  movedHoldings = []
   session = openTestSession({
     balances: liveBalances(() => ({ main: state.balance, readThisSession: true })),
     savingsLine: line.readonly,
@@ -334,6 +342,38 @@ describe("MoveFundsSheet", () => {
     await settle()
     expect(host.textContent).toContain("Available: $105.00")
     expect(state.quote).toHaveBeenCalledWith("out", expect.any(BigInt))
+  })
+
+  describe("with shares in a vault the profile no longer lists", () => {
+    const OLD = { ...LINE!, id: "fea-sky-old", exitOnly: true } as NonNullable<SavingsLine["line"]>
+    beforeEach(() => {
+      const first = line.get().position
+      const position = { ...first!, shares: 20n * ONE, value: 21n * ONE }
+      const ledger = { basis: 0n, counted: 0, shares: 0n, excluded: [] }
+      line.set({ ...line.get(), others: [{ line: OLD, position, ledger }] })
+    })
+
+    it("moves out of that vault first, up to what it holds", async () => {
+      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      expect(host.textContent).toContain("Available: $21.00")
+      type("10")
+      await settle()
+      act(() => button("Review").click())
+      await act(async () => button("Confirm move").click())
+      expect(movedHoldings).toEqual([OLD.id])
+    })
+
+    it("still moves in to the first line, and lets the direction swap", async () => {
+      act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+      const swap = host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!
+      expect(swap.disabled).toBeFalsy()
+      type("10")
+      await settle()
+      act(() => button("Review").click())
+      accept()
+      await act(async () => button("Confirm move").click())
+      expect(movedHoldings).toEqual([LINE!.id])
+    })
   })
 
   it("only lets an exit-only line's shares leave, however it was opened", async () => {

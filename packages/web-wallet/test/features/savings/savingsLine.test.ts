@@ -2,12 +2,14 @@
 // The Savings line prices the holding it shows, so shares of an unlisted holding can leave.
 import { describe, expect, it } from "vitest"
 import type { DeploymentHoldings, OxideBridge, SkyEscrowHolding } from "@obsidion/core/oxide"
-import type { BalanceEntry, RecordSet } from "@obsidion/front-core"
+import type { BalanceEntry, MoveRecord, RecordSet } from "@obsidion/front-core"
 import {
   moveOutSource,
   savingsTotal,
+  selectOtherLines,
   selectSavingsLine,
 } from "../../../src/features/savings/savingsLine"
+import { moveRecord } from "../../support/moves"
 import type { SavingsPrice, SavingsPriceRead } from "../../../src/session/pageChain"
 
 const SCOPE = "sandbox:0xacc"
@@ -104,6 +106,23 @@ describe("selectSavingsLine", () => {
       ),
     }
     expect(moveOutSource(select(dust))).toMatchObject({ line: { id: LISTED.id } })
+  })
+
+  it("adds the other lines' value, and what the ones with a known cost earned, to the first's", () => {
+    // The unlisted vault's ten shares went in for 9: at 1.1 a share they have earned 2.
+    const put = moveRecord({
+      holdingId: HELD.id,
+      phase: "claimed",
+      assets: 9n * WAD,
+      deposit: { amount: 10n * WAD } as MoveRecord["deposit"],
+    })
+    const lines = (moves: MoveRecord[]) =>
+      selectSavingsLine([LISTED.id], ready(deployment), ready(priced), both, SCOPE, moves, [])
+    expect(selectOtherLines(lines([put]))).toEqual({ value: 11n * WAD, earned: 2n * WAD })
+    // With no move the cost is unknown: the value counts, and nothing reads as earned.
+    expect(selectOtherLines(lines([]))).toEqual({ value: 11n * WAD, earned: 0n })
+    const unpriced = select(both, [price(LISTED, 2n * WAD), { holding: HELD, failed: true }])
+    expect(selectOtherLines(unpriced)).toBeUndefined()
   })
 
   it("reads a line whose own price failed as unpriced, never as nothing, and keeps the others'", () => {

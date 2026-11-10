@@ -52,7 +52,7 @@ import {
 } from "../../limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
 import { moveOperationId } from "../movesSession"
-import type { SavingsPosition } from "../savingsLine"
+import { moveOutSource, type SavingsPosition } from "../savingsLine"
 import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
@@ -132,15 +132,19 @@ export function MoveFundsSheet({
 }) {
   const txAmountCap = useTxAmountCap()
   const session = useSession()
-  const { position, line } = useStore(session.savingsLine)
+  const savings = useStore(session.savingsLine)
+  const [chosen, setDirection] = useState(initialDirection)
+  // A line the profile no longer lists only lets its shares leave.
+  const direction: SavingsDirection = savings.line?.exitOnly ? "out" : chosen
+  // A move in goes to the first line. A move out empties a line the profile no longer lists first.
+  const source = direction === "out" ? moveOutSource(savings) : undefined
+  const line = source?.line ?? savings.line
+  const position = source?.position ?? savings.position
   const savingsCap = useStore(
     line ? session.page.chain.txAmountCap(line.held.portal as Address) : UNREAD,
     (state) => (state.status === "ready" ? state.value : undefined),
   )
   const wallet = useStore(session.balances.view)
-  const [chosen, setDirection] = useState(initialDirection)
-  // A line the profile no longer lists only lets its shares leave.
-  const direction: SavingsDirection = line?.exitOnly ? "out" : chosen
   const [amount, setAmount] = useState(initialAmount)
   const [maxed, setMaxed] = useState(false)
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
@@ -400,7 +404,7 @@ export function MoveFundsSheet({
                 type="button"
                 className={`zkm-btn-reset ${styles.moveSwap}`}
                 aria-label={copy.swap}
-                disabled={line?.exitOnly}
+                disabled={savings.line?.exitOnly}
                 onClick={() => {
                   setDirection(direction === "in" ? "out" : "in")
                   setMaxed(false)
