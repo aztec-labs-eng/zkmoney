@@ -184,7 +184,7 @@ describe("backupAddEta", () => {
       seconds: provenAt / 1000 + tail - NOW / 1000,
       remaining: true,
     })
-    const releasedAt = NOW - MIN
+    const releasedAt = NOW - 10_000
     const released = row("done", { phaseEnteredAt: NOW - 3 * MIN, endTime: releasedAt })
     expect(backupAddEta(paid, released, release, NOW, standard)).toEqual({
       seconds: releasedAt / 1000 + pickup + settle - NOW / 1000,

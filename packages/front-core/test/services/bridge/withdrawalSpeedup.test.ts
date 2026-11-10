@@ -326,7 +326,7 @@ describe("WithdrawalSpeedupEstimator", () => {
 
     const proven = new WithdrawalSpeedupEstimator(
       { node: mockNode(7 * EPOCH_SLOTS + 1, lastOf(6)), publicClient: client },
-      { now: () => 0 },
+      { now: () => 0, fallback },
     )
     const provenEstimate = await proven.estimateLanded(landedAt)
     expect(provenEstimate.epoch).toBe(7)
@@ -335,7 +335,7 @@ describe("WithdrawalSpeedupEstimator", () => {
 
     const unproven = new WithdrawalSpeedupEstimator(
       { node: mockNode(7 * EPOCH_SLOTS + 1, 6 * EPOCH_SLOTS + 5), publicClient: client },
-      { now: () => 0 },
+      { now: () => 0, fallback },
     )
     const unprovenEstimate = await unproven.estimateLanded(landedAt)
     expect(landedAt + unprovenEstimate.tippedEtaSeconds).toBe(start(7) + 900)
@@ -347,7 +347,7 @@ describe("WithdrawalSpeedupEstimator", () => {
     const client = mockClient([])
     const estimator = new WithdrawalSpeedupEstimator(
       { node, publicClient: client },
-      { now: () => 0 },
+      { now: () => 0, fallback },
     )
     const releaseAt = async (head: number) => {
       client.getBlock.mockResolvedValue({ timestamp: BigInt(head) })
