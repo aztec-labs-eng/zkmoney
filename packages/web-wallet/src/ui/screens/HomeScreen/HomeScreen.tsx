@@ -36,7 +36,11 @@ import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFun
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards"
 import { useSavings } from "../../../features/savings/useSavings"
-import type { SavingsPosition } from "../../../features/savings/savingsLine"
+import {
+  savingsTotal,
+  selectOtherLines,
+  type SavingsPosition,
+} from "../../../features/savings/savingsLine"
 import {
   ESTIMATE_TITLE,
   splitTicking,
@@ -323,11 +327,14 @@ function Home() {
     : usdAtomicFloor(mainShown)
   // The last read value; the ticking figures carry it to now in their own components.
   const estimate = useSavingsEstimate(savings.position, false)
+  // The other Sky lines count flat too, at their last read; unknown while one is unpriced.
+  const others = selectOtherLines(savings)
+  const flat = others && others.value + arriving.savings
   const savingsShown = savingsFrozen
     ? lock.savings
-    : estimate.value === undefined
+    : estimate.value === undefined || flat === undefined
     ? undefined
-    : estimate.value + arriving.savings
+    : estimate.value + flat
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
   const totalValue =
     savingsShown !== undefined && mainKnown && mainShown !== undefined
@@ -342,10 +349,11 @@ function Home() {
     ((savings.position?.shares ?? 0n) > 0n || savingsLedger.counted > 0)
   const sharesHeld = savings.position?.shares ?? 0n
   const shareDecimals = savings.position?.shareDecimals ?? 18
-  const earned =
+  const firstEarned =
     earnable && savingsLedger && estimate.value !== undefined
       ? holdingEarned(savingsLedger, estimate.value, sharesHeld, shareDecimals)
       : undefined
+  const earned = firstEarned === undefined || !others ? undefined : firstEarned + others.earned
   // Figures still being read from the escrow runs: the slot says so instead of going blank.
   const calculating =
     earnable && !!savingsLedger && earned === undefined && holdingEarnedPending(savingsLedger)
@@ -518,8 +526,12 @@ function Home() {
             data-testid={onSavings ? "savings-balance" : "wallet-balance"}
             aria-busy={syncing || updating}
           >
-            {onSavings && !hideBal && savingsValueText !== undefined && !savingsFrozen ? (
-              <TickingUsd position={savings.position} at={(value) => value + arriving.savings} />
+            {onSavings &&
+            !hideBal &&
+            savingsValueText !== undefined &&
+            flat !== undefined &&
+            !savingsFrozen ? (
+              <TickingUsd position={savings.position} at={(value) => value + flat} />
             ) : (
               balanceText
             )}
@@ -532,7 +544,7 @@ function Home() {
                 {apyLabel}
               </span>
             )}
-            {!hideBal && earned !== undefined && (
+            {!hideBal && earned !== undefined && others && (
               <span className="ww-home__earned" title={copy.earnedTitle}>
                 <b data-positive={earned > 0n || undefined}>
                   {earned > 0n ? "+" : ""}
@@ -541,9 +553,10 @@ function Home() {
                   ) : (
                     <TickingUsd
                       position={savings.position}
-                      at={(value) =>
-                        holdingEarned(savingsLedger, value, sharesHeld, shareDecimals) ?? earned
-                      }
+                      at={(value) => {
+                        const first = holdingEarned(savingsLedger, value, sharesHeld, shareDecimals)
+                        return first === undefined ? earned : first + others.earned
+                      }}
                     />
                   )}{" "}
                   {copy.earned}
@@ -740,7 +753,7 @@ function Home() {
         <EarningsCalculatorSheet
           apy={apy}
           balances={{
-            savings: savings.position?.value,
+            savings: savingsTotal(savings),
             main: balance.known ? balance.main?.atomic ?? 0n : undefined,
           }}
           onMove={(amount) => openMove("in", String(amount))}

@@ -4,6 +4,7 @@ import {
   balanceScope,
   derived,
   memoryStore,
+  holdingEarned,
   holdingLedger,
   holdingValue,
   selectHoldings,
@@ -159,6 +160,23 @@ export function savingsTotal(savings: SavingsLine): bigint | undefined {
     value += position.value
   }
   return value
+}
+
+/**
+ * What the other lines add to the first line's figures: their value at its last read, and what
+ * those with a known cost have earned. Undefined while one of them is unpriced.
+ */
+export function selectOtherLines(
+  savings: SavingsLine,
+): { value: bigint; earned: bigint } | undefined {
+  let value = 0n
+  let earned = 0n
+  for (const { position, ledger } of savings.others) {
+    if (!position) return undefined
+    value += position.value
+    earned += holdingEarned(ledger, position.value, position.shares, position.shareDecimals) ?? 0n
+  }
+  return { value, earned }
 }
 
 /** Shares worth less cannot pay for a move. */
