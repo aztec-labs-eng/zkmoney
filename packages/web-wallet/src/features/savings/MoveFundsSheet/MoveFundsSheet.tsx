@@ -156,6 +156,12 @@ export function MoveFundsSheet({
   const [accepted, setAccepted] = useState(false)
   const termsNeeded = direction === "in" && !accepted
   const left = useRef(false)
+  /** The move this sheet runs: its operation, and the cancel its build honors. */
+  const [running, setRunning] = useState<{ operationId: string; cancel: AbortController }>()
+  // The burn sequence seeds the burn's record just before the burn: past it a cancel is too late.
+  const seeded = useStore(session.withdrawals.list, ({ records }) =>
+    records.some((r) => r.operationId === running?.operationId),
+  )
   const outcome = useProvingOutcome("savings")
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
@@ -316,16 +322,18 @@ export function MoveFundsSheet({
     outcome.start("building")
     setRequoted(undefined)
     setPhase("working")
+    const operationId = moveOperationId()
+    const cancel = new AbortController()
+    setRunning({ operationId, cancel })
     try {
       const moves = await session.moveCommands?.ready()
       if (!moves) throw new WalletError("account.locked", "moves need a signed-in account")
-      const operationId = moveOperationId()
-      if (direction === "in") await moves.add(line.id, quoted.amount, operationId, quoted.quote)
-      else await moves.withdraw(line.id, quoted.amount, operationId, quoted.quote)
+      const move = direction === "in" ? moves.add : moves.withdraw
+      await move(line.id, quoted.amount, operationId, quoted.quote, cancel.signal)
       outcome.finish()
       if (!left.current) onClose()
     } catch (e) {
-      if (isPasskeyCancelled(e)) {
+      if (cancel.signal.aborted || isPasskeyCancelled(e)) {
         outcome.cancel()
         setPhase("confirm")
         return
@@ -561,7 +569,12 @@ export function MoveFundsSheet({
         </>
       )}
 
-      {phase === "working" && <OperationHandOff onLeave={leave} />}
+      {phase === "working" && (
+        <OperationHandOff
+          onLeave={leave}
+          onCancel={running && !seeded ? () => running.cancel.abort() : undefined}
+        />
+      )}
     </Modal>
   )
 }

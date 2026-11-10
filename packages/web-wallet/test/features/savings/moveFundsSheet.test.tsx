@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
 import { memoryStore, type MoveQuote } from "@obsidion/front-core"
 import type { SavingsLine, SavingsPosition } from "../../../src/features/savings/savingsLine"
+import type { Session } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
@@ -101,9 +102,14 @@ vi.mock("../../../src/features/operations/operations", async (importOriginal) =>
 }))
 const handOff = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/features/operations/OperationHandOff", () => ({
-  OperationHandOff: (props: { until?: string }) => {
+  OperationHandOff: (props: { until?: string; onCancel?: () => void }) => {
     handOff(props)
-    return <div>Working</div>
+    return (
+      <div>
+        Working
+        {props.onCancel && <button onClick={props.onCancel}>Cancel</button>}
+      </div>
+    )
   },
 }))
 vi.mock("../../../src/features/savings/savingsMoveTiming", () => ({
@@ -117,7 +123,8 @@ vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
   useSponsoredActionBlock: () => undefined,
 }))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+const reported = vi.hoisted(() => vi.fn())
+vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: reported }))
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 import {
   MoveFundsSheet,
@@ -158,15 +165,31 @@ const moveQuote = (_holding: string, direction: string, amount: bigint) => ({
   read: async () => railQuote(await state.quote(direction, amount)),
   refresh: () => {},
 })
+/** A burn's record as the burn sequence seeds it, before the burn goes out. */
+const SEED = {
+  localId: "wdraw_seed",
+  networkId: "31337",
+  recipient: `0x${"e5".repeat(20)}`,
+  recipientProvenance: "saved-recipient",
+  amount: "10",
+  tokenSymbol: "DAI",
+  phase: "submitting",
+  startTime: 1,
+} as Parameters<Session["withdrawals"]["create"]>[0]
+/** The move in a test holds open, as the account's burn would: its operation, and its cancel. */
+let building: ((operationId: string, signal?: AbortSignal) => Promise<never>) | undefined
 const moveCommands = {
-  add: (_holding: string, amount: bigint) => state.move("in", amount),
+  add: (_holding: string, amount: bigint, operationId: string, _q?: MoveQuote, s?: AbortSignal) =>
+    building ? building(operationId, s) : state.move("in", amount),
   withdraw: (_holding: string, amount: bigint) => state.move("out", amount),
 }
 
 let host: HTMLDivElement
 let root: Root
+let session: Session
 beforeEach(() => {
-  openTestSession({
+  building = undefined
+  session = openTestSession({
     balances: liveBalances(() => ({ main: state.balance, readThisSession: true })),
     savingsLine: line.readonly,
     moveQuote,
@@ -185,6 +208,7 @@ beforeEach(() => {
   state.timing = undefined
   state.savingsMoveEta.mockReset()
   handOff.mockReset()
+  reported.mockReset()
   host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
@@ -403,6 +427,35 @@ describe("MoveFundsSheet, confirm step", () => {
     expect(button("Confirm move").disabled).toBe(false)
     act(() => termsBox()!.click())
     expect(button("Confirm move").disabled).toBe(true)
+  })
+
+  it("cancels a move while it builds, and comes back to the review", async () => {
+    building = (_operationId, signal) =>
+      new Promise<never>((_, reject) =>
+        signal?.addEventListener("abort", () => reject(signal.reason)),
+      )
+    await review()
+    accept()
+    await act(async () => button("Confirm move").click())
+    await act(async () => button("Cancel").click())
+    expect(button("Confirm move")).toBeTruthy()
+    expect(reported).not.toHaveBeenCalled()
+  })
+
+  it("withholds the cancel once the move's burn is seeded: it is past stopping", async () => {
+    let operationId = ""
+    building = (id) => {
+      operationId = id
+      return new Promise<never>(() => {})
+    }
+    await review()
+    accept()
+    await act(async () => button("Confirm move").click())
+    expect(button("Cancel")).toBeTruthy()
+    await act(async () => {
+      await session.withdrawals.create({ ...SEED, operationId })
+    })
+    expect(button("Cancel")).toBeUndefined()
   })
 
   it("forgets the acceptance when the sheet is closed and opened again", async () => {
