@@ -1,6 +1,8 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
 import {
+  balanceScope,
+  derived,
   memoryStore,
   holdingLedger,
   holdingValue,
@@ -13,9 +15,13 @@ import {
   type QueryState,
   type ReadonlyStore,
   type RecordSet,
+  type Service,
   type WithdrawalRecord,
+  type Loaded,
   WalletError,
 } from "@obsidion/front-core"
+import type { ObsidionAccount } from "@obsidion/sdk"
+import type { Session } from "../../session/session"
 import type { PageChain, SavingsPrice, SavingsPriceRead } from "../../session/pageChain"
 
 /** The shares held, valued at the vault's price. */
@@ -180,4 +186,35 @@ export function moveOutSource(
   const covers = ({ position }: (typeof lines)[number]) =>
     position.value >= CENT && position.value >= amount
   return lines.find(covers) ?? first[0] ?? lines[0]
+}
+
+/** The session's Savings line, rebuilt as its holdings, price, shares and moves change. */
+export function savingsLine(
+  session: Pick<Session, "page" | "moves" | "withdrawals">,
+  account: Service<ObsidionAccount>,
+  balances: { view: ReadonlyStore<RecordSet<BalanceEntry>> },
+): ReadonlyStore<SavingsLine> {
+  const { page } = session
+  return derived(
+    [
+      page.chain.holdings,
+      page.chain.savingsPrices,
+      balances.view,
+      account,
+      session.moves.view,
+      session.withdrawals.list,
+    ] as const,
+    (holdings, price, balances, owner, moves, burns: Loaded<WithdrawalRecord>) =>
+      selectSavingsLine(
+        page.config.holdings,
+        holdings,
+        price,
+        balances,
+        owner.status === "ready"
+          ? balanceScope(page.config.network, owner.value.getCompleteAddress().toString())
+          : undefined,
+        moves.records,
+        burns.records,
+      ),
+  )
 }

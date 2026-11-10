@@ -138,6 +138,16 @@ vi.mock("../../../src/session/session", async () => {
       config: h.config,
       liveProfilePortal: h.live,
       pace: (await import("@obsidion/core/cadence")).createPace(),
+      // Savings held at the portals sUSDS sources move into; one sUSDS is worth 1.2 DAI.
+      chain: {
+        holdings: {
+          read: async () => ({
+            holdings: ["03", "05"].map((byte) => ({ held: { portal: "0x" + byte.repeat(20) } })),
+            rejected: [],
+          }),
+        },
+        holdingPrice: () => ({ read: async () => ({ sharePrice: 12n * 10n ** 17n }) }),
+      },
     },
     notifications: bell,
     milestones,
@@ -158,7 +168,7 @@ vi.mock("../../../src/session/session", async () => {
     registrations,
     // The bug report sheet reads the usage data consent.
     device: core.memoryStore({ analyticsConsent: false }).readonly,
-    savingsHolding: { get: () => h.savings, subscribe: () => () => {} },
+    savingsLine: { get: () => h.savings, subscribe: () => () => {} },
     metadataRecordState: () => ({ read: () => h.recordState() }),
   }
   return {
@@ -176,9 +186,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     }),
     checkSpentViaPaylinkService: () => async () => new Map(),
     runMetadataMigration: h.runMetadata,
-    readSavingsVault: async () => "0x" + "0e".repeat(20),
-    // One sUSDS is worth 1.2 DAI.
-    readSavingsPrice: async () => ({ sharePrice: 12n * 10n ** 17n }),
   }
 })
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about the sheet's content.
@@ -1055,7 +1062,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000)
     })
-    expect(h.featureListed).toHaveBeenCalledWith(undefined, [
+    expect(h.featureListed).toHaveBeenCalledWith(expect.anything(), [
       { source: waiting.tuple, destination: current },
     ])
     expect(h.probe.mock.calls.length).toBe(probes)

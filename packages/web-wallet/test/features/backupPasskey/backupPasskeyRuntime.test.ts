@@ -21,6 +21,7 @@ import type { Address } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys } from "../../support/page"
 import { fakeReads } from "../../support/fakeReads"
+import { holdingsOf } from "../../support/holdings"
 import { openTestSession } from "../../support/session"
 import { savedIdentity, setIdentity } from "../../support/identity"
 import {
@@ -177,7 +178,10 @@ const READS = fakeReads({
   }),
   txAmountCap: async (portal: string) => (portal === SAVINGS_PORTAL ? 7n * DAI : 2n * DAI),
   teeSignerOfToken: async () => ({}),
-  savingsTuple: () => fakes.savings,
+  holdings: async () => {
+    const savings = (await fakes.savings) as { l2Token: string } | undefined
+    return savings ? holdingsOf(savings) : holdingsOf()
+  },
 })
 
 /** Opens the suite's session over the chain reads, with an estimator that has seen no proofs. */
