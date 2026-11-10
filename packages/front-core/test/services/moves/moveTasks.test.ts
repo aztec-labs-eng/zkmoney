@@ -6,9 +6,10 @@ import { settleMoves } from "../../../src/core/services/moves/settleMoves"
 import { openDatabase } from "../../../src/engine/database"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
 import type { Milestone } from "../../../src/engine/milestones"
-import { startRuntime, type Runtime } from "../../../src/engine/runtime"
+import { startRuntime, type Runtime, type Task } from "../../../src/engine/runtime"
 import { fixed } from "../../../src/engine/service"
 import { memoryStore } from "../../../src/engine/store"
+import { table } from "../../engine/taskTable"
 import { SKY_HOLDING } from "./fixtures"
 import { moveWorld, runRoute, type MoveWorld } from "./moveWorld"
 
@@ -17,21 +18,32 @@ afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.stop()
 })
 
-function run(world: MoveWorld, marked: Milestone[]) {
-  const ports = fixed("ports", world.ports)
-  const milestones = { mark: (m: Milestone) => void marked.push(m) }
-  const settle = settleMoves({ ...world.deps, refreshBalance: async () => undefined, ports })
-  const replay = replayMoves({ ...world.deps, ports, milestones, settle })
-  const runtime = startRuntime([replay, settle], {
+function start(tasks: Task[], visible = memoryStore(true)) {
+  const runtime = startRuntime(tasks, {
     db: openDatabase(memoryBackend()),
     milestones: { after: async () => true, reached: () => true },
-    visible: memoryStore(true).readonly,
+    visible: visible.readonly,
     pace: createPace(),
     now: () => Date.now(),
     sinceLoad: () => performance.now(),
   })
   runtimes.push(runtime)
-  return { runtime, settle }
+  return runtime
+}
+
+const settleTask = (world: MoveWorld) =>
+  settleMoves({
+    ...world.deps,
+    refreshBalance: async () => undefined,
+    ports: fixed("ports", world.ports),
+  })
+
+function run(world: MoveWorld, marked: Milestone[]) {
+  const ports = fixed("ports", world.ports)
+  const milestones = { mark: (m: Milestone) => void marked.push(m) }
+  const settle = settleTask(world)
+  const replay = replayMoves({ ...world.deps, ports, milestones, settle })
+  return { runtime: start([replay, settle]), settle }
 }
 
 describe("the moves' tasks", () => {
@@ -66,6 +78,32 @@ describe("the moves' tasks", () => {
       await vi.advanceTimersByTimeAsync(10 * 60_000)
       const [move] = (await fresh.moves.view.get()).records
       expect(move?.nonce).toBe(made.nonce)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("settle every 10 s, and every 30 s while the tab is hidden", async () => {
+    let passes = 0
+    const world = await moveWorld({
+      routes: (routes) => ({ ...routes, head: async () => (passes++, routes.head()) }),
+    })
+    await world.service.add(SKY_HOLDING.id, 100n, "op-1")
+    const visible = memoryStore(true)
+    vi.useFakeTimers()
+    try {
+      passes = 0
+      await table(
+        [
+          ["start", () => void start([settleTask(world)], visible), 0, 1],
+          ["visible", () => {}, 10_000, 2],
+          ["hidden: the visible timer stands", () => visible.set(false), 10_000, 3],
+          ["hidden: 30 s apart", () => {}, 29_999, 3],
+          ["hidden pace", () => {}, 1, 4],
+          ["show", () => visible.set(true), 0, 5],
+        ],
+        () => passes,
+      )
     } finally {
       vi.useRealTimers()
     }

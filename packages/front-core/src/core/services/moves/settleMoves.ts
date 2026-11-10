@@ -19,6 +19,7 @@ import type {
 } from "./types"
 
 export const MOVES_SETTLE_MS = 10_000
+const MOVES_SETTLE_HIDDEN_MS = 30_000
 const SETTLE_BACKOFF = { baseMs: MOVES_SETTLE_MS, maxMs: 10 * 60_000 }
 
 /** What the moves' tasks and service write and read besides the ports. */
@@ -249,12 +250,16 @@ export async function settlePass(
   }
 }
 
-/** Settles the open moves every 10 s once the first balance is in; a failed pass backs off. */
+/**
+ * Settles the open moves every 10 s once the first balance is in, and every 30 s in a hidden tab,
+ * so a move the user left running still ends; a failed pass backs off.
+ */
 export function settleMoves(deps: SettleDeps & { ports: Service<MovePorts> }): Task {
   return task("settleMoves", {
     needs: { ports: deps.ports },
     after: { firstBalance: true },
     every: MOVES_SETTLE_MS,
+    whenHidden: MOVES_SETTLE_HIDDEN_MS,
     backoff: SETTLE_BACKOFF,
     run: ({ ports, signal }) => settlePass(deps, ports, signal),
   })
