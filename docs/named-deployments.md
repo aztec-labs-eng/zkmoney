@@ -59,6 +59,12 @@ Workstation commands use the same scripts. Export `MANIFEST_AZTEC_VERSION=v6`, `
 
 Set the playground GitHub environment secret `WEB_WALLET_L1_RPC_URL` to a browser-safe L1 RPC that allows the wallet origin. Workstation builds accept `VITE_L1_RPC_URL` or `WEB_WALLET_L1_RPC_URL`, in that order; without either, they use the target's public RPC fallback. The build and bundle assertion resolve the same browser endpoint. The backend's `common/L1_RPC_URL` stays independent and is never used as a browser fallback.
 
+## Nightly playground
+
+`playground/nightly` (`wallet.nightly.plyg.zk.money`) follows Oxide's v6-dev nightly app, the deployment that `https://v6-dev.oxide.dev.zk.money/v6/v6-dev/apps/current.json` names. `Nightly Playground` (`nightly-plyg.yml`) runs every 30 minutes from 02:00 to 12:30 UTC, after Oxide's 02:00 nightly, and once at 13:00. Each run compares that entry's DAI Portal and `gitSha` with the provenance of the profile the playground serves (`cdn.nightly.plyg.zk.money/profiles/v6/current.json`). A changed Oxide entry deploys at once. A change on `main` alone deploys at 13:00. Every deploy is a full `deploy-new-version.yml` run against the entry's DAI Portal.
+
+Each set of inputs is tried once. The run records it in the Actions cache before deploying, so a failed deploy is not retried until Oxide or `main` moves; dispatch the workflow with `force` to retry. The run refuses an entry whose `ensDomain` is empty or whose DAI ClaimFPC another entry already bound to a different account factory, since the deploy fails on both. Oxide fixes the first with `ens_cutover` and the second with a new ClaimFPC salt in the bridge seed. A refusal or a failed deploy posts once to #obsidion-ci. The run summary also shows when `vendor/oxide` lags the Oxide commit the nightly runs.
+
 ## Same-origin migration
 
 Deploy and fund a v5 wallet from a v5 source commit. Then deploy v6 with the same deployment name, its v6 Oxide selection, active node, and v5 archive endpoint. The origin, passkey RP, backend data, generated secrets, and infrastructure state remain the same. Generation-specific config profiles and contract recovery state stay separate. The first v6 profile captures an immutable reference to that deployment's promoted v5 profile when present; a fresh deployment starts without a predecessor. Later publishes retain the captured reference.
