@@ -38,6 +38,8 @@ import {
 } from "../core/services/paylink/creatorLinkAction"
 import { paylinkRowView, type PaylinkRowView } from "../core/services/paylink/paylinkRowView"
 import { paylinkStatusFor, type PaylinkStatusKind } from "../core/services/paylink/paylinkStatus"
+import { assetUsd, holdingUsd } from "../core/services/holdings/holdingFigures"
+import type { HoldingPrice } from "../core/services/holdings/holdingFigures"
 import { savingsValue } from "../core/services/savings/savingsMath"
 import {
   resolveContactByCounterparty,
@@ -153,6 +155,7 @@ export interface FeedContext {
   /** When each stored balance's read resolved, ms. */
   balanceReadAt?: { main?: number; savings?: number }
   sharePrice?: bigint
+  holdingPrices?: ReadonlyMap<string, HoldingPrice>
   /** The L1 token of Savings' row: a deposit swept on it lands in Savings. */
   savingsToken?: string
   /** Whether Savings has a row is not known yet, so no swept deposit can be placed. */
@@ -860,7 +863,10 @@ export function arrivingFunds(input: {
   deposits: readonly SipaDeposit[]
   burns: readonly WithdrawalRecord[]
   moves: readonly MoveRecord[]
+  /** Savings' share price: a Savings deposit and a backup passkey add's shares count at it. */
   sharePrice?: bigint
+  /** Each holding's price by holding id: a move in counts at its own holding's. */
+  holdingPrices?: ReadonlyMap<string, HoldingPrice>
   savingsToken?: string
   /** A deposit is held until its row can be placed: the balance rises late, never drops. */
   savingsUnknown?: boolean
@@ -925,14 +931,17 @@ export function arrivingFunds(input: {
     const local = move.withdrawalLocalId
     if (local !== undefined && !left(burnById.get(local))) continue
     const landed = move.deposit?.amount
-    const figure =
-      landed !== undefined && (!into || sharePrice !== undefined)
-        ? into
-          ? savingsValue(landed, sharePrice!)
-          : landed
-        : move.quote?.conversionOut ?? 0n
-    if (into) savings += figure
-    else main += figure
+    if (!into) {
+      main += landed ?? move.quote?.conversionOut ?? 0n
+      continue
+    }
+    // Shares, and a quote in the vault's asset: unknown until the move's own holding is priced.
+    const price = input.holdingPrices?.get(move.holdingId)
+    if (!price) continue
+    savings +=
+      landed !== undefined
+        ? holdingUsd(landed, price)
+        : assetUsd(move.quote?.conversionOut ?? 0n, price)
   }
   for (const tx of input.rows) {
     const inbound = tx.action === PaylinkActionEnum.CLAIM || tx.action === "faucet"
@@ -1101,6 +1110,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       burns: withdrawals,
       moves,
       sharePrice: ctx.sharePrice,
+      holdingPrices: ctx.holdingPrices,
       savingsToken: ctx.savingsToken,
       savingsUnknown: ctx.savingsUnknown,
       rows,
