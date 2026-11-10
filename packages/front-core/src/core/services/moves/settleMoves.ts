@@ -242,9 +242,11 @@ async function settleHolding<H extends RouteHolding, R extends MoveRoute, Q exte
   const at = { holding, routes, route: await routes.read(holding) }
   if (moves.some((move) => move.phase !== "depositSeen")) await head()
   for (const move of moves) {
-    if (signal.aborted) break
+    // An abort is the pass's end, not a move's fault.
+    signal.throwIfAborted()
     await bestEffort("unknown", settleMove(deps, account, at, move, head, signal))
   }
+  signal.throwIfAborted()
 }
 
 /**
