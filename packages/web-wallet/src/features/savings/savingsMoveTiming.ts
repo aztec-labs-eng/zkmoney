@@ -49,11 +49,11 @@ export type SavingsMoveTimings = ReturnType<typeof savingsMoveTimings>
 
 const UNREAD = memoryStore<QueryState<SavingsMoveTiming>>({ status: "pending" }).readonly
 
-/** The timing once the wallet is up and `enabled`; undefined while it loads or failed. */
-export function useSavingsMoveTiming(enabled = true): SavingsMoveTiming | undefined {
+/** The shared timing once the wallet is up; undefined while it loads or where a read failed. */
+export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {
   const { page, wallet } = useSession()
   const up = useStore(wallet, serviceStatus) === "ready"
-  const timing = useStore(up && enabled ? page.savingsMoveTiming() : UNREAD)
+  const timing = useStore(up ? page.savingsMoveTiming() : UNREAD)
   return timing.status === "ready" ? timing.value : undefined
 }
 
