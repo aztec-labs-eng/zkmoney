@@ -75,7 +75,7 @@ export async function moveWorld(opts: WorldOptions = {}) {
     deps,
     service,
     read,
-    settle: () => settlePass(deps, ports, signal),
+    settle: () => settlePass({ ...deps, refreshBalance: async () => undefined }, ports, signal),
     replay: () => replayPass(deps, ports, signal),
     /** The move's withdrawal id, as its burn's record holds it. */
     withdrawalId: async (move: MoveRecord) =>

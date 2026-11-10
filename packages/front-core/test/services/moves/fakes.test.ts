@@ -48,8 +48,8 @@ describe("fakeAccount keeps the MovesAccount contract", () => {
     },
     burnedAt: async () => BURNED_AT_MS,
     unindex: async (l1, txHash) => {
-      l1.unindexed.add(txHash)
-      return async () => void l1.unindexed.delete(txHash)
+      l1.unread.add(txHash)
+      return async () => void l1.unread.delete(txHash)
     },
   })
 })
@@ -72,8 +72,8 @@ describe("frontAccount keeps the MovesAccount contract", () => {
     },
     burnedAt: async () => BURNED_AT_MS,
     unindex: async (l1, txHash) => {
-      l1.unindexed.add(txHash)
-      return async () => void l1.unindexed.delete(txHash)
+      l1.unread.add(txHash)
+      return async () => void l1.unread.delete(txHash)
     },
   })
 })

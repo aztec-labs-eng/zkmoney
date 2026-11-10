@@ -1,6 +1,6 @@
 import type { Hash, Hex } from "viem"
 import type { Database } from "../../../engine/database"
-import { WalletError } from "../../../engine/errors"
+import { bestEffort, WalletError } from "../../../engine/errors"
 import { scanRange, scannedTo } from "../../../engine/moveScanCursor"
 import type { MoveStore } from "../../../engine/moves"
 import type { MoveEvent, MoveQuote, MoveRail, MoveRecord } from "../../../engine/moveTransition"
@@ -8,6 +8,7 @@ import { task, type Task } from "../../../engine/runtime"
 import type { Service } from "../../../engine/service"
 import { WITHDRAWAL_SUBMIT_TIMEOUT_MS, type Withdrawals } from "../../../engine/withdrawals"
 import type {
+  BlockRange,
   MovePorts,
   MoveRoute,
   MoveRoutes,
@@ -29,6 +30,12 @@ export interface MovesDeps {
   now: () => number
 }
 
+/** What settling needs besides the moves' own deps. */
+export interface SettleDeps extends MovesDeps {
+  /** Reads the account's balances again: once a claim is recorded, so its funds count once. */
+  refreshBalance: () => Promise<void>
+}
+
 /** A holding with its rail's port and its route as that port reads it, in the port's types. */
 export interface HoldingRoute<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote> {
   holding: H
@@ -42,6 +49,19 @@ export function onRail<Rail extends MoveRail>(
   rail: Rail,
 ): move is MoveRecord & RailMove<Rail> {
   return move.rail === rail
+}
+
+/** The release of a move no burn record times, once found in `range`. */
+async function releaseSeen<R extends MoveRoute>(
+  routes: Pick<MoveRoutes<RouteHolding, R>, "release">,
+  route: R,
+  move: MoveRecord,
+  withdrawalId: Hex,
+  range: BlockRange,
+): Promise<MoveEvent | undefined> {
+  if (move.withdrawalLocalId !== undefined || move.releasedAt !== undefined) return undefined
+  const found = await routes.release(route, move.direction, withdrawalId, range)
+  return found && { type: "releaseSeen", txHash: found.txHash, at: found.at }
 }
 
 /**
@@ -71,13 +91,15 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
     if (!(await routes.withdrawalSpent(route, move.direction, withdrawalId))) {
       return [{ type: "observed", limits: await routes.limits(route), at }]
     }
+    const seen = range && (await releaseSeen(routes, route, move, withdrawalId, range))
+    if (seen) released.push(seen)
     const outcome =
       range && (await routes.outcome(route, { ...rail, direction: move.direction }, range, signal))
     if (outcome?.kind === "recovered") {
       return [{ type: "recovered", txHash: outcome.txHash, to: outcome.to, at }]
     }
     if (outcome?.kind !== "ran") {
-      return [...scanned, { type: "observed", limits: await routes.limits(route), at }]
+      return [...released, ...scanned, { type: "observed", limits: await routes.limits(route), at }]
     }
     released.push({ type: "released", txHash: releaseTx, assets: outcome.assets })
   }
@@ -127,7 +149,7 @@ async function burnEvents(
 
 /** Carries one move as far as the chain allows, then claims its deposit once seen. */
 async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
-  deps: MovesDeps,
+  deps: SettleDeps,
   account: MovesAccount,
   at: HoldingRoute<H, R, Q>,
   move: MoveRecord & RailMove<H["rail"]>,
@@ -161,11 +183,12 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   const { recipient } = account.salts(record.nonce, record.rail)
   await account.claim(destination, { ...record.deposit, secret: recipient }, signal)
   await deps.moves.apply(record.id, { type: "claimed", at: deps.now() })
+  await bestEffort("balance.unread", deps.refreshBalance())
 }
 
 /** Settles one holding's open moves over its route, read once. Resolves to their failures. */
 async function settleHolding<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
-  deps: MovesDeps,
+  deps: SettleDeps,
   account: MovesAccount,
   { routes, holding }: Pick<HoldingRoute<H, R, Q>, "routes" | "holding">,
   moves: readonly (MoveRecord & RailMove<H["rail"]>)[],
@@ -191,7 +214,7 @@ async function settleHolding<H extends RouteHolding, R extends MoveRoute, Q exte
  * the first failure then fails it, as does a move no bound rail serves.
  */
 export async function settlePass(
-  deps: MovesDeps,
+  deps: SettleDeps,
   ports: MovePorts,
   signal: AbortSignal,
 ): Promise<void> {
@@ -227,7 +250,7 @@ export async function settlePass(
 }
 
 /** Settles the open moves every 10 s once the first balance is in; a failed pass backs off. */
-export function settleMoves(deps: MovesDeps & { ports: Service<MovePorts> }): Task {
+export function settleMoves(deps: SettleDeps & { ports: Service<MovePorts> }): Task {
   return task("settleMoves", {
     needs: { ports: deps.ports },
     after: { firstBalance: true },

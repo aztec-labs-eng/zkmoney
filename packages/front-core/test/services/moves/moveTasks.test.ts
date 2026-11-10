@@ -20,8 +20,9 @@ afterEach(() => {
 function run(world: MoveWorld, marked: Milestone[]) {
   const ports = fixed("ports", world.ports)
   const milestones = { mark: (m: Milestone) => void marked.push(m) }
-  const settle = settleMoves({ ...world.deps, ports })
-  const runtime = startRuntime([replayMoves({ ...world.deps, ports, milestones }), settle], {
+  const settle = settleMoves({ ...world.deps, refreshBalance: async () => undefined, ports })
+  const replay = replayMoves({ ...world.deps, ports, milestones, settle })
+  const runtime = startRuntime([replay, settle], {
     db: openDatabase(memoryBackend()),
     milestones: { after: async () => true, reached: () => true },
     visible: memoryStore(true).readonly,
@@ -54,14 +55,14 @@ describe("the moves' tasks", () => {
       const first = await moveWorld()
       const made = await first.service.add(SKY_HOLDING.id, 100n, "op-1")
       const hash = (await first.withdrawals.get(made.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
-      first.l1.unindexed.add(hash)
+      first.l1.unread.add(hash)
       const fresh = await moveWorld({ l1: first.l1, account: first.account })
       const marked: Milestone[] = []
 
       run(fresh, marked)
       await vi.waitFor(() => expect(marked).toEqual(["movesReplayed"]))
       expect((await fresh.moves.view.get()).records).toEqual([])
-      first.l1.unindexed.delete(hash)
+      first.l1.unread.delete(hash)
       await vi.advanceTimersByTimeAsync(10 * 60_000)
       const [move] = (await fresh.moves.view.get()).records
       expect(move?.nonce).toBe(made.nonce)

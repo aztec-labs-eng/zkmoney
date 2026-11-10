@@ -137,14 +137,14 @@ export function movesAccountContract<
     const { result } = await burnIn(opened)
     const index = await subject.unindex(l1, result.txHash)
     const read = async () => {
-      const { burns, unindexed } = await account.moveBurns(holding.base, holding.rail)
-      return { burns: ofTx(burns, result.txHash), unindexed }
+      const { burns, unread } = await account.moveBurns(holding.base, holding.rail)
+      return { burns: ofTx(burns, result.txHash), unread }
     }
-    expect(await read()).toEqual({ burns: [], unindexed: true })
+    expect(await read()).toEqual({ burns: [], unread: true })
     await index()
-    const { burns, unindexed } = await read()
+    const { burns, unread } = await read()
     expect(burns.map((burn) => burn.txHash)).toEqual([result.txHash])
-    expect(unindexed).toBe(false)
+    expect(unread).toBe(false)
   })
 
   it("rejects a claim whose signal has aborted, and credits nothing", async () => {
@@ -161,8 +161,9 @@ export function movesAccountContract<
     const { l1, account } = await open()
     const deposit = await subject.claimable(l1, account)
     const before = await account.balance(holding.held)
-    await account.claim(holding.held, deposit)
-    await account.claim(holding.held, deposit)
+    const { signal } = new AbortController()
+    await account.claim(holding.held, deposit, signal)
+    await account.claim(holding.held, deposit, signal)
     expect(await account.balance(holding.held)).toBe(before + deposit.amount)
   })
 }
