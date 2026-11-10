@@ -17,7 +17,6 @@ import {
   parseGwei,
   zeroAddress,
 } from "viem"
-import { WalletError } from "@obsidion/core/errors"
 import type { Address, Hash, Hex, PublicClient, StateOverride } from "viem"
 import type {
   MoveDeposit,
@@ -774,7 +773,7 @@ export function fakeAccount(
         made?.deposit.amount === deposit.amount &&
         made.recipientCommitment === l1.knownCommitment(deposit.secret, address)
       if (!matches) throw new Error("the fake L1 holds no such deposit to this account")
-      if (l1.inTransit.has(made.deposit.messageKey))
+      if (made.deposit.messageKey && l1.inTransit.has(made.deposit.messageKey))
         throw new Error("the fake L2 holds no such L1 to L2 message")
       const id = `${key(b)}:${deposit.inboxIndex}`
       if (claimed.has(id)) return
