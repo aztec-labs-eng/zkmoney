@@ -33,15 +33,21 @@ async function responseAead(
   return { key, iv }
 }
 
-export async function sealResponse(
+/** Seals the one response to a request; a second call is refused. */
+export function responseSealer(
   context: EncryptionContext,
   enc: Uint8Array,
-  response: Uint8Array,
-  responseNonce: Uint8Array,
-): Promise<Uint8Array> {
-  const { key, iv } = await responseAead(context, enc, responseNonce, "encrypt")
-  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, response)
-  return concat(responseNonce, new Uint8Array(ct))
+  randomBytes: (length: number) => Uint8Array,
+): (response: Uint8Array) => Promise<Uint8Array> {
+  let sealed = false
+  return async (response) => {
+    if (sealed) throw new OhttpError("response.alreadySealed")
+    sealed = true
+    const responseNonce = randomBytes(RESPONSE_NONCE_SIZE)
+    const { key, iv } = await responseAead(context, enc, responseNonce, "encrypt")
+    const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, response)
+    return concat(responseNonce, new Uint8Array(ct))
+  }
 }
 
 export async function openResponse(
@@ -62,7 +68,7 @@ export async function openResponse(
     )
     return new Uint8Array(pt)
   } catch (cause) {
-    throw new OhttpError("response.openFailed", String(cause))
+    throw new OhttpError("response.openFailed", undefined, { cause })
   }
 }
 

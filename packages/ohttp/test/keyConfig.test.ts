@@ -11,10 +11,15 @@ import { hex } from "./hex.js"
 
 const code = (c: string) => expect.objectContaining({ code: c })
 
+// RFC 9180 A.3.1 pkRm.
+const P256_KEY = hex(`
+  04fe8c19ce0905191ebc298a9245792531f26f0cece2460639e8bc39cb7f70
+  6a826a779b4cf969b8a0e539c7f62fb3d30ad6aa8f80e30f1d128aafd68a2ce72ea0`)
+
 const p256: KeyConfig = {
   keyId: 9,
   kemId: 0x0010,
-  publicKey: new Uint8Array(65).fill(4),
+  publicKey: P256_KEY,
   algorithms: [
     { kdfId: 1, aeadId: 3 },
     { kdfId: 1, aeadId: 1 },
@@ -29,6 +34,8 @@ const x25519: KeyConfig = {
 
 const framed = (config: Uint8Array) =>
   Uint8Array.of(config.length >> 8, config.length & 0xff, ...config)
+
+const flip = (bytes: Uint8Array, at: number) => bytes.map((b, i) => (i === at ? b ^ 1 : b))
 
 describe("application/ohttp-keys", () => {
   it("round-trips a list and selects the P-256/AES-128-GCM config", () => {
@@ -67,6 +74,12 @@ describe("application/ohttp-keys", () => {
       "a bad config after a good one",
       Uint8Array.of(...framed(config), ...framed(config.subarray(0, 10))),
     ],
+    ["a P-256 key off the curve", framed(flip(config, 67))],
+    ["a P-256 key without the uncompressed prefix", framed(flip(config, 3))],
+    [
+      "two configs with the same key id and KEM",
+      Uint8Array.of(...framed(config), ...framed(config)),
+    ],
   ])("refuses %s", (_, bytes) => {
     expect(() => parseKeyConfigs(bytes)).toThrow(code("keyConfig.malformed"))
   })
@@ -78,6 +91,7 @@ describe("application/ohttp-keys", () => {
     for (const bad of [
       { ...p256, keyId: 256 },
       { ...p256, publicKey: new Uint8Array(64) },
+      { ...p256, publicKey: new Uint8Array(65).fill(4) },
       { ...p256, algorithms: [] },
       { ...p256, algorithms: [{ kdfId: 0x10000, aeadId: 1 }] },
     ]) {

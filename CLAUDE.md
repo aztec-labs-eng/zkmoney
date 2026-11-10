@@ -186,7 +186,7 @@ packages/
   service-runtime/   — Backend boot-time runtime (@obsidion/service-runtime): SSM secrets, FPC password assertion, and retry helper. Node-only; imported by backend deploy and service packages through explicit subpaths.
   metrics-policy/    — Shared web metrics build/deployment policy (@obsidion/metrics-policy): target stamping, artifact checks, and environment-separation audit. Tooling-only; not the metrics API.
   passkey-web/       — Browser passkey policy + WebAuthn ceremony (@obsidion/passkey-web): posture, route and slot rules, the gates, refusals and copy, the ceremony drivers, an Aztec-free MSK derivation. Depends on core and @noble/curves only. Taken by web-wallet; NEVER sdk/front-core. See "Where the passkey-web leaf sits" below.
-  ohttp/             — Oblivious HTTP codec (@obsidion/ohttp): RFC 9458 encapsulation for the client and the gateway, the `application/ohttp-keys` parser, and known-length Binary HTTP with padding. P-256/AES-128-GCM only. Depends on @hpke/core only; a leaf beside the chain so the gateway can take it without front-core.
+  ohttp/             — Oblivious HTTP codec (@obsidion/ohttp): RFC 9458 encapsulation for the client and the gateway, the `application/ohttp-keys` parser, and known-length Binary HTTP with padding. P-256/AES-128-GCM only. Depends on @hpke/core only; a leaf beside the chain so a backend service can take it without front-core. See "Where the ohttp leaf sits" below.
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
@@ -301,13 +301,13 @@ reaches every front that composes it, the funded wallet among them.
 ### Where the ohttp leaf sits
 
 `@obsidion/ohttp` is the third leaf beside the chain: it holds the Oblivious HTTP codec (RFC 9458)
-and the known-length Binary HTTP codec (RFC 9292), and it holds no network code. It imports only
-`@hpke/core`, not even `core`. It is a leaf because the OHTTP gateway is a backend service and
-cannot take `front-core`, and `core` stays dependency-free.
+for both the client and the gateway, and the known-length Binary HTTP codec (RFC 9292). It holds
+no network code and imports only `@hpke/core`. It is a leaf because a backend service cannot take
+`front-core`, and `core` stays dependency-free.
 
-**May import it:** `front-core` (the wallet's OHTTP fetch, P2) and `backend/ohttp-gateway` (P4).
-**Must not import it:** `core`. The fetch, the relay and gateway URLs and the error codes live in
-the importers; only the encapsulation and the message framing live in the leaf.
+**May import it:** the web fronts and the backend services.
+**Must not import it:** contracts and sdk. The fetch, the relay and gateway URLs and the error
+mapping live in the importers; only the encapsulation and the message framing live in the leaf.
 
 ### Where the tooling packages sit
 

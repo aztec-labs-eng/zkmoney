@@ -18,11 +18,9 @@ export function ascii(text: string): Uint8Array {
   return new TextEncoder().encode(text)
 }
 
-const MAX_VARINT = 2 ** 62 - 1
-
-/** RFC 9000 §16 variable-length integer, on the shortest encoding. */
+/** RFC 9000 §16 variable-length integer, on the shortest encoding. Safe integers fit its range. */
 export function varint(value: number): Uint8Array {
-  if (!Number.isSafeInteger(value) || value < 0 || value > MAX_VARINT) {
+  if (!Number.isSafeInteger(value) || value < 0) {
     throw new OhttpError("bhttp.malformed", "integer out of range")
   }
   if (value < 0x40) return Uint8Array.of(value)

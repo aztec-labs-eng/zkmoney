@@ -16,6 +16,7 @@ import {
   selectKeyConfig,
   serializeKeyConfigs,
 } from "../src/index.js"
+import { hex, toHex } from "./hex.js"
 
 const code = (c: string) => expect.objectContaining({ code: c })
 
@@ -40,7 +41,7 @@ const clientConfig = (keys: readonly GatewayKey[]): KeyConfig =>
   selectKeyConfig(parseKeyConfigs(serializeKeyConfigs(keys.map((k) => k.config))))
 
 describe("client and gateway", () => {
-  it("carry a request and its response end to end", async () => {
+  it("carry a request and its one response end to end", async () => {
     const key = await generateGatewayKey(7)
     const sent = await encapsulateRequest(clientConfig([key]), encodeRequest(request))
     const opened = await decapsulateRequest([key], sent.encapsulated)
@@ -48,6 +49,9 @@ describe("client and gateway", () => {
     expect(decodeRequest(opened.request)).toEqual(request)
     const sealed = await opened.sealResponse(encodeResponse(response))
     expect(decodeResponse(await sent.openResponse(sealed))).toEqual(response)
+    await expect(opened.sealResponse(encodeResponse(response))).rejects.toThrow(
+      code("response.alreadySealed"),
+    )
   })
 
   it("select the gateway key by key id during rotation", async () => {
@@ -57,19 +61,33 @@ describe("client and gateway", () => {
     expect((await decapsulateRequest([oldKey, newKey], sent.encapsulated)).keyId).toBe(2)
   })
 
-  it("refuse a key id that does not fit a byte and a short seed", async () => {
-    await expect(generateGatewayKey(256)).rejects.toThrow(code("keyConfig.malformed"))
-    await expect(deriveGatewayKey(1, new Uint8Array(31))).rejects.toThrow(
-      code("keyConfig.malformed"),
-    )
+  it.each([
+    ["a key id that does not fit a byte", () => generateGatewayKey(256)],
+    ["a seed shorter than 32 bytes", () => deriveGatewayKey(1, new Uint8Array(31))],
+    ["a seed longer than 65535 bytes", () => deriveGatewayKey(1, new Uint8Array(0x10000))],
+  ])("refuse %s", async (_, make) => {
+    await expect(make()).rejects.toThrow(code("keyConfig.malformed"))
   })
 
-  it("derive the same key config from the same seed", async () => {
-    const seed = new Uint8Array(32).fill(9)
-    const [a, b] = await Promise.all([deriveGatewayKey(3, seed), deriveGatewayKey(3, seed)])
-    expect(a.config).toEqual(b.config)
-    const sent = await encapsulateRequest(b.config, encodeRequest(request))
-    expect(decodeRequest((await decapsulateRequest([a], sent.encapsulated)).request)).toEqual(
+  // RFC 9180 A.3.1: DHKEM(P-256, HKDF-SHA256) DeriveKeyPair.
+  it.each([
+    [
+      "ikmR",
+      "668b37171f1072f3cf12ea8a236a45df23fc13b82af3609ad1e354f6ef817550",
+      `04fe8c19ce0905191ebc298a9245792531f26f0cece2460639e8bc39cb7f70
+       6a826a779b4cf969b8a0e539c7f62fb3d30ad6aa8f80e30f1d128aafd68a2ce72ea0`,
+    ],
+    [
+      "ikmE",
+      "4270e54ffd08d79d5928020af4686d8f6b7d35dbe470265f1f5aa22816ce860e",
+      `04a92719c6195d5085104f469a8b9814d5838ff72b60501e2c4466e5e67b32
+       5ac98536d7b61a1af4b78e5b7f951c0900be863c403ce65c9bfcb9382657222d18c4`,
+    ],
+  ])("derive the RFC 9180 key from %s and open requests sealed to it", async (_, ikm, pk) => {
+    const key = await deriveGatewayKey(3, hex(ikm))
+    expect(toHex(key.config.publicKey)).toBe(toHex(hex(pk)))
+    const sent = await encapsulateRequest(clientConfig([key]), encodeRequest(request))
+    expect(decodeRequest((await decapsulateRequest([key], sent.encapsulated)).request)).toEqual(
       request,
     )
   })

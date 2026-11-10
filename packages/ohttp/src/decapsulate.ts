@@ -2,8 +2,16 @@ import type { KemInterface } from "@hpke/core"
 import { Reader } from "./bytes.js"
 import { OhttpError } from "./errors.js"
 import { type KeyConfig, checkUnique } from "./keyConfig.js"
-import { HEADER_SIZE, RESPONSE_NONCE_SIZE, requestInfo, sealResponse } from "./response.js"
-import { AEAD_AES_128_GCM, KDF_HKDF_SHA256, TAG_SIZE, hpkeSuite, p256 } from "./suite.js"
+import { HEADER_SIZE, requestInfo, responseSealer } from "./response.js"
+import {
+  AEAD_AES_128_GCM,
+  KDF_HKDF_SHA256,
+  type Primitives,
+  TAG_SIZE,
+  hpkeSuite,
+  p256,
+  p256Primitives,
+} from "./suite.js"
 
 /**
  * A gateway's key pair and the public config clients receive for it. HPKE takes the whole pair, so
@@ -19,8 +27,14 @@ export interface GatewayRequest {
   readonly keyId: number
   /** The binary HTTP request. */
   readonly request: Uint8Array
-  /** Seals a binary HTTP response as the `message/ohttp-res` body. */
+  /** Seals a binary HTTP response as the `message/ohttp-res` body. A second call is refused. */
   sealResponse(response: Uint8Array): Promise<Uint8Array>
+}
+
+function checkKeyId(keyId: number): void {
+  if (!Number.isInteger(keyId) || keyId < 0 || keyId > 0xff) {
+    throw new OhttpError("keyConfig.malformed", "key id")
+  }
 }
 
 async function gatewayKey(
@@ -28,9 +42,6 @@ async function gatewayKey(
   pair: CryptoKeyPair,
   kem: KemInterface,
 ): Promise<GatewayKey> {
-  if (!Number.isInteger(keyId) || keyId < 0 || keyId > 0xff) {
-    throw new OhttpError("keyConfig.malformed", "key id")
-  }
   const publicKey = new Uint8Array(await kem.serializePublicKey(pair.publicKey))
   const algorithms = [{ kdfId: KDF_HKDF_SHA256, aeadId: AEAD_AES_128_GCM }]
   const keyPair = { publicKey: pair.publicKey, privateKey: await nonExtractable(pair.privateKey) }
@@ -55,13 +66,17 @@ async function nonExtractable(privateKey: CryptoKey): Promise<CryptoKey> {
 
 /** A new random gateway key. */
 export async function generateGatewayKey(keyId: number): Promise<GatewayKey> {
+  checkKeyId(keyId)
   const kem = p256()
   return gatewayKey(keyId, await kem.generateKeyPair(), kem)
 }
 
-/** The gateway key that HPKE's DeriveKeyPair gives for `seed` (at least 32 bytes). */
+/** The gateway key that HPKE's DeriveKeyPair gives for `seed` (32 to 65535 bytes). */
 export async function deriveGatewayKey(keyId: number, seed: Uint8Array): Promise<GatewayKey> {
-  if (seed.length < 32) throw new OhttpError("keyConfig.malformed", "seed shorter than 32 bytes")
+  checkKeyId(keyId)
+  if (seed.length < 32 || seed.length > 0xffff) {
+    throw new OhttpError("keyConfig.malformed", "seed length")
+  }
   const kem = p256()
   return gatewayKey(keyId, await kem.deriveKeyPair(seed), kem)
 }
@@ -74,15 +89,13 @@ export async function decapsulateRequest(
   keys: readonly GatewayKey[],
   encapsulated: Uint8Array,
 ): Promise<GatewayRequest> {
-  return decapsulateWith(p256(), keys, encapsulated)
+  return decapsulateWith(p256Primitives(), keys, encapsulated)
 }
 
-/** `responseNonce` replaces the random response nonce; only the RFC vectors pass it. */
 export async function decapsulateWith(
-  kem: KemInterface,
+  { kem, randomBytes }: Primitives,
   keys: readonly GatewayKey[],
   encapsulated: Uint8Array,
-  responseNonce?: Uint8Array,
 ): Promise<GatewayRequest> {
   checkUnique(keys.map((k) => k.config))
   const r = new Reader(encapsulated, "request.malformed")
@@ -113,18 +126,8 @@ export async function decapsulateWith(
     })
     return { context, request: new Uint8Array(await context.open(ct)) }
   })().catch((cause) => {
-    throw new OhttpError("request.openFailed", String(cause))
+    throw new OhttpError("request.openFailed", undefined, { cause })
   })
   const { context, request } = opened
-  return {
-    keyId,
-    request,
-    sealResponse: (response) =>
-      sealResponse(
-        context,
-        enc,
-        response,
-        responseNonce ?? crypto.getRandomValues(new Uint8Array(RESPONSE_NONCE_SIZE)),
-      ),
-  }
+  return { keyId, request, sealResponse: responseSealer(context, enc, randomBytes) }
 }

@@ -1,9 +1,14 @@
-import type { KemInterface } from "@hpke/core"
 import { concat, u16 } from "./bytes.js"
 import { OhttpError } from "./errors.js"
 import { type KeyConfig, checkKey, supportsSuite } from "./keyConfig.js"
 import { openResponse, requestInfo } from "./response.js"
-import { AEAD_AES_128_GCM, KDF_HKDF_SHA256, hpkeSuite, p256 } from "./suite.js"
+import {
+  AEAD_AES_128_GCM,
+  KDF_HKDF_SHA256,
+  type Primitives,
+  hpkeSuite,
+  p256Primitives,
+} from "./suite.js"
 
 /** A sealed request and the means to open its one response. */
 export interface ClientRequest {
@@ -20,15 +25,13 @@ export async function encapsulateRequest(
 ): Promise<ClientRequest> {
   if (!supportsSuite(config)) throw new OhttpError("keyConfig.unsupported")
   checkKey(config)
-  return encapsulateWith(p256(), config, request)
+  return encapsulateWith(p256Primitives(), config, request)
 }
 
-/** `ephemeral` replaces the random sender key; only the RFC vectors pass it. */
 export async function encapsulateWith(
-  kem: KemInterface,
+  { kem, ephemeralKey }: Primitives,
   config: KeyConfig,
   request: Uint8Array,
-  ephemeral?: CryptoKeyPair,
 ): Promise<ClientRequest> {
   const suite = hpkeSuite(kem)
   const header = concat(
@@ -38,12 +41,12 @@ export async function encapsulateWith(
     u16(AEAD_AES_128_GCM),
   )
   const recipientPublicKey = await kem.deserializePublicKey(config.publicKey).catch((cause) => {
-    throw new OhttpError("keyConfig.malformed", String(cause))
+    throw new OhttpError("keyConfig.malformed", "public key", { cause })
   })
   const context = await suite.createSenderContext({
     recipientPublicKey,
     info: requestInfo(header),
-    ...(ephemeral === undefined ? {} : { ekm: ephemeral }),
+    ekm: await ephemeralKey(),
   })
   const enc = new Uint8Array(context.enc)
   const ct = new Uint8Array(await context.seal(request))

@@ -8,14 +8,15 @@ export type OhttpErrorCode =
   | "request.openFailed"
   | "response.malformed"
   | "response.openFailed"
+  | "response.alreadySealed"
   | "bhttp.malformed"
   | "bhttp.invalidPadding"
 
 export class OhttpError extends Error {
   readonly code: OhttpErrorCode
 
-  constructor(code: OhttpErrorCode, detail?: string) {
-    super(detail === undefined ? code : `${code}: ${detail}`)
+  constructor(code: OhttpErrorCode, detail?: string, options?: ErrorOptions) {
+    super(detail === undefined ? code : `${code}: ${detail}`, options)
     this.name = "OhttpError"
     this.code = code
   }

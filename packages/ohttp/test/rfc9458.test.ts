@@ -4,10 +4,11 @@ import { decodeRequest, decodeResponse, encodeRequest, encodeResponse } from "..
 import { decapsulateWith } from "../src/decapsulate.js"
 import { encapsulateWith } from "../src/encapsulate.js"
 import { parseKeyConfig, selectKeyConfig, serializeKeyConfig } from "../src/keyConfig.js"
+import type { Primitives } from "../src/suite.js"
 import { hex, toHex } from "./hex.js"
 
 // RFC 9458 Appendix A. It uses DHKEM(X25519, HKDF-SHA256), which the package refuses, so the HPKE
-// steps run through the internal entry points with an X25519 KEM.
+// steps run through the internal entry points with an X25519 KEM and the appendix's randomness.
 const A = {
   skR: "3c168975674b2fa8e465970b79c8dcf09f1c741626480bd4c6162fc5b6a98e1a",
   keyConfig:
@@ -21,6 +22,22 @@ const A = {
   response: "0140c8",
   responseNonce: "c789e7151fcba46158ca84b04464910d",
   encResponse: "c789e7151fcba46158ca84b04464910d86f9013e404feea014e7be4a441f234f857fbd",
+}
+
+async function appendixPrimitives(): Promise<Primitives> {
+  const kem = new DhkemX25519HkdfSha256()
+  const ephemeral = {
+    privateKey: await kem.deserializePrivateKey(hex(A.skE)),
+    publicKey: await kem.deserializePublicKey(hex(A.pkE)),
+  }
+  return {
+    kem,
+    ephemeralKey: async () => ephemeral,
+    randomBytes: (length) => {
+      if (length !== 16) throw new Error("the appendix fixes only the 16-byte response nonce")
+      return hex(A.responseNonce)
+    },
+  }
 }
 
 describe("RFC 9458 Appendix A", () => {
@@ -56,23 +73,18 @@ describe("RFC 9458 Appendix A", () => {
   })
 
   it("reproduces the encapsulated request and opens the encapsulated response", async () => {
-    const kem = new DhkemX25519HkdfSha256()
-    const ephemeral = {
-      privateKey: await kem.deserializePrivateKey(hex(A.skE)),
-      publicKey: await kem.deserializePublicKey(hex(A.pkE)),
-    }
     const sent = await encapsulateWith(
-      kem,
+      await appendixPrimitives(),
       parseKeyConfig(hex(A.keyConfig)),
       hex(A.request),
-      ephemeral,
     )
     expect(toHex(sent.encapsulated)).toBe(A.encRequest)
     expect(toHex(await sent.openResponse(hex(A.encResponse)))).toBe(A.response)
   })
 
   it("opens the encapsulated request and reproduces the encapsulated response", async () => {
-    const kem = new DhkemX25519HkdfSha256()
+    const primitives = await appendixPrimitives()
+    const { kem } = primitives
     const config = parseKeyConfig(hex(A.keyConfig))
     const key = {
       config,
@@ -81,7 +93,7 @@ describe("RFC 9458 Appendix A", () => {
         publicKey: await kem.deserializePublicKey(config.publicKey),
       },
     }
-    const opened = await decapsulateWith(kem, [key], hex(A.encRequest), hex(A.responseNonce))
+    const opened = await decapsulateWith(primitives, [key], hex(A.encRequest))
     expect(toHex(opened.request)).toBe(A.request)
     expect(toHex(await opened.sealResponse(hex(A.response)))).toBe(A.encResponse)
   })

@@ -20,11 +20,28 @@ export const NK = 16
 export const NN = 12
 export const TAG_SIZE = 16
 
-/** An HPKE suite with the fixed KDF and AEAD. Only tests pass a KEM other than P-256. */
+/** The KEM and the randomness that sealing takes. The RFC vectors pass fixed ones. */
+export interface Primitives {
+  readonly kem: KemInterface
+  /** The sender's ephemeral key pair. */
+  readonly ephemeralKey: () => Promise<CryptoKeyPair>
+  readonly randomBytes: (length: number) => Uint8Array
+}
+
+/** An HPKE suite with the fixed KDF and AEAD. */
 export function hpkeSuite(kem: KemInterface): CipherSuite {
   return new CipherSuite({ kem, kdf: new HkdfSha256(), aead: new Aes128Gcm() })
 }
 
 export function p256(): KemInterface {
   return new DhkemP256HkdfSha256()
+}
+
+export function p256Primitives(): Primitives {
+  const kem = p256()
+  return {
+    kem,
+    ephemeralKey: () => kem.generateKeyPair(),
+    randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
+  }
 }

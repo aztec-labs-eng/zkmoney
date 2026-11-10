@@ -56,13 +56,13 @@ describe("binary HTTP", () => {
     ["a small message", 1, 1024],
     ["a message that fills a bucket", 4096 - 20, 4096],
     ["a message one byte past a bucket", 4096 - 19, 16384],
-    ["a message past the largest bucket", 65536, 131072],
+    ["a message past 64 KiB", 65536, 262144],
+    ["a message past the largest bucket", 4194304, 8388608],
   ])("pads %s to the next bucket and decodes it", (_, size, padded) => {
     const big = { ...response, content: new Uint8Array(size).fill(7) }
     const encoded = encodeResponse(big)
     expect(encoded.length).toBe(padded)
     expect(decodeResponse(encoded)).toEqual(big)
-    expect(decodeRequest(encodeRequest(request, DEFAULT_PADDING_BUCKETS))).toEqual(request)
   })
 
   it("pads to the buckets it is given", () => {
@@ -98,6 +98,8 @@ describe("binary HTTP", () => {
     ["a field value with a leading space", () => decodeResponse(hex("0140c8 05 0161 022078"))],
     ["a field value with a trailing tab", () => decodeResponse(hex("0140c8 05 0161 027809"))],
     ["a field value with a NUL", () => decodeResponse(hex("0140c8 06 0161 03780078"))],
+    ["a field value with a CTL", () => decodeResponse(hex("0140c8 06 0161 03780178"))],
+    ["a field value with DEL", () => decodeResponse(hex("0140c8 06 0161 03787f78"))],
     [
       "a pseudo-field in trailers",
       () => decodeResponse(hex("0140c8 00 00 0a 07 3a737461747573 01 31")),
@@ -127,6 +129,8 @@ describe("binary HTTP", () => {
     ["a path without a leading slash", { path: "x" }],
     ["a path with CRLF", { path: "/x\r\nHost: y" }],
     ["a path with a space", { path: "/a b" }],
+    ["a path with a fragment", { path: "/a#b" }],
+    ["an asterisk path for a method other than OPTIONS", { path: "*" }],
     ["a 100-continue expectation", { headers: [["expect", "100-Continue"]] }],
   ]
 
@@ -140,6 +144,7 @@ describe("binary HTTP", () => {
     ["an asterisk path", { method: "OPTIONS", path: "*" }],
     ["http with an authority and port", { scheme: "http", authority: "[::1]:8080" }],
     ["a path with a query", { path: "/a?b=c&d=%20" }],
+    ["a field value with an inner tab and obs-text", { headers: [["x", "a\tb\xe9"]] as const }],
   ])("accepts %s", (_, change) => {
     const ok = { ...request, ...change }
     expect(decodeRequest(encodeRequest(ok, []))).toEqual(ok)

@@ -23,25 +23,28 @@ export interface BhttpResponse {
 
 /**
  * Sizes, in bytes, that an encoded message is zero-padded up to: the smallest bucket that fits,
- * else the next multiple of the largest. Provisional until the spike measures real request and
- * response sizes.
+ * else the next multiple of the largest. Powers of four from 1 KiB to 4 MiB cap the overhead at 4x
+ * with seven sizes; measured node traffic tops out near 136 KB per request and 396 KB per response.
  */
-export const DEFAULT_PADDING_BUCKETS: readonly number[] = Object.freeze([1024, 4096, 16384, 65536])
+export const DEFAULT_PADDING_BUCKETS: readonly number[] = Object.freeze([
+  1024, 4096, 16384, 65536, 262144, 1048576, 4194304,
+])
 
 const REQUEST_FRAMING = 0
 const RESPONSE_FRAMING = 1
 
 // RFC 9110 token characters, lowercase only (RFC 9113 §8.2.1).
 const FIELD_NAME = /^[!#$%&'*+\-.^_`|~0-9a-z]+$/
-// RFC 9113 §8.2.1: no NUL, CR or LF, and no leading or trailing whitespace.
-const FIELD_VALUE = /^(?:[^\0\r\n \t](?:[^\0\r\n]*[^\0\r\n \t])?)?$/
+// RFC 9110 §5.5 field-value: visible ASCII, obs-text, and inner SP or HTAB; no other CTL.
+const FIELD_VALUE = /^(?:[\x21-\x7e\x80-\xff](?:[\t\x20-\x7e\x80-\xff]*[\x21-\x7e\x80-\xff])?)?$/
 // RFC 9110 §9.1: a method is a token.
 const METHOD = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 // RFC 3986 §3.2 host and port characters: no userinfo ("@"), no CTL, no space. Empty is allowed:
 // the request then names its host in a `host` field (RFC 9292 §3.5).
 const AUTHORITY = /^[A-Za-z0-9\-._~%!$&'()*+,;=:[\]]*$/
-// RFC 9113 §8.3.1: not empty, starts with "/" or is "*"; visible ASCII only.
-const PATH = /^(?:\/[\x21-\x7e]*|\*)$/
+// RFC 9113 §8.3.1: not empty and starts with "/"; visible ASCII without a fragment ("#"). "*" is
+// allowed only for OPTIONS.
+const PATH = /^\/[\x21\x22\x24-\x7e]*$/
 
 /** Each char is one byte (latin-1), as in fetch's ByteString. */
 function encodeString(text: string): Uint8Array {
@@ -72,7 +75,9 @@ function checkControl({ method, scheme, authority, path }: BhttpRequest): void {
   if (!METHOD.test(method)) throw new OhttpError("bhttp.malformed", "method")
   if (scheme !== "https" && scheme !== "http") throw new OhttpError("bhttp.malformed", "scheme")
   if (!AUTHORITY.test(authority)) throw new OhttpError("bhttp.malformed", "authority")
-  if (!PATH.test(path)) throw new OhttpError("bhttp.malformed", "path")
+  if (!PATH.test(path) && !(path === "*" && method === "OPTIONS")) {
+    throw new OhttpError("bhttp.malformed", "path")
+  }
 }
 
 /** RFC 9458 §5.1: a 100-continue expectation cannot be used. */
