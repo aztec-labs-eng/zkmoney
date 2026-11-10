@@ -52,6 +52,24 @@ describe("selectSavingsLine", () => {
     expect(line.position).toMatchObject({ shares: 10n * WAD, value: 11n * WAD })
   })
 
+  it("carries the block and token the balance store read the shares at", () => {
+    const read = { ...balances, records: [{ ...balances.records[0]!, anchor: 7 }] }
+    const line = selectSavingsLine(
+      [],
+      ready(deployment),
+      ready([price(HELD, WAD)]),
+      read,
+      SCOPE,
+      [],
+      [],
+    )
+    expect(line.position).toMatchObject({
+      sharesReadAt: 1,
+      sharesAnchor: 7,
+      sharesToken: HELD.l2Token,
+    })
+  })
+
   it("keeps valuing the shares, with no rate, at a price kept through a failed re-read", () => {
     const kept = { ...ready([price(HELD, (11n * WAD) / 10n)]), error: new Error("rpc down") }
     const line = selectSavingsLine([], ready(deployment), kept, balances, SCOPE, [], [])
