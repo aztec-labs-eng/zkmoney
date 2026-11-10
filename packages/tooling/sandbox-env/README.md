@@ -55,7 +55,7 @@ The sUSDS bridge is laid out as staging's: mock USDS, DaiUsds and sUSDS, the sUS
 
 ## Mainnet fork
 
-`SANDBOX_L1_FORK_URL=<rpc> SANDBOX_L1_FORK_BLOCK=<n> pnpm sandbox:up` starts anvil as a fork of Ethereum mainnet at block `n` and brings the same stack up on it: the Aztec local network, the Oxide stack, the Obsidion contracts and the services. Start from `pnpm sandbox:down --wipe`. The bring-up refuses a fork request while a plain anvil is on 8545, and the relayer and resolver keep state per sandbox. Without `SANDBOX_L1_FORK_URL` the bring-up is the plain one.
+`SANDBOX_L1_FORK_URL=<rpc> SANDBOX_L1_FORK_BLOCK=<n> pnpm sandbox:up` starts anvil as a fork of Ethereum mainnet at block `n` and brings the same stack up on it: the Aztec local network, the Oxide stack, the Obsidion contracts and the services. Start from `pnpm sandbox:down --wipe`. The bring-up refuses a fork request while the anvil on 8545 is a plain one or forked another block, and the relayer and resolver keep state per sandbox. Without `SANDBOX_L1_FORK_URL` a bring-up from `--wipe` is the plain one, and a re-run over a live fork completes that fork's stack.
 
 What the fork changes:
 
@@ -63,26 +63,29 @@ What the fork changes:
 - **Sky savings.** The sUSDS bridge, the `SkyWithdrawalExecutor` and the `SkyEscrowFactory` bind mainnet USDS (`0xdC035D45d973E3EC169d2276DDab16f1e407384F`), sUSDS (`0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD`) and the `DaiUsds` converter (`0x3225737a9Bbb6473CB4a45b7244ACa2BeFdB276A`). The deploy creates no Sky mock. The manifest's `fea-sky-sandbox` feature keeps its shape and also lists `variables` that name DAI, USDS and the converter, as oxide's own Sky feature does.
 - **Minting.** Mainnet DAI and USDS mint only for a ward. The deploy makes each of the ten anvil dev accounts a ward of both, so every funding path (`oxide:sandbox:fund-sipa`, `sandbox:fund-oxide`, `transfer:anvil` and the deploy's own funding) mints real DAI and USDS with the `mint(address,uint256)` call it makes on a plain sandbox.
 - **Dev accounts.** On mainnet each anvil dev account delegates (EIP-7702) to a sweeper, so the bring-up clears their code. Their mainnet nonces stay, so contract addresses differ from a plain sandbox's and change with the block.
+- **L2 fees.** The bring-up removes Uniswap's `StateView` (`0x7ffe42c4a5deea5b0fec41c94c136cf115597227`) from the fork. With it on the L1 the Aztec sequencer moves the fee asset's price toward mainnet's pool price by 1% a block, and a transaction whose fee was read a block earlier is refused. Without it the L2 fee holds still, as on a plain sandbox.
 - **Clock.** After forking, the bring-up mines one block at wall-clock time, because the Aztec node refuses an L1 whose newest block is old. sUSDS accrues that gap in one step.
 
 What it needs:
 
 - **An archive-capable mainnet RPC.** The bring-up checks that the endpoint's chain id is 1. Anvil reads accounts and storage from it lazily, so it must serve the pinned block's state for the whole session; most full nodes drop state older than 128 blocks.
-- **A pinned block** after Sky launched, for a run that repeats. The deploy refuses a fork where DAI, USDS, sUSDS or the converter has no code. Without `SANDBOX_L1_FORK_BLOCK` the fork follows the endpoint's head.
-- **The URL kept secret** when it carries a key. Pass it in the environment only. The bring-up prints the scheme and host alone, but anvil prints the whole URL to `/tmp/webwallet-sandbox-logs/anvil.log` and carries it on its command line, so do not paste either.
+- **A pinned block** after Sky launched, for a run that repeats. The deploy refuses a fork that has DAI but lacks USDS, sUSDS or the converter. Without `SANDBOX_L1_FORK_BLOCK` the fork follows the endpoint's head.
+- **The URL kept secret** when it carries a key. Pass it in the environment only. The bring-up prints the scheme and host alone, but anvil prints the whole URL to `/tmp/webwallet-sandbox-logs/anvil.log`, carries it on its command line, and answers `anvil_nodeInfo` with it on port 8545, which it opens to the local network. Do not paste the log or the command line, and do not fork with a keyed URL on a network you do not trust.
 
 What it costs:
 
-- **Time.** A bring-up from `--wipe` took 165 s on an 8-core machine against the public `https://eth.drpc.org` at block 26335681, about what a plain one takes. Anvil fetches the block in about 2 s.
+- **Time.** Three bring-ups from `--wipe` took 144 to 165 s on an 8-core machine against the public `https://eth.drpc.org` at block 26335681, about what a plain one takes. Anvil fetches the block in about 2 s.
 - **Memory.** Anvil held 235 MB after the bring-up and two Sky moves, and the whole stack about 5 GB.
-- **RPC requests.** Anvil fetches each account and storage slot once per bring-up, and a new bring-up fetches them again. That public endpoint's free tier served the bring-up and the moves with no rate-limit error.
+- **RPC requests.** Anvil fetches each account and storage slot on first use and keeps a pinned block's state in `~/.foundry/cache/rpc`, which it writes when it stops. That public endpoint's free tier served the bring-up and the moves with no rate-limit error.
 
 What does not work on a fork:
 
-- **Chain-1 signatures.** The chain id stays 31337, so the profile's `sandbox` network and every service work as on a plain anvil, but a signature over a mainnet token's cached chain-1 domain separator, such as DAI's `permit`, does not verify.
-- **Minting from another account.** Only the ten dev accounts are wards. A mint from a browser wallet's own account, which the plain sandbox's DAI allows, reverts.
-- **Mainnet's ETH/USD feed.** The deploy etches its price-feed stub over Chainlink's ETH/USD proxy (`0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`), as on a plain sandbox. A mainnet protocol that reads the proxy sees ETH at $1.
+- **DAI's `permit` from a wallet.** The chain id stays 31337, so the profile's `sandbox` network and every service work as on a plain anvil. DAI stored its domain separator at deployment, for chain 1, so it verifies a signature made for chain 1 and refuses one a wallet makes for chain 31337. USDS and sUSDS compute theirs from the chain id and accept a 31337 signature.
+- **Minting from another account.** A mint from a browser wallet's own account, which the plain sandbox's DAI allows, reverts.
+- **Mainnet's ETH/USD feed.** The deploy etches its price-feed stub over Chainlink's ETH/USD proxy (`0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`), as on a plain sandbox. `decimals()` and `latestRoundData()` answer with ETH at $1, and the proxy's other calls, such as `latestAnswer()` and `aggregator()`, revert.
+- **Uniswap's `StateView`.** The bring-up removes it (see L2 fees), so a call to that lens reverts.
 - **Exact share prices.** sUSDS accrues every second, so a share price read at another block differs from the one a move ran at. `fund-sipa --asset sUSDS --amount 5` delivers about 4.9999999 sUSDS, and `packages/sdk/test/sandbox/skySavings.relayer.test.ts` fails where it compares a move's shares with a later `convertToShares`.
+- **Tests that read the Sky mocks' own interface.** `packages/front-core/test/e2e/sipaRowSweeps.e2e.ts` finds the vault's asset through the mock's `USDS()`, which mainnet sUSDS does not have.
 - **Other mainnet vaults.** They are on the L1, but the deployment bridges none of them.
 
 ## The Obsidion contracts
