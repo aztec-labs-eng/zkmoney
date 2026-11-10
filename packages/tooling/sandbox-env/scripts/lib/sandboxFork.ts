@@ -1,7 +1,7 @@
 /**
  * A sandbox whose L1 forks Ethereum mainnet runs on mainnet's DAI and Sky in place of the mocks. DAI and USDS gate
- * `mint(address,uint256)`, which is also the mocks' mint, behind `wards`, so a ward on each dev account keeps every
- * funding path minting.
+ * `mint(address,uint256)`, which is also the mocks' mint, behind `wards`, so a ward on each dev account and on a
+ * deposit's own key keeps every funding path minting.
  */
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
 import { encodeAbiParameters, keccak256, type Address, type Hex } from "viem"

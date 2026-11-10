@@ -39,7 +39,7 @@ export async function fundedDepositorKey(l1RpcUrl: string): Promise<Hex> {
 export interface SandboxTokenDeposit {
   l1RpcUrl: string
   node: AztecNode
-  /** The portal's own asset: a sandbox test token, which anyone mints. */
+  /** The portal's own asset, which the depositor mints. */
   token: Address
   portal: Address
   /** Holds ETH; mints `amount` to itself and deposits it. */
