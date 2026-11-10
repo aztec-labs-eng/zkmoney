@@ -5435,10 +5435,10 @@ details[open] .ww-withdraw__warning-chevron {
   text-decoration: underline;
 }
 
-/* Where the new passkey lives: the chosen option as a card, the options in a list over the content
-   below it. A lone option is the same card, unoutlined, as it is not a control. */
+/* Where the new passkey lives: the chosen option as a card, the options in a list that pushes the
+   content below it down, so the sheet scrolls past it. A lone option is the same card, unoutlined,
+   as it is not a control. */
 .ww-choice {
-  position: relative;
   align-self: stretch;
 }
 .ww-choice__card {
@@ -5515,15 +5515,10 @@ details[open] .ww-withdraw__warning-chevron {
   color: #c47bff;
 }
 .ww-choice__list {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  z-index: 5;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin: 0;
+  margin: 6px 0 0;
   padding: 6px;
   list-style: none;
   border-radius: 18px;
