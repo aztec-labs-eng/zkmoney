@@ -60,6 +60,7 @@ export type SavedBurn = Pick<
   | "withdrawalId"
   | "failure"
   | "l1TxHash"
+  | "rawAmount"
   | "relayerTip"
   | "withdrawalFee"
   | "startTimeEstimated"
@@ -152,12 +153,23 @@ function phaseOf(move: SavedSavingsMove, burn: SavedBurn | undefined): MovePhase
  * moving in, which no reader of a move in's quote needs.
  */
 function quoteOf(move: SavedSavingsMove, burn: SavedBurn | undefined): MoveQuote | undefined {
-  if (move.value === undefined || move.net === undefined) return undefined
-  const [amount, value, net] = [BigInt(move.amount), BigInt(move.value), BigInt(move.net)]
   const floors = { conversionMinOut: 0n, minOut: 0n }
+  const shares = move.deposit ? BigInt(move.deposit.amount) : 0n
+  if (move.value === undefined || move.net === undefined) {
+    // A move in rebuilt from its burn kept no quote: it put in the burn less its two tips. An
+    // older build counted the executor's fee in that cost, and the figure stays as it showed it.
+    if (move.direction !== "in" || !burn?.rawAmount || burn.relayerTip === undefined)
+      return undefined
+    if (!burn.skyMove) return undefined
+    const relayerTip = BigInt(burn.relayerTip) + BigInt(burn.skyMove.relayerTip)
+    const put = BigInt(burn.rawAmount) - relayerTip
+    if (put <= 0n) return undefined
+    const figures = { routed: put, relayerTip, conversionOut: put, expectedOut: shares }
+    return { ...floors, withdrawalFee: 0n, ...figures }
+  }
+  const [amount, value, net] = [BigInt(move.amount), BigInt(move.value), BigInt(move.net)]
   if (move.direction === "in") {
     const tips = BigInt(burn?.relayerTip ?? 0) + BigInt(burn?.skyMove?.relayerTip ?? 0)
-    const shares = move.deposit ? BigInt(move.deposit.amount) : 0n
     const fee = { withdrawalFee: BigInt(burn?.withdrawalFee ?? 0) }
     const figures = { routed: net, relayerTip: tips, conversionOut: net, expectedOut: shares }
     return { ...floors, ...fee, ...figures }

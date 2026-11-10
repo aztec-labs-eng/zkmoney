@@ -16,12 +16,15 @@ import {
   type MoveBurn,
   type MovePorts,
 } from "../../src/core/services/moves/types"
+import { savingsValue } from "../../src/core/services/savings/savingsMath"
+import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import { openDatabase } from "../../src/engine/database"
+import { holdingEarned, holdingLedger } from "../../src/engine/holdingLedger"
 import { savingsHoldingRef } from "../../src/engine/holdings"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import type { MovePhase, MoveRecord } from "../../src/engine/moveTransition"
 import { createMoveStore } from "../../src/engine/moves"
-import { loadRecords } from "../../src/engine/persistentStore"
+import { decodeRecord, loadRecords } from "../../src/engine/persistentStore"
 import { createWithdrawals } from "../../src/engine/withdrawals"
 import { deriveSkyEscrowSalts } from "../../src/oxide/oxideAccountKeys"
 import { SAVED_START_MARGIN_MS } from "../../src/storageMigrations/savingsMoves"
@@ -446,6 +449,27 @@ describe("a move saved without its search floor", () => {
     const opened = open(ENTRIES, () => Promise.reject(down))
     await expect(opened.moves.ready).rejects.toBe(down)
     expect(opened.backend.entries.has("acct/meta/moves")).toBe(false)
+  })
+})
+
+describe("a move the base build rebuilt from its burn", () => {
+  it("counts at the cost the base build counted, so Earned reads the same", async () => {
+    const entries: Record<string, string> = base.databases.restored
+    const { byId } = await converted(entries)
+    const burns = Object.entries(entries)
+      .filter(([key]) => /^acct\/withdrawals\/[^/]+$/.test(key))
+      .map(([, raw]) => decodeRecord(raw) as WithdrawalRecord)
+    const ledger = holdingLedger([...byId.values()], new Map(burns.map((w) => [w.localId, w])))
+    const was = base.base.restored
+    expect(ledger).toMatchObject({
+      basis: BigInt(was.ledger.basis),
+      shares: BigInt(was.ledger.shares),
+      counted: was.ledger.counted,
+      excluded: [],
+    })
+    const held = BigInt(was.held)
+    const value = savingsValue(held, BigInt(base.base.sharePrice))
+    expect(holdingEarned(ledger, value, held, 18)).toBe(BigInt(was.ledger.earned))
   })
 })
 
