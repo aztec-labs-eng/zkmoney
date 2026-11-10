@@ -85,7 +85,7 @@ What does not work on a fork:
 - **Mainnet's ETH/USD feed.** The deploy etches its price-feed stub over Chainlink's ETH/USD proxy (`0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`), as on a plain sandbox. `decimals()` and `latestRoundData()` answer with ETH at $1, and the proxy's other calls, such as `latestAnswer()` and `aggregator()`, revert.
 - **Uniswap's `StateView`.** The bring-up removes it (see L2 fees), so a call to that lens reverts.
 - **Exact share prices.** sUSDS accrues every second, so a share price read at another block differs from the one a move ran at. `fund-sipa --asset sUSDS --amount 5` delivers about 4.9999999 sUSDS, and `packages/sdk/test/sandbox/skySavings.relayer.test.ts` compares a move's shares with a later `convertToShares`, which a fork does not satisfy.
-- **Tests that read the Sky mocks' own interface.** `packages/front-core/test/e2e/sipaRowSweeps.e2e.ts` finds the vault's asset through the mock's `USDS()`, which mainnet sUSDS does not have.
+- **Tests that read the Sky mocks' own interface.** `packages/front-core/test/e2e/sipaRowSweeps.e2e.ts` and `test/holdings/nodeAccount.sandbox.test.ts` find the vault's asset through the mock's `USDS()`, which mainnet sUSDS does not have, and `test/holdings/moves.sandbox.test.ts` breaks the converter through the mock's `owner()`, which mainnet's lacks. So `pnpm test:sandbox` is for a plain sandbox.
 - **Other mainnet vaults.** They are on the L1, but the deployment bridges none of them.
 
 ## The Obsidion contracts

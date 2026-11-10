@@ -71,7 +71,7 @@ describe("wardDevAccounts", () => {
 })
 
 describe("wardOnFork", () => {
-  const minter: Address = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  const minter: Address = "0x00000000000000000000000000000000000e3f04"
   /** An L1, forked or plain, that records the storage it is told to set. */
   const recording = (forked: boolean) => {
     const storage = new Map<string, unknown>()
@@ -86,7 +86,7 @@ describe("wardOnFork", () => {
 
     const sky = (await readForkSky(client))!
     // `cast index address <minter> 0`.
-    const slot = "0x723077b8a1b173adc35e5f0e7e3662fd1208212cb629f9c128551ea7168da722"
+    const slot = "0xfd1564c0b987ecffcf27bcd742979601a95973866cab18804c17e05bfe1b853e"
     expect([...storage.keys()].sort()).toEqual([`${sky.dai}:${slot}`, `${sky.usds}:${slot}`].sort())
   })
 
