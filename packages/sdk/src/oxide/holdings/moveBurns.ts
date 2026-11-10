@@ -57,8 +57,10 @@ export function readVaultMove(
   try {
     const last = decodeMultiStepPayload(userPayload).steps.at(-1)
     if (!last) throw new Error("the route has no steps")
-    const { args } = decodeFunctionData({ abi: PortalDepositAdapterAbi, data: last.data })
-    const [portal, , recipientCommitment] = args
+    const call = decodeFunctionData({ abi: PortalDepositAdapterAbi, data: last.data })
+    if (call.functionName !== "portalDeposit")
+      throw new Error(`the route ends in ${call.functionName}`)
+    const [portal, , recipientCommitment] = call.args
     return { amount, nonce, destination: getAddress(portal), recipientCommitment }
   } catch (error) {
     log.warn(`vault move burn to ${paid} has no portal deposit: ${String(error)}`)

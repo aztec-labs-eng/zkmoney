@@ -94,7 +94,13 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
     const seen = range && (await releaseSeen(routes, route, move, withdrawalId, range))
     if (seen) released.push(seen)
     const outcome =
-      range && (await routes.outcome(route, { ...rail, direction: move.direction }, range, signal))
+      range &&
+      (await routes.outcome(
+        route,
+        { ...rail, direction: move.direction, recipientCommitment: move.recipientCommitment },
+        range,
+        signal,
+      ))
     if (outcome?.kind === "recovered") {
       return [{ type: "recovered", txHash: outcome.txHash, to: outcome.to, at }]
     }

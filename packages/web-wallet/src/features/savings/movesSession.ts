@@ -10,6 +10,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   bindRail,
   deriveSkyEscrowSalts,
+  deriveVaultMoveSalts,
   service,
   skyEscrowExecutors,
   skyEscrowMoveBurns,
@@ -266,10 +267,10 @@ function browserAccount(
     },
     runRoute: (call, target, watch) =>
       sendL1(call, "Run your zk.money move", { label: "Escrow", address: target }, watch),
-    salts: (nonce, rail) => {
-      if (rail !== "skyEscrow") throw new WalletError("invariant", `no salts for rail ${rail}`)
-      return deriveSkyEscrowSalts(secret, nonce)
-    },
+    salts: (nonce, rail) =>
+      rail === "skyEscrow"
+        ? deriveSkyEscrowSalts(secret, nonce)
+        : deriveVaultMoveSalts(secret, nonce),
     balance: async (bridge) => (await tokenOf(bridge)).getBalance(),
     burn,
     messageReady: (messageKey) => isL1ToL2MessageReady(wallet.node, Fr.fromHexString(messageKey)),

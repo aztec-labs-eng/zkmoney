@@ -2,7 +2,7 @@
 // stubs, never derived.
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { bridgeOfTuple, type OxideBridge } from "@obsidion/core/oxide"
+import { bridgeOfTuple, type ExecutorHolding, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
 import { SkyEscrowFactoryAbi, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
@@ -56,7 +56,7 @@ export const RETIRED_SKY_EXECUTOR = "0x00000000000000000000000000000000000000e4"
 export const STRAY_EXECUTOR = "0x00000000000000000000000000000000000000e5" as Address
 export const MAIN_SUBSIDY = "0x00000000000000000000000000000000000005b1" as Address
 export const SKY_SUBSIDY = "0x00000000000000000000000000000000000005b2" as Address
-const FEED = "0x000000000000000000000000000000000000feed" as Address
+export const FEED = "0x000000000000000000000000000000000000feed" as Address
 const OPERATION_EXECUTOR = "0x00000000000000000000000000000000000000e3" as Address
 export const L2_BROADCASTER = `0x${"0b".repeat(32)}`
 const CHAIN_ID = 31337
@@ -64,6 +64,10 @@ export const RECOVERY_ACCOUNT = "0x00000000000000000000000000000000000000aa" as 
 /** What every escrow's recovery commits to. */
 export const COMMITMENT = `0x00${"0c".repeat(31)}` as Hex
 export const RELEASE_TIP = 2n
+/** A vault of DAI, its share token, and the portal of its bridge. */
+export const VAULT = "0x00000000000000000000000000000000000007a1" as Address
+export const VAULT_PORTAL = "0x3E6142c98D83c8D14b09668d90583E940A646458" as Address
+export const MULTI_STEP_EXECUTOR = "0x00000000000000000000000000000000000000e6" as Address
 /** The escrow tip the fake prices each way. */
 export const ESCROW_TIPS: Record<MoveDirection, bigint> = { in: 1n, out: 3n }
 const WAD = 10n ** 18n
@@ -113,6 +117,26 @@ export const SKY_HOLDING: FakeEscrowHolding = {
   escrow: { factory: SKY_FACTORY, withdrawalExecutor: SKY_EXECUTOR },
 }
 
+/** A vault of DAI on the DAI bridge, moved to and from it through `MULTI_STEP_EXECUTOR`. */
+export const VAULT_HOLDING: ExecutorHolding = {
+  id: "fea-vault-sandbox",
+  kind: "yield",
+  l2Token: `0x${"c3".repeat(32)}`,
+  base: SKY_HOLDING.base,
+  held: bridge(VAULT, VAULT_PORTAL, "c3"),
+  terms: "erc4626",
+  conversion: "None",
+  rail: "executor",
+  executor: {
+    id: "fea-multistep-sandbox",
+    address: MULTI_STEP_EXECUTOR,
+    adapters: {
+      erc4626: "0x0000000000000000000000000000000000000ad1",
+      portalDeposit: "0x0000000000000000000000000000000000000ad2",
+    },
+  },
+}
+
 const signature = (digest: Hex): Hex =>
   `0x${"5e".repeat(65 - (digest.length - 2) / 2)}${digest.slice(2)}`
 
@@ -139,7 +163,12 @@ interface Recovery {
 export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   const blocks = [start]
   let txs = 0
-  const deposits: (FoundDeposit & { portal: Address; recipientCommitment: Hex })[] = []
+  const deposits: (FoundDeposit & {
+    portal: Address
+    recipientCommitment: Hex
+    logIndex?: number
+  })[] = []
+  const vaultEvents: VaultEvent[] = []
   const commitments = new Map<string, Hex>()
   const commitmentKey = (secret: Fr, recipient: AztecAddress) =>
     `${secret.toString()}:${recipient.toString()}`
@@ -219,9 +248,12 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     factoryPortals: { dai: DAI_PORTAL, sUsds: SUSDS_PORTAL },
     /** Gas a simulated escrow run uses. */
     runGas: 300_000n,
+    /** Gas a simulated executor route uses, its tx's intrinsic gas included. */
+    routeGas: 400_000n,
     tokens: new Map<string, { symbol: string; decimals: number }>([
       [DAI.toLowerCase(), { symbol: "DAI", decimals: 18 }],
       [SUSDS.toLowerCase(), { symbol: "sUSDS", decimals: 18 }],
+      [VAULT.toLowerCase(), { symbol: "vDAI", decimals: 18 }],
     ]),
 
     mine: async () => {
@@ -250,6 +282,35 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       runs.push({ escrow: burn.escrow.address, ...tx, assets })
       funds.delete(burn.escrow.address.toLowerCase())
       return { ...tx, assets }
+    },
+    /**
+     * The executor runs a vault move's route in one tx: the vault's events, each of `assets`, then
+     * the destination portal's deposit of `deposited`, then the vault events `trailing` names.
+     */
+    executorRun: async (
+      direction: MoveDirection,
+      recipientCommitment: Hex,
+      {
+        assets,
+        deposited,
+        trailing = [],
+      }: { assets: bigint[]; deposited: bigint; trailing?: bigint[] },
+    ) => {
+      const tx = mined()
+      const eventName = direction === "in" ? "Deposit" : "Withdraw"
+      const vaultEvent = (amount: bigint, logIndex: number) =>
+        vaultEvents.push({ ...tx, eventName, assets: amount, logIndex })
+      assets.forEach((amount, i) => vaultEvent(amount, i))
+      const deposit = {
+        inboxIndex: BigInt(deposits.length),
+        amount: deposited,
+        messageKey: stub(0x4d, deposits.length, 32),
+        at: head().timeMs,
+      } satisfies MoveDeposit
+      const portal = direction === "in" ? VAULT_PORTAL : DAI_PORTAL
+      deposits.push({ ...tx, deposit, portal, recipientCommitment, logIndex: assets.length })
+      trailing.forEach((amount, i) => vaultEvent(amount, assets.length + 1 + i))
+      return { ...tx, deposit }
     },
     fund: async (escrow: Address, amount: bigint) => {
       funds.set(escrow.toLowerCase(), amount)
@@ -365,7 +426,16 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   }
   l1 satisfies MoveL1
   return Object.assign(l1, {
-    client: fakeClient(l1, { head, blockOf, deposits, spent, runs, recoveries, funds }),
+    client: fakeClient(l1, {
+      head,
+      blockOf,
+      deposits,
+      vaultEvents,
+      spent,
+      runs,
+      recoveries,
+      funds,
+    }),
   })
 }
 
@@ -375,10 +445,22 @@ function batch(data: Hex): readonly { target: Address; callData: Hex }[] {
   return decoded.args[0]
 }
 
+/** An ERC-4626 event of `VAULT`'s. */
+interface VaultEvent extends L1Tx {
+  eventName: "Deposit" | "Withdraw"
+  assets: bigint
+  logIndex: number
+}
+
 interface FakeChain {
   head(): { number: bigint; timeMs: number }
   blockOf(number: bigint): { number: bigint; timeMs: number }
-  deposits: readonly (FoundDeposit & { portal: Address; recipientCommitment: Hex })[]
+  deposits: readonly (FoundDeposit & {
+    portal: Address
+    recipientCommitment: Hex
+    logIndex?: number
+  })[]
+  vaultEvents: readonly VaultEvent[]
   spent: readonly (L1Tx & { portal: Address; withdrawalId: Hex })[]
   runs: readonly (L1Tx & { escrow: Address; assets: bigint })[]
   recoveries: readonly (Recovery & L1Tx)[]
@@ -387,12 +469,14 @@ interface FakeChain {
 
 /** What a test sets on the fake L1's contracts. */
 interface FakeContracts {
+  limits: MoveLimits
   price: { shares: bigint; assets: bigint }
   withdrawalFee: bigint
   beneficiary: Address
   subsidies: Map<string, bigint>
   factoryPortals: { dai: Address; sUsds: Address }
   runGas: bigint
+  routeGas: bigint
   tokens: Map<string, { symbol: string; decimals: number }>
   spentOn(portal: Address, withdrawalId: Hex): boolean
 }
@@ -430,10 +514,11 @@ type FakeClientMethod =
  * a real EVM: LABS-166 owns that gap, and a test of those reads on an L1 sim (or a client rebuilt
  * over an ABI round-trip, as `test/oxide/pipeline/fakeL1.ts` is) closes it. What the client
  * emulates rather than reads:
- * - DAI's `balanceOf` under a state override: the first entry of the override on DAI;
- *   without one, what `fund` paid the escrow;
+ * - a token's `balanceOf` under a state override: the first entry of the override on that token;
+ *   without one, what `fund` paid an escrow in DAI;
  * - the tip simulation: success only for the operation executor's six-argument `execute`, with the
- *   escrow's DAI funded by an override;
+ *   escrow's DAI funded by an override, or for any call to the multi-step executor with a funding
+ *   override;
  * - the ETH/USD feed: a fixed answer timed at the head.
  */
 function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, FakeClientMethod> {
@@ -454,13 +539,13 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
     timestamp: BigInt(timeMs / 1000),
     baseFeePerGas: parseGwei("10"),
   })
-  const log = (tx: L1Tx, address: Address, args: Record<string, unknown>) => ({
+  const log = (tx: L1Tx, address: Address, args: Record<string, unknown>, logIndex = 0) => ({
     address,
     args,
     blockNumber: tx.blockNumber,
     blockHash: stub(0xb1, Number(tx.blockNumber), 32),
     transactionHash: tx.txHash,
-    logIndex: 0,
+    logIndex,
   })
   const read = ({ address, functionName, args = [], stateOverride }: Read): unknown => {
     const executor = executors.get(address.toLowerCase())
@@ -486,6 +571,13 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         if (same(address, FEED))
           return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
         break
+      case "asset":
+        if (same(address, VAULT)) return DAI
+        break
+      case "maxDeposit":
+      case "maxRedeem":
+        if (same(address, VAULT)) return l1.limits[functionName]
+        break
       case "convertToAssets":
         return ((args[0] as bigint) * l1.price.assets) / l1.price.shares
       case "convertToShares":
@@ -496,7 +588,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
       case "decimals":
         return l1.tokens.get(address.toLowerCase())?.[functionName]
       case "balanceOf": {
-        const funded = stateOverride?.find((o) => same(o.address, DAI))?.stateDiff?.[0]
+        const funded = stateOverride?.find((o) => same(o.address, address))?.stateDiff?.[0]
         if (funded) return BigInt(funded.value)
         return same(address, DAI) ? chain.funds.get(String(args[0]).toLowerCase()) ?? 0n : 0n
       }
@@ -507,20 +599,34 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
     const at = [address].flat()
     const within = (tx: L1Tx) => tx.blockNumber >= fromBlock && tx.blockNumber <= toBlock
     const listed = (value: string) => at.some((a) => same(a, value))
+    const vaultLogs = (name: VaultEvent["eventName"]) =>
+      listed(VAULT)
+        ? chain.vaultEvents
+            .filter((e) => e.eventName === name && within(e))
+            .map((e) => log(e, VAULT, { assets: e.assets, shares: 0n }, e.logIndex))
+        : []
     switch (eventName) {
       case "Deposit": {
+        if (args.recipientCommitment === undefined) return vaultLogs("Deposit")
         const wanted = [args.recipientCommitment as Hex | Hex[]].flat().map((c) => c.toLowerCase())
         return chain.deposits
           .filter((d) => listed(d.portal) && wanted.includes(d.recipientCommitment) && within(d))
           .map((d) =>
-            log(d, d.portal, {
-              recipientCommitment: d.recipientCommitment,
-              amount: d.deposit.amount,
-              key: d.deposit.messageKey,
-              index: d.deposit.inboxIndex,
-            }),
+            log(
+              d,
+              d.portal,
+              {
+                recipientCommitment: d.recipientCommitment,
+                amount: d.deposit.amount,
+                key: d.deposit.messageKey,
+                index: d.deposit.inboxIndex,
+              },
+              d.logIndex,
+            ),
           )
       }
+      case "Withdraw":
+        return vaultLogs("Withdraw")
       case "WithdrawalOrRefund":
         return chain.spent
           .filter((s) => listed(s.portal) && s.withdrawalId === args.nullifier && within(s))
@@ -558,6 +664,11 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
   }
   const simulate = ({ blocks: [simulated] }: Simulated) => {
     const [run] = simulated?.calls ?? []
+    if (run && same(run.to, MULTI_STEP_EXECUTOR)) {
+      if (!simulated?.stateOverrides?.[0]?.stateDiff?.[0])
+        throw new Error("the simulation funds no executor")
+      return [{ calls: [{ status: "success", gasUsed: l1.routeGas, data: "0x", logs: [] }] }]
+    }
     if (!run || !same(run.to, OPERATION_EXECUTOR)) throw new Error("not the operation executor")
     const funded = simulated?.stateOverrides?.some((o) => same(o.address, DAI) && o.stateDiff?.[0])
     if (!funded) throw new Error("the simulation funds no DAI")

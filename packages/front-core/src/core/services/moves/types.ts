@@ -51,9 +51,9 @@ export interface MoveArgs {
 
 /** A move's burn as its port built it: where it pays and what rides it. */
 export type BuiltBurn<Rail extends MoveRail = MoveRail> = RailFields<Rail> & {
-  /** The L1 address the burn pays: a Sky escrow move's escrow. */
+  /** The L1 address the burn pays: a Sky escrow move's escrow, or a vault move's executor. */
   target: Address
-  withdrawal: Pick<WithdrawalOptions, "escrow">
+  withdrawal: Pick<WithdrawalOptions, "escrow" | "multiStep">
   /** What the burn pays its release's relayer: the tip its withdrawal record shows. */
   releaseTip: bigint
 }
@@ -144,7 +144,7 @@ export interface MoveRoutes<
    */
   outcome: (
     route: R,
-    move: RailFields<H["rail"]> & Pick<MoveRecord, "direction">,
+    move: RailFields<H["rail"]> & Pick<MoveRecord, "direction" | "recipientCommitment">,
     range: BlockRange,
     signal?: AbortSignal,
   ) => Promise<MoveOutcome | undefined>

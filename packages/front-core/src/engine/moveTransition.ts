@@ -61,7 +61,13 @@ export interface MoveDeposit {
   at: number
 }
 
-export type MoveRailFields = { rail: "executor" } | { rail: "skyEscrow"; escrow: MoveEscrow }
+/** A vault move's rail fields: the portal its route deposits into, which names the holding. */
+export interface MoveExecutorFields {
+  rail: "executor"
+  destination: Address
+}
+
+export type MoveRailFields = MoveExecutorFields | { rail: "skyEscrow"; escrow: MoveEscrow }
 
 /** The L1 target a move's burn pays: the multi-step executor, or a Sky escrow. */
 export type MoveRail = MoveRailFields["rail"]
