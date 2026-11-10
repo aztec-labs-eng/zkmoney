@@ -4,6 +4,7 @@ import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidi
 import {
   canSelfFinalizeWithdrawal,
   withdrawalAmounts,
+  withdrawalReleaseEta,
   type WithdrawalRecord,
   memoryStore,
   useStore,
@@ -19,6 +20,7 @@ import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
 import { operationIdOf } from "../operations/operationEntries"
 import { TabLine } from "../operations/TabLine"
 import { releaseNote } from "../withdraw/waitingNote"
+import { useSavingsMoveTiming } from "../savings/savingsMoveTiming"
 import { SwapExitModal } from "../withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "@obsidion/front-core"
 import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
@@ -118,6 +120,7 @@ export function PaylinkVisitorScreen({
   const burned = !!withdrawal?.l2TxHash
   const { wallClock } = useSession().page
   const now = useStore(burned ? wallClock : NO_CLOCK, (t) => (burned ? t : openedAt))
+  const timing = useSavingsMoveTiming(burned)
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
@@ -307,7 +310,11 @@ export function PaylinkVisitorScreen({
           {summary}
           <p className="ww-invite-modal-foot">
             <TabLine operationId={withdrawal.operationId} place="page" />
-            {releaseNote(withdrawal, now)}
+            {releaseNote(
+              withdrawal,
+              now,
+              timing && withdrawalReleaseEta(withdrawal, timing.releaseSeconds, now),
+            )}
           </p>
           {canFinalize && (
             <PrimaryGradientButton
