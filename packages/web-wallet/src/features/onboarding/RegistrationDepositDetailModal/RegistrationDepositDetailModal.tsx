@@ -35,7 +35,7 @@ import {
   whenLabel,
 } from "../../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
-import { useL1Wallet } from "../../../session/l1Wallet"
+import { useL1Wallet } from "../../../session/useL1Wallet"
 import type { L1ExitStage } from "../../sipa/l1ExitChannels"
 import {
   useWalletPrompt,
@@ -77,7 +77,7 @@ import {
   DepositLimitRows,
   type DepositTerms,
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
-import { InfoButton } from "../../limits/InfoButton"
+import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import type { LimitsTopic } from "../../limits/aboutLimitsView"
 import type { RegistrationFunding } from "../../registration/registrationFunding"
 import { useSession, signedInAccount } from "../../../session/session"

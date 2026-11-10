@@ -88,6 +88,7 @@ function feed(over: Partial<FeedSources>) {
     requests: [],
     deposits: set([]),
     withdrawals: { records: [], hydrated: true },
+    bridgeIns: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set(), loaded: true },
     moves: { records: [], hydrated: true },
     oldVersionWithdrawals: [],

@@ -1,6 +1,7 @@
 import { amountError, decimalInput, parseAmount } from "../../../ui/format"
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
+import type { Address } from "viem"
 import { useActionGuard } from "../../actionGate"
 import {
   WalletError,
@@ -47,7 +48,7 @@ import {
 } from "../../../platform/xmtp/xmtpLifecycle"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "../ChatBubble/ChatBubble"
-import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
+import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
 import { TxDetailModal } from "../../../ui/screens/TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
 import { chatContactOf, chatMessageOf, type ChatMessage } from "../contactChat"
@@ -68,6 +69,7 @@ import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
 import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
+import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "./ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
@@ -562,8 +564,14 @@ function ContactDetail() {
               style={{ flex: 1 }}
               onClick={() =>
                 guard("withdraw", () =>
-                  navigate("/withdraw/existing", {
-                    state: { recipient: entry.address, alias: entry.name },
+                  navigate("/withdraw", {
+                    state: {
+                      withdraw: {
+                        recipient: entry.address as Address,
+                        name: entry.name,
+                        atAmount: true,
+                      },
+                    } satisfies WithdrawLocationState,
                   }),
                 )
               }

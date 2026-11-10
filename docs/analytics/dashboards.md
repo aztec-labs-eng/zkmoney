@@ -446,14 +446,17 @@ Two consent-gated wallet usage events, on the `web` channel like the wallet's ot
 | `prf_at_create` | boolean: the creation returned key material with no second prompt; absent before a passkey was made | adds |
 | `reason` | `provider`, `no-prf`, `key-no-prf`, `unverified`, `other-credential` | refused adds |
 | `aaguid` | the lowercased AAGUID, only when `provider` is `other` and the id is unlisted | both, Postgres only |
+| `windows_release` | `10` or `11`, from Client Hints; absent where the browser sends none, such as Firefox or any other OS | adds |
 
 Caveats:
 
 - **`succeeded` on an add means the whole add step finished**, not only that a passkey was made. A refusal or failure after the passkey was made still names its provider and `prf_at_create`; a saved passkey whose response could not be decoded names its provider without `prf_at_create`; one before any passkey reads `provider = unknown`.
 - **A sign-in's provider is the one this browser recorded for the key**, so it usually reads `unknown`: assertions carry no AAGUID.
+- **A sign-in on /enter reports from the moment the backup's envelope opens.** A prompt closed before that sends nothing, since nothing yet says a backup answered; unlock knows its key up front and reports the prompt too. A key that opens an account other than the tag's is `refused`.
+- **`windows_release` is the release only.** Client Hints' Windows `platformVersion` is 13 or more on Windows 11; the build number and the raw version never leave the browser.
 - **`aaguid` stays in Postgres.** The API never forwards it to PostHog (`STORED_ONLY_PROPS` in `packages/backend/zkmoney-api/src/routes/events.ts`).
 - **Both events carry geography** like the other consented wallet events.
-- **The API must roll before the wallet.** PostHog gets a row only when the API knows its event at ingest, and nothing replays rows stored earlier. The release workflow rolls the backend first when both ship in one run.
+- **The API must roll before the wallet.** PostHog gets a row only when the API knows its event at ingest, and a prop only when the API has its export rule then. Nothing replays rows stored earlier. The release workflow rolls the backend first when both ship in one run.
 - **No panel reads them yet.** The seed lists both as exported without a panel.
 
 ### 8. Wallet geography

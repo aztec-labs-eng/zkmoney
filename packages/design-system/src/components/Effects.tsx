@@ -122,6 +122,8 @@ export interface ProgressSpinnerProps {
   thickness?: number
   /** Ends of the done arc. Default round. */
   cap?: "round" | "butt"
+  /** Turns the ring like `Spinner`, keeping its arc. */
+  spin?: boolean
 }
 
 /** `Spinner`'s stroke as a determinate ring: a faint track filled clockwise from the top. */
@@ -132,13 +134,14 @@ export function ProgressSpinner({
   gradient = false,
   thickness,
   cap = "round",
+  spin = false,
 }: ProgressSpinnerProps) {
   const gradId = `zkm-progress-grad-${useId().replace(/:/g, "")}`
   const strokeWidth = thickness ?? Math.max(1.5, size * 0.12)
   const r = (size - strokeWidth) / 2
   const circumference = 2 * Math.PI * r
   const done = Math.min(1, Math.max(0, progress))
-  return (
+  const ring = (
     <svg
       width={size}
       height={size}
@@ -178,6 +181,13 @@ export function ProgressSpinner({
       />
     </svg>
   )
+  return spin ? (
+    <span className="zkm-spinner-icon" style={{ width: size, height: size }}>
+      {ring}
+    </span>
+  ) : (
+    ring
+  )
 }
 
 const GRADIENT_SPINNER_ARC =
@@ -206,6 +216,44 @@ export function GradientSpinner({ size = 40, period = 1.4 }: GradientSpinnerProp
           </linearGradient>
         </defs>
         <path d={GRADIENT_SPINNER_ARC} fill={`url(#${gradId})`} />
+      </svg>
+    </span>
+  )
+}
+
+/** Three-quarter stroked arc with round ends, purple→blue across; rotates via the spinner keyframes. */
+export function ArcSpinner({ size = 44, period = 1.4 }: GradientSpinnerProps) {
+  const gradId = `zkm-spinner-grad-${useId().replace(/:/g, "")}`
+  const strokeWidth = size * 0.1
+  const r = (size - strokeWidth) / 2
+  const circumference = 2 * Math.PI * r
+  return (
+    <span
+      className="zkm-spinner-icon"
+      style={{ width: size, height: size, animationDuration: `${period}s` }}
+    >
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        fill="none"
+        aria-label="Loading"
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
+            <stop stopColor="#9c04ff" />
+            <stop offset="1" stopColor="#0693ff" />
+          </linearGradient>
+        </defs>
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          stroke={`url(#${gradId})`}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={`${circumference * 0.75} ${circumference * 0.25}`}
+        />
       </svg>
     </span>
   )

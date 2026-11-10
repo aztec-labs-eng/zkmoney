@@ -7,7 +7,8 @@ import {
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 
-const NO_CLOCK = memoryStore(0).readonly
+/** A clock that never ticks, read where nothing waits on the time. */
+export const NO_CLOCK = memoryStore(0).readonly
 
 export interface ArrivalGrid {
   l1GenesisTime: number

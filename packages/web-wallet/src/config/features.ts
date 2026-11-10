@@ -1,5 +1,5 @@
 /**
- * Feature switches read from the build environment. Each defaults to off and is turned on with the
+ * Feature switches. Those read from the build environment default to off and are turned on with the
  * string "true", the convention the other VITE_ flags follow.
  */
 
@@ -35,3 +35,6 @@ export const zkMoneyLinkHostEnabled = import.meta.env.VITE_ZK_MONEY_LINK_HOST ==
  * an empty Settings → Account history; a rotation already saved still shows and runs to the end.
  */
 export const backupPasskeySettingsEnabled = import.meta.env.VITE_BACKUP_PASSKEY_SETTINGS === "true"
+
+/** Shows the ether.fi entry on the withdraw landing; set to false to hide it. */
+export const etherfiEntryShown = false

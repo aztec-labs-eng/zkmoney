@@ -17,7 +17,8 @@ import { pagePace } from "./platform/pagePace"
 import "../../design-system/src/styles/styles.css"
 import "../../design-system/src/styles/cards-modals.css"
 
-void warmBoot(location.pathname)
+// A demo page boots no PXE, so it skips the proving downloads.
+if (!(import.meta.env.DEV && demoScenario())) void warmBoot(location.pathname)
 markInAppBrowser()
 
 /**

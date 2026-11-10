@@ -70,6 +70,9 @@ export const pageSpeedupEstimator = (
       new WithdrawalSpeedupEstimator({ node: wallet.node, publicClient: l1PublicClient(config) }),
   )
 
+/** The offer's reads, a demo page's in place of {@link loadFasterWithdrawal}. */
+export type LoadFasterWithdrawal = (signal: AbortSignal) => Promise<FasterWithdrawalQuote>
+
 /** The offer's reads: this device's burn timing, the burn's checkpoint and the tip for it. */
 export const loadFasterWithdrawal = async (
   durations: BurnDurations,
@@ -89,15 +92,22 @@ export const loadFasterWithdrawal = async (
   return { estimate, quote }
 }
 
+/** The standard ETA, in seconds from now, known whether or not a tip is offered. */
+export interface WithdrawalEta {
+  standardSeconds: number
+}
+
 /** One quote's offer, stamped with when it was asked, or none, stamped with when it failed or gave up. */
 export interface QuotedOffer {
   offer?: FasterWithdrawal
+  eta?: WithdrawalEta
   quotedAt: number
 }
 
-/** The faster option, and whether its first quote is still being worked out. */
+/** The faster option, the standard ETA, and whether the first quote is still being worked out. */
 export interface FasterWithdrawalState {
   offer?: FasterWithdrawal
+  eta?: WithdrawalEta
   /** The offer is from a quote that has settled, with no newer one out. */
   current: boolean
   loading: boolean
@@ -117,6 +127,7 @@ export function shownOffer(
   const offer = young ? value.offer : undefined
   return {
     offer,
+    eta: young ? value.eta : undefined,
     current: offer !== undefined && state.status === "ready" && !state.refreshing,
     loading: !young && !(waitEndsAt !== undefined && now >= waitEndsAt),
   }
@@ -136,7 +147,8 @@ export function useFasterWithdrawal({
 }): FasterWithdrawalState {
   const { fasterOffer, page, wallet } = useSession()
   const built = useStore(wallet, serviceStatus) === "ready"
-  const on = active && built
+  // A demo page's stand-in reads no node, so it needs no wallet.
+  const on = active && (!!page.loaders.fasterOffer || built)
   const [openedAt, setOpenedAt] = useState<number>()
   if (on !== (openedAt !== undefined)) setOpenedAt(on ? page.now() : undefined)
   const state = useStore(on ? fasterOffer : UNREAD)
