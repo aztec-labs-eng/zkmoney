@@ -39,12 +39,12 @@ const FIELD_NAME = /^[!#$%&'*+\-.^_`|~0-9a-z]+$/
 const FIELD_VALUE = /^(?:[\x21-\x7e\x80-\xff](?:[\t\x20-\x7e\x80-\xff]*[\x21-\x7e\x80-\xff])?)?$/
 // RFC 9110 §9.1: a method is a token.
 const METHOD = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
-// RFC 3986 §3.2 host and port characters: no userinfo ("@"), no CTL, no space. Never empty: the
-// authority is the request's only host.
-const AUTHORITY = /^[A-Za-z0-9\-._~%!$&'()*+,;=:[\]]+$/
-// RFC 9113 §8.3.1: not empty and starts with "/"; visible ASCII without a fragment ("#"). "*" is
-// allowed only for OPTIONS.
-const PATH = /^\/[\x21\x22\x24-\x7e]*$/
+// RFC 3986 §3.2 host (reg-name or IP literal, never empty) and optional port; no userinfo, CTL or
+// space. The authority is the request's only host.
+const AUTHORITY = /^(?:[A-Za-z0-9\-._~%!$&'()*+,;=]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?$/
+// RFC 9113 §8.3.1: starts with one "/"; visible ASCII without a fragment ("#") or "\", so no URL
+// parser reads another host from it. "*" is allowed only for OPTIONS.
+const PATH = /^\/(?![/\\])[\x21\x22\x24-\x5b\x5d-\x7e]*$/
 
 /** Each char is one byte (latin-1), as in fetch's ByteString. */
 function encodeString(text: string): Uint8Array {
