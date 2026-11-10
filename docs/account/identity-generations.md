@@ -55,6 +55,8 @@ A ClaimFPC accepts only the portal message its own `Config` pins, and its gate r
 1. the instance the profile names current, when the account already holds a subscription note for the rail and that rail pays for the deployment's token; otherwise
 2. the instance of a generation that binds the verified identity, taking the first one whose rail pays for the token and whose portal message is ready.
 
+An account the session does not own, a rotated wallet's previous account moving its funds, cannot mint and takes no generation: after the current instance it rides the first instance in the profile's `retired` list on which it already holds the note and whose rail pays for the token. A batch pinned to one deployment's instance asks that instance alone. With no note on any published instance its batch fails.
+
 Several compatible instances are not an ambiguity. Nothing falls back to an instance this account cannot satisfy.
 
 ## Boundaries
