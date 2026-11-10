@@ -1,6 +1,7 @@
 // One account's moves over one fake L1: the real stores on a memory database, the fake ports, and
 // the service and passes built over them. A second device shares the L1 and the account's burns.
 import type { Address } from "viem"
+import { executorRoutes } from "../../../src/core/services/moves/executorRoutes"
 import { openMoves } from "../../../src/core/services/moves/openMoves"
 import { replayPass } from "../../../src/core/services/moves/replayMoves"
 import { settlePass, type MovesDeps } from "../../../src/core/services/moves/settleMoves"
@@ -18,11 +19,13 @@ import { fixed } from "../../../src/engine/service"
 import { createWithdrawals } from "../../../src/engine/withdrawals"
 import {
   DAI_PORTAL,
+  FEED,
   fakeAccount,
   fakeEscrowRoutes,
   fakeL1,
   frontAccount,
   SKY_HOLDING,
+  VAULT_HOLDING,
   type FakeEscrowHolding,
   type FakeEscrowQuote,
   type FakeEscrowRoute,
@@ -37,11 +40,15 @@ export interface WorldOptions {
   l1?: FakeL1
   /** The account's L2 side, shared by a second device. */
   account?: MovesAccount
+  /** What the account holds, by portal; 1,000 DAI base units by default. */
+  balances?: Record<Address, bigint>
   burns?: "sent" | "refused" | "failed"
   /** Wraps the escrow port, to count or hide its reads. */
   routes?: (routes: EscrowRoutes) => EscrowRoutes
-  /** The holdings the wallet lists; the Sky holding by default. */
+  /** The holdings the wallet lists; the rail's holding by default. */
   listed?: readonly string[]
+  /** The rail the world moves on: Sky's escrows by default, or a vault's multi-step executor. */
+  rail?: "skyEscrow" | "executor"
 }
 
 export async function moveWorld(opts: WorldOptions = {}) {
@@ -51,17 +58,23 @@ export async function moveWorld(opts: WorldOptions = {}) {
   const db = openDatabase(memoryBackend())
   const moves = createMoveStore(db)
   const withdrawals = createWithdrawals({ db, now })
-  const account = opts.account ?? fakeAccount(l1, { [DAI_PORTAL]: 1_000n }, now)
+  const account = opts.account ?? fakeAccount(l1, opts.balances ?? { [DAI_PORTAL]: 1_000n }, now)
   const escrow = fakeEscrowRoutes(l1)
   const routes = opts.routes ? opts.routes(escrow) : escrow
+  const rail =
+    opts.rail === "executor"
+      ? bindRail({
+          routes: executorRoutes({ l1: l1.client, eth: { feed: FEED } }),
+          holdings: [VAULT_HOLDING],
+          listed: new Set(opts.listed ?? [VAULT_HOLDING.id]),
+        })
+      : bindRail({
+          routes,
+          holdings: [SKY_HOLDING],
+          listed: new Set(opts.listed ?? [SKY_HOLDING.id]),
+        })
   const ports: MovePorts = {
-    rails: [
-      bindRail({
-        routes,
-        holdings: [SKY_HOLDING],
-        listed: new Set(opts.listed ?? [SKY_HOLDING.id]),
-      }),
-    ],
+    rails: [rail],
     account: frontAccount(account, withdrawals, now, opts.burns),
   }
   const deps: MovesDeps = { db, moves, withdrawals, now }
@@ -94,9 +107,9 @@ export async function moveWorld(opts: WorldOptions = {}) {
 export type MoveWorld = Awaited<ReturnType<typeof moveWorld>>
 
 /**
- * What a relayer does for a move whose release spends `withdrawalId`: the release, then the
- * escrow's run, which deposits `deposit` into the destination portal for `assets`, `gap` blocks
- * after the run.
+ * What a relayer does for a move whose release spends `withdrawalId`: the release, unless it was
+ * made, then the escrow's run, which deposits `deposit` into the destination portal for `assets`,
+ * `gap` blocks after the run.
  */
 export async function runRoute(
   world: Pick<MoveWorld, "l1" | "withdrawalId">,
@@ -108,7 +121,8 @@ export async function runRoute(
   const [source, destination] = move.direction === "in" ? [base, held] : [held, base]
   const withdrawalId = await world.withdrawalId(move)
   if (!withdrawalId) throw new Error(`move ${move.id} has no withdrawal id`)
-  await world.l1.release(source.portal as Address, withdrawalId)
+  if (!world.l1.spentOn(source.portal as Address, withdrawalId))
+    await world.l1.release(source.portal as Address, withdrawalId)
   const { escrow } = move
   const ran = await world.l1.run(
     { rail: "skyEscrow", escrow, target: escrow.address, withdrawal: {}, releaseTip: 0n },
@@ -121,4 +135,25 @@ export async function runRoute(
     deposit,
   )
   return { ran, made }
+}
+
+/**
+ * What a relayer does for a vault move: one tx that releases the withdrawal, runs the route and
+ * ends in the destination portal's deposit of `deposit` for the vault's `assets`.
+ */
+export async function runVaultRoute(
+  world: Pick<MoveWorld, "l1" | "withdrawalId">,
+  move: MoveRecord,
+  { assets, deposit }: { assets: bigint; deposit: bigint },
+) {
+  if (move.rail !== "executor") throw new Error("not a vault move")
+  const { base, held } = VAULT_HOLDING
+  const source = move.direction === "in" ? base : held
+  const withdrawalId = await world.withdrawalId(move)
+  if (!withdrawalId) throw new Error(`move ${move.id} has no withdrawal id`)
+  return world.l1.executorRun(move.direction, move.recipientCommitment, {
+    assets: [assets],
+    deposited: deposit,
+    release: { portal: source.portal as Address, withdrawalId },
+  })
 }

@@ -1,7 +1,7 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideBridge } from "@obsidion/core/oxide"
-import type { SwapRecovery, WithdrawalOptions } from "@obsidion/sdk"
+import type { SwapRecovery, WithdrawalOptions, WithdrawArgs } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 import type {
   MoveDeposit,
@@ -144,18 +144,23 @@ export interface MoveRoutes<
    */
   outcome: (
     route: R,
-    move: RailFields<H["rail"]> & Pick<MoveRecord, "direction" | "recipientCommitment">,
+    move: RailFields<H["rail"]> &
+      Pick<MoveRecord, "direction" | "recipientCommitment"> & { withdrawalId: Hex },
     range: BlockRange,
     signal?: AbortSignal,
   ) => Promise<MoveOutcome | undefined>
   /** Whether `burn` is one of `route`'s moves. */
   owns: (route: R, burn: MoveBurn) => burn is MoveBurn<H["rail"]>
-  /** The call that sends a move's funds back to `to` before its route runs, on rails that can. */
+  /**
+   * The call that sends a move's funds back to `to` before its route runs, on rails that can.
+   * `release` reads the burn's release arguments from L2, for a rail whose recovery releases it.
+   */
   recover?: (
     route: R,
     move: RailMove<H["rail"]>,
     keys: RecoveryKeys,
     to: Address,
+    release: (executor: Address, tipRecipient: Address) => Promise<WithdrawArgs>,
   ) => Promise<L1Call>
   /**
    * The call that runs a move's route as its relayer would, once its funds wait at the route's L1
@@ -239,6 +244,14 @@ export interface MovesAccount<Watch = never> {
     bridge: OxideBridge,
     rail: MoveRail,
   ) => Promise<{ burns: MoveBurn[]; unread: boolean }>
+  /**
+   * The release arguments of the burn `txHash` from `source` through `executor`, its relayer tip
+   * paid to `tipRecipient`. Refuses with `move.noRecovery` until the burn's epoch is proven on L1.
+   */
+  releaseArgs: (
+    burn: { txHash: string; source: OxideBridge; executor: Address },
+    tipRecipient: Address,
+  ) => Promise<WithdrawArgs>
 }
 
 /** One rail's port and the holdings it serves, in the port's own types. */

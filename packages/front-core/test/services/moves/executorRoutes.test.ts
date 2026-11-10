@@ -6,12 +6,24 @@ import { getAddress, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import { executorMoveBurns, executorRoutes } from "../../../src/core/services/moves/executorRoutes"
 import type { MoveDirection } from "../../../src/engine/moveTransition"
-import { DAI, FEED, fakeL1, LIMITS, RECOVERY_KEYS, VAULT_HOLDING } from "./fixtures"
+import {
+  DAI,
+  FEED,
+  fakeL1,
+  LIMITS,
+  RECOVERY_KEYS,
+  releaseArgsOf,
+  VAULT,
+  VAULT_HOLDING,
+} from "./fixtures"
 import type { FakeL1 } from "./fixtures"
 import { moveRoutesContract, NONCE } from "./moveRoutesContract"
 
 const AMOUNT = 1_000n * 10n ** 18n
 const OTHER_COMMITMENT = `0x00${"6d".repeat(31)}` as Hex
+const WITHDRAWAL = `0x${"5a".repeat(32)}` as Hex
+const OTHER_WITHDRAWAL = `0x${"6b".repeat(32)}` as Hex
+const RECIPIENT = getAddress(`0x${"0d".repeat(20)}`)
 
 const routesOver = (l1: FakeL1) => executorRoutes({ l1: l1.client, eth: { feed: FEED } })
 
@@ -40,7 +52,8 @@ describe("executorRoutes", () => {
     const quote = await routes.quote(route, direction, AMOUNT)
     const args = { direction, amount: AMOUNT, from, nonce: NONCE, recipientCommitment }
     const built = routes.build(route, { ...args, recovery: RECOVERY_KEYS }, quote)
-    return { l1, routes, route, move: { ...built, direction, recipientCommitment } }
+    const move = { ...built, direction, recipientCommitment, withdrawalId: WITHDRAWAL }
+    return { l1, routes, route, move }
   }
 
   it.each(["in", "out"] as const)(
@@ -61,6 +74,49 @@ describe("executorRoutes", () => {
       const at = { from: ran.blockNumber, to: ran.blockNumber }
       expect(await routes.outcome(route, move, at)).toEqual({ kind: "ran", assets: 7n })
       const before = { from: 0n, to: ran.blockNumber - 1n }
+      expect(await routes.outcome(route, move, before)).toBeUndefined()
+    },
+  )
+
+  it.each([
+    ["in", DAI],
+    ["out", VAULT],
+  ] as const)(
+    "recovers a move %s's withdrawal to an address in its source token, once, which its outcome reads",
+    async (direction, token) => {
+      const { l1, routes, route, move } = await moveOn(direction)
+      if (!routes.recover) throw new Error("the executor rail recovers")
+      const record = {
+        ...move,
+        id: "move-1",
+        holdingId: VAULT_HOLDING.id,
+        amount: AMOUNT,
+        nonce: NONCE,
+        scanFrom: 0n,
+        phase: "burned" as const,
+        startTime: 0,
+      }
+      const recover = (withdrawalId: Hex) =>
+        routes.recover!(route, record, RECOVERY_KEYS, RECIPIENT, async (executor, tipRecipient) =>
+          releaseArgsOf({ executor, amount: AMOUNT, withdrawalId, tipRecipient }),
+        )
+      const other = await l1.send(await recover(OTHER_WITHDRAWAL))
+      const atOther = { from: other.blockNumber, to: other.blockNumber }
+      expect(await routes.outcome(route, move, atOther)).toBeUndefined()
+
+      const call = await recover(WITHDRAWAL)
+      const sent = await l1.send(call)
+      const at = { from: sent.blockNumber, to: sent.blockNumber }
+      expect(await routes.outcome(route, move, at)).toEqual({
+        kind: "recovered",
+        txHash: sent.txHash,
+        to: RECIPIENT,
+        token,
+        blockNumber: sent.blockNumber,
+      })
+      expect(await routes.withdrawalSpent(route, direction, WITHDRAWAL)).toBe(true)
+      await expect(l1.send(call)).rejects.toThrow()
+      const before = { from: 0n, to: sent.blockNumber - 1n }
       expect(await routes.outcome(route, move, before)).toBeUndefined()
     },
   )

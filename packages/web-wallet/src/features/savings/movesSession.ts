@@ -38,6 +38,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import {
+  buildBurnReleaseArgs,
   createWithdrawEventSource,
   nextOperationId,
   recoverVaultMoveBurns,
@@ -47,6 +48,7 @@ import {
   type ObsidionWallet,
   type RegisteredTeeSigner,
   type TokenService,
+  WithdrawFinalizationError,
 } from "@obsidion/sdk"
 import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
 import { l1PublicClient } from "../../config/oxideTuple"
@@ -350,6 +352,25 @@ function browserAccount(
       }
       const factories = sky.map((h) => h.escrow.factory as Address)
       return skyEscrowMoveBurns(source, { factories, ...range })
+    },
+    // Built as finalizing the burn by hand builds its call.
+    async releaseArgs({ txHash, source, executor }, tipRecipient) {
+      await (await tokenOf(source)).getTokenContract()
+      const [portal, signer] = await Promise.all([
+        portalContract(l1, source.portal as Address).getPortalDomain(),
+        connectSigner(session, source.l2Token),
+      ])
+      try {
+        return await buildBurnReleaseArgs(
+          { node: wallet.node, wallet, signer, portal, executor, l1 },
+          { burnTxHash: txHash as Hex, owner: account.getAddress(), tipRecipient },
+        )
+      } catch (error) {
+        if (!(error instanceof WithdrawFinalizationError)) throw error
+        const code =
+          error.reason === "enclave-unavailable" ? "move.signerUnreachable" : "move.noRecovery"
+        throw new WalletError(code, `${txHash}: ${error.reason}`, { cause: error })
+      }
     },
   }
 }

@@ -4,10 +4,15 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeOfTuple, type ExecutorHolding, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
+import { MULTICALL3_ADDRESS, readVaultMove, type WithdrawArgs } from "@obsidion/sdk"
 import { SkyEscrowFactoryAbi, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
-import { EscrowBaseAbi, PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts/artifacts.js"
+import {
+  EscrowBaseAbi,
+  MultiStepExecutorAbi,
+  PlainWithdrawalSubsidyAbi,
+} from "@oxide/l1-contracts/artifacts.js"
 import { escrowERC20RecoveryDigest } from "@oxide/l1-contracts/escrow.js"
+import { multiStepRecoveryDigest } from "@oxide/l1-contracts/multi_step/index.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import {
   decodeFunctionData,
@@ -16,6 +21,7 @@ import {
   multicall3Abi,
   parseGwei,
   zeroAddress,
+  zeroHash,
 } from "viem"
 import type { Address, Hash, Hex, PublicClient, StateOverride } from "viem"
 import type {
@@ -175,6 +181,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   const spent: (L1Tx & { portal: Address; withdrawalId: Hex })[] = []
   const runs: (L1Tx & { escrow: Address; assets: bigint })[] = []
   const recoveries: (Recovery & L1Tx)[] = []
+  const executorRecoveries: (ExecutorRecovery & L1Tx)[] = []
   /** What a release paid each escrow, by lowercase address. */
   const funds = new Map<string, bigint>()
   const built = new Map<Hex, Recovery>()
@@ -230,6 +237,42 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     if (deadline * 1000n < BigInt(head().timeMs)) throw new Error("the signature has expired")
     return { escrow: recover.target, to, token }
   }
+  const spentOn = (portal: Address, withdrawalId: Hex) =>
+    spent.some((s) => isAddressEqual(s.portal, portal) && s.withdrawalId === withdrawalId)
+  /** A portal release; it reverts once the withdrawal is spent. */
+  const releaseTx = (portal: Address, withdrawalId: Hex) => {
+    if (spentOn(portal, withdrawalId)) throw new Error("WithdrawalAlreadyClaimed")
+    const tx = mined()
+    spent.push({ ...tx, portal, withdrawalId })
+    return tx
+  }
+  /**
+   * `MultiStepExecutor.recover`: it takes the recovery account's signature over its digest, before
+   * the deadline, releases the withdrawal and pays all of it but the prover tip to the recipient.
+   */
+  function executorRecovery(call: L1Call) {
+    const { functionName, args } = decodeFunctionData({
+      abi: MultiStepExecutorAbi,
+      data: call.data,
+    })
+    if (functionName !== "recover") throw new Error(`the fake L1 does not run ${functionName}`)
+    const [portal, release, , account, signed, recipient, deadline] = args
+    const { withdrawalId, content } = release
+    const digest = multiStepRecoveryDigest({
+      executor: call.to,
+      chainId: BigInt(CHAIN_ID),
+      withdrawalId,
+      recipient,
+      deadline,
+    })
+    if (!isAddressEqual(account, RECOVERY_ACCOUNT)) throw new Error("not the recovery account")
+    if (signed !== signature(digest)) throw new Error("the executor refuses the signature")
+    if (deadline * 1000n < BigInt(head().timeMs)) throw new Error("the signature has expired")
+    const tx = releaseTx(portal, withdrawalId)
+    const amount = content.amount - content.proverTip
+    executorRecoveries.push({ ...tx, withdrawalId, recipient, amount })
+    return tx
+  }
 
   const l1 = {
     limits: { ...LIMITS },
@@ -271,11 +314,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       deposits.push({ ...tx, deposit, portal, recipientCommitment })
       return { ...tx, deposit }
     },
-    release: async (portal: Address, withdrawalId: Hex) => {
-      const tx = mined()
-      spent.push({ ...tx, portal, withdrawalId })
-      return tx
-    },
+    release: async (portal: Address, withdrawalId: Hex) => releaseTx(portal, withdrawalId),
     /** `assets` stands in for the vault's figure on the run's receipt. */
     run: async (burn: BuiltBurn<"skyEscrow">, assets = 1n) => {
       const tx = mined()
@@ -284,8 +323,9 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       return { ...tx, assets }
     },
     /**
-     * The executor runs a vault move's route in one tx: the vault's events, each of `assets`, then
-     * the destination portal's deposit of `deposited`, then the vault events `trailing` names.
+     * The executor runs a vault move's route in one tx: the release of `release`'s withdrawal when
+     * given, the vault's events, each of `assets`, then the destination portal's deposit of
+     * `deposited`, then the vault events `trailing` names.
      */
     executorRun: async (
       direction: MoveDirection,
@@ -294,9 +334,15 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
         assets,
         deposited,
         trailing = [],
-      }: { assets: bigint[]; deposited: bigint; trailing?: bigint[] },
+        release,
+      }: {
+        assets: bigint[]
+        deposited: bigint
+        trailing?: bigint[]
+        release?: { portal: Address; withdrawalId: Hex }
+      },
     ) => {
-      const tx = mined()
+      const tx = release ? releaseTx(release.portal, release.withdrawalId) : mined()
       const eventName = direction === "in" ? "Deposit" : "Withdraw"
       const vaultEvent = (amount: bigint, logIndex: number) =>
         vaultEvents.push({ ...tx, eventName, assets: amount, logIndex })
@@ -318,6 +364,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     },
     /** Sends `call`; a run names the escrow it empties, which the fake cannot derive. */
     send: async (call: L1Call, named?: Address) => {
+      if (isAddressEqual(call.to, MULTI_STEP_EXECUTOR)) return executorRecovery(call)
       const portRun = builtRuns.get(call.data)
       if (portRun || isAddressEqual(call.to, SKY_FACTORY)) {
         const escrow = portRun ?? named
@@ -362,6 +409,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       deposits.find((d) => isAddressEqual(d.portal, portal) && d.deposit.inboxIndex === inboxIndex),
     /** Tx hashes whose effects the L2 node has not indexed. */
     unread: new Set<string>(),
+    /** Tx hashes of burns whose epoch is not proven on L1, so they have no release arguments. */
+    unproven: new Set<string>(),
     /** Message keys of deposits whose L1→L2 message is not on L2 yet. */
     inTransit: new Set<string>(),
     /** The stub `commitment` gave for a secret and recipient, if it gave one. */
@@ -376,8 +425,9 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       commitments.set(key, commitment)
       return commitment
     },
-    spentOn: (portal: Address, withdrawalId: Hex) =>
-      spent.some((s) => isAddressEqual(s.portal, portal) && s.withdrawalId === withdrawalId),
+    spentOn,
+    /** What the multi-step executor's recoveries paid, in the order they were made. */
+    executorRecoveries: executorRecoveries as readonly (ExecutorRecovery & L1Tx)[],
     releaseIn: (portal: Address, withdrawalId: Hex, range: BlockRange) => {
       const found = spent.find(
         (s) =>
@@ -434,6 +484,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       spent,
       runs,
       recoveries,
+      executorRecoveries,
       funds,
     }),
   })
@@ -443,6 +494,13 @@ function batch(data: Hex): readonly { target: Address; callData: Hex }[] {
   const decoded = decodeFunctionData({ abi: multicall3Abi, data })
   if (decoded.functionName !== "aggregate3") throw new Error("the batch is not an aggregate3")
   return decoded.args[0]
+}
+
+/** What the multi-step executor's `recover` paid. */
+interface ExecutorRecovery {
+  withdrawalId: Hex
+  recipient: Address
+  amount: bigint
 }
 
 /** An ERC-4626 event of `VAULT`'s. */
@@ -464,6 +522,7 @@ interface FakeChain {
   spent: readonly (L1Tx & { portal: Address; withdrawalId: Hex })[]
   runs: readonly (L1Tx & { escrow: Address; assets: bigint })[]
   recoveries: readonly (Recovery & L1Tx)[]
+  executorRecoveries: readonly (ExecutorRecovery & L1Tx)[]
   funds: ReadonlyMap<string, bigint>
 }
 
@@ -652,6 +711,13 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
               deposited: r.assets,
             }),
           )
+      case "Recovered":
+        return chain.executorRecoveries
+          .filter((r) => listed(MULTI_STEP_EXECUTOR) && r.withdrawalId === args.withdrawalId)
+          .filter(within)
+          .map(({ withdrawalId, recipient, amount, ...tx }) =>
+            log(tx, MULTI_STEP_EXECUTOR, { withdrawalId, recipient, amount }),
+          )
       case "EscrowRecovered":
         return chain.recoveries
           .filter((r) => listed(r.escrow) && within(r))
@@ -714,6 +780,8 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
 }
 
 export type FakeL1 = ReturnType<typeof fakeL1>
+
+type VaultMoveRead = Parameters<typeof readVaultMove>[0]
 
 export interface FakeEscrowRoute extends MoveRoute {
   factory: Address
@@ -817,10 +885,35 @@ export function fakeEscrowRoutes(
   }
 }
 
+/** A burn's release arguments; the witness and the enclave's signature are stubs no fake checks. */
+export const releaseArgsOf = (burn: {
+  executor: Address
+  amount: bigint
+  withdrawalId: Hex
+  tipRecipient: Address
+}): WithdrawArgs => ({
+  content: {
+    executor: burn.executor,
+    userPayloadHash: zeroHash,
+    amount: burn.amount,
+    proverTip: 0n,
+    randomness: 0n,
+  },
+  userPayload: "0x",
+  relayerPayload: burn.tipRecipient,
+  epochNumber: 1n,
+  numCheckpointsInEpoch: 1n,
+  leafIndex: 0n,
+  path: [],
+  checkpointNumber: 1n,
+  withdrawalId: burn.withdrawalId,
+  teeSignature: "0x",
+})
+
 /**
  * An account whose bridges hold `balances`, by portal, and whose claims of `l1`'s deposits credit
- * them once. A burn into an escrow is read back as that escrow's move once its hash leaves
- * `l1.unread`.
+ * them once. A burn into an escrow, or to the multi-step executor, is read back as its move once its
+ * hash leaves `l1.unread`, and has release arguments once it leaves `l1.unproven`.
  */
 export function fakeAccount(
   l1: FakeL1,
@@ -860,6 +953,29 @@ export function fakeAccount(
       const txHash = stub(0xbb, n, 32)
       credit(request.source, -request.amount)
       const memo = request.withdrawal.escrow?.memo
+      const multiStep = request.withdrawal.multiStep?.operation
+      const vaultMove =
+        multiStep &&
+        readVaultMove(
+          {
+            // The executor, amount and payload are all it reads.
+            finalizationData: multiStep as unknown as VaultMoveRead["finalizationData"],
+            memo: multiStep.recoveryMemo ?? Buffer.alloc(0),
+          },
+          [request.target],
+        )
+      if (vaultMove) {
+        burns.push({
+          portal: key(request.source),
+          burn: {
+            ...vaultMove,
+            rail: "executor",
+            txHash,
+            timestampMs: now(),
+            withdrawalId: stub(0x1d, n, 32),
+          },
+        })
+      }
       if (memo && "sky" in memo) {
         const { sky } = memo
         const escrow = { factory: sky.factory, address: request.target, tip: sky.relayerTip }
@@ -898,6 +1014,13 @@ export function fakeAccount(
       const ours = burns.filter((r) => r.portal === key(b) && r.burn.rail === rail)
       const indexed = ours.filter((r) => !l1.unread.has(r.burn.txHash))
       return { burns: indexed.map((r) => r.burn), unread: indexed.length < ours.length }
+    },
+    releaseArgs: async ({ txHash, source, executor }, tipRecipient): Promise<WithdrawArgs> => {
+      const made = burns.find((r) => r.burn.txHash === txHash && r.portal === key(source))
+      if (!made) throw new Error(`the fake L2 holds no burn ${txHash}`)
+      if (l1.unproven.has(txHash)) throw new WalletError("move.noRecovery", `${txHash}: unproven`)
+      const { amount, withdrawalId } = made.burn
+      return releaseArgsOf({ executor, amount, withdrawalId, tipRecipient })
     },
   }
 }
@@ -941,7 +1064,8 @@ export function frontAccount(
       const result = await account.burn(request, signal)
       const mined = { l2TxHash: result.txHash, blockNumber: result.blockNumber }
       await withdrawals.apply(localId, { type: "mined", ...mined })
-      const read = (await account.moveBurns(source, "skyEscrow")).burns.find(
+      const rail = request.withdrawal.multiStep ? "executor" : "skyEscrow"
+      const read = (await account.moveBurns(source, rail)).burns.find(
         (b) => b.txHash === result.txHash,
       )
       const fields = { phase: "finalizing_l1" as const, withdrawalId: read?.withdrawalId }

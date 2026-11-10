@@ -155,7 +155,9 @@ export function moveRoutesContract<
     { move }: Awaited<ReturnType<typeof build>>,
   ) => {
     if (!routes.recover) throw new Error("the escrow rail recovers")
-    return routes.recover(route, move, keys, RECIPIENT)
+    return routes.recover(route, move, keys, RECIPIENT, async () => {
+      throw new Error("an escrow's recovery releases nothing")
+    })
   }
 
   it("reads the portal and L1 token of the holding's two bridges", async () => {
