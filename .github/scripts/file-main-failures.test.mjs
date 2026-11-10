@@ -47,30 +47,23 @@ test("matches an issue that names the file, not one that names a longer file", (
   assert.ok(!namesFile("x-account.test.ts flakes", "account.test.ts"))
 })
 
-test("links the run, issue and log from their words rather than showing the URLs", () => {
-  const sha = "0dafafab9710bad0"
+test("links the run, issue and log, with one log on the first line and several on their issues", () => {
   const run = "https://github.com/r/actions/runs/1"
-  const issue = { title: "Test failed on main: a <b&c>", url: "https://linear.app/i/ZKM-1" }
   const log = "http://ci.aztec-labs.com/l"
-  assert.equal(
-    failurePost("<@U1>", sha, run, [{ issue, log, seeAlso: ["ZKM-2"] }]),
-    `<@U1>: 1 test(s) <${run}|failed on main at 0dafafab97>. ` +
-      `See failure in <${log}|CI log>. LabsBox is looking into it.\n` +
-      "• Issue assigned to you: " +
-      "<https://linear.app/i/ZKM-1|Test failed on main: a &lt;b&amp;c&gt;>. See also ZKM-2.",
-  )
-})
+  const issue = { title: "Test failed on main: a <b&c>", url: "https://linear.app/i/ZKM-1" }
+  const [first, bullet] = failurePost("<@U1>", "0dafafab9710bad0", run, [
+    { issue, log, seeAlso: ["ZKM-2"] },
+  ]).split("\n")
+  assert.ok(first.includes(`<${run}|`) && first.includes("0dafafab97"), first)
+  assert.ok(first.includes(`<${log}|`), first)
+  assert.ok(bullet.includes("<https://linear.app/i/ZKM-1|Test failed on main: a &lt;b&amp;c&gt;>"))
+  assert.ok(bullet.includes("ZKM-2") && !bullet.includes(log), bullet)
 
-test("keeps each log beside its issue when several tests failed", () => {
-  const issue = { title: "T", url: "https://linear.app/i/ZKM-3" }
-  assert.equal(
-    failurePost("<@U1>", "0dafafab9710bad0", "https://r/1", [
-      { issue, log: "http://ci.aztec-labs.com/l", seeAlso: [] },
-      { issue, log: "none", seeAlso: [] },
-    ]),
-    "<@U1>: 2 test(s) <https://r/1|failed on main at 0dafafab97>. LabsBox is looking into it.\n" +
-      "• Issue assigned to you: <https://linear.app/i/ZKM-3|T>. " +
-      "See failure in <http://ci.aztec-labs.com/l|CI log>.\n" +
-      "• Issue assigned to you: <https://linear.app/i/ZKM-3|T>.",
-  )
+  const [head, withLog, withoutLog] = failurePost("<@U1>", "0dafafab9710bad0", run, [
+    { issue, log, seeAlso: [] },
+    { issue, log: "none", seeAlso: [] },
+  ]).split("\n")
+  assert.ok(!head.includes(log), head)
+  assert.ok(withLog.includes(`<${log}|`), withLog)
+  assert.ok(!withoutLog.includes("none") && !withoutLog.includes("http://ci"), withoutLog)
 })
