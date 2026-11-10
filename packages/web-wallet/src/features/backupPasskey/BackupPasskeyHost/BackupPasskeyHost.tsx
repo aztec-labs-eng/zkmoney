@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   cancelRotation,
   fundRotation,
@@ -9,6 +10,7 @@ import {
   UNREAD,
   useStore,
   type BackupRotationRecord,
+  type QueryState,
 } from "@obsidion/front-core"
 import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
 import type { Address } from "viem"
@@ -65,6 +67,10 @@ import { UnavailableScreen } from "../screens/UnavailableScreen/UnavailableScree
 import { UnreadableScreen } from "../screens/UnreadableScreen/UnreadableScreen"
 
 const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/** A deployment tuple's l2 token once read; null where the deployment has no such tuple. */
+const l2Token = (s: QueryState<OxideEnvTuple | null>) =>
+  s.status === "ready" ? s.value?.l2Token ?? null : undefined
 
 /** The add's own reads, mounted only while a new add can show. */
 function EntryReads({
@@ -168,6 +174,12 @@ export function BackupPasskeyScreens({
   const record = pendingRecord(keys, saved)
   const drive = useRotationDrive(record?.owner ?? "")
   const now = useStore(session.page.wallClock)
+  // The move's tokens, read on the attempt's last step, which names each balance by them.
+  const { chain } = session.page
+  const moving =
+    record?.phase === "rerooted" || record?.phase === "moved" || record?.attention === "move"
+  const mainToken = useStore(moving ? chain.feeTokenBridgeTuple : UNREAD, l2Token)
+  const savingsToken = useStore(moving ? chain.savingsTuple : UNREAD, l2Token)
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<BackupScreenInput["failure"]>()
@@ -289,6 +301,10 @@ export function BackupPasskeyScreens({
     saved,
     deps: flow.state,
     ...(drive && { drive }),
+    ...(mainToken &&
+      savingsToken !== undefined && {
+        tokens: { main: mainToken, ...(savingsToken && { savings: savingsToken }) },
+      }),
     addable: backupPasskeySettingsEnabled,
     laptop,
     ...(start && { start }),

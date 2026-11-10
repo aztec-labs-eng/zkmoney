@@ -227,6 +227,32 @@ const funding = (
 })
 const moving = (over: Partial<BackupRotationRecord> = {}) =>
   signed({ phase: "moved", ...funding("swept"), ...over })
+const MAIN = word(0x7a)
+const SAVINGS = word(0x7b)
+const TOKENS = { main: MAIN, savings: SAVINGS }
+type Run = NonNullable<BackupRotationRecord["move"]>["runs"][number]
+type Chunk = Run["chunks"][number]
+const chunk = (token: string, state: Chunk["state"]): Chunk => ({
+  token,
+  amount: (60n * DAI).toString(),
+  state,
+  ...(state !== "planned" && state !== "claimed" && { txHash: word(0x201) }),
+})
+/** One paylink taken back, as a run finds it. */
+const TAKEN: Pick<BackupRotationRecord, "refunds"> = {
+  refunds: { links: [{ link: "capture-link", state: "mined", txHash: word(0x200) }] },
+}
+/** A move at its latest run, with the driver's answer and the tokens read. */
+const run = (chunks: Chunk[], resume: ResumeAnswer, over: Partial<Run> = {}) =>
+  saved(
+    moving({
+      phase: "rerooted",
+      ...TAKEN,
+      move: { runs: [{ plannedAt: 1, m: chunks.length, depositBound: false, chunks, ...over }] },
+    }),
+    resume,
+    { tokens: TOKENS },
+  )
 const parked = (
   attention: BackupRotationRecord["attention"],
   over: Partial<BackupRotationRecord> = {},
@@ -344,6 +370,47 @@ export const BACKUP_FIXTURES = {
     screen: "finish",
     keys: [SIGN_UP],
     input: saved(parked("move", { suspended: "moved", ...funding("swept") })),
+  },
+  // Step 4 as the move's rows.
+  "finish-links": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: saved(
+      moving({
+        phase: "rerooted",
+        refunds: { links: [{ link: "capture-link", state: "planned" }] },
+      }),
+      { wait: "approval" },
+      { tokens: TOKENS },
+    ),
+  },
+  "finish-main-confirming": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: run([chunk(MAIN, "submitted"), chunk(SAVINGS, "planned")], { wait: "chunk" }),
+  },
+  "finish-savings-asking": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: run([chunk(MAIN, "mined"), chunk(SAVINGS, "planned")], { wait: "approval" }),
+  },
+  "finish-upper-bound": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: run(
+      [chunk(MAIN, "planned"), chunk(MAIN, "planned"), chunk(SAVINGS, "planned")],
+      { wait: "approval" },
+      { depositBound: true },
+    ),
+  },
+  "finish-rows-declined": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: run(
+      [chunk(MAIN, "mined"), chunk(SAVINGS, "planned")],
+      { wait: "declined" },
+      { declined: true },
+    ),
   },
   // A7
   "done": { screen: "done", keys: BOTH, input: saved(signed({ phase: "done" })) },
