@@ -557,4 +557,10 @@ describe("moveExitOffer", () => {
     const ran = { phase: "released" } as const
     expect(moveExitOffer({ state: pending, move: ran, burn: spent }, both, stuck)).toBeNull()
   })
+
+  it("offers no exit for a retired version's move, as that version offered none", () => {
+    const later = Date.now() + 365 * 24 * 3_600_000
+    const migrated = { phase: "migrated", releasedAt: 0 } as const
+    expect(moveExitOffer({ state: { kind: "done" }, move: migrated }, both, later)).toBeNull()
+  })
 })
