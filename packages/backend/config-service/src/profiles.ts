@@ -4,7 +4,7 @@ import { fileURLToPath } from "url"
 import { z } from "zod"
 import { type ConfigProfile, formatProfileIssues, parseConfigProfile } from "@obsidion/config-client"
 
-const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
+export const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 export const DEFAULT_PROFILES_DIR = join(PACKAGE_ROOT, "profiles")
 
 export class ProfileLoadError extends Error {

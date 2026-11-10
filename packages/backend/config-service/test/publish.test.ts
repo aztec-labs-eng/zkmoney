@@ -140,7 +140,9 @@ describe("planPublish", () => {
         versionId,
         classes: { [`0x${"1".repeat(64)}`]: { name: "sipaBroadcaster", artifact } },
       })
-      doc.versions[versionId].artifactManifestSha256 = createHash("sha256").update(body).digest("hex")
+      doc.versions[versionId].artifactManifestSha256 = createHash("sha256")
+        .update(body)
+        .digest("hex")
       const dir = mkdtempSync(join(tmpdir(), "artifact-url-test-"))
       const manifestPath = join(dir, `${versionId}.json`)
       writeFileSync(manifestPath, body)
@@ -268,5 +270,67 @@ describe("executePublish", () => {
 
     const missing = { send: async () => Promise.reject(new Error("NotFound")) }
     await expect(executePublish(p, { s3: missing })).rejects.toThrow("NotFound")
+  })
+})
+
+describe("the OHTTP pin", () => {
+  const PIN = {
+    gatewayOrigin: "https://gateway.example",
+    keyConfigs: "AAAA",
+    relays: [
+      { name: "vendor", url: "https://relay.example/", independent: true },
+      { name: "standin", url: "https://standin.example/", independent: false },
+    ],
+  }
+  const pinDir = (pin: unknown = PIN) => {
+    const dir = mkdtempSync(join(tmpdir(), "ohttp-pin-"))
+    writeFileSync(join(dir, `${STAGING_PROFILE_ID}.json`), JSON.stringify(pin))
+    return dir
+  }
+  const withBlock = (ohttp: unknown) => {
+    const doc = { ...stagingDoc(), ohttp }
+    return join(writeProfilesDir([doc]), `${STAGING_PROFILE_ID}.json`)
+  }
+  const published = (p: ReturnType<typeof plan>) =>
+    p.objects.map((o) => parseConfigProfile(JSON.parse(o.body)).ohttp)
+
+  it.each<[string, Partial<Parameters<typeof planPublish>[0]>, unknown]>([
+    ["embeds the committed pin", {}, PIN],
+    [
+      "carries the document's relay pick over",
+      { profilePath: withBlock({ ...PIN, relay: "standin" }) },
+      { ...PIN, relay: "standin" },
+    ],
+    [
+      "replaces a stale block with the pin, and a pick with --ohttp-relay",
+      {
+        profilePath: withBlock({ ...PIN, gatewayOrigin: "https://old.example", relay: "standin" }),
+        ohttpRelay: "vendor",
+      },
+      { ...PIN, relay: "vendor" },
+    ],
+  ])("%s", (_, overrides, block) => {
+    const p = plan({ ohttpPinDir: pinDir(), ...overrides })
+    expect(published(p)).toEqual(p.objects.map(() => block))
+  })
+
+  it("publishes no block for a profile with no committed pin", () => {
+    const p = plan({
+      profilePath: withBlock(PIN),
+      ohttpPinDir: mkdtempSync(join(tmpdir(), "none-")),
+    })
+    expect(published(p)).toEqual(p.objects.map(() => undefined))
+  })
+
+  it.each<[string, Partial<Parameters<typeof planPublish>[0]>, RegExp]>([
+    ["a pick the pin lacks", { ohttpPinDir: pinDir(), ohttpRelay: "elsewhere" }, /not in the list/],
+    [
+      "a pick with no pin",
+      { ohttpPinDir: mkdtempSync(join(tmpdir(), "none-")), ohttpRelay: "vendor" },
+      /not committed/,
+    ],
+    ["an invalid pin", { ohttpPinDir: pinDir({ ...PIN, relays: [] }) }, /staging-v5\.json: /],
+  ])("refuses %s", (_, overrides, message) => {
+    expect(() => plan(overrides)).toThrow(message)
   })
 })
