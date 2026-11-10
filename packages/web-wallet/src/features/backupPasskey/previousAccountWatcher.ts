@@ -66,7 +66,7 @@ export interface PreviousAccountState {
   /** The session signs for it: the session's key is its root key. */
   signs: boolean
   moving: boolean
-  /** The running move's transfer left and waits for its block to settle. */
+  /** The running move's transfer is out and waits for its block to settle. */
   sent?: boolean
   /** The last move ended with everything moved; the next check clears it. */
   moved?: boolean
@@ -77,6 +77,9 @@ export interface PreviousAccountState {
 }
 
 const NONE: PreviousAccountState = { signs: false, moving: false, checking: false, refusals: 0 }
+
+/** How long a move that ended waits for its holdings read before it shows as over. */
+const REFRESH_WAIT_MS = 15_000
 
 /** The smallest amount `usdAtomicFloor`, Home's balance figure, shows as more than nothing. */
 export function dustFloor(decimals: number): bigint {
@@ -224,8 +227,9 @@ export class PreviousAccountWatcher {
       .catch((error: unknown) => ({ kind: "failed" as const, error }))
       .then(async (outcome) => {
         // The holdings are read before the move shows as over, so the sheet never offers the
-        // moved funds again.
-        await bestEffort("balance.unread", this.refresh())
+        // moved funds again. A finished move whose read fell short drops the amounts it moved.
+        const read = await this.refreshed()
+        const done = outcome.kind === "done"
         const stale = this.stale === run
         if (stale) this.stale = undefined
         if (this.running === run) {
@@ -240,7 +244,8 @@ export class PreviousAccountWatcher {
                 lastResult: outcome,
                 moving,
                 sent: false,
-                moved: outcome.kind === "done",
+                moved: done,
+                ...(done && !read ? { holdings: undefined } : {}),
                 ...streak(this.state.get(), outcome),
               },
         )
@@ -384,6 +389,23 @@ export class PreviousAccountWatcher {
     if (life && previous) await this.read(life, previous, await this.registered(previous))
   }
 
+  /** Whether the holdings were read again within {@link REFRESH_WAIT_MS}. */
+  private async refreshed(): Promise<boolean> {
+    let timer: number | undefined
+    const late = new Promise<undefined>((resolve) => {
+      timer = window.setTimeout(resolve, REFRESH_WAIT_MS)
+    })
+    const read = bestEffort(
+      "balance.unread",
+      this.refresh().then(() => true),
+    )
+    try {
+      return (await Promise.race([read, late])) === true
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   private async runMove(
     life: Life | undefined,
     cap: bigint | undefined,
@@ -473,7 +495,7 @@ async function moveDeps(
   token: HeldToken,
   cap: bigint | undefined,
   signal: AbortSignal,
-  /** Told when a transfer starts (false) and once it left (true). */
+  /** Told when a transfer starts (false) and while one already out settles (true). */
   sent: (left: boolean) => void,
 ): Promise<PreviousMoveDeps> {
   const { wallet, session } = previous
@@ -510,10 +532,13 @@ async function moveDeps(
         onTxHash,
         signal,
       })
-      sent(true)
       session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     },
-    outcome: (txHash, expiresAtMs) => txOutcome(node, txHash, expiresAtMs),
+    // Asked only of a transfer already out, this run's or one an earlier run left in flight.
+    outcome: (txHash, expiresAtMs) => {
+      sent(true)
+      return txOutcome(node, txHash, expiresAtMs)
+    },
     destinationOk: async () => {
       const record = await session.auth.accountRecord(destination.toString())
       if (!record?.passkeySet) return false

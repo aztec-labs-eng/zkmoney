@@ -72,6 +72,11 @@ describe("selectAccountHistory", () => {
   it("says the funds moved once a move left nothing, and offers what a move left behind", () => {
     expect(status({ holdings: [main(0n)], moved: true })).toEqual({ kind: "moved" })
     expect(status({ moved: true })).toMatchObject({ kind: "found", action: "move" })
+    // A move whose closing read fell short has no holdings to list.
+    expect(status({ holdings: undefined, moved: true })).toEqual({ kind: "moved" })
+    expect(status({ holdings: [main(0n)], moved: true, claimsIncomplete: true })).toEqual({
+      kind: "incomplete",
+    })
   })
 
   it("calls the address empty only once a check read it and claimed all, leaving out dust", () => {
