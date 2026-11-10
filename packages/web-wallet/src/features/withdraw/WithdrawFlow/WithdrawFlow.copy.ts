@@ -108,6 +108,10 @@ export default {
       title: "This address is a contract",
       body: "ETH arrives as a plain transfer, which a contract can reject. Pick USDC or USDT, or a different address.",
     },
+    contractRisk: {
+      title: "This address is a contract",
+      body: "Sending funds to a smart contract can result in permanent loss. Before continuing, make sure the contract supports {token} on {network} and lets you access it.",
+    },
   },
   picker: {
     title: "Withdraw funds",

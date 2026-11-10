@@ -532,8 +532,17 @@ export function WithdrawFlow({
           }
         />
       )}
+      {/* A saved contract is one the user already knows: its card opens on tap. */}
       {v.ethOnContract && (
-        <Warning title={copy.amount.contract.title}>{copy.amount.contract.body}</Warning>
+        <Warning title={copy.amount.contract.title} expanded={!match}>
+          {copy.amount.contract.body}
+        </Warning>
+      )}
+      {/* ether.fi Cash takes funds at its address on its top-up chains; ETH's own card explains. */}
+      {v.onContract && !v.ethOnContract && !etherfiCash && (
+        <Warning title={copy.amount.contractRisk.title} expanded={!match}>
+          {fmt(copy.amount.contractRisk.body, { token: coin, network: network.name })}
+        </Warning>
       )}
       {/* Past the amount step a typed From cannot move; a typed To re-solves From instead. */}
       {v.belowFee && s.amount.side === "from" && step !== "amount" && (

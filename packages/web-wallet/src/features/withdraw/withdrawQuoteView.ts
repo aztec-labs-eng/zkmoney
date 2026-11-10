@@ -462,6 +462,8 @@ export function selectWithdrawQuote(
       (gasAtomic === 0n || gasTopUp !== undefined)
     : !!bridgeQuote && !bridgeQuoting && bridgeQuote.proverTip === proverTip
   const ethOnContract = quotes.contract && coin === "ETH"
+  // A contract may not take the token, or exist on a bridge chain: the user is warned, not stopped.
+  const onContract = quotes.contract
   // Every check trusts only this session's balance read.
   const valid =
     wallet.readThisSession &&
@@ -560,6 +562,7 @@ export function selectWithdrawQuote(
     arrivesIn,
     priced,
     ethOnContract,
+    onContract,
     valid,
     bridgeChoice,
     plan,
