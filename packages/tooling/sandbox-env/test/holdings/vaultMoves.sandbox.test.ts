@@ -61,12 +61,24 @@ const mockVault = {
     "function unpause()",
     "function paused() view returns (bool)",
     "function setLiquidity(uint256)",
+    "function setFees(uint256 depositBps, uint256 redeemBps)",
+    "function convertToShares(uint256 assets) view returns (uint256)",
+    "function convertToAssets(uint256 shares) view returns (uint256)",
   ]),
 } as const
 
 async function setPaused(paused: boolean) {
   if ((await l1.readContract({ ...mockVault, functionName: "paused" })) === paused) return
   const hash = await l1.writeContract({ ...mockVault, functionName: paused ? "pause" : "unpause" })
+  await l1.waitForTransactionReceipt({ hash })
+}
+
+async function setFees(depositBps: bigint, redeemBps: bigint) {
+  const hash = await l1.writeContract({
+    ...mockVault,
+    functionName: "setFees",
+    args: [depositBps, redeemBps],
+  })
   await l1.waitForTransactionReceipt({ hash })
 }
 
@@ -118,10 +130,10 @@ function nextMove(): Promise<void> {
 async function moved(direction: MoveDirection, amount: bigint) {
   const quote = await current().quote(VAULT, direction, amount).read()
   const move = await startMove(current(), direction, VAULT, amount, quote)
-  const { phase, deposit } = await settled(move.id)
+  const { phase, deposit, quote: quoted } = await settled(move.id)
   expect(phase).toBe("claimed")
   expect(deposit?.amount).toBeGreaterThan(0n)
-  return deposit?.amount ?? 0n
+  return { landed: deposit?.amount ?? 0n, quoted: quoted! }
 }
 
 /** The saved moves with each one's burn, in an order no database decides. */
@@ -140,8 +152,9 @@ async function savedMoves() {
 }
 
 beforeAll(async () => {
-  // A run that died mid-case left the vault paused.
+  // A run that died mid-case left the vault paused or charging fees.
   await setPaused(false)
+  await setFees(0n, 0n)
   await createAccount(env, ALIAS)
   const opened = await openAccount(env, ALIAS)
   try {
@@ -155,6 +168,7 @@ beforeAll(async () => {
 afterAll(async () => {
   try {
     await setPaused(false)
+    await setFees(0n, 0n)
     await close()
   } finally {
     rmSync(stateDir, { recursive: true, force: true })
@@ -164,7 +178,7 @@ afterAll(async () => {
 describe("the holdings commands on the sandbox's vault", () => {
   it("moves funds in: the burn leaves Main and the deposit lands as shares", async () => {
     const before = await figures()
-    const landed = await moved("in", AMOUNT)
+    const { landed } = await moved("in", AMOUNT)
     expect(await figures()).toEqual({
       main: before.main - AMOUNT,
       shares: before.shares + landed,
@@ -173,8 +187,25 @@ describe("the holdings commands on the sandbox's vault", () => {
 
   it("moves every share back out to Main", async () => {
     const before = await figures()
-    const landed = await moved("out", before.shares)
+    const { landed } = await moved("out", before.shares)
     expect(await figures()).toEqual({ main: before.main + landed, shares: 0n })
+  })
+
+  it("settles a move in and out of a vault that charges fees, each landing at or over its floor", async () => {
+    await setFees(100n, 50n)
+    try {
+      const moveIn = await moved("in", AMOUNT)
+      expect(moveIn.landed).toBeGreaterThanOrEqual(moveIn.quoted.minOut)
+      const feeFree = (fn: "convertToShares" | "convertToAssets", amount: bigint) =>
+        l1.readContract({ ...mockVault, functionName: fn, args: [amount] })
+      expect(moveIn.landed).toBeLessThan(await feeFree("convertToShares", moveIn.quoted.routed))
+
+      const moveOut = await moved("out", (await figures()).shares)
+      expect(moveOut.landed).toBeGreaterThanOrEqual(moveOut.quoted.minOut)
+      expect(moveOut.landed).toBeLessThan(await feeFree("convertToAssets", moveOut.quoted.routed))
+    } finally {
+      await setFees(0n, 0n)
+    }
   })
 
   it("holds a move whose route reverts while its vault is paused, and settles it once unpaused", async () => {
@@ -203,7 +234,7 @@ describe("the holdings commands on the sandbox's vault", () => {
 
   it("rebuilds the same moves from the chain on an empty database", async () => {
     const saved = await savedMoves()
-    expect(saved.map((m) => m.phase)).toEqual(["claimed", "claimed", "claimed"])
+    expect(saved.map((m) => m.phase)).toEqual(Array(5).fill("claimed"))
     await close()
     rmSync(accountPaths(stateDir, ALIAS).db)
     await open()
