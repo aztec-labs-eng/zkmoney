@@ -41,6 +41,17 @@ describe("openMoves", () => {
     })
   })
 
+  it("refuses a move into a holding the wallet does not list, and still moves out of it", async () => {
+    const world = await moveWorld({ listed: [] })
+    await expect(world.service.add(SKY, 100n, "op-1")).rejects.toMatchObject({
+      code: "move.exitOnly",
+    })
+    expect((await world.moves.view.get()).records).toEqual([])
+    expect(await world.account.balance(SKY_HOLDING.base)).toBe(1_000n)
+    const out = await world.service.withdraw(SKY, 100n, "op-2")
+    expect(out).toMatchObject({ direction: "out", phase: "burned" })
+  })
+
   it("refuses a move that would land less than its review showed, before sending", async () => {
     let drop = 0n
     const world = await moveWorld({

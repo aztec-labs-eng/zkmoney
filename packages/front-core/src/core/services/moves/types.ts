@@ -249,6 +249,8 @@ export interface RailPorts<
 > {
   routes: MoveRoutes<H, R, Q>
   holdings: readonly H[]
+  /** The ids of the holdings the wallet lists: only they take a move in. */
+  listed: ReadonlySet<string>
 }
 
 /**

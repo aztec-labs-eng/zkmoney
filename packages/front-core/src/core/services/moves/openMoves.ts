@@ -13,8 +13,9 @@ import type { MovePorts, MoveRoute, MoveRoutes, RouteHolding } from "./types"
  */
 export interface Moves<Watch = never> {
   /**
-   * Moves `amount` of the base's token into the holding; resolves once its burn is mined. With
-   * `reviewed`, refuses with `move.quoteChanged` before anything is sent when less would now land.
+   * Moves `amount` of the base's token into the holding; resolves once its burn is mined. Refuses
+   * a holding the wallet does not list with `move.exitOnly`. With `reviewed`, refuses with
+   * `move.quoteChanged` before anything is sent when less would now land.
    * An abort of `signal` before the burn proves sends nothing, and the move ends `dropped`.
    */
   add(
@@ -68,19 +69,23 @@ export const selectMoveRecoverable = (
   rails: ReadonlySet<MoveRail>,
 ): boolean => BEFORE_RELEASE.has(move.phase) && rails.has(move.rail)
 
-/** Runs `use` with the holding `holdingId` names and its rail's port, in the port's types. */
+/**
+ * Runs `use` with the holding `holdingId` names and its rail's port, in the port's types, and
+ * whether the wallet lists the holding.
+ */
 export async function withHolding<T>(
   ports: MovePorts,
   holdingId: string,
   use: <H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
     routes: MoveRoutes<H, R, Q>,
     holding: H,
+    listed: boolean,
   ) => Promise<T>,
 ): Promise<T> {
   for (const bound of ports.rails) {
-    const run = bound(({ routes, holdings }) => {
+    const run = bound(({ routes, holdings, listed }) => {
       const holding = holdings.find((h) => h.id === holdingId)
-      return holding && (() => use(routes, holding))
+      return holding && (() => use(routes, holding, listed.has(holding.id)))
     })
     if (run) return run()
   }
@@ -158,9 +163,10 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
 
   return {
     add: (holdingId, amount, operationId, reviewed, signal) =>
-      withHolding(ports, holdingId, (routes, holding) =>
-        move(routes, holding, "in", amount, operationId, reviewed, signal),
-      ),
+      withHolding(ports, holdingId, (routes, holding, listed) => {
+        if (!listed) throw new WalletError("move.exitOnly", holdingId)
+        return move(routes, holding, "in", amount, operationId, reviewed, signal)
+      }),
     withdraw: (holdingId, amount, operationId, reviewed, signal) =>
       withHolding(ports, holdingId, (routes, holding) =>
         move(routes, holding, "out", amount, operationId, reviewed, signal),
