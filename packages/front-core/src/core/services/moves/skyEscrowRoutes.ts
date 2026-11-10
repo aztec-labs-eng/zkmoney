@@ -33,7 +33,7 @@ import { findBlockAtTime } from "../../../oxide/deploymentScanRange"
 import { signEscrowRecovery } from "../../../oxide/swapEscrowRecovery"
 import { escrowRecoverCall, escrowRunCall, type SkyLeg } from "../bridge/escrowLeg"
 import { skyEscrow, skyLeg, skyRoute } from "../bridge/skyEscrowLeg"
-import { readSkyFactoryPortals } from "../savings/savingsDeployment"
+import { readSkyFactoryPortals } from "./skyFactoryPortals"
 import type { MoveBurn, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
 /**

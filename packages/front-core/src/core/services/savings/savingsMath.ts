@@ -2,8 +2,6 @@
 // at `RATE_SCALE`.
 import { RATE_SCALE } from "../holdings/holdingFigures"
 
-const RAY = 10n ** 27n
-const SECONDS_PER_YEAR = 365 * 24 * 60 * 60
 /** One sUSDS share, 18 decimals; a share price is the assets this many shares redeem for. */
 export const SHARE = 10n ** 18n
 
@@ -44,10 +42,6 @@ export function projectValueAtomic(
   const growth = Math.expm1((ms / MS_PER_YEAR) * Math.log1p(apy))
   return valueAtomic + (valueAtomic * BigInt(Math.round(growth * 1e18))) / SHARE
 }
-
-/** Sky's per-second savings rate (a ray) compounded over a year. */
-export const apyFromSsr = (ssr: bigint): number =>
-  Math.expm1(SECONDS_PER_YEAR * Math.log1p(Number(ssr - RAY) / 1e27))
 
 export interface SavingsProjectionYear {
   year: number

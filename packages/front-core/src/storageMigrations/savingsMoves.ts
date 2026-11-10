@@ -8,12 +8,10 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { Address, Hex } from "viem"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
-import type { SavingsMoveRecord } from "../core/services/savings/types"
-import type { Database, Write } from "../engine/database"
+import type { Database } from "../engine/database"
 import type { MovePhase, MoveQuote, MoveRecord } from "../engine/moveTransition"
 import { decodeRecord } from "../engine/persistentStore"
 import { logger } from "../utils/logger"
-import { carryRecordBlob } from "./recordBlob"
 
 const SAVINGS_MOVES = "acct/savingsMoves"
 const SAVINGS_MOVES_BLOB = "@obsidion/savings/moves"
@@ -333,43 +331,4 @@ export async function convertSavingsMoves(
   for (const [reason, count] of Object.entries(skipped))
     if (count) logger.warn(`[savingsMoves] skipped ${count} saved move(s): ${reason}`)
   return { records, skipped }
-}
-
-export const KEY_SAVINGS_MOVES = "@obsidion/savings/moves"
-
-/** The blob's moves, unchecked but for their key; none when it does not parse. */
-export function legacySavingsMoves(raw: string | null | undefined): SavingsMoveRecord[] {
-  if (typeof raw !== "string") return []
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    parsed = undefined // the decode boundary: a retired database's damaged blob carries nothing
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    logger.warn("[savingsMoves] a retired database holds a malformed Savings move blob")
-    return []
-  }
-  return Object.values(parsed).filter(
-    (v): v is SavingsMoveRecord =>
-      !!v &&
-      typeof v === "object" &&
-      typeof (v as SavingsMoveRecord).withdrawalLocalId === "string",
-  )
-}
-
-/**
- * Version 1 carries every move of the blob as saved, its `retired` and `recovered` marks included.
- * A blob that does not parse, or one move that fails `toRecord`, fails the open with nothing
- * written: a move holds funds in flight. The blob stays for one release.
- */
-export async function migrateSavingsMoves<R>(
-  from: number | undefined,
-  w: Write,
-  store: { prefix: string; id(record: R): string },
-  toRecord: (value: unknown, key: string) => R,
-): Promise<void> {
-  if (from !== undefined)
-    throw new WalletError("invariant", `savingsMoves: unknown version ${from}`)
-  await carryRecordBlob(w, KEY_SAVINGS_MOVES, store, toRecord)
 }
