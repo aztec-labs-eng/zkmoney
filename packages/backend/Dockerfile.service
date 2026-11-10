@@ -16,7 +16,7 @@
 #                   `manifests` is checksum-keyed, so identical manifests hit
 #                   even though `manifests` itself re-ran. (A bind-mount RUN
 #                   was tried for this and keys on the WHOLE context.)
-#   3. `build`    — Build the backend dependency closure, then typecheck both services.
+#   3. `build`    — Build the backend dependency closure, then typecheck the services.
 #   4. `deploy`   — `pnpm deploy --prod` for this ONE service: a self-contained
 #                   tree holding only the packages it declares. MAX_BYTES caps
 #                   it so a stray dependency cannot silently refatten the image.
@@ -153,13 +153,16 @@ COPY packages/oxide-build packages/oxide-build
 COPY packages/config-client packages/config-client
 COPY packages/service-runtime packages/service-runtime
 COPY packages/passkey-web packages/passkey-web
+COPY packages/ohttp packages/ohttp
 
 RUN pnpm --filter '@obsidion/account-service^...' --filter '@obsidion/zkmoney-api^...' \
-    --filter '!@oxide/*' -r --if-present run build
+    --filter '@obsidion/ohttp-gateway^...' --filter '!@oxide/*' -r --if-present run build
 
 COPY packages/backend/account-service packages/backend/account-service
 COPY packages/backend/zkmoney-api packages/backend/zkmoney-api
-RUN pnpm --filter @obsidion/account-service --filter @obsidion/zkmoney-api -r run build
+COPY packages/backend/ohttp-gateway packages/backend/ohttp-gateway
+RUN pnpm --filter @obsidion/account-service --filter @obsidion/zkmoney-api \
+    --filter @obsidion/ohttp-gateway -r run build
 
 # ── Stage 4: deploy ──────────────────────────────────────────────────────────
 # One service's own dependency closure, resolved from the built workspace. The whole-workspace

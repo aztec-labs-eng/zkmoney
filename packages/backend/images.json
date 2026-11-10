@@ -7,6 +7,12 @@
     "maxBytes": 576716800,
     "migrationsDir": "packages/backend/account-service/src/db/migrations"
   },
+  "ohttp-gateway": {
+    "dir": "packages/backend/ohttp-gateway",
+    "entry": "app.ts",
+    "kind": "service",
+    "maxBytes": 104857600
+  },
   "zkmoney-api": {
     "dir": "packages/backend/zkmoney-api",
     "entry": "app.ts",
