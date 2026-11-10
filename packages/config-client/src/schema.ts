@@ -263,6 +263,86 @@ const versionEntrySchema = z
   // Sound: supported entries validated against versionSchema; unknown ones are the loose envelope.
   .transform((entry) => entry as ConfigVersionEntry)
 
+const httpsUrl = z.url({ protocol: /^https$/ })
+const base64 = z
+  .string()
+  .min(4)
+  .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/, "expected base64")
+const relayName = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,31}$/, "relay name: lowercase alphanumeric + dashes, max 32 chars")
+
+const ohttpFields = {
+  gatewayOrigin: httpsUrl.refine(
+    (value) => originOf(value) === value,
+    "gatewayOrigin: an origin, with no path or trailing slash",
+  ),
+  /** The gateway's `application/ohttp-keys` list. The wallet parses it; this checks the encoding. */
+  keyConfigs: base64,
+  /** In order of preference. `independent` is false for a relay we run (the stand-in). */
+  relays: z
+    .array(z.strictObject({ name: relayName, url: httpsUrl, independent: z.boolean() }))
+    .min(1),
+}
+
+/** Checks run past a failed field, so an invalid URL must not throw here. */
+function originOf(url: string): string | undefined {
+  return URL.canParse(url) ? new URL(url).origin : undefined
+}
+
+type OhttpFields = z.infer<z.ZodObject<typeof ohttpFields>>
+
+function checkOhttp(ctx: z.core.ParsePayload<OhttpFields & { relay?: string }>) {
+  const { gatewayOrigin, relays, relay } = ctx.value
+  const names = new Set<string>()
+  relays.forEach(({ name, url }, index) => {
+    const issue = (message: string, field: string) =>
+      ctx.issues.push({ code: "custom", message, input: name, path: ["relays", index, field] })
+    if (names.has(name)) issue(`relay "${name}" is listed twice`, "name")
+    names.add(name)
+    if (originOf(url) === gatewayOrigin) issue(`relay "${name}" is the gateway`, "url")
+  })
+  if (!relays.some((r) => r.independent)) {
+    ctx.issues.push({
+      code: "custom",
+      message: "at least one relay must be independent of us",
+      input: relays,
+      path: ["relays"],
+    })
+  }
+  if (relay !== undefined && !names.has(relay)) {
+    ctx.issues.push({
+      code: "custom",
+      message: `relay "${relay}" is not in the list`,
+      input: relay,
+      path: ["relay"],
+    })
+  }
+}
+
+/**
+ * The OHTTP gateway and relays a build pins: a committed public file, which a build bakes and a
+ * publish embeds. The wallet's profile policy keeps a live document from changing them.
+ */
+export const ohttpPinSchema = z.strictObject(ohttpFields).check(checkOhttp)
+
+export type OhttpPin = z.infer<typeof ohttpPinSchema>
+
+export function parseOhttpPin(data: unknown): OhttpPin {
+  return ohttpPinSchema.parse(data)
+}
+
+/** A document's block: the pin plus `relay`, the live pick by name. */
+const ohttpBlockSchema = z
+  .strictObject({ ...ohttpFields, relay: relayName.optional() })
+  .check(checkOhttp)
+
+export type ConfigOhttpBlock = z.infer<typeof ohttpBlockSchema>
+
+export function ohttpKeyConfigBytes(pin: Pick<OhttpPin, "keyConfigs">): Uint8Array {
+  return Uint8Array.from(atob(pin.keyConfigs), (c) => c.charCodeAt(0))
+}
+
 const baseSchema = z.strictObject({
   profileId,
   network: z.enum(PROFILE_NETWORKS),
@@ -278,6 +358,7 @@ const baseSchema = z.strictObject({
    */
   current: versionId,
   versions: z.record(versionId, versionEntrySchema),
+  ohttp: ohttpBlockSchema.optional(),
 })
 
 export const configProfileSchema = baseSchema.check((ctx) => {
