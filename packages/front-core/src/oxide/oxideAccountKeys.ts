@@ -25,6 +25,7 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { OXIDE_L1_BOOTSTRAP_KEY_LABEL, OXIDE_SELF_SIPA_KEY_LABEL } from "@obsidion/core/constants"
 import type { SipaSelfResolverKeys } from "@obsidion/sdk"
+import { WalletError } from "../engine/errors"
 
 /** Aztec `Fr` (or any field element); only `.toString()` (0x-hex) is used, matching oxide. */
 export interface FieldLike {
@@ -147,7 +148,7 @@ function moveSalts(
   label: string,
 ): { recipient: Fr; recovery: Fr } {
   if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
-    throw new Error("a move's nonce must be 0x-prefixed 32-byte hex")
+    throw new WalletError("invariant", "a move's nonce must be 0x-prefixed 32-byte hex")
   }
   const salt = (purpose: string) =>
     new Fr(

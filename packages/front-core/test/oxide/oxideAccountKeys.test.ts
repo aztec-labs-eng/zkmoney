@@ -137,7 +137,9 @@ describe("oxideAccountKeys — deriveSkyEscrowSalts", () => {
     )
     expect(recipient.equals(recovery)).toBe(false)
     expect(recovery.equals(deriveSwapEscrowRecoverySalt(SECRET, NONCE))).toBe(false)
-    expect(() => deriveSkyEscrowSalts(SECRET, "0x1234")).toThrow(/32-byte/)
+    expect(() => deriveSkyEscrowSalts(SECRET, "0x1234")).toThrow(
+      expect.objectContaining({ code: "invariant" }),
+    )
   })
 })
 
@@ -165,6 +167,8 @@ describe("oxideAccountKeys — a move's salts on each rail", () => {
     const sky = deriveSkyEscrowSalts(SECRET, NONCE)
     expect(recipient.equals(sky.recipient)).toBe(false)
     expect(recovery.equals(sky.recovery)).toBe(false)
-    expect(() => deriveVaultMoveSalts(SECRET, "0x1234")).toThrow(/32-byte/)
+    expect(() => deriveVaultMoveSalts(SECRET, "0x1234")).toThrow(
+      expect.objectContaining({ code: "invariant" }),
+    )
   })
 })
