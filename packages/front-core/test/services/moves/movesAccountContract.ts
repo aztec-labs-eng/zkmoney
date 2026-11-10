@@ -70,6 +70,7 @@ export function movesAccountContract<
     )
     const request = {
       ...built,
+      direction: "in" as const,
       operationId: `op-${nonce}`,
       withdrawalLocalId: `wdraw-${nonce}`,
       source: holding.base,

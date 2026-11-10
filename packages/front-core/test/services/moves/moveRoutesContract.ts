@@ -8,6 +8,7 @@ import type {
   MoveDirection,
   MoveLimits,
   MoveQuote,
+  MoveRecord,
 } from "../../../src/engine/moveTransition"
 import type {
   BuiltBurn,
@@ -378,11 +379,12 @@ export function moveRoutesContract<
       for (const direction of DIRECTIONS) {
         const { l1, routes, route } = await open()
         const { move } = await build(routes, route, direction)
-        if (!routes.run || move.rail !== "skyEscrow") throw new Error("the escrow rail runs")
+        const record: MoveRecord = move
+        if (!routes.run || record.rail !== "skyEscrow") throw new Error("the escrow rail runs")
         const run = () => routes.run!(route, move, keys)
         await expect(run()).rejects.toMatchObject({ code: "move.escrowRan" })
-        await l1.fund(move.escrow.address, 97n)
-        const sent = await l1.send(await run(), move.escrow.address)
+        await l1.fund(record.escrow.address, 97n)
+        const sent = await l1.send(await run(), record.escrow.address)
         const at = { from: sent.blockNumber, to: sent.blockNumber }
         expect(await routes.outcome(route, move, at)).toEqual({ kind: "ran", assets: 97n })
         await expect(run()).rejects.toMatchObject({ code: "move.escrowRan" })

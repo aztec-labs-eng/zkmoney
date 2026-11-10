@@ -111,7 +111,7 @@ export async function runRoute(
   await world.l1.release(source.portal as Address, withdrawalId)
   const { escrow } = move
   const ran = await world.l1.run(
-    { rail: "skyEscrow", escrow, target: escrow.address, withdrawal: {} },
+    { rail: "skyEscrow", escrow, target: escrow.address, withdrawal: {}, releaseTip: 0n },
     assets,
   )
   for (let i = 0; i < gap; i++) await world.l1.mine()
