@@ -101,8 +101,15 @@ describe("buildSponsoredTeeOperation batch layout", () => {
     ])
     // Riders match by address or ByAny — no class witness.
     expect(assembled.classWitnesses).toEqual([{ leaf: 0 }, undefined, undefined, undefined])
-    // The declared fee prices the rider and the publish_da the finalized batch appends.
-    expect(feeSpy.mock.calls[0]![1]).toEqual([...assembled.innerCalls, { name: "publish_da" }])
+    // The declared fee prices the burn at the recovery chunks it emits, the rider, and the
+    // publish_da the finalized batch appends.
+    const [auth, burn, ...rest] = assembled.innerCalls
+    expect(feeSpy.mock.calls[0]![1]).toEqual([
+      auth,
+      { ...burn, recoveryChunks: 1 },
+      ...rest,
+      { name: "publish_da" },
+    ])
   })
 
   it("counts riders against MAX_SPONSORED_CALLS", async () => {
