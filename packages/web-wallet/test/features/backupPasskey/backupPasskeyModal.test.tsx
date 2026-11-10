@@ -645,6 +645,18 @@ describe("the Passkeys modal's key read", () => {
     expect(start()?.disabled).toBe(false)
   })
 
+  it("waits on a reopen's read after a failed re-read, rather than showing the last keys", async () => {
+    await mount()
+    h.readAuthKeysCounted.mockRejectedValueOnce(new Error("rpc"))
+    await reopen()
+    expect(keysRetry()).not.toBeNull()
+    const land = holdRead()
+    await reopen()
+    expect(readOut()).toBe(true)
+    await land(1)
+    expect(start()?.disabled).toBe(false)
+  })
+
   it("waits on a reopen's read after a failed first read", async () => {
     h.readAuthKeysCounted.mockRejectedValueOnce(new Error("rpc"))
     await mount()

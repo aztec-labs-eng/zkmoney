@@ -158,12 +158,15 @@ export function PasskeysModal({
     entry.refresh()
     setWaiting({ entry, state: entry.get() })
   }
-  const settled = state !== waiting.state
+  // Keys whose last re-read failed stay hidden until the next read lands.
+  const settled =
+    state !== waiting.state &&
+    !(state.status === "ready" && state.error !== undefined && state.refreshing)
   const keys: AccountKeys | "unreadable" | "unverified" | undefined = !entry
     ? "unreadable"
     : !settled || state.status === "pending"
     ? undefined
-    : state.status === "failed" || (state.error !== undefined && !state.refreshing)
+    : state.status === "failed" || state.error !== undefined
     ? "unreadable"
     : state.value
   const refreshing = settled && state.status === "ready" && state.refreshing
