@@ -9,6 +9,7 @@ import {
   selectAccountHistory,
   selectHeldTotal,
   selectHistoryRow,
+  selectMoveUnfinished,
 } from "../../../src/features/backupPasskey/accountHistory"
 import type {
   PreviousAccountState,
@@ -24,6 +25,11 @@ const savings = (amount: bigint, value?: bigint): PreviousHolding => ({
   amount,
   dust: CENT,
   ...(value === undefined ? {} : { value }),
+})
+const row = (kind: "main" | "savings", over: { moved?: number; done?: boolean } = {}) => ({
+  kind,
+  moved: 0,
+  ...over,
 })
 const rotation = (phase: BackupRotationPhase, source = PREVIOUS) =>
   ({
@@ -70,12 +76,105 @@ describe("selectAccountHistory", () => {
   })
 
   it("shows a running move, then a running check, over what the last check found", () => {
-    expect(status({ moving: true, checking: true })).toEqual({ kind: "moving" })
+    expect(status({ moving: true, checking: true })).toEqual({ kind: "moving", rows: [] })
     expect(status({ checking: true })).toEqual({ kind: "checking" })
   })
 
-  it("shows a move whose transfer left as sent", () => {
-    expect(status({ moving: true, sent: true })).toEqual({ kind: "moving", sent: true })
+  it("lists a running move's balances, the one it is on by its phase", () => {
+    const run = (phase?: "preparing" | "confirming") => ({
+      rows: [{ kind: "main" as const, moved: 0, ...(phase && { phase }) }, row("savings")],
+      approvals: phase ? 1 : 0,
+    })
+    const rows = (state: string) => [
+      { kind: "main", state },
+      { kind: "savings", state: "none" },
+    ]
+    expect(status({ moving: true, run: run() })).toEqual({ kind: "moving", rows: rows("working") })
+    expect(status({ moving: true, run: run("preparing") })).toMatchObject({
+      rows: rows("preparing"),
+    })
+    expect(status({ moving: true, run: run("confirming") })).toMatchObject({
+      rows: rows("confirming"),
+    })
+    expect(
+      status({
+        moving: true,
+        run: { rows: [row("main", { done: true }), row("savings")], approvals: 1 },
+      }),
+    ).toMatchObject({
+      rows: [
+        { kind: "main", state: "moved" },
+        { kind: "savings", state: "working" },
+      ],
+    })
+  })
+
+  it("counts the approvals a running move still asks for, the one being prepared included", () => {
+    const forecast = { approvals: 2, upper: false }
+    const run = (approvals: number, phase?: "preparing" | "confirming") => ({
+      rows: [{ kind: "main" as const, moved: 0, ...(phase && { phase }) }],
+      approvals,
+    })
+    const left = (state: Partial<PreviousAccountState>) =>
+      (status({ moving: true, forecast, ...state }) as { left?: unknown }).left
+    expect(left({ run: run(0) })).toEqual({ count: 2, upper: false })
+    expect(left({ run: run(1, "preparing") })).toEqual({ count: 2, upper: false })
+    expect(left({ run: run(1, "confirming") })).toEqual({ count: 1, upper: false })
+    expect(left({ run: run(2, "confirming") })).toBeUndefined()
+    // More approvals than planned: no count, never a negative one.
+    expect(left({ run: run(3, "preparing") })).toBeUndefined()
+    expect(left({ run: run(0), forecast: undefined })).toBeUndefined()
+    expect(left({ run: run(0), forecast: { approvals: 3, upper: true } })).toEqual({
+      count: 3,
+      upper: true,
+    })
+  })
+
+  it("says a transfer from an earlier visit is being finished first", () => {
+    const run = { rows: [row("main")], approvals: 0, earlier: true }
+    // It belongs to no balance, so none works meanwhile.
+    expect(status({ moving: true, run })).toEqual({
+      kind: "moving",
+      rows: [{ kind: "main", state: "none" }],
+      earlier: true,
+    })
+  })
+
+  it("offers to continue a move that stopped after moving something, with how far it got", () => {
+    const stopped = { kind: "stopped" as const }
+    const afterMain = { rows: [row("main", { done: true }), row("savings")], approvals: 1 }
+    expect(
+      status({ holdings: [savings(5n * CENT)], lastResult: stopped, run: afterMain }),
+    ).toMatchObject({
+      action: "continue",
+      rows: [
+        { kind: "main", state: "moved" },
+        { kind: "savings", state: "none" },
+      ],
+    })
+    const partWay = { rows: [row("main", { moved: 1 })], approvals: 1 }
+    expect(status({ lastResult: stopped, run: partWay })).toMatchObject({
+      action: "continue",
+      rows: [{ kind: "main", state: "partial" }],
+    })
+    const untouched = { rows: [row("main")], approvals: 0 }
+    expect(status({ lastResult: stopped, run: untouched })).toMatchObject({ action: "move" })
+  })
+
+  it("keeps a failed move's retry and every no-move note over continue", () => {
+    const run = { rows: [row("main", { moved: 1 })], approvals: 2 }
+    const failed = { kind: "failed" as const, error: new Error("x") }
+    expect(status({ lastResult: failed, run })).toMatchObject({ note: "failed", action: "retry" })
+    expect(status({ run, signs: false })).not.toHaveProperty("action")
+    expect(status({ run }, "loading")).not.toHaveProperty("action")
+    expect(status({ run }, [rotation("rerooted")])).not.toHaveProperty("action")
+    expect(status({ run, refusals: 3 })).not.toHaveProperty("action")
+  })
+
+  it("passes the planned approvals with the funds found", () => {
+    const forecast = { approvals: 2, upper: true }
+    expect(status({ forecast })).toMatchObject({ kind: "found", forecast })
+    expect(status({})).not.toHaveProperty("forecast")
   })
 
   it("says the funds moved once a move left nothing, and offers what a move left behind", () => {
@@ -179,6 +278,27 @@ describe("selectAccountHistory", () => {
       note: "failed",
     })
     expect(status({ lastResult: { kind: "stopped" } })).toMatchObject({ action: "move" })
+  })
+})
+
+describe("selectMoveUnfinished", () => {
+  const unfinished = (state: Partial<PreviousAccountState>, rotations: unknown = []) =>
+    selectMoveUnfinished(
+      selectAccountHistory({ ...FOUND, ...state }, undefined, rotations as never),
+    )
+  const run = { rows: [row("main", { moved: 1 })], approvals: 1 }
+
+  it("holds once a move ended early with funds left that the session can move", () => {
+    expect(unfinished({ run, lastResult: { kind: "stopped" } })).toBe(true)
+    expect(unfinished({ run, lastResult: { kind: "failed", error: new Error("x") } })).toBe(true)
+  })
+
+  it("does not hold for funds no move touched, a running or finished move, or a move the session can't make", () => {
+    expect(unfinished({})).toBe(false)
+    expect(unfinished({ run, moving: true })).toBe(false)
+    expect(unfinished({ holdings: [main(0n)], moved: true })).toBe(false)
+    expect(unfinished({ run, signs: false })).toBe(false)
+    expect(selectMoveUnfinished(selectAccountHistory(NOTHING, undefined, []))).toBe(false)
   })
 })
 
