@@ -167,8 +167,8 @@ export function testPage(
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(pageAuth),
-    landingRate: query<[], { apy: undefined }>("landingRate", {
-      load: async () => ({ apy: undefined }),
+    landingRate: query<[], { rate: undefined }>("landingRate", {
+      load: async () => ({ rate: undefined }),
     })(),
     preBoot: createPreBoot(),
     noirWasm,

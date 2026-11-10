@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest"
 import type { Hash, Hex } from "viem"
 import type { MoveRecord } from "../../src/engine/moveTransition"
+import { findMoveItem } from "../../src/engine/activityFeed"
+import { bridgeDetailTarget, findBridgeItem } from "../../src/engine/feedRules"
 import { burn, feedOf, HOUR, kinds, NOW } from "./feedFixtures"
 
 const move = (over: Partial<MoveRecord> = {}): MoveRecord =>
@@ -27,7 +29,7 @@ describe("selectFeed: holding moves", () => {
     const plain = burn({ localId: "w-plain" })
     const feed = feedOf({
       withdrawals: [own, replayedBurn, plain],
-      holdingMoves: [
+      moves: [
         move(),
         move({
           id: "m2",
@@ -75,9 +77,47 @@ describe("selectFeed: holding moves", () => {
         relayerTip: "1",
       },
     })
-    const feed = feedOf({ withdrawals: [own, bridged], holdingMoves: [move()] })
+    const feed = feedOf({ withdrawals: [own, bridged], moves: [move()] })
     expect(kinds(feed.items)).toEqual(["move:move:m1", "withdrawal:w-bridge"])
     expect(feed.items[0]).toMatchObject({ burn: own, pending: true })
     expect(feed.items[1]).toMatchObject({ record: bridged, direction: "out", pending: true })
+  })
+
+  it("lists Savings' moves as Savings sees them, and hides a Sky burn no move carries yet", () => {
+    const sky = move({ rail: "skyEscrow", escrow: { factory: "0xf", address: "0xe", tip: 1n } })
+    const orphan = burn({
+      localId: "w-orphan",
+      skyMove: {
+        direction: "in",
+        factory: "0xf",
+        recipientCommitment: "0x0c",
+        recoveryCommitment: "0x0d",
+        relayerTip: "1",
+        nonce: "0x01",
+      },
+    })
+    const feed = feedOf({ withdrawals: [orphan], moves: [sky, move({ id: "m-exec" })] })
+    expect(kinds(feed.items)).toEqual(["move:move:m1", "move:move:m-exec"])
+    expect(feed.savings).toMatchObject({
+      hydrated: true,
+      items: [{ id: "move:m1", direction: "in" }],
+    })
+    expect(feed.savings.items).toHaveLength(1)
+  })
+
+  it("holds Savings' history as loading on a device with no moves until the replay ran", () => {
+    expect(feedOf({ movesReplayed: false }).savings.hydrated).toBe(false)
+    expect(feedOf({ movesReplayed: true }).savings.hydrated).toBe(true)
+    expect(feedOf({ moves: [move()], movesReplayed: false }).savings.hydrated).toBe(true)
+  })
+
+  it("opens a move from the notification of its burn", () => {
+    const own = burn({ localId: "w-move", skyMove: { direction: "in" } as never })
+    const feed = feedOf({ withdrawals: [own], moves: [move()] })
+    const hit = findBridgeItem(feed.bridge, { openWithdrawalId: "w-move" })
+    const target = hit && bridgeDetailTarget(hit)
+    expect(target).toEqual({ kind: "savings", id: "w-move" })
+    expect(findMoveItem(feed.items, "w-move")?.move.id).toBe("m1")
+    expect(findMoveItem(feed.items, "move:m1")?.move.id).toBe("m1")
   })
 })

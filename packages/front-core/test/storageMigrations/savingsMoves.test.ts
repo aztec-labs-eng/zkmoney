@@ -19,13 +19,16 @@ import {
 import { savingsValue } from "../../src/core/services/savings/savingsMath"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import { openDatabase } from "../../src/engine/database"
-import { holdingEarned, holdingLedger } from "../../src/engine/holdingLedger"
+import { moveExitOffer } from "../../src/engine/feedRules"
 import { savingsHoldingRef } from "../../src/engine/holdings"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import type { MovePhase, MoveRecord } from "../../src/engine/moveTransition"
+import { selectMoveState } from "../../src/engine/moveState"
+import { isMoveSettled, type MovePhase, type MoveRecord } from "../../src/engine/moveTransition"
 import { createMoveStore } from "../../src/engine/moves"
 import { decodeRecord, loadRecords } from "../../src/engine/persistentStore"
 import { createWithdrawals } from "../../src/engine/withdrawals"
+import { selectFeed, type FeedItem, type FeedSources } from "../../src/engine/activityFeed"
+import { holdingEarned, holdingLedger } from "../../src/engine/holdingLedger"
 import { deriveSkyEscrowSalts } from "../../src/oxide/oxideAccountKeys"
 import { SAVED_START_MARGIN_MS } from "../../src/storageMigrations/savingsMoves"
 import base from "../fixtures/savingsStore.base.json"
@@ -361,6 +364,36 @@ describe("a converted move still works", () => {
     expect(opens).toBe(saved.recipientCommitment)
   })
 
+  it("keeps a stalled move recoverable and runnable, its escrow opening to the account's keys", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const { byId, withdrawals } = await converted()
+    const routes = skyEscrowRoutes({
+      l1: { readContract: async () => 1n } as never,
+      broadcaster: async () => {
+        throw new Error("no broadcaster")
+      },
+    })
+    const route = { base: { token: getAddress(base.addresses.main.token) } } as SkyEscrowRoute
+    for (const name of ["burned", "releasedNoDeposit"] as const) {
+      const record = recordOf(byId, name)
+      if (record.rail !== "skyEscrow") throw new Error("not an escrow move")
+      expect(isMoveSettled(record)).toBe(false)
+      expect(selectMoveRecoverable(record, new Set(["skyEscrow"]))).toBe(true)
+      const call = await routes.run!(route, record, keys(record.nonce))
+      expect(isAddressEqual(call.to, SKY.factory)).toBe(true)
+      const other = { ...keys(record.nonce), salt: salts(base.cases.claimed.nonce as Hex).recovery }
+      await expect(routes.run!(route, record, other)).rejects.toMatchObject({
+        code: "move.recoveryKeysMismatch",
+      })
+    }
+    // The escrow its release funded, which nobody ran, offers the run.
+    const released = recordOf(byId, "releasedNoDeposit")
+    const burn = (await withdrawals.get(released.withdrawalLocalId!)) as WithdrawalRecord
+    const state = selectMoveState(released, burn, base.now)
+    const rail = { recoverable: true, runnable: true }
+    expect(moveExitOffer({ state, move: released, burn }, rail, base.now)).toBe("run")
+  })
+
   it("is owned by production's Sky route, so a replay on a fresh device reads it", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const { byId } = await converted()
@@ -503,5 +536,86 @@ describe("production's manifest", () => {
     expect(
       isAddressEqual(sky.held.portal as Address, base.addresses.savings.portal as Address),
     ).toBe(true)
+  })
+})
+
+describe("an upgraded device shows what the base build showed", () => {
+  const view = async (
+    entries: Record<string, string>,
+    readAt = base.base.arriving.balanceReadAt,
+  ) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const { byId } = await converted(entries)
+    const moves = [...byId.values()]
+    const withdrawals = Object.entries(entries)
+      .filter(([key]) => /^acct\/withdrawals\/[^/]+$/.test(key))
+      .map(([, raw]) => decodeRecord(raw) as WithdrawalRecord)
+    const loaded = <R>(records: R[]) => ({ records, loaded: true, failed: false })
+    const sources: FeedSources = {
+      rows: loaded([]),
+      links: loaded([]),
+      operations: loaded([]),
+      requests: [],
+      deposits: loaded([]),
+      withdrawals: { records: withdrawals, hydrated: true },
+      bridgeIns: { records: [], hydrated: true },
+      upgrades: { items: [], recipients: new Set(), loaded: true },
+      moves: loaded(moves),
+      movesReplayed: true,
+      oldVersionWithdrawals: [],
+      processing: new Map(),
+      rotations: [],
+      catchingUp: false,
+      now: base.now,
+    }
+    const sharePrice = BigInt(base.base.sharePrice)
+    const feed = selectFeed(sources, {
+      contacts: { rows: [], hydrated: true, failed: false },
+      registrations: { records: [] },
+      sharePrice,
+      balanceReadAt: readAt,
+    })
+    const ledger = holdingLedger(moves, new Map(withdrawals.map((w) => [w.localId, w])))
+    return { feed, ledger, sharePrice }
+  }
+  const rows = (items: readonly FeedItem[]) =>
+    items.flatMap((i) =>
+      i.kind === "move" ? [{ id: i.move.id, pending: i.pending, direction: i.direction }] : [],
+    )
+  const baseRows = (items: readonly { id: string; pending: boolean; direction: string }[]) =>
+    items.map(({ id, pending, direction }) => ({ id, pending, direction }))
+
+  it("lists the same rows in Savings and Main, in order, each pending or not as before", async () => {
+    const { feed } = await view(CURRENT)
+    expect(rows(feed.savings.items)).toEqual(baseRows(base.base.feed.savings))
+    expect(rows(feed.items)).toEqual(baseRows(base.base.feed.main))
+  })
+
+  it("counts the same cost, shares and Earned, and the same funds arriving, once each", async () => {
+    const { feed, ledger, sharePrice } = await view(CURRENT)
+    const was = base.base.ledger
+    expect(ledger).toMatchObject({
+      basis: BigInt(was.basis),
+      shares: BigInt(was.shares),
+      counted: was.counted,
+      excluded: [],
+    })
+    const held = BigInt(base.base.held)
+    const earned = holdingEarned(ledger, savingsValue(held, sharePrice), held, 18)
+    expect(earned).toBe(BigInt(was.earned))
+    expect(feed.arriving).toEqual({
+      main: BigInt(base.base.arriving.main),
+      savings: BigInt(base.base.arriving.savings),
+    })
+  })
+
+  it("shows a device with only the older blob the same row and Earned", async () => {
+    const { feed, ledger, sharePrice } = await view(base.databases.blobOnly)
+    const was = base.base.blobOnly
+    expect(rows(feed.savings.items)).toEqual(baseRows(was.feed.savings))
+    expect(rows(feed.items)).toEqual(baseRows(was.feed.main))
+    const held = BigInt(was.held)
+    const earned = holdingEarned(ledger, savingsValue(held, sharePrice), held, 18)
+    expect(earned).toBe(BigInt(was.ledger.earned))
   })
 })

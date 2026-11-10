@@ -17,9 +17,7 @@ import type {
   RegistryTagResolution,
   QueryEntry,
   Service,
-  SkyFactoryPortals,
   SipaRecordRoute,
-  SkySavings,
   BridgeOutTracking,
   TrackerRails,
 } from "@obsidion/front-core"
@@ -118,18 +116,10 @@ export interface PageChain {
   withdrawalRails(): Service<TrackerRails | null>
   /** The swap-on-withdraw simulator over `tuple`'s escrow factory, executor and token. */
   swapSimulator(tuple: OxideEnvTuple): Service<SwapOnWithdrawSimulator>
-  /** The portals a Sky escrow factory's escrows deposit into. */
-  skyFactoryPortalsAt(factory: Address): QueryEntry<SkyFactoryPortals>
   /** The co-signer of `token`'s deployment. */
   teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
   /** The co-signer of `fleet` for `portal`'s domain: one per fleet and domain. */
   connectFleetSigner(fleet: string, portal: Hex): Service<RegisteredTeeSigner>
-  /** Sky savings on the pinned deployment; null where it names none. */
-  skySavings: QueryEntry<SkySavings | null>
-  /** The Savings bridge; null where the pinned deployment has none. */
-  savingsTuple: QueryEntry<OxideEnvTuple | null>
-  /** The ERC-4626 vault the Savings bridge at `portal` holds. */
-  savingsVault(portal: Address): QueryEntry<Address>
   /** The pinned deployment's holdings. */
   holdings: QueryEntry<DeploymentHoldings>
   /** A holding's share price and rate, read on L1. */

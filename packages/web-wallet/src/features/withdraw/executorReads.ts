@@ -12,10 +12,8 @@ import {
 import {
   keyedService,
   findBlockAtTime,
-  readSkyFactoryPortals,
   resolveWithdrawalWiring,
   type QueryFactory,
-  type SkyFactoryPortals,
   type TrackerRails,
 } from "@obsidion/front-core"
 import type { Address, Hex, PublicClient } from "viem"
@@ -85,9 +83,6 @@ export function withdrawalReads(client: () => PublicClient, query: QueryFactory)
     }),
     executorSubsidyAt: query<[Address], Address>("executorSubsidy", {
       load: (address) => readExecutorSubsidy(client(), address),
-    }),
-    skyFactoryPortalsAt: query<[Address], SkyFactoryPortals>("skyFactoryPortals", {
-      load: (factory) => readSkyFactoryPortals(client(), factory),
     }),
   }
 }

@@ -28,8 +28,6 @@ import {
   loadRecords,
   useStore,
   retryableStop,
-  readSavingsPrice,
-  readSavingsVault,
   runMetadataMigration,
   savingsValue,
   type MetadataMigrationRecord,
@@ -56,7 +54,6 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { formatUnits, type Address } from "viem"
-import { l1PublicClient } from "../../../config/oxideTuple"
 import { showReportableError } from "../../../errors/errorModal"
 import { BootSplash } from "../../../ui/PxeBoot"
 import { fireEvent } from "../../../lib/analytics"
@@ -160,6 +157,7 @@ import {
   releaseUpgradeLock,
   useUpgradeLock,
 } from "../upgradeLock"
+import { sharePriceAt } from "../../savings/savingsLine"
 import styles from "./MigrationDetectionMount.module.css"
 import copy from "./MigrationDetectionMount.copy"
 import { fmt } from "../../../lib/fmt"
@@ -367,7 +365,7 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!oldHoldings.pending) milestones.mark("oldVersionsRead")
   }, [oldHoldings.pending, milestones])
-  const savings = useStore(useSession().savingsHolding)
+  const savings = useStore(useSession().savingsLine)
 
   // A source moves into the pinned deployment, or into the product of its asset.
   const destinationOf = useCallback(
@@ -715,9 +713,7 @@ export function MigrationDetectionMount() {
         const portal = destination.portal.toLowerCase()
         if (destination === current || prices.has(portal)) continue
         try {
-          const client = l1PublicClient(config)
-          const vault = await readSavingsVault(client, destination.portal as `0x${string}`)
-          prices.set(portal, (await readSavingsPrice(client, vault)).sharePrice)
+          prices.set(portal, await sharePriceAt(session.page.chain, destination.portal))
         } catch (error) {
           failed = true
           console.warn(`[migration] share price read failed for ${destination.portal}:`, error)

@@ -3,10 +3,12 @@
  * dust, and no move in before its quote and terms.
  */
 import { act, type ReactNode } from "react"
+import type { Address } from "viem"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
-import { memoryStore, type SavingsHolding } from "@obsidion/front-core"
+import { memoryStore, type MoveQuote } from "@obsidion/front-core"
+import type { SavingsLine, SavingsPosition } from "../../../src/features/savings/savingsLine"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
@@ -19,18 +21,6 @@ const state = vi.hoisted(() => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  SavingsFeeError: class SavingsFeeError extends Error {
-    constructor(readonly fee: bigint) {
-      super("fee")
-    }
-  },
-  SHARE: 10n ** 18n,
-  savingsPaybackYears: (net: bigint, fee: bigint, apy: number) =>
-    fee <= 0n
-      ? 0
-      : net <= 0n || !(apy > 0)
-      ? Infinity
-      : Math.log1p(Number(fee) / Number(net)) / Math.log1p(apy),
   savingsMoveEta: state.savingsMoveEta,
   normalizeAmountInput: (v: string) => v,
   tokenAmount: (v: string) => v,
@@ -48,7 +38,6 @@ vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
 // A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
 const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: () => limits.cap }))
-vi.mock("../../../src/features/savings/savingsGateway", () => ({}))
 vi.mock("../../../src/features/limits/withdrawalLimit", () => ({
   withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
   sharesBurnLimitProblem: (shares: bigint, cap?: bigint) =>
@@ -135,12 +124,33 @@ import {
   sharesFor,
 } from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
 
-type Position = NonNullable<SavingsHolding["position"]>
-const holding = memoryStore<SavingsHolding>({ position: null, hydrated: true })
-const setPosition = (next: Position) => holding.set({ position: next, hydrated: true })
-const source = {
-  quote: (...args: unknown[]) => state.quote(...args),
-  move: (...args: unknown[]) => state.move(...args),
+const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as SavingsLine["line"]
+const line = memoryStore<SavingsLine>({ line: LINE, position: null, hydrated: true })
+const setPosition = (next: Omit<SavingsPosition, "shareDecimals">) =>
+  line.set({ line: LINE, position: { ...next, shareDecimals: 18 }, hydrated: true })
+/** `state.quote`'s figures as the rail's quote: what lands, and the value the burn is worth. */
+const railQuote = (q: {
+  value: bigint
+  net: bigint
+  withdrawalFee?: bigint
+  feeBeneficiary?: Address
+}): MoveQuote => ({
+  routed: q.net,
+  relayerTip: 0n,
+  conversionOut: q.net,
+  conversionMinOut: q.net,
+  expectedOut: q.value,
+  minOut: q.value,
+  withdrawalFee: q.withdrawalFee ?? 0n,
+  ...(q.feeBeneficiary ? { feeBeneficiary: q.feeBeneficiary } : {}),
+})
+const moveQuote = (_holding: string, direction: string, amount: bigint) => ({
+  read: async () => railQuote(await state.quote(direction, amount)),
+  refresh: () => {},
+})
+const moveCommands = {
+  add: (_holding: string, amount: bigint) => state.move("in", amount),
+  withdraw: (_holding: string, amount: bigint) => state.move("out", amount),
 }
 
 let host: HTMLDivElement
@@ -148,14 +158,15 @@ let root: Root
 beforeEach(() => {
   openTestSession({
     balances: liveBalances(() => ({ main: state.balance, readThisSession: true })),
-    savings: source,
-    savingsHolding: holding.readonly,
+    savingsLine: line.readonly,
+    moveQuote,
+    moveCommands,
   })
   setPosition({
     shares: 100n * 10n ** 18n,
     value: 105n * 10n ** 18n,
     sharePrice: 105n * 10n ** 16n,
-    apy: 0.055,
+    rate: 55n * 10n ** 15n,
     readAt: 1,
   })
   state.balance = 50n * 10n ** 18n
@@ -243,7 +254,7 @@ describe("MoveFundsSheet", () => {
       shares: 700n * ONE,
       value: 714287899390558444472n,
       sharePrice: 714287899390558444472n / 700n,
-      apy: 0.055,
+      rate: 55n * 10n ** 15n,
       readAt: 1,
     })
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
@@ -276,7 +287,7 @@ describe("MoveFundsSheet", () => {
     act(() => button("Review").click())
     accept()
     await act(async () => button("Confirm move").click())
-    expect(state.move).toHaveBeenCalledWith("in", state.balance, expect.any(Function))
+    expect(state.move).toHaveBeenCalledWith("in", state.balance)
   })
 
   it("refuses more than the balance and swaps direction in place", async () => {
@@ -289,6 +300,19 @@ describe("MoveFundsSheet", () => {
     await settle()
     expect(host.textContent).toContain("Available: $105.00")
     expect(state.quote).toHaveBeenCalledWith("out", expect.any(BigInt))
+  })
+
+  it("only lets an exit-only line's shares leave, however it was opened", async () => {
+    const position = line.get().position
+    line.set({ line: { ...LINE!, exitOnly: true }, position, hydrated: true })
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    const swap = host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!
+    expect(swap.disabled).toBe(true)
+    type("21")
+    await settle()
+    act(() => button("Review").click())
+    await act(async () => button("Confirm move").click())
+    expect(state.move).toHaveBeenCalledWith("out", expect.any(BigInt))
   })
 })
 
@@ -317,6 +341,30 @@ describe("MoveFundsSheet, notes", () => {
     expect(host.querySelector('[data-testid="spinner"]')).toBeNull()
     expect(host.textContent).toContain("L1 fee$2.00")
     expect(button("Review").disabled).toBe(false)
+  })
+
+  it("names the protocol fee within the L1 fee, and who it pays, on both steps", async () => {
+    const beneficiary = `0x${"be".repeat(20)}` as Address
+    const quoted = state.quote.getMockImplementation()!
+    state.quote.mockImplementation(async (direction: string, amount: bigint) => ({
+      ...(await quoted(direction, amount)),
+      withdrawalFee: direction === "in" ? ONE / 4n : 0n,
+      feeBeneficiary: beneficiary,
+    }))
+    const note = () => host.querySelector(".ww-withdraw__fee-note")
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(note()?.textContent).toContain("$0.25")
+    expect(note()?.querySelector("[title]")?.getAttribute("title")).toBe(beneficiary)
+    act(() => button("Review").click())
+    expect(note()?.textContent).toContain("$0.25")
+    act(() => root.render(null))
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(button("Review").disabled).toBe(false)
+    expect(note()).toBeNull()
   })
 })
 

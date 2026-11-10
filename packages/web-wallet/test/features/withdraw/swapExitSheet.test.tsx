@@ -10,18 +10,20 @@ import type { Address, Hex } from "viem"
 import {
   passThroughScreener,
   ScreeningProvider,
-  type SavingsMoveRecord,
+  type MoveQuote,
+  type MoveRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
+import { moveRecord } from "../../support/moves"
 import { testScreenings } from "../../support/page"
 const pace = createPace()
 
 const h = vi.hoisted(() => ({
   executeSwapWithdrawal: vi.fn(),
   recoverSwapWithdrawal: vi.fn(),
-  runSkyEscrowMove: vi.fn(),
-  recoverSkyEscrowMove: vi.fn(),
+  recoverMove: vi.fn(),
+  runMove: vi.fn(),
   showReportableError: vi.fn(),
 }))
 
@@ -39,8 +41,6 @@ vi.mock("../../../src/features/withdraw/swapRecovery", async (importOriginal) =>
   ...(await importOriginal<typeof import("../../../src/features/withdraw/swapRecovery")>()),
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,
-  runSkyEscrowMove: h.runSkyEscrowMove,
-  recoverSkyEscrowMove: h.recoverSkyEscrowMove,
 }))
 vi.mock("../../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
@@ -135,13 +135,14 @@ describe("SwapExitModal", () => {
 
   const render = async (
     reason: "stuck" | "unswappable",
-    rec: WithdrawalRecord = record,
-    move?: SavingsMoveRecord,
+    rec: WithdrawalRecord | undefined = record,
+    move?: { record: MoveRecord; run: boolean },
   ) => {
+    const props = move ? { record: rec, move } : { record: rec ?? record }
     await act(async () => {
       root.render(
         <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-          <SwapExitModal record={rec} reason={reason} move={move} pace={pace} onClose={vi.fn()} />
+          <SwapExitModal {...props} reason={reason} pace={pace} onClose={vi.fn()} />
           <SlotProbe />
         </ScreeningProvider>,
       )
@@ -156,9 +157,9 @@ describe("SwapExitModal", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     h.executeSwapWithdrawal.mockResolvedValue(L1_TX)
     h.recoverSwapWithdrawal.mockResolvedValue(L1_TX)
-    h.runSkyEscrowMove.mockResolvedValue(L1_TX)
-    h.recoverSkyEscrowMove.mockResolvedValue(L1_TX)
-    openTestSession()
+    h.recoverMove.mockResolvedValue(L1_TX)
+    h.runMove.mockResolvedValue(L1_TX)
+    openTestSession({ moveCommands: { recover: h.recoverMove, run: h.runMove } })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -257,18 +258,14 @@ describe("SwapExitModal", () => {
   })
 
   describe("a Savings move whose escrow nobody ran", () => {
-    const move = {
+    const move = moveRecord({
       direction: "out",
-      withdrawalLocalId: "w1",
-      escrow: `0x${"e1".repeat(20)}`,
-      nonce: `0x${"01".repeat(32)}`,
-      recipientCommitment: `0x${"02".repeat(32)}`,
-      amount: "10",
-      startTime: 0,
-      value: (105n * 10n ** 18n).toString(),
-    } as SavingsMoveRecord
-    const burn = { ...record, phase: "done", recipient: move.escrow } as WithdrawalRecord
-    beforeEach(() => render("stuck", burn, move))
+      amount: 10n,
+      quote: { expectedOut: 105n * 10n ** 18n } as MoveQuote,
+    })
+    const escrow = move.rail === "skyEscrow" ? move.escrow.address : undefined
+    const burn = { ...record, phase: "done", recipient: escrow } as WithdrawalRecord
+    beforeEach(() => render("stuck", burn, { record: move, run: true }))
 
     it("offers the run first, and recovery to an address the user types", () => {
       expect(container.textContent).toContain("Move taking too long")
@@ -282,10 +279,16 @@ describe("SwapExitModal", () => {
 
     it("runs the escrow from the button and says where the funds went", async () => {
       await act(async () => button(/^Run the move now$/)!.click())
-      expect(h.runSkyEscrowMove).toHaveBeenCalledWith(burn, expect.anything())
+      expect(h.runMove).toHaveBeenCalledWith(move.id)
       expect(h.executeSwapWithdrawal).not.toHaveBeenCalled()
       expect(container.textContent).toContain("Move sent on")
       expect(container.textContent).toMatch(/Sent on to Main Account/)
+    })
+
+    it("offers only recovery once the relayer dropped a move this device did not burn", async () => {
+      await render("stuck", undefined, { record: move, run: false })
+      expect(button(/^Run the move now$/)).toBeUndefined()
+      expect(button(/^Recover DAI/)).toBeTruthy()
     })
 
     it("recovers the escrow's DAI to the typed address", async () => {
@@ -300,12 +303,8 @@ describe("SwapExitModal", () => {
         await new Promise((r) => setTimeout(r, 0))
       })
       await act(async () => button(/^Recover DAI to/)!.click())
-      expect(h.recoverSkyEscrowMove).toHaveBeenCalledWith(
-        expect.anything(),
-        move,
-        burn,
-        expect.objectContaining({ destination: typed }),
-      )
+      expect(h.recoverMove).toHaveBeenCalledWith(move.id, typed)
+      expect(h.executeSwapWithdrawal).not.toHaveBeenCalled()
       expect(container.textContent).toContain("Move recovered")
     })
   })

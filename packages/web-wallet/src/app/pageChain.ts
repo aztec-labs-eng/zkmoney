@@ -34,7 +34,6 @@ import {
   holdingPrices,
   keyedService,
   loadOxideManifestTuple,
-  readSavingsVault,
   rpcOriginChain,
   savingsHoldings,
   sipaIntentName,
@@ -49,7 +48,6 @@ import {
   type QueryEntry,
   type QueryFactory,
   type RegistryTagResolution,
-  type SkySavings,
   type SipaRecordRoute,
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
@@ -109,8 +107,6 @@ import { CHAIN_READS_PREFIX } from "../platform/storage/storageKeys"
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
 export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const savings = () => import("../features/savings/savingsGateway")
 const depositFacts = () => import("../features/sipa/loadDepositFacts")
 const paylinkSource = () => import("../features/paylink/paylinkSource")
 const withdrawalFee = () => import("../features/withdraw/withdrawalFee")
@@ -480,16 +476,6 @@ export function createPageChain(
       { retry: "manual" },
       ([fleet, portal]: [string, Hex]) => connect(fleet, portal),
     ),
-    // Loaded on first read, so building the reads loads no Savings code.
-    skySavings: query<[], SkySavings | null>("skySavings", {
-      load: async () => (await (await savings()).readSkySavings({ config, chain: reads })) ?? null,
-    })(),
-    savingsTuple: query<[], OxideEnvTuple | null>("savingsTuple", {
-      load: async () => (await savings()).savingsTuple(reads),
-    })(),
-    savingsVault: query<[Address], Address>("savingsVault", {
-      load: (portal) => readSavingsVault(client(), portal),
-    }),
     holdings,
     holdingPrice,
     savingsPrices,

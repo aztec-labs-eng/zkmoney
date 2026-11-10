@@ -17,8 +17,6 @@ const FIELDS: Record<Field, true> = {
   oxideEnv: true,
   currentTxAmountCap: true,
   activeWithdrawalExecutor: true,
-  skySavings: true,
-  savingsTuple: true,
   holdings: true,
   savingsPrice: true,
   savingsPrices: true,
