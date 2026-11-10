@@ -578,9 +578,12 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
       case "maxRedeem":
         if (same(address, VAULT)) return l1.limits[functionName]
         break
+      // The vault takes no fee, so a preview is its conversion.
       case "convertToAssets":
+      case "previewRedeem":
         return ((args[0] as bigint) * l1.price.assets) / l1.price.shares
       case "convertToShares":
+      case "previewDeposit":
         return ((args[0] as bigint) * l1.price.shares) / l1.price.assets
       case "$isWithdrawalSpent":
         return l1.spentOn(address, args[0] as Hex)
