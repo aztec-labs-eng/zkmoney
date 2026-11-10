@@ -41,6 +41,9 @@ import type { OxideEnv } from "../config/oxideTuple"
 /** A Sky holding's price, with the holding. */
 export type SavingsPrice = HoldingPrice & { holding: SkyEscrowHolding }
 
+/** A Sky holding's price read: its price, or `failed` when its read failed with no earlier one. */
+export type SavingsPriceRead = SavingsPrice | { holding: SkyEscrowHolding; failed: true }
+
 /**
  * The page's manifest and chain reads, queries built once per page over its config: every session
  * of the page shares one manifest fetch, so the tuple and the table come from one republish. A
@@ -136,8 +139,11 @@ export interface PageChain {
    * old versions' Savings shares are worth. Null where the deployment has none.
    */
   savingsPrice: QueryEntry<SavingsPrice | null>
-  /** Each Sky holding's price, the profile's first: the Savings line prices the one it shows. */
-  savingsPrices: QueryEntry<readonly SavingsPrice[]>
+  /**
+   * Each Sky holding's price, the profile's first, each read on its own: a holding whose read fails
+   * keeps its earlier price, or reads `failed`, and the others keep theirs.
+   */
+  savingsPrices: QueryEntry<readonly SavingsPriceRead[]>
   broadcasterArtifact: ReturnType<typeof webBroadcasterArtifact>
   /** `tag`'s Registry resolution; a read once it settles reads again. */
   tagResolution(tag: string): QueryEntry<RegistryTagResolution>

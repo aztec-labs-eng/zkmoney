@@ -15,7 +15,7 @@ import {
   type WithdrawalRecord,
   WalletError,
 } from "@obsidion/front-core"
-import type { PageChain, SavingsPrice } from "../../session/pageChain"
+import type { PageChain, SavingsPrice, SavingsPriceRead } from "../../session/pageChain"
 
 /** The shares held, valued at the vault's price. */
 export interface SavingsPosition {
@@ -71,7 +71,7 @@ const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.val
 export function selectSavingsLine(
   listed: readonly string[],
   holdings: QueryState<DeploymentHoldings>,
-  prices: QueryState<readonly SavingsPrice[]>,
+  prices: QueryState<readonly SavingsPriceRead[]>,
   balances: RecordSet<BalanceEntry>,
   scope: string | undefined,
   moves: readonly MoveRecord[],
@@ -83,9 +83,11 @@ export function selectSavingsLine(
       ? selectHoldings(holdingCatalog(deployment.holdings, listed), deployment, balances, scope)
       : []
   const line = lines.find((l) => l.rail === "skyEscrow")
-  const read =
+  const found =
     line &&
     ready(prices)?.find((p) => p.holding.l2Token.toLowerCase() === line.l2Token.toLowerCase())
+  // A line whose own price read failed is unpriced: its shares never count as nothing.
+  const read = found && !("failed" in found) ? found : undefined
   const own = read !== undefined
   const entry =
     line &&
