@@ -20,6 +20,11 @@ const cases = [
     new Error("rpc", { cause: { code: -32000, data: inner } }),
     "ohttp.relayUnreachable",
   ],
+  [
+    "a wallet error wrapping another",
+    new WalletError("deposit.broadcastFailed", "send", { cause: inner }),
+    "deposit.broadcastFailed",
+  ],
   ["no wallet error", new Error("plain", { cause: { data: "text" } }), "unknown"],
   ["a cause cycle", loop, "unknown"],
   ["a string", "boom", "unknown"],

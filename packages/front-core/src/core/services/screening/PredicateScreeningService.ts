@@ -62,7 +62,7 @@ export class PredicateScreeningService implements AddressScreener {
     private readonly config: PredicateScreeningConfig,
     private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init),
   ) {
-    this.baseUrl = config.baseUrl ?? PREDICATE_BASE_URL
+    this.baseUrl = (config.baseUrl ?? PREDICATE_BASE_URL).replace(/\/$/, "")
     this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
   }
 

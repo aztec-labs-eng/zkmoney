@@ -52,18 +52,24 @@ describe("clients that take a fetchImpl", () => {
     ])
   })
 
-  it("PredicateScreeningService sends its attestation through the injected fetch", async () => {
-    const { fetchImpl, seen } = await throughRelay(() => json({ is_compliant: true }))
-    const screener = new PredicateScreeningService(
-      { verificationHash: "x-managed-policy-abc", chain: "ethereum-sepolia" },
-      fetchImpl,
-    )
+  it.each([
+    ["the default base", undefined],
+    ["a base with a trailing slash", "https://api.predicate.io/"],
+  ])(
+    "PredicateScreeningService on %s sends its attestation through the injected fetch",
+    async (_, baseUrl) => {
+      const { fetchImpl, seen } = await throughRelay(() => json({ is_compliant: true }))
+      const screener = new PredicateScreeningService(
+        { verificationHash: "x-managed-policy-abc", chain: "ethereum-sepolia", baseUrl },
+        fetchImpl,
+      )
 
-    expect(await screener.screen("0xAaBb")).toEqual({ compliant: true })
-    expect(seen).toHaveLength(1)
-    expect(seen[0]).toMatchObject({ authority: "api.predicate.io", path: "/v2/attestation" })
-    expect(JSON.parse(text(seen[0]!.content))).toMatchObject({ from: "0xAaBb" })
-  })
+      expect(await screener.screen("0xAaBb")).toEqual({ compliant: true })
+      expect(seen).toHaveLength(1)
+      expect(seen[0]).toMatchObject({ authority: "api.predicate.io", path: "/v2/attestation" })
+      expect(JSON.parse(text(seen[0]!.content))).toMatchObject({ from: "0xAaBb" })
+    },
+  )
 
   it("PredicateScreeningService on a same-origin proxy base fails instead of screening", async () => {
     const { fetchImpl, seen } = await throughRelay(() => json({ is_compliant: true }))

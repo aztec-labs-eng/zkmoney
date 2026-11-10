@@ -719,7 +719,8 @@ export function nodeOptions(config: WebWalletConfig): CreateNodeOptions {
 
 /**
  * The page's address screener. Over OHTTP the gateway reaches Predicate, so a same-origin proxy
- * base gives way to the service's absolute default.
+ * base gives way to the service's absolute default, and the key that proxy injected must come from
+ * the gateway.
  */
 export function addressScreener(config: WebWalletConfig): AddressScreener {
   if (!config.predicate) return passThroughScreener
@@ -732,16 +733,11 @@ export function addressScreener(config: WebWalletConfig): AddressScreener {
 
 /**
  * The L1 transport every browser-side public client shares — one seam for endpoint policy.
- * Same-tick requests coalesce into one JSON-RPC batch, so parallel reads cost one round trip. Over
- * OHTTP viem does not retry: the Runtime's backoff does.
+ * Same-tick requests coalesce into one JSON-RPC batch, so parallel reads cost one round trip.
  */
 export function l1Transport(config: WebWalletConfig) {
   const fetchFn = endpointFetch(config, "l1Rpc")
-  return http(config.l1RpcUrl, {
-    timeout: 15_000,
-    batch: true,
-    ...(fetchFn ? { fetchFn, retryCount: 0 } : {}),
-  })
+  return http(config.l1RpcUrl, { timeout: 15_000, batch: true, ...(fetchFn ? { fetchFn } : {}) })
 }
 
 /** A public client's `ccipRead` option: the CCIP-read gateway request goes over OHTTP too. */

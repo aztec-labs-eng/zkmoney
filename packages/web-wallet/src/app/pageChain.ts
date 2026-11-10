@@ -27,7 +27,7 @@ import {
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
-import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
+import { ccipRead, l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
 import { fleetUrl, l1PublicClient, oxideEnvOf, type OxideEnv } from "../config/oxideTuple"
 import type { PageChain, PageFacts } from "../session/pageChain"
 import {
@@ -127,7 +127,11 @@ export function createPageChain(
       ensClient: () => {
         const chain = l1ChainFor(config.l1ChainId)
         if (!chain.contracts?.ensUniversalResolver) return null
-        return createPublicClient({ chain, transport: l1Transport(config) })
+        return createPublicClient({
+          chain,
+          transport: l1Transport(config),
+          ccipRead: ccipRead(config),
+        })
       },
       broadcasterArtifact: webBroadcasterArtifact(resolve),
       recordedRowToken: async (pinned, intent, token) =>
