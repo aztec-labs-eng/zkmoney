@@ -10,6 +10,7 @@ What each backend service needs to run, how to check it, and its service-specifi
 | --- | --- | --- | --- | --- |
 | [account-service](#account-service) | ECS service, FARGATE only | 5060 | `account_service` | `account.<zone>` |
 | [zkmoney-api](#zkmoney-api) | ECS service | 5070 | `zkmoney_api` | `api.<zone>` |
+| [ohttp-gateway](#ohttp-gateway) | ECS service, FARGATE only | 5080 | none | `gateway.<zone>` |
 
 Both services boot the same way: load every SSM parameter under `/obsidion/<env>/common/` and `/obsidion/<env>/<service>/` into the environment (`OBSIDION_SECRETS_SOURCE=aws`), fetch the config profile if they use one, and refuse to start if anything required is missing. A crash loop is almost always a missing secret or a profile mismatch, and the first lines of the log say which.
 
@@ -219,6 +220,32 @@ To replace a key, create the new one in Sentry, run step 1 with it, re-roll the 
 The scheduled backend is retired: it has no image recipe, ECS task, hourly schedule, or alarms. Source under `packages/backend/oidc-jwk-cron` remains for manual OIDC administration.
 
 Apply the prod account root's Sentinel subscription removal before applying the app tier removal, so the subscription no longer refers to the cron log group. The app apply updates `backend/services` in SSM to exclude the cron; backend CI reads that fact. Apply this infrastructure change before running backend-only deployments from this source against an existing tier. Cron-scoped SSM secret copies and the old fingerprint state are not Terraform-owned and may be removed separately after retirement; the deploy gate no longer requires those mirrors.
+
+## ohttp-gateway
+
+The wallet's Oblivious HTTP gateway. The relay posts each sealed request to `/gateway` (or `/.well-known/ohttp-gateway`); the gateway opens it, sends it to an allow-listed target with the API keys the bundle does not carry, and seals the answer. Code and the `TARGETS` format: [`packages/backend/ohttp-gateway`](../../packages/backend/ohttp-gateway/README.md). No tier enables it yet (`enable_ohttp_gateway`).
+
+### Secrets
+
+| Key | Notes |
+| --- | --- |
+| `KEY_SEED` | Current key. Generated; never `--rotate` it, builds pin its key. See [OHTTP gateway keys](#ohttp-gateway-keys) |
+| `KEY_SEED_NEXT` | Set only during a rotation (`openssl rand -hex 32`) |
+| `TARGETS` | The allow-list: per target its origin, routes, injected fields, caps, timeout, concurrency and rate. Secrets appear as `{ "env": "NAME" }` |
+| `AZTEC_NODE_API_KEY`, `L1_RPC_URL` | Mirrors of `deploy/AZTEC_NODE_API_KEY` and `common/L1_RPC_URL` |
+| `PREDICATE_API_KEY` | Its own value, so it outlives `web-wallet/PREDICATE_API_KEY` |
+
+A key id is derived from its seed, so promoting `KEY_SEED_NEXT` keeps its id: to finish a rotation, put the next seed's value in `KEY_SEED`, delete `KEY_SEED_NEXT`, and re-roll. The gateway refuses to boot when the two seeds give the same id; generate another next seed.
+
+Every request comes from the relay, so the gateway's WAF counts all callers together (`ohttp_gateway_rate_limit_per_5min`), not per IP, and blocks every path but the four routes. Targets are inside the ciphertext, so per-target limits are `concurrency` and `ratePerMinute` in `TARGETS`. `ohttp_gateway_relay_egress_cidrs` restricts callers to the vendor's egress once it publishes the ranges. While the independent relay is down, users move to a stand-in relay ([below](#ohttp-gateway-keys)); the gateway is unchanged.
+
+### Logs and alarms
+
+One JSON line per request: `target` (a `TARGETS` name, or `none`), `outcome`, the `status` the client sees, the codec's error `code`, encapsulated sizes, `latencyMs`, and a timestamp rounded down to the minute. Never a body, path, method, JSON-RPC id, origin or error message. The tier alarms on each target's 4xx, 5xx and p95 latency and on refused key ids, from these lines; a target's own 4xx counts too.
+
+A gateway that answers `ohttp.rejected` to every wallet usually holds a key the build does not pin: compare `GET https://gateway.$ZONE/ohttp-keys` (base64) with the pin.
+
+Off-chain ENS gateways outside our `ensDomain` are not targets, so resolving such a name fails under OHTTP.
 
 ## OHTTP gateway keys
 
