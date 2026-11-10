@@ -5,7 +5,7 @@ import type { L1TokenBalance } from "./l1DepositTokenBalance"
 
 export type { L1TokenBalance }
 
-/** No wallet on the deposit's chain: nothing to read. */
+/** No wallet connected: nothing to read. */
 const UNREAD: ReadonlyStore<QueryState<never>> = memoryStore({
   status: "pending",
 } as const).readonly
@@ -18,10 +18,9 @@ const answer = (s: QueryState<L1TokenBalance>) => (s.status === "ready" ? s.valu
  */
 export function useL1TokenBalance(opts: {
   account: Address | null
-  wrongChain: boolean
   token?: Address
 }): L1TokenBalance | undefined {
-  const { account, wrongChain, token } = opts
+  const { account, token } = opts
   const { page } = useSession()
-  return useStore(account && !wrongChain ? page.l1Balance(account, token) : UNREAD, answer)
+  return useStore(account ? page.l1Balance(account, token) : UNREAD, answer)
 }

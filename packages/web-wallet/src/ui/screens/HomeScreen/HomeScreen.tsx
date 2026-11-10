@@ -26,6 +26,7 @@ import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeC
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
 import { useActionGuard } from "../../../features/actionGate"
+import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
@@ -56,7 +57,7 @@ import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/Acti
 import earnCoin from "../../../assets/home/earn-coin.webp"
 import gift from "../../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../../features/migration/UpgradeIntro"
-import { BackupReminderLine } from "../../../features/backupPasskey/BackupReminderLine/BackupReminderLine"
+import { BackupNudge } from "../../../features/backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../../features/backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../../features/identity/MovedAccountLine/MovedAccountLine"
 import { useOldVersionHoldings } from "../../../features/migration/oldVersionBalance"
@@ -68,6 +69,7 @@ import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
 import shareTag from "../../../assets/home/share-tag.webp"
 import { useFreshAddressAvailable } from "../../../features/withdraw/freshAddressAvailability"
+import type { WithdrawLocationState } from "../../../session/routeStates"
 import { useCopy, useLinkSharing } from "../../hooks"
 import styles from "./HomeScreen.module.css"
 import copy from "./HomeScreen.copy"
@@ -87,7 +89,8 @@ const QUICK_SLIDES = [
     body: copy.quick.fresh.body,
     className: styles.quickSlideFresh,
     art: quickFresh,
-    path: "/withdraw/fresh",
+    path: "/withdraw",
+    state: { withdraw: {} } satisfies WithdrawLocationState,
     action: "withdraw" as const,
   },
   {
@@ -172,11 +175,12 @@ function QuickActions() {
             type="button"
             className={`zkm-btn-reset ww-banner ${styles.quickSlide} ${slide.className}`}
             aria-label={slide.label}
-            onClick={() =>
-              "action" in slide
-                ? guard(slide.action, () => navigate(slide.path))
-                : navigate(slide.path)
-            }
+            onClick={() => {
+              const go = () =>
+                navigate(slide.path, { state: "state" in slide ? slide.state : null })
+              if ("action" in slide) guard(slide.action, go)
+              else go()
+            }}
           >
             <span className="ww-banner__text">
               <span className="ww-banner__title">{slide.title}</span>
@@ -554,8 +558,7 @@ function Home() {
         )}
       </div>
       <UpgradeBanner />
-      <RotationApprovalLine />
-      <BackupReminderLine />
+      {backupPasskeySettingsEnabled ? <BackupNudge /> : <RotationApprovalLine />}
       <MovedAccountLine />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (

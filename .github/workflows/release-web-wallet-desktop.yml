@@ -124,6 +124,7 @@ jobs:
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          .github/scripts/install-noir-compile-guard.sh
 
       # Same store as ci-sandbox.yml, so a release from a commit
       # CI already built restores instead of recompiling. all-hit replaces the old
@@ -161,8 +162,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The dependency build compiles the refund circuits, so Aztec is installed even when every
-      # contract restored.
+      # Installed on an Aztec cache miss, even when every contract restored.
       - name: Install Foundry (needed by Aztec installer)
         if: steps.cache-aztec.outputs.cache-hit != 'true'
         uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1.9.1
@@ -224,7 +224,7 @@ jobs:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
-          source .github/scripts/wallet-target-env.sh "$TARGET"
+          source packages/tooling/deployctl/bash/lib/web_common.sh && load_wallet_target_env "$TARGET"
           DESKTOP_PAGE_HOSTNAME="$(jq -r .walletOrigin "$TARGET_FILE")"
           export DESKTOP_PAGE_HOSTNAME="${DESKTOP_PAGE_HOSTNAME#https://}"
           ./packages/web-wallet-desktop/scripts/build-web.sh

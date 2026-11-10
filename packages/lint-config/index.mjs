@@ -1,6 +1,7 @@
 // The one criterion for code migrated to the wallet's rules (docs/conventions/wallet-architecture.md):
 // ESLint rules plus the repo's Prettier format, reported by one `eslint` run. Each package passes the paths it has
 // migrated; a slice grows those lists and never weakens the rules.
+import path from "node:path"
 import js from "@eslint/js"
 import prettier from "eslint-plugin-prettier"
 import reactHooks from "eslint-plugin-react-hooks"
@@ -213,6 +214,13 @@ const WALL_CLOCK =
 // A view is a component file or a file named for a hook.
 const isView = (file) => /\.tsx$/.test(file) || /(^|[\\/])use[A-Z]\w*\.ts$/.test(file)
 const isHookName = (id) => id?.type === "Identifier" && /^use[A-Z]/.test(id.name)
+// Presentational code: any file under a `ui/` folder, or in a component's folder but its screen
+// flow and Transition.
+const isPresentational = (context) => {
+  const file = path.relative(context.cwd, context.filename)
+  if (/(^|[\\/])ui[\\/]/.test(file)) return true
+  return /(^|[\\/])[A-Z]\w*[\\/][^\\/]+$/.test(file) && !/(Flow|Transition)\.ts$/.test(file)
+}
 const TIMERS = /^(setInterval|setTimeout)$/
 const POLLS = /^(every|after|wait)$/
 // Names a binding or field takes when it holds an error.
@@ -511,7 +519,7 @@ const local = {
                 if (readsError(context, node)) context.report({ node, messageId: "message" })
               },
             },
-    },    // Each timer or pace poll a view, or a file that defines a hook, starts.
+    },    // Each timer or pace poll a view, a hook's file or presentational code starts.
     "timer-in-view": {
       meta: { type: "problem", schema: [], messages: { timer: TIMER } },
       create: (context) => {
@@ -529,7 +537,7 @@ const local = {
             }
           },
           "Program:exit"() {
-            if (!isView(context.filename) && !hook) return
+            if (!isView(context.filename) && !hook && !isPresentational(context)) return
             for (const node of calls) context.report({ node, messageId: "timer" })
           },
         }

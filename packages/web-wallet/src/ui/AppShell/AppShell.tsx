@@ -7,7 +7,7 @@ import { useActionGuard, type WalletAction } from "../../features/actionGate"
 import { useTagUnpicked } from "../../features/onboarding/useTagUnpicked"
 import { TagSearchBar } from "../../features/contacts/TagSearchBar"
 import { enteredIdentity } from "../../session/account"
-import { logout, stopPageWallet } from "../../features/identity/logout"
+import { LogoutPrompt, type LogoutKind } from "../../features/identity/LogoutPrompt/LogoutPrompt"
 import {
   isLogoutBlockedByRegistration,
   isTagPresentationPending,
@@ -21,8 +21,6 @@ import { useScanNavigation } from "../../features/scan/ScanNavigation"
 import { useScanShare } from "../../features/scan/useScanShare"
 import { BrandLockup } from "../BrandLockup"
 import { BootSplash } from "../PxeBoot"
-import { LogoutBlockedModal } from "../LogoutBlockedModal"
-import { LogoutModal } from "../LogoutModal"
 import { MobileMenu } from "../MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
@@ -33,6 +31,7 @@ import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useSavingsAvailable } from "../../features/savings/savingsGateway"
 import { UpgradeKeepOpenBanner } from "../../features/migration/UpgradeIntro"
+import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
 import "../shell.css"
 import styles from "./AppShell.module.css"
@@ -166,14 +165,10 @@ export function SidebarLayout({
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
-  const [logoutPrompt, setLogoutPrompt] = useState<null | "confirm" | "blocked">(null)
+  const [logoutPrompt, setLogoutPrompt] = useState<LogoutKind | null>(null)
   const main = useRef<HTMLElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
-  const finishLogout = useCallback(
-    () => logout(session.page, () => stopPageWallet(session.page)),
-    [session],
-  )
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked =
@@ -300,6 +295,7 @@ export function SidebarLayout({
     >
       {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
       <span>{item.label}</span>
+      {item === NAV_SETTINGS && <BackupNudgeBadge className={styles.navBadge} />}
     </button>
   )
 
@@ -506,12 +502,7 @@ export function SidebarLayout({
         </main>
         {tabBar}
         {unlocked && <AnalyticsConsentPrompt />}
-        {logoutPrompt === "blocked" && (
-          <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
-        )}
-        {logoutPrompt === "confirm" && (
-          <LogoutModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
-        )}
+        {logoutPrompt && <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />}
         {scanShare.session?.surface === "scan" && (
           <ScannerModal
             key={scanShare.session.id}

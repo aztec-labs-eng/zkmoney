@@ -49,7 +49,11 @@ vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOri
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readBridgeDestination: async () => ({}),
-  fundingAmount: async () => ({ amount: 2n * DAI, credited: DAI, breakdown: {} }),
+  fundingAmount: async () => ({
+    amount: 2n * DAI,
+    credited: DAI,
+    breakdown: { sweepTip: DAI / 2n },
+  }),
   readSpendShape: async () => ({ notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI }),
 }))
 
@@ -100,14 +104,20 @@ beforeEach(async () => {
   wake.mockClear()
   const open = switchSession(
     activeNamespace(testCore().device),
-    pageSessionDeps({ ...testPage(), wallClock: memoryStore(NOW * 1000).readonly }),
+    pageSessionDeps({
+      ...testPage(),
+      wallClock: memoryStore(NOW * 1000).readonly,
+      speedupEstimator: fixed("speedupEstimator", { calibrate: async () => undefined }) as never,
+    }),
   )
   assignReads(open.page.chain, {
     currentTxAmountCap: async () => 5n * DAI,
     feeTokenBridgeTuple: async () => ({}),
   })
   Object.assign(open, {
-    wallet: fixed("wallet", {}),
+    wallet: fixed("wallet", {
+      node: { getL1Constants: async () => ({ epochDuration: 32, slotDuration: 36 }) },
+    }),
     contractService: fixed("contractService", {}),
     savingsReplayed: memoryStore(true).readonly,
     paylinkSweep: {

@@ -5,7 +5,9 @@
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import { hiddenBehindOwnWithdrawal, itemStartTime, type ActivityItem } from "./feedRules"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
+import type { BridgeInPays, BridgeInRecord } from "../core/services/crossChain/types"
 import type { BackupRotationRecord } from "./backupRotations"
+import { bridgeInDelivers, bridgeInPaying } from "./bridgeIns"
 import { WITHDRAWAL_TERMINAL_PHASES } from "../core/services/bridge/types"
 import {
   isFundsLegUnsent,
@@ -114,6 +116,7 @@ export interface FeedSources {
   requestsLoaded?: boolean
   deposits: RecordSet<SipaDeposit>
   withdrawals: Loaded<WithdrawalRecord>
+  bridgeIns: Loaded<BridgeInRecord>
   /** `recipients`: every deposit address a run pays, a live source's included. */
   upgrades: {
     items: readonly UpgradeBatchItem[]
@@ -254,10 +257,18 @@ export type FeedItem = Base &
         subline?: { reason: SipaProcessingState["reason"]["kind"] } | "stuck"
         /** A migration's arrival before its funds land; no figure while a fee is unknown. */
         arriving?: { net?: bigint }
+        /** The bridge-in that paid the address from another chain. */
+        bridgeIn?: BridgeInRecord
       }
     | { kind: "tagPurchase"; record: SipaDeposit; tag: string; price: bigint }
     | { kind: "registration" }
     | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
+    | {
+        kind: "bridgeIn"
+        record: BridgeInRecord
+        /** Set when it pays someone else: an outgoing payment. */
+        pays?: BridgeInPays
+      }
   )
 
 export interface SavingsItem extends Base {
@@ -691,6 +702,7 @@ function depositItems(
   const { record, processing, payment } = item
   const address = lower(record.sipaAddress)
   if (hide.upgradeArrivals.has(address)) return []
+  const bridgeIn = bridgeInPaying(sources.bridgeIns.records, record.sipaAddress)
   const burn = sources.withdrawals.records.find(
     (r) => r.intent === "migration" && lower(r.recipient) === address,
   )
@@ -763,8 +775,35 @@ function depositItems(
       offer,
       subline,
       arriving: arriving ? { net: burn && migrationAmounts(burn)?.netAtomic } : undefined,
+      ...(bridgeIn ? { bridgeIn } : {}),
     },
   ]
+}
+
+/**
+ * Bridge-ins from another chain, once their call is sent. One still delivering shows until its
+ * deposit is funded, then the deposit's row carries it. One that pays someone else is an outgoing
+ * payment.
+ */
+function bridgeInItems(sources: FeedSources): FeedItem[] {
+  const deposits = new Map(sources.deposits.records.map((d) => [lower(d.sipaAddress), d]))
+  return sources.bridgeIns.records.flatMap((record): FeedItem[] => {
+    if (!record.originTxHash) return []
+    const deposit = !record.pays && deposits.get(lower(record.recipient))
+    if (bridgeInDelivers(record) && deposit && !isUnfundedSipaDeposit(deposit)) return []
+    return [
+      {
+        kind: "bridgeIn",
+        id: record.id,
+        ts: record.startTime,
+        direction: record.pays ? "out" : "in",
+        // Filled, it is still swept into the balance; a payment is done.
+        pending: record.status === "pending" || (!record.pays && record.status === "filled"),
+        record,
+        ...(record.pays && { pays: record.pays }),
+      },
+    ]
+  })
 }
 
 function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[] {
@@ -946,6 +985,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       }),
     ),
     ...groupItems(groups, now),
+    ...bridgeInItems(sources),
     ...bridge.flatMap((item): FeedItem[] => {
       if (item.kind === "bridge.withdrawal")
         return item.record.groupId ? [] : [withdrawalItem(item.record, sources, ctx, moves)]
@@ -995,6 +1035,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       !sources.deposits.failed &&
       sources.upgrades.loaded &&
       sources.withdrawals.hydrated &&
+      sources.bridgeIns.hydrated &&
       (ctx.contacts.hydrated || ctx.contacts.failed) &&
       !sources.catchingUp,
     requestsUnavailable: ctx.contacts.failed,

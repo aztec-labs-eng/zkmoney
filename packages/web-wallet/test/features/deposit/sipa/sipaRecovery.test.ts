@@ -25,7 +25,10 @@ const HASH = `0x${"ab".repeat(32)}` as Hex
 const l1Clients = vi.hoisted(() => ({ getL1Clients: vi.fn() }))
 const bridge = vi.hoisted(() => ({ submitViaDesktopBridge: vi.fn() }))
 
-vi.mock("../../../../src/session/l1Wallet", () => l1Clients)
+vi.mock("../../../../src/session/l1Wallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/session/l1Wallet")>()),
+  ...l1Clients,
+}))
 vi.mock("../../../../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => false,
   ...bridge,

@@ -52,6 +52,12 @@ export type ErrorCode =
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"
   | "deposit.belowFee"
+  /** The bridge refused an amount under its fees. */
+  | "bridge.belowFee"
+  | "bridge.quoteFailed"
+  /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
+  | "withdraw.bridgeBelowFloor"
+  | "withdraw.escrowRan"
   | "deposit.overCap"
   | "deposit.fundingReverted"
   | "deposit.fundingFailed"
@@ -127,6 +133,14 @@ export type ErrorCode =
   | "paylink.termsMismatch"
   | "backupPasskey.changeMismatch"
   | "config.invalid"
+  /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
+  | "holding.missingRole"
+  /** A holding feature binds a bridge its deployment does not list. */
+  | "holding.unknownBridge"
+  /** A contract a holding feature needs is missing, malformed or zero; `detail` names it. */
+  | "holding.unusableAddress"
+  /** A holding's yearly rate could not be read; its figures show without one. */
+  | "holding.rateUnread"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

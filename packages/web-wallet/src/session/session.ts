@@ -12,6 +12,7 @@ import {
   type OldVersionWithdrawal,
   type UpgradeActivity,
   createAccountRecord,
+  createBackupNudges,
   createBackupRotations,
   createBalanceStore,
   createContacts,
@@ -28,6 +29,7 @@ import {
   createOperations,
   createPaylinks,
   createBalances,
+  createBridgeIns,
   createMilestones,
   createNotifications,
   createNameClaims,
@@ -77,6 +79,7 @@ import type {
 } from "@obsidion/sdk"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
+import { backupPasskeySettingsEnabled } from "../config/features"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../platform/storage/deviceKeys"
@@ -242,6 +245,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   // First, so their opens queue before the other stores' migrations: the balance is read first.
   const balanceStore = signIn ? createBalanceStore({ db, now }) : null
   const withdrawals = createWithdrawals({ db, now })
+  const bridgeIns = createBridgeIns({ db })
   const sipaDeposits = createSipaDeposits({
     db,
     now,
@@ -296,6 +300,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const accountRecord = signIn ? createAccountRecord({ db, now }) : null
   const contacts = signIn ? createContacts({ db, now }) : null
   const backupRotations = signIn ? createBackupRotations({ db }) : null
+  const backupNudges = signIn && backupPasskeySettingsEnabled ? createBackupNudges({ db }) : null
   const savingsMoves = createSavingsMoves({ db })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
@@ -333,6 +338,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     operations,
     paylinks: createPaylinks({ db, transfers }),
     withdrawals,
+    bridgeIns,
     sipaDeposits,
     registrations,
     nameClaims,
@@ -349,6 +355,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     accountRecord,
     contacts,
     backupRotations,
+    backupNudges,
     savingsMoves,
     receiveCodes,
     xmtpCursors,
@@ -455,6 +462,8 @@ export function openSession(deps: SessionDeps): Session {
     paylinks,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
     withdrawals,
+    /** Bridge-ins from other chains; the tracker follows them in every session. */
+    bridgeIns: core.bridgeIns,
     /** The account's SIPA deposits; a page with no account files none. */
     sipaDeposits,
     /** The account's registrations, live and replaced; a page with no account files none. */
@@ -489,6 +498,8 @@ export function openSession(deps: SessionDeps): Session {
     contacts: core.contacts,
     /** The account's pending backup passkey rotations; a visitor has none. */
     backupRotations: core.backupRotations,
+    /** When the account's nudges to add a backup passkey were put off; none without the add. */
+    backupNudges: core.backupNudges,
     /** The account's Savings moves; a visitor's stays empty. */
     savingsMoves: core.savingsMoves,
     /** The account's Receive codes; a visitor has none. */

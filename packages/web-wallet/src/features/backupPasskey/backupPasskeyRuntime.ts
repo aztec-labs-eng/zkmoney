@@ -85,6 +85,7 @@ import {
   withdrawalOptions,
 } from "../withdraw/withdrawGateway"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
+import { readBackupAddTakesMs } from "./backupAddTime"
 import { backupMoveTokens, moveCap, moveCount, readMoveBalances } from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
 import { rerootToPasskeySet } from "./rerootToPasskeySet"
@@ -553,7 +554,7 @@ export async function buildBackupFlowDeps(input: {
         envelope: `0x${envelopeHex}`,
       }
       const recipient = await twoKeyAddress(wallet, rootKey, record.backup.pubkeyHex)
-      const [prepared, funding, balances, head, links] = await Promise.all([
+      const [prepared, funding, takesMs, balances, head, links] = await Promise.all([
         prepareBackupRotation(client, {
           tuple,
           owner,
@@ -566,6 +567,7 @@ export async function buildBackupFlowDeps(input: {
           recipient,
         }),
         liveFunding(0n),
+        readBackupAddTakesMs(session.burnDurations, session.page, wallet.node),
         readMoveBalances(chain, wallet, contractService, keys.account.getAddress()),
         client.getBlockNumber(),
         linksOf(keys.account.getAddress().toString()).then(({ open }) => open),
@@ -596,6 +598,7 @@ export async function buildBackupFlowDeps(input: {
           moves: moveCount(
             balances.map((b, i) => (i === 0 ? { ...b, shape: withNotes(b.shape, refunds) } : b)),
           ),
+          takesMs,
         },
         fromBlock: Number(head),
       }

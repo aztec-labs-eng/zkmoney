@@ -18,12 +18,14 @@ import {
 } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
+import { openL1Wallet } from "../../src/session/l1Wallet"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
 import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
 import {
   createPageChain,
+  createPageReads,
   depositTokenReads,
   slotGrids,
   type PrimedReads,
@@ -54,9 +56,6 @@ import { highFees } from "../../src/features/fees/highFees"
 import { l1Balances } from "../../src/features/deposit/l1Balances"
 import { pageTokenServices } from "../../src/features/token/tokenServices"
 import { pageBackupReminder } from "../../src/features/backupPasskey/backupReminder"
-import { swapQuotes } from "../../src/features/withdraw/swapQuotes"
-import { simulateSwapForTuple } from "../../src/features/withdraw/withdrawQuote"
-import { paylinkTuple } from "../../src/features/paylink/paylinkSource"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
@@ -142,6 +141,7 @@ export function testPage(
     ...testCore(),
     config,
     chain,
+    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible,
@@ -174,6 +174,7 @@ export function testPage(
     // A suite's page reaches no fleet signer and builds no contract service.
     teeSignerSource: { label: "test", load: async () => undefined },
     wagmi: testWagmi,
+    l1Wallet: openL1Wallet({ wagmi: testWagmi }),
     ...wallet,
     contractService: never("contractService"),
     manifestGate: never("manifestGate"),
@@ -194,11 +195,6 @@ export function testPage(
     ensAddress: ensAddresses(query, () => page.chain.ensClient()),
     notificationsOpen: memoryStore(false),
     backupReminder: pageBackupReminder(),
-    swapQuote: swapQuotes(query, {
-      active: (signal) => chain.oxideTuple.read(signal),
-      token: (token) => paylinkTuple({ config, chain }, token),
-      simulate: (args, tuple) => simulateSwapForTuple(args, tuple, { config, chain }),
-    }),
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),

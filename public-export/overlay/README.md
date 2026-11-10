@@ -103,7 +103,7 @@ For the relayer configuration, see [vendor/oxide/yarn-project/oxide-relayer/READ
 | Circuit | L1 verifier | Contract that uses the verifier |
 | --- | --- | --- |
 | `frozen_notes_refund` | `src/generated/FrozenNotesRefundVerifier.sol` | `OxidePortal` |
-| `frozen_deposit_refund` | `src/generated/FrozenDepositRefundVerifier.sol` | `OxidePortal` |
+| `frozen_deposits_refund` | `src/generated/FrozenDepositsRefundVerifier.sol` | `OxidePortal` |
 | `unprocessed_deposit_refund` | `src/generated/UnprocessedDepositRefundVerifier.sol` | `OxidePortal` |
 | `resolver_circuit` | `src/pinned/PinnedResolverVerifier.sol` | The Resolver module |
 

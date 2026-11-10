@@ -19,6 +19,7 @@ import { fireEvent, type AnalyticsEvent, type AnalyticsProps } from "../../lib/a
 const RELEASED: ReadonlySet<WithdrawalRecord["phase"]> = new Set<WithdrawalRecord["phase"]>([
   "done",
   "swapping",
+  "bridging",
   "recoverable",
   "recovered",
 ])

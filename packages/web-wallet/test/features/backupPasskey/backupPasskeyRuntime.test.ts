@@ -173,9 +173,18 @@ const READS = fakeReads({
   savingsTuple: () => fakes.savings,
 })
 
+/** Opens the suite's session over the chain reads, with an estimator that has seen no proofs. */
+const openReading = () => {
+  const { page } = openTestSession({ auth: fakeAuth() })
+  Object.assign(page.chain, READS)
+  Object.assign(page, {
+    speedupEstimator: fixed("speedupEstimator", { calibrate: async () => undefined }),
+  })
+}
+
 beforeEach(async () => {
   await seedDeviceKeys({ credentialId: "root-credential" })
-  Object.assign(openTestSession({ auth: fakeAuth() }).page.chain, READS)
+  openReading()
 })
 
 const view = (records: () => unknown[]) => ({
@@ -530,6 +539,7 @@ describe("the move's tokens", () => {
     openTestSession({ contractService: {} })
     const wallet = {
       deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
+      node: { getL1Constants: async () => ({ epochDuration: 32, slotDuration: 36 }) },
     } as unknown as ObsidionWallet
     return buildBackupFlowDeps({
       owner: RECORD_OWNER,
@@ -552,10 +562,10 @@ describe("the move's tokens", () => {
     expect(await deps.move.tokens()).toEqual([MAIN_TOKEN])
   })
 
-  it("plans the sends over Main Account's balance and Savings' shares", async () => {
+  it("plans the sends over Main Account's balance and Savings' shares, and the add's time over the rollup's epoch", async () => {
     // The suite's session outlives each test; a fresh one loads the identity this test saves.
     closeSession()
-    Object.assign(openTestSession({ auth: fakeAuth() }).page.chain, READS)
+    openReading()
     await setIdentity({ address: storedRotation().builtOver.l2Address })
     const deps = await flowDeps(Promise.resolve({ l2Token: SAVINGS_TOKEN }))
     const held = { [MAIN_TOKEN]: 3n * DAI, [SAVINGS_TOKEN]: 10n * DAI }
@@ -580,6 +590,8 @@ describe("the move's tokens", () => {
     })
     // Main's 3 under a cap of 2 is two sends; Savings' 10 under a cap of 7 is two more.
     expect(plan.moves).toBe(4)
+    // No burns yet and no proofs this node can show: 600 s, 32 slots of 36 s, 900 s, 15 min.
+    expect(plan.takesMs).toBe(3_552_000)
   })
 })
 

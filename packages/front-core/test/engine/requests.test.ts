@@ -211,6 +211,22 @@ describe("requestTransition", () => {
 })
 
 describe("a payment racing a cancel", () => {
+  it("settles when its first read fails, though it never loaded", async () => {
+    const backend = memoryBackend()
+    backend.failing.reads = true
+    const payments = memoryStore({ ...NO_PAYMENTS, loaded: true, failed: false })
+    const requests = createRequests({
+      db: openDatabase(backend),
+      payments: payments.readonly,
+      legacy: openDatabase(backend),
+    })
+    expect(requests.settled.get()).toBe(false)
+    await expect(requests.ready).rejects.toThrow()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(requests.settled.get()).toBe(true)
+    expect(requests.loaded.get()).toBe(false)
+  })
+
   it("reads no status until the payments load, so a cancel never undoes an unread payment", async () => {
     const { requests, payments } = await open()
     await requests.add(request())
@@ -223,6 +239,15 @@ describe("a payment racing a cancel", () => {
     expect(await cancel).toEqual({ applied: false })
     expect((await all).map((r) => r.status)).toEqual(["fulfilled"])
     expect(requests.loaded.get()).toBe(true)
+  })
+
+  it("settles only once the payments are read too", async () => {
+    const { requests, payments } = await open()
+    expect(requests.settled.get()).toBe(true)
+    payments.set({ ...NO_PAYMENTS, loaded: false, failed: false })
+    expect(requests.settled.get()).toBe(false)
+    payments.set({ ...NO_PAYMENTS, loaded: false, failed: true })
+    expect(requests.settled.get()).toBe(true)
   })
 
   it("rejects a read while a payment source failed", async () => {

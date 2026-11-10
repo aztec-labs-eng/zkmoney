@@ -1,39 +1,18 @@
 :global(.ww-deposit-sheet__head) p.subSm {
   font-size: 12px;
 }
-.coin {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-}
-.coin > img {
-  border-radius: 50%;
-}
-.coinBadge {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #627eea;
-  box-shadow: 0 0 0 2px var(--surface-sheet);
-}
 .card {
-  /* The pill, the code and the address share one width. */
+  /* The code and the address share one width. */
   --deposit-tile: 180px;
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   width: 220px;
   max-width: 100%;
   box-sizing: border-box;
-  padding: 16px 20px;
+  padding: 20px;
   border-radius: 12px;
   background: #2c2c2c;
 }
@@ -118,23 +97,6 @@
   border-radius: 50%;
   background: var(--accent-green);
 }
-.pill {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: var(--deposit-tile);
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: #373737;
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-.pill b {
-  font-weight: 500;
-  color: var(--text-primary);
-}
 .hint {
   font-size: 11px;
   color: var(--text-secondary);
@@ -143,35 +105,6 @@
 :global(.zkm-btn-reset.ww-deposit-sheet__ghost).ghostWide {
   width: 220px;
   padding: 12px 16px;
-}
-.status {
-  display: flex;
-  gap: 8px;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 12px 16px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: #2c2c2c;
-  text-align: left;
-}
-.statusSpotted {
-  align-items: center;
-  border-color: rgba(86, 231, 157, 0.5);
-  background: rgba(86, 231, 157, 0.1);
-}
-.statusHeld {
-  border-color: rgba(254, 112, 139, 0.5);
-  background: rgba(254, 112, 139, 0.1);
-}
-.statusHeld :global(.ww-deposit-sheet__dot) {
-  background: var(--accent-pink);
-}
-.statusSpotted :global(.ww-deposit-sheet__dot) {
-  margin-top: 0;
-}
-.statusSpotted :global(.ww-deposit-sheet__status-text) {
-  font-size: 12px;
 }
 :global(.zkm-btn-reset).wallet {
   font-size: 14px;
@@ -188,12 +121,14 @@
     color: var(--text-primary);
   }
 }
-.note {
-  max-width: 260px;
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.3;
-  color: var(--text-secondary);
+/* The stage, and the broadcast row while the address publishes. */
+.spotted {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  width: 100%;
+  margin-block: auto;
 }
 .limits {
   width: 100%;
@@ -253,9 +188,6 @@
   .card {
     width: 100%;
     padding: 16px 12px;
-  }
-  .pill {
-    width: 100%;
   }
 }
 .rows :global(.ww-send-to__note) {
