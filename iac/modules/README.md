@@ -38,6 +38,10 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 | `web-wallet/preview-host` | The prod-backed preview host for `*.preview.zk.money` (staging) |
 | [`cloud-console-reader`](app-tier/modules/cloud-console-reader/README.md) | Deprecated. IAM role and KMS key so the cloud console can read one tier's error reports |
 
+## ohttp-standin-relay
+
+[`ohttp-standin-relay`](ohttp-standin-relay/README.md) is the wallet's OHTTP stand-in relay, for an AWS account apart from every tier's. No root calls it yet.
+
 ## lib
 
 | Module | Creates | Key inputs | Used by |
