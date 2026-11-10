@@ -203,6 +203,7 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,
   ProgressSpinner: () => null,
   Shimmer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  SkeletonBlock: () => <div aria-hidden />,
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       {label} {value}

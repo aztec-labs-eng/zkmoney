@@ -146,6 +146,7 @@ vi.mock("../../../../src/features/paylink/ClaimToL1Modal", () => ({
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
   Shimmer: ({ children }: { children?: React.ReactNode }) => <div data-skeleton>{children}</div>,
+  SkeletonBlock: () => <div aria-hidden />,
   Spinner: () => <div data-testid="spinner" />,
   PrimaryGradientButton: ({
     title,
