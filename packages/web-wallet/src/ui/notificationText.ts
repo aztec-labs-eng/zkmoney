@@ -86,6 +86,15 @@ function bridgeAmount(item: BridgeActivityItem): string {
     : dollarsOf(figure)
 }
 
+/** What a bridge-out landed: the fill's amount, else the quote's floor, in its output token. */
+function bridgeOutArrived(item: BridgeActivityItem): string | undefined {
+  if (item.kind !== "bridge.withdrawal") return undefined
+  const { bridgeOut, swapOutput, swapOutputDecimals } = item.record
+  if (!bridgeOut || swapOutput === undefined || swapOutputDecimals === undefined) return undefined
+  const atomic = BigInt(bridgeOut.filledAmount ?? bridgeOut.minReceived)
+  return `${tokenAmount(formatUnits(atomic, swapOutputDecimals))} ${swapOutput}`
+}
+
 /** The phases a withdrawal spends releasing its burn on Ethereum. */
 const RELEASING_PHASES: ReadonlySet<WithdrawalPhase> = new Set([
   "l2_mined",
@@ -164,7 +173,10 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
     : savings
     ? amount
     : bridgeOut
-    ? fmt(copy.bridge.arrivedOn, { amount, chain: bridgeOut.chainName })
+    ? fmt(copy.bridge.arrivedOn, {
+        amount: bridgeOutArrived(item) ?? amount,
+        chain: bridgeOut.chainName,
+      })
     : item.kind === "bridge.withdrawal"
     ? fmt(copy.bridge.sentToEthereum, { amount })
     : fmt(copy.bridge.arrived, { amount })

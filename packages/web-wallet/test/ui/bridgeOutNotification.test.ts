@@ -18,20 +18,31 @@ const bridge: ConfigBridge = {
   ],
 }
 
-const record = (phase: WithdrawalRecord["phase"]) =>
+const record = (phase: WithdrawalRecord["phase"], filledAmount?: string) =>
   ({
     localId: "w1",
     phase,
     amount: "25",
     startTime: 0,
+    swapOutput: "USDC",
+    swapOutputDecimals: 6,
     bridgeOut: {
       chainId: 8453,
       chainName: "Base",
       minReceived: "24900000",
       acrossFee: "1",
       nonce: "0x01",
+      filledAmount,
     },
   } as unknown as WithdrawalRecord)
+
+const arrived = (r: WithdrawalRecord) =>
+  text({
+    kind: "bridgeEnded",
+    item: { kind: "bridge.withdrawal", record: r },
+    outcome: "done",
+    migration: false,
+  }).description
 
 const text = (about: NotificationEntry["about"]) => notificationText({ about }, bridge)
 
@@ -44,14 +55,20 @@ describe("bridge-out notifications", () => {
     })
     expect(live.title).toContain("Base")
 
-    const done = text({
-      kind: "bridgeEnded",
-      item: { kind: "bridge.withdrawal", record: record("done") },
-      outcome: "done",
-      migration: false,
-    })
-    expect(done.description).toContain("Base")
-    expect(done.description).toContain("$25")
+    const done = arrived(record("done"))
+    expect(done).toContain("Base")
+    expect(done).toContain("24.9 USDC")
+  })
+
+  it("names what the fill paid once it is read, not the burn", () => {
+    const done = arrived(record("done", "25100000"))
+    expect(done).toContain("25.1 USDC")
+    expect(done).not.toContain("$25")
+  })
+
+  it("names the burn when the record lacks the output's decimals", () => {
+    const done = arrived({ ...record("done"), swapOutputDecimals: undefined })
+    expect(done).toContain("$25")
   })
 
   it.each(["l2_mined", "awaiting_proven", "finalizing_l1"] as const)(
