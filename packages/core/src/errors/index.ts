@@ -141,6 +141,12 @@ export type ErrorCode =
   | "holding.unknownBridge"
   /** A contract a holding feature needs is missing, malformed or zero; `detail` names it. */
   | "holding.unusableAddress"
+  /** The wallet reads no holding of the feature's kind or conversion; `detail` names it. */
+  | "holding.unsupported"
+  /** A vault feature's deployment has no one usable executor feature; `detail` names why. */
+  | "holding.noExecutor"
+  /** The deployment lists more than one executor feature, so a move cannot pick one. */
+  | "holding.duplicateExecutor"
   /** A holding's yearly rate could not be read; its figures show without one. */
   | "holding.rateUnread"
   /** No port serves the holding's rail, or no holding has the id; `detail` names which. */
