@@ -128,7 +128,7 @@ import {
 } from "../features/registration/registrationTasks"
 import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
-import { movesPorts } from "../features/savings/movesSession"
+import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "../features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
@@ -471,7 +471,9 @@ export function sessionTasks(session: Core) {
     const replay = replayMoves({ ...movesDeps, milestones, settle })
     const tasks = [
       scan.task,
-      withdrawalRescan({ wallet, account, token }, rescan),
+      withdrawalRescan({ wallet, account, token }, rescan, (account) =>
+        shareRescanTokens(page, account),
+      ),
       savingsLookup({
         wallet,
         account,
