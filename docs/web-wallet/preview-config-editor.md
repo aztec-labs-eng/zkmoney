@@ -2,6 +2,8 @@
 
 The preview editor opens from Settings → Advanced → Config profile when `VITE_CONFIG_EDITOR=true` is baked into the wallet. It uses the shared centered page modal, whose header and actions stay fixed. The summary fits its content up to 80% of the viewport height and scrolls in the inner viewport when needed; the edit view uses 80% of the viewport height and scrolls only the JSON textarea. The summary shows the profile ID and current version above the network, RPCs, services, assets, portal, and contract count, with a primary Edit JSON action. The edit view replaces that action with Save & reload and offers a Back to summary link, which discards unsaved edits. Validation failures show a count and open a compact error modal with an internal scroll panel. The full document is editable as JSON, or can be loaded from an HTTP(S) URL after passing the same validation. A valid draft is stored in the current tab's session storage and applied through the normal boot path after a reload. Preview and playground builds bake in the flag; production builds do not.
 
+Settings → Advanced → Features opens the same editor for the [features document](../../packages/backend/config-service/README.md#features-documents). Its draft is checked by the publisher's rules and the build's identity, kept in the tab beside the profile's, and served at the features URL at boot. A features draft cannot stop a boot, so the recovery button covers the profile's draft only.
+
 The tables map every profile field and the adjacent build and browser inputs. The editor's JSON view can change any profile field that passes the same schema and identity checks as boot. Structured field controls remain a UI follow-up.
 
 ## Profile document

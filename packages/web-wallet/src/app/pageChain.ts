@@ -91,7 +91,7 @@ import {
 import { swapQuotes } from "../features/withdraw/swapQuotes"
 import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
-import { profileBridge } from "../session/walletChains"
+import { acrossBridge } from "../session/walletChains"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
@@ -318,7 +318,7 @@ export function createPageChain(
 
   let across: WebBridgeOut | undefined
   const bridgeOut: BridgeOutBuilder = (provider) => {
-    if (provider !== "across" || profileBridge(config)?.provider !== "across") return null
+    if (provider !== "across" || !acrossBridge(config)) return null
     const facts = { config, chain: reads }
     across ??= acrossBridgeOut(facts, {
       tupleOf: async (token) => (await paylinkSource()).paylinkTuple(facts, token),
