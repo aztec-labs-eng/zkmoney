@@ -1328,6 +1328,12 @@ importers:
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../../lint-config
+      '@obsidion/ohttp':
+        specifier: workspace:*
+        version: link:../../ohttp
+      '@obsidion/ohttp-gateway':
+        specifier: workspace:*
+        version: link:../../backend/ohttp-gateway
       '@openzeppelin/contracts':
         specifier: 5.6.1
         version: 5.6.1

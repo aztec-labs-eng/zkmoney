@@ -11,6 +11,8 @@ export const PLACEHOLDERS = {
   l1: "http://l1.e2e.invalid",
   sdn: "http://sdn.e2e.invalid",
   coordinator: "http://coordinator.e2e.invalid",
+  /** The mock OHTTP relay (mock-ohttp-relay): https, as a pin requires; a browser reaches it through its routes. */
+  relay: "https://relay.e2e.invalid",
 } as const
 
 /** The wallet build's runtime profile URL: a world's browser routes it to that world's config-service. */

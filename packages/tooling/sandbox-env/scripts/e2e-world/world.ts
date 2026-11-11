@@ -156,6 +156,16 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
   // The services' loops keep their production intervals as a backstop; a new block runs them at once.
   unroutes.push(world.onChange(runServiceLoops))
 
+  // ---- the mock OHTTP relay and gateway, for the build that pins OHTTP (mock-ohttp-relay/pins) ----
+  const { relayHandler, sandboxGateway } = await import("../../mock-ohttp-relay/mockOhttp.js")
+  const gateway = await sandboxGateway({
+    node: PLACEHOLDERS.node,
+    l1: PLACEHOLDERS.l1,
+    account: PLACEHOLDERS.account,
+    resolver: PLACEHOLDERS.resolver,
+  })
+  unroutes.push(routeOrigin(PLACEHOLDERS.relay, relayHandler(nodeHandler(gateway as never))))
+
   // ---- the suite's own L1 key and withdrawal recipient, as the shared coordinator's `activate` hands out ----
   const { generatePrivateKey, privateKeyToAccount } = await import("viem/accounts")
   const { foundry } = await import("viem/chains")
