@@ -22,7 +22,9 @@
     "scripts/executeSandboxSwapEscrow.ts",
     "scripts/fundSandboxOxideDeposit.ts",
     "scripts/freezeSandboxPortal.ts",
+    "scripts/holdings/*.ts",
     "scripts/registerSandboxEnclave.ts",
-    "scripts/transferAnvil.ts"
+    "scripts/transferAnvil.ts",
+    "test/holdings/*.ts"
   ]
 }
