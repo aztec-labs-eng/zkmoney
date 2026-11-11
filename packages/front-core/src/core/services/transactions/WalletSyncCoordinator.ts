@@ -24,12 +24,20 @@ import type { RecordSet } from "../../../engine/persistentStore"
 import type { Milestones } from "../../../engine/milestones"
 import type { BalanceStore } from "../../../engine/balances"
 import { WalletError } from "../../../engine/errors"
+import { logger } from "../../../utils/logger"
 import {
   TransferEventScanner,
   type TransferEventScannerOptions,
   type TransferScanContext,
   type TransferScanPass,
 } from "./TransferEventScanner"
+
+/** Says why a balance went unconfirmed: work waiting on it, such as an upgrade, shows nothing else. */
+function unconfirmed(reason: string, err?: unknown): false {
+  if (err === undefined) logger.warn(`[sync] balance not confirmed: ${reason}`)
+  else logger.warn(`[sync] balance not confirmed: ${reason}:`, err)
+  return false
+}
 
 /** Collapses a burst of refresh requests (e.g. several terminal writes) into one refresh. */
 const REFRESH_DEBOUNCE_MS = 500
@@ -123,13 +131,16 @@ export class WalletSyncCoordinator {
    */
   static async confirmBalance(): Promise<boolean> {
     const live = WalletSyncCoordinator.runningSession()
-    if (!live) return false
+    if (!live) return unconfirmed("no sync is running")
     await live.coordinator.drained()
     try {
-      return await live.coordinator.readBalanceCoalesced()
-    } catch {
+      return (
+        (await live.coordinator.readBalanceCoalesced()) ||
+        unconfirmed("a read at a newer block was stored first")
+      )
+    } catch (err) {
       await live.link.wake()
-      return false
+      return unconfirmed("the read failed", err)
     }
   }
 
