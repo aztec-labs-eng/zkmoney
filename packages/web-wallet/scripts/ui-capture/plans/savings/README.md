@@ -1,6 +1,6 @@
 # Savings plans
 
-`funded.json` opens `/savings` on an account with one funded Sky holding, then the account menu and a move in up to its review. `vaults.json` opens `/savings` on an account that also holds a listed USDC vault, then the account menu. `delayed.json` opens `/activity` on that account with a move delayed by each cause, then each move's sheet. `capped.json` opens the move sheet on a vault with little room and little free, and types an amount over each. `list.json` opens the Savings activity list on the `delayed` account, then a move out of the vault and a claimed move in to it. Run each at a phone and a desktop size:
+`funded.json` opens `/savings` on an account with one funded Sky holding, then the account menu and a move in up to its review. `vaults.json` opens `/savings` on an account that also holds a listed USDC vault, then the account menu. `delayed.json` opens `/activity` on that account with a move delayed by each cause, then each move's sheet. `capped.json` opens the move sheet on a vault with little room and little free, and types an amount over each. `list.json` opens the Savings activity list on the `delayed` account, then a move out of the vault and a claimed move in to it. `earning.json` opens `/savings` under each fixture that draws "You're earning on" in another state. Run each at a phone and a desktop size:
 
 ```sh
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/funded.json --viewport 402x879,1280x832
@@ -8,6 +8,7 @@ pnpm ui:capture --plan scripts/ui-capture/plans/savings/vaults.json --viewport 4
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/delayed.json --viewport 402x879,1280x832
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/capped.json --viewport 402x879,1280x832
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/list.json --viewport 402x879,1280x832
+pnpm ui:capture --plan scripts/ui-capture/plans/savings/earning.json --viewport 402x879,1280x832
 ```
 
 `?savingsFixture=<name>` (`fixtures/savings-seed.ts`) needs an active `flowFixture`, and each path a plan loads carries it. `funded` gives the demo what Savings reads:
@@ -30,6 +31,14 @@ pnpm ui:capture --plan scripts/ui-capture/plans/savings/list.json --viewport 402
 - **Dropped.** A move in to Sky a day past the relayer's max pending age, with no limits observed.
 
 `capped` holds the same two lines with the vault listed first, so a move in goes to it. Its limits answer room for 50 USDC and 100 shares free to redeem, worth $105.00; every other holding takes any amount. A quote past a limit fails with `move.routeUnread`, as a route the vault reverts does.
+
+Every fixture's profile names its lines in `holdingCopy`: Sky's rate name, and the vault's with `new`. Five more fixtures draw the list's other states, each over Sky and the USDC vault:
+
+- `exit` lists Sky alone while the vault's shares stay held, so the vault moves out only.
+- `delisted` lists none while Sky's shares stay held.
+- `loading` writes no shares, so the lines stay unread.
+- `unrated` answers no data for the vault's price a rate window ago, so it has no rate.
+- `unpriced` answers no data for the vault's price at all.
 
 The demo builds no account service, so three reads are replaced at the capture boundary: `fixtures/savings.ts` hands the Savings line the demo account's address, and `fixtures/savings-quotes.ts` prices a move at its line's price and the fixture's fees in place of an L1 quote, and answers a holding's limits from the fixture. The selectors, the stores and every view are the wallet's own. `test/dev/captureSavings.test.ts` runs the wallet's holding and price reads over each fixture.
 

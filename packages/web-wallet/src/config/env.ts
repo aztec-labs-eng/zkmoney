@@ -9,6 +9,7 @@ import {
   type WalletSourceRollupIssue,
   type Features,
   type ConfigVersion,
+  type HoldingWords,
   type WalletProfileBoot,
 } from "@obsidion/config-client"
 import { DEMO_ROLLUP } from "../platform/storage/rollupStorage"
@@ -38,6 +39,8 @@ export type EndpointSource = "settings" | "default"
 
 /** An asset the profile lists: an oxide deployment in the same manifest as the wallet token's. */
 export type ProfileAsset = NonNullable<ConfigVersion["assets"]>[number]
+/** What the wallet calls each holding, by feature id. */
+export type HoldingCopy = Readonly<Record<string, HoldingWords>>
 
 /** Who chose an endpoint's URL, and whether it normalizes to the build/profile default's. */
 export interface EndpointProvenance {
@@ -144,6 +147,8 @@ export type WebWalletConfig = {
    * the pinned deployment's default then shows.
    */
   holdings: readonly string[] | undefined
+  /** Empty where the profile carries none. */
+  holdingCopy: HoldingCopy
 }
 
 /** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
@@ -312,6 +317,7 @@ export type BaseWebWalletConfig = Omit<
   | "features"
   | "xmtpEnv"
   | "holdings"
+  | "holdingCopy"
 >
 
 export function loadConfig(
@@ -464,6 +470,7 @@ function mergeProfileConfig(
     assets: boot.version.assets ?? [],
     features,
     holdings: boot.version.holdings,
+    holdingCopy: boot.version.holdingCopy ?? {},
   }
 }
 
