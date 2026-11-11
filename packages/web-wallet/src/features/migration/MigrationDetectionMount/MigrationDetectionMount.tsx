@@ -135,7 +135,7 @@ import {
   useMigrationDialogRequest,
   type MigrationDialogReason,
 } from "../migrationDialog"
-import { SENT, upgradeCheck, upgradeStatus, type CheckFacts } from "../upgradeState"
+import { SENT, selectUpgradeCheck, selectUpgradeStatus, type CheckFacts } from "../upgradeState"
 import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
 import {
   useSponsoredRailPending,
@@ -1008,9 +1008,8 @@ export function MigrationDetectionMount() {
     railUnread,
     named,
   }
-  const check = upgradeCheck(checkFacts)
   const { checkingMovable, scanFailed, registrationNeeded, registrationFailed, askRegisteredHere } =
-    check
+    selectUpgradeCheck(checkFacts)
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!registrationAsk) return
@@ -1263,23 +1262,18 @@ export function MigrationDetectionMount() {
   const sourceFollowed = !!source && (following.get(source.portal.toLowerCase()) ?? 0) > 0
   // A background run sends the account's update.
   const updateFollowed = !!current && (following.get(current.portal.toLowerCase()) ?? 0) > 0
-  // A stopped or interrupted upgrade waits for the user: the bell keeps it until the run moves on.
-  const { waiting, retrying, status } = upgradeStatus(
-    {
-      ...checkFacts,
-      probed,
-      hasCurrent: !!current,
-      registeredHere,
-      checkFailed,
-      holdingsMissing,
-      runActive,
-      sourceFollowed,
-      followingRun: [...following.values()].some((n) => n > 0),
-      phase: metadataRecord?.phase,
-      losesTransaction,
-    },
-    check,
-  )
+  const { waiting, retrying, status } = selectUpgradeStatus({
+    ...checkFacts,
+    probed,
+    registeredHere,
+    checkFailed,
+    holdingsMissing,
+    runActive,
+    sourceFollowed,
+    followingRun: [...following.values()].some((n) => n > 0),
+    phase: metadataRecord?.phase,
+    losesTransaction,
+  })
   const { state, phase: runPhase, registration } = status
   // A run's operation keeps the tab, as the bell says.
   const keepOpen = !!status.keepOpen

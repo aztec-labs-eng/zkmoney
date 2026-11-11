@@ -4,7 +4,7 @@ import type { UpgradeStatus } from "./migrationDialog"
 /** Every batch is sent: what is left needs no tab and no user. */
 export const SENT: ReadonlySet<string> = new Set(["arriving", "done"])
 
-/** What the check has read; each answer is undefined until it is read. */
+/** What the check has read. */
 export interface CheckFacts {
   metadataFlow: boolean
   /** The last probe read the account's old versions. */
@@ -18,9 +18,9 @@ export interface CheckFacts {
   quoteFailed: boolean
   /** A saved run waits to go on. */
   resuming: boolean
-  /** This scan's registration check. */
+  /** This scan's registration check, once it answers. */
   registration?: { needed?: boolean; failed?: boolean }
-  /** The sponsored rail still holds the account's registration. */
+  /** The sponsored rail still holds the account's registration; undefined until read. */
   railPending: boolean | undefined
   railUnread: boolean
   named: boolean
@@ -42,9 +42,7 @@ export interface UpgradeCheck {
 export interface RunFacts {
   /** The boot probe answered. */
   probed: boolean
-  /** The pinned deployment is known. */
-  hasCurrent: boolean
-  /** This browser holds the account's registration. */
+  /** This browser holds the account's registration; undefined until read. */
   registeredHere: boolean | undefined
   checkFailed: boolean
   holdingsMissing: boolean
@@ -59,7 +57,7 @@ export interface RunFacts {
 }
 
 /** Only a complete inventory with nothing to move or resume asks about the registration. */
-export function upgradeCheck(f: CheckFacts): UpgradeCheck {
+export function selectUpgradeCheck(f: CheckFacts): UpgradeCheck {
   const checkingMovable = f.movable.some((m) => m === undefined)
   const scanFailed = f.probeIncomplete || f.quoteFailed
   const nothingToMove =
@@ -78,19 +76,18 @@ export function upgradeCheck(f: CheckFacts): UpgradeCheck {
 }
 
 /** Where the account's upgrade stands, from its check and its run. */
-export function upgradeStatus(
-  f: CheckFacts & RunFacts,
-  c: UpgradeCheck,
-): {
+export function selectUpgradeStatus(f: CheckFacts & RunFacts): {
+  /** A stopped or interrupted run waits for the user: the bell keeps it until the run moves on. */
   waiting: MetadataMigrationPhase | undefined
   /** A stop while the run is going, which it retries: the user sees only the one it ends on. */
   retrying: boolean
   status: UpgradeStatus
 } {
-  const funds = f.movable.filter((m) => m === true).length
+  const c = selectUpgradeCheck(f)
   const offered =
     f.resuming ||
-    (c.registrationNeeded ? f.hasCurrent : c.registrationNeeded === false && funds > 0)
+    !!c.registrationNeeded ||
+    (c.registrationNeeded === false && f.movable.includes(true))
   const waiting =
     !f.runActive && !f.sourceFollowed && f.resuming && f.phase && !SENT.has(f.phase)
       ? f.phase
@@ -100,7 +97,6 @@ export function upgradeStatus(
   const settled =
     f.probed &&
     c.nothingToMove &&
-    funds === 0 &&
     (!f.metadataFlow ||
       (c.registrationNeeded === false &&
         !f.railUnread &&
