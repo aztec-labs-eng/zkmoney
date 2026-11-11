@@ -388,7 +388,8 @@ export function WithdrawFlow({
       symbol,
       name: tokenName(symbol),
       icon: <CoinIcon token={withdrawalReceiveAsset(symbol)} size={32} badge={false} />,
-      trailing: recipient && (
+      // Only the connected wallet's balances: a typed or saved address is not read.
+      trailing: recipient && same(recipient, connected) && (
         <RecipientCoinBalance
           recipient={recipient}
           chainId={id}
