@@ -5,6 +5,7 @@ import { recoverableRails, selectMoveRecoverable } from "../../../src/core/servi
 import { RELAYER_MAX_PENDING_AGE_MS } from "../../../src/engine/moveState"
 import { MOVE_SCAN_MARGIN } from "../../../src/engine/moveScanCursor"
 import type { MoveRecord } from "../../../src/engine/moveTransition"
+import type { BoundRail } from "../../../src/core/services/moves/types"
 import {
   DAI_PORTAL,
   SKY_HOLDING,
@@ -116,6 +117,33 @@ describe("a swap between two vaults", () => {
     const withoutB = await moveWorld({ l1: world.l1, account: world.account, rail: "executor" })
     world.ports.rails = { ...world.ports.rails, get: () => withoutB.ports.rails.get() }
     await world.settle()
+    world.clock.now += RELAYER_MAX_PENDING_AGE_MS
+
+    const txHash = await world.service.recover(move.id, TO)
+    expect(await world.read(move.id)).toMatchObject({ phase: "recovered", recoveredTo: TO })
+    expect(world.l1.executorRecoveries).toMatchObject([{ txHash, recipient: TO, amount: AMOUNT }])
+  })
+
+  it("recovers a stuck swap as A's shares when B's route cannot be read", async () => {
+    const world = await vaultSwapWorld()
+    const move = await world.service.vaultSwap(A, B, AMOUNT, "op-1")
+    const rails = world.ports.rails.get().map(
+      (bound): BoundRail =>
+        (use) =>
+          bound((rail) =>
+            use({
+              ...rail,
+              routes: {
+                ...rail.routes,
+                read: (holding) =>
+                  holding.id === B
+                    ? Promise.reject(new Error("B unread"))
+                    : rail.routes.read(holding),
+              },
+            }),
+          ),
+    )
+    world.ports.rails = { ...world.ports.rails, get: () => rails }
     world.clock.now += RELAYER_MAX_PENDING_AGE_MS
 
     const txHash = await world.service.recover(move.id, TO)
