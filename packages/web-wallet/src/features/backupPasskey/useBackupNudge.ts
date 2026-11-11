@@ -43,19 +43,22 @@ export const useBackupNudge = (): BackupNudge | undefined => backupNudge(useNudg
 
 const mainBalance = ({ known, main }: BalanceView) => (known ? main?.atomic ?? 0n : undefined)
 
-/** The saved add's step, with the sheet's time left while the network works after paying. */
-function useAddStep(): AddStep | undefined {
+/**
+ * The saved add's step, with the sheet's time left while the network works after paying; none in a
+ * build without the add's card, which then reads nothing.
+ */
+function useAddStep(enabled: boolean): AddStep | undefined {
   const { page } = useSession()
   const saved = useBackupRotation()
   const record = typeof saved === "object" ? saved : null
   const drive = useRotationDrive(record?.owner ?? "")
   const funding = useFundingRow(record)
-  const step = selectAddStep(saved, { drive })
+  const step = enabled ? selectAddStep(saved, { drive }) : undefined
   const network = step?.kind === "adding" && !step.delayed
   const now = useStore(network ? page.wallClock : NO_CLOCK)
-  // Only a paid add waiting on the chain has a time left to read.
-  const timed = network && !!record && backupAddTiming(record, now) !== undefined
-  const release = useBackupAddRelease(timed, fundingBlock(funding))
+  // Only a paid add still on time has a countdown, so a late one stops reading the estimate.
+  const timing = network && record ? backupAddTiming(record, now) : undefined
+  const release = useBackupAddRelease(timing?.delayed === false, fundingBlock(funding))
   return network ? selectAddStep(saved, { drive, funding, release, now }) : step
 }
 
@@ -76,7 +79,7 @@ export function useHomeNudge(): { nudge: HomeNudge | undefined; dismiss: () => v
       savingsMoving(moves.records, withdrawals.records),
     putOffAt: useStore(nudges?.putOffAt ?? NOT_PUT_OFF),
     hiddenForSession: useStore(nudges?.hiddenForSession ?? SHOWN),
-    add: useAddStep(),
+    add: useAddStep(nudges !== null),
     moveUnfinished: useStore(session.accountHistory, selectMoveUnfinished),
   })
   const dismiss = () => {
