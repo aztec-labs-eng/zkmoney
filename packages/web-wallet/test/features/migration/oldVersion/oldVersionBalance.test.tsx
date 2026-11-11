@@ -12,6 +12,7 @@ import {
 } from "../../../../src/features/migration/oldVersionBalance"
 import {
   acquireUpgradeLock,
+  markCreatedHere,
   releaseUpgradeLock,
 } from "../../../../src/features/migration/upgradeLock"
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"
@@ -34,7 +35,7 @@ const wad = 10n ** 18n
 it.each([[false, false]])(
   "keeps each old account's value recorded (already current: %s, new scan: %s)",
   async (current, scan) => {
-    if (current) walletStorage.setItem("webwallet.version/0xabc", PINNED)
+    if (current) await markCreatedHere(session(), "0xabc")
     if (scan)
       setOldVersionDestinations(
         config,
@@ -75,9 +76,10 @@ it.each([[false, false]])(
 
 it("counts an upgraded account's old versions again while a later check offers to move them", async () => {
   // The upgrade did not see these funds, as when it could not read v5, and released the lock.
-  walletStorage.setItem("webwallet.version/0xabc", PINNED)
+  const own = session()
+  await markCreatedHere(own, "0xabc")
   markOldHoldingsRead(config, "0xabc")
-  const balances = session().balanceStore!
+  const balances = own.balanceStore!
   await balances.write(oldVersionScope(config, "0xoldmain", "0xabc"), "0xtoken", 12n * wad)
   await balances.write(oldVersionScope(config, "0xoldsavings", "0xabc"), "0xshares", 0n)
   let shown!: ReturnType<typeof useOldVersionHoldings>
@@ -96,12 +98,12 @@ it("counts an upgraded account's old versions again while a later check offers t
     expect(shown.total).toBe(12n * wad)
 
     // The upgrade that moves them takes the lock, whose figure counts them.
-    await act(() => acquireUpgradeLock(config, "0xabc", 12n * wad))
+    await act(() => acquireUpgradeLock(own, "0xabc", 12n * wad))
     expect(shown.main).toBe(0n)
 
     // It finished: the next check offers nothing, and the lock opens.
     act(() => markUpgradeMovesFunds(config, "0xabc", false))
-    await act(() => releaseUpgradeLock(config, "0xabc"))
+    await act(() => releaseUpgradeLock(own, "0xabc"))
     expect(shown.main).toBe(0n)
     expect(shown.total).toBe(0n)
   } finally {

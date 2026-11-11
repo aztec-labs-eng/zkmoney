@@ -3,6 +3,7 @@ import type { IStorageAdapter } from "../storages/adapter"
 import { depositAmounts } from "../services/deposits/depositAmounts"
 import { directDepositKey, isSettledSipaPhase, type SipaDeposit } from "../../engine/sipaDeposits"
 import { logger } from "../../utils/logger"
+import type { MetadataMigrationRecord } from "./metadataMigrationFlow"
 
 /** One refund batch of an upgrade, as activity shows it. */
 export interface UpgradeBatchItem {
@@ -93,6 +94,19 @@ export class UpgradeActivity {
   async runs(storage = this.storage): Promise<string[]> {
     const raw = await storage.getItem(RUNS_KEY)
     return raw ? (JSON.parse(raw) as string[]) : []
+  }
+
+  /** A run of `account`'s on deployment `portal` that has not reached `done`, whatever its source. */
+  async unfinished(portal: string, account: string): Promise<boolean> {
+    const prefix = `metadata-migration/${portal.toLowerCase()}/`
+    for (const run of await this.runs()) {
+      const key = run.toLowerCase()
+      if (!key.startsWith(prefix) || !key.endsWith(`/${account.toLowerCase()}`)) continue
+      const raw = await this.storage.getItem(run)
+      const record = raw ? (JSON.parse(raw) as Pick<MetadataMigrationRecord, "phase">) : undefined
+      if (record && record.phase !== "done") return true
+    }
+    return false
   }
 
   /** Through the writing session's storage, which refuses another account's namespace. */

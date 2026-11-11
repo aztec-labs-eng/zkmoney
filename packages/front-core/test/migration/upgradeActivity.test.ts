@@ -26,6 +26,18 @@ const batch = (patch: Partial<MigrationFundingBatch> = {}): MigrationFundingBatc
 })
 
 describe("upgrade activity", () => {
+  it("finds a run of the account's on a deployment that has not reached done", async () => {
+    const s = storage()
+    const activity = UpgradeActivity.get(s)
+    await activity.addRun(RUN)
+    s.items.set(RUN, JSON.stringify({ phase: "arriving" }))
+    expect(await activity.unfinished("0xNEW", "0xACCOUNT")).toBe(true)
+    expect(await activity.unfinished("0xold", "0xaccount")).toBe(false)
+    expect(await activity.unfinished("0xnew", "0xother")).toBe(false)
+    s.items.set(RUN, JSON.stringify({ phase: "done" }))
+    expect(await activity.unfinished("0xnew", "0xaccount")).toBe(false)
+  })
+
   it("lists each batch of a run by its state", async () => {
     const s = storage()
     s.items.set(RUN, JSON.stringify({ phase: "recovering", plan: JSON.stringify({}) }))

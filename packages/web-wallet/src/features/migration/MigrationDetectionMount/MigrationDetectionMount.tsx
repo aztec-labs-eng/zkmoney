@@ -306,7 +306,7 @@ export function MigrationDetectionMount() {
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const check = () =>
-      checkUpgradeLock(config, account).catch((error) => {
+      checkUpgradeLock(session, account).catch((error) => {
         console.warn("[migration] upgrade lock check failed:", error)
         // eslint-disable-next-line local/timer-in-view -- ZKM-1625
         if (live) timer = setTimeout(check, LOCK_RETRY_MS)
@@ -316,7 +316,7 @@ export function MigrationDetectionMount() {
       live = false
       clearTimeout(timer)
     }
-  }, [config, obsidionAccount])
+  }, [session, obsidionAccount])
   // Boot decides once, before the wallet shows, whether 1 Choose stands in for Home while the check
   // runs: from this browser's last answer, else whether the account's L1 record still waits for the
   // upgrade, read within `RECORD_CHECK_WAIT_MS`.
@@ -1344,13 +1344,13 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (state !== "none" || !obsidionAccount) return
     let timer: ReturnType<typeof setTimeout> | undefined
-    releaseUpgradeLock(config, obsidionAccount.getAddress().toString()).catch((error) => {
+    releaseUpgradeLock(session, obsidionAccount.getAddress().toString()).catch((error) => {
       console.warn("[migration] upgrade lock release failed:", error)
       // eslint-disable-next-line local/timer-in-view -- ZKM-1625
       timer = setTimeout(() => setReleaseRetries((n) => n + 1), LOCK_RETRY_MS)
     })
     return () => clearTimeout(timer)
-  }, [config, state, obsidionAccount, releaseRetries])
+  }, [session, state, obsidionAccount, releaseRetries])
   // A held action goes ahead once the gate would let a press through now.
   const lock = useUpgradeLock(obsidionAccount?.getAddress().toString())
   const cleared = !upgradeVerdict({
@@ -1554,7 +1554,7 @@ export function MigrationDetectionMount() {
     left.current = false
     try {
       const address = obsidionAccount.getAddress().toString()
-      await acquireUpgradeLock(config, address, heldMain, heldSavings)
+      await acquireUpgradeLock(session, address, heldMain, heldSavings)
       const lead = registers ? undefined : await registrationLead(run.signal)
       if (lead) setUpdatesAccount(true)
       if (upgradeSources.length > 1 || registers || lead) {

@@ -7,7 +7,6 @@
  * of them.
  */
 import { useCallback, useEffect, useRef } from "react"
-import type { WebWalletConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { showErrorModal } from "../errors/errorModal"
 import {
@@ -17,8 +16,8 @@ import {
 } from "./backupPasskey/backupPasskeyCopy"
 import { useBalanceMoving, useRerootPending } from "./backupPasskey/backupRotations"
 import { upgradeLockNow, useUpgradeLock } from "./migration/upgradeLock"
-import { balanceMovingNow, useStore, type BackupRotations } from "@obsidion/front-core"
-import { useSession } from "../session/session"
+import { balanceMovingNow, useStore } from "@obsidion/front-core"
+import { useSession, type Session } from "../session/session"
 import {
   openMigrationDialog,
   useUpgradeStatus,
@@ -171,12 +170,10 @@ export function useActionState(): ActionState {
 
 /** A claim's verdict outside a render: it waits only on the upgrade and a balance move. */
 export async function claimVerdictNow(
-  config: WebWalletConfig,
+  own: Pick<Session, "page" | "backupRotations" | "upgradeLocks">,
   account: string,
-  rotations: BackupRotations | null,
-  upgrade: UpgradeState,
 ): Promise<ActionVerdict> {
-  const lock = upgradeLockNow(config, account)
+  const lock = upgradeLockNow(own, account)
   return actionVerdict("claim", {
     named: true,
     claimPending: false,
@@ -184,12 +181,12 @@ export async function claimVerdictNow(
     railPending: false,
     rerootPending: false,
     oldWithdrawable: false,
-    upgrade,
+    upgrade: own.page.upgradeStatus.get().state,
     current: lock.state === "released",
     locked: lock.state === "held",
     lockChecked: lock.checked,
     demo: isDemoMode(),
-    moving: await balanceMovingNow(rotations, account),
+    moving: await balanceMovingNow(own.backupRotations, account),
   })
 }
 

@@ -207,6 +207,7 @@ export function testPage(
     notificationsOpen: memoryStore(false),
     upgradeStatus: memoryStore<UpgradeStatus>({ state: "checking", registration: false }),
     migrationDialog: memoryStore<MigrationDialogRequest>({ count: 0 }),
+    upgradeRunsRead: memoryStore<ReadonlySet<string>>(new Set()),
     backupReminder: pageBackupReminder(),
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),

@@ -7,6 +7,7 @@
  */
 import {
   WalletError,
+  loadRecords,
   openAccount,
   type Loaded,
   type OldVersionWithdrawal,
@@ -36,6 +37,7 @@ import {
   createNotifications,
   createNameClaims,
   createUnresolvedSends,
+  createUpgradeLocks,
   createZkJwtProofs,
   createRegistrations,
   createSavedPreviousAccount,
@@ -289,6 +291,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     return recordAddress(passkeyMap, deps.page.config.rpId, credentialId)
   }
   const identity = createIdentity({ db, legacy: deps.database, opened })
+  const upgradeLocks = createUpgradeLocks({ db: deps.database })
   const unresolvedSends = createUnresolvedSends({
     page: deps.database,
     namespace: namespace.prefix,
@@ -361,6 +364,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     zkJwtProofs,
     identity,
     unresolvedSends,
+    upgradeLocks,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
     notifications: createNotifications({ db, now }),
@@ -491,6 +495,8 @@ export function openSession(deps: SessionDeps): Session {
     zkJwtProofs: core.zkJwtProofs,
     /** The account's desktop deposit approved with no known hash, if one is held. */
     unresolvedSends: core.unresolvedSends,
+    /** Every account's upgrade lock on this page's database; the first render reads it loaded. */
+    upgradeLocks: core.upgradeLocks,
     /** The account this namespace entered; the first render reads it loaded. */
     identity: core.identity,
     /** A rotated wallet's previous account as last found; the watcher saves it. */
@@ -674,11 +680,15 @@ export function closeSession(): void {
 
 /** Resolves once each store the first render reads has loaded or failed. */
 export const sessionLoaded = async (open: Session): Promise<void> =>
-  void (await Promise.allSettled([open.registrations.ready, open.identity.ready]))
+  void (await Promise.allSettled([
+    open.registrations.ready,
+    open.identity.ready,
+    loadRecords(open.upgradeLocks.view),
+  ]))
 
 /**
  * Follows each saved change of the session pointers: a sign-in, or a rejected key's removal. A
- * session it opens becomes current once its registrations and identity have loaded, so no reader
+ * session it opens becomes current once the stores its first render reads have loaded, so no reader
  * sees them unloaded; the replaced session's work stops at once.
  */
 export async function followSavedSession(

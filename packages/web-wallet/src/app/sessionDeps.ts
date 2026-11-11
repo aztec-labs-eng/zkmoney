@@ -198,6 +198,8 @@ export interface Page extends PageSessions, PageWallet, PageReads {
   upgradeStatus: Store<UpgradeStatus>
   /** The latest request to open the migration dialog. */
   migrationDialog: Store<MigrationDialogRequest>
+  /** Accounts whose saved upgrade runs this page has read, so their lock can be trusted. */
+  upgradeRunsRead: Store<ReadonlySet<string>>
   backupReminder: BackupReminder
   /** ENS names' addresses, looked up again on every read. */
   ensAddress: ReturnType<typeof ensAddresses>
@@ -380,6 +382,7 @@ export function openPage(
     notificationsOpen: memoryStore(false),
     upgradeStatus: memoryStore<UpgradeStatus>({ state: "checking", registration: false }),
     migrationDialog: memoryStore<MigrationDialogRequest>({ count: 0 }),
+    upgradeRunsRead: memoryStore<ReadonlySet<string>>(new Set()),
     backupReminder: pageBackupReminder(),
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),

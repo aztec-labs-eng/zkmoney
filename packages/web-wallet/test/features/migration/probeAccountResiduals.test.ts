@@ -28,9 +28,9 @@ const h = vi.hoisted(() => ({
   sourceLinkRows: vi.fn(async () => [{ link: "row" }]),
   markRefundedSourceLinks: vi.fn(async () => {}),
   importOnce: vi.fn(async (_session: unknown, _storageId: string, _from?: never) => null),
-  settled: vi.fn<(config: unknown, account: string, source: string) => boolean>(() => false),
-  recordRead: vi.fn(),
-  candidate: vi.fn<(config: unknown, account: string, source: string) => unknown>(),
+  settled: vi.fn<(own: unknown, account: string, source: string) => boolean>(() => false),
+  recordRead: vi.fn(async () => {}),
+  candidate: vi.fn<(own: unknown, account: string, source: string) => unknown>(),
   getBlock: vi.fn(),
   getItem: vi.fn<(key: string) => Promise<string | null>>(async () => null),
   serviceDeps: [] as unknown[],
@@ -542,7 +542,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         h.getItem.mockResolvedValue("{}")
         await probeAccountResiduals(session, wallet, account, undefined)
         await vi.waitFor(() =>
-          expect(h.recordRead).toHaveBeenCalledWith(h.config, "0xacct", v5.portal, {
+          expect(h.recordRead).toHaveBeenCalledWith(session, "0xacct", v5.portal, {
             empty: true,
             tip: { number: 9n, hash: "0xtip" },
             priorFinal,
@@ -621,7 +621,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         h.probe.mockResolvedValue([{ ...empty, ...over }])
         h.getItem.mockResolvedValue("{}")
         await probeAccountResiduals(session, wallet, account, undefined)
-        expect(h.recordRead).toHaveBeenCalledWith(h.config, "0xacct", v5.portal, { empty: false })
+        expect(h.recordRead).toHaveBeenCalledWith(session, "0xacct", v5.portal, { empty: false })
         expect(h.recordRead).toHaveBeenCalledTimes(1)
       },
     )
