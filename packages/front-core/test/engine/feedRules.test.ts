@@ -404,14 +404,11 @@ describe("backupFee", () => {
     expect(backupFee(funding, [], credit)).toEqual(returned)
   })
 
-  it("reads the planned hold before the sweep, then the sweep's credit until it is claimed", () => {
+  // Someone else's 0.20 swept with the funding would read as hold until the claim splits it.
+  it("reads the planned hold until the credit is claimed, whatever the sweep credited", () => {
     expect(backupFee({ ...funding, phase: "finalizing_l1" }, [attempt()], undefined)).toEqual(held)
-    const sweep = { index: "1", blockHash: `0x${"0a".repeat(32)}` as Hex, credited: cents(55n) }
-    expect(backupFee(funding, [attempt({ phase: "swept", sweep })], unclaimed)).toEqual({
-      amount: 75n * 10n ** 16n,
-      hold: 55n * 10n ** 16n,
-      returned: false,
-    })
+    const sweep = { index: "1", blockHash: `0x${"0a".repeat(32)}` as Hex, credited: cents(80n) }
+    expect(backupFee(funding, [attempt({ phase: "swept", sweep })], unclaimed)).toEqual(held)
   })
 
   it("prices a funding rebuilt from chain, which names no intent, by the address it paid", () => {

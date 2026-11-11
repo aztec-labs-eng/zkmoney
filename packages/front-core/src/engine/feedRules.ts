@@ -521,7 +521,8 @@ export function backupFee(
   // A change that ran without this funding, or one parked off its sweep, leaves its money at the
   // address to recover.
   if (!attempt.sweep && !awaiting) return undefined
-  const hold = BigInt(attempt.sweep?.credited ?? attempt.plan.credited)
+  // The sweep's credit can include other money paid to the address, which only the claim splits.
+  const hold = BigInt(attempt.plan.credited)
   return sent > hold ? { amount: sent - hold, hold, returned: false } : undefined
 }
 
