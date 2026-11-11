@@ -69,8 +69,6 @@ export interface MetadataMigrationSessionOptions {
   activity?: UpgradeActivity
   /** The deposit rail's records: the rail claims the migration's direct deposits. */
   deposits: Pick<SipaDeposits, "get">
-  /** Whether a balance read begun now is stored: a run is done only once it holds all it imported. */
-  confirmBalance?(): Promise<boolean>
   /** Stores what the source holds; `anchor` is the L1 block its read began at, so no older read lands last. */
   holdings?(amount: bigint, anchor: number): Promise<void>
   source(
@@ -235,7 +233,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     source,
     client: o.client,
     wallet: o.wallet,
-    confirmBalance: o.confirmBalance,
     record: {
       l2Address: o.account.getAddress().toString() as Hex,
       rollupVersion: destination.rollupVersion,
@@ -268,7 +265,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     subscribe: (...args) => service.subscribe(...args),
     recoverRemaining: (...args) => service.recoverRemaining(...args),
     reconcileRemaining: (...args) => service.reconcileRemaining(...args),
-    confirmBalance: () => service.confirmBalance(),
   }
   return {
     service,
