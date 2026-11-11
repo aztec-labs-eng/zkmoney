@@ -87,6 +87,9 @@ export interface VirtualPasskey {
   cancel(): void
 }
 
+/** WebAuthn's recommended default for a request that names no timeout and requires verification. */
+const DEFAULT_TIMEOUT_MS = 300_000
+
 /** Chrome's words for a sheet the user closed or let time out. */
 const notAllowed = () =>
   new DOMException(
@@ -199,7 +202,7 @@ function createVirtualPasskey(origin: string): VirtualPasskey {
     if (pending) return Promise.reject(alreadyPending())
     if (signal?.aborted) return Promise.reject(signal.reason)
     return new Promise((resolve, reject) => {
-      const timer = timeout ? setTimeout(() => pending?.refuse(notAllowed()), timeout) : undefined
+      const timer = setTimeout(() => pending?.refuse(notAllowed()), timeout ?? DEFAULT_TIMEOUT_MS)
       const end = () => {
         pending = undefined
         clearTimeout(timer)

@@ -12,7 +12,7 @@ import {
   runPasskeyAssertion,
   runPasskeyCreation,
 } from "@obsidion/passkey-web"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   type VirtualPasskey,
   type VirtualPasskeyAnswer,
@@ -309,6 +309,28 @@ describe("virtual passkey", () => {
       .catch((e: unknown) => e)
     expect(none).toMatchObject({ name: "NotAllowedError" })
     expect(choices).toEqual([])
+  })
+
+  it("ends a sign-in that names no timeout after WebAuthn's default five minutes", async () => {
+    const passkey = open()
+    answerSheet(passkey, continueOn())
+    await signUp(passkey)
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const signing = open()
+      const signed = runPasskeyAssertion(ceremonyOver(signing), {
+        posture: "laptop",
+        ...RP,
+        challenge: challenge(),
+      }).catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(299_000)
+      expect(signing.prompt.get()).toBeDefined()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(isPasskeyCancelled(await signed)).toBe(true)
+      expect(signing.prompt.get()).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("refuses a relying party that is not this origin's", async () => {
