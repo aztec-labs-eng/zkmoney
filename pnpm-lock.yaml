@@ -191,6 +191,9 @@ importers:
 
   packages/backend/ohttp-gateway:
     dependencies:
+      '@obsidion/config-client':
+        specifier: workspace:*
+        version: link:../../config-client
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
