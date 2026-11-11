@@ -1,5 +1,5 @@
 import type { UnreadableRotationRow } from "@obsidion/front-core"
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
   BackupPasskeyRefusedError,
   type BackupPasskeyFacts,
@@ -11,9 +11,11 @@ import {
   type PasskeyRequestHook,
   backupAnswerFacts,
   backupCreationFacts,
+  currentUserAgentInfoSoon,
   isPasskeyCancelled,
   isPasskeyPolicyError,
   providerSlugFor,
+  windowsReleaseFromHints,
 } from "@obsidion/passkey-web"
 import { fireEvent } from "./analytics"
 
@@ -60,6 +62,7 @@ function otherAaguid(facts: BackupPasskeyFacts | undefined): string | undefined 
 function reportBackupPasskeyAdd(
   outcome: BackupPasskeyOutcome,
   facts: BackupPasskeyFacts | undefined,
+  windowsRelease: "10" | "11" | undefined,
   error?: unknown,
 ): void {
   // Telemetry never fails the add.
@@ -72,6 +75,7 @@ function reportBackupPasskeyAdd(
         prf_at_create: facts?.prfAtCreate,
         reason: error instanceof BackupPasskeyRefusedError ? error.kind : undefined,
         aaguid: otherAaguid(facts),
+        windows_release: windowsRelease,
       }),
     undefined,
   )
@@ -88,6 +92,12 @@ export async function trackBackupPasskeyAdd<T>(
 ): Promise<T> {
   let saved: PasskeyAnswerEvidence | undefined
   let facts: BackupPasskeyFacts | undefined
+  // Read beside the ceremony, so the prompt still opens on the tap. Windows Hello's key material
+  // depends on the release; the event keeps the release only, never the build.
+  const windowsRelease = bestEffort(
+    "unknown",
+    currentUserAgentInfoSoon().then(windowsReleaseFromHints),
+  )
   const ceremony = backupPasskeyCeremony((evidence) => {
     saved = evidence
   })
@@ -101,10 +111,10 @@ export async function trackBackupPasskeyAdd<T>(
     result = await run(ceremony, observe)
   } catch (error) {
     const known = facts ?? (saved && backupAnswerFacts(saved))
-    reportBackupPasskeyAdd(backupPasskeyOutcomeFor(error), known, error)
+    reportBackupPasskeyAdd(backupPasskeyOutcomeFor(error), known, await windowsRelease, error)
     throw error
   }
-  reportBackupPasskeyAdd("succeeded", facts)
+  reportBackupPasskeyAdd("succeeded", facts, await windowsRelease)
   return result
 }
 

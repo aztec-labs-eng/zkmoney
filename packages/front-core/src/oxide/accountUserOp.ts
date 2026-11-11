@@ -7,8 +7,8 @@
  */
 import { p256 } from "@noble/curves/p256"
 import {
-  ADD_PASSKEY_GAS_LIMITS,
   backupKeyEntry,
+  isAddPasskeyGasLimits,
   RootKeyNotInstalledError,
   rotationUserOpHash,
   sameUserRecord,
@@ -62,8 +62,7 @@ const mismatch = (field: string) => new WalletError("backupPasskey.changeMismatc
 export function checkAddPasskeyIntent(intent: AddPasskeyIntent, expected: ExpectedUserOp): void {
   if (!same(intent.owner, expected.owner)) throw mismatch("the owner")
   if (intent.rollupVersion !== expected.rollupVersion) throw mismatch("the rollup version")
-  if (BigInt(intent.accountGasLimits) !== BigInt(ADD_PASSKEY_GAS_LIMITS))
-    throw mismatch("the gas limits")
+  if (!isAddPasskeyGasLimits(intent.accountGasLimits)) throw mismatch("the gas limits")
   const newRecord: UserRecordArg = { ...expected.record, l2Address: expected.recipient }
   if (!sameUserRecord(intent.record, newRecord)) throw mismatch("the record update")
   if (BigInt(intent.namePortalRecipient) !== BigInt(expected.recipient)) {

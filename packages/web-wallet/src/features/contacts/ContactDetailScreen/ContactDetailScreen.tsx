@@ -1,6 +1,7 @@
 import { amountError, decimalInput, parseAmount } from "../../../ui/format"
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
+import type { Address } from "viem"
 import { useActionGuard } from "../../actionGate"
 import {
   WalletError,
@@ -13,7 +14,6 @@ import {
   useStore,
   type Contact,
   type SipaDeposit,
-  useResource,
 } from "@obsidion/front-core"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -34,7 +34,6 @@ import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/k
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { accountContacts, contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
-import { wallClock } from "../../../lib/clock"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -49,7 +48,7 @@ import {
 } from "../../../platform/xmtp/xmtpLifecycle"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "../ChatBubble/ChatBubble"
-import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
+import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
 import { TxDetailModal } from "../../../ui/screens/TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
 import { chatContactOf, chatMessageOf, type ChatMessage } from "../contactChat"
@@ -70,6 +69,7 @@ import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
 import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
+import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "./ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
@@ -80,9 +80,11 @@ import { useDomEffect } from "../../../ui/useDomEffect"
  *  contact — plus L2 payment-request actions and Send, or L1 Deposit + Withdraw. A registered tag
  *  that is not saved opens here too, with Add contact in place of delete. */
 export function ContactDetailScreen() {
+  // Another person is another page: no form, answer or late result carries over.
+  const { idOrTag } = useParams()
   return (
     <ActivityDetailHost>
-      <ContactDetail />
+      <ContactDetail key={idOrTag} />
     </ActivityDetailHost>
   )
 }
@@ -94,29 +96,23 @@ function ContactDetail() {
   const phone = usePhoneLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
-  const tokenService = useResource(session.token)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const networkId = useResource(session.wallet)?.networkId
+  const tokenAddress = useStore(session.mainToken)?.address
+  const networkId = useStore(session.page.networkId)
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
   const book = contactBook(session)
   const stored = useStore(book, (b) => findContactEntry(b.records, idOrTag ?? ""))
   const loaded = useStore(book, (b) => b.loaded)
   const unreadable = useStore(book, (b) => b.failed && !b.loaded)
   // What the visit first read of the book, and the registry's answer when it held nobody.
-  const [first, setFirst] = useState<{ route?: string; contact: Contact | null }>()
-  const firstHere = first && first.route === idOrTag
-  const firstSeen = firstHere ? first.contact : stored ?? null
-  if (loaded && !firstHere) setFirst({ route: idOrTag, contact: firstSeen })
-  const [unsaved, setUnsaved] = useState<{ route?: string; contact: Contact | null }>()
+  const [first, setFirst] = useState<Contact | null>()
+  const firstSeen = first !== undefined ? first : stored ?? null
+  if (loaded && first === undefined) setFirst(firstSeen)
+  const [unsaved, setUnsaved] = useState<Contact | null>()
   const [lookingUp, setLookingUp] = useState(false)
   const [lookupFailed, setLookupFailed] = useState(false)
   const { entry, saved } = !loaded
     ? { entry: unreadable ? null : undefined, saved: true }
-    : contactDetail(
-        stored,
-        firstSeen,
-        unsaved && unsaved.route === idOrTag ? unsaved.contact : undefined,
-      )
+    : contactDetail(stored, firstSeen, unsaved)
   const [adding, setAdding] = useState(false)
   const [addError, setAddError] = useState("")
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -124,8 +120,15 @@ function ContactDetail() {
   const [alias, setAlias] = useState("")
   const [savingAlias, setSavingAlias] = useState(false)
   const [renameError, setRenameError] = useState("")
+  // A person still on an older zk.money keeps their history here but can't be paid or asked. A
+  // request waits for the answer, and a form opened before it closes.
+  const upgraded = useRecipientUpgraded(
+    entry?.addressKind === "ethereum-l1" ? undefined : entry?.tag,
+  )
+  const notUpgraded = upgraded === false
   /** The open inline request form; undefined when closed, so closing also drops the draft. */
-  const [requestDraft, setRequestDraft] = useState<{ amount: string; note: string }>()
+  const [draft, setRequestDraft] = useState<{ amount: string; note: string }>()
+  const requestDraft = notUpgraded ? undefined : draft
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
   const host = useActivityHost()
@@ -142,6 +145,7 @@ function ContactDetail() {
   )
   const { feed } = useFeed({ rows: chatRows })
   // Kept while the bubbles and their day labels say the same, so a clock tick changes nothing.
+  const { wallClock } = useSession().page
   const thread = useStore(
     wallClock,
     (now) => ({
@@ -159,9 +163,6 @@ function ContactDetail() {
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
   const chatBody = useRef<HTMLDivElement>(null)
   const chatFooter = useRef<HTMLDivElement>(null)
-  // Route visit count. Add contact reads it when it starts and checks it before each state write,
-  // so a late result cannot change a later route, including a return to the same person.
-  const routeVisit = useRef(0)
   // Only a new message scrolls the chat to its end.
   const latestMessage = messages.at(-1)?.id
   useDomEffect(() => {
@@ -189,18 +190,6 @@ function ContactDetail() {
   )
   const requestForm = useRef<HTMLDivElement>(null)
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    routeVisit.current += 1
-    // The previous person's page and its open forms must not survive into this route.
-    setLookupFailed(false)
-    setAdding(false)
-    setAddError("")
-    setRenaming(false)
-    setConfirmingDelete(false)
-    setRequestDraft(undefined)
-  }, [idOrTag])
-
   // A person the book did not hold when the visit first read it is asked of the registry.
   const asksRegistry = loaded && firstSeen === null
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
@@ -211,13 +200,13 @@ function ContactDetail() {
     lookUpUnsavedContact(session, idOrTag ?? "", session.identity.get().value?.handle)
       .then(
         (contact) => {
-          if (!cancelled) setUnsaved({ route: idOrTag, contact })
+          if (!cancelled) setUnsaved(contact)
         },
         (e: unknown) => {
           console.warn(e)
           if (cancelled) return
           setLookupFailed(true)
-          setUnsaved({ route: idOrTag, contact: null })
+          setUnsaved(null)
         },
       )
       .finally(() => {
@@ -230,19 +219,16 @@ function ContactDetail() {
 
   const addToContacts = async () => {
     if (!entry || saved || adding) return
-    const visit = routeVisit.current
-    const sameVisit = () => routeVisit.current === visit
     setAdding(true)
     setAddError("")
     try {
       const result = await saveUnsavedContact(session, accountContacts(session), entry)
-      if (!sameVisit()) return
       if (result === "changed") setAddError(copy.errors.changed)
     } catch (e) {
       console.warn(e)
-      if (sameVisit()) setAddError(copy.errors.addFailed)
+      setAddError(copy.errors.addFailed)
     } finally {
-      if (sameVisit()) setAdding(false)
+      setAdding(false)
     }
   }
 
@@ -299,17 +285,6 @@ function ContactDetail() {
 
   // Compose: persist the outgoing row (the chat subscription renders the "Owes you" bubble
   // immediately), then announce over XMTP in the background — delivery is best-effort.
-  // A person still on an older zk.money keeps their history here but can't be paid or asked. A
-  // request waits for the answer, and a form opened before it closes.
-  const upgraded = useRecipientUpgraded(
-    entry?.addressKind === "ethereum-l1" ? undefined : entry?.tag,
-  )
-  const notUpgraded = upgraded === false
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (notUpgraded) setRequestDraft(undefined)
-  }, [notUpgraded])
-
   const submitRequest = async () => {
     if (!entry?.tag || !requestDraft || submitting || upgraded !== true) return
     setSubmitting(true)
@@ -333,7 +308,6 @@ function ContactDetail() {
       setRequestDraft(undefined)
       const broadcaster = getRequestBroadcaster()
       const requesterTag = session.identity.get().value?.handle
-      const tokenAddress = tokenService?.tokenAddress?.toString()
       if (!broadcaster || !requesterTag || !tokenAddress || !networkId) return
       void announceOutgoingRequest(row, {
         broadcaster,
@@ -370,7 +344,7 @@ function ContactDetail() {
     )
   }
 
-  const { remind, stateOf: remindStateOf } = useRemind(tokenService?.tokenAddress?.toString())
+  const { remind, stateOf: remindStateOf } = useRemind(tokenAddress)
 
   // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {
@@ -430,7 +404,7 @@ function ContactDetail() {
       <div className="ww-panel">
         <div className="ww-chat__head">
           <GlassCircleButton ariaLabel={copy.back} onClick={back}>
-            <Icon name="arrow-left" size={20} color="#fff" />
+            <Icon name="arrow-left" size={20} color="var(--ink)" />
           </GlassCircleButton>
           <span>{copy.contact}</span>
           <span style={{ width: 40 }} />
@@ -467,7 +441,7 @@ function ContactDetail() {
     <div className="ww-panel" ref={setPanel}>
       <div className="ww-chat__head">
         <GlassCircleButton ariaLabel={copy.back} onClick={back}>
-          <Icon name="arrow-left" size={20} color="#fff" />
+          <Icon name="arrow-left" size={20} color="var(--ink)" />
         </GlassCircleButton>
         <span className={styles.chatWho}>
           {renamable ? (
@@ -491,7 +465,7 @@ function ContactDetail() {
         <span className={styles.chatHeadActions}>
           {renamable && !renaming && (
             <GlassCircleButton ariaLabel={copy.rename} size={32} onClick={startRename}>
-              <Icon name="pencil" size={14} color="#fff" />
+              <Icon name="pencil" size={14} color="var(--ink)" />
             </GlassCircleButton>
           )}
           {saved && !confirmingDelete && (
@@ -503,7 +477,7 @@ function ContactDetail() {
                 setConfirmingDelete(true)
               }}
             >
-              <Icon name="trash" size={14} color="#fff" />
+              <Icon name="trash" size={14} color="var(--ink)" />
             </GlassCircleButton>
           )}
           <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarKey)} size={40} />
@@ -590,8 +564,14 @@ function ContactDetail() {
               style={{ flex: 1 }}
               onClick={() =>
                 guard("withdraw", () =>
-                  navigate("/withdraw/existing", {
-                    state: { recipient: entry.address, alias: entry.name },
+                  navigate("/withdraw", {
+                    state: {
+                      withdraw: {
+                        recipient: entry.address as Address,
+                        name: entry.name,
+                        atAmount: true,
+                      },
+                    } satisfies WithdrawLocationState,
                   }),
                 )
               }

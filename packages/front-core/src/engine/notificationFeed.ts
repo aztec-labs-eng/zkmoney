@@ -13,6 +13,9 @@ import {
 } from "../core/services/registration/registrationStage"
 import { sipaReasonShown, type SipaProcessingKind } from "../core/services/deposits/sipaProcessing"
 import type { TokenTransaction, Transaction } from "../types/transactions"
+import type { BridgeInRecord } from "../core/services/crossChain/types"
+import { isBridgeInPending } from "./bridgeIns"
+import type { Loaded } from "./recordSource"
 import type { PaylinkRecord } from "./paylinkTransition"
 import {
   bridgeEntries,
@@ -29,8 +32,8 @@ import {
   type NotificationState,
   type Stampable,
 } from "./notifications"
-import { bestEffort } from "./errors"
 import { isMoveFromPrevious, isReceiveAtPrevious } from "./feedRules"
+import { task, type Task } from "./runtime"
 import { derived, type ReadonlyStore } from "./store"
 
 export type NotificationSeverity = "info" | "success" | "error"
@@ -49,6 +52,7 @@ export type NotificationTarget =
   | { type: "registration.pending"; tag: string }
   | { type: "withdraw.oldVersion"; id: string }
   | { type: "request.share"; requestId: string }
+  | { type: "bridgeIn.detail"; id: string }
 
 export type RegistrationLiveStage = Exclude<RegistrationStage, "reserved" | "registered" | "failed">
 
@@ -67,6 +71,10 @@ export type NotificationAbout =
   | { kind: "operation"; record: OperationRecord }
   /** A "Withdraw to Ethereum" run from old versions. */
   | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
+  /** A bridge-in from another chain filled, or came back. */
+  | { kind: "bridgeInEnded"; record: BridgeInRecord }
+  /** A bridge-in that pays someone else's deposit address filled, or came back. */
+  | { kind: "paymentBridgeEnded"; record: BridgeInRecord }
   /** `link`: the link a reclaim notice names. */
   | { kind: "event"; event: NotificationEvent; link?: PaylinkRecord }
 
@@ -90,6 +98,7 @@ export interface NotificationSources extends BridgeSources {
   links: readonly PaylinkRecord[]
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
   registrations: readonly PendingRegistrationRecord[]
+  bridgeIns: Loaded<BridgeInRecord>
   /** The active wallet's L2 address: its registration is the one reported. */
   account?: string
   /**
@@ -190,6 +199,39 @@ function oldVersionWithdrawalEntries(sources: NotificationSources): DerivedNotif
       pending: sending,
       target: { type: "withdraw.oldVersion", id: record.id },
     }
+  })
+}
+
+/** One entry per sent bridge-in's ending: filled, refunded, expired or failed. */
+function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
+  return sources.bridgeIns.records.flatMap((record): DerivedNotification[] => {
+    // A rebuilt one ended on another device, which reported it.
+    if (
+      isBridgeInPending(record) ||
+      record.endTime === undefined ||
+      record.replayed ||
+      !record.originTxHash
+    )
+      return []
+    const filled = record.status === "filled"
+    return [
+      {
+        id: `${record.id}:${record.status}`,
+        about: record.pays
+          ? { kind: "paymentBridgeEnded", record }
+          : { kind: "bridgeInEnded", record },
+        timestampMs: record.endTime,
+        severity: filled ? "success" : "info",
+        icon: filled
+          ? "checkmark.circle.fill"
+          : record.status === "failed"
+          ? "xmark.circle.fill"
+          : "arrow.uturn.backward",
+        pending: false,
+        target: { type: "bridgeIn.detail", id: record.id },
+        settledAt: record.endTime,
+      },
+    ]
   })
 }
 
@@ -308,6 +350,7 @@ export function deriveNotifications(
     ...bridgeEntries(sources, now),
     ...registrationEntries(sources, now),
     ...oldVersionWithdrawalEntries(sources),
+    ...bridgeInEntries(sources),
     ...rowEntries(sources, reversed),
     ...[...events.values()]
       .filter((event) => event.kind !== "reorg" || !quiet.has(lower(event.data.txHash)))
@@ -330,10 +373,10 @@ export function notificationsStamped(
   stamped: ReadonlySet<string> = new Set(),
 ): boolean {
   const known = (id: string) => state.has(id) || stamped.has(id)
-  return (
-    sources.loaded &&
-    deriveNotifications(sources, events, now).every((e) => known(e.id) || isOld(e, known, now))
-  )
+  if (!sources.loaded) return false
+  // As the writer lists them: a finished upgrade run counts once stamped, before its value comes.
+  const listed = deriveNotifications({ ...sources, upgradePricing: undefined }, events, now)
+  return listed.every((e) => known(e.id) || isOld(e, known, now))
 }
 
 /** State rows the writer forgets: a recovered withdrawal's failure, so a later one rings anew. */
@@ -467,41 +510,67 @@ export function reorgEvent(
   }
 }
 
+/** True once the views hold sources: a visitor's open on first read. */
+const opened = (sources: ReadonlyStore<NotificationSources | undefined>) =>
+  derived([sources], (held) => held !== undefined)
+
+/** A failed write runs again after 1 s, doubling to a minute. */
+const WRITE_BACKOFF = { baseMs: 1_000, maxMs: 60_000 }
+
 /**
- * The one writer of `firstSeenAt`: whenever the records or the events change, every new entry is
- * stamped (or left out for good when it settled before the window) and recovered failures are
- * forgotten. It also records each claim reversal. Every input holds saved records only, so a write
- * whose save failed causes nothing. Returns the unsubscribe.
+ * The one writer of `firstSeenAt`: on each change of the records, the events or the clock, every
+ * new entry is stamped (or left out for good when it settled before the window) and recovered
+ * failures are forgotten. Every input holds saved records only, so a write whose save failed causes
+ * nothing.
  */
-export function watchNotifications(
-  sources: ReadonlyStore<NotificationSources>,
+export function notificationStamps(
+  sources: ReadonlyStore<NotificationSources | undefined>,
   clock: ReadonlyStore<number>,
   notifications: Notifications,
-): () => void {
-  const inputs = derived([sources, clock, notifications.events] as const, (s, now, events) => ({
-    listed: deriveNotifications(s, events, now),
-    retired: retiredNotifications(s),
-    complete: s.loaded,
-  }))
-  const write = () => {
-    const { listed, retired, complete } = inputs.get()
-    void bestEffort("unknown", notifications.observe(listed, retired, Date.now(), complete))
-  }
-  const reversed = derived(
-    [sources, notifications.state, notifications.events] as const,
-    (s, state, events) => claimReversals(s.links, state, events),
-    (a, b) => a.join() === b.join(),
-  )
-  const reverse = () => {
-    for (const txHash of reversed.get()) {
-      const event = { id: claimReversedId(txHash), at: Date.now(), kind: "claimReversed" as const }
-      void bestEffort("unknown", notifications.record({ ...event, data: { txHash } }))
-    }
-  }
-  const offs = [inputs.subscribe(write), reversed.subscribe(reverse)]
-  write()
-  reverse()
-  return () => offs.forEach((off) => off())
+  now: () => number,
+): Task {
+  return task("notificationStamps", {
+    needs: {},
+    when: opened(sources),
+    on: { sources, tick: clock, events: notifications.events },
+    every: "once",
+    backoff: WRITE_BACKOFF,
+    run: async ({ sources, tick, events }) => {
+      if (!sources) return
+      await notifications.observe(
+        deriveNotifications(sources, events, tick),
+        retiredNotifications(sources),
+        now(),
+        sources.loaded,
+      )
+    },
+  })
+}
+
+/** Records each claim reversal `claimReversals` names, on each change of what it reads. */
+export function claimReversalReports(
+  sources: ReadonlyStore<NotificationSources | undefined>,
+  notifications: Notifications,
+  now: () => number,
+): Task {
+  return task("claimReversalReports", {
+    needs: {},
+    when: opened(sources),
+    on: { sources, state: notifications.state, events: notifications.events },
+    every: "once",
+    backoff: WRITE_BACKOFF,
+    run: async ({ sources, state, events }) => {
+      if (!sources) return
+      for (const txHash of claimReversals(sources.links, state, events)) {
+        const event = {
+          id: claimReversedId(txHash),
+          at: now(),
+          kind: "claimReversed" as const,
+        }
+        await notifications.record({ ...event, data: { txHash } })
+      }
+    },
+  })
 }
 
 /**

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { projectSavings, projectSavingsMonthly } from "@obsidion/front-core"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -164,21 +164,14 @@ export function EarningsCalculator({
   balances?: CalculatorBalances
   onMove: (amount: number) => void
 }) {
-  const [start, setStart] = useState(() => calculatorStart(balances))
   // A balance read after the sheet opened still fills the field, until the user has typed in it.
-  const touched = useRef(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!touched.current) setStart(calculatorStart(balances))
-  }, [balances?.savings, balances?.main])
+  const [typedStart, setStart] = useState<number>()
+  const start = typedStart ?? calculatorStart(balances)
   const [monthly, setMonthly] = useState(50)
   // The assumed rate follows the live APY until the user types one; Reset hands it back.
-  const [rate, setRate] = useState(apy)
+  const [typedRate, setRate] = useState<number>()
   const [rateTouched, setRateTouched] = useState(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!rateTouched) setRate(apy)
-  }, [apy, rateTouched])
+  const rate = rateTouched ? typedRate : apy
   // What the user is typing, shown as typed until the field blurs.
   const [rateDraft, setRateDraft] = useState<string>()
   const [horizon, setHorizon] = useState<CalculatorHorizon>(5)
@@ -217,12 +210,9 @@ export function EarningsCalculator({
     <div className="ww-calc">
       <div className="ww-calc__fields">
         <AmountField
-          label="Starting amount"
+          label="Starting amount" // debt-check-ignore: existing label, unmigrated component
           value={start}
-          onChange={(n) => {
-            touched.current = true
-            setStart(n)
-          }}
+          onChange={setStart}
         />
         <AmountField label="Monthly top-up" value={monthly} onChange={setMonthly} />
         {/* Not one wrapping label: the Reset button must not sit inside the input's. */}
@@ -248,7 +238,6 @@ export function EarningsCalculator({
                 onClick={() => {
                   setRateTouched(false)
                   setRateDraft(undefined)
-                  setRate(apy)
                 }}
               >
                 Reset

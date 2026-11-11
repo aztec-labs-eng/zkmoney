@@ -14,7 +14,7 @@ pnpm typecheck  # tsc --noEmit
 
 ## What the test pins
 
-`test/page.test.ts` reads `index.html` and checks that every outbound link is https to a known zk.money host or GitHub, every in-page anchor resolves, every primary button opens the wallet, every referenced image and font exists in `public/`, the social card metadata is absolute, and the copy keeps the repository's spelling and "funds" rules.
+`test/page.test.ts` reads `index.html` filled with its copy and checks that every outbound link is https to a known zk.money host or GitHub, every in-page anchor resolves, every primary button opens the wallet, every referenced image and font exists in `public/`, the social card metadata is absolute, and the copy keeps the repository's spelling and "funds" rules.
 
 ## Assets
 
@@ -26,6 +26,8 @@ pnpm typecheck  # tsc --noEmit
 - `public/favicon.png`, `public/og.png` and `public/earn-coin.webp` are the wallet's own.
 
 ## Copy sources
+
+Every word on the page except the zk.money wordmark lives in `src/copy.ts`. `index.html` names each one as `{{path}}`, and a Vite plugin fills them in at build time, so the built page still reads without JavaScript.
 
 Claims on the page are restricted to what the product docs in `packages/desktop-download-web/content` state: self-custody, the privacy boundary at the Ethereum edge, the passkey providers and the no-recovery rule, the Savings rate being variable, the launch per-transaction limit, and the deposit and withdrawal assets. Keep it that way: a feature that only exists behind a flag or on one network does not belong here until the docs describe it.
 
@@ -52,7 +54,7 @@ export AWS_PROFILE=zkmoney-staging
 pnpm --filter @obsidion/marketing-web build --base=/previews/marketing-pr-<n>/
 .github/scripts/marketing-web-publish.sh staging marketing-pr-<n>
 # delete
-aws s3 rm --recursive "s3://$(.github/scripts/read-ssm-facts.sh staging apex/bucket)/previews/marketing-pr-<n>/"
+aws s3 rm --recursive "s3://$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging apex/bucket)/previews/marketing-pr-<n>/"
 ```
 
 ## Analytics

@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   DepositSubsidyAbi,
   ForwardingTableAbi,
@@ -19,6 +19,8 @@ import {
   type R1PublicKeyArg,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
+import { MAX_ADD_PASSKEY_CALL_GAS } from "@oxide/oxide-client/add_passkey.js"
+import { USER_OP_VERIFICATION_GAS } from "@oxide/oxide-client/record_update.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
@@ -44,8 +46,10 @@ import {
   VerificationUnavailableError,
   backupKeyEntry,
   backupKeyPayload,
+  backupSweepRefused,
   buildBackupSweep,
   fundingAmount,
+  isAddPasskeyGasLimits,
   prepareBackupRotation,
   readAccountState,
   readRotationFundability,
@@ -57,6 +61,11 @@ import {
   type PreparedBackupRotation,
   type RotationLocalTruth,
 } from "../../src/services/passkeyRotation.js"
+import {
+  RevertingSweepError,
+  UnprofitableSweepError,
+} from "../../src/oxide/tip/l1OperationQuote.js"
+import { SupersededImplementationError } from "../../src/services/sipa/sipaIntents.js"
 import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"
 
@@ -81,6 +90,9 @@ const ROLLUP_VERSION = 7n
 const CHAIN_ID = 11_155_111
 const TIP = 5n * 10n ** 17n
 const ONE_ETH = 10n ** 18n
+
+const gasLimits = (callGas: bigint, verificationGas = USER_OP_VERIFICATION_GAS) =>
+  packU128LimbsToBytes32(verificationGas, callGas)
 
 const ONE_KEY = AztecAddress.fromBigIntUnsafe(0x1111n)
 const TWO_KEY = AztecAddress.fromBigIntUnsafe(0x2222n)
@@ -138,7 +150,6 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
   const forks = new Map<number, number>()
   const hashOf = (n: number) => keccak256(toHex(n + 1_000 * (forks.get(n) ?? 0)))
   const state = {
-    finalized: 0,
     /** Watches every contract read; a test replaces a block from here. */
     onRead: undefined as ((functionName: string) => void) | undefined,
     /** The first block the account, registry and entry point have code at. */
@@ -150,6 +161,8 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
     subsidyPortal: PORTAL as Address,
     row: [PORTAL, BENEFICIARY, 0n, TIP] as [Address, Address, bigint, bigint] | undefined,
     withdrawalFee: ONE_ETH / 10n,
+    /** What `eth_estimateGas` answers for the add's account call. */
+    estimate: 1_200_000n,
     failing: new Set<string>(),
   }
   const latest = () => history[history.length - 1]!
@@ -162,13 +175,12 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
         ? history.findIndex((_, i) => hashOf(i) === params.blockHash)
         : params.blockNumber !== undefined
         ? Number(params.blockNumber)
-        : params.blockTag === "finalized"
-        ? state.finalized
         : history.length - 1
       if (n < 0 || n >= history.length) throw new Error("unknown block")
       return { number: BigInt(n), hash: hashOf(n), timestamp: 0n, baseFeePerGas: 7n }
     },
     getBlockNumber: async () => BigInt(history.length - 1),
+    estimateGas: async () => state.estimate,
     getCode: async ({ blockNumber }: { address: Address; blockNumber?: bigint }) =>
       blockNumber !== undefined && Number(blockNumber) < state.deployedAt
         ? undefined
@@ -274,6 +286,11 @@ const applied = (prepared: PreparedBackupRotation): Partial<Snapshot> => ({
   record: prepared.rotation.newRecord,
 })
 
+/** Mines the settled depth, so the latest block's state is what the settled read shows. */
+const settle = (chain: ReturnType<typeof fakeChain>) => {
+  for (let i = 0n; i < L1_SETTLED_DEPTH; i++) chain.advance({})
+}
+
 const persisted = (prepared: PreparedBackupRotation, signature: Hex): PersistedRotation => ({
   owner: OWNER,
   intent: prepared.rotation.intent,
@@ -343,6 +360,22 @@ describe("prepareBackupRotation", () => {
     expect((refusal as BackupSetConflictError).live).toEqual([{ key: r1Key(C), metadata: "0x" }])
   })
 
+  it("signs the call gas oxide estimates, and refuses an estimate above oxide's cap", async () => {
+    const low = fakeChain()
+    const high = fakeChain()
+    high.state.estimate = 2_000_000n
+    const [a, b] = await Promise.all([
+      prepareBackupRotation(low.client, PREPARE),
+      prepareBackupRotation(high.client, PREPARE),
+    ])
+    expect(a.rotation.intent.accountGasLimits).not.toBe(b.rotation.intent.accountGasLimits)
+    expect(isAddPasskeyGasLimits(a.rotation.intent.accountGasLimits)).toBe(true)
+    expect(isAddPasskeyGasLimits(b.rotation.intent.accountGasLimits)).toBe(true)
+    const over = fakeChain()
+    over.state.estimate = 10_000_000n
+    await expect(prepareBackupRotation(over.client, PREPARE)).rejects.toThrow(/call gas/)
+  })
+
   it("refuses a factory with no add-passkey implementation", async () => {
     const chain = fakeChain()
     chain.state.implementationFor = ZERO
@@ -363,42 +396,42 @@ describe("prepareBackupRotation", () => {
   })
 })
 
+describe("isAddPasskeyGasLimits", () => {
+  it("accepts gas limits only in their 32-byte spelling", () => {
+    const word = gasLimits(400_000n)
+    expect(isAddPasskeyGasLimits(word)).toBe(true)
+    for (const spelling of [`0x${word.slice(3)}`, `0x00${word.slice(2)}`, "0x"] as Hex[]) {
+      expect(isAddPasskeyGasLimits(spelling)).toBe(false)
+    }
+  })
+})
+
 describe("readRotationFundability", () => {
   it("is fundable while the account is as the intent was built", async () => {
     const { chain, prepared } = await preparedAndSigned()
     expect(await readRotationFundability(chain.client, prepared)).toBe("fundable")
-    expect(await readRotationFundability(chain.client, prepared, { at: "finalized" })).toBe(
-      "fundable",
-    )
   })
 
-  it("is applied-pending once the operation ran at the latest block, applied once finalized", async () => {
+  it("is applied-pending once the operation ran at the latest block, applied once settled", async () => {
     const { chain, prepared } = await preparedAndSigned()
     chain.advance(applied(prepared))
-
     expect(await readRotationFundability(chain.client, prepared)).toBe("applied-pending")
-    expect(await readRotationFundability(chain.client, prepared, { at: "finalized" })).toBe(
-      "applied-pending",
-    )
 
-    chain.state.finalized = 1
+    // The settled read floors at the genesis block while the chain is shallower than the depth.
+    for (let i = 1n; i < L1_SETTLED_DEPTH; i++) chain.advance({})
+    expect(await readRotationFundability(chain.client, prepared)).toBe("applied-pending")
+
+    chain.advance({})
     expect(await readRotationFundability(chain.client, prepared)).toBe("applied")
-    expect(await readRotationFundability(chain.client, prepared, { at: "finalized" })).toBe(
-      "applied",
-    )
   })
 
-  it("stays applied-pending while the finalized block predates the account and registry", async () => {
+  it("stays applied-pending while the settled block predates the account and registry", async () => {
     const { chain, prepared } = await preparedAndSigned()
     chain.state.deployedAt = 1
     chain.advance(applied(prepared))
-
     expect(await readRotationFundability(chain.client, prepared)).toBe("applied-pending")
-    expect(await readRotationFundability(chain.client, prepared, { at: "finalized" })).toBe(
-      "applied-pending",
-    )
 
-    chain.state.finalized = 1
+    settle(chain)
     expect(await readRotationFundability(chain.client, prepared)).toBe("applied")
   })
 
@@ -433,19 +466,16 @@ describe("readRotationFundability", () => {
     const { chain, prepared } = await preparedAndSigned()
     chain.state.implementationFor = OTHER_IMPL
     expect(await readRotationFundability(chain.client, prepared)).toBe("superseded")
-    expect(await readRotationFundability(chain.client, prepared, { at: "finalized" })).toBe(
-      "superseded",
-    )
 
     chain.advance(applied(prepared))
     expect(await readRotationFundability(chain.client, prepared)).toBe("applied-pending")
-    chain.state.finalized = 1
+    settle(chain)
     expect(await readRotationFundability(chain.client, prepared)).toBe("applied")
   })
 })
 
 describe("readAccountState", () => {
-  it("reads nonce, keys and record at the latest block, a tag, or a block hash", async () => {
+  it("reads nonce, keys and record at the latest block, a block number, or a block hash", async () => {
     const chain = fakeChain()
     const before = await readAccountState(chain.client, OWNER, { metadataRegistry: REGISTRY })
     expect(before).toEqual({
@@ -466,11 +496,11 @@ describe("readAccountState", () => {
       at: before.blockHash,
     })
     expect(pinned).toEqual(before)
-    const finalized = await readAccountState(chain.client, OWNER, {
+    const numbered = await readAccountState(chain.client, OWNER, {
       metadataRegistry: REGISTRY,
-      at: "finalized",
+      at: 0n,
     })
-    expect(finalized).toEqual(before)
+    expect(numbered).toEqual(before)
   })
 
   it("reads a block before the account and registry existed as empty", async () => {
@@ -478,7 +508,7 @@ describe("readAccountState", () => {
     chain.state.deployedAt = 1
     chain.advance({ nonce: 4n })
     expect(
-      await readAccountState(chain.client, OWNER, { metadataRegistry: REGISTRY, at: "finalized" }),
+      await readAccountState(chain.client, OWNER, { metadataRegistry: REGISTRY, at: 0n }),
     ).toEqual({
       blockNumber: 0n,
       blockHash: chain.hashOf(0),
@@ -506,7 +536,22 @@ describe("readAccountState", () => {
     expect(refusal).toMatchObject({ blockNumber: 1n, expected: named, canonical: chain.hashOf(1) })
   })
 
-  it("follows a tag to the block that replaced the one it started reading", async () => {
+  it("refuses a number whose block the chain replaced while it read", async () => {
+    const chain = fakeChain()
+    chain.advance({ nonce: 4n })
+    const named = chain.hashOf(1)
+    chain.state.onRead = (functionName) => {
+      if (functionName === "getNonce") chain.replace(1, { nonce: 8n })
+    }
+    const refusal = await readAccountState(chain.client, OWNER, {
+      metadataRegistry: REGISTRY,
+      at: 1n,
+    }).catch((e: unknown) => e)
+    expect(refusal).toBeInstanceOf(AccountStateReorgedError)
+    expect(refusal).toMatchObject({ blockNumber: 1n, expected: named, canonical: chain.hashOf(1) })
+  })
+
+  it("follows the latest block to the one that replaced it mid-read", async () => {
     const chain = fakeChain()
     chain.advance({ nonce: 4n })
     let replaced = false
@@ -520,7 +565,7 @@ describe("readAccountState", () => {
     ).toMatchObject({ blockNumber: 1n, blockHash: chain.hashOf(1), nonce: 8n })
   })
 
-  it("follows a tag when the read failed under the block that replaced it", async () => {
+  it("follows the latest block when the read failed under the one that replaced it", async () => {
     const chain = fakeChain()
     chain.advance({ nonce: 4n })
     let replaced = false
@@ -785,22 +830,27 @@ describe("verifyPersistedRotation", () => {
     expect(await corrupt({ add: { ...ADD, pubkey: r1Key(C) } }, TUPLE, byKeys)).toBe(
       "the recipient commitment",
     )
-    // Other gas limits are refused by the field check, under the kept signature and under a root
-    // signature over the hash they move.
-    const otherGas = rehashed({
-      ...intent,
-      accountGasLimits: packU128LimbsToBytes32(400_000n, 400_001n),
+    const resigned = async (changed: Partial<PersistedRotation>) => ({
+      ...changed,
+      signature: await signUserOpHash(A, rotationUserOpHash(chain.client, changed.intent!, TUPLE)),
     })
-    expect(await corrupt(otherGas)).toBe("the gas limits")
-    expect(
-      await corrupt({
-        ...otherGas,
-        signature: await signUserOpHash(
-          A,
-          rotationUserOpHash(chain.client, otherGas.intent!, TUPLE),
-        ),
-      }),
-    ).toBe("the gas limits")
+    // Another allowed call gas passes the gas rule; only the root signature tells it from the one signed.
+    const otherGas = rehashed({ ...intent, accountGasLimits: gasLimits(400_001n) })
+    expect(await corrupt(otherGas)).toBe("the signature: the challenge")
+    expect(await corrupt(await resigned(otherGas))).toBe("verified")
+    // A record signed over the old fixed call gas still verifies.
+    const fixedGas = rehashed({ ...intent, accountGasLimits: gasLimits(400_000n) })
+    expect(await corrupt(await resigned(fixedGas))).toBe("verified")
+    // Gas limits outside oxide's rule are refused even under a root signature over them.
+    for (const accountGasLimits of [
+      gasLimits(MAX_ADD_PASSKEY_CALL_GAS + 1n),
+      gasLimits(0n),
+      gasLimits(400_000n, USER_OP_VERIFICATION_GAS + 1n),
+    ]) {
+      expect(await corrupt(await resigned(rehashed({ ...intent, accountGasLimits })))).toBe(
+        "the gas limits",
+      )
+    }
     // A tuple naming other targets hashes another operation than the one signed.
     expect(await corrupt({}, { ...TUPLE, metadataRegistry: OTHER_IMPL })).toBe(
       "the signature: the challenge",
@@ -973,12 +1023,33 @@ describe("buildBackupSweep", () => {
     expect(proofs).toBe(encodeAddPasskeyProofs(signature))
   })
 
-  it("refuses a subsidy that serves another portal", async () => {
+  it("refuses a subsidy that serves another portal, as a fault rather than the chain's refusal", async () => {
     const { chain, prepared, signature } = await preparedAndSigned()
     chain.state.subsidyPortal = OTHER_IMPL
-    await expect(
-      buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE),
-    ).rejects.toThrow(/would not sweep/)
+    const refusal = await buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE).catch(
+      (e: unknown) => e,
+    )
+    expect(String(refusal)).toMatch(/would not sweep/)
+    expect(backupSweepRefused(refusal)).toBe(false)
+  })
+
+  it("refuses a change the factory superseded as the chain's refusal", async () => {
+    const { chain, prepared, signature } = await preparedAndSigned()
+    chain.state.implementationFor = OTHER_IMPL
+    const refusal = await buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE).catch(
+      (e: unknown) => e,
+    )
+    expect(refusal).toBeInstanceOf(SupersededImplementationError)
+    expect(backupSweepRefused(refusal)).toBe(true)
+  })
+})
+
+describe("backupSweepRefused", () => {
+  it("counts a dead route and a sweep that reverts or underpays, not a read that failed", () => {
+    expect(backupSweepRefused(new RotationRouteNotLiveError("no row"))).toBe(true)
+    expect(backupSweepRefused(new RevertingSweepError("reverts", new Error("revert")))).toBe(true)
+    expect(backupSweepRefused(new UnprofitableSweepError(1n, 2n))).toBe(true)
+    expect(backupSweepRefused(new Error("fetch failed"))).toBe(false)
   })
 })
 
@@ -1024,11 +1095,16 @@ describe("fundingAmount", () => {
     const noRow = fakeChain()
     noRow.state.row = undefined
     expect(await dead(noRow)).toBe("the forwarding table has no row for the token and intent")
-    const unfunded = fakeChain()
-    unfunded.state.subsidyBalance = 0n
-    expect(await dead(unfunded)).toBe("the subsidy holds none of the token")
-    const capped = fakeChain()
-    capped.state.config = [TIP, 0n, ONE_ETH]
-    expect(await dead(capped)).toBe("the subsidy's cap is zero")
+    const untipped = fakeChain()
+    untipped.state.row = [PORTAL, BENEFICIARY, 0n, 0n]
+    expect(await dead(untipped)).toBe("the row's tip is zero, so no relayer is paid")
+  })
+
+  it("prices the add without a funded subsidy: the sweep tip pays the relayer", async () => {
+    const chain = fakeChain()
+    chain.state.config = [0n, 0n, ONE_ETH]
+    chain.state.subsidyBalance = 0n
+    const funding = await fundingAmount(chain.client, args)
+    expect(funding.breakdown.sweepTip).toBe(TIP)
   })
 })

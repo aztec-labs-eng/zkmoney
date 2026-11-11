@@ -1,0 +1,1 @@
+../../docs/conventions/wallet-architecture.md

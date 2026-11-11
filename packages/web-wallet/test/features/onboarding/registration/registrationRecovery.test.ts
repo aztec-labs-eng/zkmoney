@@ -38,7 +38,9 @@ const fakeAuth = () => ({
   sessionKeys: async () => ({ secretKey: secret, authProvider: {} }),
 })
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
-vi.mock("../../../../src/session/l1Wallet", () => ({}))
+vi.mock("../../../../src/session/l1Wallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/session/l1Wallet")>()),
+}))
 vi.mock("../../../../src/features/sipa/sipaSweep", () => ({ readSipaDeployed: h.readDeployed }))
 vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../../support/depositTokens")

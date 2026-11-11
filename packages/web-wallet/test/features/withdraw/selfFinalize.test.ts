@@ -38,7 +38,10 @@ const sdk = vi.hoisted(() => ({
   portalDomain: vi.fn(async (portal: string) => ({ l1Portal: portal })),
 }))
 
-vi.mock("../../../src/session/l1Wallet", () => l1Clients)
+vi.mock("../../../src/session/l1Wallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/l1Wallet")>()),
+  ...l1Clients,
+}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   buildWithdrawFinalizationCall: sdk.buildWithdrawFinalizationCall,
@@ -112,7 +115,7 @@ describe("selfFinalizeWithdrawal", () => {
     vi.clearAllMocks()
     channel.sendTransaction.mockResolvedValue(L1_TX)
     channel.waitForReceipt.mockResolvedValue(true)
-    store = createWithdrawals({ db: openDatabase(memoryBackend()) })
+    store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     await seed(record())
   })
 
@@ -183,7 +186,7 @@ describe("selfFinalizeWithdrawal", () => {
 
 /** The session whose burns these are. */
 const session = {
-  withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()) }),
+  withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() }),
   page: {
     pace,
     config: { l1ChainId: 11155111 },

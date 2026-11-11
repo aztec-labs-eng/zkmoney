@@ -151,8 +151,6 @@ Product documentation lives in `content/` as plain markdown and is bundled at bu
 `marked` runs with no sanitizer because every source document is committed to this repository.
 Anything bundled here must stay repository-committed for that to hold.
 
-`packages/tooling/ci-planner/ci-plan.mjs` names these paths as bundled documentation, so a content-only change still resolves to this package and runs its declared checks; ordinary markdown remains documentation-only and schedules no package task.
-
 Review notes live in the content as HTML comments (`<!-- CONFLICT: ... -->`, `TODO`, `NAMING`, and
 so on). They do not show on the page but they ship in its source, so the production build refuses
 while any remain: the `docs-review-comment-guard` plugin in `vite.config.ts` fails `vite build` when

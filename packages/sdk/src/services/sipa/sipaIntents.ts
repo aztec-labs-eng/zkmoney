@@ -278,6 +278,7 @@ export type SweepRouteDeadReason =
   | "the forwarding table has no row for the token and intent"
   | "the subsidy pays no relayer profit"
   | "the row's tip is zero, so the subsidy pays no relayer profit"
+  | "the row's tip is zero, so no relayer is paid"
   | "the subsidy's cap is zero"
   | "the subsidy holds none of the token"
 
@@ -287,8 +288,9 @@ export type SweepRouteLiveness =
 
 /**
  * Whether a sweep of `token` for `intent` is configured to pay a relayer: the row exists, the
- * subsidy pays a profit on top of the gas, and it can pay. Configuration only; a quote says
- * whether it pays enough.
+ * subsidy pays a profit on top of the gas, and it can pay. An add-passkey sweep is paid by the
+ * row's tip alone (the subsidy's ceiling for it is 0), so only the row and its tip gate it.
+ * Configuration only; a quote says whether it pays enough.
  */
 export async function readSweepRouteLiveness(
   publicClient: PublicClient,
@@ -311,6 +313,12 @@ export async function readSweepRouteLiveness(
   ])
   if (!row)
     return { live: false, reason: "the forwarding table has no row for the token and intent" }
+  if (args.intent === OxideSipaIntent.AddPasskey) {
+    if (row.sweepTip === 0n) {
+      return { live: false, reason: "the row's tip is zero, so no relayer is paid" }
+    }
+    return { live: true, row, config, balance }
+  }
   if (config.targetRelayerProfit === 0n) {
     return { live: false, reason: "the subsidy pays no relayer profit" }
   }
@@ -472,6 +480,19 @@ export interface SubsidySweepTarget {
 }
 
 /**
+ * The factory clones another implementation than the one the SIPA was derived from: a later change
+ * superseded it. The subsidy check's other refusals are a deployment or wallet fault instead.
+ */
+export class SupersededImplementationError extends Error {
+  constructor(depositSubsidy: Address, sipa: Address, implementation: Address) {
+    super(
+      `Deposit subsidy ${depositSubsidy} would not sweep SIPA ${sipa}: the factory's implementation is ${implementation}`,
+    )
+    this.name = "SupersededImplementationError"
+  }
+}
+
+/**
  * `DepositSubsidy.deployAndSweepForSubsidy` deploys the SIPA it derives from its own factory and rollup version and
  * the broadcast's table, and sweeps only into its own portal. Refuse to publish unless every route's subsidy deploys
  * `sipa` and serves the route's portal: otherwise a funded address is never swept. A SIPA that has code is swept as is.
@@ -538,7 +559,7 @@ async function assertOneSubsidySweepsSipa(
   }
   const implementation = await readSIPAImplementation(publicClient, sipaFactory, params.intent)
   if (!sameAddress(implementation, deployArgs.implementation)) {
-    refuse(`the factory's implementation is ${implementation}`)
+    throw new SupersededImplementationError(depositSubsidy, params.sipa, implementation)
   }
   const predicted = await predictSIPA(
     publicClient,

@@ -15,11 +15,13 @@ const NO_RECORDS = memoryStore<RecordSet<BalanceEntry>>({
 
 const UNKNOWN: BalanceView = {
   main: null,
-  live: false,
+  readThisSession: false,
   known: false,
   syncing: false,
   progress: null,
   readAt: undefined,
+  token: null,
+  anchor: undefined,
 }
 
 /** The session's balances, holding `view`. */

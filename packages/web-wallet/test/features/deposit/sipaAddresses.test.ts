@@ -73,7 +73,11 @@ async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPL
     ]),
     ["acct/meta/sipaDeposits", "3"],
   ])
-  const store = createSipaDeposits({ db: openDatabase(backend), account: true })
+  const store = createSipaDeposits({
+    db: openDatabase(backend),
+    account: true,
+    now: () => Date.now(),
+  })
   const getBlock = vi.fn(async () => {
     throw NODE_DOWN
   })
@@ -83,13 +87,13 @@ async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPL
     store,
     wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
     keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),
-    discovery: fixed("discovery", {} as never),
+    discovery: () => fixed("discovery", {} as never),
     identity: memoryStore({
       value: { handle: "alice", address: ACCOUNT, claimedAt: 1 },
       loaded: true,
       failed: false,
     }).readonly,
-    railPending: memoryStore(undefined).readonly,
+    railPending: memoryStore({ status: "pending" } as const).readonly,
     wakeBroadcasts: () => {},
     wake,
   })

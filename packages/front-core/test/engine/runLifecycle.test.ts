@@ -14,7 +14,7 @@ import { WalletSyncCoordinator } from "../../src/core/services/transactions/Wall
 import { createCatchUp } from "../../src/engine/catchUp"
 import { seededActivity } from "../utils/transferFixture"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
-import { fixed } from "../../src/engine/resource"
+import { fixed } from "../../src/engine/service"
 import { memoryStore } from "../../src/engine/store"
 import { transferScan, type TransferScan } from "../../src/engine/transferScan"
 
@@ -72,6 +72,7 @@ function harness() {
         boot: { notesSynced: () => {}, historyReplayed: () => {} },
         catchUp,
       })),
+    now: () => Date.now(),
   })
   return {
     visible,
@@ -91,6 +92,7 @@ function run(h: Harness, backend: MemoryBackend = memoryBackend()) {
     milestones: { after: async () => true, reached: () => false },
     visible: h.visible.readonly,
     pace: createPace(),
+    now: () => Date.now(),
   })
   running.push({ runtime, scan: h.scan })
   return runtime

@@ -12,7 +12,8 @@ import { lapTimer } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
-import { isWalletRejection, useL1Wallet } from "../../session/l1Wallet"
+import { isWalletRejection } from "../../session/l1Wallet"
+import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import type { L1ExitStage } from "../sipa/l1ExitChannels"
 import {
@@ -139,6 +140,7 @@ export function ManualExitSheet({
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletPromptOpenError) {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setRefused(e.message)
         return
       }

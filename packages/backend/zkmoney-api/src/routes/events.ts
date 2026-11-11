@@ -269,6 +269,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "upgrade:open",
     // Process manually on an old-version withdrawal no relayer sent.
     "withdraw:old-version-self-refund",
+    // A withdrawal bridged out to another chain.
+    "withdraw:bridge-out",
     "withdraw:submit",
     "withdrawal:self-finalize",
     "withdrawal:swap-execute",
@@ -684,6 +686,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_in_app_*: before any passkey request, or after a request failed in a browser the rule
   // missed. `after_override` is accepted for cached old pages only; no current page sends it.
   when: enumOf("up_front", "after_override", "after_miss"),
+  // backup_passkey_add: the Windows release from Client Hints, never the build.
+  windows_release: enumOf("10", "11"),
 }
 
 const FORWARDED_INT_MAX = 1e13

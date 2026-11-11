@@ -3,15 +3,11 @@
  * the settle of the passkey's key, and the commit and save of the account it opens.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AccountRecord, RecoveredCandidates } from "@obsidion/front-core"
+import type { AccountEvent, AccountRecord, RecoveredCandidates } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet, PrfSlot, RecoverPasskeyResult } from "@obsidion/sdk"
-import {
-  PasskeyPolicyError,
-  backupSignInFacts,
-  type PasskeyRequestScope,
-} from "@obsidion/passkey-web"
-import { reportBackupPasskeySignIn } from "../../lib/backupPasskeyTelemetry"
+import { PasskeyPolicyError, type PasskeyRequestScope } from "@obsidion/passkey-web"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
+import type { StoredRecoveryMetadata } from "../../platform/auth/WebPasskeyIdentityMap"
 import {
   type AccountPasskeys,
   type BeginRecoveryResult,
@@ -20,6 +16,7 @@ import {
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { pubkeyHexFrom, type OnboardingKeys } from "../../session/account"
+import { noteBackupSignIn } from "./backupSignIn"
 import { GateCancelledError, type CeremonyGate } from "./ceremonyGate"
 import { commitSecret, handOffAccount, type CommitScope, type Session } from "../../session/session"
 
@@ -32,6 +29,48 @@ export interface SignInDeps {
   accounts: AccountsOf
 }
 
+/** The key an adoption commits and records: a ceremony's result, or a record the session already holds. */
+export type AdoptedKey = Pick<
+  WebRecoverResult,
+  | "credentialId"
+  | "pubkey"
+  | "authProvider"
+  | "passkeys"
+  | "backup"
+  | "backupFacts"
+  | "transports"
+  | "staleSet"
+  | "expectedAddress"
+>
+
+/** The record an adoption writes for its key: the account `derived` under the key's set. */
+export const recoveryRecord = (
+  recovered: Pick<AdoptedKey, "credentialId" | "pubkey" | "passkeys" | "backup" | "transports">,
+  derived: string,
+  slot: PrfSlot,
+): StoredRecoveryMetadata => ({
+  credentialId: recovered.credentialId,
+  l2Address: derived,
+  pubkey: recovered.pubkey,
+  prfSlot: slot,
+  isMskRoot: recovered.backup === undefined,
+  ...(recovered.backup ? { backup: recovered.backup } : {}),
+  passkeySet: recovered.passkeys ?? [recovered.pubkey],
+  authenticatorType: "platform",
+  transports: recovered.transports,
+})
+
+/** The save of the account a reload's session unlocks: `account`, signed by the passkey. */
+export const accountSaved = (
+  account: ObsidionAccount,
+  credentialId: string,
+  pubkey: string,
+): Extract<AccountEvent, { type: "saved" }> => ({
+  type: "saved",
+  completeAddress: account.getCompleteAddress().toString(),
+  signer: { credentialId, pubkey, authenticatorType: "platform" },
+})
+
 /** Persist the account so a reload's session can unlock it. */
 async function persistAccount(
   accounts: AccountsOf,
@@ -39,11 +78,7 @@ async function persistAccount(
   credentialId: string,
   pubkey: string,
 ) {
-  await accounts().apply({
-    type: "saved",
-    completeAddress: account.getCompleteAddress().toString(),
-    signer: { credentialId, pubkey, authenticatorType: "platform" },
-  })
+  await accounts().apply(accountSaved(account, credentialId, pubkey))
 }
 
 /**
@@ -75,7 +110,7 @@ async function persistAccount(
 export async function adoptRecoveredAccount(
   wallet: ObsidionWallet,
   { session: start, accounts }: SignInDeps,
-  recovered: WebRecoverResult,
+  recovered: AdoptedKey,
   msk: Fr,
   slot: PrfSlot,
   derived: string,
@@ -88,20 +123,7 @@ export async function adoptRecoveredAccount(
   const ended = () => !owns()
   if (ended()) throw new GateCancelledError()
   const writeRecord = (stillOwns?: () => boolean) =>
-    auth.recordRecoveryMetadata(
-      {
-        credentialId: recovered.credentialId,
-        l2Address: derived,
-        pubkey: recovered.pubkey,
-        prfSlot: slot,
-        isMskRoot: recovered.backup === undefined,
-        ...(recovered.backup ? { backup: recovered.backup } : {}),
-        passkeySet: recovered.passkeys ?? [recovered.pubkey],
-        authenticatorType: "platform",
-        transports: recovered.transports,
-      },
-      stillOwns,
-    )
+    auth.recordRecoveryMetadata(recoveryRecord(recovered, derived, slot), stillOwns)
   const staleRecord = recovered.staleSet !== undefined
   if (!staleRecord) {
     await writeRecord(owns)
@@ -116,10 +138,7 @@ export async function adoptRecoveredAccount(
   const committed = await commitSecret(start, input, owns)
   if (committed === false) throw new GateCancelledError()
   const { generation, session } = committed
-  if (recovered.backupFacts) {
-    const { backupEligible, aaguid } = recovered.backupFacts
-    reportBackupPasskeySignIn("succeeded", backupSignInFacts({ backupEligible }, { aaguid }))
-  }
+  if (recovered.backupFacts) noteBackupSignIn("succeeded", recovered.backupFacts)
   // The address moved under the same key: the page's stores still hold the old one. The session's
   // own address is the evidence; the incoming record's stands in only when there was no session.
   const from = before ?? recovered.expectedAddress
@@ -156,7 +175,7 @@ export async function adoptRecoveredAccount(
 export const isCommittedFailure = (err: unknown): boolean =>
   typeof err === "object" && err !== null && (err as { committed?: boolean }).committed === true
 
-const markCommitted = (err: unknown): unknown =>
+export const markCommitted = (err: unknown): unknown =>
   typeof err === "object" && err !== null ? Object.assign(err, { committed: true }) : err
 
 /** `derive` computed once per key, and every address it produced, in derivation order. */

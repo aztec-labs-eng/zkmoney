@@ -35,7 +35,9 @@ export class PendingPaylinkMigrationStore {
   private static instance: PendingPaylinkMigrationStore | null = null
   private store: RecordStorage<PendingPaylinkMigrationRecord>
 
+  // eslint-disable-next-line local/legacy-store -- ZKM-1625
   constructor(storage: IStorageAdapter) {
+    // eslint-disable-next-line local/legacy-store -- ZKM-1625
     this.store = new RecordStorage<PendingPaylinkMigrationRecord>({
       storage,
       storageKey: PENDING_PAYLINK_MIGRATION_STORAGE_KEY,

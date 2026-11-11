@@ -14,7 +14,7 @@ import { strictRecords, type StrictRecords } from "./strictRecords"
 /**
  * Where a backup-passkey rotation stands: the backup is created and sealed (`created`), the account
  * change is signed (`signed`), its deposit address is published to the relayer (`published`), a
- * funding is on its way (`funded`), the sweep that runs the change is final (`swept`), the wallet
+ * funding is on its way (`funded`), the sweep that runs the change is settled (`swept`), the wallet
  * runs on the two-key account (`rerooted`), the balance has moved (`moved`) and the backup is ready
  * (`done`). `installed`: the change ran without this wallet's funding; it joins at `swept`.
  * `conflict`: the account's keys changed elsewhere. `recovered`: stranded funding was recovered.
@@ -70,11 +70,15 @@ export interface BackupRotationPlan {
    */
   deposited?: string
   credited: string
+  /** The prover tip inside `fundingAmount`, written when the funding is sent; absent when none. */
+  proverTip?: string
   /** Prompts now, then prompts to take back open paylinks and to move the balance. */
   approvals: number
   /** A record planned before the add took back paylinks has none. */
   refunds?: number
   moves: number
+  /** The add's time, as quoted when planned. */
+  takesMs?: number
 }
 
 export interface StoredAddPasskeyIntent {
@@ -258,7 +262,7 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
 }
 
 /**
- * What became of one funding send. `pending` until its transaction is final or past its expiry;
+ * What became of one funding send. `pending` until its transaction is finalized on L2 or past its expiry;
  * `never-sent` when the send was aborted before the node took it; `swept` once its withdrawal
  * reached the deposit address and a sweep took the money.
  */
@@ -304,7 +308,7 @@ export interface MoveSend<State extends string = MoveChunkState> {
   claim?: { id: string; session: string }
   txHash?: Hex
   expiresAtMs?: number
-  /** The block an `included` send was seen in; re-read until it is `mined`. */
+  /** The block the send was seen in, kept once `mined`; a send first read as final has none. */
   inclusion?: { blockNumber: number; blockHash: string }
   /** An included send whose transaction reverted; nothing moved, re-read like any inclusion. */
   effect?: "reverted"
@@ -362,9 +366,9 @@ export interface BackupRotationRecord {
   fromBlock?: number
   publish?: BackupPublish
   fundings: BackupFunding[]
-  /** The change ran without this wallet's funding, read so at this finalized block. */
+  /** The change ran without this wallet's funding, read so at this settled block. */
   installed?: { blockHash: Hex }
-  /** The sweep that ran the change, counted once its block is final. */
+  /** The sweep that ran the change, counted once its block is settled. */
   sweep?: { index: string; blockHash: Hex; credited: string }
   /** Money held at the deposit address when the change ran without a sweep: reported as stranded once the attempt ends, the salt kept for its recovery. */
   unswept?: true
@@ -437,9 +441,11 @@ function isPlan(v: unknown): v is BackupRotationPlan {
     isDecimal(v.fundingAmount) &&
     optional(v.deposited, isDecimal) &&
     isDecimal(v.credited) &&
+    optional(v.proverTip, isDecimal) &&
     isNum(v.approvals) &&
     optional(v.refunds, isNum) &&
-    isNum(v.moves)
+    isNum(v.moves) &&
+    optional(v.takesMs, isNum)
   )
 }
 
@@ -613,7 +619,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
 /** Whether a funding can still land: sent, or seeded and not yet known to be aborted. */
 export const fundingOpen = (funding: BackupFunding): boolean => funding.outcome === "pending"
 
-/** Whether a funding's money may reach the deposit address with no sweep to take it: open, or final on L2 and not swept. */
+/** Whether a funding's money may reach the deposit address with no sweep to take it: open, or on L2 and not swept. */
 export const fundingLanding = (funding: BackupFunding): boolean =>
   fundingOpen(funding) || funding.outcome === "mined"
 
@@ -743,6 +749,40 @@ export function balanceMoving(
       (record.plan?.address.toLowerCase() === key ||
         record.rotation?.builtOver.l2Address.toLowerCase() === key),
   )
+}
+
+/**
+ * Whether a balance read at PXE block `anchor` holds the chunk. A chunk with no block saved was
+ * final when first read, and is taken as held.
+ */
+const chunkHeld = (chunk: MoveChunkRecord, anchor: number | undefined): boolean =>
+  (chunk.state === "mined" || (chunk.state === "included" && chunk.effect !== "reverted")) &&
+  (!chunk.inclusion || (anchor !== undefined && chunk.inclusion.blockNumber <= anchor))
+
+/**
+ * What a backup passkey add still has to move into the two-key account at `address` in `token`,
+ * beyond what that account's balance read at `anchor` holds. The session runs on the two-key
+ * account from the re-root, so its balance alone leaves the rest out until the move ends. A run is
+ * planned only once the one before is checkpointed, so only the latest counts.
+ */
+export function balanceToMove(
+  records: readonly BackupRotationRecord[],
+  address: string | undefined,
+  token: string | null | undefined,
+  anchor: number | undefined,
+): bigint {
+  if (!address || !token) return 0n
+  const key = address.toLowerCase()
+  const unit = token.toLowerCase()
+  const record = records.find(
+    (r) =>
+      r.plan?.address.toLowerCase() === key &&
+      // A move paused for the user's retry still owes its balance.
+      movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
+  )
+  return (record?.move?.runs.at(-1)?.chunks ?? [])
+    .filter((c) => c.token.toLowerCase() === unit && !chunkHeld(c, anchor))
+    .reduce((total, c) => total + BigInt(c.amount), 0n)
 }
 
 /**
