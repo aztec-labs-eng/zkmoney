@@ -1,6 +1,5 @@
 import { Icon } from "@obsidion/web-ds"
 import { useState } from "react"
-import { Link } from "react-router-dom"
 import { useLeavingLosesTransaction } from "../features/operations/operations"
 import { formatUtcDate } from "../lib/date"
 import { reloadPage } from "../platform/storage/walletStorage"
@@ -8,16 +7,19 @@ import relayCopy from "./relay.copy"
 import "./configNotice.css"
 
 interface NoticeStripProps {
-  /** Pink marks a configuration nobody at zk.money vouches for; gold marks a stale but genuine one. */
+  /**
+   * Pink marks a configuration nobody at zk.money vouches for; gold marks a genuine setup that
+   * needs care, such as a stale profile or a stand-in relay.
+   */
   tone: "warning" | "danger"
   children: React.ReactNode
   action?: React.ReactNode
 }
 
 /**
- * The strip both configuration notices share. Dismissible: it sits above every sheet and drawer
- * (the app shell is its own stacking context), so a phone user must be able to clear it to reach a
- * sheet's action.
+ * The strip the configuration and relay notices share. Dismissible: it sits above every sheet and
+ * drawer (the app shell is its own stacking context), so a phone user must be able to clear it to
+ * reach a sheet's action.
  */
 function NoticeStrip({ tone, children, action }: NoticeStripProps) {
   const [dismissed, setDismissed] = useState(false)
@@ -138,16 +140,5 @@ export function CustomProfileNotice({ url, settingsPath }: CustomProfileNoticePr
 
 /** Shown while the profile has the wallet on a stand-in relay: one that zk.money runs. */
 export function RelayDegradedNotice() {
-  return (
-    <NoticeStrip
-      tone="warning"
-      action={
-        <Link className="ww-config-notice__action" to="/settings">
-          {relayCopy.noticeAction}
-        </Link>
-      }
-    >
-      {relayCopy.notice}
-    </NoticeStrip>
-  )
+  return <NoticeStrip tone="warning">{relayCopy.notice}</NoticeStrip>
 }
