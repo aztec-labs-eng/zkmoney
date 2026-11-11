@@ -4742,6 +4742,42 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-sheet__fact > span {
   flex-shrink: 0;
 }
+/* Facts most readers skip, folded under a summary row inside the facts card. The padding grows the
+   tap target; the margin keeps the row in the card's rhythm. */
+.ww-sheet__more summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+  padding: 8px 0;
+  margin: -8px 0;
+  font-weight: 600;
+  color: var(--text-primary);
+  list-style: none;
+  cursor: pointer;
+}
+.ww-sheet__more summary::-webkit-details-marker {
+  display: none;
+}
+.ww-sheet__more summary:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.ww-sheet__more-chevron {
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+.ww-sheet__more[open] .ww-sheet__more-chevron {
+  transform: rotate(180deg);
+}
+.ww-sheet__more-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
 .ww-ens-name {
   max-width: 180px;
   overflow: hidden;
