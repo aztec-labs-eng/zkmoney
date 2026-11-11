@@ -40,12 +40,8 @@ function main {
   echo "Labels: ${LABELS[*]}"
 
   # Compute target branch
-  local target_branch
-  if [ "${GITHUB_EVENT_NAME:-}" == "pull_request" ] || [ "${GITHUB_EVENT_NAME:-}" == "pull_request_target" ]; then
-    target_branch="${PR_BASE_REF:-}"
-  else
-    target_branch="${GITHUB_REF_NAME:-}"
-  fi
+  # PR_BASE_REF is set for a PR's runs, dispatched ones included.
+  local target_branch="${PR_BASE_REF:-${GITHUB_REF_NAME:-}}"
   target_branch="${target_branch#refs/heads/}"
   echo "TARGET_BRANCH=$target_branch" >> $GITHUB_ENV
   echo "Target branch: $target_branch"

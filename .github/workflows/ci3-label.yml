@@ -1,0 +1,32 @@
+# Starts CI3 (ci3.yml) for a PR when it gets a label CI3 reads. ci3.yml has no `labeled` trigger of its own, so any
+# other label starts no CI3 run. The dispatched run is on the head branch, and its `ci` check lands on the PR's head.
+name: CI3 — Label
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  start:
+    name: Start CI3
+    # A draft runs only with ci-draft, as in ci3.yml.
+    if: >-
+      contains(fromJSON('["ci-full", "ci-skip", "ci-no-fail-fast", "no-cache", "ci-draft"]'), github.event.label.name) &&
+      (github.event.pull_request.draft == false || contains(github.event.pull_request.labels.*.name, 'ci-draft')) &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # dispatch ci3.yml
+    steps:
+      - name: Dispatch CI3 on the head branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # A branch from before ci3.yml took the `pr` input rejects the dispatch.
+          gh workflow run ci3.yml --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF" -f pr="$PR" ||
+            { echo "::error::Could not start CI3 on $HEAD_REF. Update the branch from main, then add the label again."; exit 1; }

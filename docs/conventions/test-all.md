@@ -116,8 +116,10 @@ is built, and the test engine skips a command that already passed at the same ha
 (`ci-full`), `v5-tests` also queues `--kind v5` once `v5-deps` has fetched its inputs.
 
 Labels: `ci-full` (also every push to `main`), `ci-skip`, `ci-no-fail-fast`, `no-cache`; a draft PR
-runs only with `ci-draft`. `.test_patterns.yml` lists tests CI3 skips or retries. The same run on
-this machine: `./bootstrap.sh && ./bootstrap.sh test` (`./bootstrap.sh` is `make build`).
+runs only with `ci-draft`. Adding one of these labels starts a run through `ci3-label.yml`, which
+dispatches `ci3.yml` on the PR's head branch, and any other label starts none. `.test_patterns.yml`
+lists tests CI3 skips or retries. The same run on this machine: `./bootstrap.sh && ./bootstrap.sh
+test` (`./bootstrap.sh` is `make build`).
 
 ## Flaky tests
 
