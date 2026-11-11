@@ -47,7 +47,7 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
         <AddTracker
           screen={screen}
           {...(screen.paused && {
-            line: { detail: copy.paused.detail, tone: "warning", failed: true },
+            prompt: { detail: copy.paused.detail, tone: "warning", failed: true },
           })}
         />
       </SheetShell>
@@ -69,7 +69,7 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
           testId: "backup-move-approve",
         }}
       >
-        <AddTracker screen={screen} line={{ detail: prompts }} />
+        <AddTracker screen={screen} prompt={{ detail: prompts }} />
       </SheetShell>
     )
   }

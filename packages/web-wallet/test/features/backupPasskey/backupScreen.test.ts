@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest"
 import type { BackupStep } from "../../../src/features/backupPasskey/backupFailure"
 import type { EntryFacts } from "../../../src/features/backupPasskey/backupPasskeyFacts"
 import {
+  pendingRecord,
   recoveryKey,
   selectBackupScreen,
   type BackupScreen,
@@ -107,6 +108,10 @@ const parked = (attention: BackupRotationRecord["attention"], over = {}) =>
   signedRecord({ phase: "attention", attention, suspended: "funded", ...over })
 const movedRecord = (over: Partial<BackupRotationRecord> = {}) =>
   signedRecord({ phase: "moved", ...sent(5, { outcome: "swept" }), ...over })
+/** A sweep a reorg dropped, the relayer's re-sweep yet to settle. */
+const gone: Pick<BackupRotationRecord, "sweep"> = {
+  sweep: { index: "3", blockNumber: 90, blockHash: word(0x90), credited: "1400", recheck: "gone" },
+}
 
 describe("selectBackupScreen, a saved rotation", () => {
   it("acts on no record while the key read is out, and waits on the record's dependencies", () => {
@@ -191,6 +196,30 @@ describe("selectBackupScreen, a saved rotation", () => {
     expect(at(movedRecord(), { wait: "link" })).toMatchObject({ linkExpiring: true })
     expect(at(movedRecord(), { wait: "uses" })).toMatchObject({ delay: "uses" })
     expect(at(movedRecord())).not.toHaveProperty("ask")
+  })
+
+  it("says the network is confirming the backup again while a reorg dropped the sweep", () => {
+    expect(at(signedRecord({ phase: "swept", ...landing, ...gone }))).toMatchObject({
+      id: "adding",
+      progress: { stage: "final", relanding: true },
+    })
+    expect(at(signedRecord({ phase: "rerooted", ...gone }))).toMatchObject({
+      id: "finish",
+      progress: { stage: "installing", relanding: true },
+    })
+    expect(at(movedRecord(gone), { wait: "approval" })).toMatchObject({
+      id: "finish",
+      ask: "approve",
+      progress: { relanding: true },
+    })
+    expect(at(signedRecord({ phase: "done", ...gone }))).toMatchObject({
+      id: "done",
+      relanding: true,
+    })
+    expect(at(movedRecord())).toMatchObject({
+      progress: expect.not.objectContaining({ relanding: true }),
+    })
+    expect(at(signedRecord({ phase: "done" }))).not.toHaveProperty("relanding")
   })
 
   it("counts the refunds and the move's parts it is on", () => {
@@ -412,6 +441,16 @@ describe("selectBackupScreen, a parked or ended rotation", () => {
       at(signedRecord({ phase: "recovered", recovery: { txHash: word(0xab) } })),
     ).toMatchObject({ id: "recovery", state: "recovered" })
     expect(at(parked("stranded", { suspended: "done" }))).toMatchObject({ extra: true })
+  })
+
+  it("shows no finished record the user left, unless it parked over its funding since", () => {
+    const left = signedRecord({ phase: "done", dismissed: true, ...sent(5, { outcome: "swept" }) })
+    expect(pendingRecord(KEYS, left)).toBeNull()
+    expect(at(left)).toMatchObject({ id: "keys" })
+    expect(at(parked("stranded", { suspended: "done", dismissed: true }))).toMatchObject({
+      id: "recovery",
+      extra: true,
+    })
   })
 })
 
