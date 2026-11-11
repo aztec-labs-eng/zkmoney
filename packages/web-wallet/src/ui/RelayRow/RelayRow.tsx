@@ -9,8 +9,8 @@ export function RelayRow({
   ohttp: Pick<OhttpConfig, "relayName" | "degraded"> | undefined
 }) {
   if (!ohttp) return null
-  const name = <span className="ww-settings__trailing">{ohttp.relayName}</span>
   if (!ohttp.degraded) {
+    const name = <span className="ww-settings__trailing">{ohttp.relayName}</span>
     return <SettingsRow icon="lock-shield" label={copy.row} trailing={name} />
   }
   return (
@@ -18,13 +18,13 @@ export function RelayRow({
       icon="shield-exclamation"
       label={copy.row}
       className="ww-settings__described"
-      description={<span data-testid="relay-degraded">{copy.degradedDetail}</span>}
-      trailing={
+      description={
         <>
-          {name}
-          <StatusBadge label={copy.degraded} badgeStyle="failed" />
+          <span>{ohttp.relayName}</span>
+          <span data-testid="relay-degraded">{copy.degradedDetail}</span>
         </>
       }
+      trailing={<StatusBadge label={copy.degraded} badgeStyle="failed" />}
     />
   )
 }
