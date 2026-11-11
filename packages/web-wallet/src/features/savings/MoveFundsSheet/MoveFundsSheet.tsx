@@ -40,7 +40,7 @@ import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
-import { SavingsTermsAccept } from "../SavingsTerms"
+import { SavingsTermsAccept } from "../SavingsTerms/SavingsTerms"
 import { failureCodeOf, useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"

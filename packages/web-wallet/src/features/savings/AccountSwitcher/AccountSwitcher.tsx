@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
-import { useDomEffect } from "../../ui/useDomEffect"
+import { useDomEffect } from "../../../ui/useDomEffect"
 
 export type SavingsAccount = "main" | "savings"
 
