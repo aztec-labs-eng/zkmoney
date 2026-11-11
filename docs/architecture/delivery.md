@@ -165,11 +165,14 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 | `github-actions-plan-staging` | staging | Read-only, for the app plan | `pull_request` | repo secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
 | `github-actions-web-wallet-prod-preview-staging` | staging | Publish prod-backed wallet previews only (`previews/*`) | `environment:web-wallet-preview-prod` | var `AWS_PREVIEW_ROLE_ARN` in `web-wallet-preview-prod` |
 | `github-actions-marketing-web-prod` | prod | Publish the apex site, invalidate prod distributions, read apex facts (defined in `iac/accounts/prod`) | `environment:marketing-production` | var `AWS_MARKETING_ROLE_ARN` in `marketing-production` |
+| `github-actions-feature-config-dev` | dev | Publish v6 feature config, read two store facts, invalidate dev distributions | `environment:cdn-dev` | secret `AWS_ROLE_ARN` in `cdn-dev` |
+| `github-actions-feature-config-staging` | staging | Publish v6 feature config, read two store facts, invalidate staging distributions | `environment:cdn-staging` | secret `AWS_ROLE_ARN` in `cdn-staging` |
+| `github-actions-feature-config-prod` | prod | Publish v6 feature config, read two store facts, invalidate prod distributions | `environment:cdn-production` | secret `AWS_ROLE_ARN` in `cdn-production` |
 
 Rules that keep this safe:
 
 - A pull request can assume only the read-only plan role.
-- The admin, plan and prod marketing roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
+- The admin, plan, feature-config and prod marketing roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
 - Preview builds run without credentials. The publish job runs the `main` copy of the workflow.
 - Prod-backed previews publish with a narrow role. Staging wallet previews publish with the staging admin role (`AWS_DEPLOY_ROLE_STAGING`), so their safety rests on the build and publish split alone.
 
