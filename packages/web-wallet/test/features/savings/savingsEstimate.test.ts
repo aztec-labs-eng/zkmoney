@@ -15,6 +15,7 @@ import type {
 import { usdAtomicFloor } from "../../../src/ui/format"
 
 const WAD = 10n ** 18n
+const NO_READS: ReadonlyMap<string, number> = new Map()
 const T0 = 1_700_000_000_000
 
 describe("splitTicking", () => {
@@ -77,6 +78,7 @@ describe("selectSavingsEstimate", () => {
   const one = (held: SavingsPosition | null = position): SavingsLine => ({
     lines: [line("sky", held)],
     hydrated: true,
+    sharesReadAt: NO_READS,
   })
   const at = (ms: number, savings = one()) => selectSavingsEstimate(savings, true, T0 + ms)
 
@@ -108,16 +110,25 @@ describe("selectSavingsEstimate", () => {
       assetDecimals: 6,
       rate: position.rate! * 2n,
     }
-    const savings = { lines: [line("flat", unrated), line("usdc", usdc)], hydrated: true }
+    const savings = {
+      lines: [line("flat", unrated), line("usdc", usdc)],
+      hydrated: true,
+      sharesReadAt: NO_READS,
+    }
     expect(at(0, savings).value).toBe(1500n * WAD)
     const later = at(1_200, savings).value!
-    const alone = at(1_200, { lines: [line("usdc", usdc)], hydrated: true }).value!
+    const alone = at(1_200, { lines: [line("usdc", usdc)], hydrated: true, sharesReadAt: NO_READS })
+      .value!
     expect(alone).toBeGreaterThan(500n * WAD)
     expect(later).toBe(1000n * WAD + alone)
   })
 
   it("stays still while the total is unknown, though a line could tick", () => {
-    const unread: SavingsLine = { lines: [line("sky"), line("vault", null)], hydrated: false }
+    const unread: SavingsLine = {
+      lines: [line("sky"), line("vault", null)],
+      hydrated: false,
+      sharesReadAt: NO_READS,
+    }
     expect(at(1_200, unread)).toEqual({ value: undefined, earned: undefined, ticking: false })
   })
 })

@@ -18,6 +18,7 @@ import { usdAtomicFloor } from "../../../src/ui/format"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
+const NO_READS: ReadonlyMap<string, number> = new Map()
 const state = vi.hoisted(() => ({
   quote: vi.fn(),
   move: vi.fn(),
@@ -145,13 +146,18 @@ const figures = (held: HoldingLine, position: SavingsPosition | null): SavingsLi
   position,
   ledger: LEDGER,
 })
-const line = memoryStore<SavingsLine>({ lines: [figures(LINE, null)], hydrated: true })
+const line = memoryStore<SavingsLine>({
+  lines: [figures(LINE, null)],
+  hydrated: true,
+  sharesReadAt: NO_READS,
+})
 const setPosition = (
   next: Omit<SavingsPosition, "shareDecimals" | "assetDecimals"> & { assetDecimals?: number },
 ) =>
   line.set({
     lines: [figures(LINE, { assetDecimals: 18, ...next, shareDecimals: 18 })],
     hydrated: true,
+    sharesReadAt: NO_READS,
   })
 /** `state.quote`'s figures as the rail's quote: what lands, and the value the burn is worth. */
 const railQuote = (q: {
@@ -376,7 +382,7 @@ describe("MoveFundsSheet", () => {
     beforeEach(() => {
       const [first] = line.get().lines
       const position = { ...first!.position!, shares: 20n * ONE, value: 21n * ONE }
-      line.set({ lines: [first!, figures(OLD, position)], hydrated: true })
+      line.set({ lines: [first!, figures(OLD, position)], hydrated: true, sharesReadAt: NO_READS })
     })
 
     it("moves out of that vault first, up to what it holds", async () => {
@@ -413,7 +419,11 @@ describe("MoveFundsSheet", () => {
 
   it("only lets an exit-only line's shares leave, however it was opened", async () => {
     const { position } = line.get().lines[0]!
-    line.set({ lines: [figures({ ...LINE, exitOnly: true }, position)], hydrated: true })
+    line.set({
+      lines: [figures({ ...LINE, exitOnly: true }, position)],
+      hydrated: true,
+      sharesReadAt: NO_READS,
+    })
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     const swap = host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!
     expect(swap.disabled).toBe(true)
