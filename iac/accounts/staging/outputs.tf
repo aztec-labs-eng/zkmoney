@@ -24,6 +24,6 @@ output "feature_config_publish_role_arn" {
 }
 
 output "preview_role_arn" {
-  description = "Set as the AWS_PREVIEW_ROLE_ARN variable in the preview-staging GitHub environment."
+  description = "Set as the AWS_PREVIEW_ROLE_ARN variable in the preview-deployments GitHub environment."
   value       = module.preview.role_arn
 }

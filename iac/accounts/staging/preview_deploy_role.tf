@@ -57,7 +57,7 @@ module "preview" {
   role_name        = "github-actions-preview-staging"
   repo             = var.github_repo
   sub_claim_prefix = "repo:${var.github_repo}"
-  allowed_refs     = ["environment:preview-staging"]
+  allowed_refs     = ["environment:preview-deployments"]
 
   create_oidc_provider       = false
   existing_oidc_provider_arn = local.oidc_provider_arn

@@ -3,7 +3,7 @@ name: Cleanup Marketing Web Preview
 # Deletes a closed PR's previews/marketing-pr-<n>/ folder from the staging apex bucket.
 #
 # `pull_request_target` runs the default branch's copy with the AWS role, so it must never check out
-# PR code. Only PRs into main: preview-staging refuses every other ref.
+# PR code. Only PRs into main: preview-deployments refuses every other ref.
 
 on:
   pull_request_target:
@@ -22,7 +22,7 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: preview-staging
+    environment: preview-deployments
     # Shared with the publish job, so closing a PR cancels its in-flight publish.
     concurrency:
       group: marketing-web-preview-${{ github.event.pull_request.number }}
@@ -33,7 +33,7 @@ jobs:
           PREVIEW_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
         run: |
           if [ -z "$PREVIEW_ROLE" ]; then
-            echo "::error::preview-staging must define AWS_PREVIEW_ROLE_ARN"
+            echo "::error::preview-deployments must define AWS_PREVIEW_ROLE_ARN"
             exit 1
           fi
 

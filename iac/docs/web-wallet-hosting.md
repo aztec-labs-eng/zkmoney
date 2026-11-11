@@ -156,10 +156,10 @@ A labeled pull request publishes its bundle to a per-PR prefix in a staging-acco
 
 ### Shared preview role cutover
 
-Wallet and marketing preview publication and cleanup use `github-actions-preview-staging`, defined in `iac/accounts/staging`. Credentialed jobs run in the main-only `preview-staging` environment and read its `AWS_PREVIEW_ROLE_ARN` variable. The build environments `Preview` and `preview-prod` hold configuration, not AWS roles.
+Wallet and marketing preview publication and cleanup use `github-actions-preview-staging`, defined in `iac/accounts/staging`. Credentialed jobs run in the main-only `preview-deployments` environment and read its `AWS_PREVIEW_ROLE_ARN` variable. The build environments `Preview` and `preview-prod` hold configuration, not AWS roles.
 
-1. Create `preview-staging` with a deployment branch policy allowing only `main`.
-2. Review and apply the staging account plan, then set `preview-staging`'s `AWS_PREVIEW_ROLE_ARN` variable from the `preview_role_arn` output.
+1. Create `preview-deployments` with a deployment branch policy allowing only `main`.
+2. Review and apply the staging account plan, then set `preview-deployments`'s `AWS_PREVIEW_ROLE_ARN` variable from the `preview_role_arn` output.
 3. Merge the workflow switch and verify publication and cleanup for both wallet preview kinds and marketing previews. Let jobs using the old role or environment finish.
 4. Remove the legacy `github-actions-web-wallet-prod-preview-staging` role and its `web_wallet_prod_preview_publish_role_arn` output from `iac/zkmoney-app`. Review a staging app plan that deletes only the obsolete role and policy before applying it.
 5. After checking workflow and live-job references and preserving any needed environment values, delete `web-wallet-preview-prod`. Keep `Preview` and `preview-prod`.

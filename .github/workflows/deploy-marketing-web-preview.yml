@@ -84,7 +84,7 @@ jobs:
     if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: preview-staging
+    environment: preview-deployments
     # Shared with cleanup. A publish never cancels a running job, so it cannot cancel a cleanup.
     concurrency:
       group: marketing-web-preview-${{ needs.gate.outputs.pr_number }}
@@ -97,7 +97,7 @@ jobs:
           PREVIEW_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
         run: |
           if [ -z "$PREVIEW_ROLE" ]; then
-            echo "::error::preview-staging must define AWS_PREVIEW_ROLE_ARN"
+            echo "::error::preview-deployments must define AWS_PREVIEW_ROLE_ARN"
             exit 1
           fi
 

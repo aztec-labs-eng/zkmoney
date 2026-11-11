@@ -6,7 +6,7 @@
 # checked out from the default branch too (a PR's base can be a feature branch). The only PR-authored
 # bytes are the artifact's static files.
 #
-# Both targets use the previews/*-only role in the main-only preview-staging environment.
+# Both targets use the previews/*-only role in the main-only preview-deployments environment.
 #
 # Not under the `deploy-staging` lock: a preview writes its own prefix and never rolls the Lambda.
 
@@ -121,7 +121,7 @@ jobs:
     if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: preview-staging
+    environment: preview-deployments
     concurrency:
       group: web-wallet-preview-${{ needs.gate.outputs.pr_number }}
       cancel-in-progress: true
@@ -135,7 +135,7 @@ jobs:
           PREVIEW_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
         run: |
           if [ -z "$PREVIEW_ROLE" ]; then
-            echo "::error::preview-staging must define AWS_PREVIEW_ROLE_ARN"
+            echo "::error::preview-deployments must define AWS_PREVIEW_ROLE_ARN"
             exit 1
           fi
 

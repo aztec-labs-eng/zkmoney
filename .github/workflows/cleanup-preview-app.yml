@@ -1,6 +1,6 @@
 name: Cleanup Expired App Previews
 
-# Both wallet preview kinds use preview-staging's shared previews/*-only role.
+# Both wallet preview kinds use preview-deployments's shared previews/*-only role.
 on:
   workflow_call:
     inputs:
@@ -20,7 +20,7 @@ jobs:
   discover:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: preview-staging
+    environment: preview-deployments
     env:
       AWS_REGION: eu-west-2
       PREVIEW_KIND: ${{ inputs.kind }}
@@ -32,7 +32,7 @@ jobs:
           PREVIEW_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
         run: |
           if [ -z "$PREVIEW_ROLE" ]; then
-            echo "::error::preview-staging must define AWS_PREVIEW_ROLE_ARN"
+            echo "::error::preview-deployments must define AWS_PREVIEW_ROLE_ARN"
             exit 1
           fi
 
@@ -63,7 +63,7 @@ jobs:
         include: ${{ fromJSON(needs.discover.outputs.previews) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: preview-staging
+    environment: preview-deployments
     # Use the publisher's per-PR lock, without cancelling a publish already in progress.
     concurrency:
       group: web-wallet-preview-${{ matrix.pr }}
@@ -78,7 +78,7 @@ jobs:
           PREVIEW_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
         run: |
           if [ -z "$PREVIEW_ROLE" ]; then
-            echo "::error::preview-staging must define AWS_PREVIEW_ROLE_ARN"
+            echo "::error::preview-deployments must define AWS_PREVIEW_ROLE_ARN"
             exit 1
           fi
 
