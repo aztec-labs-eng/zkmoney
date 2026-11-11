@@ -4,7 +4,7 @@ import type { Plugin } from "vite"
 import {
   ConfigProfileError,
   FeaturesDocumentError,
-  featuresUrl,
+  featuresUrlOf,
   fetchConfigProfile,
   fetchFeaturesDocument,
   parseServedFeatures,
@@ -163,7 +163,8 @@ export async function bakeFeatures(
       throw new WalletError("config.invalid", `${file}: ${(e as Error).message}`, { cause: e })
     }
   }
-  const url = featuresUrl(profileUrl!)
+  const url = featuresUrlOf(profileUrl!)
+  if (!url) return undefined
   try {
     const { document, features } = await fetchFeaturesDocument(url, { expected, fetchImpl })
     return stamped(JSON.stringify({ ...document, features }), document)
