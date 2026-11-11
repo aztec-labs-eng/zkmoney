@@ -29,34 +29,20 @@ describe("selectVaultLimit", () => {
     expect(selectVaultLimit("out", move(0n, 40n * ONE), shut, PRICE)).toBeUndefined()
   })
 
-  it("refuses a move in over the vault's room, with the room in dollars", () => {
-    const limits = { ...OPEN, maxDeposit: 50n * USDC }
-    expect(selectVaultLimit("in", move(50n * USDC + 1n), limits, PRICE)).toEqual({
-      reason: "vaultFull",
-      room: 50n * ONE,
-    })
-    expect(selectVaultLimit("in", move(50n * USDC), limits, PRICE)).toBeUndefined()
-  })
-
-  it("refuses a move out over what the vault can redeem, with those shares' worth in dollars", () => {
-    const limits = { ...OPEN, maxRedeem: 40n * ONE }
-    expect(selectVaultLimit("out", move(0n, 40n * ONE + 1n), limits, PRICE)).toEqual({
-      reason: "illiquidVault",
-      room: 42n * ONE,
-    })
-    expect(selectVaultLimit("out", move(0n, 40n * ONE), limits, PRICE)).toBeUndefined()
-  })
-
   it("names no room under a cent, or while the vault's price is unread", () => {
     const full = { ...OPEN, maxDeposit: 9_999n }
-    expect(selectVaultLimit("in", move(USDC), full, PRICE)).toEqual({ reason: "vaultFull" })
-    expect(selectVaultLimit("in", move(USDC), { ...OPEN, maxDeposit: 10_000n }, PRICE)).toEqual({
+    expect(selectVaultLimit("in", { amount: ONE }, full, PRICE)).toEqual({ reason: "vaultFull" })
+    expect(
+      selectVaultLimit("in", { amount: ONE }, { ...OPEN, maxDeposit: 10_000n }, PRICE),
+    ).toEqual({
       reason: "vaultFull",
       room: ONE / 100n,
     })
-    expect(selectVaultLimit("in", move(USDC), { ...OPEN, maxDeposit: 0n }, undefined)).toEqual({
-      reason: "vaultFull",
-    })
+    expect(selectVaultLimit("out", { amount: ONE }, { ...OPEN, maxRedeem: 0n }, undefined)).toEqual(
+      {
+        reason: "illiquidVault",
+      },
+    )
   })
 
   it("refuses a move its vault's route could not price for being over the limit", () => {
@@ -75,10 +61,10 @@ describe("selectVaultLimit", () => {
     expect(selectVaultLimit("in", { amount: 50n * ONE + 1n }, limits, undefined)).toBeUndefined()
   })
 
-  it("refuses nothing before the move is priced or the limits are read", () => {
+  it("refuses nothing before an amount is typed or the limits are read", () => {
     const shut = { maxDeposit: 0n, maxRedeem: 0n }
     expect(selectVaultLimit("in", undefined, shut, PRICE)).toBeUndefined()
-    expect(selectVaultLimit("in", move(USDC), undefined, PRICE)).toBeUndefined()
-    expect(selectVaultLimit("out", move(0n, ONE), undefined, PRICE)).toBeUndefined()
+    expect(selectVaultLimit("in", { amount: ONE }, undefined, PRICE)).toBeUndefined()
+    expect(selectVaultLimit("out", { amount: ONE }, undefined, PRICE)).toBeUndefined()
   })
 })

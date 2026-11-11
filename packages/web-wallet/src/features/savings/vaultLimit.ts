@@ -20,10 +20,11 @@ export interface VaultLimit {
 }
 
 /**
- * The limit a move does not fit, by the rule a burned move is delayed on. A vault reverts a route
- * past its limit, so such a move has no `quote` and is judged on its burn: shares moving out,
- * dollars of the asset moving in. Unread `limits` refuse nothing: the move's delayed state covers a
- * vault that filled unseen.
+ * The limit a move does not fit. A quote simulates the move's route, so a priced move fits,
+ * whatever limits the vault reports: some report none by design. A vault reverts a route past its
+ * limit, so such a move has no `quote`, and `limits` say which: shares moving out, dollars of the
+ * asset moving in. Unread `limits` refuse nothing: the move's delayed state covers a vault that
+ * filled unseen.
  */
 export function selectVaultLimit(
   direction: SavingsDirection,
@@ -31,10 +32,10 @@ export function selectVaultLimit(
   limits: MoveLimits | undefined,
   price: HoldingPrice | undefined,
 ): VaultLimit | undefined {
-  if (!move || !limits) return undefined
+  if (!move || move.quote || !limits) return undefined
   const reason =
-    move.quote || direction === "out"
-      ? moveLimit({ direction, ...move }, limits)
+    direction === "out"
+      ? moveLimit({ direction, amount: move.amount }, limits)
       : price && assetUsd(limits.maxDeposit, price) < move.amount
       ? "vaultFull"
       : undefined
