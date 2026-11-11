@@ -88,8 +88,9 @@ const env = {
   L1_RPC_URL: http.l1Url,
   AZTEC_NODE_URL: http.nodeUrl,
   CI: "true",
-  // The world deploys no vault holding, nor the executor they move through.
-  OXIDE_SANDBOX_VAULTS: "0",
+  // Etherplan lists a signer's journals, by chain, under the home directory, and refuses to apply while one is
+  // missing. Every build makes the same chain and deletes its state, so the list stays with that state.
+  ETHERPLAN_TEST_SIGNER_COORDINATION_ROOT: `${process.env.SANDBOX_STATE_ROOT}/etherplan-signers`,
   OXIDE_SANDBOX_RESOLVER_GATEWAY_URL: `${PLACEHOLDERS.resolver}/{sender}/{data}.json`,
   OXIDE_SANDBOX_ENCLAVE_URL: `${PLACEHOLDERS.enclave}/rpc`,
   OXIDE_SANDBOX_ACCOUNT_SERVICE_URL: PLACEHOLDERS.account,
