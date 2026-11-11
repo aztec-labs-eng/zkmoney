@@ -1,6 +1,6 @@
 name: Publish feature config
 
-# Each cdn-{production,staging,dev} environment supplies AWS_ROLE_ARN for a role that trusts it.
+# Each cdn-{production,staging} environment supplies AWS_ROLE_ARN for a role that trusts it.
 # Provision the environments and roles separately.
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ on:
         description: Target whose committed feature config will be published
         required: true
         type: choice
-        options: [staging, prod, dev]
+        options: [staging, prod]
       dry_run:
         description: Validate and show the publication plan without writing
         type: boolean
