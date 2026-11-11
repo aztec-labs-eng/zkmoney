@@ -71,7 +71,7 @@ export function PrimaryGradientButton({
           .filter(Boolean)
           .join(" ")}
         // Glass pins display:inline-block inline; restore the class's flex centering via the style prop.
-        style={{ display: "flex", background: "rgba(16, 16, 20, 0.35)", ...style }}
+        style={{ display: "flex", background: "var(--glass-tint)", ...style }}
         optics={DARK_GLASS_OPTICS}
         onClick={disabled ? undefined : onClick}
         onKeyDown={(e) => {
