@@ -36,6 +36,15 @@ What every change to the build or the tests holds to. A change that breaks one s
 - **A real network is the exception.** A test that needs one (today only the v5 migration suite) runs
   in a container of its own (CI3's `ISOLATE=1`) and only under `ci-full`. Every test runner sources
   `scripts/stand-ins-only.sh`, whose `anvil`, `aztec` and `docker` refuse to run and say why.
+- **A browser test runs in a container with only loopback.** The web wallet's Playwright tests run
+  under CI3's `ISOLATE=1` on every run, though they need no network. Chromium aborts its in-flight requests with
+  `ERR_NETWORK_CHANGED` whenever a network interface appears or goes on the host, as another test's
+  Docker network does, and its flags cannot turn that off. A container of its own hides the host's
+  interfaces from the browser. The test inside is unchanged: everything it needs is still in its process.
+- **No test reaches the internet.** A browser test's every request beyond its world and the wallet's origin is
+  answered by `packages/web-wallet/e2e/support/outside.ts`, one entry per host: bb.js's CRS from the local cache
+  (`localCrs.ts`, a port of aztec-packages#25767), and a stand-in answer for every other service the wallet calls.
+  A request to an unlisted host fails the test, naming the URL.
 - **`ci-full` runs on the `ci-full` label and on every push to the default branch.**
 - **Tests share no state.** A test writes only to memory or to a temporary directory of its own: never
   a tracked file, a build output or another test's input. Fixtures are part of the build (a target
@@ -126,8 +135,8 @@ the thread of the session's card in #obsidion-ci.
 When a CI3 run on `main` fails, `.github/scripts/file-main-failures.mjs` files each failed test command in
 Linear ZKM, from the `ci/<command>` failure statuses that CI3 posts. Each command has one open
 issue, found by the command's key at the end of its description, and a later failure adds a comment
-to it. A new issue is labeled `test-failure` and assigned to the commit's author, who is pinged in
-#obsidion-ci. When the command names a test file, the new issue is related to the open ZKM issues
+to it. A new issue is labeled `test-failure` and assigned to the person responsible for the commit's
+PR, who is pinged in #obsidion-ci. That person is the commit's author, else the assignee of an issue the PR links, else whoever merged it, the same chain as the deflake ping. When the command names a test file, the new issue is related to the open ZKM issues
 that name the same file, and the ping lists them. `.github/ci-people.json` maps GitHub logins to Slack member ids and Linear users. Add
 yourself there to be tagged and assigned. The failed run also starts a LabsBox session, which tells
 a flake from a real break. For a flake it opens a retry entry PR, and for a break a fix PR that
@@ -137,7 +146,9 @@ says "Fixes ZKM-<n>". When LabsBox opens a PR that fixes an issue,
 ## The commands
 
 `scripts/test-cmds.sh` lists every test as a bash command, one per line, each runnable on its own
-from the repository root: `scripts/run_test.sh` with a package and a test file or package script,
+from the repository root once any leading `:KEY=VAL:...` is dropped. That prefix is CI3's settings for the
+command, such as `ISOLATE=1` and its resources, which `scripts/test-all.sh` drops too. The command is
+`scripts/run_test.sh` with a package and a test file or package script,
 such as `scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts` or
 `scripts/run_test.sh packages/core typecheck`, or with one of the repository's own checks
 (`graph-check`, `debt-check`, `tf-check`, `stand-ins-only`). `debt-check` checks the refactor's
@@ -157,7 +168,7 @@ with GNU parallel, slowest kinds first, and writes each command's output and exi
 | A unit test file of a vitest package | None: the package's vitest, one worker. |
 | An SDK `*.sandbox.test.ts`, a deployer FPC suite or a front-core `test/e2e/*.e2e.ts` suite | Its own light node and L1, in the test process. |
 | A front-core `*.l1.test.ts` | Its own [L1 sim](../../packages/tooling/l1-sim). |
-| A web wallet E2E test | Its own E2E world in the Playwright worker. |
+| A web wallet E2E test | Its own E2E world in the Playwright worker, in a container with only loopback (CI3's `ISOLATE=1`), so a Docker network appearing on the host cannot make its browser drop requests. |
 | A package typecheck, a repository check | As the package defines it. |
 | A Postgres suite (`test:pg`, the web wallet's `test:reports`) | A disposable Postgres 16 beside it, as a CI3 compose project (`scripts/postgres-suite.sh`), on the host's network: a project network's interface would make the E2E tests' browsers drop requests. The suite reads `TEST_DATABASE_URL` and runs no docker. |
 | The reader provisioner's suites (`zkmoney-api`'s `test:provisioner`, `ci-full` only) | Postgres 16's server and `psql`, fetched without root into a temporary directory of a container of its own (CI3's `ISOLATE=1`). |

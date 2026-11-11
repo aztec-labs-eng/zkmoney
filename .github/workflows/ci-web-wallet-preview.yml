@@ -203,9 +203,11 @@ jobs:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           # Staging-backed previews show the backup-passkey work (settings row, Windows Hello at
-          # sign-up); prod-backed ones use real accounts and keep it off like the canonical wallet.
+          # sign-up). Prod-backed ones opt in only once mainnet can run the backup-passkey add
+          # (iac/docs/web-wallet-hosting.md).
           VITE_BACKUP_PASSKEY_SETTINGS:
-            ${{ needs.guard.outputs.target == 'staging' && 'true' || 'false' }}
+            ${{ (needs.guard.outputs.target == 'staging' ||
+            vars.WEB_WALLET_PREVIEW_BACKUP_PASSKEY_SETTINGS == 'true') && 'true' || 'false' }}
           VITE_ADMISSION_GATE: ${{ needs.guard.outputs.admission_gate }}
         run: |
           pnpm --filter @obsidion/web-wallet build

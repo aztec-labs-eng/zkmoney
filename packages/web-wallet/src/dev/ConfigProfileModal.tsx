@@ -322,7 +322,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
           {savedDraft && (
             <PrimaryGradientButton
               title={words.useLive}
-              buttonStyle="dark"
+              buttonStyle="secondary"
               isDisabled={losesTransaction || loadingUrl}
               onClick={reset}
             />

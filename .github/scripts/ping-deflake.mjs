@@ -7,30 +7,13 @@
 
 import { pathToFileURL } from "node:url"
 import { setTimeout as sleep } from "node:timers/promises"
-import { linear, people, postToCiChannel, recentCiMessages, slackEscape } from "./ci-linear.mjs"
-
-/** The ZKM issues a PR body links. */
-export const linkedIssues = (body) => [
-  ...new Set(
-    [
-      ...(body ?? "").matchAll(
-        /\b(?:part of|fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(ZKM-\d+)\b/gi,
-      ),
-    ].map((match) => match[1].toUpperCase()),
-  ),
-]
-
-async function assignee(env, team) {
-  const query = linear(env)
-  for (const identifier of linkedIssues(env.PR_BODY)) {
-    const data = await query("query($id: String!) { issue(id: $id) { assignee { id } } }", {
-      id: identifier,
-    }).catch((error) => console.error(`ping-deflake: skipped ${identifier}: ${error}`))
-    const id = data?.issue?.assignee?.id
-    const person = id && Object.values(team).find((p) => p.linear === id)
-    if (person) return person
-  }
-}
+import {
+  linear,
+  postToCiChannel,
+  recentCiMessages,
+  responsible,
+  slackEscape,
+} from "./ci-linear.mjs"
 
 /** How many more times the ping reads the channel for the card, 10 seconds apart. */
 const CARD_RETRIES = 6
@@ -48,8 +31,11 @@ const cardFor = (messages, prUrl, since) =>
   )
 
 export async function ping(env, slack, wait) {
-  const team = people()
-  const person = team[env.PR_AUTHOR] ?? (await assignee(env, team)) ?? team[env.PR_MERGER]
+  const person = await responsible(linear(env), {
+    author: env.PR_AUTHOR,
+    body: env.PR_BODY,
+    merger: env.PR_MERGER,
+  })
   const who = person ? `<@${person.slack}>` : slackEscape(env.PR_MERGER)
   const since = Date.parse(env.PR_MERGED_AT) / 1000 - 5
   try {
