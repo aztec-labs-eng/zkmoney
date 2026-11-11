@@ -124,8 +124,8 @@ export interface PageChain {
   /** A holding's share price and rate, read on L1. */
   holdingPrice(holding: Pick<Holding, "held">): QueryEntry<HoldingPrice>
   /**
-   * Savings' price: the profile's Sky holding's, else the deployment's first Sky holding's, which
-   * old versions' Savings shares are worth. Null where the deployment has none.
+   * The price of the first holding Savings prices, for a reader that takes one. Null where the
+   * deployment has none.
    */
   savingsPrice: QueryEntry<SavingsPrice | null>
   /**

@@ -40,7 +40,6 @@ import { paylinkRowView, type PaylinkRowView } from "../core/services/paylink/pa
 import { paylinkStatusFor, type PaylinkStatusKind } from "../core/services/paylink/paylinkStatus"
 import { assetUsd, holdingUsd } from "../core/services/holdings/holdingFigures"
 import type { HoldingPrice } from "../core/services/holdings/holdingFigures"
-import { savingsValue } from "../core/services/savings/savingsMath"
 import {
   resolveContactByCounterparty,
   resolveContactForTx,
@@ -152,13 +151,12 @@ export interface FeedContext {
    * from the previous account to it is the wallet's own move.
    */
   account?: string
-  /** When each stored balance's read resolved, ms. */
-  balanceReadAt?: { main?: number; savings?: number }
-  sharePrice?: bigint
+  balanceReadAt?: BalanceReadAt
+  /** Each holding's price by holding id. */
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
-  /** The L1 token of Savings' row: a deposit swept on it lands in Savings. */
-  savingsToken?: string
-  /** Whether Savings has a row is not known yet, so no swept deposit can be placed. */
+  /** The holding a deposit swept on an L1 token lands in, by that token in lowercase. */
+  savingsTokens?: ReadonlyMap<string, string>
+  /** The holdings are not known yet, so no swept deposit can be placed. */
   savingsUnknown?: boolean
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
@@ -302,10 +300,16 @@ export interface ArrivingFunds {
   savings: bigint
 }
 
-/** Main's atomic units and Savings' shares. */
+/** Main's atomic units, and each holding's shares by holding id. */
 export interface BackupMove {
   main: bigint
-  shares: bigint
+  shares: ReadonlyMap<string, bigint>
+}
+
+/** When each stored balance's read resolved, ms: Main's, and each holding's shares by holding id. */
+export interface BalanceReadAt {
+  main?: number
+  holdings?: ReadonlyMap<string, number>
 }
 
 export interface Feed {
@@ -851,38 +855,44 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
 
 /**
  * Funds each balance is owed but does not hold yet, at what will land, so a balance never drops
- * when funds arrive. A deposit counts in the balance its row credits once its sweep fixes the net,
- * Savings' at the share price. A migration or a holding move counts once its burn has left the
- * source, at its quote, then at its deposit once the route has run, until its destination's
- * balance is read after the claim. A replayed move never counts: another device may have claimed
+ * when funds arrive. A deposit counts in the balance its row credits once its sweep fixes the net:
+ * Savings' for a deposit on a holding's token, at that holding's price. A migration or a holding
+ * move counts once its burn has left the source, at its quote, then at its deposit once the route
+ * has run, until its destination's balance, a move in's own holding's, is read after the claim. A replayed move never counts: another device may have claimed
  * its deposit into the balance already. An upgrade's own deposits never count: the upgrade lock
  * holds Home's figure until the balance holds them. A backup passkey add's move counts until the
- * balance holds each chunk.
+ * balance holds each chunk, each holding's shares at its own price. Shares of a holding with no
+ * price yet count as nothing: no other holding's price stands in.
  */
 export function arrivingFunds(input: {
   deposits: readonly SipaDeposit[]
   burns: readonly WithdrawalRecord[]
   moves: readonly MoveRecord[]
-  /** Savings' share price: a Savings deposit and a backup passkey add's shares count at it. */
-  sharePrice?: bigint
-  /** Each holding's price by holding id: a move in counts at its own holding's. */
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
-  savingsToken?: string
+  savingsTokens?: ReadonlyMap<string, string>
   /** A deposit is held until its row can be placed: the balance rises late, never drops. */
   savingsUnknown?: boolean
   rows: readonly Transaction[]
-  balanceReadAt?: { main?: number; savings?: number }
+  balanceReadAt?: BalanceReadAt
   upgradeRecipients?: ReadonlySet<string>
   oldVersions?: ArrivingFunds
   backupMove?: BackupMove
   previousAccount?: string
 }): ArrivingFunds {
-  const { deposits, burns, moves, sharePrice, balanceReadAt = {} } = input
-  const { backupMove = { main: 0n, shares: 0n } } = input
+  const { deposits, burns, moves, holdingPrices, balanceReadAt = {} } = input
+  const { backupMove } = input
   const upgrades = input.upgradeRecipients ?? new Set<string>()
-  let main = (input.oldVersions?.main ?? 0n) + backupMove.main
+  let main = (input.oldVersions?.main ?? 0n) + (backupMove?.main ?? 0n)
   let savings = input.oldVersions?.savings ?? 0n
-  if (sharePrice !== undefined) savings += savingsValue(backupMove.shares, sharePrice)
+  // A holding's shares in dollars; nothing until its price is read.
+  const worth = (holdingId: string, shares: bigint) => {
+    const price = holdingPrices?.get(holdingId)
+    return price ? holdingUsd(shares, price) : 0n
+  }
+  for (const [holdingId, shares] of backupMove?.shares ?? []) savings += worth(holdingId, shares)
+  // When the balance funds land in was read: a holding's shares, else Main.
+  const readAt = (holdingId: string | undefined) =>
+    (holdingId === undefined ? balanceReadAt.main : balanceReadAt.holdings?.get(holdingId)) ?? 0
   const swept = (record: SipaDeposit) => record.phase === "pendingClaim" && record.netAmount != null
   // A spent deposit is history the balance already holds or spent.
   const spent = (record: SipaDeposit) =>
@@ -892,23 +902,20 @@ export function arrivingFunds(input: {
   const left = (burn?: WithdrawalRecord) =>
     !!burn && burn.phase !== "submitting" && burn.phase !== "failed"
   // A read resolved after a claim landed holds it, though the record still awaits `claimed`.
-  const held = ({ claimLanded, inboxIndex }: SipaDeposit, into: keyof ArrivingFunds) =>
-    !!claimLanded &&
-    claimLanded.inboxIndex === inboxIndex &&
-    (balanceReadAt[into] ?? 0) >= claimLanded.at
+  const held = ({ claimLanded, inboxIndex }: SipaDeposit, holdingId: string | undefined) =>
+    !!claimLanded && claimLanded.inboxIndex === inboxIndex && readAt(holdingId) >= claimLanded.at
   const previous = input.previousAccount && lower(input.previousAccount)
-  const savingsToken = input.savingsToken && lower(input.savingsToken)
   for (const record of deposits) {
     // A SIPA the account pays itself is not a deposit the user waits on.
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
     const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
     if (!swept(record) || spent(record) || upgrade || toPrevious || input.savingsUnknown) continue
-    // A swept record reads as its row's token.
-    const into = lower(record.tokenAddress ?? "") === savingsToken ? "savings" : "main"
-    if (held(record, into)) continue
+    // A swept record reads as its row's token: a holding's shares, else Main's.
+    const holdingId = input.savingsTokens?.get(lower(record.tokenAddress ?? ""))
+    if (held(record, holdingId)) continue
     const net = BigInt(record.netAmount!)
-    if (into === "main") main += net
-    else if (sharePrice !== undefined) savings += savingsValue(net, sharePrice)
+    if (holdingId === undefined) main += net
+    else savings += worth(holdingId, net)
   }
   for (const burn of burns) {
     if (burn.intent !== "migration" || !left(burn)) continue
@@ -925,8 +932,7 @@ export function arrivingFunds(input: {
     if (move.replayedFrom !== undefined) continue
     const into = move.direction === "in"
     const claimedAt = move.phase === "claimed" ? move.endTime : undefined
-    const unread =
-      claimedAt !== undefined && (balanceReadAt[into ? "savings" : "main"] ?? 0) < claimedAt
+    const unread = claimedAt !== undefined && readAt(into ? move.holdingId : undefined) < claimedAt
     if (isMoveSettled(move) && !unread) continue
     const local = move.withdrawalLocalId
     if (local !== undefined && !left(burnById.get(local))) continue
@@ -936,7 +942,7 @@ export function arrivingFunds(input: {
       continue
     }
     // Shares, and a quote in the vault's asset: unknown until the move's own holding is priced.
-    const price = input.holdingPrices?.get(move.holdingId)
+    const price = holdingPrices?.get(move.holdingId)
     if (!price) continue
     savings +=
       landed !== undefined
@@ -1109,9 +1115,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       deposits,
       burns: withdrawals,
       moves,
-      sharePrice: ctx.sharePrice,
       holdingPrices: ctx.holdingPrices,
-      savingsToken: ctx.savingsToken,
+      savingsTokens: ctx.savingsTokens,
       savingsUnknown: ctx.savingsUnknown,
       rows,
       balanceReadAt: ctx.balanceReadAt,

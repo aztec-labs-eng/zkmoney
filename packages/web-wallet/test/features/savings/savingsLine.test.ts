@@ -11,11 +11,14 @@ import {
   type SkyEscrowHolding,
 } from "@obsidion/core/oxide"
 import {
+  arrivingFunds,
   RATE_SCALE,
+  type BackupRotationRecord,
   type BalanceEntry,
   type MoveRecord,
   type QueryState,
   type RecordSet,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import {
   moveInLine,
@@ -25,8 +28,10 @@ import {
   selectSavingsEarned,
   selectSavingsLine,
   selectSavingsListed,
+  selectBackupShares,
   selectSavingsRate,
-  skyLine,
+  selectSavingsTokens,
+  selectSharesReadAt,
 } from "../../../src/features/savings/savingsLine"
 import prodReleases from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import { moveRecord } from "../../support/moves"
@@ -35,7 +40,11 @@ import type { SavingsPrice, SavingsPriceRead } from "../../../src/session/pageCh
 const SCOPE = "sandbox:0xacc"
 const WAD = 10n ** 18n
 
-const bridge = (byte: string) => ({ portal: `0x${byte.repeat(20)}` } as OxideBridge)
+const bridge = (byte: string) =>
+  ({
+    portal: `0x${byte.repeat(20)}`,
+    underlying: `0x${byte.toUpperCase().repeat(20)}`,
+  } as OxideBridge)
 const sky = (id: string, byte: string): SkyEscrowHolding => ({
   id,
   kind: "yield",
@@ -334,11 +343,126 @@ describe("a vault's line beside Sky's", () => {
       expect(cases.slice(0, 4).map(selectSavingsRate)).toEqual(Array(4).fill(odd.rate))
     })
   })
+})
 
-  it("keeps Sky's line for an older build's shares where a vault is listed first", () => {
-    const savings = select(held(5n * WAD, 100n * WAD), undefined, [VAULT.id, LISTED.id])
-    expect(savings.lines[0]?.line.id).toBe(VAULT.id)
-    expect(skyLine(savings)?.line.id).toBe(LISTED.id)
+/** What the feed counts in each holding, on profiles where no one holding can stand for Savings. */
+describe("what the feed counts in each holding", () => {
+  const vault = (id: string, byte: string): ExecutorHolding => ({
+    id,
+    kind: "yield",
+    rail: "executor",
+    l2Token: `0x${byte.repeat(32)}`,
+    base: bridge("d1"),
+    held: bridge(byte),
+    terms: "erc4626",
+    conversion: "None",
+    executor: { id: "fea-multistep", address: `0x${"e0".repeat(20)}`, adapters: {} },
+  })
+  const entry = (holding: Holding, atomic: bigint, readAt: number, anchor?: number) => ({
+    scope: SCOPE,
+    token: holding.l2Token,
+    atomic,
+    readAt,
+    ...(anchor === undefined ? {} : { anchor }),
+  })
+  /** Savings as Home shows it: the lines' worth and what is still arriving, in dollars. */
+  const shown = (
+    profile: Holding[],
+    moves: MoveRecord[],
+    records: BalanceEntry[],
+  ): bigint | undefined => {
+    const holdings = ready<DeploymentHoldings>({ holdings: profile, rejected: [] })
+    const prices = ready(profile.map((holding, i) => price(holding, BigInt(i + 1) * WAD)))
+    const listed = profile.map((holding) => holding.id)
+    const stored = { ...balances, records }
+    const savings = selectSavingsLine(listed, holdings, prices, stored, SCOPE, [], [])
+    const total = savingsTotal(savings)
+    const arriving = arrivingFunds({
+      deposits: [],
+      burns: [{ localId: "w1", phase: "done" } as WithdrawalRecord],
+      moves,
+      rows: [],
+      holdingPrices: selectHoldingPrices(holdings, prices),
+      balanceReadAt: { main: 900, holdings: selectSharesReadAt(savings.lines) },
+    })
+    return total === undefined ? undefined : total + arriving.savings
+  }
+  /** 10 shares into `holding`, claimed at 500. */
+  const claimed = (holding: Holding) =>
+    moveRecord({
+      holdingId: holding.id,
+      phase: "claimed",
+      deposit: { inboxIndex: 1n, amount: 10n * WAD, at: 400 },
+      endTime: 500,
+    })
+
+  it("counts a claimed move into the only holding listed, a vault on the executor, once", () => {
+    const only = vault("fea-vault-a", "c1")
+    const moves = [claimed(only)]
+    // A read from before the claim holds none of its shares; one after holds them all.
+    expect(shown([only], moves, [entry(only, 0n, 499)])).toBe(10n * WAD)
+    expect(shown([only], moves, [entry(only, 10n * WAD, 500)])).toBe(10n * WAD)
+    expect(shown([only], moves, [entry(only, 10n * WAD, 900)])).toBe(10n * WAD)
+  })
+
+  const profiles: [string, Holding, Holding][] = [
+    ["two vaults and no Sky", vault("fea-vault-a", "c1"), vault("fea-vault-b", "c2")],
+    ["two Sky holdings", sky("fea-sky-a", "b1"), sky("fea-sky-b", "b2")],
+  ]
+
+  describe.each(profiles)("on a profile of %s", (_, first, second) => {
+    const holdings = ready<DeploymentHoldings>({ holdings: [first, second], rejected: [] })
+    const listed = [first.id, second.id]
+
+    it("matches a share deposit to its holding by its token", () => {
+      const tokens = selectSavingsTokens(holdings, listed)
+      for (const holding of [first, second])
+        expect(tokens?.get(holding.held.underlying.toLowerCase())).toBe(holding.id)
+      expect(selectSavingsTokens({ status: "pending" }, listed)).toBeUndefined()
+    })
+
+    it("counts a claimed move once: it stops arriving when its own holding is read", () => {
+      const moves = [claimed(second)]
+      const before = [entry(first, 5n * WAD, 900), entry(second, 0n, 499)]
+      const after = [entry(first, 5n * WAD, 900), entry(second, 10n * WAD, 500)]
+      // The first holding's later read says nothing of the second's shares.
+      expect(shown([first, second], moves, before)).toBe(25n * WAD)
+      expect(shown([first, second], moves, after)).toBe(25n * WAD)
+    })
+
+    it("covers every held line's shares in a backup passkey's move", () => {
+      const ACCOUNT = `0x${"ac".repeat(32)}`
+      const chunk = (holding: Holding, amount: bigint, blockNumber?: number) => ({
+        token: holding.l2Token,
+        amount: amount.toString(),
+        ...(blockNumber === undefined
+          ? { state: "planned" }
+          : { state: "included", inclusion: { blockNumber } }),
+      })
+      const rotation = {
+        phase: "rerooted",
+        plan: { address: ACCOUNT },
+        move: {
+          runs: [
+            { chunks: [chunk(first, 3n * WAD), chunk(second, 4n * WAD), chunk(second, WAD, 6)] },
+          ],
+        },
+      } as unknown as BackupRotationRecord
+      const prices = ready([price(first, WAD), price(second, 2n * WAD)])
+      // Both lines read at block 7: the second's read holds its chunk from block 6.
+      const stored = {
+        ...balances,
+        records: [entry(first, 0n, 1, 7), entry(second, WAD, 1, 7)],
+      }
+      const { lines } = selectSavingsLine(listed, holdings, prices, stored, SCOPE, [], [])
+      expect(selectBackupShares(lines, [rotation], ACCOUNT)).toEqual(
+        new Map([
+          [first.id, 3n * WAD],
+          [second.id, 4n * WAD],
+        ]),
+      )
+      expect(selectBackupShares(lines, [rotation], undefined)).toEqual(new Map())
+    })
   })
 })
 
