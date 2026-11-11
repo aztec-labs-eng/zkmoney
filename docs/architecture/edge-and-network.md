@@ -4,7 +4,7 @@ title: Edge and network
 
 # Edge and network
 
-Every public hostname, the path a request takes to reach code, and the private network behind it. Use this page when you debug a 4xx or 5xx at the edge, add a hostname, or change a security rule.
+Every public hostname, the path a request takes to reach code, the wallet's OHTTP path and what stays outside it, and the private network behind it. Use this page when you debug a 4xx or 5xx at the edge, add a hostname, change a security rule, or ask who can see a wallet's IP address.
 
 ## Hostnames
 
@@ -15,6 +15,7 @@ Every name is a Route 53 alias to a CloudFront distribution. The app tier create
 | `wallet.zk.money` | `wallet.dev.zk.money` | `wallet.staging.zk.money` | Web wallet | S3, plus `/svc/*` to the proxy Lambda | `obsidion-<env>-web-wallet` |
 | `account.zk.money` | `account.dev.zk.money` | `account.staging.zk.money` | account-service | ALB, then ECS port 5060 | `obsidion-<env>-cloudfront` |
 | `api.zk.money` | `api.dev.zk.money` | `api.staging.zk.money` | zkmoney-api | ALB, then ECS port 5070 | `obsidion-<env>-cloudfront` |
+| `gateway.zk.money` | `gateway.dev.zk.money` | `gateway.staging.zk.money` | ohttp-gateway, only while `enable_ohttp_gateway` is set (no tier sets it yet) | ALB, then ECS port 5080 | `obsidion-<env>-ohttp-gateway` |
 | `cdn.zk.money` | `cdn.dev.zk.money` | `cdn.staging.zk.money` | Config profiles | S3 | none |
 | `auth.zk.money` | none | none | Production WebAuthn related-origins document | Private S3; hosting in `iac/static-sites`, files published separately | none |
 | `addresses.zk.money` | `addresses.dev.zk.money` | `addresses.staging.zk.money` | Frozen address files | S3 | none |
@@ -89,6 +90,70 @@ flowchart LR
 
 Full serving rules: [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#serving-contract).
 
+## A pinned wallet request (OHTTP)
+
+A build that pins OHTTP sends each data-plane request as an RFC 9458 Oblivious HTTP request: the default node, the default L1 RPC, the account service, Predicate, and the SIPA and ENS CCIP-reads. The relay belongs to a third party and sees the client's IP address but only ciphertext. The gateway is ours and sees the plaintext but only the relay's address. The wallet trusts that the two do not collude: [TA-4](../conventions/trust-assumptions.md#ta-4-the-ohttp-relay-and-gateway-do-not-collude-and-a-build-gives-every-user-the-same-gateway). A build with no pin sends every request direct, as every tier does today; the E2E world runs one pinned build against a mock relay ([sandbox-env](../../packages/tooling/sandbox-env/README.md#mock-ohttp-relay)).
+
+```mermaid
+sequenceDiagram
+  participant B as Browser or Desktop
+  participant R as Relay, third party
+  participant CF as CloudFront gateway.zone
+  participant G as ohttp-gateway task
+  participant T as Target
+
+  B->>R: POST message/ohttp-req, sealed to the pinned key
+  Note over R: Sees the client IP, the size and the time, not the target
+  R->>CF: POST /gateway from the relay egress
+  Note over CF: WAF obsidion-env-ohttp-gateway admits relay egress ranges and four routes, one rate for every caller
+  CF->>G: ALB host rule gateway.zone, x-origin-verify
+  G->>G: Open, check the origin, method and path against TARGETS
+  G->>T: Plaintext request through the NAT, with the injected API key
+  T-->>G: Answer
+  G-->>B: Sealed and padded message/ohttp-res, back through CloudFront and the relay
+```
+
+| Piece | What it does | Where |
+| --- | --- | --- |
+| `createOhttpFetch` | Seals one request, posts it to the relay with no credentials, no referrer and no redirects, and opens the answer. It never retries and never falls back to a direct request; a failure is `ohttp.relayUnreachable`, `ohttp.rejected` or `ohttp.invalidResponse` | `packages/front-core/src/ohttp/ohttpFetch.ts` |
+| Composition | The page builds one fetch at boot. The default node and L1 RPC take it while their URL is the default (`RELAYED_KINDS`); the account-service clients, Predicate and CCIP-read always take it. A URL set in Settings goes direct | `packages/web-wallet/src/config/env.ts` (`ohttpFetchOf`, `endpointFetch`) |
+| Codec | Known-length Binary HTTP padded to buckets, and HPKE with P-256, HKDF-SHA256 and AES-128-GCM | `packages/ohttp` |
+| Gateway | Opens each request, forwards it to an allow-listed target with the node, Alchemy and Predicate keys, seals the answer, and passes only `content-type`, `retry-after` and `x-aztec-*` back. Refusals after opening are sealed. Logs are per-target minute aggregates | [`packages/backend/ohttp-gateway`](../../packages/backend/ohttp-gateway/README.md), `iac/modules/app-tier/ohttp-gateway.tf` |
+| Edge | CloudFront forwards only `Host` and `Content-Type` and waits 60 s for the origin. Once `ohttp_gateway_relay_egress_cidrs` is set, the WAF admits only those ranges. It refuses paths other than the gateway's four routes and limits all callers together, since every request comes from a relay | same |
+| Canary | Sends a node, an L1 and an account-service read through the relay a wallet picks every five minutes, and alarms when it fails or goes silent | [Canary](../../iac/docs/services.md#canary) |
+
+### Key and relay pinning
+
+Which gateway, which keys and which relays a wallet uses are fixed in its build: `vite build` bakes `packages/config-client/ohttp/<profileId>.json`, and no build reads a live gateway. A pin lists exactly one relay independent of us, the primary, and any stand-in relays we run. The live config profile may only pick one of the build's stand-ins by name; Settings and the notice strip then show privacy as degraded. A pinned build also takes the node, L1 RPC and account-service URLs from the profile it baked, so a live profile cannot tag one user with a URL of its own, and its bake refuses the node and Predicate keys, which the gateway injects. Rotation is a release: [OHTTP gateway keys](../../iac/docs/services.md#ohttp-gateway-keys).
+
+### When the relay is down
+
+The wallet has no direct path. Every relayed request fails with `ohttp.relayUnreachable` and the wallet retries on its own backoff. For a long outage the operator picks the stand-in relay (degraded, since we can see IP addresses there), and as a last resort releases a build with no pin: [OHTTP emergency path](../../iac/docs/services.md#ohttp-emergency-path). The steps to put a tier on OHTTP, and the per-IP controls downstream that must change first, are in [OHTTP rollout](../../iac/docs/services.md#ohttp-rollout).
+
+### Desktop
+
+Desktop's Chrome posts to the relay itself, from the launcher's local origin; there is no forwarder. `pnpm test:chrome` in `packages/web-wallet-desktop` checks that a launcher-served page can post `message/ohttp-req` to a relay that answers CORS with `*` (`scripts/relay-cors-check.js`).
+
+## Egress outside OHTTP
+
+What a pinned wallet still sends outside the relay, and who sees its IP address. `e2e/preflight/ohttp-egress.privacy.ts` in the web wallet fails on any other origin it sees during onboarding, a deposit, a sync and a send, and lists each row it allows.
+
+| Flow | Who sees the IP address | Status |
+| --- | --- | --- |
+| The bundle and the config profile, from `wallet.` and `cdn.` | Us | Inherent: whoever serves the bundle sees the address |
+| The Oxide manifest the profile points to | Oxide | Accepted |
+| The Oxide enclave: `oxide-client` calls the global fetch | Oxide | Gap: needs a fetch seam upstream in Oxide, then a gateway target |
+| The CRS download before a first proof: bb.js calls the global fetch on `crs.aztec-cdn.foundation` and `crs.aztec-labs.com` | Aztec | Gap: needs a CRS base URL option upstream in bb.js, then a copy on our CDN |
+| L1 reads of the Oxide client (the ContractService's `l1RpcUrl`) and of the TEE co-signer (`teeSignerSource`, `fleetSignerConnector`) | The profile's L1 RPC provider | Gap: these clients take no fetch yet. The privacy spec allows the L1 origin for them until they do |
+| The v5 archive node and the profile's retired rollup nodes | Their operator | Gap: dialed directly, with the archive node's own key |
+| The ether.fi check's public RPCs (`ethereum-rpc.publicnode.com`, `optimism-rpc.publicnode.com`) | PublicNode | Gap: not routed |
+| The domain eligibility leaves (`/domain/eligibility/leaves`, about 11 MB, fetched by a worker) | Us, at the account service | Above the gateway's response cap. Needs a static copy on the CDN or paging before it can be routed |
+| XMTP, Google sign-in for email paylinks, swap quote APIs, and the wallet-connection libraries (RainbowKit, WalletConnect, and their ENS lookups) | Each provider | Accepted |
+| Usage events and error reports, `/svc/usage` | Us | Unchanged; usage events need consent |
+| A node, L1 RPC, old-network node or enclave set in Settings | That endpoint | Direct by design; the editor says so ([custom endpoints](../web-wallet/custom-endpoints.md#the-private-relay)) |
+
+Off-chain ENS gateways outside our `ensDomain` are not gateway targets, so resolving such a name fails on a pinned build rather than going direct.
+
 ## Edge security layers
 
 | Control | Where it applies | How to change it |
@@ -97,6 +162,7 @@ Full serving rules: [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#se
 | Geo blocking (CU, GB, IR, KP, parts of UA, US-NY) | Blocks on prod; counts on dev and staging | `iac/modules/lib/geo-policy` |
 | Basic-auth curtain | Wallet and previews when the KVS key exists | Write or delete the KVS key, see [Operations](../../iac/docs/operations.md#open-or-close-the-basic-auth-gate) |
 | Origin lock | ALB: prefix list on every tier, plus header on dev and prod. svc proxy: header on every tier | Rotate by tainting the `random_password` |
+| Relay egress allow-list and a rate for all callers together | The OHTTP gateway | `ohttp_gateway_relay_egress_cidrs`, `ohttp_gateway_rate_limit_per_5min`, `ohttp_gateway_waf_count_mode` in `iac/modules/app-tier` |
 
 Distributions without a WAF: `cdn.`, `addresses.`, the tag redirect, and staging's `wallet-pr-<n>` previews.
 
