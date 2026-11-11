@@ -10,7 +10,6 @@
  */
 import { readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
-import { VAULT_ROLES, featureBridge, pinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
   createPublicClient,
   createWalletClient,
@@ -25,7 +24,7 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { vaultFeatureKey } from "./lib/holdingFeatures.js"
+import { vaultBridges, vaultFeatureKey } from "./lib/holdingFeatures.js"
 import { mockVaultArtifact, readSandboxVaults } from "./lib/sandboxHoldings.js"
 import { sandboxPortal } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
@@ -63,12 +62,9 @@ async function main(): Promise<void> {
   const vault = values.vault ? mocks.find(({ tag }) => tag === values.vault) : mocks[0]
   if (!vault) throw new Error(`holdings.json lists no mock vault ${values.vault ?? ""}`)
   const manifest: unknown = JSON.parse(readFileSync(SANDBOX_MANIFEST_PATH, "utf8"))
-  const { deployment } = pinnedOxideDeployment(manifest, { portal: sandboxPortal() })
-  const id = `fea-${vaultFeatureKey(vault.tag)}-${deployment.label}`
-  const feature = deployment.features?.find((f) => f.id === id)
-  const held = feature && featureBridge(deployment, feature, VAULT_ROLES.held)
-  const base = feature && featureBridge(deployment, feature, VAULT_ROLES.base)
-  if (!held || !base) throw new Error(`the sandbox manifest has no vault ${id}`)
+  const bridges = vaultBridges(manifest, vault.tag, sandboxPortal())
+  if (!bridges) throw new Error(`the sandbox manifest has no vault ${vaultFeatureKey(vault.tag)}`)
+  const { id, base, held } = bridges
   const address = held.underlying as Address
 
   const account = privateKeyToAccount(OWNER_KEY)

@@ -3,8 +3,15 @@
  * `@obsidion/core/oxide` reads: the deployment's one `multistep` feature, as oxide's deployer
  * publishes it, and a vault holding's feature over its base's bridge and its own.
  */
-import { EXECUTOR_PROJECT, VAULT_PROJECT, VAULT_ROLES } from "@obsidion/core/oxide"
-import type { ConversionKind } from "@obsidion/core/oxide"
+import {
+  EXECUTOR_PROJECT,
+  VAULT_PROJECT,
+  VAULT_ROLES,
+  featureBridge,
+  oxideManifestDeployments,
+  pinnedOxideDeployment,
+} from "@obsidion/core/oxide"
+import type { ConversionKind, OxideBridge } from "@obsidion/core/oxide"
 import type { Address } from "viem"
 import type { SandboxFeature } from "../sandboxManifest.js"
 
@@ -42,3 +49,23 @@ export const vaultFeature = (params: {
   contracts: {},
   variables: { conversion: params.conversion },
 })
+
+/**
+ * The feature id and bridges of the vault tagged `tag`: on the deployment `portal` pins, else on
+ * the first other one with it, as a portal roll leaves the vaults on the deployment it retires.
+ */
+export function vaultBridges(
+  manifest: unknown,
+  tag: string,
+  portal: string,
+): { id: string; base: OxideBridge; held: OxideBridge } | undefined {
+  const { deployment: pinned } = pinnedOxideDeployment(manifest, { portal })
+  for (const deployment of [pinned, ...oxideManifestDeployments(manifest)]) {
+    const id = `fea-${vaultFeatureKey(tag)}-${deployment.label}`
+    const feature = deployment.features?.find((f) => f.id === id)
+    const held = feature && featureBridge(deployment, feature, VAULT_ROLES.held)
+    const base = feature && featureBridge(deployment, feature, VAULT_ROLES.base)
+    if (held && base) return { id, base, held }
+  }
+  return undefined
+}
