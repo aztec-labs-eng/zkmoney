@@ -53,6 +53,7 @@ import { inspect } from "util"
 import { SimulationError } from "@aztec-labs/stdlib/errors"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
+import { withWalletHooks } from "./pxeHooks.js"
 
 type SchnorrTestAccountType = "schnorr" | "schnorr_initializerless"
 
@@ -122,7 +123,9 @@ export class ObsidionWalletTest extends ObsidionWallet {
     })
     pxeConfig.dataDirectory = pxeDataDirectory(pxeConfig.dataDirectory ?? `pxe-${networkId}`)
 
-    const pxe = await (await import("@aztec-labs/pxe/server")).createPXE(node, pxeConfig, options)
+    const pxe = await (
+      await import("@aztec-labs/pxe/server")
+    ).createPXE(node, pxeConfig, withWalletHooks(options))
     return new ObsidionWalletTest(pxe, node, networkId, walletOpts)
   }
 

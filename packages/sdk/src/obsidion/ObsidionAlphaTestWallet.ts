@@ -12,6 +12,7 @@ import {
   type PXECreationOptions,
 } from "@aztec-labs/pxe/client/lazy"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { withWalletHooks } from "./pxeHooks.js"
 
 /**
  * Test wallet variant that uses the obsidionAccountAlphaTest contract
@@ -38,7 +39,7 @@ export class ObsidionAlphaTestWallet extends ObsidionWallet {
     })
     pxeConfig.dataDirectory = `pxe-${networkId}`
 
-    const pxe = await createPXELazy(node, pxeConfig, options)
+    const pxe = await createPXELazy(node, pxeConfig, withWalletHooks(options))
     return new ObsidionAlphaTestWallet(pxe, node, networkId, walletOpts)
   }
 
