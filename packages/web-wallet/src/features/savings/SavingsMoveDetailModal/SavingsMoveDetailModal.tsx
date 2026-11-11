@@ -11,16 +11,16 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
-import { l2TxUrl } from "../../lib/explorer"
+import { l2TxUrl } from "../../../lib/explorer"
 import copy from "./SavingsMoveDetailModal.copy"
-import { l1Links, whenLabel } from "../../ui/detailRows"
-import { tokenAmount, usdAtomic, usdAtomicFloor } from "../../ui/format"
-import { Modal } from "../../ui/Modal"
-import { DepositFact } from "../../ui/screens/DepositFact"
-import { DepositHashFact } from "../../ui/screens/DepositHashFact"
-import { DepositStatusValue } from "../../ui/screens/DepositStatusValue"
-import { TabLine } from "../operations/TabLine"
-import { useWithdrawableSources } from "../migration/oldVersionWithdraw"
+import { l1Links, whenLabel } from "../../../ui/detailRows"
+import { tokenAmount, usdAtomic, usdAtomicFloor } from "../../../ui/format"
+import { Modal } from "../../../ui/Modal"
+import { DepositFact } from "../../../ui/screens/DepositFact"
+import { DepositHashFact } from "../../../ui/screens/DepositHashFact"
+import { DepositStatusValue } from "../../../ui/screens/DepositStatusValue"
+import { TabLine } from "../../operations/TabLine"
+import { useWithdrawableSources } from "../../migration/oldVersionWithdraw"
 import {
   isStrandedMove,
   moveValue,
@@ -28,10 +28,10 @@ import {
   savingsMoveDestination,
   savingsMoveFigure,
   savingsMoveStatus,
-} from "./SavingsMoveRow"
-import { savingsEtaCopy } from "./savingsMoveTiming"
-import { useSession } from "../../session/session"
-import { withdrawalFailureText } from "../withdraw/withdrawalFailure"
+} from "../SavingsMoveRow/SavingsMoveRow"
+import { savingsEtaCopy } from "../savingsMoveTiming"
+import { useSession } from "../../../session/session"
+import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
 
 /** The sheet's status: the row's one state, or the done state once the deposit is claimed. */
 function moveStatus(

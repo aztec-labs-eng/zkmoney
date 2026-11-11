@@ -12,7 +12,7 @@ import {
   isStrandedMove,
   savingsMoveDestination,
   savingsMoveFigure,
-} from "../savings/SavingsMoveRow"
+} from "../savings/SavingsMoveRow/SavingsMoveRow"
 import type { SavingsAccount } from "../savings/AccountSwitcher/AccountSwitcher"
 
 export interface OldVersionLeftovers {
