@@ -4,4 +4,4 @@
   error_regex: 'Locator: getByText\(/\^\(Balance\|Main account\)'
   retry: true
   channel: *ci_channel
-  owners: [*gregorio]
+  owners: [*Thunkar]

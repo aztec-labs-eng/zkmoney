@@ -11,6 +11,7 @@ import {
   canRecoverSwap,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
+  SWAP_STUCK_THRESHOLD_MS,
 } from "../core/services/bridge/withdrawalPhases"
 import {
   isAwaitingSweep,
@@ -33,8 +34,8 @@ import type {
   BackupRotationPlan,
   BackupRotationRecord,
 } from "./backupRotations"
-import type { SavingsMoveRecord } from "../core/services/savings/types"
-import { canSelfRunSkyEscrow } from "../oxide/skyEscrowExit"
+import type { MoveState } from "./moveState"
+import type { MoveRecord } from "./moveTransition"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 
 /**
@@ -538,28 +539,33 @@ export function backupFundingQuote(
   }
 }
 
-/** A move an old version's record shows unfinished when that version closed. It can't finish here. */
-export const isStrandedSavingsMove = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
-  !!move.retired && burn?.phase !== "failed" && !move.recovered && !move.deposit?.claimed
-
-/** Whether the move has its outcome: claimed, recovered, a burn that failed, or stranded on an old version. */
-export const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
-  !!move.deposit?.claimed ||
-  !!move.recovered ||
-  burn?.phase === "failed" ||
-  isStrandedSavingsMove(move, burn)
-
 /**
- * The exit a stalled move offers: `finalize` when no relayer has sent its release, `run` when the
- * release paid its escrow and nobody has run it since.
+ * The exit a stalled move offers: `finalize` when no relayer has sent its release, `run` once its
+ * release funded the route and nobody ran it within a swap's wait, `recover` once the relayer
+ * dropped it. The run's sheet offers recovery too.
  */
-export function savingsMoveExitOffer(
-  move: SavingsMoveRecord,
-  burn: WithdrawalRecord,
+export function moveExitOffer(
+  item: {
+    state: MoveState
+    move: Pick<MoveRecord, "phase" | "releasedAt">
+    burn?: WithdrawalRecord
+  },
+  rail: { recoverable: boolean; runnable: boolean },
   now: number,
-): "finalize" | "run" | null {
-  if (canSelfFinalizeWithdrawal(burn, now)) return "finalize"
-  return canSelfRunSkyEscrow(move, burn, now) ? "run" : null
+): "finalize" | "run" | "recover" | null {
+  const { burn } = item
+  if (burn && canSelfFinalizeWithdrawal(burn, now)) return "finalize"
+  const doneAt = burn?.phase === "done" ? burn.endTime ?? burn.startTime : undefined
+  const released = burn ? doneAt : item.move.releasedAt
+  if (
+    rail.runnable &&
+    rail.recoverable &&
+    item.move.phase === "burned" &&
+    released !== undefined &&
+    now - released >= SWAP_STUCK_THRESHOLD_MS
+  )
+    return "run"
+  return item.state.kind === "delayed" && item.state.dropped && rail.recoverable ? "recover" : null
 }
 
 /** What a registration's signed fee charged for the tag itself: the part above the sweep fee. */
@@ -631,7 +637,7 @@ export function depositDetailItem(
 }
 
 /**
- * The detail a routed bridge row opens: a Savings move's burn its Savings detail, a leg of a fresh
+ * The detail a routed bridge row opens: a Savings move's burn its Savings detail, by the burn's id, a leg of a fresh
  * withdrawal its group, a deposit its address, and a past payment at it that payment.
  */
 export function bridgeDetailTarget(

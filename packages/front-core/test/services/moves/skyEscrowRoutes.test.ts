@@ -8,16 +8,16 @@ import { EscrowBaseAbi } from "@oxide/l1-contracts/artifacts.js"
 import { L1_OPERATION_BROADCAST_TIERS } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { decodeFunctionData, getAddress, isAddressEqual, maxUint256, multicall3Abi } from "viem"
-import type { Address, Hex, PublicClient } from "viem"
+import type { Address, Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import type { MoveDirection } from "../../../src/engine/moveTransition"
 import {
+  l1ExecutorReads,
   skyEscrowExecutors,
   skyEscrowMoveBurns,
   skyEscrowRoutes,
 } from "../../../src/core/services/moves/skyEscrowRoutes"
 import type { SkyEscrowRoute } from "../../../src/core/services/moves/skyEscrowRoutes"
-import { quoteSavingsMove } from "../../../src/core/services/savings/savingsMoveQuote"
 import { SWAP_ESCROW_RECOVERY_DEADLINE_S } from "../../../src/oxide/swapEscrowRecovery"
 import {
   DAI,
@@ -150,6 +150,27 @@ describe("skyEscrowRoutes", () => {
     },
   )
 
+  it("reports an L1 failure while it reads or quotes a route under a code, the fault as its cause", async () => {
+    const l1 = fakeL1()
+    const fault = new Error("execution reverted")
+    const failing = (method: "readContract" | "simulateBlocks") =>
+      skyEscrowRoutes({
+        l1: { ...l1.client, [method]: () => Promise.reject(fault) },
+        broadcaster,
+        nonce: () => NONCE_BYTES,
+      })
+    await expect(failing("readContract").read(SKY_HOLDING)).rejects.toMatchObject({
+      code: "move.routeUnread",
+      cause: fault,
+    })
+    const { route } = await open(l1)
+    // The sdk tries the run through both executor shapes and reports the two faults together.
+    await expect(failing("simulateBlocks").quote(route, "in", AMOUNT)).rejects.toMatchObject({
+      code: "move.routeUnread",
+      cause: { errors: [fault, fault] },
+    })
+  })
+
   it("prices each direction's release with the subsidy of the executor its burn pays", async () => {
     const { l1, routes, route } = await open()
     l1.subsidies.set(SKY_SUBSIDY.toLowerCase(), COVERING)
@@ -173,6 +194,7 @@ describe("skyEscrowRoutes", () => {
     expect(quote).toEqual({
       releaseTip: quote.releaseTip,
       escrowTip: quote.escrowTip,
+      withdrawalFee: l1.withdrawalFee,
       routed,
       relayerTip: quote.releaseTip + quote.escrowTip,
       conversionOut: routed,
@@ -191,6 +213,7 @@ describe("skyEscrowRoutes", () => {
     expect(quote).toEqual({
       releaseTip: quote.releaseTip,
       escrowTip: quote.escrowTip,
+      withdrawalFee: 0n,
       routed: net / 2n,
       relayerTip: AMOUNT - net / 2n,
       conversionOut: net,
@@ -198,6 +221,15 @@ describe("skyEscrowRoutes", () => {
       expectedOut: 2n * AMOUNT,
       minOut: 0n,
     })
+  })
+
+  it("names who Main's fee pays moving in, where its executor names anyone", async () => {
+    const { l1, routes, route } = await open()
+    expect(await routes.quote(route, "in", AMOUNT)).not.toHaveProperty("feeBeneficiary")
+    l1.beneficiary = OTHER
+    const named = await open(l1)
+    const quote = await named.routes.quote(named.route, "in", AMOUNT)
+    expect(quote.feeBeneficiary).toBe(getAddress(OTHER))
   })
 
   it.each([
@@ -225,43 +257,15 @@ describe("skyEscrowRoutes", () => {
     },
   )
 
-  it.each(["in", "out"] as const)(
-    "quotes a move %s at the figures today's Savings quote gives",
-    async (direction) => {
-      const { l1, routes, route } = await open()
-      l1.price = { shares: WAD, assets: 2n * WAD }
-      const savings = await quoteSavingsMove(
-        {
-          client: l1.client as PublicClient,
-          deployments: {
-            main: SKY_HOLDING.base.tuple,
-            savings: SKY_HOLDING.held.tuple,
-            skyExecutor: SKY_EXECUTOR,
-          },
-          factory: { address: SKY_FACTORY, dai: DAI, sUsds: route.held.token },
-        },
-        direction,
-        AMOUNT,
-      )
-      const quote = await routes.quote(route, direction, AMOUNT)
-      expect({ releaseTip: quote.releaseTip, escrowTip: quote.escrowTip }).toEqual({
-        releaseTip: savings.releaseTip,
-        escrowTip: savings.escrowTip,
-      })
-      expect(quote.conversionOut).toBe(savings.net)
-      if (direction === "out") expect(quote.expectedOut).toBe(savings.value)
-      else expect(quote.routed).toBe(savings.net)
-    },
-  )
-
   it.each([
-    { direction: "in" as const, route: SkyRoute.Stake, executor: MAIN_EXECUTOR, fee: 10n ** 16n },
-    { direction: "out" as const, route: SkyRoute.Unstake, executor: SKY_EXECUTOR, fee: 0n },
+    { direction: "in" as const, route: SkyRoute.Stake, executor: MAIN_EXECUTOR },
+    { direction: "out" as const, route: SkyRoute.Unstake, executor: SKY_EXECUTOR },
   ])(
     "builds a move $direction's burn through $executor, broadcast by Main, on the quoted tips",
-    async ({ direction, route: skyRoute, executor, fee }) => {
-      const { routes, route } = await open()
+    async ({ direction, route: skyRoute, executor }) => {
+      const { l1, routes, route } = await open()
       const quote = await routes.quote(route, direction, AMOUNT)
+      const fee = direction === "in" ? l1.withdrawalFee : 0n
       const built = routes.build(route, await argsFor(routes, direction), quote)
       const options = built.withdrawal.escrow
       expect(options).toMatchObject({
@@ -364,7 +368,7 @@ describe("skyEscrowRoutes", () => {
 describe("skyEscrowExecutors", () => {
   it("reads the holding's Sky executor as fee-free, and Main's with its fee", async () => {
     const l1 = fakeL1()
-    const read = skyEscrowExecutors(l1.client, SKY_HOLDING)
+    const read = skyEscrowExecutors(l1ExecutorReads(l1.client), [SKY_HOLDING])
     expect(await read(SKY_EXECUTOR)).toEqual({
       address: getAddress(SKY_EXECUTOR),
       kind: "sky",
@@ -375,12 +379,12 @@ describe("skyEscrowExecutors", () => {
   })
 
   it("reads a Sky executor the holding no longer names as fee-free too", async () => {
-    const read = skyEscrowExecutors(fakeL1().client, SKY_HOLDING)
+    const read = skyEscrowExecutors(l1ExecutorReads(fakeL1().client), [SKY_HOLDING])
     expect(await read(RETIRED_SKY_EXECUTOR)).toMatchObject({ kind: "sky", fee: 0n })
   })
 
   it("fails to read an address that is no executor", async () => {
-    const read = skyEscrowExecutors(fakeL1().client, SKY_HOLDING)
+    const read = skyEscrowExecutors(l1ExecutorReads(fakeL1().client), [SKY_HOLDING])
     await expect(read(OTHER)).rejects.toThrow()
   })
 })
@@ -409,10 +413,10 @@ describe("skyEscrowMoveBurns", () => {
     ...(memo ? { sky: memo } : {}),
   })
   const source = (burns: ScannedWithdrawEvent[], timestampMs?: number) => ({
-    listWithdrawals: async () => burns,
+    scanWithdrawals: async () => ({ withdrawals: burns, unread: [] }),
     blockTimestampMs: async () => timestampMs,
   })
-  const range = { factory: SKY_FACTORY, fromBlock: 0, toBlockExclusive: 10 }
+  const range = { factories: [SKY_FACTORY], fromBlock: 0, toBlockExclusive: 10 }
 
   // A swap's or a bridge-out's burn pays an escrow too, here one of a factory at the same address.
   const { route: _, recipientCommitment: __, ...escrow } = sky(SKY_FACTORY)
@@ -433,7 +437,7 @@ describe("skyEscrowMoveBurns", () => {
     minReceived: 2n,
   }
 
-  it("reads the factory's escrow burns as moves, carrying each burn's withdrawal", async () => {
+  it("reads the factories' escrow burns as moves, carrying each burn's withdrawal", async () => {
     const burns: ScannedWithdrawEvent[] = [
       burn(1, sky(SKY_FACTORY)),
       burn(2),
@@ -441,7 +445,8 @@ describe("skyEscrowMoveBurns", () => {
       { ...burn(4), swap },
       { ...burn(5), bridge },
     ]
-    expect(await skyEscrowMoveBurns(source(burns, 12_000), range)).toEqual([
+    const { burns: read } = await skyEscrowMoveBurns(source(burns, 12_000), range)
+    expect(read).toEqual([
       {
         rail: "skyEscrow",
         escrow: { factory: SKY_FACTORY, address: ESCROW, tip: 7n },

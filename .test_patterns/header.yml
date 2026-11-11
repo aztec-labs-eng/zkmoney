@@ -12,9 +12,9 @@ channels:
   - ci: &ci_channel "#obsidion-ci"
 
 names:
-  - gregorio: &gregorio "U0689QRCE9L"
-  - david: &david "U03T2QRT1NW"
-  - niall: &niall "U99474U9L"
+  - Thunkar: &Thunkar "U0689QRCE9L"
+  - dbanks12: &dbanks12 "U03T2QRT1NW"
+  - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
 
 # One file per entry under tests/, named for its Linear issue. scripts/test-patterns.sh joins them below this line.
 tests:

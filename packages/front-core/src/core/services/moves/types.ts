@@ -54,6 +54,8 @@ export type BuiltBurn<Rail extends MoveRail = MoveRail> = RailFields<Rail> & {
   /** The L1 address the burn pays: a Sky escrow move's escrow. */
   target: Address
   withdrawal: Pick<WithdrawalOptions, "escrow">
+  /** What the burn pays its release's relayer: the tip its withdrawal record shows. */
+  releaseTip: bigint
 }
 
 /** L1 blocks `from` to `to`, both included. */
@@ -128,6 +130,13 @@ export interface MoveRoutes<
    * `outcome`, not this read.
    */
   withdrawalSpent: (route: R, direction: MoveDirection, withdrawalId: Hex) => Promise<boolean>
+  /** `direction`'s source portal's release of the withdrawal in `range`, and its block's time. */
+  release: (
+    route: R,
+    direction: MoveDirection,
+    withdrawalId: Hex,
+    range: BlockRange,
+  ) => Promise<{ txHash: Hash; at: number } | undefined>
   /**
    * What became of the released funds, from `range`'s chain events; undefined while they wait. A
    * run wins over a recovery in the same range, and a recovery counts only in the token the rail
@@ -148,6 +157,11 @@ export interface MoveRoutes<
     keys: RecoveryKeys,
     to: Address,
   ) => Promise<L1Call>
+  /**
+   * The call that runs a move's route as its relayer would, once its funds wait at the route's L1
+   * target, on rails whose route anyone can run. Refuses with `move.escrowRan` once nothing waits.
+   */
+  run?: (route: R, move: RailMove<H["rail"]>, keys: SwapRecovery) => Promise<L1Call>
   limits: (route: R) => Promise<MoveLimits>
   /** What `amount` of the held token redeems for now. */
   assetsOf: (route: R, amount: bigint) => Promise<bigint>
@@ -158,7 +172,8 @@ export interface MoveRoutes<
   blockAt: (timeMs: number) => Promise<bigint>
 }
 
-export interface BurnRequest extends Pick<BuiltBurn, "target" | "withdrawal"> {
+export interface BurnRequest extends Pick<BuiltBurn, "target" | "withdrawal" | "releaseTip"> {
+  direction: MoveDirection
   /** Tags the sdk's progress events, so the submission tracker sees the hash. */
   operationId: string
   /** The key the burn's withdrawal record is saved under: the move's `withdrawalLocalId`. */
@@ -177,17 +192,25 @@ export interface DepositClaim extends MoveDeposit {
   secret: Fr
 }
 
-/** The account's L2 side, which each front supplies. */
-export interface MovesAccount {
+/**
+ * The account's L2 side, which each front supplies. `Watch` is what the front's caller follows an
+ * L1 send by, such as its progress: the front's own, which the engine hands over unread.
+ */
+export interface MovesAccount<Watch = never> {
   address: AztecAddress
   /** The L1 account a move's recovery opens to. */
   recoveryAccount: Address
   /** Signs as `recoveryAccount` and sends a recovery's call. */
   recovery: {
     sign: (digest: Hex) => Promise<Hex>
-    /** Resolves to the tx hash once mined; throws on a revert. */
-    send: (call: L1Call) => Promise<Hash>
+    /**
+     * Sends a recovery of funds to `to`, which the signer is shown; resolves to the tx hash once
+     * mined; throws on a revert.
+     */
+    send: (call: L1Call, to: Address, watch?: Watch) => Promise<Hash>
   }
+  /** Sends the call that runs a move's route at `target`; resolves once mined, throws on a revert. */
+  runRoute: (call: L1Call, target: Address, watch?: Watch) => Promise<Hash>
   /**
    * A move's deposit secret and recovery salt from the master secret and nonce, as the rail's
    * derivation defines them.
@@ -197,22 +220,25 @@ export interface MovesAccount {
   balance: (bridge: OxideBridge) => Promise<bigint>
   /**
    * Signs, proves and sends the burn, writing its withdrawal record before the node takes it;
-   * resolves on its L2 receipt.
+   * resolves on its L2 receipt. An abort of `signal` stops a burn that is not yet proving, and
+   * leaves no record of it.
    */
-  burn: (request: BurnRequest) => Promise<BurnResult>
+  burn: (request: BurnRequest, signal?: AbortSignal) => Promise<BurnResult>
+  /** Whether the L1→L2 message `messageKey` is on L2, where a claim of its deposit reads it. */
+  messageReady: (messageKey: Hex) => Promise<boolean>
   /**
-   * Waits for the deposit's L1→L2 message and claims it; resolves too when it was claimed. A
-   * `signal` aborts the wait.
+   * Claims the deposit; resolves too when it was claimed, and throws while its L1→L2 message is
+   * not on L2. An abort of `signal` stops it before it claims.
    */
   claim: (bridge: OxideBridge, deposit: DepositClaim, signal?: AbortSignal) => Promise<void>
   /**
-   * The account's burns from `bridge` that are `rail`'s moves. Omits a burn whose tx effect the
-   * node has not indexed yet, and says so in `unindexed`; the next replay pass reads it.
+   * The account's burns from `bridge` that are `rail`'s moves. Omits a burn it could not read yet,
+   * and says so in `unread`; the next replay pass reads it.
    */
   moveBurns: (
     bridge: OxideBridge,
     rail: MoveRail,
-  ) => Promise<{ burns: MoveBurn[]; unindexed: boolean }>
+  ) => Promise<{ burns: MoveBurn[]; unread: boolean }>
 }
 
 /** One rail's port and the holdings it serves, in the port's own types. */
@@ -223,6 +249,8 @@ export interface RailPorts<
 > {
   routes: MoveRoutes<H, R, Q>
   holdings: readonly H[]
+  /** The ids of the holdings the wallet lists: only they take a move in. */
+  listed: ReadonlySet<string>
 }
 
 /**
@@ -242,7 +270,7 @@ export function bindRail<H extends RouteHolding, R extends MoveRoute, Q extends 
 }
 
 /** What moves run through: each bound rail, and the account. */
-export interface MovePorts {
+export interface MovePorts<Watch = never> {
   rails: readonly BoundRail[]
-  account: MovesAccount
+  account: MovesAccount<Watch>
 }
