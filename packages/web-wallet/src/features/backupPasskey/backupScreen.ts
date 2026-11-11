@@ -89,6 +89,8 @@ export interface EntryInput {
 
 export interface BackupScreenInput {
   keys: KeysRead
+  /** `keys` is an earlier read while the sheet's own read is out. */
+  keysRefreshing?: boolean
   saved: BackupRotationState
   /** The pending record's flow dependencies; `none` without a wallet to build them over. */
   deps: "none" | "building" | "ready" | "failed"
@@ -546,7 +548,9 @@ function addState(
   const facts = verified ? input.entry.facts : UNREGISTERED_FACTS
   if (allowance.status === "unavailable" || facts === "unreadable" || (verified && railFailed))
     return { kind: "unreadable" }
+  // A new add starts from this open's key count, never an earlier one.
   if (
+    input.keysRefreshing ||
     allowance.status !== "ready" ||
     facts === "checking" ||
     !device ||

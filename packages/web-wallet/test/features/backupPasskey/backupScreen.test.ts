@@ -719,6 +719,18 @@ describe("selectBackupScreen, the add", () => {
     }
   })
 
+  it("checks while the keys read again, and leaves a saved attempt as it is", () => {
+    expect(select({ entry: entry() })).toMatchObject({ id: "keys", add: { kind: "ready" } })
+    expect(select({ keysRefreshing: true, entry: entry() })).toMatchObject({
+      id: "keys",
+      add: { kind: "checking" },
+    })
+    const published = signedRecord({ phase: "published" })
+    expect(at(published, {}, { keysRefreshing: true, entry: entry() })).toEqual(
+      at(published, {}, { entry: entry() }),
+    )
+  })
+
   it("lists every condition, and routes the first passkey and the network to theirs", () => {
     const facts = { ...FACTS, balance: DAI, withdrawalInFlight: true }
     const low = select({ entry: entry({ facts }), start: "intro" })
