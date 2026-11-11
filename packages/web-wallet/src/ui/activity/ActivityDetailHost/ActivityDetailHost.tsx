@@ -75,6 +75,7 @@ import { IncomingRequestDetailModal } from "../../../features/requests/IncomingR
 import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal"
 import { moveFinalizeDeployment } from "../../../features/savings/movesSession"
+import { ledgerNote } from "../../../features/savings/savingsLine"
 import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
 import { useMoveSharePrice } from "../../../features/savings/useSavings"
@@ -259,7 +260,6 @@ export function ActivityDetailHost({
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
   const savingsLine = useStore(session.savingsLine)
-  const savingsPosition = savingsLine.position
   const moveSharePrice = useMoveSharePrice()
   const settleTask = session.tasks.settleMoves
   const recoverable = useStore(session.recoverableRails)
@@ -408,25 +408,11 @@ export function ActivityDetailHost({
   ])
 
   // The savings ledger's figure may be off: the console says why, once per change.
-  const { ledger } = savingsLine
-  const position = savingsPosition
-  const ledgerKey =
-    ledger && position
-      ? `${ledger.shares}/${position.shares}/${ledger.excluded.map((e) => e.moveId).join(",")}`
-      : undefined
+  const ledgerOff = ledgerNote(savingsLine)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!ledger || !position || !ledgerKey) return
-    if (ledger.shares !== position.shares || ledger.excluded.length > 0)
-      console.info(
-        `[savings] earnings: the counted moves add up to ${ledger.shares} shares, ${position.shares} held` +
-          (ledger.excluded.length
-            ? `; left out: ${ledger.excluded.map((e) => `${e.moveId} (${e.reason})`).join(", ")}`
-            : ""),
-      )
-    // Keyed on what the line would say, so it prints once per change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806
-  }, [ledgerKey])
+    if (ledgerOff) console.info(`[savings] earnings: ${ledgerOff}`)
+  }, [ledgerOff])
 
   const host: ActivityHost = {
     feed,

@@ -10,7 +10,7 @@ import {
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { BalanceEntry } from "../../src/engine/balances"
-import { selectHoldings } from "../../src/engine/holdings"
+import { savingsHolding, savingsHoldings, selectHoldings } from "../../src/engine/holdings"
 import type { RecordSet } from "../../src/engine/persistentStore"
 import prod from "../fixtures/oxideReleases.v6-prod.json"
 import staging from "../fixtures/oxideReleases.v6-staging.json"
@@ -86,6 +86,27 @@ describe("selectHoldings", () => {
     expect(lines([], [SKY_OLD, SKY], held)).toEqual([
       { id: SKY_OLD.id, exitOnly: true, holdingIds: [SKY_OLD.id, SKY.id] },
     ])
+  })
+})
+
+describe("savingsHoldings", () => {
+  const EXECUTOR: Holding = {
+    ...VAULT,
+    rail: "executor",
+    executor: { id: "fea-multistep-v6", address: "0xe0", adapters: {} },
+  }
+  const priced = (listed: string[] | undefined, deployment: Holding[]) =>
+    savingsHoldings({ holdings: deployment, rejected: [] }, listed).map((h) => h.id)
+
+  it("prices a holding on every rail, the listed first, one per share token", () => {
+    expect(priced([EXECUTOR.id], [SKY_OLD, SKY, EXECUTOR])).toEqual([EXECUTOR.id, SKY_OLD.id])
+    expect(priced([SKY.id, EXECUTOR.id], [SKY_OLD, EXECUTOR, SKY])).toEqual([SKY.id, EXECUTOR.id])
+  })
+
+  it("keeps Sky's holding for an older build's Savings where a vault is listed first", () => {
+    const deployment = { holdings: [EXECUTOR, SKY], rejected: [] }
+    expect(savingsHolding(deployment, [EXECUTOR.id, SKY.id])?.id).toBe(SKY.id)
+    expect(savingsHolding({ holdings: [EXECUTOR], rejected: [] }, [EXECUTOR.id])).toBeUndefined()
   })
 })
 
