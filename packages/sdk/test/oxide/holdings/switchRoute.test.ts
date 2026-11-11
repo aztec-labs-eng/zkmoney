@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ConversionKind, ExecutorHolding } from "@obsidion/core/oxide"
 import { getAddress } from "viem"
 import type { Address, Hex } from "viem"
+import {
+  KIND_BY_ANY,
+  buildClaimFpcPolicy,
+} from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import {
+  CLAIM_FPC_BATCH_CAPS,
+  claimFpcBatchGas,
+  claimFpcSponsoredFee,
+} from "../../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
 import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
 import { PSM_MAINNET } from "../../../src/oxide/holdings/conversions/psm.js"
 import {
@@ -17,6 +27,7 @@ import {
   compileSwitch,
 } from "../../../src/oxide/holdings/switchRoute.js"
 import type { SwitchArgs } from "../../../src/oxide/holdings/switchRoute.js"
+import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import {
   DAI,
@@ -177,5 +188,86 @@ describe("buildSwitch", () => {
       expect.objectContaining({ code: "move.routeTooLong" }),
     )
     expect(() => assertSwitchFits(from, to, MEMO)).not.toThrow()
+  })
+})
+
+const interaction = (name: string) => ({ request: async () => ({ calls: [{ name }] }) } as never)
+/** Names each broadcast by its size tier, as the real Broadcaster does. */
+const tiered = { methods: new Proxy({}, { get: (_, method) => () => interaction(String(method)) }) }
+
+/** The calls of the sponsored batch that carries `operation`, the account call and publish_da. */
+async function batchCalls(
+  operation: unknown,
+): Promise<{ name: string; recoveryChunks?: number }[]> {
+  let inner: { name: string }[] = []
+  const policy = await buildClaimFpcPolicy([
+    { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 1n },
+  ])
+  await buildSponsoredTeeOperation(
+    { wallet: {}, node: {} } as never,
+    {
+      fpcAddress: AztecAddress.fromNumberUnsafe(1),
+      fpcArtifact: {},
+      railId: 0,
+      policy,
+      user: AztecAddress.fromNumberUnsafe(2),
+      tokenContract: { address: AztecAddress.fromNumberUnsafe(3) },
+      signer: {},
+      operations: [
+        {
+          ...(operation as object),
+          finalizationRequestBroadcastParams: {
+            broadcaster: tiered,
+            portal: EthAddress.fromString(PORTAL_A),
+            payoutToken: EthAddress.fromString(VAULT_A),
+          },
+        },
+      ],
+      buildOperationCall: () => interaction("withdraw"),
+      operationClassWitnesses: [undefined],
+      accountCall: { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } },
+      plainWithdrawal: { executor: EthAddress.fromNumber(0xe0), fee: 0n },
+    } as never,
+    {
+      buildClaimSponsorPayload: async (opts: { innerCalls: { name: string }[] }) => {
+        inner = opts.innerCalls
+        return {}
+      },
+      buildClaimSubscribePayload: async () => ({}),
+      claimFpcSponsoredFee,
+    } as never,
+  )
+  return [...inner, { name: "publish_da" }]
+}
+
+describe("a switch's burn, pair by pair", () => {
+  const KINDS = ["None", "DaiUsds", "Psm"] as const satisfies readonly ConversionKind[]
+
+  it("takes at most the cap's recovery chunks, and its sponsored batch fits the flat caps", async () => {
+    const rows: Record<string, [calls: number, chunks: number]> = {}
+    for (const a of KINDS) {
+      for (const b of KINDS) {
+        const { from, to } = await switchRoutes(a, b)
+        const built = buildSwitch(from, to, switchArgs())
+        rows[`${a} -> ${b}`] = [built.calls.length, built.recoveryChunks]
+        const calls = (await batchCalls(built.operation)).map((call) =>
+          call.name === "withdraw" ? { ...call, recoveryChunks: built.recoveryChunks } : call,
+        )
+        const batch = claimFpcBatchGas(calls)
+        expect(batch.daGas, `${a} -> ${b}`).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.daGas)
+        expect(batch.l2Gas, `${a} -> ${b}`).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.l2Gas)
+      }
+    }
+    expect(rows).toEqual({
+      "None -> None": [3, 5],
+      "None -> DaiUsds": [4, 5],
+      "None -> Psm": [4, 6],
+      "DaiUsds -> None": [4, 5],
+      "DaiUsds -> DaiUsds": [3, 5],
+      "DaiUsds -> Psm": [5, 6],
+      "Psm -> None": [4, 6],
+      "Psm -> DaiUsds": [5, 7],
+      "Psm -> Psm": [3, 5],
+    })
   })
 })
