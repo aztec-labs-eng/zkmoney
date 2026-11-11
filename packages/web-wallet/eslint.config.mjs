@@ -269,6 +269,7 @@ export default migrated({
     "src/features/requests/requestLinkCreation.ts",
     "src/features/requests/requestOpened.ts",
     "src/features/requests/shortRequestLink.ts",
+    "src/features/savings/holdingRows.ts",
     "src/features/savings/savingsEstimate.ts",
     "src/features/savings/vaultLimit.ts",
     "src/features/scan/decodeQrImage.ts",
@@ -394,6 +395,7 @@ export default migrated({
     "src/features/savings/AccountSwitcher/AccountSwitcher.tsx",
     "src/features/savings/MoveFundsSheet/MoveFundsSheet.tsx",
     "src/features/savings/SavingsCards/SavingsCards.tsx",
+    "src/features/savings/SavingsHoldings/SavingsHoldings.tsx",
     "src/features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.tsx",
     "src/features/savings/SavingsMoveRow/SavingsMoveRow.tsx",
     "src/features/savings/SavingsTerms/SavingsTerms.tsx",
@@ -548,6 +550,7 @@ export default migrated({
     "test/ui/screens/settingsLightMode.test.tsx",
     "test/ui/feedbackModals.test.tsx",
     "test/dev/captureSavings.test.ts",
+    "test/features/savings/holdingRows.test.ts",
     "test/features/savings/vaultLimit.test.ts",
   ],
 })
