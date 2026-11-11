@@ -11,11 +11,14 @@ let baseUrl: string
 let shutdown: () => Promise<void>
 
 beforeAll(async () => {
-  // As deployed: the task definition and image leave NODE_ENV unset. The pool never connects.
+  // As deployed: the task definition and image leave NODE_ENV unset. The pool never connects, and
+  // without PostHog keys no forwarding job starts.
   vi.stubEnv("NODE_ENV", undefined)
   vi.stubEnv("DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:1/unused")
   vi.stubEnv("ANALYTICS_PEPPER", "p".repeat(64))
   vi.stubEnv("METRICS_KEY", "k".repeat(64))
+  vi.stubEnv("POSTHOG_STAGING_API_KEY", undefined)
+  vi.stubEnv("POSTHOG_PRODUCTION_API_KEY", undefined)
   const created = await createApp()
   shutdown = created.shutdown
   await new Promise<void>((resolve) => {
