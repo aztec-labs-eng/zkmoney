@@ -1484,6 +1484,7 @@ function DepositScreenBody({
                       saved={savedWallets}
                       onSaved={(saved) => {
                         done()
+                        steps.sender(saved)
                         if (permittedAccount(l1.accounts, saved.address))
                           return void pickAccount(l1, saved.address)
                         // An account of another wallet connects that wallet first.
@@ -1492,7 +1493,17 @@ function DepositScreenBody({
                         else l1.connectAnother()
                         steps.awaitAccount({ kind: fundOpen ? "fund" : "bridge", saved })
                       }}
-                      onPicked={done}
+                      onPicked={(changed) => {
+                        // A new account is not known yet; the connected one is its saved wallet, if any.
+                        steps.sender(
+                          changed
+                            ? undefined
+                            : savedWallets.find(
+                                (w) => w.address.toLowerCase() === l1.account?.toLowerCase(),
+                              ),
+                        )
+                        done()
+                      }}
                     />
                   )
             }
