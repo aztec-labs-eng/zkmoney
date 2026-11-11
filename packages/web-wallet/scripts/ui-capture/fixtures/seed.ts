@@ -20,6 +20,7 @@ import { saveIdentity } from "../../../src/session/account"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { backupFixture, keyPubkey, sessionPubkeyHex } from "./backup-passkey"
+import { savingsDeployment, savingsFixture, seedSavings } from "./savings-seed"
 export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => {
   // The swap stack's contracts, so the withdrawal offers its swapped coins and gas step.
@@ -31,12 +32,9 @@ export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => 
     accountFactory: "0xacc0000000000000000000000000000000000fac",
     l2Broadcaster: `0x${"b0".repeat(32)}`,
   }
-  const seeded = await actual(
-    scenario,
-    boot,
-    fixtureState() ? { tuple, deployment: DEMO_OXIDE_DEPLOYMENT } : undefined,
-    pace,
-  )
+  const savings = savingsFixture()
+  const deployment = savings ? savingsDeployment() : DEMO_OXIDE_DEPLOYMENT
+  const seeded = await actual(scenario, boot, fixtureState() ? { tuple, deployment } : undefined, pace)
   if (seeded) captureOn(seeded)
   if (!seeded || !isDemoMode() || !fixtureState()) return seeded
   const session = captureSession()
@@ -65,6 +63,7 @@ export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => 
     const atomic = parseUnits(balance, 18)
     await balanceStore.write(scope, DEMO_L2_TOKEN, atomic, undefined, undefined, WALLET_TOKEN_SYMBOL)
   }
+  if (savings) await seedSavings(session)
   // `?backupFixture=<name>`: the session signs with the demo passkey, whose record Settings and the
   // sheet read the one-device verdict from, and the fixture's keys carry their names on this device.
   const backup = backupFixture()
