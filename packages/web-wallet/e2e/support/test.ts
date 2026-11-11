@@ -81,9 +81,7 @@ async function waitingPolls(page: Page): Promise<string> {
         .map((line) => line.trim())
         .join(" < "),
     )
-    return `[waiting polls] ${page.url()} (${
-      stacks ? frames.length : "page built no pace"
-    }):\n  ${frames.join("\n  ")}`
+    return `[waiting polls] ${page.url()} (${frames.length}):\n  ${frames.join("\n  ")}`
   } catch (err) {
     return `[waiting polls] could not read ${page.url()}: ${String(err)}`
   } finally {
