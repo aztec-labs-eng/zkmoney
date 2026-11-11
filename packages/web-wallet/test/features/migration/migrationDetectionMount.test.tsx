@@ -75,6 +75,7 @@ vi.mock("../../../src/session/session", async () => {
     withdrawals: { records: [], hydrated: true },
     bridgeIns: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+    moves: [],
     upgradePricing: { settled: true },
     processing: new Map(),
     registrations: [],
