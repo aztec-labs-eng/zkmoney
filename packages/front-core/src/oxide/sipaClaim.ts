@@ -8,14 +8,22 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { isAlreadyClaimedDepositError, type TokenService } from "@obsidion/sdk"
+import {
+  isAlreadyClaimedDepositError,
+  readSipaDepositsConsumed,
+  type TokenService,
+} from "@obsidion/sdk"
+import type { Hex } from "viem"
 import { bestEffort } from "../engine/errors"
 import type {
   SipaDeposit,
   SipaDepositEvent,
   SipaDeposits,
   SIPAPendingSweep,
+  SIPASweep,
 } from "../engine/sipaDeposits"
 import { logger } from "../utils/logger"
 import { sipaLedgerEntry, stopIfAborted } from "./sipaScan"
@@ -204,5 +212,98 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
     }
   }
   result.complete = saved && refreshed && result.failed === 0
+  return result
+}
+
+export interface DepositHintDeps {
+  store: Pick<SipaDeposits, "byRecipient">
+  node: Pick<AztecNode, "findLeavesIndexes">
+  masterNullifierHidingKey: GrumpkinScalar
+  /** Which of `messageKeys` the chain consumed on `l2Token`, in order. Defaults to the node's lookup. */
+  readConsumed?: (l2Token: AztecAddress, messageKeys: readonly Hex[]) => Promise<boolean[]>
+  recipient: AztecAddress
+  tokenServiceFor: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>
+  /** Reads the balance once a hint is stored again. */
+  refreshBalance?: () => Promise<void>
+  signal?: AbortSignal
+}
+
+export interface DepositHintResult {
+  /** Hints the PXE lacked, stored again. */
+  restored: number
+  /** Every lookup read, and the PXE holds the hint of every claimed deposit not yet spent. */
+  complete: boolean
+}
+
+/**
+ * A claimed deposit counts in the balance only while the PXE holds its hint, which `store_deposit`
+ * keeps on this device alone: a PXE store that starts over loses the hints while the records still
+ * read claimed. Stores again the hint of each claimed sweep the chain has not spent; a hint the PXE
+ * holds fails as already stored and stays as it is.
+ */
+export async function restoreDepositHints(deps: DepositHintDeps): Promise<DepositHintResult> {
+  const live = () => stopIfAborted(deps.signal, "depositHints")
+  live()
+  const readConsumed =
+    deps.readConsumed ??
+    ((l2Token: AztecAddress, keys: readonly Hex[]) =>
+      readSipaDepositsConsumed(
+        deps.node,
+        { l2Token, masterNullifierHidingKey: deps.masterNullifierHidingKey },
+        keys,
+      ))
+  const byToken = new Map<string, { record: SipaDeposit; sweep: SIPASweep; messageKey: Hex }[]>()
+  for (const record of await deps.store.byRecipient(deps.recipient.toString())) {
+    const claimed = new Set(record.claimedInboxIndexes ?? [])
+    for (const sweep of record.sweeps ?? []) {
+      if (!claimed.has(sweep.inboxIndex) || !sweep.messageKey || !sweep.l2Token) continue
+      const token = sweep.l2Token.toLowerCase()
+      byToken.set(token, [
+        ...(byToken.get(token) ?? []),
+        { record, sweep, messageKey: sweep.messageKey },
+      ])
+    }
+  }
+  const result: DepositHintResult = { restored: 0, complete: true }
+  for (const [l2Token, held] of byToken) {
+    try {
+      const spent = await readConsumed(
+        AztecAddress.fromStringUnsafe(l2Token),
+        held.map(({ messageKey }) => messageKey),
+      )
+      const tokenService = await deps.tokenServiceFor(l2Token)
+      for (const [i, { record, sweep }] of held.entries()) {
+        if (spent[i]) continue
+        live()
+        try {
+          await tokenService.claimSweptDeposit({
+            inboxIndex: BigInt(sweep.inboxIndex),
+            amount: BigInt(sweep.netAmount),
+            recipient: deps.recipient,
+            sharedSecretSalt: Fr.fromHexString(record.messageSecret),
+          })
+          result.restored += 1
+        } catch (err) {
+          live()
+          if (isAlreadyClaimedDepositError(err)) continue
+          result.complete = false
+          logger.warn(`[sipaClaim] deposit ${sweep.inboxIndex}'s hint was not stored again:`, err)
+        }
+      }
+    } catch (err) {
+      live()
+      result.complete = false
+      logger.warn(`[sipaClaim] the deposit hints on ${l2Token} were not checked:`, err)
+    }
+  }
+  if (result.restored > 0) {
+    logger.warn(`[sipaClaim] stored ${result.restored} lost deposit hint(s) again`)
+    try {
+      await deps.refreshBalance?.()
+    } catch (err) {
+      result.complete = false
+      logger.warn("[sipaClaim] balance refresh failed:", err)
+    }
+  }
   return result
 }

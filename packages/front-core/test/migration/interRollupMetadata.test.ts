@@ -222,7 +222,7 @@ function fixture() {
     refunded: vi.fn(async (ids: string[]) => ids.every((id) => spent.has(id))),
   }
   const batches = new Map<string, MigrationFundingBatch>()
-  const tokenService = { ensureSweptDeposit: vi.fn(async () => {}) }
+  const tokenService = {}
   // This chain claims a sweep as it lands.
   const registered = { user, fpcAddress, railId: 2, policy: {}, fpcArtifact: {} }
   const makeSource = () =>

@@ -16,6 +16,7 @@ import {
   derived,
   ensureDirectMigrationDepositRecords,
   loadRecords,
+  restoreDepositHints,
   scanSipaDeposits,
   RESOLVER_SLOTS,
   SELF_SLOTS,
@@ -262,6 +263,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     })
   }
 
+  /** The session's PXE holds the hint of every deposit claimed before the session began. */
+  let hintsHeld = false
   const claim: Task = task("sipaClaim", {
     needs: { wallet: deps.wallet, keys: deps.keys, account: deps.account, token: deps.token },
     after: { firstBalance: true },
@@ -273,12 +276,24 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         oneAtATime("sipaClaim", signal, async () => {
           const inputs = await railInputs(deps.page, store, wallet.networkId)
           const pinnedL2Token = requireTupleField(inputs.tuple, "l2Token").toLowerCase()
+          const tokenServiceFor = (l2Token: string) =>
+            l2Token.toLowerCase() === pinnedL2Token
+              ? Promise.resolve(token)
+              : l2TokenService(deps.page, account, l2Token)
+          if (!hintsHeld) {
+            const hints = await restoreDepositHints({
+              store,
+              node: wallet.node,
+              masterNullifierHidingKey: keys.nullifierHidingKey,
+              recipient: keys.recipient,
+              tokenServiceFor,
+              refreshBalance: deps.refreshBalance,
+              signal,
+            })
+            hintsHeld = hints.complete
+          }
           return claimSipaDeposits({
-            ...claimDeps(wallet, keys.recipient, inputs, (l2Token) =>
-              l2Token.toLowerCase() === pinnedL2Token
-                ? Promise.resolve(token)
-                : l2TokenService(deps.page, account, l2Token),
-            ),
+            ...claimDeps(wallet, keys.recipient, inputs, tokenServiceFor),
             refreshBalance: deps.refreshBalance,
             onProgress: (done, total) => deps.milestones.progress("deposits", done, total),
             signal,

@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { arrivingFunds } from "../../../src/engine/activityFeed"
 import { sipaSweepsReceived } from "../../../src/engine/sipaDeposits"
-import { FEE, L2_TOKEN, pipelineWorld } from "./world"
+import { restoreDepositHints, type DepositHintDeps } from "../../../src/oxide/sipaClaim"
+import { FEE, L2_TOKEN, pipelineWorld, RECIPIENT, type PipelineWorld } from "./world"
 
 const ONE = 10n ** 18n
 
@@ -317,5 +318,54 @@ describe("spent sweeps", () => {
     for (const { key } of [first, second]) w.l2.settle(key)
 
     expect(await w.claim()).toMatchObject({ claimed: 2, failed: 0 })
+  })
+})
+
+describe("hints a PXE lost", () => {
+  const restore = (w: PipelineWorld, over: Partial<DepositHintDeps> = {}) =>
+    restoreDepositHints({
+      store: w.store,
+      node: w.l2.node as never,
+      masterNullifierHidingKey: undefined as never,
+      readConsumed: (l2Token, keys) => w.l2.readConsumed(l2Token, keys),
+      recipient: RECIPIENT,
+      tokenServiceFor: async (l2Token) => w.l2.tokenService(l2Token),
+      ...over,
+    })
+
+  /** Claimed at 7 and 9 into a PXE that refuses a hint it holds, as `store_deposit` does. */
+  async function claimedTwice() {
+    const { w, first } = await twoSweeps()
+    w.l2.claimError = (index) =>
+      w.l2.claims.some((c) => c.inboxIndex === index)
+        ? new Error("Assertion failed: deposit already stored")
+        : undefined
+    await w.claim()
+    return { w, first }
+  }
+
+  it("stores again the hints a PXE that started over lacks, never a spent deposit's", async () => {
+    const { w, first } = await claimedTwice()
+    expect(await restore(w)).toEqual({ restored: 0, complete: true })
+    expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([7n, 9n])
+
+    w.l2.spend(L2_TOKEN, first.key)
+    w.l2.claims.length = 0
+    const refreshBalance = vi.fn(async () => {})
+
+    expect(await restore(w, { refreshBalance })).toEqual({ restored: 1, complete: true })
+    expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([9n])
+    expect(refreshBalance).toHaveBeenCalledOnce()
+  })
+
+  it("leaves the hints to the next session when the spent lookup fails", async () => {
+    const { w } = await claimedTwice()
+    w.l2.claims.length = 0
+    w.l2.readConsumed = async () => {
+      throw new Error("node down")
+    }
+
+    expect(await restore(w)).toEqual({ restored: 0, complete: false })
+    expect(w.l2.claims).toEqual([])
   })
 })

@@ -9,7 +9,6 @@ import type { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { TxHash, TxReceipt } from "@aztec-labs/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { type MethodOptions, ServiceContractBase } from "../ServiceBase.js"
-import { isAlreadyClaimedDepositError } from "./depositReceipt.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "../tee/teeOperation.js"
 import { buildSponsoredTeeOperation } from "../tee/sponsoredTeeOperation.js"
 import { sponsoredAccounts } from "../claimFpc/sponsoredAccounts.js"
@@ -339,17 +338,6 @@ export class TokenService extends ServiceContractBase {
         params.sharedSecretSalt,
       )
       .simulate({ from: params.recipient })
-  }
-
-  /** Reconcile a chain-verified deposit after restart, including one already spent by this account. */
-  public async ensureSweptDeposit(
-    params: Parameters<TokenService["claimSweptDeposit"]>[0],
-  ): Promise<void> {
-    try {
-      await this.claimSweptDeposit(params)
-    } catch (error) {
-      if (!isAlreadyClaimedDepositError(error)) throw error
-    }
   }
 
   /**
