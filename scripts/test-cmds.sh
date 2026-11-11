@@ -128,8 +128,7 @@ for (const m of listed.matchAll(/^\s+\[wallet\] â€º (\S+?\.spec\.ts):(\d+):\d+ â
 }
 
 if (kind === "v5")
-  // Its own container's local network: the one test not limited to stand-ins (scripts/stand-ins-only.sh). Its runner
-  // starts the container on the host's network (packages/front-core/scripts/v5-migration), not through CI3's ISOLATE.
+  // Its own container's local network: the one test not limited to stand-ins (scripts/stand-ins-only.sh).
   slow.push(`:CPUS=16:TIMEOUT=1800s scripts/run_test.sh packages/front-core v5-migration`)
 
 if (kind === "isolated")
