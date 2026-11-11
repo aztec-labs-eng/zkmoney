@@ -3,6 +3,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { failureLine, type BackupFailure } from "../../../src/features/backupPasskey/backupFailure"
+import { relandingCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupActions,
   BackupScreen,
@@ -277,6 +278,15 @@ describe("the tracker screens", () => {
     // A failure wins over the pause's own line.
     render({ ...held, paused: true, failure: unknown })
     expect(alert()).toBe(failureLine(unknown))
+  })
+
+  it("says under the move's rows that the network confirms the backup again", () => {
+    const rows = [{ kind: "main", state: "next" }] as const
+    render({ id: "finish", ...moving({ rows }), ...finish, ask: "approve" })
+    expect(container.textContent).not.toContain(relandingCopy.title)
+    render({ id: "finish", ...moving({ rows, relanding: true }), ...finish, ask: "approve" })
+    expect(container.textContent).toContain(relandingCopy.title)
+    expect(container.textContent).toContain(relandingCopy.line)
   })
 
   it("lists the sign-up key and the backup the key read predates", () => {
