@@ -46,7 +46,6 @@ const PAY = {
   sent: 2n * DAI,
   fees: (6n * DAI) / 10n,
   credited: (14n * DAI) / 10n,
-  takesMs: 40 * 60_000,
   address: "0x2b",
   approvals: 1,
   refunds: 0,
@@ -137,7 +136,7 @@ describe("the tracker screens", () => {
     ["a failed read before paying checks again", failedRead, "backup-watch-retry", "check"],
     [
       "A5 closes",
-      { id: "adding", ...at(3, "funded"), timing: { takesMs: 1, leftMs: 1 } },
+      { id: "adding", ...at(3, "funded"), timing: { leftMs: 1 } },
       "backup-close",
       "close",
     ],
@@ -169,7 +168,7 @@ describe("the tracker screens", () => {
   })
 
   it.each<[string, boolean, BackupScreen]>([
-    ["A5 waits", true, { id: "adding", ...at(3, "funded"), timing: { takesMs: 1, leftMs: 1 } }],
+    ["A5 waits", true, { id: "adding", ...at(3, "funded"), timing: { leftMs: 1 } }],
     ["C6 waits", true, { id: "adding", ...at(3, "funded"), delay: "late" }],
     ["a failed read", false, failedRead],
     ["a failed read checked again", true, { ...failedRead, checking: true }],

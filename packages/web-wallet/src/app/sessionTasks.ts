@@ -62,6 +62,7 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
+import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { l1PublicClient } from "../config/oxideTuple"
@@ -786,6 +787,7 @@ export function sessionTasks(session: Core) {
       ((signal) => loadFasterWithdrawal(session.burnDurations, session.page, signal)),
     page.now,
   )
+  const backupAddRelease = backupAddReleases(page.query, session.burnDurations, () => session.page)
   return {
     tasks: [...tasks, ...writers],
     named: {
@@ -870,6 +872,8 @@ export function sessionTasks(session: Core) {
       },
       /** The faster withdrawal's tip. */
       fasterOffer,
+      /** When a backup add's funding is released, by its landing. */
+      backupAddRelease,
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
       /** The Savings shares at the vault's price; a visitor holds none. */
@@ -924,6 +928,7 @@ declare module "../session/session" {
     sipaPipeline: Services["sipaPipeline"]
     fundDeposit: Services["fundDeposit"]
     fasterOffer: Services["fasterOffer"]
+    backupAddRelease: Services["backupAddRelease"]
     savings: Services["savings"]
     savingsHolding: Services["savingsHolding"]
     savingsReplayed: Services["savingsReplayed"]

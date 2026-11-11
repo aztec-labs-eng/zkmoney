@@ -1,10 +1,12 @@
 // @vitest-environment node
 /** Which screen each saved rotation, driver answer, entry read and failure picks, and its props. */
+import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import {
-  BACKUP_ADD_TAKES_MS,
   RootPasskeyRequiredError,
   RotationFlowError,
   type AllowanceSnapshot,
+  type BackupAddRelease,
+  type BackupFundingRow,
   type BackupRotationRecord,
   type ResumeAnswer,
 } from "@obsidion/front-core"
@@ -13,6 +15,7 @@ import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import type { BackupStep } from "../../../src/features/backupPasskey/backupFailure"
 import type { EntryFacts } from "../../../src/features/backupPasskey/backupPasskeyFacts"
+import type { FasterWithdrawal } from "../../../src/features/withdraw/useFasterWithdrawal"
 import {
   pendingRecord,
   recoveryKey,
@@ -104,6 +107,15 @@ const tapped = (error: unknown, step: BackupStep, record?: BackupRotationRecord)
 
 const declined = () => new DOMException("closed", "NotAllowedError")
 const landing = sent()
+/** The release read for a funding: 2 min to land, a 10 min release, 3 min with a tip. */
+const RELEASE: BackupAddRelease = {
+  landingSeconds: 120,
+  standardEtaSeconds: 600,
+  tippedEtaSeconds: 180,
+  l1SlotSeconds: 12,
+}
+/** The wait after the release, in seconds: two relayer pickups of two slots, then the settle. */
+const TAIL = (2 * 2 + Number(L1_SETTLED_DEPTH)) * RELEASE.l1SlotSeconds
 const parked = (attention: BackupRotationRecord["attention"], over = {}) =>
   signedRecord({ phase: "attention", attention, suspended: "funded", ...over })
 const movedRecord = (over: Partial<BackupRotationRecord> = {}) =>
@@ -163,12 +175,21 @@ describe("selectBackupScreen, a saved rotation", () => {
         sent: 2n * DAI,
         fees: { withdrawal: DAI / 5n, accountChange: (4n * DAI) / 10n },
         credited: (14n * DAI) / 10n,
-        takesMs: BACKUP_ADD_TAKES_MS,
         approvals: 1,
         refunds: 0,
         moves: 2,
       },
     })
+    // The time at either speed, once the release is read: the landing, the release and the tail.
+    expect(at(published, { wait: "funding" })).not.toHaveProperty("pay.eta")
+    const etas = { pay: { eta: { standard: 120 + 600 + TAIL, tipped: 120 + 180 + TAIL } } }
+    expect(at(published, { wait: "funding" }, { release: RELEASE })).toMatchObject(etas)
+    // A send that failed, or carried another speed's tip, leaves the next send's quote alone.
+    for (const funding of [
+      { phase: "failed", startTime: 0 },
+      { phase: "submitting", startTime: 0, proverTip: "5" },
+    ] as const)
+      expect(at(published, { wait: "funding" }, { release: RELEASE, funding })).toMatchObject(etas)
   })
 
   it("waits on the network once a funding may land, through the sweep and the install", () => {
@@ -271,40 +292,58 @@ describe("selectBackupScreen, a saved rotation", () => {
     })
   })
 
-  it("counts the time left from the funding against the add's quote, late well past it", () => {
+  it("counts the time left from the funding's row and release, late well past the quote", () => {
     const record = signedRecord({
       phase: "funded",
       ...sent(0),
       plan: { ...PLAN, takesMs: 40 * MIN },
     })
-    expect(at(record, {}, { now: 15 * MIN })).toMatchObject({
-      timing: { takesMs: 40 * MIN, leftMs: 25 * MIN },
+    const release = RELEASE
+    const tail = TAIL * 1000
+    const landed: BackupFundingRow = { phase: "awaiting_proven", startTime: 0, minedAt: 2 * MIN }
+    const timed = { funding: landed, release }
+    expect(at(record, {}, { now: 5 * MIN, ...timed })).toMatchObject({
+      timing: { leftMs: 2 * MIN + 600_000 + tail - 5 * MIN },
     })
-    expect(at(record, {}, { now: 15 * MIN })).not.toHaveProperty("delay")
-    expect(at(record, {}, { now: 60 * MIN })).toMatchObject({
+    expect(at(record, {}, { now: 5 * MIN, ...timed })).not.toHaveProperty("delay")
+    // Run out well before the quote: nothing left, and not yet late.
+    expect(at(record, {}, { now: 25 * MIN, ...timed })).toMatchObject({ timing: { leftMs: 0 } })
+    expect(at(record, {}, { now: 25 * MIN, ...timed })).not.toHaveProperty("delay")
+    // The row's own tip picks the faster release.
+    expect(
+      at(record, {}, { now: 5 * MIN, funding: { ...landed, proverTip: "5" }, release }),
+    ).toMatchObject({ timing: { leftMs: 2 * MIN + 180_000 + tail - 5 * MIN } })
+    // No row or no release read yet: no time, while the delay still follows the quote.
+    expect(at(record, {}, { now: 5 * MIN, release })).not.toHaveProperty("timing")
+    expect(at(record, {}, { now: 5 * MIN, funding: landed })).not.toHaveProperty("timing")
+    expect(at(record, {}, { now: 60 * MIN, ...timed })).toMatchObject({
       timing: { leftMs: 0 },
       delay: "late",
     })
+    expect(at(record, {}, { now: 60 * MIN })).toMatchObject({ delay: "late" })
     // Reopened long after paying: the driver's first answer may find the add done.
-    expect(at(record, null, { now: 60 * MIN })).not.toHaveProperty("delay")
-    // A phase the add moved to keeps the delay the page already knew of.
+    expect(at(record, null, { now: 60 * MIN, ...timed })).not.toHaveProperty("delay")
+    // A phase the add moved to keeps the delay the page already knew of, with nothing left to wait.
     const swept = { ...record, phase: "swept" as const }
     expect(
       select({
         saved: swept,
         drive: { record: swept, approving: false, checkedAt: 0 },
         now: 60 * MIN,
+        ...timed,
       }),
-    ).toMatchObject({ delay: "late" })
+    ).toMatchObject({ timing: { leftMs: 0 }, delay: "late" })
     // The user's recheck keeps the sheet it was tapped on, spinning.
     const rechecking = { record, resume: {}, approving: false, rechecking: true as const }
     expect(select({ saved: record, drive: rechecking, now: 60 * MIN })).toMatchObject({
       delay: "late",
       checking: true,
     })
-    // A funding sent before the clock's tick never reads as more than the quote.
-    expect(at(record, {}, { now: -MIN })).toMatchObject({ timing: { leftMs: 40 * MIN } })
-    expect(at(signedRecord({ phase: "published", ...landing }))).not.toHaveProperty("timing")
+    // Before the funding lands there is nothing to count from.
+    const sending: BackupFundingRow = { phase: "submitting", startTime: 0 }
+    expect(
+      at(signedRecord({ phase: "published", ...landing }), {}, { funding: sending, release }),
+    ).not.toHaveProperty("timing")
   })
 
   it("keeps the pay step while the funding's prompt or proof is out, with nothing paid", () => {
@@ -746,12 +785,25 @@ describe("selectBackupScreen, the add", () => {
     })
   })
 
-  it("quotes the add's cost and time on A2", () => {
-    const quote = { total: DAI, fixed: DAI / 2n, network: DAI / 2n, takesMs: 45 * 60_000 }
-    expect(select({ entry: entry({ facts: { ...FACTS, quote } }), start: "intro" })).toMatchObject({
-      id: "intro",
-      quote,
-    })
+  it("quotes the add's cost on A2, and its time at the speed the pay step opens on", () => {
+    const quote = { total: DAI, fixed: DAI / 2n, network: DAI / 2n }
+    const intro = (over: Partial<BackupScreenInput> = {}) =>
+      select({ entry: entry({ facts: { ...FACTS, quote } }), start: "intro", ...over })
+    expect(intro()).toMatchObject({ id: "intro", quote })
+    expect(intro()).not.toHaveProperty("eta")
+    expect(intro({ release: RELEASE })).toMatchObject({ eta: 120 + 600 + TAIL })
+    // Faster where the offer's tip is worth it, which is what the pay step opens on.
+    const offer: FasterWithdrawal = {
+      proverTip: 1n,
+      standardEtaSeconds: 600,
+      tippedEtaSeconds: 180,
+      worstSpeedupSeconds: 420,
+      measured: true,
+    }
+    expect(intro({ release: RELEASE, offer })).toMatchObject({ eta: 120 + 180 + TAIL })
+    expect(intro({ release: RELEASE, offer: { ...offer, worstSpeedupSeconds: 30 } })).toMatchObject(
+      { eta: 120 + 600 + TAIL },
+    )
   })
 
   it("raises the add's failure over the screen it started from, with nothing charged", () => {
