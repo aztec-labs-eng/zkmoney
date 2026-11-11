@@ -484,5 +484,9 @@ export function BootSplash({
       else releaseSplash()
     }
   }, [inShell, covers])
-  return <span style={VISUALLY_HIDDEN}>Loading zk.money…</span>
+  return (
+    <span style={VISUALLY_HIDDEN} data-testid="boot-splash">
+      Loading zk.money…
+    </span>
+  )
 }

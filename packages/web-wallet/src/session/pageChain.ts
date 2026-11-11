@@ -8,6 +8,7 @@ import type {
   DeploymentScans,
   EnsClient,
   EnsNames,
+  OriginChain,
   PortalCapacityKey,
   RegistryTagResolution,
   QueryEntry,
@@ -15,9 +16,11 @@ import type {
   SkyFactoryPortals,
   SipaRecordRoute,
   SkySavings,
+  BridgeOutTracking,
   TrackerRails,
 } from "@obsidion/front-core"
 import type {
+  BridgeOutProviderId,
   OxideTokenImmutables,
   PortalDomain,
   RegisteredTeeSigner,
@@ -26,7 +29,7 @@ import type {
   WithdrawalExecutor,
   WithdrawalExecutorKind,
 } from "@obsidion/sdk"
-import type { Address, Hex } from "viem"
+import type { Address, Chain, Hex, PublicClient, Transport } from "viem"
 import type { webBroadcasterArtifact } from "../config/classArtifacts"
 import type { WebWalletConfig } from "../config/env"
 import type { OxideEnv } from "../config/oxideTuple"
@@ -93,6 +96,12 @@ export interface PageChain {
   paylinkExecutor(token: string): QueryEntry<WithdrawalExecutor>
   /** The withdrawal subsidy the executor at `address` created. */
   executorSubsidyAt(address: Address): QueryEntry<Address>
+  /** The public client of a bridge chain the profile lists, one per chain; another throws. */
+  bridgeChainClient(chainId: number): PublicClient<Transport, Chain>
+  /** Reads on the bridge chains over {@link bridgeChainClient}. */
+  originChain: OriginChain
+  /** The bridge-out `provider`, one per page; null where the profile does not configure it. */
+  bridgeOut(provider: BridgeOutProviderId): BridgeOutTracking | null
   /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
   withdrawalRails(): Service<TrackerRails | null>
   /** The swap-on-withdraw simulator over `tuple`'s escrow factory, executor and token. */

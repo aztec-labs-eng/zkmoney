@@ -26,6 +26,8 @@ import { currentOperation } from "./operations"
 export interface OperationHandOffHandle {
   /** Leave now, as the hand-off would: the bell carries the operation, which runs on. */
   leave(): void
+  /** `signing` while a passkey prompt is up; `proving` once the flow's ceremonies are over. */
+  beat: PayWorkingBeat
 }
 
 export interface OperationHandOffProps {
@@ -41,6 +43,8 @@ export interface OperationHandOffProps {
    * under the stage; absent once the prompt is over.
    */
   renderWorking?: (beat: PayWorkingBeat, label?: string, hint?: ReactNode) => ReactNode
+  /** Each beat the hand-off moves to, for a flow that draws its status elsewhere. */
+  onBeat?: (beat: PayWorkingBeat) => void
   /**
    * `sent` holds the beat through the proof, for a flow whose next screen would compete with it:
    * it leaves once the operation is sent. `prepared` holds it through every ceremony and proof the
@@ -59,11 +63,18 @@ export function OperationHandOff({
   onLeave,
   onCancel,
   renderWorking,
+  onBeat,
   until = "handoff",
   prepared = false,
   ref,
 }: OperationHandOffProps) {
-  const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
+  const [beat, showBeat] = useState<PayWorkingBeat>("preparing")
+  const onBeatRef = useRef(onBeat)
+  onBeatRef.current = onBeat
+  const setBeat = useCallback((next: PayWorkingBeat) => {
+    showBeat(next)
+    onBeatRef.current?.(next)
+  }, [])
   const [, refresh] = useReducer((n: number) => n + 1, 0)
   const { operations, page } = useSession()
   const lastSendWait = useStore(page.prover.progress, (p) => p.waitingForLastSend)
@@ -78,7 +89,7 @@ export function OperationHandOff({
       void operations.apply(rootId.current, { type: "handedOff", at: Date.now() }).catch(() => {})
     leaveRef.current()
   }, [operations])
-  useImperativeHandle(ref, () => ({ leave }), [leave])
+  useImperativeHandle(ref, () => ({ leave, beat }), [leave, beat])
 
   // The flow's operation is the root one running when this mounts, or the first to start after.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
@@ -108,7 +119,7 @@ export function OperationHandOff({
       offLive()
       offList()
     }
-  }, [leave, until, operations])
+  }, [leave, until, operations, setBeat])
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
@@ -130,7 +141,7 @@ export function OperationHandOff({
         else setBeat("proving")
       }
     })
-  }, [leave, until, page])
+  }, [leave, until, page, setBeat])
 
   const root = rootId.current
   const live = operations.live.get()

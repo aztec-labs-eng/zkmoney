@@ -52,7 +52,7 @@ export interface DoubleCheckIconProps {
 }
 
 /** "✓✓" delivered/settled marker (MicroDoubleCheckIconShape). */
-export function DoubleCheckIcon({ color = "#56E79D", size = 14 }: DoubleCheckIconProps) {
+export function DoubleCheckIcon({ color = "var(--accent-green)", size = 14 }: DoubleCheckIconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-hidden="true">
       <path
@@ -221,6 +221,44 @@ export function GradientSpinner({ size = 40, period = 1.4 }: GradientSpinnerProp
   )
 }
 
+/** Three-quarter stroked arc with round ends, purple→blue across; rotates via the spinner keyframes. */
+export function ArcSpinner({ size = 44, period = 1.4 }: GradientSpinnerProps) {
+  const gradId = `zkm-spinner-grad-${useId().replace(/:/g, "")}`
+  const strokeWidth = size * 0.1
+  const r = (size - strokeWidth) / 2
+  const circumference = 2 * Math.PI * r
+  return (
+    <span
+      className="zkm-spinner-icon"
+      style={{ width: size, height: size, animationDuration: `${period}s` }}
+    >
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        fill="none"
+        aria-label="Loading"
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
+            <stop stopColor="#9c04ff" />
+            <stop offset="1" stopColor="#0693ff" />
+          </linearGradient>
+        </defs>
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          stroke={`url(#${gradId})`}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={`${circumference * 0.75} ${circumference * 0.25}`}
+        />
+      </svg>
+    </span>
+  )
+}
+
 export interface GlassRowCardProps {
   children: ReactNode
   /** Gap between rows. Default 16. */
@@ -301,7 +339,7 @@ export function CopyableLinkRow({
         <div className="zkm-copyable-link-row">
           <Icon name="link" size={18} color="var(--text-secondary)" />
           <span className="zkm-copyable-link-row__url">{url}</span>
-          <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
+          <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "var(--ink)"} />
         </div>
       </GlassRowCard>
     </button>

@@ -1,4 +1,4 @@
-import { GradientInitialAvatar, Icon, ZkMoneyRoot } from "@obsidion/web-ds"
+import { GradientInitialAvatar, Icon, ZkMoneyRoot, type IconName } from "@obsidion/web-ds"
 import { useCallback, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
@@ -15,6 +15,7 @@ import {
 } from "../../features/registration/webRegistration"
 import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
+import { nextTheme, type Theme } from "../../platform/storage/theme"
 import { ScannerModal } from "../../features/scan/ScannerModal"
 import { scanPayload } from "../../features/scan/scanPayload"
 import { useScanNavigation } from "../../features/scan/ScanNavigation"
@@ -64,6 +65,9 @@ export function ShellRoot({ children }: { children: ReactNode }) {
 }
 
 type NavItem = { label: string; icon: PhoneIconName; path: string }
+
+/** The theme control shows the theme it switches to. */
+const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
 
 const NAV_MAIN: NavItem[] = [
   { label: copy.nav.home, icon: "home", path: "/" },
@@ -153,6 +157,7 @@ export function SidebarLayout({
   const navigate = useNavigate()
   const location = useLocation()
   const session = useSession()
+  const theme = useStore(session.page.theme.current)
   const identityView = useStore(session.identity)
   const identity = identityView.value
   const { passkeyMap } = useStore(session.device)
@@ -325,7 +330,7 @@ export function SidebarLayout({
     <div className={styles.sidebarAccount}>
       <button
         type="button"
-        className={`zkm-btn-reset zkm-pressable ww-iconbtn ${styles.iconbtnBrand}`}
+        className={`zkm-btn-reset zkm-pressable ww-iconbtn zkm-on-brand ${styles.iconbtnBrand}`}
         aria-label={copy.receiveCode}
         onClick={openReceive}
       >
@@ -342,6 +347,18 @@ export function SidebarLayout({
     </div>
   )
 
+  // The phone keeps it in the menu's head, which leaves the top bar's search its width.
+  const themeButton = (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
+      aria-label={copy.theme[nextTheme(theme)]}
+      onClick={() => session.page.theme.set(nextTheme(theme))}
+    >
+      <Icon name={THEME_ICONS[nextTheme(theme)]} size={22} />
+    </button>
+  )
+
   const navigation = (
     <nav
       className={phone ? "ww-sidebar ww-sidebar--open" : "ww-sidebar"}
@@ -350,10 +367,11 @@ export function SidebarLayout({
       <div className={styles.sidebarHead}>
         {drawerAccount || <BrandLockup />}
         <div className={styles.sidebarHeadActions}>
+          {phone && themeButton}
           {!drawerAccount && !unpicked && (
             <button
               type="button"
-              className={`zkm-btn-reset zkm-pressable ww-iconbtn ${styles.iconbtnBrand}`}
+              className={`zkm-btn-reset zkm-pressable ww-iconbtn zkm-on-brand ${styles.iconbtnBrand}`}
               aria-label={copy.receiveCode}
               onClick={openReceive}
             >
@@ -374,7 +392,11 @@ export function SidebarLayout({
             aria-label={copy.closeMenu}
             onClick={() => setOpen(false)}
           >
-            {phone ? <PhoneIcon name="x" size={32} color="#fff" /> : <Icon name="x" size={24} />}
+            {phone ? (
+              <PhoneIcon name="x" size={32} color="var(--ink)" />
+            ) : (
+              <Icon name="x" size={24} />
+            )}
           </button>
         </div>
       </div>
@@ -467,6 +489,7 @@ export function SidebarLayout({
                   )}
                   {phone && !unlocked && <BrandLockup />}
                   <div className={styles.topbarActions}>
+                    {!phone && themeButton}
                     {unlocked && <NotificationsBell />}
                     {!phone && !unpicked && (
                       <button
@@ -489,7 +512,7 @@ export function SidebarLayout({
                         aria-controls={open ? "wallet-menu" : undefined}
                         onClick={openMenu}
                       >
-                        <PhoneIcon name="menu" size={30} color="#fff" />
+                        <PhoneIcon name="menu" size={30} color="var(--ink)" />
                       </button>
                     )}
                   </div>

@@ -1,5 +1,6 @@
 import { useMemo } from "react"
 import {
+  balanceToMove,
   selectFeed,
   useStore,
   type Feed,
@@ -9,6 +10,7 @@ import {
   type Registrations,
   type Transaction,
 } from "@obsidion/front-core"
+import { rotationView } from "../../features/backupPasskey/backupRotations"
 import { useSavingsAsset } from "../../features/savings/savingsGateway"
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
@@ -59,11 +61,20 @@ export function useFeed({
   const address = useStore(session.identity, (identity) => identity.value?.address)
   const chainNow = usePolledChainSeconds(chainTime === true)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
+  const mainToken = useStore(session.balances.view, (v) => v.token)
+  const mainAnchor = useStore(session.balances.view, (v) => v.anchor)
   const position = useStore(session.savingsHolding).position
   // Pending until the session knows whether Savings has a row; null where it has none.
   const savings = useSavingsAsset()
   const savingsToken = savings ?? undefined
   const savingsUnknown = savings === undefined
+  const rotations = rotationView(session)
+  const moveMain = useStore(rotations, (set) =>
+    balanceToMove(set.records, address, mainToken, mainAnchor),
+  )
+  const moveShares = useStore(rotations, (set) =>
+    balanceToMove(set.records, address, position?.sharesToken, position?.sharesAnchor),
+  )
   const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
   const previousAccount = useStore(session.savedPreviousAccount.address)
   const activeNetworkId = useStore(session.page.networkId)
@@ -82,6 +93,7 @@ export function useFeed({
       savingsToken,
       savingsUnknown,
       oldVersions: { main: oldMain, savings: oldSavings },
+      backupMove: { main: moveMain, shares: moveShares },
       previousAccount,
     }
     return (sources: Parameters<typeof selectFeed>[0]) => selectFeed(sources, ctx)
@@ -100,6 +112,8 @@ export function useFeed({
     savingsUnknown,
     oldMain,
     oldSavings,
+    moveMain,
+    moveShares,
     activeNetworkId,
     account,
     address,

@@ -33,7 +33,7 @@ function StepMark({ state, failed }: Pick<TrackerStep, "state" | "failed">) {
           cap="butt"
           gradient
           spin={!failed}
-          color="rgba(255, 255, 255, 0.48)"
+          color="rgba(var(--ink-rgb), 0.48)"
         />
       ) : (
         <ProgressSpinner
@@ -41,7 +41,7 @@ function StepMark({ state, failed }: Pick<TrackerStep, "state" | "failed">) {
           thickness={2.64}
           progress={0}
           cap="butt"
-          color="rgba(255, 255, 255, 0.72)"
+          color="rgba(var(--ink-rgb), 0.72)"
         />
       )}
     </span>

@@ -6,8 +6,10 @@ import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from ".
 import { L1_RPC, L1_WALLET as WALLET, connectInjectedWallet, injectWallet } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import {
+  continueToAddress,
+  depositAddressDialog,
   navigateTo,
-  openDepositSheet,
+  openDepositCoinStep,
   recoverFromSettings,
   waitForDepositAddress,
 } from "../support/wallet"
@@ -108,16 +110,20 @@ test("the deposit surfaces offer only Main's token, never the Savings row's", as
 
   await onboard(page, suiteHandle("rm"), FLOW_TIMEOUT)
   await navigateTo(page, "Deposit")
-  await expect(page.locator(".ww-deposit__coin").first()).toBeVisible({ timeout: 60_000 })
+  // The page's flow opens on its coin picker; over Home the coin step has its own.
+  const coinStep = await openDepositCoinStep(page)
+  const select = coinStep.getByTestId("deposit-coin-select")
+  if (await select.isVisible()) await select.click()
   const coins = await page
-    .locator('[data-testid^="deposit-coin-"]')
+    .locator('[data-testid^="picker-"]')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-testid")))
   expect(coins).toHaveLength(1)
-  expect(coins).not.toContain(`deposit-coin-${savings}`)
-  const main = coins[0]!.replace("deposit-coin-", "")
-
-  await openDepositSheet(page, 180_000)
-  const sheet = page.getByRole("dialog", { name: "Deposit address" })
+  expect(coins).not.toContain(`picker-${savings}`)
+  const main = coins[0]!.replace("picker-", "")
+  await page.getByTestId(`picker-${main}`).click()
+  await continueToAddress(page, coinStep, 180_000)
+  await expect(page.getByTestId("deposit-address")).toBeVisible({ timeout: 180_000 })
+  const sheet = depositAddressDialog(page)
   await expect(sheet).not.toContainText(savings)
   await sheet.getByRole("button", { name: "Close" }).click()
   await navigateTo(page, "Settings")

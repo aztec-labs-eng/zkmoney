@@ -52,6 +52,12 @@ export type ErrorCode =
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"
   | "deposit.belowFee"
+  /** The bridge refused an amount under its fees. */
+  | "bridge.belowFee"
+  | "bridge.quoteFailed"
+  /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
+  | "withdraw.bridgeBelowFloor"
+  | "withdraw.escrowRan"
   | "deposit.overCap"
   | "deposit.fundingReverted"
   | "deposit.fundingFailed"
