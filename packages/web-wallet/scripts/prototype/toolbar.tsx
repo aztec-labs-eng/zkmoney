@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { Agentation, type Annotation } from "agentation"
 import { createRoot } from "react-dom/client"
 
@@ -13,7 +14,7 @@ async function send(output: string, annotations: Annotation[]): Promise<void> {
       sources: annotations.flatMap((note) => (note.sourceFile ? [note.sourceFile] : [])),
     }),
   })
-  if (!reply.ok) throw new Error(await reply.text())
+  if (!reply.ok) throw new WalletError("invariant", await reply.text())
 }
 
 const host = document.createElement("div")
