@@ -6,6 +6,7 @@ import {
   derived,
   memoryStore,
   holdingEarned,
+  holdingEarnedPending,
   holdingLedger,
   holdingValue,
   selectHoldings,
@@ -49,37 +50,30 @@ export interface SavingsPosition {
   sharesToken?: string
 }
 
-/** One Sky line's shares, valued at its own vault's price. */
+/** One line's shares, valued at its own vault's price. */
 export interface SavingsLineFigures {
   line: HoldingLine
   /** The line's price; undefined until read, and when its read failed with none kept. */
   price?: SavingsPrice
+  /** The shares held; undefined until the balance store reads them. */
+  shares?: bigint
   /** Null until the shares and their price are read. */
   position: SavingsPosition | null
   /** What the line's moves say its shares cost. */
   ledger: HoldingLedger
 }
 
-/**
- * The account's Savings: its first Sky line, and every other Sky line it holds shares of. The
- * first is the profile's Sky holding, where a move in goes, or an unlisted one the account holds
- * shares of, exit-only.
- */
-export interface SavingsLine extends Partial<SavingsLineFigures> {
-  position: SavingsPosition | null
-  /**
-   * The other Sky lines the account holds shares of, such as a vault the profile no longer lists:
-   * each counts in Savings, and its shares can leave.
-   */
-  others: readonly SavingsLineFigures[]
-  /** The first line's shares are read and the first price read has answered, with a price or not. */
+/** The account's Savings: every line it can move into or holds shares of, on any rail. */
+export interface SavingsLine {
+  /** The profile's lines in its order, then each unlisted one the account holds, exit-only. */
+  lines: readonly SavingsLineFigures[]
+  /** Every line's shares are read and the first price read has answered, with a price or not. */
   hydrated: boolean
 }
 
 /** A visitor's: it holds no Savings. */
 export const NO_SAVINGS: ReadonlyStore<SavingsLine> = memoryStore<SavingsLine>({
-  position: null,
-  others: [],
+  lines: [],
   hydrated: false,
 }).readonly
 
@@ -118,17 +112,16 @@ export function selectHoldingPrices(
   )
 }
 
-/** Whether the wallet lists a Sky holding: what offers Savings to an account that holds no shares. */
+/** Whether the wallet lists a holding: what offers Savings to an account that holds no shares. */
 export function selectSavingsListed(
   holdings: QueryState<DeploymentHoldings>,
   listed: readonly string[] | undefined,
 ): boolean {
   const deployment = ready(holdings)
-  if (!deployment) return false
-  return holdingCatalog(deployment, listed).holdings.some((h) => h.rail === "skyEscrow")
+  return !!deployment && holdingCatalog(deployment, listed).holdings.length > 0
 }
 
-/** The account's Sky lines and their figures, from what is already read. */
+/** The account's lines and their figures, from what is already read. */
 export function selectSavingsLine(
   listed: readonly string[] | undefined,
   holdings: QueryState<DeploymentHoldings>,
@@ -139,12 +132,12 @@ export function selectSavingsLine(
   burns: readonly WithdrawalRecord[],
 ): SavingsLine {
   const deployment = ready(holdings)
-  const lines =
+  const held =
     deployment && scope !== undefined
       ? selectHoldings(holdingCatalog(deployment, listed), deployment, balances, scope)
       : []
   const byId = new Map<string, LedgerBurn>(burns.map((b) => [b.localId, b]))
-  const figures = (line: HoldingLine) => {
+  const lines = held.map((line): SavingsLineFigures => {
     const token = line.l2Token.toLowerCase()
     const read = ready(prices)?.find((p) => p.holding.l2Token.toLowerCase() === token)
     const price = read && !("failed" in read) ? read : undefined
@@ -168,76 +161,126 @@ export function selectSavingsLine(
       moves.filter((m) => line.holdingIds.includes(m.holdingId)),
       byId,
     )
-    const own: SavingsLineFigures = {
+    return {
       line,
       ...(price ? { price } : {}),
+      ...(entry ? { shares: entry.atomic } : {}),
       position,
       ledger,
     }
-    return { own, shares: entry?.atomic }
-  }
-  const [first, ...rest] = lines.filter((l) => l.rail === "skyEscrow").map(figures)
+  })
   return {
-    ...first?.own,
-    position: first?.own.position ?? null,
-    others: rest.filter((other) => (other.shares ?? 0n) > 0n).map((other) => other.own),
-    hydrated: prices.status !== "pending" && first?.shares !== undefined,
+    lines,
+    hydrated:
+      prices.status !== "pending" && lines.length > 0 && lines.every((l) => l.shares !== undefined),
   }
 }
 
-/** The first line and each other with shares: the lines whose shares Savings holds. */
-const fundedLines = (savings: SavingsLine): readonly Pick<SavingsLineFigures, "position">[] => [
-  { position: savings.position },
-  ...savings.others,
-]
+/** A position's value as read, at `DEFAULT_DECIMALS`. */
+const usdAsRead = (position: SavingsPosition): bigint => assetUsd(position.value, position)
 
 /**
- * What Savings is worth: every line's shares at their own vault's price. Undefined while a line
- * with shares is unpriced, since its shares must never count as nothing.
+ * What Savings is worth, at `DEFAULT_DECIMALS`: every line's shares at their own vault's price,
+ * each valued by `usdOf`. Undefined until every line's shares are read and one line is priced, and
+ * while a line with shares is unpriced, since its shares must never count as nothing.
  */
-export function savingsTotal(savings: SavingsLine): bigint | undefined {
-  let value = 0n
-  for (const { position } of fundedLines(savings)) {
-    if (!position) return undefined
-    value += position.value
+export function savingsTotal(savings: SavingsLine, usdOf = usdAsRead): bigint | undefined {
+  let total: bigint | undefined
+  for (const { shares, position } of savings.lines) {
+    if (position) total = (total ?? 0n) + usdOf(position)
+    else if (shares !== 0n) return undefined
   }
-  return value
+  return total
 }
 
 /**
- * What the other lines add to the first line's figures: their value at its last read, and what
- * they have earned, unknown while one's cost is. Undefined while one of them is unpriced.
+ * What Savings has earned, at `DEFAULT_DECIMALS`: each line's value less what its shares cost, plus
+ * what `usdOf` adds to the value read. Unknown while the total or a line's cost is, and with no
+ * shares held and no move counted.
  */
-export function selectOtherLines(
-  savings: SavingsLine,
-): { value: bigint; earned: bigint | undefined } | undefined {
-  let value = 0n
-  let earned: bigint | undefined = 0n
-  for (const { position, ledger } of savings.others) {
-    if (!position) return undefined
-    value += position.value
-    const own = holdingEarned(ledger, position.value, position.shares, position.shareDecimals)
-    earned = earned === undefined || own === undefined ? undefined : earned + own
+export function selectSavingsEarned(savings: SavingsLine, usdOf = usdAsRead): bigint | undefined {
+  if (savingsTotal(savings) === undefined) return undefined
+  const idle = ({ shares, ledger }: SavingsLineFigures) => !shares && ledger.counted === 0
+  if (savings.lines.every(idle)) return undefined
+  let earned = 0n
+  for (const { position, ledger } of savings.lines) {
+    // A line without a position holds no shares here: the total is unknown otherwise.
+    const { value = 0n, shares = 0n, shareDecimals = 0 } = position ?? {}
+    const own = holdingEarned(ledger, value, shares, shareDecimals)
+    if (own === undefined) return undefined
+    if (position) earned += assetUsd(own, position) + usdOf(position) - usdAsRead(position)
   }
-  return { value, earned }
+  return earned
 }
 
-/**
- * What Savings has earned with the first line worth `value`: each line's value less what its
- * shares cost. Unknown while a line's cost is, and with no shares held and no move counted.
- */
-export function selectSavingsEarned(savings: SavingsLine, value: bigint): bigint | undefined {
-  const { ledger, position } = savings
-  const others = selectOtherLines(savings)
-  if (!ledger || others?.earned === undefined) return undefined
-  const shares = position?.shares ?? 0n
-  if (shares === 0n && ledger.counted === 0 && savings.others.length === 0) return undefined
-  const first = holdingEarned(ledger, value, shares, position?.shareDecimals ?? 18)
-  return first === undefined ? undefined : first + others.earned
+/** Whether Earned waits on a burn the wallet has not yet seen mined. */
+export const selectEarnedPending = (savings: SavingsLine): boolean =>
+  savings.lines.some(({ ledger }) => holdingEarnedPending(ledger))
+
+const leftOut = (ledger: HoldingLedger) =>
+  ledger.excluded.map((e) => `${e.moveId} (${e.reason})`).join(", ")
+
+/** For the console: each line whose counted moves do not add up to its shares, and why. */
+export function ledgerNote(savings: SavingsLine): string | undefined {
+  const notes = savings.lines.flatMap(({ line, position, ledger }) =>
+    position && (ledger.shares !== position.shares || ledger.excluded.length > 0)
+      ? [
+          `${line.id}: the counted moves add up to ${ledger.shares} shares, ${position.shares} held` +
+            (ledger.excluded.length ? `; left out: ${leftOut(ledger)}` : ""),
+        ]
+      : [],
+  )
+  return notes.length ? notes.join("; ") : undefined
 }
+
+/** For the console: what Earned is worked out from, line by line. */
+export const earnedInputsNote = (savings: SavingsLine): string =>
+  `hydrated=${savings.hydrated}` +
+  savings.lines
+    .map(
+      ({ line, shares, position, ledger }) =>
+        `; ${line.id}: ${shares ?? "unread"} shares, value ${position?.value ?? "none"}, ledger ` +
+        `counted ${ledger.counted}, shares ${ledger.shares}, basis ${ledger.basis}, ` +
+        `excluded [${leftOut(ledger)}]`,
+    )
+    .join("")
+
+/**
+ * The rate Savings shows: the rates of the lines with shares, weighted by value, leaving out a line
+ * without a price or a rate. With no shares held, the first line's.
+ */
+export function selectSavingsRate(savings: SavingsLine): bigint | undefined {
+  const funded = savings.lines.filter(({ shares }) => !!shares)
+  if (funded.length === 0) return savings.lines[0]?.position?.rate
+  let weight = 0n
+  let weighted = 0n
+  let first: bigint | undefined
+  for (const { position } of funded) {
+    if (position?.rate === undefined) continue
+    first ??= position.rate
+    const value = usdAsRead(position)
+    weight += value
+    weighted += value * position.rate
+  }
+  // Shares worth nothing weigh nothing: their line's rate stands.
+  return weight > 0n ? weighted / weight : first
+}
+
+/** The line a move in goes to: the first the profile lists. */
+export const moveInLine = (savings: SavingsLine): SavingsLineFigures | undefined =>
+  savings.lines.find(({ line }) => !line.exitOnly)
+
+/**
+ * Sky's line: an older build's Savings, a deposit of its shares and a backup passkey's share move
+ * are all in its shares.
+ */
+export const skyLine = (savings: SavingsLine): SavingsLineFigures | undefined =>
+  savings.lines.find(({ line }) => line.rail === "skyEscrow")
 
 /** Shares worth less cannot pay for a move. */
 const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
+
+type PricedLine = SavingsLineFigures & { position: SavingsPosition }
 
 /**
  * The line a move out of `amount` takes shares from. A line the profile no longer lists comes
@@ -245,27 +288,18 @@ const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
  * move never hold back another line's. An unpriced line is passed over: its shares cannot be
  * sized. Undefined while no line is priced.
  */
-export function moveOutSource(
-  savings: SavingsLine,
-  amount = 0n,
-): { line: HoldingLine; position: SavingsPosition } | undefined {
-  const priced = ({ line, position }: Partial<Pick<SavingsLineFigures, "line" | "position">>) =>
-    line && position ? [{ line, position }] : []
-  const others = savings.others.flatMap(priced)
-  const first = priced(savings)
-  const lines = [
-    ...others.filter((other) => other.line.exitOnly),
-    ...first,
-    ...others.filter((other) => !other.line.exitOnly),
-  ]
-  const covers = ({ position }: (typeof lines)[number]) => {
-    const worth = assetUsd(position.value, position)
+export function moveOutSource(savings: SavingsLine, amount = 0n): PricedLine | undefined {
+  const priced = savings.lines.filter((l): l is PricedLine => l.position !== null)
+  const listed = priced.filter(({ line }) => !line.exitOnly)
+  const lines = [...priced.filter(({ line }) => line.exitOnly), ...listed]
+  const covers = ({ position }: PricedLine) => {
+    const worth = usdAsRead(position)
     return worth >= CENT && worth >= amount
   }
-  return lines.find(covers) ?? first[0] ?? lines[0]
+  return lines.find(covers) ?? listed[0] ?? lines[0]
 }
 
-/** The session's Savings line, rebuilt as its holdings, price, shares and moves change. */
+/** The session's Savings, rebuilt as its holdings, prices, shares and moves change. */
 export function savingsLine(
   session: Pick<Session, "page" | "moves" | "withdrawals">,
   account: Service<ObsidionAccount>,
