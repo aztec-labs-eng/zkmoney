@@ -6,5 +6,6 @@ cd "$(dirname "$0")/.."
 shopt -s nullglob
 # Written whole, then moved: the Makefile's targets run this at once.
 tmp=$(mktemp .test_patterns.yml.XXXXXX)
-cat .test_patterns/header.yml .test_patterns/tests/*.yml > "$tmp"
+# awk ends each file with a newline, so an entry never runs into the next.
+awk 1 .test_patterns/header.yml .test_patterns/tests/*.yml > "$tmp"
 mv "$tmp" .test_patterns.yml
