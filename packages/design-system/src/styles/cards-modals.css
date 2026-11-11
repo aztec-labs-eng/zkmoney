@@ -562,7 +562,8 @@
 .zkm-fact-hint__button:focus-visible,
 .zkm-next-steps__summary:focus-visible,
 .zkm-nudge-card__action:focus-visible,
-.zkm-nudge-card__dismiss:focus-visible {
+.zkm-nudge-card__dismiss:focus-visible,
+.zkm-holding-row--button:focus-visible {
   outline: 2px solid var(--blue-400);
   outline-offset: 2px;
 }
@@ -779,6 +780,36 @@
 /* Fact box */
 .zkm-fact-box {
   gap: 12px;
+}
+.zkm-fact-box__list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+}
+.zkm-fact-box__divider {
+  width: 100%;
+  height: 1px;
+  margin: 0;
+  border: 0;
+  background: var(--border-hairline);
+}
+.zkm-fact-box--columns {
+  gap: 6px;
+}
+.zkm-fact-box--columns .zkm-fact-box__row {
+  align-items: flex-start;
+  justify-content: flex-start;
+  font-size: 12px;
+  line-height: 16px;
+}
+.zkm-fact-box--columns .zkm-fact-box__label {
+  flex: 0 0 110px;
+}
+.zkm-fact-box--columns .zkm-fact-box__value {
+  min-width: 0;
+  font-weight: 500;
+  text-align: start;
 }
 .zkm-fact-box__row {
   display: flex;

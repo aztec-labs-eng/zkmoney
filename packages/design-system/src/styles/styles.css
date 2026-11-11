@@ -702,6 +702,10 @@
   box-shadow: inset 0 0 0 1px var(--border-hairline);
   font-family: var(--font-body);
 }
+.zkm-holding-row--button {
+  width: 100%;
+  text-align: start;
+}
 .zkm-holding-row__icon {
   display: grid;
   flex-shrink: 0;
