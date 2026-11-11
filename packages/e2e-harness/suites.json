@@ -7,6 +7,12 @@
     "canary": true
   },
   {
+    "id": "onboarding-short-store-pool",
+    "runner": "playwright",
+    "path": "onboarding/short-store-pool.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-recovery",
     "runner": "playwright",
     "path": "onboarding/recovery.spec.ts",
