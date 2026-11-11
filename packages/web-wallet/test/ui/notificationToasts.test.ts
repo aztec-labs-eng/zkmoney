@@ -6,6 +6,7 @@ import {
   type NotificationEntry,
   type NotificationSources,
   type NotificationState,
+  type OperationRecord,
   type SipaDeposit,
   type Transaction,
   type UpgradeBatchItem,
@@ -54,6 +55,17 @@ describe("freshToasts", () => {
     expect(freshToasts([entry({})], new Set([toastKey(entry({}))]), 0)).toEqual([])
     expect(freshToasts([entry({ read: true })], new Set(), 0)).toEqual([])
     expect(freshToasts([entry({})], new Set(), 11)).toEqual([])
+  })
+
+  it("leaves the user's own sent transaction to the keep-open notice, but toasts its failure", () => {
+    const own = (severity: NotificationEntry["severity"]) =>
+      entry({
+        id: "op:send-1",
+        about: { kind: "operation", record: { operationId: "send-1" } as OperationRecord },
+        severity,
+      })
+    expect(freshToasts([own("success")], new Set(), 0)).toEqual([])
+    expect(freshToasts([own("error")], new Set(), 0)).toHaveLength(1)
   })
 
   it("toasts once a live row from before the bell that settles while it watches", () => {
