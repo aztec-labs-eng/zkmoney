@@ -1,8 +1,8 @@
 export default {
   title: "Withdraw",
   fresh: {
-    title: "Withdraw to a fresh address",
-    body: "Exit to a new Ethereum address with no history. Add gas simultaneously.",
+    title: "Withdraw to an address",
+    body: "Exit to an Ethereum address. You can add gas simultaneously.",
   },
   bridge: {
     title: "Bridge out privately",

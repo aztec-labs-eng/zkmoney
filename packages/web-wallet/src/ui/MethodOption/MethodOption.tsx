@@ -7,8 +7,14 @@ import styles from "./MethodOption.module.css"
 
 const GLOWS = { blue: glowBlue, green: glowGreen, purple: glowPurple } as const
 
+const chevron = (
+  <span className={styles.chevron}>
+    <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+  </span>
+)
+
 /**
- * A card that opens a way to move funds. Plain, it is a row with an icon and a chevron, the
+ * A card with a chevron that opens a way to move funds. Plain, it is a row with an icon, the
  * recommended one framed; with a `glow` it is the page's entry banner, the glow naming the kind.
  */
 export function MethodOption({
@@ -43,7 +49,10 @@ export function MethodOption({
           <b>{title}</b>
           <span>{body}</span>
         </span>
-        {children}
+        <span className={styles.foot}>
+          {children}
+          {chevron}
+        </span>
       </button>
     )
   return (
@@ -64,9 +73,7 @@ export function MethodOption({
         <span className={styles.body}>{body}</span>
         {children}
       </span>
-      <span className={styles.chevron}>
-        <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-      </span>
+      {chevron}
     </button>
   )
 }
