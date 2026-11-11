@@ -1,9 +1,10 @@
-import type { PotRecord } from "@obsidion/front-core"
+import type { PotRecord, PotUnsettled } from "@obsidion/front-core"
 import type { PotMember, PotState } from "@obsidion/sdk"
 import { GradientInitialAvatar } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { usdAtomic } from "../../../ui/format"
 import { useLinkSharing } from "../../../ui/hooks"
+import { PotConfirming } from "../PotConfirming/PotConfirming"
 import { potInviteUrl } from "../potView"
 import { useDecimals } from "../usePot"
 import { usePotName } from "../usePotName"
@@ -11,7 +12,16 @@ import shared from "../pots.module.css"
 import copy from "./PotMembers.copy"
 import styles from "./PotMembers.module.css"
 
-function MemberRow({ member, me }: { member: PotMember; me?: string }) {
+function MemberRow({
+  member,
+  me,
+  confirming,
+}: {
+  member: PotMember
+  me?: string
+  /** A transaction of this page changes the member's seat or shares. */
+  confirming: boolean
+}) {
   const decimals = useDecimals()
   const account = member.account.toString()
   const name = usePotName(account, me, member.tag)
@@ -20,6 +30,7 @@ function MemberRow({ member, me }: { member: PotMember; me?: string }) {
       <GradientInitialAvatar name={member.tag ?? account} size={32} />
       <span className={shared.rowMain}>
         <span className={shared.rowTitle}>{name}</span>
+        {confirming && <PotConfirming />}
       </span>
       <span className={shared.rowAmount}>
         {member.shares > 0n
@@ -35,11 +46,14 @@ function InviteRow({
   invite,
   n,
   joined,
+  locked,
 }: {
   record: PotRecord
   invite: string
   n: number
   joined: boolean
+  /** The pot's open has not landed, so the link cannot go out yet. */
+  locked: boolean
 }) {
   const url = potInviteUrl(window.location.origin, record, invite)
   const {
@@ -59,7 +73,7 @@ function InviteRow({
           {joined ? copy.joined : copy.open}
         </span>
       </span>
-      {!joined && (
+      {!joined && !locked && (
         <span className={styles.actions}>
           <button
             type="button"
@@ -86,10 +100,12 @@ function InviteRow({
 export function PotMembers({
   record,
   state,
+  unsettled,
   me,
 }: {
   record: PotRecord
   state: PotState
+  unsettled: PotUnsettled
   me?: string
 }) {
   const claimed = new Set(state.members.map((m) => m.invitee.toString()))
@@ -103,7 +119,12 @@ export function PotMembers({
           {fmt(copy.title, { joined: state.members.length, members: state.config.maxMembers })}
         </span>
         {state.members.map((member) => (
-          <MemberRow key={member.invitee.toString()} member={member} me={me} />
+          <MemberRow
+            key={member.invitee.toString()}
+            member={member}
+            me={me}
+            confirming={unsettled.members.includes(member.account.toString().toLowerCase())}
+          />
         ))}
         {waiting > 0 && !others.length && (
           <span className={shared.hint}>{fmt(copy.waiting, { count: waiting })}</span>
@@ -119,9 +140,12 @@ export function PotMembers({
               invite={invite}
               n={i + 2}
               joined={claimed.has(state.invitees[i + 1]?.toString() ?? "")}
+              locked={unsettled.opening}
             />
           ))}
-          <span className={shared.hint}>{copy.invitesHint}</span>
+          <span className={shared.hint}>
+            {unsettled.opening ? copy.invitesLocked : copy.invitesHint}
+          </span>
         </section>
       )}
     </>

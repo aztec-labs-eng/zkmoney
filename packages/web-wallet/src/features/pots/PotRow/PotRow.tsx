@@ -29,10 +29,10 @@ function line(state: PotState, summary: PotSummary, me: string): [string, boolea
 export function PotRow({ record }: { record: PotRecord }) {
   const navigate = useNavigate()
   const decimals = useDecimals()
-  const { read, summary, me } = usePot(record)
+  const { read, state, summary, me } = usePot(record)
   const [text, attention] =
-    read.status === "ready" && summary && me
-      ? line(read.value, summary, me)
+    state && summary && me
+      ? line(state, summary, me)
       : [read.status === "failed" ? copy.notOpen : copy.reading, false]
 
   return (

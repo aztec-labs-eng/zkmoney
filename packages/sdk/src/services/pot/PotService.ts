@@ -113,6 +113,8 @@ export interface PotSendOptions {
 export interface PotSignedSendOptions extends PotSendOptions {
   /** Stops the send up to its passkey prompt. */
   signal?: AbortSignal
+  /** The account signed: the send needs nothing more from the user. */
+  onSigned?: () => void
 }
 
 type Authorized = Awaited<ReturnType<typeof authorizeSponsoredBatch>>
@@ -142,16 +144,22 @@ export class PotService {
     return { ...value, anchorBlock }
   }
 
-  /** Opens a pot. Until it lands anyone holding the pot's secret can open it on other terms. */
-  async open(
+  /**
+   * Opens a pot and claims `inviteSecret`'s seat in it, in one tx. Until it lands anyone holding
+   * the pot's secret can open it on other terms.
+   */
+  async openAndJoin(
     pot: Pot,
     config: PotConfig,
     invitees: Fr[],
+    inviteSecret: Fr,
+    amount: bigint,
+    tag: string | undefined,
     sponsor: ClaimSponsorContext,
-    opts: PotSendOptions = {},
+    opts: PotSignedSendOptions = {},
   ): Promise<string> {
-    const call = pot.contract.methods.open(potConfigArgs(config), potInvitesArgs(invitees))
-    return this.sendPlain(pot, call, sponsor, opts)
+    const open = pot.contract.methods.open(potConfigArgs(config), potInvitesArgs(invitees))
+    return this.sendJoin(pot, [open], inviteSecret, amount, tag, sponsor, opts)
   }
 
   /** Claims the invite `inviteSecret` opens, paying in `amount`. */
@@ -162,6 +170,19 @@ export class PotService {
     tag: string | undefined,
     sponsor: ClaimSponsorContext,
     opts: PotSignedSendOptions = {},
+  ): Promise<string> {
+    return this.sendJoin(pot, [], inviteSecret, amount, tag, sponsor, opts)
+  }
+
+  /** `join`, after the calls `first` in the same tx. */
+  private async sendJoin(
+    pot: Pot,
+    first: ContractFunctionInteraction[],
+    inviteSecret: Fr,
+    amount: bigint,
+    tag: string | undefined,
+    sponsor: ClaimSponsorContext,
+    opts: PotSignedSendOptions,
   ): Promise<string> {
     const meta = buildTransferMetaForSend({ senderTag: tag })
     const transferNonce = Fr.random()
@@ -174,7 +195,7 @@ export class PotService {
       transferNonce,
       Fr.random(),
     )
-    return this.sendPayIn(pot, call, amount, meta, transferNonce, sponsor, opts)
+    return this.sendPayIn(pot, call, amount, meta, transferNonce, sponsor, opts, first)
   }
 
   async contribute(
@@ -207,7 +228,7 @@ export class PotService {
     const authorized = await this.authorize(
       sponsor,
       [await this.intent(sponsor.fpcAddress, call)],
-      opts.signal,
+      opts,
     )
     return this.sendPlain(pot, call, sponsor, opts, authorized)
   }
@@ -222,7 +243,7 @@ export class PotService {
     const authorized = await this.authorize(
       sponsor,
       [await this.intent(sponsor.fpcAddress, call)],
-      opts.signal,
+      opts,
     )
     return this.sendPlain(pot, call, sponsor, opts, authorized)
   }
@@ -260,18 +281,9 @@ export class PotService {
     const authorized = await this.authorize(
       sponsor,
       [await this.intent(sponsor.fpcAddress, approve)],
-      opts.signal,
+      opts,
     )
     return this.sendPayOut(pot, [approve, execute], sponsor, opts, authorized)
-  }
-
-  /** Counts every member's shares once the pot has expired, so refunds can start. */
-  async closeDown(
-    pot: Pot,
-    sponsor: ClaimSponsorContext,
-    opts: PotSendOptions = {},
-  ): Promise<string> {
-    return this.sendPlain(pot, pot.contract.methods.close_down(), sponsor, opts)
   }
 
   /** Refunds `account` its part of what is left; the funds go only to `account`. */
@@ -282,6 +294,20 @@ export class PotService {
     opts: PotSendOptions = {},
   ): Promise<string> {
     return this.sendPayOut(pot, [pot.contract.methods.refund(account)], sponsor, opts)
+  }
+
+  /**
+   * Counts every member's shares once the pot has expired, so refunds can start, and refunds
+   * `account` in the same tx.
+   */
+  async closeDownAndRefund(
+    pot: Pot,
+    account: AztecAddress,
+    sponsor: ClaimSponsorContext,
+    opts: PotSendOptions = {},
+  ): Promise<string> {
+    const m = pot.contract.methods
+    return this.sendPayOut(pot, [m.close_down(), m.refund(account)], sponsor, opts)
   }
 
   private user(): AztecAddress {
@@ -377,10 +403,10 @@ export class PotService {
   private async authorize(
     sponsor: ClaimSponsorContext,
     intents: Fr[],
-    signal: AbortSignal | undefined,
+    opts: PotSignedSendOptions,
   ): Promise<Authorized> {
     const { wallet, contractService, account } = this.deps
-    return authorizeSponsoredBatch(
+    const authorized = await authorizeSponsoredBatch(
       wallet,
       contractService,
       sponsor,
@@ -388,17 +414,19 @@ export class PotService {
       account.getAuthProvider(),
       intents,
       await chainInfoFields(wallet),
-      signal,
+      opts.signal,
     )
+    opts.onSigned?.()
+    return authorized
   }
 
-  /** A call with no token effect, `authorized` when it names the account. */
+  /** A call with no token effect that names the account, which `authorized` it. */
   private async sendPlain(
     pot: Pot,
     call: ContractFunctionInteraction,
     sponsor: ClaimSponsorContext,
     opts: PotSendOptions,
-    authorized?: Authorized,
+    authorized: Authorized,
   ): Promise<string> {
     const { wallet } = this.deps
     const user = this.user()
@@ -406,7 +434,7 @@ export class PotService {
     const paying = sponsoredAccounts(sponsor, user)
     const potCall = (await call.request()).calls[0]!
     const potWitness = await contractClassWitness(pot.instance)
-    const innerCalls = authorized ? [authorized.accountCall.call, potCall] : [potCall]
+    const innerCalls = [authorized.accountCall.call, potCall]
     const payload = await buildClaimPayload(
       {
         fpcAddress: sponsor.fpcAddress,
@@ -415,13 +443,9 @@ export class PotService {
         policy: sponsor.policy,
         ...paying.args,
         innerCalls,
-        classWitnesses: authorized
-          ? [authorized.accountCall.classWitness, potWitness]
-          : [potWitness],
-        ...(authorized && {
-          intentHashes: authorized.intentHashes,
-          combinedAuthWitness: authorized.combinedAuthWitness,
-        }),
+        classWitnesses: [authorized.accountCall.classWitness, potWitness],
+        intentHashes: authorized.intentHashes,
+        combinedAuthWitness: authorized.combinedAuthWitness,
       },
       sponsor.subscribe?.gate,
     )
@@ -437,7 +461,10 @@ export class PotService {
     return sentReceipt(sent, "a pot send").txHash.toString()
   }
 
-  /** `join` or `contribute`: the pot pulls `amount` from the account, which authorizes both. */
+  /**
+   * `join` or `contribute`, after the calls `first` in the same tx: the pot pulls `amount` from
+   * the account, which authorizes both.
+   */
   private async sendPayIn(
     pot: Pot,
     call: ContractFunctionInteraction,
@@ -446,6 +473,7 @@ export class PotService {
     transferNonce: Fr,
     sponsor: ClaimSponsorContext,
     opts: PotSignedSendOptions,
+    first: ContractFunctionInteraction[] = [],
   ): Promise<string> {
     const { account, tokenService } = this.deps
     const token = await tokenService.getTokenContract()
@@ -459,9 +487,9 @@ export class PotService {
     const authorized = await this.authorize(
       sponsor,
       [await this.intent(sponsor.fpcAddress, call), await this.intent(pot.instance.address, pull)],
-      opts.signal,
+      opts,
     )
-    return this.sendTee(pot, [call], sponsor, opts, {
+    return this.sendTee(pot, [...first, call], sponsor, opts, {
       authorized,
       resolveSpendMetadata: await account.makeSpendMetadataResolver(),
       // The pull may claim the account's unclaimed deposits on the way.

@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from "react-router-dom"
+import { Navigate, useNavigate, useParams } from "react-router-dom"
 import { useStore, type PotSummary } from "@obsidion/front-core"
 import type { PotState } from "@obsidion/sdk"
 import { fmt } from "../../../lib/fmt"
@@ -8,6 +8,7 @@ import { ActivityListSkeleton } from "../../../ui/Skeletons"
 import { PotActions } from "../PotActions/PotActions"
 import { PotEnded } from "../PotEnded/PotEnded"
 import { BackHeader } from "../../../ui/BackHeader/BackHeader"
+import { PotConfirming } from "../PotConfirming/PotConfirming"
 import { PotMembers } from "../PotMembers/PotMembers"
 import { PotProposals } from "../PotProposals/PotProposals"
 import { potDate } from "../potView"
@@ -16,7 +17,16 @@ import shared from "../pots.module.css"
 import copy from "./PotScreen.copy"
 import styles from "./PotScreen.module.css"
 
-function Hero({ state, summary }: { state: PotState; summary: PotSummary }) {
+function Hero({
+  state,
+  summary,
+  opening,
+}: {
+  state: PotState
+  summary: PotSummary
+  /** The pot's open has not landed. */
+  opening: boolean
+}) {
   const decimals = useDecimals()
   const { threshold, maxMembers, expiresAt } = state.config
   const joined = state.members.length
@@ -31,6 +41,7 @@ function Hero({ state, summary }: { state: PotState; summary: PotSummary }) {
         <div className={shared.barFill} style={{ width: `${(joined / maxMembers) * 100}%` }} />
       </div>
       <span className={shared.heroSub}>{fmt(copy.joined, { joined, members: maxMembers })}</span>
+      {opening && <PotConfirming />}
     </section>
   )
 }
@@ -42,7 +53,7 @@ export function PotScreen() {
   const { address } = useParams()
   const record = usePotRecord(address)
   const { loaded } = usePotList()
-  const { read, summary, me } = usePot(record)
+  const { read, state, unsettled, summary, me } = usePot(record)
   const now = useStore(session.page.wallClock)
   const removable = summary && summary.phase !== "open" && !summary.refund
 
@@ -50,6 +61,11 @@ export function PotScreen() {
     if (!record || !session.pots) return
     await session.pots.apply(record.address, { type: "hidden", at: now })
     navigate("/pots", { replace: true })
+  }
+
+  // A pot whose open failed left the list and never opened.
+  if (record?.hiddenAt !== undefined && !state && read.status === "failed") {
+    return <Navigate to="/pots" replace />
   }
 
   return (
@@ -61,22 +77,33 @@ export function PotScreen() {
             <span className={shared.hint}>{copy.missing}</span>
           </section>
         )}
-        {record && read.status === "pending" && <ActivityListSkeleton rows={3} />}
-        {record && read.status === "failed" && (
+        {record && !state && read.status === "pending" && <ActivityListSkeleton rows={3} />}
+        {record && !state && read.status === "failed" && (
           <section className={shared.card}>
             <span className={shared.hint}>{copy.notOpen}</span>
           </section>
         )}
-        {record && read.status === "ready" && summary && me && (
+        {record && state && summary && me && (
           <>
-            <Hero state={read.value} summary={summary} />
+            <Hero state={state} summary={summary} opening={unsettled.opening} />
             {summary.phase === "open" ? (
-              <PotActions record={record} state={read.value} summary={summary} me={me} />
+              <PotActions record={record} state={state} summary={summary} me={me} />
             ) : (
-              <PotEnded record={record} state={read.value} summary={summary} />
+              <PotEnded
+                record={record}
+                state={state}
+                summary={summary}
+                confirming={unsettled.members.includes(me.toLowerCase())}
+              />
             )}
-            <PotProposals record={record} state={read.value} summary={summary} me={me} />
-            <PotMembers record={record} state={read.value} me={me} />
+            <PotProposals
+              record={record}
+              state={state}
+              summary={summary}
+              unsettled={unsettled}
+              me={me}
+            />
+            <PotMembers record={record} state={state} unsettled={unsettled} me={me} />
             {removable && (
               <button
                 type="button"

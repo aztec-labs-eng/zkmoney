@@ -208,8 +208,15 @@ describe("pot (e2e)", () => {
     async () => {
       pot.alice = await alice.pots.pot(secret)
       const invitees = await Promise.all(invites.map(potLinkInvitee))
-      await alice.pots.open(pot.alice, config, invitees, sponsor)
-      await alice.pots.join(pot.alice, invites[0]!, 5n * UNIT, "pot-alice", sponsor)
+      await alice.pots.openAndJoin(
+        pot.alice,
+        config,
+        invitees,
+        invites[0]!,
+        5n * UNIT,
+        "pot-alice",
+        sponsor,
+      )
 
       const state = await alice.pots.read(pot.alice)
       expect(state.config).toEqual(config)
@@ -293,13 +300,12 @@ describe("pot (e2e)", () => {
     "refunds every member their part of what is left once the pot expires",
     async () => {
       await warpPast(config.expiresAt)
-      await bob.pots.closeDown(pot.bob, sponsor)
+      const bobBefore = await balance(bob)
+      await bob.pots.closeDownAndRefund(pot.bob, bob.account.getAddress(), sponsor)
       const closed = await bob.pots.read(pot.bob)
       // 10 shares paid in, 5 paid out.
       expect(closed.refunds).toEqual({ shares: 10n * UNIT, balance: 5n * UNIT })
 
-      const bobBefore = await balance(bob)
-      await bob.pots.refund(pot.bob, bob.account.getAddress(), sponsor)
       await bob.pots.refund(pot.bob, alice.account.getAddress(), sponsor)
       expect((await balance(bob)) - bobBefore).toBe(potRefund(3n * UNIT, 10n * UNIT, 5n * UNIT))
 

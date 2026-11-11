@@ -4,6 +4,7 @@ import {
   potReady,
   type PotRecord,
   type PotSummary,
+  type PotUnsettled,
 } from "@obsidion/front-core"
 import type { PotProposalState, PotState } from "@obsidion/sdk"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
@@ -11,6 +12,7 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { usdAtomic } from "../../../ui/format"
 import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
+import { PotConfirming } from "../PotConfirming/PotConfirming"
 import { reportPotError } from "../potErrors"
 import { approveAndPayOut, approvePayment, payOut } from "../potFlows"
 import { useDecimals } from "../usePot"
@@ -30,6 +32,7 @@ function Pending({
   proposal,
   me,
   member,
+  confirming,
 }: {
   record: PotRecord
   state: PotState
@@ -37,6 +40,8 @@ function Pending({
   me: string
   /** Only members approve; anyone runs a payment that has its approvals. */
   member: boolean
+  /** A transaction of this page makes or approves it: nothing more can go until it lands. */
+  confirming: boolean
 }) {
   const session = useSession()
   const decimals = useDecimals()
@@ -92,7 +97,8 @@ function Pending({
       <div className={shared.bar}>
         <div className={shared.barFill} style={{ width: `${progress * 100}%` }} />
       </div>
-      {(ready || (member && !mine)) && (
+      {confirming && <PotConfirming />}
+      {!confirming && (ready || (member && !mine)) && (
         <PrimaryGradientButton
           title={
             flowActive ? busyLabel : ready ? copy.payOut : last ? copy.approveAndPay : copy.approve
@@ -104,7 +110,7 @@ function Pending({
           testId={ready ? "pot-pay" : last ? "pot-approve-pay" : "pot-approve"}
         />
       )}
-      {!ready && mine && <span className={shared.hint}>{copy.waiting}</span>}
+      {!confirming && !ready && mine && <span className={shared.hint}>{copy.waiting}</span>}
     </div>
   )
 }
@@ -113,10 +119,13 @@ function Paid({
   state,
   proposal,
   me,
+  confirming,
 }: {
   state: PotState
   proposal: PotProposalState
   me: string
+  /** The transaction that pays it has not landed. */
+  confirming: boolean
 }) {
   const decimals = useDecimals()
   const recipient = proposal.recipient.toString()
@@ -127,6 +136,7 @@ function Paid({
       <span className={shared.rowMain}>
         <span className={shared.rowTitle}>{proposal.label || paid}</span>
         {proposal.label && <span className={shared.rowSub}>{paid}</span>}
+        {confirming && <PotConfirming />}
       </span>
       <span className={shared.rowAmount}>{usdAtomic(proposal.amount, decimals)}</span>
     </div>
@@ -138,13 +148,17 @@ export function PotProposals({
   record,
   state,
   summary,
+  unsettled,
   me,
 }: {
   record: PotRecord
   state: PotState
   summary: PotSummary
+  unsettled: PotUnsettled
   me: string
 }) {
+  const confirming = (proposal: PotProposalState) =>
+    unsettled.proposals.includes(proposal.hash.toString())
   return (
     <>
       {summary.pending.length > 0 && (
@@ -158,6 +172,7 @@ export function PotProposals({
               proposal={proposal}
               me={me}
               member={summary.me !== undefined}
+              confirming={confirming(proposal)}
             />
           ))}
         </section>
@@ -166,7 +181,13 @@ export function PotProposals({
         <section className={shared.card}>
           <span className={shared.eyebrow}>{copy.paid}</span>
           {summary.paidOut.map((proposal) => (
-            <Paid key={proposal.hash.toString()} state={state} proposal={proposal} me={me} />
+            <Paid
+              key={proposal.hash.toString()}
+              state={state}
+              proposal={proposal}
+              me={me}
+              confirming={confirming(proposal)}
+            />
           ))}
         </section>
       )}

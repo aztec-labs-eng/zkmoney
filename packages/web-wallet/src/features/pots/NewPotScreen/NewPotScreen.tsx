@@ -10,7 +10,7 @@ import { decimalInput, usdAtomic } from "../../../ui/format"
 import { Segment, Segments } from "../../../ui/Segment/Segment"
 import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { reportPotError } from "../potErrors"
-import { createPot, joinPot } from "../potFlows"
+import { createPot } from "../potFlows"
 import { dayFrom, endOfDay, potDate, potPath, typedAmount } from "../potView"
 import { useDecimals, useTransferCap } from "../usePot"
 import shared from "../pots.module.css"
@@ -20,7 +20,7 @@ import styles from "./NewPotScreen.module.css"
 const SIZES = Array.from({ length: POT_MAX_MEMBERS - 1 }, (_, i) => i + 2)
 const DEFAULT_DAYS = 30
 
-/** Names a pot and its rules, opens it, then joins it with the creator's own buy-in. */
+/** Names a pot and its rules, and opens it with the creator's own buy-in. */
 export function NewPotScreen() {
   const session = useSession()
   const navigate = useNavigate()
@@ -66,16 +66,11 @@ export function NewPotScreen() {
     if (!valid || !minAtomic || !amountAtomic || expiresAt === undefined) return
     setBusy(true)
     try {
-      const record = await createPot(session, {
-        name: name.trim(),
-        members,
-        threshold: approvals,
-        minimum: minAtomic,
-        expiresAt,
-      })
-      navigate(potPath(record.address), { replace: true })
-      await joinPot(session, record, amountAtomic).catch((e: unknown) =>
-        reportPotError(e, "pot:join"),
+      await createPot(
+        session,
+        { name: name.trim(), members, threshold: approvals, minimum: minAtomic, expiresAt },
+        amountAtomic,
+        (record) => navigate(potPath(record.address), { replace: true }),
       )
     } catch (e) {
       reportPotError(e, "pot:create")

@@ -1,12 +1,18 @@
+import { useMemo } from "react"
 import {
   NO_SERVICE,
+  POT_SETTLED,
   UNREAD,
   listedPots,
   memoryStore,
   potSummary,
+  projectPot,
   useStore,
+  type PotAction,
   type PotRecord,
+  type PotSend,
   type PotSummary,
+  type PotUnsettled,
   type QueryState,
   type RecordSet,
 } from "@obsidion/front-core"
@@ -39,9 +45,23 @@ export function usePotRecord(address: string | undefined): PotRecord | undefined
   )
 }
 
-/** A pot's chain state while the view shows it, and the account's own view of it. */
-export function usePot(key: Pick<PotRecord, "secret" | "classId"> | undefined): {
+const NO_SENDS = memoryStore<readonly PotSend[]>([]).readonly
+
+const sameActions = (a: readonly PotAction[], b: readonly PotAction[]) =>
+  a.length === b.length && a.every((action, i) => action === b[i])
+
+/**
+ * A pot while the view shows it: its chain read, its `state` once this page's unfinished
+ * transactions land, and the account's own view of that.
+ */
+export function usePot(
+  key: (Pick<PotRecord, "secret" | "classId"> & { address?: string }) | undefined,
+): {
   read: QueryState<PotState>
+  /** Undefined until the pot reads or a transaction of this page opens it. */
+  state?: PotState
+  /** What `state` shows that no read holds yet. */
+  unsettled: PotUnsettled
   summary?: PotSummary
   me?: string
 } {
@@ -49,11 +69,27 @@ export function usePot(key: Pick<PotRecord, "secret" | "classId"> | undefined): 
   const read = useStore(
     session.potChain && key ? session.potChain.state(key.secret, key.classId) : UNREAD,
   )
+  const address = key?.address?.toLowerCase()
+  const actions = useStore(
+    session.pots?.sending ?? NO_SENDS,
+    (sends) => sends.filter((send) => send.pot === address).flatMap((send) => send.actions),
+    sameActions,
+  )
   const me = useStore(session.account ?? NO_SERVICE, (s) =>
     s.status === "ready" ? s.value.getAddress().toString() : undefined,
   )
-  const summary = read.status === "ready" && me ? potSummary(read.value, me) : undefined
-  return { read, ...(summary ? { summary } : {}), ...(me ? { me } : {}) }
+  const projected = useMemo(
+    () => projectPot(read.status === "ready" ? read.value : undefined, actions),
+    [read, actions],
+  )
+  const summary = projected && me ? potSummary(projected.state, me) : undefined
+  return {
+    read,
+    unsettled: projected?.unsettled ?? POT_SETTLED,
+    ...(projected ? { state: projected.state } : {}),
+    ...(summary ? { summary } : {}),
+    ...(me ? { me } : {}),
+  }
 }
 
 /** The most one transfer of the wallet token moves, which caps each member's shares. */

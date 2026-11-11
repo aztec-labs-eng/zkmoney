@@ -5,6 +5,7 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { usdAtomic } from "../../../ui/format"
 import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
+import { PotConfirming } from "../PotConfirming/PotConfirming"
 import { reportPotError } from "../potErrors"
 import { closeAndRefund } from "../potFlows"
 import { potDate } from "../potView"
@@ -18,10 +19,13 @@ export function PotEnded({
   record,
   state,
   summary,
+  confirming,
 }: {
   record: PotRecord
   state: PotState
   summary: PotSummary
+  /** This account's refund has not landed. */
+  confirming: boolean
 }) {
   const session = useSession()
   const decimals = useDecimals()
@@ -52,7 +56,8 @@ export function PotEnded({
           testId="pot-refund"
         />
       )}
-      {refunded && <span className={styles.refunded}>{copy.refunded}</span>}
+      {refunded && confirming && <PotConfirming />}
+      {refunded && !confirming && <span className={styles.refunded}>{copy.refunded}</span>}
       {refund === 0n && <span className={shared.hint}>{copy.nothing}</span>}
     </section>
   )

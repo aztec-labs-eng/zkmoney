@@ -1,6 +1,6 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { potSummary, type PotRecord } from "@obsidion/front-core"
+import { POT_SETTLED, potSummary, projectPot, type PotRecord } from "@obsidion/front-core"
 import type { PotMember, PotProposalState, PotState } from "@obsidion/sdk"
 import type * as actual from "../../../src/features/pots/usePot"
 
@@ -136,18 +136,37 @@ STATES[hex(0x5004)] = {
   anchorTime: NOW,
 }
 
+/** A pot this account just made, its open and join not landed. Only its own screen shows it. */
+const OPENING = record(5, "Weekend cabin", 2)
+const opening = projectPot(undefined, [
+  {
+    type: "open",
+    config: config(3, 2, NOW + 14n * DAY),
+    invitees: [51, 52, 53].map((n) => new Fr(BigInt(n))),
+    at: NOW,
+  },
+  { type: "join", member: member(51, ME, 100n) },
+])!
+
 export const usePotList: typeof actual.usePotList = () => ({ pots: POTS, loaded: true })
 
 export const usePotRecord: typeof actual.usePotRecord = (at) =>
-  POTS.find((r) => r.address.toLowerCase() === at?.toLowerCase())
+  [...POTS, OPENING].find((r) => r.address.toLowerCase() === at?.toLowerCase())
 
 export const usePot: typeof actual.usePot = (key) => {
+  const me = ME.toString()
+  if (key?.secret === OPENING.secret) {
+    const summary = potSummary(opening.state, me)
+    return { read: { status: "pending" }, ...opening, summary, me }
+  }
   const state = key && STATES[key.secret]
-  if (!state) return { read: { status: "pending" } }
+  if (!state) return { read: { status: "pending" }, unsettled: POT_SETTLED }
   return {
     read: { status: "ready", value: state, refreshing: false },
-    summary: potSummary(state, ME.toString()),
-    me: ME.toString(),
+    state,
+    unsettled: POT_SETTLED,
+    summary: potSummary(state, me),
+    me,
   }
 }
 

@@ -60,6 +60,7 @@ function ProposeForm({
   state: PotState
   summary: PotSummary
   me: string
+  /** The proposal shows on the pot. */
   done: () => void
 }) {
   const session = useSession()
@@ -83,8 +84,8 @@ function ProposeForm({
         record,
         { recipient, amount, validUntil: state.config.expiresAt, label: what },
         fmt(copy.proposeSummary, { amount: shown, label: what }),
+        done,
       )
-      done()
     } catch (e) {
       reportPotError(e, "pot:propose")
     }
@@ -181,8 +182,9 @@ export function PotActions({
             action={(amount) => (amount ? fmt(copy.addTo, { amount }) : copy.add)}
             run={async (atomic, label) => {
               try {
-                await addToPot(session, record, atomic, label)
-                setMode(undefined)
+                await addToPot(session, record, { amount: atomic, label, held }, () =>
+                  setMode(undefined),
+                )
               } catch (e) {
                 reportPotError(e, "pot:add")
               }

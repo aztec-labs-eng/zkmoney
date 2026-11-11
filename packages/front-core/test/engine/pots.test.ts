@@ -5,6 +5,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PotProposalState, PotState } from "@obsidion/sdk"
 import {
   completesApprovals,
+  createOperations,
   createPots,
   encodeRecord,
   loadRecords,
@@ -12,6 +13,8 @@ import {
   openDatabase,
   potSummary,
   potTransition,
+  projectPot,
+  type PotAction,
   type PotEvent,
   type PotRecord,
 } from "../../src/index.js"
@@ -34,8 +37,13 @@ const record = (over: Partial<PotRecord> = {}): PotRecord => ({
   ...over,
 })
 
-const potsOver = (entries = new Map<string, string>()) =>
-  createPots({ db: openDatabase(memoryBackend(entries)).scoped(NS) })
+function open(entries = new Map<string, string>()) {
+  const db = openDatabase(memoryBackend(entries)).scoped(NS)
+  const operations = createOperations({ db, now: () => 1_000 })
+  return { operations, pots: createPots({ db, operations }) }
+}
+
+const potsOver = (entries?: Map<string, string>) => open(entries).pots
 
 describe("pot transition", () => {
   const hidden = record({ hiddenAt: 2_000 })
@@ -81,44 +89,141 @@ describe("pots store", () => {
     expect(pots.view.get().failed).toBe(true)
     expect(entries.get(`${NS}acct/pots/${ADDRESS}`)).toBe(raw)
   })
+
+  it("lists a send from before its operation is saved until the operation ends", async () => {
+    const { operations, pots } = open()
+    const send = { operationId: "pot-1", pot: ADDRESS, actions: [] }
+
+    pots.show(send)
+    expect(pots.sending.get()).toEqual([send])
+    await operations.begin({ operationId: "pot-1", flow: "pot", summary: "" })
+    expect(pots.sending.get()).toEqual([send])
+    await operations.apply("pot-1", { type: "failed", at: 2_000 })
+    expect(pots.sending.get()).toEqual([])
+  })
+})
+
+const proposal = (over: Partial<PotProposalState> = {}): PotProposalState => ({
+  hash: new Fr(1n),
+  proposer: ALICE,
+  salt: new Fr(2n),
+  validUntil: 2_000n,
+  recipient: BOB,
+  amount: 4n,
+  label: "",
+  approvers: [ALICE],
+  executed: false,
+  live: true,
+  ...over,
+})
+const state = (over: Partial<PotState> = {}): PotState => ({
+  config: {
+    token: AztecAddress.fromStringUnsafe(`0x0${"70".repeat(31)}7`),
+    transferCap: 100n,
+    minContribution: 1n,
+    threshold: 2,
+    maxMembers: 3,
+    expiresAt: 5_000n,
+  },
+  invitees: [new Fr(10n), new Fr(11n), new Fr(12n)],
+  members: [
+    { invitee: new Fr(10n), account: ALICE, shares: 7n },
+    { invitee: new Fr(11n), account: BOB, shares: 3n },
+  ],
+  paid: 4n,
+  refunded: [],
+  proposals: [],
+  anchorBlock: 9,
+  anchorTime: 1_000n,
+  ...over,
+})
+
+describe("pot projection", () => {
+  const { hash } = proposal()
+  const { approvers: _approvers, executed: _executed, live: _live, ...proposed } = proposal()
+  const expired = state({ anchorTime: 5_000n })
+  const carol = { invitee: new Fr(12n), account: CAROL, shares: 5n }
+  const key = (account: AztecAddress) => account.toString().toLowerCase()
+
+  it.each<[string, PotState, PotAction[], (s: PotState) => unknown, unknown, string[], string[]]>([
+    [
+      "seats a joining member in invite order",
+      state({ members: [state().members[0]!] }),
+      [{ type: "join", member: { invitee: new Fr(11n), account: BOB, shares: 3n } }],
+      (s) => s.members.map((m) => m.shares),
+      [7n, 3n],
+      [key(BOB)],
+      [],
+    ],
+    [
+      "adds to the shares a member held",
+      state(),
+      [{ type: "add", account: BOB, amount: 2n, from: 3n }],
+      (s) => s.members.map((m) => m.shares),
+      [7n, 5n],
+      [key(BOB)],
+      [],
+    ],
+    [
+      "counts a proposal as its proposer's approval",
+      state(),
+      [{ type: "propose", proposal: proposed }],
+      (s) => s.proposals,
+      [proposal()],
+      [],
+      [hash.toString()],
+    ],
+    [
+      "pays a proposal with the approval it lacked",
+      state({ proposals: [proposal()] }),
+      [
+        { type: "approve", hash, account: BOB },
+        { type: "pay", hash },
+      ],
+      (s) => [s.paid, s.proposals],
+      [8n, [proposal({ executed: true, live: false, approvers: [] })]],
+      [],
+      [hash.toString()],
+    ],
+    [
+      "closes an expired pot and refunds a member",
+      expired,
+      [{ type: "close" }, { type: "refund", account: BOB }],
+      (s) => [s.refunds, s.refunded, s.members.map((m) => m.shares)],
+      // 3 of 10 shares, of the 6 left.
+      [{ shares: 10n, balance: 6n }, [{ account: BOB, shares: 3n, amount: 1n }], [7n, 0n]],
+      [key(BOB)],
+      [],
+    ],
+  ])("%s, once", (_, read, actions, pick, expected, members, proposals) => {
+    const once = projectPot(read, actions)!
+    expect(pick(once.state)).toEqual(expected)
+    expect(once.unsettled).toEqual({ opening: false, members, proposals })
+
+    // A read that holds the actions takes none of them again.
+    const again = projectPot(once.state, actions)!
+    expect(again.state).toBe(once.state)
+    expect(again.unsettled).toEqual({ opening: false, members: [], proposals: [] })
+  })
+
+  it("shows a pot from its open and its creator's join before any read", () => {
+    const { config, invitees } = state()
+    const projected = projectPot(undefined, [
+      { type: "open", config, invitees, at: 1_000n },
+      { type: "join", member: carol },
+    ])!
+
+    expect(projected.unsettled.opening).toBe(true)
+    expect(potSummary(projected.state, CAROL.toString())).toMatchObject({
+      phase: "open",
+      balance: 5n,
+      me: carol,
+    })
+    expect(projectPot(undefined, [{ type: "join", member: carol }])).toBeUndefined()
+  })
 })
 
 describe("pot summary", () => {
-  const proposal = (over: Partial<PotProposalState> = {}): PotProposalState => ({
-    hash: new Fr(1n),
-    proposer: ALICE,
-    salt: new Fr(2n),
-    validUntil: 2_000n,
-    recipient: BOB,
-    amount: 4n,
-    label: "",
-    approvers: [ALICE],
-    executed: false,
-    live: true,
-    ...over,
-  })
-  const state = (over: Partial<PotState> = {}): PotState => ({
-    config: {
-      token: AztecAddress.fromStringUnsafe(`0x0${"70".repeat(31)}7`),
-      transferCap: 100n,
-      minContribution: 1n,
-      threshold: 2,
-      maxMembers: 3,
-      expiresAt: 5_000n,
-    },
-    invitees: [new Fr(10n), new Fr(11n), new Fr(12n)],
-    members: [
-      { invitee: new Fr(10n), account: ALICE, shares: 7n },
-      { invitee: new Fr(11n), account: BOB, shares: 3n },
-    ],
-    paid: 4n,
-    refunded: [],
-    proposals: [],
-    anchorBlock: 9,
-    anchorTime: 1_000n,
-    ...over,
-  })
-
   it("holds what members paid in less what ran, and lists the proposals that can still run", () => {
     const ran = proposal({ hash: new Fr(3n), executed: true, live: false })
     const lapsed = proposal({ hash: new Fr(4n), validUntil: 900n, live: false })

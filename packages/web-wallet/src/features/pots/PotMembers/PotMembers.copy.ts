@@ -7,6 +7,7 @@ export default {
   invites: "Invite links",
   invitesHint:
     "Each link seats one person. Send each to one friend: whoever opens it first can join.",
+  invitesLocked: "You can share these once the pot is open.",
   invite: "Invite {n}",
   joined: "Joined",
   open: "Not used yet",

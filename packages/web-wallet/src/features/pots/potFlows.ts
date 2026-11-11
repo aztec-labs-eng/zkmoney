@@ -1,7 +1,9 @@
 /**
- * A pot's transactions, one operation each: open, join, add, propose, approve, pay, close and
- * refund. The last approval a payment lacks also pays it. The pot's record is saved before its first send, since it holds the only copy of the
- * pot's secret here.
+ * A pot's transactions, one operation each: open with its creator's join, join, add, propose,
+ * approve, pay, and refund with the close it may need. The last approval a payment lacks also pays
+ * it. Each shows on the pot once nothing more is asked of the user, until its operation ends. The
+ * pot's record is saved before its first send, since it holds the only copy of the pot's secret
+ * here.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -10,6 +12,7 @@ import {
   TxInFlightError,
   WalletError,
   type OperationKind,
+  type PotAction,
   type PotInvite,
   type PotRecord,
 } from "@obsidion/front-core"
@@ -17,10 +20,13 @@ import {
   linkChainInfo,
   nextOperationId,
   potLinkInvitee,
+  potProposalArgs,
+  potProposalHash,
   type ClaimSponsorContext,
   type Pot,
-  type PotSendOptions,
+  type PotProposalState,
   type PotService,
+  type PotSignedSendOptions,
 } from "@obsidion/sdk"
 import { fmt } from "../../lib/fmt"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
@@ -44,8 +50,17 @@ type Send = (args: {
   pots: PotService
   pot: Pot
   sponsor: ClaimSponsorContext
-  opts: PotSendOptions
+  opts: PotSignedSendOptions
 }) => Promise<string>
+
+/** What a send does to the pot. */
+interface Change {
+  actions: PotAction[]
+  /** The account signs the send, so it shows once signed; any other shows at once. */
+  signed: boolean
+  /** Runs as the send shows. */
+  shown?: () => void
+}
 
 type Transfer = Exclude<OperationKind, { kind?: undefined }>
 
@@ -78,44 +93,69 @@ async function row(
 }
 
 /**
- * One pot transaction as an operation, refreshing the pot's read once it lands. `moves`: the funds
- * it moves for this account, its row in Activity.
+ * One pot transaction as an operation, its `change` on the pot's screen until the operation ends.
+ * `moves`: the funds it moves for this account, its row in Activity.
  */
 async function send(
   session: Session,
   record: Pick<PotRecord, "secret" | "classId" | "address" | "name">,
   flow: Extract<OperationFlow, "pot" | "pot-add">,
   summary: string,
+  change: Change,
   run: Send,
   moves?: { amount: bigint; direction: "in" | "out" },
 ): Promise<string> {
-  const { chain } = chainOf(session)
+  const { chain, records } = chainOf(session)
   const operationId = nextOperationId("pot")
-  const txHash = await runOperation(
-    session,
-    { operationId, flow, summary },
-    async (op) => {
-      const kit = await accountKitOf(session)
-      const [{ pots, pot }, sponsor] = await Promise.all([
-        chain.open(record.secret, record.classId),
-        claimSponsorContext({ ...kit, session }, RAIL_REGISTERED),
-      ])
-      if (moves) await op.transfer(await row(session, kit, record, moves.amount, moves.direction))
-      return sendSponsored({ ...kit, session }, sponsor, operationId, () =>
-        run({ pots, pot, sponsor, opts: { operationId, onTxHash: op.sent } }),
-      )
-    },
-    (hash) => hash,
-  )
-  chain.state(record.secret, record.classId).refresh()
-  return txHash
+  const read = chain.state(record.secret, record.classId)
+  const show = () => {
+    records.show({ operationId, pot: record.address.toLowerCase(), actions: change.actions })
+    change.shown?.()
+  }
+  if (!change.signed) show()
+  let inFlight = false
+  try {
+    return await runOperation(
+      session,
+      { operationId, flow, summary },
+      async (op) => {
+        const kit = await accountKitOf(session)
+        const [{ pots, pot }, sponsor] = await Promise.all([
+          chain.open(record.secret, record.classId),
+          claimSponsorContext({ ...kit, session }, RAIL_REGISTERED),
+        ])
+        if (moves) await op.transfer(await row(session, kit, record, moves.amount, moves.direction))
+        const opts = { operationId, onTxHash: op.sent, ...(change.signed && { onSigned: show }) }
+        const txHash = await sendSponsored({ ...kit, session }, sponsor, operationId, () =>
+          run({ pots, pot, sponsor, opts }),
+        )
+        // The operation ends on a read that holds the transaction: the pot never shows without it.
+        read.refresh()
+        await bestEffort("unknown", read.read())
+        return txHash
+      },
+      (hash) => hash,
+    )
+  } catch (err) {
+    inFlight = err instanceof TxInFlightError
+    throw err
+  } finally {
+    // A send that may still land shows until the chain ends its operation.
+    if (!inFlight) records.drop(operationId)
+  }
 }
 
 /**
- * Makes a pot of the class the profile pins: saves it, then opens it. The creator then joins with
- * the record's `invite` like everyone else. A pot whose open surely failed leaves the list.
+ * Makes a pot of the class the profile pins and seats its creator with `buyIn`, in one
+ * transaction: saves the pot, then opens it. `shown` runs as the pot shows. A pot whose open
+ * surely failed leaves the list.
  */
-export async function createPot(session: Session, draft: NewPot): Promise<PotRecord> {
+export async function createPot(
+  session: Session,
+  draft: NewPot,
+  buyIn: bigint,
+  shown: (record: PotRecord) => void,
+): Promise<void> {
   const { chain, records } = chainOf(session)
   const pinned = session.page.config.potClassId
   if (!pinned) throw new WalletError("invariant", "no pot class pinned")
@@ -149,10 +189,28 @@ export async function createPot(session: Session, draft: NewPot): Promise<PotRec
     maxMembers: draft.members,
     expiresAt: draft.expiresAt,
   }
+  const tag = session.identity.get().value?.handle
+  const creator = {
+    invitee: invitees[0]!,
+    account: kit.account.getAddress(),
+    shares: buyIn,
+    ...(tag ? { tag } : {}),
+  }
+  const actions: PotAction[] = [
+    { type: "open", config, invitees, at: BigInt(Math.floor(session.page.now() / 1000)) },
+    { type: "join", member: creator },
+  ]
   await records.apply(record.address, { type: "added", record })
   try {
-    await send(session, record, "pot", fmt(copy.open, { name: draft.name }), (a) =>
-      a.pots.open(a.pot, config, invitees, a.sponsor, a.opts),
+    await send(
+      session,
+      record,
+      "pot-add",
+      fmt(copy.open, { name: draft.name }),
+      { actions, signed: true, shown: () => shown(record) },
+      (a) =>
+        a.pots.openAndJoin(a.pot, config, invitees, invites[0]!, buyIn, tag, a.sponsor, a.opts),
+      { amount: buyIn, direction: "out" },
     )
   } catch (err) {
     // No one else holds its secret yet, and it holds no funds.
@@ -164,7 +222,6 @@ export async function createPot(session: Session, draft: NewPot): Promise<PotRec
     }
     throw err
   }
-  return record
 }
 
 /**
@@ -196,62 +253,104 @@ export async function saveInvite(
 /** Claims the record's invite with `amount`, the account's tag on it. */
 export async function joinPot(session: Session, record: PotRecord, amount: bigint) {
   const { chain } = chainOf(session)
-  const [state, invitee] = await Promise.all([
+  const [state, invitee, { account }] = await Promise.all([
     chain.state(record.secret, record.classId).read(),
     potLinkInvitee(Fr.fromHexString(record.invite)),
+    accountKitOf(session),
   ])
   if (state.members.some((m) => m.invitee.equals(invitee))) {
     throw new WalletError("pot.inviteTaken", record.address)
   }
   const tag = session.identity.get().value?.handle
+  const member = {
+    invitee,
+    account: account.getAddress(),
+    shares: amount,
+    ...(tag ? { tag } : {}),
+  }
   return send(
     session,
     record,
     "pot-add",
     fmt(copy.join, { name: record.name }),
+    { actions: [{ type: "join", member }], signed: true },
     (a) => a.pots.join(a.pot, Fr.fromHexString(record.invite), amount, tag, a.sponsor, a.opts),
     { amount, direction: "out" },
   )
 }
 
-export function addToPot(session: Session, record: PotRecord, amount: bigint, label: string) {
+/**
+ * Adds `amount`, shown as `label`, to the shares this account `held`. `shown` runs as the add
+ * shows.
+ */
+export async function addToPot(
+  session: Session,
+  record: PotRecord,
+  add: { amount: bigint; label: string; held: bigint },
+  shown: () => void,
+) {
+  const { account } = await accountKitOf(session)
   const tag = session.identity.get().value?.handle
-  const summary = fmt(copy.add, { amount: label, name: record.name })
+  const { amount, held } = add
   return send(
     session,
     record,
     "pot-add",
-    summary,
+    fmt(copy.add, { amount: add.label, name: record.name }),
+    {
+      actions: [{ type: "add", account: account.getAddress(), amount, from: held }],
+      signed: true,
+      shown,
+    },
     (a) => a.pots.contribute(a.pot, amount, tag, a.sponsor, a.opts),
     { amount, direction: "out" },
   )
 }
 
-export function proposePayment(
+/** Proposes `payment`, which counts as this account's approval. `shown` runs as it shows. */
+export async function proposePayment(
   session: Session,
   record: PotRecord,
   payment: { recipient: AztecAddress; amount: bigint; validUntil: bigint; label: string },
   summary: string,
+  shown: () => void,
 ) {
+  const { account } = await accountKitOf(session)
   const proposal = { ...payment, salt: Fr.random() }
-  return send(session, record, "pot", summary, (a) =>
-    a.pots.propose(a.pot, proposal, a.sponsor, a.opts),
+  const hash = await potProposalHash(potProposalArgs(proposal))
+  const proposed = { ...proposal, hash, proposer: account.getAddress() }
+  return send(
+    session,
+    record,
+    "pot",
+    summary,
+    { actions: [{ type: "propose", proposal: proposed }], signed: true, shown },
+    (a) => a.pots.propose(a.pot, proposal, a.sponsor, a.opts),
   )
 }
 
-export function approvePayment(session: Session, record: PotRecord, hash: Fr, summary: string) {
-  return send(session, record, "pot", summary, (a) =>
-    a.pots.approve(a.pot, hash, a.sponsor, a.opts),
+export async function approvePayment(
+  session: Session,
+  record: PotRecord,
+  hash: Fr,
+  summary: string,
+) {
+  const { account } = await accountKitOf(session)
+  return send(
+    session,
+    record,
+    "pot",
+    summary,
+    { actions: [{ type: "approve", hash, account: account.getAddress() }], signed: true },
+    (a) => a.pots.approve(a.pot, hash, a.sponsor, a.opts),
   )
 }
-
-type Approved = Parameters<PotService["execute"]>[1] & { approvers: AztecAddress[] }
 
 /** Runs an approved payment; one that pays this account shows its funds coming in. */
 export function payOut(
   session: Session,
   record: PotRecord,
-  proposal: Approved,
+  proposal: PotProposalState,
   summary: string,
   toMe: boolean,
 ) {
@@ -260,49 +359,61 @@ export function payOut(
     record,
     "pot",
     summary,
+    { actions: [{ type: "pay", hash: proposal.hash }], signed: false },
     (a) => a.pots.execute(a.pot, proposal, proposal.approvers, a.sponsor, a.opts),
     toMe ? { amount: proposal.amount, direction: "in" } : undefined,
   )
 }
 
 /** Gives a payment the last approval it lacks and runs it, in one transaction. */
-export function approveAndPayOut(
+export async function approveAndPayOut(
   session: Session,
   record: PotRecord,
-  proposal: Approved,
+  proposal: PotProposalState,
   summary: string,
   toMe: boolean,
 ) {
+  const { account } = await accountKitOf(session)
+  const { hash } = proposal
   return send(
     session,
     record,
     "pot",
     summary,
+    {
+      actions: [
+        { type: "approve", hash, account: account.getAddress() },
+        { type: "pay", hash },
+      ],
+      signed: true,
+    },
     (a) => a.pots.approveAndExecute(a.pot, proposal, proposal.approvers, a.sponsor, a.opts),
     toMe ? { amount: proposal.amount, direction: "in" } : undefined,
   )
 }
 
 /**
- * Refunds this account its part, `refund`, of an expired pot, closing it down first unless a fresh
- * read shows another member did.
+ * Refunds this account its part, `refund`, of an expired pot, closing it down in the same
+ * transaction unless a fresh read shows another member did.
  */
 export async function closeAndRefund(session: Session, record: PotRecord, refund: bigint) {
   const { chain } = chainOf(session)
   const read = chain.state(record.secret, record.classId)
   read.refresh()
-  if (!(await read.read()).refunds) {
-    await send(session, record, "pot", fmt(copy.close, { name: record.name }), (a) =>
-      a.pots.closeDown(a.pot, a.sponsor, a.opts),
-    )
-  }
-  const { account } = await accountKitOf(session)
+  const [state, { account }] = await Promise.all([read.read(), accountKitOf(session)])
+  const me = account.getAddress()
+  const closed = state.refunds !== undefined
+  const refunded: PotAction = { type: "refund", account: me }
   return send(
     session,
     record,
     "pot",
     fmt(copy.refund, { name: record.name }),
-    (a) => a.pots.refund(a.pot, account.getAddress(), a.sponsor, a.opts),
+    { actions: closed ? [refunded] : [{ type: "close" }, refunded], signed: false },
+    (a) =>
+      closed
+        ? a.pots.refund(a.pot, me, a.sponsor, a.opts)
+        : a.pots.closeDownAndRefund(a.pot, me, a.sponsor, a.opts),
     { amount: refund, direction: "in" },
   )
 }

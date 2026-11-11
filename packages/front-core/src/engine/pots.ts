@@ -6,7 +6,9 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type Pot,
+  type PotConfig,
   type PotMember,
+  type PotProposal,
   type PotProposalState,
   type PotState,
   type RegisteredTeeSigner,
@@ -15,10 +17,11 @@ import {
 import type { Database } from "./database"
 import { WalletError } from "./errors"
 import type { DomainRecord } from "./operationTransition"
+import type { Operations } from "./operations"
 import type { RecordSet } from "./persistentStore"
 import type { Query, QueryFactory } from "./query"
 import { service, type Service } from "./service"
-import type { ReadonlyStore } from "./store"
+import { derived, memoryStore, type ReadonlyStore } from "./store"
 import { strictRecords } from "./strictRecords"
 
 /** How often a pot on screen is read again: members join and approve from other devices. */
@@ -78,11 +81,40 @@ export function potTransition(current: PotRecord | null, event: PotEvent): PotRe
   }
 }
 
+type Account = PotMember["account"]
+
+/** One change a pot transaction makes to the pot's state. */
+export type PotAction =
+  /** `at`: unix seconds it was sent, the time a pot with no read is shown at. */
+  | { type: "open"; config: PotConfig; invitees: Fr[]; at: bigint }
+  | { type: "join"; member: PotMember }
+  /** `from`: the member's shares when it was sent, so a read that holds the add adds nothing. */
+  | { type: "add"; account: Account; amount: bigint; from: bigint }
+  | { type: "propose"; proposal: PotProposal & { hash: Fr; proposer: Account } }
+  | { type: "approve"; hash: Fr; account: Account }
+  | { type: "pay"; hash: Fr }
+  | { type: "close" }
+  | { type: "refund"; account: Account }
+
+/** A pot transaction this page sent, and what it does to the pot once it lands. */
+export interface PotSend {
+  operationId: string
+  /** The pot's address, lowercase. */
+  pot: string
+  actions: PotAction[]
+}
+
 export interface Pots {
   readonly ready: Promise<void>
   readonly view: ReadonlyStore<RecordSet<PotRecord>>
   /** Resolves once committed; to the record the store holds. */
   apply(address: string, event: PotEvent): Promise<PotRecord | null>
+  /** This page's pot transactions whose operation has not ended, oldest first. */
+  readonly sending: ReadonlyStore<readonly PotSend[]>
+  /** Lists `send` until its operation ends. */
+  show(send: PotSend): void
+  /** Takes back a send whose operation left no record, such as one a closed prompt stopped. */
+  drop(operationId: string): void
 }
 
 const isHex = (v: unknown): v is string => typeof v === "string" && /^0x[0-9a-f]+$/i.test(v)
@@ -106,7 +138,16 @@ function potOf(value: unknown, key: string): PotRecord {
   return r as PotRecord
 }
 
-export function createPots({ db }: { db: Database }): Pots {
+const sameSends = (a: readonly PotSend[], b: readonly PotSend[]) =>
+  a.length === b.length && a.every((send, i) => send === b[i])
+
+export function createPots({
+  db,
+  operations,
+}: {
+  db: Database
+  operations: Pick<Operations, "view">
+}): Pots {
   const store = strictRecords<PotRecord>(db, {
     prefix: "acct/pots",
     field: "address",
@@ -115,10 +156,25 @@ export function createPots({ db }: { db: Database }): Pots {
       if (from !== undefined) throw new WalletError("invariant", `pots: unknown version ${from}`)
     },
   })
+  const shown = memoryStore<readonly PotSend[]>([])
   return {
     ready: store.ready,
     view: store.view,
     apply: (address, event) => store.update(address, (current) => potTransition(current, event)),
+    // An operation not saved yet counts as running, so a send shows from its `show`.
+    sending: derived(
+      [shown.readonly, operations.view],
+      (sends, { records }) => {
+        const ended = new Set(
+          records.filter((r) => r.endedAt !== undefined).map((r) => r.operationId),
+        )
+        return sends.filter((send) => !ended.has(send.operationId))
+      },
+      sameSends,
+    ),
+    show: (send) => shown.update((sends) => [...sends, send]),
+    drop: (operationId) =>
+      shown.update((sends) => sends.filter((send) => send.operationId !== operationId)),
   }
 }
 
@@ -206,18 +262,23 @@ export interface PotSummary {
   refund?: bigint
 }
 
+/** Every share, and what `close_down` counts as left for them. */
+function sharesLeft(state: PotState): { shares: bigint; left: bigint } {
+  const shares = state.members.reduce((sum, m) => sum + m.shares, 0n)
+  // Runs can also spend notes sent to the pot outside the shares.
+  return { shares, left: shares > state.paid ? shares - state.paid : 0n }
+}
+
 /** The pot as `account` sees it, at the time the read's anchor block holds. */
 export function potSummary(state: PotState, account: string): PotSummary {
   const me = state.members.find((m) => m.account.toString().toLowerCase() === account.toLowerCase())
-  const shares = state.members.reduce((sum, m) => sum + m.shares, 0n)
+  const { shares, left } = sharesLeft(state)
   const refunded = state.refunded.reduce((sum, r) => sum + r.amount, 0n)
   const phase: PotPhase = state.refunds
     ? "closed"
     : state.anchorTime >= state.config.expiresAt
     ? "expired"
     : "open"
-  // What `close_down` counts: runs can also spend notes sent to the pot outside the shares.
-  const left = shares > state.paid ? shares - state.paid : 0n
   const balance = state.refunds ? state.refunds.balance - refunded : left
   const newest = [...state.proposals].reverse()
   const owed =
@@ -250,3 +311,123 @@ export const completesApprovals = (
   account: string,
   threshold: number,
 ): boolean => !approvedBy(proposal, account) && proposal.approvers.length + 1 === threshold
+
+/** What a projected pot shows that no read holds yet. */
+export interface PotUnsettled {
+  /** The pot's `open` has not landed. */
+  opening: boolean
+  /** The accounts whose seat or shares a transaction changes, lowercase. */
+  members: readonly string[]
+  /** The proposals a transaction makes, approves or pays, by hash. */
+  proposals: readonly string[]
+}
+
+/** A pot no transaction of this page changes. */
+export const POT_SETTLED: PotUnsettled = { opening: false, members: [], proposals: [] }
+
+/** `state` once `action` lands; `state` itself when it holds the action or cannot take it. */
+function withAction(state: PotState, action: PotAction): PotState {
+  const member = (account: Account) => state.members.find((m) => m.account.equals(account))
+  const proposal = (hash: Fr) => state.proposals.find((p) => p.hash.equals(hash))
+  const withMember = (next: PotMember) =>
+    state.members.map((m) => (m.account.equals(next.account) ? next : m))
+  const withProposal = (next: PotProposalState) =>
+    state.proposals.map((p) => (p.hash.equals(next.hash) ? next : p))
+  switch (action.type) {
+    case "open":
+      return state
+    case "join": {
+      const { invitee, account } = action.member
+      if (state.members.some((m) => m.invitee.equals(invitee) || m.account.equals(account))) {
+        return state
+      }
+      const seat = (m: PotMember) => state.invitees.findIndex((i) => i.equals(m.invitee))
+      const members = [...state.members, action.member].sort((a, b) => seat(a) - seat(b))
+      return { ...state, members }
+    }
+    case "add": {
+      const current = member(action.account)
+      const shares = action.from + action.amount
+      return current && current.shares < shares
+        ? { ...state, members: withMember({ ...current, shares }) }
+        : state
+    }
+    case "propose": {
+      const { hash, proposer, validUntil } = action.proposal
+      if (proposal(hash)) return state
+      const live = state.anchorTime < validUntil && state.anchorTime < state.config.expiresAt
+      const proposed = { ...action.proposal, executed: false, live, approvers: [proposer] }
+      return { ...state, proposals: [...state.proposals, proposed] }
+    }
+    case "approve": {
+      const current = proposal(action.hash)
+      if (!current?.live || current.approvers.some((a) => a.equals(action.account))) return state
+      const approvers = [...current.approvers, action.account]
+      return { ...state, proposals: withProposal({ ...current, approvers }) }
+    }
+    case "pay": {
+      const current = proposal(action.hash)
+      if (!current || current.executed) return state
+      const paid = { ...current, executed: true, live: false, approvers: [] }
+      return { ...state, paid: state.paid + current.amount, proposals: withProposal(paid) }
+    }
+    case "close": {
+      if (state.refunds) return state
+      const { shares, left } = sharesLeft(state)
+      return { ...state, refunds: { shares, balance: left } }
+    }
+    case "refund": {
+      const current = member(action.account)
+      if (!current || current.shares === 0n || !state.refunds) return state
+      const { account, shares } = current
+      const amount = potRefund(shares, state.refunds.shares, state.refunds.balance)
+      return {
+        ...state,
+        members: withMember({ ...current, shares: 0n }),
+        refunded: [...state.refunded, { account, shares, amount }],
+      }
+    }
+  }
+}
+
+/**
+ * The pot as it reads once `actions` land, and what of it waits on them. An action the read holds
+ * changes nothing, so a read that lands ahead of its operation's end is not counted twice.
+ * Undefined for a pot with no read and no `open` among the actions.
+ */
+export function projectPot(
+  read: PotState | undefined,
+  actions: readonly PotAction[],
+): { state: PotState; unsettled: PotUnsettled } | undefined {
+  const open = actions.find((a) => a.type === "open")
+  let state: PotState | undefined =
+    read ??
+    (open && {
+      config: open.config,
+      invitees: open.invitees,
+      members: [],
+      paid: 0n,
+      refunded: [],
+      proposals: [],
+      anchorBlock: 0,
+      anchorTime: open.at,
+    })
+  if (!state) return undefined
+  if (!actions.length) return { state, unsettled: POT_SETTLED }
+  const members: string[] = []
+  const proposals: string[] = []
+  const mark = (marked: string[], key: { toString(): string }) => {
+    const text = key.toString().toLowerCase()
+    if (!marked.includes(text)) marked.push(text)
+  }
+  for (const action of actions) {
+    const next = withAction(state, action)
+    if (next === state) continue
+    state = next
+    if (action.type === "join") mark(members, action.member.account)
+    else if (action.type === "add" || action.type === "refund") mark(members, action.account)
+    else if (action.type === "propose") mark(proposals, action.proposal.hash)
+    else if (action.type === "approve" || action.type === "pay") mark(proposals, action.hash)
+  }
+  return { state, unsettled: { opening: !read, members, proposals } }
+}
