@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import type { Plugin } from "vite"
 import {
   ConfigProfileError,
-  FeaturesDocumentError,
-  featuresUrlOf,
   fetchConfigProfile,
-  fetchFeaturesDocument,
+  parseServedFeatures,
   parseServedProfile,
   resolveWalletProfileDocument,
   type ConfigProfile,
@@ -132,43 +132,37 @@ export interface BakedFeatures {
   stamp: { profileId: string; publishedAt: string | null; sha256: string }
 }
 
+/** Where the committed features documents are: `<profileId>.json`, as the store publishes them. */
+export const COMMITTED_FEATURES_DIR = fileURLToPath(
+  new URL("../backend/config-service/features/", import.meta.url),
+)
+
 /**
- * The features document beside `VITE_CONFIG_PROFILE_URL`, read with the checks the wallet runs at
- * boot. One the store does not hold yet bakes nothing, as a profile does.
+ * The committed features document of `VITE_CONFIG_EXPECTED_PROFILE_ID`, byte for byte, from the
+ * build's own commit, with the checks the wallet runs at boot. A profile with no committed document
+ * bakes nothing.
  */
-export async function bakeFeatures(
-  env: Env,
-  fetchImpl?: typeof fetch,
-): Promise<BakedFeatures | undefined> {
-  const profileUrl = env.VITE_CONFIG_PROFILE_URL
+export function bakeFeatures(env: Env, dir = COMMITTED_FEATURES_DIR): BakedFeatures | undefined {
   const profileId = env.VITE_CONFIG_EXPECTED_PROFILE_ID
-  if (!profileUrl || !profileId) return undefined
+  if (!profileId) return undefined
+  const file = join(dir, `${profileId}.json`)
+  if (!existsSync(file)) return undefined
+  const payload = readFileSync(file, "utf8")
   const expected = { profileId, network: parseNetwork(env.VITE_NETWORK) }
-  const url = featuresUrlOf(profileUrl)
-  if (!url) return undefined
+  let served: ReturnType<typeof parseServedFeatures>
   try {
-    const { document, features } = await fetchFeaturesDocument(url, { expected, fetchImpl })
-    const payload = JSON.stringify({ ...document, features })
-    return {
-      payload,
-      stamp: {
-        profileId: document.profileId,
-        publishedAt: document.publishedAt ?? null,
-        sha256: createHash("sha256").update(payload).digest("hex"),
-      },
-    }
+    served = parseServedFeatures(JSON.parse(payload), { expected })
   } catch (e) {
-    // The store answers a key it does not hold with 403.
-    const absent =
-      e instanceof FeaturesDocumentError &&
-      (e.code === "NOT_FOUND" || (e.code === "HTTP_ERROR" && e.status === 403))
-    if (absent) {
-      console.warn(
-        `[bakedConfigProfile] ${url} does not exist yet — building with no baked features`,
-      )
-      return undefined
-    }
-    throw new WalletError("config.invalid", `${url}: ${(e as Error).message}`, { cause: e })
+    throw new WalletError("config.invalid", `${file}: ${(e as Error).message}`, { cause: e })
+  }
+  const { document } = served
+  return {
+    payload,
+    stamp: {
+      profileId: document.profileId,
+      publishedAt: document.publishedAt ?? null,
+      sha256: createHash("sha256").update(payload).digest("hex"),
+    },
   }
 }
 
@@ -205,7 +199,7 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
         throw new Error(`cannot bake the config profile: ${(e as Error).message}`)
       }
       try {
-        bakedFeatures = await bakeFeatures(env, options.fetchImpl)
+        bakedFeatures = bakeFeatures(env)
       } catch (e) {
         throw new WalletError(
           "config.invalid",

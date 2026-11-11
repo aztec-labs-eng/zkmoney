@@ -23,12 +23,7 @@ export function withoutUnknownKeys(data: unknown, error: z.ZodError): unknown | 
 export type DocumentFetchErrorCode = "UNREACHABLE" | "HTTP_ERROR" | "NOT_FOUND" | "NOT_JSON"
 
 export class DocumentFetchError extends Error {
-  constructor(
-    readonly code: DocumentFetchErrorCode,
-    message: string,
-    /** The HTTP status the server answered, when it answered. */
-    readonly status?: number,
-  ) {
+  constructor(readonly code: DocumentFetchErrorCode, message: string) {
     super(message)
     this.name = "DocumentFetchError"
   }
@@ -59,13 +54,12 @@ export async function fetchJsonDocument(
       signal: controller.signal,
     })
     if (response.status === 404) {
-      throw new DocumentFetchError("NOT_FOUND", `${label} not found at ${url}`, 404)
+      throw new DocumentFetchError("NOT_FOUND", `${label} not found at ${url}`)
     }
     if (!response.ok) {
       throw new DocumentFetchError(
         isClientError(response.status) ? "HTTP_ERROR" : "UNREACHABLE",
         `${label} fetch returned ${response.status} for ${url}`,
-        response.status,
       )
     }
     try {

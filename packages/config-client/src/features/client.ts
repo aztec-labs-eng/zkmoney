@@ -27,11 +27,7 @@ export async function fetchFeaturesDocument<R extends FeatureRegistry = typeof F
     })
   } catch (e) {
     if (!(e instanceof DocumentFetchError)) throw e
-    throw new FeaturesDocumentError(
-      e.code === "NOT_JSON" ? "INVALID_DOCUMENT" : e.code,
-      e.message,
-      e.status,
-    )
+    throw new FeaturesDocumentError(e.code === "NOT_JSON" ? "INVALID_DOCUMENT" : e.code, e.message)
   }
   return parseServedFeatures(data, options)
 }
