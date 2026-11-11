@@ -226,6 +226,61 @@ describe("withdrawal tracker bridge-out", () => {
     })
   })
 
+  describe("the refund at the escrow, whatever the bridge reports", () => {
+    /** A run escrow holding `held` of the bridge's input token, its bridge then saying `later`. */
+    async function refundedAt(
+      held: bigint,
+      later: () => Promise<BridgeInStatus | undefined> = async () => ({ status: "pending" }),
+    ) {
+      let answer: () => Promise<BridgeInStatus | undefined> = async () => ({ status: "pending" })
+      const ran = await ranBridge(() => answer())
+      answer = later
+      ;(ran.reader.tokenBalance as ReturnType<typeof vi.fn>).mockImplementation(
+        async (token: Address, escrow: Address) =>
+          token === ACROSS_ARGS.acrossInputToken && escrow === ESCROW ? held : 0n,
+      )
+      await ran.tracker.syncOnce()
+      return ran
+    }
+
+    it("parks recoverable when the bridge never answers", async () => {
+      const { store } = await refundedAt(499_500_000n, () => new Promise(() => {}))
+      const parked = (await store.get("w1"))!
+      expect(parked.phase).toBe("recoverable")
+      expect(canRecoverSwap(parked)).toBe(true)
+    })
+
+    it("parks recoverable with no bridge to ask", async () => {
+      const store = await seedStore()
+      await store.create({
+        ...submittingRecord("w1"),
+        swapOutput: "USDC",
+        swapEscrow: ESCROW,
+        swapEscrowFactory: FACTORY,
+        swapExecuteTxHash: EXEC_TX,
+        phase: "bridging",
+        l2TxHash: L2TX_1,
+        bridgeOut,
+      })
+      const reader = makeEscrowReader()
+      ;(reader.tokenBalance as ReturnType<typeof vi.fn>).mockResolvedValue(499_500_000n)
+      const tracker = stepper({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: makeReader({ isSpent: vi.fn(async () => true) }),
+        swapEscrowReader: reader,
+        bridgeOut: () => null,
+      })
+      await tracker.syncOnce()
+      expect((await store.get("w1"))?.phase).toBe("recoverable")
+    })
+
+    it("stays bridging on no more than Across's fee: that is no refund", async () => {
+      const { store } = await refundedAt(BigInt(bridgeOut.acrossFee))
+      expect((await store.get("w1"))?.phase).toBe("bridging")
+    })
+  })
+
   it("a funded escrow whose run reverts parks recoverable, simulated with its own factory's run", async () => {
     const reader = makeEscrowReader()
     ;(reader.deploySimulates as ReturnType<typeof vi.fn>).mockResolvedValue(false)

@@ -8,7 +8,9 @@ import {
 import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
 import { AcrossBridgeEscrowFactoryAbi } from "@oxide/l1-contracts/across_bridge_on_withdraw.js"
 import {
+  bridgeRefundToken,
   escrowHeldToken,
+  isBridgeRefunded,
   escrowLeg,
   escrowRecoverCall,
 } from "../../../src/core/services/bridge/escrowLeg"
@@ -189,5 +191,13 @@ describe("escrowRecoverCall", () => {
       ACROSS_ARGS.acrossInputToken,
     )
     expect(escrowHeldToken(escrowLeg(SWAP)!, { ...SWAP, swapExecuteTxHash: NONCE }, DAI)).toBe(DAI)
+  })
+
+  it("reads Across's refund as its input token above the fee it keeps", () => {
+    const leg = escrowLeg(BRIDGE)
+    if (leg?.kind !== "bridge") throw new Error("not a bridge leg")
+    expect(bridgeRefundToken(leg)).toBe(ACROSS_ARGS.acrossInputToken)
+    expect(isBridgeRefunded(leg, ACROSS_ARGS.acrossFee)).toBe(false)
+    expect(isBridgeRefunded(leg, ACROSS_ARGS.acrossFee + 1n)).toBe(true)
   })
 })

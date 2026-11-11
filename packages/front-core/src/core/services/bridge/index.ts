@@ -17,14 +17,16 @@ export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmoun
 export { withdrawalRecipients } from "./withdrawalRecipients"
 export type { WithdrawalRecipients } from "./withdrawalRecipients"
 export {
+  bridgeRefundToken,
   escrowHeldToken,
   escrowLeg,
   escrowRecoverCall,
   escrowRunCall,
   escrowRunPayee,
   isBridgeRefund,
+  isBridgeRefunded,
 } from "./escrowLeg"
-export type { BridgeLeg, EscrowLeg, SkyLeg, SwapLeg } from "./escrowLeg"
+export type { BridgeEscrowKind, BridgeLeg, EscrowLeg, SkyLeg, SwapLeg } from "./escrowLeg"
 export type { BridgeOutProvider, BridgeOutTracking } from "./bridgeOutProvider"
 
 export { rebuildWithdrawals } from "./withdrawalRescan"

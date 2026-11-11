@@ -52,10 +52,21 @@ export interface EscrowKind<L extends EscrowLeg> {
   payee(leg: L): Address
 }
 
+/**
+ * A bridge's escrow kind, which also knows how its bridge returns a deposit nobody filled. Each
+ * bridge settles differently, so the rule lives with the bridge's escrow, never in the tracker.
+ */
+export interface BridgeEscrowKind extends EscrowKind<BridgeLeg> {
+  /** The token the bridge returns an unfilled deposit in, to the run escrow. */
+  refundToken(leg: BridgeLeg): Address
+  /** Whether `held` of {@link refundToken} at the run escrow is the bridge's refund. */
+  refunded(leg: BridgeLeg, held: bigint): boolean
+}
+
 const KINDS: {
   swap: EscrowKind<SwapLeg>
   sky: EscrowKind<SkyLeg>
-  bridge: Record<BridgeOutProviderId, EscrowKind<BridgeLeg>>
+  bridge: Record<BridgeOutProviderId, BridgeEscrowKind>
 } = { swap: swapEscrow, sky: skyEscrow, bridge: { across: acrossEscrow } }
 
 function recordKind(record: WithdrawalRecord): EscrowKind<EscrowLeg> | undefined {
@@ -99,13 +110,21 @@ export function escrowRunPayee(leg: EscrowLeg): Address {
 export const isBridgeRefund = (record: Pick<WithdrawalRecord, "bridgeOut" | "swapExecuteTxHash">) =>
   !!record.bridgeOut && !!record.swapExecuteTxHash
 
-/** The token a stuck escrow holds: the released DAI, or a bridge's refund in its input token. */
+/** The token a bridge returns its leg's unfilled deposit in, to the run escrow. */
+export const bridgeRefundToken = (leg: BridgeLeg): Address =>
+  KINDS.bridge[leg.provider].refundToken(leg)
+
+/** Whether `held` of {@link bridgeRefundToken} at the leg's run escrow is its bridge's refund. */
+export const isBridgeRefunded = (leg: BridgeLeg, held: bigint): boolean =>
+  KINDS.bridge[leg.provider].refunded(leg, held)
+
+/** The token a stuck escrow holds: the released DAI, or its bridge's refund. */
 export function escrowHeldToken(
   leg: EscrowLeg,
   record: Pick<WithdrawalRecord, "bridgeOut" | "swapExecuteTxHash">,
   dai: Address,
 ): Address {
-  return leg.kind === "bridge" && isBridgeRefund(record) ? leg.args.acrossInputToken : dai
+  return leg.kind === "bridge" && isBridgeRefund(record) ? bridgeRefundToken(leg) : dai
 }
 
 /** `recoverERC20` of the leg's escrow, deploying the clone first when it has no code. */
