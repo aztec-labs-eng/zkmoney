@@ -61,7 +61,7 @@ function BellButton({
       aria-expanded={expanded}
       onClick={onClick}
     >
-      {ring && <span className={`ww-notifications__bell-ring ${ring}`} />}
+      {ring && <span className={`ww-progress-ring ww-notifications__bell-ring ${ring}`} />}
       {phone ? <PhoneIcon name="bell" color="var(--ink)" /> : <Icon name="bell" size={24} />}
       {unread && <span className={styles.notificationsBellDot} />}
     </button>

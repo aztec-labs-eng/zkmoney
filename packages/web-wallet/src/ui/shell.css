@@ -6109,33 +6109,69 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 11px;
   font-weight: 500;
 }
-/* The bell while a transaction is in progress: gold while the tab must stay open, green after. */
-:is(.ww-shell, .ww-invite) .ww-notifications__bell-ring {
+/* A transaction in progress, around the bell or a coin: gold while the tab must stay open, green
+   after. A tail fades in over a faint track to a round, glowing head. */
+.ww-progress-ring {
+  --ring-width: 2.5px;
   position: absolute;
-  inset: 4px;
+  inset: 0;
   border-radius: 9999px;
-  border: 2px solid transparent;
   pointer-events: none;
-  animation: ww-bell-ring-spin 1.2s linear infinite;
+  animation: ww-progress-ring-spin 1.4s linear infinite;
   will-change: transform;
 }
-:is(.ww-shell, .ww-invite) .ww-notifications__bell-ring.is-tab-bound {
-  border-top-color: var(--accent-gold);
-  border-right-color: var(--accent-gold);
+.ww-progress-ring.is-tab-bound {
+  --ring-rgb: var(--accent-gold-rgb);
 }
-:is(.ww-shell, .ww-invite) .ww-notifications__bell-ring.is-safe {
-  border-top-color: var(--accent-green);
-  border-right-color: var(--accent-green);
+.ww-progress-ring.is-safe {
+  --ring-rgb: var(--accent-green-rgb);
 }
-@keyframes ww-bell-ring-spin {
+.ww-progress-ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(
+      rgba(var(--ring-rgb), 0) 20%,
+      rgba(var(--ring-rgb), 0.35) 65%,
+      rgb(var(--ring-rgb))
+    ),
+    rgba(var(--ring-rgb), 0.1);
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - var(--ring-width) - 0.5px),
+    #000 calc(100% - var(--ring-width))
+  );
+  mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - var(--ring-width) - 0.5px),
+    #000 calc(100% - var(--ring-width))
+  );
+}
+.ww-progress-ring::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--ring-width);
+  height: var(--ring-width);
+  margin-left: calc(var(--ring-width) / -2);
+  border-radius: 9999px;
+  background: rgb(var(--ring-rgb));
+  box-shadow: 0 0 5px 1px rgba(var(--ring-rgb), 0.75);
+}
+@keyframes ww-progress-ring-spin {
   to {
     transform: rotate(360deg);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.ww-shell, .ww-invite) .ww-notifications__bell-ring {
+  .ww-progress-ring {
     animation: none;
   }
+}
+:is(.ww-shell, .ww-invite) .ww-notifications__bell-ring {
+  inset: 4px;
 }
 :is(.ww-shell, .ww-invite) .ww-notifications {
   position: absolute;

@@ -378,7 +378,7 @@ export function DepositAddressSheet({
           {phase === "waiting" || phase === "creating" ? (
             <span className={styles.coinSpin} aria-busy="true" data-testid="deposit-coin-spin">
               <span
-                className={`${styles.coinRing} ${tabBound ? "is-tab-bound" : "is-safe"}`}
+                className={`ww-progress-ring ${tabBound ? "is-tab-bound" : "is-safe"}`}
                 data-testid="deposit-coin-ring"
               />
               <CoinIcon token={token} />
