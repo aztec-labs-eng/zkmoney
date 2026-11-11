@@ -29,6 +29,7 @@ const built: BuiltMove = {
     conversionMinOut: 97n,
     expectedOut: 96n,
     minOut: 95n,
+    withdrawalFee: 0n,
   },
   withdrawalLocalId: "wdraw_a",
   nonce: `0x${"01".repeat(32)}`,
@@ -42,6 +43,7 @@ type Changing = Exclude<MoveEvent["type"], "built" | "replayed" | "migrated">
 const EVENTS: Record<Changing, MoveEvent> = {
   burnMined: { type: "burnMined" },
   released: { type: "released", txHash: TX },
+  releaseSeen: { type: "releaseSeen", txHash: TX, at: NOW },
   scanned: { type: "scanned", to: 9n },
   depositSeen: { type: "depositSeen", txHash: TX, deposit: DEPOSIT },
   claimed: { type: "claimed", at: NOW },
@@ -76,6 +78,9 @@ const CASES: [Changing, MovePhase, MovePhase | null][] = [
   ["recovered", "burning", "recovered"],
   ["recovered", "released", null],
   ["recovered", "depositSeen", null],
+  // An old version's refund returns a migrated move's funds; nothing else moves it.
+  ["recovered", "migrated", "recovered"],
+  ["claimed", "migrated", null],
   ["dropped", "burned", null],
 ]
 
@@ -118,6 +123,14 @@ describe("moveTransition", () => {
     expect(moveTransition(newer, read(NOW - 1, 0n))).toBeUndefined()
     expect(moveTransition(newer, read(NOW, 0n))).toBeUndefined()
     expect(moveTransition(newer, read(NOW + 1, 0n))?.observed?.maxRedeem).toBe(0n)
+  })
+
+  it("times a release once, before the route runs, and keeps its tx when the run names none", () => {
+    const seen = moveTransition(record("burned"), EVENTS.releaseSeen)
+    expect(seen).toMatchObject({ phase: "burned", releasedAt: NOW, l1: { releaseTx: TX } })
+    expect(moveTransition(seen, { type: "releaseSeen", txHash: TX, at: NOW + 1 })).toBeUndefined()
+    expect(moveTransition(record("released"), EVENTS.releaseSeen)).toBeUndefined()
+    expect(moveTransition(seen, { type: "released" })?.l1?.releaseTx).toBe(TX)
   })
 
   it("moves the search cursor forward only", () => {
@@ -178,7 +191,7 @@ describe("moveTransition", () => {
   const MIGRATED: [MovePhase, Pick<MoveRecord, "phase" | "endTime">][] = [
     ["burning", { phase: "migrated", endTime: NOW }],
     ["claimed", { phase: "claimed", endTime: undefined }],
-    ["migrated", { phase: "migrated", endTime: undefined }],
+    ["migrated", { phase: "migrated", endTime: NOW }],
   ]
   it.each(MIGRATED)("migrated from %s creates a record, and never over one", (phase, expected) => {
     const event = { type: "migrated", record: record(phase), at: NOW } as const

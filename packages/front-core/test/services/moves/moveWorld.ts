@@ -40,6 +40,8 @@ export interface WorldOptions {
   burns?: "sent" | "refused" | "failed"
   /** Wraps the escrow port, to count or hide its reads. */
   routes?: (routes: EscrowRoutes) => EscrowRoutes
+  /** The holdings the wallet lists; the Sky holding by default. */
+  listed?: readonly string[]
 }
 
 export async function moveWorld(opts: WorldOptions = {}) {
@@ -53,7 +55,13 @@ export async function moveWorld(opts: WorldOptions = {}) {
   const escrow = fakeEscrowRoutes(l1)
   const routes = opts.routes ? opts.routes(escrow) : escrow
   const ports: MovePorts = {
-    rails: [bindRail({ routes, holdings: [SKY_HOLDING] })],
+    rails: [
+      bindRail({
+        routes,
+        holdings: [SKY_HOLDING],
+        listed: new Set(opts.listed ?? [SKY_HOLDING.id]),
+      }),
+    ],
     account: frontAccount(account, withdrawals, now, opts.burns),
   }
   const deps: MovesDeps = { db, moves, withdrawals, now }
@@ -75,7 +83,7 @@ export async function moveWorld(opts: WorldOptions = {}) {
     deps,
     service,
     read,
-    settle: () => settlePass(deps, ports, signal),
+    settle: () => settlePass({ ...deps, refreshBalance: async () => undefined }, ports, signal),
     replay: () => replayPass(deps, ports, signal),
     /** The move's withdrawal id, as its burn's record holds it. */
     withdrawalId: async (move: MoveRecord) =>
@@ -103,7 +111,7 @@ export async function runRoute(
   await world.l1.release(source.portal as Address, withdrawalId)
   const { escrow } = move
   const ran = await world.l1.run(
-    { rail: "skyEscrow", escrow, target: escrow.address, withdrawal: {} },
+    { rail: "skyEscrow", escrow, target: escrow.address, withdrawal: {}, releaseTip: 0n },
     assets,
   )
   for (let i = 0; i < gap; i++) await world.l1.mine()

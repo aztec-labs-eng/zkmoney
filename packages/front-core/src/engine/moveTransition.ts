@@ -7,8 +7,8 @@ export type MoveDirection = "in" | "out"
  * `burning`: the burn's withdrawal record exists and its burn is not yet mined. `burned`: mined.
  * `released`: the release ran the route. `depositSeen`: the route's portal deposit is on L1.
  * `recovered`: the funds went back to an L1 address before the route ran. `migrated`: a retired
- * rollup's move that never settled there, whose funds only the upgrade moves. `dropped`: its burn
- * never went out. `claimed`, `failed`, `recovered`, `migrated` and `dropped` are terminal.
+ * rollup's move that never settled there; an old version's refund of its deposit recovers it.
+ * `dropped`: its burn never went out. `claimed`, `failed`, `recovered` and `dropped` are terminal.
  */
 export type MovePhase =
   | "burning"
@@ -32,6 +32,10 @@ export interface MoveQuote {
   /** What the terms step returns at the quoted rate, and the floor the route holds it to. */
   expectedOut: bigint
   minOut: bigint
+  /** The burn's withdrawal executor's fee, in the base token: part of the burn, as the tips are. */
+  withdrawalFee: bigint
+  /** Who receives `withdrawalFee`, where the executor names one. */
+  feeBeneficiary?: Address
 }
 
 /** What the holding's terms take now: a deposit in the asset, a redeem in the held token. */
@@ -51,7 +55,8 @@ export interface MoveEscrow {
 export interface MoveDeposit {
   inboxIndex: bigint
   amount: bigint
-  messageKey: Hex
+  /** Absent on a move carried from a retired rollup, whose old record never kept it. */
+  messageKey?: Hex
   /** When the deposit's L1 block was made, ms: when the move's shares entered or left. */
   at: number
 }
@@ -84,6 +89,8 @@ interface MoveFields {
   phase: MovePhase
   startTime: number
   endTime?: number
+  /** When the burn's release paid the route's L1 target, read off L1 for a replayed move. */
+  releasedAt?: number
   /** The terms' limits, read while the release waits. */
   observed?: { at: number } & MoveLimits
   l1?: { releaseTx?: Hash; depositTx?: Hash; recoveryTx?: Hash }
@@ -137,6 +144,8 @@ export type MoveEvent =
   | { type: "migrated"; record: MoveRecord; at: number }
   | { type: "burnMined" }
   | { type: "released"; txHash?: Hash; assets?: bigint }
+  /** The burn's release, read off L1 before the route runs. */
+  | { type: "releaseSeen"; txHash: Hash; at: number }
   /** The deposit search reached `to` without finding it. */
   | { type: "scanned"; to: bigint }
   | { type: "depositSeen"; txHash: Hash; deposit: MoveDeposit }
@@ -148,16 +157,12 @@ export type MoveEvent =
   /** The burn never went out: its withdrawal record was dropped before the node took it. */
   | { type: "dropped"; at: number }
 
-const TERMINAL: ReadonlySet<MovePhase> = new Set([
-  "claimed",
-  "failed",
-  "recovered",
-  "migrated",
-  "dropped",
-])
+const TERMINAL: ReadonlySet<MovePhase> = new Set(["claimed", "failed", "recovered", "dropped"])
 const BEFORE_RELEASE: ReadonlySet<MovePhase> = new Set(["burning", "burned"])
 
-export const isMoveSettled = (record: Pick<MoveRecord, "phase">) => TERMINAL.has(record.phase)
+/** Nothing on this rollup moves it on: terminal, or a retired rollup's, that only a refund ends. */
+export const isMoveSettled = (record: Pick<MoveRecord, "phase">) =>
+  TERMINAL.has(record.phase) || record.phase === "migrated"
 
 /** A quote's figures, without what else the read that made it returned. */
 const quoteFigures = (quote: MoveQuote): MoveQuote => ({
@@ -167,16 +172,18 @@ const quoteFigures = (quote: MoveQuote): MoveQuote => ({
   conversionMinOut: quote.conversionMinOut,
   expectedOut: quote.expectedOut,
   minOut: quote.minOut,
+  withdrawalFee: quote.withdrawalFee,
 })
 
 /**
  * The one place a move record changes; `undefined` leaves it as it is. `built`, `replayed` and
  * `migrated` alone create one, and never over one. A migrated record keeps a terminal phase and
- * takes `migrated` over any other, since nothing on this rollup can finish it. Terminal phases take
- * nothing. Only a move not yet released can fail or be recovered: after the release its funds sit
- * in the destination portal, and only their claim remains. Limits apply in the order they were
- * read. Only a move still burning can be dropped. The search cursor only moves forward, and stops
- * once the deposit is seen.
+ * takes `migrated` over any other, since nothing on this rollup can finish it; it then takes only
+ * `recovered`. Terminal phases take nothing. Only a move not yet released can fail or be recovered:
+ * after the release its funds sit in the destination portal, and only their claim remains. Limits
+ * apply in the order they were read. Only a move still burning can be dropped. The search cursor
+ * only moves forward, and stops once the deposit is seen. A release is seen once, before the route
+ * runs.
  */
 export function moveTransition(
   record: MoveRecord | undefined,
@@ -191,9 +198,10 @@ export function moveTransition(
     if (record) return undefined
     const { quote, ...rest } = event.record
     const moved: MoveRecord = { ...rest, ...(quote ? { quote: quoteFigures(quote) } : {}) }
-    return isMoveSettled(moved) ? moved : { ...moved, phase: "migrated", endTime: event.at }
+    return TERMINAL.has(moved.phase) ? moved : { ...moved, phase: "migrated", endTime: event.at }
   }
   if (!record || TERMINAL.has(record.phase)) return undefined
+  if (record.phase === "migrated" && event.type !== "recovered") return undefined
   switch (event.type) {
     case "burnMined":
       return record.phase === "burning" ? { ...record, phase: "burned" } : undefined
@@ -205,6 +213,9 @@ export function moveTransition(
         ...(event.txHash ? { l1: { ...record.l1, releaseTx: event.txHash } } : {}),
         ...(event.assets === undefined ? {} : { assets: event.assets }),
       }
+    case "releaseSeen":
+      if (!BEFORE_RELEASE.has(record.phase) || record.releasedAt !== undefined) return undefined
+      return { ...record, releasedAt: event.at, l1: { ...record.l1, releaseTx: event.txHash } }
     case "scanned":
       if (record.phase === "depositSeen") return undefined
       if (record.scannedTo !== undefined && event.to <= record.scannedTo) return undefined
@@ -242,7 +253,7 @@ export function moveTransition(
       if (!BEFORE_RELEASE.has(record.phase)) return undefined
       return { ...record, phase: "failed", failure: event.failure, endTime: event.at }
     case "recovered":
-      if (!BEFORE_RELEASE.has(record.phase)) return undefined
+      if (!BEFORE_RELEASE.has(record.phase) && record.phase !== "migrated") return undefined
       return {
         ...record,
         phase: "recovered",
