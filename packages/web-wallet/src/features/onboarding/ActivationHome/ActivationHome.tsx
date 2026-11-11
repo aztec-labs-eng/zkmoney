@@ -13,6 +13,7 @@ import {
   ACTIVATION_STEP_COUNT,
   activationStepNumber,
   activationSteps,
+  activationStepsLeft,
   type ActivationStep,
 } from "../activationSteps"
 import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
@@ -39,7 +40,8 @@ import copy from "./ActivationHome.copy"
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("earned_tag"), 18))
 const PAID_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("standard"), 18))
 const TITLES: Record<ActivationStep["id"], string> = copy.titles
-const TAG_PITCH = copy.tagPitch
+const tagPitch = (steps: ActivationStep[]) =>
+  activationStepsLeft(steps) === 1 ? copy.tagPitchOne : copy.tagPitch
 const PASSKEY_PITCH = copy.passkeyPitch
 const depositPitch = (amount: string) => fmt(copy.depositPitch, { amount })
 
@@ -81,7 +83,7 @@ function ActivationSteps(props: {
           </h2>
           {props.tagActions}
         </div>
-        <p className="ww-activation__lede">{props.subtitle ?? TAG_PITCH}</p>
+        <p className="ww-activation__lede">{props.subtitle ?? tagPitch(props.steps)}</p>
       </header>
       <div className="ww-activation__list">
         {props.steps.map((step, i) =>

@@ -65,16 +65,16 @@ export const feeOf = (state: QueryState<SwapQuote>) =>
 type Read = { key: RouteKey; state: QueryState<SwapQuote> }
 
 /**
- * A swap route as a view shows it: the debounced key's quote once it is the typed one and settled,
- * or unavailable once its simulation failed. Until then it is loading, with the fee of a quote the
- * debounced key or the one before it got on the same deployment and route, so the floor never
- * flickers away. A route debounced in between carries nothing, and a quote from other inputs never
- * shows as ready.
+ * A swap route as a view shows it: the debounced key's quote once it is the typed one, held while
+ * it is simulated again, or unavailable once its simulation failed. Until then it is loading, with
+ * the fee of a quote the debounced key or the one before it got on the same deployment and route,
+ * so the floor never flickers away. A route debounced in between carries nothing, and a quote from
+ * other inputs never shows as ready.
  */
 export function shownQuote(typed: RouteKey, held: Read, before?: Read): WithdrawalQuoteState {
   const { key, state } = held
   if (key === typed && state.status === "failed") return { status: "unavailable" }
-  if (key === typed && state.status === "ready" && !state.refreshing)
+  if (key === typed && state.status === "ready")
     return state.error === undefined
       ? { status: "ready", ...state.value }
       : { status: "unavailable" }

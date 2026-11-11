@@ -84,7 +84,7 @@ export function ClaimProgressModal({
         <Icon
           name={record.phase === "done" ? "check" : "alert-circle"}
           size={48}
-          color={record.phase === "done" ? "#56e79d" : "#fe708b"}
+          color={record.phase === "done" ? "var(--accent-green)" : "var(--accent-pink)"}
         />
         <GradientText size={22} weight={700}>
           {title}

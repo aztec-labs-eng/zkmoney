@@ -118,9 +118,14 @@ export function accountTransition(
 export interface AccountRecord {
   /** `failed` while the store cannot be read: the account is unknown, never absent. */
   readonly view: ReadonlyStore<Sourced<AccountState | undefined> & { failed: boolean }>
+  /** Settles once the store opened; a caller's write joins the record only after it. */
+  readonly ready: Promise<void>
   get(w?: Write): Promise<AccountState | undefined>
-  /** The record `event` changed, in one write; undefined when it changed nothing. */
-  apply(event: AccountEvent): Promise<AccountState | undefined>
+  /**
+   * The record `event` changed, in one write, or in `w` when the caller opened one on this
+   * record's database; undefined when it changed nothing.
+   */
+  apply(event: AccountEvent, w?: Write): Promise<AccountState | undefined>
 }
 
 const CURRENT = "current"
@@ -150,19 +155,22 @@ export function createAccountRecord({
       loaded,
       failed,
     })),
+    ready: store.ready,
     get: (w) => store.get(CURRENT, w),
-    apply: async (event) => {
+    apply: async (event, w) => {
+      const change = (s: AccountState | undefined) => accountTransition(s, event, now())
+      if (w) return store.apply(CURRENT, change, w)
       const failed = await store.ready.then(
         () => undefined,
         (error: unknown) => ({ error }),
       )
-      if (!failed) return store.apply(CURRENT, (s) => accountTransition(s, event, now()))
+      if (!failed) return store.apply(CURRENT, change)
       if (event.type !== "saved") throw failed.error
       const replacement = accountTransition(undefined, event, now())
       // Only an unreadable blob leaves no record; a newer build's record stays.
-      await db.write(async (w) => {
-        if ((await w.get(KEY)) !== undefined) throw failed.error
-        w.put(KEY, encodeRecord(replacement))
+      await db.write(async (at) => {
+        if ((await at.get(KEY)) !== undefined) throw failed.error
+        at.put(KEY, encodeRecord(replacement))
       })
       return replacement
     },

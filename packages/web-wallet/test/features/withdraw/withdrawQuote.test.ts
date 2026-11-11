@@ -1,9 +1,12 @@
 // @vitest-environment node
 /** A route's fee: the direct route off the executor alone, the floor it sets, and when it settles. */
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
-import { formatUnits } from "viem"
+import { formatUnits, type Address } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
+  ProtocolFeeNote,
   directQuote,
   settledFloor,
   swapTipIsHigh,
@@ -86,5 +89,19 @@ describe("settledFloor", () => {
   it("keeps the floor while the route is unpriced", () => {
     expect(settledFloor(335n * cent, undefined)).toBe(335n * cent)
     expect(settledFloor(0n, undefined)).toBe(0n)
+  })
+})
+
+describe("ProtocolFeeNote", () => {
+  const BENEFICIARY = `0x${"fe".repeat(20)}` as Address
+  const note = (fee: bigint) =>
+    renderToStaticMarkup(createElement(ProtocolFeeNote, { fee, beneficiary: BENEFICIARY }))
+
+  it("names who receives the executor's fee", () => {
+    expect(note(FEE)).toContain(`title="${BENEFICIARY}"`)
+  })
+
+  it("shows nothing when the executor charges no fee", () => {
+    expect(note(0n)).toBe("")
   })
 })

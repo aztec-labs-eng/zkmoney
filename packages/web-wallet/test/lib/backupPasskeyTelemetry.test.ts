@@ -161,6 +161,23 @@ describe("trackBackupPasskeyAdd", () => {
       },
     ])
   })
+
+  it("names the Windows release Client Hints give, never the build", async () => {
+    const loaded = await load()
+    try {
+      for (const platformVersion of ["15.0.0", "10.0.0", "0.3.0"]) {
+        Object.defineProperty(navigator, "userAgentData", {
+          configurable: true,
+          value: { platform: "Windows", getHighEntropyValues: async () => ({ platformVersion }) },
+        })
+        await add(loaded, { route: "local", aaguid: APPLE_ICLOUD_AAGUID })
+      }
+    } finally {
+      Reflect.deleteProperty(navigator, "userAgentData")
+    }
+    const releases = rows("backup_passkey_add").map((row) => row.windows_release)
+    expect(releases).toEqual(["11", "10", undefined])
+  })
 })
 
 describe("reportBackupPasskeySignIn", () => {
@@ -188,7 +205,7 @@ describe("reportBackupPasskeySignIn", () => {
 describe("noteBackupSignIn", () => {
   it("reports the sign-in's outcome with the passkey's facts and nothing else", async () => {
     await load()
-    const { noteBackupSignIn } = await import("../../src/features/onboarding/backupSignIn")
+    const { noteBackupSignIn } = await import("../../src/features/identity/backupSignIn")
     noteBackupSignIn("succeeded", { backupEligible: false, aaguid: APPLE_ICLOUD_AAGUID })
     noteBackupSignIn("failed", {})
     expect(rows("backup_passkey_sign_in")).toEqual([
@@ -347,5 +364,6 @@ describe("values", () => {
     }
     expect(FORWARDED_PROPS.device_bound).toEqual({ kind: "bool" })
     expect(FORWARDED_PROPS.prf_at_create).toEqual({ kind: "bool" })
+    expect(enumValues("windows_release")).toEqual(new Set(["10", "11"]))
   })
 })

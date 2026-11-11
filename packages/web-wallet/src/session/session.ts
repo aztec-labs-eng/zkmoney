@@ -29,6 +29,7 @@ import {
   createOperations,
   createPaylinks,
   createBalances,
+  createBridgeIns,
   createMilestones,
   createNotifications,
   createNameClaims,
@@ -244,6 +245,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   // First, so their opens queue before the other stores' migrations: the balance is read first.
   const balanceStore = signIn ? createBalanceStore({ db, now }) : null
   const withdrawals = createWithdrawals({ db, now })
+  const bridgeIns = createBridgeIns({ db })
   const sipaDeposits = createSipaDeposits({
     db,
     now,
@@ -336,6 +338,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     operations,
     paylinks: createPaylinks({ db, transfers }),
     withdrawals,
+    bridgeIns,
     sipaDeposits,
     registrations,
     nameClaims,
@@ -459,6 +462,8 @@ export function openSession(deps: SessionDeps): Session {
     paylinks,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
     withdrawals,
+    /** Bridge-ins from other chains; the tracker follows them in every session. */
+    bridgeIns: core.bridgeIns,
     /** The account's SIPA deposits; a page with no account files none. */
     sipaDeposits,
     /** The account's registrations, live and replaced; a page with no account files none. */

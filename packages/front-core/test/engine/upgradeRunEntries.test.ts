@@ -37,6 +37,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   oldVersionWithdrawals: [],
   deposits: { records: [], loaded: true, failed: false },
   withdrawals: { records: [], hydrated: true },
+  bridgeIns: { records: [], hydrated: true },
   upgrades: { items: [], recipients: new Set(), loaded: true },
   upgradePricing: PRICED,
   processing: new Map(),

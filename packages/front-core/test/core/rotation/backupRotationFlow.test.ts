@@ -677,7 +677,7 @@ describe("funding", () => {
     expect(funded.plan).toEqual(PLAN)
   })
 
-  it("re-runs the route and the fundability read before a funding", async () => {
+  it("re-runs the fundability read and the route before a funding", async () => {
     const { deps, store } = harness()
     ;(deps.route as ReturnType<typeof vi.fn>).mockResolvedValueOnce("route")
     await store.put(signedRecord("published"))
