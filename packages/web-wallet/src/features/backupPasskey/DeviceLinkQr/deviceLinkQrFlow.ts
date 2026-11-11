@@ -1,10 +1,13 @@
 import { bytesToHex } from "viem"
 import { memoryStore } from "@obsidion/front-core"
 import type { LiveXmtpSender } from "../../../platform/xmtp/xmtpLifecycle"
+import { warnFailure } from "../backupFailure"
 import { pairUrl, type DeviceLinkReply, type DevicePairing } from "../deviceLink"
 
 /** How often the wallet looks for the keyboard's offer while the QR shows. */
 const POLL_MS = 3_000
+/** Phone and computer clocks disagree; an offer sent this long before the QR still counts. */
+const CLOCK_SLACK_NS = 10n * 60n * 1_000_000_000n
 
 export type DeviceLinkQrState =
   | { kind: "unavailable" }
@@ -31,10 +34,13 @@ export function openDeviceLinkQrFlow(latest: () => DeviceLinkQrInputs) {
     state: state.readonly,
     start(signal: AbortSignal) {
       if (!sender || state.get().kind !== "waiting") return
-      const since = BigInt(Date.now()) * 1_000_000n
+      const since = BigInt(Date.now()) * 1_000_000n - CLOCK_SLACK_NS
       const look = async () => {
         if (signal.aborted) return
-        const found = await sender.findDeviceLinkOffer(code, since).catch(() => undefined)
+        const found = await sender.findDeviceLinkOffer(code, since).catch((err: unknown) => {
+          warnFailure("device link read failed", err)
+          return undefined
+        })
         if (signal.aborted) return
         if (!found) return void setTimeout(() => void look(), POLL_MS)
         const { pubkey, prf, credentialId } = found.offer

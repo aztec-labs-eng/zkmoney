@@ -429,16 +429,16 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
     return { ok: true }
   }
 
-  /** The keyboard's offer for `code` in a DM opened since `sinceNs`, with that DM's id for the reply. */
+  /**
+   * The keyboard's offer for `code` sent since `sinceNs`, with its DM's id for the reply. The DM may be older than the
+   * QR (a second scan reuses it), and `sinceNs` is the phone's clock, so only the one-time code tells offers apart.
+   */
   async findDeviceLinkOffer(
     code: string,
     sinceNs: bigint,
   ): Promise<{ offer: DeviceLinkOffer; conversationId: string } | undefined> {
     await this.client.conversations.syncAll(RECEIVE_CONSENT_STATES)
-    const dms = await this.client.conversations.listDms({
-      consentStates: RECEIVE_CONSENT_STATES,
-      createdAfterNs: sinceNs,
-    })
+    const dms = await this.client.conversations.listDms({ consentStates: RECEIVE_CONSENT_STATES })
     for (const dm of dms) {
       const messages = await dm.messages({ sentAfterNs: sinceNs, direction: SortDirection.Ascending })
       for (const message of messages) {
