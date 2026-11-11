@@ -44,6 +44,7 @@ const price = (holding: SkyEscrowHolding, sharePrice: bigint): SavingsPrice => (
   sharePrice,
   shareDecimals: 18,
   assetDecimals: 18,
+  assetSymbol: "USDS",
   readAt: 1,
   holding,
 })
