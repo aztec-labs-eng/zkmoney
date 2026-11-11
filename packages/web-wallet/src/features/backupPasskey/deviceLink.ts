@@ -1,8 +1,9 @@
 /**
- * Links the zk.money keyboard to the account as a backup key. The keyboard's host app opens
- * `/link-device#<pairing>`; the pairing is stashed for the tab before any gate redirect, the add
- * takes it in place of a new passkey, and once the key is on the account the keyboard gets its keys
- * back through its URL scheme.
+ * Links the zk.money keyboard to the account as a backup key. The pairing arrives one of two ways:
+ * the keyboard's app opens `/link-device#<pairing>`, or it scans the wallet's QR and sends an offer
+ * over XMTP. It is stashed for the tab, the add takes it in place of a new passkey, and once the
+ * key is on the account the keyboard gets its keys back: over XMTP on the offer's DM, or through
+ * its URL scheme.
  */
 import {
   base64UrlToBytes,
@@ -11,13 +12,17 @@ import {
 } from "@obsidion/passkey-web"
 import { deviceLinkEnabled } from "../../config/features"
 import type { BackupCreationDriver } from "../../platform/auth/backupCreation"
+import { WalletError } from "@obsidion/core/errors"
 import { tabStash } from "../../platform/storage/tabStash"
+import { leavePage } from "../../platform/storage/walletStorage"
+import { getXmtpSender } from "../../platform/xmtp/xmtpLifecycle"
 
 export const DEVICE_LINK_PATH = "/link-device"
 const STASH_KEY = "obsidion.pending-device-link"
 /** Set once the Passkeys sheet opened for the stashed pairing, so the wallet sends the user there once. */
 const SHOWN_KEY = "zkm.once.deviceLinkShown"
 const KEYBOARD_LINK_URL = "zkmkeyboard://link"
+const KEYBOARD_PAIR_URL = "zkmkeyboard://pair"
 
 /** What the keyboard hands over: its Secure Enclave key, the secret its key is sealed under, and its credential id. */
 export interface DevicePairing {
@@ -26,6 +31,12 @@ export interface DevicePairing {
   /** 32 bytes, hex. Seals the master key, so it is a secret. */
   prf: string
   credentialId: string
+}
+
+/** Where the keys go back over XMTP: the DM the keyboard's offer came in, and the offer's code. */
+export interface DeviceLinkReply {
+  conversationId: string
+  code: string
 }
 
 type TabStash = Pick<typeof tabStash, "get" | "set" | "remove">
@@ -68,6 +79,34 @@ export function captureDeviceLink(
     stash.remove(SHOWN_KEY)
   }
   return true
+}
+
+/** Stashes a pairing the keyboard sent over XMTP, with where its keys go back. */
+export function stashDeviceLink(
+  pairing: DevicePairing,
+  reply: DeviceLinkReply,
+  stash: TabStash = tabStash,
+): void {
+  stash.set(STASH_KEY, JSON.stringify({ ...pairing, reply }))
+  stash.remove(SHOWN_KEY)
+}
+
+/** The stashed pairing's XMTP reply, when it came that way. */
+export function pendingDeviceLinkReply(stash: TabStash = tabStash): DeviceLinkReply | null {
+  try {
+    const { reply } = (JSON.parse(stash.get(STASH_KEY) ?? "null") ?? {}) as { reply?: unknown }
+    if (typeof reply !== "object" || reply === null) return null
+    const { conversationId, code } = reply as Record<string, unknown>
+    return typeof conversationId === "string" && isHex(code, 16) ? { conversationId, code } : null
+  } catch {
+    return null
+  }
+}
+
+/** What the wallet's QR says: where the keyboard's app sends its offer, and the code to send. */
+export function pairUrl(to: string, code: string, env: string): string {
+  const body = new TextEncoder().encode(JSON.stringify({ to, code, env }))
+  return `${KEYBOARD_PAIR_URL}#${bytesToBase64Url(body)}`
 }
 
 /** The stashed pairing; it stays until the keyboard has its keys or the user drops it. */
@@ -124,7 +163,7 @@ export function pairingBackupDriver(pairing: DevicePairing): BackupCreationDrive
 }
 
 /** What the keyboard needs to open the master key and sign for the account. */
-interface KeyboardKeys {
+export interface KeyboardKeys {
   owner: string
   /** The sign-up passkey's key, 64 bytes hex. */
   root: string
@@ -136,26 +175,39 @@ interface KeyboardKeys {
 }
 
 /** The keyboard's keys once its key carries an envelope on the account; null until then. */
-export function keyboardHandBackUrl(
+export function keyboardHandBack(
   rows: readonly { pubkeyHex: string; label: string; envelopeHex?: string }[],
   owner: string,
   pairing: DevicePairing,
   address: string | undefined,
   tag?: string,
-): string | null {
+): KeyboardKeys | null {
   const own = rows.find((row) => row.pubkeyHex.toLowerCase() === pairing.pubkey)
   const root = rows.find((row) => row.label === "Sign-up")
   if (!own?.envelopeHex || !root || !address) return null
-  return keyboardLinkUrl({
+  return {
     owner,
     root: root.pubkeyHex,
     envelope: own.envelopeHex,
     credentialId: pairing.credentialId,
     address,
     ...(tag && { tag }),
-  })
+  }
 }
 
-function keyboardLinkUrl(keys: KeyboardKeys): string {
+export function keyboardLinkUrl(keys: KeyboardKeys): string {
   return `${KEYBOARD_LINK_URL}#${bytesToBase64Url(new TextEncoder().encode(JSON.stringify(keys)))}`
+}
+
+/** Hands the keys back the way the pairing came, then forgets the pairing. */
+export async function handBackKeyboardKeys(keys: KeyboardKeys): Promise<void> {
+  const reply = pendingDeviceLinkReply()
+  if (!reply) {
+    dropDeviceLink()
+    return leavePage(keyboardLinkUrl(keys))
+  }
+  const sender = getXmtpSender()
+  if (!sender) throw new WalletError("messaging.starting", "no messaging client in this tab")
+  await sender.sendDeviceLinkKeys(reply.conversationId, { kind: "keys", code: reply.code, ...keys })
+  dropDeviceLink()
 }

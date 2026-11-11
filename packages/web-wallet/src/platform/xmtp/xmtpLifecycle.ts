@@ -69,8 +69,12 @@ export const subscribeXmtpInboxState = inboxState.subscribe
 // while this tab is not the leader — callers treat that as "delivery unavailable" and keep their
 // local write (delivery is best-effort).
 
-/** The leader client's send surface: requests, plus the connect-back a /connect confirm sends. */
-export type LiveXmtpSender = IXmtpSender & Pick<WebXmtpClient, "sendConnectBack">
+/** The leader client's send surface: requests, the connect-back a /connect confirm sends, and the device link. */
+export type LiveXmtpSender = IXmtpSender &
+  Pick<
+    WebXmtpClient,
+    "sendConnectBack" | "xmtpAddress" | "findDeviceLinkOffer" | "sendDeviceLinkKeys"
+  >
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1628
 let xmtpSender: LiveXmtpSender | null = null

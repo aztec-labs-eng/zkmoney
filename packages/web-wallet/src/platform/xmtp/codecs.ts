@@ -1,4 +1,4 @@
-import { AztecPaymentRequestCodec, ConnectBackCodec } from "@obsidion/sdk"
+import { AztecPaymentRequestCodec, ConnectBackCodec, DeviceLinkCodec } from "@obsidion/sdk"
 
 /**
  * browser-sdk v7's codec interface is the registry-free content-type-primitives shape
@@ -10,5 +10,7 @@ export const webConnectBackCodec: Readonly<ConnectBackCodec> = new ConnectBackCo
 export const webPaymentRequestCodec: Readonly<AztecPaymentRequestCodec> =
   new AztecPaymentRequestCodec()
 
-/** Every codec the web client registers: connect-backs and payment requests. */
-export const webXmtpCodecs = [webConnectBackCodec, webPaymentRequestCodec]
+export const webDeviceLinkCodec: Readonly<DeviceLinkCodec> = new DeviceLinkCodec()
+
+/** Every codec the web client registers: connect-backs, payment requests and device links. */
+export const webXmtpCodecs = [webConnectBackCodec, webPaymentRequestCodec, webDeviceLinkCodec]

@@ -29,6 +29,7 @@ import {
   type Installation,
   type Signer,
 } from "@xmtp/browser-sdk"
+import { WalletError } from "@obsidion/core/errors"
 import { hexToBytes } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
@@ -41,8 +42,21 @@ import {
   type XmtpClientManagerLike,
   type XmtpInbox,
 } from "@obsidion/front-core"
-import { buildConnectBack, type AztecPaymentRequestContent } from "@obsidion/sdk"
-import { webConnectBackCodec, webPaymentRequestCodec, webXmtpCodecs } from "./codecs"
+import {
+  buildConnectBack,
+  DeviceLinkContentTypeId,
+  type AztecPaymentRequestContent,
+  type DeviceLinkContent,
+} from "@obsidion/sdk"
+import {
+  webConnectBackCodec,
+  webDeviceLinkCodec,
+  webPaymentRequestCodec,
+  webXmtpCodecs,
+} from "./codecs"
+
+type DeviceLinkOffer = Extract<DeviceLinkContent, { kind: "offer" }>
+type DeviceLinkKeys = Extract<DeviceLinkContent, { kind: "keys" }>
 
 export type WebXmtpEnv = "local" | "dev" | "production"
 
@@ -415,6 +429,38 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
     return { ok: true }
   }
 
+  /** The keyboard's offer for `code` in a DM opened since `sinceNs`, with that DM's id for the reply. */
+  async findDeviceLinkOffer(
+    code: string,
+    sinceNs: bigint,
+  ): Promise<{ offer: DeviceLinkOffer; conversationId: string } | undefined> {
+    await this.client.conversations.syncAll(RECEIVE_CONSENT_STATES)
+    const dms = await this.client.conversations.listDms({
+      consentStates: RECEIVE_CONSENT_STATES,
+      createdAfterNs: sinceNs,
+    })
+    for (const dm of dms) {
+      const messages = await dm.messages({ sentAfterNs: sinceNs, direction: SortDirection.Ascending })
+      for (const message of messages) {
+        if (!sameContentType(message.contentType, DeviceLinkContentTypeId)) continue
+        const content = message.content as DeviceLinkContent | undefined
+        if (content?.kind === "offer" && content.code === code) {
+          return { offer: content, conversationId: dm.id }
+        }
+      }
+    }
+    return undefined
+  }
+
+  /** Replies to the keyboard's offer with its keys, on the DM the offer came in. */
+  async sendDeviceLinkKeys(conversationId: string, keys: DeviceLinkKeys): Promise<void> {
+    const dm = await this.client.conversations.getConversationById(conversationId)
+    if (!dm) throw new WalletError("messaging.failed", "device link conversation not found")
+    await dm.send(webDeviceLinkCodec.encode(keys) as Parameters<typeof dm.send>[0], {
+      shouldPush: false,
+    })
+  }
+
   /** Open (or find) the DM and send codec-encoded content; resolves to the XMTP message id.
    *  browser-sdk v7 sends pre-encoded content — the shared codec produces the wire bytes. */
   private async sendEncoded<T>(
@@ -482,6 +528,11 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
     return messages.map(wrapMessage)
   }
 }
+
+const sameContentType = (
+  a: { authorityId: string; typeId: string; versionMajor: number },
+  b: { authorityId: string; typeId: string; versionMajor: number },
+) => a.authorityId === b.authorityId && a.typeId === b.typeId && a.versionMajor === b.versionMajor
 
 function consentStateToString(state: ConsentState): string {
   switch (state) {

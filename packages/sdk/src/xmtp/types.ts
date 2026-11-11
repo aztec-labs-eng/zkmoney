@@ -58,6 +58,43 @@ export const ConnectBackContentSchema = z.object({
 
 export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>
 
+const hex = (bytes: number) => z.string().regex(new RegExp(`^[0-9a-f]{${bytes * 2}}$`))
+const evmAddress = z.string().regex(/^0x[0-9a-fA-F]{40}$/)
+
+/**
+ * The zk.money keyboard linking to an account as a backup key. The wallet shows a one-time `code`
+ * in a QR; the keyboard's app answers with an `offer` of its key, and once the key is on the
+ * account the wallet replies on the same conversation with the `keys` the keyboard signs with.
+ */
+export const DeviceLinkContentSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("offer"),
+    code: hex(16),
+    /** The keyboard's Secure Enclave key, x‖y. */
+    pubkey: hex(64),
+    /** Seals the master key, so it is a secret. */
+    prf: hex(32),
+    credentialId: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/),
+  }),
+  z.object({
+    kind: z.literal("keys"),
+    code: hex(16),
+    owner: evmAddress,
+    /** The sign-up passkey's key, x‖y. */
+    root: hex(64),
+    envelope: z
+      .string()
+      .regex(/^[0-9a-f]+$/)
+      .max(4096),
+    credentialId: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/),
+    /** The account's L2 address. */
+    address: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    tag: z.string().min(1).max(64).optional(),
+  }),
+])
+
+export type DeviceLinkContent = z.infer<typeof DeviceLinkContentSchema>
+
 /** Wire `requestId`: a `0x`-hex BN254 field, so it always fits `Transfer.meta`'s reference entry on a fulfilling send. */
 const PaymentRequestIdSchema = z
   .string()

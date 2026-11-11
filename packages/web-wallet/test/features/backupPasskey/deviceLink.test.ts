@@ -5,7 +5,11 @@ import {
   decodePairing,
   dropDeviceLink,
   encodePairing,
-  keyboardHandBackUrl,
+  keyboardHandBack,
+  keyboardLinkUrl,
+  pairUrl,
+  pendingDeviceLinkReply,
+  stashDeviceLink,
   pairingBackupDriver,
   pendingDeviceLink,
   type DevicePairing,
@@ -64,10 +68,11 @@ describe("device link", () => {
   it("sends the keys back on the keyboard's scheme once its key carries an envelope", () => {
     const root = { pubkeyHex: "ef".repeat(64), label: "Sign-up" }
     const added = { pubkeyHex: pairing.pubkey, label: "Backup" }
-    expect(keyboardHandBackUrl([root, added], "0x1", pairing, "0x2", "alice")).toBeNull()
-    const url = keyboardHandBackUrl([root, { ...added, envelopeHex: "01" }], "0x1", pairing, "0x2", "alice")
-    expect(url?.startsWith("zkmkeyboard://link#")).toBe(true)
-    const body = new TextDecoder().decode(base64UrlToBytes(url!.split("#")[1]!))
+    expect(keyboardHandBack([root, added], "0x1", pairing, "0x2", "alice")).toBeNull()
+    const keys = keyboardHandBack([root, { ...added, envelopeHex: "01" }], "0x1", pairing, "0x2", "alice")
+    const url = keyboardLinkUrl(keys!)
+    expect(url.startsWith("zkmkeyboard://link#")).toBe(true)
+    const body = new TextDecoder().decode(base64UrlToBytes(url.split("#")[1]!))
     expect(JSON.parse(body)).toEqual({
       owner: "0x1",
       root: root.pubkeyHex,
@@ -76,5 +81,24 @@ describe("device link", () => {
       address: "0x2",
       tag: "alice",
     })
+  })
+
+  it("keeps an XMTP pairing's reply with it until dropped", () => {
+    const stash = memoryStash()
+    const reply = { conversationId: "conv-1", code: "0f".repeat(16) }
+    stashDeviceLink(pairing, reply, stash)
+    expect(pendingDeviceLink(stash)).toEqual(pairing)
+    expect(pendingDeviceLinkReply(stash)).toEqual(reply)
+    dropDeviceLink(stash)
+    expect(pendingDeviceLinkReply(stash)).toBeNull()
+    captureDeviceLink({ pathname: "/link-device", hash: encodePairing(pairing) }, stash)
+    expect(pendingDeviceLinkReply(stash)).toBeNull()
+  })
+
+  it("puts where to send the offer in the QR", () => {
+    const url = pairUrl("0xabc", "0f".repeat(16), "dev")
+    expect(url.startsWith("zkmkeyboard://pair#")).toBe(true)
+    const body = new TextDecoder().decode(base64UrlToBytes(url.split("#")[1]!))
+    expect(JSON.parse(body)).toEqual({ to: "0xabc", code: "0f".repeat(16), env: "dev" })
   })
 })
