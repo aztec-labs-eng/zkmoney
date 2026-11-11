@@ -7,7 +7,7 @@ import type { BackupRecord } from "../../platform/auth/WebPasskeyIdentityMap"
  * written before the flag was kept counts when the creation driver judged it a security key; any
  * other waits for its next prompt here.
  */
-export function deviceBound(record: BackupRecord): boolean {
+function deviceBound(record: BackupRecord): boolean {
   if (record.backupEligible !== undefined) return !record.backupEligible
   return record.securityKey === true
 }

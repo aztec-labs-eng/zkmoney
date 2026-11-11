@@ -232,7 +232,7 @@ export type FeedItem = Base &
         /** A burn to this wallet's registration SIPA paid for its tag. */
         registrationTag?: string
         recovery?: FundingRecovery
-        /** A backup passkey funding whose add ran, as {@link backupAdded} reads it. */
+        /** A backup passkey funding whose add finished, as {@link backupAdded} reads it. */
         added?: true
         /** A backup passkey funding, once its deposit address credited the rest back. */
         cost?: BackupAddCost

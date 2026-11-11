@@ -23,7 +23,7 @@ export const approvalWaiting = (drives: ReadonlyMap<string, RotationDrive>) =>
   [...drives.values()].some((drive) => awaitsApproval(drive) && !drive.approving)
 
 /** The session passkey's record. At module scope, so the store's cache parses the map once per change. */
-export const sessionRecord = ({ credentialId, passkeyMap }: DeviceState) =>
+const sessionRecord = ({ credentialId, passkeyMap }: DeviceState) =>
   credentialId ? backupRecordFor(passkeyMap, credentialId) : undefined
 
 function useNudgeFacts(): BackupNudgeFacts {

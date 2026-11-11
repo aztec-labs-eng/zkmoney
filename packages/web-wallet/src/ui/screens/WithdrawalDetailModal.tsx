@@ -112,8 +112,8 @@ export function withdrawalHeroAmount(
 }
 
 /**
- * A backup passkey add's title, for its funding's or its deposit's row and sheet: added only once
- * the add ran, not added once it stopped.
+ * A backup passkey add's title, for its funding's or its deposit's row and sheet: added as the feed
+ * marks it, not added once it stopped.
  */
 export function backupFundingTitle(item: {
   recovery?: FundingRecovery
@@ -148,7 +148,7 @@ export function WithdrawalDetailModal({
   /** Headline figure, as the feed row shows it. */
   amount: string
   cost?: BackupAddCost
-  /** A backup passkey funding whose add ran. */
+  /** A backup passkey funding whose add finished. */
   added?: true
   /** The re-check the row offers, if any. */
   onCheckAgain?: () => void

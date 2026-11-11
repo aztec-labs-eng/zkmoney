@@ -269,7 +269,8 @@ describe("fundingRecovery", () => {
   it("does not read a funding as settled while this device's attempts are unread", () => {
     expect(of("unread")).toEqual({ state: "unread" })
     expect(of("unread", undefined)).toEqual({ state: "unread" })
-    expect(of("unread", { ...held, phase: "claimed", claimedInboxIndexes: ["1"] })).toBeUndefined()
+    const sweptHeld = { ...held, phase: "claimed", claimedInboxIndexes: ["1"] } as SipaDeposit
+    expect(of("unread", sweptHeld)).toEqual({ state: "unread" })
   })
 
   it("keeps the tracker's status for a landing funding, a backup added, or a healthy attempt", () => {
@@ -302,12 +303,14 @@ describe("backupAdded", () => {
   const unswept = { ...stuck, intent: "add-passkey", phase: "funded" } as SipaDeposit
   const swept = { ...unswept, phase: "claimed", sweepTxHash: "0x01" } as SipaDeposit
 
-  it("reads added once the attempt passed the account change", () => {
-    for (const phase of ["swept", "installed", "rerooted", "moved", "done"] as const) {
-      expect(backupAdded(funding, [attempt({ phase })], unswept)).toBe(true)
+  it("reads added only once the attempt is done", () => {
+    expect(backupAdded(funding, [attempt({ phase: "done" })], unswept)).toBe(true)
+    // Past the account change, the final approval is still to come.
+    for (const phase of ["swept", "installed", "rerooted", "moved"] as const) {
+      expect(backupAdded(funding, [attempt({ phase })], swept)).toBe(false)
     }
     const move = attempt({ phase: "attention", attention: "move", suspended: "moved" })
-    expect(backupAdded(funding, [move], unswept)).toBe(true)
+    expect(backupAdded(funding, [move], swept)).toBe(false)
   })
 
   it("reads not added while the funding releases, after it failed, or before the sweep", () => {
@@ -322,11 +325,10 @@ describe("backupAdded", () => {
   })
 
   // The Recovered card's Done removes the attempt's record; the deposit address outlives it.
-  it("reads the deposit address once no attempt holds the funding", () => {
+  it("reads the deposit address once the attempts are read and none holds the funding", () => {
     expect(backupAdded(funding, [], swept)).toBe(true)
-    expect(backupAdded(funding, "unread", swept)).toBe(true)
     expect(backupAdded(funding, [], unswept)).toBe(false)
-    expect(backupAdded(funding, "unread", undefined)).toBe(false)
+    expect(backupAdded(funding, "unread", swept)).toBe(false)
   })
 
   it("reads nothing for a burn that paid for something else", () => {

@@ -48,7 +48,7 @@ describe("selectFeed: backup passkey adds", () => {
     expect(shown(reopened)).toEqual([expect.not.objectContaining({ stopped: true })])
   })
 
-  it("marks a backup funding added once its add ran, not while its sweep waits", () => {
+  it("marks a backup funding added once its add finished, not while its sweep waits", () => {
     const funding = burn({ localId: "wdraw_backup_a1", recipient: addr("08"), intent: "backup" })
     const attempt = (phase: BackupRotationRecord["phase"]) =>
       ({ attemptId: "a1", phase, fundings: [{ localId: funding.localId }] } as BackupRotationRecord)
