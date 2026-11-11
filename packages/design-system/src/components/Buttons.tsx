@@ -1,13 +1,13 @@
 import type { CSSProperties } from "react"
-import { Glass } from "@samasante/liquid-glass"
+import { Glass, type GlassOptics } from "@samasante/liquid-glass"
 import { Icon } from "./Icon"
 
 export interface PrimaryGradientButtonProps {
   title: string
   /**
    * "gradient" = brand purple→cyan primary; "secondary" = charcoal liquid-glass capsule with a lit
-   * rim, for any surface; "dark" = clear liquid-glass secondary over content; "danger" = pink
-   * capsule; "plain" = flat gray capsule for a sheet whose only action is to close it.
+   * rim; "dark" = clear liquid-glass capsule over content; "danger" = pink capsule; "plain" = flat
+   * gray capsule for a sheet whose only action is to close it.
    */
   buttonStyle?: "gradient" | "secondary" | "dark" | "danger" | "plain"
   /** Leading icon name (e.g. "share", "file-copy"). */
@@ -23,9 +23,8 @@ export interface PrimaryGradientButtonProps {
   testId?: string
 }
 
-/** Tint and optics of the liquid-glass capsules. Chrome/Edge bend the live backdrop
- *  (backdrop-filter: url); Safari/Firefox get frost + tint + edge light from the
- *  same component. */
+/** Tint and optics of the liquid-glass capsules. Only "dark" bends the backdrop, and only in
+ *  Chrome/Edge (backdrop-filter: url); otherwise the glass is frost + tint + edge light. */
 const GLASS_STYLES = {
   dark: {
     tint: "var(--glass-tint)",
@@ -48,10 +47,10 @@ const GLASS_STYLES = {
       brightness: 0,
       glow: 0,
       sheen: 0,
-      specular: 0.25,
+      specular: 0.2,
     },
   },
-}
+} satisfies Record<string, { tint: string; optics: Partial<GlassOptics> }>
 
 /** Full-width 56px capsule CTA in one of the `buttonStyle`s. */
 export function PrimaryGradientButton({
