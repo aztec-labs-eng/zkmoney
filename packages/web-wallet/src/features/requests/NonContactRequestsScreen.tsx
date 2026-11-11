@@ -53,7 +53,7 @@ export function NonContactRequestsEntry({
         <span className="ww-noncontacts-entry__summary">{requestersSummary(requests)}</span>
       </span>
       <span className="ww-noncontacts-entry__count">{requests.length}</span>
-      <Icon name="arrow-right-s-line" size={14} color="#fdfdfd" />
+      <Icon name="arrow-right-s-line" size={14} color="var(--text-primary)" />
     </button>
   )
 }

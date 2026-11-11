@@ -233,7 +233,7 @@ export const PHONE_STEPS_COPY = {
   local: {
     title: "Create your passkey",
     /** Under Continue, to the help page's list of the passkeys that work. */
-    docs: { label: "Supported passkeys and how they work", anchor: "which-passkeys-work" },
+    docs: { label: "How passkeys work on zk.money", anchor: "which-passkeys-work" },
     /** A Mac row with 1Password alone, where the Mac's passkey window offers it. */
     pickOnePassword: "When your browser asks where to save the passkey, pick 1Password.",
     /** Under it where a phone is reachable: the Mac's provider may be Apple Passwords alone. */

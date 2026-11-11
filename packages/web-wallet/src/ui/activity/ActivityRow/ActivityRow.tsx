@@ -3,7 +3,9 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   ActivityListRow,
   GradientInitialAvatar,
+  Icon,
   avatarColors,
+  type IconName,
   type StatusLabel,
 } from "@obsidion/web-ds"
 import {
@@ -16,6 +18,7 @@ import {
   useEnsName,
   withdrawalGroupAmount,
   worstWithdrawalPhase,
+  type BridgeInRecord,
   type FeedItem,
   type SavingsItem,
   type WithdrawalExit,
@@ -29,14 +32,16 @@ import { contactDisplayName } from "../../../features/contacts/contactsView"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow"
 import { paylinkRowShareUrl } from "../../../features/shortLinks"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
+import { bridgeInPaid } from "../../../features/deposit/bridgeInView"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import {
   oldVersionRefundOffer,
   withdrawalSent,
 } from "../../../features/withdraw/oldVersionWithdrawals"
 import { useL1Links } from "../../detailRows"
-import { rowTimestamp, shortL1Addr, usdFigure } from "../../format"
+import { rowTimestamp, shortL1Addr, tokenFigure, usdFigure } from "../../format"
 import { usePhoneLayout } from "../../usePhoneLayout"
+import { ChainIcon } from "../../ChainIcon/ChainIcon"
 import {
   depositRowAmount,
   depositRowStatusLabel,
@@ -46,6 +51,7 @@ import {
   upgradeRowStatusLabel,
 } from "../../screens/activityView"
 import copy from "../ActivityRow.copy"
+import styles from "./ActivityRow.module.css"
 import { backupFundingTitle, withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 
@@ -231,11 +237,22 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
           ? copy.badge.registration
           : record.source === "paylink"
           ? copy.badge.paylinkToEthereum
-          : copy.badge.withdrawal
+          : undefined
       }
       timestamp={delayed ? copy.stuck : rowTimestamp(item.ts)}
       amount={withdrawalHeroAmount(record, cost)}
       statusLabel={recovery ? recoveryCopy.badge[recovery.state] : phaseLabel(record.phase)}
+      avatar={
+        record.bridgeOut ? (
+          <BridgeAvatar
+            chainId={record.bridgeOut.chainId}
+            name={record.bridgeOut.chainName}
+            badge="tray-withdraw"
+          />
+        ) : migration || backup ? undefined : (
+          <EthereumAvatar />
+        )
+      }
       avatarIcon="wallet"
       onClick={() => host.open({ kind: "withdrawal", id: record.localId })}
       ariaLabel={copy.aria.withdrawal}
@@ -268,6 +285,7 @@ function GroupRow({ item }: { item: Of<"withdrawalGroup"> }) {
       timestamp={delayed ? copy.stuck : rowTimestamp(item.ts)}
       amount={`-${usdFigure(withdrawalGroupAmount(group))}`}
       statusLabel={item.unsent ? WITHDRAWAL_FUNDS_UNSENT : phaseLabel(worstWithdrawalPhase(group))}
+      avatar={<EthereumAvatar />}
       avatarIcon="wallet"
       onClick={() => host.open({ kind: "withdrawal", id: group.groupId })}
       ariaLabel={copy.aria.withdrawal}
@@ -329,6 +347,8 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           ? copy.counterparty.upgrade
           : intent === "backup"
           ? backupFundingTitle(item)
+          : item.bridgeIn
+          ? copy.counterparty.bridgeIn
           : copy.counterparty.deposit
       }
       counterpartyBadge={
@@ -360,6 +380,15 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
             )
       }
       statusLabel={arriving ? copy.status.pending : depositRowStatusLabel(record)}
+      avatar={
+        item.bridgeIn && (
+          <BridgeAvatar
+            chainId={item.bridgeIn.originChainId}
+            name={host.chainName(item.bridgeIn.originChainId)}
+            badge="arrow-down-circle"
+          />
+        )
+      }
       avatarIcon="arrow-down-circle"
       onClick={() => host.open({ kind: "deposit", address: depositDetailId(item) })}
       ariaLabel={copy.aria.deposit}
@@ -393,6 +422,7 @@ function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> })
       timestamp={stuck ? copy.stuck : rowTimestamp(record.startTime)}
       amount={`-${usdFigure(formatUnits(withdrawalSent(record), DEFAULT_DECIMALS))}`}
       statusLabel={record.phase === "done" ? undefined : copy.status.releasing}
+      avatar={<EthereumAvatar />}
       avatarIcon="arrow.up.right"
       onClick={() => url && window.open(url, "_blank", "noopener")}
       ariaLabel={copy.aria.oldVersionWithdrawal}
@@ -407,6 +437,79 @@ function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> })
             ]
           : []
       }
+    />
+  )
+}
+
+const BRIDGE_IN_LABEL: Record<BridgeInRecord["status"], StatusLabel> = {
+  signing: "Pending",
+  pending: "Pending",
+  filled: "Receiving",
+  refunded: "Refunded",
+  expired: "Expired",
+  failed: "Failed",
+}
+
+/** A cross-chain row's avatar: the other chain, badged with the direction. */
+function BridgeAvatar({
+  chainId,
+  name,
+  badge,
+}: {
+  chainId: number
+  name: string
+  badge: IconName
+}) {
+  return (
+    <span className={`${styles.avatar} ww-badged`}>
+      <ChainIcon chainId={chainId} name={name} size={44} />
+      <span className={`zkm-avatar__disc ${styles.badge}`}>
+        <Icon name={badge} size={12} color="#fff" />
+      </span>
+    </span>
+  )
+}
+
+/** A withdrawal to Ethereum. */
+function EthereumAvatar() {
+  const { l1ChainId } = useActivityHost()
+  return <BridgeAvatar chainId={l1ChainId} name={copy.ethereum} badge="tray-withdraw" />
+}
+
+/**
+ * A bridge-in from another chain: what lands while it bridges, the origin amount once it ends short.
+ * One that pays someone else is a payment to them.
+ */
+function BridgeInRow({ item }: { item: Of<"bridgeIn"> }) {
+  const host = useActivityHost()
+  const { record, pays } = item
+  const back = record.status !== "pending" && record.status !== "filled"
+  return (
+    <ActivityListRow
+      counterparty={
+        pays ? fmt(copy.counterparty.tag, { tag: pays.payee }) : copy.counterparty.bridgeIn
+      }
+      timestamp={rowTimestamp(record.startTime)}
+      amount={
+        back
+          ? tokenFigure(
+              formatUnits(BigInt(record.inputAmount), record.inputDecimals),
+              record.symbol,
+            )
+          : `${pays ? "-" : "+"}${usdFigure(
+              formatUnits(BigInt(record.outputAmount), record.outputDecimals),
+            )}`
+      }
+      statusLabel={bridgeInPaid(record) ? copy.status.paid : BRIDGE_IN_LABEL[record.status]}
+      avatar={
+        <BridgeAvatar
+          chainId={record.originChainId}
+          name={host.chainName(record.originChainId)}
+          badge={pays ? "arrow-up-circle" : "arrow-down-circle"}
+        />
+      }
+      onClick={() => host.open({ kind: "bridgeIn", id: record.id })}
+      ariaLabel={copy.aria.bridgeIn}
     />
   )
 }
@@ -480,6 +583,8 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
     }
     case "oldVersionWithdrawal":
       return <OldVersionWithdrawalRow item={item} />
+    case "bridgeIn":
+      return <BridgeInRow item={item} />
   }
 }
 

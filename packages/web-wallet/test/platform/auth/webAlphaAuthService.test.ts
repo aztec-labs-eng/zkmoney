@@ -59,7 +59,7 @@ import { sessionPage } from "../../support/session"
 const deviceDb = testPage().database
 
 const h = vi.hoisted(() => ({ noteBackupSignIn: vi.fn() }))
-vi.mock("../../../src/features/onboarding/backupSignIn", () => ({
+vi.mock("../../../src/features/identity/backupSignIn", () => ({
   noteBackupSignIn: h.noteBackupSignIn,
 }))
 

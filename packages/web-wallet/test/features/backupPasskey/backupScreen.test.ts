@@ -17,6 +17,7 @@ import type { BackupStep } from "../../../src/features/backupPasskey/backupFailu
 import type { EntryFacts } from "../../../src/features/backupPasskey/backupPasskeyFacts"
 import type { FasterWithdrawal } from "../../../src/features/withdraw/useFasterWithdrawal"
 import {
+  pendingRecord,
   recoveryKey,
   selectBackupScreen,
   type BackupScreen,
@@ -119,6 +120,10 @@ const parked = (attention: BackupRotationRecord["attention"], over = {}) =>
   signedRecord({ phase: "attention", attention, suspended: "funded", ...over })
 const movedRecord = (over: Partial<BackupRotationRecord> = {}) =>
   signedRecord({ phase: "moved", ...sent(5, { outcome: "swept" }), ...over })
+/** A sweep a reorg dropped, the relayer's re-sweep yet to settle. */
+const gone: Pick<BackupRotationRecord, "sweep"> = {
+  sweep: { index: "3", blockNumber: 90, blockHash: word(0x90), credited: "1400", recheck: "gone" },
+}
 
 describe("selectBackupScreen, a saved rotation", () => {
   it("acts on no record while the key read is out, and waits on the record's dependencies", () => {
@@ -212,6 +217,30 @@ describe("selectBackupScreen, a saved rotation", () => {
     expect(at(movedRecord(), { wait: "link" })).toMatchObject({ linkExpiring: true })
     expect(at(movedRecord(), { wait: "uses" })).toMatchObject({ delay: "uses" })
     expect(at(movedRecord())).not.toHaveProperty("ask")
+  })
+
+  it("says the network is confirming the backup again while a reorg dropped the sweep", () => {
+    expect(at(signedRecord({ phase: "swept", ...landing, ...gone }))).toMatchObject({
+      id: "adding",
+      progress: { stage: "final", relanding: true },
+    })
+    expect(at(signedRecord({ phase: "rerooted", ...gone }))).toMatchObject({
+      id: "finish",
+      progress: { stage: "installing", relanding: true },
+    })
+    expect(at(movedRecord(gone), { wait: "approval" })).toMatchObject({
+      id: "finish",
+      ask: "approve",
+      progress: { relanding: true },
+    })
+    expect(at(signedRecord({ phase: "done", ...gone }))).toMatchObject({
+      id: "done",
+      relanding: true,
+    })
+    expect(at(movedRecord())).toMatchObject({
+      progress: expect.not.objectContaining({ relanding: true }),
+    })
+    expect(at(signedRecord({ phase: "done" }))).not.toHaveProperty("relanding")
   })
 
   it("counts the refunds and the move's parts it is on", () => {
@@ -378,6 +407,136 @@ describe("selectBackupScreen, a saved rotation", () => {
   })
 })
 
+describe("selectBackupScreen, the move's rows", () => {
+  const TOKENS = { main: "0xMAIN", savings: "0xsave" }
+  type Run = NonNullable<BackupRotationRecord["move"]>["runs"][number]
+  type Chunk = Run["chunks"][number]
+  type Link = NonNullable<BackupRotationRecord["refunds"]>["links"][number]
+  const chunk = (token: string, state: Chunk["state"], over: Partial<Chunk> = {}): Chunk => ({
+    token,
+    amount: "1",
+    state,
+    ...over,
+  })
+  const run = (chunks: Chunk[]): Run => ({
+    plannedAt: 1,
+    m: chunks.length,
+    depositBound: false,
+    chunks,
+  })
+  const links = (...states: Link["state"][]) => ({
+    refunds: { links: states.map((state, i) => ({ link: `l${i}`, state })) },
+  })
+  const rows = (over: Partial<BackupRotationRecord>, tokens: { main: string } | null = TOKENS) => {
+    const screen = at(movedRecord(over), {}, tokens ? { tokens } : {})
+    return screen.id === "finish" ? screen.progress.rows : undefined
+  }
+
+  it("takes the paylinks back first, one row standing for the balances until planned", () => {
+    expect(rows(links("planned", "mined", "skipped"))).toEqual([
+      { kind: "links", count: 2, state: "next" },
+      { kind: "funds", state: "todo" },
+    ])
+    expect(rows(links("submitted", "planned"))).toMatchObject([{ state: "confirming" }, {}])
+    expect(rows(links("claimed"))).toMatchObject([{ state: "sending" }, {}])
+  })
+
+  it("shows no rows with no link left to take back and no run, or before the tokens are read", () => {
+    expect(rows({})).toBeUndefined()
+    expect(rows(links("skipped", "skipped"))).toBeUndefined()
+    expect(rows(links("mined"))).toBeUndefined()
+    expect(rows(links("planned"), null)).toBeUndefined()
+    const planned = { move: { runs: [run([chunk("0xmain", "planned")])] } }
+    expect(rows(planned, null)).toBeUndefined()
+  })
+
+  it("decides each balance from its own chunks, Main first, two active at once", () => {
+    const move = (...chunks: Chunk[]) => rows({ move: { runs: [run(chunks)] } })
+    // The next send goes out while an earlier one is included.
+    expect(move(chunk("0xSAVE", "claimed"), chunk("0xmain", "included"))).toEqual([
+      { kind: "main", state: "confirming" },
+      { kind: "savings", state: "sending" },
+    ])
+    expect(move(chunk("0xmain", "included"), chunk("0xsave", "planned"))).toEqual([
+      { kind: "main", state: "confirming" },
+      { kind: "savings", state: "next" },
+    ])
+    expect(
+      move(chunk("0xmain", "mined"), chunk("0xmain", "mined"), chunk("0xsave", "planned")),
+    ).toEqual([
+      { kind: "main", state: "done" },
+      { kind: "savings", state: "next" },
+    ])
+    // Nothing is sent while a send is out, or while a reverted inclusion is read again.
+    expect(move(chunk("0xmain", "submitted"), chunk("0xsave", "planned"))).toEqual([
+      { kind: "main", state: "confirming" },
+      { kind: "savings", state: "todo" },
+    ])
+    expect(
+      move(chunk("0xmain", "included", { effect: "reverted" }), chunk("0xmain", "planned")),
+    ).toEqual([{ kind: "main", state: "confirming" }])
+    expect(move(chunk("0xmain", "mined"), chunk("0xmain", "planned"))).toEqual([
+      { kind: "main", state: "next" },
+    ])
+  })
+
+  it("names a token that is neither Main's nor Savings' as another balance, last", () => {
+    expect(
+      rows({ move: { runs: [run([chunk("0xelse", "planned"), chunk("0xmain", "mined")])] } }),
+    ).toEqual([
+      { kind: "main", state: "done" },
+      { kind: "other", state: "next" },
+    ])
+    const savings = { move: { runs: [run([chunk("0xsave", "mined")])] } }
+    expect(rows(savings, { main: "0xmain" })).toEqual([{ kind: "other", state: "done" }])
+  })
+
+  it("keeps the paylinks row done beside a run only when a link was taken back", () => {
+    const move = { runs: [run([chunk("0xmain", "planned")])] }
+    expect(rows({ ...links("mined", "skipped"), move })).toEqual([
+      { kind: "links", count: 1, state: "done" },
+      { kind: "main", state: "next" },
+    ])
+    expect(rows({ ...links("skipped"), move })).toEqual([{ kind: "main", state: "next" }])
+  })
+
+  it("builds the rows from the latest run, and for a paused move", () => {
+    const move = {
+      runs: [run([chunk("0xmain", "mined")]), run([chunk("0xsave", "submitted")])],
+    }
+    expect(rows({ move })).toEqual([{ kind: "savings", state: "confirming" }])
+    const paused = parked("move", { suspended: "moved", ...sent(5, { outcome: "swept" }), move })
+    expect(at(paused, {}, { tokens: TOKENS })).toMatchObject({
+      paused: true,
+      progress: { rows: [{ kind: "savings", state: "confirming" }] },
+    })
+  })
+
+  it("leaves the counts of refunds and chunks as they are beside the rows", () => {
+    const record = {
+      ...links("mined", "planned"),
+      move: { runs: [{ ...run([chunk("0xmain", "mined")]), m: 3 }] },
+    }
+    expect(at(movedRecord(record), {}, { tokens: TOKENS })).toMatchObject({
+      progress: { refunds: { landed: 1, total: 2 }, moved: { included: 1, total: 3 } },
+    })
+  })
+
+  it("counts the chunks sent that no block holds yet, apart from the chunks in", () => {
+    const progress = (...chunks: Chunk[]) => {
+      const screen = at(movedRecord({ move: { runs: [run(chunks)] } }))
+      return screen.id === "finish" ? screen.progress : undefined
+    }
+    expect(progress(chunk("0xmain", "submitted"), chunk("0xsave", "planned"))).toMatchObject({
+      moved: { included: 0, total: 2 },
+      out: 1,
+    })
+    expect(progress(chunk("0xmain", "included"), chunk("0xsave", "claimed"))).not.toHaveProperty(
+      "out",
+    )
+  })
+})
+
 describe("selectBackupScreen, a parked or ended rotation", () => {
   it("sends a conflict to C4 and lets it start over", () => {
     expect(at(signedRecord({ phase: "conflict" }))).toMatchObject({
@@ -451,6 +610,16 @@ describe("selectBackupScreen, a parked or ended rotation", () => {
       at(signedRecord({ phase: "recovered", recovery: { txHash: word(0xab) } })),
     ).toMatchObject({ id: "recovery", state: "recovered" })
     expect(at(parked("stranded", { suspended: "done" }))).toMatchObject({ extra: true })
+  })
+
+  it("shows no finished record the user left, unless it parked over its funding since", () => {
+    const left = signedRecord({ phase: "done", dismissed: true, ...sent(5, { outcome: "swept" }) })
+    expect(pendingRecord(KEYS, left)).toBeNull()
+    expect(at(left)).toMatchObject({ id: "keys" })
+    expect(at(parked("stranded", { suspended: "done", dismissed: true }))).toMatchObject({
+      id: "recovery",
+      extra: true,
+    })
   })
 })
 
@@ -548,6 +717,18 @@ describe("selectBackupScreen, the add", () => {
         read: "entry",
       })
     }
+  })
+
+  it("checks while the keys read again, and leaves a saved attempt as it is", () => {
+    expect(select({ entry: entry() })).toMatchObject({ id: "keys", add: { kind: "ready" } })
+    expect(select({ keysRefreshing: true, entry: entry() })).toMatchObject({
+      id: "keys",
+      add: { kind: "checking" },
+    })
+    const published = signedRecord({ phase: "published" })
+    expect(at(published, {}, { keysRefreshing: true, entry: entry() })).toEqual(
+      at(published, {}, { entry: entry() }),
+    )
   })
 
   it("lists every condition, and routes the first passkey and the network to theirs", () => {

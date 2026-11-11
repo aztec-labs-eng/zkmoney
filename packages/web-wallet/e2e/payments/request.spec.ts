@@ -58,14 +58,14 @@ test("request link: minted from Receive, read by a browser with no account", asy
 
   // The ask decodes from the fragment alone, before any network work.
   await expect(visitor.getByText(`Pay @${tag}`)).toBeVisible({ timeout: 60_000 })
-  // Exact: the external-wallet button also quotes the amount (with fee) once the payee resolves.
+  // Exact: the ask alone quotes the amount; the wallet button names only its fee.
   await expect(visitor.getByText(`$${REQUEST_AMOUNT}.00`, { exact: true })).toBeVisible()
   await expect(visitor.getByText(REQUEST_NOTE)).toBeVisible()
 
   // Both ways to pay are offered, and the external one only arms once the payee address resolves —
   // an unresolved requester must never leave a live button that sends money nowhere.
   await expect(visitor.getByRole("button", { name: /Pay with zk.money/ })).toBeEnabled()
-  const external = visitor.getByRole("button", { name: /Pay with an Ethereum wallet/ })
+  const external = visitor.getByTestId("request-pay-with-wallet")
   await expect(external).toBeEnabled({ timeout: 120_000 })
   await expect(external).toContainText("Public onchain payment")
 

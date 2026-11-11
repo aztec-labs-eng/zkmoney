@@ -27,6 +27,7 @@ const home = (over: Partial<HomeNudgeFacts>) =>
     putOffAt: null,
     hiddenForSession: false,
     awaitsApproval: false,
+    moveUnfinished: false,
     ...over,
   })
 
@@ -91,6 +92,14 @@ describe("homeNudge", () => {
   it("asks for a waiting add's last approval before anything else, only in a build with the add", () => {
     expect(home({ awaitsApproval: true, noAddSaved: false })).toEqual({ kind: "finish" })
     expect(home({ awaitsApproval: true, enabled: false })).toBeUndefined()
+  })
+
+  it("asks to go on with a move from the earlier address, after a waiting add and before the rest, in every build", () => {
+    const oneDevice = { record: { backupEligible: false }, balance: 1n }
+    expect(home({ moveUnfinished: true, ...oneDevice })).toEqual({ kind: "moveFunds" })
+    expect(home({ moveUnfinished: true, awaitsApproval: true })).toEqual({ kind: "finish" })
+    // Account history moves funds in a build without the add too.
+    expect(home({ moveUnfinished: true, enabled: false })).toEqual({ kind: "moveFunds" })
   })
 
   it("shows a passkey on one device once Main holds funds, until put off for the session", () => {

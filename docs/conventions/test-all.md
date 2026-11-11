@@ -126,8 +126,8 @@ the thread of the session's card in #obsidion-ci.
 When a CI3 run on `main` fails, `.github/scripts/file-main-failures.mjs` files each failed test command in
 Linear ZKM, from the `ci/<command>` failure statuses that CI3 posts. Each command has one open
 issue, found by the command's key at the end of its description, and a later failure adds a comment
-to it. A new issue is labeled `test-failure` and assigned to the commit's author, who is pinged in
-#obsidion-ci. When the command names a test file, the new issue is related to the open ZKM issues
+to it. A new issue is labeled `test-failure` and assigned to the person responsible for the commit's
+PR, who is pinged in #obsidion-ci. That person is the commit's author, else the assignee of an issue the PR links, else whoever merged it, the same chain as the deflake ping. When the command names a test file, the new issue is related to the open ZKM issues
 that name the same file, and the ping lists them. `.github/ci-people.json` maps GitHub logins to Slack member ids and Linear users. Add
 yourself there to be tagged and assigned. The failed run also starts a LabsBox session, which tells
 a flake from a real break. For a flake it opens a retry entry PR, and for a break a fix PR that
