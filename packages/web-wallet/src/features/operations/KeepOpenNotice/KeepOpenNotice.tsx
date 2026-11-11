@@ -4,10 +4,10 @@ import { useSession } from "../../../session/session"
 import { useDomEffect } from "../../../ui/useDomEffect"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { flowCopy } from "../operationCopy"
+import { useKeepOpenNotice } from "../operations"
 import { tabLineText, type TabPlace } from "../TabLine"
 import copy from "./KeepOpenNotice.copy"
 import styles from "./KeepOpenNotice.module.css"
-import { useKeepOpenNotice } from "./useKeepOpenNotice"
 
 /**
  * Says at the top of the wallet that closing it now would stop a transaction, then that it is sent.

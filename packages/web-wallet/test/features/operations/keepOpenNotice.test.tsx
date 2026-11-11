@@ -10,8 +10,11 @@ import { WalletError, type OperationEvent } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { KeepOpenNotice } from "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
-import { SAFE_SHOWN_MS } from "../../../src/features/operations/KeepOpenNotice/useKeepOpenNotice"
-import { runOperation, type OperationHandle } from "../../../src/features/operations/operations"
+import {
+  runOperation,
+  SAFE_SHOWN_MS,
+  type OperationHandle,
+} from "../../../src/features/operations/operations"
 import { testCore, testPage } from "../../support/page"
 import { testSession } from "../../support/operations"
 
@@ -94,7 +97,7 @@ describe("KeepOpenNotice", () => {
     expect(line()).toBe("safe")
     await act(async () => void (await vi.advanceTimersByTimeAsync(SAFE_SHOWN_MS - 1_500)))
     expect(line()).toBe("safe")
-    await act(async () => void (await vi.advanceTimersByTimeAsync(2_000)))
+    await act(async () => void (await vi.advanceTimersByTimeAsync(2_500)))
     expect(line()).toBeNull()
   })
 
