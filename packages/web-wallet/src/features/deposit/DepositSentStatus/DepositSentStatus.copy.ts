@@ -7,7 +7,7 @@ export default {
   },
   yourWallet: "your wallet",
   arriving: {
-    line: "Your {amount} is confirmed on {network} and arriving as {landing}.",
+    line: "Your {amount} is confirmed and arriving as {landing}.",
   },
   failed: {
     title: "Deposit didn't complete",
