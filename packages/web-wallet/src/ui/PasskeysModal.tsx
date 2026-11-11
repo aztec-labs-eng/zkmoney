@@ -14,14 +14,23 @@ import {
   type QueryEntry,
   type QueryState,
 } from "@obsidion/front-core"
-import { backupPasskeySettingsEnabled } from "../config/features"
+import { backupPasskeySettingsEnabled, deviceLinkEnabled } from "../config/features"
 import type { AccountKeys, Row } from "../features/backupPasskey/accountKeys"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import { panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
 import type { EntryAction } from "../features/backupPasskey/backupPasskeyEntry"
 import { useBackupRotation } from "../features/backupPasskey/backupRotations"
+import {
+  deviceLinkWaiting,
+  handBackKeyboardKeys,
+  keyboardHandBack,
+  pendingDeviceLinkReply,
+  stashDeviceLink,
+} from "../features/backupPasskey/deviceLink"
+import { DeviceLinkQr } from "../features/backupPasskey/DeviceLinkQr/DeviceLinkQr"
 import type { BackupKey, KeysRead } from "../features/backupPasskey/backupScreen"
 import { hostSheetShows } from "../features/backupPasskey/screens/KeysScreen/keysSheet"
+import { KeyboardHandBack, KeyboardWaiting } from "./KeyboardHandBack/KeyboardHandBack"
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import { useSession } from "../session/session"
@@ -150,6 +159,10 @@ export function PasskeysModal({
     contracts === "ready" && walletBuilt && address ? session.accountKeys(address) : undefined
   const state: KeysState = useStore(entry ?? UNREAD)
   const names = useStore(device, (s) => s.passkeyNames)
+  const tag = useStore(identity, (s) => s.value?.handle)
+  const [pairing, setPairing] = useState(deviceLinkWaiting)
+  const [overXmtp, setOverXmtp] = useState(() => pendingDeviceLinkReply() !== null)
+  const [handing, setHanding] = useState<"sending" | "failed">()
   // The state a retry, or showing an entry whose read failed, waits to see replaced.
   const [waiting, setWaiting] = useState(() => ({ entry, state: failedAt(entry) }))
   if (waiting.entry !== entry) setWaiting({ entry, state: failedAt(entry) })
@@ -173,6 +186,10 @@ export function PasskeysModal({
 
   // The record the host reads.
   const saved = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
+  const handBack =
+    pairing && typeof keys === "object"
+      ? keyboardHandBack(keys.rows, keys.owner, pairing, address, tag)
+      : null
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (
@@ -258,7 +275,38 @@ export function PasskeysModal({
           {...(onAction && { onAction })}
           onReadKeys={readAgain}
           onClose={onClose}
+          pairing={pairing}
         />
+        {pairing && typeof saved === "object" && saved !== null && <KeyboardWaiting />}
+        {pairing && handBack && (
+          <KeyboardHandBack
+            overXmtp={overXmtp}
+            {...(handing && { state: handing })}
+            onOpen={() => {
+              setHanding("sending")
+              handBackKeyboardKeys(handBack).then(
+                () => {
+                  setHanding(undefined)
+                  setPairing(null)
+                },
+                () => setHanding("failed"),
+              )
+            }}
+          />
+        )}
+        {deviceLinkEnabled &&
+          !pairing &&
+          saved === null &&
+          typeof keys === "object" &&
+          keys.authKeyCount === 1 && (
+            <DeviceLinkQr
+              onPaired={(next, reply) => {
+                stashDeviceLink(next, reply)
+                setOverXmtp(true)
+                setPairing(next)
+              }}
+            />
+          )}
       </div>
     </Modal>
   )

@@ -40,6 +40,7 @@ import {
   type BackupFlowDeps,
 } from "../backupPasskeyRuntime"
 import { deviceBound } from "../backupReminder"
+import { pairingBackupDriver, type DevicePairing } from "../deviceLink"
 import { useBackupRotation, type BackupRotationState } from "../backupRotations"
 import { openFundFitFlow, type FundFit } from "../fundFitFlow"
 import { useFasterWithdrawal } from "../../withdraw/useFasterWithdrawal"
@@ -143,6 +144,8 @@ interface HostProps {
   /** Reads the account's keys again: after a failed read, and once an attempt ends. */
   onReadKeys: () => void
   onClose?: () => void
+  /** The keyboard to add in place of a new passkey. */
+  pairing?: DevicePairing | null
 }
 
 /**
@@ -179,6 +182,7 @@ export function BackupPasskeyScreens({
   onAction,
   onReadKeys,
   onClose,
+  pairing,
 }: HostProps & { saved: BackupRotationState; flow: FlowDeps; walletBuilt: boolean }) {
   const session = useSession()
   const record = pendingRecord(keys, saved)
@@ -191,7 +195,8 @@ export function BackupPasskeyScreens({
   const mainToken = useStore(moving ? chain.feeTokenBridgeTuple : UNREAD, l2Token)
   const savingsToken = useStore(moving ? chain.savingsTuple : UNREAD, l2Token)
   const passkey = useStore(session.device, sessionRecord)
-  const [laptop] = useState(() => currentDevicePosture() === "laptop")
+  // The keyboard's key is the backup, so there is nowhere to pick.
+  const [laptop] = useState(() => !pairing && currentDevicePosture() === "laptop")
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<BackupScreenInput["failure"]>()
   // Tagged with its attempt: a read that lands after the attempt changed opens nothing.
@@ -260,6 +265,7 @@ export function BackupPasskeyScreens({
           session,
           owner,
           ...(choice && { choice }),
+          ...(pairing && { driver: pairingBackupDriver(pairing) }),
         })
         await startBackupAdd(deps, open.current?.signal)
         setCancelled(false)
@@ -324,7 +330,7 @@ export function BackupPasskeyScreens({
     ...(funding && { funding }),
     ...(release && { release }),
     ...(offer && { offer }),
-    addable: backupPasskeySettingsEnabled,
+    addable: backupPasskeySettingsEnabled || Boolean(pairing),
     laptop,
     oneDevice: passkey !== undefined && deviceBound(passkey),
     ...(start && { start }),

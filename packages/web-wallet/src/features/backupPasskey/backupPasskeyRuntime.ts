@@ -87,6 +87,7 @@ import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { readBackupAddTakesMs } from "./backupAddTime"
 import { backupMoveTokens, moveCap, moveCount, readMoveBalances } from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
+import type { BackupCreationDriver } from "../../platform/auth/backupCreation"
 import { rerootToPasskeySet, sessionChanged, type RerootDeps } from "./rerootToPasskeySet"
 import {
   publishRotationAddress,
@@ -176,6 +177,8 @@ export async function buildBackupAddDeps(input: {
   session: Session
   owner: Address
   choice?: BackupAddChoice
+  /** Creates the backup; a new passkey on this device by default. */
+  driver?: BackupCreationDriver
 }): Promise<BackupAddDeps> {
   const { auth, identity } = input.session
   const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
@@ -184,7 +187,7 @@ export async function buildBackupAddDeps(input: {
     owner: input.owner,
     masterKey: () => new Uint8Array(keys.secretKey.toBuffer()),
     create: (ceremony, observe, signal) =>
-      auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
+      auth.createBackupPasskey(input.driver ?? runBackupPasskeyCreation, ceremony, {
         userName,
         observe,
         ...(input.choice ? { choice: input.choice } : {}),

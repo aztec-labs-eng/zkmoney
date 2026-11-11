@@ -33,6 +33,8 @@ export type Row = {
   signsHere: boolean
   /** The passkey manager, where this browser recorded it at creation. */
   provider?: string
+  /** A backup's sealed master key, hex. */
+  envelopeHex?: string
 }
 
 export type AccountKeys = {
@@ -90,9 +92,13 @@ async function readAccountKeys(
   ).readAuthKeysCounted(identity.identity.account, MAX_PASSKEY_CANDIDATES)
   const rows = entries.map((entry): Row => {
     const pubkeyHex = authKeyPubkeyHex(entry) ?? `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`
+    const parsed = parseKeyMetadata(entry.metadata)
     return {
       pubkeyHex,
-      label: keyLabel(parseKeyMetadata(entry.metadata)),
+      label: keyLabel(parsed),
+      ...(parsed.kind === "envelope-prefixed" && {
+        envelopeHex: Buffer.from(parsed.envelope).toString("hex"),
+      }),
       signsHere: pubkeyHex === session,
       provider: providerFor(authenticatorFor(device.get().passkeyMap, pubkeyHex)),
     }

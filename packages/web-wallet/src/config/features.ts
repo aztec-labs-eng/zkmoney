@@ -36,5 +36,12 @@ export const zkMoneyLinkHostEnabled = import.meta.env.VITE_ZK_MONEY_LINK_HOST ==
  */
 export const backupPasskeySettingsEnabled = import.meta.env.VITE_BACKUP_PASSKEY_SETTINGS === "true"
 
+/**
+ * Lets the zk.money keyboard link to the account as a backup key from `/link-device`
+ * (`VITE_DEVICE_LINK`). Off by default; a PR preview turns it on with the `preview-device-link`
+ * label. The link runs the same rotation as a backup passkey.
+ */
+export const deviceLinkEnabled = import.meta.env.VITE_DEVICE_LINK === "true"
+
 /** Shows the ether.fi entry on the withdraw landing; set to false to hide it. */
 export const etherfiEntryShown = false

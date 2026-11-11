@@ -50,6 +50,7 @@ import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/Con
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
+import { deviceLinkUnseen, stashInboundDeviceLink } from "./features/backupPasskey/deviceLink"
 import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
@@ -213,6 +214,10 @@ function WalletGate() {
   if (!claimPending && location.pathname !== "/connect" && hasConnectStash(tabStash)) {
     return <Navigate to="/connect" replace />
   }
+  // A keyboard link waits in Settings, where its sheet opens.
+  if (!claimPending && location.pathname !== "/settings" && deviceLinkUnseen()) {
+    return <Navigate to="/settings" replace />
+  }
   return (
     <UnlockGate>
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
@@ -315,6 +320,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
   const [services] = useState(() => createAppServices(activeTab.node, device, page))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
+  useState(stashInboundDeviceLink)
   const serviceFailure = useStore(contractService, failure)
   const gateFailure = useStore(page.manifestGate, failure)
   // The error boundary renders a failed service, or a mainnet manifest the client refused.

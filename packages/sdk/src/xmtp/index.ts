@@ -8,6 +8,8 @@ export {
 
 export { ConnectBackCodec, ConnectBackContentTypeId } from "./ConnectBackCodec.js"
 
+export { DeviceLinkCodec, DeviceLinkContentTypeId } from "./DeviceLinkCodec.js"
+
 export {
   AztecPaymentRequestCodec,
   AztecPaymentRequestContentTypeId,
@@ -20,6 +22,8 @@ export {
   AztecPaymentRequestContentSchema,
   PAYMENT_REQUEST_NOTE_MAX_LEN,
   type ConnectBackContent,
+  DeviceLinkContentSchema,
+  type DeviceLinkContent,
   type AztecPaymentRequestContent,
 } from "./types.js"
 
