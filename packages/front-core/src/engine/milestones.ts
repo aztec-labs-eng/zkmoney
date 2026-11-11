@@ -90,9 +90,11 @@ export function selectSync(s: MilestoneState): BalanceSync {
 
 export function createMilestones(deps: {
   catchUp: CatchUp
+  /** Ms since the page loaded: when each milestone is reached, as its log prints. */
+  sinceLoad: () => number
   waits?: Partial<{ boot: number; deposits: number; sync: number }>
 }): Milestones {
-  const now = () => performance.now()
+  const now = deps.sinceLoad
   const waits = { boot: BOOT_WAIT_MS, deposits: DEPOSITS_WAIT_MS, sync: BALANCE_SYNC_WAIT_MS }
   Object.assign(waits, deps.waits)
   const state = memoryStore<MilestoneState>({

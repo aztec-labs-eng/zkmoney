@@ -41,7 +41,7 @@ const AT_HEAD: After = { ...SETTLED, historyAtHead: true }
 /** Milestones over a catch-up flag the test toggles. */
 function boot(waits = {}) {
   const catchUp = catchUpSource()
-  const m = createMilestones({ catchUp, waits })
+  const m = createMilestones({ catchUp, waits, sinceLoad: () => performance.now() })
   const waiter = (after: After) => {
     const state = { over: false }
     void m.after(after).then((over) => (state.over = over))

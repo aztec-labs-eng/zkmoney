@@ -103,6 +103,7 @@ function harness(
     visible: memoryStore(true).readonly,
     pace: createPace(),
     now: () => Date.now(),
+    sinceLoad: () => performance.now(),
   })
   const wake = () => runtime.wake(scan)
   const detach = coordinator.attach({ wake, canRun: () => true })
