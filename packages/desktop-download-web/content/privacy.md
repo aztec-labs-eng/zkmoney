@@ -40,6 +40,23 @@ tell that one account is behind a set of note requests, which links those reques
 When someone outside zk.money pays your tag, the resolver sees that sender's network address, your
 tag and address, and the amount. Neither one sees your balance, and neither can move anything.
 
+## <span id="the-private-relay"></span>The private relay
+
+When **Settings > Advanced** shows a **Private relay** row, your wallet sends its requests to the
+Aztec node, the Ethereum RPC, zk.money's account service, the address screening service and the
+deposit-address resolver through a relay run by another company. The relay sees your IP address
+but cannot read the requests. zk.money's gateway reads the requests but sees only the relay's
+address. Every copy of the same app version uses the same relay and the same gateway key, so the
+gateway cannot single you out by them.
+
+The relay does not hide when you are online, how much your wallet sends, or how often. A node or an
+Ethereum RPC you set yourself is reached directly, so its operator sees your IP address, and the
+endpoint editor says so. A few other requests also go directly: the files the wallet needs for its
+first proof, the enclave, messaging, and the services you connect another wallet through.
+
+If the row says **Degraded**, the wallet is using a backup relay that zk.money runs while the usual
+relay is down, so zk.money can see your IP address until it switches back.
+
 ## What you can do about it
 
 - **Your tag is public, and so is the address behind it.** Anyone who knows your tag can look up

@@ -137,6 +137,10 @@ Only use addresses from a source you trust. Never paste one a stranger sent you.
 Aztec node you use sees your IP address and can tell which transactions your wallet sends and
 receives, but not what is in them.
 
+When the wallet uses a [private relay](/docs/privacy#the-private-relay), the built-in Aztec node
+and Ethereum RPC are reached through it. An address you enter is reached directly, outside the
+relay, and the field says so.
+
 ## Troubleshooting the desktop app
 
 If the app does not work, one of these is usually the cause:
