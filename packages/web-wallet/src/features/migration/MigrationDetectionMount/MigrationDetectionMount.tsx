@@ -1342,9 +1342,8 @@ export function MigrationDetectionMount() {
         state,
         phase: runPhase,
         registration,
-        keepOpen: keepOpen || undefined,
       }),
-    [state, runPhase, registration, keepOpen],
+    [state, runPhase, registration],
   )
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
