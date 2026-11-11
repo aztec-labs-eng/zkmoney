@@ -512,6 +512,22 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     scannedEvents.mockResolvedValue([])
   })
 
+  it("tells the rescan's caller of each burn its scan sighted for the moves engine", async () => {
+    mockTuple.mockReturnValue(WIRED_TUPLE)
+    const d = deps()
+    const BURN = `0x${"0b".repeat(32)}`
+    scannedEvents.mockImplementationOnce(async (source) => {
+      ;(source as { onSighted?: (txHash: string) => void }).onSighted?.(BURN)
+      return []
+    })
+    const sighted: string[] = []
+    const rescan = rescanWithdrawals({ ...rescanDeps(), onSighted: (tx) => void sighted.push(tx) })
+
+    await rescan(d.wallet, "0xuser", [{ tokenService: d.tokenService }])
+
+    expect(sighted).toEqual([BURN])
+  })
+
   it("scans a token again when its pass could not read a burn's executor", async () => {
     mockTuple.mockReturnValue(WIRED_TUPLE)
     const d = deps()

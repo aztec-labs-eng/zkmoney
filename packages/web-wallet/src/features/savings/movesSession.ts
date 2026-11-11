@@ -90,6 +90,8 @@ export function movesPorts(
     token: Service<TokenService>
     /** The balance store's reads, share tokens among them. */
     balances: ReadonlyStore<RecordSet<BalanceEntry>>
+    /** Whether the account's withdrawal rescan sighted a burn the moves engine may own. */
+    sighted: ReadonlyStore<boolean>
   },
 ): Service<MovePorts<MoveSendWatch>> {
   const { wallet, account, token, contractService, page } = session
@@ -118,6 +120,7 @@ export function movesPorts(
       const rails = liveMoveRails(deployment.holdings, listed, routes, {
         moves: session.moves.view,
         balances: session.balances,
+        sighted: session.sighted,
         scope: balanceScope(page.config.network, account.getCompleteAddress().toString()),
       })
       const { account: recoveryAccount } = await walletRecoverer(session, l1)
@@ -185,7 +188,8 @@ const once = <T>(build: () => T): (() => T) => {
 
 /**
  * `moveRails`, rebound when whether the account holds a vault changes: a vault the profile stops
- * listing keeps its rail while a move on it is unfinished or its shares are held.
+ * listing keeps its rail while a move on it is unfinished or its shares are held. `sighted` binds it
+ * too when the deployment has a vault, so a fresh device's replay rebuilds the move.
  */
 export function liveMoveRails(
   holdings: readonly Holding[],
@@ -194,12 +198,15 @@ export function liveMoveRails(
   account: {
     moves: ReadonlyStore<RecordSet<MoveRecord>>
     balances: ReadonlyStore<RecordSet<BalanceEntry>>
+    sighted: ReadonlyStore<boolean>
     scope: string
   },
 ): ReadonlyStore<readonly BoundRail[]> {
   const vaults = holdings.filter(isVault)
-  const held = derived([account.moves, account.balances], (moves, balances) =>
-    holdsVault(vaults, moves.records, balances, account.scope),
+  const held = derived(
+    [account.moves, account.balances, account.sighted],
+    (moves, balances, sighted) =>
+      (sighted && vaults.length > 0) || holdsVault(vaults, moves.records, balances, account.scope),
   )
   const ports = { sky: once(routes.sky), executor: once(routes.executor) }
   return derived([held], (holds) => moveRails(holdings, listed, ports, holds))

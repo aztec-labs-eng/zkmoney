@@ -426,12 +426,14 @@ export function sessionTasks(session: Core) {
           milestones,
         }),
     })
+    const sighted = memoryStore(false)
     const ports = movesPorts({
       ...session,
       auth: deps.auth,
       account,
       token,
       balances: balanceStore.view,
+      sighted: sighted.readonly,
     })
     const movesDeps = { db, moves: session.moves, withdrawals, now: page.now, ports }
     const moves = openMoves(movesDeps)
@@ -464,7 +466,7 @@ export function sessionTasks(session: Core) {
       chainName: (chainId) =>
         acrossBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name,
     }
-    const rescan = rescanWithdrawals(rescanDeps)
+    const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
     // Sky burns stay out: the Savings settle would try to claim their deposits for the session's
     // account, but they were paid to the previous one.
     const previousRescan = rescanWithdrawals({
