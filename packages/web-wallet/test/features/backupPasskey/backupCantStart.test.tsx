@@ -33,6 +33,7 @@ const actions = (act?: BackupActions["act"]): BackupActions => ({
   retryMove: noop,
   check: noop,
   cancel: noop,
+  askCancel: noop,
   recover: noop,
   finish: noop,
   dismiss: noop,

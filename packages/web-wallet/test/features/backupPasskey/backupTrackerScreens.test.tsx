@@ -127,7 +127,7 @@ afterEach(unmount)
 describe("the tracker screens", () => {
   it.each<[string, BackupScreen, string, keyof BackupActions]>([
     ["A4 approves", { id: "approve", ...at(2, "sign") }, "backup-approve", "approve"],
-    ["A4 cancels before paying", { id: "approve", ...at(2, "sign") }, "backup-cancel", "cancel"],
+    ["A4 asks to cancel", { id: "approve", ...at(2, "sign") }, "backup-cancel", "askCancel"],
     [
       "the pay step pays",
       { id: "approve", ...at(2, "pay"), pay: PAY },

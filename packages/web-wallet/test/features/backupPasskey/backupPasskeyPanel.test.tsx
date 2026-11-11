@@ -312,6 +312,8 @@ describe("BackupPasskeyScreens", () => {
     expect(button("Try again")).toBeDefined()
     expect(button("Cancel")).toBeDefined()
     await click("Cancel")
+    expect(await made.store.get(OWNER)).not.toBeNull()
+    await click("backup-cancel-confirm")
     expect(await made.store.get(OWNER)).toBeNull()
     expect(container.querySelector('[data-testid="backup-cancelled"]')).not.toBeNull()
   })

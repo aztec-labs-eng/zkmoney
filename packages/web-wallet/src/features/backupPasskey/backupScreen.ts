@@ -376,6 +376,8 @@ export interface BackupActions {
   /** Asks the driver about the record again now. */
   check(): void
   cancel(): void
+  /** A Cancel button's: asks before `cancel` drops the saved attempt. */
+  askCancel(): void
   recover(): void
   /** Ends a finished attempt and reads the keys again. */
   finish(): void
@@ -597,6 +599,12 @@ function placeOf({ entry, picked }: BackupScreenInput): BackupAddOptions | undef
 
 type Context = Pick<Tracked, "busy" | "checking" | "canCancel">
 
+/** What a saved record's screen reads besides the record and the driver; without `now`, no time. */
+type RecordInput = Pick<
+  BackupScreenInput,
+  "keys" | "tokens" | "release" | "funding" | "fit" | "emptyUnder" | "busy"
+> & { now?: number }
+
 /** What the driver answered for this attempt; an answer for another attempt is not shown. */
 type Answer = {
   wait?: FlowWait
@@ -607,6 +615,65 @@ type Answer = {
   checkedAt?: number
 }
 
+const driveOf = (record: BackupRotationRecord, drive?: RotationDrive) =>
+  drive?.record.attemptId === record.attemptId ? drive : undefined
+
+function answerOf(record: BackupRotationRecord, drive?: RotationDrive): Answer {
+  const resume = drive?.resume
+  return {
+    ...(resume?.wait && { wait: resume.wait }),
+    answered: resume !== undefined || drive?.checkedAt !== undefined,
+    approving: drive?.approving ?? false,
+    // Only once the driver answers `declined`: an earlier chunk in flight comes first.
+    declined: moveDeclined(record) && resume?.wait === "declined",
+    ...(drive?.checkedAt !== undefined && { checkedAt: drive.checkedAt }),
+  }
+}
+
+/**
+ * A saved add on its tracker, for Home's card and Settings' row: waiting at Approve or Pay, on the
+ * network (`delayed` once the sheet says so), or on the last approval.
+ */
+export type AddStep =
+  | { kind: "resume" }
+  | { kind: "adding"; leftMs?: number; delayed?: true }
+  | { kind: "finish" }
+
+/** What a step reads; the time left needs all of it. */
+export interface AddStepInput {
+  drive?: RotationDrive
+  funding?: BackupFundingRow
+  release?: BackupAddRelease
+  now?: number
+}
+
+/**
+ * The step the saved add's sheet opens on, read through the sheet's own screen; none once the add
+ * ended or stopped off the tracker.
+ */
+export function selectAddStep(
+  saved: BackupRotationState,
+  input: AddStepInput = {},
+): AddStep | undefined {
+  if (saved === null || typeof saved !== "object" || dismissed(saved)) return undefined
+  const answer = answerOf(saved, driveOf(saved, input.drive))
+  const idle: Context = { busy: false, checking: false, canCancel: false }
+  const screen = recordScreen(saved, { keys: undefined, ...input, busy: false }, answer, idle)
+  switch (screen.id) {
+    case "approve":
+      // A payment whose prompt or proof is out goes on without the user.
+      return screen.sending ? { kind: "adding" } : { kind: "resume" }
+    case "adding":
+      if (screen.delay) return { kind: "adding", delayed: true }
+      return screen.timing ? { kind: "adding", leftMs: screen.timing.leftMs } : { kind: "adding" }
+    case "finish":
+      if (screen.ask && !screen.approving) return { kind: "finish" }
+      return screen.delay ? { kind: "adding", delayed: true } : { kind: "adding" }
+    default:
+      return undefined
+  }
+}
+
 function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput): BackupScreen {
   // Without a wallet neither the flow nor the key read runs; the key read's sheet has the retry.
   if (input.deps === "none")
@@ -615,16 +682,9 @@ function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput):
       : { id: "loading", rotation: false }
   if (input.deps === "failed") return { id: "unreadable", read: "deps" }
   if (input.deps === "building") return { id: "loading", rotation: true }
-  const drive = input.drive?.record.attemptId === record.attemptId ? input.drive : undefined
+  const drive = driveOf(record, input.drive)
   const resume = drive?.resume
-  const answer: Answer = {
-    ...(resume?.wait && { wait: resume.wait }),
-    answered: resume !== undefined || drive?.checkedAt !== undefined,
-    approving: drive?.approving ?? false,
-    // Only once the driver answers `declined`: an earlier chunk in flight comes first.
-    declined: moveDeclined(record) && resume?.wait === "declined",
-    ...(drive?.checkedAt !== undefined && { checkedAt: drive.checkedAt }),
-  }
+  const answer = answerOf(record, drive)
   const context: Context = {
     busy: input.busy,
     checking: record.phase !== "created" && (resume === undefined || drive?.rechecking === true),
@@ -670,7 +730,7 @@ function raise(
 
 function recordScreen(
   record: BackupRotationRecord,
-  input: BackupScreenInput,
+  input: RecordInput,
   answer: Answer,
   context: Context,
 ): RotationScreen {
@@ -690,9 +750,10 @@ function recordScreen(
     ...(savedIn && { savedIn }),
     ...paid,
     // The clock is floored to its tick, so a check within the tick reads as now.
-    ...(answer.checkedAt !== undefined && {
-      checkedAgoMs: Math.max(0, input.now - answer.checkedAt),
-    }),
+    ...(answer.checkedAt !== undefined &&
+      input.now !== undefined && {
+        checkedAgoMs: Math.max(0, input.now - answer.checkedAt),
+      }),
     ...context,
   })
   const waiting = (phase: TrackedPhase): Extract<BackupScreen, { id: "adding" }> => ({
@@ -779,7 +840,7 @@ function finish(
 function recoveryScreen(
   record: BackupRotationRecord,
   state: RecoveryState,
-  input: BackupScreenInput,
+  input: RecordInput,
 ): RotationScreen {
   const recoveryTx = state !== "held" ? record.recovery?.txHash : undefined
   return {
@@ -809,14 +870,14 @@ function savedOf({ backup }: BackupRotationRecord): BackupSaved | undefined {
  */
 function timingOf(
   record: BackupRotationRecord,
-  input: BackupScreenInput,
+  { now, release, funding }: RecordInput,
   answered: boolean,
 ): { timing?: BackupTiming; delay?: BackupDelay } {
-  const quoted = backupAddTiming(record, input.now)
+  if (now === undefined) return {}
+  const quoted = backupAddTiming(record, now)
   if (!quoted) return {}
   const eta =
-    input.release &&
-    backupAddEta(record, input.funding, input.release, input.now, { tipped: tipped(record.plan) })
+    release && backupAddEta(record, funding, release, now, { tipped: tipped(record.plan) })
   return {
     ...(eta?.remaining && { timing: { leftMs: eta.seconds * 1000 } }),
     ...(quoted.delayed && answered && { delay: "late" as const }),
@@ -830,8 +891,8 @@ const tipped = (plan?: BackupRotationPlan) => BigInt(plan?.proverTip ?? 0) > 0n
  * A send's wait at either speed, from the release read for it; none until read. An earlier funding's
  * row has no say: it may have failed, or carry the tip of a speed no longer chosen.
  */
-function addEtas({ release, now }: BackupScreenInput): BackupEtas | undefined {
-  if (!release) return undefined
+function addEtas({ release, now }: Pick<RecordInput, "release" | "now">): BackupEtas | undefined {
+  if (!release || now === undefined) return undefined
   // Without a row there is always a wait to quote.
   const at = (tipped: boolean) => backupAddEta(undefined, undefined, release, now, { tipped })!
   return { standard: at(false).seconds, tipped: at(true).seconds }
@@ -845,7 +906,7 @@ function introEta(input: BackupScreenInput): number | undefined {
 
 const hexKey = (hex: string) => hex.toLowerCase().replace(/^0x/, "")
 
-function payFacts(plan: BackupRotationPlan, input: BackupScreenInput): BackupPayFacts {
+function payFacts(plan: BackupRotationPlan, input: RecordInput): BackupPayFacts {
   const eta = addEtas(input)
   return {
     ...backupFundingQuote(plan),

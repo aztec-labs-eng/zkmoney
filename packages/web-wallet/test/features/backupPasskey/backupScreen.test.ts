@@ -19,7 +19,9 @@ import type { FasterWithdrawal } from "../../../src/features/withdraw/useFasterW
 import {
   pendingRecord,
   recoveryKey,
+  selectAddStep,
   selectBackupScreen,
+  type AddStep,
   type BackupScreen,
   type BackupScreenInput,
   type EntryInput,
@@ -620,6 +622,107 @@ describe("selectBackupScreen, a parked or ended rotation", () => {
     expect(at(parked("stranded", { suspended: "done", dismissed: true }))).toMatchObject({
       id: "recovery",
       extra: true,
+    })
+  })
+})
+
+describe("selectAddStep", () => {
+  /** The driver's lane for `record`, as `at` builds it. */
+  const drive = (record: BackupRotationRecord, resume: ResumeAnswer = {}) => ({
+    record,
+    resume,
+    approving: false,
+  })
+  /** Each phase, with the screen its sheet opens on and the step Home and Settings show. */
+  type Row = [BackupRotationRecord, ResumeAnswer, BackupScreen["id"], AddStep["kind"] | undefined]
+  const phases: Row[] = [
+    [createdRecord(), {}, "approve", "resume"],
+    [signedRecord(), {}, "approve", "resume"],
+    [signedRecord({ phase: "published" }), { wait: "funding" }, "approve", "resume"],
+    [signedRecord({ phase: "published", ...landing }), {}, "adding", "adding"],
+    [signedRecord({ phase: "funded", ...landing }), {}, "adding", "adding"],
+    [signedRecord({ phase: "swept", ...landing }), {}, "adding", "adding"],
+    [signedRecord({ phase: "installed" }), {}, "adding", "adding"],
+    [parked("route", landing), {}, "adding", "adding"],
+    [signedRecord({ phase: "rerooted" }), {}, "finish", "adding"],
+    [movedRecord(), { wait: "approval" }, "finish", "finish"],
+    [movedRecord(), { wait: "uses" }, "finish", "adding"],
+    [
+      parked("move", { suspended: "moved", ...sent(5, { outcome: "swept" }) }),
+      {},
+      "finish",
+      "finish",
+    ],
+    [signedRecord({ phase: "done" }), {}, "done", undefined],
+    [signedRecord({ phase: "conflict" }), {}, "failed", undefined],
+    [parked("route", { suspended: "signed" }), {}, "failed", undefined],
+    [parked("stranded", sent(5, { outcome: "mined" })), {}, "recovery", undefined],
+    [
+      signedRecord({ phase: "recovered", recovery: { txHash: word(0xab) } }),
+      {},
+      "recovery",
+      undefined,
+    ],
+  ]
+
+  it("follows the screen the add's sheet opens on, for every phase", () => {
+    for (const [record, resume, screen, step] of phases) {
+      expect(at(record, resume).id).toBe(screen)
+      expect(selectAddStep(record, { drive: drive(record, resume) })?.kind).toBe(step)
+    }
+  })
+
+  it("says a payment already going out, or a step the sheet calls late, is with the network", () => {
+    const paying = signedRecord({
+      phase: "published",
+      fundings: sent(5).fundings.map(({ txHash: _, ...f }) => f),
+    })
+    expect(at(paying, null)).toMatchObject({ id: "approve", sending: true })
+    expect(selectAddStep(paying, { drive: drive(paying) })).toEqual({ kind: "adding" })
+    const delayed = { kind: "adding", delayed: true }
+    expect(selectAddStep(parked("route", landing))).toEqual(delayed)
+    expect(selectAddStep(movedRecord(), { drive: drive(movedRecord(), { wait: "uses" }) })).toEqual(
+      delayed,
+    )
+  })
+
+  it("asks for the last approval only while the move waits on the user's tap", () => {
+    const record = movedRecord()
+    const approving = { ...drive(record, { wait: "approval" }), approving: true }
+    expect(selectAddStep(record, { drive: approving })).toEqual({ kind: "adding" })
+    // The driver's answer for another attempt has no say.
+    const other = drive({ ...record, attemptId: "attempt-2" }, { wait: "approval" })
+    expect(selectAddStep(record, { drive: other })).toEqual({ kind: "adding" })
+  })
+
+  it("names no step for a finished add the user left, nor while the records do not read", () => {
+    expect(selectAddStep(signedRecord({ phase: "done", dismissed: true }))).toBeUndefined()
+    for (const saved of [null, "loading", "unreadable"] as const)
+      expect(selectAddStep(saved)).toBeUndefined()
+  })
+
+  it("counts the time left the sheet shows, and none once the add is late", () => {
+    const record = signedRecord({
+      phase: "funded",
+      ...sent(0),
+      plan: { ...PLAN, takesMs: 40 * MIN },
+    })
+    const funding: BackupFundingRow = { phase: "awaiting_proven", startTime: 0, minedAt: 2 * MIN }
+    const timed = { drive: drive(record), funding, release: RELEASE }
+    const sheet = at(record, {}, { now: 5 * MIN, funding, release: RELEASE })
+    expect(sheet).toMatchObject({ id: "adding", timing: { leftMs: expect.any(Number) } })
+    expect(selectAddStep(record, { ...timed, now: 5 * MIN })).toEqual({
+      kind: "adding",
+      leftMs: sheet.id === "adding" ? sheet.timing?.leftMs : undefined,
+    })
+    expect(selectAddStep(record, { ...timed, now: 60 * MIN })).toEqual({
+      kind: "adding",
+      delayed: true,
+    })
+    // Without the clock or the release there is nothing to count.
+    expect(selectAddStep(record, timed)).toEqual({ kind: "adding" })
+    expect(selectAddStep(record, { drive: drive(record), now: 5 * MIN })).toEqual({
+      kind: "adding",
     })
   })
 })

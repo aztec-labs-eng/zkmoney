@@ -21,8 +21,8 @@ import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
 import { PasskeysSheet } from "../PasskeysSheet/PasskeysSheet"
-import { useBackupRotation } from "../../features/backupPasskey/backupRotations"
 import {
+  BackupAddBadge,
   BackupNudgeBadge,
   SettingsBackupNudge,
 } from "../../features/backupPasskey/BackupNudge/BackupNudge"
@@ -97,7 +97,6 @@ export function SettingsScreen() {
   >()
   const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
-  const backupRotation = useBackupRotation()
   const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
 
   return (
@@ -191,9 +190,7 @@ export function SettingsScreen() {
             onClick={() => setModal("passkeys")}
             trailing={
               <>
-                {backupRotation && typeof backupRotation === "object" && (
-                  <StatusBadge label="Pending" badgeStyle="pending" />
-                )}
+                <BackupAddBadge />
                 <BackupNudgeBadge />
                 <RowChevron />
               </>

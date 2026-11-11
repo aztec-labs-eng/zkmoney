@@ -45,7 +45,7 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
   const { failure, busy, pay } = screen
   const hero = failure ? "warning" : "key"
   const cancel: SheetAction | undefined = screen.canCancel
-    ? { label: copy.cancel, onClick: actions.cancel, disabled: busy, testId: "backup-cancel" }
+    ? { label: copy.cancel, onClick: actions.askCancel, disabled: busy, testId: "backup-cancel" }
     : undefined
   const stays = screen.canCancel && <InfoBox title={copy.stays.title}>{copy.stays.body}</InfoBox>
   if (screen.progress.stage === "sign")
