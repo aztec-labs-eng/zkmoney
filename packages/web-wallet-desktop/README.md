@@ -32,6 +32,10 @@ integration. The X-OAuth onboarding callback also works unchanged: account-servi
 redirect URI is `<origin>/auth/x/callback`, and that origin resolves to the local server inside the
 launched profile.
 
+## Private relay (OHTTP)
+
+A build that pins a private relay sends its data-plane requests from the page straight to the relay, as the hosted wallet does; the launcher forwards nothing. The page's origin is the hosted wallet's own (`https://wallet.zk.money`), so the relay's CORS answer for the hosted wallet covers Desktop too, and the launcher adds no CSP and no network filtering that would block it. A relay that does not answer CORS for that origin fails on Desktop and on the web alike. `scripts/relay-cors-check.js` (part of `npm run test:chrome`) loads a page through the launcher's server and Chrome flags and checks that it can POST `message/ohttp-req` to a relay that answers CORS with `Access-Control-Allow-Origin: *`. Setting `contentSecurityPolicy` would need a `connect-src` that admits the pinned relays.
+
 ## Build & run
 
 Not a pnpm workspace member (own npm lockfile — keeps the Electron download out of root `pnpm i`).
@@ -143,7 +147,8 @@ degrade in these ways:
   relaunch stays pending and the page tells the user to restart the app; quitting still works. The
   pipe makes Chrome report `navigator.webdriver` as true to every page of the wallet's profile.
   `npm run test:chrome` runs the relaunch against this machine's Chrome and checks that a value
-  stored just before it survives; run it on each platform before a release.
+  stored just before it survives, then runs the private relay check below; run it on each platform
+  before a release.
 - **Config profile — fetched every launch, with the build's own copy as the fallback.** The wallet
   resolves its contract addresses from the config profile named by the baked
   `VITE_CONFIG_PROFILE_URL` on every launch. The bundle also carries the document as it was served
