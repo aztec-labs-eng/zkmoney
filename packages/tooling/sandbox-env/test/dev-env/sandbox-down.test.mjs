@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { createServer } from "node:net"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { test } from "node:test"
 
@@ -22,6 +24,32 @@ test("sandbox paths resolve from the helper location outside the checkout cwd", 
     `${root}/packages/backend`,
     `${root}/packages/tooling/sandbox-env`,
   ])
+})
+
+test("an oxide redeploy drops the relayer's and resolver's state for the old deployment, and nothing else", () => {
+  const root = mkdtempSync(join(tmpdir(), "sandbox-state-"))
+  const at = (path) => join(root, "packages/tooling/sandbox-env", path)
+  const stale = [
+    "oxide-relayer/runtime/oxide-relayer.2357fe5b.0xc578.sqlite3",
+    "oxide-relayer/runtime/oxide-relayer.2357fe5b.0xc578.sqlite3-wal",
+    "resolver-service/data/sandbox-resolver.2357fe5b/cursor.json",
+  ]
+  const kept = ["oxide-relayer/runtime/package.json", "resolver-service/data/.gitkeep"]
+  for (const path of [...stale, ...kept]) {
+    mkdirSync(dirname(at(path)), { recursive: true })
+    writeFileSync(at(path), "")
+  }
+  execFileSync("bash", ["-c", '. "$1"; drop_oxide_service_state', "test", lib], {
+    env: { ...process.env, REPO_ROOT: root },
+  })
+  assert.deepEqual(
+    stale.filter((path) => existsSync(at(path))),
+    [],
+  )
+  assert.deepEqual(
+    kept.filter((path) => existsSync(at(path))),
+    kept,
+  )
 })
 
 // A real listener on an ephemeral port, so the wait is exercised against lsof rather than a stub.

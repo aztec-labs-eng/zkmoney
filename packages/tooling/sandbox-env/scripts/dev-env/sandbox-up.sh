@@ -370,6 +370,7 @@ export L1_TX_MONITOR_CHECK_INTERVAL_MS="${L1_TX_MONITOR_CHECK_INTERVAL_MS:-100}"
 # first and the proven order is oxide-stack-first.
 if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
   say "deploying oxide sandbox stack"
+  drop_oxide_service_state
   # A DAI-only stack leaves out Sky savings' sUSDS bridge.
   if [ "${SANDBOX_DAI_ONLY:-0}" = "1" ]; then export OXIDE_SANDBOX_SKY=0; fi
   (cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy) > "$LOG_DIR/oxide-deploy.log" 2>&1 || {

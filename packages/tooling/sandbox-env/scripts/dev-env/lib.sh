@@ -10,6 +10,14 @@ SANDBOX_DEPLOY_STATE="$REPO_ROOT/packages/tooling/l2-contracts-deployer/.deploy-
 
 say() { echo ">>> $*"; }
 
+# The oxide relayer's and resolver's state for the sandbox deployment. A redeploy on a fresh chain
+# reproduces the l2Token they key it on but not the broadcaster, which the relayer then refuses as a
+# deployment mismatch, so every oxide deploy drops it.
+drop_oxide_service_state() {
+  rm -f "$SANDBOX_ENV_DIR/oxide-relayer/runtime/"oxide-relayer.*.sqlite3*
+  rm -rf "$SANDBOX_ENV_DIR/resolver-service/data"/sandbox-resolver*
+}
+
 # Prefix for a long-lived service, as in `"${DETACH[@]}" anvil … &`: it runs in a session of its own, so
 # the hangup of the terminal or session that started the stack never reaches it. nohup is not
 # enough, because node resets SIGHUP to its default at startup. macOS has no setsid(1).
