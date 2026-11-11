@@ -532,7 +532,13 @@ describe("assets", () => {
     return { manifest, id: `fea-sky-${deployment!.label}` }
   }
 
-  const FACTS = { yieldFrom: "Yield", moveBack: "Any time", risk: "Low" }
+  const FACTS = {
+    yieldFrom: "Yield",
+    moveBack: "Any time",
+    risk: "Low",
+    provider: "Sky",
+    terms: [{ label: "Terms of Use", url: "https://example.com/terms" }],
+  }
 
   it("names each listed holding with its words, found by its id without the label", async () => {
     const { manifest, id } = skyListed()
