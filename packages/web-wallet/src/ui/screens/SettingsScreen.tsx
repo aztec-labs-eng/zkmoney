@@ -31,6 +31,7 @@ import { allowanceRowValue } from "../../features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
+import { RelayRow } from "../RelayRow/RelayRow"
 import { StrandedRecoveryModal } from "../../features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
 import { NON_CONTACT_REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useNonContactRequests } from "../../features/requests/useNonContactRequests"
@@ -337,6 +338,7 @@ export function SettingsScreen() {
               </>
             }
           />
+          <RelayRow ohttp={config.ohttp} />
           <SettingsRow
             icon="tray-withdraw"
             label="Recover a Deposit"

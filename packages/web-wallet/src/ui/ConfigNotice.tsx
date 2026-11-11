@@ -1,8 +1,10 @@
 import { Icon } from "@obsidion/web-ds"
 import { useState } from "react"
+import { Link } from "react-router-dom"
 import { useLeavingLosesTransaction } from "../features/operations/operations"
 import { formatUtcDate } from "../lib/date"
 import { reloadPage } from "../platform/storage/walletStorage"
+import relayCopy from "./relay.copy"
 import "./configNotice.css"
 
 interface NoticeStripProps {
@@ -130,6 +132,22 @@ export function CustomProfileNotice({ url, settingsPath }: CustomProfileNoticePr
       This wallet is using contract addresses from <strong>{url}</strong> instead of zk.money's own.
       Anything you send goes to the contracts listed at that URL. Clear it in Settings unless you
       are certain you trust it.
+    </NoticeStrip>
+  )
+}
+
+/** Shown while the profile has the wallet on a stand-in relay: one that zk.money runs. */
+export function RelayDegradedNotice() {
+  return (
+    <NoticeStrip
+      tone="warning"
+      action={
+        <Link className="ww-config-notice__action" to="/settings">
+          {relayCopy.noticeAction}
+        </Link>
+      }
+    >
+      {relayCopy.notice}
     </NoticeStrip>
   )
 }

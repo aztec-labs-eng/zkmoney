@@ -54,7 +54,7 @@ import { useStartAssets, useSession } from "./session/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell/AppShell"
-import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
+import { BakedProfileNotice, CustomProfileNotice, RelayDegradedNotice } from "./ui/ConfigNotice"
 import { BootErrorScreen } from "./ui/BootErrorScreen"
 import { PreBootRouterBridge, type PreBoot } from "./session/preBoot"
 import {
@@ -353,6 +353,8 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                   url={boot.customProfileUrl}
                                   settingsPath={getDesktopSettingsPath() ?? undefined}
                                 />
+                              ) : page.config.ohttp?.degraded ? (
+                                <RelayDegradedNotice />
                               ) : undefined
                             }
                           />
