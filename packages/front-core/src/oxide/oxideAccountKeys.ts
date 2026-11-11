@@ -46,7 +46,7 @@ export function bytes32(value: bigint): Hex {
  * Domain-separated scalar `keccak256(secretHex ‖ utf8(label)) mod order`, floored to
  * 1. Same secret + label always yields the same scalar.
  */
-function deriveScalar(masterSecret: FieldLike, label: string, order: bigint): bigint {
+export function deriveScalar(masterSecret: FieldLike, label: string, order: bigint): bigint {
   const secretHex = masterSecret.toString()
   // Registration derived from the Fr's 0x-hex form; any other stringification
   // (a bigint's decimal digits are still valid hex chars!) would silently

@@ -52,6 +52,10 @@ import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
+import { WithdrawTransakScreen } from "./features/withdraw/WithdrawTransakScreen/WithdrawTransakScreen"
+import { transakRamp } from "./features/withdraw/transak"
+import { WithdrawPeerScreen } from "./features/withdraw/WithdrawPeerScreen/WithdrawPeerScreen"
+import { WithdrawFiatScreen } from "./features/withdraw/WithdrawFiatScreen/WithdrawFiatScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount/MigrationDetectionMount"
@@ -476,6 +480,11 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         <Route path="fresh" element={null} />
                                         <Route path="bridge" element={null} />
                                         <Route path="etherfi" element={null} />
+                                        <Route path="fiat" element={<WithdrawFiatScreen />} />
+                                        {transakRamp && (
+                                          <Route path="fiat/transak" element={<WithdrawTransakScreen />} />
+                                        )}
+                                        <Route path="fiat/peer" element={<WithdrawPeerScreen />} />
                                       </Route>
                                       {DevMock && (
                                         <Route

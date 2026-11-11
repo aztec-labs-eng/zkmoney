@@ -25,6 +25,7 @@ import {
 import sendCopy from "../sendFromWallet.copy"
 import copy from "./DepositAddressSheet.copy"
 import styles from "./DepositAddressSheet.module.css"
+import { BuyWithCashRow } from "../../peer/PeerBuySheet/PeerBuySheet"
 
 /** Creating: no address to show yet. Waiting: copied, watching the address. Spotted: funds seen. */
 export type DepositSheetPhase = "creating" | "ready" | "waiting" | "spotted"
@@ -183,6 +184,7 @@ export function DepositAddressSheet({
   arrivalMinutes,
   onPayWithWallet,
   walletLabel = copy.walletLabel,
+  onBuyWithCash,
   readError = false,
   problem,
   limitLabel,
@@ -228,6 +230,8 @@ export function DepositAddressSheet({
   /** The connected-wallet path: the sheet closes and the funding flow takes over. */
   onPayWithWallet?: () => void
   walletLabel?: string
+  /** Opens the Peer purchase into this address; absent when Peer can't deliver the coin here. */
+  onBuyWithCash?: () => void
   /** The last balance read failed. */
   readError?: boolean
   problem?: DepositSpottedProblem
@@ -263,6 +267,7 @@ export function DepositAddressSheet({
       : fmt(copy.subtitle.waiting, { symbol, chain: chainName })
 
   const showQr = !phone && !!paymentUri
+  const peerLink = onBuyWithCash && address && <BuyWithCashRow onClick={onBuyWithCash} />
   const copyButton = (className: string, children: ReactNode) =>
     address ? (
       <button
@@ -447,6 +452,7 @@ export function DepositAddressSheet({
                 testId="deposit-copy"
               />
               {payWithWallet}
+              {peerLink}
             </>
           ) : (
             <>
@@ -458,6 +464,7 @@ export function DepositAddressSheet({
                 {copied ? copy.copiedCta : copy.copyAgain}
               </button>
               {payWithWallet}
+              {peerLink}
             </>
           )}
           {phase !== "waiting" && limits && (

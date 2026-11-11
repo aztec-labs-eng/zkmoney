@@ -123,9 +123,10 @@ Stores analytics events, paylink events and error reports in Postgres, forwards 
 | `POST /v1/usage/paylink-events` | Paylink funnel events |
 | `POST /v1/usage/error-reports` | Error reports, Postgres only |
 | `POST /v1/usage/feedback` | Feedback email |
+| `POST /v1/ramp/transak/session`, `/order` | Transak widget sessions and order status, for the wallet's sell flow |
 | `GET /health` | 200 when Postgres answers |
 
-Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `/svc/usage` proxy adds it.
+Every ingest and ramp route needs `x-metrics-key`. Browsers never hold it: the wallet's `/svc/usage` and `/svc/ramp` proxies add it.
 
 ### Secrets
 
@@ -136,6 +137,7 @@ Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `
 | `POSTHOG_PAYLINK_PEPPER` | Re-keys paylink ids sent to PostHog |
 | `POSTHOG_STAGING_*` (dev, staging), `POSTHOG_PRODUCTION_*` (prod), `POSTHOG_HOST` | Optional. Without an API key, forwarding is off and Postgres is unaffected |
 | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `FEEDBACK_EMAIL_TO` | Optional. Feedback sends from `feedback@<MAILGUN_DOMAIN>` |
+| `TRANSAK_API_KEY`, `TRANSAK_API_SECRET`, `TRANSAK_REFERRER_DOMAIN` | Optional. Without all three, the ramp routes answer 503. Transak must whitelist the tier's NAT address and approve the wallet host. The defaults reach Transak staging; set `TRANSAK_API_BASE` and `TRANSAK_GATEWAY_BASE` for production |
 
 > [!WARNING]
 > Rotating `ANALYTICS_PEPPER` breaks every in-flight created-to-claimed paylink join for the 30-day claim window. When you must rotate it, bump `ANALYTICS_PEPPER_VERSION` in the same change. Rotating `POSTHOG_PAYLINK_PEPPER` splits PostHog paylink funnels at the rotation.

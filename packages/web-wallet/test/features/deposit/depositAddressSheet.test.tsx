@@ -43,6 +43,11 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
   fireEvent,
 }))
 vi.mock("../../../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => false }))
+// The suite boots a sandbox profile; Peer's own gate is tested on the chain id in its suite.
+vi.mock("../../../src/features/peer/peer", async (importOriginal) => {
+  const peer = await importOriginal<typeof import("../../../src/features/peer/peer")>()
+  return { ...peer, peerBuysToken: (_: number, token: string) => peer.peerBuysToken(1, token) }
+})
 // The mainnet coin list: DAI settles, USDC and USDT are swapped into it.
 vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { MAINNET_DAI, mainnetTokens, mockLoadDepositFacts } = await import(
@@ -130,6 +135,62 @@ describe("DepositScreen with the address sheet", () => {
     vi.unstubAllGlobals()
     await act(async () => root.unmount())
     container.remove()
+  })
+
+  const picker = () => document.querySelector("dialog[aria-label='Buy with cash']")
+  const pickMethod = async (id: string) => {
+    const link = byTestId(`peer-method-${id}`) as HTMLAnchorElement
+    link.addEventListener("click", (e) => e.preventDefault())
+    await act(async () => link.click())
+  }
+
+  const openPicker = async () => {
+    await render()
+    await openCoin("USDC")
+    const row = sheet()!.querySelector<HTMLButtonElement>("[data-testid='deposit-buy-with-cash']")!
+    await act(async () => row.click())
+  }
+
+  it("buys with cash from the USDC address sheet: opens Peer for the app, then waits", async () => {
+    vi.useFakeTimers()
+    await openPicker()
+    expect(picker()).not.toBeNull()
+
+    const link = byTestId("peer-method-revolut") as HTMLAnchorElement
+    const url = new URL(link.href)
+    expect(url.origin + url.pathname).toBe("https://app.peer.xyz/buy")
+    expect(url.searchParams.get("recipientAddress")).toBe(ADDRESS)
+    expect(url.searchParams.get("toToken")).toBe(`1:${USDC}`)
+    expect(url.searchParams.get("paymentPlatform")).toBe("revolut")
+    expect(link.target).toBe("_blank")
+    expect(byTestId("peer-method-venmo")).toBeNull()
+
+    await pickMethod("revolut")
+    expect(fireEvent).toHaveBeenCalledWith("deposit_peer_opened", { pay_with: "revolut" })
+    expect(picker()).toBeNull()
+    expect(sheet()!.textContent).toContain("Waiting for your USDC")
+
+    held.mockResolvedValue(50n * 10n ** 18n)
+    await act(async () => byTestId("deposit-check-again")!.click())
+    expect(fireEvent).toHaveBeenCalledWith(
+      "deposit_funded",
+      expect.objectContaining({ funding: "peer" }),
+    )
+  })
+
+  it("returns to the USDC address sheet when the picker closes", async () => {
+    await openPicker()
+    const close = picker()!.querySelector<HTMLButtonElement>("button[aria-label='Close']")!
+    await act(async () => close.click())
+    expect(picker()).toBeNull()
+    expect(sheet()!.textContent).toContain("Send USDC to this address")
+  })
+
+  it("offers Peer for USDC only", async () => {
+    await render()
+    await openCoin("DAI")
+    expect(sheet()!.textContent).toContain("Send DAI to this address")
+    expect(sheet()!.querySelector("[data-testid='deposit-buy-with-cash']")).toBeNull()
   })
 
   it("waits for capacity, not an arrival, when a deposit lands on zero capacity", async () => {

@@ -17,6 +17,7 @@ export function MethodOption({
   body,
   recommended = false,
   glow,
+  disabled = false,
   onOpen,
   testId,
   children,
@@ -26,6 +27,7 @@ export function MethodOption({
   body: string
   recommended?: boolean
   glow?: keyof typeof GLOWS
+  disabled?: boolean
   onOpen: () => void
   testId?: string
   children?: ReactNode
@@ -54,6 +56,7 @@ export function MethodOption({
         (recommended ? " ww-paymethod--best" : "")
       }
       data-testid={testId}
+      disabled={disabled}
       onClick={onOpen}
     >
       <span className={`ww-deposit__connect-icon ${styles.icon}`}>

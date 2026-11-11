@@ -133,6 +133,8 @@ import depositCopy from "./DepositScreen.copy"
 import sendCopy from "../sendFromWallet.copy"
 import styles from "./DepositScreen.module.css"
 import type { DepositStart } from "../depositStart"
+import { peerBuysToken, type PeerMethod } from "../../peer/peer"
+import { BuyWithCashRow, PeerBuySheet } from "../../peer/PeerBuySheet/PeerBuySheet"
 
 /** A sent deposit in these phases shows its detail and its Recover action, not its status. */
 const SENT_ENDED: SIPADepositPhase[] = ["recoverable", "recovered"]
@@ -681,12 +683,14 @@ function DepositScreenBody({
     ),
   }
 
+  // The user opened Peer for the shown address, so funds that reach it most likely came from Peer.
+  const peerOpened = useRef(false)
   const markFunded = useCallback(
     (next: bigint) => {
       if (!steps.funded(next)) return
       const funded = targetRef.current
       fireEvent("deposit_funded", {
-        funding: "external",
+        funding: peerOpened.current ? "peer" : "external",
         amount_bucket: amountBucket(next, token.decimals),
         ...(funded?.kind === "registration" && { registration: true }),
       })
@@ -778,14 +782,30 @@ function DepositScreenBody({
     if (!offering) return
     // The picker sets the coin before the sheet opens, so `token` cannot tell the last one shown.
     steps.coin(next.symbol)
+    setPeerBuy(false)
     if (funded != null) return
     setToken(next)
     if (!shown) void handOut.handOut()
+  }
+  /** Peer delivers any amount it sells, so a registration's set ask is left to the other paths. */
+  const peerToken = target ? undefined : coins.find((t) => peerBuysToken(l1ChainId, t.address))
+  const [peerBuy, setPeerBuy] = useState(false)
+  const buyWithCash = () => {
+    if (!peerToken) return
+    if (!sheetOpen) openSheet(peerToken)
+    setPeerBuy(true)
+  }
+  const openPeer = (method: PeerMethod) => {
+    peerOpened.current = true
+    fireEvent("deposit_peer_opened", { pay_with: method.id })
+    steps.waiting()
+    setPeerBuy(false)
   }
   /** The held address was spent or may be: the next sheet derives a fresh one. */
   const dropAddress = () => {
     handOut.drop()
     steps.dropAddress()
+    peerOpened.current = false
   }
   const phase: DepositSheetPhase =
     funded != null ? "spotted" : !shown ? "creating" : step === "awaiting" ? "waiting" : "ready"
@@ -985,6 +1005,7 @@ function DepositScreenBody({
             }
       }
       walletLabel={walletLabel}
+      onBuyWithCash={ready && peerToken?.symbol === token.symbol ? buyWithCash : undefined}
       readError={readError}
       problem={spottedProblem}
       limitLabel={formatPublicLimit()}
@@ -1086,6 +1107,14 @@ function DepositScreenBody({
     )
   const otherSheets = (
     <>
+      {sheetOpen && peerBuy && funded == null && (
+        <PeerBuySheet
+          recipient={ready ? shown.address : undefined}
+          chainName={chainName}
+          onOpen={openPeer}
+          onClose={() => setPeerBuy(false)}
+        />
+      )}
       {arrivedShown && (
         <DepositDetailModal
           record={arrivedShown}
@@ -1579,6 +1608,7 @@ function DepositScreenBody({
                     </span>
                     <b>{chainName}</b>
                   </div>
+                  {peerToken && <BuyWithCashRow disabled={busy && !shown} onClick={buyWithCash} />}
                 </>
               )}
             </div>

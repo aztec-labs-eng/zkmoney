@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react"
-import { useLocation, useMatch, useNavigate } from "react-router-dom"
+import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -142,7 +142,7 @@ function popFitsBelow(row: HTMLElement) {
 /**
  * `/withdraw`: the entry banners over the saved wallets, each opening `WithdrawFlow`.
  * `/withdraw/fresh`, `/withdraw/bridge` and `/withdraw/etherfi` open it on that entry, and a
- * navigation carrying {@link WithdrawLocationState} opens it at once.
+ * navigation carrying {@link WithdrawLocationState} opens it at once. The fiat sheets open over it.
  */
 export function WithdrawMethodScreen({
   start,
@@ -389,7 +389,14 @@ export function WithdrawMethodScreen({
                 </span>
               </MethodOption>
             )}
+            <MethodOption
+              icon={<Icon name="bank" size={22} color="#fff" />}
+              title={copy.fiat.title}
+              body={copy.fiat.body}
+              onOpen={() => navigate("/withdraw/fiat")}
+            />
           </section>
+          <Outlet />
         </>
       )}
       {ratedOpen && <PrivacyRatedModal onClose={() => setRatedOpen(false)} />}

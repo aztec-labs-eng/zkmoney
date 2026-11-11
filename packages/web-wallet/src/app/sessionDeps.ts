@@ -23,6 +23,7 @@ import {
   type Store,
   type PortalCapacityRegistry,
   type QueryEntry,
+  type PeerCash,
   type QueryFactory,
   type Screenings,
   type Service,
@@ -95,6 +96,16 @@ import { pageTokenServices, type TokenServices } from "../features/token/tokenSe
 import { chainClock, type ChainClock } from "../features/paylink/chainClock"
 import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
 import { highFees, type HighFees } from "../features/fees/highFees"
+import { transakOrders, transakRamp, type TransakOrders } from "../features/withdraw/transak"
+import {
+  lazyPeerCash,
+  peerCashEstimates,
+  peerCashOrders,
+  peerCashPlatformList,
+  type PeerCashEstimates,
+  type PeerCashOrders,
+  type PeerCashPlatforms,
+} from "../features/peer/peerCashOuts"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
@@ -200,6 +211,15 @@ export interface Page extends PageSessions, PageWallet, PageReads {
   savingsMoveTiming: SavingsMoveTimings
   /** The clock the Savings figure ticks on while it shows. */
   savingsEstimateClock: ReadonlyStore<number>
+  /** Transak sell orders' status; absent from a build without the ramp API. */
+  transakOrder?: TransakOrders
+  /** Peer Cash, its orders and its estimates; on mainnet only, where Peer runs. */
+  peerCash?: {
+    open: () => Promise<PeerCash>
+    platforms: PeerCashPlatforms
+    order: PeerCashOrders
+    estimate: PeerCashEstimates
+  }
   fpcRefuel: Service<FpcRefuelService>
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
@@ -306,6 +326,7 @@ export function openPage(
   // The page's own node client, for reads a view starts before or without the wallet.
   let node: AztecNode | undefined
   const noirWasm = pageNoirWasm()
+  const openPeerCash = config.l1ChainId === 1 ? lazyPeerCash(config.l1RpcUrl) : undefined
   const page: Page = {
     config,
     chain,
@@ -377,6 +398,13 @@ export function openPage(
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, documentVisible),
+    transakOrder: transakRamp && transakOrders(query, transakRamp),
+    peerCash: openPeerCash && {
+      open: openPeerCash,
+      platforms: peerCashPlatformList(query, openPeerCash),
+      order: peerCashOrders(query, openPeerCash),
+      estimate: peerCashEstimates(query, openPeerCash),
+    },
     fpcRefuel: pageFpcRefuel(wallet.wallet, config),
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...createPageReads({ config, chain }, query, {

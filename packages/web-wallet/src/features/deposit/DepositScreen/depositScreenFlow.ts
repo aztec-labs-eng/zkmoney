@@ -44,6 +44,8 @@ export interface DepositScreenFlow extends ScreenFlow {
   close(): void
   /** The address was copied: after the copied note, the sheet waits for the funds. */
   copied(): void
+  /** The user left to pay into the address: the sheet waits for the funds. */
+  waiting(): void
   /** Back to the address: a copy's pending hand-off goes with it. */
   showAddress(): void
   coin(symbol: string): void
@@ -129,6 +131,10 @@ export function openDepositScreenFlow(
       handOff = setTimeout(() => {
         if (!screen?.aborted) dispatch({ type: "awaiting", on: true })
       }, COPIED_MS)
+    },
+    waiting() {
+      dropHandOff()
+      dispatch({ type: "awaiting", on: true })
     },
     showAddress() {
       dropHandOff()

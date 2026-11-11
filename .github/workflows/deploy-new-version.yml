@@ -328,6 +328,7 @@ jobs:
             ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/')
             && 'playground' || inputs.target }}
           VITE_ZKMONEY_API_URL: /svc/usage
+          VITE_RAMP_API_URL: ${{ vars.WEB_WALLET_RAMP_API_URL }}
           VITE_METRICS_ENVIRONMENT:
             ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/')
             && 'playground' || inputs.target }}

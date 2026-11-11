@@ -264,6 +264,12 @@ export const OXIDE_L1_BOOTSTRAP_KEY_LABEL = "oxide:l1-bootstrap"
 export const OXIDE_SELF_SIPA_KEY_LABEL = "oxide:self-sipa"
 
 /**
+ * Label each Peer cash-out's Base account is derived from the master secret under, with the
+ * cash-out's index. A different label derives different accounts, and strands their funds.
+ */
+export const PEER_CASH_KEY_LABEL = "zkmoney:peer-cash"
+
+/**
  * Label the account's Aztec secret key is derived from the master secret under. The suffix counts
  * rotations of this derivation, not releases (see docs/account/README.md, "Key and address
  * derivation"); a different label silently derives a different account for the same passkey.

@@ -175,5 +175,12 @@ export default {
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",
+  // Proposed copy for Peer Cash, pending review.
+  "peerCash.payeeRejected":
+    "Peer couldn't confirm this handle for that app and currency. Check the handle and try again.",
+  "peerCash.belowMinimum": "That's below Peer's minimum sale. Sell a larger amount.",
+  "peerCash.withdrawBlocked":
+    "A buyer is paying for this order now. Try again once the payment ends.",
+  "peerCash.failed": "Peer Cash couldn't finish this step. Try again.",
   "unknown": "Something went wrong. Try again.",
 } as const satisfies Partial<Record<ErrorCode, string>>

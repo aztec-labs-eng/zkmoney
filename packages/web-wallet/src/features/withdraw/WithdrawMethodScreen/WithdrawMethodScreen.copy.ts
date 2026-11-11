@@ -12,6 +12,11 @@ export default {
     title: "Withdraw to ether.fi",
     body: "Fund your ether.fi Cash balance from the address it gives you.",
   },
+  // Proposed copy, pending review.
+  fiat: {
+    title: "Fiat withdrawal",
+    body: "Sell your funds for fiat through Peer or Transak.",
+  },
   walletGuides: "Wallet",
   savedWallets: "Saved wallets",
   savedFailed: "Couldn't load your saved wallets.",

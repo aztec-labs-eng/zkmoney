@@ -134,6 +134,12 @@ export type ErrorCode =
   | "paylink.voucherUnread"
   | "paylink.termsMismatch"
   | "backupPasskey.changeMismatch"
+  /** Peer can't register the payee handle for that app and currency. */
+  | "peerCash.payeeRejected"
+  | "peerCash.belowMinimum"
+  /** A buyer is paying for the order, so it can't be withdrawn yet. */
+  | "peerCash.withdrawBlocked"
+  | "peerCash.failed"
   | "config.invalid"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"

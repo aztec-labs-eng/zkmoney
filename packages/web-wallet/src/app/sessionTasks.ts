@@ -87,6 +87,7 @@ import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { fpcRefuels } from "../features/fees/fpcRefuel"
 import { movedAccountCatchUp } from "./movedAccountCatchUp"
+import { peerCashOutsTask } from "../features/peer/peerCashOuts"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
@@ -786,6 +787,15 @@ export function sessionTasks(session: Core) {
       : []),
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
     ...(sipaAddresses ? [sipaAddresses.pool] : []),
+    ...(sipaKeys && session.peerCashOuts && page.peerCash
+      ? [
+          peerCashOutsTask({
+            keys: sipaKeys,
+            cashOuts: session.peerCashOuts,
+            peerCash: page.peerCash.open,
+          }),
+        ]
+      : []),
     reorg({
       wallet,
       transfers,
