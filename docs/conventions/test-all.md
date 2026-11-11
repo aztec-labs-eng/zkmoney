@@ -41,6 +41,9 @@ What every change to the build or the tests holds to. A change that breaks one s
   `ERR_NETWORK_CHANGED` whenever a network interface appears or goes on the host, as another test's
   Docker network does, and its flags cannot turn that off. A container of its own hides the host's
   interfaces from the browser. The test inside is unchanged: everything it needs is still in its process.
+- **A test keeps what explains its failure in `$TEST_ARTIFACTS_DIR`.** CI3 gives each test that directory and
+  publishes what it holds afterwards, with a link in the test's log. A browser test's Playwright output goes there
+  (`packages/web-wallet/scripts/run_test.sh`), so a failed test's screenshots and page snapshot are one click away.
 - **No test reaches the internet.** A browser test's every request beyond its world and the wallet's origin is
   answered by `packages/web-wallet/e2e/support/outside.ts`, one entry per host: bb.js's CRS from the local cache
   (`localCrs.ts`, a port of aztec-packages#25767), and a stand-in answer for every other service the wallet calls.
