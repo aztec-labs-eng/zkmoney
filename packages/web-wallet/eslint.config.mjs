@@ -536,5 +536,6 @@ export default migrated({
     "test/features/migration/upgrade/upgradePricing.test.ts",
     "test/features/backupPasskey/fundFitFlow.test.ts",
     "test/ui/moveSteps.test.tsx",
+    "test/ui/screens/settingsLightMode.test.tsx",
   ],
 })
