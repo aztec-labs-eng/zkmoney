@@ -18,6 +18,12 @@
   --ww-surface-slide: rgba(255, 255, 255, 0.1); /* home quick-action slides */
   --ww-surface-positive: #29312d; /* privacy and invite notices */
   --ww-surface-chip: #373737;
+  --ww-warning-rgb: 255, 224, 113; /* warning notes, and the dot of waiting ones */
+  --ww-privacy-weak-rgb: 245, 197, 66; /* the weak ring tone: Medium, or an unanswered read */
+  --ww-hint: rgba(var(--ink-rgb), 0.45); /* picker search hints and the search's clear button */
+  --ww-hint-strong: rgba(var(--ink-rgb), 0.75); /* the clear button on hover */
+  --ww-text-faint: color-mix(in srgb, var(--text-primary) 50%, transparent); /* card small print */
+  --ww-transfer-label: #cfa7ff; /* the From and To labels of a transfer */
 }
 :root[data-theme="light"] {
   --ww-surface-nav: rgba(255, 255, 255, 0.45);
@@ -26,6 +32,12 @@
   --ww-surface-slide: var(--surface-faint);
   --ww-surface-positive: #e4f3ea;
   --ww-surface-chip: var(--surface-track);
+  --ww-warning-rgb: 128, 89, 0; /* darker than --accent-gold, so text holds over its own tint */
+  --ww-privacy-weak-rgb: var(--accent-gold-rgb);
+  --ww-hint: var(--text-secondary);
+  --ww-hint-strong: var(--text-primary);
+  --ww-text-faint: rgba(var(--ink-rgb), 0.65);
+  --ww-transfer-label: var(--accent-violet);
 }
 /* An app's built-in browser draws its own bar over the bottom of the page and reports no inset for
    it, so the phone layout keeps the bar's height clear itself. Sized to X's iPhone bar. */
@@ -1941,6 +1953,10 @@ dialog.ww-modal-overlay[data-closing] {
   transform: scaleY(-1);
   pointer-events: none;
 }
+/* The light theme's invitation: the same field as a pale wash, so dark text reads over it. */
+:root[data-theme="light"] .ww-invite__gradient {
+  opacity: 0.2;
+}
 
 /* The landing frame's field: the group's blur bounds placed on the 1280×832 frame, at half opacity. */
 .ww-invite__gradient--landing {
@@ -1984,6 +2000,10 @@ dialog.ww-modal-overlay[data-closing] {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
+}
+/* Over the light wash a tint of ink is too faint for the label; the pill takes a glass fill. */
+:root[data-theme="light"] .ww-invite__pill {
+  background: var(--surface-strong);
 }
 .ww-invite__pill-open {
   color: var(--accent-green);
@@ -3935,8 +3955,8 @@ dialog.ww-modal-overlay[data-closing] {
   box-sizing: border-box;
   padding: 12px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: #2c2c2c;
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: var(--surface-raised);
   text-align: left;
 }
 .ww-deposit-sheet__status--spotted {
@@ -4068,8 +4088,8 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 8px;
   padding: 12px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  background: rgba(var(--ink-rgb), 0.05);
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
   text-align: left;
 }
 .ww-deposit-coin__select .ww-deposit__coin-name {
@@ -4085,13 +4105,13 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 12px;
   padding: 12px 16px;
   border-radius: 12px;
-  background: #2c2c2c;
+  background: var(--surface-raised);
 }
 .ww-deposit-coin__note {
   margin: 0;
   padding: 12px 16px;
   border-radius: 12px;
-  background: #2c2c2c;
+  background: var(--surface-raised);
   font-size: 13px;
   font-weight: 400;
   line-height: 1.35;
@@ -4110,7 +4130,7 @@ dialog.ww-modal-overlay[data-closing] {
   font-size: 24px;
   font-weight: 600;
   line-height: 1.3;
-  color: #fdfdfd;
+  color: var(--text-primary);
 }
 .ww-move-landing__wallets {
   display: flex;
@@ -4141,18 +4161,18 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 6px;
   padding: 5px 10px 5px 12px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: rgba(var(--ink-rgb), 0.05);
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.08);
   font-size: 12px;
   font-weight: 600;
-  color: #fdfdfd;
+  color: var(--text-primary);
 }
 /* The rows carry the card's padding, 16px around each, so a hover fills the card edge to edge. */
 .ww-move-landing__list {
   display: flex;
   flex-direction: column;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--ink-rgb), 0.05);
 }
 .ww-move-landing__list > .zkm-contact-row,
 .ww-privacy-row > .zkm-contact-row {
@@ -4164,11 +4184,11 @@ dialog.ww-modal-overlay[data-closing] {
    wallet, coin and MAX buttons. */
 @media (hover: hover) {
   .zkm-btn-reset.ww-move-landing__new:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(var(--ink-rgb), 0.08);
   }
   .ww-move-landing__list > .zkm-contact-row:hover,
   .ww-privacy-row > .zkm-contact-row:hover {
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(var(--ink-rgb), 0.06);
   }
 }
 .ww-move-landing__intro {
@@ -4182,7 +4202,7 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 8px;
   padding: 12px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--ink-rgb), 0.05);
   text-align: left;
 }
 .ww-move-landing__new > span:nth-child(2) {
@@ -4194,7 +4214,7 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-move-landing__new b {
   font-size: 18px;
   font-weight: 600;
-  color: #fdfdfd;
+  color: var(--text-primary);
 }
 /* The deposit landing's row, beside the saved wallets. */
 .zkm-btn-reset.ww-move-landing__new--contact {
@@ -4217,7 +4237,6 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-move-landing__new--wallet .ww-move-landing__plus {
   width: 40px;
   height: 40px;
-  background: rgba(253, 253, 253, 0.1);
 }
 .ww-move-landing__new--wallet b {
   font-size: 16px;
@@ -4237,10 +4256,10 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 4px;
   padding: 4px 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--ink-rgb), 0.1);
   font-size: 11px;
   font-weight: 500;
-  color: #fdfdfd;
+  color: var(--text-primary);
 }
 .ww-move-landing__new small {
   display: flex;
@@ -4256,7 +4275,8 @@ dialog.ww-modal-overlay[data-closing] {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--ink-rgb), 0.1);
+  color: var(--ink);
 }
 
 /* A destination's privacy ring and label; hovering shows what each segment found. */
@@ -4266,7 +4286,7 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 8px;
   font-size: 12px;
   font-weight: 500;
-  color: #fdfdfd;
+  color: var(--text-primary);
 }
 .ww-privacy__label {
   font-size: 12px;
@@ -4299,9 +4319,9 @@ dialog.ww-modal-overlay[data-closing] {
   width: max-content;
   max-width: min(320px, calc(100vw - 48px));
   padding: 12px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
   border-radius: 12px;
-  background: #2c2c2c;
+  background: var(--surface-raised);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   cursor: default;
 }
@@ -4331,7 +4351,7 @@ dialog.ww-modal-overlay[data-closing] {
 }
 /* A direct link's headline and answer. */
 .ww-privacy__pop [data-tone="direct"] {
-  color: #fe708b;
+  color: var(--accent-pink);
 }
 .ww-privacy__pop > b {
   display: flex;
@@ -4339,7 +4359,7 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 8px;
   font-size: 13px;
   font-weight: 600;
-  color: #fdfdfd;
+  color: var(--text-primary);
 }
 .ww-privacy__rows {
   display: flex;
@@ -4352,14 +4372,14 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 8px;
   font-size: 12px;
   font-weight: 500;
-  color: #fdfdfd;
+  color: var(--text-primary);
 }
 .ww-privacy__row small {
   margin-left: auto;
   padding-left: 12px;
   font-size: 12px;
   font-weight: 400;
-  color: #bfc2d7;
+  color: var(--text-secondary);
 }
 .ww-privacy__actions {
   display: flex;
@@ -4371,17 +4391,17 @@ dialog.ww-modal-overlay[data-closing] {
   align-items: center;
   gap: 6px;
   padding: 5px 12px 5px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--ink-rgb), 0.05);
   font-size: 11px;
   font-weight: 600;
-  color: #fdfdfd;
+  color: var(--text-primary);
 }
 .zkm-btn-reset.ww-privacy__fresh {
   font-size: 12px;
   font-weight: 500;
-  color: #fdfdfd;
+  color: var(--text-primary);
   text-decoration: underline;
 }
 /* Entry banners of the deposit and withdraw pages: the glow names the kind of move. */
@@ -4412,7 +4432,7 @@ dialog.ww-modal-overlay[data-closing] {
   .ww-deposit__facts.ww-withdraw__howto {
     padding: 12px;
     border-radius: 12px;
-    border-color: rgba(255, 255, 255, 0.15);
+    border-color: rgba(var(--ink-rgb), 0.15);
   }
   .ww-withdraw__howto > .ww-sheet__fact {
     font-weight: 600;
@@ -5451,6 +5471,9 @@ details[open] .ww-withdraw__warning-chevron {
   text-underline-offset: 3px;
 }
 .ww-phone-steps__tiprow .ww-tiprow__tip {
+  /* The tip keeps its dark fill in every theme, so it keeps the dark theme's green too. */
+  --accent-green-rgb: 86, 231, 157;
+  --accent-green: rgb(var(--accent-green-rgb));
   padding: 12px 14px;
   border: 1px solid rgba(var(--accent-green-rgb), 0.3);
   border-radius: 14px;
