@@ -59,7 +59,7 @@ import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailMod
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
 import { settlementDecimals, useDepositTokens } from "../../../features/sipa/loadDepositFacts"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
-import { profileBridge } from "../../../session/walletChains"
+import { acrossBridge } from "../../../session/walletChains"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
@@ -472,7 +472,7 @@ export function ActivityDetailHost({
     network: session.network,
     l1ChainId: session.page.config.l1ChainId,
     chainName: (chainId) =>
-      profileBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name ?? "",
+      acrossBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name ?? "",
     copiedLinkId,
     registration: registrationDeposit ?? undefined,
     sharePrice,
@@ -631,7 +631,7 @@ export function ActivityDetailHost({
               bridgeIn && {
                 record: bridgeIn,
                 walletName: funder?.name,
-                chainName: profileBridge(session.page.config)?.chains.find(
+                chainName: acrossBridge(session.page.config)?.chains.find(
                   (c) => c.chainId === bridgeIn.originChainId,
                 )?.name,
               }

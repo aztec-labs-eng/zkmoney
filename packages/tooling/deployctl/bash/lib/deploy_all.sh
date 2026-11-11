@@ -2,10 +2,11 @@
 # Deploys the selected layers of a target under one AWS identity and one source commit. Image builds
 # start at once; then prepare, the gates, and the infra apply beside the plan, the contracts deploy
 # and the wallet build. Nothing goes live until every track has succeeded; go_live.sh does the rest.
-# Only a run with both infra and contracts plans, publishes and promotes a profile.
+# Only a run with both infra and contracts plans, publishes and promotes a profile. Every run
+# publishes the tier's committed features document last, unless it skips features.
 #
 # Usage: deployctl deploy --target <target> [--skip-infra] [--skip-contracts] [--skip-backend]
-#          [--web] [--services <csv>] [--slot <version>] [--dry-run] [--promote]
+#          [--skip-features] [--web] [--services <csv>] [--slot <version>] [--dry-run] [--promote]
 #          [--bootstrap-generation [--no-previous-generation]]
 #   --web                     also build the wallet, baking the planned profile, and publish it
 #   --promote                 point `current` at the published version once the roll succeeds
@@ -19,7 +20,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/deploy_common.sh"
 source "${DEPLOYCTL}/bash/lib/run_tracks.sh"
 
 target="" services="" slot="" dry_run=false promote=false web=false
-skip_infra=false skip_contracts=false skip_backend=false
+skip_infra=false skip_contracts=false skip_backend=false skip_features=false
 bootstrap_generation=false no_previous_generation=false
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -32,6 +33,7 @@ while [ $# -gt 0 ]; do
     --skip-infra) skip_infra=true; shift ;;
     --skip-contracts) skip_contracts=true; shift ;;
     --skip-backend) skip_backend=true; shift ;;
+    --skip-features) skip_features=true; shift ;;
     --bootstrap-generation) bootstrap_generation=true; shift ;;
     --no-previous-generation) no_previous_generation=true; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -39,7 +41,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "${target}" ] || die "--target is required"
-[ "${skip_infra}${skip_contracts}${skip_backend}${web}" != truetruetruefalse ] ||
+[ "${skip_infra}${skip_contracts}${skip_backend}${skip_features}${web}" != truetruetruetruefalse ] ||
   die "every layer skipped — nothing to deploy"
 [ "${skip_backend}" = false ] || [ -z "${services}" ] || die "--services with --skip-backend"
 [ "${skip_contracts}" = false ] || [ -z "${slot}" ] || die "--slot with --skip-contracts"
@@ -51,7 +53,8 @@ done
   die "--no-previous-generation requires --bootstrap-generation"
 export BOOTSTRAP_GENERATION="${bootstrap_generation}" NO_PREVIOUS_GENERATION="${no_previous_generation}"
 
-do_infra=true do_contracts=true do_backend=true do_web="${web}" dry_flag=()
+do_infra=true do_contracts=true do_backend=true do_web="${web}" do_features=true dry_flag=()
+[ "${skip_features}" = false ] || do_features=false
 [ "${skip_infra}" = false ] || do_infra=false
 [ "${skip_contracts}" = false ] || do_contracts=false
 [ "${skip_backend}${dry_run}" = falsefalse ] || do_backend=false
@@ -117,7 +120,7 @@ if [ "${do_web}" = true ]; then
   prepare=(build:web-deps)
   wallet_env=(OXIDE_REFUND_CIRCUITS=required REQUIRE_SOURCE_GENERATIONS=true)
 else
-  [ "${writes_slice}" = false ] || prepare+=(build:config-client)
+  [ "${writes_slice}${do_features}" = falsefalse ] || prepare+=(build:config-client)
   [ "${do_contracts}" = false ] || prepare+=(build:sdk)
 fi
 if [ ${#prepare[@]} -gt 0 ]; then
@@ -150,6 +153,8 @@ fi
 [ "${do_contracts}" = false ] || [ "${dry_run}" = true ] ||
   "${DEPLOYCTL}/bash/contracts/seed_contracts_envelope.sh" "${TARGET}"
 [ "${skip_contracts}${skip_backend}" = truetrue ] || TIER="${TARGET_ENVIRONMENT}" iac/scripts/validate-secrets.sh
+# The live checks run at the publish; a document that fails its own schema stops the run here.
+[ "${do_features}" = false ] || pnpm --dir packages/backend/config-service -s validate:features
 [ "${do_contracts}" = false ] || [ "$(jq -r .network "${TARGET_FILE}")" = sandbox ] ||
   "${DEPLOYCTL}/bash/contracts/check_manifest_factory.sh"
 check_tracks
@@ -178,6 +183,8 @@ if [ "${do_contracts}" = true ]; then
 fi
 bake=()
 [ "${full_config_profile}" = false ] || bake=(BAKE_PROFILE_DIR="${plan_dir}/profiles")
+# The wallet bakes the features document this run publishes.
+[ "${do_features}" = false ] || bake+=(BAKE_COMMITTED_FEATURES=true)
 [ "${do_web}" = false ] ||
   track wallet env ${bake[@]+"${bake[@]}"} "${DEPLOYCTL}/bash/web/prepare_web.sh" --target "${TARGET}"
 
@@ -195,6 +202,7 @@ fi
 [ "${do_backend}" = false ] || go_live+=(--backend ${services:+--services "${services}"})
 [ "${do_web}" = true ] || [ "${web}" = false ] || phase "web wallet — skipped (dry run)"
 [ "${do_web}" = false ] || go_live+=(--web)
+[ "${do_features}" = false ] || go_live+=(--features ${dry_flag[@]+"${dry_flag[@]}"})
 "${DEPLOYCTL}/bash/lib/go_live.sh" "${go_live[@]}"
 
 phase "done — ${TARGET} at ${commit:0:8}"

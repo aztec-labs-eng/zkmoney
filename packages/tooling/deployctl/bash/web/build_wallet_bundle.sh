@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds packages/web-wallet/dist for a target, then checks the passkey settings it baked.
 #
-# Usage: [BAKE_PROFILE_DIR=<dir>] build_wallet_bundle.sh <target>   (from the repository root)
+# Usage: [BAKE_PROFILE_DIR=<dir>] [BAKE_COMMITTED_FEATURES=true] build_wallet_bundle.sh <target>
+#   (from the repository root)
 
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,6 +12,12 @@ load_wallet_target_env "${1:?target required}"
 if [ -n "${BAKE_PROFILE_DIR:-}" ]; then
   VITE_BAKED_CONFIG_PROFILE_FILE="$(cd "${BAKE_PROFILE_DIR}" && pwd)/${VITE_CONFIG_EXPECTED_PROFILE_ID}.json"
   export VITE_BAKED_CONFIG_PROFILE_FILE
+fi
+# A run that publishes the features document bakes the committed one, as it publishes it.
+features_file="packages/backend/config-service/features/${VITE_CONFIG_EXPECTED_PROFILE_ID}.json"
+if [ "${BAKE_COMMITTED_FEATURES:-}" = true ] && [ -f "${features_file}" ]; then
+  VITE_BAKED_FEATURES_FILE="$(pwd)/${features_file}"
+  export VITE_BAKED_FEATURES_FILE
 fi
 if [ -n "${TARGET_DEPLOYMENT}" ]; then
   load_playground_env "${TARGET}"

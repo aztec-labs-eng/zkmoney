@@ -47,7 +47,7 @@ AWS staging deployments are manual. Dispatch `Deploy zkMoney` and tick the layer
 
 ## Deploy zkMoney
 
-`deploy-new-version.yml` deploys one tier end to end from one commit, under one identity. Dispatch it for dev or staging; the release tag calls it for prod. A production dispatch from `main` can select backend, web wallet, or both, with infra and contracts off. See [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#publish) for the wallet-only command and environment requirements.
+`deploy-new-version.yml` deploys one tier end to end from one commit, under one identity. Dispatch it for dev or staging; the release tag calls it for prod. A production dispatch from `main` can select any of backend, web wallet and features, with infra and contracts off. See [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#publish) for the wallet-only command and environment requirements.
 
 After a credential-free guard, one job runs `pnpm deployctl deploy`, the same command a workstation runs. Its tracks run at once, and nothing goes live until all of them succeed:
 
@@ -57,10 +57,10 @@ flowchart LR
   prepare["prepare<br/>bootstrap"] --> gates["gates"] --> plan["plan<br/>the profile, nothing sent"]
   gates --> terraform["terraform<br/>apply"]
   plan --> contracts["contracts<br/>deploy L2 contracts"]
-  plan --> web["wallet<br/>build, baking the plan"]
+  plan --> web["wallet<br/>build, baking the plan and the features"]
   images & terraform & contracts & web --> check["check<br/>deployed profile = plan"]
   check --> profile["publish profile version"] --> roll["roll<br/>new task defs, migrations, ECS update"]
-  roll --> pubweb["publish wallet"] --> promote["promote<br/>current.json"]
+  roll --> pubweb["publish wallet"] --> promote["promote<br/>current.json"] --> features["publish features<br/>checked against that profile"]
 ```
 
 On a tier Terraform has never applied, the images, plan, contracts and wallet wait for the apply.
@@ -68,7 +68,7 @@ On a tier Terraform has never applied, the images, plan, contracts and wallet wa
 | Input | Default | Effect |
 | --- | --- | --- |
 | `target` | | `dev` or `staging` on dispatch; `prod` from the tag or a code-only dispatch from `main` |
-| `infra`, `contracts`, `backend`, `web_wallet` | all `true` | Pick the layers. A run of one layer takes an 8-core runner. A profile version is promoted only when both `infra` and `contracts` run |
+| `infra`, `contracts`, `backend`, `web_wallet`, `features` | all `true` | Pick the layers. A run of one of the first four, or of `features` alone, takes an 8-core runner. A profile version is promoted only when both `infra` and `contracts` run. `features` publishes the tier's committed [features document](../../packages/backend/config-service/README.md#features-documents), checked against the profile live after the run |
 | `services` | all | Dispatch only: the backend services to build and roll, comma-separated |
 | `bootstrap_generation` | `false` | First deploy of a new profile generation (new tier, or a `MANIFEST_AZTEC_VERSION` bump) |
 | `no_previous_generation` | `false` | Fresh tier with no previous generation; only supplied with `bootstrap_generation` |

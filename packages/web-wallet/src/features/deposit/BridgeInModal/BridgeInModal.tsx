@@ -8,7 +8,7 @@ import {
   type BridgeInQuote,
   type BridgeInQuoteRequest,
 } from "@obsidion/front-core"
-import type { ConfigBridge } from "@obsidion/config-client"
+import type { AcrossBridge } from "@obsidion/config-client"
 import { GradientText } from "@obsidion/web-ds"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
@@ -102,7 +102,7 @@ export function BridgeInModal({
   onClose,
   start,
 }: {
-  bridge: ConfigBridge
+  bridge: AcrossBridge
   /** The connected account; none once the wallet left, until one connects again. */
   account: Address | null
   /** The connected wallet: set, the From row connects one when none is. */

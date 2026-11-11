@@ -93,7 +93,7 @@ import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
 import { bridgeRoutes } from "../bridgeChains"
-import { profileBridge } from "../../../session/walletChains"
+import { acrossBridge } from "../../../session/walletChains"
 import {
   DepositFlow,
   type DepositFlowNav,
@@ -331,7 +331,7 @@ function DepositScreenBody({
   const [infoOpen, setInfoOpen] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [aboutLimits, setAboutLimits] = useState(start?.aboutLimits)
-  const bridge = profileBridge(config)
+  const bridge = acrossBridge(config)
   const bridgeIn = useStore(session.page.bridgeInProvider, serviceStatus) === "ready"
   const savedWallets = useSavedL1WalletList(Infinity).wallets
   // A desktop send may have been approved without a known hash: that address may still be funded, so

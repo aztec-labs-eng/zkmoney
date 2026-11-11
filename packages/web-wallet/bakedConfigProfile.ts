@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs"
 import type { Plugin } from "vite"
 import {
   ConfigProfileError,
+  FeaturesDocumentError,
+  featuresUrl,
   fetchConfigProfile,
+  fetchFeaturesDocument,
+  parseServedFeatures,
   parseServedProfile,
   resolveWalletProfileDocument,
   type ConfigProfile,
@@ -22,6 +26,8 @@ import { assertProfilePolicy, parseNetwork } from "./src/config/profilePolicy.js
 
 export const BAKED_PROFILE_MODULE_ID = "virtual:baked-config-profile"
 const RESOLVED_ID = "\0" + BAKED_PROFILE_MODULE_ID
+export const BAKED_FEATURES_MODULE_ID = "virtual:baked-features"
+const RESOLVED_FEATURES_ID = "\0" + BAKED_FEATURES_MODULE_ID
 
 export interface BakedProfileStamp {
   profileId: string
@@ -121,6 +127,56 @@ async function fetchProfile(
   }
 }
 
+export interface BakedFeatures {
+  payload: string
+  stamp: { profileId: string; publishedAt: string | null; sha256: string }
+}
+
+/**
+ * The features document, read with the checks the wallet runs at boot: `VITE_BAKED_FEATURES_FILE`
+ * byte for byte, the release's own document before it is published, or else the one beside
+ * `VITE_CONFIG_PROFILE_URL`. One the store does not hold yet bakes nothing, as a profile does.
+ */
+export async function bakeFeatures(
+  env: Env,
+  fetchImpl?: typeof fetch,
+): Promise<BakedFeatures | undefined> {
+  const profileUrl = env.VITE_CONFIG_PROFILE_URL
+  const profileId = env.VITE_CONFIG_EXPECTED_PROFILE_ID
+  const file = env.VITE_BAKED_FEATURES_FILE
+  if (!(file || profileUrl) || !profileId) return undefined
+  const expected = { profileId, network: parseNetwork(env.VITE_NETWORK) }
+  const stamped = (payload: string, document: { profileId: string; publishedAt?: string }) => ({
+    payload,
+    stamp: {
+      profileId: document.profileId,
+      publishedAt: document.publishedAt ?? null,
+      sha256: createHash("sha256").update(payload).digest("hex"),
+    },
+  })
+  if (file) {
+    const payload = readFileSync(file, "utf8")
+    try {
+      return stamped(payload, parseServedFeatures(JSON.parse(payload), { expected }).document)
+    } catch (e) {
+      throw new Error(`${file}: ${(e as Error).message}`)
+    }
+  }
+  const url = featuresUrl(profileUrl!)
+  try {
+    const { document, features } = await fetchFeaturesDocument(url, { expected, fetchImpl })
+    return stamped(JSON.stringify({ ...document, features }), document)
+  } catch (e) {
+    if (e instanceof FeaturesDocumentError && e.code === "NOT_FOUND") {
+      console.warn(
+        `[bakedConfigProfile] ${url} does not exist yet — building with no baked features`,
+      )
+      return undefined
+    }
+    throw new Error(`${url}: ${(e as Error).message}`)
+  }
+}
+
 /**
  * The virtual module's source. `JSON.parse` of a string literal, never an object literal: `meta`
  * accepts arbitrary keys, and an own `__proto__` key in a literal would become the prototype.
@@ -138,6 +194,7 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
   let env: Env = {}
   let command: "build" | "serve" = "serve"
   let baked: BakedProfile | undefined
+  let bakedFeatures: BakedFeatures | undefined
 
   return {
     name: "obsidion-baked-config-profile",
@@ -152,12 +209,19 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
       } catch (e) {
         throw new Error(`cannot bake the config profile: ${(e as Error).message}`)
       }
+      try {
+        bakedFeatures = await bakeFeatures(env, options.fetchImpl)
+      } catch (e) {
+        throw new Error(`cannot bake the features document: ${(e as Error).message}`)
+      }
     },
     resolveId(id) {
       if (id === BAKED_PROFILE_MODULE_ID) return RESOLVED_ID
+      if (id === BAKED_FEATURES_MODULE_ID) return RESOLVED_FEATURES_ID
     },
     load(id) {
       if (id === RESOLVED_ID) return renderBakedProfileModule(baked?.payload)
+      if (id === RESOLVED_FEATURES_ID) return renderBakedProfileModule(bakedFeatures?.payload)
     },
     // What this build baked, so a deploy or an operator can see what a bundle carries.
     generateBundle() {
@@ -171,6 +235,7 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
             VITE_CONFIG_EXPECTED_PROFILE_ID: env.VITE_CONFIG_EXPECTED_PROFILE_ID ?? "",
             VITE_DESKTOP_BUILD: env.VITE_DESKTOP_BUILD ?? "",
             bakedProfile: baked?.stamp ?? null,
+            bakedFeatures: bakedFeatures?.stamp ?? null,
           },
           null,
           2,

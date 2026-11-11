@@ -4,10 +4,14 @@
  * refuses. Every scenario runs the plugin's own functions against a fetch double — no build.
  */
 import { createHash } from "node:crypto"
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import {
   BAKED_PROFILE_MODULE_ID,
   bakeConfigProfile,
+  bakeFeatures,
   bakedConfigProfile,
   renderBakedProfileModule,
 } from "../../bakedConfigProfile"
@@ -166,6 +170,44 @@ describe("renderBakedProfileModule", () => {
     expect(value).toEqual(JSON.parse(payload))
     expect(Object.hasOwn(value.meta, "__proto__")).toBe(true)
     expect(Object.getPrototypeOf(value.meta)).toBe(Object.prototype)
+  })
+})
+
+describe("bakeFeatures", () => {
+  const FEATURES_ENV = { ...ENV, VITE_NETWORK: "sandbox" }
+  const document = (profileId = "sandbox") => ({
+    schemaVersion: "1",
+    profileId,
+    network: "sandbox",
+    publishedAt: "2026-11-10T12:00:00Z",
+    features: {},
+  })
+  const fileOf = (body: unknown) => {
+    const path = join(mkdtempSync(join(tmpdir(), "baked-features-")), "sandbox.json")
+    writeFileSync(path, JSON.stringify(body, null, 2))
+    return path
+  }
+
+  it("bakes the release's own file byte for byte", async () => {
+    const file = fileOf(document())
+    const baked = await bakeFeatures({ ...FEATURES_ENV, VITE_BAKED_FEATURES_FILE: file })
+    expect(baked!.payload).toBe(JSON.stringify(document(), null, 2))
+    expect(baked!.stamp.profileId).toBe("sandbox")
+  })
+
+  it("fails the build on a file for another profile", async () => {
+    const file = fileOf(document("prod-v6"))
+    await expect(bakeFeatures({ ...FEATURES_ENV, VITE_BAKED_FEATURES_FILE: file })).rejects.toThrow(
+      /sandbox\.json: .*prod-v6/,
+    )
+  })
+
+  it.each<[string, typeof fetch, string | undefined]>([
+    ["the served document", (async () => Response.json(document())) as typeof fetch, "sandbox"],
+    ["nothing when the store holds none", serve(sandboxProfile()), undefined],
+  ])("bakes %s from the profile URL", async (_, fetchImpl, profileId) => {
+    const baked = await bakeFeatures(FEATURES_ENV, fetchImpl)
+    expect(baked?.stamp.profileId).toBe(profileId)
   })
 })
 

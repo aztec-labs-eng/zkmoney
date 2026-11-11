@@ -145,7 +145,7 @@ import {
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
-import { profileBridge } from "../session/walletChains"
+import { acrossBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
 import type { Page } from "./sessionDeps"
@@ -452,7 +452,7 @@ export function sessionTasks(session: Core) {
       readExecutor: session.page.chain.withdrawalExecutorAt,
       chain: session.page.chain,
       chainName: (chainId) =>
-        profileBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name,
+        acrossBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name,
     }
     const rescan = rescanWithdrawals(rescanDeps)
     // Sky burns stay out: the Savings settle would try to claim their deposits for the session's
