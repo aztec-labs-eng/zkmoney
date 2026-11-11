@@ -1,4 +1,5 @@
 /** The feed's sources and records, as the feed tests build them. */
+import type { MoveRecord } from "../../src/engine/moveTransition"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
@@ -112,6 +113,7 @@ export function feedOf(
     oldVersionWithdrawals: OldVersionWithdrawal[]
     rotations: BackupRotationRecord[] | "unread"
     catchingUp: boolean
+    holdingMoves: MoveRecord[]
   }> = {},
   ctx: Partial<FeedContext> = {},
 ) {
@@ -129,6 +131,9 @@ export function feedOf(
       loaded: over.upgradesLoaded ?? true,
     },
     moves: { records: [], hydrated: true },
+    ...(over.holdingMoves
+      ? { holdingMoves: { records: over.holdingMoves, loaded: true, failed: false } }
+      : {}),
     oldVersionWithdrawals: over.oldVersionWithdrawals ?? [],
     processing: new Map(),
     rotations: over.rotations ?? [],

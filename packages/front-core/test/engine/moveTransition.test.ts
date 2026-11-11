@@ -13,7 +13,7 @@ import type {
 const NOW = 5_000
 const TX = `0x${"de".repeat(32)}` as Hash
 const TO = `0x${"42".repeat(20)}` as const
-const DEPOSIT = { inboxIndex: 3n, amount: 98n, messageKey: `0x${"4d".repeat(32)}` as Hex }
+const DEPOSIT = { inboxIndex: 3n, amount: 98n, messageKey: `0x${"4d".repeat(32)}` as Hex, at: 1 }
 
 const built: BuiltMove = {
   id: "wdraw_a",
@@ -48,6 +48,7 @@ const EVENTS: Record<Changing, MoveEvent> = {
   observed: { type: "observed", limits: { maxDeposit: 1n, maxRedeem: 1n }, at: NOW },
   failed: { type: "failed", failure: { code: "withdrawal.dropped" }, at: NOW },
   recovered: { type: "recovered", txHash: TX, to: TO, at: NOW },
+  dropped: { type: "dropped", at: NOW },
 }
 
 /** The phase an event leaves a record in; `null` where it changes nothing. */
@@ -75,6 +76,7 @@ const CASES: [Changing, MovePhase, MovePhase | null][] = [
   ["recovered", "burning", "recovered"],
   ["recovered", "released", null],
   ["recovered", "depositSeen", null],
+  ["dropped", "burned", null],
 ]
 
 describe("moveTransition", () => {
@@ -126,8 +128,10 @@ describe("moveTransition", () => {
     expect(moveTransition(scanned, { type: "scanned", to: 10n })?.scannedTo).toBe(10n)
   })
 
-  it("records no release tx for a release that names none", () => {
+  it("records no release tx for a release that names none, and the vault's figure it carries", () => {
     expect(moveTransition(record("burned"), { type: "released" })?.l1).toBeUndefined()
+    const released = moveTransition(record("burned"), { type: "released", assets: 97n })
+    expect(released?.assets).toBe(97n)
   })
 
   it("keeps a seen deposit's release tx, or takes the deposit's on the executor rail", () => {
@@ -158,6 +162,7 @@ describe("moveTransition", () => {
       failure: { code: "withdrawal.dropped" },
       endTime: NOW,
     })
+    expect(moveTransition(record("burning"), EVENTS.dropped)?.endTime).toBe(NOW)
   })
 
   it("keeps a migrated record's quote figures only, and adds no quote to one without", () => {

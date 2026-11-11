@@ -7,8 +7,8 @@ export type MoveDirection = "in" | "out"
  * `burning`: the burn's withdrawal record exists and its burn is not yet mined. `burned`: mined.
  * `released`: the release ran the route. `depositSeen`: the route's portal deposit is on L1.
  * `recovered`: the funds went back to an L1 address before the route ran. `migrated`: a retired
- * rollup's move that never settled there, whose funds only the upgrade moves. `claimed`, `failed`,
- * `recovered` and `migrated` are terminal.
+ * rollup's move that never settled there, whose funds only the upgrade moves. `dropped`: its burn
+ * never went out. `claimed`, `failed`, `recovered`, `migrated` and `dropped` are terminal.
  */
 export type MovePhase =
   | "burning"
@@ -19,6 +19,7 @@ export type MovePhase =
   | "failed"
   | "recovered"
   | "migrated"
+  | "dropped"
 
 /** What a move was priced at when built, in base units. */
 export interface MoveQuote {
@@ -51,6 +52,8 @@ export interface MoveDeposit {
   inboxIndex: bigint
   amount: bigint
   messageKey: Hex
+  /** When the deposit's L1 block was made, ms: when the move's shares entered or left. */
+  at: number
 }
 
 export type MoveRailFields = { rail: "executor" } | { rail: "skyEscrow"; escrow: MoveEscrow }
@@ -85,6 +88,8 @@ interface MoveFields {
   observed?: { at: number } & MoveLimits
   l1?: { releaseTx?: Hash; depositTx?: Hash; recoveryTx?: Hash }
   deposit?: MoveDeposit
+  /** What the vault took in moving in, or paid out moving out, in its asset, as the run reports. */
+  assets?: bigint
   /** Where a recovered move's funds went. */
   recoveredTo?: Address
   failure?: Failure
@@ -131,7 +136,7 @@ export type MoveEvent =
   /** A record from a retired rollup's database, carried into this rollup's store. */
   | { type: "migrated"; record: MoveRecord; at: number }
   | { type: "burnMined" }
-  | { type: "released"; txHash?: Hash }
+  | { type: "released"; txHash?: Hash; assets?: bigint }
   /** The deposit search reached `to` without finding it. */
   | { type: "scanned"; to: bigint }
   | { type: "depositSeen"; txHash: Hash; deposit: MoveDeposit }
@@ -140,8 +145,16 @@ export type MoveEvent =
   | { type: "failed"; failure: Failure; at: number }
   /** The funds went back to `to` on L1 before the route ran. */
   | { type: "recovered"; txHash: Hash; to: Address; at: number }
+  /** The burn never went out: its withdrawal record was dropped before the node took it. */
+  | { type: "dropped"; at: number }
 
-const TERMINAL: ReadonlySet<MovePhase> = new Set(["claimed", "failed", "recovered", "migrated"])
+const TERMINAL: ReadonlySet<MovePhase> = new Set([
+  "claimed",
+  "failed",
+  "recovered",
+  "migrated",
+  "dropped",
+])
 const BEFORE_RELEASE: ReadonlySet<MovePhase> = new Set(["burning", "burned"])
 
 export const isMoveSettled = (record: Pick<MoveRecord, "phase">) => TERMINAL.has(record.phase)
@@ -162,7 +175,8 @@ const quoteFigures = (quote: MoveQuote): MoveQuote => ({
  * takes `migrated` over any other, since nothing on this rollup can finish it. Terminal phases take
  * nothing. Only a move not yet released can fail or be recovered: after the release its funds sit
  * in the destination portal, and only their claim remains. Limits apply in the order they were
- * read. The search cursor only moves forward, and stops once the deposit is seen.
+ * read. Only a move still burning can be dropped. The search cursor only moves forward, and stops
+ * once the deposit is seen.
  */
 export function moveTransition(
   record: MoveRecord | undefined,
@@ -189,6 +203,7 @@ export function moveTransition(
         ...record,
         phase: "released",
         ...(event.txHash ? { l1: { ...record.l1, releaseTx: event.txHash } } : {}),
+        ...(event.assets === undefined ? {} : { assets: event.assets }),
       }
     case "scanned":
       if (record.phase === "depositSeen") return undefined
@@ -235,5 +250,8 @@ export function moveTransition(
         l1: { ...record.l1, recoveryTx: event.txHash },
         endTime: event.at,
       }
+    case "dropped":
+      if (record.phase !== "burning") return undefined
+      return { ...record, phase: "dropped", endTime: event.at }
   }
 }

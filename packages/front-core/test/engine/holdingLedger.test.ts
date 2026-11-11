@@ -21,7 +21,7 @@ const sharesFor = (usds: bigint) => (usds * 100n) / 107n
 
 /**
  * One Sky move, written once and built as both a Savings record and a move record. `at`: when a
- * move in was claimed, or a move out's burn mined.
+ * move in's deposit landed, or a move out's burn mined. `claimedAt`: when a move in was claimed.
  */
 interface Step {
   direction: "in" | "out"
@@ -33,6 +33,7 @@ interface Step {
   state: "claimed" | "unclaimed" | "mined" | "sent" | "proving" | "failed"
   startTime: number
   at?: number
+  claimedAt?: number
 }
 
 const into = (cost: bigint, shares: bigint, over: Partial<Step> = {}): Step => ({
@@ -83,6 +84,7 @@ const savingsMove = (step: Step, i: number): SavingsMoveRecord =>
     recipientCommitment: "0x02",
     amount: String(step.direction === "in" ? step.cost! + 3n * ONE : step.shares),
     startTime: step.startTime,
+    ...(step.claimedAt === undefined ? {} : { endTime: step.claimedAt }),
     ...(step.direction === "in"
       ? {
           net: String(step.cost),
@@ -112,9 +114,11 @@ const ledgerMove = (step: Step, i: number): LedgerMove => ({
   withdrawalLocalId: `w${i}`,
   startTime: step.startTime,
   ...(step.direction === "in"
-    ? { quote: { conversionOut: step.cost! }, deposit: { amount: step.shares } }
+    ? {
+        quote: { conversionOut: step.cost! },
+        deposit: { amount: step.shares, at: step.at ?? step.startTime },
+      }
     : {}),
-  ...(step.state === "claimed" && step.at !== undefined ? { endTime: step.at } : {}),
 })
 
 /** The ledger and earned figure Savings and the holding ledger give for `steps`. */
@@ -181,6 +185,15 @@ describe("holdingLedger, against Savings' figures for Sky", () => {
       reads: [[110n * ONE, 100n * ONE, { basis: 110n * ONE, shares: 100n * ONE }]],
     },
     {
+      // A fresh device claims an old deposit after replaying a later move out.
+      case: "orders a move in by its deposit, not by when this device claimed it",
+      steps: [
+        into(100n * ONE, 100n * ONE, { at: 100, claimedAt: 900 }),
+        outOf(40n * ONE, { startTime: 200, at: 200 }),
+      ],
+      reads: [[66n * ONE, 60n * ONE, { basis: 60n * ONE, shares: 60n * ONE, earned: 6n * ONE }]],
+    },
+    {
       case: "counts neither a failed or unsent burn nor an unclaimed move in",
       steps: [
         IN,
@@ -218,9 +231,8 @@ describe("holdingLedger", () => {
     direction: "in",
     amount: 260n * ONE,
     phase: "claimed",
-    deposit: { amount: 240n * ONE },
+    deposit: { amount: 240n * ONE, at: 1 },
     startTime: 0,
-    endTime: 1,
   }
 
   it("leaves the figure unknown for good after a claimed move in with no quote, burns pending or not", () => {
@@ -258,6 +270,21 @@ describe("holdingLedger", () => {
     )
     expect(ledger).toMatchObject({ counted: 2, shares: 180n * ONE, basis: (250n * ONE * 3n) / 4n })
     expect(holdingEarned(ledger, 200n * ONE, 180n * ONE, 18)).toBe(200n * ONE - (750n * ONE) / 4n)
+  })
+
+  it("prices a move in at the vault's figure over its quote's, and never counts a dropped move", () => {
+    const dropped: LedgerMove = {
+      id: "d",
+      holdingId: "fea-sky-v6",
+      direction: "out",
+      amount: 60n * ONE,
+      phase: "dropped",
+      withdrawalLocalId: "gone",
+      startTime: 2,
+    }
+    const priced = { ...replayedIn, assets: 245n * ONE, quote: { conversionOut: 250n * ONE } }
+    const ledger = holdingLedger([priced, dropped], new Map())
+    expect(ledger).toMatchObject({ counted: 1, shares: 240n * ONE, basis: 245n * ONE })
   })
 
   it("takes a millionth of a share as dust, whatever the share's decimals", () => {

@@ -30,7 +30,7 @@ export interface L1Tx {
 export interface MoveL1 {
   /** Mines an empty block. */
   mine: () => Promise<{ number: bigint; timeMs: number }>
-  /** A portal deposit of `amount` committed to `recipientCommitment`. */
+  /** A portal deposit of `amount` committed to `recipientCommitment`, with its block's time. */
   deposit: (
     portal: Address,
     recipientCommitment: Hex,
@@ -38,8 +38,8 @@ export interface MoveL1 {
   ) => Promise<L1Tx & { deposit: MoveDeposit }>
   /** `portal` spends `withdrawalId`, as a release does. */
   release: (portal: Address, withdrawalId: Hex) => Promise<L1Tx>
-  /** A relayer runs the burn's escrow. */
-  run: (burn: BuiltBurn<"skyEscrow">) => Promise<L1Tx>
+  /** A relayer runs the burn's escrow; `assets`: what the vault took in or paid out. */
+  run: (burn: BuiltBurn<"skyEscrow">) => Promise<L1Tx & { assets: bigint }>
   /** Any account sends `call`. */
   send: (call: L1Call) => Promise<L1Tx>
   /** What `shares` of the held token redeem for now; `assetsOf` rounds down from it. */
@@ -212,8 +212,11 @@ export function moveRoutesContract<
     const other = `0x00${"6d".repeat(31)}` as Hex
     const destination = sides(route, "in").destination.portal
     await l1.deposit(destination, other, 5n)
+    const prior = await l1.mine()
     const made = await l1.deposit(destination, commitment, 98n)
     const after = await l1.mine()
+    expect(made.deposit.at).toBeGreaterThanOrEqual(prior.timeMs)
+    expect(made.deposit.at).toBeLessThanOrEqual(after.timeMs)
     const at = { from: made.blockNumber, to: made.blockNumber }
     expect(await routes.findDeposit(route, "in", commitment, at)).toEqual({
       txHash: made.txHash,
@@ -257,24 +260,27 @@ export function moveRoutesContract<
     }
   })
 
-  it.runIf(isEscrowRail)("reads an escrow's run only over the blocks that hold it", async () => {
-    const { l1, routes, route } = await open()
-    const { built, move } = await build(routes, route, "in")
-    const other = await build(routes, route, "in", OTHER_NONCE)
-    const head = await routes.head()
-    expect(await routes.outcome(route, move, { from: 0n, to: head })).toBeUndefined()
-    const otherRan = await l1.run(escrowBurn(other.built))
-    const atOther = { from: otherRan.blockNumber, to: otherRan.blockNumber }
-    expect(await routes.outcome(route, move, atOther)).toBeUndefined()
-    const ran = await l1.run(escrowBurn(built))
-    const after = await l1.mine()
-    const at = { from: ran.blockNumber, to: ran.blockNumber }
-    expect(await routes.outcome(route, move, at)).toEqual({ kind: "ran" })
-    const before = { from: 0n, to: ran.blockNumber - 1n }
-    expect(await routes.outcome(route, move, before)).toBeUndefined()
-    const later = { from: ran.blockNumber + 1n, to: after.number }
-    expect(await routes.outcome(route, move, later)).toBeUndefined()
-  })
+  it.runIf(isEscrowRail)(
+    "reads an escrow's run and the vault's figure, only over its blocks",
+    async () => {
+      const { l1, routes, route } = await open()
+      const { built, move } = await build(routes, route, "in")
+      const other = await build(routes, route, "in", OTHER_NONCE)
+      const head = await routes.head()
+      expect(await routes.outcome(route, move, { from: 0n, to: head })).toBeUndefined()
+      const otherRan = await l1.run(escrowBurn(other.built))
+      const atOther = { from: otherRan.blockNumber, to: otherRan.blockNumber }
+      expect(await routes.outcome(route, move, atOther)).toBeUndefined()
+      const ran = await l1.run(escrowBurn(built))
+      const after = await l1.mine()
+      const at = { from: ran.blockNumber, to: ran.blockNumber }
+      expect(await routes.outcome(route, move, at)).toEqual({ kind: "ran", assets: ran.assets })
+      const before = { from: 0n, to: ran.blockNumber - 1n }
+      expect(await routes.outcome(route, move, before)).toBeUndefined()
+      const later = { from: ran.blockNumber + 1n, to: after.number }
+      expect(await routes.outcome(route, move, later)).toBeUndefined()
+    },
+  )
 
   it.runIf(isEscrowRail)(
     "recovers an unrun escrow's token to an address either way, which its outcome reads",
@@ -309,7 +315,10 @@ export function moveRoutesContract<
       const ran = await l1.run(escrowBurn(made.built))
       const sent = await l1.send(call)
       const range = { from: ran.blockNumber, to: sent.blockNumber }
-      expect(await routes.outcome(route, made.move, range)).toEqual({ kind: "ran" })
+      expect(await routes.outcome(route, made.move, range)).toEqual({
+        kind: "ran",
+        assets: ran.assets,
+      })
     },
   )
 

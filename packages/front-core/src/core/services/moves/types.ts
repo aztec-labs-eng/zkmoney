@@ -69,9 +69,12 @@ export interface FoundDeposit {
   blockNumber: bigint
 }
 
-/** `ran`: the route paid the destination portal. `recovered`: `token` went back to `to`. */
+/**
+ * `ran`: the route paid the destination portal, and the vault took in, moving in, or paid out,
+ * moving out, `assets` of its asset. `recovered`: `token` went back to `to`.
+ */
 export type MoveOutcome =
-  | { kind: "ran" }
+  | { kind: "ran"; assets: bigint }
   | { kind: "recovered"; txHash: Hash; to: Address; token: Address; blockNumber: bigint }
 
 export interface L1Call {
@@ -158,6 +161,8 @@ export interface MoveRoutes<
 export interface BurnRequest extends Pick<BuiltBurn, "target" | "withdrawal"> {
   /** Tags the sdk's progress events, so the submission tracker sees the hash. */
   operationId: string
+  /** The key the burn's withdrawal record is saved under: the move's `withdrawalLocalId`. */
+  withdrawalLocalId: string
   source: OxideBridge
   amount: bigint
 }
@@ -202,7 +207,42 @@ export interface MovesAccount {
   claim: (bridge: OxideBridge, deposit: DepositClaim, signal?: AbortSignal) => Promise<void>
   /**
    * The account's burns from `bridge` that are `rail`'s moves. Omits a burn whose tx effect the
-   * node has not indexed yet; the next replay pass reads it.
+   * node has not indexed yet, and says so in `unindexed`; the next replay pass reads it.
    */
-  moveBurns: (bridge: OxideBridge, rail: MoveRail) => Promise<MoveBurn[]>
+  moveBurns: (
+    bridge: OxideBridge,
+    rail: MoveRail,
+  ) => Promise<{ burns: MoveBurn[]; unindexed: boolean }>
+}
+
+/** One rail's port and the holdings it serves, in the port's own types. */
+export interface RailPorts<
+  H extends RouteHolding = RouteHolding,
+  R extends MoveRoute = MoveRoute,
+  Q extends MoveQuote = MoveQuote,
+> {
+  routes: MoveRoutes<H, R, Q>
+  holdings: readonly H[]
+}
+
+/**
+ * A rail's port bound to its holdings. A port's types are its own, so ports of different rails
+ * share no type: `use` receives each as it declares them.
+ */
+export type BoundRail = <T>(
+  use: <H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+    rail: RailPorts<H, R, Q>,
+  ) => T,
+) => T
+
+export function bindRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+  rail: RailPorts<H, R, Q>,
+): BoundRail {
+  return (use) => use(rail)
+}
+
+/** What moves run through: each bound rail, and the account. */
+export interface MovePorts {
+  rails: readonly BoundRail[]
+  account: MovesAccount
 }

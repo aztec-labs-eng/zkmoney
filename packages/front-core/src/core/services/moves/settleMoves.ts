@@ -1,0 +1,238 @@
+import type { Hash, Hex } from "viem"
+import type { Database } from "../../../engine/database"
+import { WalletError } from "../../../engine/errors"
+import { scanRange, scannedTo } from "../../../engine/moveScanCursor"
+import type { MoveStore } from "../../../engine/moves"
+import type { MoveEvent, MoveQuote, MoveRail, MoveRecord } from "../../../engine/moveTransition"
+import { task, type Task } from "../../../engine/runtime"
+import type { Service } from "../../../engine/service"
+import { WITHDRAWAL_SUBMIT_TIMEOUT_MS, type Withdrawals } from "../../../engine/withdrawals"
+import type {
+  MovePorts,
+  MoveRoute,
+  MoveRoutes,
+  MovesAccount,
+  RailFields,
+  RailMove,
+  RouteHolding,
+} from "./types"
+
+export const MOVES_SETTLE_MS = 10_000
+const SETTLE_BACKOFF = { baseMs: MOVES_SETTLE_MS, maxMs: 10 * 60_000 }
+
+/** What the moves' tasks and service write and read besides the ports. */
+export interface MovesDeps {
+  /** The account's database, which holds the move store. */
+  db: Database
+  moves: MoveStore
+  withdrawals: Pick<Withdrawals, "get">
+  now: () => number
+}
+
+/** A holding with its rail's port and its route as that port reads it, in the port's types. */
+export interface HoldingRoute<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote> {
+  holding: H
+  routes: MoveRoutes<H, R, Q>
+  route: R
+}
+
+/** Whether `move` runs on `rail`, which the port serving its holding names. */
+export function onRail<Rail extends MoveRail>(
+  move: MoveRecord,
+  rail: Rail,
+): move is MoveRecord & RailMove<Rail> {
+  return move.rail === rail
+}
+
+/**
+ * What L1 shows of a move: its release, read by `withdrawalId` until the move is released, its
+ * route's run or recovery, and its deposit, one bounded range a pass. A run and the deposit it
+ * makes are searched from the same cursor. `rail`: the move's rail fields, in the port's types.
+ * `signal` aborts the range's reads. `releaseTx`: the release's hash, where the burn's record has
+ * it.
+ */
+export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+  { routes, route }: Pick<HoldingRoute<H, R, Q>, "routes" | "route">,
+  move: MoveRecord,
+  rail: RailFields<H["rail"]>,
+  withdrawalId: Hex | undefined,
+  head: bigint,
+  at: number,
+  signal: AbortSignal,
+  releaseTx?: Hash,
+): Promise<MoveEvent[]> {
+  const from = (move.scannedTo ?? move.scanFrom - 1n) + 1n
+  const range = scanRange(from, head)
+  const to = range && scannedTo(move.scanFrom, range.to, head)
+  const scanned: MoveEvent[] = to === undefined ? [] : [{ type: "scanned", to }]
+  const released: MoveEvent[] = []
+  if (move.phase === "burning" || move.phase === "burned") {
+    if (withdrawalId === undefined) return []
+    if (!(await routes.withdrawalSpent(route, move.direction, withdrawalId))) {
+      return [{ type: "observed", limits: await routes.limits(route), at }]
+    }
+    const outcome =
+      range && (await routes.outcome(route, { ...rail, direction: move.direction }, range, signal))
+    if (outcome?.kind === "recovered") {
+      return [{ type: "recovered", txHash: outcome.txHash, to: outcome.to, at }]
+    }
+    if (outcome?.kind !== "ran") {
+      return [...scanned, { type: "observed", limits: await routes.limits(route), at }]
+    }
+    released.push({ type: "released", txHash: releaseTx, assets: outcome.assets })
+  }
+  const found =
+    range &&
+    (await routes.findDeposit(route, move.direction, move.recipientCommitment, range, signal))
+  if (!found) return [...released, ...scanned]
+  return [...released, { type: "depositSeen", txHash: found.txHash, deposit: found.deposit }]
+}
+
+/** Applies `events` to the move in one transaction, through its transition. */
+async function commit(deps: MovesDeps, id: string, events: readonly MoveEvent[]) {
+  if (events.length === 0) return undefined
+  return deps.db.write(async (w) => {
+    let record: MoveRecord | undefined
+    for (const event of events) record = (await deps.moves.apply(id, event, w)) ?? record
+    return record
+  })
+}
+
+/** What the burn's record, saved under `localId`, says of a move started at `startTime`. */
+async function burnEvents(
+  deps: MovesDeps,
+  localId: string,
+  startTime: number,
+  at: number,
+): Promise<{ events: MoveEvent[]; withdrawalId?: Hex; releaseTx?: Hash }> {
+  const burn = await deps.withdrawals.get(localId)
+  if (!burn) {
+    // The record is seeded after the move: a move this young may still be proving.
+    const stale = at - startTime >= WITHDRAWAL_SUBMIT_TIMEOUT_MS
+    return { events: stale ? [{ type: "dropped", at }] : [] }
+  }
+  if (burn.phase === "failed") {
+    // A burn a reorg dropped may yet be seen included.
+    if (burn.droppedBurn) return { events: [] }
+    const failure = burn.failure ?? { code: "withdrawal.failed" }
+    return { events: [{ type: "failed", failure, at }] }
+  }
+  if (burn.blockNumber === undefined) return { events: [] }
+  return {
+    events: [{ type: "burnMined" }],
+    withdrawalId: burn.withdrawalId,
+    releaseTx: burn.l1TxHash,
+  }
+}
+
+/** Carries one move as far as the chain allows, then claims its deposit once seen. */
+async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+  deps: MovesDeps,
+  account: MovesAccount,
+  at: HoldingRoute<H, R, Q>,
+  move: MoveRecord & RailMove<H["rail"]>,
+  head: Promise<bigint>,
+  signal: AbortSignal,
+): Promise<void> {
+  const now = deps.now()
+  let record: MoveRecord | undefined = move
+  if (move.phase !== "depositSeen") {
+    const burn =
+      move.withdrawalLocalId === undefined
+        ? { events: [], withdrawalId: move.withdrawalId }
+        : await burnEvents(deps, move.withdrawalLocalId, move.startTime, now)
+    const ended = burn.events.some((e) => e.type === "dropped" || e.type === "failed")
+    const chain = ended
+      ? []
+      : await chainEvents(
+          at,
+          move,
+          move,
+          burn.withdrawalId,
+          await head,
+          now,
+          signal,
+          burn.releaseTx,
+        )
+    record = await commit(deps, move.id, [...burn.events, ...chain])
+  }
+  if (record?.phase !== "depositSeen" || !record.deposit) return
+  const destination = record.direction === "in" ? at.holding.held : at.holding.base
+  const { recipient } = account.salts(record.nonce, record.rail)
+  await account.claim(destination, { ...record.deposit, secret: recipient }, signal)
+  await deps.moves.apply(record.id, { type: "claimed", at: deps.now() })
+}
+
+/** Settles one holding's open moves over its route, read once. Resolves to their failures. */
+async function settleHolding<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+  deps: MovesDeps,
+  account: MovesAccount,
+  { routes, holding }: Pick<HoldingRoute<H, R, Q>, "routes" | "holding">,
+  moves: readonly (MoveRecord & RailMove<H["rail"]>)[],
+  head: () => Promise<bigint>,
+  signal: AbortSignal,
+): Promise<unknown[]> {
+  const at = { holding, routes, route: await routes.read(holding) }
+  const failures: unknown[] = []
+  for (const move of moves) {
+    if (signal.aborted) break
+    try {
+      await settleMove(deps, account, at, move, head(), signal)
+    } catch (error) {
+      failures.push(error)
+    }
+  }
+  return failures
+}
+
+/**
+ * One pass over every open move, each holding's route read once. Every port reads the same L1,
+ * whose head is read once a pass. A move whose read or claim fails leaves the others their pass;
+ * the first failure then fails it, as does a move no bound rail serves.
+ */
+export async function settlePass(
+  deps: MovesDeps,
+  ports: MovePorts,
+  signal: AbortSignal,
+): Promise<void> {
+  await deps.moves.ready
+  const open = await deps.moves.open()
+  let read: Promise<bigint> | undefined
+  const failures: unknown[] = []
+  let served = 0
+  for (const bound of ports.rails) {
+    const head = () => (read ??= bound(({ routes }) => routes.head()))
+    await bound(async ({ routes, holdings }) => {
+      for (const holding of holdings) {
+        const moves = open.filter(
+          (move): move is MoveRecord & RailMove<typeof routes.rail> =>
+            move.holdingId === holding.id && onRail(move, routes.rail),
+        )
+        served += moves.length
+        if (moves.length === 0 || signal.aborted) continue
+        try {
+          failures.push(
+            ...(await settleHolding(deps, ports.account, { routes, holding }, moves, head, signal)),
+          )
+        } catch (error) {
+          failures.push(error)
+        }
+      }
+    })
+  }
+  if (failures.length > 0) throw failures[0]
+  if (served < open.length) {
+    throw new WalletError("holding.noRoute", `${open.length - served} open moves have no port`)
+  }
+}
+
+/** Settles the open moves every 10 s once the first balance is in; a failed pass backs off. */
+export function settleMoves(deps: MovesDeps & { ports: Service<MovePorts> }): Task {
+  return task("settleMoves", {
+    needs: { ports: deps.ports },
+    after: { firstBalance: true },
+    every: MOVES_SETTLE_MS,
+    backoff: SETTLE_BACKOFF,
+    run: ({ ports, signal }) => settlePass(deps, ports, signal),
+  })
+}
