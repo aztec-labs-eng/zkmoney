@@ -139,8 +139,8 @@ export async function openPeerCash({
     import("@relayprotocol/relay-sdk"),
   ])
   const relay = relaySdk.createClient({
+    // No `source`: Relay refuses a named referrer that has no API key.
     baseApiUrl: relaySdk.MAINNET_RELAY_API,
-    source: "zk.money",
   })
   const client = cash.createCashClient({ environment: "production", relay: { client: relay } })
   const reads = {
