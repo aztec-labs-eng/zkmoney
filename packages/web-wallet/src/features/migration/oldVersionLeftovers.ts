@@ -13,7 +13,7 @@ import {
   savingsMoveDestination,
   savingsMoveFigure,
 } from "../savings/SavingsMoveRow"
-import type { SavingsAccount } from "../savings/AccountSwitcher"
+import type { SavingsAccount } from "../savings/AccountSwitcher/AccountSwitcher"
 
 export interface OldVersionLeftovers {
   /** What stranded Savings moves left there, in 18-decimal USD. */
