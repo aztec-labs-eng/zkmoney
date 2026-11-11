@@ -51,12 +51,8 @@ import {
 } from "../../screens/activityView"
 import copy from "../ActivityRow.copy"
 import styles from "./ActivityRow.module.css"
-import {
-  backupFeeStatus,
-  backupFundingTitle,
-  backupHoldLine,
-  withdrawalHeroAmount,
-} from "../../screens/WithdrawalDetailModal"
+import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../screens/backupFee"
+import { withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 
 type Of<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>

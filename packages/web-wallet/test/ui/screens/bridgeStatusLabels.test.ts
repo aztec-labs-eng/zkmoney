@@ -23,7 +23,7 @@ import {
 } from "../../../src/ui/screens/activityView"
 import { tokenAmount, usdFigure } from "../../../src/ui/format"
 import { depositStatus } from "../../../src/ui/screens/DepositDetailModal/DepositDetailModal"
-import { backupFeeStatus } from "../../../src/ui/screens/WithdrawalDetailModal"
+import { backupFeeStatus } from "../../../src/ui/screens/backupFee"
 import { statusBadgeStyle } from "@obsidion/web-ds"
 
 const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(
