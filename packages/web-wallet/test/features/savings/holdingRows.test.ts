@@ -47,7 +47,13 @@ const vault = (id: string, byte: string): ExecutorHolding => ({
 const NEW_VAULT = vault("fea-vault-new-v6", "c1")
 const OLD_VAULT = vault("fea-vault-old-v6", "c2")
 const deployment: DeploymentHoldings = { holdings: [SKY, NEW_VAULT, OLD_VAULT], rejected: [] }
-const FACTS = { yieldFrom: "Yield", moveBack: "Any time", risk: "Low" }
+const FACTS = {
+  yieldFrom: "Yield",
+  moveBack: "Any time",
+  risk: "Low",
+  provider: "Sky",
+  terms: [{ label: "Terms of Use", url: "https://example.com/terms" }],
+}
 const WORDS = {
   [SKY.id]: { rateName: "Sky Savings Rate", ...FACTS },
   [NEW_VAULT.id]: { rateName: "New Vault Rate", new: true, ...FACTS },

@@ -320,6 +320,8 @@ describe("versions", () => {
       yieldFrom: "Sky Savings Rate, set by Sky governance",
       moveBack: "Any time",
       risk: "Low",
+      provider: "Sky",
+      terms: [{ label: "Terms of Use", url: "https://docs.sky.money/terms" }],
     }
     const vault = { ...sky, rateName: "Vault Rate", new: true }
     expect(
@@ -336,6 +338,8 @@ describe("versions", () => {
       { "fea-sky-v6": {} },
       { "fea-sky-v6": { ...sky, rateName: "" } },
       { "fea-sky-v6": { rateName: sky.rateName } },
+      { "fea-sky-v6": { ...sky, terms: [] } },
+      { "fea-sky-v6": { ...sky, terms: [{ label: "Terms", url: "http://docs.sky.money" }] } },
       { "fea-sky-v6": { ...sky, extra: 1 } },
     ]
     for (const holdingCopy of bad) {
