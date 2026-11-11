@@ -296,3 +296,85 @@ locals {
     })
   }])...) : {}
 }
+
+# ohttp-canary: canary.ts from the gateway image, a one-shot task on a schedule. It reads the
+# tier's live profile and sends node, L1 and account-service reads through the relay its wallets
+# use, so it covers the relay and the targets too. Its image moves with applies, not gateway rolls.
+locals {
+  ohttp_canary = var.enable_ohttp_gateway && var.enable_ohttp_canary
+}
+
+module "ohttp_canary" {
+  count  = local.ohttp_canary ? 1 : 0
+  source = "../lib/eventbridge-cron-task"
+
+  name        = "ohttp-canary"
+  name_prefix = local.name_prefix
+  image       = "${local.ecr_url}:ohttp-gateway-${var.ohttp_gateway_image_tag}"
+
+  env = merge({
+    ENTRY                      = "canary.ts"
+    OBSIDION_TIER              = var.env
+    CANARY_PROFILE_URL         = local.config_profile_url
+    CANARY_EXPECTED_PROFILE_ID = var.config_expected_profile_id
+    CANARY_NETWORK             = var.l2_network
+    },
+    var.ohttp_canary_relay == null ? {} : { CANARY_RELAY = var.ohttp_canary_relay },
+    var.ohttp_canary_node_url == null ? {} : { CANARY_NODE_URL = var.ohttp_canary_node_url },
+    var.ohttp_canary_l1_rpc_url == null ? {} : { CANARY_L1_RPC_URL = var.ohttp_canary_l1_rpc_url },
+  )
+
+  schedule_expression = "rate(5 minutes)"
+
+  vpc_id                      = local.core.vpc_id
+  subnet_ids                  = local.core.private_subnet_ids
+  ecs_cluster_arn             = local.core.ecs_cluster_arn
+  ecs_task_execution_role_arn = local.core.ecs_task_execution_role_arn
+  ecs_tasks_security_group_id = local.core.ecs_tasks_security_group_id
+}
+
+resource "terraform_data" "ohttp_canary_contract" {
+  count = var.enable_ohttp_canary ? 1 : 0
+  input = var.enable_ohttp_canary
+
+  lifecycle {
+    precondition {
+      condition     = var.enable_ohttp_gateway && var.enable_config_service
+      error_message = "enable_ohttp_canary requires enable_ohttp_gateway and enable_config_service: it reads the tier's profile and checks its gateway."
+    }
+  }
+}
+
+locals {
+  ohttp_canary_log_metric_filters = local.ohttp_canary ? {
+    for name, ok in { "ohttp-canary-ok" = "TRUE", "ohttp-canary-failed" = "FALSE" } : name => {
+      log_group_name                    = module.ohttp_canary[0].log_group_name
+      pattern                           = "{ $.event = \"ohttp.canary\" && $.ok IS ${ok} }"
+      namespace                         = local.ohttp_gateway_metrics_namespace
+      metric_name                       = ok == "TRUE" ? "CanaryOk" : "CanaryFailed"
+      unit                              = "Count"
+    }
+  } : {}
+
+  ohttp_canary_alarms = local.ohttp_canary ? {
+    # Two failed runs in fifteen minutes: the wallet's own path is down for most users.
+    ohttp-canary-failed = merge(local.ohttp_gateway_alarm_base, {
+      description = "The OHTTP canary failed at least twice within fifteen minutes. Its log line names the failing check."
+      metric_name = "CanaryFailed"
+      threshold   = 2
+      period      = 900
+      severity    = "critical"
+      service     = "ohttp-canary"
+    })
+    # No passing run in twenty minutes, failed or not running: no outage signal is left.
+    ohttp-canary-silent = merge(local.ohttp_gateway_alarm_base, {
+      description         = "No passing OHTTP canary run within twenty minutes."
+      metric_name         = "CanaryOk"
+      comparison_operator = "LessThanThreshold"
+      threshold           = 1
+      period              = 1200
+      treat_missing_data  = "breaching"
+      service             = "ohttp-canary"
+    })
+  } : {}
+}

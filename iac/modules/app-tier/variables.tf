@@ -327,6 +327,30 @@ variable "ohttp_gateway_p95_alarm_ms" {
   default     = 5000
 }
 
+variable "enable_ohttp_canary" {
+  description = "Run the OHTTP canary every five minutes, with its failing and silent alarms. Requires enable_ohttp_gateway and enable_config_service."
+  type        = bool
+  default     = false
+}
+
+variable "ohttp_canary_relay" {
+  description = "A relay name from the tier's pin for the canary to use, in place of the profile's pick. Null follows the wallets."
+  type        = string
+  default     = null
+}
+
+variable "ohttp_canary_node_url" {
+  description = "The node URL the tier's builds pin with VITE_NODE_URL, when they set one. Null reads the profile's."
+  type        = string
+  default     = null
+}
+
+variable "ohttp_canary_l1_rpc_url" {
+  description = "The L1 RPC URL the tier's builds pin with VITE_L1_RPC_URL, when they set one. Null reads the profile's."
+  type        = string
+  default     = null
+}
+
 # ─── web wallet ──────────────────────────────────────────────────────────────
 
 variable "enable_web_wallet" {
