@@ -63,6 +63,12 @@ export {
   type ListRowProps,
 } from "./components/Rows"
 export {
+  HoldingRow,
+  RatePill,
+  type HoldingRowProps,
+  type RatePillProps,
+} from "./components/HoldingRow"
+export {
   TwoPartyAmountCard,
   type TwoPartyAmountCardProps,
   type TwoPartyPerson,
