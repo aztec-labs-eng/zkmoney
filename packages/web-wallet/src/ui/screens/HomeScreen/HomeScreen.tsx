@@ -32,6 +32,7 @@ import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/E
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
+import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
 import { useSavings } from "../../../features/savings/useSavings"
 import {
   earnedInputsNote,
@@ -288,14 +289,21 @@ function Home() {
   // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
   const account: SavingsAccount = savings.available && pathname === "/savings" ? "savings" : "main"
   const setAccount = (next: SavingsAccount) => navigate(next === "savings" ? "/savings" : "/")
-  const [sheet, setSheet] = useState<SavingsDirection | { amount?: string } | "calculator" | null>(
-    null,
-  )
+  const [sheet, setSheet] = useState<
+    | SavingsDirection
+    | { amount: string }
+    | { vault: string }
+    | { move: SavingsDirection; holdingId: string }
+    | "calculator"
+    | null
+  >(null)
   const guard = useActionGuard()
   const openMove = (direction: SavingsDirection, amount?: string) =>
     guard("savings", () =>
       setSheet(direction === "in" && amount !== undefined ? { amount } : direction),
     )
+  const openVaultMove = (move: SavingsDirection, holdingId: string) =>
+    guard("savings", () => setSheet({ move, holdingId }))
   const onSavings = account === "savings"
   const apy = selectSavingsRate(savings)
   const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
@@ -591,7 +599,10 @@ function Home() {
         ) : onSavings ? (
           <div className={styles.savingsMain}>
             {card}
-            <SavingsCards onCalculator={() => setSheet("calculator")} />
+            <SavingsCards
+              onVault={(vault) => setSheet({ vault })}
+              onCalculator={() => setSheet("calculator")}
+            />
           </div>
         ) : (
           card
@@ -690,10 +701,25 @@ function Home() {
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
       )}
-      {sheet !== null && typeof sheet === "object" && (
+      {sheet !== null && typeof sheet === "object" && "amount" in sheet && (
         <MoveFundsSheet
           direction="in"
           initialAmount={sheet.amount}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet !== null && typeof sheet === "object" && "vault" in sheet && (
+        <VaultDetails
+          holdingId={sheet.vault}
+          onAdd={() => openVaultMove("in", sheet.vault)}
+          onMoveOut={() => openVaultMove("out", sheet.vault)}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet !== null && typeof sheet === "object" && "move" in sheet && (
+        <MoveFundsSheet
+          direction={sheet.move}
+          holdingId={sheet.holdingId}
           onClose={() => setSheet(null)}
         />
       )}

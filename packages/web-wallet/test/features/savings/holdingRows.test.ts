@@ -47,10 +47,11 @@ const vault = (id: string, byte: string): ExecutorHolding => ({
 const NEW_VAULT = vault("fea-vault-new-v6", "c1")
 const OLD_VAULT = vault("fea-vault-old-v6", "c2")
 const deployment: DeploymentHoldings = { holdings: [SKY, NEW_VAULT, OLD_VAULT], rejected: [] }
+const FACTS = { yieldFrom: "Yield", moveBack: "Any time", risk: "Low" }
 const WORDS = {
-  [SKY.id]: { rateName: "Sky Savings Rate" },
-  [NEW_VAULT.id]: { rateName: "New Vault Rate", new: true },
-  [OLD_VAULT.id]: { rateName: "Old Vault Rate", new: true },
+  [SKY.id]: { rateName: "Sky Savings Rate", ...FACTS },
+  [NEW_VAULT.id]: { rateName: "New Vault Rate", new: true, ...FACTS },
+  [OLD_VAULT.id]: { rateName: "Old Vault Rate", new: true, ...FACTS },
 }
 /** A 6-decimal asset's vault at 1.05 a share, at 5% a year. */
 const usdcPrice = (holding: Holding): SavingsPriceRead => ({
@@ -93,9 +94,9 @@ describe("selectHoldingRows", () => {
     const shares = { [SKY.l2Token]: 0n, [NEW_VAULT.l2Token]: 0n, [OLD_VAULT.l2Token]: WAD }
     const prices = ready([skyPrice, usdcPrice(NEW_VAULT), usdcPrice(OLD_VAULT)])
     expect(rows(prices, shares)).toMatchObject([
-      { id: SKY.id, rateName: WORDS[SKY.id].rateName, isNew: false, exitOnly: false },
-      { id: NEW_VAULT.id, rateName: WORDS[NEW_VAULT.id].rateName, isNew: true, exitOnly: false },
-      { id: OLD_VAULT.id, rateName: WORDS[OLD_VAULT.id].rateName, isNew: false, exitOnly: true },
+      { id: SKY.id, words: WORDS[SKY.id], isNew: false, exitOnly: false },
+      { id: NEW_VAULT.id, words: WORDS[NEW_VAULT.id], isNew: true, exitOnly: false },
+      { id: OLD_VAULT.id, words: WORDS[OLD_VAULT.id], isNew: false, exitOnly: true },
     ])
   })
 
@@ -110,9 +111,10 @@ describe("selectHoldingRows", () => {
   it("shows nothing held as zero without a price, and held shares without one as unvalued", () => {
     const failed = ready([skyPrice, { holding: NEW_VAULT, failed: true as const }])
     const empty = rows(failed, { [SKY.l2Token]: WAD, [NEW_VAULT.l2Token]: 0n })[1]
-    expect(empty).toMatchObject({ value: 0n })
+    expect(empty).toMatchObject({ value: 0n, held: false })
     expect(empty).not.toHaveProperty("symbol")
     const funded = rows(failed, { [SKY.l2Token]: WAD, [NEW_VAULT.l2Token]: WAD })[1]
+    expect(funded).toMatchObject({ held: true })
     expect(funded).not.toHaveProperty("value")
   })
 

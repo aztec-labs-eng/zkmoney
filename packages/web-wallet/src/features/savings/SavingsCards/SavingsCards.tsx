@@ -4,10 +4,16 @@ import copy from "./SavingsCards.copy"
 import styles from "./SavingsCards.module.css"
 
 /** Under Home's card on the Savings account: what it earns on, then the calculator. */
-export function SavingsCards({ onCalculator }: { onCalculator: () => void }) {
+export function SavingsCards({
+  onVault,
+  onCalculator,
+}: {
+  onVault: (holdingId: string) => void
+  onCalculator: () => void
+}) {
   return (
     <>
-      <SavingsHoldings />
+      <SavingsHoldings onOpen={onVault} />
       <button
         type="button"
         className={`zkm-btn-reset zkm-pressable ${styles.card} ${styles.calc}`}

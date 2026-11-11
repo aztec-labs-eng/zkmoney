@@ -105,6 +105,7 @@ const FIXTURES = {
   vaults: BOTH,
   delayed: BOTH,
   capped: { held: [USDC_VAULT, SKY], listed: [USDC_VAULT, SKY] },
+  fresh: { held: [SKY], listed: [SKY, USDC_VAULT] },
   exit: { held: [SKY, USDC_VAULT], listed: [SKY] },
   delisted: { held: [SKY], listed: [] },
   loading: { ...BOTH, unread: true },
@@ -113,21 +114,37 @@ const FIXTURES = {
 } as const satisfies Record<string, FixtureSpec>
 type SavingsFixture = keyof typeof FIXTURES
 const spec = (fixture: SavingsFixture): FixtureSpec => FIXTURES[fixture]
+/** The lines the deployment binds: those held, then those listed but not held. */
+const deployed = ({ held, listed = [] }: FixtureSpec) => [
+  ...held,
+  ...listed.filter((line) => !held.includes(line)),
+]
 
 /** What the fixtures' profile calls each line; the vault is new. */
 const WORDS = {
-  [SKY.holding]: { rateName: "Sky Savings Rate" },
-  [USDC_VAULT.holding]: { rateName: "Steakhouse Prime on Morpho", new: true },
+  [SKY.holding]: {
+    rateName: "Sky Savings Rate",
+    yieldFrom: "Sky Savings Rate, set by Sky governance",
+    moveBack: "Any time",
+    risk: "Low · backed 1:1 by dollar assets",
+  },
+  [USDC_VAULT.holding]: {
+    rateName: "Steakhouse Prime on Morpho",
+    new: true,
+    yieldFrom: "Interest from USDC loans on Morpho",
+    moveBack: "When the vault has funds free",
+    risk: "Medium · lent to borrowers, curated by Steakhouse",
+  },
 }
 
 /**
  * `?savingsFixture=<name>`: `funded` is one Sky holding with shares, a price, a settled move and
  * one on its way; `vaults` adds a listed USDC vault the account also holds; `delayed` holds both
  * with a move delayed by each cause in place of the one on its way; `capped` lists the vault first,
- * with room for $50.00 and $105.00 free to pay out. `exit` lists Sky alone while the vault's shares
- * stay held; `delisted` lists none while Sky's do. `loading` holds both with their shares unread;
- * `unrated` reads no rate for the vault, and `unpriced` no price. It needs an active `flowFixture`,
- * and each path a plan loads carries it.
+ * with room for $50.00 and $105.00 free to pay out. `fresh` lists the vault without holding it.
+ * `exit` lists Sky alone while the vault's shares stay held; `delisted` lists none while Sky's do.
+ * `loading` holds both with their shares unread; `unrated` reads no rate for the vault, and
+ * `unpriced` no price. It needs an active `flowFixture`, and each path a plan loads carries it.
  */
 export function savingsFixture(): SavingsFixture | null {
   const name = new URLSearchParams(location.search).get("savingsFixture")
@@ -149,7 +166,7 @@ export const savingsWords = () => WORDS
  * by a vault feature on the deployment's executor.
  */
 export function savingsDeployment(fixture: SavingsFixture = "funded"): PinnedOxideDeployment {
-  const lines = spec(fixture).held
+  const lines = deployed(spec(fixture))
   const sky = {
     id: SKY.holding,
     project: SKY_PROJECT,
@@ -348,7 +365,8 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
   const scope = balanceScope(page.config.network, DEMO_COMPLETE_ADDRESS)
   const { held, unread } = spec(fixture)
   if (!unread)
-    for (const line of held) await balanceStore.write(scope, line.sharesToken, line.shares)
+    for (const line of deployed(spec(fixture)))
+      await balanceStore.write(scope, line.sharesToken, held.includes(line) ? line.shares : 0n)
   // No sync runs here, so the seeded balances are the first: Savings shows after it.
   milestones.mark("firstBalance")
   const move = (
