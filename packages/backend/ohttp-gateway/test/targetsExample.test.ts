@@ -29,9 +29,6 @@ const ALLOWED: [string, string, string][] = [
   ["https://node.example", "POST", "/"],
   ["https://l1.example", "POST", "/"],
   ["https://account.example", "GET", "/domain/info"],
-  ["https://account.example", "GET", `/domain/available?nameHash=${HASH}`],
-  ["https://account.example", "GET", `/domain/invite?keyId=${ADDRESS}&timestamp=1762780800`],
-  ["https://account.example", "GET", `/domain/invite/status?keyId=${ADDRESS}&timestamp=1`],
   ["https://api.predicate.io", "POST", "/v2/attestation"],
   ["https://resolver.example", "GET", `/${ADDRESS}/0x9061b923aabb.json`],
   ["https://resolver.example", "POST", "/"],
@@ -129,6 +126,17 @@ describe("targets.example.json", () => {
     expect(checkContent(target, request(origin, { content: batch(1, method) }))).toMatchObject({
       outcome: "notAllowed",
     })
+  })
+
+  it("refuses the account-service routes it limits per viewer, as every user shares one", () => {
+    const account = "https://account.example"
+    for (const path of [
+      `/domain/available?nameHash=${HASH}`,
+      `/domain/invite?keyId=${ADDRESS}&timestamp=1762780800`,
+      `/domain/invite/status?keyId=${ADDRESS}&timestamp=1`,
+    ]) {
+      expect(matchTarget(targets, request(account, { method: "GET", path })).allowed).toBe(false)
+    }
   })
 
   it("lists the account-service POSTs but refuses them until they are safe to replay", () => {
