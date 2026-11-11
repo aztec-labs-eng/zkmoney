@@ -1,0 +1,5 @@
+{
+  "fea-sky": { "rateName": "Sky Savings Rate" },
+  "fea-vault-svdai": { "rateName": "Sandbox Vault Rate" },
+  "fea-vault-steakusdc": { "rateName": "Steakhouse Prime on Morpho", "new": true }
+}
