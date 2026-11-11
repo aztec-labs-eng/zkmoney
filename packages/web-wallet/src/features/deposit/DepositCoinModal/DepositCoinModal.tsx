@@ -64,7 +64,7 @@ export function DepositCoinModal({
         <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className="ww-deposit-sheet__head">
-        <span className={styles.icon}>
+        <span className={`zkm-on-brand ${styles.icon}`}>
           <Icon name="arrow-down" size={32} color="#fff" />
         </span>
         <GradientText size={24} weight={700}>

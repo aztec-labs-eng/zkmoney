@@ -44,6 +44,8 @@ const WALLET: BalanceView = {
   syncing: false,
   progress: null,
   readAt: undefined,
+  token: null,
+  anchor: undefined,
 }
 const ROUTE: BridgeOutChain = {
   provider: "across",

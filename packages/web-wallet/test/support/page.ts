@@ -31,6 +31,7 @@ import {
   type PrimedReads,
 } from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
+import { pageTheme } from "../../src/platform/storage/theme"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -168,6 +169,7 @@ export function testPage(
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
     ticketOffer: pageTicketOffer(query, config),
+    theme: pageTheme({ dataset: {} }),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },

@@ -14,6 +14,7 @@ import {
   moveProgress,
   recoveryState,
   refundProgress,
+  sweepGone,
   type AllowanceSnapshot,
   type BackupAddQuote,
   type BackupFunding,
@@ -132,6 +133,8 @@ export interface BackupProgress {
   refunds?: { landed: number; total: number }
   /** The latest move run: chunks in over chunks planned. */
   moved?: { included: number; total: number }
+  /** A reorg dropped the sweep; the relayer's re-sweep has yet to settle. */
+  relanding?: true
 }
 
 /** Why a step is slower than it should be (C6); `late` is past the time the add quoted. */
@@ -264,6 +267,8 @@ export type BackupScreen =
       unlisted?: { savedIn?: BackupSaved }
       paid?: bigint
       failure?: BackupFailure
+      /** As `BackupProgress.relanding`. */
+      relanding?: true
     }
   /** Funding held at the deposit address, on its way back, or back. */
   | {
@@ -394,16 +399,23 @@ export const entryShows = ({ addable, keys, saved }: BackupScreenInput): boolean
 export const recoveryKey = (record: BackupRotationRecord): string =>
   `${record.attemptId}:${record.recovery?.txHash ?? "held"}`
 
+/** A finished record the user left, kept only while its sweep is re-read: no screen shows it. */
+const dismissed = (saved: BackupRotationState): boolean =>
+  typeof saved === "object" && saved !== null && saved.phase === "done" && saved.dismissed === true
+
 /** The saved record to act on: none while the key read is out, so another account's never is. */
 export const pendingRecord = (
   keys: KeysRead,
   saved: BackupRotationState,
 ): BackupRotationRecord | null =>
-  keys !== undefined && saved !== null && typeof saved === "object" ? saved : null
+  keys !== undefined && saved !== null && typeof saved === "object" && !dismissed(saved)
+    ? saved
+    : null
 
 /** The screen for what the wallet holds, the driver answered and the user did, with its props. */
 export function selectBackupScreen(input: BackupScreenInput): BackupScreen {
-  const { keys, saved } = input
+  const { keys } = input
+  const saved = dismissed(input.saved) ? null : input.saved
   const record = pendingRecord(keys, saved)
   if (record) return rotationScreen(record, input)
   if (saved === "unreadable") return { id: "unreadable", read: "records" }
@@ -651,6 +663,7 @@ function recordScreen(
         keys,
         ...(!listed && { unlisted: savedIn ? { savedIn } : {} }),
         ...paid,
+        ...(sweepGone(record) && { relanding: true as const }),
       }
     }
     case "conflict":
@@ -749,6 +762,7 @@ const payFacts = (plan: BackupRotationPlan, fit?: FundFit): BackupPayFacts => ({
 
 /** The record's place on the tracker, at `phase`: its own, or the one a parked record left. */
 function progressAt(record: BackupRotationRecord, phase: TrackedPhase): BackupProgress {
+  const relanding = sweepGone(record) ? { relanding: true as const } : {}
   switch (phase) {
     case "created":
       return { step: 2, stage: "sign" }
@@ -760,7 +774,7 @@ function progressAt(record: BackupRotationRecord, phase: TrackedPhase): BackupPr
       return { step: 3, stage: "funded" }
     case "swept":
     case "installed":
-      return { step: 3, stage: "final" }
+      return { step: 3, stage: "final", ...relanding }
     case "rerooted":
     case "moved": {
       const refunds = refundProgress(record)
@@ -770,6 +784,7 @@ function progressAt(record: BackupRotationRecord, phase: TrackedPhase): BackupPr
         stage: phase === "rerooted" && !record.refunds && !run ? "installing" : "moving",
         ...(refunds && { refunds }),
         ...(run && { moved: { included: run.included, total: run.total } }),
+        ...relanding,
       }
     }
   }

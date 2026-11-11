@@ -50,7 +50,10 @@ export function RequestContactPicker({
         colors={avatarColors(tag)}
         onClick={() => !sending && onRequest(target)}
         trailing={
-          <span className={styles.requestPickAsk} data-dimmed={dimmed || undefined}>
+          <span
+            className={`zkm-on-brand ${styles.requestPickAsk}`}
+            data-dimmed={dimmed || undefined}
+          >
             {sending === target ? copy.sending : copy.request}
           </span>
         }
