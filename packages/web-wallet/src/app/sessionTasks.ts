@@ -88,6 +88,8 @@ import { createSipaAddresses } from "../features/deposit/sipaAddresses"
 import { resolverDeployments, openSipaDiscovery, openSipaKeys } from "../features/deposit/sipaRail"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { historicImports } from "../features/migration/historicActivityImport"
+import { upgradeStatusStore } from "../features/migration/migrationDialog"
+import { upgradeLockReads } from "../features/migration/upgradeLock"
 import {
   bell,
   bellRows,
@@ -826,8 +828,9 @@ export function sessionTasks(session: Core) {
     /** Called once the session's runtime runs these tasks. */
     started() {
       stops.push(page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)))
-      // The ticket claim waits on this page's own state as well as the chain's: the signup's burn records, and the
-      // user's flows and the background proofs it yields to. It runs as soon as any changes, not on its next pass.
+      // The ticket claim waits on this page's own state as well as the chain's: the signup's registration and burn
+      // records, the upgrade check its verdict reads, and the user's flows and the background proofs it yields to.
+      // It runs as soon as any changes, not on its next pass.
       const claim = work?.claim
       if (claim) {
         const wakeClaim = () => void wake(claim)
@@ -835,6 +838,9 @@ export function sessionTasks(session: Core) {
           page.prover.state.subscribe(wakeClaim),
           withdrawals.list.subscribe(wakeClaim),
           page.claims.state.subscribe(wakeClaim),
+          session.registrations.view.subscribe(wakeClaim),
+          upgradeStatusStore.subscribe(wakeClaim),
+          ...upgradeLockReads.map((store) => store.subscribe(wakeClaim)),
         )
       }
     },
