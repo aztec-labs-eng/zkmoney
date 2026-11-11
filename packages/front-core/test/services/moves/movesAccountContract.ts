@@ -169,7 +169,9 @@ export function movesAccountContract<
       result.txHash,
     )
     if (!burn) throw new Error("the burn is not read back")
-    const of = { txHash: result.txHash, source: holding.base, executor: built.target }
+    // A Sky burn pays the executor its escrow options name; a vault move's pays its target.
+    const executor = built.withdrawal.escrow?.executor ?? built.target
+    const of = { txHash: result.txHash, source: holding.base, executor }
     const prove = await subject.unprove(opened.l1, result.txHash)
     await expect(opened.account.releaseArgs(of, TIP_RECIPIENT)).rejects.toMatchObject({
       code: "move.noRecovery",

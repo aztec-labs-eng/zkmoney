@@ -844,6 +844,7 @@ export function fakeEscrowRoutes(
                 factory: route.factory,
               },
             },
+            executor: args.direction === "in" ? MAIN_EXECUTOR : SKY_EXECUTOR,
             withdrawalFee: 0n,
           },
         },
@@ -922,7 +923,8 @@ export function fakeAccount(
 ): MovesAccount {
   const held = new Map(Object.entries(balances).map(([portal, n]) => [portal.toLowerCase(), n]))
   const claimed = new Set<string>()
-  const burns: { portal: string; burn: MoveBurn }[] = []
+  /** `executor`: the L1 executor the burn's withdrawal pays. */
+  const burns: { portal: string; executor: Address; burn: MoveBurn }[] = []
   let sent = 0
   const salts = new Map<string, { recipient: Fr; recovery: Fr }>()
   const address = AztecAddress.fromBigIntUnsafe(0xacn)
@@ -967,6 +969,7 @@ export function fakeAccount(
       if (vaultMove) {
         burns.push({
           portal: key(request.source),
+          executor: request.target,
           burn: {
             ...vaultMove,
             rail: "executor",
@@ -979,8 +982,11 @@ export function fakeAccount(
       if (memo && "sky" in memo) {
         const { sky } = memo
         const escrow = { factory: sky.factory, address: request.target, tip: sky.relayerTip }
+        const executor = request.withdrawal.escrow?.executor
+        if (!executor) throw new Error("the fake reads a Sky burn's executor from its options")
         burns.push({
           portal: key(request.source),
+          executor,
           burn: {
             rail: "skyEscrow",
             escrow,
@@ -1018,6 +1024,8 @@ export function fakeAccount(
     releaseArgs: async ({ txHash, source, executor }, tipRecipient): Promise<WithdrawArgs> => {
       const made = burns.find((r) => r.burn.txHash === txHash && r.portal === key(source))
       if (!made) throw new Error(`the fake L2 holds no burn ${txHash}`)
+      if (!isAddressEqual(made.executor, executor))
+        throw new Error(`${txHash} does not withdraw through executor ${executor}`)
       if (l1.unproven.has(txHash)) throw new WalletError("move.noRecovery", `${txHash}: unproven`)
       const { amount, withdrawalId } = made.burn
       return releaseArgsOf({ executor, amount, withdrawalId, tipRecipient })
