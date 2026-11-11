@@ -339,4 +339,46 @@ describe("WithdrawalSpeedupEstimator", () => {
     expect(now + 60 + unprovenEstimate.tippedEtaSeconds).toBe(start(7) + 900)
     expect(unprovenEstimate.confidence).toBe("fallback")
   })
+
+  it("estimates a landed burn from its landing, reading its predecessor's proof", async () => {
+    const now = start(7) + 2 * SLOT
+    const client = mockClient([], now)
+    // Landed in epoch 7's second slot, before the chain's clock reached its partial proof.
+    const landedAt = start(7) + SLOT + 60
+
+    const proven = new WithdrawalSpeedupEstimator(
+      { node: mockNode(7 * EPOCH_SLOTS + 1, lastOf(6)), publicClient: client },
+      { now: () => 0, fallback },
+    )
+    const provenEstimate = await proven.estimateLanded(landedAt)
+    expect(provenEstimate.epoch).toBe(7)
+    expect(landedAt + provenEstimate.standardEtaSeconds).toBe(start(8) + 900)
+    expect(provenEstimate.tippedEtaSeconds).toBe(180)
+
+    const unproven = new WithdrawalSpeedupEstimator(
+      { node: mockNode(7 * EPOCH_SLOTS + 1, 6 * EPOCH_SLOTS + 5), publicClient: client },
+      { now: () => 0, fallback },
+    )
+    const unprovenEstimate = await unproven.estimateLanded(landedAt)
+    expect(landedAt + unprovenEstimate.tippedEtaSeconds).toBe(start(7) + 900)
+  })
+
+  it("holds a landed burn's tipped release to when its predecessor was first seen proven", async () => {
+    const landedAt = start(7) + SLOT + 60
+    const node = mockNode(7 * EPOCH_SLOTS + 1, 6 * EPOCH_SLOTS + 5)
+    const client = mockClient([])
+    const estimator = new WithdrawalSpeedupEstimator(
+      { node, publicClient: client },
+      { now: () => 0, fallback },
+    )
+    const releaseAt = async (head: number) => {
+      client.getBlock.mockResolvedValue({ timestamp: BigInt(head) })
+      return landedAt + (await estimator.estimateLanded(landedAt)).tippedEtaSeconds
+    }
+    expect(await releaseAt(landedAt + 120)).toBe(start(7) + 900)
+    // Proven only by a read 11 minutes after landing: never earlier, and fixed on later reads.
+    node.getCheckpointNumber.mockResolvedValue(lastOf(6))
+    expect(await releaseAt(landedAt + 660)).toBe(landedAt + 660)
+    expect(await releaseAt(landedAt + 720)).toBe(landedAt + 660)
+  })
 })
