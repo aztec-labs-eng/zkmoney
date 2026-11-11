@@ -92,14 +92,16 @@ const FIXTURES = {
   funded: [SKY],
   vaults: [SKY, USDC_VAULT],
   delayed: [SKY, USDC_VAULT],
+  capped: [USDC_VAULT, SKY],
 } as const
 type SavingsFixture = keyof typeof FIXTURES
 
 /**
  * `?savingsFixture=<name>`: `funded` is one Sky holding with shares, a price, a settled move and
  * one on its way; `vaults` adds a listed USDC vault the account also holds; `delayed` holds both
- * with a move delayed by each cause in place of the one on its way. It needs an active
- * `flowFixture`, and each path a plan loads carries it.
+ * with a move delayed by each cause in place of the one on its way; `capped` lists the vault first,
+ * with room for $50.00 and $105.00 free to pay out. It needs an active `flowFixture`, and each path
+ * a plan loads carries it.
  */
 export function savingsFixture(): SavingsFixture | null {
   const name = new URLSearchParams(location.search).get("savingsFixture")
@@ -199,16 +201,30 @@ export function savingsRpc(base: RpcHandler): RpcHandler {
   }
 }
 
-/** A move's quote at Sky's price and the fixture's fees, without an L1 read. */
-export function savingsQuote(direction: MoveDirection, amount: bigint): MoveQuote {
+/**
+ * A move's quote at its line's price and the fixture's fees, without an L1 read; Sky's line where
+ * `holdingId` names none.
+ */
+export function savingsQuote(
+  direction: MoveDirection,
+  amount: bigint,
+  holdingId?: string,
+): MoveQuote {
+  const line = LINES.find((held) => held.holding === holdingId) ?? SKY
+  const asset = 10n ** BigInt(line.assetDecimals ?? 18)
+  const assets = (dai: bigint) => (dai * asset) / UNIT
   const fee = direction === "in" ? DEMO_WITHDRAWAL_FEE : 0n
-  const value = direction === "in" ? amount : (amount * SKY.sharePrice) / UNIT
-  const conversionOut = value - fee - TIPS
-  if (conversionOut <= 0n)
+  // In DAI: what the burn is worth, and what the fees leave of it.
+  const value = direction === "in" ? amount : (((amount * line.sharePrice) / UNIT) * UNIT) / asset
+  const net = value - fee - TIPS
+  if (net <= 0n)
     throw new WalletError("move.tipsExceedAmount", "capture", {
-      data: { tips: String(direction === "in" ? fee + TIPS : (TIPS * UNIT) / SKY.sharePrice) },
+      data: {
+        tips: String(direction === "in" ? fee + TIPS : (assets(TIPS) * UNIT) / line.sharePrice),
+      },
     })
-  const expectedOut = direction === "in" ? (conversionOut * UNIT) / SKY.sharePrice : value
+  const conversionOut = direction === "in" ? assets(net) : net
+  const expectedOut = direction === "in" ? (conversionOut * UNIT) / line.sharePrice : assets(value)
   return {
     routed: direction === "in" ? conversionOut : amount,
     relayerTip: TIPS / 2n,
@@ -220,6 +236,14 @@ export function savingsQuote(direction: MoveDirection, amount: bigint): MoveQuot
     ...(direction === "in" ? { feeBeneficiary: DEMO_WITHDRAWAL_FEE_BENEFICIARY } : {}),
   }
 }
+
+const NO_LIMIT: MoveLimits = { maxDeposit: 2n ** 255n, maxRedeem: 2n ** 255n }
+
+/** What a holding's vault takes now: under `capped` the USDC vault has little room and little free. */
+export const savingsLimits = (holdingId: string): MoveLimits =>
+  savingsFixture() === "capped" && holdingId === USDC_VAULT.holding
+    ? { maxDeposit: 50n * 10n ** 6n, maxRedeem: 100n * UNIT }
+    : NO_LIMIT
 
 const DAY = 86_400_000
 
@@ -242,7 +266,7 @@ const DELAYED: readonly {
     direction: "in",
     amount: 120n * UNIT,
     age: 2 * 3_600_000,
-    limits: { maxDeposit: 0n, maxRedeem: 2n ** 255n },
+    limits: { ...NO_LIMIT, maxDeposit: 0n },
   },
   {
     id: "capture-move-illiquid",
@@ -250,7 +274,7 @@ const DELAYED: readonly {
     direction: "out",
     amount: 40n * UNIT,
     age: 5 * 3_600_000,
-    limits: { maxDeposit: 2n ** 255n, maxRedeem: 0n },
+    limits: { ...NO_LIMIT, maxRedeem: 0n },
   },
   {
     id: "capture-move-dropped",

@@ -55,6 +55,7 @@ import { apyPercent } from "../EarningsCalculator"
 import { moveOperationId } from "../movesSession"
 import { moveInLine, moveOutSource, type SavingsPosition } from "../savingsLine"
 import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
+import { selectVaultLimit } from "../vaultLimit"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
@@ -162,6 +163,10 @@ export function MoveFundsSheet({
   const worth = position ? assetUsd(position.value, position) : undefined
   const savingsCap = useStore(
     line ? session.page.chain.txAmountCap(line.held.portal as Address) : UNREAD,
+    (state) => (state.status === "ready" ? state.value : undefined),
+  )
+  const limits = useStore(
+    line && session.holdingLimits ? session.holdingLimits(line.id) : UNREAD,
     (state) => (state.status === "ready" ? state.value : undefined),
   )
   const wallet = useStore(session.balances.view)
@@ -326,6 +331,12 @@ export function MoveFundsSheet({
     feeOnTop && quoted !== undefined
       ? withdrawalLimitProblem(quoted.amount, txAmountCap)
       : undefined
+  const vaultLimit = selectVaultLimit(direction, quoted, limits, picked?.price)
+  const vaultLimitLine =
+    vaultLimit &&
+    (vaultLimit.room === undefined
+      ? copy.vaultLimit[vaultLimit.reason].none
+      : fmt(copy.vaultLimit[vaultLimit.reason].room, { amount: usdAtomicFloor(vaultLimit.room) }))
   const payback =
     direction === "in" && quoted && position?.rate !== undefined
       ? savingsPaybackYears(quoted.net, quoted.fee, position.rate)
@@ -350,6 +361,7 @@ export function MoveFundsSheet({
     !feeOverspent &&
     !limitProblem &&
     !grossLimitProblem &&
+    !vaultLimit &&
     quoted !== undefined &&
     !quoting
   const figure = (value: bigint | undefined) =>
@@ -501,6 +513,10 @@ export function MoveFundsSheet({
                 maximum={maxAmount && usdFigureGrouped(maxAmount)}
                 onUseMaximum={maxAmount ? () => setMaxed(true) : undefined}
               />
+            ) : vaultLimitLine ? (
+              <span className="ww-pay__error" data-testid="vault-limit">
+                {vaultLimitLine}
+              </span>
             ) : amountError(amount) ? (
               <span className="ww-pay__error">{amountError(amount)}</span>
             ) : (
@@ -594,6 +610,7 @@ export function MoveFundsSheet({
               </DepositFact>
             </div>
             {(overspent || feeOverspent) && <span className="ww-pay__error">{copy.overspent}</span>}
+            {vaultLimitLine && <span className="ww-pay__error">{vaultLimitLine}</span>}
             {current?.error && <span className="ww-pay__error">{current.error}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}
             <p className="ww-sheet__note">{copy.keepOpen}</p>
