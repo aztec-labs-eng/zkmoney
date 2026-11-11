@@ -25,7 +25,7 @@ export default {
     youllReceive: "You'll receive",
   },
   // Proposed: folds the address, hashes, token and network away.
-  technicalDetails: "Technical details",
+  details: "Details",
   // Proposed: a backup passkey fee's sheet.
   backup: {
     hold: "Temporary hold",

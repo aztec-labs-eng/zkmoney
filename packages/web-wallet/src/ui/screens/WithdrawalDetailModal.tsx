@@ -388,7 +388,7 @@ export function WithdrawalDetailModal({
             )}
             <details className="ww-sheet__more">
               <summary>
-                {copy.technicalDetails}
+                {copy.details}
                 <Icon name="chevron-down" size={16} className="ww-sheet__more-chevron" />
               </summary>
               <div className="ww-sheet__more-facts">
