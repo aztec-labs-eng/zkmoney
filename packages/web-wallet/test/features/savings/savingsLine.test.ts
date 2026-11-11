@@ -31,7 +31,6 @@ import {
   selectBackupShares,
   selectSavingsRate,
   selectSavingsTokens,
-  selectSharesReadAt,
 } from "../../../src/features/savings/savingsLine"
 import prodReleases from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import { moveRecord } from "../../support/moves"
@@ -383,7 +382,7 @@ describe("what the feed counts in each holding", () => {
       moves,
       rows: [],
       holdingPrices: selectHoldingPrices(holdings, prices),
-      balanceReadAt: { main: 900, holdings: selectSharesReadAt(savings.lines) },
+      balanceReadAt: { main: 900, holdings: savings.sharesReadAt },
     })
     return total === undefined ? undefined : total + arriving.savings
   }
@@ -403,6 +402,25 @@ describe("what the feed counts in each holding", () => {
     expect(shown([only], moves, [entry(only, 0n, 499)])).toBe(10n * WAD)
     expect(shown([only], moves, [entry(only, 10n * WAD, 500)])).toBe(10n * WAD)
     expect(shown([only], moves, [entry(only, 10n * WAD, 900)])).toBe(10n * WAD)
+  })
+
+  it("keeps a claim read once its vault, no longer listed, is emptied and its line is gone", () => {
+    const [kept, left] = [vault("fea-vault-a", "c1"), vault("fea-vault-b", "c2")]
+    const holdings = ready<DeploymentHoldings>({ holdings: [kept, left], rejected: [] })
+    const prices = ready([price(kept, WAD), price(left, WAD)])
+    // The shares the claim brought have since moved out: the last read holds none.
+    const stored = { ...balances, records: [entry(kept, 5n * WAD, 900), entry(left, 0n, 900)] }
+    const savings = selectSavingsLine([kept.id], holdings, prices, stored, SCOPE, [], [])
+    expect(savings.lines.map(({ line }) => line.id)).toEqual([kept.id])
+    const arriving = arrivingFunds({
+      deposits: [],
+      burns: [{ localId: "w1", phase: "done" } as WithdrawalRecord],
+      moves: [claimed(left)],
+      rows: [],
+      holdingPrices: selectHoldingPrices(holdings, prices),
+      balanceReadAt: { main: 900, holdings: savings.sharesReadAt },
+    })
+    expect(arriving.savings).toBe(0n)
   })
 
   const profiles: [string, Holding, Holding][] = [

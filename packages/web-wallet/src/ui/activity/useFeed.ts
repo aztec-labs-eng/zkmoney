@@ -11,7 +11,7 @@ import {
   type Transaction,
 } from "@obsidion/front-core"
 import { rotationView } from "../../features/backupPasskey/backupRotations"
-import { selectBackupShares, selectSharesReadAt } from "../../features/savings/savingsLine"
+import { selectBackupShares } from "../../features/savings/savingsLine"
 import { useHoldingPrices, useSavingsTokens } from "../../features/savings/useSavings"
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
@@ -65,7 +65,7 @@ export function useFeed({
   const mainToken = useStore(session.balances.view, (v) => v.token)
   const mainAnchor = useStore(session.balances.view, (v) => v.anchor)
   const lines = useStore(session.savingsLine, (s) => s.lines)
-  const sharesReadAt = useMemo(() => selectSharesReadAt(lines), [lines])
+  const sharesReadAt = useStore(session.savingsLine, (s) => s.sharesReadAt)
   const holdingPrices = useHoldingPrices()
   // Pending until the deployment's holdings are read.
   const savingsTokens = useSavingsTokens()

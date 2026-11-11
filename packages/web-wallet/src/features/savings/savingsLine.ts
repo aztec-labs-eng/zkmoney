@@ -72,12 +72,18 @@ export interface SavingsLine {
   lines: readonly SavingsLineFigures[]
   /** Every line's shares are read and the first price read has answered, with a price or not. */
   hydrated: boolean
+  /**
+   * When the balance store last read each of the deployment's holdings' shares, by holding id. A
+   * holding without a line keeps its read, so a claim into a line since emptied stays read.
+   */
+  sharesReadAt: ReadonlyMap<string, number>
 }
 
 /** A visitor's: it holds no Savings. */
 export const NO_SAVINGS: ReadonlyStore<SavingsLine> = memoryStore<SavingsLine>({
   lines: [],
   hydrated: false,
+  sharesReadAt: new Map(),
 }).readonly
 
 /** What one whole share of the holding held at `portal` redeems for. */
@@ -140,11 +146,15 @@ export function selectSavingsLine(
       ? selectHoldings(holdingCatalog(deployment, listed), deployment, balances, scope)
       : []
   const byId = new Map<string, LedgerBurn>(burns.map((b) => [b.localId, b]))
+  const entryOf = (holding: { l2Token: string }) => {
+    const token = holding.l2Token.toLowerCase()
+    return balances.records.find((e) => e.scope === scope && e.token.toLowerCase() === token)
+  }
   const lines = held.map((line): SavingsLineFigures => {
     const token = line.l2Token.toLowerCase()
     const read = ready(prices)?.find((p) => p.holding.l2Token.toLowerCase() === token)
     const price = read && !("failed" in read) ? read : undefined
-    const entry = balances.records.find((e) => e.scope === scope && e.token.toLowerCase() === token)
+    const entry = entryOf(line)
     const position: SavingsPosition | null =
       entry && price
         ? {
@@ -176,6 +186,12 @@ export function selectSavingsLine(
     lines,
     hydrated:
       prices.status !== "pending" && lines.length > 0 && lines.every((l) => l.shares !== undefined),
+    sharesReadAt: new Map(
+      (deployment?.holdings ?? []).flatMap((holding) => {
+        const at = entryOf(holding)?.readAt
+        return at === undefined ? [] : [[holding.id, at] as const]
+      }),
+    ),
   }
 }
 
@@ -290,20 +306,6 @@ export function selectSavingsTokens(
   }
   return tokens
 }
-
-/**
- * When each holding's shares were read, by holding id: every holding on a line's token shares the
- * line's read. A line with no read yet has none.
- */
-export const selectSharesReadAt = (
-  lines: readonly SavingsLineFigures[],
-): ReadonlyMap<string, number> =>
-  new Map(
-    lines.flatMap(({ line, position }) => {
-      const at = position?.sharesReadAt
-      return at === undefined ? [] : line.holdingIds.map((id) => [id, at] as const)
-    }),
-  )
 
 /**
  * The shares a backup passkey add has yet to move into the account at `address`, by the holding of
