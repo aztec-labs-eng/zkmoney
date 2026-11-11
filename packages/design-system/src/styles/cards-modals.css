@@ -563,7 +563,8 @@
 .zkm-next-steps__summary:focus-visible,
 .zkm-nudge-card__action:focus-visible,
 .zkm-nudge-card__dismiss:focus-visible,
-.zkm-holding-row--button:focus-visible {
+.zkm-holding-row--button:focus-visible,
+.zkm-holding-select__change:focus-visible {
   outline: 2px solid var(--blue-400);
   outline-offset: 2px;
 }
