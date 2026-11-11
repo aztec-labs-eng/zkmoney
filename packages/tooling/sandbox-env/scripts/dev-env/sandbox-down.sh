@@ -34,14 +34,17 @@ done
 # Launcher first, so nothing respawns while services die under it.
 pkill -f "start-servers-sandbox.sh" 2>/dev/null && say "stopped service launcher" || true
 
-# The wallet dev server `sandbox-up --wallet` started, which leads its own process group; one
-# started by hand keeps running.
+# The wallet dev server `sandbox-up --wallet` started, which leads its own process group. Only
+# while that group still listens on 5173: the pid can be stale and reused, and a server started by
+# hand keeps running.
 if [ -f "$LOG_DIR/web-wallet.pid" ]; then
   WALLET_PID=$(cat "$LOG_DIR/web-wallet.pid")
-  if kill -0 -- -"$WALLET_PID" 2>/dev/null; then
+  for pid in $(listeners_on 5173); do
+    [ "$(ps -o pgid= -p "$pid" | tr -d ' ')" = "$WALLET_PID" ] || continue
     say "stopping web wallet dev server (:5173)"
     kill -- -"$WALLET_PID" 2>/dev/null || true
-  fi
+    break
+  done
   rm -f "$LOG_DIR/web-wallet.pid"
 fi
 

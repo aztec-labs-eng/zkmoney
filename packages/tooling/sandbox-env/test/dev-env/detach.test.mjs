@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url"
 import { test } from "node:test"
 
 const lib = fileURLToPath(new URL("../../scripts/dev-env/lib.sh", import.meta.url))
-const idle = 'node -e "setInterval(() => {}, 1000)"'
+// Node resets SIGHUP to its default before it runs this, so "ready" means a hangup now kills it.
+const idle = `node -e "console.log('ready', process.pid); setInterval(() => {}, 1000)"`
 
 const alive = (pid) => {
   try {
@@ -15,8 +16,8 @@ const alive = (pid) => {
     return false
   }
 }
-const ps = (pid, field) =>
-  execFileSync("ps", ["-o", `${field}=`, "-p", String(pid)], { encoding: "utf8" }).trim()
+const pgid = (pid) =>
+  execFileSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf8" }).trim()
 
 test(
   "a DETACHed service outlives the hangup of the session that started it, where nohup does not",
@@ -27,7 +28,7 @@ test(
       "bash",
       [
         "-c",
-        `. "$1"; "\${DETACH[@]}" ${idle} & echo $!; nohup ${idle} >/dev/null 2>&1 & echo $!; wait`,
+        `. "$1"; "\${DETACH[@]}" ${idle} & echo pid $!; nohup ${idle} 2>/dev/null & echo pid $!; wait`,
         "test",
         lib,
       ],
@@ -35,20 +36,27 @@ test(
     )
     let out = ""
     launcher.stdout.on("data", (chunk) => (out += chunk))
-    const services = () => out.trim().split("\n").filter(Boolean).map(Number)
+    const printed = (kind) =>
+      out
+        .split("\n")
+        .filter((line) => line.startsWith(`${kind} `))
+        .map((line) => Number(line.slice(kind.length + 1)))
     // A timeout does not stop the test body, so the cleanup cannot wait for it.
     t.after(() => {
-      for (const pid of [-launcher.pid, ...services()]) {
+      for (const pid of [-launcher.pid, ...printed("pid")]) {
         if (alive(pid)) process.kill(pid, "SIGKILL")
       }
     })
-    while (services().length < 2 && !t.signal.aborted) {
+    while (printed("ready").length < 2 && !t.signal.aborted) {
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    const [detached, nohup] = services()
+    const [detached, nohup] = printed("pid")
     // $! is the service itself, so a caller can wait on it by pid.
-    assert.match(ps(detached, "args"), /^node -e/)
-    assert.equal(ps(detached, "pgid"), String(detached))
+    assert.deepEqual(
+      printed("ready").toSorted((a, b) => a - b),
+      [detached, nohup].toSorted((a, b) => a - b),
+    )
+    assert.equal(pgid(detached), String(detached))
     process.kill(-launcher.pid, "SIGHUP")
     await once(launcher, "exit", { signal: t.signal })
     await new Promise((resolve) => setTimeout(resolve, 500))
