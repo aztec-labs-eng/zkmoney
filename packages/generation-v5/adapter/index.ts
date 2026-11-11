@@ -716,11 +716,11 @@ function session(o: {
               (await deploymentScanRange(client, tuple, head)).fromBlock,
           })
         // A pass reads an address it adopts only on the next pass, as the v5 wallet's next sync
-        // does.
+        // does: until then the address has no `observedFrom`.
         for (let pass = 0; ; pass++) {
-          const known = deposits.list().length
           const synced = await syncDeposits()
-          if (!synced.failed && !nodeFailed && deposits.list().length === known) break
+          const read = deposits.list().every((r) => r.observedFrom && !r.rescanFrom)
+          if (!synced.failed && !nodeFailed && read) break
           if (synced.failed > 0 || nodeFailed || pass === 3) {
             short.push("deposits")
             break
