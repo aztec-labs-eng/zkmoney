@@ -328,7 +328,12 @@ export const AllComponents: Story = {
         </Specimen>
         <Specimen name='PrimaryGradientButton buttonStyle="secondary"' width={300}>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <PrimaryGradientButton title="Not now" buttonStyle="secondary" />
+            <PrimaryGradientButton
+              title="Button"
+              buttonStyle="secondary"
+              leadingIcon="arrow-left"
+              trailingIcon="arrow-right"
+            />
             <PrimaryGradientButton title="Not now" buttonStyle="secondary" isDisabled />
           </div>
         </Specimen>

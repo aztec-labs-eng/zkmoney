@@ -77,7 +77,12 @@ export const Dark: Story = {
 }
 
 export const Secondary: Story = {
-  args: { title: "Not now", buttonStyle: "secondary" },
+  args: {
+    title: "Button",
+    buttonStyle: "secondary",
+    leadingIcon: "arrow-left",
+    trailingIcon: "arrow-right",
+  },
 }
 
 export const Loading: Story = {
