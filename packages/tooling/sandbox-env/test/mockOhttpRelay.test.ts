@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { parseOhttpPin, ohttpKeyConfigBytes } from "@obsidion/config-client"
 import {
@@ -15,6 +16,16 @@ import { PLACEHOLDERS } from "../scripts/e2e-world/placeholders.js"
 import { nodeHandler } from "../scripts/e2e-world/virtualNet.js"
 
 const COMMITTED = join(import.meta.dirname, "../mock-ohttp-relay/pins/sandbox.json")
+/** The release pins a build bakes: config-client's `ohttp/<profileId>.json`. */
+const RELEASE_PINS = join(
+  dirname(createRequire(import.meta.url).resolve("@obsidion/config-client/package.json")),
+  "ohttp",
+)
+
+const publicKeys = (pin: unknown) =>
+  parseKeyConfigs(ohttpKeyConfigBytes(parseOhttpPin(pin))).map((config) =>
+    Buffer.from(config.publicKey).toString("hex"),
+  )
 
 describe("the mock OHTTP relay", () => {
   it("has the E2E world's pin committed, for the sandbox key and the world's relay", async () => {
@@ -22,6 +33,21 @@ describe("the mock OHTTP relay", () => {
 
     expect(committed).toEqual(await sandboxPin(`${PLACEHOLDERS.relay}/`))
     expect(parseOhttpPin(committed).relays.map((r) => r.url)).toEqual([`${PLACEHOLDERS.relay}/`])
+  })
+
+  it("keeps its public key out of every release pin", async () => {
+    const sandboxKeys = publicKeys(await sandboxPin(`${PLACEHOLDERS.relay}/`))
+    const pins = existsSync(RELEASE_PINS)
+      ? readdirSync(RELEASE_PINS).filter((file) => file.endsWith(".json"))
+      : []
+
+    const leaked = pins.filter((file) =>
+      publicKeys(JSON.parse(readFileSync(join(RELEASE_PINS, file), "utf8"))).some((key) =>
+        sandboxKeys.includes(key),
+      ),
+    )
+
+    expect(leaked).toEqual([])
   })
 
   it("passes a sealed request through the gateway to its target, and the answer back", async () => {
