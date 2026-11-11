@@ -1,12 +1,9 @@
 import {
-  accountRecordStale,
+  accountRecordState,
   createMetadataMigrationSession,
   pubkeyToR1KeyArg,
-  readSavingsPrice,
-  readSavingsVault,
   savingsValue,
   UpgradeActivity,
-  WalletSyncCoordinator,
   type SipaDeposits,
 } from "@obsidion/front-core"
 import {
@@ -37,6 +34,7 @@ import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
 import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
 import { SourceBusyError } from "./migrationErrors"
+import { sharePriceAt } from "../savings/savingsLine"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 
 export const webMetadataMigrationKey = (
@@ -46,8 +44,8 @@ export const webMetadataMigrationKey = (
 ) =>
   `metadata-migration/${current.portal.toLowerCase()}/${historic.portal.toLowerCase()}/${account.getAddress()}`
 
-/** `accountRecordStale` with this session's key and the pinned deployment. */
-export async function webAccountRecordStale(
+/** `accountRecordState` with this session's key and the pinned deployment. */
+export async function webAccountRecordState(
   session: Pick<Session, "auth" | "page">,
   account: ObsidionAccount,
 ) {
@@ -57,7 +55,7 @@ export async function webAccountRecordStale(
     pageChain.oxideTuple.read(),
     pageChain.feeTokenBridgeTuple.read(),
   ])
-  return accountRecordStale({
+  return accountRecordState({
     account,
     current,
     metadataCurrent,
@@ -194,21 +192,12 @@ export async function createWebMetadataMigration(params: {
     key,
     activity: UpgradeActivity.get(webStorage),
     deposits: params.deposits,
-    confirmBalance: () => WalletSyncCoordinator.confirmBalance(),
     holdings: async (amount, anchor) => {
       checkSession()
       const value =
         params.current.portal.toLowerCase() === config.oxideProfile.portal.toLowerCase()
           ? amount
-          : savingsValue(
-              amount,
-              (
-                await readSavingsPrice(
-                  client,
-                  await readSavingsVault(client, params.current.portal as Address),
-                )
-              ).sharePrice,
-            )
+          : savingsValue(amount, await sharePriceAt(pageChain, params.current.portal))
       checkSession()
       await balances.write(
         oldVersionScope(config, params.historic.portal, params.account.getAddress().toString()),

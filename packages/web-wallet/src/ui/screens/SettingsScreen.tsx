@@ -34,13 +34,19 @@ import { StrandedRecoveryModal } from "../../features/deposit/recovery/StrandedR
 import { NON_CONTACT_REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useNonContactRequests } from "../../features/requests/useNonContactRequests"
 import { RESET_PATH } from "../ResetScreen"
-import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
+import {
+  ConfigProfileModal,
+  FeaturesModal,
+  featuresEditorLabel,
+} from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
 import { claimChosenName } from "../../features/onboarding/oxideOnboarding"
 import { selectHistoryRow } from "../../features/backupPasskey/accountHistory"
 import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
 import historyCopy from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
+import usageDataCopy from "../usageData.copy"
+import copy from "./SettingsScreen.copy"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -81,6 +87,8 @@ export function SettingsScreen() {
   const hideBal = useStore(device, (s) => s.hideBalances)
   const identity = useStore(entered).value
   const consent = useStore(device, (s) => s.analyticsConsent)
+  const setConsent = (granted: boolean) => void saveSetting(database, "analyticsConsent", granted)
+  const theme = useStore(page.theme.current)
   const nonContact = useNonContactRequests()
   const [modal, setModal] = useState<
     | "feedback"
@@ -91,6 +99,7 @@ export function SettingsScreen() {
     | "endpoints"
     | "recover"
     | "config"
+    | "features"
     | "name"
     | "passkeys"
     | "history"
@@ -157,11 +166,16 @@ export function SettingsScreen() {
           />
           <SettingsRow
             icon="database"
-            label="Share anonymous usage data"
+            label={usageDataCopy.label}
+            trailing={<GradientToggle isOn={consent} onChange={setConsent} />}
+          />
+          <SettingsRow
+            icon="sun"
+            label={copy.lightMode}
             trailing={
               <GradientToggle
-                isOn={consent}
-                onChange={(on) => void saveSetting(database, "analyticsConsent", on)}
+                isOn={theme === "light"}
+                onChange={(on) => page.theme.set(on ? "light" : "dark")}
               />
             }
           />
@@ -298,6 +312,14 @@ export function SettingsScreen() {
               trailing={<RowChevron />}
             />
           )}
+          {import.meta.env.VITE_CONFIG_EDITOR === "true" && (
+            <SettingsRow
+              icon="pencil"
+              label={featuresEditorLabel}
+              onClick={() => setModal("features")}
+              trailing={<RowChevron />}
+            />
+          )}
           <SettingsRow
             icon="file-copy"
             label="Contract addresses"
@@ -332,8 +354,20 @@ export function SettingsScreen() {
         <span className="ww-settings__version">V {appVersion}</span>
       </div>
 
-      {modal === "feedback" && <FeedbackModal onClose={() => setModal(undefined)} />}
-      {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
+      {modal === "feedback" && (
+        <FeedbackModal
+          analyticsConsent={consent}
+          onAnalyticsConsent={setConsent}
+          onClose={() => setModal(undefined)}
+        />
+      )}
+      {modal === "bug" && (
+        <BugReportModal
+          analyticsConsent={consent}
+          onAnalyticsConsent={setConsent}
+          onClose={() => setModal(undefined)}
+        />
+      )}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
       {modal === "passkeys" && <PasskeysSheet onClose={() => setModal(undefined)} />}
       {modal === "history" && <AccountHistorySheet onClose={() => setModal(undefined)} />}
@@ -352,6 +386,9 @@ export function SettingsScreen() {
       )}
       {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
         <ConfigProfileModal onClose={() => setModal(undefined)} />
+      )}
+      {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "features" && (
+        <FeaturesModal onClose={() => setModal(undefined)} />
       )}
       {modal === "recover" && <StrandedRecoveryModal onClose={() => setModal(undefined)} />}
       {modal === "name" && identity?.handle && (

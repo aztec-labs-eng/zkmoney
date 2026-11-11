@@ -30,7 +30,7 @@ import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { NO_SERVICE, serviceStatus, useStore, WalletError } from "@obsidion/front-core"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
-import { useSavingsAvailable } from "../../features/savings/savingsGateway"
+import { useSavingsAvailable } from "../../features/savings/useSavings"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
 import "../shell.css"
@@ -38,6 +38,7 @@ import styles from "./AppShell.module.css"
 import copy from "./AppShell.copy"
 import { fmt } from "../../lib/fmt"
 import { useDomEffect } from "../useDomEffect"
+import { activePath } from "./activePath"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -105,30 +106,6 @@ const NAV_ACTIONS: Record<string, WalletAction> = {
   "/withdraw": "withdraw",
 }
 
-function activePath(pathname: string): string {
-  // Receive and Contacts have no nav item: Requests is the way in.
-  if (
-    pathname.startsWith("/receive") ||
-    pathname.startsWith("/contacts") ||
-    pathname.startsWith("/connect") ||
-    pathname.startsWith(REQUESTS_PATH)
-  ) {
-    return REQUESTS_PATH
-  }
-  for (const p of [
-    "/savings",
-    "/activity",
-    "/settings",
-    "/deposit",
-    "/withdraw",
-    "/send",
-    "/links",
-  ]) {
-    if (pathname.startsWith(p)) return p
-  }
-  return "/"
-}
-
 type ShellAction = (event?: { currentTarget: HTMLElement }) => void
 type ShellActions = {
   openMenu: ShellAction
@@ -177,7 +154,6 @@ export function SidebarLayout({
   // above the locked pane.
   const unlocked =
     useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || isDemoMode()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const savings = useSavingsAvailable()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =

@@ -208,5 +208,11 @@
     "runner": "playwright",
     "path": "preflight/error-modal.spec.ts",
     "phase": "preflight"
+  },
+  {
+    "id": "preflight-page-state",
+    "runner": "playwright",
+    "path": "preflight/page-state.spec.ts",
+    "phase": "preflight"
   }
 ]
