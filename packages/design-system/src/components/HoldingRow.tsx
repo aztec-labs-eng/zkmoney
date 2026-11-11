@@ -1,11 +1,12 @@
 import type { ReactNode } from "react"
 import { RowChevron } from "./GlassCircle"
+import { Icon } from "./Icon"
 
 export interface RatePillProps {
   /** The rate as it reads, e.g. "3.8% APY". */
   label: string
-  /** `sm` sits under a row's value. */
-  size?: "md" | "sm"
+  /** `sm` sits under a row's value; `xs`, dotless, beside a title. */
+  size?: "md" | "sm" | "xs"
   /** Says what the rate is, on hover. */
   title?: string
 }
@@ -14,7 +15,7 @@ export interface RatePillProps {
 export function RatePill({ label, size = "md", title }: RatePillProps) {
   return (
     <span
-      className={size === "sm" ? "zkm-rate-pill zkm-rate-pill--sm" : "zkm-rate-pill"}
+      className={size === "md" ? "zkm-rate-pill" : `zkm-rate-pill zkm-rate-pill--${size}`}
       title={title}
     >
       {label}
@@ -77,5 +78,53 @@ export function HoldingRow({
       {body}
       <RowChevron />
     </button>
+  )
+}
+
+export interface HoldingSelectProps {
+  /** The asset's coin, 40px. */
+  icon: ReactNode
+  /** The asset's symbol. */
+  title: ReactNode
+  /** Beside the title, such as a `RatePill size="xs"`. */
+  rate?: ReactNode
+  /** What the holding earns, under the title. */
+  subtitle?: ReactNode
+  /** Names the control that picks another holding. */
+  changeLabel?: string
+  /** Shows that control. */
+  onChange?: () => void
+}
+
+/** The holding a flow moves through, in a ringed card, with a control to pick another. */
+export function HoldingSelect({
+  icon,
+  title,
+  rate,
+  subtitle,
+  changeLabel,
+  onChange,
+}: HoldingSelectProps) {
+  return (
+    <div className="zkm-holding-select">
+      <span className="zkm-holding-row__icon">{icon}</span>
+      <span className="zkm-holding-row__text">
+        <span className="zkm-holding-row__name">
+          <span className="zkm-holding-row__title">{title}</span>
+          {rate}
+        </span>
+        {subtitle !== undefined && <span className="zkm-holding-row__subtitle">{subtitle}</span>}
+      </span>
+      {onChange && changeLabel && (
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable zkm-holding-select__change"
+          onClick={onChange}
+        >
+          {changeLabel}
+          <Icon name="chevron-down" size={14} />
+        </button>
+      )}
+    </div>
   )
 }
