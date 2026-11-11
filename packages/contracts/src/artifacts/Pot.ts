@@ -23,6 +23,7 @@ salt: FieldLike
 valid_until: (bigint | number)
 recipient: AztecAddressLike
 amount: (bigint | number)
+label: FieldLike[]
       }
     
 
@@ -152,7 +153,7 @@ executed: {
     contribute: ((account: AztecAddressLike, amount: (bigint | number), meta: FieldLike[], transfer_authwit_nonce: FieldLike, contribute_authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** execute(proposal: struct, approvers: array) */
-    execute: ((proposal: { salt: FieldLike, valid_until: (bigint | number), recipient: AztecAddressLike, amount: (bigint | number) }, approvers: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    execute: ((proposal: { salt: FieldLike, valid_until: (bigint | number), recipient: AztecAddressLike, amount: (bigint | number), label: FieldLike[] }, approvers: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** executed(proposal_hash: field) */
     executed: ((proposal_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -194,7 +195,7 @@ executed: {
     open: ((config: { token: AztecAddressLike, transfer_cap: (bigint | number), min_contribution: (bigint | number), threshold: (bigint | number), max_members: (bigint | number), expires_at: (bigint | number) }, invites: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** propose(member: struct, proposal: struct, authwit_nonce: field) */
-    propose: ((member: AztecAddressLike, proposal: { salt: FieldLike, valid_until: (bigint | number), recipient: AztecAddressLike, amount: (bigint | number) }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    propose: ((member: AztecAddressLike, proposal: { salt: FieldLike, valid_until: (bigint | number), recipient: AztecAddressLike, amount: (bigint | number), label: FieldLike[] }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -311,12 +312,22 @@ Proposed: {
                 "sign": "unsigned",
                 "width": 128
             }
+        },
+        {
+            "name": "label",
+            "type": {
+                "kind": "array",
+                "length": 2,
+                "type": {
+                    "kind": "field"
+                }
+            }
         }
     ],
     "path": "Pot::Proposed"
 },
-        eventSelector: EventSelector.fromString("0x80c81e90"),
-        fieldNames: ["proposal_hash","proposer","salt","valid_until","recipient","amount"],
+        eventSelector: EventSelector.fromString("0x036b5045"),
+        fieldNames: ["proposal_hash","proposer","salt","valid_until","recipient","amount","label"],
       },
 Joined: {
         abiType: {

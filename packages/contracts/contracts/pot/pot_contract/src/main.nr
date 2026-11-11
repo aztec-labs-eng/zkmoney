@@ -57,7 +57,7 @@ pub contract Pot {
         config::{check_config, compute_link_invitee, PotConfig},
         MAX_MEMBERS,
         notes::{InvitesNote, RefundNote, ShareNote, StateNote},
-        proposal::{check_proposal, Proposal},
+        proposal::{check_proposal, LABEL_LEN, Proposal},
         shares::refund as refund_amount,
     };
 
@@ -85,6 +85,7 @@ pub contract Pot {
         pub valid_until: u64,
         pub recipient: AztecAddress,
         pub amount: u128,
+        pub label: [Field; LABEL_LEN],
     }
 
     #[event]
@@ -283,6 +284,7 @@ pub contract Pot {
                     valid_until: proposal.valid_until,
                     recipient: proposal.recipient,
                     amount: proposal.amount,
+                    label: proposal.label,
                 },
             )
             .deliver_to(self.address, to_pot_unconstrained(self.address));

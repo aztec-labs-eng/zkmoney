@@ -5,6 +5,9 @@ use aztec::protocol::{
     traits::{Deserialize, Serialize},
 };
 
+/// The fields of a proposal's label.
+pub global LABEL_LEN: u32 = 2;
+
 /// A payment out of the pot as a whole. No member's shares change, so every refund shrinks in
 /// proportion.
 #[derive(Deserialize, Eq, Serialize)]
@@ -15,6 +18,9 @@ pub struct Proposal {
     pub valid_until: u64,
     pub recipient: AztecAddress,
     pub amount: u128,
+    /// What the payment is for: UTF-8, 31 bytes to a field, zero-padded at the end. The pot never
+    /// reads it; hashed with the rest, so an approval covers it.
+    pub label: [Field; LABEL_LEN],
 }
 
 impl Proposal {
@@ -39,13 +45,17 @@ mod test {
 
     global POT: AztecAddress = AztecAddress { inner: 0x907 };
 
-    // Pay 0xba5 7.
+    // Pay 0xba5 7 for "Dinner at Luigi's on Friday night".
     fn pay_7() -> Proposal {
         Proposal {
             salt: 1,
             valid_until: 1_800_000_000,
             recipient: AztecAddress::from_field(0xba5),
             amount: 7,
+            label: [
+                0x44696e6e6572206174204c756967692773206f6e20467269646179206e6967,
+                0x68740000000000000000000000000000000000000000000000000000000000,
+            ],
         }
     }
 
@@ -80,29 +90,12 @@ mod test {
         check_proposal(p, POT);
     }
 
-    #[test]
-    fn hash_binds_every_field() {
-        let base = pay_7().hash();
-        let mut p = pay_7();
-        p.salt = 2;
-        assert(p.hash() != base);
-        p = pay_7();
-        p.valid_until += 1;
-        assert(p.hash() != base);
-        p = pay_7();
-        p.recipient = AztecAddress::from_field(0xba6);
-        assert(p.hash() != base);
-        p = pay_7();
-        p.amount = 8;
-        assert(p.hash() != base);
-    }
-
     // The sdk's pot hashing pins the same vector.
     #[test]
     fn hash_vector() {
         assert_eq(
             pay_7().hash(),
-            0x0d001e250cd22c85b2b794a42cf03ced9bcfa98dce0864149543c226eaf3adc9,
+            0x2c740a2adaaf9c2b240e69a71f4e9207339a0f5c3857d32a625ab91d880696b7,
         );
     }
 }

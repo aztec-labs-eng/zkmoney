@@ -227,7 +227,7 @@
   },
   "pot_contract": {
     "dir": "packages/contracts/contracts/pot/pot_contract",
-    "source": "424433d3d562b177e810a46a89fdbc00bc9c9cff8f281eeb33b14f351fdd8488",
+    "source": "bd55577268a8b7402ef6e08117976ba6410c13ea023542d64a08c8837a4935f4",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -239,8 +239,8 @@
     ],
     "artifacts": {
       "pot_contract-Pot.json": {
-        "sha256": "390e35770f6e7a6b2da1f54ab9c883e37277d82029cea06932bbed946249d884",
-        "classId": "0x1db13a3dbdb6c4dd2216676b85eb688d40c70d34e4ea0b7c172efb0d4270322c"
+        "sha256": "750e7cee01c3472d37ded4b406fb1c8668a6e230e514f033c9a8bec128f2671b",
+        "classId": "0x1a27e0acf919e11c7d153e9207495ca7ecbc0121c8abb505267e12e042b48963"
       }
     }
   },

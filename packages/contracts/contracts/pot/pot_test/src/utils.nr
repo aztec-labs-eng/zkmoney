@@ -16,7 +16,7 @@ use pot_lib::{
     config::{compute_link_invitee, PotConfig},
     MAX_MEMBERS,
     notes::{RefundNote, ShareNote},
-    proposal::Proposal,
+    proposal::{LABEL_LEN, Proposal},
 };
 
 pub global START: u128 = 100;
@@ -472,9 +472,9 @@ pub unconstrained fn invite_claimed(w: World, pot: AztecAddress, invitee: Field)
 // PROPOSALS
 // =============================================
 
-/// Valid for a day.
+/// Valid for a day, with no label.
 pub unconstrained fn pay(w: World, recipient: AztecAddress, amount: u128) -> Proposal {
-    Proposal { salt: 1, valid_until: now(w) + DAY, recipient, amount }
+    Proposal { salt: 1, valid_until: now(w) + DAY, recipient, amount, label: [0; LABEL_LEN] }
 }
 
 pub unconstrained fn vendor_bill(w: World) -> Proposal {
