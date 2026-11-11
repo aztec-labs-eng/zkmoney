@@ -50,11 +50,4 @@ so a script cannot act on a different tier than the cron it operates on: `CONFIG
 third side of that check. `ADMIN_SECRET_KEY` signs, and off-sandbox `FPC_PASSWORD` is required — txs
 pay via the PasswordFPC, same rule as the cron.
 
-On staging, `update-aud` is dispatchable without local secrets via the `Add OIDC aud (staging)`
-GitHub workflow. It reads the profile pair from the repository variables
-`STAGING_CONFIG_PROFILE_URL` and `STAGING_CONFIG_EXPECTED_PROFILE_ID` — seed the first from the app
-root's `config_service_profiles_base_url` output plus `staging-v5.json`, and the second as the literal
-profile id the tier accepts. That id is authoritative rather than derived: deriving both from one
-input would make the runtime comparison confirm itself.
-
 `OidcKeyRegistryServer` is owned by the SDK contract-interaction layer and published through `@obsidion/sdk/backend`; this worker consumes that public backend entry point and never loads the broad SDK root.

@@ -85,7 +85,8 @@ jobs:
       - name: Post-Actions
         run: ./.github/ci3_success.sh
 
-  # Each test that failed on main gets a Linear issue assigned to the commit's author, and a Slack ping.
+  # Each test that failed on main gets a Linear issue assigned to the person responsible for the
+  # commit's PR, and a Slack ping.
   file-failures:
     needs: ci
     if: failure() && github.event_name != 'pull_request' && github.ref_name == 'main'
@@ -95,6 +96,7 @@ jobs:
       contents: read
       statuses: read
       actions: read
+      pull-requests: read
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
