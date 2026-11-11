@@ -22,6 +22,7 @@ import {
   type QueryState,
   type ReadonlyStore,
   type RecordSet,
+  type SavingsDirection,
   type Service,
   type WithdrawalRecord,
   type Loaded,
@@ -343,6 +344,21 @@ export function moveOutSource(savings: SavingsLine, amount = 0n): PricedLine | u
     return worth >= CENT && worth >= amount
   }
   return lines.find(covers) ?? listed[0] ?? lines[0]
+}
+
+/**
+ * The line a move of `amount` uses: the one picked when it takes the move, else a move in's first
+ * listed line, or `moveOutSource`'s. A line the profile no longer lists takes no move in.
+ */
+export function moveLine(
+  savings: SavingsLine,
+  direction: SavingsDirection,
+  amount: bigint,
+  picked?: string,
+): SavingsLineFigures | undefined {
+  const asked = savings.lines.find(({ line }) => line.id === picked)
+  if (direction === "in") return asked && !asked.line.exitOnly ? asked : moveInLine(savings)
+  return asked ?? moveOutSource(savings, amount) ?? savings.lines[0]
 }
 
 /** The session's Savings, rebuilt as its holdings, prices, shares and moves change. */

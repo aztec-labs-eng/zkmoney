@@ -315,8 +315,13 @@ describe("versions", () => {
       doc.versions["0.0.2"].holdingCopy = holdingCopy
       return doc
     }
-    const sky = { rateName: "Sky Savings Rate" }
-    const vault = { rateName: "Vault Rate", new: true }
+    const sky = {
+      rateName: "Sky Savings Rate",
+      yieldFrom: "Sky Savings Rate, set by Sky governance",
+      moveBack: "Any time",
+      risk: "Low",
+    }
+    const vault = { ...sky, rateName: "Vault Rate", new: true }
     expect(
       parseConfigProfile(
         withCopy(["fea-sky-v6", "fea-vault-a-v6"], { "fea-sky-v6": sky, "fea-vault-a-v6": vault }),
@@ -329,7 +334,8 @@ describe("versions", () => {
     ).toThrow(/fea-vault-a-v6/)
     const bad = [
       { "fea-sky-v6": {} },
-      { "fea-sky-v6": { rateName: "" } },
+      { "fea-sky-v6": { ...sky, rateName: "" } },
+      { "fea-sky-v6": { rateName: sky.rateName } },
       { "fea-sky-v6": { ...sky, extra: 1 } },
     ]
     for (const holdingCopy of bad) {

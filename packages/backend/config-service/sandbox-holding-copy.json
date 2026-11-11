@@ -1,5 +1,21 @@
 {
-  "fea-sky": { "rateName": "Sky Savings Rate" },
-  "fea-vault-svdai": { "rateName": "Sandbox Vault Rate" },
-  "fea-vault-steakusdc": { "rateName": "Steakhouse Prime on Morpho", "new": true }
+  "fea-sky": {
+    "rateName": "Sky Savings Rate",
+    "yieldFrom": "Sky Savings Rate, set by Sky governance",
+    "moveBack": "Any time",
+    "risk": "Low · backed 1:1 by dollar assets"
+  },
+  "fea-vault-svdai": {
+    "rateName": "Sandbox Vault Rate",
+    "yieldFrom": "A test vault on the sandbox",
+    "moveBack": "Any time",
+    "risk": "Test funds only"
+  },
+  "fea-vault-steakusdc": {
+    "rateName": "Steakhouse Prime on Morpho",
+    "new": true,
+    "yieldFrom": "Interest from USDC loans on Morpho",
+    "moveBack": "When the vault has funds free",
+    "risk": "Medium · lent to borrowers, curated by Steakhouse"
+  }
 }
