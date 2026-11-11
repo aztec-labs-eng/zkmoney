@@ -5,7 +5,7 @@
 **Styling idiom: CSS custom properties + component props.** Components carry their own styling; you style layout glue with the tokens below (inline `style` or small style blocks). There is no utility-class system; the only classes you may reuse are the type helpers listed here. Never hardcode hex values that a token covers, so every theme reaches the component.
 
 - Surfaces: `--surface-canvas` (#181818 app bg), `--surface-dark` (#070707 deep base), `--surface-sheet` (#212121 bottom sheets), `--surface-card` (white 5%, cards/rows), `--surface-faint` (white 3%), `--surface-strong` (white 20%), `--surface-pink` (destructive fill)
-- Text: `--text-primary` (#FDFDFD), `--text-secondary` (#BFC2D7), `--text-tab-inactive`
+- Text: `--text-primary` (#FDFDFD), `--text-secondary` (#BFC2D7), `--text-muted` (finished and upcoming steps, captions), `--text-tab-inactive`
 - Ink: translucent text, lines and fills use `rgba(var(--ink-rgb), alpha)`, white in dark and navy in light. A fill that keeps its color in every theme (a brand gradient, a toast) takes the `zkm-on-brand` class, which keeps its contents white
 - Accents: `--accent-green` (success/credit), `--accent-gold` (awaiting/request), `--accent-pink` (destructive/error), `--accent-orange` (in progress), `--accent-amber`, `--accent-bluegrey`
 - Brand: `--purple-500` (#A000FF), `--blue-500` (#0099FF), `--purple-400` and `--blue-400` (links, bullets and focus rings; darker in light, so a fill that keeps its color pins the dark one, as with `--on-brand-blue-400`), `--gradient-brand` (purple to cyan), `--gradient-title` (white to gray, for hero/title text), `--gradient-bg` (purple glow canvas)

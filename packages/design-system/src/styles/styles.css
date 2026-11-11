@@ -142,11 +142,12 @@
   --text-primary: #1b1930;
   --text-secondary: #5d5b74;
   --text-tab-inactive: #5d5b74;
+  --text-muted: #625f7a;
 
   --accent-gold-rgb: 143, 100, 0;
   --accent-green-rgb: 6, 112, 66;
   --accent-pink-rgb: 184, 36, 74;
-  --accent-warning: #8a6a00;
+  --accent-warning: #805900;
   --accent-violet: #6b46d6;
   --accent-amber: #a85f00;
   --accent-bluegrey: #3c6a8a;

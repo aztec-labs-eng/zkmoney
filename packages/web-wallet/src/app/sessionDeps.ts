@@ -335,7 +335,10 @@ export function openPage(
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
     ticketOffer: pageTicketOffer(query, config),
-    theme: pageTheme(document.documentElement),
+    theme: pageTheme(
+      document.documentElement,
+      document.querySelector<HTMLMetaElement>('meta[name="theme-color"]'),
+    ),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource,
     wagmi,
