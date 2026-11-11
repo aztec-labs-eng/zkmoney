@@ -15,14 +15,14 @@ export default {
   // Proposed copy, pending review: an add waiting at Approve or Pay.
   resume: {
     title: "Finish backing up your account",
-    body: "Your backup passkey is saved. A few more steps add it to your account.",
+    body: "Your backup passkey is saved. A few more steps to add it to your account.",
     continue: "Continue",
   },
   // Proposed copy, pending review: the network works on the add.
   adding: {
     title: "Adding your backup",
     body: "The network is confirming it.",
-    left: "About {minutes} min left. You can close the tab meanwhile.",
+    left: "About {minutes} min left. You can close the tab in the meantime.",
     almost: "Almost done.",
     delayed: "This is taking longer than usual. Your funds are safe.",
     view: "View",
