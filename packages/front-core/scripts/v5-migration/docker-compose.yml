@@ -1,9 +1,8 @@
 # The v5 migration suite's container, as a CI3 compose project (scripts/run_test.sh v5-migration, through
 # ci3/run_compose_test). It starts its own local network, so it runs apart from the stand-ins.
 #
-# The container is on the host's network: a bridge network would add an interface, and every browser on the host drops
-# its waiting requests when one appears or goes (E2E tests run beside this). The local network's fixed ports are below
-# the ephemeral range, so no test that binds a free port takes them.
+# On the host's network, for the reason scripts/postgres-suite/docker-compose.yml gives. The local network's fixed
+# ports are below the ephemeral range, so no test that binds a free port takes them.
 services:
   suite:
     image: aztecprotocol/build:3.2
@@ -24,4 +23,4 @@ services:
       V5_MIGRATION_CONTAINER: "1"
       NODE_OPTIONS: ${NODE_OPTIONS:-}
       FORCE_COLOR: ${FORCE_COLOR:-}
-    entrypoint: ["packages/front-core/scripts/run_test.sh", "v5-migration"]
+    entrypoint: ["scripts/run_test.sh", "packages/front-core", "v5-migration"]

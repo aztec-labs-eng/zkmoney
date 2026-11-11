@@ -161,7 +161,7 @@ with GNU parallel, slowest kinds first, and writes each command's output and exi
 | A package typecheck, a repository check | As the package defines it. |
 | A Postgres suite (`test:pg`, the web wallet's `test:reports`) | A disposable Postgres 16 beside it, as a CI3 compose project (`scripts/postgres-suite.sh`), on the host's network: a project network's interface would make the E2E tests' browsers drop requests. The suite reads `TEST_DATABASE_URL` and runs no docker. |
 | The reader provisioner's suites (`zkmoney-api`'s `test:provisioner`, `ci-full` only) | Postgres 16's server and `psql`, fetched without root into a temporary directory of a container of its own (CI3's `ISOLATE=1`). |
-| The v5 migration suite (`ci-full` and pushes to `main` only) | A local network (`aztec start --local-network`) in a container of its own, as a CI3 compose project on the host's network (`packages/front-core/scripts/v5-migration`): a bridge network's interface would make the E2E tests' browsers drop requests. It reads the v5 bundle and Oxide's v5 source runner that the `v5-deps` target fetches. |
+| The v5 migration suite (`ci-full` and pushes to `main` only) | A local network (`aztec start --local-network`) in a container of its own: a CI3 compose project on the host's network, like the Postgres suites (`packages/front-core/scripts/v5-migration`). It reads the v5 bundle and Oxide's v5 source runner that the `v5-deps` target fetches. |
 
 Vitest runs with `--experimental.fsModuleCache`, so a source file is transformed once for every
 process that imports it, not once per test file, and without its results cache, which every process
