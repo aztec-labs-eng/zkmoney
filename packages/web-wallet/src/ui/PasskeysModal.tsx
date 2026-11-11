@@ -30,6 +30,8 @@ import { LeaveSheet } from "../features/backupPasskey/screens/LeaveSheet/LeaveSh
 import { hostSheetShows } from "../features/backupPasskey/screens/KeysScreen/keysSheet"
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
+import copy from "./PasskeysModal.copy"
+import { fmt } from "../lib/fmt"
 import { useSession } from "../session/session"
 
 type KeysState = QueryState<AccountKeys | "unverified">
@@ -214,7 +216,7 @@ export function PasskeysModal({
     <>
       <Modal
         variant="create"
-        label="Passkeys"
+        label={copy.title}
         onClose={holds ? () => setLeaving(true) : onClose}
         closeOnBackdrop={!holds}
         className="ww-feedback"
@@ -225,16 +227,16 @@ export function PasskeysModal({
               <Icon name="key" size={24} color="#fff" />
             </span>
             <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-              Passkeys
+              {copy.title}
             </GradientText>
           </div>
         )}
         {/* A sheet of the host's scrolls with the modal, not in a box of its own. */}
         <div className={own ? "ww-addresses ww-passkeys" : "ww-passkeys__host"}>
-          {keys === undefined && <p className="ww-sheet__note">Loading…</p>}
+          {keys === undefined && <p className="ww-sheet__note">{copy.loading}</p>}
           {unreadLine && (
             <p className="ww-sheet__note">
-              Couldn't read the account's keys.{" "}
+              {copy.unreadable}{" "}
               <button
                 type="button"
                 className="zkm-btn-reset ww-deposit__link"
@@ -245,12 +247,10 @@ export function PasskeysModal({
               </button>
             </p>
           )}
-          {keys === "unverified" && list && (
-            <p className="ww-sheet__note">Keys appear once the account is registered.</p>
-          )}
+          {keys === "unverified" && list && <p className="ww-sheet__note">{copy.unregistered}</p>}
           {typeof keys === "object" && list && (
             <section className="ww-contacts__section">
-              <span className="ww-contacts__label">Keys on the account</span>
+              <span className="ww-contacts__label">{copy.keysOnAccount}</span>
               <div className="ww-contacts__group">
                 {keys.rows.map((row) => (
                   <KeyRow
@@ -263,7 +263,7 @@ export function PasskeysModal({
               </div>
               {keys.authKeyCount > keys.rows.length && (
                 <p className="ww-sheet__note">
-                  The account has {keys.authKeyCount} keys; this version shows {keys.rows.length}.
+                  {fmt(copy.moreKeys, { count: keys.authKeyCount, shown: keys.rows.length })}
                 </p>
               )}
             </section>
