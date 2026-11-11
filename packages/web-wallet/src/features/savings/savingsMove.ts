@@ -1,4 +1,11 @@
-import { savingsValue, type MoveDelay, type MoveRecord, type MoveState } from "@obsidion/front-core"
+import {
+  assetUsd,
+  holdingUsd,
+  type HoldingPrice,
+  type MoveDelay,
+  type MoveRecord,
+  type MoveState,
+} from "@obsidion/front-core"
 import type { SavingsAccount } from "./AccountSwitcher/AccountSwitcher"
 
 /** The account a move's deposit lands in. */
@@ -40,34 +47,46 @@ export function savingsMoveStatus(
   }
 }
 
-/** The DAI value of what the move burned: its amount moving in, the quoted redemption moving out. */
-export const moveValue = (move: Pick<MoveRecord, "direction" | "amount" | "quote">) =>
-  move.direction === "in" ? move.amount : move.quote?.expectedOut
+/**
+ * The dollar value of what the move burned: its amount moving in, the quoted redemption moving
+ * out, which is in the vault's asset and so unknown until the vault is priced.
+ */
+export const moveValue = (
+  move: Pick<MoveRecord, "direction" | "amount" | "quote">,
+  price?: HoldingPrice,
+) =>
+  move.direction === "in"
+    ? move.amount
+    : move.quote && price && assetUsd(move.quote.expectedOut, price)
+
+/** What the quote's conversion returns, in dollars: the vault's asset moving in, DAI moving out. */
+export const moveNet = (move: Pick<MoveRecord, "direction" | "quote">, price?: HoldingPrice) =>
+  move.direction === "out"
+    ? move.quote?.conversionOut
+    : move.quote && price && assetUsd(move.quote.conversionOut, price)
 
 /**
  * The dollars a row shows for a move, as `perspective` sees it. A credit into Savings is what the
- * move put in, fixed from its record; sUSDS shares are priced at the vault's share price, never
- * shown as a count, and a figure with no price or record yet is unknown.
+ * move put in, fixed from its record. The vault's asset and its shares are read at `price`, the
+ * move's own holding's, and a figure in either is unknown until it is read.
  */
 export function savingsMoveFigure(
   move: Pick<MoveRecord, "direction" | "amount" | "quote" | "deposit" | "assets">,
   perspective: SavingsAccount,
-  sharePrice?: bigint,
+  price?: HoldingPrice,
 ): bigint | undefined {
   const into = move.direction === "in"
   const credit = into === (perspective === "savings")
-  const priced = (shares: bigint) =>
-    sharePrice === undefined ? undefined : savingsValue(shares, sharePrice)
+  const assets = (amount: bigint) => price && assetUsd(amount, price)
+  const shares = (amount: bigint) => price && holdingUsd(amount, price)
   if (into && credit) {
-    return (
-      move.assets ??
-      move.quote?.conversionOut ??
-      (move.deposit ? priced(move.deposit.amount) : move.amount)
-    )
+    const put = move.assets ?? move.quote?.conversionOut
+    if (put !== undefined) return assets(put)
+    return move.deposit ? shares(move.deposit.amount) : move.amount
   }
   if (credit && move.deposit) return move.deposit.amount
-  // A move out's debit: the USDS the vault paid for its shares, once read.
-  if (!into && move.assets !== undefined) return move.assets
-  const fallback = into ? move.amount : priced(move.amount)
-  return (credit ? move.quote?.conversionOut : moveValue(move)) ?? fallback
+  // A move out's debit: what the vault paid for its shares, once read.
+  if (!into && move.assets !== undefined) return assets(move.assets)
+  if (credit) return move.quote?.conversionOut ?? shares(move.amount)
+  return into || move.quote ? moveValue(move, price) : shares(move.amount)
 }

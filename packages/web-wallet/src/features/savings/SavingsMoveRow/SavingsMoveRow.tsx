@@ -1,6 +1,7 @@
 import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
 import {
   savingsMoveLabel,
+  type HoldingPrice,
   type MoveRecord,
   type MoveState,
   type SavingsMoveEta,
@@ -37,21 +38,21 @@ export function SavingsMoveRow({
   move,
   state,
   perspective,
-  sharePrice,
+  price,
   eta,
   onOpen,
 }: {
   move: MoveRecord
   state: MoveState
   perspective: SavingsAccount
-  /** The vault's share price, once the position has been read. */
-  sharePrice?: bigint
+  /** The move's holding, once priced. */
+  price?: HoldingPrice
   /** How long the move still takes, while it is in flight. */
   eta?: SavingsMoveEta
   onOpen: () => void
 }) {
   const credit = (move.direction === "in") === (perspective === "savings")
-  const figure = savingsMoveFigure(move, perspective, sharePrice)
+  const figure = savingsMoveFigure(move, perspective, price)
   const status = savingsMoveStatus(move, state)
   // The pill names the route or the delay, so the subline carries the time left or the cause.
   const note = move.recoveredTo

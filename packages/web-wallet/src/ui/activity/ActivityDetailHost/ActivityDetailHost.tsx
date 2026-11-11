@@ -32,6 +32,7 @@ import {
   type CreatorLinkAction,
   type Feed,
   type FeedItem,
+  type HoldingPrice,
   type PaymentRequest,
   type DepositOffer,
   type OldVersionRefund,
@@ -194,8 +195,8 @@ export interface ActivityHost {
   chainName(chainId: number): string
   copiedLinkId: string | null
   registration?: RegistrationDepositEntry
-  /** The share price of the holding a move is in. */
-  moveSharePrice(holdingId: string): bigint | undefined
+  /** The price of the holding a move is in, once read. */
+  movePrice(holdingId: string): HoldingPrice | undefined
   /** What values an upgrade run in its credited asset. */
   upgradePricing: UpgradePricing
   /** The decimals of the row a deposit of `token` settles on. */
@@ -261,7 +262,7 @@ export function ActivityDetailHost({
   const { checkAgain } = useWithdrawals()
   const savingsLine = useStore(session.savingsLine)
   const holdingPrices = useHoldingPrices()
-  const moveSharePrice = (holdingId: string) => holdingPrices.get(holdingId)?.sharePrice
+  const movePrice = (holdingId: string) => holdingPrices.get(holdingId)
   const settleTask = session.tasks.settleMoves
   const recoverable = useStore(session.recoverableRails)
   const runnable = useStore(session.runnableRails)
@@ -455,7 +456,7 @@ export function ActivityDetailHost({
       acrossBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name ?? "",
     copiedLinkId,
     registration: registrationDeposit ?? undefined,
-    moveSharePrice,
+    movePrice,
     upgradePricing,
     depositDecimals: (token) => settlementDecimals(depositTokens, token),
     savingsEta,

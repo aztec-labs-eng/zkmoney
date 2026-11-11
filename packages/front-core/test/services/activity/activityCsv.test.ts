@@ -537,7 +537,12 @@ describe("a 6-decimal token", () => {
       deposit: { inboxIndex: 3n, amount: parseUnits("9.5", 6), at: T0 },
     }
     expect(
-      buildSavingsCsvRows({ walletToken: USDC, moves: [move], burns: new Map() }),
+      buildSavingsCsvRows({
+        walletToken: USDC,
+        moves: [move],
+        burns: new Map(),
+        prices: new Map(),
+      }),
     ).toMatchObject([{ sent: { amount: "9.5", currency: "USDC" } }])
   })
 })

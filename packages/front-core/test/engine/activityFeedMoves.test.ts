@@ -137,11 +137,12 @@ describe("selectFeed: holding moves", () => {
       moves: [sky, move({ id: "m-exec" })],
     })
     expect(kinds(feed.items)).toEqual(["move:move:m1", "move:move:m-exec"])
-    expect(feed.savings).toMatchObject({
-      hydrated: true,
-      items: [{ id: "move:m1", direction: "in" }],
-    })
-    expect(feed.savings.items).toHaveLength(1)
+    expect(feed.savings.hydrated).toBe(true)
+    // Every rail's moves, each with its direction.
+    expect(feed.savings.items.map((item) => [item.id, item.direction])).toEqual([
+      ["move:m1", "in"],
+      ["move:m-exec", "in"],
+    ])
   })
 
   it("holds Savings' history as loading on a device with no moves until the replay ran", () => {
