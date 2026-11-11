@@ -5,7 +5,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createPace } from "@obsidion/core/cadence"
 import type { ExecutorHolding } from "@obsidion/core/oxide"
-import type { MoveDirection, MoveRecord } from "@obsidion/front-core/headless"
+import {
+  RELAYER_MAX_PENDING_AGE_MS,
+  type MoveDirection,
+  type MoveRecord,
+  type WithdrawalRecord,
+} from "@obsidion/front-core/headless"
+import { isWithdrawalSpent } from "@obsidion/sdk"
 import {
   createTestClient,
   http,
@@ -14,6 +20,7 @@ import {
   publicActions,
   walletActions,
   type Address,
+  type Hex,
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
@@ -24,7 +31,13 @@ import {
   fundAccount,
   openAccount,
 } from "../../scripts/holdings/account"
-import { listMoves, readBalances, settledMove, startMove } from "../../scripts/holdings/commands"
+import {
+  listMoves,
+  readBalances,
+  recoverMove,
+  settledMove,
+  startMove,
+} from "../../scripts/holdings/commands"
 import { readServed, servedProfileUrl } from "../../scripts/holdings/served"
 import { openSession, type HoldingsSession } from "../../scripts/holdings/session"
 
@@ -32,8 +45,8 @@ const ALIAS = "vault-moves"
 const AMOUNT = parseUnits("10", 18)
 const WAIT_MS = 300_000
 const L1_WAIT = { timeout: WAIT_MS, interval: 2_000 }
-/** Long enough for the relayer to simulate a paused vault's release and defer it. */
-const PAUSED_MS = 45_000
+/** Past the relayer's max pending age: the wait after which a stuck move is offered recovery. */
+const STUCK_MS = RELAYER_MAX_PENDING_AGE_MS + 60 * 60 * 1000
 /** Anvil's first dev account: the sandbox deployer, which owns its mock vaults. */
 const VAULT_OWNER = privateKeyToAccount(
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
@@ -67,6 +80,14 @@ const mockVault = {
   ]),
 } as const
 
+const balanceOf = (token: string, owner: Address) =>
+  l1.readContract({
+    address: token as Address,
+    abi: parseAbi(["function balanceOf(address) view returns (uint256)"]),
+    functionName: "balanceOf",
+    args: [owner],
+  })
+
 async function setPaused(paused: boolean) {
   if ((await l1.readContract({ ...mockVault, functionName: "paused" })) === paused) return
   const hash = await l1.writeContract({ ...mockVault, functionName: paused ? "pause" : "unpause" })
@@ -84,9 +105,16 @@ async function setFees(depositBps: bigint, redeemBps: bigint) {
 
 const stateDir = mkdtempSync(join(tmpdir(), "holdings-vault-moves-"))
 const env = { stateDir, served }
+/** How far the session's clock runs ahead of the wall's: time passing, without a wait. */
+let ahead = 0
+/** The holdings the profile lists, as the session opens. */
+let listed = served.listed
 let session: HoldingsSession | undefined
 const open = async () =>
-  (session = await openSession(env, ALIAS, { now: Date.now, pace: createPace() }))
+  (session = await openSession({ stateDir, served: { ...served, listed } }, ALIAS, {
+    now: () => Date.now() + ahead,
+    pace: createPace(),
+  }))
 const current = () => {
   if (!session) throw new Error("the session did not open")
   return session
@@ -126,6 +154,34 @@ function nextMove(): Promise<void> {
   }).finally(() => off())
 }
 
+/** Starts a move, pauses the vault once it is saved, and resolves once its burn waits on L1. */
+async function heldByPausedVault(direction: MoveDirection, amount: bigint) {
+  // A move is quoted before it is saved, and its quote simulates the route. So the vault pauses
+  // once the move is saved, before its burn is sent.
+  const starting = startMove(current(), direction, VAULT, amount)
+  await Promise.race([nextMove(), starting])
+  await setPaused(true)
+  const move = await starting
+  let burn: WithdrawalRecord | undefined
+  await vi.waitFor(async () => {
+    burn = (await current().withdrawals.all()).find((b) => b.localId === move.withdrawalLocalId)
+    expect(burn?.phase).toBe("finalizing_l1")
+  }, L1_WAIT)
+  const held = await current().moves.get(move.id)
+  expect(held?.phase).toBe("burned")
+  expect(held?.failure).toBeUndefined()
+  return { move, withdrawalId: burn!.withdrawalId as Hex }
+}
+
+/** A stuck move's recovery to the account's recovery account; resolves to what that received. */
+async function recovered(id: string, token: string) {
+  const to = current().ports.account.recoveryAccount
+  const before = await balanceOf(token, to)
+  await recoverMove(current(), id)
+  expect(await current().moves.get(id)).toMatchObject({ phase: "recovered", recoveredTo: to })
+  return (await balanceOf(token, to)) - before
+}
+
 /** Quotes, starts and settles a move as `holdings in` and `out` do; resolves to what landed. */
 async function moved(direction: MoveDirection, amount: bigint) {
   const quote = await current().quote(VAULT, direction, amount).read()
@@ -158,7 +214,7 @@ beforeAll(async () => {
   await createAccount(env, ALIAS)
   const opened = await openAccount(env, ALIAS)
   try {
-    await fundAccount(opened, served.main, 3n * AMOUNT)
+    await fundAccount(opened, served.main, 4n * AMOUNT)
   } finally {
     await opened.close()
   }
@@ -208,33 +264,76 @@ describe("the holdings commands on the sandbox's vault", () => {
     }
   })
 
-  it("holds a move whose route reverts while its vault is paused, and settles it once unpaused", async () => {
-    // A move is quoted before it is saved, and its quote simulates the route. So the vault pauses
-    // once the move is saved, before its burn is sent.
-    const starting = startMove(current(), "in", VAULT, AMOUNT)
+  it("recovers a move in that its paused vault holds past the relayer's wait, paying the base token on L1", async () => {
     try {
-      await Promise.race([nextMove(), starting])
-      await setPaused(true)
-      const move = await starting
-      await vi.waitFor(async () => {
-        const burns = await current().withdrawals.all()
-        expect(burns.find((b) => b.localId === move.withdrawalLocalId)?.phase).toBe("finalizing_l1")
-      }, L1_WAIT)
-      // The relayer's simulation of the release reverts, and it defers the release: no L1 tx.
-      await new Promise((resolve) => setTimeout(resolve, PAUSED_MS))
-      const held = await current().moves.get(move.id)
-      expect(held?.phase).toBe("burned")
-      expect(held?.failure).toBeUndefined()
+      const { move } = await heldByPausedVault("in", AMOUNT)
+      // The relayer may still release it.
+      await expect(recoverMove(current(), move.id)).rejects.toMatchObject({
+        code: "move.noRecovery",
+      })
+      ahead = STUCK_MS
+      expect(await recovered(move.id, holding.base.token)).toBe(AMOUNT)
+    } finally {
+      ahead = 0
       await setPaused(false)
+    }
+  })
+
+  it("refuses the recovery of a move the relayer released first once its vault unpaused, and settles it", async () => {
+    try {
+      const { move, withdrawalId } = await heldByPausedVault("in", AMOUNT)
+      await setPaused(false)
+      const portal = holding.base.portal as Hex
+      await vi.waitFor(
+        async () => expect(await isWithdrawalSpent(l1, portal, withdrawalId)).toBe(true),
+        L1_WAIT,
+      )
+      ahead = STUCK_MS
+      await expect(recoverMove(current(), move.id)).rejects.toMatchObject({
+        code: "move.noRecovery",
+      })
       expect(await settled(move.id)).toMatchObject({ phase: "claimed" })
     } finally {
+      ahead = 0
       await setPaused(false)
+    }
+  })
+
+  it("recovers a move out that its paused vault holds past the relayer's wait, paying the shares on L1", async () => {
+    try {
+      const shares = (await figures()).shares / 2n
+      const { move } = await heldByPausedVault("out", shares)
+      ahead = STUCK_MS
+      expect(await recovered(move.id, holding.held.token)).toBe(shares)
+    } finally {
+      ahead = 0
+      await setPaused(false)
+    }
+  })
+
+  it("moves out of a vault the profile no longer lists, and refuses a move in", async () => {
+    listed = served.holdings.holdings.map((h) => h.id).filter((id) => id !== VAULT)
+    try {
+      await close()
+      await open()
+      await expect(startMove(current(), "in", VAULT, AMOUNT)).rejects.toMatchObject({
+        code: "move.exitOnly",
+      })
+      const before = await figures()
+      expect(before.shares).toBeGreaterThan(0n)
+      const { landed } = await moved("out", before.shares)
+      expect(await figures()).toEqual({ main: before.main + landed, shares: 0n })
+    } finally {
+      listed = served.listed
+      await close()
+      await open()
     }
   })
 
   it("rebuilds the same moves from the chain on an empty database", async () => {
     const saved = await savedMoves()
-    expect(saved.map((m) => m.phase)).toEqual(Array(5).fill("claimed"))
+    const phases = [...Array(6).fill("claimed"), "recovered", "recovered"]
+    expect(saved.map((m) => m.phase).sort()).toEqual(phases.sort())
     await close()
     rmSync(accountPaths(stateDir, ALIAS).db)
     await open()
