@@ -22,6 +22,7 @@ import {
 } from "@obsidion/front-core"
 import {
   moveInLine,
+  moveLine,
   moveOutSource,
   savingsTotal,
   selectHoldingPrices,
@@ -270,6 +271,17 @@ describe("a vault's line beside Sky's", () => {
     expect(savingsTotal(savings)).toBe(115n * WAD)
     expect(moveOutSource(savings)?.line.id).toBe(VAULT.id)
     expect(moveInLine(savings)?.line.id).toBe(LISTED.id)
+  })
+
+  it("moves through the vault a user picked, and a move in past a vault no longer listed", () => {
+    const savings = select(held(5n * WAD, 100n * WAD))
+    expect(moveLine(savings, "in", 0n, VAULT.id)?.line.id).toBe(VAULT.id)
+    expect(moveLine(savings, "out", 0n, LISTED.id)?.line.id).toBe(LISTED.id)
+    expect(moveLine(savings, "in", 0n)?.line.id).toBe(LISTED.id)
+    const delisted = select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id])
+    expect(moveLine(delisted, "in", 0n, VAULT.id)?.line.id).toBe(LISTED.id)
+    expect(moveLine(delisted, "out", 0n, LISTED.id)?.line.id).toBe(LISTED.id)
+    expect(moveLine(delisted, "out", 0n)?.line.id).toBe(VAULT.id)
   })
 
   it("earns in dollars on the vault's line: its value less what its shares cost", () => {

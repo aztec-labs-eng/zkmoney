@@ -40,6 +40,7 @@ export type EndpointSource = "settings" | "default"
 
 /** An asset the profile lists: an oxide deployment in the same manifest as the wallet token's. */
 export type ProfileAsset = NonNullable<ConfigVersion["assets"]>[number]
+export type { HoldingWords }
 /** What the wallet calls each holding, by holding id. */
 export type HoldingCopy = Readonly<Record<string, HoldingWords>>
 

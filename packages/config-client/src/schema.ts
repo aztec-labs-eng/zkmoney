@@ -59,6 +59,12 @@ const holdingWords = z.strictObject({
   rateName: words,
   /** Tags the holding as new. */
   new: z.boolean().optional(),
+  /** Where the yield comes from. */
+  yieldFrom: words,
+  /** When funds can move back to Main; the wallet adds how long a move takes. */
+  moveBack: words,
+  /** How risky the holding is, in a few words. */
+  risk: words,
 })
 
 export type HoldingWords = z.infer<typeof holdingWords>
