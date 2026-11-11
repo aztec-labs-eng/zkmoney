@@ -202,4 +202,3 @@ In a browser: `crossOriginIsolated` is `true`, onboarding completes, one proof r
 
 - Later applies need no `-var` overrides: CI owns the images from now on.
 - Staging only: bring up the prod-backed preview host when you need it ([Web wallet hosting](web-wallet-hosting.md#prod-backed-preview-host)).
-- Enable the cloud-console reader when the console team is ready ([zkmoney-app README](../zkmoney-app/README.md#cloud-console-reader)).

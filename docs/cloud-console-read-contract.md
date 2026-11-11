@@ -4,6 +4,8 @@ title: Cloud-console error-report read contract
 
 # Cloud-console error-report read contract
 
+> **Deprecated.** The cloud console is no longer used, and no tier has a console reader.
+
 zkmoney-api owns the `error_reports` table. A console reads reports only through the `cloud_console_error_reports` view, with a separate restricted login for each database. This document describes version 1 of that read contract. The machine-readable form, [`packages/backend/zkmoney-api/src/db/cloud-console-read-contract.v1.json`](../packages/backend/zkmoney-api/src/db/cloud-console-read-contract.v1.json), lists the view's columns, the index, and the reader's attributes, privileges and settings; the provider tests compare a real database with it. The version number is `CLOUD_CONSOLE_READ_CONTRACT_VERSION` in [`src/errorReportPolicy.ts`](../packages/backend/zkmoney-api/src/errorReportPolicy.ts). The contract does not change report ingestion or report forwarding.
 
 ## Projection

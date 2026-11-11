@@ -345,6 +345,7 @@ export default migrated({
     "src/features/deposit/DepositReview/DepositReview.tsx",
     "src/features/fees/HighGasNotice/HighGasNotice.tsx",
     "src/ActiveTabGate/ActiveTabGate.tsx",
+    "src/ui/MoveSteps/MoveSteps.tsx",
     "src/features/backupPasskey/AccountHistorySheet/AccountHistorySheet.tsx",
     "src/features/backupPasskey/BackupNudge/BackupNudge.tsx",
     "src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost.tsx",
@@ -536,5 +537,7 @@ export default migrated({
     "test/features/backupPasskey/backupEntryGate.test.ts",
     "test/features/migration/upgrade/upgradePricing.test.ts",
     "test/features/backupPasskey/fundFitFlow.test.ts",
+    "test/ui/moveSteps.test.tsx",
+    "test/ui/screens/settingsLightMode.test.tsx",
   ],
 })

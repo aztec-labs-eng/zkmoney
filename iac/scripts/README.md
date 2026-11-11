@@ -10,8 +10,8 @@ Operator scripts for the jobs Terraform does not do: running Terraform per tier,
 | [`seed-secrets.sh`](#seed-secretssh) | Writes SSM secrets from the manifest | Bring-up, adding or rotating a secret | `aws`, `jq`, `openssl`, `cast` |
 | [`validate-secrets.sh`](#validate-secretssh) | Fails if a required secret is missing | Before a deploy (CI runs it too) | `aws`, `jq` |
 | [`rds-bootstrap.sh`](#rds-bootstrapsh) | Creates per-service databases and logins, writes `DATABASE_URL` | Bring-up, adding a DB-backed service | Runs on the bastion |
-| [`cloud-console-reader-secret.sh`](#cloud-console-reader-secretsh) | Creates or rotates the console's read-only login and stores it | Enabling or rotating the cloud-console reader | `aws`, `jq`, `openssl`, `psql`, `python3` |
-| `cloud-console-reader.sh` | Creates the read-only login in one transaction | Called by the script above | `psql` |
+| [`cloud-console-reader-secret.sh`](#cloud-console-reader-secretsh) | Deprecated. Creates or rotates the console's read-only login and stores it | Enabling or rotating the cloud-console reader | `aws`, `jq`, `openssl`, `psql`, `python3` |
+| `cloud-console-reader.sh` | Deprecated. Creates the read-only login in one transaction | Called by the script above | `psql` |
 | [`kms-eoa-address.mjs`](#kms-eoa-addressmjs) | Prints the Ethereum address of a KMS key | After creating a signing key | `node`, `aws` |
 | [`kms-eoa-send.mjs`](#kms-eoa-sendmjs) | Sends Sepolia ETH from a KMS key, as a signing test | Proving a key can sign | `node`, `aws` |
 | `kms-eth.mjs` | Library: a viem account backed by KMS | Imported by other scripts | |

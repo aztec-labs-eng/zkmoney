@@ -1,6 +1,6 @@
 # Terms of Use
 
-Last updated: 13 October 2026
+Last updated: 11 November 2026
 
 Please read the following Terms of Use (the “Terms”) carefully before using, interacting with or
 accessing the website at zk.money (the “Site”), and the tools, products, and services (provided
@@ -67,8 +67,8 @@ of Oxide. zk.money is composed of the following key components:
 
 - **ENS Handles.** Users may set up ENS handles through oxide, which includes setting up an ENS CCIP
   subdomain.
-- **Segregated Incoming Payment Address (“SIPA”) Resolver.** Notifies the user and relayers when a
-  payment arrives. The Resolver never holds funds and cannot redirect users’ transactions.
+- **Segregated Incoming Payment Address (“SIPA”) Resolver.** Notifies the user when a payment
+  arrives. The Resolver never holds funds and cannot redirect users’ transactions.
 - **Credentials.** Users’ credentials may be setup through an authenticator that supports
   pseudo-random function (“PRF”), including, but not limited to, Passkey, Apple’s native
   implementation, and 1Password.

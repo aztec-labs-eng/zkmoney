@@ -3034,18 +3034,15 @@ from (
       {
         name: "Upgrade funnel",
         description:
-          "The upgrade prompt shown, an upgrade started and the upgrade completed, within 14 days, by old deployment.",
-        query: funnel(
-          [
-            ev("migration_prompted", {
-              label: "Prompt shown",
-              filters: [where("action", "shown")],
-            }),
-            ev("migration_started", { label: "Started" }),
-            ev("migration_completed", { label: "Completed" }),
-          ],
-          { breakdown: "source" },
-        ),
+          "The upgrade prompt shown, an upgrade started and the upgrade completed, within 14 days.",
+        query: funnel([
+          ev("migration_prompted", {
+            label: "Prompt shown",
+            filters: [where("action", "shown")],
+          }),
+          ev("migration_started", { label: "Started" }),
+          ev("migration_completed", { label: "Completed" }),
+        ]),
       },
       {
         name: "Upgrade prompt answers",

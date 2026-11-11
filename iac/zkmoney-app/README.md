@@ -87,6 +87,8 @@ Set these with `-var` for one run. Everything per tier belongs in `environment.t
 
 ## cloud-console reader
 
+> **Deprecated.** The cloud console is no longer used, and no tier has a console reader.
+
 The cloud console (repo `aztec-labs-eng/cloud-console`) reads error reports from this tier's `zkmoney_api` database. For each tier, the [`cloud-console-reader`](../modules/app-tier/modules/cloud-console-reader/README.md) module creates an IAM role the console can assume and a KMS key for the stored credential.
 
 No tier has a reader today: `local.cloud_console_task_role_arn` in `environment.tf` is `null`, and while it is null the checked-in settings create nothing.
@@ -111,7 +113,7 @@ Which reader a run creates:
 
 3. Set `cloud_console_task_role_arn` in `environment.tf` and plan both tiers. A tier without a reader adds `aws_iam_role.reader`, `aws_iam_role_policy.reader`, `aws_kms_key.reader` and `aws_kms_alias.reader`; a matching existing reader shows no change.
 4. After the apply, take `role_arn`, `parameter_arn`, `kms_key_alias` and `registry_entry` from `output cloud_console_reader`, then:
-   - add `role_arn` to `cloud_console.reader_role_arns` in [`iac/accounts/staging`](../accounts/staging/README.md) and to `reader_role_arns` in the console repo, keeping the other tier's ARN;
+   - add `role_arn` to `reader_role_arns` in the console repo, keeping the other tier's ARN;
    - create the database login and store its credential with `iac/scripts/cloud-console-reader-secret.sh` ([module README](../modules/app-tier/modules/cloud-console-reader/README.md)). `VERIFIED_REPORT_ENVIRONMENT` must equal `registry_entry.reportEnvironment`;
    - the console owner copies `registry_entry` into the console's `ENVIRONMENTS` parameter and adds `enabled`;
    - give the console a private network path to the tier's RDS. Nothing here creates it.

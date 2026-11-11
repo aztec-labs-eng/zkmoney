@@ -15,6 +15,7 @@ import {
 } from "@playwright/test"
 import type { E2EWorld, StartE2EWorld } from "../../../tooling/sandbox-env/scripts/e2e-world/types"
 import { bindL1Env } from "./l1"
+import { routeOutside, takeUnlistedRequests } from "./outside"
 import { pageState } from "./pageState"
 import { fulfillFromWorld, fulfillService, serveDist } from "./worldRoute"
 
@@ -170,6 +171,7 @@ async function routeToWorld(context: BrowserContext): Promise<void> {
   }, FOREIGN_POLL_MS)
   await context.route(PLACEHOLDER_ORIGIN, fulfillFromWorld)
   if (walletOrigin) await context.route(`${walletOrigin}/svc/**`, fulfillService)
+  await routeOutside(context)
 }
 
 export const test = SNAPSHOT
@@ -235,9 +237,17 @@ export const test = SNAPSHOT
       context: async ({ browser, context, world }, use, testInfo) => {
         void world
         await routeToWorld(context)
+        takeUnlistedRequests()
         // A step that never came, with every poll waiting for a signal, is a change nothing signalled: the dump
         // names what was still waiting.
         await watchContexts(browser, context, use, testInfo)
+        const outside = takeUnlistedRequests()
+        if (outside.length)
+          throw new Error(
+            `requests outside the test world, which e2e/support/outside.ts does not list:\n  ${[
+              ...new Set(outside),
+            ].join("\n  ")}`,
+          )
       },
     })
   : base.extend({

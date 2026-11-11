@@ -70,13 +70,15 @@ export async function continueToAddress(page: Page, coinStep: Locator, timeout =
 /**
  * Leave the status step the sheet shows once the burn is signed, through the step's own button.
  * Closing while the burn builds cancels it, so call this once the record has moved past the burn.
- * The sheet closes onto the withdraw page, and the bell carries the rest.
+ * The sheet closes onto the withdraw page, and the bell carries the rest. The release can land
+ * mid-click, which hides Close and shows Done in another block, so each try finds the button again.
  */
 export async function leaveWithdrawalStatus(sheet: Locator, timeout = 60_000): Promise<void> {
   const leave = sheet.getByRole("button", { name: /^(Close|Done)$/ }).last()
-  await expect(leave).toBeVisible({ timeout })
-  await leave.click()
-  await expect(sheet).toBeHidden({ timeout })
+  await expect(async () => {
+    if (await sheet.isVisible()) await leave.click({ timeout: 5_000 })
+    await expect(sheet).toBeHidden({ timeout: 5_000 })
+  }).toPass({ timeout })
 }
 
 /** The open dialog showing the deposit address. */
