@@ -54,7 +54,7 @@ export interface ProofCalibration extends ProofLatency {
 export const LAST_TIPPED_CHECKPOINT_INDEX = 25
 
 export const DEFAULT_PROOF_LATENCY: ProofLatency = {
-  fullProofSeconds: 900,
+  fullProofSeconds: 300,
   partialProofSeconds: 180,
 }
 
@@ -303,11 +303,15 @@ export class WithdrawalSpeedupEstimator {
       fromBlock,
       toBlock: head,
     })
-    const proofs = logs.flatMap((log) =>
-      log.args.checkpointNumber === undefined || log.blockNumber === null
-        ? []
-        : [{ checkpoint: Number(log.args.checkpointNumber), block: log.blockNumber }],
-    )
+    // Only a proof that moves the proven tip counts: provers that lose the race land the same
+    // proof again later, and timing those would stretch every latency.
+    const proofs: { checkpoint: number; block: bigint }[] = []
+    for (const log of logs) {
+      if (log.args.checkpointNumber === undefined || log.blockNumber === null) continue
+      const checkpoint = Number(log.args.checkpointNumber)
+      if (checkpoint > (proofs.at(-1)?.checkpoint ?? -1))
+        proofs.push({ checkpoint, block: log.blockNumber })
+    }
     if (proofs.length === 0) return this.fromSamples([], [])
 
     const provenAt = new Map<bigint, number>()
