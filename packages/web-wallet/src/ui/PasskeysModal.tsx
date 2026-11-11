@@ -173,8 +173,6 @@ export function PasskeysModal({
 
   // The record the host reads.
   const saved = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
-  // The key was installed well before `done`, so a read then lists the backup before Done.
-  const done = typeof saved === "object" && saved?.phase === "done"
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (
@@ -186,10 +184,6 @@ export function PasskeysModal({
     )
       page.backupReminder.seenOnChain.set(true)
   }, [page, state])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (done) entry?.refresh()
-  }, [done, entry])
 
   const read: KeysRead =
     typeof keys === "object"

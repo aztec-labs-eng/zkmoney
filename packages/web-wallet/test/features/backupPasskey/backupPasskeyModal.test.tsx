@@ -591,7 +591,7 @@ describe("the Passkeys modal's add entry", () => {
   })
 
   it("reads the keys again once the rotation is done, before Done is pressed", async () => {
-    await rotations.put(signedRecord({ phase: "moved" }))
+    await rotations.put(signedRecord({ phase: "installed" }))
     await mount()
     await flush(2)
     const reads = h.readAuthKeysCounted.mock.calls.length
