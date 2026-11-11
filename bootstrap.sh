@@ -21,6 +21,7 @@ fi
 [ "${1:-}" = "init" ] && exit 0
 
 source "$repo/ci3/source_bootstrap"
+"$repo/scripts/test-patterns.sh"
 
 export DENOISE=${DENOISE:-1}
 export MAKEFLAGS="-j${MAKE_JOBS:-$(get_num_cpus)}"

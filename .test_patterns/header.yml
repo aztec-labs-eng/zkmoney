@@ -1,0 +1,20 @@
+# The start of .test_patterns.yml, which scripts/test-patterns.sh writes for CI3.
+# How CI3 treats the tests whose command matches an entry's "regex" (ci3/filter_test_cmds, ci3/internal/run_test_cmd).
+# With an optional error_regex, the test's output must also match for the entry to apply.
+#   skip: true       Never run the test.
+#   retry: true      Retry a failing test once; a pass on the retry is a flake and does not fail the build.
+#   notify_on: [...] The events that post to Slack: flake, fail, or both. Default: [flake].
+#   channel: "#..."  The Slack channel those posts go to. Set it to *ci_channel; CI3's own default is #aztec3-ci.
+#   owners: [...]    Who those posts tag, by Slack member id (from names below).
+# CI3 posts only on main runs.
+
+channels:
+  - ci: &ci_channel "#obsidion-ci"
+
+names:
+  - Thunkar: &Thunkar "U0689QRCE9L"
+  - dbanks12: &dbanks12 "U03T2QRT1NW"
+  - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
+
+# One file per entry under tests/, named for its Linear issue. scripts/test-patterns.sh joins them below this line.
+tests:

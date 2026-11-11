@@ -30,6 +30,9 @@ docs/brainstorms
 docs/plans
 docs/solutions
 
+# Written by scripts/test-patterns.sh from .test_patterns/.
+/.test_patterns.yml*
+
 # package-specific ignores
 packages/sdk/test/test.test.ts
 packages/sdk/test/**/debug-*.json

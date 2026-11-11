@@ -16,3 +16,7 @@ packages/contracts/src/artifacts/lazy/*.ts
 # Build output and vendored sources.
 **/dist/
 vendor/
+
+# CI3 test pattern entries use the aliases that .test_patterns/header.yml defines; prettier cannot parse an alias
+# whose anchor is in another file.
+.test_patterns/tests/

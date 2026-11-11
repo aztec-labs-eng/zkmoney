@@ -1,0 +1,7 @@
+# ZKM-1689: a claim link's page never shows "You're in!" within 60 s, with no poll left waiting. #3802 removed one
+# cause (ZKM-1958). Remove this entry once the spec passes 20 runs in a row on main with no flake post.
+- regex: 'web-wallet e2e/onboarding/invitation\.spec\.ts'
+  error_regex: 'Locator: getByRole\(''heading'', \{ name: ''You\\''re in!'' \}\)'
+  retry: true
+  channel: *ci_channel
+  owners: [*Thunkar]
