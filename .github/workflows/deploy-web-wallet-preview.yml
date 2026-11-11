@@ -6,8 +6,7 @@
 # checked out from the default branch too (a PR's base can be a feature branch). The only PR-authored
 # bytes are the artifact's static files.
 #
-# Prod-backed publishes use the previews/*-only role from the publish-only `web-wallet-preview-prod`
-# environment (default-branch policy); the PR build's `preview-prod` environment holds no role.
+# Both targets use the previews/*-only role in the main-only preview-deployments environment.
 #
 # Not under the `deploy-staging` lock: a preview writes its own prefix and never rolls the Lambda.
 
@@ -37,7 +36,6 @@ jobs:
     outputs:
       deploy: ${{ steps.decide.outputs.deploy }}
       target: ${{ steps.decide.outputs.target }}
-      publish_environment: ${{ steps.decide.outputs.publish_environment }}
       handle: ${{ steps.decide.outputs.handle }}
       pr_number: ${{ steps.decide.outputs.pr_number }}
       run_id: ${{ steps.decide.outputs.run_id }}
@@ -113,7 +111,6 @@ jobs:
             }
 
             out('target', prod ? 'prod-preview' : 'staging');
-            out('publish_environment', prod ? 'web-wallet-preview-prod' : 'staging');
             out('handle', `wallet-pr-${pr.number}`);
             out('staging_host_zone', stagingZone);
             out('pr_number', String(pr.number));
@@ -124,7 +121,7 @@ jobs:
     if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: ${{ needs.gate.outputs.publish_environment }}
+    environment: preview-deployments
     concurrency:
       group: web-wallet-preview-${{ needs.gate.outputs.pr_number }}
       cancel-in-progress: true
@@ -133,15 +130,14 @@ jobs:
       TARGET: ${{ needs.gate.outputs.target }}
       HANDLE: ${{ needs.gate.outputs.handle }}
     steps:
-      # Each environment holds exactly one of these; an empty role must fail here, not fall through.
-      - name: Resolve the publish role
+      - name: Check the preview role
         env:
           PREVIEW_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
-          STAGING_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
         run: |
-          if [ "$TARGET" = prod-preview ]; then role="$PREVIEW_ROLE"; else role="$STAGING_ROLE"; fi
-          [ -n "$role" ] || { echo "::error::no publish role for $TARGET previews in this environment"; exit 1; }
-          echo "ROLE_TO_ASSUME=$role" >> "$GITHUB_ENV"
+          if [ -z "$PREVIEW_ROLE" ]; then
+            echo "::error::preview-deployments must define AWS_PREVIEW_ROLE_ARN"
+            exit 1
+          fi
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -163,7 +159,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
-          role-to-assume: ${{ env.ROLE_TO_ASSUME }}
+          role-to-assume: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       # Prod-preview zone = staging apply fact; staging zone = Preview variable.

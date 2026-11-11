@@ -1,6 +1,6 @@
 /**
- * The shell's Log out refuses while a registration claim is in flight. The view decides it, so the
- * guard is pinned here.
+ * The shell's Log out refuses while a registration claim is in flight, and its theme control writes
+ * the page theme. The view decides both, so they are pinned here.
  */
 import { act, type ReactNode } from "react"
 import { seedDeviceKeys, testPage, testCore } from "../support/page"
@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
 
 const state = vi.hoisted(() => ({
-  savings: false,
   unlocked: true,
   handle: "alice" as string | undefined,
   owed: false,
@@ -29,10 +28,6 @@ vi.mock("../../src/features/actionGate", () => ({
     state.asked.push(action)
     if (!state.upgrade.has(action)) run()
   },
-}))
-// Savings reads the booted profile, which this suite never boots.
-vi.mock("../../src/features/savings/savingsGateway", () => ({
-  useSavingsAvailable: () => state.savings,
 }))
 vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
@@ -107,7 +102,13 @@ vi.mock("../../src/ui/LogoutBlockedModal", () => ({
   ),
 }))
 import { SidebarLayout } from "../../src/ui/AppShell/AppShell"
-import { activeNamespace, closeSession, switchSession } from "../../src/session/session"
+import {
+  activeNamespace,
+  closeSession,
+  openedSession,
+  switchSession,
+} from "../../src/session/session"
+import shellCopy from "../../src/ui/AppShell/AppShell.copy"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
@@ -153,7 +154,6 @@ beforeEach(async () => {
   await saveSetting(deviceDb, "analyticsConsent", false)
   state.upgrade = new Set()
   state.asked = []
-  state.savings = false
   state.phone = true
   state.unlocked = true
   state.handle = "alice"
@@ -265,5 +265,17 @@ describe("logout gate", () => {
     expect(dialog("Log out")).not.toBeNull()
     click("Confirm logout")
     expect(state.logout).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("theme control", () => {
+  it("switches the page theme from the phone menu, naming the theme it switches to", () => {
+    render()
+    const theme = openedSession.get()!.page.theme.current
+    click(shellCopy.openMenu)
+    click(shellCopy.theme.light)
+    expect(theme.get()).toBe("light")
+    click(shellCopy.theme.dark)
+    expect(theme.get()).toBe("dark")
   })
 })

@@ -113,7 +113,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const D120 = parseUnits("120", 18)
-const { planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
+const { burnContext, planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "../../../src/features/withdraw/withdrawGateway"
 )
 const { activeNamespace, closeSession, switchSession } = await import(
@@ -433,6 +433,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       {
         txHash: known.l2TxHash!,
         blockNumber: 42,
+        withdrawalId: `0x${"2a".repeat(32)}`,
         executor: getAddress(WIRED_TUPLE.plainWithdrawalExecutor),
         withdrawalFee: 0n,
         l1Recipient: RECIPIENT,
@@ -443,6 +444,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       {
         txHash: `0x${"0b".repeat(32)}`,
         blockNumber: 50,
+        withdrawalId: `0x${"3a".repeat(32)}`,
         // An executor the bridge no longer lists: the burn's own is what the record keeps.
         executor: RETIRED_EXECUTOR,
         withdrawalFee: 7n,
@@ -489,6 +491,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       {
         txHash: `0x${"0c".repeat(32)}`,
         blockNumber: 60,
+        withdrawalId: `0x${"4a".repeat(32)}`,
         executor: getAddress(WIRED_TUPLE.plainWithdrawalExecutor),
         withdrawalFee: 0n,
         l1Recipient: RECIPIENT,
@@ -600,5 +603,14 @@ describe("planSwapLeg", () => {
     expect(readContract).not.toHaveBeenCalledWith(
       expect.objectContaining({ functionName: "predictAccountAddress" }),
     )
+  })
+})
+
+describe("burnContext", () => {
+  it("screens a bridge-out recipient on its destination chain, and stops on a block", async () => {
+    const over = deps()
+    const screen = vi.spyOn(over.screener, "screen").mockResolvedValue({ compliant: false })
+    await expect(burnContext(over, RECIPIENT, 8453)).rejects.toThrow()
+    expect(screen).toHaveBeenCalledWith(RECIPIENT, 8453)
   })
 })

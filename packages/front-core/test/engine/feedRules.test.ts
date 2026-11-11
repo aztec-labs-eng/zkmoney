@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
-import { predictSkyEscrowAddressLocally, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import { SWAP_STUCK_THRESHOLD_MS } from "../../src/core/services/bridge/withdrawalPhases"
+import type { MoveState } from "../../src/engine/moveState"
 import type { BackupRotationRecord } from "../../src/engine/backupRotations"
 import type { SipaProcessingState } from "../../src/core/services/deposits/sipaProcessing"
 import { STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
@@ -20,7 +21,7 @@ import {
   migrationAmounts,
   recoveryReasonFor,
   registrationTagForDeposit,
-  savingsMoveExitOffer,
+  moveExitOffer,
   withdrawalIntent,
   type ActivityItem,
   type RegistrationRef,
@@ -525,55 +526,43 @@ describe("notification target -> bridge row", () => {
   })
 })
 
-describe("savingsMoveExitOffer", () => {
-  it("offers a stalled move's finalize in either direction, then the escrow's run once it is funded", () => {
+describe("moveExitOffer", () => {
+  const burned = { phase: "burned" } as const
+  const both = { recoverable: true, runnable: true }
+  const recoverOnly = { recoverable: true, runnable: false }
+  const neither = { recoverable: false, runnable: false }
+
+  it("offers a stalled burn's finalize, then the recovery once the relayer dropped its release", () => {
     const later = Date.now() + 365 * 24 * 3_600_000
-    const sky = {
-      direction: "out",
-      factory: "0x00000000000000000000000000000000000000fa",
-      recipientCommitment: `0x${"02".repeat(32)}`,
-      recoveryCommitment: `0x${"03".repeat(32)}`,
-      relayerTip: "1",
-      nonce: `0x${"01".repeat(32)}`,
-    } as const
-    // The burn pays the escrow its Sky meta derives.
-    const escrow = predictSkyEscrowAddressLocally(sky.factory, {
-      ...sky,
-      route: SkyRoute.Unstake,
-      relayerTip: 1n,
-    })
-    const burn = (extra: object) =>
-      ({
-        localId: "w1",
-        l2TxHash: "0xburn",
-        recipient: escrow,
-        startTime: 0,
-        phaseEnteredAt: 0,
-        skyMove: sky,
-        ...extra,
-      } as never)
-    const move = (direction: "in" | "out", extra: object = {}) =>
-      ({
-        direction,
-        withdrawalLocalId: "w1",
-        escrow,
-        nonce: sky.nonce,
-        ...extra,
-      } as never)
-    for (const direction of ["in", "out"] as const)
-      expect(savingsMoveExitOffer(move(direction), burn({ phase: "finalizing_l1" }), later)).toBe(
-        "finalize",
-      )
-    expect(savingsMoveExitOffer(move("out"), burn({ phase: "done", endTime: 0 }), later)).toBe(
-      "run",
-    )
-    expect(
-      savingsMoveExitOffer(
-        move("out", { deposit: { inboxIndex: "1", amount: "1", claimed: false } }),
-        burn({ phase: "done", endTime: 0 }),
-        later,
-      ),
-    ).toBeNull()
-    expect(savingsMoveExitOffer(move("in"), burn({ phase: "finalizing_l1" }), 1)).toBeNull()
+    const burn = { localId: "w1", l2TxHash: "0xburn", startTime: 0, phaseEnteredAt: 0 }
+    const pending = { kind: "pending" } as const
+    const dropped = { kind: "delayed", reason: "relayerDropped", dropped: true } as const
+    const proven = { ...burn, phase: "finalizing_l1" } as WithdrawalRecord
+    const item = (state: MoveState, b?: WithdrawalRecord) => ({ state, move: burned, burn: b })
+    expect(moveExitOffer(item(pending, proven), neither, later)).toBe("finalize")
+    expect(moveExitOffer(item(pending, proven), both, 1)).toBeNull()
+    expect(moveExitOffer(item(dropped), recoverOnly, later)).toBe("recover")
+    expect(moveExitOffer(item(dropped), neither, later)).toBeNull()
+    const waiting = { kind: "delayed", reason: "vaultFull", dropped: false } as const
+    expect(moveExitOffer(item(waiting), both, later)).toBeNull()
+  })
+
+  it("offers the run once a release funded the escrow and nobody ran it within a swap's wait", () => {
+    const pending = { kind: "pending" } as const
+    const spent = { localId: "w1", phase: "done", startTime: 0, endTime: 1_000 } as WithdrawalRecord
+    const stuck = 1_000 + SWAP_STUCK_THRESHOLD_MS
+    expect(moveExitOffer({ state: pending, move: burned, burn: spent }, both, stuck - 1)).toBeNull()
+    expect(moveExitOffer({ state: pending, move: burned, burn: spent }, both, stuck)).toBe("run")
+    // Its run sheet offers recovery too, so a rail that cannot recover offers no run.
+    const runOnly = { recoverable: false, runnable: true }
+    expect(moveExitOffer({ state: pending, move: burned, burn: spent }, runOnly, stuck)).toBeNull()
+    const ran = { phase: "released" } as const
+    expect(moveExitOffer({ state: pending, move: ran, burn: spent }, both, stuck)).toBeNull()
+  })
+
+  it("offers no exit for a retired version's move, as that version offered none", () => {
+    const later = Date.now() + 365 * 24 * 3_600_000
+    const migrated = { phase: "migrated", releasedAt: 0 } as const
+    expect(moveExitOffer({ state: { kind: "done" }, move: migrated }, both, later)).toBeNull()
   })
 })

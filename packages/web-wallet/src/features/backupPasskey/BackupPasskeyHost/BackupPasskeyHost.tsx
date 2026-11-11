@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   cancelRotation,
@@ -6,6 +7,7 @@ import {
   fundRotation,
   noteRecovery,
   recordMoved,
+  savingsHolding,
   serviceStatus,
   signRotation,
   UNREAD,
@@ -76,6 +78,11 @@ const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 /** A deployment tuple's l2 token once read; null where the deployment has no such tuple. */
 const l2Token = (s: QueryState<OxideEnvTuple | null>) =>
   s.status === "ready" ? s.value?.l2Token ?? null : undefined
+
+/** The Savings share token once the holdings are read; null where the deployment has no Savings. */
+const savingsShareToken =
+  (listed: readonly string[] | undefined) => (s: QueryState<DeploymentHoldings>) =>
+    s.status === "ready" ? savingsHolding(s.value, listed)?.l2Token ?? null : undefined
 
 /** The add's own reads, mounted only while a new add can show. */
 function EntryReads({
@@ -183,11 +190,14 @@ export function BackupPasskeyScreens({
   const drive = useRotationDrive(record?.owner ?? "")
   const now = useStore(session.page.wallClock)
   // The move's tokens, read on the attempt's last step, which names each balance by them.
-  const { chain } = session.page
+  const { chain, config } = session.page
   const moving =
     record?.phase === "rerooted" || record?.phase === "moved" || record?.attention === "move"
   const mainToken = useStore(moving ? chain.feeTokenBridgeTuple : UNREAD, l2Token)
-  const savingsToken = useStore(moving ? chain.savingsTuple : UNREAD, l2Token)
+  const savingsToken = useStore(
+    moving ? chain.holdings : UNREAD,
+    savingsShareToken(config.holdings),
+  )
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<BackupScreenInput["failure"]>()

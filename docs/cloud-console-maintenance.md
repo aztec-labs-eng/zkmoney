@@ -4,6 +4,8 @@ title: Error-report maintenance
 
 # Error-report maintenance
 
+> The cloud console this page mentions is deprecated and no longer used. Report maintenance still applies.
+
 zkmoney-api stores user-submitted error reports in the `error_reports` table. The wallet owns that table, its read contract and its maintenance. The cloud console only reads the `cloud_console_error_reports` view described in [the read contract](cloud-console-read-contract.md). It has no write access and runs no maintenance.
 
 This runbook covers two manual operations in `packages/backend/zkmoney-api/src/maintenance/`:

@@ -49,7 +49,7 @@ export function useHomeNudge(): { nudge: HomeNudge | undefined; dismiss: () => v
   const session = useSession()
   const nudges = session.backupNudges
   const withdrawals = useStore(session.withdrawals.list)
-  const moves = useStore(session.savingsMoves.view)
+  const moves = useStore(session.moves.view)
   const nudge = homeNudge({
     ...useNudgeFacts(),
     balance: useStore(session.balances.view, mainBalance),

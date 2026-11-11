@@ -156,10 +156,7 @@ export interface WithdrawalRecord {
   /** The least ETH the gas swap must pay (bigint as string). Absent when it is 0. */
   swapMinEthForGas?: string
 
-  /**
-   * The Sky savings move a rebuilt burn funds: what its escrow, `recipient`, commits to, read off
-   * the burn's recovery memo. `savingsMoveOfWithdrawal` turns it back into the move.
-   */
+  /** The Sky savings move a burn funds: what its escrow, `recipient`, commits to. */
   skyMove?: {
     direction: "in" | "out"
     factory: Address

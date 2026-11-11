@@ -69,7 +69,7 @@ In the repository settings, create the environment from the table above and set:
 
 | Kind | Name | Value |
 | --- | --- | --- |
-| Secret | role secret from the table | `admin_role_arn` (prod: `deploy_oidc_role_arn`) output of the account root |
+| Secret | role secret from the table | `deploy_role_arn` output of the account root |
 | Variable | `MANIFEST_AZTEC_VERSION` | `v5` |
 | Variable | `OXIDE_MANIFEST_URL`, `OXIDE_PORTAL` | The Oxide manifest entry this tier uses |
 | Variable | `PAYLINK_DOMAIN` | The tier's paylink domain |
@@ -202,4 +202,3 @@ In a browser: `crossOriginIsolated` is `true`, onboarding completes, one proof r
 
 - Later applies need no `-var` overrides: CI owns the images from now on.
 - Staging only: bring up the prod-backed preview host when you need it ([Web wallet hosting](web-wallet-hosting.md#prod-backed-preview-host)).
-- Enable the cloud-console reader when the console team is ready ([zkmoney-app README](../zkmoney-app/README.md#cloud-console-reader)).
