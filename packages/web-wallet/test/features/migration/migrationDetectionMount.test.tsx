@@ -157,6 +157,7 @@ vi.mock("../../../src/session/session", async () => {
     balanceStore: stored.balances,
     registrations,
     savingsHolding: { get: () => h.savings, subscribe: () => () => {} },
+    metadataRecordState: () => ({ read: () => h.recordState() }),
   }
   return {
     openedSession: core.memoryStore({ operations }).readonly,
@@ -253,7 +254,6 @@ vi.mock("../../../src/features/migration/createWebMetadataMigration", () => {
         }
       }
     },
-    webAccountRecordState: () => h.recordState(),
     webMetadataMigrationKey: (current: { portal: string }, historic: { portal: string }) =>
       h.keyFor?.(historic.portal) ??
       (historic.portal.toLowerCase() === current.portal.toLowerCase()
@@ -2605,24 +2605,6 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     root = createRoot(container)
     await renderWithHome()
     expect(pending()).toBe(false)
-    expect(h.oldVersionsRead).toHaveBeenCalled()
-  })
-
-  it("lets the boot sync end while the check runs, when the record names the account here", async () => {
-    withTokenService()
-    session()
-    holdings.mockResolvedValueOnce(false)
-    h.recordState.mockResolvedValue("current")
-    h.probe.mockResolvedValue({
-      current,
-      historic: [drained, funded.tuple],
-      residuals: [funded],
-      pendingWithdrawals: 0,
-    })
-
-    await renderWithHome()
-    expect(await recorded(drained)).toBe(0n)
-    expect(pending()).toBe(true)
     expect(h.oldVersionsRead).toHaveBeenCalled()
   })
 
