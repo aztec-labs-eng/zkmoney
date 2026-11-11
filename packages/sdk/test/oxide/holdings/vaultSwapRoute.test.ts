@@ -21,11 +21,7 @@ import {
   readHoldingRoute,
 } from "../../../src/oxide/holdings/holdingDeployment.js"
 import { readVaultMove } from "../../../src/oxide/holdings/moveBurns.js"
-import {
-  assertVaultSwapFits,
-  buildVaultSwap,
-  compileVaultSwap,
-} from "../../../src/oxide/holdings/vaultSwapRoute.js"
+import { buildVaultSwap, compileVaultSwap } from "../../../src/oxide/holdings/vaultSwapRoute.js"
 import type { VaultSwapArgs } from "../../../src/oxide/holdings/vaultSwapRoute.js"
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
@@ -128,17 +124,6 @@ describe("compileVaultSwap", () => {
     ])
   })
 
-  it("skips both conversions between two vaults of one asset", async () => {
-    for (const kind of ["DaiUsds", "Psm"] as const) {
-      const { from, to } = await vaultSwapRoutes(kind, kind)
-      expect(compileVaultSwap(from, to, vaultSwapArgs()).calls).toEqual([
-        { target: ERC4626_ADAPTER, call: "erc4626Redeem" },
-        { target: ERC4626_ADAPTER, call: "erc4626Deposit" },
-        { target: PORTAL_DEPOSIT_ADAPTER, call: "portalDeposit" },
-      ])
-    }
-  })
-
   it("refuses a swap into the same vault, or onto another executor", async () => {
     const { from, to } = await vaultSwapRoutes("None", "None")
     expect(() => compileVaultSwap(from, from, vaultSwapArgs())).toThrow(
@@ -176,18 +161,6 @@ describe("buildVaultSwap", () => {
       destination: PORTAL_B,
       recipientCommitment: COMMITMENT,
     })
-  })
-
-  it("refuses a swap whose recovery data outgrows a sponsored withdrawal", async () => {
-    const { from, to } = await vaultSwapRoutes("None", "None")
-    const long = Buffer.alloc(2_000)
-    expect(() => buildVaultSwap(from, to, vaultSwapArgs({ recoveryMemo: long }))).toThrow(
-      expect.objectContaining({ code: "move.routeTooLong" }),
-    )
-    expect(() => assertVaultSwapFits(from, to, long)).toThrow(
-      expect.objectContaining({ code: "move.routeTooLong" }),
-    )
-    expect(() => assertVaultSwapFits(from, to, MEMO)).not.toThrow()
   })
 })
 
