@@ -128,6 +128,7 @@ export function createMilestones(deps: {
     if (!deps.catchUp.status.get() || s.syncOpenedAt !== undefined || settled(s)) return
     hold = deps.catchUp.begin()
     write((s) => ({ ...s, syncOpenedAt: now() }))
+    logger.log(`[boot] sync opened at ${Math.round(now())}ms`)
     // A first balance that never comes has no replay to wait for.
     later(2 * waits.boot, (s) => (has(s, "firstBalance") ? s : { ...s, syncWaitEnded: true }))
   }
@@ -145,6 +146,7 @@ export function createMilestones(deps: {
       if (m === "oldVersionsRead") s = { ...s, oldVersions: { done: old, total: old } }
       return { ...s, at }
     })
+    logger.log(`[boot] ${m} at ${Math.round(now())}ms`)
     if (m !== "firstBalance") return
     later(waits.deposits, (s) => ({ ...s, depositsWaitEnded: true }))
     later(waits.sync, (s) => ({ ...s, syncWaitEnded: true }))
