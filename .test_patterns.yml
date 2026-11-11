@@ -22,13 +22,6 @@ tests:
     error_regex: "SAH pool is full"
     retry: true
     channel: *ci_channel
-  # ZKM-1924: the golden-ticket visitor reaches Home but its balance card never shows. Remove this entry
-  # once ZKM-1924 finds why the visitor's Home stalls.
-  - regex: 'web-wallet e2e/paylink-swap/ticket-signup\.spec\.ts'
-    error_regex: 'Locator: getByText\(/\^\(Balance\|Main account\)'
-    retry: true
-    channel: *ci_channel
-    owners: [*Thunkar]
   # ZKM-1953: Node crashes (SIGSEGV) as Vitest exits, after every test passed, in unit tests of more than one
   # package. Remove this entry once the deflake finds the crash.
   - regex: 'scripts/run_test\.sh packages/[^ ]+ test/'
