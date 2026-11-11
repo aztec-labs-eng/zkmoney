@@ -1,5 +1,6 @@
 import { GradientText, Icon } from "@obsidion/web-ds"
 import badge from "../../assets/migration/upgrade-badge.webp"
+import { useSession } from "../../session/session"
 import { openMigrationDialog, useUpgradeStatus } from "./migrationDialog"
 import { keepOpenCopy, upgradeBannerCopy } from "./upgradeCopy"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
@@ -34,6 +35,7 @@ export function UpgradeKeepOpen() {
 
 /** Home's banner while the account has an upgrade to make, finish or follow; it opens the dialog. */
 export function UpgradeBanner() {
+  const dialog = useSession().page.migrationDialog
   const copy = upgradeBannerCopy(useUpgradeStatus())
   if (!copy) return null
   return (
@@ -41,7 +43,7 @@ export function UpgradeBanner() {
       type="button"
       className={`zkm-btn-reset ww-banner ww-banner--upgrade${copy.cta ? " ww-banner--offer" : ""}`}
       data-testid="upgrade-banner"
-      onClick={() => openMigrationDialog()}
+      onClick={() => openMigrationDialog(dialog)}
     >
       <span className="ww-banner__badge">
         <img src={badge} alt="" />

@@ -138,6 +138,8 @@ vi.mock("../../../src/session/session", async () => {
     operations,
     page: {
       prover: core.createProver({ now: () => Date.now() }),
+      upgradeStatus: core.memoryStore({ state: "checking", registration: false }),
+      migrationDialog: core.memoryStore({ count: 0 }),
       config: h.config,
       liveProfilePortal: h.live,
       pace: (await import("@obsidion/core/cadence")).createPace(),
@@ -316,6 +318,8 @@ const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS, RECORD_CHECK_WAIT_MS }
 const { openMigrationDialog, useUpgradeStatus } = await import(
   "../../../src/features/migration/migrationDialog"
 )
+const { useSession: sessionOf } = await import("../../../src/session/session")
+const dialogRequests = sessionOf().page.migrationDialog
 const { UpgradeKeepOpenBanner } = await import("../../../src/features/migration/UpgradeIntro")
 const { markOldHoldingsRead, markUpgradeMovesFunds, oldVersionScope, useOldVersionHoldings } =
   await import("../../../src/features/migration/oldVersionBalance")
@@ -404,7 +408,7 @@ async function render({ request = true } = {}) {
       </QueryClientProvider>,
     )
   })
-  if (request) await act(async () => openMigrationDialog())
+  if (request) await act(async () => openMigrationDialog(dialogRequests))
 }
 
 async function poll() {
@@ -1506,7 +1510,7 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
     const before = residualsRow()?.description
     await notes.store.dismiss("migration:residuals")
     probe({ inTransitDeposits: 1, inTransitAmount: 2n })
-    await act(async () => openMigrationDialog())
+    await act(async () => openMigrationDialog(dialogRequests))
     await act(async () => button("Try again")!.click())
     expect(residualsRow()?.description).toBe(before)
     expect(residualsRow()?.dismissedAt).toBeUndefined()
@@ -1523,7 +1527,7 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
       chainTimeUnknown: true,
     })
     await render()
-    await act(async () => openMigrationDialog())
+    await act(async () => openMigrationDialog(dialogRequests))
     expect(listModal()?.textContent).toContain(
       "Funds are still in a payment link on the old version",
     )
@@ -1534,7 +1538,7 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
     movable.mockImplementation(() => new Promise(() => {}))
     probe({ balance: 10n ** 17n })
     await render()
-    await act(async () => openMigrationDialog())
+    await act(async () => openMigrationDialog(dialogRequests))
     expect(listModal()?.textContent).toContain("Still checking")
     expect(listModal()?.textContent).not.toContain("Nothing is left")
   })
@@ -1801,7 +1805,7 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
   it("lists what is left when the residuals row asks, while the run is followed", async () => {
     h.runMetadata.mockImplementation(() => new Promise(() => {}))
     await render({ request: false })
-    await act(async () => openMigrationDialog("residuals"))
+    await act(async () => openMigrationDialog(dialogRequests, "residuals"))
     expect(upgradeStatus().state).toBe("running")
     expect(document.querySelector('[data-testid="migration-residuals-modal"]')).not.toBeNull()
   })
@@ -1921,7 +1925,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     })
     runTo(null, false)
     await move()
-    await act(async () => openMigrationDialog())
+    await act(async () => openMigrationDialog(dialogRequests))
     expect(operation()?.state).toBe("local")
     expect(detectedModal()?.textContent).toContain("Keep zk.money open")
     const shell = document.createElement("div")
@@ -2035,7 +2039,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       },
     )
     await move()
-    await act(async () => openMigrationDialog())
+    await act(async () => openMigrationDialog(dialogRequests))
     const text = detectedModal()?.textContent
     expect(text).toContain(waitReason)
     expect(text).not.toContain("couldn't finish a step")
@@ -2129,7 +2133,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).toContain("Upgrade complete")
     await act(async () => button("Go to wallet")!.click())
     expect(detectedModal()?.textContent).not.toContain("Upgrade complete")
-    await act(async () => openMigrationDialog())
+    await act(async () => openMigrationDialog(dialogRequests))
     expect(detectedModal()?.textContent).not.toContain("network fees")
     expect(detectedModal()?.textContent).toContain(passkeyTimes(3))
   })
@@ -2256,7 +2260,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     h.networkReady = false
     probe(source)
     await render({ request: false })
-    await act(async () => openMigrationDialog({ action: "send" }))
+    await act(async () => openMigrationDialog(dialogRequests, { action: "send" }))
     expect(detectedModal()?.textContent).toContain("Upgrade to send")
     expect(upgradeButton()!.disabled).toBe(true)
   })
@@ -2274,11 +2278,11 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
   it("titles the sheet for the action that asked for the upgrade", async () => {
     probe(source)
     await render({ request: false })
-    await act(async () => openMigrationDialog({ action: "send" }))
+    await act(async () => openMigrationDialog(dialogRequests, { action: "send" }))
     expect(detectedModal()?.textContent).toContain("Upgrade to send")
     expect(upgradeButton()).toBeDefined()
     await act(async () => button("Maybe later")!.click())
-    await act(async () => openMigrationDialog())
+    await act(async () => openMigrationDialog(dialogRequests))
     expect(detectedModal()?.textContent).toContain("Move your funds")
   })
 
@@ -2296,7 +2300,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     )
     const then = vi.fn()
     await render({ request: false })
-    await act(async () => openMigrationDialog({ action: "send", then }))
+    await act(async () => openMigrationDialog(dialogRequests, { action: "send", then }))
     await act(async () => upgradeButton()!.click())
     expect(detectedModal()?.textContent).toContain("Approval 2 of 2")
     await act(async () => window.dispatchEvent(new PopStateEvent("popstate")))
@@ -2312,7 +2316,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
     await render({ request: false })
     const run = vi.fn()
-    await act(async () => openMigrationDialog({ action: "withdraw", then: run }))
+    await act(async () => openMigrationDialog(dialogRequests, { action: "withdraw", then: run }))
     expect(detectedModal()?.textContent).toContain("Upgrade to withdraw")
     expect(detectedModal()?.textContent).toContain("Checking whether your account needs to upgrade")
     expect(run).not.toHaveBeenCalled()
@@ -2348,7 +2352,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
       )
     })
     const run = vi.fn()
-    await act(async () => openMigrationDialog({ action: "send", then: run }))
+    await act(async () => openMigrationDialog(dialogRequests, { action: "send", then: run }))
     await act(async () => answer({ current, historic: [], residuals: [], pendingWithdrawals: 0 }))
     expect(states).not.toContain("none")
     expect(run).not.toHaveBeenCalled()
@@ -2363,7 +2367,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
     await render({ request: false })
     const run = vi.fn()
-    await act(async () => openMigrationDialog({ action: "send", then: run }))
+    await act(async () => openMigrationDialog(dialogRequests, { action: "send", then: run }))
     await act(async () =>
       answer({ current, historic: [source.tuple], residuals: [source], pendingWithdrawals: 0 }),
     )
@@ -2380,7 +2384,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
       check()
       await render({ request: false })
       const run = vi.fn()
-      await act(async () => openMigrationDialog({ action: "send", then: run }))
+      await act(async () => openMigrationDialog(dialogRequests, { action: "send", then: run }))
       expect(run).toHaveBeenCalledOnce()
       expect(detectedModal()).toBeNull()
     },
@@ -2404,7 +2408,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     await render({ request: false })
     expect(upgradeStatus().state).toBe("failed")
     expect(runRow()?.description).toBe("We couldn't check your old funds. Open it to try again.")
-    await act(async () => openMigrationDialog())
+    await act(async () => openMigrationDialog(dialogRequests))
     expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
     probe(source)
     await act(async () => retryButton()!.click())
@@ -2802,7 +2806,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       markUpgradeMovesFunds(h.config, "0xabc", true)
       await reboot()
 
-      await act(async () => openMigrationDialog("residuals"))
+      await act(async () => openMigrationDialog(dialogRequests, "residuals"))
 
       expect(h.event).toHaveBeenCalledWith("action_failed", {
         action: "upgrade:open",

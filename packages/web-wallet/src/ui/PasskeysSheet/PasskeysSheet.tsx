@@ -29,7 +29,7 @@ export function PasskeysSheet({
         return setLogout(isLogoutBlockedByRegistration(session) ? "blocked" : "confirm")
       case "migration":
         onLeave()
-        return openMigrationDialog()
+        return openMigrationDialog(session.page.migrationDialog)
       case "activity":
       case "deposit":
       case "savings":

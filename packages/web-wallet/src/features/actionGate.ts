@@ -21,7 +21,6 @@ import { balanceMovingNow, useStore, type BackupRotations } from "@obsidion/fron
 import { useSession } from "../session/session"
 import {
   openMigrationDialog,
-  upgradeStatus,
   useUpgradeStatus,
   type UpgradeState,
 } from "./migration/migrationDialog"
@@ -175,6 +174,7 @@ export async function claimVerdictNow(
   config: WebWalletConfig,
   account: string,
   rotations: BackupRotations | null,
+  upgrade: UpgradeState,
 ): Promise<ActionVerdict> {
   const lock = upgradeLockNow(config, account)
   return actionVerdict("claim", {
@@ -184,7 +184,7 @@ export async function claimVerdictNow(
     railPending: false,
     rerootPending: false,
     oldWithdrawable: false,
-    upgrade: upgradeStatus().state,
+    upgrade,
     current: lock.state === "released",
     locked: lock.state === "held",
     lockChecked: lock.checked,
@@ -207,6 +207,7 @@ export function useActionGuard(): (action: WalletAction, run: () => void) => voi
   const state = useRef<ActionState>(undefined as never)
   state.current = useActionState()
   const mounted = useRef(false)
+  const dialog = useSession().page.migrationDialog
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     mounted.current = true
@@ -214,14 +215,17 @@ export function useActionGuard(): (action: WalletAction, run: () => void) => voi
       mounted.current = false
     }
   }, [])
-  return useCallback((action, run) => {
-    const verdict = actionVerdict(action, state.current)
-    if (verdict === "upgrade") openMigrationDialog({ action })
-    else if (verdict === "holding")
-      openMigrationDialog({ action, then: () => mounted.current && run() })
-    else if (verdict === "moving") showErrorModal(balanceMovingCopy)
-    else if (verdict === "backup")
-      showErrorModal(action === "savings" ? savingsWaitsCopy : linkWaitsCopy)
-    else run()
-  }, [])
+  return useCallback(
+    (action, run) => {
+      const verdict = actionVerdict(action, state.current)
+      if (verdict === "upgrade") openMigrationDialog(dialog, { action })
+      else if (verdict === "holding")
+        openMigrationDialog(dialog, { action, then: () => mounted.current && run() })
+      else if (verdict === "moving") showErrorModal(balanceMovingCopy)
+      else if (verdict === "backup")
+        showErrorModal(action === "savings" ? savingsWaitsCopy : linkWaitsCopy)
+      else run()
+    },
+    [dialog],
+  )
 }

@@ -129,12 +129,7 @@ import {
   createWebMetadataMigrationQuietly,
   webMetadataMigrationKey,
 } from "../createWebMetadataMigration"
-import {
-  migrationDialogReason,
-  setUpgradeStatus,
-  useMigrationDialogRequest,
-  type MigrationDialogReason,
-} from "../migrationDialog"
+import { setUpgradeStatus, type MigrationDialogReason } from "../migrationDialog"
 import { SENT, selectUpgradeCheck, selectUpgradeStatus, type CheckFacts } from "../upgradeState"
 import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
 import {
@@ -1088,13 +1083,13 @@ export function MigrationDetectionMount() {
   const source =
     resumeSource ??
     (registrationNeeded ? current : registrationNeeded === false ? fundsOnly[0]?.tuple : undefined)
-  const request = useMigrationDialogRequest()
-  const seenRequest = useRef(request)
+  const request = useStore(session.page.migrationDialog)
+  const seenRequest = useRef(request.count)
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
-    if (request === seenRequest.current) return
-    seenRequest.current = request
-    const reason = migrationDialogReason()
+    if (request.count === seenRequest.current) return
+    seenRequest.current = request.count
+    const { reason } = request
     setRequested(true)
     setResidualsAsked(reason === "residuals")
     setActionAsked(typeof reason === "object" ? reason : undefined)
@@ -1280,16 +1275,20 @@ export function MigrationDetectionMount() {
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(
     () =>
-      setUpgradeStatus({
+      setUpgradeStatus(session.page.upgradeStatus, {
         state,
         phase: runPhase,
         registration,
         keepOpen: keepOpen || undefined,
       }),
-    [state, runPhase, registration, keepOpen],
+    [session.page.upgradeStatus, state, runPhase, registration, keepOpen],
   )
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
+  useEffect(
+    () => () =>
+      setUpgradeStatus(session.page.upgradeStatus, { state: "checking", registration: false }),
+    [session.page.upgradeStatus],
+  )
   // What an answered check found, so the next boot shows 1 Choose before its probe answers.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {

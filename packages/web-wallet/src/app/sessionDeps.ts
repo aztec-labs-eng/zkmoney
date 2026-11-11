@@ -64,6 +64,7 @@ import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
 import { landingRate, type LandingRate } from "../features/savings/landingRate"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
+import type { MigrationDialogRequest, UpgradeStatus } from "../features/migration/migrationDialog"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
 import { createPreparedTicket, type PreparedTicket } from "../features/onboarding/goldenTicket"
 import { pageTicketOffer, type PageTicketOffer } from "../features/paylink/ticketOffer"
@@ -193,6 +194,10 @@ export interface Page extends PageSessions, PageWallet, PageReads {
   screening: Screenings
   /** Whether the notifications panel is open. */
   notificationsOpen: Store<boolean>
+  /** Where the account's upgrade stands, as the migration mount derives it. */
+  upgradeStatus: Store<UpgradeStatus>
+  /** The latest request to open the migration dialog. */
+  migrationDialog: Store<MigrationDialogRequest>
   backupReminder: BackupReminder
   /** ENS names' addresses, looked up again on every read. */
   ensAddress: ReturnType<typeof ensAddresses>
@@ -373,6 +378,8 @@ export function openPage(
       ? query<[name: string], Address | null>("ensAddress", { load: loaders.ensAddress, stale: 0 })
       : ensAddresses(query, () => chain.ensClient()),
     notificationsOpen: memoryStore(false),
+    upgradeStatus: memoryStore<UpgradeStatus>({ state: "checking", registration: false }),
+    migrationDialog: memoryStore<MigrationDialogRequest>({ count: 0 }),
     backupReminder: pageBackupReminder(),
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),

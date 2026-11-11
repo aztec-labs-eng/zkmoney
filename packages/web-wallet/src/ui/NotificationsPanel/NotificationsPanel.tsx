@@ -136,7 +136,10 @@ export function useRouteOpener(): EntryOpener {
       return route
         ? () => {
             if (route.migration)
-              openMigrationDialog(route.migration === "residuals" ? "residuals" : undefined)
+              openMigrationDialog(
+                session.page.migrationDialog,
+                route.migration === "residuals" ? "residuals" : undefined,
+              )
             if (route.activate) openTicketClaimReview(session)
             if (route.recheckLinks) sweep.recheck()
             if (route.to) navigate(route.to, route.state ? { state: route.state } : undefined)
