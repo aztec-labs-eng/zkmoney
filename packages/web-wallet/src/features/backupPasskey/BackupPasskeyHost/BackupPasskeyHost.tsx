@@ -67,6 +67,7 @@ import { FinishScreen } from "../screens/FinishScreen/FinishScreen"
 import { FirstPasskeyScreen } from "../screens/FirstPasskeyScreen/FirstPasskeyScreen"
 import { IntroScreen } from "../screens/IntroScreen/IntroScreen"
 import { LoadingScreen } from "../screens/LoadingScreen/LoadingScreen"
+import { LowBalanceScreen } from "../screens/LowBalanceScreen/LowBalanceScreen"
 import { KeysScreen } from "../screens/KeysScreen/KeysScreen"
 import { PlaceScreen } from "../screens/PlaceScreen/PlaceScreen"
 import { RecoveryScreen } from "../screens/RecoveryScreen/RecoveryScreen"
@@ -202,7 +203,7 @@ export function BackupPasskeyScreens({
   const [picked, setPicked] = useState<BackupAddChoice>()
   const funding = useFundingRow(record)
   const release = useBackupAddRelease(timeShows({ keys, saved, start }), fundingBlock(funding))
-  // The intro's time is for the speed the pay step opens on, so it reads the same offer.
+  // The intro's figures are for the speed the pay step opens on, so it reads the same offer.
   const { offer } = useFasterWithdrawal({ active: !record && start !== undefined })
   // What the taps found belongs to the attempt they ran on: another attempt, or none, starts clean.
   const attempt = record?.attemptId ?? null
@@ -436,6 +437,8 @@ function Screen({ screen, actions }: { screen: BackupScreen; actions: BackupActi
       return <PlaceScreen screen={screen} actions={actions} />
     case "blocked":
       return <BlockedScreen screen={screen} actions={actions} />
+    case "lowBalance":
+      return <LowBalanceScreen screen={screen} actions={actions} />
     case "unavailable":
       return <UnavailableScreen screen={screen} actions={actions} />
     case "unreadable":

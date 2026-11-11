@@ -1,11 +1,10 @@
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { useStore } from "@obsidion/front-core"
 import { ChecklistRow, SheetCard, SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
-import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../../ui/format"
+import { HIDDEN_BALANCE, usdAtomicFloor, usdCents } from "../../../../ui/format"
 import { lockedUntil } from "../../../migration/residualNotes"
-import { formatDepositDue } from "../../../registration/depositAmounts"
+import { addCost } from "../../backupCost"
 import type { EntryBlock, OpenEntryBlock } from "../../backupPasskeyEntry"
 import type { BackupScreenProps } from "../../backupScreen"
 import copy from "./BlockedScreen.copy"
@@ -40,8 +39,10 @@ function words(item: Item, hidden: boolean): { label: string; detail: string; ac
     }
     case "balance":
       return {
-        // Rounded up, so depositing the figure shown is always enough.
-        label: fmt(copy.balance.label, { need: formatDepositDue(item.need, DEFAULT_DECIMALS) }),
+        // The total Pay shows, rounded up, so depositing the figure shown is always enough.
+        label: fmt(copy.balance.label, {
+          need: usdCents(addCost({ sent: item.need, credited: item.hold }).total),
+        }),
         detail: fmt(copy.balance.detail, { have: own(item.have) }),
         action: copy.balance.action,
       }

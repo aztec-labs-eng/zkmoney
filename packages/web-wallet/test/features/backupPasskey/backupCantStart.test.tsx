@@ -11,6 +11,8 @@ import { entryBlocks } from "../../../src/features/backupPasskey/backupPasskeyEn
 import type { BackupActions, BackupKey } from "../../../src/features/backupPasskey/backupScreen"
 import { BlockedScreen } from "../../../src/features/backupPasskey/screens/BlockedScreen/BlockedScreen"
 import blockedCopy from "../../../src/features/backupPasskey/screens/BlockedScreen/BlockedScreen.copy"
+import { LowBalanceScreen } from "../../../src/features/backupPasskey/screens/LowBalanceScreen/LowBalanceScreen"
+import lowCopy from "../../../src/features/backupPasskey/screens/LowBalanceScreen/LowBalanceScreen.copy"
 import { FirstPasskeyScreen } from "../../../src/features/backupPasskey/screens/FirstPasskeyScreen/FirstPasskeyScreen"
 import firstCopy from "../../../src/features/backupPasskey/screens/FirstPasskeyScreen/FirstPasskeyScreen.copy"
 import { UnreadableScreen } from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen"
@@ -88,6 +90,22 @@ describe("B1, what holds the add", () => {
     expect(button(blockedCopy.link.action)).toBeUndefined()
     expect(button(blockedCopy.add)?.disabled).toBe(true)
     await act(async () => button(blockedCopy.balance.action)!.click())
+    expect(onAct).toHaveBeenCalledWith("deposit")
+  })
+
+  it("gives a short balance its own sheet: the need, the part back, Deposit, the add closed", async () => {
+    const screen = {
+      id: "lowBalance",
+      need: (20551n * DAI) / 10000n,
+      hold: (15004n * DAI) / 10000n,
+      have: (8n * DAI) / 10n,
+    } as const
+    const onAct = vi.fn()
+    await show(<LowBalanceScreen screen={screen} actions={actions(onAct)} />)
+    // The total Pay shows, so the need and the hold add up with the fee.
+    expect(text()).toContain(fmt(lowCopy.lead, { need: "$2.06", hold: "$1.50", have: "$0.80" }))
+    expect(button(lowCopy.add)?.disabled).toBe(true)
+    await act(async () => button(lowCopy.deposit)!.click())
     expect(onAct).toHaveBeenCalledWith("deposit")
   })
 

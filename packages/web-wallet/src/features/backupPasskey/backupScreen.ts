@@ -21,6 +21,7 @@ import {
   type BackupFunding,
   type BackupFundingRow,
   type BackupFundingQuote,
+  type BackupFundingSplit,
   type BackupRotationPhase,
   type BackupRotationPlan,
   type BackupRotationRecord,
@@ -107,8 +108,8 @@ export interface BackupScreenInput {
   /** When the funding is released; read only while a screen shows the add's time. */
   release?: BackupAddRelease
   /**
-   * The faster option, read while the start screens show: the intro's time is for the speed the pay
-   * step opens on.
+   * The faster option, read while the start screens show: the intro's figures are for the speed the
+   * pay step opens on.
    */
   offer?: FasterWithdrawal
   /** A new add may start from this build. */
@@ -235,7 +236,7 @@ export interface Tracked {
   approver?: string
   savedIn?: BackupSaved
   /** What the add charged, once a funding went out. */
-  paid?: bigint
+  paid?: BackupFundingSplit
   /** How long ago the driver last read the chain for the attempt in full. */
   checkedAgoMs?: number
   busy: boolean
@@ -262,12 +263,17 @@ export type BackupScreen =
       busy: boolean
       cancelled: boolean
     }
-  /** A2: before the add starts. `picker` when A3 follows; without it Continue starts the add. */
+  /**
+   * A2: before the add starts, its cost and wait at the speed the pay step opens on. `picker` when
+   * A3 follows; without it Continue starts the add.
+   */
   | {
       id: "intro"
       links: number
       quote?: BackupAddQuote
-      /** The add's wait in seconds at the speed the pay step opens on, once the release is read. */
+      /** What the funding takes and gives back, beside `quote`. */
+      funding?: BackupFundingSplit
+      /** In seconds, once the release is read. */
       eta?: number
       picker: boolean
       device?: UserAgentInfo
@@ -277,6 +283,8 @@ export type BackupScreen =
   | { id: "place"; place: BackupAddOptions; device?: UserAgentInfo; busy: boolean }
   /** B1: what holds the add. */
   | { id: "blocked"; blocks: readonly EntryBlock[] }
+  /** B1 when a short balance is all that holds the add. `hold` is the part that comes back. */
+  | { id: "lowBalance"; need: bigint; hold: bigint; have: bigint }
   /** B2: entered from A1, or raised over the step a missing route stopped. */
   | { id: "unavailable"; under?: BackupScreen; failure?: BackupFailure }
   /** B3: a read failed. `cancelled` as on the key list, which the read stopped. */
@@ -316,7 +324,7 @@ export type BackupScreen =
       id: "done"
       keys: readonly BackupKey[]
       unlisted?: { savedIn?: BackupSaved }
-      paid?: bigint
+      paid?: BackupFundingSplit
       failure?: BackupFailure
       /** As `BackupProgress.relanding`. */
       relanding?: true
@@ -401,7 +409,9 @@ const UNREGISTERED_FACTS: EntryFacts = {
   routeLive: true,
   balance: 0n,
   fundingAmount: 0n,
+  credited: 0n,
   chunk: { kind: "fits" },
+  fits: () => false,
   plan: true,
   moves: 0,
   savingsMoving: false,
@@ -521,25 +531,56 @@ function startScreen(
     }
   if (add.kind === "unreadable") return { id: "unreadable", read: "entry" }
   if (add.kind === "blocked") {
-    if (add.screen === "blocked") return { id: "blocked", blocks: add.blocks }
+    if (add.screen === "blocked") return blockedScreen(add.blocks)
     if (add.screen === "unavailable") return { id: "unavailable" }
     return { id: "firstPasskey", keys: rowsOf(keys) }
   }
   if (input.start === "place" && place)
     return { id: "place", place, ...(device && { device }), busy: input.busy }
   const facts = input.entry?.facts
-  const quote = typeof facts === "object" ? facts.quote : undefined
-  const eta = introEta(input)
+  const tip = typeof facts === "object" ? openingTip(input, facts) : 0n
+  const quote = typeof facts === "object" && facts.quote && withTip(facts.quote, tip)
+  const etas = addEtas(input)
+  const eta = etas && (tip > 0n ? etas.tipped : etas.standard)
   return {
     id: "intro",
     links: add.links,
-    ...(quote && { quote }),
+    ...(quote && {
+      quote,
+      funding: { sent: facts.fundingAmount + tip, credited: facts.credited },
+    }),
     ...(eta !== undefined && { eta }),
     picker: place !== undefined,
     ...(device && { device }),
     busy: input.busy,
   }
 }
+
+/** B1, or its balance sheet when a short balance is all that holds the add. */
+function blockedScreen(blocks: readonly EntryBlock[]): BackupScreen {
+  const open = blocks.filter((block): block is OpenEntryBlock => !block.done)
+  const only = open.length === 1 ? open[0] : undefined
+  return only?.id === "balance"
+    ? { id: "lowBalance", need: only.need, hold: only.hold, have: only.have }
+    : { id: "blocked", blocks }
+}
+
+/**
+ * The tip the pay step opens on: the offer's, where it is worth it and one transfer funds the add
+ * with it; none for Standard. The pay step decides the same way from its own reads.
+ */
+function openingTip({ offer }: BackupScreenInput, facts: EntryFacts): bigint {
+  return offer && fasterIsWorthIt(offer) && facts.fits(facts.fundingAmount + offer.proverTip)
+    ? offer.proverTip
+    : 0n
+}
+
+/** The quote with a prover tip, counted in its network fee: the tip pays the provers. */
+const withTip = (quote: BackupAddQuote, tip: bigint): BackupAddQuote => ({
+  total: quote.total + tip,
+  fixed: quote.fixed,
+  network: quote.network + tip,
+})
 
 function addState(
   input: BackupScreenInput,
@@ -835,12 +876,6 @@ function addEtas({ release, now }: BackupScreenInput): BackupEtas | undefined {
   // Without a row there is always a wait to quote.
   const at = (tipped: boolean) => backupAddEta(undefined, undefined, release, now, { tipped })!
   return { standard: at(false).seconds, tipped: at(true).seconds }
-}
-
-/** The intro's time: at the speed the pay step opens on, Faster where the offer is worth it. */
-function introEta(input: BackupScreenInput): number | undefined {
-  const etas = addEtas(input)
-  return etas && (input.offer && fasterIsWorthIt(input.offer) ? etas.tipped : etas.standard)
 }
 
 const hexKey = (hex: string) => hex.toLowerCase().replace(/^0x/, "")

@@ -58,6 +58,18 @@ describe("chainFacts", () => {
     expect(facts.quote).toEqual({ total: 2n * DAI, fixed: DAI, network: DAI })
   })
 
+  it("says the funding comes back in part, and whether one transfer funds a tip on top", () => {
+    // Main Account's largest note is 3 DAI: a 4 DAI funding fits, 3.5 DAI more does not.
+    const facts = chainFacts({
+      funding: funding(2n * DAI),
+      shape: shape([3n * DAI]),
+      cap: 5n * DAI,
+    })
+    expect(facts.credited).toBe(DAI)
+    expect(facts.fits(3n * DAI)).toBe(true)
+    expect(facts.fits(3n * DAI + 1n)).toBe(false)
+  })
+
   it("has no plan over a cap of nothing", () => {
     const facts = chainFacts({
       funding: funding(DAI),

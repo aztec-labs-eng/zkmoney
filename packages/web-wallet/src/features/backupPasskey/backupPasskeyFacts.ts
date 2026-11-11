@@ -47,7 +47,11 @@ export interface ChainFacts {
   routeLive: boolean
   balance: bigint
   fundingAmount: bigint
+  /** The part of the funding that comes back once the backup is active; none without a route. */
+  credited: bigint
   chunk: ChunkFit
+  /** Whether one transfer from Main Account funds `amount`, such as the funding with a tip. */
+  fits: (amount: bigint) => boolean
   /** A move plan exists over every balance the add moves. */
   plan: boolean
   /** How many sponsored transfers the move takes, at most, Savings' shares included. */
@@ -82,11 +86,14 @@ export function chainFacts(
     () => moveCount([{ shape: withNotes(shape, refunds), cap }, ...others]),
     undefined,
   )
+  const fit = (at: bigint) => fundingFits(at, cap, shape, deposits)
   return {
     routeLive: funding !== undefined,
     balance: shape.balance,
     fundingAmount: amount,
-    chunk: fundingFits(amount, cap, shape, deposits),
+    credited: funding?.credited ?? 0n,
+    chunk: fit(amount),
+    fits: (at) => fit(at).kind === "fits",
     plan: moves !== undefined,
     moves: moves ?? 0,
     ...(funding && { quote: backupAddFees(funding) }),

@@ -1,26 +1,29 @@
 import { FactBox, InfoBox, NextStepsDisclosure, SheetShell } from "@obsidion/web-ds"
 import type { Fact } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
-import { usdAtomic } from "../../../../ui/format"
+import { usdCents } from "../../../../ui/format"
+import { addCost, feeParts } from "../../backupCost"
 import type { BackupScreenProps } from "../../backupScreen"
 import copy from "./IntroScreen.copy"
 
 /** A2: what the add costs and takes, before the first passkey prompt. */
 export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
-  const { quote, eta, picker, links, busy } = screen
+  const { quote, funding, eta, picker, links, busy } = screen
   const minutes = eta === undefined ? undefined : Math.ceil(eta / 60)
+  const fee = funding ? addCost(funding).fee : 0n
+  const [fixed = 0n, network = 0n] = quote ? feeParts(fee, [quote.fixed, quote.network]) : []
   const facts: Fact[] = [
-    ...(quote
+    ...(quote && funding
       ? [
           {
             label: copy.cost,
-            value: fmt(copy.costValue, { amount: usdAtomic(quote.total) }),
+            value: fmt(copy.costValue, { amount: usdCents(fee) }),
             hint: {
               label: copy.costHint.title,
               title: copy.costHint.title,
               rows: [
-                { label: copy.costHint.fixed, value: usdAtomic(quote.fixed) },
-                { label: copy.costHint.network, value: usdAtomic(quote.network) },
+                { label: copy.costHint.fixed, value: usdCents(fixed) },
+                { label: copy.costHint.network, value: usdCents(network) },
               ],
               note: copy.costHint.note,
             },
