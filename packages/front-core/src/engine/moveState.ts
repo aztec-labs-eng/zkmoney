@@ -1,6 +1,6 @@
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import type { Failure } from "./errors"
-import type { MoveRecord } from "./moveTransition"
+import type { MoveDirection, MoveLimits, MoveQuote, MoveRecord } from "./moveTransition"
 
 /** The relayer retries a reverting release this long by default, then drops it. */
 export const RELAYER_MAX_PENDING_AGE_MS = 14 * 24 * 60 * 60 * 1000
@@ -71,31 +71,38 @@ export function selectMoveState(
   return waiting(move, withdrawal.minedAt ?? withdrawal.startTime, now)
 }
 
+/** The limit of the terms a move does not fit, each side in its own units. */
+export type MoveLimit = Exclude<MoveDelay, "relayerDropped">
+
 /**
- * A move whose release waits on L1 since `since`, held to the terms' limits in their own units:
- * a move in by what its conversion delivers in the vault's asset, a move out by the shares it
- * redeems. A replayed move keeps no quote: moving out its burn's shares bound it, moving in nothing
- * does.
+ * The limit `move` does not fit: a move in by what its conversion delivers in the vault's asset, a
+ * move out by the shares it redeems. A move without a quote is bound moving out by its amount, the
+ * shares it burns, and moving in by nothing.
  */
+export function moveLimit(
+  move: {
+    direction: MoveDirection
+    amount: bigint
+    quote?: Pick<MoveQuote, "routed" | "conversionOut">
+  },
+  limits: MoveLimits | undefined,
+): MoveLimit | undefined {
+  if (!limits) return undefined
+  if (move.direction === "out") {
+    return limits.maxRedeem < (move.quote?.routed ?? move.amount) ? "illiquidVault" : undefined
+  }
+  const deposited = move.quote?.conversionOut
+  return deposited !== undefined && limits.maxDeposit < deposited ? "vaultFull" : undefined
+}
+
+/** A move whose release waits on L1 since `since`, held to the limits last observed for it. */
 function waiting(
   move: Pick<MoveRecord, "direction" | "amount" | "quote" | "observed">,
   since: number,
   now: number,
 ): MoveState {
   const dropped = now - since >= RELAYER_MAX_PENDING_AGE_MS
-  const limits = move.observed
-  const redeemed = move.quote?.routed ?? move.amount
-  const deposited = move.quote?.conversionOut
   const reason: MoveDelay | undefined =
-    limits && move.direction === "out" && limits.maxRedeem < redeemed
-      ? "illiquidVault"
-      : limits &&
-        move.direction === "in" &&
-        deposited !== undefined &&
-        limits.maxDeposit < deposited
-      ? "vaultFull"
-      : dropped
-      ? "relayerDropped"
-      : undefined
+    moveLimit(move, move.observed) ?? (dropped ? "relayerDropped" : undefined)
   return reason ? { kind: "delayed", reason, dropped } : PENDING
 }

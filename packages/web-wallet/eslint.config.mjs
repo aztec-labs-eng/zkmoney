@@ -270,6 +270,7 @@ export default migrated({
     "src/features/requests/requestOpened.ts",
     "src/features/requests/shortRequestLink.ts",
     "src/features/savings/savingsEstimate.ts",
+    "src/features/savings/vaultLimit.ts",
     "src/features/scan/decodeQrImage.ts",
     "src/features/scan/qrDecoder.ts",
     "src/features/scan/qrDecoder.worker.ts",
@@ -547,5 +548,6 @@ export default migrated({
     "test/ui/screens/settingsLightMode.test.tsx",
     "test/ui/feedbackModals.test.tsx",
     "test/dev/captureSavings.test.ts",
+    "test/features/savings/vaultLimit.test.ts",
   ],
 })

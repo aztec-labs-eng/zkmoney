@@ -57,3 +57,10 @@ it("lists a USDC vault on the executor beside Sky, priced in its asset's six dec
   expect(price.rate).toBeGreaterThan(RATE_SCALE / 100n)
   expect(price.rate).toBeLessThan(RATE_SCALE / 10n)
 })
+
+it("lists the vault first under the capped fixture, so a move in goes to it", () => {
+  const deployment = pinnedHoldings(savingsDeployment("capped"))
+  expect(deployment.rejected).toEqual([])
+  const { holdings } = holdingCatalog(deployment, savingsListed("capped"))
+  expect(holdings.map((h) => h.rail)).toEqual(["executor", "skyEscrow"])
+})

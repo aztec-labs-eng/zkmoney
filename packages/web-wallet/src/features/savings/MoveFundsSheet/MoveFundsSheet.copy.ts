@@ -27,6 +27,16 @@ export default {
   max: "MAX",
   overspent: "Balance not enough",
   feeOverspent: "Balance not enough for the amount plus the fee ({amount})",
+  vaultLimit: {
+    vaultFull: {
+      none: "The vault is full right now. Try again later.",
+      room: "The vault only has room for {amount} right now.",
+    },
+    illiquidVault: {
+      none: "The vault can't pay out right now. Try again later.",
+      room: "The vault can only pay out {amount} right now.",
+    },
+  },
   l1Fee: "L1 fee",
   pays: "{account} pays",
   receives: "{account} receives",

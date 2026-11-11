@@ -1,0 +1,32 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/savings?demo=fresh&flowFixture=success&savingsFixture=capped",
+  "path": "/savings?demo=fresh&flowFixture=success&savingsFixture=capped",
+  "ready": { "testId": "savings-balance" },
+  "steps": [
+    { "action": "click", "role": "button", "name": "Add to Savings", "exact": true },
+    { "action": "fill", "label": "Amount to move", "value": "50" },
+    { "action": "waitFor", "selector": "dialog button:has-text(\"Review\"):enabled" },
+    {
+      "action": "screenshot",
+      "file": "move-in-fits.png",
+      "state": "Move in that fills the vault's room"
+    },
+    { "action": "fill", "label": "Amount to move", "value": "100" },
+    { "action": "waitFor", "selector": "[data-testid=\"vault-limit\"]" },
+    {
+      "action": "screenshot",
+      "file": "move-in-over-cap.png",
+      "state": "Move in over the vault's room"
+    },
+    { "action": "click", "role": "button", "name": "Swap direction", "exact": true },
+    { "action": "fill", "label": "Amount to move", "value": "200" },
+    { "action": "waitFor", "selector": "[data-testid=\"vault-limit\"]" },
+    {
+      "action": "screenshot",
+      "file": "move-out-over-free.png",
+      "state": "Move out over what the vault can pay"
+    }
+  ],
+  "finalScreenshot": false
+}

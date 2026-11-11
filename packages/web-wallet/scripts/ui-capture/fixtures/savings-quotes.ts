@@ -1,5 +1,5 @@
 import * as actual from "@obsidion/front-core"
-import { savingsFixture, savingsQuote } from "./savings-seed"
+import { savingsFixture, savingsLimits, savingsQuote } from "./savings-seed"
 export * from "@obsidion/front-core"
 
 type Key = [holdingId: string, direction: actual.MoveDirection, amount: bigint]
@@ -8,7 +8,16 @@ type Key = [holdingId: string, direction: actual.MoveDirection, amount: bigint]
 export const moveQuotes: typeof actual.moveQuotes = (query, ports) =>
   savingsFixture()
     ? query<Key, actual.MoveQuote>("moveQuote", {
-        load: async (_holdingId, direction, amount) => savingsQuote(direction, amount),
+        load: async (holdingId, direction, amount) => savingsQuote(direction, amount, holdingId),
         stale: actual.MOVE_QUOTE_STALE_MS,
       })
     : actual.moveQuotes(query, ports)
+
+/** Each holding's limits from the savings fixture, for the same reason. */
+export const holdingLimits: typeof actual.holdingLimits = (query, ports) =>
+  savingsFixture()
+    ? query<[holdingId: string], actual.MoveLimits>("holdingLimits", {
+        load: async (holdingId) => savingsLimits(holdingId),
+        stale: actual.HOLDING_LIMITS_STALE_MS,
+      })
+    : actual.holdingLimits(query, ports)

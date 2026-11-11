@@ -7,7 +7,14 @@ import type { Address } from "viem"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
-import { memoryStore, WalletError, type HoldingLine, type MoveQuote } from "@obsidion/front-core"
+import {
+  memoryStore,
+  WalletError,
+  type HoldingLine,
+  type MoveLimits,
+  type MoveQuote,
+  type QueryState,
+} from "@obsidion/front-core"
 import type {
   SavingsLine,
   SavingsLineFigures,
@@ -179,6 +186,10 @@ const moveQuote = (_holding: string, direction: string, amount: bigint) => ({
   read: async () => railQuote(await state.quote(direction, amount)),
   refresh: () => {},
 })
+const NO_LIMIT: MoveLimits = { maxDeposit: 10n ** 30n, maxRedeem: 10n ** 30n }
+/** The limits read of the line's vault. */
+const vault = memoryStore<QueryState<MoveLimits>>({ status: "pending" })
+const readLimits = (value: MoveLimits) => vault.set({ status: "ready", value, refreshing: false })
 /** A burn's record as the burn sequence seeds it, before the burn goes out. */
 const SEED = {
   localId: "wdraw_seed",
@@ -215,8 +226,10 @@ beforeEach(() => {
     balances: liveBalances(() => ({ main: state.balance, readThisSession: true })),
     savingsLine: line.readonly,
     moveQuote,
+    holdingLimits: () => vault.readonly,
     moveCommands,
   })
+  vault.set({ status: "pending" })
   setPosition({
     shares: 100n * 10n ** 18n,
     value: 105n * 10n ** 18n,
@@ -301,6 +314,30 @@ describe("MoveFundsSheet", () => {
     expect(host.querySelector('[data-testid="limit-notice"]')?.textContent).toContain(
       "Over the limit",
     )
+    expect(button("Review").disabled).toBe(true)
+  })
+
+  it("holds a move in the vault has no room for, until the room read takes it", async () => {
+    // 10 lands of the 12 burned.
+    readLimits({ ...NO_LIMIT, maxDeposit: 10n * ONE - 1n })
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(host.querySelector('[data-testid="vault-limit"]')).not.toBeNull()
+    expect(button("Review").disabled).toBe(true)
+    act(() => readLimits({ ...NO_LIMIT, maxDeposit: 10n * ONE }))
+    expect(host.querySelector('[data-testid="vault-limit"]')).toBeNull()
+    expect(button("Review").disabled).toBe(false)
+  })
+
+  it("holds a move out of more shares than the vault can pay, and none while unread", async () => {
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    type("21")
+    await settle()
+    expect(button("Review").disabled).toBe(false)
+    // 21 dollars are 20 shares, less the 2 the fee takes: the quote routes its net.
+    act(() => readLimits({ ...NO_LIMIT, maxRedeem: 1n }))
+    expect(host.querySelector('[data-testid="vault-limit"]')).not.toBeNull()
     expect(button("Review").disabled).toBe(true)
   })
 

@@ -26,6 +26,7 @@ import {
   previousAccountScan,
   provingBusy,
   rebuildPaylinks,
+  holdingLimits,
   keyedService,
   moveQuotes,
   openMoves,
@@ -917,6 +918,8 @@ export function sessionTasks(session: Core) {
       moveCommands: work?.moves ?? null,
       /** What a move costs and lands; null for a visitor. */
       moveQuote: work ? moveQuotes(page.query, work.ports) : null,
+      /** What each holding's terms take now; null for a visitor. */
+      holdingLimits: work ? holdingLimits(page.query, work.ports) : null,
       /** The rails whose moves the account can recover itself. */
       recoverableRails: work?.rails.recoverable ?? NO_RAILS,
       /** The rails whose stalled moves the account can run itself. */
@@ -975,6 +978,7 @@ declare module "../session/session" {
     backupAddRelease: Services["backupAddRelease"]
     moveCommands: Services["moveCommands"]
     moveQuote: Services["moveQuote"]
+    holdingLimits: Services["holdingLimits"]
     recoverableRails: Services["recoverableRails"]
     runnableRails: Services["runnableRails"]
     savingsLine: Services["savingsLine"]
