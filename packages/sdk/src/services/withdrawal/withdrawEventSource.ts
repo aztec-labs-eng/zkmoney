@@ -8,9 +8,10 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
+import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
 import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
-import { getAddress, isAddressEqual, type Address } from "viem"
+import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import { OxideTokenContract } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { WithdrawalExecutor } from "../../oxide/withdrawal/withdrawalExecutor.js"
@@ -27,6 +28,8 @@ import {
 export interface ScannedWithdrawEvent {
   txHash: string
   blockNumber: number
+  /** What the portal keys the withdrawal's release on. */
+  withdrawalId: Hex
   /** The executor the burn pays. */
   executor: Address
   /** What that executor takes from the withdrawal. */
@@ -87,7 +90,7 @@ export function createWithdrawEventSource(deps: {
       })
       const executors = new Map<Address, Promise<WithdrawalExecutor | undefined>>()
       const scanned: ScannedWithdrawEvent[] = []
-      for (const { txHash, finalizationData, memo } of withdrawals) {
+      for (const { txHash, messageHash, finalizationData, memo } of withdrawals) {
         const address = getAddress(finalizationData.executor.toString())
         let read = executors.get(address)
         if (!read) {
@@ -103,6 +106,7 @@ export function createWithdrawEventSource(deps: {
         scanned.push({
           txHash: txHash.toString(),
           blockNumber: Number(blockNumber),
+          withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
           executor: executor.address,
           withdrawalFee: executor.fee,
           l1Recipient,

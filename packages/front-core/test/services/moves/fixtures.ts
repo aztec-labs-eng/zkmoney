@@ -3,9 +3,21 @@
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeOfTuple, type OxideBridge } from "@obsidion/core/oxide"
-import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
+import { SkyEscrowFactoryAbi, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { EscrowBaseAbi, PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts/artifacts.js"
+import { escrowERC20RecoveryDigest } from "@oxide/l1-contracts/escrow.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { isAddressEqual, type Address, type Hash, type Hex } from "viem"
+import {
+  decodeFunctionData,
+  encodeFunctionResult,
+  isAddressEqual,
+  multicall3Abi,
+  parseGwei,
+  zeroAddress,
+} from "viem"
+import type { Address, Hash, Hex, PublicClient, StateOverride } from "viem"
 import type {
   MoveDeposit,
   MoveDirection,
@@ -26,6 +38,7 @@ import type {
   RouteHolding,
 } from "../../../src/core/services/moves/types"
 import { sides, type L1Tx, type MoveL1 } from "./moveRoutesContract"
+import { WalletError } from "../../../src/engine/errors"
 import type { Withdrawals } from "../../../src/engine/withdrawals"
 
 export const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
@@ -33,6 +46,20 @@ const SUSDS = "0x00000000000000000000000000000000000000d2" as Address
 export const DAI_PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458" as Address
 export const SUSDS_PORTAL = "0x2E6142c98D83c8D14b09668d90583E940A646458" as Address
 export const SKY_FACTORY = "0x00000000000000000000000000000000000000fa" as Address
+/** Main's plain withdrawal executor, which a move in's burn pays. */
+export const MAIN_EXECUTOR = "0x00000000000000000000000000000000000000e1" as Address
+/** The Sky withdrawal executor, which a move out's burn pays. */
+export const SKY_EXECUTOR = "0x00000000000000000000000000000000000000e2" as Address
+/** A Sky withdrawal executor the holding no longer names, whose burns still replay. */
+export const RETIRED_SKY_EXECUTOR = "0x00000000000000000000000000000000000000e4" as Address
+/** A plain executor of the sUSDS portal, which no Sky route pays. */
+export const STRAY_EXECUTOR = "0x00000000000000000000000000000000000000e5" as Address
+export const MAIN_SUBSIDY = "0x00000000000000000000000000000000000005b1" as Address
+export const SKY_SUBSIDY = "0x00000000000000000000000000000000000005b2" as Address
+const FEED = "0x000000000000000000000000000000000000feed" as Address
+const OPERATION_EXECUTOR = "0x00000000000000000000000000000000000000e3" as Address
+export const L2_BROADCASTER = `0x${"0b".repeat(32)}`
+const CHAIN_ID = 31337
 export const RECOVERY_ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
 /** What every escrow's recovery commits to. */
 export const COMMITMENT = `0x00${"0c".repeat(31)}` as Hex
@@ -48,8 +75,14 @@ const BLOCK_MS = 12_000
 const stub = (tag: number, n: number, bytes: number): Hex =>
   `0x${tag.toString(16).padStart(2, "0")}${n.toString(16).padStart(bytes * 2 - 2, "0")}`
 
-const bridge = (token: Address, portal: Address, l2Byte: string): OxideBridge =>
+const bridge = (
+  token: Address,
+  portal: Address,
+  l2Byte: string,
+  fields: Partial<OxideEnvTuple> = {},
+): OxideBridge =>
   bridgeOfTuple({
+    ...fields,
     version: "dep-sandbox",
     gitSha: "",
     timestamp: "2026-10-14T20:24:20.754Z",
@@ -62,15 +95,22 @@ const bridge = (token: Address, portal: Address, l2Byte: string): OxideBridge =>
     rollupVersion: "1",
   })
 
-export type FakeEscrowHolding = RouteHolding & { rail: "skyEscrow"; escrow: { factory: Address } }
+export type FakeEscrowHolding = RouteHolding & {
+  rail: "skyEscrow"
+  escrow: { factory: Address; withdrawalExecutor: Address }
+}
 
 /** Sky savings on the sUSDS bridge, moved to and from DAI through escrows of `SKY_FACTORY`. */
 export const SKY_HOLDING: FakeEscrowHolding = {
   id: "fea-sky-sandbox",
   rail: "skyEscrow",
-  base: bridge(DAI, DAI_PORTAL, "a1"),
+  base: bridge(DAI, DAI_PORTAL, "a1", {
+    plainWithdrawalExecutor: MAIN_EXECUTOR,
+    operationExecutor: OPERATION_EXECUTOR,
+    l2Broadcaster: L2_BROADCASTER,
+  }),
   held: bridge(SUSDS, SUSDS_PORTAL, "b2"),
-  escrow: { factory: SKY_FACTORY },
+  escrow: { factory: SKY_FACTORY, withdrawalExecutor: SKY_EXECUTOR },
 }
 
 const signature = (digest: Hex): Hex =>
@@ -90,8 +130,10 @@ interface Recovery {
 
 /**
  * An L1 a test drives through `MoveL1`, which the fake ports read: blocks, portal deposits, spent
- * withdrawals, escrow runs and recoveries, plus the L2 node's index of tx effects. `send` carries
- * out only a call a fake port built.
+ * withdrawals, escrows' DAI, escrow runs and recoveries, plus the L2 node's index of tx effects. A
+ * run or a recovery empties its escrow. `send` carries out only a recovery: one a fake port built,
+ * or a Sky escrow's `recoverERC20`, alone or after its deploy. `client` answers a real port's reads
+ * of the same state, from contracts at the fixtures' addresses.
  */
 export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   const blocks = [start]
@@ -101,22 +143,77 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   const commitmentKey = (secret: Fr, recipient: AztecAddress) =>
     `${secret.toString()}:${recipient.toString()}`
   const spent: { portal: Address; withdrawalId: Hex }[] = []
-  const runs: { escrow: Address; blockNumber: bigint; assets: bigint }[] = []
+  const runs: (L1Tx & { escrow: Address; assets: bigint })[] = []
   const recoveries: (Recovery & L1Tx)[] = []
+  /** What a release paid each escrow, by lowercase address. */
+  const funds = new Map<string, bigint>()
   const built = new Map<Hex, Recovery>()
   const escrows = new Map<Hex, Address>()
   const head = () => blocks[blocks.length - 1] ?? start
+  /** A block mined, or one before the fake's first at the same pace. */
+  const blockOf = (number: bigint) => {
+    const found = blocks.find((b) => b.number === number)
+    if (found) return found
+    if (number > start.number) throw new Error(`the fake L1 has not mined block ${number}`)
+    return { number, timeMs: start.timeMs - Number(start.number - number) * BLOCK_MS }
+  }
   const mined = () => {
     const last = head()
     blocks.push({ number: last.number + 1n, timeMs: last.timeMs + BLOCK_MS })
     return { txHash: stub(0xee, ++txs, 32) as Hash, blockNumber: head().number }
   }
   const within = (block: bigint, range: BlockRange) => block >= range.from && block <= range.to
+  const deployed = (escrow: Address) =>
+    runs.some((r) => isAddressEqual(r.escrow, escrow)) ||
+    recoveries.some((r) => isAddressEqual(r.escrow, escrow))
+  /**
+   * A Sky escrow's `recoverERC20`: direct to a deployed escrow, or after the factory's deploy in a
+   * Multicall3 batch. The escrow takes only a signature over its digest, before the deadline.
+   */
+  function escrowRecovery(call: L1Call): Recovery {
+    const direct = !isAddressEqual(call.to, MULTICALL3_ADDRESS)
+    const calls = direct ? [{ target: call.to, callData: call.data }] : batch(call.data)
+    const recover = calls[calls.length - 1]
+    if (!recover) throw new Error("the batch makes no call")
+    if (direct && !deployed(recover.target)) throw new Error("the escrow has no code")
+    if (!direct) {
+      const [deploy] = calls
+      const deploys =
+        calls.length === 2 &&
+        deploy !== undefined &&
+        isAddressEqual(deploy.target, SKY_FACTORY) &&
+        decodeFunctionData({ abi: SkyEscrowFactoryAbi, data: deploy.callData }).functionName ===
+          "deploy"
+      if (!deploys) throw new Error("the batch does not deploy the escrow first")
+    }
+    const { functionName, args } = decodeFunctionData({
+      abi: EscrowBaseAbi,
+      data: recover.callData,
+    })
+    if (functionName !== "recoverERC20") throw new Error(`the fake L1 does not run ${functionName}`)
+    const [, , signed, to, token, nonce, deadline] = args
+    const chainId = BigInt(CHAIN_ID)
+    const digest = escrowERC20RecoveryDigest(recover.target, chainId, to, token, nonce, deadline)
+    if (signed !== signature(digest)) throw new Error("the escrow refuses the signature")
+    if (deadline * 1000n < BigInt(head().timeMs)) throw new Error("the signature has expired")
+    return { escrow: recover.target, to, token }
+  }
 
   const l1 = {
     limits: { ...LIMITS },
     /** What `shares` of the held token redeem for. */
     price: { shares: WAD, assets: (WAD * 105n) / 100n },
+    /** What Main's plain executor takes from each burn. */
+    withdrawalFee: 10n ** 16n,
+    /** What each executor's withdrawal subsidy pays a release, by subsidy. */
+    subsidies: new Map<string, bigint>([
+      [MAIN_SUBSIDY.toLowerCase(), 0n],
+      [SKY_SUBSIDY.toLowerCase(), 0n],
+    ]),
+    /** The portals `SKY_FACTORY`'s escrows deposit into. */
+    factoryPortals: { dai: DAI_PORTAL, sUsds: SUSDS_PORTAL },
+    /** Gas a simulated escrow run uses. */
+    runGas: 300_000n,
     tokens: new Map<string, { symbol: string; decimals: number }>([
       [DAI.toLowerCase(), { symbol: "DAI", decimals: 18 }],
       [SUSDS.toLowerCase(), { symbol: "sUSDS", decimals: 18 }],
@@ -144,15 +241,21 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     /** `assets` stands in for the vault's figure on the run's receipt. */
     run: async (burn: BuiltBurn<"skyEscrow">, assets = 1n) => {
       const tx = mined()
-      runs.push({ escrow: burn.escrow.address, blockNumber: tx.blockNumber, assets })
+      runs.push({ escrow: burn.escrow.address, ...tx, assets })
+      funds.delete(burn.escrow.address.toLowerCase())
       return { ...tx, assets }
     },
+    fund: async (escrow: Address, amount: bigint) => {
+      funds.set(escrow.toLowerCase(), amount)
+      return mined()
+    },
     send: async (call: L1Call) => {
-      const recovery = built.get(call.data)
-      if (!recovery || !isAddressEqual(call.to, recovery.escrow))
-        throw new Error("the fake L1 runs only calls a fake port built")
+      const recovery = built.get(call.data) ?? escrowRecovery(call)
+      if (!isAddressEqual(call.to, recovery.escrow) && !isAddressEqual(call.to, MULTICALL3_ADDRESS))
+        throw new Error("the call goes to neither the escrow nor Multicall3")
       const tx = mined()
       recoveries.push({ ...recovery, ...tx })
+      funds.delete(recovery.escrow.toLowerCase())
       return tx
     },
     sharePrice: async () => l1.price,
@@ -204,6 +307,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       )
       return back && { kind: "recovered", ...back }
     },
+    fundsOf: (escrow: Address) => funds.get(escrow.toLowerCase()) ?? 0n,
     /** The escrow a move of `nonce` pays, one stub per nonce. */
     escrowFor: (nonce: Hex) => {
       const known = escrows.get(nonce)
@@ -219,7 +323,225 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       return { to: recovery.escrow, data }
     },
   }
-  return l1 satisfies MoveL1
+  l1 satisfies MoveL1
+  return Object.assign(l1, {
+    client: fakeClient(l1, { head, blockOf, deposits, runs, recoveries, funds }),
+  })
+}
+
+function batch(data: Hex): readonly { target: Address; callData: Hex }[] {
+  const decoded = decodeFunctionData({ abi: multicall3Abi, data })
+  if (decoded.functionName !== "aggregate3") throw new Error("the batch is not an aggregate3")
+  return decoded.args[0]
+}
+
+interface FakeChain {
+  head(): { number: bigint; timeMs: number }
+  blockOf(number: bigint): { number: bigint; timeMs: number }
+  deposits: readonly (FoundDeposit & { portal: Address; recipientCommitment: Hex })[]
+  runs: readonly (L1Tx & { escrow: Address; assets: bigint })[]
+  recoveries: readonly (Recovery & L1Tx)[]
+  funds: ReadonlyMap<string, bigint>
+}
+
+/** What a test sets on the fake L1's contracts. */
+interface FakeContracts {
+  price: { shares: bigint; assets: bigint }
+  withdrawalFee: bigint
+  subsidies: Map<string, bigint>
+  factoryPortals: { dai: Address; sUsds: Address }
+  runGas: bigint
+  tokens: Map<string, { symbol: string; decimals: number }>
+  spentOn(portal: Address, withdrawalId: Hex): boolean
+}
+
+interface Read {
+  address: Address
+  functionName: string
+  args?: readonly unknown[]
+  stateOverride?: StateOverride
+}
+
+interface EventQuery {
+  address: Address | Address[]
+  eventName: string
+  args?: Record<string, unknown>
+  fromBlock: bigint
+  toBlock: bigint
+}
+
+type FakeClientMethod =
+  | "getChainId"
+  | "getBlockNumber"
+  | "getBlock"
+  | "estimateMaxPriorityFeePerGas"
+  | "getCode"
+  | "readContract"
+  | "getContractEvents"
+  | "call"
+  | "simulateBlocks"
+
+/**
+ * `l1` as a viem client answers it: the reads and logs a real port sends, by contract.
+ *
+ * Unlike the fakes above, no contract test holds this client to a real EVM. LABS-166 owns that gap,
+ * and a test of its reads on an L1 sim (or a client rebuilt over an ABI round-trip, as
+ * `test/oxide/pipeline/fakeL1.ts` is) closes it. What the client emulates rather than reads:
+ * - DAI's `balanceOf` under a state override: the first entry of the override on DAI;
+ * - the tip simulation: success only for the operation executor's six-argument `execute`, with the
+ *   escrow's DAI funded by an override;
+ * - the ETH/USD feed: a fixed answer timed at the head.
+ */
+function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, FakeClientMethod> {
+  // A Sky executor charges nothing: it has neither `FEE` nor `BENEFICIARY`.
+  const executors = new Map([
+    [MAIN_EXECUTOR.toLowerCase(), { portal: DAI_PORTAL, subsidy: MAIN_SUBSIDY, plain: true }],
+    [SKY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, subsidy: SKY_SUBSIDY, plain: false }],
+    [
+      RETIRED_SKY_EXECUTOR.toLowerCase(),
+      { portal: SUSDS_PORTAL, subsidy: SKY_SUBSIDY, plain: false },
+    ],
+    [STRAY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, subsidy: MAIN_SUBSIDY, plain: true }],
+  ])
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  const block = ({ number, timeMs }: { number: bigint; timeMs: number }) => ({
+    number,
+    hash: stub(0xb1, Number(number), 32),
+    timestamp: BigInt(timeMs / 1000),
+    baseFeePerGas: parseGwei("10"),
+  })
+  const log = (tx: L1Tx, address: Address, args: Record<string, unknown>) => ({
+    address,
+    args,
+    blockNumber: tx.blockNumber,
+    blockHash: stub(0xb1, Number(tx.blockNumber), 32),
+    transactionHash: tx.txHash,
+    logIndex: 0,
+  })
+  const read = ({ address, functionName, args = [], stateOverride }: Read): unknown => {
+    const executor = executors.get(address.toLowerCase())
+    switch (functionName) {
+      case "DAI_PORTAL":
+        return l1.factoryPortals.dai
+      case "SUSDS_PORTAL":
+        return l1.factoryPortals.sUsds
+      case "PORTAL":
+      case "SUBSIDY":
+        if (!executor) break
+        return functionName === "PORTAL" ? executor.portal : executor.subsidy
+      case "FEE":
+        if (executor?.plain) return l1.withdrawalFee
+        break
+      case "BENEFICIARY":
+        if (executor?.plain) return zeroAddress
+        break
+      case "PRICE_FEED":
+        if (l1.subsidies.has(address.toLowerCase())) return FEED
+        break
+      case "latestRoundData":
+        if (same(address, FEED))
+          return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
+        break
+      case "convertToAssets":
+        return ((args[0] as bigint) * l1.price.assets) / l1.price.shares
+      case "convertToShares":
+        return ((args[0] as bigint) * l1.price.shares) / l1.price.assets
+      case "$isWithdrawalSpent":
+        return l1.spentOn(address, args[0] as Hex)
+      case "symbol":
+      case "decimals":
+        return l1.tokens.get(address.toLowerCase())?.[functionName]
+      case "balanceOf": {
+        const funded = stateOverride?.find((o) => same(o.address, DAI))?.stateDiff?.[0]
+        if (funded) return BigInt(funded.value)
+        return same(address, DAI) ? chain.funds.get(String(args[0]).toLowerCase()) ?? 0n : 0n
+      }
+    }
+    throw new Error(`the fake L1 reverts ${functionName} at ${address}`)
+  }
+  const events = ({ address, eventName, args = {}, fromBlock, toBlock }: EventQuery) => {
+    const at = [address].flat()
+    const within = (tx: L1Tx) => tx.blockNumber >= fromBlock && tx.blockNumber <= toBlock
+    const listed = (value: string) => at.some((a) => same(a, value))
+    switch (eventName) {
+      case "Deposit": {
+        const wanted = [args.recipientCommitment as Hex | Hex[]].flat().map((c) => c.toLowerCase())
+        return chain.deposits
+          .filter((d) => listed(d.portal) && wanted.includes(d.recipientCommitment) && within(d))
+          .map((d) =>
+            log(d, d.portal, {
+              recipientCommitment: d.recipientCommitment,
+              amount: d.deposit.amount,
+              key: d.deposit.messageKey,
+              index: d.deposit.inboxIndex,
+            }),
+          )
+      }
+      case "SkyEscrowExecuted":
+        return chain.runs
+          .filter((r) => listed(r.escrow) && within(r))
+          .map((r) =>
+            log(r, r.escrow, {
+              route: 0,
+              tipRecipient: zeroAddress,
+              daiAmount: r.assets,
+              deposited: r.assets,
+            }),
+          )
+      case "EscrowRecovered":
+        return chain.recoveries
+          .filter((r) => listed(r.escrow) && within(r))
+          .map((r) => log(r, r.escrow, { token: r.token, target: r.to, amount: 0n }))
+    }
+    throw new Error(`the fake L1 emits no ${eventName}`)
+  }
+  interface Simulated {
+    blocks: {
+      stateOverrides?: { address: Address; stateDiff?: unknown[] }[]
+      calls: { to: Address; args: unknown[] }[]
+    }[]
+  }
+  const simulate = ({ blocks: [simulated] }: Simulated) => {
+    const [run] = simulated?.calls ?? []
+    if (!run || !same(run.to, OPERATION_EXECUTOR)) throw new Error("not the operation executor")
+    const funded = simulated?.stateOverrides?.some((o) => same(o.address, DAI) && o.stateDiff?.[0])
+    if (!funded) throw new Error("the simulation funds no DAI")
+    const result =
+      run.args.length === 6
+        ? { status: "success", result: 0n, gasUsed: l1.runGas, data: "0x", logs: [] }
+        : { status: "failure", error: new Error("no four-argument execute"), gasUsed: 0n }
+    return [{ calls: [result] }]
+  }
+  const subsidyQuote = (to: Address) => {
+    const subsidy = l1.subsidies.get(to.toLowerCase())
+    if (subsidy === undefined) throw new Error(`the fake L1 has no subsidy at ${to}`)
+    return encodeFunctionResult({
+      abi: PlainWithdrawalSubsidyAbi,
+      functionName: "quoteSubsidy",
+      result: subsidy,
+    })
+  }
+  // viem types each method for every call shape; the fake answers only those the port makes.
+  return {
+    getChainId: async () => CHAIN_ID,
+    getBlockNumber: async () => chain.head().number,
+    getBlock: (async ({ blockNumber }: { blockNumber?: bigint } = {}) =>
+      block(
+        blockNumber === undefined ? chain.head() : chain.blockOf(blockNumber),
+      )) as PublicClient["getBlock"],
+    estimateMaxPriorityFeePerGas: async () => parseGwei("1"),
+    getCode: async ({ address }) =>
+      chain.runs.some((r) => same(r.escrow, address)) ||
+      chain.recoveries.some((r) => same(r.escrow, address))
+        ? "0x60"
+        : undefined,
+    readContract: (async (request: Read) => read(request)) as PublicClient["readContract"],
+    getContractEvents: (async (query: EventQuery) =>
+      events(query)) as unknown as PublicClient["getContractEvents"],
+    call: (async ({ to }: { to: Address }) => ({ data: subsidyQuote(to) })) as PublicClient["call"],
+    simulateBlocks: (async (request: Simulated) =>
+      simulate(request)) as unknown as PublicClient["simulateBlocks"],
+  }
 }
 
 export type FakeL1 = ReturnType<typeof fakeL1>
@@ -299,12 +621,11 @@ export function fakeEscrowRoutes(
     },
     owns: (route, burn): burn is MoveBurn<"skyEscrow"> =>
       burn.rail === "skyEscrow" && isAddressEqual(burn.escrow.factory, route.factory),
-    recover: async (route, move, _keys, to) =>
-      l1.recoveryCall({
-        escrow: l1.escrowFor(move.nonce),
-        to,
-        token: sides(route, move.direction).source.token,
-      }),
+    recover: async (route, move, _keys, to) => {
+      const escrow = l1.escrowFor(move.nonce)
+      if (l1.fundsOf(escrow) === 0n) throw new WalletError("move.escrowEmpty", move.id)
+      return l1.recoveryCall({ escrow, to, token: sides(route, move.direction).source.token })
+    },
     limits: async () => l1.limits,
     assetsOf: async (_route, amount) => (amount * l1.price.assets) / l1.price.shares,
     token: async (address) => {

@@ -32,6 +32,7 @@ describe("openMoves", () => {
     const world = await moveWorld()
     const move = await world.service.add(SKY, 100n, "op-1")
     expect(world.service.recoverable(move)).toBe(true)
+    await world.l1.fund(world.l1.escrowFor(move.nonce), 97n)
     const txHash = await world.service.recover(move.id, TO)
     expect(await world.read(move.id)).toMatchObject({
       phase: "recovered",

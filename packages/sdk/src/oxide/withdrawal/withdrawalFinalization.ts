@@ -59,7 +59,7 @@ const DEFAULT_LOG_RANGE_BLOCKS = 10_000n
  * `OxidePortal.$isWithdrawalSpent(withdrawalId)` — the authoritative "already finalized" read.
  */
 export function isWithdrawalSpent(
-  client: PublicClient,
+  client: Pick<PublicClient, "readContract">,
   portal: Hex,
   withdrawalId: Hex,
 ): Promise<boolean> {
