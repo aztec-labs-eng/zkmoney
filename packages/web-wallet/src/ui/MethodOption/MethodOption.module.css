@@ -47,6 +47,11 @@
   align-items: center;
   gap: 8px;
 }
+.chevron {
+  display: flex;
+  flex-shrink: 0;
+  margin-left: auto;
+}
 /* Phone: the banners scroll sideways, the next one peeking in. */
 @media (max-width: 640px) {
   :global(.zkm-btn-reset).banner {
@@ -80,9 +85,4 @@
 }
 :global(.ww-deposit__connect-text) > .body {
   line-height: 1.4;
-}
-.chevron {
-  display: flex;
-  flex-shrink: 0;
-  margin-left: auto;
 }
