@@ -42,3 +42,8 @@ output "us_east_1_alert_topic_arn" {
   description = "Account-owned production alert topic for us-east-1 CloudFront and campaign resources."
   value       = module.us_east_1_alerts.arn
 }
+
+output "feature_config_publish_role_arn" {
+  description = "Set as the AWS_ROLE_ARN secret in the cdn-production GitHub environment."
+  value       = module.feature_config_publish.role_arn
+}
