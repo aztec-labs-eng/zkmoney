@@ -8,8 +8,8 @@
 #   scripts/test-cmds.sh sdk e2e         only the commands containing one of these words
 #   scripts/test-cmds.sh --kind unit     one kind: unit (no chain), chain (light node or L1 sim) or e2e (web wallet)
 #   scripts/test-cmds.sh --kind v5       the v5 migration suite (ci-full only, never in the default listing). It
-#                                        starts a local network, so its line starts with CI3's variables for a
-#                                        container of its own, which bootstrap.sh's test_cmds joins to the hash
+#                                        starts a local network, so its line starts with CI3's variables for its
+#                                        resources, which bootstrap.sh's test_cmds joins to the hash
 #   scripts/test-cmds.sh --kind isolated the reader provisioner's suites (ci-full only, never in the default listing),
 #                                        which install psql and a server in a container of their own
 #
@@ -131,7 +131,7 @@ for (const m of listed.matchAll(/^\s+\[wallet\] â€º (\S+?\.spec\.ts):(\d+):\d+ â
 
 if (kind === "v5")
   // Its own container's local network: the one test not limited to stand-ins (scripts/stand-ins-only.sh).
-  slow.push(`:ISOLATE=1:NET=1:CPUS=16:TMPFS_SIZE=8g:TIMEOUT=1800s scripts/run_test.sh packages/front-core v5-migration`)
+  slow.push(`:CPUS=16:TIMEOUT=1800s scripts/run_test.sh packages/front-core v5-migration`)
 
 if (kind === "isolated")
   // The reader provisioner's suites fetch Postgres 16 into their container and start a server there.
