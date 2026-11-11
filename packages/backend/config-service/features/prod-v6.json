@@ -87,82 +87,6 @@
           ]
         },
         {
-          "chainId": 10,
-          "name": "Optimism",
-          "etaMinutes": 2,
-          "rpcUrl": "https://mainnet.optimism.io",
-          "in": [
-            {
-              "symbol": "USDC",
-              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85"
-            },
-            {
-              "symbol": "USDT",
-              "address": "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58"
-            },
-            {
-              "symbol": "DAI",
-              "address": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1"
-            },
-            {
-              "symbol": "ETH",
-              "native": true
-            }
-          ],
-          "out": [
-            {
-              "symbol": "USDC",
-              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85"
-            },
-            {
-              "symbol": "USDT",
-              "address": "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58"
-            }
-          ],
-          "contracts": [
-            "0x6f26Bf09B1C792e3228e5467807a900A503c0281",
-            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
-          ]
-        },
-        {
-          "chainId": 137,
-          "name": "Polygon",
-          "etaMinutes": 2,
-          "rpcUrl": "https://polygon-bor-rpc.publicnode.com",
-          "in": [
-            {
-              "symbol": "USDC",
-              "address": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
-            },
-            {
-              "symbol": "USDT",
-              "address": "0xc2132D05D31c914a87C6611C10748AEb04B58e8F"
-            },
-            {
-              "symbol": "DAI",
-              "address": "0x8f3Cf7ad23Cd3CaDbD9735AFf958023239c6A063"
-            },
-            {
-              "symbol": "ETH",
-              "address": "0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619"
-            }
-          ],
-          "out": [
-            {
-              "symbol": "USDC",
-              "address": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
-            },
-            {
-              "symbol": "USDT",
-              "address": "0xc2132D05D31c914a87C6611C10748AEb04B58e8F"
-            }
-          ],
-          "contracts": [
-            "0x9295ee1d8C5b022Be115A2AD3c30C72E34e7F096",
-            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
-          ]
-        },
-        {
           "chainId": 999,
           "name": "HyperEVM",
           "etaMinutes": 2,
@@ -193,112 +117,6 @@
           ]
         },
         {
-          "chainId": 59144,
-          "name": "Linea",
-          "etaMinutes": 7,
-          "rpcUrl": "https://rpc.linea.build",
-          "in": [
-            {
-              "symbol": "USDC",
-              "address": "0x176211869cA2b568f2A7D4EE941E073a821EE1ff"
-            },
-            {
-              "symbol": "USDT",
-              "address": "0xA219439258ca9da29E9Cc4cE5596924745e12B93"
-            },
-            {
-              "symbol": "ETH",
-              "native": true
-            }
-          ],
-          "out": [
-            {
-              "symbol": "USDC",
-              "address": "0x176211869cA2b568f2A7D4EE941E073a821EE1ff"
-            },
-            {
-              "symbol": "USDT",
-              "address": "0xA219439258ca9da29E9Cc4cE5596924745e12B93"
-            }
-          ],
-          "contracts": [
-            "0x7E63A5f1a8F0B4d0934B2f2327DAED3F6bb2ee75",
-            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
-          ]
-        },
-        {
-          "chainId": 130,
-          "name": "Unichain",
-          "etaMinutes": 7,
-          "rpcUrl": "https://mainnet.unichain.org",
-          "in": [
-            {
-              "symbol": "USDC",
-              "address": "0x078D782b760474a361dDA0AF3839290b0EF57AD6"
-            },
-            {
-              "symbol": "USDT",
-              "address": "0x9151434b16b9763660705744891fA906F660EcC5"
-            },
-            {
-              "symbol": "DAI",
-              "address": "0x20CAb320A855b39F724131C69424240519573f81"
-            },
-            {
-              "symbol": "ETH",
-              "native": true
-            }
-          ],
-          "out": [
-            {
-              "symbol": "USDC",
-              "address": "0x078D782b760474a361dDA0AF3839290b0EF57AD6"
-            },
-            {
-              "symbol": "USDT",
-              "address": "0x9151434b16b9763660705744891fA906F660EcC5"
-            }
-          ],
-          "contracts": [
-            "0x09aea4b2242abC8bb4BB78D537A67a245A7bEC64",
-            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
-          ]
-        },
-        {
-          "chainId": 57073,
-          "name": "Ink",
-          "etaMinutes": 7,
-          "rpcUrl": "https://rpc-gel.inkonchain.com",
-          "in": [
-            {
-              "symbol": "USDC",
-              "address": "0x2D270e6886d130D724215A266106e6832161EAEd"
-            },
-            {
-              "symbol": "USDT",
-              "address": "0x0200C29006150606B650577BBE7B6248F58470c1"
-            },
-            {
-              "symbol": "ETH",
-              "native": true
-            }
-          ],
-          "out": [
-            {
-              "symbol": "USDC",
-              "address": "0x2D270e6886d130D724215A266106e6832161EAEd"
-            },
-            {
-              "symbol": "USDT",
-              "address": "0x0200C29006150606B650577BBE7B6248F58470c1"
-            }
-          ],
-          "contracts": [
-            "0xeF684C38F94F48775959ECf2012D7E864ffb9dd4",
-            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
-          ]
-        },
-        {
           "chainId": 480,
           "name": "World Chain",
           "etaMinutes": 7,
@@ -322,31 +140,6 @@
           "contracts": [
             "0x09aea4b2242abC8bb4BB78D537A67a245A7bEC64",
             "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
-          ]
-        },
-        {
-          "chainId": 324,
-          "name": "zkSync",
-          "etaMinutes": 7,
-          "rpcUrl": "https://mainnet.era.zksync.io",
-          "in": [
-            {
-              "symbol": "USDC",
-              "address": "0x3355df6D4c9C3035724Fd0e3914dE96A5a83aaf4"
-            },
-            {
-              "symbol": "USDT",
-              "address": "0x493257fD37EDB34451f62EDf8D2a0C418852bA4C"
-            },
-            {
-              "symbol": "ETH",
-              "native": true
-            }
-          ],
-          "out": [],
-          "contracts": [
-            "0xE0B015E54d54fc84a6cB9B666099c46adE9335FF",
-            "0x7C99cED6d8011AF8A52488884F7BA2c61b0FA57D"
           ]
         },
         {
@@ -491,44 +284,6 @@
           ],
           "contracts": [
             "0x4e8E101924eDE233C13e2D8622DC8aED2872d505",
-            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
-          ]
-        },
-        {
-          "chainId": 1868,
-          "name": "Soneium",
-          "etaMinutes": 7,
-          "rpcUrl": "https://rpc.soneium.org",
-          "in": [
-            {
-              "symbol": "USDC",
-              "address": "0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369"
-            },
-            {
-              "symbol": "ETH",
-              "native": true
-            }
-          ],
-          "out": [],
-          "contracts": [
-            "0x3baD7AD0728f9917d1Bf08af5782dCbD516cDd96",
-            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
-          ]
-        },
-        {
-          "chainId": 4217,
-          "name": "Tempo",
-          "etaMinutes": 7,
-          "rpcUrl": "https://rpc.tempo.xyz",
-          "in": [
-            {
-              "symbol": "USDC",
-              "address": "0x20C000000000000000000000b9537d11c60E8b50"
-            }
-          ],
-          "out": [],
-          "contracts": [
-            "0x2d4710F04Da90184255782d3715224A6C776955D",
             "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
           ]
         },
