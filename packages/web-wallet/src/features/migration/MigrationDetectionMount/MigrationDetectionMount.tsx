@@ -129,7 +129,6 @@ import "../migration.css"
 import {
   createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
-  webAccountRecordStale,
   webMetadataMigrationKey,
 } from "../createWebMetadataMigration"
 import {
@@ -330,7 +329,8 @@ export function MigrationDetectionMount() {
   const [bootChoice, setBootChoice] = useState<{ account: string; choose: boolean }>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
-    if (!obsidionAccount) return
+    const record = session.metadataRecordState
+    if (!obsidionAccount || !record) return
     const account = obsidionAccount.getAddress().toString()
     let live = true
     const decide = (choose: boolean) => {
@@ -340,10 +340,11 @@ export function MigrationDetectionMount() {
     if (answered !== undefined) decide(answered)
     // eslint-disable-next-line local/timer-in-view -- ZKM-1625
     const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
-    webAccountRecordStale(session, obsidionAccount)
-      .then((stale) => {
-        console.info(`[migration] record stale=${stale} at ${Math.round(performance.now())}ms`)
-        decide(stale)
+    record()
+      .read()
+      .then((state) => {
+        console.info(`[migration] record ${state} at ${Math.round(performance.now())}ms`)
+        decide(state === "other")
       })
       .catch((error) => {
         console.warn("[migration] record check failed:", error)
