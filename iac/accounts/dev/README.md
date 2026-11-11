@@ -15,7 +15,7 @@ Account-level setup for the dev AWS account: the `dev.zk.money` and `plyg.zk.mon
 
 | Role | Trusted for | Used by |
 | --- | --- | --- |
-| `github-actions-admin-dev` (AdministratorAccess, 2 h sessions) | `environment:dev`, `environment:launch-campaign-dev` | `Deploy zkMoney` and `Deploy Launch Campaign (AWS)` for dev |
+| `github-actions-admin-dev` (AdministratorAccess, 2 h sessions) | `environment:dev` | `Deploy zkMoney` for dev |
 | `github-actions-admin-plyg` (AdministratorAccess, 2 h sessions) | `environment:playground` | `Deploy Playground` and `Deploy Playground Shared` |
 
 ## Apply
@@ -33,7 +33,7 @@ AWS_PROFILE=zkmoney-dev terraform apply
 
 | Output | Put it in |
 | --- | --- |
-| `admin_role_arn` | Secret `AWS_DEPLOY_ROLE_DEV` in GitHub environment `dev`, and variable `AWS_DEPLOY_ROLE_ARN` in `launch-campaign-dev` |
+| `admin_role_arn` | Secret `AWS_DEPLOY_ROLE_DEV` in GitHub environment `dev` |
 | `name_servers` | The `dev` NS record in the `zk.money` zone |
 | `plyg_deploy_role_arn` | Secret `AWS_DEPLOY_ROLE_PLYG` in GitHub environment `playground` |
 | `plyg_name_servers` | The `plyg` NS record in the `zk.money` zone |
