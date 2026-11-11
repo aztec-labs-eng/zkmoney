@@ -9,6 +9,7 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   bestEffort,
   deriveBootstrapKey,
+  isDust,
   memoryStore,
   movePreviousBalance,
   previousRootKey,
@@ -65,6 +66,10 @@ export interface PreviousAccountState {
   /** The session signs for it: the session's key is its root key. */
   signs: boolean
   moving: boolean
+  /** The running move's transfer is out and waits for its block to settle. */
+  sent?: boolean
+  /** The last move ended with everything moved; the next check clears it. */
+  moved?: boolean
   lastResult?: PreviousMoveOutcome
   /** Spend refusals in a row, and the chunk cap the next move takes after one. */
   refusals: number
@@ -72,6 +77,9 @@ export interface PreviousAccountState {
 }
 
 const NONE: PreviousAccountState = { signs: false, moving: false, checking: false, refusals: 0 }
+
+/** How long a move that ended waits for its holdings read before it shows as over. */
+const REFRESH_WAIT_MS = 15_000
 
 /** The smallest amount `usdAtomicFloor`, Home's balance figure, shows as more than nothing. */
 export function dustFloor(decimals: number): bigint {
@@ -195,7 +203,7 @@ export class PreviousAccountWatcher {
       },
     )
     this.checkRun = run
-    this.patch({ checking: true })
+    this.patch({ checking: true, moved: false })
     return run
   }
 
@@ -217,7 +225,11 @@ export class PreviousAccountWatcher {
     const { cap } = this.state.get()
     const run: Promise<PreviousMoveOutcome> = this.runMove(this.life, cap, controller.signal)
       .catch((error: unknown) => ({ kind: "failed" as const, error }))
-      .then((outcome) => {
+      .then(async (outcome) => {
+        // The holdings are read before the move shows as over, so the sheet never offers the
+        // moved funds again. A finished move whose read fell short drops the amounts it moved.
+        const read = await this.refreshed()
+        const done = outcome.kind === "done"
         const stale = this.stale === run
         if (stale) this.stale = undefined
         if (this.running === run) {
@@ -227,15 +239,21 @@ export class PreviousAccountWatcher {
         const moving = !!this.running
         this.patch(
           stale
-            ? { moving }
-            : { lastResult: outcome, moving, ...streak(this.state.get(), outcome) },
+            ? { moving, sent: false }
+            : {
+                lastResult: outcome,
+                moving,
+                sent: false,
+                moved: done,
+                ...(done && !read ? { holdings: undefined } : {}),
+                ...streak(this.state.get(), outcome),
+              },
         )
-        void bestEffort("balance.unread", this.refresh())
         return outcome
       })
     this.running = run
     this.abortRun = controller
-    this.patch({ moving: true })
+    this.patch({ moving: true, sent: false, moved: false })
     return run
   }
 
@@ -371,6 +389,23 @@ export class PreviousAccountWatcher {
     if (life && previous) await this.read(life, previous, await this.registered(previous))
   }
 
+  /** Whether the holdings were read again within {@link REFRESH_WAIT_MS}. */
+  private async refreshed(): Promise<boolean> {
+    let timer: number | undefined
+    const late = new Promise<undefined>((resolve) => {
+      timer = window.setTimeout(resolve, REFRESH_WAIT_MS)
+    })
+    const read = bestEffort(
+      "balance.unread",
+      this.refresh().then(() => true),
+    )
+    try {
+      return (await Promise.race([read, late])) === true
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   private async runMove(
     life: Life | undefined,
     cap: bigint | undefined,
@@ -382,8 +417,15 @@ export class PreviousAccountWatcher {
     if (!previous) throw new WalletError("invariant", "no previous account to move from")
     if (!previous.signs) throw new WalletError("invariant", "a backup session cannot move it")
     const account = await this.registered(previous)
+    const held = this.state.get().holdings
+    const sent = (left: boolean) => {
+      if (life === this.life) this.patch({ sent: left })
+    }
     for (const token of await tokensOf(previous)) {
-      const deps = await moveDeps(life.parts, previous, account, token, cap, signal)
+      // A token the last check found nothing worth moving in takes no pass.
+      const holding = held?.find(({ kind }) => kind === token.kind)
+      if (holding && isDust(holding.amount, holding.dust)) continue
+      const deps = await moveDeps(life.parts, previous, account, token, cap, signal, sent)
       const result = await movePreviousBalance(deps, signal)
       if (result.kind !== "done") return result
     }
@@ -453,6 +495,8 @@ async function moveDeps(
   token: HeldToken,
   cap: bigint | undefined,
   signal: AbortSignal,
+  /** Told when a transfer starts (false) and while one already out settles (true). */
+  sent: (left: boolean) => void,
 ): Promise<PreviousMoveDeps> {
   const { wallet, session } = previous
   const keys = await unlockedSessionKeys(session, wallet)
@@ -476,6 +520,7 @@ async function moveDeps(
     cap: cap ?? (await moveCap(session.page.chain, token.l2Token)),
     dust: await dustOf(previous, account, token),
     send: async (amount, onTxHash, signal) => {
+      sent(false)
       const [tokenService, sponsor] = await Promise.all([
         sponsoredTokenService(session.page, account, token.l2Token),
         claimSponsorContext({ session, wallet, account, contractService }, RAIL_REGISTERED),
@@ -489,7 +534,11 @@ async function moveDeps(
       })
       session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     },
-    outcome: (txHash, expiresAtMs) => txOutcome(node, txHash, expiresAtMs),
+    // Asked only of a transfer already out, this run's or one an earlier run left in flight.
+    outcome: (txHash, expiresAtMs) => {
+      sent(true)
+      return txOutcome(node, txHash, expiresAtMs)
+    },
     destinationOk: async () => {
       const record = await session.auth.accountRecord(destination.toString())
       if (!record?.passkeySet) return false

@@ -28,6 +28,8 @@ export default {
   move: "Move funds",
   approve: "You'll approve each step with your first passkey.",
   moving: "Moving your previous account's funds…",
+  sent: "Sent. Confirming on Ethereum…",
+  moved: "Funds moved",
   note: {
     backupSession: "Sign in with your first passkey to move them.",
     refused: "They could not be moved in one go.",
