@@ -99,8 +99,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
 
   logger.info(`Registering TEE ${signer.ethAddress}`)
   // registerTee sends an Inbox message. A tx mined in a later second than its estimate opens a new
-  // Inbox bucket and needs about 40k more gas, so pad the estimate. This vendored
-  // TeeRegistryContract drops `gas`, so send the call here.
+  // Inbox bucket and needs about 40k more gas, so pad the estimate.
   const call = {
     address: teeRegistry.address.toString() as Hex,
     abi: TeeRegistryAbi,
