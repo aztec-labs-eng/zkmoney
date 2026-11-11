@@ -6,6 +6,7 @@ import {
   acrossExit,
   acrossFeature,
   parseFeaturesDocument,
+  parseServedFeatures,
   resolveFeatureRoles,
 } from "../../src/index.js"
 
@@ -83,8 +84,35 @@ describe("the across feature", () => {
       /out/,
     ],
     ["an empty contracts list", (d) => (d.features.across.chains[0].contracts = []), /contracts/],
+    [
+      "a token naming both address and native",
+      (d) => (d.features.across.chains[0].in[0].native = true),
+      /exactly one of address and native/,
+    ],
+    [
+      "a token naming neither address nor native",
+      (d) => delete d.features.across.chains[0].in[0].address,
+      /exactly one of address and native/,
+    ],
+    [
+      "a key this build does not know on a token",
+      (d) => (d.features.across.chains[0].in[0].mockAddedLater = 1),
+      /mockAddedLater/,
+    ],
   ])("refuses %s", (_, edit, message) => {
     expect(() => parseFeaturesDocument(changed(edit))).toThrow(message)
+  })
+
+  it.each<[string, number]>([
+    ["an ERC-20", 0],
+    ["the gas token", 1],
+  ])("stays on when a served document adds a key to %s", (_, index) => {
+    const d = changed((d) => (d.features.across.chains[0].in[index].mockAddedLater = 1))
+    const served = parseServedFeatures(d, {
+      expected: { profileId: "mock-v1", network: "testnet" },
+    })
+    expect(served.rejected).toEqual([])
+    expect(served.features.across?.chains[0]?.in[index]).not.toHaveProperty("mockAddedLater")
   })
 })
 

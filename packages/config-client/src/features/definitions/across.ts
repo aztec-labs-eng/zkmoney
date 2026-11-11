@@ -10,19 +10,34 @@ import {
 } from "../define.js"
 import { resolveOxideRole } from "../oxideRole.js"
 
-const token = z.strictObject({
-  symbol: assetSymbol,
-  address: l1Address,
-  comingSoon: z.literal(true).optional(),
-})
-const nativeToken = z.strictObject({
-  symbol: assetSymbol,
-  native: z.literal(true),
-  comingSoon: z.literal(true).optional(),
-})
+type Erc20Token = { symbol: string; address: string; comingSoon?: true }
+type NativeToken = { symbol: string; native: true; comingSoon?: true }
+
+/**
+ * An ERC-20 by `address`, or the chain's gas token by `native`. One strict object, not a union of
+ * two: a key a later build adds then fails as an unknown key, which a served document drops,
+ * rather than as a union no branch matched, which turns the whole feature off.
+ */
+const inToken = z
+  .strictObject({
+    symbol: assetSymbol,
+    address: l1Address.optional(),
+    native: z.literal(true).optional(),
+    comingSoon: z.literal(true).optional(),
+  })
+  .refine((t) => (t.address === undefined) !== (t.native === undefined), {
+    message: "names exactly one of address and native",
+  })
+  .transform((t) => t as Erc20Token | NativeToken)
 
 /** Oxide's Across escrow swaps DAI to these on L1 before bridging; nothing else can leave. */
 export const ACROSS_OUT_SYMBOLS = ["USDC", "USDT"] as const
+
+const outToken = z.strictObject({
+  symbol: z.enum(ACROSS_OUT_SYMBOLS),
+  address: l1Address,
+  comingSoon: z.literal(true).optional(),
+})
 
 const acrossSchema = z.strictObject({
   apiUrl: httpUrl,
@@ -35,9 +50,9 @@ const acrossSchema = z.strictObject({
       etaMinutes: z.int().positive(),
       rpcUrl: httpUrl,
       /** Tokens a wallet on this chain can bridge in. */
-      in: z.array(z.union([token, nativeToken])),
+      in: z.array(inToken),
       /** Tokens a withdrawal can land here. Needs the `exit` role. */
-      out: z.array(token.extend({ symbol: z.enum(ACROSS_OUT_SYMBOLS) })).optional(),
+      out: z.array(outToken).optional(),
       /**
        * Across's SpokePool and periphery here: the only contracts a bridge-in call and its
        * approvals may name. Without them the chain quotes nothing.
