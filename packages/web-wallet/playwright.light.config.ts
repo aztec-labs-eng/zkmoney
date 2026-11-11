@@ -6,15 +6,19 @@ import base from "./playwright.config"
 // dist/ on a port of its own (its `baseURL`). Run through scripts/e2e-light.sh, which generates the world snapshot and
 // builds the wallet.
 
-export default defineConfig({
+export default defineConfig<object, { walletDist: string }>({
   ...base,
   globalSetup: undefined,
   webServer: undefined,
   fullyParallel: true,
   workers: Number(process.env.E2E_WORKERS ?? 16),
   maxFailures: 0,
-  // Each world is its own chain, so nothing orders the projects any more.
-  projects: [{ name: "wallet", testIgnore: [/migration\//] }],
+  // Each world is its own chain, so nothing orders the projects any more. The privacy specs run the build pinned to
+  // the world's mock OHTTP relay (`make wallet-dist-ohttp`).
+  projects: [
+    { name: "wallet", testIgnore: [/migration\//] },
+    { name: "privacy", testMatch: /\.privacy\.ts$/, use: { walletDist: "dist-ohttp" } },
+  ],
   use: {
     ...base.use,
     // Recording costs every test, pass or fail: a trace keeps each response body (the whole wallet build per page)

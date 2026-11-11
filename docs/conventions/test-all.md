@@ -99,6 +99,7 @@ instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's 
 | `e2e-runtime` | `@oxide/noir-contracts.js`, the resolver and relayer runtimes | `vendor/oxide`, `packages/contracts`, and sandbox-env's prepare script, resolver and relayer |
 | `e2e-world` | the world snapshot each E2E test restores | every package but the wallet |
 | `wallet-dist` | the wallet built against the world | the world's inputs and the wallet |
+| `wallet-dist-ohttp` | the same build pinned to the world's mock OHTTP relay (`dist-ohttp/`), for the privacy spec | the same as `wallet-dist` |
 
 Each step's output is a CI3 cache entry named by a hash of its inputs (`bootstrap.sh`, never a test
 file or a doc); a hit restores it, a miss builds and uploads it. No step compiles Noir: `contracts`,
@@ -202,7 +203,8 @@ would rewrite.
   The `e2e-world` target generates its snapshot once (its deploys write their files under a
   directory of their own, `SANDBOX_STATE_ROOT`, never over a local sandbox's); each test restores
   it. A Playwright worker also serves the wallet `wallet-dist` built, from `dist/`, on a port of
-  its own.
+  its own; the `privacy` project's specs (`*.privacy.ts`) get the pinned build, `dist-ohttp/`,
+  instead.
 
 The PXE and kv-store patches these rely on change nothing unless a test sets their switches; see
 [Local patches to dependencies](./dependency-patches.md).

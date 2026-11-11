@@ -367,9 +367,9 @@ function v5_deps {
 }
 
 # The web wallet built against the world's placeholder profile, which the build bakes in, so one build serves every
-# world. Read from its workspace packages' dists (web-deps).
+# world. Read from its workspace packages' dists (web-deps). Takes the output directory, dist by default.
 function build_wallet_dist {
-  local env_sh
+  local out=${1:-dist} env_sh
   env_sh=$(mktemp)
   (cd packages/web-wallet && node --input-type=module -e '
     import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
@@ -380,7 +380,7 @@ function build_wallet_dist {
     export VITE_CONFIG_PROFILE_URL=http://config.e2e.invalid/profiles/sandbox.json \
       E2E_BAKED_PROFILE_FILE="$E2E_WORLD_SNAPSHOT/profile-placeholder.json" VITE_PROVER_ENABLED=false &&
     # As `pnpm build`, whose own NODE_OPTIONS would drop the preload.
-    NODE_OPTIONS="--max-old-space-size=8192 --import $bake_route" npx vite build --sourcemap hidden)
+    NODE_OPTIONS="--max-old-space-size=8192 --import $bake_route" npx vite build --sourcemap hidden --outDir "$out")
   rm -f "$env_sh"
 }
 function wallet_dist_outputs {
@@ -388,6 +388,18 @@ function wallet_dist_outputs {
 }
 function wallet_dist {
   cached wallet-dist "${WALLET_DIST_HASH:-$(hash_of wallet_dist_patterns)}" build_wallet_dist wallet_dist_outputs
+}
+# The same build pinned to the world's mock OHTTP relay (packages/tooling/sandbox-env/mock-ohttp-relay), for the
+# privacy spec (e2e/preflight/ohttp-egress.spec.ts).
+function build_wallet_dist_ohttp {
+  OHTTP_SANDBOX_PIN_DIR=$root/packages/tooling/sandbox-env/mock-ohttp-relay/pins build_wallet_dist dist-ohttp
+}
+function wallet_dist_ohttp_outputs {
+  echo packages/web-wallet/dist-ohttp
+}
+function wallet_dist_ohttp {
+  cached wallet-dist-ohttp "${WALLET_DIST_HASH:-$(hash_of wallet_dist_patterns)}" build_wallet_dist_ohttp \
+    wallet_dist_ohttp_outputs
 }
 
 ### TESTS ##############################################################################################################
