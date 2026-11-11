@@ -1,0 +1,100 @@
+diff --git a/dest/contract_function_simulator/contract_function_simulator.js b/dest/contract_function_simulator/contract_function_simulator.js
+index e6cc66aa819e0a74ff1ebe383068f168c1eb8aee..91d81efe4050682633c43ff5557e5d6047bf9d19 100644
+--- a/dest/contract_function_simulator/contract_function_simulator.js
++++ b/dest/contract_function_simulator/contract_function_simulator.js
+@@ -269,12 +269,13 @@ class OrderedSideEffect {
+     const classIdHorizons = [
+         ...updatedClassIdHints.values()
+     ].map(({ updatedClassIdValues })=>updatedClassIdValues.getTimeHorizon(anchorBlockTimestamp, BigInt(DEFAULT_UPDATE_DELAY)));
+-    // Just like kernels, a call's expiration timestamp only counts if the call sets it.
++    // The minimum over every call, as the private kernels take it (private_kernel_batch_validator.nr), 0 included:
++    // aztec-nr defaults a call to anchor + MAX_TX_LIFETIME, so a call's 0 is one it set, and expires the tx.
+     const callExpirationTimestamps = collectNested([
+         privateExecutionResult.entrypoint
+     ], (execution)=>[
+             execution.publicInputs.expirationTimestamp
+-        ]).filter((timestamp)=>timestamp !== 0n);
++        ]);
+     return minBigint(anchorBlockTimestamp + BigInt(MAX_TX_LIFETIME), ...classIdHorizons, ...callExpirationTimestamps);
+ }
+ /**
+diff --git a/dest/pxe.js b/dest/pxe.js
+index 6ff560436098e113f1f35489811889a78943c7c2..0a97c103e20dacbb1a06ad5c55ae433e21cfbf2e 100644
+--- a/dest/pxe.js
++++ b/dest/pxe.js
+@@ -1,3 +1,5 @@
++import { ChonkProof } from '@aztec-labs/stdlib/proofs';
++import { MAX_KEY_VALIDATION_REQUESTS_PER_TX } from '@aztec-labs/constants';
+ import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+ import { Point } from '@aztec-labs/foundation/curves/grumpkin';
+ import { inspect } from '@aztec-labs/foundation/inspect';
+@@ -420,11 +422,21 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+    * Proves `privateExecutionResult`, the private execution of `txRequest`, within an already-open operation, and stages
+    * the sender tagging indices the tx uses.
+    */ async #proveTx({ changeSetId, syncTime, anchorBlockHeader, recording, totalMs }, txRequest, privateExecutionResult) {
+-        const { publicInputs, chonkProof, executionSteps, timings: { proving } = {} } = await this.#prove(txRequest, this.proofCreator, privateExecutionResult, anchorBlockHeader, {
++        // With proving off, prove kernelless: the kernels' outputs come from the simulator, as `#simulateTx` takes them
++        // with `skipKernels`, and the proof is the same random one the kernel prover gives with fake proofs.
++        const kernelless = !this.proverEnabled;
++        const { publicInputs, chonkProof, executionSteps, timings: { proving } = {} } = kernelless ? {
++            ...await generateSimulatedProvingResult(privateExecutionResult, (addr, sel)=>this.#getDebugFunctionName(addr, sel, anchorBlockHeader), this.node, await computeSimulatedMaxExpirationTimestamp(privateExecutionResult, this.node), {
++                resolveExpirationAndPadding: this.hooks?.resolveExpirationAndPadding
++            }),
++            chonkProof: ChonkProof.random(),
++            timings: {}
++        } : await this.#prove(txRequest, this.proofCreator, privateExecutionResult, anchorBlockHeader, {
+             simulate: false,
+             skipFeeEnforcement: false,
+             profileMode: 'none'
+         });
++        if (kernelless) assertKernelOnlyChecks(txRequest, privateExecutionResult, publicInputs);
+         const totalTime = totalMs();
+         const perFunction = executionSteps.map(({ functionName, timings: { witgen, oracles } })=>({
+                 functionName,
+@@ -984,3 +996,46 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+         await this.db.close();
+     }
+ }
++
++// The checks only the private kernels make, which kernelless proving would otherwise skip: the tx's gas against
++// its limits, a static call's lack of side effects, the tx's key validation requests and a fee payer (the tail).
++// Messages are the kernels' own.
++function assertKernelOnlyChecks(txRequest, privateExecutionResult, publicInputs) {
++    const executions = [
++        privateExecutionResult.entrypoint
++    ];
++    let keyValidationRequests = 0;
++    while(executions.length !== 0){
++        const execution = executions.shift();
++        executions.push(...execution.nestedExecutionResults);
++        const call = execution.publicInputs;
++        keyValidationRequests += call.keyValidationRequestsAndSeparators.claimedLength;
++        if (!call.callContext.isStaticCall) continue;
++        for (const [name, items] of [
++            ['note_hashes', call.noteHashes],
++            ['nullifiers', call.nullifiers],
++            ['l2_to_l1_msgs', call.l2ToL1Msgs],
++            ['private_logs', call.privateLogs],
++            ['contract_class_logs_hashes', call.contractClassLogsHashes]
++        ]){
++            if (items.claimedLength !== 0) throw new Error(`${name} must be empty for static calls`);
++        }
++        if (call.privateCallRequests.getActiveItems().some((request)=>!request.callContext.isStaticCall)) {
++            throw new Error('static call cannot make non-static private calls');
++        }
++        if (call.publicCallRequests.getActiveItems().some((request)=>!request.inner.isStaticCall)) {
++            throw new Error('static call cannot enqueue non-static public calls');
++        }
++        if (!call.publicTeardownCallRequest.isEmpty() && !call.publicTeardownCallRequest.isStaticCall) {
++            throw new Error('static call cannot set a non-static teardown');
++        }
++        if (call.isFeePayer) throw new Error('static call cannot nominate itself as fee payer');
++    }
++    if (keyValidationRequests > MAX_KEY_VALIDATION_REQUESTS_PER_TX) {
++        throw new Error(`key_validation_requests exceed the per-tx maximum (${keyValidationRequests} > ${MAX_KEY_VALIDATION_REQUESTS_PER_TX})`);
++    }
++    if (publicInputs.feePayer.isZero()) throw new Error("Fee payer can't be empty");
++    if (publicInputs.gasUsed.gtAny(txRequest.txContext.gasSettings.gasLimits)) {
++        throw new Error('The gas used exceeds the gas limits');
++    }
++}

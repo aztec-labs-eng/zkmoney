@@ -21,12 +21,12 @@
     "pin:contracts": "node scripts/pinned-contracts.mjs pin"
   },
   "dependencies": {
-    "@aztec-labs/aztec.js": "v6.0.0",
-    "@aztec-labs/accounts": "v6.0.0",
-    "@aztec-labs/foundation": "v6.0.0",
-    "@aztec-labs/pxe": "v6.0.0",
-    "@aztec-labs/stdlib": "v6.0.0",
-    "@aztec-labs/wallet-sdk": "v6.0.0",
+    "@aztec-labs/aztec.js": "v7.0.0-nightly.20261110",
+    "@aztec-labs/accounts": "v7.0.0-nightly.20261110",
+    "@aztec-labs/foundation": "v7.0.0-nightly.20261110",
+    "@aztec-labs/pxe": "v7.0.0-nightly.20261110",
+    "@aztec-labs/stdlib": "v7.0.0-nightly.20261110",
+    "@aztec-labs/wallet-sdk": "v7.0.0-nightly.20261110",
     "@obsidion/core": "workspace:*"
   },
   "devDependencies": {

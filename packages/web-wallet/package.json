@@ -40,14 +40,14 @@
     "test:passkey-rp-browser": "node test/browser/passkeyRp.browser.mjs"
   },
   "dependencies": {
-    "@aztec-labs/aztec.js": "v6.0.0",
-    "@aztec-foundation/bb.js": "v6.0.0",
-    "@aztec-labs/foundation": "v6.0.0",
-    "@aztec-labs/kv-store": "v6.0.0",
-    "@aztec-foundation/l1-artifacts": "v6.0.0",
-    "@aztec-foundation/noir-acvm_js": "v6.0.0",
-    "@aztec-foundation/noir-noirc_abi": "v6.0.0",
-    "@aztec-labs/stdlib": "v6.0.0",
+    "@aztec-labs/aztec.js": "v7.0.0-nightly.20261110",
+    "@aztec-foundation/bb.js": "6.0.0-rc.7",
+    "@aztec-labs/foundation": "v7.0.0-nightly.20261110",
+    "@aztec-labs/kv-store": "v7.0.0-nightly.20261110",
+    "@aztec-foundation/l1-artifacts": "6.0.0-rc.7",
+    "@aztec-foundation/noir-acvm_js": "6.0.0-rc.7",
+    "@aztec-foundation/noir-noirc_abi": "6.0.0-rc.7",
+    "@aztec-labs/stdlib": "v7.0.0-nightly.20261110",
     "@noble/curves": "^1.7.0",
     "@noble/hashes": "^1.7.0",
     "@obsidion/config-client": "workspace:*",
@@ -71,7 +71,7 @@
     "wagmi": "^2"
   },
   "devDependencies": {
-    "@aztec-labs/sqlite3mc-wasm": "v6.0.0",
+    "@aztec-labs/sqlite3mc-wasm": "v7.0.0-nightly.20261110",
     "@obsidion/metrics-policy": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/lint-config": "workspace:*",

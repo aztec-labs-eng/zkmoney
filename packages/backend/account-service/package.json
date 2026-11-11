@@ -18,9 +18,9 @@
     "db:down": "docker compose down"
   },
   "dependencies": {
-    "@aztec-foundation/bb.js": "v6.0.0",
-    "@aztec-labs/foundation": "v6.0.0",
-    "@aztec-labs/stdlib": "v6.0.0",
+    "@aztec-foundation/bb.js": "6.0.0-rc.7",
+    "@aztec-labs/foundation": "v7.0.0-nightly.20261110",
+    "@aztec-labs/stdlib": "v7.0.0-nightly.20261110",
     "@aws-sdk/client-kms": "^3.658.0",
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
