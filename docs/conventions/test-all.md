@@ -146,7 +146,9 @@ says "Fixes ZKM-<n>". When LabsBox opens a PR that fixes an issue,
 ## The commands
 
 `scripts/test-cmds.sh` lists every test as a bash command, one per line, each runnable on its own
-from the repository root: `scripts/run_test.sh` with a package and a test file or package script,
+from the repository root once any leading `:KEY=VAL:...` is dropped. That prefix is CI3's settings for the
+command, such as `ISOLATE=1` and its resources, which `scripts/test-all.sh` drops too. The command is
+`scripts/run_test.sh` with a package and a test file or package script,
 such as `scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts` or
 `scripts/run_test.sh packages/core typecheck`, or with one of the repository's own checks
 (`graph-check`, `debt-check`, `tf-check`, `stand-ins-only`). `debt-check` checks the refactor's
