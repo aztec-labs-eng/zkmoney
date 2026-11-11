@@ -6,7 +6,8 @@ import { test } from "node:test"
 
 const lib = fileURLToPath(new URL("../../scripts/dev-env/lib.sh", import.meta.url))
 // Node resets SIGHUP to its default before it runs this, so "ready" means a hangup now kills it.
-const idle = `node -e "console.log('ready', process.pid); setInterval(() => {}, 1000)"`
+// One string, which FORCE_COLOR leaves uncolored.
+const idle = `node -e "console.log('ready ' + process.pid); setInterval(() => {}, 1000)"`
 
 const ps = (pid, field) =>
   execFileSync("ps", ["-o", `${field}=`, "-p", String(pid)], { encoding: "utf8" }).trim()
