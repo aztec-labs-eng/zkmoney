@@ -1,8 +1,6 @@
-import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   memoryStore,
   type HoldingPrice,
-  savingsHolding,
   useAfter,
   useStore,
   type After,
@@ -10,7 +8,12 @@ import {
 } from "@obsidion/front-core"
 import { useCallback, useMemo } from "react"
 import { useSession } from "../../session/session"
-import { selectHoldingPrices, selectSavingsListed, type SavingsLine } from "./savingsLine"
+import {
+  selectHoldingPrices,
+  selectSavingsListed,
+  selectSavingsTokens,
+  type SavingsLine,
+} from "./savingsLine"
 
 /** The Savings surfaces show after the first balance. */
 const SHOWN_AFTER: After = { firstBalance: true }
@@ -28,13 +31,15 @@ export function useSavings(): SavingsLine & { available: boolean } {
 
 const NO_HOLDINGS = memoryStore<QueryState<never>>({ status: "pending" }).readonly
 
-const skyAsset = (listed: readonly string[] | undefined) => (s: QueryState<DeploymentHoldings>) =>
-  s.status === "ready" ? savingsHolding(s.value, listed)?.held.underlying ?? null : undefined
-
-/** Sky's asset once the deployment is read; null where it has none; pending for a visitor. */
-export function useSavingsAsset(): string | null | undefined {
+/**
+ * The holding a deposit swept on each L1 token lands in, once the deployment is read; pending for
+ * a visitor.
+ */
+export function useSavingsTokens(): ReadonlyMap<string, string> | undefined {
   const { moveCommands, page } = useSession()
-  return useStore(moveCommands ? page.chain.holdings : NO_HOLDINGS, skyAsset(page.config.holdings))
+  const holdings = useStore(moveCommands ? page.chain.holdings : NO_HOLDINGS)
+  const listed = page.config.holdings
+  return useMemo(() => selectSavingsTokens(holdings, listed), [holdings, listed])
 }
 
 /** Whether the nav offers Savings: the wallet lists a holding, or the account has a line. */

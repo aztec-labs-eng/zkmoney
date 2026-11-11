@@ -27,11 +27,14 @@ export interface OldVersionLeftovers {
 
 const CENT = 10n ** 16n
 
-/** `moves`: every Savings move; `items`: the feed's; `network`: the wallet's. */
+/**
+ * `moves`: every Savings move; `items`: the feed's; `sharePrice`: a move's own holding's;
+ * `network`: the wallet's.
+ */
 export function oldVersionLeftovers(o: {
   moves: readonly MoveRecord[]
   items: readonly FeedItem[]
-  sharePrice?: bigint
+  sharePrice(holdingId: string): bigint | undefined
   network: string | undefined
 }): OldVersionLeftovers {
   let savings = 0n
@@ -40,9 +43,10 @@ export function oldVersionLeftovers(o: {
     if (!isStrandedMove(move)) continue
     // What the destination holds, not what left the source with its fees.
     const destination = savingsMoveDestination(move)
+    const sharePrice = o.sharePrice(move.holdingId)
     savings +=
-      savingsMoveFigure(move, destination, o.sharePrice) ??
-      savingsMoveFigure(move, "main", o.sharePrice) ??
+      savingsMoveFigure(move, destination, sharePrice) ??
+      savingsMoveFigure(move, "main", sharePrice) ??
       0n
     deposited[destination] ||= !!move.deposit
   }

@@ -3,13 +3,16 @@ import { holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   assetUsd,
   balanceScope,
+  balanceToMove,
   derived,
   memoryStore,
   holdingEarned,
   holdingEarnedPending,
   holdingLedger,
   holdingValue,
+  savingsHoldings,
   selectHoldings,
+  type BackupRotationRecord,
   type BalanceEntry,
   type HoldingLine,
   type HoldingLedger,
@@ -271,11 +274,52 @@ export const moveInLine = (savings: SavingsLine): SavingsLineFigures | undefined
   savings.lines.find(({ line }) => !line.exitOnly)
 
 /**
- * Sky's line: an older build's Savings, a deposit of its shares and a backup passkey's share move
- * are all in its shares.
+ * The holding a deposit swept on each L1 token lands in, by that token in lowercase: every holding
+ * Savings prices, in the profile's order. Undefined until the deployment is read.
  */
-export const skyLine = (savings: SavingsLine): SavingsLineFigures | undefined =>
-  savings.lines.find(({ line }) => line.rail === "skyEscrow")
+export function selectSavingsTokens(
+  holdings: QueryState<DeploymentHoldings>,
+  listed: readonly string[] | undefined,
+): ReadonlyMap<string, string> | undefined {
+  const deployment = ready(holdings)
+  if (!deployment) return undefined
+  const tokens = new Map<string, string>()
+  for (const holding of savingsHoldings(deployment, listed)) {
+    const token = holding.held.underlying.toLowerCase()
+    if (!tokens.has(token)) tokens.set(token, holding.id)
+  }
+  return tokens
+}
+
+/**
+ * When each holding's shares were read, by holding id: every holding on a line's token shares the
+ * line's read. A line with no read yet has none.
+ */
+export const selectSharesReadAt = (
+  lines: readonly SavingsLineFigures[],
+): ReadonlyMap<string, number> =>
+  new Map(
+    lines.flatMap(({ line, position }) => {
+      const at = position?.sharesReadAt
+      return at === undefined ? [] : line.holdingIds.map((id) => [id, at] as const)
+    }),
+  )
+
+/**
+ * The shares a backup passkey add has yet to move into the account at `address`, by the holding of
+ * each line that still waits for some.
+ */
+export const selectBackupShares = (
+  lines: readonly SavingsLineFigures[],
+  rotations: readonly BackupRotationRecord[],
+  address: string | undefined,
+): ReadonlyMap<string, bigint> =>
+  new Map(
+    lines.flatMap(({ line, position }) => {
+      const owed = balanceToMove(rotations, address, position?.sharesToken, position?.sharesAnchor)
+      return owed > 0n ? [[line.id, owed] as const] : []
+    }),
+  )
 
 /** Shares worth less cannot pay for a move. */
 const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
