@@ -1,7 +1,7 @@
 /**
- * The two exits from a swap-on-withdraw escrow no relayer is running, in the browser: run the swap
- * yourself (`factory.deployAndExecute`, the tip comes back to you) or recover the DAI (`recoverERC20`,
- * to an address you name). A wallet's own escrow is signed by its Oxide account with its passkey; a
+ * The two exits from a withdrawal's escrow (a swap or a bridge-out) no relayer is running, in the
+ * browser: run it yourself (`factory.deployAndExecute`, the tip comes back to you) or recover what it
+ * holds (`recoverERC20`, to an address you name). A wallet's own escrow is signed by its Oxide account with its passkey; a
  * paylink visitor's is signed by the destination wallet with `personal_sign`. front-core's
  * `runSwapEscrowExecute` / `runSwapEscrowRecovery` own the calls, the commitment check and the
  * store write; this file supplies the browser collaborators — the L1 channel shared with the
@@ -16,11 +16,11 @@ import {
   deriveSwapEscrowRecoverySalt,
   runSkyEscrow,
   runSkyEscrowRecovery,
+  escrowLeg,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
   signAccountDigestWithPasskey,
-  skyEscrowTarget,
-  swapEscrowTarget,
+  skyEscrowLeg,
   type SavingsMoveRecord,
   type SavingsMoves,
   type WithdrawalRecord,
@@ -102,14 +102,20 @@ export async function executeSwapWithdrawal(
   record: WithdrawalRecord,
   opts: SwapExitOptions,
 ): Promise<Hex> {
-  const { reader } = await escrowReader(opts.session.page)
+  const { reader, dai } = await escrowReader(opts.session.page)
   const channel = await swapExitChannel(
     record,
     { label: "Recipient", address: record.recipient },
     "Run your zk.money swap",
     opts,
   )
-  return await runSwapEscrowExecute({ record, channel, reader, store: opts.session.withdrawals })
+  return await runSwapEscrowExecute({
+    record,
+    channel,
+    reader,
+    dai,
+    store: opts.session.withdrawals,
+  })
 }
 
 /**
@@ -125,7 +131,7 @@ export async function recoverSwapWithdrawal(
   if (!isAddress(target)) {
     throw new Error("Enter the Ethereum address that should receive the recovered funds.")
   }
-  const nonce = swapEscrowTarget(record)?.args.nonce
+  const nonce = escrowLeg(record)?.nonce
   if (!nonce) {
     throw new Error(
       "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
@@ -158,29 +164,28 @@ export async function recoverSwapWithdrawal(
 }
 
 /** A Savings move's escrow, rebuilt from its burn's Sky meta. */
-function moveEscrow(move: SavingsMoveRecord, burn: WithdrawalRecord) {
-  const target = skyEscrowTarget(move, burn)
-  if (!target) {
+function moveEscrow(burn: WithdrawalRecord) {
+  const leg = skyEscrowLeg(burn)
+  if (!leg) {
     throw new Error("This move's escrow details weren't stored, so this wallet can't act on it.")
   }
-  return target
+  return leg
 }
 
 /** Run a Savings move's escrow yourself: its deposit lands and the tip comes back. Resolves to the L1 tx hash. */
 export async function runSkyEscrowMove(
-  move: SavingsMoveRecord,
   burn: WithdrawalRecord,
   opts: SwapExitOptions,
 ): Promise<Hex> {
-  const target = moveEscrow(move, burn)
-  const { reader } = await escrowReader(opts.session.page)
+  const leg = moveEscrow(burn)
+  const { reader, dai } = await escrowReader(opts.session.page)
   const channel = await swapExitChannel(
     burn,
-    { label: "Escrow", address: target.escrow },
+    { label: "Escrow", address: leg.escrow },
     "Run your zk.money move",
     opts,
   )
-  return await runSkyEscrow({ target, channel, reader })
+  return await runSkyEscrow({ leg, dai, channel, reader })
 }
 
 /**
@@ -197,7 +202,7 @@ export async function recoverSkyEscrowMove(
   if (!to || !isAddress(to)) {
     throw new Error("Enter the Ethereum address that should receive the recovered funds.")
   }
-  const target = moveEscrow(move, burn)
+  const leg = moveEscrow(burn)
   const { config } = opts.session.page
   const l1 = l1PublicClient(config)
   const { account, secret, signAccount } = await walletRecoverer(opts.session, l1)
@@ -210,7 +215,7 @@ export async function recoverSkyEscrowMove(
   )
   const hash = await runSkyEscrowRecovery(
     {
-      target,
+      leg,
       channel,
       reader,
       recovery: { account, salt: deriveSkyEscrowSalts(secret, move.nonce).recovery },

@@ -88,8 +88,6 @@ engine features/identity/UnlockGate/UnlockGate.tsx  # ZKM-1881
 engine features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.tsx  # ZKM-1881
 engine ui/PxeBoot.tsx  # ZKM-1881
 engine ui/activity/feedSources.ts  # ZKM-1881
-folder features/contacts/ChatBubble/ChatBubble.tsx no-copy  # ZKM-1881
-folder features/cutover/ChooseTransactions/ChooseTransactions.tsx no-copy  # ZKM-1881
 folder features/deposit/ChooseNameSheet/ChooseNameSheet.tsx no-css  # ZKM-1881
 folder features/deposit/recovery/FrozenDepositRefundModal.tsx no-folder  # ZKM-1625
 folder features/onboarding/ActivationHome/ActivationHome.tsx no-css  # ZKM-1881
@@ -100,12 +98,7 @@ folder features/registration/PastUserAddressInput/PastUserAddressInput.tsx no-cs
 folder features/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css  # ZKM-1881
 folder features/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css  # ZKM-1881
 folder features/registration/VerifyPastUserModal/VerifyPastUserModal.tsx no-css  # ZKM-1881
-folder ui/NotificationsBell/NotificationsBell.tsx no-copy  # ZKM-1881
-folder ui/NotificationsPanel/NotificationsPanel.tsx no-copy  # ZKM-1881
-folder ui/activity/ActivityDetailHost/ActivityDetailHost.tsx no-copy  # ZKM-1881
-folder ui/activity/ActivityRow/ActivityRow.tsx no-copy  # ZKM-1881
-folder ui/activity/pagedRows/pagedRows.tsx no-copy  # ZKM-1881
-platform platform/auth/WebAlphaAuthService.ts -> features/onboarding/backupSignIn.ts  # ZKM-1881
+platform platform/auth/WebAlphaAuthService.ts -> features/identity/backupSignIn.ts  # ZKM-1881
 platform platform/auth/useAuthenticator.ts -> lib/passkeyTelemetry.ts  # ZKM-1881
 platform platform/auth/webauthnSigning.ts -> lib/passkeyTelemetry.ts  # ZKM-1881
 platform platform/sourceGeneration.ts -> config/env.ts  # ZKM-1881

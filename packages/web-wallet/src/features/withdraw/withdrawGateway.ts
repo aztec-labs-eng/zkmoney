@@ -14,8 +14,8 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
-import { formatUnits, parseUnits } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   createWithdrawEventSource,
   nextOperationId,
@@ -104,7 +104,7 @@ export interface RescanToken {
 }
 
 /** What a session's rescans read and write beside the wallet and account each call names. */
-export interface RescanDeps extends Pick<WithdrawalRescanDeps, "keep"> {
+export interface RescanDeps extends Pick<WithdrawalRescanDeps, "keep" | "chainName"> {
   store: Withdrawals
   /** Main's deployment, for a token that names none. */
   deployment(): Promise<OxideEnvTuple>
@@ -219,6 +219,7 @@ async function rescanToken(
     }),
     store: deps.store,
     keep: deps.keep,
+    chainName: deps.chainName,
     tokenSymbol,
     tokenDecimals: token.decimals,
     networkId: wallet.networkId,
@@ -251,14 +252,16 @@ type WithdrawKit = WithdrawDeps & AccountKit
 export function submitSponsoredWithdrawal(
   deps: WithdrawDeps,
   recipient: Address,
-  amountDisplay: string,
+  /** The burn, in DAI base units. */
+  amountAtomic: bigint,
   onStage: (stage: WithdrawStage) => void,
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   swap?: SwapCommit,
   proverTip = 0n,
 ): Promise<WithdrawalRecord> {
-  const summary = `${usdBalance(amountDisplay)} to ${recipientAlias?.trim() || "Ethereum"}`
+  const amount = usdBalance(formatUnits(amountAtomic, DEFAULT_DECIMALS))
+  const summary = `${amount} to ${recipientAlias?.trim() || "Ethereum"}`
   return runOperation(
     deps.session,
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
@@ -267,7 +270,7 @@ export function submitSponsoredWithdrawal(
         op,
         deps,
         recipient,
-        amountDisplay,
+        amountAtomic,
         onStage,
         recipientAlias,
         receiveAsset,
@@ -518,7 +521,7 @@ async function submitSponsoredWithdrawalFlow(
   op: OperationHandle,
   deps: WithdrawDeps,
   recipient: Address,
-  amountDisplay: string,
+  amount: bigint,
   onStage: (stage: WithdrawStage) => void,
   /** User label for the recipient; shown by the sheet and the activity row. */
   recipientAlias?: string,
@@ -534,8 +537,6 @@ async function submitSponsoredWithdrawalFlow(
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
-  const { decimals } = await kit.tokenService.fetchTokenInformation()
-  const amount = parseUnits(amountDisplay, decimals)
   assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
   const ctx = await burnContext(kit, recipient)
   const swap = await planSwapLeg(

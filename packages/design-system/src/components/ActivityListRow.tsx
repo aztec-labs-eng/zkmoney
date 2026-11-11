@@ -181,7 +181,7 @@ export function ActivityListRow({
               onClick={a.onClick}
             >
               {a.isLoading ? (
-                <Spinner size={16} color="#fff" />
+                <Spinner size={16} color={a.actionStyle === "gradient" ? "#fff" : "var(--ink)"} />
               ) : (
                 <>
                   {a.icon && <Icon name={a.icon} size={16} />}

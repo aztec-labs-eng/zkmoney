@@ -8,7 +8,7 @@ import type { OsFamily, UserAgentInfo } from "../browser/userAgentInfo.js"
 /** Where the user says the passkey will live. */
 export type SignUpChoice = "1password" | "proton" | "computer" | "phone" | "key" | "phone-or-key"
 
-export type KeyWarning = typeof SIGN_UP_SHEET_COPY.keyWarning
+export type KeyWarning = (typeof SIGN_UP_SHEET_COPY)["keyWarning" | "keyWarningNoBackup"]
 
 export type HelloWarning = typeof SIGN_UP_SHEET_COPY.computer.helloWarning
 
@@ -61,6 +61,8 @@ export type SignUpOptionsInput = {
   ignoresHints: boolean
   /** The user agent's, since a phone-only row has none. */
   os: OsFamily
+  /** Whether the front lets the account add a backup passkey once it is in. */
+  backupAddable: boolean
   /** The option a re-open or an earlier pick asks for. */
   preferred?: SignUpChoice
   /** Set when the sheet re-opens after a creation ended with nothing made. */
@@ -124,6 +126,7 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const { creation, reach, extension, protonKept, refusedOften, ignoresHints, os } = input
   const { preferred, reopened } = input
   const copy = SIGN_UP_SHEET_COPY
+  const keyWarning = input.backupAddable ? copy.keyWarning : copy.keyWarningNoBackup
   const localCopy = PHONE_STEPS_COPY.local
   const row = creation.local ? creation : undefined
   // The extension-only managers have their own options; This computer saves in the rest.
@@ -208,7 +211,7 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
       label: copy.phoneOrKey.label,
       description: copy.phoneOrKey.description,
       advice: lines(windows && copy.phoneOrKey.windows, crossDevice),
-      keyWarning: copy.keyWarning,
+      keyWarning,
       supported: ALL_SUPPORTED,
     })
   }
@@ -221,7 +224,7 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
       label: copy.key.label,
       description: copy.key.description,
       advice: lines(noPhone, crossDevice),
-      keyWarning: copy.keyWarning,
+      keyWarning,
       supported: KEY_SUPPORTED,
     })
   }

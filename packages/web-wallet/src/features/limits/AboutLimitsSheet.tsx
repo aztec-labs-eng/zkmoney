@@ -15,7 +15,7 @@ import type {
   LimitsTopic,
   SponsorshipFacts,
 } from "./aboutLimitsView"
-import { InfoButton } from "./InfoButton"
+import { InfoButton } from "../../ui/InfoButton/InfoButton"
 import { SHEET_TITLE } from "./limitsCopy"
 
 /** The About limits sheet, drawn from the facts it is given. */

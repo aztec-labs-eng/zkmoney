@@ -60,7 +60,7 @@ export function KeyStatusRow({ name, detail, status }: KeyStatusRowProps) {
   return (
     <div className="zkm-key-status-row">
       <span className="zkm-key-status-row__icon">
-        <Icon name="key-fill" size={18} color="#fff" />
+        <Icon name="key-fill" size={18} color="var(--ink)" />
       </span>
       <span className="zkm-key-status-row__text">
         <span className="zkm-key-status-row__name">{name}</span>

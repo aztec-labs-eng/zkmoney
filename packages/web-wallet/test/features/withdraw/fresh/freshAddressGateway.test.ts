@@ -30,16 +30,17 @@ const QUOTE = {
   gasOut: parseUnits("0.0016", 18),
   floorAtomic: parseUnits("2.5", 18),
 }
+const GAS = parseUnits("5", 18)
+const BURN = parseUnits("120", 18) + GAS + QUOTE.floorAtomic
 const INPUT = {
   recipient: RECIPIENT,
   recipientAlias: "Fresh",
-  fundsDisplay: "120",
-  gasDisplay: "5",
+  amountAtomic: parseUnits("122.5", 18),
+  burnAtomic: BURN,
+  gasAtomic: GAS,
   fundsAsset: "USDC" as const,
   quote: QUOTE,
 }
-const GAS = parseUnits("5", 18)
-const BURN = parseUnits("120", 18) + GAS + QUOTE.floorAtomic
 
 // The executor's withdrawal fee is priced in its own suites; here it costs nothing.
 vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
@@ -203,7 +204,13 @@ describe("submitFreshAddressWithdrawal", () => {
     }
     const record = await submitFreshAddressWithdrawal(
       d,
-      { ...INPUT, fundsAsset: "DAI", gasDisplay: "0", quote },
+      {
+        ...INPUT,
+        fundsAsset: "DAI",
+        gasAtomic: 0n,
+        burnAtomic: parseUnits("120", 18) + quote.floorAtomic,
+        quote,
+      },
       vi.fn(),
     )
     expect(record.swapOutput).toBeUndefined()
@@ -229,12 +236,10 @@ describe("submitFreshAddressWithdrawal", () => {
 
 describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
   const LIMIT_ATOMIC = parseUnits(String(LIMIT), 18)
-  // What the recipient should receive so that the burn is `burn`, the gas share and floor on top.
-  const funds = (burn: bigint) => formatUnits(burn - GAS - QUOTE.floorAtomic, 18)
 
   it(`sends a burn of exactly ${LIMIT_USD}, gas share and fees included`, async () => {
     const d = deps()
-    await submitFreshAddressWithdrawal(d, { ...INPUT, fundsDisplay: funds(LIMIT_ATOMIC) }, vi.fn())
+    await submitFreshAddressWithdrawal(d, { ...INPUT, burnAtomic: LIMIT_ATOMIC }, vi.fn())
     expect(exitCalls(d).map(([, amount]) => amount)).toEqual([LIMIT_ATOMIC.toString()])
   })
 
@@ -242,7 +247,7 @@ describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
     const d = deps()
     const run = submitFreshAddressWithdrawal(
       d,
-      { ...INPUT, fundsDisplay: funds(LIMIT_ATOMIC + 1n) },
+      { ...INPUT, burnAtomic: LIMIT_ATOMIC + 1n },
       vi.fn(),
     )
     await expect(run).rejects.toThrow(

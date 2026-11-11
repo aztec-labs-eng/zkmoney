@@ -76,6 +76,15 @@ describe("fasterOffers", () => {
     expect(offered(await offer(quotes(1_200, TIP, true)))).toBeUndefined()
   })
 
+  it("gives the standard ETA with or without a tip", async () => {
+    const eta = (entry: Awaited<ReturnType<typeof offer>>) => {
+      const state = entry.get()
+      return state.status === "ready" ? state.value.eta : undefined
+    }
+    expect(eta(await offer(quotes(1_200)))).toEqual({ standardSeconds: 2_700 })
+    expect(eta(await offer(quotes(1_200, 0n)))).toEqual({ standardSeconds: 2_700 })
+  })
+
   it("is pending until the first quote answers, and offers nothing after a failure", async () => {
     let answer!: () => void
     const entry = await offer(

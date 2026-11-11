@@ -7,6 +7,7 @@ import {
   type ConfigProfileErrorCode,
   type WalletSourceRollup,
   type WalletSourceRollupIssue,
+  type ConfigBridge,
   type ConfigVersion,
   type WalletProfileBoot,
 } from "@obsidion/config-client"
@@ -135,6 +136,8 @@ export type WebWalletConfig = {
   predicate?: PredicateScreeningConfig
   /** The version's assets, the wallet token among them. Empty where the profile lists none. */
   assets: ProfileAsset[]
+  /** The one bridge the profile offers; absent keeps deposits and withdrawals on L1. */
+  bridge?: ConfigBridge
 }
 
 /** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
@@ -300,6 +303,7 @@ export type BaseWebWalletConfig = Omit<
   | "nodeEndpointDigest"
   | "profileRollupVersion"
   | "assets"
+  | "bridge"
   | "xmtpEnv"
 >
 
@@ -448,6 +452,7 @@ function mergeProfileConfig(
     sourceRollupIssues: boot.sourceRollupIssues,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
+    bridge: boot.version.bridge,
   }
 }
 

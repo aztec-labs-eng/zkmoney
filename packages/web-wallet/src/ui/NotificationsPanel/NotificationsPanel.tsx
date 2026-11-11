@@ -20,6 +20,7 @@ import { flowCopy } from "../../features/operations/operationCopy"
 import { openMigrationDialog } from "../../features/migration/migrationDialog"
 import type { Bell } from "../../features/notifications/notifications"
 import { useSession, type Session } from "../../session/session"
+import { profileBridge } from "../../session/walletChains"
 import { operationIdOf } from "../../features/operations/operationEntries"
 import { openTicketClaimReview } from "../../features/paylink/ticketContinuation"
 import { pendingTicketRegistration } from "../../features/paylink/ticketContinuation"
@@ -65,7 +66,7 @@ export interface NotificationRoute {
  */
 export function notificationRoute(
   entry: NotificationEntry,
-  session: Pick<Session, "registrations">,
+  session: Pick<Session, "registrations"> & Partial<Pick<Session, "page">>,
 ): NotificationRoute | null {
   const t = entry.target as {
     type: string
@@ -92,13 +93,18 @@ export function notificationRoute(
     const tag = (entry.target as { tag?: string }).tag
     return tag ? { to: `/claim/${encodeURIComponent(tag)}` } : null
   }
-  const notice = fmt(copy.panel.toast, notificationText(entry))
+  const bridge = session.page && profileBridge(session.page.config)
+  const notice = fmt(copy.panel.toast, notificationText(entry, bridge))
   // A failure alert is stale once a re-inclusion confirms its row or revives its withdrawal. A
   // withdrawal's failed entry is one; "Funds not sent", an error on the same target, is not.
   const failure =
     t.type === "reorg.txDetail" || (t.bridgeKind === "withdrawal" && /:failed(:|$)/.test(entry.id))
   const noticeStale: Record<string, string> =
     failure && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
+  if (t.type === "bridgeIn.detail") {
+    const id = (entry.target as { id?: string }).id
+    return id ? { to: "/activity", state: { openBridgeIn: id, notice } } : null
+  }
   if (t.type === "upgrade.run" && t.run) {
     return { to: "/activity", state: { openUpgradeRun: t.run, notice } }
   }
@@ -380,7 +386,7 @@ function EntryRow({
   onOpen: (entry: NotificationEntry) => void
   onDismiss: (id: string) => void
 }) {
-  const { title, description } = notificationText(entry)
+  const { title, description } = notificationText(entry, profileBridge(useSession().page.config))
   return (
     <div className="ww-notifications__item">
       <button

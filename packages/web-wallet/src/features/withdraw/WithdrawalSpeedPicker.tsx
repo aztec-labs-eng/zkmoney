@@ -10,8 +10,6 @@ import copy from "./WithdrawalSpeedPicker.copy"
 
 export type WithdrawalSpeed = "standard" | "faster"
 
-export const FASTER_WITHDRAWAL_SETTLED_NOTE = "Already as fast as it can be, so no tip is needed."
-
 export function etaLabel(seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60))
   if (minutes < 60) return `About ${minutes} min`
@@ -20,15 +18,13 @@ export function etaLabel(seconds: number): string {
   return rest ? `About ${hours} h ${rest} min` : `About ${hours} h`
 }
 
-export const FASTER_WITHDRAWAL_CHECKING = "Checking…"
-
 /** The Speed row while the first Faster quote is worked out. */
 export function WithdrawalSpeedChecking() {
   return (
     <div className="ww-deposit__fact" aria-busy="true">
       <span>{copy.speed}</span>
       <span className="ww-deposit__pill ww-deposit__pill--label ww-deposit__pill--pending">
-        {FASTER_WITHDRAWAL_CHECKING}
+        {copy.checking}
       </span>
     </div>
   )
@@ -41,7 +37,7 @@ export function SpeedCheckingPill() {
       className="ww-deposit__pill ww-deposit__pill--label ww-deposit__pill--pending"
       aria-busy="true"
     >
-      {FASTER_WITHDRAWAL_CHECKING}
+      {copy.checking}
     </span>
   )
 }
@@ -67,9 +63,7 @@ export function WithdrawalSpeedPicker(props: SpeedChoiceProps) {
         <span id={labelId}>{copy.speed}</span>
         <SpeedChoicePill {...props} labelId={labelId} />
       </div>
-      {props.settled && (
-        <small className="ww-withdraw__fee-note">{FASTER_WITHDRAWAL_SETTLED_NOTE}</small>
-      )}
+      {props.settled && <small className="ww-withdraw__fee-note">{copy.settledNote}</small>}
     </>
   )
 }
