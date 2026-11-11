@@ -3,9 +3,9 @@ output "ens_anchor_zone_ds_record" {
   value       = aws_route53_key_signing_key.service.ds_record
 }
 
-output "admin_role_arn" {
+output "deploy_role_arn" {
   description = "Paste into the `staging` environment secret AWS_DEPLOY_ROLE_STAGING."
-  value       = module.admin.role_arn
+  value       = module.deploy.role_arn
 }
 
 output "plan_role_arn" {
