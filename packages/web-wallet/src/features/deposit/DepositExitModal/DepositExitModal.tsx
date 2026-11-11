@@ -51,7 +51,8 @@ import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { canManualRegistrationSweep, type RecoveryReason } from "@obsidion/front-core"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
-import { isWalletRejection, useL1Wallet } from "../../../session/l1Wallet"
+import { isWalletRejection } from "../../../session/l1Wallet"
+import { useL1Wallet } from "../../../session/useL1Wallet"
 import { recoverDeposit } from "../recovery/sipaRecovery"
 import type { L1ExitStage } from "../../sipa/l1ExitChannels"
 import { selfSweep, SweepRefusedError } from "../../sipa/sipaSweep"
@@ -464,7 +465,7 @@ export function DepositExitModal({
                     ? copy.switching
                     : fmt(copy.switchTo, { chain: config.l1Chain.name })
                 }
-                buttonStyle="dark"
+                buttonStyle="secondary"
                 isLoading={l1.connecting}
                 onClick={l1.switchNetwork}
               />
@@ -572,7 +573,7 @@ export function DepositExitModal({
                     ? fmt(copy.recoverTo, { address: shortL1Addr(target) })
                     : copy.recover
                 }
-                buttonStyle={canSweep ? "dark" : undefined}
+                buttonStyle={canSweep ? "secondary" : undefined}
                 isDisabled={!ready && !needsWallet}
                 className={heldClass}
                 onClick={() => press("recover")}

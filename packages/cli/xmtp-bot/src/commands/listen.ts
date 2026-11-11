@@ -132,10 +132,11 @@ export async function runListen(opts: ListenOptions): Promise<void> {
   const scan = transferScanTask({}, (pass) => pipeline.scanner.pass(scanContext, pass))
   const runtime = startRuntime([scan, pipeline.payerApprovals], {
     db: storage.db,
-    milestones: createMilestones({ catchUp: createCatchUp() }),
+    milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => performance.now() }),
     visible: memoryStore(true).readonly,
     pace: createPace(),
     now: Date.now,
+    sinceLoad: () => performance.now(),
   })
   await runtime.wake(scan)
   await status("ready")

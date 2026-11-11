@@ -25,23 +25,26 @@ import {
 } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useSession } from "../../session/session"
+import { ChainIcon } from "../ChainIcon/ChainIcon"
 import { costCopy, recoveryCopy } from "../../features/backupPasskey/backupPasskeyCopy"
 import { migrationAmounts } from "@obsidion/front-core"
 import { TabLine } from "../../features/operations/TabLine"
 import { waitingNote } from "../../features/withdraw/waitingNote"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
-  withdrawalNetworkLabel,
   withdrawalReceiveAsset,
 } from "../../features/withdraw/withdrawAssets"
-import { l2TxUrl } from "../../lib/explorer"
+import { l2TxUrl, originAddressUrl } from "../../lib/explorer"
 import rowCopy from "../activity/ActivityRow.copy"
 import { l1Links, whenLabel } from "../detailRows"
 import copy from "./WithdrawalDetailModal.copy"
+import chainsCopy from "../chains.copy"
+import { fmt } from "../../lib/fmt"
 import { tokenAmount, usdFigure } from "../format"
 import { L1AddressLabel } from "../L1AddressLabel"
 import { Modal } from "../Modal"
 import { DepositFact } from "./DepositFact"
+import { Hops } from "../MoveReview/MoveReview"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
 
@@ -51,16 +54,24 @@ const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
   awaiting_proven: "pending",
   finalizing_l1: "pending",
   swapping: "pending",
+  bridging: "pending",
   recoverable: "failed",
   recovered: "cancelled",
   done: "awaitingClaim",
   failed: "failed",
 }
 
+/** The phases a withdrawal spends releasing its burn on Ethereum. */
+const RELEASING_PHASES: ReadonlySet<WithdrawalRecord["phase"]> = new Set([
+  "l2_mined",
+  "awaiting_proven",
+  "finalizing_l1",
+])
+
 export function withdrawalStatus(
   record: Pick<
     WithdrawalRecord,
-    "phase" | "l2TxHash" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash"
+    "phase" | "l2TxHash" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash" | "bridgeOut"
   >,
 ): {
   label: string
@@ -75,6 +86,10 @@ export function withdrawalStatus(
   }
   if (record.phase === "finalizing_l1" && record.finalizeTxHash) {
     return { ...status, label: "Waiting for your finalization" }
+  }
+  // The shared table names Ethereum; a bridge-out is released toward its destination.
+  if (record.bridgeOut && RELEASING_PHASES.has(record.phase)) {
+    return { ...status, label: fmt(copy.releasingTo, { chain: record.bridgeOut.chainName }) }
   }
   if (record.phase === "swapping" && record.swapExecuteTxHash) {
     return { ...status, label: "Waiting for your swap" }
@@ -155,6 +170,17 @@ export function WithdrawalDetailModal({
   const swapOption = record.swapOutput ? withdrawalReceiveAsset(record.swapOutput) : undefined
   const tokenOption =
     swapOption ?? WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === record.tokenSymbol)
+  // The Token row: the burned coin, then what the recipient receives where that differs.
+  const receivedSymbol = tokenOption?.symbol ?? record.tokenSymbol
+  const burnedIcon = WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === record.tokenSymbol)?.icon
+  const burnedHop = {
+    label: record.tokenSymbol,
+    icon: burnedIcon && <img src={burnedIcon} alt="" width={16} height={16} />,
+  }
+  const ethereumHop = {
+    label: chainsCopy.ethereum,
+    icon: <img src={ethIcon} alt="" width={16} height={16} />,
+  }
   // A failed exit released nothing, and a recovered one swapped nothing, so neither names a fee or
   // an output figure.
   const unpaid = record.phase === "failed" || record.phase === "recovered"
@@ -174,11 +200,12 @@ export function WithdrawalDetailModal({
   const showMigration = migration && migration.netAtomic > 0n && !unpaid
   const showSwapFee = swap && swap.feeKnown && swap.swapInputAtomic > 0n && !unpaid
   const estimate = !unpaid ? swap?.estimate : undefined
-  // The burn less the gas share, which the escrow swaps to ETH apart from the route.
-  const routeGross = swap
-    ? formatUnits(swap.grossAtomic - (swap.gas?.daiAtomic ?? 0n), record.tokenDecimals)
-    : "0"
-  const recipientUrl = l1AddressUrl(record.recipient)
+  const { bridgeOut } = record
+  const recipientLabel = record.phase === "done" ? copy.recipientReceived : copy.recipientReceives
+  // A bridge-out's recipient is on the destination chain, so its own explorer shows it.
+  const recipientUrl = bridgeOut
+    ? originAddressUrl(bridgeOut.chainId, record.recipient)
+    : l1AddressUrl(record.recipient)
   // A registration's or a backup passkey's burn pays this wallet's own deposit address, not a recipient.
   const registration = intent === "registration"
   const backup = intent === "backup"
@@ -229,14 +256,11 @@ export function WithdrawalDetailModal({
             <b>{record.recipientAlias}</b>
           ) : (
             <b>
-              {recipientAlias && `${recipientAlias} · `}
-              {recipientUrl ? (
-                <a href={recipientUrl} target="_blank" rel="noreferrer">
-                  <L1AddressLabel address={record.recipient} />
-                </a>
-              ) : (
-                <L1AddressLabel address={record.recipient} />
-              )}
+              <L1AddressLabel
+                address={record.recipient}
+                name={recipientAlias || undefined}
+                href={recipientUrl}
+              />
             </b>
           )}
         </DepositFact>
@@ -258,18 +282,52 @@ export function WithdrawalDetailModal({
         )}
         <DepositFact label="Token">
           <b>
-            {tokenOption && <img src={tokenOption.icon} alt="" width={16} height={16} />}
-            {tokenOption?.symbol ?? record.tokenSymbol}
+            <Hops
+              hops={
+                receivedSymbol === record.tokenSymbol
+                  ? [burnedHop]
+                  : [
+                      burnedHop,
+                      {
+                        label: receivedSymbol,
+                        icon: tokenOption && (
+                          <img src={tokenOption.icon} alt="" width={16} height={16} />
+                        ),
+                      },
+                    ]
+              }
+            />
           </b>
         </DepositFact>
         <DepositFact label="Network">
           <b>
-            <img src={ethIcon} alt="" width={16} height={16} />
-            {withdrawalNetworkLabel(record.swapOutput)}
+            <Hops
+              hops={
+                bridgeOut
+                  ? [
+                      {
+                        label: bridgeOut.chainName,
+                        icon: (
+                          <ChainIcon
+                            chainId={bridgeOut.chainId}
+                            name={bridgeOut.chainName}
+                            size={16}
+                          />
+                        ),
+                      },
+                    ]
+                  : [ethereumHop]
+              }
+            />
           </b>
         </DepositFact>
         <DepositFact label={cost ? costCopy.sent : copy.sent}>
-          <b>{estimate ? tokenAmount(estimate.outDisplay) : usdFigure(amounts.grossDisplay)}</b>
+          {/* A backup passkey add's cost rows are in dollars, so its Sent is too. */}
+          <b>
+            {cost
+              ? usdFigure(amounts.grossDisplay)
+              : `${tokenAmount(amounts.grossDisplay)} ${record.tokenSymbol}`}
+          </b>
         </DepositFact>
         {cost && (
           <>
@@ -360,7 +418,7 @@ export function WithdrawalDetailModal({
         {showBreakdown && (
           <>
             <hr className="ww-divider" />
-            <DepositFact label="Recipient receives">
+            <DepositFact label={recipientLabel}>
               <b>
                 {tokenAmount(amounts.netDisplay)} {record.tokenSymbol}
               </b>
@@ -386,12 +444,18 @@ export function WithdrawalDetailModal({
         {estimate && swapOption && (
           <>
             <hr className="ww-divider" />
-            {/* What the route got of the burn at the quote rate — the fee gap to the row above is the fee
-                in output units. */}
-            <DepositFact label="Sent">
+            {/* What the fill paid, else the bridge's minimum or the swap's quoted output. */}
+            <DepositFact
+              label={
+                !bridgeOut
+                  ? recipientLabel
+                  : bridgeOut.filledAmount
+                  ? copy.recipientReceived
+                  : copy.minimumReceived
+              }
+            >
               <b>
-                {usdFigure(routeGross)} = {tokenAmount(String(Number(routeGross) * estimate.rate))}{" "}
-                {swapOption.symbol}
+                {tokenAmount(estimate.outDisplay)} {swapOption.symbol}
               </b>
             </DepositFact>
           </>
@@ -403,7 +467,7 @@ export function WithdrawalDetailModal({
       {onCheckAgain && (
         <PrimaryGradientButton
           title="Check again"
-          buttonStyle={exit ? "dark" : undefined}
+          buttonStyle={exit ? "secondary" : undefined}
           onClick={onCheckAgain}
         />
       )}

@@ -15,6 +15,7 @@ import {
 import {
   readDeploymentTable,
   readSipaPortalTerms,
+  type BridgeOutProviderId,
   type OxideTokenImmutables,
   type PortalDomain,
   type SipaPortalTerms,
@@ -29,9 +30,17 @@ import {
   keyedService,
   loadOxideManifestTuple,
   readSavingsVault,
+  rpcOriginChain,
   sipaIntentName,
+  fixed,
+  type BridgeInProvider,
+  type BridgeInQuote,
+  type BridgeInQuoteRequest,
+  type RequestInlinePacket,
+  type ScreeningVerdict,
   type Database,
   type PortalCapacityKey,
+  type QueryEntry,
   type QueryFactory,
   type RegistryTagResolution,
   type SkySavings,
@@ -57,6 +66,32 @@ import {
   readWithRetry,
 } from "../features/token/oxideToken"
 import type { PageChain, PageFacts } from "../session/pageChain"
+import {
+  bridgeChainClients,
+  bridgeInQueries,
+  bridgeInSource,
+  type OriginTokenFacts,
+} from "../features/deposit/bridgeChains"
+import {
+  acrossBridgeOut,
+  bridgeOutQueries,
+  type BridgeOutAsk,
+  type BridgeOutChain,
+  type BridgeOutPriced,
+  type WebBridgeOut,
+} from "../features/withdraw/bridgeOutQuote"
+import { l1AddressActivities, type L1AddressActivity } from "../features/withdraw/addressFacts"
+import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
+import {
+  simulateSwapForTuple,
+  type ExecutorTerms,
+  type SwapArgs,
+  type SwapQuote,
+} from "../features/withdraw/withdrawQuote"
+import { swapQuotes } from "../features/withdraw/swapQuotes"
+import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
+import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
+import { profileBridge } from "../session/walletChains"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
@@ -64,6 +99,9 @@ import { trackerRails, withdrawalReads } from "../features/withdraw/executorRead
 import { activeCapacityKey } from "../features/deposit/capacityStore"
 import { withTimeout } from "../lib/withTimeout"
 import { CHAIN_READS_PREFIX } from "../platform/storage/storageKeys"
+
+/** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
+export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const savings = () => import("../features/savings/savingsGateway")
@@ -125,9 +163,10 @@ export function createPageChain(
   { query, database }: { query: QueryFactory; database: Database },
   resolve?: WebClassArtifactResolver,
   primed?: PrimedReads,
-): PageChain {
+): PageChain & { bridgeOut: BridgeOutBuilder } {
   const { network } = config
   const client = () => l1PublicClient(config)
+  const bridgeChainClient = bridgeChainClients(config)
   const scans = deploymentScans(query, client, database.scoped(CHAIN_READS_PREFIX))
   // After an invalidation each fetch revalidates with the host, so a host `max-age` cannot delay
   // a feature.
@@ -277,7 +316,18 @@ export function createPageChain(
       (await (await sourceGeneration()).retiredRollupMajor(config, address)) ?? null,
   })
 
-  const reads: PageChain = {
+  let across: WebBridgeOut | undefined
+  const bridgeOut: BridgeOutBuilder = (provider) => {
+    if (provider !== "across" || profileBridge(config)?.provider !== "across") return null
+    const facts = { config, chain: reads }
+    across ??= acrossBridgeOut(facts, {
+      tupleOf: async (token) => (await paylinkSource()).paylinkTuple(facts, token),
+      client: bridgeChainClient,
+    })
+    return across
+  }
+
+  const reads: PageChain & { bridgeOut: BridgeOutBuilder } = {
     oxideTuple: tuple,
     oxideDeployment: deployment,
     /**
@@ -368,10 +418,13 @@ export function createPageChain(
       load: (portal) => portalContract(client(), portal).getPortalDomain(),
     }),
     bridgeOfToken: bridgeOf,
+    bridgeChainClient,
+    originChain: rpcOriginChain(bridgeChainClient),
+    bridgeOut,
     withdrawalRails: keyedService(
       "withdrawalRails",
       { retry: "manual" },
-      async (_args, _inputs, signal) => trackerRails(client(), await tuple.read(signal)),
+      async (_args, _inputs, signal) => trackerRails(client(), await tuple.read(signal), bridgeOut),
     ),
     ...withdrawalReads(client, query),
     activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
@@ -422,4 +475,115 @@ export function createPageChain(
     scans,
   }
   return reads
+}
+
+/** What a demo page reads in place of each remote value. */
+export interface PageLoaders {
+  bridgeOutQuote: (facts: PageFacts, ask: BridgeOutAsk) => Promise<BridgeOutPriced>
+  bridgeOutRoutes: (token: string) => Promise<BridgeOutChain[]>
+  bridgeInQuote: (request: BridgeInQuoteRequest) => Promise<BridgeInQuote>
+  originBalance: (chainId: number, token: Address, account: Address) => Promise<bigint>
+  originToken: (chainId: number, token: Address) => Promise<OriginTokenFacts>
+  l1AddressActivity: (address: Address) => Promise<L1AddressActivity>
+  etherfiVerdict: (address: Address) => Promise<EtherfiAddressVerdict>
+  screening: (address: string, chainId?: number) => Promise<ScreeningVerdict>
+  ensAddress: (name: string) => Promise<Address | null>
+  /** A swap route's price, and the active executor's terms the direct route prices. */
+  swapQuote: {
+    simulate: (args: SwapArgs) => Promise<SwapQuote>
+    executor: () => Promise<ExecutorTerms>
+  }
+  /** One quote of the faster withdrawal's reads. */
+  fasterOffer: (signal: AbortSignal) => Promise<FasterWithdrawalQuote>
+  /** The rollup's slot grid, which the deposit arrival time follows. */
+  slotGrid: () => Promise<ArrivalGrid>
+  /** A pay page's request, resolved to its payee's address. */
+  accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
+}
+
+/** The page's bridge and L1-address Services and Queries, each built once. */
+export type PageReads = ReturnType<typeof createPageReads>
+
+/**
+ * The page's bridge provider and the Queries over it, the bridge-out quotes and routes, and the L1
+ * address reads. `dev` puts a demo page's bridge and loaders in place.
+ */
+export function createPageReads(
+  facts: PageFacts,
+  query: QueryFactory,
+  dev: {
+    /** The bridge-out providers the page builds, by id; the queries price asks on them. */
+    bridgeOut: BridgeOutBuilder
+    bridgeInProvider?: BridgeInProvider
+    loaders?: Partial<PageLoaders>
+  },
+) {
+  const { config, chain } = facts
+  const loaders = dev.loaders ?? {}
+  // A token's decimals never change: each is read once per page.
+  const tokenDecimals = query<[number, Address], number>("bridgeTokenDecimals", {
+    load: (chainId, token) =>
+      (chainId === config.l1ChainId
+        ? l1PublicClient(config)
+        : chain.bridgeChainClient(chainId)
+      ).readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
+  })
+  const source = bridgeInSource(
+    config,
+    (chainId, token) => tokenDecimals(chainId, lower(token) as Address).read(),
+    dev.bridgeInProvider,
+  )
+  const bridgeInProvider = fixed("bridgeInProvider", source.provider)
+  const bridgeInDeposits = fixed("bridgeInDeposits", source.deposits)
+  const swapStub = loaders.swapQuote
+  const activeExecutorTerms: QueryEntry<ExecutorTerms> = swapStub
+    ? query<[], ExecutorTerms>("activeExecutorTerms", { load: () => swapStub.executor() })()
+    : chain.activeWithdrawalExecutor
+  return {
+    /** The profile's bridge-in provider; null where it names none. */
+    bridgeInProvider,
+    /** The provider's deposits by id; null where it has no such lookup. */
+    bridgeInDeposits,
+    ...bridgeInQueries(query, {
+      client: chain.bridgeChainClient,
+      origin: chain.originChain,
+      provider: bridgeInProvider,
+      loaders,
+    }),
+    /** The deposit fee of the row for `token`, decimal in its token, read again on every read. */
+    rowDepositFee: query<[Address], string>("rowDepositFee", {
+      load: async (token) =>
+        (await (await depositFacts()).loadDepositDisplayFacts(facts, { settlesIn: token })).fee,
+      stale: 0,
+    }),
+    ...bridgeOutQueries(query, facts, {
+      bridgeOut: dev.bridgeOut,
+      quote: loaders.bridgeOutQuote,
+      routes: loaders.bridgeOutRoutes,
+    }),
+    l1AddressActivity: loaders.l1AddressActivity
+      ? query<[Address], L1AddressActivity>("l1AddressActivity", {
+          load: loaders.l1AddressActivity,
+          stale: 0,
+        })
+      : l1AddressActivities(query, () => l1PublicClient(config)),
+    etherfiVerdict: loaders.etherfiVerdict
+      ? query<[Address], EtherfiAddressVerdict>("etherfiVerdict", {
+          load: loaders.etherfiVerdict,
+          stale: 0,
+        })
+      : etherfiVerdicts(query, config),
+    /** The swap simulations a withdrawal prices its route with, keyed by its inputs. */
+    swapQuote: swapQuotes(query, {
+      active: (signal) => chain.oxideTuple.read(signal),
+      token: async (token) => (await paylinkSource()).paylinkTuple(facts, token),
+      simulate: swapStub
+        ? (args) => swapStub.simulate(args)
+        : (args, tuple) => simulateSwapForTuple(args, tuple, facts),
+    }),
+    /** The active executor's fee and beneficiary, which the direct route prices. */
+    activeExecutorTerms,
+    /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
+    loaders,
+  }
 }

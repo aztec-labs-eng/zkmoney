@@ -247,7 +247,7 @@ export function TxDetailModal({
               <Icon name="link" size={24} color="#fff" />
             </span>
           ) : row.avatarIcon ? (
-            <Icon name={row.avatarIcon} size={28} color="#fff" />
+            <Icon name={row.avatarIcon} size={28} color="var(--ink)" />
           ) : (
             <GradientInitialAvatar
               name={avatarName}
@@ -322,7 +322,7 @@ export function TxDetailModal({
               {canShare && phone && (
                 <PrimaryGradientButton
                   title={copy.share}
-                  buttonStyle="dark"
+                  buttonStyle="secondary"
                   leadingIcon="share"
                   onClick={() => {
                     // A dismissed share sheet rejects too.

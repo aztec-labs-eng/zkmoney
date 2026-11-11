@@ -3,6 +3,7 @@
  * events path, kept apart from the wallet's passkey tracker.
  */
 import { APPLE_ICLOUD_AAGUID, YUBIKEY_5_USB_A_AAGUID } from "@obsidion/core/constants"
+import { BACKUP_FUNDING_OUTCOMES, BACKUP_ROTATION_PHASES } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { FORWARDED_PROPS } from "../../../backend/zkmoney-api/src/routes/events"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "../support/fakePasskeyCeremony"
@@ -161,6 +162,23 @@ describe("trackBackupPasskeyAdd", () => {
       },
     ])
   })
+
+  it("names the Windows release Client Hints give, never the build", async () => {
+    const loaded = await load()
+    try {
+      for (const platformVersion of ["15.0.0", "10.0.0", "0.3.0"]) {
+        Object.defineProperty(navigator, "userAgentData", {
+          configurable: true,
+          value: { platform: "Windows", getHighEntropyValues: async () => ({ platformVersion }) },
+        })
+        await add(loaded, { route: "local", aaguid: APPLE_ICLOUD_AAGUID })
+      }
+    } finally {
+      Reflect.deleteProperty(navigator, "userAgentData")
+    }
+    const releases = rows("backup_passkey_add").map((row) => row.windows_release)
+    expect(releases).toEqual(["11", "10", undefined])
+  })
 })
 
 describe("reportBackupPasskeySignIn", () => {
@@ -188,7 +206,7 @@ describe("reportBackupPasskeySignIn", () => {
 describe("noteBackupSignIn", () => {
   it("reports the sign-in's outcome with the passkey's facts and nothing else", async () => {
     await load()
-    const { noteBackupSignIn } = await import("../../src/features/onboarding/backupSignIn")
+    const { noteBackupSignIn } = await import("../../src/features/identity/backupSignIn")
     noteBackupSignIn("succeeded", { backupEligible: false, aaguid: APPLE_ICLOUD_AAGUID })
     noteBackupSignIn("failed", {})
     expect(rows("backup_passkey_sign_in")).toEqual([
@@ -328,6 +346,25 @@ describe("the backup ceremony", () => {
   })
 })
 
+describe("reportBackupRotationUnreadable", () => {
+  it("reports what the row tells of funds, behind consent", async () => {
+    const { telemetry } = await load()
+    telemetry.reportBackupRotationUnreadable({ phase: "funded", outcome: "mined", unswept: true })
+    expect(rows("backup_rotation_unreadable")).toEqual([
+      { phase: "funded", outcome: "mined", unswept: true },
+    ])
+
+    fetchSpy.mockClear()
+    const refused = await load(false)
+    refused.telemetry.reportBackupRotationUnreadable({
+      phase: "unknown",
+      outcome: "none",
+      unswept: false,
+    })
+    expect(posted("backup_rotation_unreadable")).toEqual([])
+  })
+})
+
 describe("values", () => {
   const enumValues = (key: string) => {
     const spec = FORWARDED_PROPS[key]
@@ -345,7 +382,15 @@ describe("values", () => {
     for (const reason of policy.BACKUP_REFUSAL_KINDS) {
       expect(enumValues("reason").has(reason), reason).toBe(true)
     }
+    for (const phase of [...BACKUP_ROTATION_PHASES, "unknown"]) {
+      expect(enumValues("phase").has(phase), phase).toBe(true)
+    }
+    for (const outcome of [...BACKUP_FUNDING_OUTCOMES, "none", "unknown"]) {
+      expect(enumValues("outcome").has(outcome), outcome).toBe(true)
+    }
     expect(FORWARDED_PROPS.device_bound).toEqual({ kind: "bool" })
     expect(FORWARDED_PROPS.prf_at_create).toEqual({ kind: "bool" })
+    expect(enumValues("windows_release")).toEqual(new Set(["10", "11"]))
+    expect(FORWARDED_PROPS.unswept).toEqual({ kind: "bool" })
   })
 })

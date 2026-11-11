@@ -47,10 +47,12 @@ export function loadRecords<R>(query: ReadonlyStore<RecordSet<R>>): Promise<read
       else resolve(records)
       return true
     }
-    const off = query.subscribe(() => {
-      if (settled()) off()
+    // A live set that is already in memory settles inside `subscribe`, before `off` exists.
+    let off: (() => void) | undefined
+    off = query.subscribe(() => {
+      if (settled()) off?.()
     })
-    if (settled()) off()
+    if (done || settled()) off()
   })
 }
 

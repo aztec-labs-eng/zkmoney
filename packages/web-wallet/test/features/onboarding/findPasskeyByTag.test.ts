@@ -36,8 +36,16 @@ const h = vi.hoisted(() => ({
   storageIdFromSecret: vi.fn(),
   /** The registered L2 address of the account the identity read resolves. */
   readUserRecord: vi.fn(async () => ({ l2Address: ADDR, rollupVersion: 1n })),
+  reportBackupPasskeySignIn: vi.fn(),
 }))
 
+/** The sign-in event as the sign-in reports it: a node suite has no window for the events path. */
+async function telemetryMock(
+  importOriginal: () => Promise<typeof import("../../../src/lib/backupPasskeyTelemetry")>,
+) {
+  return { ...(await importOriginal()), reportBackupPasskeySignIn: h.reportBackupPasskeySignIn }
+}
+vi.mock("../../../src/lib/backupPasskeyTelemetry", telemetryMock) // debt-check-ignore: unmigrated sign-in
 const FACTORY = `0x${"11".repeat(20)}` as const
 const identityReader = {
   readNameOf: (...args: unknown[]) => h.readNameOf(...(args as [])),
@@ -47,7 +55,7 @@ const identityReader = {
   readFactoryImplementation: async () => getContractAddress({ from: FACTORY, nonce: 1n }),
 }
 vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => ({
+  loadOxideGenerations: vi.fn(async () => ({
     reader: identityReader,
     registry: `0x${"22".repeat(20)}`,
     rollupVersion: "1",
@@ -59,7 +67,7 @@ vi.mock("../../../src/features/registration/oxideGenerations", () => ({
         rollupVersion: "1",
       },
     ],
-  }),
+  })),
   generationFactories: () => [FACTORY],
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
@@ -87,6 +95,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
+const { loadOxideGenerations } = await import("../../../src/features/registration/oxideGenerations")
 const { isCommittedFailure, PasskeyMismatchError } = await import(
   "../../../src/features/identity/passkeyAccount"
 )
@@ -1598,6 +1607,79 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     expect(testCore().device.get().storageId).toBe(before.storageId)
     expect(testCore().device.get().credentialId).toBe(before.credentialId)
     expect(cachedMsk(testCore().device.get())).toEqual(before.cache)
+  })
+})
+
+describe("the backup sign-in event, once the envelope opened", () => {
+  /** A backup of `a`'s account answering the tag's sheet. */
+  async function backupAnswers() {
+    const { service, ceremony } = phone()
+    const a = await service.createPasskey("@alice")
+    const b = await service.createPasskey("@alice")
+    const envelope = await sealFor(ceremony, b, a)
+    ceremony.opts.assertOverride = () => b.credentialId
+    return { service, a, hints: hint(a, [rootKey(a), backupKey(b, envelope)]) }
+  }
+  const enter = (wallet: never, hints: ReturnType<typeof hint>, signal?: AbortSignal) =>
+    enterWithPasskey(wallet, page, "alice", {
+      signIn: signInDeps,
+      contractService: {} as never,
+      gate: gateFor().gate,
+      tiers: registry,
+      hints,
+      signal,
+    })
+  const outcomes = () => h.reportBackupPasskeySignIn.mock.calls.map(([outcome]) => outcome)
+
+  it("a session change after the commit leaves the one success standing", async () => {
+    const { service, a, hints } = await backupAnswers()
+    h.addWebauthnAccount.mockImplementationOnce(async () => service.lockOut())
+    await expect(enter(walletFor(a.secretKey), hints)).rejects.toBeInstanceOf(SessionChangedError)
+    expect(outcomes()).toEqual(["succeeded"])
+  })
+
+  it("a tag whose account the registry no longer names is refused", async () => {
+    const { a, hints } = await backupAnswers()
+    // The envelope is sealed to the tag's account, so a backup cannot open another one.
+    h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
+    const result = await enter(walletFor(a.secretKey), hints)
+    expect(result).toMatchObject({ entered: false, reason: "unknown" })
+    expect(outcomes()).toEqual(["refused"])
+  })
+
+  it("a cancel during the session switch is cancelled, with nothing committed", async () => {
+    const { service, a, hints } = await backupAnswers()
+    const cancel = new AbortController()
+    const commit = service.commitSecret.bind(service)
+    vi.spyOn(service, "commitSecret").mockImplementationOnce((input, owns) => {
+      cancel.abort()
+      return commit(input, owns)
+    })
+    await expect(enter(walletFor(a.secretKey), hints, cancel.signal)).rejects.toSatisfy(
+      isGateCancelled,
+    )
+    expect(service.isUnlocked()).toBe(false)
+    expect(outcomes()).toEqual(["cancelled"])
+  })
+
+  it("any other error before the commit is failed", async () => {
+    const { a, hints } = await backupAnswers()
+    const noPxe = new Error("no PXE")
+    const wallet = walletFor(a.secretKey, {
+      deriveAccountAddress: async () => {
+        throw noPxe
+      },
+    })
+    await expect(enter(wallet, hints)).rejects.toBe(noPxe)
+    expect(outcomes()).toEqual(["failed"])
+  })
+
+  it("a chain read that fails after the hinted envelope opened is failed", async () => {
+    const { a, hints } = await backupAnswers()
+    const noL1 = new Error("no L1")
+    vi.mocked(loadOxideGenerations).mockRejectedValueOnce(noL1)
+    await expect(enter(walletFor(a.secretKey), hints)).rejects.toBe(noL1)
+    expect(outcomes()).toEqual(["failed"])
   })
 })
 

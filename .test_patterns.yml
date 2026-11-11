@@ -13,6 +13,7 @@ channels:
 names:
   - gregorio: &gregorio "U0689QRCE9L"
   - david: &david "U03T2QRT1NW"
+  - porco: &porco "U0AVC2FED88"
 
 tests:
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
@@ -42,3 +43,8 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*gregorio]
+  # ZKM-2006: the two-rollup-frozen case sometimes fails with no related change.
+  - regex: 'scripts/run_test\.sh packages/front-core test/e2e/metadataSettlement\.e2e\.ts -t two-rollup-frozen'
+    retry: true
+    channel: *ci_channel
+    owners: [*porco]

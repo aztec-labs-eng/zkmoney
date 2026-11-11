@@ -106,6 +106,7 @@ function sheet(ua: UserAgentInfo, input: Partial<SignUpOptionsInput> = {}): Sign
     refusedOften: false,
     ignoresHints: ignoresHintsFor(ua),
     os: ua.osFamily,
+    backupAddable: true,
     ...input,
   })
 }
@@ -737,6 +738,12 @@ describe("signUpOptionsFor", () => {
       expect(option(chromium, id).keyWarning).toBeUndefined()
     }
     expect(option(sheet(UA.macSafari), "phone-or-key").keyWarning).toEqual(C.keyWarning)
+  })
+
+  it("the key warning names no backup passkey where none can be added", () => {
+    const off = { backupAddable: false } as const
+    expect(option(sheet(UA.macChrome, off), "key").keyWarning).toBe(C.keyWarningNoBackup)
+    expect(option(sheet(UA.macSafari, off), "phone-or-key").keyWarning).toBe(C.keyWarningNoBackup)
   })
 
   it("the 1Password option carries no advice, whatever else is offered", () => {

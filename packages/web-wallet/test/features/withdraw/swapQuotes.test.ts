@@ -137,7 +137,7 @@ describe("shownQuote", () => {
       "the typed inputs' quote while it is simulated again",
       { key: typed, state: ready(quote(4n), true) },
       undefined,
-      "loading",
+      "ready",
       4n,
     ],
     ["a failed simulation", { key: typed, state: failed }, undefined, "unavailable", undefined],

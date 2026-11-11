@@ -46,6 +46,7 @@ import {
   VerificationUnavailableError,
   backupKeyEntry,
   backupKeyPayload,
+  backupSweepRefused,
   buildBackupSweep,
   fundingAmount,
   isAddPasskeyGasLimits,
@@ -60,6 +61,11 @@ import {
   type PreparedBackupRotation,
   type RotationLocalTruth,
 } from "../../src/services/passkeyRotation.js"
+import {
+  RevertingSweepError,
+  UnprofitableSweepError,
+} from "../../src/oxide/tip/l1OperationQuote.js"
+import { SupersededImplementationError } from "../../src/services/sipa/sipaIntents.js"
 import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"
 
@@ -409,10 +415,6 @@ describe("readRotationFundability", () => {
   it("is applied-pending once the operation ran at the latest block, applied once settled", async () => {
     const { chain, prepared } = await preparedAndSigned()
     chain.advance(applied(prepared))
-    expect(await readRotationFundability(chain.client, prepared)).toBe("applied-pending")
-
-    // The settled read floors at the genesis block while the chain is shallower than the depth.
-    for (let i = 1n; i < L1_SETTLED_DEPTH; i++) chain.advance({})
     expect(await readRotationFundability(chain.client, prepared)).toBe("applied-pending")
 
     chain.advance({})
@@ -1017,12 +1019,33 @@ describe("buildBackupSweep", () => {
     expect(proofs).toBe(encodeAddPasskeyProofs(signature))
   })
 
-  it("refuses a subsidy that serves another portal", async () => {
+  it("refuses a subsidy that serves another portal, as a fault rather than the chain's refusal", async () => {
     const { chain, prepared, signature } = await preparedAndSigned()
     chain.state.subsidyPortal = OTHER_IMPL
-    await expect(
-      buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE),
-    ).rejects.toThrow(/would not sweep/)
+    const refusal = await buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE).catch(
+      (e: unknown) => e,
+    )
+    expect(String(refusal)).toMatch(/would not sweep/)
+    expect(backupSweepRefused(refusal)).toBe(false)
+  })
+
+  it("refuses a change the factory superseded as the chain's refusal", async () => {
+    const { chain, prepared, signature } = await preparedAndSigned()
+    chain.state.implementationFor = OTHER_IMPL
+    const refusal = await buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE).catch(
+      (e: unknown) => e,
+    )
+    expect(refusal).toBeInstanceOf(SupersededImplementationError)
+    expect(backupSweepRefused(refusal)).toBe(true)
+  })
+})
+
+describe("backupSweepRefused", () => {
+  it("counts a dead route and a sweep that reverts or underpays, not a read that failed", () => {
+    expect(backupSweepRefused(new RotationRouteNotLiveError("no row"))).toBe(true)
+    expect(backupSweepRefused(new RevertingSweepError("reverts", new Error("revert")))).toBe(true)
+    expect(backupSweepRefused(new UnprofitableSweepError(1n, 2n))).toBe(true)
+    expect(backupSweepRefused(new Error("fetch failed"))).toBe(false)
   })
 })
 

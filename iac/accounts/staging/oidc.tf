@@ -3,7 +3,7 @@
 #
 #   github-actions-admin-staging — AdministratorAccess, trust environment:staging. Every
 #     credentialed staging job: terraform apply, backend deploy, contracts deploy, config-profile
-#     publish, add_aud. What gates it is the GitHub `staging` environment's deployment branch
+#     publish. What gates it is the GitHub `staging` environment's deployment branch
 #     policy plus CODEOWNERS on /iac/, not an enumerated policy — an enumerated one can't grant
 #     itself the iam:PutRolePolicy needed to manage its own role, and chasing AccessDenied per new
 #     resource bought nothing the branch policy wasn't already buying.
@@ -40,10 +40,7 @@ module "admin" {
   repo      = var.github_repo
 
   # Branch eligibility is each environment's deployment branch policy in repo settings, not IaC.
-  # The campaign's canonical deploys run in their own environment (its variables are the campaign
-  # front end's build inputs) but under this same identity — one admin role per tier, as everywhere
-  # else. Its PR-preview path keeps the narrow launch-campaign-ci-deploy-staging instead.
-  allowed_refs = ["environment:staging", "environment:launch-campaign-staging"]
+  allowed_refs = ["environment:staging"]
 
   # Contract deployment restores, updates, and publishes one registry slot under one credential set.
   max_session_duration = 7200

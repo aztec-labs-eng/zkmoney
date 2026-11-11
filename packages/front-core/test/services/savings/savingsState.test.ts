@@ -12,7 +12,7 @@ const BALANCE = { scope: "sandbox:0xcomplete", tokenAddress: "0xsav" }
 const SOURCE = { balance: BALANCE }
 const held = (atomic: bigint, readAt = 5) => ({
   records: [
-    { scope: BALANCE.scope, token: BALANCE.tokenAddress, atomic, readAt },
+    { scope: BALANCE.scope, token: BALANCE.tokenAddress, atomic, readAt, anchor: 9 },
   ] as BalanceEntry[],
   loaded: true,
   failed: false,
@@ -20,7 +20,7 @@ const held = (atomic: bigint, readAt = 5) => ({
 const NONE = { records: [], loaded: true, failed: false }
 
 describe("selectSavingsHolding", () => {
-  it("values the shares the sync stored at the price read", () => {
+  it("values the shares the sync stored at the price read, and names their token and block", () => {
     expect(
       selectSavingsHolding(SOURCE, held(3n * ONE), { sharePrice: 2n * ONE, readAt: 1 }),
     ).toEqual({
@@ -30,6 +30,8 @@ describe("selectSavingsHolding", () => {
         sharePrice: 2n * ONE,
         readAt: 1,
         sharesReadAt: 5,
+        sharesAnchor: 9,
+        sharesToken: BALANCE.tokenAddress,
       },
       hydrated: true,
     })
