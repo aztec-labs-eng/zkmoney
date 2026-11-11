@@ -6,7 +6,6 @@ import {
   readSavingsVault,
   savingsValue,
   UpgradeActivity,
-  WalletSyncCoordinator,
   type SipaDeposits,
 } from "@obsidion/front-core"
 import {
@@ -194,7 +193,6 @@ export async function createWebMetadataMigration(params: {
     key,
     activity: UpgradeActivity.get(webStorage),
     deposits: params.deposits,
-    confirmBalance: () => WalletSyncCoordinator.confirmBalance(),
     holdings: async (amount, anchor) => {
       checkSession()
       const value =
