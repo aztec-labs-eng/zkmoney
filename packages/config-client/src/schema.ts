@@ -53,6 +53,12 @@ const featureId = z.string().min(1)
 /** A line of text a wallet shows as it is: bounded, so a document cannot break a layout. */
 const words = z.string().min(1).max(80)
 
+/** A page a user opens from the wallet: https on every network. */
+const termsLink = z.strictObject({
+  label: words,
+  url: httpUrl.refine((url) => url.startsWith("https://"), "must be https"),
+})
+
 /** What the wallet calls a holding. */
 const holdingWords = z.strictObject({
   /** Names the yield, under the holding's asset. */
@@ -65,6 +71,10 @@ const holdingWords = z.strictObject({
   moveBack: words,
   /** How risky the holding is, in a few words. */
   risk: words,
+  /** Who runs the holding, named in its terms. */
+  provider: words,
+  /** The provider's terms a move in accepts. */
+  terms: z.array(termsLink).min(1).max(4),
 })
 
 export type HoldingWords = z.infer<typeof holdingWords>

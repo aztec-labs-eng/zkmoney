@@ -125,6 +125,14 @@ const WORDS = {
     yieldFrom: "Sky Savings Rate, set by Sky governance",
     moveBack: "Any time",
     risk: "Low · backed 1:1 by dollar assets",
+    provider: "Sky",
+    terms: [
+      {
+        label: "Terms of Use",
+        url: "https://docs.sky.money/legal/skybase-international/terms-of-use",
+      },
+      { label: "User Risks", url: "https://docs.sky.money/legal/skybase-international/user-risks" },
+    ],
   },
   [USDC_VAULT.holding]: {
     rateName: "Steakhouse Prime on Morpho",
@@ -132,6 +140,8 @@ const WORDS = {
     yieldFrom: "Interest from USDC loans on Morpho",
     moveBack: "When the vault has funds free",
     risk: "Medium · lent to borrowers, curated by Steakhouse",
+    provider: "Morpho",
+    terms: [{ label: "Terms of Use", url: "https://morpho.org/terms-of-use" }],
   },
 }
 
