@@ -12,6 +12,7 @@ import {
   resolveWalletProfileDocument,
   type ConfigProfile,
 } from "@obsidion/config-client"
+import { WalletError } from "@obsidion/core/errors"
 import { assertProfilePolicy, parseNetwork } from "./src/config/profilePolicy.js"
 
 /**
@@ -159,7 +160,7 @@ export async function bakeFeatures(
     try {
       return stamped(payload, parseServedFeatures(JSON.parse(payload), { expected }).document)
     } catch (e) {
-      throw new Error(`${file}: ${(e as Error).message}`)
+      throw new WalletError("config.invalid", `${file}: ${(e as Error).message}`, { cause: e })
     }
   }
   const url = featuresUrl(profileUrl!)
@@ -177,7 +178,7 @@ export async function bakeFeatures(
       )
       return undefined
     }
-    throw new Error(`${url}: ${(e as Error).message}`)
+    throw new WalletError("config.invalid", `${url}: ${(e as Error).message}`, { cause: e })
   }
 }
 
@@ -216,7 +217,11 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
       try {
         bakedFeatures = await bakeFeatures(env, options.fetchImpl)
       } catch (e) {
-        throw new Error(`cannot bake the features document: ${(e as Error).message}`)
+        throw new WalletError(
+          "config.invalid",
+          `cannot bake the features document: ${(e as Error).message}`,
+          { cause: e },
+        )
       }
     },
     resolveId(id) {

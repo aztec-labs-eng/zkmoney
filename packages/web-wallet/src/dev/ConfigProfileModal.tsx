@@ -15,6 +15,7 @@ import { Modal, PageModal, PageModalPanel } from "../ui/Modal"
 import { assertProfilePolicy, parseNetwork } from "../config/profilePolicy"
 import { clearConfigDraft, configDraft, saveConfigDraft, type ConfigDocument } from "./configDraft"
 import { useDomEffect } from "../ui/useDomEffect"
+import { WalletError } from "@obsidion/core/errors"
 import { fmt } from "../lib/fmt"
 import copy from "./ConfigProfileModal.copy"
 
@@ -198,7 +199,11 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     const controller = new AbortController()
     void fetch(spec.url, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok) throw new Error(fmt(words.fetchFailed, { status: response.status }))
+        if (!response.ok)
+          throw new WalletError(
+            "config.invalid",
+            fmt(words.fetchFailed, { status: response.status }),
+          )
         const candidate = JSON.stringify(await response.json(), null, 2)
         if (!controller.signal.aborted && !userSelectedText.current) {
           setText(candidate)
@@ -281,7 +286,8 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     setUrlError(undefined)
     try {
       const response = await fetch(url.href, { cache: "no-store", signal: controller.signal })
-      if (!response.ok) throw new Error(fmt(words.fetchFailed, { status: response.status }))
+      if (!response.ok)
+        throw new WalletError("config.invalid", fmt(words.fetchFailed, { status: response.status }))
       const candidate = JSON.stringify(await response.json(), null, 2)
       spec.validate(candidate)
       if (controller.signal.aborted) return
