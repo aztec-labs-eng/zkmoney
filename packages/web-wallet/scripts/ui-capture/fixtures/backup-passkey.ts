@@ -244,7 +244,9 @@ const moving = (over: Partial<BackupRotationRecord> = {}) =>
   signed({ phase: "moved", ...funding("swept"), ...over })
 const MAIN = word(0x7a)
 const SAVINGS = word(0x7b)
-const TOKENS = { main: MAIN, savings: SAVINGS }
+/** A second holding's share token. */
+const VAULT = word(0x7c)
+const TOKENS = { main: MAIN, savings: [SAVINGS, VAULT] }
 type Run = NonNullable<BackupRotationRecord["move"]>["runs"][number]
 type Chunk = Run["chunks"][number]
 const chunk = (token: string, state: Chunk["state"]): Chunk => ({
@@ -436,6 +438,13 @@ export const BACKUP_FIXTURES = {
     screen: "finish",
     keys: [SIGN_UP],
     input: run([chunk(MAIN, "mined"), chunk(SAVINGS, "planned")], { wait: "approval" }),
+  },
+  "finish-vaults": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: run([chunk(MAIN, "mined"), chunk(SAVINGS, "mined"), chunk(VAULT, "planned")], {
+      wait: "approval",
+    }),
   },
   "finish-upper-bound": {
     screen: "finish",

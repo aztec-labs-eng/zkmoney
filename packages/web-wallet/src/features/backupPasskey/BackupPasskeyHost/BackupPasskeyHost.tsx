@@ -7,7 +7,6 @@ import {
   fundRotation,
   noteRecovery,
   recordMoved,
-  savingsHolding,
   serviceStatus,
   signRotation,
   UNREAD,
@@ -81,10 +80,9 @@ const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const l2Token = (s: QueryState<OxideEnvTuple | null>) =>
   s.status === "ready" ? s.value?.l2Token ?? null : undefined
 
-/** The Savings share token once the holdings are read; null where the deployment has no Savings. */
-const savingsShareToken =
-  (listed: readonly string[] | undefined) => (s: QueryState<DeploymentHoldings>) =>
-    s.status === "ready" ? savingsHolding(s.value, listed)?.l2Token ?? null : undefined
+/** The deployment's holdings once read. */
+const readHoldings = (s: QueryState<DeploymentHoldings>) =>
+  s.status === "ready" ? s.value : undefined
 
 /** The add's own reads, mounted only while a new add can show. */
 function EntryReads({
@@ -192,13 +190,12 @@ export function BackupPasskeyScreens({
   const drive = useRotationDrive(record?.owner ?? "")
   const now = useStore(session.page.wallClock)
   // The move's tokens, read on the attempt's last step, which names each balance by them.
-  const { chain, config } = session.page
+  const { chain } = session.page
   const moving =
     record?.phase === "rerooted" || record?.phase === "moved" || record?.attention === "move"
   const mainToken = useStore(moving ? chain.feeTokenBridgeTuple : UNREAD, l2Token)
-  const savingsToken = useStore(
-    moving ? chain.holdings : UNREAD,
-    savingsShareToken(config.holdings),
+  const savingsTokens = useStore(moving ? chain.holdings : UNREAD, readHoldings)?.holdings.map(
+    (holding) => holding.held.l2Token,
   )
   const passkey = useStore(session.device, sessionRecord)
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
@@ -327,10 +324,7 @@ export function BackupPasskeyScreens({
     saved,
     deps: flow.state,
     ...(drive && { drive }),
-    ...(mainToken &&
-      savingsToken !== undefined && {
-        tokens: { main: mainToken, ...(savingsToken && { savings: savingsToken }) },
-      }),
+    ...(mainToken && savingsTokens && { tokens: { main: mainToken, savings: savingsTokens } }),
     ...(funding && { funding }),
     ...(release && { release }),
     ...(offer && { offer }),
