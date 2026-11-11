@@ -195,9 +195,10 @@ export type EntryFacts = ChainFacts & {
 const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
 
 /**
- * The entry's facts for the signed-in account: the chain's read once the device has synced, and
- * again on `refresh`; the rest kept current and gated by `gatedLinks`. `refresh` also starts a
- * paylink rescan. Saved Savings moves that do not read stay unreadable until the page reloads.
+ * The entry's facts for the signed-in account: the chain's read once the device has synced,
+ * whenever Main's balance changes and on `refresh`; the rest kept current and gated by
+ * `gatedLinks`. `refresh` also starts a paylink rescan. Saved Savings moves that do not read stay
+ * unreadable until the page reloads.
  */
 export function useBackupEntryFacts(active: boolean): {
   facts: "checking" | "unreadable" | EntryFacts
@@ -220,6 +221,8 @@ export function useBackupEntryFacts(active: boolean): {
   const savingsMoves = useStore(useSession().savingsMoves.view)
   const replayed = useSavingsMovesReplayed()
   const adopted = useStore(useSession().savingsSettleDue, (due) => due.unadopted === 0)
+  // A deposit landing while Passkeys is open changes the spend shape, so the chain is read again.
+  const balance = useStore(useSession().balances.view, (view) => view.main?.atomic)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!active || !built || !synced) return
@@ -237,7 +240,7 @@ export function useBackupEntryFacts(active: boolean): {
     return () => {
       stale = true
     }
-  }, [active, session, built, synced, run])
+  }, [active, session, built, synced, run, balance])
   const sweep = useSession().paylinkSweep
   const refresh = useCallback(() => {
     setRun((n) => n + 1)

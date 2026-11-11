@@ -7,9 +7,12 @@ import {
   envelopeSlot,
   parseKeyMetadata,
   resolveOxideIdentity,
+  type BackupRotationRecord,
   type ParsedKeyMetadata,
   type Query,
   type QueryFactory,
+  type ReadonlyStore,
+  type RecordSet,
 } from "@obsidion/front-core"
 import { isPhysicalOnly, providerNameFor } from "@obsidion/passkey-web"
 import type { Address } from "viem"
@@ -122,3 +125,22 @@ export const accountKeys = (
     load: (address, signal) => readAccountKeys(own, address, signal),
     stale: 0,
   })
+
+/**
+ * Reads the account's keys again when a backup rotation is done: its key was installed well
+ * before, so the read lists the backup. Returns the stop.
+ */
+export function readKeysOnDone(
+  keys: ReturnType<typeof accountKeys>,
+  rotations: ReadonlyStore<RecordSet<BackupRotationRecord>>,
+  identity: Session["identity"],
+): () => void {
+  const count = () => rotations.get().records.filter((record) => record.phase === "done").length
+  let done = count()
+  return rotations.subscribe(() => {
+    const before = done
+    done = count()
+    const address = identity.get().value?.address
+    if (done > before && address) keys(address).refresh()
+  })
+}

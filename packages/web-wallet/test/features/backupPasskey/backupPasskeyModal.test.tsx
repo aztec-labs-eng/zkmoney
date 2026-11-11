@@ -604,6 +604,17 @@ describe("the Passkeys modal's add entry", () => {
     await flush(2)
     expect(panel()).not.toBeNull()
   })
+
+  it("reads the keys again once the rotation is done, before Done is pressed", async () => {
+    await rotations.put(signedRecord({ phase: "installed" }))
+    await mount()
+    await flush(2)
+    const reads = h.readAuthKeysCounted.mock.calls.length
+    listKeys(2)
+    await act(() => rotations.put(signedRecord({ phase: "done" })))
+    await flush(2)
+    expect(h.readAuthKeysCounted.mock.calls.length).toBeGreaterThan(reads)
+  })
 })
 
 describe("the Passkeys modal's key read", () => {

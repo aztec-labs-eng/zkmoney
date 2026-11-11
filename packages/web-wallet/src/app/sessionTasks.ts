@@ -63,7 +63,7 @@ import {
 } from "@obsidion/sdk"
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
 import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
-import { accountKeys } from "../features/backupPasskey/accountKeys"
+import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { l1PublicClient } from "../config/oxideTuple"
@@ -789,6 +789,14 @@ export function sessionTasks(session: Core) {
     page.now,
   )
   const backupAddRelease = backupAddReleases(page.query, session.burnDurations, () => session.page)
+  const keys = accountKeys(page.query, {
+    page: deps.page,
+    auth: deps.auth,
+    device: deps.device,
+    wallet,
+    contractService,
+  })
+  stops.push(readKeysOnDone(keys, rotationView(session), session.identity))
   return {
     tasks: [...tasks, ...writers],
     named: {
@@ -847,13 +855,7 @@ export function sessionTasks(session: Core) {
       /** The contracts the settings list, read while a view subscribes. */
       contractAddresses: contractAddresses(page.query, { contractService, wallet }),
       /** The passkeys installed on the account, read while the Passkeys sheet shows. */
-      accountKeys: accountKeys(page.query, {
-        page: deps.page,
-        auth: deps.auth,
-        device: deps.device,
-        wallet,
-        contractService,
-      }),
+      accountKeys: keys,
       /** The account's SIPA keys; null for a visitor. */
       sipaKeys,
       /** The PXE's SIPA discovery setup, built once something asks for it. */

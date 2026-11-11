@@ -4,6 +4,7 @@
  */
 import type { BackupRotationRecord, BackupRotations } from "../../engine/backupRotations"
 import { WalletError } from "../../engine/errors"
+import { RootPasskeyRequiredError } from "../../oxide/accountUserOp"
 import type { Pace } from "@obsidion/core/cadence"
 import {
   recordMoved,
@@ -300,9 +301,11 @@ export class RotationDriver {
     // The user's recheck ends with its run, whatever it answered.
     if (lane.drive.rechecking) this.update(lane, generation, { rechecking: undefined })
     if (resume) this.update(lane, generation, read ? { resume, checkedAt: Date.now() } : { resume })
+    // A session on the wrong passkey fails the same way on every poll; signing in with the first
+    // passkey starts the driver again.
     const due =
       !resume ||
-      resume.error !== undefined ||
+      (resume.error !== undefined && !(resume.error instanceof RootPasskeyRequiredError)) ||
       resume.watch ||
       (resume.wait !== undefined && !USER_WAITS.has(resume.wait)) ||
       parked(lane.drive.record)
