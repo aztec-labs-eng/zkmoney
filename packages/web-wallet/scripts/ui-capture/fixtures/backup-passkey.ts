@@ -231,6 +231,14 @@ const parked = (
   attention: BackupRotationRecord["attention"],
   over: Partial<BackupRotationRecord> = {},
 ) => signed({ phase: "attention", ...(attention && { attention }), suspended: "funded", ...over })
+/** A sweep a reorg dropped, while the relayer's re-sweep has yet to settle. */
+const GONE: BackupRotationRecord["sweep"] = {
+  index: "3",
+  blockNumber: 90,
+  blockHash: word(0x90),
+  credited: ((14n * DAI) / 10n).toString(),
+  recheck: "gone",
+}
 
 /** The saved record, with the driver's answer for it. */
 const saved = (
@@ -319,6 +327,11 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: saved(parked("route", funding())),
   },
+  "adding-relanding": {
+    screen: "adding",
+    keys: [SIGN_UP],
+    input: saved(signed({ phase: "swept", ...funding("swept"), sweep: GONE }), { watch: true }),
+  },
   // A6, C6, C7
   "finish": {
     screen: "finish",
@@ -345,8 +358,23 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: saved(parked("move", { suspended: "moved", ...funding("swept") })),
   },
+  "finish-relanding": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: saved(moving({ sweep: GONE }), { watch: true }),
+  },
+  "finish-relanding-approve": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: saved(moving({ sweep: GONE }), { wait: "approval", watch: true }),
+  },
   // A7
   "done": { screen: "done", keys: BOTH, input: saved(signed({ phase: "done" })) },
+  "done-relanding": {
+    screen: "done",
+    keys: BOTH,
+    input: saved(signed({ phase: "done", sweep: GONE }), { watch: true }),
+  },
   // C1, C2, C4, C5, C8
   "failed-closed": {
     screen: "failed",

@@ -18,7 +18,12 @@ import {
   type FlowResult,
   type RotationFlowDeps,
 } from "../../../src/core/rotation/backupRotationFlow"
-import { RotationDriver, type RotationDriveSource } from "../../../src/core/rotation/rotationDriver"
+import {
+  RESUME_POLL_MS,
+  RESUME_POLL_SOON_MS,
+  RotationDriver,
+  type RotationDriveSource,
+} from "../../../src/core/rotation/rotationDriver"
 
 const resume = vi.mocked(resumeRotation)
 const retry = vi.mocked(retryMove)
@@ -144,6 +149,52 @@ describe("RotationDriver", () => {
       await vi.advanceTimersByTimeAsync(POLL)
       expect(resume).toHaveBeenCalledTimes(polls ? 2 : 1)
     }
+  })
+
+  it("asks again while the flow watches the sweep, whatever the wait", async () => {
+    const cases: [FlowResult["wait"], boolean, boolean][] = [
+      ["approval", true, true],
+      ["approval", false, false],
+      [undefined, true, true],
+    ]
+    for (const [wait, watch, polls] of cases) {
+      driver.stop()
+      resume.mockReset()
+      resume.mockImplementation(async (_d, record) => ({
+        record,
+        wait,
+        ...(watch && { watch: true as const }),
+      }))
+      start([funded({ phase: "rerooted" })])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(resume).toHaveBeenCalledTimes(1)
+      expect(driver.drive(OWNER)?.resume).toEqual({ wait, ...(watch && { watch: true }) })
+      await vi.advanceTimersByTimeAsync(POLL)
+      expect(resume).toHaveBeenCalledTimes(polls ? 2 : 1)
+    }
+  })
+
+  it("asks sooner while a sweep it saw settles, unless the source sets the interval", async () => {
+    resume.mockImplementation(async (_d, record) => ({ record, wait: "sweep", soon: true }))
+    start([funded()], { pollMs: undefined })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(driver.drive(OWNER)?.resume).toEqual({ wait: "sweep", soon: true })
+    resume.mockImplementation(async (_d, record) => ({ record, wait: "sweep" }))
+    await vi.advanceTimersByTimeAsync(RESUME_POLL_SOON_MS)
+    expect(resume).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(RESUME_POLL_SOON_MS)
+    expect(resume).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(RESUME_POLL_MS - RESUME_POLL_SOON_MS)
+    expect(resume).toHaveBeenCalledTimes(3)
+
+    driver.stop()
+    resume.mockReset()
+    resume.mockImplementation(async (_d, record) => ({ record, wait: "sweep", soon: true }))
+    start([funded()])
+    await vi.advanceTimersByTimeAsync(POLL - 1)
+    expect(resume).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(resume).toHaveBeenCalledTimes(2)
   })
 
   it("keeps when a run last read the chain, which a failed or unverified run leaves as it was", async () => {
