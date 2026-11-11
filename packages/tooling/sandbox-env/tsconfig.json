@@ -23,6 +23,7 @@
     "scripts/fundSandboxOxideDeposit.ts",
     "scripts/freezeSandboxPortal.ts",
     "scripts/holdings/*.ts",
+    "scripts/lib/sandboxFork.ts",
     "scripts/registerSandboxEnclave.ts",
     "scripts/transferAnvil.ts",
     "test/holdings/*.ts"
