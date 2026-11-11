@@ -4,7 +4,8 @@
 #   scripts/run_test.sh <package script> [args]     a package.json script, e.g. typecheck
 #   An L1 test (*.l1.test.ts) runs on its own L1 sim, and a sandbox E2E suite (test/e2e/*.e2e.ts) on its own light
 #   node and L1, with 120s for each test and hook. The metadata settlement suite's relayer is a child process, so its
-#   light node and L1 also listen on local ports; METADATA_TWO_ROLLUP=1 runs its two-rollup modes.
+#   light node and L1 also listen on local ports; METADATA_TWO_ROLLUP=1 runs its two-rollup modes, with 300s: each
+#   proves and verifies refunds through four settlement phases, about 40s on an idle runner and over 120s on a busy one.
 #   scripts/run_test.sh v5-migration                 the suite's v5-frozen mode, which needs a local network: it starts
 #   one (`aztec start --local-network`), so CI runs it in a container of its own (ISOLATE=1). It reads the v5 inputs
 #   the Makefile's v5-deps fetches.
@@ -17,7 +18,8 @@ case "$1" in
     TEST_TIMEOUT_MS=${TEST_TIMEOUT_MS:-120000} exec "$root/scripts/run_vitest.sh" -c vitest.l1.config.ts "$@"
     ;;
   test/e2e/metadataSettlement.e2e.ts)
-    LIGHT_NODE_HTTP=1 TEST_TIMEOUT_MS=${TEST_TIMEOUT_MS:-120000} \
+    [ "${METADATA_TWO_ROLLUP:-}" = 1 ] && default=300000 || default=120000
+    LIGHT_NODE_HTTP=1 TEST_TIMEOUT_MS=${TEST_TIMEOUT_MS:-$default} \
       exec "$root/scripts/run_vitest.sh" -c vitest.e2e.light.config.ts "$@"
     ;;
   test/e2e/*.e2e.ts)
