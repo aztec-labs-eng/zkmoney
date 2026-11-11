@@ -41,6 +41,7 @@ import { claimChosenName } from "../../features/onboarding/oxideOnboarding"
 import { selectHistoryRow } from "../../features/backupPasskey/accountHistory"
 import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
 import historyCopy from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
+import copy from "./SettingsScreen.copy"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -81,6 +82,7 @@ export function SettingsScreen() {
   const hideBal = useStore(device, (s) => s.hideBalances)
   const identity = useStore(entered).value
   const consent = useStore(device, (s) => s.analyticsConsent)
+  const theme = useStore(page.theme.current)
   const nonContact = useNonContactRequests()
   const [modal, setModal] = useState<
     | "feedback"
@@ -162,6 +164,16 @@ export function SettingsScreen() {
               <GradientToggle
                 isOn={consent}
                 onChange={(on) => void saveSetting(database, "analyticsConsent", on)}
+              />
+            }
+          />
+          <SettingsRow
+            icon="sun"
+            label={copy.lightMode}
+            trailing={
+              <GradientToggle
+                isOn={theme === "light"}
+                onChange={(on) => page.theme.set(on ? "light" : "dark")}
               />
             }
           />
