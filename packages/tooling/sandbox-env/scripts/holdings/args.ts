@@ -7,6 +7,7 @@ export type Command = { alias: string } & (
   | { name: "list" | "moves" }
   | { name: "balance"; holding?: string }
   | { name: "in" | "out"; holding: string; amount: string; wait: boolean }
+  | { name: "switch"; from: string; into: string; amount: string; wait: boolean }
   | { name: "recover"; id: string; to?: Address }
   | { name: "account create"; replace: boolean }
   | { name: "account fund"; amount: string }
@@ -24,6 +25,8 @@ function flags(argv: readonly string[]) {
       options: {
         "account": { type: "string", default: "default" },
         "holding": { type: "string" },
+        "from": { type: "string" },
+        "into": { type: "string" },
         "amount": { type: "string" },
         "id": { type: "string" },
         "to": { type: "string" },
@@ -42,7 +45,7 @@ export function parseCommand(argv: readonly string[]): Command {
   const alias = values.account
   // The alias names files under the state dir.
   if (!/^[\w-]+$/.test(alias)) refuse(`--account ${alias} is not a name`)
-  const need = (flag: "holding" | "amount" | "id") =>
+  const need = (flag: "holding" | "from" | "into" | "amount" | "id") =>
     values[flag] ?? refuse(`${name} needs --${flag}`)
   const amount = () => {
     const typed = need("amount")
@@ -57,6 +60,15 @@ export function parseCommand(argv: readonly string[]): Command {
     case "in":
     case "out":
       return { alias, name, holding: need("holding"), amount: amount(), wait: !values["no-wait"] }
+    case "switch":
+      return {
+        alias,
+        name,
+        from: need("from"),
+        into: need("into"),
+        amount: amount(),
+        wait: !values["no-wait"],
+      }
     case "recover": {
       const { to } = values
       if (to !== undefined && !isAddress(to)) return refuse(`--to ${to} is not an L1 address`)

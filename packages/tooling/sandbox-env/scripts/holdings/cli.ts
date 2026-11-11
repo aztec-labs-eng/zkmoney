@@ -17,6 +17,7 @@ import {
   recoverMove,
   settledMove,
   startMove,
+  startSwitch,
 } from "./commands.js"
 import { readServed, servedProfileUrl } from "./served.js"
 import { openSession, type HoldingsSession, type TokenFacts } from "./session.js"
@@ -27,6 +28,8 @@ const USAGE = `holdings <command> [--account <alias>]
   balance [--holding <id>]                      Main's balance and each holding's
   in  --holding <id> --amount <n> [--no-wait]   move funds from Main into a holding
   out --holding <id> --amount <n> [--no-wait]   move a holding's shares back to Main
+  switch --from <id> --into <id> --amount <n> [--no-wait]
+                                                move a holding's shares into another holding
   moves                                         every move and where it stands
   recover --id <id> [--to <address>]            send a stalled move's funds back on L1
   account create [--replace]                    make and save the sandbox account
@@ -76,14 +79,38 @@ async function move(session: HoldingsSession, command: Command & { name: "in" | 
   if (asset.decimals === base.decimals)
     out(`  costs ${show(value - quote.conversionOut, base)}, withdrawal fee ${fee} of it`)
   const { id } = await startMove(session, direction, holding, amount, quote)
+  await follow(session, id, command.wait)
+  if (command.wait) await printBalances(session, holding)
+}
+
+/** Prints where move `id` stands, and with `wait` each change until it settles. */
+async function follow(session: HoldingsSession, id: string, wait: boolean) {
   const state = moveState(session, id)
   const printState = () => out(`move ${id}: ${state.get() ?? "unsaved"}`)
   printState()
-  if (!command.wait) return
+  if (!wait) return
   const off = state.subscribe(printState)
   await settledMove(session, id).finally(off)
   if (state.get() !== "done") process.exitCode = 1
-  await printBalances(session, holding)
+}
+
+async function switchHoldings(session: HoldingsSession, command: Command & { name: "switch" }) {
+  const { from, into } = command
+  const [source, destination] = [holdingOf(session, from), holdingOf(session, into)]
+  const [{ held }, lands] = await Promise.all([
+    tokensOf(session, source),
+    tokensOf(session, destination),
+  ])
+  const amount = baseUnits(command.amount, held)
+  await printBalances(session)
+  const { id, quote } = await startSwitch(session, from, into, amount)
+  // The switch's quote is the one its burn was built on.
+  if (quote) {
+    const [expected, least] = [quote.expectedOut, quote.minOut].map((n) => show(n, lands.held))
+    out(`quote: lands ${expected}, at least ${least}`)
+  }
+  await follow(session, id, command.wait)
+  if (command.wait) await printBalances(session)
 }
 
 type SessionCommand = Exclude<Command, { name: `account ${string}` }>
@@ -106,6 +133,8 @@ async function run(session: HoldingsSession, command: SessionCommand) {
     case "in":
     case "out":
       return move(session, command)
+    case "switch":
+      return switchHoldings(session, command)
     case "moves":
       for (const { move: m, state } of await listMoves(session)) {
         // A move of a holding the deployment no longer names keeps its base units.
@@ -114,7 +143,8 @@ async function run(session: HoldingsSession, command: SessionCommand) {
         const source = m.direction === "in" ? tokens?.base : tokens?.held
         const amount = source ? show(m.amount, source) : `${m.amount} base units`
         const started = new Date(m.startTime).toISOString()
-        out(`${m.id}: ${m.direction} ${m.holdingId}, ${amount}, ${state.kind}, ${started}`)
+        const route = m.intoHoldingId ? `${m.holdingId} → ${m.intoHoldingId}` : m.holdingId
+        out(`${m.id}: ${m.direction} ${route}, ${amount}, ${state.kind}, ${started}`)
       }
       return
     case "recover":

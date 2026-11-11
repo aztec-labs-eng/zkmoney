@@ -69,20 +69,13 @@ export async function readBalances(
   }
 }
 
-/**
- * Starts the move; resolves once its burn is mined, or sent with its hash saved: the session's
- * tasks settle that one too. `quote` refuses it if less would now land.
- */
-export async function startMove(
+/** `start`'s move, or the one whose burn it found already sent. */
+async function started(
   session: HoldingsSession,
-  direction: MoveDirection,
-  holdingId: string,
-  amount: bigint,
-  quote?: MoveQuote,
+  start: (operationId: string) => Promise<MoveRecord>,
 ): Promise<MoveRecord> {
-  const start = direction === "in" ? session.commands.add : session.commands.withdraw
   try {
-    return await start(holdingId, amount, nextOperationId("withdraw"), quote)
+    return await start(nextOperationId("withdraw"))
   } catch (error) {
     if (!(error instanceof TxInFlightError)) throw error
     const burn = (await session.withdrawals.all()).find((w) => w.l2TxHash === error.txHash)
@@ -91,6 +84,30 @@ export async function startMove(
     return move
   }
 }
+
+/**
+ * Starts the move; resolves once its burn is mined, or sent with its hash saved: the session's
+ * tasks settle that one too. `quote` refuses it if less would now land.
+ */
+export function startMove(
+  session: HoldingsSession,
+  direction: MoveDirection,
+  holdingId: string,
+  amount: bigint,
+  quote?: MoveQuote,
+): Promise<MoveRecord> {
+  const start = direction === "in" ? session.commands.add : session.commands.withdraw
+  return started(session, (operationId) => start(holdingId, amount, operationId, quote))
+}
+
+/** Starts a switch of `amount` of `fromId`'s shares into `intoId`, as `startMove` starts a move. */
+export const startSwitch = (
+  session: HoldingsSession,
+  fromId: string,
+  intoId: string,
+  amount: bigint,
+): Promise<MoveRecord> =>
+  started(session, (operationId) => session.commands.switch(fromId, intoId, amount, operationId))
 
 const stateOf = (move: MoveRecord, burns: readonly WithdrawalRecord[], now: number) => {
   const burn = burns.find((b) => b.localId === move.withdrawalLocalId)

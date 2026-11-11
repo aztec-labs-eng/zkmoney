@@ -192,6 +192,13 @@
     "order": 4
   },
   {
+    "id": "sdk-vault-switch",
+    "runner": "vitest",
+    "path": "test/sandbox/vaultSwitch.relayer.test.ts",
+    "phase": "expiry",
+    "order": 5
+  },
+  {
     "id": "migration",
     "runner": "playwright",
     "path": "migration/detection.spec.ts",

@@ -18,6 +18,10 @@ describe("the holdings command line", () => {
       { alias: "default", name: "out", holding: "fea-sky", amount: "0.5", wait: false },
     ],
     [
+      "switch --from fea-a --into fea-b --amount 2 --no-wait",
+      { alias: "default", name: "switch", from: "fea-a", into: "fea-b", amount: "2", wait: false },
+    ],
+    [
       `recover --id wdraw_1 --to ${TO}`,
       { alias: "default", name: "recover", id: "wdraw_1", to: TO },
     ],
@@ -33,6 +37,8 @@ describe("the holdings command line", () => {
     "stake --holding fea-sky --amount 1",
     "in --holding fea-sky",
     "in --holding fea-sky --amount 1e18",
+    "switch --from fea-a --amount 1",
+    "switch --into fea-b --amount 1",
     "recover",
     "recover --id wdraw_1 --to 0x1234",
     "list --verbose",

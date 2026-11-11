@@ -1,7 +1,6 @@
 /**
- * Spike (Phase 6): a switch from one vault to another in one burn, through the running relayer.
- * Requires `pnpm sandbox:up --no-ticker` with the `svdai` and `svdai2` mock vaults.
- * Run: pnpm --dir packages/sdk exec vitest run -c vitest.relayer.config.ts test/sandbox/vaultSwitch.relayer.test.ts
+ * A switch from one vault to another in one burn, through the running relayer. Needs
+ * `pnpm sandbox:up` with the `svdai` and `svdai2` mock vaults.
  */
 import { expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -47,11 +46,11 @@ import {
   isWithdrawalSpent,
   loadTeeSigner,
   quoteMove,
+  quoteSwitch,
   readHoldingRoute,
   readMultiStepRecovery,
 } from "../../src/index.js"
 import type { HoldingRoute } from "../../src/index.js"
-import { quoteSwitch } from "../../src/oxide/holdings/switchQuote.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
 import { fundOxideDeposit } from "../utils/relayer/oxideDeposit.js"
@@ -287,7 +286,10 @@ it("switches svdai shares into svdai2 in one burn, and holds a blocked switch un
 
     /** Quotes and builds a switch of `amount` of A's shares into B, ready to burn. */
     const prepareSwitch = async (amount: bigint) => {
-      const quoted = await quoteSwitch(l1, routeA, routeB, { amount, eth })
+      const recoveryMemo = encodeWithdrawalMemo({
+        vaultMove: { nonce: Fr.random().toString() as Hex },
+      })
+      const quoted = await quoteSwitch(l1, routeA, routeB, { amount, eth, recoveryMemo })
       const { secret, recipientCommitment } = await commitment()
       const salt = Fr.random()
       const built = buildSwitch(routeA, routeB, {
@@ -298,7 +300,7 @@ it("switches svdai shares into svdai2 in one burn, and holds a blocked switch un
         proverTip: 0n,
         relayerTip: quoted.relayerTip,
         recovery: { salt, account: recoveryKey.address },
-        recoveryMemo: encodeWithdrawalMemo({ vaultMove: { nonce: Fr.random().toString() as Hex } }),
+        recoveryMemo,
       })
       return { quoted, built, secret, recipientCommitment, salt }
     }
@@ -476,8 +478,11 @@ it("switches svdai shares into svdai2 in one burn, and holds a blocked switch un
     expect(await l1Balance(routeA.deployment.held.token, recoveryKey.address)).toBe(more - half)
     await knob(routeA.deployment.held.token, "setLiquidity", maxUint256)
   } finally {
-    await wallet.stop()
-    await knob(routeB.deployment.held.token, "setDepositCap", maxUint256)
-    await knob(routeA.deployment.held.token, "setLiquidity", maxUint256)
+    try {
+      await knob(routeB.deployment.held.token, "setDepositCap", maxUint256)
+      await knob(routeA.deployment.held.token, "setLiquidity", maxUint256)
+    } finally {
+      await wallet.stop()
+    }
   }
 }, 3_600_000)
