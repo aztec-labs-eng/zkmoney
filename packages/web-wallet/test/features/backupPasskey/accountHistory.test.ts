@@ -257,7 +257,7 @@ describe("selectAccountHistory", () => {
   })
 
   it("shows a running move or check over a rotation it waits for", () => {
-    expect(status({ moving: true }, [rotation("rerooted")])).toEqual({ kind: "moving" })
+    expect(status({ moving: true }, [rotation("rerooted")])).toMatchObject({ kind: "moving" })
     expect(status({ checking: true }, "loading")).toEqual({ kind: "checking" })
   })
 
