@@ -815,7 +815,8 @@ describe("selectBackupScreen, the add", () => {
     const funding = { sent: 2n * DAI, credited: (14n * DAI) / 10n }
     const intro = (over: Partial<BackupScreenInput> = {}, facts: Partial<EntryFacts> = {}) =>
       select({ entry: entry({ facts: { ...FACTS, quote, ...facts } }), start: "intro", ...over })
-    expect(intro()).toMatchObject({ id: "intro", quote, funding })
+    const cost = { funding, fixed: quote.fixed }
+    expect(intro()).toMatchObject({ id: "intro", cost })
     expect(intro()).not.toHaveProperty("eta")
     expect(intro({ release: RELEASE })).toMatchObject({ eta: 120 + 600 + TAIL })
     // Faster where the offer's tip is worth it, its tip in the cost.
@@ -829,10 +830,9 @@ describe("selectBackupScreen, the add", () => {
     }
     expect(intro({ release: RELEASE, offer })).toMatchObject({
       eta: 120 + 180 + TAIL,
-      quote: { total: quote.total + tip, fixed: quote.fixed, network: quote.network + tip },
-      funding: { ...funding, sent: funding.sent + tip },
+      cost: { ...cost, funding: { ...funding, sent: funding.sent + tip } },
     })
-    const standard = { eta: 120 + 600 + TAIL, quote, funding }
+    const standard = { eta: 120 + 600 + TAIL, cost }
     expect(intro({ release: RELEASE, offer: { ...offer, worstSpeedupSeconds: 30 } })).toMatchObject(
       standard,
     )
@@ -845,8 +845,7 @@ describe("selectBackupScreen, the add", () => {
     const short = { ...FACTS, balance: DAI }
     expect(select({ entry: entry({ facts: short }), start: "intro" })).toEqual({
       id: "lowBalance",
-      need: 2n * DAI,
-      hold: (14n * DAI) / 10n,
+      funding: { sent: 2n * DAI, credited: (14n * DAI) / 10n },
       have: DAI,
     })
     const more = { ...short, withdrawalInFlight: true }

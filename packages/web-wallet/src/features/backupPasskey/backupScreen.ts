@@ -16,7 +16,6 @@ import {
   refundProgress,
   sweepGone,
   type AllowanceSnapshot,
-  type BackupAddQuote,
   type BackupAddRelease,
   type BackupFunding,
   type BackupFundingRow,
@@ -218,6 +217,12 @@ export type BackupRead = "keys" | "records" | "deps" | "entry"
 /** Where the new backup was saved, as far as its creation said. */
 export type BackupSaved = { securityKey: true } | { manager: string }
 
+/** The intro's cost: the funding, and the fixed part of its fee. */
+export interface IntroCost {
+  funding: BackupFundingSplit
+  fixed: bigint
+}
+
 /** The add's whole wait on the network from paying, in seconds, at either speed. */
 export interface BackupEtas {
   standard: number
@@ -270,9 +275,7 @@ export type BackupScreen =
   | {
       id: "intro"
       links: number
-      quote?: BackupAddQuote
-      /** What the funding takes and gives back, beside `quote`. */
-      funding?: BackupFundingSplit
+      cost?: IntroCost
       /** In seconds, once the release is read. */
       eta?: number
       picker: boolean
@@ -283,8 +286,8 @@ export type BackupScreen =
   | { id: "place"; place: BackupAddOptions; device?: UserAgentInfo; busy: boolean }
   /** B1: what holds the add. */
   | { id: "blocked"; blocks: readonly EntryBlock[] }
-  /** B1 when a short balance is all that holds the add. `hold` is the part that comes back. */
-  | { id: "lowBalance"; need: bigint; hold: bigint; have: bigint }
+  /** B1 when a short balance is all that holds the add: the funding it needs, and the balance. */
+  | { id: "lowBalance"; funding: BackupFundingSplit; have: bigint }
   /** B2: entered from A1, or raised over the step a missing route stopped. */
   | { id: "unavailable"; under?: BackupScreen; failure?: BackupFailure }
   /** B3: a read failed. `cancelled` as on the key list, which the read stopped. */
@@ -537,18 +540,18 @@ function startScreen(
   }
   if (input.start === "place" && place)
     return { id: "place", place, ...(device && { device }), busy: input.busy }
-  const facts = input.entry?.facts
-  const tip = typeof facts === "object" ? openingTip(input, facts) : 0n
-  const quote = typeof facts === "object" && facts.quote && withTip(facts.quote, tip)
+  const facts = typeof input.entry?.facts === "object" ? input.entry.facts : undefined
+  const tip = facts ? openingTip(input, facts) : 0n
+  const cost: IntroCost | undefined = facts?.quote && {
+    funding: { sent: facts.fundingAmount + tip, credited: facts.credited },
+    fixed: facts.quote.fixed,
+  }
   const etas = addEtas(input)
   const eta = etas && (tip > 0n ? etas.tipped : etas.standard)
   return {
     id: "intro",
     links: add.links,
-    ...(quote && {
-      quote,
-      funding: { sent: facts.fundingAmount + tip, credited: facts.credited },
-    }),
+    ...(cost && { cost }),
     ...(eta !== undefined && { eta }),
     picker: place !== undefined,
     ...(device && { device }),
@@ -561,7 +564,7 @@ function blockedScreen(blocks: readonly EntryBlock[]): BackupScreen {
   const open = blocks.filter((block): block is OpenEntryBlock => !block.done)
   const only = open.length === 1 ? open[0] : undefined
   return only?.id === "balance"
-    ? { id: "lowBalance", need: only.need, hold: only.hold, have: only.have }
+    ? { id: "lowBalance", funding: { sent: only.need, credited: only.hold }, have: only.have }
     : { id: "blocked", blocks }
 }
 
@@ -574,13 +577,6 @@ function openingTip({ offer }: BackupScreenInput, facts: EntryFacts): bigint {
     ? offer.proverTip
     : 0n
 }
-
-/** The quote with a prover tip, counted in its network fee: the tip pays the provers. */
-const withTip = (quote: BackupAddQuote, tip: bigint): BackupAddQuote => ({
-  total: quote.total + tip,
-  fixed: quote.fixed,
-  network: quote.network + tip,
-})
 
 function addState(
   input: BackupScreenInput,

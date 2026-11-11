@@ -22,11 +22,8 @@ export default {
     accountBalance: "Main Account · {balance}",
     // Proposed.
     fee: "Fee",
-    breakdown: "How the cost adds up",
-    // Proposed: the part of the funding that comes back, and when.
-    hold: "Temporary hold",
-    returned: "Returned",
-    returnedValue: "When your backup is active",
+    // Proposed.
+    breakdown: "How the fee adds up",
     // Proposed.
     total: "Total",
     speed: "Speed",

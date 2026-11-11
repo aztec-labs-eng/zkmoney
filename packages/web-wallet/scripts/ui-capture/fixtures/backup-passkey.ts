@@ -19,6 +19,7 @@ import type { Address, Hex } from "viem"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { DEMO_SIGNING_KEY_HEX } from "../../../src/dev/demoFixtures"
 import type { EntryFacts } from "../../../src/features/backupPasskey/backupPasskeyFacts"
+import { CAPTURE_OFFER } from "./faster-offer"
 import type {
   BackupScreenId,
   BackupScreenInput,
@@ -140,6 +141,12 @@ const entry = (over: Partial<EntryInput> = {}): EntryInput => ({
 })
 const WITHDRAWING = entry({ facts: { ...FACTS, withdrawalInFlight: true } })
 const SHORT = entry({ facts: { ...FACTS, balance: (8n * DAI) / 10n } })
+const SHORT_WITHDRAWING = entry({
+  facts: { ...FACTS, balance: (8n * DAI) / 10n, withdrawalInFlight: true },
+})
+/** Enough for the add, not for Faster's tip on top. */
+const fitsUntipped = (amount: bigint) => amount <= FUNDING
+const TIP_SHORT = entry({ facts: { ...FACTS, fits: fitsUntipped } })
 const NO_ROUTE = entry({ facts: { ...FACTS, routeLive: false } })
 /** A one-key account that may start an add. */
 const start = (over: Partial<BackupScreenInput> = {}): Partial<BackupScreenInput> => ({
@@ -319,7 +326,12 @@ export const BACKUP_FIXTURES = {
   "intro": {
     screen: "intro",
     keys: [SIGN_UP],
-    input: start({ start: "intro", release: RELEASE }),
+    input: start({ start: "intro", release: RELEASE, offer: CAPTURE_OFFER }),
+  },
+  "intro-tip-short": {
+    screen: "intro",
+    keys: [SIGN_UP],
+    input: start({ start: "intro", release: RELEASE, offer: CAPTURE_OFFER, entry: TIP_SHORT }),
   },
   "place": { screen: "place", keys: [SIGN_UP], input: start({ start: "place" }) },
   // B1-B4
@@ -327,6 +339,11 @@ export const BACKUP_FIXTURES = {
     screen: "blocked",
     keys: [SIGN_UP],
     input: start({ start: "intro", entry: WITHDRAWING }),
+  },
+  "blocked-balance": {
+    screen: "blocked",
+    keys: [SIGN_UP],
+    input: start({ start: "intro", entry: SHORT_WITHDRAWING }),
   },
   "low-balance": {
     screen: "lowBalance",
@@ -367,6 +384,15 @@ export const BACKUP_FIXTURES = {
     screen: "approve",
     keys: [SIGN_UP],
     input: saved(signed({ phase: "published" }), { wait: "funding" }, { release: RELEASE }),
+  },
+  "approve-pay-tip-short": {
+    screen: "approve",
+    keys: [SIGN_UP],
+    input: saved(
+      signed({ phase: "published" }),
+      { wait: "funding" },
+      { release: RELEASE, fit: { fits: fitsUntipped, done: true } },
+    ),
   },
   "approve-declined": {
     screen: "approve",

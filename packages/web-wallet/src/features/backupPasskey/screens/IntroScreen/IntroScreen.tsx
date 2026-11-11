@@ -1,35 +1,41 @@
 import { FactBox, InfoBox, NextStepsDisclosure, SheetShell } from "@obsidion/web-ds"
 import type { Fact } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
-import { usdCents } from "../../../../ui/format"
-import { addCost, feeParts } from "../../backupCost"
-import type { BackupScreenProps } from "../../backupScreen"
+import { usdFromCents } from "../../../../ui/format"
+import { addCost, feeSplit } from "../../backupCost"
+import { holdCopy } from "../../backupPasskeyCopy"
+import type { BackupScreenProps, IntroCost } from "../../backupScreen"
 import copy from "./IntroScreen.copy"
+
+/** The fee, its breakdown, and the hold that comes back. */
+function costFacts({ funding, fixed }: IntroCost): Fact[] {
+  const { fee, hold } = addCost(funding)
+  // The network part carries Faster's tip.
+  const [network, fixedCents] = feeSplit(fee, fixed)
+  return [
+    {
+      label: copy.cost,
+      value: fmt(copy.costValue, { amount: usdFromCents(fee) }),
+      hint: {
+        label: copy.costHint.title,
+        title: copy.costHint.title,
+        rows: [
+          { label: copy.costHint.fixed, value: usdFromCents(fixedCents) },
+          { label: copy.costHint.network, value: usdFromCents(network) },
+        ],
+        note: copy.costHint.note,
+      },
+    },
+    { label: holdCopy.label, value: fmt(holdCopy.value, { amount: usdFromCents(hold) }) },
+  ]
+}
 
 /** A2: what the add costs and takes, before the first passkey prompt. */
 export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
-  const { quote, funding, eta, picker, links, busy } = screen
+  const { cost, eta, picker, links, busy } = screen
   const minutes = eta === undefined ? undefined : Math.ceil(eta / 60)
-  const fee = funding ? addCost(funding).fee : 0n
-  const [fixed = 0n, network = 0n] = quote ? feeParts(fee, [quote.fixed, quote.network]) : []
   const facts: Fact[] = [
-    ...(quote && funding
-      ? [
-          {
-            label: copy.cost,
-            value: fmt(copy.costValue, { amount: usdCents(fee) }),
-            hint: {
-              label: copy.costHint.title,
-              title: copy.costHint.title,
-              rows: [
-                { label: copy.costHint.fixed, value: usdCents(fixed) },
-                { label: copy.costHint.network, value: usdCents(network) },
-              ],
-              note: copy.costHint.note,
-            },
-          },
-        ]
-      : []),
+    ...(cost ? costFacts(cost) : []),
     ...(minutes === undefined
       ? []
       : [{ label: copy.time, value: fmt(copy.timeValue, { minutes }) }]),

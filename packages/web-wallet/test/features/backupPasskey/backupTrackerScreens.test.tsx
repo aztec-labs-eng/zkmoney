@@ -13,6 +13,7 @@ import { approveLabel } from "../../../src/features/backupPasskey/screens/AddTra
 import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import { AddingScreen } from "../../../src/features/backupPasskey/screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen"
+import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import { DoneScreen } from "../../../src/features/backupPasskey/screens/DoneScreen/DoneScreen"
 import { FinishScreen } from "../../../src/features/backupPasskey/screens/FinishScreen/FinishScreen"
 import finishCopy from "../../../src/features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
@@ -218,10 +219,18 @@ describe("the tracker screens", () => {
       { kind: "main", state: "confirming" },
       { kind: "savings", state: "todo" },
     ] as const
-    render({ id: "finish", ...moving({ rows: toCome, moved: { included: 1, total: 2 } }), ...finish })
+    render({
+      id: "finish",
+      ...moving({ rows: toCome, moved: { included: 1, total: 2 } }),
+      ...finish,
+    })
     expect(close()).toBeNull()
     expect(container.textContent).toContain(finishCopy.working.keepOpen.one)
-    render({ id: "finish", ...moving({ rows: toCome, moved: { included: 0, total: 3 } }), ...finish })
+    render({
+      id: "finish",
+      ...moving({ rows: toCome, moved: { included: 0, total: 3 } }),
+      ...finish,
+    })
     expect(close()).toBeNull()
     expect(container.textContent).toContain(fmt(finishCopy.working.keepOpen.count, { count: 3 }))
     const links = [
@@ -286,6 +295,23 @@ describe("the tracker screens", () => {
     render({ id: "finish", ...moving({ rows, relanding: true }), ...finish, ask: "approve" })
     expect(container.textContent).toContain(relandingCopy.title)
     expect(container.textContent).toContain(relandingCopy.line)
+  })
+
+  it("prices a send already going out with the tip its plan saved", () => {
+    // Opened after the tap: the sheet has no speed choice, and the burn carries 2.4 DAI.
+    const tip = (4n * DAI) / 10n
+    const plan = { ...PLAN, fundingAmount: (2n * DAI + tip).toString(), proverTip: tip.toString() }
+    render({ id: "approve", ...at(2, "pay"), pay: { ...PAY, plan }, sending: true })
+    expect(container.textContent).toContain(fmt(approveCopy.pay.detail, { amount: "$2.40" }))
+  })
+
+  it("names on the paid step what left the balance, and on the done sheet what it cost", () => {
+    // 2.0551 sent and 1.5004 back: $2.06 left the balance, $0.56 of it the fee.
+    const paid = { sent: (20551n * DAI) / 10000n, credited: (15004n * DAI) / 10000n }
+    render({ id: "adding", ...at(3, "funded"), paid })
+    expect(container.textContent).toContain(fmt(trackerCopy.paid, { amount: "$2.06" }))
+    render({ id: "done", keys: [], paid })
+    expect(container.textContent).toContain("$0.56")
   })
 
   it("lists the sign-up key and the backup the key read predates", () => {

@@ -22,10 +22,10 @@ export function addCost({ sent, credited }: BackupFundingSplit): AddCost {
 }
 
 /**
- * A fee's parts in whole cents that add up to `fee`, the fee in cents: each part rounded up but the
- * first, which takes what is left.
+ * A fee in whole cents as two parts that add up to it: `steady`, rounded up, and the rest. The rest
+ * takes the rounding, so the part the tip does not move reads the same at either speed.
  */
-export function feeParts(fee: bigint, parts: readonly bigint[]): bigint[] {
-  const rounded = parts.slice(1).map((part) => toCents(part, DEFAULT_DECIMALS, true))
-  return [fee - rounded.reduce((sum, part) => sum + part, 0n), ...rounded]
+export function feeSplit(fee: bigint, steady: bigint): [rest: bigint, steady: bigint] {
+  const part = toCents(steady, DEFAULT_DECIMALS, true)
+  return [fee - part, part]
 }

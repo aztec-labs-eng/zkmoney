@@ -69,7 +69,11 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
 
 import { BackupPasskeyScreens } from "../../../src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
-import { panelCopy, recoveryCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import {
+  holdCopy,
+  panelCopy,
+  recoveryCopy,
+} from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
 import type { BackupActions } from "../../../src/features/backupPasskey/backupScreen"
@@ -208,7 +212,11 @@ function drive(made: Made, pollMs: number) {
 }
 
 /** Main's balance as the session shows it; the Fund step reads its fit again when it moves. */
-const SHOWN_BALANCE = balancesOf({ main: 3n * 10n ** 18n, readThisSession: true }).view.get()
+const SHOWN_BALANCE = balancesOf({
+  main: 3n * 10n ** 18n,
+  readThisSession: true,
+  known: true,
+}).view.get()
 const mainBalance = memoryStore(SHOWN_BALANCE)
 /** The pace the faster option re-quotes on: a wake quotes again at once. */
 const offerPace = createPace()
@@ -662,7 +670,7 @@ describe("the pay step's speed", () => {
     )
     expect(fact(approveCopy.pay.fee)).toBe(figures.faster.fee)
     expect(breakdown()).toContain(figures.faster.withdrawalFee)
-    expect(fact(approveCopy.pay.hold)).toBe("$1.40")
+    expect(fact(holdCopy.label)).toBe(fmt(holdCopy.value, { amount: "$1.40" }))
     expect(fact(approveCopy.pay.total)).toBe(figures.faster.total)
     expect(fact(approveCopy.pay.time)).toBe(time.faster)
     // The button names what leaves the balance, the hold included.
@@ -683,10 +691,29 @@ describe("the pay step's speed", () => {
     await pickSpeed("standard")
     expect(speed()?.textContent).toBe(speedCopy.standard)
     expect(fact(approveCopy.pay.fee)).toBe(figures.standard.fee)
+    expect(fact(approveCopy.pay.total)).toBe(figures.standard.total)
+    expect(fundButton()!.textContent).toBe(
+      fmt(approveCopy.pay.pay, { amount: figures.standard.total }),
+    )
     expect(fact(approveCopy.pay.time)).toBe(time.standard)
     const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(UNTIPPED)
     expect(stored.proverTip).toBeUndefined()
+  })
+
+  it("prices Standard without the tip a send that never went out saved in the plan", async () => {
+    const made = await mount(signedRecord({ phase: "published", plan: { ...PLAN, ...TIPPED } }), {
+      world: { cap: 5n * DAI, faster: OFFER },
+    })
+    await flush(3)
+    await pickSpeed("standard")
+    expect(fact(approveCopy.pay.fee)).toBe(figures.standard.fee)
+    expect(fact(approveCopy.pay.total)).toBe(figures.standard.total)
+    expect(fundButton()!.textContent).toBe(
+      fmt(approveCopy.pay.pay, { amount: figures.standard.total }),
+    )
+    await pay(made)
+    expect(sentPlan(made)).toMatchObject(UNTIPPED)
   })
 
   it("refuses Faster when one transfer cannot carry the funding and the tip, and sends none", async () => {

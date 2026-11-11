@@ -59,7 +59,7 @@ describe("chainFacts", () => {
   })
 
   it("says the funding comes back in part, and whether one transfer funds a tip on top", () => {
-    // Main Account's largest note is 3 DAI: a 4 DAI funding fits, 3.5 DAI more does not.
+    // Main Account holds one 3 DAI note: one transfer funds up to it, not a unit more.
     const facts = chainFacts({
       funding: funding(2n * DAI),
       shape: shape([3n * DAI]),

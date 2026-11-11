@@ -1,6 +1,6 @@
 import { InfoBox, StepTracker, type SheetAction, type TrackerStep } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
-import { usdCents } from "../../../../ui/format"
+import { usdFromCents } from "../../../../ui/format"
 import { addCost } from "../../backupCost"
 import { failureLine, type BackupFailure } from "../../backupFailure"
 import { relandingCopy } from "../../backupPasskeyCopy"
@@ -107,10 +107,11 @@ export function AddTracker({
     step > 2
       ? {
           label: fmt(copy.approved, { approver }),
+          // What left the balance, as the pay button named it.
           detail:
             screen.paid === undefined
               ? undefined
-              : fmt(copy.paid, { amount: usdCents(addCost(screen.paid).fee) }),
+              : fmt(copy.paid, { amount: usdFromCents(addCost(screen.paid).total) }),
           state: "done",
         }
       : { label: approveLabel(screen), ...at(2) },

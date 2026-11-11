@@ -579,6 +579,7 @@ export function BackupStandIn({
     case "unavailable":
     case "firstPasskey":
     case "blocked":
+    case "lowBalance":
       return null
   }
 }

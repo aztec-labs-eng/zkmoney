@@ -1,5 +1,5 @@
 import { FactBox, InfoBox, KeyStatusRow, SheetCard, SheetShell } from "@obsidion/web-ds"
-import { usdCents } from "../../../../ui/format"
+import { usdFromCents } from "../../../../ui/format"
 import { addCost } from "../../backupCost"
 import { failureLine } from "../../backupFailure"
 import { relandingCopy } from "../../backupPasskeyCopy"
@@ -41,7 +41,7 @@ export function DoneScreen({ screen, actions }: BackupScreenProps<"done">) {
         )}
       </SheetCard>
       {paid !== undefined && (
-        <FactBox facts={[{ label: copy.cost, value: usdCents(addCost(paid).fee) }]} />
+        <FactBox facts={[{ label: copy.cost, value: usdFromCents(addCost(paid).fee) }]} />
       )}
       {relanding && <InfoBox title={relandingCopy.title}>{relandingCopy.line}</InfoBox>}
       {failure && (
