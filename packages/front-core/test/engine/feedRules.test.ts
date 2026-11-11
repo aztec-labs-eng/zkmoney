@@ -616,6 +616,27 @@ describe("moveExitOffer", () => {
     expect(moveExitOffer(item(waiting), both, later)).toBeNull()
   })
 
+  it("offers no finalize while the vault refuses the move: its release would revert", () => {
+    const later = Date.now() + 365 * 24 * 3_600_000
+    const proven = {
+      localId: "w1",
+      l2TxHash: "0xburn",
+      startTime: 0,
+      phaseEnteredAt: 0,
+      phase: "finalizing_l1",
+    } as WithdrawalRecord
+    const item = (state: MoveState) => ({ state, move: burned, burn: proven })
+    const delayed = (reason: "vaultFull" | "illiquidVault" | "relayerDropped", dropped: boolean) =>
+      ({ kind: "delayed", reason, dropped } as const)
+    expect(moveExitOffer(item(delayed("vaultFull", false)), neither, later)).toBeNull()
+    expect(moveExitOffer(item(delayed("illiquidVault", false)), neither, later)).toBeNull()
+    // Dropped while the vault still refuses it: only a recovery can end it.
+    expect(moveExitOffer(item(delayed("vaultFull", true)), recoverOnly, later)).toBe("recover")
+    expect(moveExitOffer(item(delayed("vaultFull", true)), neither, later)).toBeNull()
+    // Dropped, and the vault takes it again: the user's own release finishes it.
+    expect(moveExitOffer(item(delayed("relayerDropped", true)), neither, later)).toBe("finalize")
+  })
+
   it("offers the run once a release funded the escrow and nobody ran it within a swap's wait", () => {
     const pending = { kind: "pending" } as const
     const spent = { localId: "w1", phase: "done", startTime: 0, endTime: 1_000 } as WithdrawalRecord
