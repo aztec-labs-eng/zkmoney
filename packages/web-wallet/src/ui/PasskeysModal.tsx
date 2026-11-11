@@ -29,6 +29,7 @@ import type { BackupKey, KeysRead } from "../features/backupPasskey/backupScreen
 import { hostSheetShows } from "../features/backupPasskey/screens/KeysScreen/keysSheet"
 import { KeyboardHandBack, KeyboardWaiting } from "./KeyboardHandBack/KeyboardHandBack"
 import { Modal } from "./Modal"
+import { leavePage } from "../platform/storage/walletStorage"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import { useSession } from "../session/session"
 
@@ -275,10 +276,10 @@ export function PasskeysModal({
         {pairing && typeof saved === "object" && saved !== null && <KeyboardWaiting />}
         {pairing && handBack && (
           <KeyboardHandBack
-            href={handBack}
             onOpen={() => {
               dropDeviceLink()
               setPairing(null)
+              void leavePage(handBack)
             }}
           />
         )}

@@ -2,7 +2,7 @@ import { IconCircle, SettingsRow } from "@obsidion/web-ds"
 import copy from "./KeyboardHandBack.copy"
 
 /** Opens the keyboard's app with its keys, once its key is on the account. */
-export function KeyboardHandBack({ href, onOpen }: { href: string; onOpen: () => void }) {
+export function KeyboardHandBack({ onOpen }: { onOpen: () => void }) {
   return (
     <section className="ww-contacts__section" data-testid="keyboard-hand-back">
       <span className="ww-contacts__label">{copy.label}</span>
@@ -11,10 +11,7 @@ export function KeyboardHandBack({ href, onOpen }: { href: string; onOpen: () =>
           leading={<IconCircle name="key" />}
           label={copy.open}
           description={copy.ready}
-          onClick={() => {
-            onOpen()
-            window.location.assign(href)
-          }}
+          onClick={onOpen}
         />
       </div>
     </section>
