@@ -689,6 +689,15 @@
   line-height: 14px;
 }
 
+.zkm-rate-pill--xs {
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 14px;
+}
+.zkm-rate-pill--xs::before {
+  display: none;
+}
+
 /* A holding: its coin, its name and yield, and what it holds at what rate. */
 .zkm-holding-row {
   display: flex;
@@ -701,6 +710,49 @@
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px var(--border-hairline);
   font-family: var(--font-body);
+}
+.zkm-holding-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(var(--ink-rgb), 0.05);
+  font-family: var(--font-body);
+}
+/* The brand-gradient ring: the mask keeps the band between the border box and the padding box. */
+.zkm-holding-select::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--gradient-brand);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.zkm-holding-select .zkm-holding-row__text {
+  gap: 1px;
+}
+.zkm-holding-select .zkm-holding-row__name {
+  gap: var(--space-4);
+}
+.zkm-holding-select__change {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 5px 8px 5px 10px;
+  border-radius: var(--radius-full);
+  background: rgba(var(--ink-rgb), 0.08);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
 }
 .zkm-holding-row--button {
   width: 100%;
