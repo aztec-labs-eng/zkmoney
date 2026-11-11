@@ -69,14 +69,14 @@ export interface PublishPlan {
 
 // Short but shared TTL: a moved `current` must reach consumers within a minute; must-revalidate
 // stops stale-if-error extensions from resurrecting a torn-down profile.
-const CURRENT_CACHE_CONTROL = "public, max-age=60, must-revalidate"
+export const CURRENT_CACHE_CONTROL = "public, max-age=60, must-revalidate"
 // A deploy retry may correct the version allocated to that same commit before rolling services.
 // Keep version responses revalidating so a downstream cache cannot retain the pre-correction body.
 const VERSION_CACHE_CONTROL = "public, max-age=60, must-revalidate"
 const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
-const GENERATION = /^[a-z0-9][a-z0-9-]*$/
+export const GENERATION = /^[a-z0-9][a-z0-9-]*$/
 
-const digest = (body: string) => createHash("sha256").update(body).digest("hex")
+export const digest = (body: string) => createHash("sha256").update(body).digest("hex")
 
 interface LoadedManifest {
   body: string
@@ -97,7 +97,7 @@ function loadArtifactManifests(paths: string[]): LoadedManifest[] {
   })
 }
 
-function resolveGitSha(explicit?: string): string {
+export function resolveGitSha(explicit?: string): string {
   if (explicit) return explicit
   if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA
   return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim()
@@ -164,7 +164,9 @@ export function planPublish(options: PublishOptions): PublishPlan {
       const { sha256, url } = item.artifact
       // Clients derive every blob URL from the profile URL; a manifest is published with checksums only.
       if (url !== undefined) {
-        throw new Error(`artifact ${sha256} names a URL; publish checksums only, clients derive the URL`)
+        throw new Error(
+          `artifact ${sha256} names a URL; publish checksums only, clients derive the URL`,
+        )
       }
       artifactReferences.set(sha256, {
         key: `artifacts/${options.generation}/${sha256}.json`,
@@ -265,7 +267,11 @@ const isPreconditionFailed = (e: unknown) =>
   (e as { name?: string; $metadata?: { httpStatusCode?: number } }).name === "PreconditionFailed" ||
   (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 412
 
-export async function executePublish(plan: PublishPlan, clients: PublishClients): Promise<void> {
+/** Writes any plan of store objects; a features publish shares it with the profile publish. */
+export async function executePublish(
+  plan: Omit<PublishPlan, "profile">,
+  clients: PublishClients,
+): Promise<void> {
   for (const required of plan.requiredArtifactObjects) {
     await clients.s3.send(
       new HeadObjectCommand({ Bucket: plan.bucket, Key: required.key }) as Parameters<

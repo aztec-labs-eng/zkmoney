@@ -34,7 +34,7 @@ afterEach(() => {
 })
 
 /** An account's session whose wallet, account and token are ready, running only `names`. */
-function open(names: string[], over: Partial<Core> = {}) {
+function open(names: string[], over: Partial<Core> = {}, sessionOver: Partial<SessionDeps> = {}) {
   let services: ReturnType<typeof sessionTasks>["services"] | undefined
   let tasks: ReturnType<typeof sessionTasks>["tasks"] = []
   const features = (core: Core) => {
@@ -60,9 +60,9 @@ function open(names: string[], over: Partial<Core> = {}) {
     ...page,
     database: openDatabase(memoryBackend()),
     wallet: fixed("wallet", WALLET) as never,
-    contractService: fixed("contractService", {}) as never,
     signIn: { ...page.signIn!, previousAccount: previous },
     features,
+    ...sessionOver,
   }
   const activeSince = vi.spyOn(deps.page.activeSince, "get").mockReturnValue(5)
   const getSecretKey = vi.spyOn(deps.auth, "getSecretKey").mockResolvedValue(undefined as never)
@@ -123,7 +123,11 @@ describe("an account session's tasks", () => {
     )
     // Read on each pass that finds the signup ready for its claim.
     const chainSeconds = vi.spyOn(TICKET_CLAIM_IO, "chainSeconds").mockResolvedValue(0)
-    const { session, tasks } = open(["ticketClaim"], { teeSigner: fixed("teeSigner", {}) as never })
+    const { session, tasks } = open(
+      ["ticketClaim"],
+      { teeSigner: fixed("teeSigner", {}) as never },
+      { contractService: fixed("contractService", {}) as never },
+    )
     ends.push(() => setUpgradeStatus({ state: "checking", registration: false }))
     await Promise.all([session.registrations.ready, session.withdrawals.ready])
     const record = pendingRecord({
