@@ -317,28 +317,28 @@ describe("MoveFundsSheet", () => {
     expect(button("Review").disabled).toBe(true)
   })
 
-  it("holds a move in the vault has no room for, until the room read takes it", async () => {
-    // 10 lands of the 12 burned.
+  it("holds a move in its vault's route refuses, until the room read takes it", async () => {
+    state.quote.mockRejectedValue(new WalletError("move.routeUnread", "past the vault's limit"))
+    const [held] = line.get().lines
+    const price = { assetDecimals: 18, shareDecimals: 18, sharePrice: ONE }
+    line.set({ ...line.get(), lines: [{ ...held!, price: price as SavingsLineFigures["price"] }] })
     readLimits({ ...NO_LIMIT, maxDeposit: 10n * ONE - 1n })
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("10")
     await settle()
     expect(host.querySelector('[data-testid="vault-limit"]')).not.toBeNull()
-    expect(button("Review").disabled).toBe(true)
     act(() => readLimits({ ...NO_LIMIT, maxDeposit: 10n * ONE }))
     expect(host.querySelector('[data-testid="vault-limit"]')).toBeNull()
-    expect(button("Review").disabled).toBe(false)
   })
 
-  it("holds a move out of more shares than the vault can pay, and none while unread", async () => {
+  it("holds no move its route was priced for, whatever limits the vault reports", async () => {
+    // A Morpho Vault V2 answers 0 to maxDeposit and maxRedeem by design while it takes deposits.
+    readLimits({ maxDeposit: 0n, maxRedeem: 0n })
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
     type("21")
     await settle()
+    expect(host.querySelector('[data-testid="vault-limit"]')).toBeNull()
     expect(button("Review").disabled).toBe(false)
-    // 21 dollars are 20 shares, less the 2 the fee takes: the quote routes its net.
-    act(() => readLimits({ ...NO_LIMIT, maxRedeem: 1n }))
-    expect(host.querySelector('[data-testid="vault-limit"]')).not.toBeNull()
-    expect(button("Review").disabled).toBe(true)
   })
 
   it("names the vault's limit, not the fee, when the route past it cannot be priced", async () => {
