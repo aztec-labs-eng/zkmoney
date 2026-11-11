@@ -81,6 +81,7 @@ export interface ActionState {
   locked: boolean
   /** This page has read the account's upgrade runs, so the lock can be trusted. */
   lockChecked: boolean
+  recordCurrent: boolean
   demo: boolean
   /** A frozen old version holds funds that withdraw can refund to L1. */
   oldWithdrawable: boolean
@@ -124,13 +125,17 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
   return s.railPending ? "registering" : "open"
 }
 
-/** A held lock waits for its upgrade; an account current here waits only on one it is known to need. */
+/**
+ * A held lock waits for its upgrade; an account current here waits only on one it is known to need.
+ * An account whose record names it here also goes ahead while the check runs or after it failed.
+ */
 export function upgradeVerdict({
   upgrade,
   current,
   locked,
   lockChecked,
-}: Pick<ActionState, "upgrade" | "current" | "locked" | "lockChecked">):
+  recordCurrent,
+}: Pick<ActionState, "upgrade" | "current" | "locked" | "lockChecked" | "recordCurrent">):
   | "upgrade"
   | "holding"
   | undefined {
@@ -142,10 +147,11 @@ export function upgradeVerdict({
     case "stopped":
       return "upgrade"
     case "finishing":
-    case "failed":
       return current ? undefined : "upgrade"
+    case "failed":
+      return current || recordCurrent ? undefined : "upgrade"
     case "checking":
-      return current ? undefined : "holding"
+      return current || recordCurrent ? undefined : "holding"
     case "none":
       return undefined
   }
@@ -154,16 +160,18 @@ export function upgradeVerdict({
 export function useActionState(): ActionState {
   const identity = useStore(useSession().identity).value
   const lock = useUpgradeLock(identity?.address)
+  const upgrade = useUpgradeStatus()
   return {
     named: !identity || !!identity.handle,
     claimPending: useNameClaimPending(),
     depositOwed: useRegistrationDepositOwed(),
     railPending: useSponsoredRailPending(),
-    upgrade: useUpgradeStatus().state,
+    upgrade: upgrade.state,
     rerootPending: useRerootPending(identity?.address),
     current: lock.state === "released",
     locked: lock.state === "held",
     lockChecked: lock.checked,
+    recordCurrent: !!upgrade.recordCurrent,
     demo: isDemoMode(),
     oldWithdrawable: useWithdrawableSources().length > 0,
     moving: useBalanceMoving(identity?.address),
@@ -177,6 +185,7 @@ export async function claimVerdictNow(
   rotations: BackupRotations | null,
 ): Promise<ActionVerdict> {
   const lock = upgradeLockNow(config, account)
+  const upgrade = upgradeStatus()
   return actionVerdict("claim", {
     named: true,
     claimPending: false,
@@ -184,10 +193,11 @@ export async function claimVerdictNow(
     railPending: false,
     rerootPending: false,
     oldWithdrawable: false,
-    upgrade: upgradeStatus().state,
+    upgrade: upgrade.state,
     current: lock.state === "released",
     locked: lock.state === "held",
     lockChecked: lock.checked,
+    recordCurrent: !!upgrade.recordCurrent,
     demo: isDemoMode(),
     moving: await balanceMovingNow(rotations, account),
   })

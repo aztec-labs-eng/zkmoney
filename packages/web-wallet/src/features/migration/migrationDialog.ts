@@ -31,6 +31,8 @@ export interface UpgradeStatus {
   registration: boolean
   /** The run stops if the app closes now. */
   keepOpen?: boolean
+  /** The account's L1 record already names it on this version. */
+  recordCurrent?: boolean
 }
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
@@ -68,7 +70,8 @@ export function setUpgradeStatus(next: UpgradeStatus): void {
     now.state !== next.state ||
     now.phase !== next.phase ||
     now.registration !== next.registration ||
-    now.keepOpen !== next.keepOpen
+    now.keepOpen !== next.keepOpen ||
+    now.recordCurrent !== next.recordCurrent
   ) {
     status.set(next)
   }
