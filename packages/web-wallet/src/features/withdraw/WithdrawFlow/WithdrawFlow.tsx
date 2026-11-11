@@ -112,6 +112,7 @@ import type { FeeRow } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import { addressName, asksName, connectedRecipient, walletPillName } from "./walletRecipient"
 import { openWithdrawFlow, withdrawFlowDeps, withdrawInitial } from "./withdrawFlow"
 import type { WithdrawInputs } from "./withdrawFlow"
+import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import copy from "./WithdrawFlow.copy"
 import chainsCopy from "../../../ui/chains.copy"
@@ -387,6 +388,15 @@ export function WithdrawFlow({
       symbol,
       name: tokenName(symbol),
       icon: <CoinIcon token={withdrawalReceiveAsset(symbol)} size={32} badge={false} />,
+      trailing: recipient && (
+        <RecipientCoinBalance
+          recipient={recipient}
+          chainId={id}
+          symbol={symbol}
+          l1ChainId={l1ChainId}
+          routes={ctx.routes}
+        />
+      ),
     }))
   const network = networks.find((n) => n.chainId === v.chainId) ?? networks[0]!
   const chainBadge = onL1 ? undefined : { chainId: network.chainId, name: network.name }
@@ -1173,7 +1183,7 @@ export function WithdrawFlow({
       title={copy.picker.title}
       networks={networks}
       coinsOn={coinsOn}
-      current={{ chainId: network.chainId, symbol: coin }}
+      current={{ chainId: network.chainId }}
       onPick={choose}
       onBack={back}
       onClose={flow.close}

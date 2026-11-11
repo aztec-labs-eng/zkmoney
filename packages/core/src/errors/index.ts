@@ -55,6 +55,8 @@ export type ErrorCode =
   /** The bridge refused an amount under its fees. */
   | "bridge.belowFee"
   | "bridge.quoteFailed"
+  /** A token's USD price could not be read, or its feed is stale. */
+  | "price.unavailable"
   /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
   | "withdraw.bridgeBelowFloor"
   | "withdraw.escrowRan"

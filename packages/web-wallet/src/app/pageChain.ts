@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { createPublicClient, erc20Abi, type Address, type Hex } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
@@ -20,6 +21,7 @@ import {
   type PortalDomain,
   type SipaPortalTerms,
   type WithdrawalExecutor,
+  readEthUsd,
 } from "@obsidion/sdk"
 import {
   DEFAULT_PORTAL_CAPACITY_POLICY,
@@ -497,12 +499,17 @@ export interface PageLoaders {
   fasterOffer: (signal: AbortSignal) => Promise<FasterWithdrawalQuote>
   /** The rollup's slot grid, which the deposit arrival time follows. */
   slotGrid: () => Promise<ArrivalGrid>
+  /** ETH's price in USD, at the feed's decimals. */
+  ethUsd: () => Promise<bigint>
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
 }
 
 /** The page's bridge and L1-address Services and Queries, each built once. */
 export type PageReads = ReturnType<typeof createPageReads>
+
+/** How often a shown ETH price is read again; the feed itself updates at most hourly. */
+const ETH_USD_REFRESH_MS = 60_000
 
 /**
  * The page's bridge provider and the Queries over it, the bridge-out quotes and routes, and the L1
@@ -583,6 +590,17 @@ export function createPageReads(
     }),
     /** The active executor's fee and beneficiary, which the direct route prices. */
     activeExecutorTerms,
+    /** ETH's price in USD from the L1's pinned Chainlink feed, at its decimals; a stale feed fails. */
+    ethUsd: query<[], bigint>("ethUsd", {
+      load:
+        loaders.ethUsd ??
+        (() =>
+          readEthUsd(l1PublicClient(config), BigInt(config.l1ChainId)).catch((e: unknown) => {
+            throw new WalletError("price.unavailable", "ETH/USD feed read failed", { cause: e })
+          })),
+      poll: ETH_USD_REFRESH_MS,
+      stale: ETH_USD_REFRESH_MS,
+    })(),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,
   }

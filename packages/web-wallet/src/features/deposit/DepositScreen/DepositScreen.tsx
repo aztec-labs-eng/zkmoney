@@ -102,6 +102,7 @@ import {
   type WalletKind,
 } from "../DepositFlow/DepositFlow"
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
+import { balanceAccount } from "../coinBalance"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import { tokenName } from "../../token/tokenName"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
@@ -1459,6 +1460,7 @@ function DepositScreenBody({
                 ? l1.chainId ?? undefined
                 : undefined
             }
+            account={balanceAccount(entry.saved, l1.account)}
             intent={entry.intent}
             fundReady={fee != null && !(claiming && !target)}
             addressReady={!(busy && !shown)}
