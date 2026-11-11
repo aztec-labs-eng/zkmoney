@@ -102,14 +102,23 @@ describe("savingsMoveStatus", () => {
   it.each(["vaultFull", "illiquidVault", "relayerDropped"] as const)(
     "reads a move that waits on %s as delayed by it, in either direction",
     (reason) => {
-      for (const dropped of [false, true]) {
-        const state: MoveState = { kind: "delayed", reason, dropped }
-        expect(savingsMoveStatus(move(), state)).toEqual({ kind: "delayed", reason })
-        expect(savingsMoveStatus(move({ direction: "out" }), state)).toEqual({
-          kind: "delayed",
-          reason,
-        })
-      }
+      const state: MoveState = { kind: "delayed", reason, dropped: false }
+      expect(savingsMoveStatus(move(), state)).toEqual({ kind: "delayed", reason })
+      expect(savingsMoveStatus(move({ direction: "out" }), state)).toEqual({
+        kind: "delayed",
+        reason,
+      })
+    },
+  )
+
+  it.each(["vaultFull", "illiquidVault"] as const)(
+    "stops naming %s once the relayer dropped the release: waiting no longer finishes the move",
+    (reason) => {
+      const state: MoveState = { kind: "delayed", reason, dropped: true }
+      expect(savingsMoveStatus(move(), state)).toEqual({
+        kind: "delayed",
+        reason: "relayerDropped",
+      })
     },
   )
 
