@@ -4,6 +4,8 @@ import type { Hex } from "viem"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { createMoveStore } from "../../src/engine/moves"
+import { encodeRecord } from "../../src/engine/persistentStore"
+import { moveTransition } from "../../src/engine/moveTransition"
 import type { BuiltMove } from "../../src/engine/moveTransition"
 
 const built: BuiltMove = {
@@ -36,10 +38,19 @@ const seeded = (entries: Record<string, string>) => {
 
 describe("createMoveStore: versions", () => {
   it("refuses a version it does not know, leaving its records as they are", async () => {
-    const saved = { "acct/meta/moves": "2", "acct/moves/wdraw_new": "{}" }
+    const saved = { "acct/meta/moves": "3", "acct/moves/wdraw_new": "{}" }
     const { backend, db } = seeded(saved)
     await expect(createMoveStore(db).ready).rejects.toMatchObject({ code: "invariant" })
     expect(Object.fromEntries(backend.entries)).toEqual(saved)
+  })
+
+  it("opens a version 1 store at version 2 without rewriting its records", async () => {
+    const raw = encodeRecord(moveTransition(undefined, BUILT))
+    const { backend, db } = seeded({ "acct/meta/moves": "1", "acct/moves/wdraw_a": raw })
+    const moves = createMoveStore(db)
+    expect(await moves.get(built.id)).toMatchObject({ phase: "burning", amount: built.amount })
+    expect(backend.entries.get("acct/moves/wdraw_a")).toBe(raw)
+    expect(backend.entries.get("acct/meta/moves")).toBe("2")
   })
 })
 
@@ -50,7 +61,7 @@ describe("createMoveStore", () => {
     expect((await moves.apply(built.id, BUILT))?.phase).toBe("burning")
     expect((await moves.apply(built.id, { type: "burnMined" }))?.phase).toBe("burned")
     expect(backend.entries.get("acct/moves/wdraw_a")).toContain(`"${built.amount}"`)
-    expect(backend.entries.get("acct/meta/moves")).toBe("1")
+    expect(backend.entries.get("acct/meta/moves")).toBe("2")
 
     const reopened = createMoveStore(openDatabase(backend))
     expect(await reopened.get(built.id)).toMatchObject({

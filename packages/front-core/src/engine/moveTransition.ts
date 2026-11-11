@@ -21,17 +21,28 @@ export type MovePhase =
   | "migrated"
   | "dropped"
 
-/** What a move was priced at when built, in base units. */
+/**
+ * What a move was priced at when built, in base units. A switch is priced as a move into its
+ * destination, and `out` holds the floors of its leg out of the source.
+ */
 export interface MoveQuote {
   /** What the route keeps: the burn less both tips and the bridge fee. */
   routed: bigint
   relayerTip: bigint
-  /** What the conversion returns, and the floor the route holds it to. */
+  /**
+   * What the conversion returns, and the floor the route holds it to. On a switch: what the
+   * destination vault takes in, in its asset.
+   */
   conversionOut: bigint
   conversionMinOut: bigint
   /** What the terms step returns at the quoted rate, and the floor the route holds it to. */
   expectedOut: bigint
   minOut: bigint
+  /**
+   * A switch's floors out of its source: its redeem's, in the source vault's asset, and its
+   * conversion's, in the base's token (0 when the vaults share an asset and skip it).
+   */
+  out?: { minOut: bigint; conversionMinOut: bigint }
   /** The burn's withdrawal executor's fee, in the base token: part of the burn, as the tips are. */
   withdrawalFee: bigint
   /** Who receives `withdrawalFee`, where the executor names one. */
@@ -74,8 +85,15 @@ export type MoveRail = MoveRailFields["rail"]
 
 interface MoveFields {
   id: string
+  /** The holding the burn leaves: the destination moving in, the source moving out. */
   holdingId: string
+  /** A switch's direction is `out`: it burns `holdingId`'s token. */
   direction: MoveDirection
+  /**
+   * A switch's destination: the holding whose vault the route deposits into, in one burn. Absent on
+   * a move.
+   */
+  intoHoldingId?: string
   /** What left the source: the base's token moving in, the holding's moving out. */
   amount: bigint
   /** Absent on a replayed move. */
@@ -101,7 +119,10 @@ interface MoveFields {
   observed?: { at: number } & MoveLimits
   l1?: { releaseTx?: Hash; depositTx?: Hash; recoveryTx?: Hash }
   deposit?: MoveDeposit
-  /** What the vault took in moving in, or paid out moving out, in its asset, as the run reports. */
+  /**
+   * What the vault took in moving in, or paid out moving out, in its asset, as the run reports. On
+   * a switch, what the destination vault took in.
+   */
   assets?: bigint
   /** Where a recovered move's funds went. */
   recoveredTo?: Address
@@ -120,6 +141,7 @@ export type BuiltMove = MoveRailFields &
     | "id"
     | "holdingId"
     | "direction"
+    | "intoHoldingId"
     | "amount"
     | "nonce"
     | "recipientCommitment"
@@ -179,6 +201,9 @@ const quoteFigures = (quote: MoveQuote): MoveQuote => ({
   expectedOut: quote.expectedOut,
   minOut: quote.minOut,
   withdrawalFee: quote.withdrawalFee,
+  ...(quote.out
+    ? { out: { minOut: quote.out.minOut, conversionMinOut: quote.out.conversionMinOut } }
+    : {}),
 })
 
 /**
