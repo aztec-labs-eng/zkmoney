@@ -133,6 +133,14 @@ describe("currentPhoneReach", () => {
     expect(await currentPhoneReach("laptop")).toBe("no-hybrid")
     expect(await currentPhoneReach("phone")).toBe("ok")
   })
+
+  it("asks a given reader instead of the browser", async () => {
+    vi.stubGlobal("navigator", { userAgent: chromeMacUa() })
+    vi.stubGlobal("PublicKeyCredential", {
+      getClientCapabilities: () => Promise.resolve({ hybridTransport: false }),
+    })
+    expect(await currentPhoneReach("laptop", async () => ({ hybridTransport: true }))).toBe("ok")
+  })
 })
 
 describe("currentPlatformAuthenticator", () => {

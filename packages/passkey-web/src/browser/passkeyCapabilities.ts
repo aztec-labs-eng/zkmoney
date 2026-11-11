@@ -204,13 +204,14 @@ export async function currentPlatformAuthenticator(): Promise<PasskeyPlatformAut
   }
 }
 
-export async function currentPhoneReach(posture: DevicePosture): Promise<PhoneReach> {
+/** `capabilities` answers in place of the browser's `getClientCapabilities()`. */
+export async function currentPhoneReach(
+  posture: DevicePosture,
+  capabilities: () => Promise<Record<string, boolean> | undefined> = clientCapabilities,
+): Promise<PhoneReach> {
   if (posture !== "laptop") return "ok"
-  const [userAgent, capabilities] = await Promise.all([
-    currentUserAgentInfo(),
-    clientCapabilities(),
-  ])
-  return probePhoneReach({ posture, userAgent, capabilities })
+  const [userAgent, claimed] = await Promise.all([currentUserAgentInfo(), capabilities()])
+  return probePhoneReach({ posture, userAgent, capabilities: claimed })
 }
 
 /** A sign-in that opened no wallet: the answer's label, and the provider this browser recorded. */

@@ -73,6 +73,7 @@ import {
 } from "../features/migration/rollupMigrationStores"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
+import type { VirtualPasskey } from "../platform/auth/virtualPasskey"
 import {
   accountsOfSession,
   followSavedSession,
@@ -209,6 +210,8 @@ export interface Page extends PageSessions, PageWallet, PageReads {
   demoDepositAddress?: (tag: string) => ShownAddress
   /** A demo page's screens, each opening where its start says on its first showing. */
   screens?: PageScreens
+  /** A dev page's `?virtualPasskey`: every passkey ceremony of the page answers through it. */
+  virtualPasskey?: VirtualPasskey
   /** Every session of the page reads these. */
   rollup: RollupMigrationStores
   /** The one prover every proof of the page goes through: user flows go before background proofs. */
@@ -251,7 +254,7 @@ export function openPage(
     bridgeInProvider,
     loaders,
     ...dev
-  }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
+  }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens" | "virtualPasskey"> & {
     primed?: PrimedReads
     /** The boot's, so the configuration read and the page's polls wait on one pace. */
     pace?: Pace
@@ -271,7 +274,12 @@ export function openPage(
   const prover = createProver({ now })
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
-    { ...core, signing: prover.signing },
+    {
+      ...core,
+      signing: prover.signing,
+      credentials: dev.virtualPasskey?.credentials,
+      clientCapabilities: dev.virtualPasskey?.capabilities,
+    },
     () => followSavedSession(core.device, sessions),
   )
   const query = queries({ pace, visible: documentVisible, now })

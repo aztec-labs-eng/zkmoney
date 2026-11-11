@@ -299,6 +299,8 @@ export default migrated({
     "src/platform/auth/passkeyAttemptScope.ts",
     "src/platform/auth/sessionErrors.ts",
     "src/platform/auth/webauthnSigning.ts",
+    "src/platform/auth/virtualAuthenticator.ts",
+    "src/platform/auth/virtualPasskey.ts",
     "src/platform/barretenberg.ts",
     "src/platform/contracts/BrowserContractServiceStorage.ts",
     "src/platform/storage/createPxeStore.ts",
@@ -397,6 +399,7 @@ export default migrated({
     "src/ui/NotificationsBell/NotificationsBell.tsx",
     "src/ui/NotificationsPanel/NotificationsPanel.tsx",
     "src/ui/PasskeysSheet/PasskeysSheet.tsx",
+    "src/ui/VirtualPasskeySheet/VirtualPasskeySheet.tsx",
     "src/ui/activity/ActivityDetailHost/ActivityDetailHost.tsx",
     "src/ui/activity/ActivityRow/ActivityRow.tsx",
     "src/ui/activity/pagedRows/pagedRows.tsx",
@@ -540,5 +543,6 @@ export default migrated({
     "test/ui/moveSteps.test.tsx",
     "test/ui/screens/settingsLightMode.test.tsx",
     "test/ui/feedbackModals.test.tsx",
+    "test/platform/auth/virtualPasskey.test.ts",
   ],
 })

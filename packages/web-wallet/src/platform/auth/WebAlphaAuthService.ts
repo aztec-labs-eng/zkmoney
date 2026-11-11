@@ -308,6 +308,8 @@ export type WebAlphaAuthServiceOptions = {
   laptopHints?: null
   /** Provider ids admitted beyond the measured set; only the e2e build passes any. */
   extraProviders?: readonly string[]
+  /** Answers in place of the browser's `getClientCapabilities()` when the phone probe asks. */
+  clientCapabilities?: () => Promise<Record<string, boolean> | undefined>
   /** Whether this laptop may create on its own password manager; tests fix it, production reads
    * the browser's claims. */
   laptopCreation?: () => Promise<LaptopCreation>
@@ -360,6 +362,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly extraProviders: readonly string[] | undefined
   private readonly onSessionSaved: () => Promise<void>
   private readonly probeEnabled: boolean
+  private readonly clientCapabilities: WebAlphaAuthServiceOptions["clientCapabilities"]
   private readonly laptopCreation: () => Promise<LaptopCreation>
   private readonly withdrawnManagers: readonly LocalManager[]
   /** The gate's answer and the sheet's pick, for the next creation only; `createPasskey` consumes both. */
@@ -411,6 +414,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.laptopHints = options.laptopHints
     this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
+    this.clientCapabilities = options.clientCapabilities
     this.laptopCreation = options.laptopCreation ?? (() => currentLaptopCreation(this.posture()))
     this.withdrawnManagers = options.withdrawnManagers ?? []
     this.onSessionSaved = options.onSessionSaved ?? (async () => {})
@@ -758,7 +762,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   async probePhoneReach(): Promise<PhoneReach> {
     if (!this.probeEnabled) return "unknown"
-    return answeredInTime(currentPhoneReach(this.posture()), "unknown")
+    return answeredInTime(currentPhoneReach(this.posture(), this.clientCapabilities), "unknown")
   }
 
   /**

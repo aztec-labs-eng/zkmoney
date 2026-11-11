@@ -52,7 +52,10 @@ async function resolveAndSeed(pace: Pace, profileFetch?: typeof fetch): Promise<
   const onboardingMock = import.meta.env.DEV
     ? (await import("./dev/mockOnboarding")).mockOnboarding
     : undefined
-  const page = openPage(config, { onboardingMock, pace })
+  const virtualPasskey = import.meta.env.DEV
+    ? (await import("./platform/auth/virtualPasskey")).openVirtualPasskey(config.config.network)
+    : undefined
+  const page = openPage(config, { onboardingMock, virtualPasskey, pace })
   // Google's OAuth popup only relays a token to the active tab, so it never takes the lock.
   if (location.pathname !== GOOGLE_CALLBACK_PATH) claimActiveTab(page)
   return { ...config, page }

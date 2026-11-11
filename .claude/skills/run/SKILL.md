@@ -38,6 +38,10 @@ until grep 'Local:' .context/logs/web-wallet.log; do
 done
 ```
 
+## Passkeys in a headless browser
+
+A headless Chromium on Linux has no passkey to offer. Open the wallet with `?virtualPasskey` and press `virtual-passkey-continue` on each passkey sheet; see [Virtual passkey](../../../packages/web-wallet/README.md#virtual-passkey).
+
 ## Stop
 
 ```bash

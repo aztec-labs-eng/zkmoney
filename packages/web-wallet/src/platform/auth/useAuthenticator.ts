@@ -13,6 +13,7 @@ import {
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
   DEFAULT_CEREMONY_TIMING,
   type PasskeyCeremony,
+  type WebAuthnCredentials,
 } from "@obsidion/passkey-web"
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
@@ -57,7 +58,15 @@ export type AuthConfig = { network: Network; rpId: string; rpName: string }
  */
 export function createAuthService(
   config: AuthConfig & { backupPasskeySettings: boolean },
-  page: Pick<WebAlphaAuthServiceOptions, "database" | "device" | "sessionLock" | "signing">,
+  {
+    credentials,
+    ...page
+  }: Pick<
+    WebAlphaAuthServiceOptions,
+    "database" | "device" | "sessionLock" | "signing" | "clientCapabilities"
+  > & {
+    credentials?: WebAuthnCredentials
+  },
   onSessionSaved: () => Promise<void>,
 ): WebAlphaAuthService {
   // The e2e build drives Chromium's virtual authenticators: the hybrid hint can steer the sheet
@@ -73,7 +82,7 @@ export function createAuthService(
     )
   }
   const ceremony = passkeyTelemetry.wrap(
-    new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, passkeyTelemetry.requestHook),
+    new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, passkeyTelemetry.requestHook, credentials),
   )
   return new WebAlphaAuthService({
     ...page,

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react"
 import { bestEffort } from "@obsidion/core/errors"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useStore, type QueryEntry } from "@obsidion/front-core"
@@ -10,6 +11,15 @@ import { BOOT_ERROR_LAYOUT } from "./ui/BootErrorScreen"
 import { PreBootLayer } from "./ui/PreBootLayer"
 import { BootSplash } from "./ui/PxeBoot"
 import { PreviewDraftRecovery } from "./dev/PreviewDraftRecovery"
+
+// Dev `?virtualPasskey`'s stand-in for the browser's passkey sheet; production drops the chunk.
+const VirtualPasskeySheet = import.meta.env.DEV
+  ? lazy(() =>
+      import("./ui/VirtualPasskeySheet/VirtualPasskeySheet").then((m) => ({
+        default: m.VirtualPasskeySheet,
+      })),
+    )
+  : null
 
 /** The page's configuration, read once the gate subscribes. */
 export function BootGate({ boot: read }: { boot: QueryEntry<PageBoot> }) {
@@ -57,6 +67,11 @@ export function BootGate({ boot: read }: { boot: QueryEntry<PageBoot> }) {
         landingRate={boot.page.landingRate}
         ticketOffer={boot.page.ticketOffer}
       />
+      {VirtualPasskeySheet && boot.page.virtualPasskey && (
+        <Suspense fallback={null}>
+          <VirtualPasskeySheet virtualPasskey={boot.page.virtualPasskey} />
+        </Suspense>
+      )}
     </>
   )
 }

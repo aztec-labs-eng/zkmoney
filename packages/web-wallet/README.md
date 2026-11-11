@@ -175,6 +175,22 @@ To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtur
 `demoFixtures.ts` (typed as the real record types), and a branch to `seedDemo`. Cover it in
 `test/dev/demoMode.test.ts` — the suite asserts each scenario through the same reads the screens make.
 
+## Virtual passkey
+
+`pnpm dev` then open `http://localhost:5173/?virtualPasskey`. Every passkey prompt of the page then opens an in-page sheet instead of the browser's, and **Continue** answers with a P-256 passkey the page made and keeps in `localStorage`. The answer is the bytes a browser returns — attestation, signature and PRF — so every passkey rule, the L1 account and the L2 account contract check it as they would a real passkey. It is for a browser with no passkey to offer, such as a headless Chromium on Linux that an agent drives with Playwright:
+
+```ts
+await page.goto("/?virtualPasskey")
+// ...start any flow that asks for a passkey, then:
+await page.getByTestId("virtual-passkey-continue").click()
+```
+
+- `?virtualPasskey` keeps it on for this browser; `?virtualPasskey=off` turns it off.
+- The sheet is `virtual-passkey-sheet`, its `data-kind` is `create` or `get`. Its radio buttons pick the passkey (`virtual-passkey-credential`, newest first), where it is saved or used from (`virtual-passkey-route`: this device, a phone, a security key) and, for a passkey saved on this device, the manager it names (`virtual-passkey-provider`). Each opens where the request's hints point. `virtual-passkey-cancel` fails the request as a dismissed browser sheet does; a cancel within a second reads as a blocked prompt, as it does in a browser.
+- It tells the wallet that this browser reaches a phone and has its own passkey manager, so a laptop offers the phone (QR). The wallet offers "This computer" only to a browser whose user agent allows it, such as Chrome on macOS: emulate one with a user-agent override that sets Client Hints, as `becomeWindowsLaptop` in `e2e/support/browser.ts` does.
+- The passkeys live in `webwallet.virtualPasskey.credentials` and outlive a sign-out. Clearing site data loses them. To sign in from another browser, copy that key there and set `webwallet.virtualPasskey` to `on`.
+- Dev-only like demo mode, and refused on mainnet: a key in `localStorage` must never hold funds.
+
 ## Deploy
 
 `.github/workflows/deploy-new-version.yml` builds this package and publishes `dist/` to the tier's

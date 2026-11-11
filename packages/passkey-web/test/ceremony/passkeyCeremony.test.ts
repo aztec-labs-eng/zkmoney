@@ -837,6 +837,19 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
     expect(keptCreate).toHaveBeenCalledTimes(1)
   })
 
+  it("sends every call to a given container, never to the browser or a kept wrapper", async () => {
+    const stand = { get: vi.fn(), create: vi.fn() }
+    stand.get.mockResolvedValue(fakeAssertionCredential())
+    stand.create.mockResolvedValue({ id: "cred-1" })
+    const ceremony = new BrowserPasskeyCeremony(timing, undefined, stand)
+
+    expect((await ceremony.assert(request)).credentialId).toBe("cred-1")
+    await expect(ceremony.create({ ...creation, extensionAllowed: true })).rejects.toThrow()
+    expect(stand.get).toHaveBeenCalledTimes(1)
+    expect(stand.create).toHaveBeenCalledTimes(1)
+    for (const fn of [get, create, keptGet, keptCreate]) expect(fn).not.toHaveBeenCalled()
+  })
+
   it("reads a kept answer like the browser's: user handle, flags and PRF", async () => {
     const credential = fakeAssertionCredential()
     const verified = new Uint8Array(37)

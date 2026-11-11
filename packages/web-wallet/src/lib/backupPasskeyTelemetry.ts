@@ -9,6 +9,7 @@ import {
   type PasskeyAnswerEvidence,
   type PasskeyCeremony,
   type PasskeyRequestHook,
+  type WebAuthnCredentials,
   backupAnswerFacts,
   backupCreationFacts,
   currentUserAgentInfoSoon,
@@ -35,11 +36,14 @@ export type BackupPasskeyOutcome = (typeof BACKUP_PASSKEY_OUTCOMES)[number]
  * response is decoded, so an add that fails on the decode still names the provider. Its requests
  * reach a Proton Pass wrapper the page's lock kept aside, where one exists.
  */
-function backupPasskeyCeremony(saved: (evidence: PasskeyAnswerEvidence) => void): PasskeyCeremony {
+function backupPasskeyCeremony(
+  saved: (evidence: PasskeyAnswerEvidence) => void,
+  credentials: WebAuthnCredentials | undefined,
+): PasskeyCeremony {
   const hook: PasskeyRequestHook = (signal) => {
     if (signal.phase === "answered" && signal.kind === "create") saved(signal.evidence)
   }
-  return new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, hook)
+  return new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, hook, credentials)
 }
 
 export function backupPasskeyOutcomeFor(
@@ -89,6 +93,7 @@ function reportBackupPasskeyAdd(
  */
 export async function trackBackupPasskeyAdd<T>(
   run: (ceremony: PasskeyCeremony, observe: CeremonyObserver) => Promise<T>,
+  credentials?: WebAuthnCredentials,
 ): Promise<T> {
   let saved: PasskeyAnswerEvidence | undefined
   let facts: BackupPasskeyFacts | undefined
@@ -100,7 +105,7 @@ export async function trackBackupPasskeyAdd<T>(
   )
   const ceremony = backupPasskeyCeremony((evidence) => {
     saved = evidence
-  })
+  }, credentials)
   const observe: CeremonyObserver = (event) => {
     if (event.phase !== "created") return
     // Unreadable facts leave the add with what the browser said, if anything.

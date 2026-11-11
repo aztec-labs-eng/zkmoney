@@ -1,8 +1,9 @@
 /**
  * Thin WebAuthn ceremony seam. `BrowserPasskeyCeremony` is the only module
- * that touches `navigator.credentials`; everything above it (the drivers,
- * signing, pubkey recovery) takes the interface so unit tests can inject a
- * fake and Playwright exercises the real one.
+ * that touches `navigator.credentials`, or the container a consumer gives it
+ * instead; everything above it (the drivers, signing, pubkey recovery) takes
+ * the interface so unit tests can inject a fake and Playwright exercises the
+ * real one.
  */
 
 import { RelatedOriginPasskeyError, markPasskeyWritten } from "../refusals/passkeyErrors.js"
@@ -138,6 +139,9 @@ export interface PasskeyCeremony {
   create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult>
   assert(request: PasskeyAssertRequest): Promise<PasskeyAssertResult>
 }
+
+/** What a ceremony sends its WebAuthn calls to: `navigator.credentials`, or a stand-in for it. */
+export type WebAuthnCredentials = Pick<CredentialsContainer, "create" | "get">
 
 /**
  * Coarse facts about an answered credential, read before it is decoded, so a credential that then
@@ -771,14 +775,15 @@ async function issueCredentialCall(
   call: CredentialCall,
   kept: KeptPasskeyApi | undefined,
   options: { signal: AbortSignal; publicKey: CreationOptionsL3 | RequestOptionsL3 },
+  credentials: WebAuthnCredentials = navigator.credentials,
 ): Promise<Credential | null> {
   try {
     if (kept) {
       return (await applyFunction(kept, navigator.credentials, [options])) as Credential | null
     }
     return call === "create"
-      ? await navigator.credentials.create(options as CredentialCreationOptions)
-      : await navigator.credentials.get(options as CredentialRequestOptions)
+      ? await credentials.create(options as CredentialCreationOptions)
+      : await credentials.get(options as CredentialRequestOptions)
   } catch (error) {
     throw options.signal.aborted ? options.signal.reason : error
   }
@@ -788,10 +793,13 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
   constructor(
     private readonly timing: CeremonyTiming = DEFAULT_CEREMONY_TIMING,
     private readonly onRequest?: PasskeyRequestHook,
+    /** Answers in place of `navigator.credentials`; a wrapper the lock kept is then never asked. */
+    private readonly credentials?: WebAuthnCredentials,
   ) {}
 
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
-    const kept = request.extensionAllowed ? keptPasskeyApiFor("create") : undefined
+    const kept =
+      request.extensionAllowed && !this.credentials ? keptPasskeyApiFor("create") : undefined
     const userHandle = encodeUserHandle(request.userName, request.provenance)
     const residentKey = request.residentKey ?? "required"
     const publicKey: CreationOptionsL3 = {
@@ -827,7 +835,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       (signal) => {
         notify(this.onRequest, () => ({ phase: "issued", kind: "create", request }))
         return withRpError(request.rpId, () =>
-          issueCredentialCall("create", kept, { signal, publicKey }),
+          issueCredentialCall("create", kept, { signal, publicKey }, this.credentials),
         )
       },
       this.timing,
@@ -895,7 +903,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     // A request hinted away from this device is the browser's: a kept wrapper reads no hints and
     // would offer this device's passkey first.
     const kept =
-      !request.hints || request.hints.includes("client-device")
+      !this.credentials && (!request.hints || request.hints.includes("client-device"))
         ? keptPasskeyApiFor("get")
         : undefined
     const publicKey: RequestOptionsL3 = {
@@ -917,7 +925,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       (signal) => {
         notify(this.onRequest, () => ({ phase: "issued", kind: "assert", request }))
         return withRpError(request.rpId, () =>
-          issueCredentialCall("get", kept, { signal, publicKey }),
+          issueCredentialCall("get", kept, { signal, publicKey }, this.credentials),
         )
       },
       this.timing,

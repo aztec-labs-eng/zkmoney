@@ -190,7 +190,7 @@ export async function buildBackupAddDeps(input: {
         ...(input.choice ? { choice: input.choice } : {}),
         ...(signal ? { signal } : {}),
       }),
-    track: trackBackupPasskeyAdd,
+    track: (run) => trackBackupPasskeyAdd(run, input.session.page.virtualPasskey?.credentials),
     store: accountRotations(input.session),
   }
 }

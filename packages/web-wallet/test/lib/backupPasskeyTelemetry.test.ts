@@ -306,6 +306,32 @@ describe("the backup ceremony", () => {
     ])
   })
 
+  it("runs on a given container instead of the browser", async () => {
+    const loaded = await load()
+    const refuse = async () => {
+      throw new DOMException("no passkey here", "NotAllowedError")
+    }
+    Object.defineProperty(navigator, "credentials", {
+      value: { create: refuse, get: refuse },
+      configurable: true,
+    })
+    vi.spyOn(document, "hasFocus").mockReturnValue(true)
+
+    await loaded.telemetry.trackBackupPasskeyAdd(
+      (own, observe) =>
+        loaded.policy.runBackupPasskeyCreation(own, {
+          posture: "laptop",
+          rpId: "localhost",
+          rpName: "zk.money",
+          userName: "@alice",
+          challengeForChained: () => new Uint8Array(32),
+          observe,
+        }),
+      { create: async () => (await browserCredential()) as unknown as Credential, get: refuse },
+    )
+    expect(rows("backup_passkey_add")).toEqual([expect.objectContaining({ outcome: "succeeded" })])
+  })
+
   it("names the provider of a saved passkey whose response it could not decode", async () => {
     const loaded = await load()
     const credential = await browserCredential()
