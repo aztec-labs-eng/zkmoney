@@ -71,13 +71,15 @@ export function BackupNudge() {
   )
 }
 
-/** Settings' card under the avatar, while the account has one passkey. */
+/** Settings' card under the avatar, while the account's only passkey lives on one device. */
 export function SettingsBackupNudge({ onAdd }: { onAdd: () => void }) {
   const nudge = useBackupNudge()
-  return nudge ? <Card kind={nudge} className={styles.settings} onOpen={onAdd} /> : null
+  if (nudge !== "oneDevice") return null
+  return <Card kind={nudge} className={styles.settings} onOpen={onAdd} />
 }
 
-/** The "!" on Settings and its Passkeys row while the account has one passkey. */
+/** The "!" on Settings and its Passkeys row while the account's only passkey lives on one device. */
 export function BackupNudgeBadge({ className }: { className?: string }) {
-  return useBackupNudge() ? <AlertBadge label={copy.badge} className={className} /> : null
+  if (useBackupNudge() !== "oneDevice") return null
+  return <AlertBadge label={copy.badge} className={className} />
 }

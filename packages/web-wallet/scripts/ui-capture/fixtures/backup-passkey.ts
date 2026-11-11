@@ -304,8 +304,9 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: { saved: signed(), deps: "building" },
   },
-  // A1
+  // A1. `keys` leaves the tier to the host: the demo passkey's record carries no flag, so it syncs.
   "keys": { screen: "keys", keys: [SIGN_UP], input: start() },
+  "keys-one-device": { screen: "keys", keys: [SIGN_UP], input: start({ oneDevice: true }) },
   "keys-two": { screen: "keys", keys: BOTH, input: { saved: null } },
   "keys-unregistered": { screen: "keys", keys: "unverified", input: start() },
   // A2, A3
