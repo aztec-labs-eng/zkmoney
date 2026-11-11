@@ -60,6 +60,12 @@ const mockSpec = (text, next) => {
 // A hit names its rule, then says what is wrong and how to fix it, with the guideline behind it.
 const GUIDE = "docs/conventions/wallet-architecture.md"
 const why = (fix, heading) => (heading ? `${fix} (${GUIDE}, "${heading}").` : `${fix}.`)
+// User-facing text in a component: JSX text, or a title/label/placeholder/aria-label/alt literal.
+const JSX_TEXT = /(?<![=-])>\s*[A-Za-z][^<{}]*<[/A-Za-z]/
+const JSX_ATTR = /\b(title|label|placeholder|aria-label|alt)="[^"]*[A-Za-z]/
+const holdsText = (text) =>
+  text.split("\n").some((line) => JSX_TEXT.test(line) || JSX_ATTR.test(line))
+
 const RULES = [
   // Outside the lint lists, which check whole files.
   {
@@ -72,13 +78,13 @@ const RULES = [
     name: "jsx-text",
     why: why("Move this text into the component's Foo.copy.ts and render it from there", "Component structure"),
     applies: (f) => isComponent(f) && !onList(f, ["views"]),
-    match: /(?<![=-])>\s*[A-Za-z][^<{}]*<[/A-Za-z]/,
+    match: JSX_TEXT,
   },
   {
     name: "jsx-attr-literal",
     why: why("Move this attribute's text into the component's Foo.copy.ts", "Component structure"),
     applies: (f) => isComponent(f) && !onList(f, ["views"]),
-    match: /\b(title|label|placeholder|aria-label|alt)="[^"]*[A-Za-z]/,
+    match: JSX_ATTR,
   },
   {
     name: "copy-assertion",
@@ -343,9 +349,10 @@ for (const [file, text] of contents) {
     layout.add(`engine ${path.posix.relative(SRC, file)}`)
 }
 
-// Each component a lint list names, by path or by glob, has its folder and copy file, and a CSS
-// module when it has styles of its own: it imports a CSS module, or one of its class names appears in
-// no other file. A component styled only by shared sheets needs none.
+// Each component a lint list names, by path or by glob, has its folder, a copy file when it holds
+// text of its own, and a CSS module when it has styles of its own: it imports a CSS module, or one of
+// its class names appears in no other file. A component styled only by shared sheets, or whose text
+// all comes from a shared copy file, needs none.
 const linted = srcFiles.filter(
   (f) => f.endsWith(".tsx") && onList(f, [...SOURCE_LISTS, "tests"]),
 )
@@ -355,7 +362,8 @@ for (const file of linted) {
   const dir = path.posix.dirname(file)
   const where = path.posix.relative(SRC, file)
   if (path.posix.basename(dir) !== name) layout.add(`folder ${where} no-folder`)
-  if (!headFiles.has(`${dir}/${name}.copy.ts`)) layout.add(`folder ${where} no-copy`)
+  if (!headFiles.has(`${dir}/${name}.copy.ts`) && holdsText(contents.get(file) ?? ""))
+    layout.add(`folder ${where} no-copy`)
   if (!headFiles.has(`${dir}/${name}.module.css`) && hasOwnStyles(contents.get(file), classUsers))
     layout.add(`folder ${where} no-css`)
 }

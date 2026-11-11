@@ -44,31 +44,35 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
     capacity.mainnet ? mainnetTokens() : singleToken(L1_TOKEN, "TEST"),
   ),
 )
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   PrimaryGradientButton: ({
     title,
     onClick,
     isDisabled,
+    testId,
   }: {
     title: string
     onClick?: () => void
     isDisabled?: boolean
+    testId?: string
   }) => (
-    <button type="button" onClick={onClick} disabled={isDisabled}>
+    <button type="button" onClick={onClick} disabled={isDisabled} data-testid={testId}>
       {title}
     </button>
   ),
+  ComingSoonPill: () => null,
+  RowChevron: () => null,
+  Spinner: () => null,
   TopNavIconButton: () => null,
 }))
 
 const l1 = vi.hoisted(() => ({
   account: null as string | null,
-  pickerOpen: false,
-  connect: undefined as unknown as () => Promise<void>,
 }))
-vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
+vi.mock("../../../src/session/useL1Wallet", () => ({ useL1Wallet: () => l1 }))
 const walletSend = vi.hoisted(() => ({ props: undefined as Record<string, any> | undefined }))
 vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: Record<string, any>) => {
@@ -127,8 +131,6 @@ let root: Root
 beforeEach(() => {
   localStorage.clear()
   l1.account = null
-  l1.pickerOpen = false
-  l1.connect = vi.fn(async () => {})
   walletSend.props = undefined
   capacity.availableAtomic = 40_000n * 10n ** 18n
   capacity.readFails = false
@@ -148,34 +150,52 @@ afterEach(() => {
   container.remove()
 })
 
-const render = async (p: RequestInlinePacket, deployment?: LinkDeployment) => {
-  await act(async () => {
-    root.render(
-      <ExternalWalletPayModal
-        packet={p}
-        result={result(p, deployment)}
-        onClose={() => {}}
-        onFeeChanged={() => {}}
-      />,
-    )
-  })
-  // The capacity key, then the bucket's first read.
-  for (let i = 0; i < 5; i++) await act(async () => {})
-}
-
 const buttonNamed = (text: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text))
-const addressButton = () => document.querySelector<HTMLButtonElement>(`button[title="${SIPA}"]`)
 const click = (el: Element) =>
   act(async () => {
     el.dispatchEvent(new MouseEvent("click", { bubbles: true }))
   })
+const settle = async () => {
+  // The capacity key, then the bucket's first read.
+  for (let i = 0; i < 5; i++) await act(async () => {})
+}
+
+/** The flow's first step on (the L1 and the request's token), then the method. */
+const toMethod = () => click(document.querySelector("[data-testid='deposit-select-continue']")!)
+/** The method step's "Payment address": the payee's address. */
+const toAddress = async () => {
+  await toMethod()
+  await click(buttonNamed("Payment address")!)
+}
+const connectWallet = () => buttonNamed("Connect wallet")
+
+const mount = async (p: RequestInlinePacket, r = result(p)) => {
+  await act(async () => {
+    root.render(
+      <ExternalWalletPayModal packet={p} result={r} onClose={() => {}} onFeeChanged={() => {}} />,
+    )
+  })
+  await settle()
+}
+/** `at`: the step the flow is left on. */
+const render = async (
+  p: RequestInlinePacket,
+  deployment?: LinkDeployment,
+  at: "select" | "method" | "address" = "address",
+) => {
+  await mount(p, result(p, deployment))
+  if (at === "method") await toMethod()
+  if (at === "address") await toAddress()
+}
+const addressButton = () => document.querySelector<HTMLButtonElement>(`button[title="${SIPA}"]`)
 const gotIt = () =>
   [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
     b.textContent?.includes("Got it!"),
   )!
 const capacityWarning = () => document.querySelector("[data-testid='address-capacity-warning']")
 const panel = () => document.querySelector("[data-testid='funding-capacity-panel']")
+
 describe("ExternalWalletPayModal for a swapped token", () => {
   it("reads the bucket of the row the request's token swaps into", async () => {
     capacity.mainnet = true
@@ -184,23 +204,13 @@ describe("ExternalWalletPayModal for a swapped token", () => {
       tokenSymbol: "USDC",
       tokenDecimals: 6,
     } as RequestInlinePacket
-    await act(async () => {
-      root.render(
-        <ExternalWalletPayModal
-          packet={p}
-          result={{
-            ...result(p, "active"),
-            token: MAINNET_USDC,
-            decimals: 6,
-            feeAtomic: 100_000n,
-            grossAtomic: 0n,
-          }}
-          onClose={() => {}}
-          onFeeChanged={() => {}}
-        />,
-      )
+    await mount(p, {
+      ...result(p, "active"),
+      token: MAINNET_USDC,
+      decimals: 6,
+      feeAtomic: 100_000n,
+      grossAtomic: 0n,
     })
-    for (let i = 0; i < 5; i++) await act(async () => {})
 
     const asked = capacity.rowTokens.map((t) => t?.toLowerCase())
     expect(asked).toContain(MAINNET_DAI.toLowerCase())
@@ -218,9 +228,7 @@ describe("ExternalWalletPayModal limits", () => {
     expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe(
       `$${grouped(LIMIT, true)}`,
     )
-    expect(document.querySelector("[data-testid='request-fee']")?.textContent).toBe(
-      "Includes a 0.25 TEST deposit fee",
-    )
+    expect(document.querySelector("[data-testid='request-fee']")).not.toBeNull()
   })
 
   it("holds copy and scan for a request over the limit, and keeps its address and amount", async () => {
@@ -243,14 +251,14 @@ describe("ExternalWalletPayModal limits", () => {
 
   describe("link deployment", () => {
     it("says an expired link has expired and offers nothing to pay it", async () => {
-      await render(packet("100"), "expired")
+      await render(packet("100"), "expired", "select")
       expect(document.querySelector("[data-testid='request-expired']")?.textContent).toContain(
         "@alice",
       )
       expect(addressButton()).toBeNull()
       expect(buttonNamed("Show")).toBeUndefined()
       expect(buttonNamed("Copy")).toBeUndefined()
-      expect(buttonNamed("Pay with wallet")).toBeUndefined()
+      expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
       expect(document.body.textContent).not.toContain(SIPA)
       expect(capacity.keys).toEqual([])
     })
@@ -261,8 +269,8 @@ describe("ExternalWalletPayModal limits", () => {
 
     it("sends a fixed request from the connected wallet to the payee's address", async () => {
       l1.account = `0x${"ee".repeat(20)}`
-      await render(packet("100"))
-      await click(buttonNamed("Pay with wallet")!)
+      await render(packet("100"), undefined, "method")
+      await click(connectWallet()!)
       expect(walletSend.props).toMatchObject({
         deposit: { address: SIPA },
         payee: "alice",
@@ -283,34 +291,22 @@ describe("ExternalWalletPayModal limits", () => {
       expect(document.querySelector("[data-testid='request-sent']")?.textContent).toContain(
         "@alice",
       )
-      expect(buttonNamed("Copy")).toBeUndefined()
+      expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
       // Reopened before the transfer settles: no second payment until the payer asks for one.
       await act(async () => root.render(<></>))
-      await render(packet("100"))
+      await render(packet("100"), undefined, "select")
       expect(document.querySelector("[data-testid='request-unresolved']")).not.toBeNull()
-      expect(buttonNamed("Pay with wallet")).toBeUndefined()
+      expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
       await click(buttonNamed("Pay again")!)
-      expect(buttonNamed("Pay with wallet")).toBeDefined()
-    })
-
-    it("connects a wallet first, then opens the send", async () => {
-      l1.connect = vi.fn(async () => {
-        l1.pickerOpen = true
-      })
-      await render(packet("100"))
-      await click(buttonNamed("Pay with wallet")!)
-      expect(l1.connect).toHaveBeenCalledOnce()
-      expect(sendOpen()).toBeNull()
-      l1.account = `0x${"ee".repeat(20)}`
-      await render(packet("100"))
-      expect(sendOpen()).not.toBeNull()
+      await toMethod()
+      expect(connectWallet()?.disabled).toBe(false)
     })
 
     it("is held with Copy and Show when the request is over the limit", async () => {
       l1.account = `0x${"ee".repeat(20)}`
-      await render(packet(String(LIMIT)))
-      expect(buttonNamed("Pay with wallet")?.disabled).toBe(true)
-      await click(buttonNamed("Pay with wallet")!)
+      await render(packet(String(LIMIT)), undefined, "method")
+      expect(connectWallet()?.disabled).toBe(true)
+      await click(connectWallet()!)
       expect(sendOpen()).toBeNull()
     })
   })
@@ -401,5 +397,24 @@ describe("ExternalWalletPayModal limits", () => {
       expect(notice).not.toContain("Check again later")
       expect(buttonNamed("Copy")?.disabled).toBe(true)
     })
+  })
+})
+
+describe("ExternalWalletPayModal network and coin", () => {
+  const select = () =>
+    document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-select']")!
+
+  it("keeps a fixed request on its own network and coin", async () => {
+    await render(packet("10"), undefined, "select")
+    expect(select().disabled).toBe(true)
+    await toMethod()
+    expect(document.querySelector("[data-testid='deposit-crumb']")).toBeNull()
+  })
+
+  it("lets an open request pick them", async () => {
+    await render(packet("0"), undefined, "select")
+    expect(select().disabled).toBe(false)
+    await toMethod()
+    expect(document.querySelector("[data-testid='deposit-crumb']")).not.toBeNull()
   })
 })

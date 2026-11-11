@@ -7,6 +7,8 @@ export interface TrackerStep {
   state: "done" | "current" | "todo"
   /** Current step's detail: warning for a delay or a closed prompt, error for a wrong pick. */
   tone?: "progress" | "warning" | "error"
+  /** The current step failed, so its ring stops turning. */
+  failed?: boolean
 }
 
 export interface StepTrackerProps {
@@ -18,7 +20,7 @@ export interface StepTrackerProps {
 }
 
 // ProgressSpinner draws its track at 25% of `color`: 0.48 and 0.72 give Figma's 12% and 18% rings.
-function StepMark({ state }: { state: TrackerStep["state"] }) {
+function StepMark({ state, failed }: Pick<TrackerStep, "state" | "failed">) {
   return (
     <span className="zkm-step-tracker__mark" aria-hidden>
       {state === "done" ? (
@@ -30,7 +32,8 @@ function StepMark({ state }: { state: TrackerStep["state"] }) {
           progress={0.7}
           cap="butt"
           gradient
-          color="rgba(255, 255, 255, 0.48)"
+          spin={!failed}
+          color="rgba(var(--ink-rgb), 0.48)"
         />
       ) : (
         <ProgressSpinner
@@ -38,7 +41,7 @@ function StepMark({ state }: { state: TrackerStep["state"] }) {
           thickness={2.64}
           progress={0}
           cap="butt"
-          color="rgba(255, 255, 255, 0.72)"
+          color="rgba(var(--ink-rgb), 0.72)"
         />
       )}
     </span>
@@ -65,7 +68,7 @@ export function StepTracker({ label, progress, steps }: StepTrackerProps) {
             aria-current={step.state === "current" ? "step" : undefined}
           >
             <span className="zkm-step-tracker__rail">
-              <StepMark state={step.state} />
+              <StepMark state={step.state} failed={step.failed} />
               {i < steps.length - 1 && <span className="zkm-step-tracker__line" />}
             </span>
             <span className="zkm-step-tracker__text">
