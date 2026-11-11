@@ -501,6 +501,7 @@ export function ExternalWalletPayModal({
     <>
       <DepositFlow
         l1ChainId={l1ChainId}
+        account={l1.account ?? undefined}
         chainName={chainsCopy.ethereum}
         // The quoted fee and the URI's amount are in the request's token: Ethereum offers only it.
         coins={[token]}

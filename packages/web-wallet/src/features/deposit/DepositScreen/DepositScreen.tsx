@@ -102,6 +102,7 @@ import {
   type WalletKind,
 } from "../DepositFlow/DepositFlow"
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
+import { balanceAccount } from "../coinBalance"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import { tokenName } from "../../token/tokenName"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
@@ -1459,6 +1460,7 @@ function DepositScreenBody({
                 ? l1.chainId ?? undefined
                 : undefined
             }
+            account={balanceAccount(entry.saved, l1.account)}
             intent={entry.intent}
             fundReady={fee != null && !(claiming && !target)}
             addressReady={!(busy && !shown)}
@@ -1482,6 +1484,7 @@ function DepositScreenBody({
                       saved={savedWallets}
                       onSaved={(saved) => {
                         done()
+                        steps.sender(saved)
                         if (permittedAccount(l1.accounts, saved.address))
                           return void pickAccount(l1, saved.address)
                         // An account of another wallet connects that wallet first.
@@ -1490,7 +1493,17 @@ function DepositScreenBody({
                         else l1.connectAnother()
                         steps.awaitAccount({ kind: fundOpen ? "fund" : "bridge", saved })
                       }}
-                      onPicked={done}
+                      onPicked={(changed) => {
+                        // A new account is not known yet; the connected one is its saved wallet, if any.
+                        steps.sender(
+                          changed
+                            ? undefined
+                            : savedWallets.find(
+                                (w) => w.address.toLowerCase() === l1.account?.toLowerCase(),
+                              ),
+                        )
+                        done()
+                      }}
                     />
                   )
             }
