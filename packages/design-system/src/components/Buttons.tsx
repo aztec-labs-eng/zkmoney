@@ -5,10 +5,11 @@ import { Icon } from "./Icon"
 export interface PrimaryGradientButtonProps {
   title: string
   /**
-   * "gradient" = brand purple→cyan primary; "dark" = liquid-glass secondary; "danger" = pink
-   * capsule; "plain" = flat gray capsule for a sheet whose only action is to close it.
+   * "gradient" = brand purple→cyan primary; "secondary" = brand-gradient outline for any surface;
+   * "dark" = liquid-glass secondary over content; "danger" = pink capsule; "plain" = flat gray
+   * capsule for a sheet whose only action is to close it.
    */
-  buttonStyle?: "gradient" | "dark" | "danger" | "plain"
+  buttonStyle?: "gradient" | "secondary" | "dark" | "danger" | "plain"
   /** Leading icon name (e.g. "share", "file-copy"). */
   leadingIcon?: string
   /** Trailing icon name (e.g. "arrow-right"). */

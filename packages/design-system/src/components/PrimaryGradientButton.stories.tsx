@@ -76,6 +76,10 @@ export const Dark: Story = {
   ),
 }
 
+export const Secondary: Story = {
+  args: { title: "Not now", buttonStyle: "secondary" },
+}
+
 export const Loading: Story = {
   args: { title: "Continue", isLoading: true },
 }
