@@ -22,12 +22,12 @@
       "frameId": null,
       "index": "a0",
       "roundness": null,
-      "seed": 82971121,
+      "seed": 1234379284,
       "version": 2,
-      "versionNonce": 1985011423,
+      "versionNonce": 1895920172,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373153,
+      "updated": 1794432397006,
       "link": null,
       "locked": false,
       "text": "The upgrade state is derived by two pure Selectors, not\ninline in the mount",
@@ -59,14 +59,14 @@
       "frameId": null,
       "index": "a1",
       "roundness": null,
-      "seed": 41978271,
+      "seed": 641120556,
       "version": 4,
-      "versionNonce": 1155008031,
+      "versionNonce": 798429996,
       "isDeleted": false,
       "boundElements": [
         {
           "type": "text",
-          "id": "GdWLDbtZKlwJvZu5AuHrc"
+          "id": "Ar27oyndVlYBBa6N0oYyT"
         },
         {
           "id": "mount--check",
@@ -77,7 +77,7 @@
           "type": "arrow"
         }
       ],
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false
     },
@@ -100,14 +100,14 @@
       "frameId": null,
       "index": "a2",
       "roundness": null,
-      "seed": 1256039377,
+      "seed": 143507348,
       "version": 4,
-      "versionNonce": 1843190111,
+      "versionNonce": 1702700076,
       "isDeleted": false,
       "boundElements": [
         {
           "type": "text",
-          "id": "UTULN0XJpauq_fs-kIUda"
+          "id": "AtsRFaCKpstQSFUmIEeqy"
         },
         {
           "id": "mount--check",
@@ -118,7 +118,7 @@
           "type": "arrow"
         }
       ],
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false
     },
@@ -141,14 +141,14 @@
       "frameId": null,
       "index": "a3",
       "roundness": null,
-      "seed": 370933183,
+      "seed": 1608430508,
       "version": 4,
-      "versionNonce": 7487935,
+      "versionNonce": 2099839916,
       "isDeleted": false,
       "boundElements": [
         {
           "type": "text",
-          "id": "80O1zG-WK4hpGip99lAoM"
+          "id": "YukVldT0gucfbWgIFyiIl"
         },
         {
           "id": "check--status",
@@ -159,7 +159,7 @@
           "type": "arrow"
         }
       ],
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false
     },
@@ -182,14 +182,14 @@
       "frameId": null,
       "index": "a4",
       "roundness": null,
-      "seed": 1744503217,
+      "seed": 425241876,
       "version": 5,
-      "versionNonce": 1914414719,
+      "versionNonce": 2008371884,
       "isDeleted": false,
       "boundElements": [
         {
           "type": "text",
-          "id": "BxygDR9wJmFJpdRnLUtdf"
+          "id": "5Z6qWzZdDmSrT1yegdpCQ"
         },
         {
           "id": "status--store",
@@ -204,7 +204,7 @@
           "type": "arrow"
         }
       ],
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false
     },
@@ -227,21 +227,21 @@
       "frameId": null,
       "index": "a5",
       "roundness": null,
-      "seed": 1785982431,
+      "seed": 1201888812,
       "version": 3,
-      "versionNonce": 570457759,
+      "versionNonce": 156114220,
       "isDeleted": false,
       "boundElements": [
         {
           "type": "text",
-          "id": "coVkgTmpu0IOo8h5TE4vr"
+          "id": "AgcZ11SCu2Fcg1HvcggsJ"
         },
         {
           "id": "store--readers",
           "type": "arrow"
         }
       ],
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false
     },
@@ -264,17 +264,17 @@
       "frameId": null,
       "index": "a6",
       "roundness": null,
-      "seed": 426877841,
+      "seed": 2104093332,
       "version": 4,
-      "versionNonce": 73156209,
+      "versionNonce": 106593300,
       "isDeleted": false,
       "boundElements": [
         {
           "type": "text",
-          "id": "gdsMwizJJ8LWCf9DaW8Yd"
+          "id": "QMahkT7MyJgd5BlkMjLUi"
         }
       ],
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "points": [
@@ -321,17 +321,17 @@
       "frameId": null,
       "index": "a7",
       "roundness": null,
-      "seed": 714660351,
+      "seed": 1450096812,
       "version": 4,
-      "versionNonce": 234827793,
+      "versionNonce": 393708692,
       "isDeleted": false,
       "boundElements": [
         {
           "type": "text",
-          "id": "5exjNOJhl-65pmcYX3UW2"
+          "id": "7eAok3ybcT4sRHIhI_Vr9"
         }
       ],
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "points": [
@@ -378,17 +378,17 @@
       "frameId": null,
       "index": "a8",
       "roundness": null,
-      "seed": 192481649,
+      "seed": 393705492,
       "version": 4,
-      "versionNonce": 672857521,
+      "versionNonce": 144399636,
       "isDeleted": false,
       "boundElements": [
         {
           "type": "text",
-          "id": "H77BnJobISQBgFBSe4FKz"
+          "id": "eH1pvVkB_mXpWlGT64OJg"
         }
       ],
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "points": [
@@ -435,17 +435,17 @@
       "frameId": null,
       "index": "a9",
       "roundness": null,
-      "seed": 1267417631,
+      "seed": 1475003180,
       "version": 4,
-      "versionNonce": 422195025,
+      "versionNonce": 125306260,
       "isDeleted": false,
       "boundElements": [
         {
           "type": "text",
-          "id": "EnLXs3csTZTKfgi5-3gdd"
+          "id": "E2Zj2yRv4FlY_A5ksFuvM"
         }
       ],
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "points": [
@@ -492,17 +492,17 @@
       "frameId": null,
       "index": "aA",
       "roundness": null,
-      "seed": 2002301777,
+      "seed": 58152340,
       "version": 4,
-      "versionNonce": 196560113,
+      "versionNonce": 117407252,
       "isDeleted": false,
       "boundElements": [
         {
           "type": "text",
-          "id": "jlivskaHIGQf9QSGBoa32"
+          "id": "nwCFolmK7iFT1dS_W-A_T"
         }
       ],
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "points": [
@@ -535,7 +535,7 @@
       "type": "rectangle",
       "x": 24,
       "y": 461,
-      "width": 576,
+      "width": 537,
       "height": 137,
       "angle": 0,
       "strokeColor": "#868e96",
@@ -549,12 +549,12 @@
       "frameId": null,
       "index": "aB",
       "roundness": null,
-      "seed": 1312532031,
+      "seed": 310476204,
       "version": 2,
-      "versionNonce": 2133297137,
+      "versionNonce": 671250964,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373153,
+      "updated": 1794432397006,
       "link": null,
       "locked": false
     },
@@ -577,12 +577,12 @@
       "frameId": null,
       "index": "aC",
       "roundness": null,
-      "seed": 23601457,
+      "seed": 1855947540,
       "version": 2,
-      "versionNonce": 250211231,
+      "versionNonce": 722002220,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373153,
+      "updated": 1794432397006,
       "link": null,
       "locked": false,
       "text": "No behavior change",
@@ -614,12 +614,12 @@
       "frameId": null,
       "index": "aD",
       "roundness": null,
-      "seed": 1099597407,
+      "seed": 1868359724,
       "version": 2,
-      "versionNonce": 498295249,
+      "versionNonce": 257038228,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373153,
+      "updated": 1794432397006,
       "link": null,
       "locked": false,
       "text": "- Same facts in, same state out.",
@@ -637,7 +637,7 @@
       "type": "text",
       "x": 44,
       "y": 537,
-      "width": 536,
+      "width": 497,
       "height": 45,
       "angle": 0,
       "strokeColor": "#1e1e1e",
@@ -651,28 +651,28 @@
       "frameId": null,
       "index": "aE",
       "roundness": null,
-      "seed": 1460589329,
+      "seed": 1868955796,
       "version": 2,
-      "versionNonce": 1393106879,
+      "versionNonce": 1479269292,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373153,
+      "updated": 1794432397006,
       "link": null,
       "locked": false,
-      "text": "- A table test pins the precedence, including each ZKT-86\nrepro hold.",
+      "text": "- A table test pins the precedence, including each hold\nZKM-2113 bounds.",
       "fontSize": 18,
       "fontFamily": 1,
       "textAlign": "left",
       "verticalAlign": "top",
       "containerId": null,
-      "originalText": "- A table test pins the precedence, including each ZKT-86\nrepro hold.",
+      "originalText": "- A table test pins the precedence, including each hold\nZKM-2113 bounds.",
       "autoResize": true,
       "lineHeight": 1.25
     },
     {
       "id": "sf-legend",
       "type": "rectangle",
-      "x": 640,
+      "x": 601,
       "y": 461,
       "width": 222,
       "height": 169,
@@ -688,19 +688,19 @@
       "frameId": null,
       "index": "aF",
       "roundness": null,
-      "seed": 71852671,
+      "seed": 577176236,
       "version": 2,
-      "versionNonce": 359202737,
+      "versionNonce": 1976698132,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373153,
+      "updated": 1794432397006,
       "link": null,
       "locked": false
     },
     {
       "id": "sf-legend-title",
       "type": "text",
-      "x": 660,
+      "x": 621,
       "y": 477,
       "width": 68,
       "height": 25,
@@ -716,12 +716,12 @@
       "frameId": null,
       "index": "aG",
       "roundness": null,
-      "seed": 214190321,
+      "seed": 1568722452,
       "version": 2,
-      "versionNonce": 292343775,
+      "versionNonce": 202081836,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373153,
+      "updated": 1794432397006,
       "link": null,
       "locked": false,
       "text": "Legend",
@@ -737,7 +737,7 @@
     {
       "id": "sf-legend-line-0",
       "type": "text",
-      "x": 660,
+      "x": 621,
       "y": 510,
       "width": 111,
       "height": 22.5,
@@ -753,12 +753,12 @@
       "frameId": null,
       "index": "aH",
       "roundness": null,
-      "seed": 1194703519,
+      "seed": 1380568364,
       "version": 2,
-      "versionNonce": 611312017,
+      "versionNonce": 821576340,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373153,
+      "updated": 1794432397006,
       "link": null,
       "locked": false,
       "text": "green: added",
@@ -774,7 +774,7 @@
     {
       "id": "sf-legend-line-1",
       "type": "text",
-      "x": 660,
+      "x": 621,
       "y": 537,
       "width": 133,
       "height": 22.5,
@@ -790,12 +790,12 @@
       "frameId": null,
       "index": "aI",
       "roundness": null,
-      "seed": 1007682257,
+      "seed": 702933908,
       "version": 2,
-      "versionNonce": 69565439,
+      "versionNonce": 730980524,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373153,
+      "updated": 1794432397006,
       "link": null,
       "locked": false,
       "text": "amber: changed",
@@ -811,7 +811,7 @@
     {
       "id": "sf-legend-line-2",
       "type": "text",
-      "x": 660,
+      "x": 621,
       "y": 564,
       "width": 182,
       "height": 22.5,
@@ -827,12 +827,12 @@
       "frameId": null,
       "index": "aJ",
       "roundness": null,
-      "seed": 1325600447,
+      "seed": 1081034668,
       "version": 2,
-      "versionNonce": 1476364145,
+      "versionNonce": 2004537364,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373153,
+      "updated": 1794432397006,
       "link": null,
       "locked": false,
       "text": "red dashed: removed",
@@ -848,7 +848,7 @@
     {
       "id": "sf-legend-line-3",
       "type": "text",
-      "x": 660,
+      "x": 621,
       "y": 591,
       "width": 140,
       "height": 22.5,
@@ -864,12 +864,12 @@
       "frameId": null,
       "index": "aK",
       "roundness": null,
-      "seed": 1636401329,
+      "seed": 919296276,
       "version": 2,
-      "versionNonce": 1328784415,
+      "versionNonce": 1852369708,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373153,
+      "updated": 1794432397006,
       "link": null,
       "locked": false,
       "text": "gray: unchanged",
@@ -883,7 +883,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "GdWLDbtZKlwJvZu5AuHrc",
+      "id": "Ar27oyndVlYBBa6N0oYyT",
       "type": "text",
       "x": 52,
       "y": 148,
@@ -901,12 +901,12 @@
       "frameId": null,
       "index": "aL",
       "roundness": null,
-      "seed": 710898001,
+      "seed": 961523092,
       "version": 3,
-      "versionNonce": 1531150033,
+      "versionNonce": 269392788,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "text": "MigrationDetectionMount\nbuilds CheckFacts and\nRunFacts",
@@ -920,7 +920,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "UTULN0XJpauq_fs-kIUda",
+      "id": "AtsRFaCKpstQSFUmIEeqy",
       "type": "text",
       "x": 572,
       "y": 161,
@@ -938,12 +938,12 @@
       "frameId": null,
       "index": "aM",
       "roundness": null,
-      "seed": 1625759537,
+      "seed": 2007816980,
       "version": 3,
-      "versionNonce": 198529727,
+      "versionNonce": 845780908,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "text": "selectUpgradeCheck\npure Selector",
@@ -957,7 +957,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "80O1zG-WK4hpGip99lAoM",
+      "id": "YukVldT0gucfbWgIFyiIl",
       "type": "text",
       "x": 1128,
       "y": 161,
@@ -975,12 +975,12 @@
       "frameId": null,
       "index": "aN",
       "roundness": null,
-      "seed": 704516369,
+      "seed": 487086228,
       "version": 3,
-      "versionNonce": 1156414641,
+      "versionNonce": 878577940,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "text": "selectUpgradeStatus\npure Selector",
@@ -994,7 +994,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "BxygDR9wJmFJpdRnLUtdf",
+      "id": "5Z6qWzZdDmSrT1yegdpCQ",
       "type": "text",
       "x": 565,
       "y": 349,
@@ -1012,12 +1012,12 @@
       "frameId": null,
       "index": "aO",
       "roundness": null,
-      "seed": 2065417969,
+      "seed": 1427645972,
       "version": 3,
-      "versionNonce": 1748673247,
+      "versionNonce": 1328661036,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "text": "setUpgradeStatus\nmodule status Store",
@@ -1031,7 +1031,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "coVkgTmpu0IOo8h5TE4vr",
+      "id": "AgcZ11SCu2Fcg1HvcggsJ",
       "type": "text",
       "x": 1109,
       "y": 349,
@@ -1049,12 +1049,12 @@
       "frameId": null,
       "index": "aP",
       "roundness": null,
-      "seed": 784842961,
+      "seed": 1691501460,
       "version": 3,
-      "versionNonce": 1214037649,
+      "versionNonce": 1197721236,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "text": "actionGate, Home banner\nand the bell",
@@ -1068,7 +1068,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "gdsMwizJJ8LWCf9DaW8Yd",
+      "id": "QMahkT7MyJgd5BlkMjLUi",
       "type": "text",
       "x": 383.5,
       "y": 174.51236125126135,
@@ -1086,12 +1086,12 @@
       "frameId": null,
       "index": "aQ",
       "roundness": null,
-      "seed": 1654226609,
+      "seed": 40677652,
       "version": 3,
-      "versionNonce": 130084607,
+      "versionNonce": 647011500,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "text": "CheckFacts",
@@ -1105,7 +1105,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "5exjNOJhl-65pmcYX3UW2",
+      "id": "7eAok3ybcT4sRHIhI_Vr9",
       "type": "text",
       "x": 887.5,
       "y": 174.75,
@@ -1123,12 +1123,12 @@
       "frameId": null,
       "index": "aR",
       "roundness": null,
-      "seed": 1254903889,
+      "seed": 660199828,
       "version": 3,
-      "versionNonce": 71877745,
+      "versionNonce": 1037423636,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "text": "UpgradeCheck",
@@ -1142,7 +1142,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "H77BnJobISQBgFBSe4FKz",
+      "id": "eH1pvVkB_mXpWlGT64OJg",
       "type": "text",
       "x": 883.25,
       "y": 268.75,
@@ -1160,12 +1160,12 @@
       "frameId": null,
       "index": "aS",
       "roundness": null,
-      "seed": 530646513,
+      "seed": 281137684,
       "version": 3,
-      "versionNonce": 1424537375,
+      "versionNonce": 305145644,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "text": "UpgradeStatus",
@@ -1179,7 +1179,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "EnLXs3csTZTKfgi5-3gdd",
+      "id": "E2Zj2yRv4FlY_A5ksFuvM",
       "type": "text",
       "x": 366.6790450928382,
       "y": 274.75,
@@ -1197,12 +1197,12 @@
       "frameId": null,
       "index": "aT",
       "roundness": null,
-      "seed": 1278353297,
+      "seed": 1356241556,
       "version": 3,
-      "versionNonce": 1417219665,
+      "versionNonce": 95039892,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "text": "inline precedence",
@@ -1216,7 +1216,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "jlivskaHIGQf9QSGBoa32",
+      "id": "nwCFolmK7iFT1dS_W-A_T",
       "type": "text",
       "x": 858,
       "y": 362.75,
@@ -1234,12 +1234,12 @@
       "frameId": null,
       "index": "aU",
       "roundness": null,
-      "seed": 1672092977,
+      "seed": 252326676,
       "version": 3,
-      "versionNonce": 371358527,
+      "versionNonce": 645554604,
       "isDeleted": false,
       "boundElements": null,
-      "updated": 1794432373155,
+      "updated": 1794432397008,
       "link": null,
       "locked": false,
       "text": "useUpgradeStatus",
@@ -1332,7 +1332,7 @@
       "title": "No behavior change",
       "lines": [
         "Same facts in, same state out.",
-        "A table test pins the precedence, including each ZKT-86 repro hold."
+        "A table test pins the precedence, including each hold ZKM-2113 bounds."
       ]
     }
   }
