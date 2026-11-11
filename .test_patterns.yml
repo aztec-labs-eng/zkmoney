@@ -22,6 +22,12 @@ tests:
     error_regex: 'SAH pool is full'
     retry: true
     channel: *ci_channel
+  # ZKM-2047: V8 aborts the Playwright worker (SIGILL) on a JIT page check while the worker starts its E2E world,
+  # before the test runs. Remove this entry once the deflake finds the crash's cause.
+  - regex: 'scripts/run_test\.sh packages/web-wallet e2e/'
+    error_regex: 'Check failed: jit_page_->allocations_\.erase\(addr\) == 1'
+    retry: true
+    channel: *ci_channel
   # ZKM-1924: the golden-ticket visitor reaches Home but its balance card never shows. Remove this entry
   # once ZKM-1924 finds why the visitor's Home stalls.
   - regex: 'web-wallet e2e/paylink-swap/ticket-signup\.spec\.ts'
