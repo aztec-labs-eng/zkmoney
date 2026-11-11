@@ -182,6 +182,7 @@ describe("bakeFeatures", () => {
     publishedAt: "2026-11-10T12:00:00Z",
     features: {},
   })
+  const status = (code: number) => (async () => new Response("", { status: code })) as typeof fetch
   const fileOf = (body: unknown) => {
     const path = join(mkdtempSync(join(tmpdir(), "baked-features-")), "sandbox.json")
     writeFileSync(path, JSON.stringify(body, null, 2))
@@ -204,10 +205,15 @@ describe("bakeFeatures", () => {
 
   it.each<[string, typeof fetch, string | undefined]>([
     ["the served document", (async () => Response.json(document())) as typeof fetch, "sandbox"],
-    ["nothing when the store holds none", serve(sandboxProfile()), undefined],
+    ["nothing when the store answers 404", serve(sandboxProfile()), undefined],
+    ["nothing when the store answers 403 for a key it does not hold", status(403), undefined],
   ])("bakes %s from the profile URL", async (_, fetchImpl, profileId) => {
     const baked = await bakeFeatures(FEATURES_ENV, fetchImpl)
     expect(baked?.stamp.profileId).toBe(profileId)
+  })
+
+  it("fails the build on any other refusal", async () => {
+    await expect(bakeFeatures(FEATURES_ENV, status(401))).rejects.toThrow(/features.*401/)
   })
 })
 

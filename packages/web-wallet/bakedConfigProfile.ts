@@ -167,7 +167,11 @@ export async function bakeFeatures(
     const { document, features } = await fetchFeaturesDocument(url, { expected, fetchImpl })
     return stamped(JSON.stringify({ ...document, features }), document)
   } catch (e) {
-    if (e instanceof FeaturesDocumentError && e.code === "NOT_FOUND") {
+    // The store answers a key it does not hold with 403.
+    const absent =
+      e instanceof FeaturesDocumentError &&
+      (e.code === "NOT_FOUND" || (e.code === "HTTP_ERROR" && e.status === 403))
+    if (absent) {
       console.warn(
         `[bakedConfigProfile] ${url} does not exist yet — building with no baked features`,
       )

@@ -56,7 +56,12 @@ export type FeaturesDocumentErrorCode =
 
 /** Any of these turns every feature off; the core still boots. */
 export class FeaturesDocumentError extends Error {
-  constructor(readonly code: FeaturesDocumentErrorCode, message: string) {
+  constructor(
+    readonly code: FeaturesDocumentErrorCode,
+    message: string,
+    /** The HTTP status the store answered, when it answered. */
+    readonly status?: number,
+  ) {
     super(message)
     this.name = "FeaturesDocumentError"
   }
