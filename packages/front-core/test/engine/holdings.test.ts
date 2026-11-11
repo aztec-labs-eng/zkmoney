@@ -1,10 +1,19 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import type { Holding, OxideBridge } from "@obsidion/core/oxide"
+import {
+  holdingCatalog,
+  pinnedHoldings,
+  pinnedOxideDeployment,
+  type Holding,
+  type OxideBridge,
+} from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { BalanceEntry } from "../../src/engine/balances"
 import { selectHoldings } from "../../src/engine/holdings"
 import type { RecordSet } from "../../src/engine/persistentStore"
+import prod from "../fixtures/oxideReleases.v6-prod.json"
+import staging from "../fixtures/oxideReleases.v6-staging.json"
+import main from "../fixtures/skySavings.main.json"
 
 const SCOPE = "sandbox:0xaccount"
 
@@ -76,5 +85,59 @@ describe("selectHoldings", () => {
     expect(lines([], [SKY_OLD, SKY], held)).toEqual([
       { id: SKY_OLD.id, exitOnly: true, holdingIds: [SKY_OLD.id, SKY.id] },
     ])
+  })
+})
+
+/** Sky savings as `main`'s wallet read them on a manifest, pinned to `portal`. */
+interface MainCase {
+  manifest: "staging" | "prod"
+  variant?: keyof typeof main.variants
+  portal: string
+  sky: Record<"main" | "savings" | "factory" | "executor" | "dai" | "sUsds", string> | null
+}
+
+describe("a profile that names no holdings", () => {
+  const manifestOf = ({ manifest, variant }: MainCase): unknown => {
+    if (!variant) return { staging, prod }[manifest]
+    return { ...prod, deployments: [{ ...prod.deployments[0], features: main.variants[variant] }] }
+  }
+  const holdingsOf = (recorded: MainCase) =>
+    pinnedHoldings(pinnedOxideDeployment(manifestOf(recorded), { portal: recorded.portal }))
+  const PROD = holdingsOf({
+    manifest: "prod",
+    portal: prod.deployments[0]!.bridges[0]!.portal,
+    sky: null,
+  })
+
+  it.each(main.cases as MainCase[])(
+    "lists the Sky savings main's wallet reads on $manifest $variant pinned to $portal, or none",
+    (recorded) => {
+      const deployment = holdingsOf(recorded)
+      const lines = selectHoldings(
+        holdingCatalog(deployment, undefined),
+        deployment,
+        balances(),
+        SCOPE,
+      )
+      const listed = lines.map((line) => ({
+        main: line.base.portal,
+        savings: line.held.portal,
+        factory: line.rail === "skyEscrow" ? line.escrow.factory : undefined,
+        executor: line.rail === "skyEscrow" ? line.escrow.withdrawalExecutor : undefined,
+        dai: line.base.underlying,
+        sUsds: line.held.underlying,
+        exitOnly: line.exitOnly,
+      }))
+      expect(listed).toEqual(recorded.sky ? [{ ...recorded.sky, exitOnly: false }] : [])
+    },
+  )
+
+  it("lists none under an empty list, where held shares can still leave", () => {
+    const [sky] = PROD.holdings
+    expect(selectHoldings(holdingCatalog(PROD, []), PROD, balances(), SCOPE)).toEqual([])
+    const held = balances([sky!.l2Token, 4n])
+    expect(
+      selectHoldings(holdingCatalog(PROD, []), PROD, held, SCOPE).map((line) => line.exitOnly),
+    ).toEqual([true])
   })
 })

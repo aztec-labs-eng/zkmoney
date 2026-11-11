@@ -1,7 +1,10 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
 import {
+  balanceScope,
+  derived,
   memoryStore,
+  holdingEarned,
   holdingLedger,
   holdingValue,
   selectHoldings,
@@ -13,9 +16,13 @@ import {
   type QueryState,
   type ReadonlyStore,
   type RecordSet,
+  type Service,
   type WithdrawalRecord,
+  type Loaded,
   WalletError,
 } from "@obsidion/front-core"
+import type { ObsidionAccount } from "@obsidion/sdk"
+import type { Session } from "../../session/session"
 import type { PageChain, SavingsPrice, SavingsPriceRead } from "../../session/pageChain"
 
 /** The shares held, valued at the vault's price. */
@@ -32,6 +39,10 @@ export interface SavingsPosition {
   shareDecimals: number
   /** When the balance store last wrote the shares: a claim counts as arriving until then. */
   sharesReadAt?: number
+  /** The PXE block the shares were read at; shares moved in a later block are not in them. */
+  sharesAnchor?: number
+  /** The token the balance store keeps the shares under. */
+  sharesToken?: string
 }
 
 /** One Sky line's shares, valued at its own vault's price. */
@@ -82,9 +93,35 @@ export async function sharePriceAt(
 
 const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.value : undefined)
 
+/**
+ * The share price a move in `holdingId` is valued at: its own holding's, read by its share token.
+ * Undefined until read, and for a holding the deployment does not have.
+ */
+export function selectMoveSharePrice(
+  holdings: QueryState<DeploymentHoldings>,
+  prices: QueryState<readonly SavingsPriceRead[]>,
+  holdingId: string,
+): bigint | undefined {
+  const token = ready(holdings)
+    ?.holdings.find((h) => h.id === holdingId)
+    ?.l2Token.toLowerCase()
+  const read = ready(prices)?.find((p) => p.holding.l2Token.toLowerCase() === token)
+  return read && !("failed" in read) ? read.sharePrice : undefined
+}
+
+/** Whether the wallet lists a Sky holding: what offers Savings to an account that holds no shares. */
+export function selectSavingsListed(
+  holdings: QueryState<DeploymentHoldings>,
+  listed: readonly string[] | undefined,
+): boolean {
+  const deployment = ready(holdings)
+  if (!deployment) return false
+  return holdingCatalog(deployment, listed).holdings.some((h) => h.rail === "skyEscrow")
+}
+
 /** The account's Sky lines and their figures, from what is already read. */
 export function selectSavingsLine(
-  listed: readonly string[],
+  listed: readonly string[] | undefined,
   holdings: QueryState<DeploymentHoldings>,
   prices: QueryState<readonly SavingsPriceRead[]>,
   balances: RecordSet<BalanceEntry>,
@@ -95,7 +132,7 @@ export function selectSavingsLine(
   const deployment = ready(holdings)
   const lines =
     deployment && scope !== undefined
-      ? selectHoldings(holdingCatalog(deployment.holdings, listed), deployment, balances, scope)
+      ? selectHoldings(holdingCatalog(deployment, listed), deployment, balances, scope)
       : []
   const byId = new Map<string, LedgerBurn>(burns.map((b) => [b.localId, b]))
   const figures = (line: HoldingLine) => {
@@ -113,6 +150,8 @@ export function selectSavingsLine(
             readAt: price.readAt,
             shareDecimals: price.shareDecimals,
             ...(entry.readAt === undefined ? {} : { sharesReadAt: entry.readAt }),
+            ...(entry.anchor === undefined ? {} : { sharesAnchor: entry.anchor }),
+            sharesToken: entry.token,
           }
         : null
     const ledger = holdingLedger(
@@ -155,6 +194,38 @@ export function savingsTotal(savings: SavingsLine): bigint | undefined {
   return value
 }
 
+/**
+ * What the other lines add to the first line's figures: their value at its last read, and what
+ * they have earned, unknown while one's cost is. Undefined while one of them is unpriced.
+ */
+export function selectOtherLines(
+  savings: SavingsLine,
+): { value: bigint; earned: bigint | undefined } | undefined {
+  let value = 0n
+  let earned: bigint | undefined = 0n
+  for (const { position, ledger } of savings.others) {
+    if (!position) return undefined
+    value += position.value
+    const own = holdingEarned(ledger, position.value, position.shares, position.shareDecimals)
+    earned = earned === undefined || own === undefined ? undefined : earned + own
+  }
+  return { value, earned }
+}
+
+/**
+ * What Savings has earned with the first line worth `value`: each line's value less what its
+ * shares cost. Unknown while a line's cost is, and with no shares held and no move counted.
+ */
+export function selectSavingsEarned(savings: SavingsLine, value: bigint): bigint | undefined {
+  const { ledger, position } = savings
+  const others = selectOtherLines(savings)
+  if (!ledger || others?.earned === undefined) return undefined
+  const shares = position?.shares ?? 0n
+  if (shares === 0n && ledger.counted === 0 && savings.others.length === 0) return undefined
+  const first = holdingEarned(ledger, value, shares, position?.shareDecimals ?? 18)
+  return first === undefined ? undefined : first + others.earned
+}
+
 /** Shares worth less cannot pay for a move. */
 const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
 
@@ -180,4 +251,35 @@ export function moveOutSource(
   const covers = ({ position }: (typeof lines)[number]) =>
     position.value >= CENT && position.value >= amount
   return lines.find(covers) ?? first[0] ?? lines[0]
+}
+
+/** The session's Savings line, rebuilt as its holdings, price, shares and moves change. */
+export function savingsLine(
+  session: Pick<Session, "page" | "moves" | "withdrawals">,
+  account: Service<ObsidionAccount>,
+  balances: { view: ReadonlyStore<RecordSet<BalanceEntry>> },
+): ReadonlyStore<SavingsLine> {
+  const { page } = session
+  return derived(
+    [
+      page.chain.holdings,
+      page.chain.savingsPrices,
+      balances.view,
+      account,
+      session.moves.view,
+      session.withdrawals.list,
+    ] as const,
+    (holdings, price, balances, owner, moves, burns: Loaded<WithdrawalRecord>) =>
+      selectSavingsLine(
+        page.config.holdings,
+        holdings,
+        price,
+        balances,
+        owner.status === "ready"
+          ? balanceScope(page.config.network, owner.value.getCompleteAddress().toString())
+          : undefined,
+        moves.records,
+        burns.records,
+      ),
+  )
 }

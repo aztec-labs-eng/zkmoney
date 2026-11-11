@@ -56,12 +56,12 @@ export function selectHoldings(
   return [...lines.values()]
 }
 
-/** The Sky holdings Savings prices, one per share token: the profile's, then the deployment's. */
+/** The Sky holdings Savings prices, one per share token: the listed ones, then the deployment's. */
 export function savingsHoldings(
   deployment: DeploymentHoldings,
-  listed: readonly string[],
+  listed: readonly string[] | undefined,
 ): SkyEscrowHolding[] {
-  const { holdings } = holdingCatalog(deployment.holdings, listed)
+  const { holdings } = holdingCatalog(deployment, listed)
   const sky = [...holdings, ...deployment.holdings].filter(
     (h): h is SkyEscrowHolding => h.rail === "skyEscrow",
   )
@@ -70,16 +70,16 @@ export function savingsHoldings(
   )
 }
 
-/** The holding Savings prices: the profile's Sky holding, else the deployment's first. */
+/** The holding Savings prices: the listed Sky holding, else the deployment's first. */
 export const savingsHolding = (
   deployment: DeploymentHoldings,
-  listed: readonly string[],
+  listed: readonly string[] | undefined,
 ): SkyEscrowHolding | undefined => savingsHoldings(deployment, listed)[0]
 
 /** The Sky holding an older build's Savings moves count in. */
 export function savingsHoldingRef(
   deployment: DeploymentHoldings,
-  listed: readonly string[],
+  listed: readonly string[] | undefined,
 ): SkyHoldingRef | undefined {
   const sky = savingsHolding(deployment, listed)
   if (!sky) return undefined

@@ -53,6 +53,12 @@ export interface SwapExitOptions {
   session: Pick<Session, "withdrawals" | "auth" | "page">
 }
 
+/** The helper page's line for what a burn took. */
+const amountLine = (burn: Pick<WithdrawalRecord, "amount" | "tokenSymbol">): [string, string] => [
+  "Amount",
+  `${burn.amount} ${burn.tokenSymbol}`,
+]
+
 /**
  * Where the transaction is signed. Neither exit asks who is paid by the submitter: the swap pays
  * the recipient the escrow committed to and tips whoever submits, and the recovery pays the signed
@@ -79,10 +85,7 @@ async function swapExitChannel(
     publicClient: l1PublicClient(config),
     display: {
       title,
-      lines: [
-        ["Amount", `${record.amount} ${record.tokenSymbol}`],
-        [paid.label, paid.address],
-      ],
+      lines: [amountLine(record), [paid.label, paid.address]],
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
@@ -234,11 +237,14 @@ export async function recoverSkyEscrowMove(
 }
 
 /** What a sheet follows a move's L1 send by: the account it sends from, and the channel's progress. */
-export type MoveSendWatch = Pick<SwapExitOptions, "from" | "onHelperOpened" | "onStage">
+export type MoveSendWatch = Pick<SwapExitOptions, "from" | "onHelperOpened" | "onStage"> & {
+  /** The move's burn, where this device holds its record. */
+  burn?: Pick<WithdrawalRecord, "amount" | "tokenSymbol">
+}
 
 /**
- * The channel a move's L1 call goes out on; the desktop helper page shows `paid`. It reports to
- * `watch` as a swap exit's channel does.
+ * The channel a move's L1 call goes out on; the desktop helper page shows `paid`, under the
+ * amount of `watch.burn`. It reports to `watch` as a swap exit's channel does.
  */
 export async function l1ExitChannel(
   session: Pick<Session, "page">,
@@ -247,14 +253,14 @@ export async function l1ExitChannel(
   watch: MoveSendWatch = {},
 ): Promise<L1ExitChannel> {
   const { config, pace, wagmi } = session.page
-  const { from, onHelperOpened, onStage } = watch
+  const { from, onHelperOpened, onStage, burn } = watch
   if (!isDesktopL1SubmitActive())
     return await injectedWalletChannel(config, { pace, wagmi, from, onStage })
   return desktopBridgeChannel({
     destination: paid.address,
     chainId: config.l1ChainId,
     publicClient: l1PublicClient(config),
-    display: { title, lines: [[paid.label, paid.address]] },
+    display: { title, lines: [...(burn ? [amountLine(burn)] : []), [paid.label, paid.address]] },
     onHelperOpened,
     onStage,
     pace,

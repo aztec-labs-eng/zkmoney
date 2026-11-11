@@ -1,13 +1,25 @@
 // @vitest-environment node
 // The Savings line prices the holding it shows, so shares of an unlisted holding can leave.
 import { describe, expect, it } from "vitest"
-import type { DeploymentHoldings, OxideBridge, SkyEscrowHolding } from "@obsidion/core/oxide"
-import type { BalanceEntry, RecordSet } from "@obsidion/front-core"
+import {
+  pinnedHoldings,
+  pinnedOxideDeployment,
+  type DeploymentHoldings,
+  type OxideBridge,
+  type SkyEscrowHolding,
+} from "@obsidion/core/oxide"
+import type { BalanceEntry, MoveRecord, RecordSet } from "@obsidion/front-core"
 import {
   moveOutSource,
   savingsTotal,
+  selectMoveSharePrice,
+  selectOtherLines,
+  selectSavingsEarned,
   selectSavingsLine,
+  selectSavingsListed,
 } from "../../../src/features/savings/savingsLine"
+import prodReleases from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
+import { moveRecord } from "../../support/moves"
 import type { SavingsPrice, SavingsPriceRead } from "../../../src/session/pageChain"
 
 const SCOPE = "sandbox:0xacc"
@@ -47,6 +59,24 @@ describe("selectSavingsLine", () => {
     const line = selectSavingsLine([], ready(deployment), prices, balances, SCOPE, [], [])
     expect(line.line).toMatchObject({ id: HELD.id, exitOnly: true })
     expect(line.position).toMatchObject({ shares: 10n * WAD, value: 11n * WAD })
+  })
+
+  it("carries the block and token the balance store read the shares at", () => {
+    const read = { ...balances, records: [{ ...balances.records[0]!, anchor: 7 }] }
+    const line = selectSavingsLine(
+      [],
+      ready(deployment),
+      ready([price(HELD, WAD)]),
+      read,
+      SCOPE,
+      [],
+      [],
+    )
+    expect(line.position).toMatchObject({
+      sharesReadAt: 1,
+      sharesAnchor: 7,
+      sharesToken: HELD.l2Token,
+    })
   })
 
   it("keeps valuing the shares, with no rate, at a price kept through a failed re-read", () => {
@@ -106,6 +136,49 @@ describe("selectSavingsLine", () => {
     expect(moveOutSource(select(dust))).toMatchObject({ line: { id: LISTED.id } })
   })
 
+  describe("what the lines earned", () => {
+    // The unlisted vault's ten shares went in for 9: at 1.1 a share they have earned 2.
+    const put = moveRecord({
+      holdingId: HELD.id,
+      phase: "claimed",
+      assets: 9n * WAD,
+      deposit: { amount: 10n * WAD } as MoveRecord["deposit"],
+    })
+    // The listed line's five shares went in for 8: at 2 a share they have earned 2.
+    const listedPut = moveRecord({
+      id: "m2",
+      holdingId: LISTED.id,
+      phase: "claimed",
+      assets: 8n * WAD,
+      deposit: { amount: 5n * WAD } as MoveRecord["deposit"],
+    })
+    const lines = (moves: MoveRecord[], held = both) =>
+      selectSavingsLine([LISTED.id], ready(deployment), ready(priced), held, SCOPE, moves, [])
+
+    it("adds the other lines' value and what they earned to the first's", () => {
+      expect(selectOtherLines(lines([put]))).toEqual({ value: 11n * WAD, earned: 2n * WAD })
+      const all = lines([put, listedPut])
+      expect(selectSavingsEarned(all, all.position!.value)).toBe(4n * WAD)
+      const unpriced = select(both, [price(LISTED, 2n * WAD), { holding: HELD, failed: true }])
+      expect(selectOtherLines(unpriced)).toBeUndefined()
+    })
+
+    it("reads Earned as unknown while a line's cost is, since its balance would read as earnings", () => {
+      expect(selectOtherLines(lines([]))).toEqual({ value: 11n * WAD, earned: undefined })
+      const some = lines([listedPut])
+      expect(selectSavingsEarned(some, some.position!.value)).toBeUndefined()
+    })
+
+    it("shows what an unlisted vault earned when it alone holds shares", () => {
+      const only = lines([put], balances)
+      expect(only.line).toMatchObject({ id: LISTED.id })
+      expect(selectSavingsEarned(only, 0n)).toBe(2n * WAD)
+      // Nothing held and nothing moved: there is no Earned to show.
+      const none = lines([], { ...balances, records: [] })
+      expect(selectSavingsEarned(none, 0n)).toBeUndefined()
+    })
+  })
+
   it("reads a line whose own price failed as unpriced, never as nothing, and keeps the others'", () => {
     const savings = select(both, [price(LISTED, 2n * WAD), { holding: HELD, failed: true }])
     expect(savings.position).toMatchObject({ value: 10n * WAD })
@@ -113,5 +186,60 @@ describe("selectSavingsLine", () => {
     expect(savingsTotal(savings)).toBeUndefined()
     // Its shares cannot be sized without a price: a move out takes the line that has one.
     expect(moveOutSource(savings)).toMatchObject({ line: { id: LISTED.id } })
+  })
+})
+
+describe("selectMoveSharePrice", () => {
+  const prices = ready([price(LISTED, 2n * WAD), price(HELD, (11n * WAD) / 10n)])
+
+  it("prices a move at its own holding's share price, not the first line's", () => {
+    expect(selectMoveSharePrice(ready(deployment), prices, HELD.id)).toBe((11n * WAD) / 10n)
+    expect(selectMoveSharePrice(ready(deployment), prices, LISTED.id)).toBe(2n * WAD)
+  })
+
+  it("prices a move of an older feature on the same token at that token's price", () => {
+    const older = { ...HELD, id: "fea-sky-older" }
+    const both = { ...deployment, holdings: [...deployment.holdings, older] }
+    expect(selectMoveSharePrice(ready(both), prices, older.id)).toBe((11n * WAD) / 10n)
+  })
+
+  it("has no price for a holding whose price failed or is not the deployment's", () => {
+    const failed = ready([price(LISTED, 2n * WAD), { holding: HELD, failed: true as const }])
+    expect(selectMoveSharePrice(ready(deployment), failed, HELD.id)).toBeUndefined()
+    expect(selectMoveSharePrice(ready(deployment), prices, "fea-gone")).toBeUndefined()
+  })
+})
+
+describe("on production's deployment", () => {
+  const DAI_PORTAL = "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042"
+  const PROD = pinnedHoldings(pinnedOxideDeployment(prodReleases, { portal: DAI_PORTAL }))
+  const SKY = PROD.holdings[0] as SkyEscrowHolding
+  const shares = (atomic: bigint): RecordSet<BalanceEntry> => ({
+    ...balances,
+    records: atomic > 0n ? [{ scope: SCOPE, token: SKY.l2Token, atomic, readAt: 1 }] : [],
+  })
+  const line = (listed: readonly string[] | undefined, atomic: bigint) =>
+    selectSavingsLine(listed, ready(PROD), ready([price(SKY, WAD)]), shares(atomic), SCOPE, [], [])
+
+  it("offers Savings under a profile that names no holdings: a move in, and a move out", () => {
+    expect(line(undefined, 0n).line).toMatchObject({ id: "fea-sky-v6", exitOnly: false })
+    const funded = line(undefined, 10n * WAD)
+    expect(funded.line).toMatchObject({ id: "fea-sky-v6", exitOnly: false })
+    expect(moveOutSource(funded)).toMatchObject({
+      line: { id: "fea-sky-v6" },
+      position: { shares: 10n * WAD },
+    })
+  })
+
+  it("shows no Savings under an empty list, and only a move out of shares already held", () => {
+    expect(line([], 0n).line).toBeUndefined()
+    expect(line([], 10n * WAD).line).toMatchObject({ id: "fea-sky-v6", exitOnly: true })
+  })
+
+  it("lists Savings for the nav under a profile that names no holdings, and not under an empty list", () => {
+    expect(selectSavingsListed(ready(PROD), undefined)).toBe(true)
+    expect(selectSavingsListed(ready(PROD), ["fea-sky-v6"])).toBe(true)
+    expect(selectSavingsListed(ready(PROD), [])).toBe(false)
+    expect(selectSavingsListed({ status: "pending" }, undefined)).toBe(false)
   })
 })
