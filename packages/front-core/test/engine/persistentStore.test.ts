@@ -11,6 +11,7 @@ import {
   type RecordSet,
 } from "../../src/engine/persistentStore"
 import type { ReadonlyStore } from "../../src/engine/store"
+import { liveStore } from "../../src/engine/liveStore"
 import { WalletError } from "../../src/engine/errors"
 
 const INVARIANT = { code: "invariant" }
@@ -388,6 +389,25 @@ describe("persistentStore queries", () => {
     const { rows } = open()
     expect(() => rows.where("nope" as Index, "x")).toThrow(WalletError)
     expect(() => rows.where("time", { limit: 0 })).toThrow(/positive/)
+  })
+})
+
+describe("loadRecords", () => {
+  it("resolves a set that lands as it is subscribed, and stops listening", async () => {
+    let listeners = 0
+    const rows: Row[] = [{ id: "a", at: 1, status: "open" }]
+    const set = liveStore<RecordSet<Row>>(
+      { records: [], loaded: false, failed: false },
+      {
+        whileSubscribed: (write) => {
+          listeners++
+          write({ records: rows, loaded: true, failed: false })
+          return () => listeners--
+        },
+      },
+    )
+    expect(await loadRecords(set)).toEqual(rows)
+    expect(listeners).toBe(0)
   })
 })
 

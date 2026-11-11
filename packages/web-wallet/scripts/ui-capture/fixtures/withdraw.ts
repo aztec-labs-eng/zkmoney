@@ -1,7 +1,7 @@
 import * as actual from "../../../src/features/withdraw/withdrawGateway"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { WithdrawalRecord } from "@obsidion/front-core"
-import { parseUnits, type Address } from "viem"
+import { formatUnits, parseUnits, type Address } from "viem"
 import type { Session } from "../../../src/session/session"
 import { fixtureState, inOperation, operation } from "./control"
 import { ROLLUP, TX_HASH, SIPA } from "./data"
@@ -67,7 +67,7 @@ export const submitSponsoredWithdrawal: typeof actual.submitSponsoredWithdrawal 
   const [deps, recipient, amount, onStage, recipientAlias, receiveAsset, quote] = args
   const verdict = await deps.screener.screen(recipient)
   if (!verdict.compliant) throw new Error("This address cannot receive withdrawals")
-  return captureWithdrawal(deps.session, recipient, amount, onStage, {
+  return captureWithdrawal(deps.session, recipient, formatUnits(amount, 18), onStage, {
     recipientAlias,
     ...(receiveAsset && receiveAsset !== "DAI"
       ? {

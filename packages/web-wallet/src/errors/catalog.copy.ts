@@ -62,7 +62,8 @@ export default {
     "This wallet is still looking up this deposit's details. Try again once it has them.",
   "recovery.strandedEmpty": "This deposit address no longer holds any {symbol}.",
   "recovery.noEth": "This deposit address holds no ETH. It may already have been recovered.",
-  "recovery.ethUnsupported": "This deposit address cannot recover ETH. Contact support to move it.",
+  "recovery.ethUnsupported":
+    "This deposit address can't recover ETH. The ETH stays at the address.",
   "recovery.wrongChain": "Switch to the deposit's original chain before recovery",
   "recovery.destinationMissing":
     "Enter the Ethereum address that should receive the recovered funds.",
@@ -154,6 +155,11 @@ export default {
     "The original refund is not complete. Check it before requesting a new address.",
   "refund.receiptUnread": "A refund receipt could not be read. Try again.",
   "paylink.termsMismatch": "This link doesn't match its escrow",
+  // Proposed copy for the bridge refusals, pending review.
+  "bridge.belowFee": "This amount is too small to cover the bridge fee.",
+  "bridge.quoteFailed": "Couldn't get a bridge quote. Try again.",
+  "withdraw.bridgeBelowFloor": "This amount is too small to bridge.",
+  "withdraw.escrowRan": "This escrow has already run. The record will update shortly.",
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",

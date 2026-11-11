@@ -63,5 +63,7 @@ export const classUsersOf = (texts) => {
   return users
 }
 
+// A CSS module beside the component is its own; one from another folder is a shared sheet.
 export const hasOwnStyles = (text, classUsers) =>
-  /\.module\.css["']/.test(text) || [...classesOf(text)].some((name) => classUsers.get(name) === 1)
+  /from\s+["']\.\/[^"'/]*\.module\.css["']/.test(text) ||
+  [...classesOf(text)].some((name) => classUsers.get(name) === 1)

@@ -15,7 +15,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
-import { createPublicClient, formatUnits, type PublicClient } from "viem"
+import { createPublicClient, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   decodeRequestInline,
@@ -37,7 +37,7 @@ import {
 } from "@obsidion/web-ds"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analytics"
-import { usdBalance, usdFigure } from "../../ui/format"
+import { usdBalance } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
 import { enteredIdentity } from "../../session/account"
@@ -55,6 +55,7 @@ import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } 
 import { fireRequestOpened } from "./requestOpened"
 import { resolveShortRequest } from "./shortRequestLink"
 import { useShortLinkLookup } from "../shortLinks"
+import type { PayStart } from "./payStart"
 import { errorMessage } from "../../errors/catalog"
 import { fmt } from "../../lib/fmt"
 import copy from "./RequestLandingScreen.copy"
@@ -134,7 +135,12 @@ async function standingProblem(payee: Promise<RegistryTagResolution>): Promise<P
 }
 
 /** A short link's fragment is looked up on chain first and replaced by the request it stands for. */
-export function RequestLandingScreen(props: { node: AztecNode; chainIdentity?: ChainIdentity }) {
+export function RequestLandingScreen(props: {
+  node: AztecNode
+  chainIdentity?: ChainIdentity
+  /** The request the page opens on, with its pay sheet open, in place of the link's. */
+  start?: PayStart
+}) {
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
   const short = useMemo(() => {
@@ -172,9 +178,11 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
 function FullRequestLanding({
   node,
   chainIdentity,
+  start,
 }: {
   node: AztecNode
   chainIdentity?: ChainIdentity
+  start?: PayStart
 }) {
   const location = useLocation()
   const { tag: pathTag } = useParams()
@@ -188,7 +196,7 @@ function FullRequestLanding({
     session.page.config.rpId,
   )
   const standing = !fragment && pathTag !== undefined
-  const packet = useMemo(() => {
+  const read = useMemo(() => {
     // The link is untrusted input and its tag derives the payee's deposit address, which a
     // different case resolves differently. Fold it once here so every consumer agrees; a tag
     // that does not survive the fold is a link nothing can be paid to.
@@ -205,13 +213,14 @@ function FullRequestLanding({
       return null
     }
   }, [fragment, pathTag])
+  const packet = start?.request ?? read
   // The loaded identity + MSK breadcrumb. An unreadable identity is not a visitor's.
   const identity = entered ?? undefined
   const hasIdentity = entered !== null
 
   if (!packet) {
     return (
-      <div className="ww-flow">
+      <div className="ww-flow" data-testid="request-unreadable">
         <ScreenNavBar title="Payment request" />
         <Card style={{ marginTop: 24 }}>
           <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
@@ -223,7 +232,7 @@ function FullRequestLanding({
   }
   // The payee sees their own page as payers do, with a way to share it.
   const own = !!identity?.handle && normalizeTag(identity.handle) === packet.requesterTag
-  return hasIdentity && !forceExternal && !own ? (
+  return hasIdentity && !forceExternal && !own && !start ? (
     <SignedInRequest
       packet={packet}
       standing={standing}
@@ -240,6 +249,7 @@ function FullRequestLanding({
       chainIdentity={chainIdentity}
       signedIn={hasIdentity && !own}
       own={own}
+      start={start}
     />
   )
 }
@@ -319,7 +329,10 @@ function SignedInRequest({
   if (!problem && !error) return <BootSplash />
   return (
     <InvitationChrome page={page}>
-      <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
+      <div
+        className="ww-invite__content ww-invite__content--landing ww-invite__content--pay"
+        data-testid="request-problem"
+      >
         <PaySummary packet={packet} />
         <p className="ww-paylink-summary__caption">
           {problem ? problemCopy(problem, packet.requesterTag) : error}
@@ -365,6 +378,7 @@ function AccountlessRequest({
   chainIdentity,
   signedIn = false,
   own = false,
+  start,
 }: {
   packet: RequestInlinePacket
   standing: boolean
@@ -372,6 +386,7 @@ function AccountlessRequest({
   node: AztecNode
   chainIdentity?: ChainIdentity
   signedIn?: boolean
+  start?: PayStart
 }) {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
@@ -386,7 +401,9 @@ function AccountlessRequest({
   const [signup, setSignup] = useState(false)
   // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
   const [receiving, setReceiving] = useState(false)
-  const [payOpen, setPayOpen] = useState(false)
+  const [payOpen, setPayOpen] = useState(!!start)
+  // The start holds for the sheet's first showing only.
+  const [opening, setOpening] = useState(start)
   const { startBoot } = usePxeBoot(page)
   const [state, setState] = useState<PanelState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
@@ -411,7 +428,9 @@ function AccountlessRequest({
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (inFlight.current?.packet !== packet || inFlight.current.attempt !== attempt) {
+      const stub = page.loaders.accountlessRequest
       const result = (async (): Promise<PanelState> => {
+        if (stub) return { kind: "resolved", result: await stub(packet) }
         try {
           const publicClient = createPublicClient({
             chain: config.l1Chain,
@@ -541,11 +560,7 @@ function AccountlessRequest({
     if (state.kind === "error") return "Couldn't prepare a payment address."
     if (!result) return "Preparing a payment address…"
     if (result.deployment === "expired") return "This link has expired."
-    return packet.amountAtomic > 0n
-      ? `Pay ${usdFigure(
-          formatUnits(result.grossAtomic, result.decimals),
-        )} with fee. Public onchain payment.`
-      : "Public onchain payment."
+    return signedIn ? copy.publicPayment : copy.feePublicPayment
   }
 
   return (
@@ -572,7 +587,7 @@ function AccountlessRequest({
               </p>
             )}
             <p className="ww-paylink-summary__caption">
-              {signedIn ? "Pay with an Ethereum wallet" : "Choose how to pay"}
+              {signedIn ? copy.feeApplies : copy.chooseHowToPay}
             </p>
             <div className="ww-paymethods">
               {!signedIn && (
@@ -602,6 +617,7 @@ function AccountlessRequest({
               <button
                 type="button"
                 className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
+                data-testid="request-pay-with-wallet"
                 disabled={!result}
                 onClick={() => setPayOpen(true)}
               >
@@ -609,7 +625,7 @@ function AccountlessRequest({
                   <Icon name="wallet" size={24} color="#fff" />
                 </span>
                 <span className="ww-deposit__connect-text">
-                  <b>Pay with an Ethereum wallet</b>
+                  <b>{copy.payWithWallet}</b>
                   <span>{externalCaption()}</span>
                 </span>
                 {state.kind === "loading" ? (
@@ -673,7 +689,11 @@ function AccountlessRequest({
         <ExternalWalletPayModal
           packet={packet}
           result={result}
-          onClose={() => setPayOpen(false)}
+          start={opening}
+          onClose={() => {
+            setOpening(undefined)
+            setPayOpen(false)
+          }}
           onFeeChanged={() => setAttempt((n) => n + 1)}
           onPaid={
             own

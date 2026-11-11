@@ -6,7 +6,14 @@ import { expect, test } from "../support/test"
 import { createPublicClient, erc20Abi, getAbiItem, http, parseAbi, type Address } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { mineBlocks } from "../support/chain"
-import { depositIntoWallet, navigateTo } from "../support/wallet"
+import {
+  continueToAmount,
+  continueToReview,
+  depositIntoWallet,
+  fillWithdrawalAddress,
+  leaveWithdrawalStatus,
+  navigateTo,
+} from "../support/wallet"
 import {
   addVirtualAuthenticator,
   assertionCount,
@@ -85,38 +92,25 @@ test("fresh address: one sponsored burn lands USDC and ETH for gas", async ({ co
   // Enough for the funds, the gas share and the route's fee at sandbox gas prices.
   await depositIntoWallet(page, 200n)
 
-  // Method step: each card opens its branch.
+  // Landing: the fresh-address banner opens the flow on its address step.
   await navigateTo(page, "Withdraw")
-  await expect(page.getByText("Select withdrawal method")).toBeVisible({ timeout: 60_000 })
-  await page.getByRole("button", { name: /Withdraw to a fresh address/ }).click()
+  await page.getByTestId("withdraw-fresh").click({ timeout: 60_000 })
 
-  // Paste screen: the verdict reads the address on L1 and the screener clears it.
-  const addressInput = page.getByPlaceholder("0x")
-  await expect(addressInput).toBeVisible({ timeout: 30_000 })
-  await addressInput.fill(recipient)
-  await expect(page.getByText("Looks fresh")).toBeVisible({
-    timeout: 60_000,
-  })
-  await page.getByPlaceholder("e.g. Ghost in mempool").fill(WALLET_NAME)
-  const proceed = page.getByRole("button", { name: "Continue" })
-  await expect(proceed).toBeEnabled({ timeout: 60_000 })
-  await proceed.click()
-
-  // Amount sheet: USDC picked over the DAI default, the typed amount plus the default $5 gas chip;
-  // the escrow prices live, gas swap included.
+  // Address step: the privacy card reads the address on L1 and the screener clears it.
   const sheet = page.getByRole("dialog", { name: "Withdraw", exact: true })
-  const amountInput = sheet.getByRole("textbox", { name: "Amount" })
-  await expect(amountInput).toBeVisible({ timeout: 30_000 })
-  await amountInput.fill("50")
-  await sheet.getByRole("button", { name: "Receive as" }).click()
-  await sheet.getByRole("option", { name: /USDC/ }).click()
-  const review = sheet.getByRole("button", { name: "Review" })
-  await expect(review).toBeEnabled({ timeout: 300_000 })
-  await review.click()
+  await expect(sheet.getByTestId("withdraw-address")).toBeVisible({ timeout: 30_000 })
+  await fillWithdrawalAddress(sheet, recipient, WALLET_NAME)
+  await expect(sheet.getByText("High", { exact: true })).toBeVisible({ timeout: 60_000 })
+  await continueToAmount(sheet)
+
+  // Amount step: USDC picked over the DAI default from the To coin, then the typed amount; the gas
+  // step's default $5 chip rides along, and the escrow prices live, gas swap included.
+  await sheet.getByTestId("withdraw-to").getByTestId("transfer-asset").click()
+  await sheet.getByTestId("picker-USDC").click()
+  await sheet.getByTestId("withdraw-amount").fill("50")
+  const confirm = await continueToReview(sheet, { gas: "$5", timeout: 300_000 })
 
   await expect(sheet.getByText("Arrives as gas")).toBeVisible()
-  await expect(sheet.getByText("1 withdrawal")).toBeVisible()
-  const confirm = sheet.getByRole("button", { name: "Withdraw privately" })
   await expect(confirm).toBeEnabled({ timeout: 180_000 })
   const signedBefore = await assertionCount(authenticator)
   await confirm.click()
@@ -130,10 +124,8 @@ test("fresh address: one sponsored burn lands USDC and ETH for gas", async ({ co
     )
   const released = (phase?: string) => phase === "swapping" || phase === "done"
 
-  // The sheet leaves before the burn has mined; no record yet passes too.
-  await expect(sheet).toBeHidden({ timeout: 180_000 })
-  expect(new URL(page.url()).pathname).toBe("/")
-
+  // The sheet stays on its status step; the record, not the sheet, is the signal. No record yet
+  // passes too.
   let burn = await record()
   for (let i = 0; i < 48 && !released(burn?.phase); i++) {
     await mineBlocks(1)
@@ -142,6 +134,8 @@ test("fresh address: one sponsored burn lands USDC and ETH for gas", async ({ co
   }
   expect(burn, "the withdrawal must be recorded").toBeTruthy()
   expect(released(burn!.phase), `the withdrawal released (${burn!.phase})`).toBe(true)
+  await leaveWithdrawalStatus(sheet)
+  expect(new URL(page.url()).pathname).toBe("/withdraw")
   expect((await assertionCount(authenticator)) - signedBefore, "passkey signatures").toBe(1)
   expect(burn!.groupId).toBeUndefined()
   expect(burn!.swapOutput).toBe("USDC")

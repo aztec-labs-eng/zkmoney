@@ -52,7 +52,10 @@ const bridge = vi.hoisted(() => ({
   isDesktopL1SubmitActive: vi.fn(() => false),
 }))
 
-vi.mock("../../../../src/session/l1Wallet", () => l1Clients)
+vi.mock("../../../../src/session/l1Wallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/session/l1Wallet")>()),
+  ...l1Clients,
+}))
 vi.mock("../../../../src/platform/desktopBridge", () => bridge)
 
 const { SELF_BROADCAST_RESWEEPABLE, buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } =

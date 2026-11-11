@@ -8,6 +8,8 @@ import {
   WalletSyncCoordinator,
   balanceScope,
   bestEffort,
+  bridgeInRebuild,
+  bridgeInTracker,
   createCatchUp,
   createRequests,
   createTagForwardResolver,
@@ -48,6 +50,7 @@ import {
   type Service,
   type SponsoredAllowance,
   type UpgradePricing,
+  valueOf,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -59,6 +62,8 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
+import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
+import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { l1PublicClient } from "../config/oxideTuple"
@@ -75,6 +80,7 @@ import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { fpcRefuels } from "../features/fees/fpcRefuel"
 import { movedAccountCatchUp } from "./movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
+import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
 import { resolverDeployments, openSipaDiscovery, openSipaKeys } from "../features/deposit/sipaRail"
@@ -141,6 +147,7 @@ import {
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
+import { profileBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
 import type { Page } from "./sessionDeps"
@@ -207,6 +214,7 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     requests,
     withdrawals,
     sipaDeposits,
+    session.bridgeIns,
     processing,
     paylinks,
     session.operations,
@@ -445,6 +453,8 @@ export function sessionTasks(session: Core) {
       wake: () => void wake(session.withdrawalTracker),
       readExecutor: session.page.chain.withdrawalExecutorAt,
       chain: session.page.chain,
+      chainName: (chainId) =>
+        profileBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name,
     }
     const rescan = rescanWithdrawals(rescanDeps)
     // Sky burns stay out: the Savings settle would try to claim their deposits for the session's
@@ -715,8 +725,31 @@ export function sessionTasks(session: Core) {
     now: session.page.now,
   })
   const { operations } = session
-  // They need the page's wallet: demo mode has none, so they never run.
+  const { config } = session.page
+  const { originChain: origin } = session.page.chain
+  const bridgeProvider = valueOf(session.page.bridgeInProvider) ?? undefined
+  const acrossDeposits = valueOf(session.page.bridgeInDeposits) ?? undefined
+  const bridgeIns = {
+    tracker: bridgeInTracker({
+      store: session.bridgeIns,
+      provider: () => bridgeProvider,
+      origin,
+      now: session.page.now,
+    }),
+    rebuild: bridgeInRebuild({
+      deposits: sipaDeposits,
+      bridgeIns: session.bridgeIns,
+      fills: bridgeFills(config),
+      provider: () => acrossDeposits,
+      origin,
+      listedSymbol: (chainId, token) => listedBridgeSymbol(config, chainId, token),
+      landingDecimals: async (token) => (await tokenMetadata(session.page, token)).decimals,
+    }),
+  }
   const tasks = [
+    bridgeIns.tracker,
+    bridgeIns.rebuild,
+    // They need the page's wallet: demo mode has none, so they never run.
     broadcasts.task,
     refuels,
     detection,
@@ -751,12 +784,24 @@ export function sessionTasks(session: Core) {
   ]
   const fasterOffer = fasterOffers(
     page.query,
-    (signal) => loadFasterWithdrawal(session.burnDurations, session.page, signal),
+    page.loaders.fasterOffer ??
+      ((signal) => loadFasterWithdrawal(session.burnDurations, session.page, signal)),
     page.now,
   )
+  const backupAddRelease = backupAddReleases(page.query, session.burnDurations, () => session.page)
+  const keys = accountKeys(page.query, {
+    page: deps.page,
+    auth: deps.auth,
+    device: deps.device,
+    wallet,
+    contractService,
+  })
+  stops.push(readKeysOnDone(keys, rotationView(session), session.identity))
   return {
     tasks: [...tasks, ...writers],
     named: {
+      bridgeInTracker: bridgeIns.tracker,
+      bridgeInRebuild: bridgeIns.rebuild,
       transferScan: work?.scan.task ?? null,
       sipaBroadcasts: broadcasts.task,
       sipaCheck: pipeline?.check ?? null,
@@ -809,6 +854,8 @@ export function sessionTasks(session: Core) {
       railPending,
       /** The contracts the settings list, read while a view subscribes. */
       contractAddresses: contractAddresses(page.query, { contractService, wallet }),
+      /** The passkeys installed on the account, read while the Passkeys sheet shows. */
+      accountKeys: keys,
       /** The account's SIPA keys; null for a visitor. */
       sipaKeys,
       /** The PXE's SIPA discovery setup, built once something asks for it. */
@@ -836,6 +883,8 @@ export function sessionTasks(session: Core) {
       },
       /** The faster withdrawal's tip. */
       fasterOffer,
+      /** When a backup add's funding is released, by its landing. */
+      backupAddRelease,
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
       /** The Savings shares at the vault's price; a visitor holds none. */
@@ -884,12 +933,14 @@ declare module "../session/session" {
     fundingTransfers: Services["fundingTransfers"]
     railPending: Services["railPending"]
     contractAddresses: Services["contractAddresses"]
+    accountKeys: Services["accountKeys"]
     sipaKeys: Services["sipaKeys"]
     sipaDiscovery: Services["sipaDiscovery"]
     sipaAddresses: Services["sipaAddresses"]
     sipaPipeline: Services["sipaPipeline"]
     fundDeposit: Services["fundDeposit"]
     fasterOffer: Services["fasterOffer"]
+    backupAddRelease: Services["backupAddRelease"]
     savings: Services["savings"]
     savingsHolding: Services["savingsHolding"]
     savingsReplayed: Services["savingsReplayed"]

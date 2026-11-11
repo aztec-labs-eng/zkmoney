@@ -3,6 +3,7 @@ import { memoryStore, useStore, type BalanceView, type RotationDrive } from "@ob
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
+import { selectMoveUnfinished } from "./accountHistory"
 import { savingsMoving, withdrawalInFlight } from "./backupPasskeyFacts"
 import {
   backupNudge,
@@ -61,6 +62,7 @@ export function useHomeNudge(): { nudge: HomeNudge | undefined; dismiss: () => v
     putOffAt: useStore(nudges?.putOffAt ?? NOT_PUT_OFF),
     hiddenForSession: useStore(nudges?.hiddenForSession ?? SHOWN),
     awaitsApproval: approvalWaiting(useRotationDrives()),
+    moveUnfinished: useStore(session.accountHistory, selectMoveUnfinished),
   })
   const dismiss = () => {
     if (nudge?.kind === "oneDevice") nudges?.hideForSession()

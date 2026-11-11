@@ -73,6 +73,7 @@ jobs:
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+          .github/scripts/install-noir-compile-guard.sh
 
       - name: Compute Noir package store key
         id: store-key

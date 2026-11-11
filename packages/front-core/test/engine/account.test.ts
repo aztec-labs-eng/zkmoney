@@ -220,6 +220,28 @@ describe("createAccountRecord", () => {
     expect(await entered(record)).toBe(false)
   })
 
+  it("moves the account inside a write the caller opened, which lands it with the caller's writes or not at all", async () => {
+    const db = openDatabase(memoryBackend())
+    const record = createAccountRecord({ db: db.scoped("acct-a/"), now: () => Date.now() })
+    await record.apply(SAVED)
+    const moved = { type: "moved", completeAddress: "0xmoved", signer: SAVED.signer } as const
+
+    await expect(
+      db.write(async (w) => {
+        await record.apply(moved, w.scoped("acct-a/"))
+        throw new Error("unloaded")
+      }),
+    ).rejects.toThrow("unloaded")
+    expect((await record.get())?.completeAddress).toBe("0xv5")
+
+    await db.write(async (w) => {
+      await record.apply(moved, w.scoped("acct-a/"))
+      w.put("beside", "1")
+    })
+    expect((await record.get())?.completeAddress).toBe("0xmoved")
+    expect(await db.get("beside")).toBe("1")
+  })
+
   it("reads the same account after a reload, and a repeated write changes no byte", async () => {
     const backend = memoryBackend()
     const first = createAccountRecord({ db: openDatabase(backend), now: () => Date.now() })

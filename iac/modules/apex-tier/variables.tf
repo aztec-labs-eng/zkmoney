@@ -9,7 +9,7 @@ variable "zone_id" {
 }
 
 variable "wallet_host" {
-  description = "The wallet's host, used as the placeholder origin."
+  description = "The wallet's host, where short links redirect."
   type        = string
 }
 
@@ -24,13 +24,8 @@ variable "skip_validation_names" {
   default     = []
 }
 
-variable "serve_site" {
-  description = "Whether non-link requests serve the site from the module's bucket; otherwise they redirect to the wallet's root."
-  type        = bool
-}
-
 variable "android_apps" {
-  description = "Android apps whose Digital Asset Links the apex serves (serve_site only)."
+  description = "Android apps whose Digital Asset Links the apex serves."
   type = list(object({
     package_name             = string
     sha256_cert_fingerprints = list(string)

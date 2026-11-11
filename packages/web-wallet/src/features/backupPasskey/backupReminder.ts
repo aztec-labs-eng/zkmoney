@@ -61,16 +61,24 @@ export type HomeNudgeFacts = BackupNudgeFacts & {
   hiddenForSession: boolean
   /** A saved add waits on the user's last approval. */
   awaitsApproval: boolean
+  /** A move of the funds at the earlier address stopped early and can go on. */
+  moveUnfinished: boolean
 }
 
-/** Home's card: finish a waiting add, a passkey on one device, or a balance threshold reached. */
+/**
+ * Home's card: finish a waiting add, finish a move from the earlier address, a passkey on one
+ * device, or a balance threshold reached.
+ */
 export type HomeNudge =
   | { kind: "finish" }
+  | { kind: "moveFunds" }
   | { kind: "oneDevice" }
   | { kind: "oneKey"; threshold: bigint }
 
 export function homeNudge(facts: HomeNudgeFacts): HomeNudge | undefined {
   if (facts.enabled && facts.awaitsApproval) return { kind: "finish" }
+  // Account history moves funds in every build, the add's flag or not.
+  if (facts.moveUnfinished) return { kind: "moveFunds" }
   const nudge = backupNudge(facts)
   const { balance, putOffAt } = facts
   if (!nudge || balance === undefined) return undefined

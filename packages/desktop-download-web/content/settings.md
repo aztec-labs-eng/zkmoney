@@ -46,8 +46,8 @@ What to watch for:
 - **Your Ethereum wallet must be on Ethereum mainnet.** A deposit address on another network
   cannot be recovered from here.
 - **You pay the gas.** The recovery is an ordinary Ethereum transaction from your wallet.
-- **Some deposit addresses cannot recover ETH.** If zk.money says so, contact support through
-  Report a bug in Settings.
+- **Some deposit addresses cannot recover ETH.** If zk.money says so, report it with Report a bug
+  in Settings.
 
 For a deposit that is simply late, or one that was refused because it was over the cap or below the
 fee, use the exits in your activity list instead; [Deposit](/docs/deposit) describes them.
@@ -65,7 +65,6 @@ Use it when:
 - zk.money will not start on this browser and says its local database is damaged. The start screen
   then sends you to the same reset page.
 - You are handing the browser to someone else and want nothing of yours left in it.
-- Support asks you to.
 
 Before you clear, close any other zk.money tabs or windows. The reset cannot remove data that
 another tab is using, and tells you what it could not clear. Opening the reset page alone deletes nothing:
