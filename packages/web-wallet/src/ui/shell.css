@@ -16,6 +16,7 @@
   --ww-surface-nav-active: rgba(255, 255, 255, 0.05);
   --ww-surface-menu: #131313; /* the phone menu and the account menu */
   --ww-surface-slide: rgba(255, 255, 255, 0.1); /* home quick-action slides */
+  --ww-surface-slide-fresh: linear-gradient(90deg, rgba(156, 4, 255, 0.3), rgba(6, 147, 255, 0.3));
   --ww-surface-positive: #29312d; /* privacy and invite notices */
   --ww-surface-chip: #373737;
   --ww-warning-rgb: 255, 224, 113; /* warning notes, and the dot of waiting ones */
@@ -30,6 +31,9 @@
   --ww-surface-nav-active: #ffffff;
   --ww-surface-menu: var(--surface-sheet);
   --ww-surface-slide: var(--surface-faint);
+  /* Paler, over the slide surface, so the slide's gray body text reads. */
+  --ww-surface-slide-fresh: linear-gradient(90deg, rgba(156, 4, 255, 0.15), rgba(6, 147, 255, 0.15)),
+    var(--ww-surface-slide);
   --ww-surface-positive: #e4f3ea;
   --ww-surface-chip: var(--surface-track);
   --ww-warning-rgb: 128, 89, 0; /* darker than --accent-gold, so text holds over its own tint */
@@ -5601,6 +5605,10 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-choice__check {
   width: 18px;
   color: #c47bff;
+}
+/* The pale purple disappears on the selected row's light lavender. */
+:root[data-theme="light"] .ww-choice__check {
+  color: var(--accent-violet);
 }
 .ww-choice__list {
   display: flex;
