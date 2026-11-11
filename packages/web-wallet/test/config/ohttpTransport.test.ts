@@ -308,27 +308,40 @@ describe("the build's OHTTP pin at boot", () => {
     VITE_L1_RPC_URL: "https://build-l1.example",
   }
 
-  // An older version on the baked node is a source rollup only while the live node differs.
+  const FROM_BUILD = { ...BAKED, nodeUrl: BUILD.VITE_NODE_URL, l1RpcUrl: BUILD.VITE_L1_RPC_URL }
+
+  // An older version is a source rollup only while it is not on the node the wallet reads.
   it.each([
-    ["ignores", "a pinned build", PIN, {}, BAKED, 3, []],
+    ["ignores", "a pinned build", PIN, {}, BAKED.nodeUrl, BAKED, 3, []],
     [
       "ignores, warning only of the account service,",
       "a pinned build whose node and L1 come from the build",
       PIN,
       BUILD,
-      { ...BAKED, nodeUrl: BUILD.VITE_NODE_URL, l1RpcUrl: BUILD.VITE_L1_RPC_URL },
+      BAKED.nodeUrl,
+      FROM_BUILD,
+      1,
+      [BAKED.nodeUrl],
+    ],
+    [
+      "ignores, warning only of the account service,",
+      "a pinned build with an older version on the build's node",
+      PIN,
+      BUILD,
+      BUILD.VITE_NODE_URL,
+      FROM_BUILD,
       1,
       [],
     ],
-    ["honors", "a build with no pin", undefined, {}, TAGGED, 0, [BAKED.nodeUrl]],
+    ["honors", "a build with no pin", undefined, {}, BAKED.nodeUrl, TAGGED, 0, [BAKED.nodeUrl]],
   ])(
     "%s the live profile's OHTTP target URLs on %s",
-    async (_, __, pin, env, expected, warnings, sources) => {
+    async (_, __, pin, env, olderNode, expected, warnings, sources) => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
       try {
         const config = await boot(pin, undefined, {
           liveVersion: TAGGED,
-          olderVersion: { nodeUrl: BAKED.nodeUrl },
+          olderVersion: { nodeUrl: olderNode },
           env,
         })
 

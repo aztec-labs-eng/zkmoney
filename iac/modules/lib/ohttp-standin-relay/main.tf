@@ -51,6 +51,10 @@ resource "aws_subnet" "private" {
 resource "aws_eip" "egress" {
   domain = "vpc"
   tags   = merge(var.tags, { Name = "${var.name_prefix}-egress" })
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_nat_gateway" "this" {

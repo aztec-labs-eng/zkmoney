@@ -12,9 +12,13 @@ It is meant for an AWS account of its own, apart from every tier's, so the peopl
 | No `GET` or `CONNECT` tunnels | Built with `--no-default-features --features futures,rustls` (0.0.11 does not compile with no features at all), and the WAF rule above |
 | Body cap: a `POST` declares a `Content-Length` under 5,000,000 bytes | WAF `BodyCap`. The wallet pads requests to 4 MiB at most; the gateway caps each target lower |
 | Timeout | ALB idle timeout (`idle_timeout_seconds`, 60 s). The relay's call to the gateway ends when the gateway's own edge does (60 s) |
-| Per-IP rate | WAF `PerIpRate`, `rate_limit_per_ip_per_5min` (30,000, about 100 RPS): the relay is the one hop that sees client IPs, so one IP cannot spend the gateway's shared budget |
+| Per-IP rate | WAF `PerIpRate`, `rate_limit_per_ip_per_5min` (30,000, about 100 RPS): the relay is the one hop that sees client IPs, so one IP cannot spend the gateway's shared budget. Preflights count too and carry no max-age, so a browser gets about half |
 | No client IP kept | No ALB access logs; `RUST_LOG=warn`; 7-day log retention |
-| A fixed egress address | One NAT whose Elastic IP (`egress_ip`) is allocated even while `enabled = false`, so it is known before any emergency. Unlike the rest of the repo, which allocates nothing while off, this keeps an idle public IPv4 (a few dollars a month): the gateway's WAF blocks every relay outside `ohttp_gateway_relay_egress_cidrs` once that list is set |
+| A fixed egress address | One NAT whose Elastic IP (`egress_ip`) is allocated even while `enabled = false`, so it is known before any emergency. Unlike the rest of the repo, which allocates nothing while off, this keeps an idle public IPv4 (a few dollars a month): the gateway's WAF blocks every relay outside `ohttp_gateway_relay_egress_cidrs` once that list is set. One NAT on purpose: a second would need a second address in every allow-list, so an outage of its AZ stops the relay |
+
+The WAF's own blocks carry no CORS headers, so a browser sees a `PerIpRate` or `BodyCap` block as a network error: the wallet shows the retryable `ohttp.relayUnreachable`, not `ohttp.rejected`.
+
+`prevent_destroy` keeps the egress address, so a rename or a `terraform destroy` cannot quietly release it. To replace it on purpose, add the new address to every tier's allow-list first, then remove the `lifecycle` block, apply, and restore it.
 
 ## What is missing
 
@@ -22,7 +26,7 @@ The repository has no root for an account outside the three tiers, so nothing ca
 
 - an AWS account, its Terraform state bucket and a root (provider, `-var environment`) that calls this module with `enabled = false` for every tier;
 - a host name (for example `relay.<zone>`) delegated to that account, with an ACM certificate there (`certificate_arn`), pointed at `alb_dns_name`;
-- `egress_ip` as `<ip>/32` in every tier's `ohttp_gateway_relay_egress_cidrs`, applied with the first apply of this module, not during an emergency;
+- `egress_ip` as `<ip>/32` in every tier's `ohttp_gateway_relay_egress_cidrs`, beside the vendor relay's egress ranges and never as the list's only entry, since a list holding only the stand-in blocks the independent relay and every user gets `ohttp.rejected`; add it once those ranges are known, not during an emergency;
 - an ECR repository in that account (the root can call `lib/ecr-repo`) and a pipeline that builds the `Dockerfile` and pushes it; `image` takes the pushed digest;
 - the stand-in in the profile's committed pin, `packages/config-client/ohttp/<profileId>.json`, as `{ "name": "standin", "url": "https://relay.<zone>/", "independent": false }`, released before any emergency, since a build honors only a stand-in it pins;
 - an owner and on-call for the account, and a canary through the relay.

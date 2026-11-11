@@ -22,13 +22,12 @@ import { assertProfilePolicy, parseNetwork, resolveOhttpRoute } from "./src/conf
 
 /**
  * Bakes the config profile into the bundle so the wallet can boot when the config service is
- * unreachable. `vite build` reads `VITE_BAKED_CONFIG_PROFILE_FILE` byte for byte, less any relay
- * pick, the release's
- * own profile before it is published, or else fetches `VITE_CONFIG_PROFILE_URL`. It runs the
- * checks the wallet runs at boot (identity, network, `current`, the oxide-pointer policy), and
- * serves the result as `virtual:baked-config-profile`; the build fails if any of that fails. No
- * source, a profile id the store does not hold yet, or `vite dev`, bakes nothing.
- * `dist/build-target.json` records what was baked.
+ * unreachable. `vite build` reads `VITE_BAKED_CONFIG_PROFILE_FILE`, the release's own profile
+ * before it is published, byte for byte less any relay pick, or else fetches
+ * `VITE_CONFIG_PROFILE_URL`. It runs the checks the wallet runs at boot (identity, network,
+ * `current`, the oxide-pointer policy), and serves the result as `virtual:baked-config-profile`;
+ * the build fails if any of that fails. No source, a profile id the store does not hold yet, or
+ * `vite dev`, bakes nothing. `dist/build-target.json` records what was baked.
  *
  * It also bakes the profile's committed OHTTP pin, never a gateway's live keys: the pin keeps every
  * user of a build on the same key config. A pinned build must bake its profile.

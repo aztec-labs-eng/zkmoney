@@ -705,7 +705,7 @@ export async function resolveBootConfig(
 
 /**
  * The boot with its OHTTP targets' URLs read from the profile this pinned build baked, and its
- * source rollups judged against the pinned node.
+ * source rollups judged against the node it reads: the build's, else the pinned one.
  */
 function withPinnedTargets(
   env: Record<string, string | undefined>,
@@ -736,11 +736,12 @@ function withPinnedTargets(
     ...(env.VITE_L1_RPC_URL ? { l1RpcUrl: baked.l1RpcUrl } : {}),
   }
   const urls = pinOhttpTargets(baked, live, ignored)
+  const activeNode = env.VITE_NODE_URL || urls.nodeUrl
   return {
     ...boot,
     nodeUrl: urls.nodeUrl,
     version: { ...boot.version, ...urls },
-    sourceRollups: boot.sourceRollups.filter((source) => source.nodeUrl !== urls.nodeUrl),
+    sourceRollups: boot.sourceRollups.filter((source) => source.nodeUrl !== activeNode),
   }
 }
 

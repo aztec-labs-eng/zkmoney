@@ -52,7 +52,8 @@ function statusCode(status: number): ErrorCode {
 
 /**
  * A `fetch` through the OHTTP relay. Never retries; failures, the gateway's own refusals among
- * them, are `ohttp.*` WalletErrors.
+ * them, are `ohttp.*` WalletErrors. A body cut mid-stream is `ohttp.relayUnreachable`, though the
+ * target may have acted.
  */
 export function createOhttpFetch(options: OhttpFetchOptions): typeof fetch {
   const relay = absoluteUrl(options.relayUrl, "relayUrl")
