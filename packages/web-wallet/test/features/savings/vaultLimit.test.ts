@@ -22,6 +22,13 @@ const move = (deposited: bigint, redeemed = 0n) => ({
 })
 
 describe("selectVaultLimit", () => {
+  it("refuses nothing the route was priced for, though the vault reports no room and nothing free", () => {
+    // A Morpho Vault V2 answers 0 to maxDeposit and maxRedeem by design while it takes deposits.
+    const shut = { maxDeposit: 0n, maxRedeem: 0n }
+    expect(selectVaultLimit("in", move(50n * USDC), shut, PRICE)).toBeUndefined()
+    expect(selectVaultLimit("out", move(0n, 40n * ONE), shut, PRICE)).toBeUndefined()
+  })
+
   it("refuses a move in over the vault's room, with the room in dollars", () => {
     const limits = { ...OPEN, maxDeposit: 50n * USDC }
     expect(selectVaultLimit("in", move(50n * USDC + 1n), limits, PRICE)).toEqual({
