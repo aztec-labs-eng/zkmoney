@@ -45,7 +45,11 @@ function world(l1: FakeL1) {
   let t = 1_000
   const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => t })
   return {
-    prices: holdingPrices(query, l1.client, () => t),
+    prices: holdingPrices(
+      query,
+      () => l1.client,
+      () => t,
+    ),
     pass: (ms: number) => (t += ms),
   }
 }

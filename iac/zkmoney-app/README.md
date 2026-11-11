@@ -36,13 +36,13 @@ CI applies this root when `CD — App Tier IAC` is dispatched with `staging_app`
 | Data | RDS Postgres 16 `obsidion-<env>-db`; bastion for access; S3 `obsidion-deploy-state-<env>` for contract deploy resume state |
 | Edge | ALB; CloudFront for `account.`, `api.`, `wallet.`, `cdn.`, `addresses.`; WAFs; `*.<zone>` certificates; Route 53 records |
 | Wallet | S3 bucket, distribution, viewer functions, basic-auth KeyValueStore, svc proxy Lambda ([hosting](../docs/web-wallet-hosting.md)) |
-| Staging only | Wallet PR preview distribution; prod-backed preview host for `*.preview.zk.money` and its publish role (`web-wallet-preview-role.tf`) |
+| Staging only | Wallet PR preview distribution; prod-backed preview host for `*.preview.zk.money`; legacy preview publish role awaiting retirement (`web-wallet-preview-role.tf`) |
 | Prod only | Tag redirect for `*.zk.money` |
 | Keys | KMS domain-owner key for account-service (staging, prod) |
 | Monitoring | Alarms, dashboard `obsidion-<env>-operations`, SNS topics |
 | Facts | SSM `/obsidion/<env>/facts/*` for deploy scripts (`ssm-facts.tf`) |
 
-It creates no SSM secret values and no CI roles except the prod-backed preview publish role. CI roles live in the [account roots](../README.md#terraform-roots).
+It creates no SSM secret values. CI roles live in the [account roots](../README.md#terraform-roots). The app root retains the legacy prod-backed preview publish role until the [shared preview role cutover](../docs/web-wallet-hosting.md#shared-preview-role-cutover) finishes.
 
 ## What differs per tier
 
@@ -132,7 +132,7 @@ Removal deletes the role and schedules the KMS key for deletion. The SSM paramet
 | `bastion_instance_id`, `rds_endpoint`, `rds_master_secret_arn` | Database access and bootstrap |
 | `domain_owner_alias`, `domain_owner_key_arn` | Deriving the account-service signer address |
 | `config_service_bucket`, `config_service_distribution_id` | Profile rollback |
-| `web_wallet_prod_preview_auth_kvs_arn`, `web_wallet_prod_preview_publish_role_arn` | Prod-backed preview host (staging) |
+| `web_wallet_prod_preview_auth_kvs_arn`, `web_wallet_prod_preview_publish_role_arn` | Prod-backed preview auth store and legacy publish role (staging) |
 | `observability_dashboard_name`, `observability_alert_topic_arn` | Monitoring |
 | `cloud_console_reader` | Console wiring |
 

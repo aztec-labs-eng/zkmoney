@@ -29,6 +29,9 @@ export const SANDBOX_HISTORIC_MANIFEST_PATH = generatedPath(
 /** The sandbox operator env: `sandbox-up.sh` generates ADMIN_SECRET_KEY here. */
 export const OPERATOR_ENV_PATH = generatedPath(resolve(SANDBOX_ENV_ROOT, ".env"))
 
+/** The `holdings` commands' accounts: keys, PXE stores and engine databases. */
+export const HOLDINGS_STATE_DIR = generatedPath(resolve(SANDBOX_ENV_ROOT, ".holdings"))
+
 export const ACCOUNT_SERVICE_ENV_PATH = generatedPath(
   resolve(BACKEND_DIR, "account-service/.env.sandbox"),
 )

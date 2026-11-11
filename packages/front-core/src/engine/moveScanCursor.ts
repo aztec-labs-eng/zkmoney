@@ -12,6 +12,14 @@ export function scanRange(from: bigint, head: bigint): { from: bigint; to: bigin
   return from <= to ? { from, to } : undefined
 }
 
+/** The blocks the next search of a move covers: on from its cursor, or from `scanFrom` with none. */
+export function moveScanRange(
+  move: { scanFrom: bigint; scannedTo?: bigint },
+  head: bigint,
+): { from: bigint; to: bigint } | undefined {
+  return scanRange((move.scannedTo ?? move.scanFrom - 1n) + 1n, head)
+}
+
 /**
  * Where a search that found nothing in `scanFrom..to` leaves the cursor: the margin behind the head
  * is searched again, and nothing is recorded while the search has not passed `scanFrom`.

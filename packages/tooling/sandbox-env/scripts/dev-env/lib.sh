@@ -93,6 +93,33 @@ wait_until_pid() {
   done
 }
 
+# The anvil arguments that fork Ethereum mainnet, into FORK_ANVIL_ARGS: none without
+# SANDBOX_L1_FORK_URL, and the pinned block when SANDBOX_L1_FORK_BLOCK names one. Returns 1 on a
+# malformed value. It names the variable and never the URL, which may carry an RPC key.
+fork_anvil_args() {
+  FORK_ANVIL_ARGS=()
+  if [ -z "${SANDBOX_L1_FORK_URL:-}" ]; then
+    [ -z "${SANDBOX_L1_FORK_BLOCK:-}" ] && return 0
+    echo "SANDBOX_L1_FORK_BLOCK is set without SANDBOX_L1_FORK_URL" >&2
+    return 1
+  fi
+  case "$SANDBOX_L1_FORK_URL" in
+    http://?* | https://?* | ws://?* | wss://?*) ;;
+    *) echo "SANDBOX_L1_FORK_URL must be an http(s) or ws(s) URL" >&2; return 1 ;;
+  esac
+  FORK_ANVIL_ARGS=(--fork-url "$SANDBOX_L1_FORK_URL")
+  [ -n "${SANDBOX_L1_FORK_BLOCK:-}" ] || return 0
+  case "$SANDBOX_L1_FORK_BLOCK" in
+    *[!0-9]*) echo "SANDBOX_L1_FORK_BLOCK must be a block number" >&2; return 1 ;;
+  esac
+  FORK_ANVIL_ARGS+=(--fork-block-number "$SANDBOX_L1_FORK_BLOCK")
+}
+
+# The scheme and host of an RPC URL, for logs: its userinfo, path and query may carry a key.
+rpc_origin() {
+  printf '%s\n' "$1" | sed -E 's|^([a-zA-Z][a-zA-Z0-9+.-]*://)([^/?#]*@)?([^/?#]+).*|\1\3|'
+}
+
 # Poll every 500ms for $1 seconds, waiting for every listed port to lose its LISTENER, then print
 # " port:command" for each port still held and return 1. A killed listener keeps
 # the port bound until the kernel reaps it, so a single check right after the kill

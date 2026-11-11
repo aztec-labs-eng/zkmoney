@@ -19,7 +19,7 @@ import {
   type TokenTransaction,
   type WithdrawalPhase,
 } from "@obsidion/front-core"
-import type { ConfigBridge } from "@obsidion/config-client"
+import type { AcrossBridge } from "@obsidion/config-client"
 import { itemNote } from "../features/migration/residualNotes"
 import { operationText } from "../features/operations/operationEntries"
 import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
@@ -174,7 +174,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
 /** Origin amounts in the origin token's decimals. A payment to someone else names its payee. */
 function bridgeInEnded(
   about: Extract<NotificationAbout, { kind: "bridgeInEnded" | "paymentBridgeEnded" }>,
-  bridge?: ConfigBridge,
+  bridge?: AcrossBridge,
 ): NotificationText {
   const { record } = about
   const words = copy.bridgeIn
@@ -281,7 +281,7 @@ function eventText(about: Extract<NotificationAbout, { kind: "event" }>): Notifi
 /** `bridge` names a bridge-in's origin chain. */
 export function notificationText(
   entry: Pick<NotificationEntry, "about">,
-  bridge?: ConfigBridge,
+  bridge?: AcrossBridge,
 ): NotificationText {
   const { about } = entry
   switch (about.kind) {

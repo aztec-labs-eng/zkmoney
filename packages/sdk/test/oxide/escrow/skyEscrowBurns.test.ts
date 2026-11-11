@@ -49,18 +49,17 @@ const burn = (n: number, memo?: SkyWithdrawalMemo): ScannedWithdrawEvent => ({
 })
 
 describe("recoverSkyEscrowBurns", () => {
-  it("keeps the burns into an escrow of the factory, and no plain burn or other factory's", async () => {
+  it("keeps the burns into an escrow of a factory asked, and no plain burn or other factory's", async () => {
     const ours = burn(7, sky(FACTORY))
     const asked: [number, number][] = []
     const source = {
-      listWithdrawals: async (fromBlock: number, toBlockExclusive: number) => {
+      scanWithdrawals: async (fromBlock: number, toBlockExclusive: number) => {
         asked.push([fromBlock, toBlockExclusive])
-        return [ours, burn(8), burn(9, sky(OTHER_FACTORY))]
+        return { withdrawals: [ours, burn(8), burn(9, sky(OTHER_FACTORY))], unread: [] }
       },
     }
-    expect(
-      await recoverSkyEscrowBurns(source, { factory: FACTORY, fromBlock: 7, toBlockExclusive: 12 }),
-    ).toEqual([ours])
+    const args = { factories: [FACTORY], fromBlock: 7, toBlockExclusive: 12 }
+    expect(await recoverSkyEscrowBurns(source, args)).toEqual({ burns: [ours], unread: false })
     // The source reads the account's L2 blocks in exactly the range asked.
     expect(asked).toEqual([[7, 12]])
   })
@@ -131,8 +130,26 @@ describe("recoverSkyEscrowBurns", () => {
     // Each is a burn into an escrow of a factory at the address asked for.
     expect(others.map((b) => (b.swap ?? b.bridge)?.factory)).toEqual([factory, factory])
 
-    const source = { listWithdrawals: async () => [ours, ...others] }
-    const range = { factory: FACTORY, fromBlock: 7, toBlockExclusive: 12 }
-    expect(await recoverSkyEscrowBurns(source, range)).toEqual([{ ...ours, sky: memo }])
+    const source = {
+      scanWithdrawals: async () => ({ withdrawals: [ours, ...others], unread: [] }),
+    }
+    const range = { factories: [FACTORY], fromBlock: 7, toBlockExclusive: 12 }
+    expect(await recoverSkyEscrowBurns(source, range)).toEqual({
+      burns: [{ ...ours, sky: memo }],
+      unread: false,
+    })
+  })
+
+  it("reads every factory's burns in one scan, and says when one was not indexed", async () => {
+    const first = burn(7, sky(FACTORY))
+    const second = burn(9, sky(OTHER_FACTORY))
+    const source = {
+      scanWithdrawals: async () => ({ withdrawals: [first, second], unread: ["0x01"] }),
+    }
+    const args = { factories: [FACTORY, OTHER_FACTORY], fromBlock: 1, toBlockExclusive: 12 }
+    expect(await recoverSkyEscrowBurns(source, args)).toEqual({
+      burns: [first, second],
+      unread: true,
+    })
   })
 })

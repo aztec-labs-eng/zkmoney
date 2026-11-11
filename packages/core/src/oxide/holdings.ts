@@ -1,6 +1,6 @@
 // A holding is a private balance on its own bridge, moved to and from its base's bridge. The
 // pinned deployment's features say which holdings exist; the profile's `holdings` say which the
-// wallet shows.
+// wallet shows. A profile that names none shows Sky's savings on the pinned bridge.
 
 import type { Failure } from "../errors/index.js"
 import { isWellFormedNonZeroL1Address } from "./address.js"
@@ -51,18 +51,21 @@ export interface DeploymentHoldings {
   /** Manifest order. */
   holdings: readonly Holding[]
   rejected: readonly RejectedHolding[]
+  /** The id of the holding a profile that names none lists. */
+  listedByDefault?: string
 }
 
-/** The holdings the profile lists, one per L2 token. */
+/** The holdings the wallet lists, one per L2 token. */
 export interface HoldingCatalog {
   /** Profile order. */
   holdings: readonly Holding[]
 }
 
-const SKY_PROJECT = "sky"
+/** The manifest project of Sky's features. */
+export const SKY_PROJECT = "sky"
 
 /** The roles a Sky feature binds its bridges in. */
-const SKY_ROLES = { base: "dai", held: "sUsds" } as const
+export const SKY_ROLES = { base: "dai", held: "sUsds" } as const
 
 type Problem = Omit<RejectedHolding, "id">
 
@@ -127,19 +130,41 @@ export function deploymentHoldings(deployment: OxideDeployment): DeploymentHoldi
   return { holdings, rejected }
 }
 
+/**
+ * The pinned deployment's holdings, and the one a profile that names none lists: the first Sky
+ * feature's, when it is usable and its base is the pinned bridge. A wallet whose profile carries
+ * no list offers those savings, and no later Sky feature or other product in their place.
+ */
+export function pinnedHoldings({
+  deployment,
+  pinned,
+}: {
+  deployment: OxideDeployment
+  pinned: OxideBridge
+}): DeploymentHoldings {
+  const read = deploymentHoldings(deployment)
+  const first = deployment.features?.find((feature) => feature.project === SKY_PROJECT)
+  const sky = read.holdings.find((holding) => holding.id === first?.id)
+  if (!sky || sky.base.portal.toLowerCase() !== pinned.portal.toLowerCase()) return read
+  return { ...read, listedByDefault: sky.id }
+}
+
 const RAIL_RANK = { executor: 0, skyEscrow: 1 } as const
 
 /**
- * The `holdings` the profile's `listed` ids name, in its order, one per L2 token: an executor
- * holding takes the line from an escrow one, else the first listed keeps it.
+ * The holdings the wallet lists, one per L2 token: those the profile's `listed` ids name, in its
+ * order, where an empty list names none. A profile without a list takes the deployment's default.
+ * An executor holding takes the line from an escrow one, else the first listed keeps it.
  */
 export function holdingCatalog(
-  holdings: readonly Holding[],
-  listed: readonly string[],
+  deployment: DeploymentHoldings,
+  listed: readonly string[] | undefined,
 ): HoldingCatalog {
+  const { listedByDefault } = deployment
+  const ids = listed ?? (listedByDefault === undefined ? [] : [listedByDefault])
   const lines = new Map<string, Holding>()
-  for (const id of listed) {
-    const holding = holdings.find((h) => h.id === id)
+  for (const id of ids) {
+    const holding = deployment.holdings.find((h) => h.id === id)
     if (!holding) continue
     const token = holding.l2Token.toLowerCase()
     const prior = lines.get(token)
