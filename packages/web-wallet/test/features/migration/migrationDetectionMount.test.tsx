@@ -186,10 +186,23 @@ vi.mock("../../../src/session/session", async () => {
     device: core.memoryStore({ analyticsConsent: false }).readonly,
     savingsLine: { get: () => h.savings, subscribe: () => () => {} },
     metadataRecordState: () => ({ read: () => h.recordState() }),
+    // The session's own probe, over the probe mocked below.
+    get residualProbe() {
+      return probe
+    },
     get upgradeLocks() {
       return h.locks
     },
   }
+  const { residualProbes } = await import("../../../src/features/migration/residualProbe")
+  const probe = residualProbes(
+    core.queries({
+      pace: session.page.pace,
+      visible: core.memoryStore(true),
+      now: () => Date.now(),
+    }),
+    session as never,
+  )
   return {
     openedSession: core.memoryStore({ operations }).readonly,
     useSession: () => session,

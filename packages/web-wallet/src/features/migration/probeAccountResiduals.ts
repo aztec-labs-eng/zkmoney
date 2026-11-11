@@ -58,7 +58,27 @@ import {
   type HistoricResidualSummary,
 } from "./historicResiduals"
 
-function pendingPaylinkService(own: Session, checkSpent?: CheckSpent) {
+/** The session a probe reads under. */
+export type ProbeSession = Pick<
+  Session,
+  | "page"
+  | "namespace"
+  | "device"
+  | "sessionLock"
+  | "auth"
+  | "contractService"
+  | "milestones"
+  | "notifications"
+  | "upgradeLocks"
+  | "transfers"
+  | "paylinks"
+  | "operations"
+  | "withdrawals"
+  | "sipaDeposits"
+  | "moves"
+>
+
+function pendingPaylinkService(own: ProbeSession, checkSpent?: CheckSpent) {
   const { transfers, paylinks, operations, notifications } = own
   const rows = () => linkedActivity(transfers, paylinks, operations)
   return {
@@ -134,7 +154,7 @@ export interface ResidualDestination {
 }
 
 export async function probeAccountResiduals(
-  session: Session,
+  session: ProbeSession,
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   /** The account's name: its registration addresses are found from it. */

@@ -72,6 +72,7 @@ import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
 import { webAccountRecordState } from "../features/migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "../features/migration/metadataRecord"
+import { residualProbes } from "../features/migration/residualProbe"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { l1PublicClient } from "../config/oxideTuple"
@@ -336,6 +337,15 @@ export function sessionTasks(session: Core) {
     metadataRecordStates(page.query, account, (own) =>
       webAccountRecordState({ auth: deps.auth, page }, own),
     )
+  const residualProbe =
+    account &&
+    residualProbes(page.query, {
+      ...session,
+      namespace,
+      device: deps.device,
+      sessionLock: deps.sessionLock,
+      account,
+    })
 
   /** The views' notification sources: undefined until the views open, a visitor's on first read. */
   const sources = liveStore<NotificationSources | undefined>(undefined, {
@@ -878,6 +888,8 @@ export function sessionTasks(session: Core) {
       accountKeys: keys,
       /** How the account's L1 metadata record names it; null for a visitor. */
       metadataRecordState,
+      /** What the account still holds on retired deployments; null for a visitor. */
+      residualProbe,
       /** The account's SIPA keys; null for a visitor. */
       sipaKeys,
       /** The PXE's SIPA discovery setup, built once something asks for it. */
@@ -960,6 +972,7 @@ declare module "../session/session" {
     contractAddresses: Services["contractAddresses"]
     accountKeys: Services["accountKeys"]
     metadataRecordState: Services["metadataRecordState"]
+    residualProbe: Services["residualProbe"]
     sipaKeys: Services["sipaKeys"]
     sipaDiscovery: Services["sipaDiscovery"]
     sipaAddresses: Services["sipaAddresses"]
