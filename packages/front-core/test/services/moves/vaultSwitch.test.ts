@@ -148,6 +148,45 @@ describe("a switch between two vaults", () => {
     expect(world.l1.executorRecoveries).toMatchObject([{ txHash, recipient: TO, amount: AMOUNT }])
   })
 
+  it("finds a switch's burn on a fresh device, as a move out of A into B, and claims B's shares", async () => {
+    const world = await switchWorld()
+    const move = await world.service.switch(A, B, AMOUNT, "op-1")
+    await runSwitch(world, move)
+
+    const other = await switchWorld({ l1: world.l1, account: world.account })
+    expect(await other.replay()).toMatchObject({ written: 1, skipped: 0 })
+    await other.settle()
+    const [replayed] = (await other.moves.view.get()).records
+    expect(replayed).toMatchObject({
+      holdingId: A,
+      intoHoldingId: B,
+      direction: "out",
+      destination: VAULT_B_PORTAL,
+      nonce: move.nonce,
+      phase: "claimed",
+      assets: RUN.took,
+    })
+    expect(await world.account.balance(VAULT_B_HOLDING.held)).toBe(RUN.deposited)
+  })
+
+  it("offers a stuck switch a fresh device finds for recovery, and recovers A's shares", async () => {
+    const world = await switchWorld()
+    const move = await world.service.switch(A, B, AMOUNT, "op-1")
+    const other = await switchWorld({ l1: world.l1, account: world.account })
+    await other.replay()
+    const [replayed] = (await other.moves.view.get()).records
+    if (!replayed) throw new Error("no replayed switch")
+    expect(replayed).toMatchObject({ intoHoldingId: B, phase: "burned" })
+    expect(selectMoveRecoverable(replayed, recoverableRails(other.ports.rails.get()))).toBe(true)
+
+    other.clock.now += RELAYER_MAX_PENDING_AGE_MS
+    const txHash = await other.service.recover(replayed.id, TO)
+    expect(await other.read(replayed.id)).toMatchObject({ phase: "recovered", recoveredTo: TO })
+    expect(other.l1.executorRecoveries).toMatchObject([
+      { txHash, withdrawalId: await world.withdrawalId(move), recipient: TO, amount: AMOUNT },
+    ])
+  })
+
   it("refuses a switch into a holding the wallet does not list, or no rail serves", async () => {
     const world = await switchWorld({ listed: [A] })
     await expect(world.service.switch(A, B, AMOUNT, "op-1")).rejects.toMatchObject({

@@ -31,12 +31,16 @@ export const REPLAY_CLOCK_MARGIN_MS = 60 * 60_000
 const lower = (hex: string) => hex.toLowerCase()
 const REPLAY_BACKOFF = { baseMs: 30_000, maxMs: 60 * 60_000 }
 
-/** The record a burn rebuilds, burned, before the chain's events carry it on. */
+/**
+ * The record a burn rebuilds, burned, before the chain's events carry it on. `into`: a switch's
+ * destination.
+ */
 function burnedMove(
   holding: RouteHolding,
   direction: MoveDirection,
   burn: MoveBurn,
   scanFrom: bigint,
+  into: RouteHolding | undefined,
 ): ReplayedMove {
   const { txHash, timestampMs, withdrawalId, amount, nonce, recipientCommitment, ...rail } = burn
   return {
@@ -44,6 +48,7 @@ function burnedMove(
     id: `replayed-${txHash}`,
     holdingId: holding.id,
     direction,
+    ...(into ? { intoHoldingId: into.id } : {}),
     amount,
     nonce,
     recipientCommitment,
@@ -55,7 +60,10 @@ function burnedMove(
   }
 }
 
-/** The holding and direction whose move `burn`, read from `bridge`, is. */
+/**
+ * The holding and direction whose move `burn`, read from `bridge`, is, and a switch's destination.
+ * A switch burns its source's held token, so it is a move out of the holding `bridge` holds.
+ */
 function ownerOf<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   routes: MoveRoutes<H, R, Q>,
   routed: readonly { holding: H; route: R }[],
@@ -66,7 +74,16 @@ function ownerOf<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuot
     for (const direction of ["in", "out"] as const) {
       const source = direction === "in" ? holding.base : holding.held
       if (lower(source.portal) !== lower(bridge.portal)) continue
-      if (routes.owns(route, burn)) return { holding, route, direction, burn }
+      if (routes.owns(route, burn)) return { holding, route, direction, burn, into: undefined }
+    }
+  }
+  const switches = routes.switch
+  if (!switches) return undefined
+  for (const from of routed) {
+    if (lower(from.holding.held.portal) !== lower(bridge.portal)) continue
+    for (const to of routed) {
+      if (to.holding.id === from.holding.id || !switches.owns(from.route, to.route, burn)) continue
+      return { ...from, direction: "out" as const, burn, into: { ...to, switches } }
     }
   }
   return undefined
@@ -114,7 +131,7 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
         skip(result, read, "no holding's route owns it")
         continue
       }
-      const { holding, route, direction, burn } = owner
+      const { holding, route, direction, burn, into } = owner
       const { recipient } = account.salts(burn.nonce, burn.rail)
       const commitment = await routes.commitment(recipient, account.address)
       if (lower(commitment) !== lower(burn.recipientCommitment)) {
@@ -122,10 +139,10 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
         continue
       }
       const scanFrom = await routes.blockAt(burn.timestampMs - REPLAY_CLOCK_MARGIN_MS)
-      const move = burnedMove(holding, direction, burn, scanFrom)
+      const move = burnedMove(holding, direction, burn, scanFrom, into?.holding)
       const at = deps.now()
       const chain = await chainEvents(
-        { routes, route },
+        { routes, route, into },
         move,
         burn,
         move.withdrawalId,
