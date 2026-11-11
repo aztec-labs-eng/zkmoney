@@ -117,14 +117,16 @@ medium.push("CI3_CACHE=disabled-cache scripts/run_test.sh debt-check")
 }
 
 if (want("e2e")) {
-// The web wallet E2E suite, one test per command, each in its own in-process world.
+// The web wallet E2E suite, one test per command, each in its own in-process world. Each runs in a container with only
+// loopback (CI3's ISOLATE=1): Chromium aborts in-flight requests with ERR_NETWORK_CHANGED whenever a Docker network
+// appears or goes on the host.
 const listed = execFileSync("npx", ["playwright", "test", "-c", "playwright.light.config.ts", "--list"], {
   cwd: `${root}/packages/web-wallet`,
   encoding: "utf8",
   env: { ...process.env, E2E_WORLD_SNAPSHOT: process.env.E2E_WORLD_SNAPSHOT ?? `${root}/.test-all/e2e-world` },
 })
 for (const m of listed.matchAll(/^\s+\[wallet\] › (\S+?\.spec\.ts):(\d+):\d+ › /gm))
-  slow.push(runTest("packages/web-wallet", `e2e/${m[1]}:${m[2]}`))
+  slow.push(`:ISOLATE=1:CPUS=4:TMPFS_SIZE=4g ${runTest("packages/web-wallet", `e2e/${m[1]}:${m[2]}`)}`)
 }
 
 if (kind === "v5")
