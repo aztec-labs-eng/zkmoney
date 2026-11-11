@@ -59,9 +59,8 @@ export function parsePublicOrigin(raw: string): URL | undefined {
     url.origin === raw.replace(/\/$/, "") &&
     !/^[\d.]+$|^\[/.test(url.hostname)
   if (!isOrigin) {
-    throw new Error(
-      `SANDBOX_PUBLIC_ORIGIN must be an https origin at a DNS name, such as https://wallet.example.dev, not "${raw}"`,
-    )
+    const expected = "an https origin at a DNS name, such as https://wallet.example.dev"
+    throw new Error(`SANDBOX_PUBLIC_ORIGIN must be ${expected}, not "${raw}"`) // debt-check-ignore: the dev server's vite config, which runs in Node before any wallet code
   }
   return url
 }

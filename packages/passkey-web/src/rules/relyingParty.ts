@@ -27,12 +27,14 @@ export function selectWebPasskeyRpId(env: WebPasskeyEnv): string {
     ? `${deployment}.plyg.zk.money`
     : WEB_PASSKEY_RP_IDS[environment as keyof typeof WEB_PASSKEY_RP_IDS]
   const override = env.VITE_PASSKEY_RP_ID
-  if (!override || override === rpId) return rpId
   // A local build served at another host, such as a tunnel to the dev server, is that host's RP.
-  if (environment === "local" && isLocalRpHost(override)) return override
-  throw new Error(
-    `VITE_PASSKEY_RP_ID "${override}" conflicts with ${environment}: expected ${rpId}`,
-  )
+  if (environment === "local" && override && isLocalRpHost(override)) return override
+  if (env.VITE_PASSKEY_RP_ID && env.VITE_PASSKEY_RP_ID !== rpId) {
+    throw new Error(
+      `VITE_PASSKEY_RP_ID "${env.VITE_PASSKEY_RP_ID}" conflicts with ${environment}: expected ${rpId}`,
+    )
+  }
+  return rpId
 }
 
 const DNS_NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/
