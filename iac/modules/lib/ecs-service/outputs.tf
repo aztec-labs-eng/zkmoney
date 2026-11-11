@@ -36,3 +36,8 @@ output "discovery_service_name" {
   description = "DNS name without port (null unless cloudmap_namespace_id is set). Internal callers reach this service at http://<this>.<namespace>:<container_port>."
   value       = one(aws_service_discovery_service.this[*].name)
 }
+
+output "image" {
+  description = "The image the task definition runs: the deployed one when track_deployed_image is set."
+  value       = local.effective_image
+}

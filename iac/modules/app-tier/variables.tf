@@ -334,19 +334,7 @@ variable "enable_ohttp_canary" {
 }
 
 variable "ohttp_canary_relay" {
-  description = "A relay name from the tier's pin for the canary to use, in place of the profile's pick. Null follows the wallets."
-  type        = string
-  default     = null
-}
-
-variable "ohttp_canary_node_url" {
-  description = "The node URL the tier's builds pin with VITE_NODE_URL, when they set one. Null reads the profile's."
-  type        = string
-  default     = null
-}
-
-variable "ohttp_canary_l1_rpc_url" {
-  description = "The L1 RPC URL the tier's builds pin with VITE_L1_RPC_URL, when they set one. Null reads the profile's."
+  description = "The tier pin's primary or a stand-in for the canary to use, in place of the profile's pick. Null follows the wallets."
   type        = string
   default     = null
 }

@@ -297,9 +297,9 @@ locals {
   }])...) : {}
 }
 
-# ohttp-canary: canary.ts from the gateway image, a one-shot task on a schedule. It reads the
+# ohttp-canary: canary.ts from the gateway's image, a one-shot task on a schedule. It reads the
 # tier's live profile and sends node, L1 and account-service reads through the relay its wallets
-# use, so it covers the relay and the targets too. Its image moves with applies, not gateway rolls.
+# use, so it covers the relay and the targets too. It takes the gateway's image at each apply.
 locals {
   ohttp_canary = var.enable_ohttp_gateway && var.enable_ohttp_canary
 }
@@ -310,7 +310,7 @@ module "ohttp_canary" {
 
   name        = "ohttp-canary"
   name_prefix = local.name_prefix
-  image       = "${local.ecr_url}:ohttp-gateway-${var.ohttp_gateway_image_tag}"
+  image       = module.ohttp_gateway[0].image
 
   env = merge({
     ENTRY                      = "canary.ts"
@@ -320,8 +320,6 @@ module "ohttp_canary" {
     CANARY_NETWORK             = var.l2_network
     },
     var.ohttp_canary_relay == null ? {} : { CANARY_RELAY = var.ohttp_canary_relay },
-    var.ohttp_canary_node_url == null ? {} : { CANARY_NODE_URL = var.ohttp_canary_node_url },
-    var.ohttp_canary_l1_rpc_url == null ? {} : { CANARY_L1_RPC_URL = var.ohttp_canary_l1_rpc_url },
   )
 
   schedule_expression = "rate(5 minutes)"
@@ -330,7 +328,25 @@ module "ohttp_canary" {
   subnet_ids                  = local.core.private_subnet_ids
   ecs_cluster_arn             = local.core.ecs_cluster_arn
   ecs_task_execution_role_arn = local.core.ecs_task_execution_role_arn
-  ecs_tasks_security_group_id = local.core.ecs_tasks_security_group_id
+  ecs_tasks_security_group_id = aws_security_group.ohttp_canary[0].id
+}
+
+# Outbound HTTPS only: the canary needs the profile, the relay and the image, never the VPC.
+resource "aws_security_group" "ohttp_canary" {
+  count = local.ohttp_canary ? 1 : 0
+
+  name        = "${local.name_prefix}-ohttp-canary"
+  description = "ohttp-canary task"
+  vpc_id      = local.core.vpc_id
+
+  egress {
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = { Name = "${local.name_prefix}-ohttp-canary" }
 }
 
 resource "terraform_data" "ohttp_canary_contract" {
@@ -366,7 +382,8 @@ locals {
       severity    = "critical"
       service     = "ohttp-canary"
     })
-    # No passing run in twenty minutes, failed or not running: no outage signal is left.
+    # No passing run in twenty minutes, failed or not running: no outage signal is left. Missing
+    # data breaches so a task that never starts alarms; it also alarms once on enable.
     ohttp-canary-silent = merge(local.ohttp_gateway_alarm_base, {
       description         = "No passing OHTTP canary run within twenty minutes."
       metric_name         = "CanaryOk"
