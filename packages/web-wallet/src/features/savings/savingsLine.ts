@@ -330,36 +330,36 @@ const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
 type PricedLine = SavingsLineFigures & { position: SavingsPosition }
 
 /**
- * The line a move out of `amount` takes shares from. A line the profile no longer lists comes
- * first, so it empties; one that cannot cover `amount` passes it to the next, so shares too few to
- * move never hold back another line's. An unpriced line is passed over: its shares cannot be
- * sized. Undefined while no line is priced.
+ * The line a move out starts on. A line the profile no longer lists comes first, so it empties;
+ * one holding under a cent passes to the next, as no move can carry it. An unpriced line is passed
+ * over: its shares cannot be sized. Undefined while no line is priced.
  */
-export function moveOutSource(savings: SavingsLine, amount = 0n): PricedLine | undefined {
+export function moveOutSource(savings: SavingsLine): PricedLine | undefined {
   const priced = savings.lines.filter((l): l is PricedLine => l.position !== null)
   const listed = priced.filter(({ line }) => !line.exitOnly)
   const lines = [...priced.filter(({ line }) => line.exitOnly), ...listed]
-  const covers = ({ position }: PricedLine) => {
-    const worth = usdAsRead(position)
-    return worth >= CENT && worth >= amount
-  }
-  return lines.find(covers) ?? listed[0] ?? lines[0]
+  return lines.find(({ position }) => usdAsRead(position) >= CENT) ?? listed[0] ?? lines[0]
 }
 
 /**
- * The line a move of `amount` uses: the one picked when it takes the move, else a move in's first
- * listed line, or `moveOutSource`'s. A line the profile no longer lists takes no move in.
+ * The line a move uses: the one picked when it takes the move, else a move in's first listed line,
+ * or the line `moveOutSource` empties first. A line the profile no longer lists takes no move in.
  */
 export function moveLine(
   savings: SavingsLine,
   direction: SavingsDirection,
-  amount: bigint,
   picked?: string,
 ): SavingsLineFigures | undefined {
   const asked = savings.lines.find(({ line }) => line.id === picked)
   if (direction === "in") return asked && !asked.line.exitOnly ? asked : moveInLine(savings)
-  return asked ?? moveOutSource(savings, amount) ?? savings.lines[0]
+  return asked ?? moveOutSource(savings) ?? savings.lines[0]
 }
+
+/** The lines a move can go through: listed ones going in, those with shares going out. */
+export const moveLines = (savings: SavingsLine, direction: SavingsDirection) =>
+  savings.lines.filter(({ line, shares }) =>
+    direction === "in" ? !line.exitOnly : (shares ?? 0n) > 0n,
+  )
 
 /** The session's Savings, rebuilt as its holdings, prices, shares and moves change. */
 export function savingsLine(

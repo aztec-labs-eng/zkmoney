@@ -10,6 +10,17 @@ import copy from "./HoldingLineRow.copy"
 
 export const COIN = 40
 
+/** How a line names itself: its coin, title, the line under it, and its rate. */
+export function holdingFace(row: HoldingRowView) {
+  const rateName = row.words?.rateName
+  return {
+    icon: (row.symbol !== undefined && ICONS[row.symbol]) || coin,
+    title: row.symbol ?? rateName ?? copy.unnamed,
+    subtitle: row.exitOnly ? copy.exitOnly : row.symbol === undefined ? undefined : rateName,
+    rate: row.rate === undefined ? undefined : fmt(copy.rate, { apy: apyPercent(row.rate) }),
+  }
+}
+
 /** A Savings line as a row: its coin, symbol, yield, worth and rate. */
 export function HoldingLineRow({
   row,
@@ -20,14 +31,13 @@ export function HoldingLineRow({
   hidden: boolean
   onClick?: () => void
 }) {
-  const icon = (row.symbol !== undefined && ICONS[row.symbol]) || coin
-  const rateName = row.words?.rateName
+  const face = holdingFace(row)
   return (
     <HoldingRow
-      icon={<CoinIcon token={{ icon }} size={COIN} />}
-      title={row.symbol ?? rateName ?? copy.unnamed}
+      icon={<CoinIcon token={{ icon: face.icon }} size={COIN} />}
+      title={face.title}
       badge={row.isNew ? <ComingSoonPill size="sm" label={copy.new} /> : undefined}
-      subtitle={row.exitOnly ? copy.exitOnly : row.symbol === undefined ? undefined : rateName}
+      subtitle={face.subtitle}
       value={
         hidden
           ? HIDDEN_BALANCE
@@ -35,11 +45,7 @@ export function HoldingLineRow({
           ? copy.unvalued
           : usdAtomicFloor(row.value)
       }
-      rate={
-        row.rate === undefined ? undefined : (
-          <RatePill size="sm" label={fmt(copy.rate, { apy: apyPercent(row.rate) })} />
-        )
-      }
+      rate={face.rate && <RatePill size="sm" label={face.rate} />}
       onClick={onClick}
     />
   )

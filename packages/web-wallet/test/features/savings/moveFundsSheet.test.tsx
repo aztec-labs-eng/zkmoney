@@ -15,6 +15,7 @@ import type {
 } from "../../../src/features/savings/savingsLine"
 import type { Session } from "../../../src/session/session"
 import { usdAtomicFloor } from "../../../src/ui/format"
+import { defaultConfig } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
@@ -70,27 +71,6 @@ vi.mock("../../../src/features/limits/publicLimit", () => ({
     </div>
   ),
 }))
-vi.mock("@obsidion/web-ds", () => ({
-  Icon: () => null,
-  Spinner: () => <span data-testid="spinner" />,
-  GradientText: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
-  TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
-    <button aria-label="Close" onClick={onClick} />
-  ),
-  PrimaryGradientButton: ({
-    title,
-    onClick,
-    isDisabled,
-  }: {
-    title: string
-    onClick: () => void
-    isDisabled?: boolean
-  }) => (
-    <button disabled={isDisabled} onClick={onClick}>
-      {title}
-    </button>
-  ),
-}))
 vi.mock("../../../src/ui/Modal", () => ({
   Modal: ({ children }: { children: ReactNode }) => <div role="dialog">{children}</div>,
 }))
@@ -118,7 +98,8 @@ vi.mock("../../../src/features/operations/OperationHandOff", () => ({
     )
   },
 }))
-vi.mock("../../../src/features/savings/savingsMoveTiming", () => ({
+vi.mock("../../../src/features/savings/savingsMoveTiming", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/savings/savingsMoveTiming")>()),
   useSavingsMoveTiming: () => state.timing,
   savingsEtaCopy: (eta: { seconds: number; remaining: boolean }) =>
     `${eta.remaining ? "About" : "Usually about"} ${Math.round(eta.seconds / 60)} min${
@@ -139,6 +120,15 @@ import {
 } from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
+const TERMS = ["https://vault.example/terms", "https://vault.example/risks"]
+const WORDS = {
+  rateName: "Vault Rate",
+  yieldFrom: "Lending",
+  moveBack: "Any time",
+  risk: "Contract risk",
+  provider: "Vault",
+  terms: TERMS.map((url, i) => ({ label: `Terms ${i}`, url })),
+}
 const LEDGER = { basis: 0n, counted: 0, shares: 0n, excluded: [] }
 const figures = (held: HoldingLine, position: SavingsPosition | null): SavingsLineFigures => ({
   line: held,
@@ -216,6 +206,7 @@ beforeEach(() => {
     savingsLine: line.readonly,
     moveQuote,
     moveCommands,
+    config: { ...defaultConfig, holdingCopy: { [LINE.id]: WORDS } },
   })
   setPosition({
     shares: 100n * 10n ** 18n,
@@ -251,7 +242,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const input = () => host.querySelector<HTMLInputElement>('input[aria-label="Amount to move"]')!
+const input = () => host.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!
 const type = (value: string) =>
   act(() => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
@@ -260,6 +251,7 @@ const type = (value: string) =>
   })
 const button = (label: string) =>
   [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!
+const change = () => host.querySelector<HTMLButtonElement>(".zkm-holding-select__change")
 const termsBox = () =>
   host.querySelector<HTMLInputElement>('[data-testid="savings-terms"] input[type="checkbox"]')
 const accept = () => act(() => termsBox()!.click())
@@ -365,16 +357,12 @@ describe("MoveFundsSheet", () => {
     expect(state.move).toHaveBeenCalledWith("in", state.balance)
   })
 
-  it("refuses more than the balance and swaps direction in place", async () => {
+  it("refuses more than the balance", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("60")
     await settle()
-    expect(host.textContent).toContain("Balance not enough")
+    expect(button("Review").disabled).toBe(true)
     expect(state.quote).not.toHaveBeenCalled()
-    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!.click())
-    await settle()
-    expect(host.textContent).toContain("Available: $105.00")
-    expect(state.quote).toHaveBeenCalledWith("out", expect.any(BigInt))
   })
 
   describe("with shares in a vault the profile no longer lists", () => {
@@ -395,19 +383,21 @@ describe("MoveFundsSheet", () => {
       expect(movedHoldings).toEqual([OLD.id])
     })
 
-    it("takes a move that vault cannot cover from the first line", async () => {
+    it("moves out of the vault picked instead, keeping what was typed", async () => {
       act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
       type("50")
+      act(() => change()!.click())
+      act(() => host.querySelector<HTMLButtonElement>(`[data-testid="picker-${LINE.id}"]`)!.click())
+      expect(input().value).toBe("50")
       await settle()
       act(() => button("Review").click())
       await act(async () => button("Confirm move").click())
       expect(movedHoldings).toEqual([LINE.id])
     })
 
-    it("still moves in to the first line, and lets the direction swap", async () => {
+    it("still moves in to the first line, the one vault that takes it", async () => {
       act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-      const swap = host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!
-      expect(swap.disabled).toBeFalsy()
+      expect(change()).toBeNull()
       type("10")
       await settle()
       act(() => button("Review").click())
@@ -425,8 +415,6 @@ describe("MoveFundsSheet", () => {
       sharesReadAt: NO_READS,
     })
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    const swap = host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!
-    expect(swap.disabled).toBe(true)
     type("21")
     await settle()
     act(() => button("Review").click())
@@ -467,15 +455,15 @@ describe("MoveFundsSheet, notes", () => {
   it("shows the fee loading while a quote is in flight, and holds Review until it lands", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     expect(host.textContent).toContain("L1 fee$--")
-    expect(host.querySelector('[data-testid="spinner"]')).toBeNull()
+    expect(host.querySelector(".zkm-spinner-icon")).toBeNull()
     type("10")
     expect(host.textContent).toContain("Getting fee…")
-    expect(host.querySelector('[data-testid="spinner"]')).not.toBeNull()
+    expect(host.querySelector(".zkm-spinner-icon")).not.toBeNull()
     expect(host.textContent).not.toContain("$--")
     expect(button("Review").disabled).toBe(true)
     await settle()
     expect(host.textContent).not.toContain("Getting fee…")
-    expect(host.querySelector('[data-testid="spinner"]')).toBeNull()
+    expect(host.querySelector(".zkm-spinner-icon")).toBeNull()
     expect(host.textContent).toContain("L1 fee$2.00")
     expect(button("Review").disabled).toBe(false)
   })
@@ -505,6 +493,27 @@ describe("MoveFundsSheet, notes", () => {
   })
 })
 
+describe("MoveFundsSheet, payback", () => {
+  it("warns that a small move in takes long to earn back its fee, on a vault not yet held", async () => {
+    const price = { assetDecimals: 18, shareDecimals: 18, sharePrice: ONE, rate: 55n * 10n ** 15n }
+    line.set({
+      lines: [{ ...figures(LINE, null), price: price as SavingsLineFigures["price"] }],
+      hydrated: true,
+      sharesReadAt: NO_READS,
+    })
+    const warning = () => host.querySelector('.ww-withdraw__warning[data-tone="warning"]')
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    // A $2 fee on $10 at 5.5% takes years to earn back.
+    type("10")
+    await settle()
+    expect(warning()).not.toBeNull()
+    type("45")
+    await settle()
+    expect(button("Review").disabled).toBe(false)
+    expect(warning()).toBeNull()
+  })
+})
+
 describe("MoveFundsSheet, confirm step", () => {
   const review = async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
@@ -513,15 +522,11 @@ describe("MoveFundsSheet, confirm step", () => {
     act(() => button("Review").click())
   }
 
-  it("holds Confirm on a move in until the terms are accepted, and links all three", async () => {
+  it("holds Confirm on a move in until the terms are accepted, and links the vault's", async () => {
     await review()
     expect(host.textContent).toContain("Confirm you have read and accept the terms")
     const links = [...host.querySelectorAll<HTMLAnchorElement>('[data-testid="savings-terms"] a')]
-    expect(links.map((a) => a.href)).toEqual([
-      "https://docs.zk.money/terms",
-      "https://docs.sky.money/legal/skybase-international/terms-of-use",
-      "https://docs.sky.money/legal/skybase-international/user-risks",
-    ])
+    expect(links.map((a) => a.href)).toEqual(["https://docs.zk.money/terms", ...TERMS])
     expect(links.every((a) => a.target === "_blank")).toBe(true)
     expect(button("Confirm move").disabled).toBe(true)
     await act(async () => button("Confirm move").click())
