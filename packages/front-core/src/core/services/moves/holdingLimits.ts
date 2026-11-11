@@ -16,7 +16,7 @@ export type HoldingLimits = (holdingId: string) => QueryEntry<MoveLimits>
 export function holdingLimits(query: QueryFactory, ports: Service<MovePorts>): HoldingLimits {
   return query<[holdingId: string], MoveLimits>("holdingLimits", {
     load: async (holdingId, signal) =>
-      withHolding(await ports.ready(signal), holdingId, async (routes, holding) =>
+      withHolding(await ports.ready(signal), holdingId, async ({ routes }, holding) =>
         routes.limits(await routes.read(holding)),
       ),
     poll: HOLDING_LIMITS_STALE_MS,

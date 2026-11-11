@@ -75,6 +75,9 @@ export const RELEASE_TIP = 2n
 /** A vault of DAI, its share token, and the portal of its bridge. */
 export const VAULT = "0x00000000000000000000000000000000000007a1" as Address
 export const VAULT_PORTAL = "0x3E6142c98D83c8D14b09668d90583E940A646458" as Address
+/** A second vault of DAI on the same executor, which a switch moves `VAULT`'s shares into. */
+export const VAULT_B = "0x00000000000000000000000000000000000007a2" as Address
+export const VAULT_B_PORTAL = "0x4e6142C98D83C8d14B09668D90583e940a646458" as Address
 export const MULTI_STEP_EXECUTOR = "0x00000000000000000000000000000000000000e6" as Address
 /** The escrow tip the fake prices each way. */
 export const ESCROW_TIPS: Record<MoveDirection, bigint> = { in: 1n, out: 3n }
@@ -143,6 +146,14 @@ export const VAULT_HOLDING: ExecutorHolding = {
       portalDeposit: "0x0000000000000000000000000000000000000ad2",
     },
   },
+}
+
+/** `VAULT_B` on `VAULT_HOLDING`'s executor. */
+export const VAULT_B_HOLDING: ExecutorHolding = {
+  ...VAULT_HOLDING,
+  id: "fea-vault-b-sandbox",
+  l2Token: `0x${"c4".repeat(32)}`,
+  held: bridge(VAULT_B, VAULT_B_PORTAL, "c4"),
 }
 
 const signature = (digest: Hex): Hex =>
@@ -300,6 +311,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       [SUSDS.toLowerCase(), { symbol: "sUSDS", decimals: 18 }],
       [USDS.toLowerCase(), { symbol: "USDS", decimals: 18 }],
       [VAULT.toLowerCase(), { symbol: "vDAI", decimals: 18 }],
+      [VAULT_B.toLowerCase(), { symbol: "vDAI2", decimals: 18 }],
     ]),
 
     mine: async () => {
@@ -348,7 +360,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       const tx = release ? releaseTx(release.portal, release.withdrawalId) : mined()
       const eventName = direction === "in" ? "Deposit" : "Withdraw"
       const vaultEvent = (amount: bigint, logIndex: number) =>
-        vaultEvents.push({ ...tx, eventName, assets: amount, logIndex })
+        vaultEvents.push({ ...tx, vault: VAULT, eventName, assets: amount, logIndex })
       assets.forEach((amount, i) => vaultEvent(amount, i))
       const deposit = {
         inboxIndex: BigInt(deposits.length),
@@ -359,6 +371,43 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       const portal = direction === "in" ? VAULT_PORTAL : DAI_PORTAL
       deposits.push({ ...tx, deposit, portal, recipientCommitment, logIndex: assets.length })
       trailing.forEach((amount, i) => vaultEvent(amount, assets.length + 1 + i))
+      return { ...tx, deposit }
+    },
+    /**
+     * The executor runs a switch's route in one tx: the release of `release`'s withdrawal, `VAULT`'s
+     * redeem paying `redeemed`, `VAULT_B`'s deposit taking `took` in, then `VAULT_B_PORTAL`'s
+     * deposit of `deposited`.
+     */
+    executorSwitch: async (
+      recipientCommitment: Hex,
+      {
+        redeemed,
+        took,
+        deposited,
+        release,
+      }: {
+        redeemed: bigint
+        took: bigint
+        deposited: bigint
+        release: { portal: Address; withdrawalId: Hex }
+      },
+    ) => {
+      const tx = releaseTx(release.portal, release.withdrawalId)
+      vaultEvents.push({
+        ...tx,
+        vault: VAULT,
+        eventName: "Withdraw",
+        assets: redeemed,
+        logIndex: 0,
+      })
+      vaultEvents.push({ ...tx, vault: VAULT_B, eventName: "Deposit", assets: took, logIndex: 1 })
+      const deposit = {
+        inboxIndex: BigInt(deposits.length),
+        amount: deposited,
+        messageKey: stub(0x4d, deposits.length, 32),
+        at: head().timeMs,
+      } satisfies MoveDeposit
+      deposits.push({ ...tx, deposit, portal: VAULT_B_PORTAL, recipientCommitment, logIndex: 2 })
       return { ...tx, deposit }
     },
     fund: async (escrow: Address, amount: bigint) => {
@@ -506,8 +555,9 @@ interface ExecutorRecovery {
   amount: bigint
 }
 
-/** An ERC-4626 event of `VAULT`'s. */
+/** An ERC-4626 event of a vault's. */
 interface VaultEvent extends L1Tx {
+  vault: Address
   eventName: "Deposit" | "Withdraw"
   assets: bigint
   logIndex: number
@@ -634,12 +684,12 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
           return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
         break
       case "asset":
-        if (same(address, VAULT)) return DAI
+        if (same(address, VAULT) || same(address, VAULT_B)) return DAI
         if (same(address, SUSDS)) return USDS
         break
       case "maxDeposit":
       case "maxRedeem":
-        if (same(address, VAULT)) return l1.limits[functionName]
+        if (same(address, VAULT) || same(address, VAULT_B)) return l1.limits[functionName]
         break
       // The vault takes no fee, so a preview is its conversion.
       case "convertToAssets":
@@ -666,11 +716,9 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
     const within = (tx: L1Tx) => tx.blockNumber >= fromBlock && tx.blockNumber <= toBlock
     const listed = (value: string) => at.some((a) => same(a, value))
     const vaultLogs = (name: VaultEvent["eventName"]) =>
-      listed(VAULT)
-        ? chain.vaultEvents
-            .filter((e) => e.eventName === name && within(e))
-            .map((e) => log(e, VAULT, { assets: e.assets, shares: 0n }, e.logIndex))
-        : []
+      chain.vaultEvents
+        .filter((e) => e.eventName === name && listed(e.vault) && within(e))
+        .map((e) => log(e, e.vault, { assets: e.assets, shares: 0n }, e.logIndex))
     switch (eventName) {
       case "Deposit": {
         if (args.recipientCommitment === undefined) return vaultLogs("Deposit")

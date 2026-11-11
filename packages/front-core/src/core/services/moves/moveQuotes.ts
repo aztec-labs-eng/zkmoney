@@ -19,7 +19,7 @@ export function moveQuotes(query: QueryFactory, ports: Service<MovePorts>): Move
     "moveQuote",
     {
       load: async (holdingId, direction, amount, signal) =>
-        withHolding(await ports.ready(signal), holdingId, async (routes, holding) =>
+        withHolding(await ports.ready(signal), holdingId, async ({ routes }, holding) =>
           routes.quote(await routes.read(holding), direction, amount),
         ),
       stale: MOVE_QUOTE_STALE_MS,

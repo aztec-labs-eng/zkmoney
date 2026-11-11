@@ -155,6 +155,8 @@ export type ErrorCode =
   | "move.noRecovery"
   /** The wallet does not list the holding, so it takes no move in; its funds can still leave. */
   | "move.exitOnly"
+  /** The two holdings are not on one rail that switches between its holdings; Sky's does not. */
+  | "move.noSwitch"
   /** A move route's escrow factory or executor serves other portals than its holding's bridges. */
   | "move.routeMismatch"
   /** A move's route makes its burn's recovery data longer than a withdrawal is budgeted for. */

@@ -102,6 +102,30 @@ export type MoveBurn<Rail extends MoveRail = MoveRail> = RailFields<Rail> & {
 }
 
 /**
+ * A switch on one rail: a burn of one holding's token whose route lands another holding's, with no
+ * stop in the base. Its record is a move out of `from`, and its deposit a move into `to`'s.
+ */
+export interface SwitchRoutes<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote> {
+  /** Prices `amount` of `from`'s token into `to`; the quote carries `out`. */
+  quote: (from: R, to: R, amount: bigint) => Promise<Q>
+  /** The burn `quote` priced; `args.direction` is `out`. */
+  build: (from: R, to: R, args: MoveArgs, quote: Q) => BuiltBurn<H["rail"]>
+  /**
+   * What became of a switch's released funds, as `MoveRoutes.outcome` reads a move's: a run is the
+   * deposit into `to`'s held portal with what `to`'s vault took in; a recovery returns `from`'s token.
+   */
+  outcome: (
+    from: R,
+    to: R,
+    move: RailFields<H["rail"]> & Pick<MoveRecord, "recipientCommitment"> & { withdrawalId: Hex },
+    range: BlockRange,
+    signal?: AbortSignal,
+  ) => Promise<MoveOutcome | undefined>
+  /** Whether `burn`, read from `from`'s held bridge, is a switch into `to`. */
+  owns: (from: R, to: R, burn: MoveBurn) => burn is MoveBurn<H["rail"]>
+}
+
+/**
  * The L1 side of one rail's moves, for holdings of type `H`. A port's route and quote types are its
  * own; the engine reads only what `MoveRoute` and `MoveQuote` declare. A `signal` aborts a read in
  * flight.
@@ -168,6 +192,8 @@ export interface MoveRoutes<
    * target, on rails whose route anyone can run. Refuses with `move.escrowRan` once nothing waits.
    */
   run?: (route: R, move: RailMove<H["rail"]>, keys: SwapRecovery) => Promise<L1Call>
+  /** Switches between two of the rail's holdings, on rails that run them. */
+  switch?: SwitchRoutes<H, R, Q>
   limits: (route: R) => Promise<MoveLimits>
   /** What `amount` of the held token redeems for now. */
   assetsOf: (route: R, amount: bigint) => Promise<bigint>

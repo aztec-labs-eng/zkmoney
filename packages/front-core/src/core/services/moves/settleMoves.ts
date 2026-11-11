@@ -15,7 +15,9 @@ import type {
   MovesAccount,
   RailFields,
   RailMove,
+  RailPorts,
   RouteHolding,
+  SwitchRoutes,
 } from "./types"
 
 export const MOVES_SETTLE_MS = 10_000
@@ -37,11 +39,33 @@ export interface SettleDeps extends MovesDeps {
   refreshBalance: () => Promise<void>
 }
 
-/** A holding with its rail's port and its route as that port reads it, in the port's types. */
+/**
+ * A holding with its rail's port and its route as that port reads it, in the port's types. `into`:
+ * a switch's destination holding, its route, and the port's switch.
+ */
 export interface HoldingRoute<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote> {
   holding: H
   routes: MoveRoutes<H, R, Q>
   route: R
+  into?: { holding: H; route: R; switches: SwitchRoutes<H, R, Q> }
+}
+
+/**
+ * `at` with `move`'s destination, when `move` is a switch: one of `holdings`, its route read by
+ * `read`. A destination the rail no longer serves leaves `into` unset: only the switch's recovery,
+ * which pays the source's shares, can then be read.
+ */
+export async function withInto<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+  at: HoldingRoute<H, R, Q>,
+  move: Pick<MoveRecord, "id" | "intoHoldingId">,
+  holdings: readonly H[],
+  read: (holding: H) => Promise<R>,
+): Promise<HoldingRoute<H, R, Q>> {
+  if (move.intoHoldingId === undefined) return at
+  const holding = holdings.find((h) => h.id === move.intoHoldingId)
+  const switches = at.routes.switch
+  if (!holding || !switches) return at
+  return { ...at, into: { holding, route: await read(holding), switches } }
 }
 
 /** Whether `move` runs on `rail`, which the port serving its holding names. */
@@ -73,50 +97,47 @@ async function releaseSeen<R extends MoveRoute>(
  * it.
  */
 export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
-  { routes, route }: Pick<HoldingRoute<H, R, Q>, "routes" | "route">,
+  at: Pick<HoldingRoute<H, R, Q>, "routes" | "route" | "into">,
   move: MoveRecord,
   rail: RailFields<H["rail"]>,
   withdrawalId: Hex | undefined,
   head: bigint,
-  at: number,
+  now: number,
   signal: AbortSignal,
   releaseTx?: Hash,
 ): Promise<MoveEvent[]> {
+  const { routes, route, into } = at
+  const isSwitch = move.intoHoldingId !== undefined
+  // A switch is held to no vault's limits: its simulated route said it runs.
+  const observed = async (): Promise<MoveEvent[]> =>
+    isSwitch ? [] : [{ type: "observed", limits: await routes.limits(route), at: now }]
   const range = moveScanRange(move, head)
   const to = range && scannedTo(move.scanFrom, range.to, head)
   const scanned: MoveEvent[] = to === undefined ? [] : [{ type: "scanned", to }]
   const released: MoveEvent[] = []
   if (move.phase === "burning" || move.phase === "burned") {
     if (withdrawalId === undefined) return []
-    if (!(await routes.withdrawalSpent(route, move.direction, withdrawalId))) {
-      return [{ type: "observed", limits: await routes.limits(route), at }]
-    }
+    if (!(await routes.withdrawalSpent(route, move.direction, withdrawalId))) return observed()
     const seen = range && (await releaseSeen(routes, route, move, withdrawalId, range))
     if (seen) released.push(seen)
+    const funds = { ...rail, recipientCommitment: move.recipientCommitment, withdrawalId }
     const outcome =
       range &&
-      (await routes.outcome(
-        route,
-        {
-          ...rail,
-          direction: move.direction,
-          recipientCommitment: move.recipientCommitment,
-          withdrawalId,
-        },
-        range,
-        signal,
-      ))
+      (into
+        ? await into.switches.outcome(route, into.route, funds, range, signal)
+        : await routes.outcome(route, { ...funds, direction: move.direction }, range, signal))
     if (outcome?.kind === "recovered") {
-      return [{ type: "recovered", txHash: outcome.txHash, to: outcome.to, at }]
+      return [{ type: "recovered", txHash: outcome.txHash, to: outcome.to, at: now }]
     }
-    if (outcome?.kind !== "ran") {
-      return [...released, ...scanned, { type: "observed", limits: await routes.limits(route), at }]
-    }
+    // Its destination unserved, a switch's run cannot be read: the cursor waits for it.
+    if (isSwitch && !into) return []
+    if (outcome?.kind !== "ran") return [...released, ...scanned, ...(await observed())]
     released.push({ type: "released", txHash: releaseTx, assets: outcome.assets })
   }
+  // A switch's deposit is a move into its destination's.
+  const [lands, direction] = into ? [into.route, "in" as const] : [route, move.direction]
   const found =
-    range &&
-    (await routes.findDeposit(route, move.direction, move.recipientCommitment, range, signal))
+    range && (await routes.findDeposit(lands, direction, move.recipientCommitment, range, signal))
   if (!found) return [...released, ...scanned]
   return [...released, { type: "depositSeen", txHash: found.txHash, deposit: found.deposit }]
 }
@@ -230,7 +251,8 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   // early is the move's own fault, left to the next pass.
   const { messageKey } = record.deposit
   if (messageKey && !(await account.messageReady(messageKey))) return
-  const destination = record.direction === "in" ? at.holding.held : at.holding.base
+  const lands = at.into?.holding ?? (record.direction === "in" ? at.holding : undefined)
+  const destination = lands ? lands.held : at.holding.base
   const { recipient } = account.salts(record.nonce, record.rail)
   await account.claim(destination, { ...record.deposit, secret: recipient }, signal)
   await deps.moves.apply(record.id, { type: "claimed", at: deps.now() })
@@ -246,18 +268,62 @@ async function settleHolding<H extends RouteHolding, R extends MoveRoute, Q exte
   deps: SettleDeps,
   account: MovesAccount,
   { routes, holding }: Pick<HoldingRoute<H, R, Q>, "routes" | "holding">,
+  rail: { holdings: readonly H[]; read: (holding: H) => Promise<R> },
   moves: readonly (MoveRecord & RailMove<H["rail"]>)[],
   head: () => Promise<bigint>,
   signal: AbortSignal,
 ): Promise<void> {
-  const at = { holding, routes, route: await routes.read(holding) }
+  const at = { holding, routes, route: await rail.read(holding) }
   if (moves.some((move) => move.phase !== "depositSeen")) await head()
+  const settle = async (move: MoveRecord & RailMove<H["rail"]>) =>
+    settleMove(
+      deps,
+      account,
+      await withInto(at, move, rail.holdings, rail.read),
+      move,
+      head,
+      signal,
+    )
   for (const move of moves) {
     // An abort is the pass's end, not a move's fault.
     signal.throwIfAborted()
-    await bestEffort("unknown", settleMove(deps, account, at, move, head, signal))
+    await bestEffort("unknown", settle(move))
   }
   signal.throwIfAborted()
+}
+
+/** Settles the rail's open moves among `open`; resolves to how many it served and what failed. */
+async function settleRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+  deps: SettleDeps,
+  account: MovesAccount,
+  { routes, holdings }: RailPorts<H, R, Q>,
+  open: readonly MoveRecord[],
+  head: () => Promise<bigint>,
+  signal: AbortSignal,
+): Promise<{ served: number; failures: unknown[] }> {
+  // A switch's destination route is read once a pass, as each holding's is.
+  const reads = new Map<string, Promise<R>>()
+  const read = (holding: H) => {
+    const cached = reads.get(holding.id) ?? routes.read(holding)
+    reads.set(holding.id, cached)
+    return cached
+  }
+  const result = { served: 0, failures: [] as unknown[] }
+  for (const holding of holdings) {
+    const moves = open.filter(
+      (move): move is MoveRecord & RailMove<H["rail"]> =>
+        move.holdingId === holding.id && onRail(move, routes.rail),
+    )
+    result.served += moves.length
+    if (moves.length === 0 || signal.aborted) continue
+    try {
+      const rail = { holdings, read }
+      await settleHolding(deps, account, { routes, holding }, rail, moves, head, signal)
+    } catch (error) {
+      result.failures.push(error)
+    }
+  }
+  return result
 }
 
 /**
@@ -277,21 +343,9 @@ export async function settlePass(
   let served = 0
   for (const bound of ports.rails.get()) {
     const head = () => (read ??= bound(({ routes }) => routes.head()))
-    await bound(async ({ routes, holdings }) => {
-      for (const holding of holdings) {
-        const moves = open.filter(
-          (move): move is MoveRecord & RailMove<typeof routes.rail> =>
-            move.holdingId === holding.id && onRail(move, routes.rail),
-        )
-        served += moves.length
-        if (moves.length === 0 || signal.aborted) continue
-        try {
-          await settleHolding(deps, ports.account, { routes, holding }, moves, head, signal)
-        } catch (error) {
-          failures.push(error)
-        }
-      }
-    })
+    const rail = await bound((r) => settleRail(deps, ports.account, r, open, head, signal))
+    served += rail.served
+    failures.push(...rail.failures)
   }
   if (failures.length > 0) throw failures[0]
   if (served < open.length) {

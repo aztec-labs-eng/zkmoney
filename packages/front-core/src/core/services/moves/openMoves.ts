@@ -7,8 +7,16 @@ import type { MoveDirection, MoveQuote, MoveRail, MoveRecord } from "../../../en
 import { service, type Service } from "../../../engine/service"
 import type { ReadonlyStore } from "../../../engine/store"
 import { newWithdrawalLocalId } from "../../../engine/withdrawals"
-import { moveAtHead, onRail, type MovesDeps } from "./settleMoves"
-import type { BoundRail, MovePorts, MoveRoute, MoveRoutes, RouteHolding } from "./types"
+import { moveAtHead, onRail, withInto, type MovesDeps } from "./settleMoves"
+import type {
+  BoundRail,
+  MovePorts,
+  MoveRoute,
+  MoveRoutes,
+  RailPorts,
+  RouteHolding,
+  SwitchRoutes,
+} from "./types"
 
 /**
  * The commands a view's flow runs on the account's moves. A `watch` goes to the account that makes
@@ -31,6 +39,19 @@ export interface Moves<Watch = never> {
   /** Moves `amount` of the holding's token to its base, as `add` does. */
   withdraw(
     holdingId: string,
+    amount: bigint,
+    operationId: string,
+    reviewed?: MoveQuote,
+    signal?: AbortSignal,
+  ): Promise<MoveRecord>
+  /**
+   * Moves `amount` of `fromId`'s token into `toId` in one burn, as `add` does. Refuses with
+   * `move.noSwitch` when the two are not on one rail that switches, and with `move.exitOnly` when
+   * the wallet does not list `toId`.
+   */
+  switch(
+    fromId: string,
+    toId: string,
     amount: bigint,
     operationId: string,
     reviewed?: MoveQuote,
@@ -109,33 +130,38 @@ export const selectMoveRecoverable = (
   rails: ReadonlySet<MoveRail>,
 ): boolean => BEFORE_RELEASE.has(move.phase) && rails.has(move.rail)
 
-/**
- * Runs `use` with the holding `holdingId` names and its rail's port, in the port's types, and
- * whether the wallet lists the holding.
- */
+/** Runs `use` with the rail that serves the holding `holdingId`, in its port's types, and it. */
 export async function withHolding<T>(
   ports: MovePorts,
   holdingId: string,
   use: <H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
-    routes: MoveRoutes<H, R, Q>,
+    rail: RailPorts<H, R, Q>,
     holding: H,
-    listed: boolean,
   ) => Promise<T>,
 ): Promise<T> {
   for (const bound of ports.rails.get()) {
-    const run = bound(({ routes, holdings, listed }) => {
-      const holding = holdings.find((h) => h.id === holdingId)
-      return holding && (() => use(routes, holding, listed.has(holding.id)))
+    const run = bound((rail) => {
+      const holding = rail.holdings.find((h) => h.id === holdingId)
+      return holding && (() => use(rail, holding))
     })
     if (run) return run()
   }
   throw new WalletError("holding.noRoute", `no holding ${holdingId}`)
 }
 
+/** Whether a rail serves a holding `holdingId`. */
+const served = (ports: MovePorts, holdingId: string) =>
+  ports.rails
+    .get()
+    .some((bound) => bound(({ holdings }) => holdings.some((h) => h.id === holdingId)))
+
 function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> {
   const { account } = ports
 
-  /** Builds the move through its port, saves it, then burns. */
+  /**
+   * Builds the move through its port, saves it, then burns. With `into`, a switch from `holding`
+   * into `into.holding`.
+   */
   async function move<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
     routes: MoveRoutes<H, R, Q>,
     holding: H,
@@ -144,10 +170,15 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
     operationId: string,
     reviewed: MoveQuote | undefined,
     signal: AbortSignal | undefined,
+    into?: { holding: H; switches: SwitchRoutes<H, R, Q> },
   ): Promise<MoveRecord> {
-    const route = await routes.read(holding)
+    const [route, intoRoute] = await Promise.all([
+      routes.read(holding),
+      into && routes.read(into.holding),
+    ])
+    const to = into && intoRoute && { ...into, route: intoRoute }
     const [quote, scanFrom] = await Promise.all([
-      routes.quote(route, direction, amount),
+      to ? to.switches.quote(route, to.route, amount) : routes.quote(route, direction, amount),
       routes.head(),
     ])
     if (reviewed && quote.conversionOut < reviewed.conversionOut) {
@@ -161,7 +192,9 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
     const recipientCommitment = await routes.commitment(salts.recipient, account.address)
     const recovery = { salt: salts.recovery, account: account.recoveryAccount }
     const args = { direction, amount, from: account.address, nonce, recipientCommitment, recovery }
-    const { target, withdrawal, releaseTip, ...rail } = routes.build(route, args, quote)
+    const { target, withdrawal, releaseTip, ...rail } = to
+      ? to.switches.build(route, to.route, args, quote)
+      : routes.build(route, args, quote)
     const startTime = deps.now()
     const id = newWithdrawalLocalId(startTime)
     const record = {
@@ -169,6 +202,7 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
       id,
       holdingId: holding.id,
       direction,
+      ...(to ? { intoHoldingId: to.holding.id } : {}),
       amount,
       nonce,
       recipientCommitment,
@@ -205,23 +239,40 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
 
   return {
     add: (holdingId, amount, operationId, reviewed, signal) =>
-      withHolding(ports, holdingId, (routes, holding, listed) => {
-        if (!listed) throw new WalletError("move.exitOnly", holdingId)
+      withHolding(ports, holdingId, ({ routes, listed }, holding) => {
+        if (!listed.has(holdingId)) throw new WalletError("move.exitOnly", holdingId)
         return move(routes, holding, "in", amount, operationId, reviewed, signal)
       }),
     withdraw: (holdingId, amount, operationId, reviewed, signal) =>
-      withHolding(ports, holdingId, (routes, holding) =>
+      withHolding(ports, holdingId, ({ routes }, holding) =>
         move(routes, holding, "out", amount, operationId, reviewed, signal),
       ),
+    switch: (fromId, toId, amount, operationId, reviewed, signal) =>
+      withHolding(ports, fromId, ({ routes, holdings, listed }, holding) => {
+        const into = holdings.find((h) => h.id === toId)
+        if (!into && !served(ports, toId)) throw new WalletError("holding.noRoute", toId)
+        if (!into || !routes.switch || toId === fromId)
+          throw new WalletError("move.noSwitch", `${fromId} (${routes.rail}) to ${toId}`)
+        if (!listed.has(toId)) throw new WalletError("move.exitOnly", toId)
+        return move(routes, holding, "out", amount, operationId, reviewed, signal, {
+          holding: into,
+          switches: routes.switch,
+        })
+      }),
     async recover(moveId, to, watch) {
       const record = await deps.moves.get(moveId)
       if (!record) throw new WalletError("invariant", `no move ${moveId}`)
-      return withHolding(ports, record.holdingId, async (routes, holding) => {
+      return withHolding(ports, record.holdingId, async ({ routes, holdings }, holding) => {
         const { recover } = routes
         if (!recover || !onRail(record, routes.rail) || !BEFORE_RELEASE.has(record.phase)) {
           throw new WalletError("move.noRecovery", `${moveId}: ${record.rail}, ${record.phase}`)
         }
-        const at = { holding, routes, route: await routes.read(holding) }
+        const at = await withInto(
+          { holding, routes, route: await routes.read(holding) },
+          record,
+          holdings,
+          routes.read,
+        )
         const burn =
           record.withdrawalLocalId === undefined
             ? undefined
@@ -295,7 +346,7 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
       if (!record) throw new WalletError("invariant", `no move ${moveId}`)
       // What the signer is shown: the escrow the run empties.
       const shown = record.rail === "skyEscrow" ? record.escrow.address : undefined
-      return withHolding(ports, record.holdingId, async (routes, holding) => {
+      return withHolding(ports, record.holdingId, async ({ routes }, holding) => {
         if (!routes.run || !onRail(record, routes.rail))
           throw new WalletError("invariant", `${moveId}: no run on ${record.rail}`)
         if (!BEFORE_RELEASE.has(record.phase)) throw new WalletError("move.escrowRan", moveId)
