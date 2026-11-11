@@ -50,6 +50,19 @@ const contractName = z
 
 const featureId = z.string().min(1)
 
+/** A line of text a wallet shows as it is: bounded, so a document cannot break a layout. */
+const words = z.string().min(1).max(80)
+
+/** What the wallet calls a holding. */
+const holdingWords = z.strictObject({
+  /** Names the yield, under the holding's asset. */
+  rateName: words,
+  /** Tags the holding as new. */
+  new: z.boolean().optional(),
+})
+
+export type HoldingWords = z.infer<typeof holdingWords>
+
 /**
  * L2 requires `classId` (`address` optional — a class can exist with no instance); L1 is
  * `{address}` alone, a separate shape so an L2 entry cannot omit its class and validate.
@@ -143,6 +156,11 @@ const versionSchema = z.strictObject({
    * pinned bridge show. An empty list shows none.
    */
   holdings: z.array(featureId).optional(),
+  /**
+   * What the wallet calls each holding, by feature id. A holding without an entry shows its chain
+   * figures alone. Present, it names every listed holding.
+   */
+  holdingCopy: z.record(featureId, holdingWords).optional(),
   /**
    * Exact bytes at `artifacts/<generation>/<version>.json`; absent on profiles predating catalogs.
    * Pre-field clients prune this as an additive version key in their served-profile wire parser;
@@ -297,6 +315,17 @@ export const configProfileSchema = baseSchema.check((ctx) => {
         input: version.oxide,
         path: ["versions", id, "oxide", "expectedGitSha"],
       })
+    }
+    if (version.holdings && version.holdingCopy) {
+      for (const holding of version.holdings) {
+        if (Object.hasOwn(version.holdingCopy, holding)) continue
+        ctx.issues.push({
+          code: "custom",
+          message: `version "${id}" lists the holding ${holding} with no words in holdingCopy`,
+          input: version.holdingCopy,
+          path: ["versions", id, "holdingCopy"],
+        })
+      }
     }
     const assets = version.assets ?? []
     const isOxides = (portal: string) => portal.toLowerCase() === version.oxide.portal.toLowerCase()
