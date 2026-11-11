@@ -122,7 +122,6 @@ function trackContexts(browser: Browser): void {
   }
 }
 
-/** Runs a test in `context`, then prints what every page it opened showed if the test failed. */
 async function watchContexts(
   browser: Browser,
   context: BrowserContext,

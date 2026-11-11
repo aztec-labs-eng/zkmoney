@@ -1,9 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { pageState } from "../support/pageState"
 
-// pageState on plain pages: what a failed test prints for each page stays bounded, keeps a modal that renders last,
-// and never throws.
-
 const LABEL = "context 0 page 0"
 const DIALOG = "last dialog"
 const row = (i: number) => `row ${i}`
