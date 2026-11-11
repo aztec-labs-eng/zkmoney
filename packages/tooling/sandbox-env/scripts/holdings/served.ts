@@ -34,6 +34,10 @@ export interface Served {
   listed: readonly string[] | undefined
 }
 
+/** The sandbox's profile, unless `CONFIG_PROFILE_URL` names another. */
+export const servedProfileUrl = (env: NodeJS.ProcessEnv = process.env) =>
+  env.CONFIG_PROFILE_URL ?? "http://localhost:8083/profiles/sandbox.json"
+
 export async function readServed(profileUrl: string): Promise<Served> {
   let profile: ConfigProfile
   try {
