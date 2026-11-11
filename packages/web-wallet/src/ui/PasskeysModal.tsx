@@ -171,6 +171,10 @@ export function PasskeysModal({
     : state.value
   const refreshing = settled && state.status === "ready" && state.refreshing
 
+  // The record the host reads.
+  const saved = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
+  // The key was installed well before `done`, so a read then lists the backup before Done.
+  const done = typeof saved === "object" && saved?.phase === "done"
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (
@@ -182,6 +186,10 @@ export function PasskeysModal({
     )
       page.backupReminder.seenOnChain.set(true)
   }, [page, state])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  useEffect(() => {
+    if (done) entry?.refresh()
+  }, [done, entry])
 
   const read: KeysRead =
     typeof keys === "object"
@@ -190,8 +198,6 @@ export function PasskeysModal({
           count: keys.authKeyCount,
         }
       : keys
-  // The record the host reads.
-  const saved = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
   const list =
     (keys === "unverified" || typeof keys === "object") &&
     !hostSheetShows(keys === "unverified" ? 0 : keys.rows.length, saved)
