@@ -24,6 +24,12 @@
 #       UTC midnight mid-run and trips the FPC's day-freshness check.
 #   5c. A fresh sandbox config profile (the document expires 24h after
 #       generation; the server re-reads per request).
+#   6. (--wallet) The web wallet dev server on 5173, unless something already answers there. Behind
+#      a tunnel or proxy, SANDBOX_PUBLIC_ORIGIN in its .env.local names the public URL
+#      (docs/sandbox-e2e-runbook.md §2c).
+#
+# Every long-lived service starts in a session of its own (DETACH in lib.sh), so the stack outlives
+# the terminal or session that ran this script.
 #
 # SANDBOX_UP_SERIAL=1 restores the pre-overlap ordering: the aztec node, the relayer and the
 # enclave are each waited on where they start, and the launcher builds the relayer and resolver
@@ -42,6 +48,9 @@ VENDOR_YP="$REPO_ROOT/vendor/oxide/yarn-project"
 # than hardcoding it so a `pnpm bump` can't leave this behind. CI exports AZTEC_VERSION already.
 AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec-labs/aztec.js'].replace(/^v/, '')")}"
 AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
+# anvil and cast where foundryup installs them, as bootstrap-worktree.sh does, so a shell that never
+# sourced its profile finds them too.
+if [ -d "$HOME/.foundry/bin" ]; then PATH="$HOME/.foundry/bin:$PATH"; fi
 LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/webwallet-sandbox-logs}"
 mkdir -p "$LOG_DIR"
 
@@ -68,10 +77,12 @@ say "seeding the bb.js CRS cache"
 # empty — "${arr[@]}" on an empty array trips `set -u` on macOS bash 3.2.
 TICKER=1
 FORCE_DEPLOY=0
+WALLET=0
 SERVER_ARGS=(--with-enclave)
 for arg in "$@"; do
   case "$arg" in
     --no-ticker) TICKER=0 ;;
+    --wallet) WALLET=1 ;;
     # sandbox-up owns the deployment phase; consume this flag here so the
     # backend launcher does not deploy the same deterministic accounts again.
     --force-deploy) FORCE_DEPLOY=1 ;;
@@ -121,10 +132,10 @@ else
     # those blocks below the EIP-1559 target; the one-wei floor prevents live swap quotes from
     # becoming hundreds of sandbox tokens as the base fee compounds across the run.
     say "using deterministic Anvil fees for shared E2E"
-    nohup anvil $ANVIL_FLAGS --base-fee 1 --gas-price 1 --gas-limit 1000000000 \
+    "${DETACH[@]}" anvil $ANVIL_FLAGS --base-fee 1 --gas-price 1 --gas-limit 1000000000 \
       --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
   else
-    nohup anvil $ANVIL_FLAGS --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
+    "${DETACH[@]}" anvil $ANVIL_FLAGS --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
   fi
   for _ in $(seq 1 15); do anvil_up && break; sleep 1; done
   anvil_up || { echo "anvil did not come up (see $LOG_DIR/anvil.log)"; exit 1; }
@@ -149,7 +160,7 @@ DATASTORES_PID=$!
 # The relayer and resolver exit when their OFAC SDN.XML download (29MB) is slow.
 SDN_FIXTURE_PORT=5097
 if ! port_in_use "$SDN_FIXTURE_PORT"; then
-  SDN_FIXTURE_PORT="$SDN_FIXTURE_PORT" nohup node "$HERE/sdn-fixture-server.mjs" > "$LOG_DIR/sdn-fixture.log" 2>&1 &
+  SDN_FIXTURE_PORT="$SDN_FIXTURE_PORT" "${DETACH[@]}" node "$HERE/sdn-fixture-server.mjs" > "$LOG_DIR/sdn-fixture.log" 2>&1 &
 fi
 export OXIDE_RELAYER_SDN_URL="${OXIDE_RELAYER_SDN_URL:-http://127.0.0.1:$SDN_FIXTURE_PORT/SDN.XML}"
 export OXIDE_RESOLVER_SDN_URL="${OXIDE_RESOLVER_SDN_URL:-http://127.0.0.1:$SDN_FIXTURE_PORT/SDN.XML}"
@@ -179,7 +190,7 @@ start_zkmoney() {
   (cd "$ZKM_DIR" && PORT=5090 DATABASE_URL="$ZKM_DB_URL" \
     ANALYTICS_PEPPER="sandbox-pepper-0000000000000000000000000000000000" \
     METRICS_KEY="0000000000000000000000000000000000000000000000000000000000000000" \
-    nohup pnpm start > "$LOG_DIR/zkmoney-api.log" 2>&1 &)
+    "${DETACH[@]}" pnpm start > "$LOG_DIR/zkmoney-api.log" 2>&1 &)
   wait_http http://localhost:5090/health 15 1 || { echo "zkmoney-api did not come up:"; tail -40 "$LOG_DIR/zkmoney-api.log"; exit 1; }
 }
 ZKM_PID=""
@@ -207,7 +218,7 @@ else
   # bind, but on macOS a 127.0.0.1 bind wins over our 0.0.0.0 one and every L1 call silently lands
   # on a chain with no P256 precompile. ANVIL_PORT parks it out of the way. A tx waits
   # P2P_MIN_TX_POOL_AGE_MS (2s) before automine builds it, which a node with no peers does not need.
-  P2P_MIN_TX_POOL_AGE_MS=0 ANVIL_PORT=8546 PATH="$AZTEC_BIN_DIR:$PATH" nohup aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
+  P2P_MIN_TX_POOL_AGE_MS=0 ANVIL_PORT=8546 PATH="$AZTEC_BIN_DIR:$PATH" "${DETACH[@]}" aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
   # Readiness is waited on below, after the oxide build. Nothing between here and there touches
   # the node: the manifest guard probes L1, and building @oxide/* and generating
   # noir-contracts.js are compile steps. So its startup runs underneath that work.
@@ -458,7 +469,7 @@ else
   say "starting backend services launcher (${SERVER_ARGS[*]})"
   rm -f "$LAUNCHER_READY_FILE"
   LAUNCHER_READY_FILE="$LAUNCHER_READY_FILE" RESOLVER_READY_SECS="$((LAUNCHER_READY_SECS - 60))" \
-    nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
+    "${DETACH[@]}" "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
   LAUNCHER_PID=$!
   # The launcher exits on a failed precondition — account-service's postgres never accepting a
   # connection, say — minutes before either port would bind. Give up the moment it dies rather
@@ -512,7 +523,7 @@ if [ "$TICKER" = "1" ]; then
     say "block ticker already running"
   else
     say "starting L2 block ticker (empty tx every ~10s; sweeps/messages ripen without it)"
-    (cd "$SANDBOX_ENV_DIR" && nohup pnpm sandbox:drive-blocks > "$LOG_DIR/drive-blocks.log" 2>&1 &)
+    (cd "$SANDBOX_ENV_DIR" && "${DETACH[@]}" pnpm sandbox:drive-blocks > "$LOG_DIR/drive-blocks.log" 2>&1 &)
   fi
 else
   say "block ticker disabled (--no-ticker): self-driving flows only; avoids chain-clock midnight drift"
@@ -532,7 +543,7 @@ else
   say "starting config-service (serving $PROFILE_DIR)"
   (cd "$CONFIG_DIR" && PORT=8083 CONFIG_SERVICE_PROFILES_DIR="$PROFILE_DIR" \
     OXIDE_SANDBOX_MANIFEST_PATH="$BACKEND_DIR/config-service/generated/oxide/sandbox.json" \
-    nohup pnpm start > "$LOG_DIR/config-service.log" 2>&1 &)
+    "${DETACH[@]}" pnpm start > "$LOG_DIR/config-service.log" 2>&1 &)
   wait_http http://localhost:8083/health 30 1 || {
     echo "config-service did not come up (see $LOG_DIR/config-service.log)"; exit 1; }
 fi
@@ -593,11 +604,40 @@ if [ -n "$UNHEALTHY" ]; then
   echo "  grep -iE 'error|fatal' $LOG_DIR/servers.log"
   exit 1
 fi
-echo "Stack is up. Next:"
-echo "  cd packages/web-wallet"
-echo "  ACCOUNT_SERVICE_TARGET=http://localhost:$ACCOUNT_PORT \\"
-echo "    ENCLAVE_TARGET=http://localhost:$((5071 + ${PORT_OFFSET:-0})) \\"
-echo "    SKY_ENCLAVE_TARGET=http://localhost:$((5072 + ${PORT_OFFSET:-0})) \\"
-echo "    VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \\"
-echo "    VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox pnpm dev   # app on :5173"
-echo "  pnpm test:e2e:onboarding   # or test:e2e:paylink / test:e2e"
+# ── 6. Web wallet dev server ───────────────────────────────────────────────
+# Its environment: the stack's ports and the profile it boots from.
+WALLET_ENV=(
+  "ACCOUNT_SERVICE_TARGET=http://localhost:$ACCOUNT_PORT"
+  "ENCLAVE_TARGET=http://localhost:$((5071 + ${PORT_OFFSET:-0}))"
+  "RESOLVER_TARGET=http://localhost:$RESOLVER_PORT"
+  "VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json"
+  "VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox"
+)
+if [ "$WALLET" = 0 ]; then
+  echo "Stack is up. Next (or rerun with --wallet):"
+  echo "  cd packages/web-wallet"
+  for assignment in "${WALLET_ENV[@]}"; do echo "    $assignment \\"; done
+  echo "    pnpm dev   # app on :5173"
+  echo "  pnpm test:e2e:onboarding   # or test:e2e:paylink / test:e2e"
+  exit 0
+fi
+# curl tries ::1 and 127.0.0.1, so this also finds a server vite bound to its default ::1 alone.
+wallet_up() { curl -sf -m 3 -o /dev/null http://localhost:5173/; }
+WALLET_LOG="$LOG_DIR/web-wallet.log"
+if wallet_up; then
+  say "web wallet already on 5173"
+else
+  say "starting the web wallet dev server (log: $WALLET_LOG)"
+  (cd "$REPO_ROOT/packages/web-wallet" && {
+    # IPv4 loopback, which a tunnel or port forwarder on this machine dials; browsers here still
+    # reach it as localhost.
+    "${DETACH[@]}" env "${WALLET_ENV[@]}" pnpm dev --strictPort --host 127.0.0.1 > "$WALLET_LOG" 2>&1 &
+    echo $! > "$LOG_DIR/web-wallet.pid"
+  })
+  wait_until_pid "$(cat "$LOG_DIR/web-wallet.pid")" 120 wallet_up || {
+    echo "the web wallet dev server did not come up — the end of $WALLET_LOG:"
+    tail -30 "$WALLET_LOG"
+    exit 1
+  }
+fi
+echo "Stack and web wallet are up: http://localhost:5173 (log: $WALLET_LOG)"

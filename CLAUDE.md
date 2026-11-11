@@ -160,10 +160,11 @@ cd packages/tooling/sandbox-env/oxide-relayer && pnpm start     # SANDBOX-ONLY r
 
 ```shell
 pnpm sandbox:up            # Anvil, the Aztec local network, the sandbox contracts and the backend services
+pnpm sandbox:up --wallet   # The same, then the web wallet dev server on :5173
 pnpm sandbox:down --wipe   # Stop the stack and drop its generated state, for a cold start
 ```
 
-`sandbox:up` is idempotent: it completes a partly running stack, and it removes anvil's block timestamp interval itself. Plain `sandbox:down` keeps the per-sandbox state for a fast restart. Both write their logs under `/tmp/webwallet-sandbox-logs/`. The [run](.claude/skills/run/SKILL.md) skill brings up the stack and the web wallet together.
+`sandbox:up` is idempotent: it completes a partly running stack, and it removes anvil's block timestamp interval itself. Plain `sandbox:down` keeps the per-sandbox state for a fast restart. Both write their logs under `/tmp/webwallet-sandbox-logs/`. The [run](.claude/skills/run/SKILL.md) skill brings up the stack and the web wallet together, on this machine or behind a public preview URL.
 
 Check if the sandbox is running:
 

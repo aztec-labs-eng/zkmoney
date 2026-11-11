@@ -10,6 +10,15 @@ SANDBOX_DEPLOY_STATE="$REPO_ROOT/packages/tooling/l2-contracts-deployer/.deploy-
 
 say() { echo ">>> $*"; }
 
+# Prefix for a long-lived service, as in `"${DETACH[@]}" anvil … &`: it runs in a session of its own, so
+# the hangup of the terminal or session that started the stack never reaches it. nohup is not
+# enough, because node resets SIGHUP to its default at startup. macOS has no setsid(1).
+if command -v setsid >/dev/null 2>&1; then
+  DETACH=(setsid)
+else
+  DETACH=(perl -MPOSIX=setsid -e 'setsid(); exec { $ARGV[0] } @ARGV or die "$ARGV[0]: $!\n"')
+fi
+
 # account-service on the sandbox profile, in a subshell. Needs ACCOUNT_PORT and CONFIG_PORT.
 # The profile triple is passed explicitly, like PORT: the values are static, and a warm sandbox's
 # generated .env.sandbox can predate profile-only boot — sourcing it must not decide whether the
