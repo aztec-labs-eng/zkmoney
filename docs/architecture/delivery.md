@@ -159,16 +159,17 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 | Role | Account | Can do | Trusted for | Wired as |
 | --- | --- | --- | --- | --- |
 | `github-actions-admin-dev` | dev | Administrator | `environment:dev` | secret `AWS_DEPLOY_ROLE_DEV` |
+| `github-actions-admin-plyg` | dev | Administrator | `environment:playground` | secret `AWS_DEPLOY_ROLE_PLYG` in `playground` |
 | `github-actions-admin-staging` | staging | Administrator | `environment:staging` | secret `AWS_DEPLOY_ROLE_STAGING` |
 | `github-actions-admin-prod` | prod | Administrator | `environment:production` | secret `AWS_DEPLOY_ROLE_PROD` |
 | `github-actions-plan-staging` | staging | Read-only, for the app plan | `pull_request` | repo secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
 | `github-actions-web-wallet-prod-preview-staging` | staging | Publish prod-backed wallet previews only (`previews/*`) | `environment:web-wallet-preview-prod` | var `AWS_PREVIEW_ROLE_ARN` in `web-wallet-preview-prod` |
-| `github-actions-marketing-web-prod` | prod | Publish the marketing site only (apex bucket, its invalidation, its facts) | `environment:marketing-production` | var `AWS_MARKETING_ROLE_ARN` in `marketing-production` |
+| `github-actions-marketing-web-prod` | prod | Publish the apex site, invalidate prod distributions, read apex facts (defined in `iac/accounts/prod`) | `environment:marketing-production` | var `AWS_MARKETING_ROLE_ARN` in `marketing-production` |
 
 Rules that keep this safe:
 
 - A pull request can assume only the read-only plan role.
-- The admin roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
+- The admin, plan and prod marketing roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
 - Preview builds run without credentials. The publish job runs the `main` copy of the workflow.
 - Prod-backed previews publish with a narrow role. Staging wallet previews publish with the staging admin role (`AWS_DEPLOY_ROLE_STAGING`), so their safety rests on the build and publish split alone.
 

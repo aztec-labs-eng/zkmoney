@@ -17,7 +17,7 @@ Account-level setup for the staging AWS account: the `staging.zk.money` and `pre
 | Role | Can do | Trusted for | Wired as |
 | --- | --- | --- | --- |
 | `github-actions-admin-staging` | AdministratorAccess, 2 h sessions | `environment:staging` | Secret `AWS_DEPLOY_ROLE_STAGING` in env `staging` |
-| `github-actions-plan-staging` | Read-only plan of `iac/zkmoney-app` as staging (24 statements in `oidc.tf`) | `pull_request` | Repository secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
+| `github-actions-plan-staging` | Read-only plan of `iac/zkmoney-app` as staging (`infra_plan_role.tf`) | `pull_request` | Repository secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
 
 The plan role can be assumed by any pull request, so it is read-only. It still needs write access to its own state lock file (`terraform.tfstate.tflock`). It carries no environment: an `environment:` claim would replace the `pull_request` subject and break the trust.
 
@@ -26,8 +26,8 @@ The plan role can be assumed by any pull request, so it is read-only. It still n
 ```sh
 cd iac/accounts/staging
 cp terraform.tfvars.example terraform.tfvars      # first time only; then edit it
-AWS_PROFILE=zkmoney-staging terraform init
-AWS_PROFILE=zkmoney-staging terraform apply -target=module.admin -target=module.plan   # first time only
+AWS_PROFILE=zkmoney-staging terraform init -lockfile=readonly
+AWS_PROFILE=zkmoney-staging terraform apply -target=module.deploy -target=module.plan   # first time only
 AWS_PROFILE=zkmoney-staging terraform apply
 ```
 
@@ -38,7 +38,7 @@ AWS_PROFILE=zkmoney-staging terraform apply
 
 | Output | Do this |
 | --- | --- |
-| `admin_role_arn` | Set secret `AWS_DEPLOY_ROLE_STAGING` (env `staging`) |
+| `deploy_role_arn` | Set secret `AWS_DEPLOY_ROLE_STAGING` (env `staging`) |
 | `plan_role_arn` | Set repository secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
 | `preview_zone_name_servers` | Must match the `preview` NS record in `iac/accounts/prod/dns.tf`. Update and apply prod before applying `iac/zkmoney-app` as staging (its preview certificate validates in this zone) |
 | `ens_anchor_zone_ds_record` | The DS record for `staging.zk.money`. It is hard-coded in `iac/accounts/prod/dns.tf`; if it changes, edit it there and apply prod. Publish it only while prod serves this zone's NS delegation |
