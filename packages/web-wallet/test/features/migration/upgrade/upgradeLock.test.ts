@@ -14,7 +14,8 @@ import {
   upgradeLockNow,
   useUpgradeLock,
 } from "../../../../src/features/migration/upgradeLock"
-import type { Session } from "../../../../src/session/session"
+import { pageSessionDeps } from "../../../../src/app/sessionDeps"
+import { openSession, type Session } from "../../../../src/session/session"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
 import { sandboxProfile } from "../../../fixtures/sandboxProfile"
@@ -95,6 +96,18 @@ describe("the upgrade lock", () => {
     expect(upgradeLockNow(handedOff, ACCOUNT).checked).toBe(false)
     await loadRecords(handedOff.upgradeLocks.view)
     expect(upgradeLockNow(handedOff, ACCOUNT).checked).toBe(true)
+  })
+})
+
+describe("a closed session", () => {
+  it("stops hearing the page's locks", async () => {
+    const closed = openSession(pageSessionDeps(own.page)(own.namespace))
+    await loadRecords(closed.upgradeLocks.view)
+    closed.close()
+
+    await acquireUpgradeLock(own, "0xc1", 7n)
+    expect(upgradeLock(own, "0xc1")).toEqual({ state: "held", main: 7n })
+    expect(upgradeLock(closed, "0xc1")).toEqual({ state: "pending" })
   })
 })
 

@@ -291,7 +291,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     return recordAddress(passkeyMap, deps.page.config.rpId, credentialId)
   }
   const identity = createIdentity({ db, legacy: deps.database, opened })
-  const upgradeLocks = createUpgradeLocks({ db: deps.database })
+  const upgradeLocks = createUpgradeLocks({ db: deps.database.scoped("", ended.signal) })
   const unresolvedSends = createUnresolvedSends({
     page: deps.database,
     namespace: namespace.prefix,
