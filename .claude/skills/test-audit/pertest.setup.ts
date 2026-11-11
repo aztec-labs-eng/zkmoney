@@ -1,9 +1,9 @@
 // Vitest setup file: records V8 precise coverage of the package's own code for each test.
 // run-pertest.sh copies it into the package (Vite refuses setup files outside the root).
-// Needs `globals: true`; every package config here sets it.
 import { Session } from "node:inspector/promises"
 import { appendFileSync } from "node:fs"
 import { threadId } from "node:worker_threads"
+import { afterAll, afterEach, beforeEach } from "vitest"
 
 const ROOT = process.env.PERTEST_ROOT!.replace(/\/$/, "") + "/"
 const OUT = `${process.env.PERTEST_OUT}/${process.pid}-${threadId}.jsonl`
@@ -31,7 +31,8 @@ async function record(file: string, test: string) {
 
 // Imports, beforeAll and afterAll run outside any test. They are recorded as "(setup)", which
 // counts toward coverage but is never a deletion candidate. Vitest runs after-hooks in reverse
-// order, so this afterAll runs after the test file's own.
+// order, so this afterAll runs after the test file's own. Vitest parses a suite hook's first
+// parameter as fixtures, so it must be destructured; the suite is the second.
 beforeEach(async (ctx: any) => record(ctx.task.file.name, "(setup)"))
 afterEach(async (ctx: any) => record(ctx.task.file.name, fullName(ctx.task)))
-afterAll(async (suite: any) => record((suite.file ?? suite).name, "(setup)"))
+afterAll(async ({}, suite: any) => record((suite.file ?? suite).name, "(setup)"))

@@ -17,10 +17,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   registerSponsorFpc,
   hasClaimFpcSubscription,
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox" }),
-}))
 const { collectOnboardingKeys, buildClaimSubscribeWitness } = vi.hoisted(() => ({
   collectOnboardingKeys: vi.fn(),
   buildClaimSubscribeWitness: vi.fn(),
@@ -35,6 +31,7 @@ vi.mock("../../../src/features/registration/registrationDeps", () => ({
 
 import {
   claimSponsorContext,
+  noteSubscribed,
   type SponsorAccounts,
 } from "../../../src/features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
@@ -110,5 +107,44 @@ describe("the payer of a sponsored batch", () => {
       (deps as { session: unknown }).session,
       acting,
     )
+  })
+})
+
+/**
+ * After a rotation, a subscribe by the one-key account fails its identity check: the L1 record names
+ * the two-key account.
+ */
+describe("a failed subscription read", () => {
+  afterEach(() => closeSession())
+
+  it("fails the batch instead of subscribing, and is read again next time", async () => {
+    const payer = account("0xpayer7")
+    const acting = account("0xacting7")
+    const deps = await setup(["0xpayer7"], { payer, acting })
+    hasClaimFpcSubscription.mockRejectedValueOnce(new Error("node timeout"))
+    await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toMatchObject({
+      code: "sponsorship.unconfirmed",
+    })
+    expect(collectOnboardingKeys).not.toHaveBeenCalled()
+    expect((await claimSponsorContext(deps, RAIL_REGISTERED)).payer?.toString()).toBe("0xpayer7")
+  })
+
+  it("keeps a subscribe noted while it was being read", async () => {
+    const payer = account("0xpayer8")
+    const acting = account("0xacting8")
+    const deps = await setup([], { payer, acting })
+    const { session } = deps as { session: never }
+    hasClaimFpcSubscription.mockImplementationOnce(async (_wallet, fpcAddress) => {
+      await Promise.resolve() // the read is in flight
+      noteSubscribed({ session, account: payer }, fpcAddress, RAIL.railId)
+      throw new Error("node timeout")
+    })
+    await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toMatchObject({
+      code: "sponsorship.unconfirmed",
+    })
+
+    hasClaimFpcSubscription.mockClear()
+    expect((await claimSponsorContext(deps, RAIL_REGISTERED)).payer?.toString()).toBe("0xpayer8")
+    expect(askedFor()).toEqual([])
   })
 })

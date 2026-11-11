@@ -33,13 +33,19 @@ const stored = (over: Partial<BackupRotationStored> = {}): BackupRotationStored 
   owner: addr(1),
   intent: {
     rollupVersion: "6",
-    precondition: { target: addr(2), data: "0x1234", resultHash: word(3) },
-    postcondition: { target: addr(2), data: "0x1234", resultHash: word(4) },
     recipientCommitment: word(5),
     owner: addr(1),
     nonce: "7",
-    callData: "0xabcd",
     accountGasLimits: word(8),
+    record: {
+      l2Address: word(0x2b),
+      rollupVersion: "6",
+      publicKey: { x: "11", y: "12" },
+      resolverOperator: addr(13),
+    },
+    namePortalRecipient: word(0x2b),
+    key: { qx: word(21), qy: word(22) },
+    metadata: "0x0134",
   },
   sharedSecretSalt: word(9),
   nonce: "7",
@@ -106,6 +112,11 @@ const record = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord 
 const NS = "obsidion.acct."
 const LEGACY = `${NS}obsidion_backup_rotation`
 const blob = (key: string, value: unknown) => JSON.stringify({ [key]: value })
+const intentWithout = (field: keyof BackupRotationStored["intent"]) => {
+  const intent: Partial<BackupRotationStored["intent"]> = { ...stored().intent }
+  delete intent[field]
+  return intent as BackupRotationStored["intent"]
+}
 
 /** The account's rotations over `entries`: a reopen over the same entries is a reload. */
 function rotationsOver(entries = new Map<string, string>()) {
@@ -134,6 +145,9 @@ function damaged(): unknown[] {
     { ...saved, fundings: [{ ...funding(), outcome: "lost" }] },
     { ...saved, fundings: [{ ...funding(), session: undefined }] },
     { ...saved, fundings: [{ ...funding(), txHash: "0x30" }] },
+    { ...saved, sweep: { index: "3", blockHash: word(42), credited: "1400", recheck: "pending" } },
+    { ...saved, sweep: { index: "3", blockNumber: "90", blockHash: word(42), credited: "1400" } },
+    { ...saved, dismissed: false },
     { ...signed, plan: undefined },
     { ...signed, rotation: undefined },
     { ...signed, rotation: stored({ signature: undefined }) },
@@ -142,9 +156,47 @@ function damaged(): unknown[] {
     { ...signed, rotation: stored({ add: { ...stored().add, envelope: undefined } }) },
     { ...signed, rotation: stored({ sipa: "0x20" }) },
     { ...signed, rotation: stored({ nonce: "seven" }) },
-    { ...signed, rotation: stored({ intent: { ...stored().intent, callData: "0xabc" } }) },
+    { ...signed, rotation: stored({ intent: { ...stored().intent, metadata: "0xabc" } }) },
+    { ...signed, rotation: stored({ intent: intentWithout("record") }) },
+    { ...signed, rotation: stored({ intent: intentWithout("key") }) },
+    { ...signed, rotation: stored({ intent: intentWithout("metadata") }) },
+    { ...signed, rotation: stored({ intent: intentWithout("namePortalRecipient") }) },
+    {
+      ...signed,
+      rotation: stored({
+        intent: { ...stored().intent, key: { ...stored().intent.key, qx: "0x21" } },
+      }),
+    },
+    {
+      ...signed,
+      rotation: stored({
+        intent: {
+          ...stored().intent,
+          record: { ...stored().intent.record, publicKey: { x: "eleven", y: "12" } },
+        },
+      }),
+    },
+    // An intent persisted in the earlier call-data shape is refused.
+    {
+      ...signed,
+      rotation: {
+        ...stored(),
+        intent: {
+          rollupVersion: "6",
+          precondition: { target: addr(2), data: "0x1234", resultHash: word(3) },
+          postcondition: { target: addr(2), data: "0x1234", resultHash: word(4) },
+          recipientCommitment: word(5),
+          owner: addr(1),
+          nonce: "7",
+          callData: "0xabcd",
+          accountGasLimits: word(8),
+        },
+      },
+    },
     { ...saved, plan: { ...saved.plan, fundingAmount: "oops" } },
     { ...saved, plan: { ...saved.plan, deposited: "oops" } },
+    { ...saved, plan: { ...saved.plan, takesMs: "40 min" } },
+    { ...saved, plan: { ...saved.plan, proverTip: "oops" } },
     { ...saved, publish: { count: 1, history: [{ txHash: word(1) }] } },
     { ...saved, sweep: { index: 3, blockHash: word(1), credited: "1" } },
     { ...saved, move: { runs: [{ plannedAt: 1, m: 1, depositBound: false }] } },
@@ -211,6 +263,14 @@ describe("createBackupRotations", () => {
     expect(plan?.deposited).toBeUndefined()
   })
 
+  it("reads a plan's prover tip, and none where the funding carried no tip", async () => {
+    const { entries, store } = rotationsOver()
+    await store.put(record({ plan: { ...record().plan!, proverTip: "400" } }))
+    expect((await rotationsOver(entries).store.get(OWNER))?.plan?.proverTip).toBe("400")
+    await store.put(record())
+    expect((await rotationsOver(entries).store.get(OWNER))?.plan?.proverTip).toBeUndefined()
+  })
+
   it("round-trips every phase and every attention reason with its fields", async () => {
     const full = (phase: BackupRotationPhase): BackupRotationRecord =>
       record({
@@ -233,8 +293,15 @@ describe("createBackupRotations", () => {
           }),
         ],
         installed: { blockHash: word(41) },
-        sweep: { index: "3", blockHash: word(42), credited: "1400" },
+        sweep: {
+          index: "3",
+          blockNumber: 90,
+          blockHash: word(42),
+          credited: "1400",
+          recheck: "gone",
+        },
         unswept: true,
+        dismissed: true,
         recovery: { txHash: word(43) },
         reroot: { batch: word(44), switched: true, rebound: true, receiveCode: false },
         move: {
@@ -498,6 +565,23 @@ describe("stripSettled", () => {
     expect(
       stripSettled({ ...parked, unswept: undefined }).rotation?.sharedSecretSalt,
     ).toBeUndefined()
+  })
+
+  it("keeps the salt while the sweep is re-read, and drops it once the re-check ends", () => {
+    const sweep = { index: "3", blockNumber: 90, blockHash: word(42), credited: "1400" }
+    const done = (over: Partial<typeof sweep> & { recheck?: "gone" | "deep" | "lost" }) =>
+      stripSettled(
+        record({
+          phase: "done",
+          fundings: [funding({ outcome: "swept" })],
+          sweep: { ...sweep, ...over },
+        }),
+      ).rotation?.sharedSecretSalt
+    expect(done({})).toBe(word(9))
+    expect(done({ recheck: "gone" })).toBe(word(9))
+    expect(done({ recheck: "deep" })).toBeUndefined()
+    expect(done({ recheck: "lost" })).toBeUndefined()
+    expect(done({ blockNumber: undefined })).toBeUndefined()
   })
 
   it("leaves a record with no rotation as it is, minus the envelope", () => {

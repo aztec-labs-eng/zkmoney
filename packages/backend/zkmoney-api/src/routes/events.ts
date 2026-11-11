@@ -79,6 +79,8 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   // STORED_ONLY_PROPS: kept in Postgres, never sent to PostHog.
   "backup_passkey_add",
   "backup_passkey_sign_in",
+  // A saved backup rotation the wallet cannot read: only what it tells of funds.
+  "backup_rotation_unreadable",
   // The v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts).
   "migration_prompted",
   "migration_started",
@@ -125,6 +127,11 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   ...WALLET_USAGE_EVENTS,
   // paylink-web's identifier-free landing beacon.
   "paylink_landing_view",
+  // marketing-web's identifier-free page pings.
+  "marketing_landing_view",
+  "marketing_cta_clicked",
+  "marketing_film_opened",
+  "marketing_section_viewed",
   // launch-campaign-web's identifier-free waitlist funnel (ULT-774).
   "campaign_landing_view",
   "campaign_name_checked",
@@ -262,6 +269,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "upgrade:open",
     // Process manually on an old-version withdrawal no relayer sent.
     "withdraw:old-version-self-refund",
+    // A withdrawal bridged out to another chain.
+    "withdraw:bridge-out",
     "withdraw:submit",
     "withdrawal:self-finalize",
     "withdrawal:swap-execute",
@@ -283,6 +292,28 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
+  // marketing_cta_clicked: the link's place on the page and where it leads (marketing-web data-cta).
+  cta: enumOf(
+    "nav_wallet",
+    "hero_wallet",
+    "tag_card_wallet",
+    "closing_wallet",
+    "closing_docs",
+    "footer_wallet",
+    "footer_desktop",
+    "faq_desktop",
+    "faq_limits",
+    "passkeys_docs",
+    "how_docs",
+    "how_trust",
+    "footer_get_started",
+    "footer_docs",
+    "footer_privacy",
+    "footer_trust",
+    "footer_privacy_policy",
+    "footer_terms",
+    "github",
+  ),
   // campaign_phone_help_answer: the one-tap answer to "What happened?".
   close_answer: enumOf("no_phone", "no_bluetooth", "windows_hello", "phone_failed", "other"),
   code: enumOf(
@@ -455,8 +486,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   notes_used: INT,
   // campaign_phone_help_*: the laptop's OS family, in passkey_ceremony's values.
   os: enumOf("ios", "macos", "android", "windows", "linux", "chromeos", "unknown"),
-  // admission_checked ("unreachable" is the wire name for a failed verify transport), and how a
-  // backup passkey add or sign-in ended.
+  // admission_checked ("unreachable" is the wire name for a failed verify transport), how a
+  // backup passkey add or sign-in ended, and an unreadable backup rotation's latest funding.
   outcome: enumOf(
     "granted",
     "queued",
@@ -466,6 +497,13 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "cancelled",
     "refused",
     "failed",
+    "none",
+    "pending",
+    "never-sent",
+    "mined",
+    "swept",
+    "reverted",
+    "dead",
   ),
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
@@ -479,8 +517,25 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "no_shared_domain",
     "error",
   ),
-  // registration_lapsed: how far the lapsed reservation got ("none" = no pending record).
-  phase: enumOf("awaiting_deposit", "funded", "none"),
+  // registration_lapsed: how far the lapsed reservation got ("none" = no pending record), and
+  // backup_rotation_unreadable: the unreadable rotation's phase.
+  phase: enumOf(
+    "awaiting_deposit",
+    "funded",
+    "none",
+    "created",
+    "signed",
+    "published",
+    "swept",
+    "rerooted",
+    "moved",
+    "done",
+    "installed",
+    "conflict",
+    "recovered",
+    "attention",
+    "unknown",
+  ),
   pooled: BOOL,
   prev_stage_ms: INT,
   // backup_passkey_add: the creation itself returned key material, with no second prompt.
@@ -512,6 +567,19 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   registration: BOOL,
   // campaign_wallet_handoff: the campaign screen the user left from.
   screen: enumOf("tag_reserved", "granted", "verified", "tag_claimed", "landing", "name_sheet"),
+  // marketing_section_viewed: the page section seen (marketing-web data-section).
+  section: enumOf(
+    "demo",
+    "tags",
+    "paylinks",
+    "savings",
+    "private",
+    "passkeys",
+    "how",
+    "faq",
+    "closing",
+    "footer",
+  ),
   // migration_completed: page loads that saw the upgrade between its start and its end.
   sessions: INT,
   // campaign_phone_help_*: how long the passkey request was open before it closed.
@@ -525,7 +593,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // migration_stage: time from the upgrade's start to its first entry into the stage.
   since_start_ms: INT,
   // request events (contact|link|pay_page) + the campaign acquisition-channel taxonomy (ULT-775;
-  // launch-campaign-web lib/traffic-source/constants.ts is the minting rule).
+  // launch-campaign-web lib/traffic-source/constants.ts is the minting rule) + marketing-web's
+  // landing source, in the wallet's TrafficSource values.
   // migration_prompted / migration_started / migration_step_failed: the old deployments' labels,
   // joined with "+" (migrationFunnel.ts migrationSource).
   source: enumOf(
@@ -537,6 +606,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "x-post",
     "x-ads",
     "invite",
+    "search",
+    "telegram",
+    "discord",
+    "reddit",
+    "other",
     "v6",
     "v6-sky",
     "v6+v6-sky",
@@ -601,6 +675,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   transport: enumOf("sealed", "plain"),
   // campaign_wallet_handoff: a click, or a departure nobody clicked.
   trigger: enumOf("click", "auto"),
+  // backup_rotation_unreadable: the row marks funds held at its deposit address.
+  unswept: BOOL,
   user_witgen_ms: INT,
   // campaign_landing_view / campaign_reserved: a page load reached from the in-app card's link
   // outside an app's browser, or a phone's page load reached from the laptop help card's link.
@@ -610,6 +686,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_in_app_*: before any passkey request, or after a request failed in a browser the rule
   // missed. `after_override` is accepted for cached old pages only; no current page sends it.
   when: enumOf("up_front", "after_override", "after_miss"),
+  // backup_passkey_add: the Windows release from Client Hints, never the build.
+  windows_release: enumOf("10", "11"),
 }
 
 const FORWARDED_INT_MAX = 1e13
@@ -657,6 +735,7 @@ const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
   "web",
   "web-signup",
   "paylink-web",
+  "marketing-web",
   "campaign-web",
   "ios",
   "android",
@@ -944,7 +1023,7 @@ const ENTRY = enumOf("direct", "link", "invite", "ticket")
  * `invite` as a source is an older build's.
  */
 const ATTRIBUTION = {
-  channel: enumOf("paylink", "ticket", "request_link", "pay_page", "invite", "none"),
+  channel: enumOf("paylink", "ticket", "request_link", "pay_page", "invite", "site", "none"),
   source: enumOf(
     "email",
     "x-post",
@@ -1192,6 +1271,8 @@ export function createEventsRouter(
 
   // ponytail: single-event POST; add an array body if volume ever matters.
   router.post("/", globalLimiter, eventsLimiter, async (req, res) => {
+    // PostHog orders events by this; unset, it stamps each buffered batch's arrival.
+    const receivedAt = (now?.() ?? new Date()).toISOString()
     let row: StoredEvent
     let capture: PosthogEvent | undefined
     if (req.body?.event === PASSKEY_CEREMONY_EVENT) {
@@ -1247,7 +1328,8 @@ export function createEventsRouter(
       await insertEvent(pool, row)
       // Dual-write AFTER the authoritative insert; capture() never throws, so the response and
       // the row can't be affected by a PostHog outage. Allowlisted events only, sanitized props.
-      if (posthog && capture && FORWARDED_EVENTS.has(row.event)) posthog.capture(capture)
+      if (posthog && capture && FORWARDED_EVENTS.has(row.event))
+        posthog.capture({ ...capture, timestamp: receivedAt })
       res.status(204).end()
     } catch (err) {
       console.error("[events] insert failed:", err)

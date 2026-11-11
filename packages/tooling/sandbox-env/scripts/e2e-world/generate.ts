@@ -44,7 +44,8 @@ function run(
       console.log(
         `[e2e-world] ${label}: exit ${code} in ${Math.round(performance.now() - started)}ms`,
       )
-      code === 0 ? done() : fail(new Error(`${label} exited ${code}`))
+      if (code === 0) done()
+      else fail(new Error(`${label} exited ${code}`))
     })
   })
 }
@@ -87,8 +88,6 @@ const env = {
   L1_RPC_URL: http.l1Url,
   AZTEC_NODE_URL: http.nodeUrl,
   CI: "true",
-  // PXEs the deploys open take the kernels' outputs from the simulator (the light node checks no proofs).
-  PXE_SIMULATED_KERNELS: "1",
   OXIDE_SANDBOX_RESOLVER_GATEWAY_URL: `${PLACEHOLDERS.resolver}/{sender}/{data}.json`,
   OXIDE_SANDBOX_ENCLAVE_URL: `${PLACEHOLDERS.enclave}/rpc`,
   OXIDE_SANDBOX_ACCOUNT_SERVICE_URL: PLACEHOLDERS.account,
@@ -151,6 +150,7 @@ try {
     unrouteEnclave()
   }
   // The profile the wallet build bakes as its fallback: every endpoint a placeholder, so one build serves every world.
+  // The world and the build are cached by content hash, so the profile never expires.
   const { buildSandboxProfile } = await import(
     "../../../../backend/config-service/src/generateSandboxProfile.js"
   )
@@ -169,6 +169,7 @@ try {
     },
     readSymbol: (token: string) =>
       l1.readContract({ address: token as `0x${string}`, abi: erc20Abi, functionName: "symbol" }),
+    expires: false,
   })
   writeFileSync(join(out, "profile-placeholder.json"), JSON.stringify(placeholderProfile, null, 2))
   rmSync(join(out, "world"), { recursive: true, force: true })

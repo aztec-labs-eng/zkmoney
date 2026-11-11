@@ -137,7 +137,8 @@ async function trackLoops(service: string): Promise<void> {
 
 /** Runs every service loop now (or right after the run in flight): the chain they read just changed. */
 export function runServiceLoops(): void {
-  for (const loop of loops) loop.trigger().catch(() => {})
+  for (const loop of loops)
+    loop.trigger().catch((err: unknown) => console.warn("[e2e-world] a service loop failed:", err))
 }
 
 /** The resolver (watcher, CCIP gateway and sweeps), its gateway at the resolver placeholder, its store in `dataDir`. */

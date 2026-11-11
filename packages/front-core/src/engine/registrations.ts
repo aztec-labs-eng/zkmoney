@@ -170,6 +170,7 @@ export interface RegistrationsDeps {
   account: boolean
   /** Hears each change this store committed itself, after its commit: the funnel's source. */
   committed?(changes: readonly RegistrationChange[]): void
+  now: () => number
 }
 
 /**
@@ -264,7 +265,7 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
     w: Write,
   ) => {
     const changes: RegistrationChange[] = []
-    const now = Date.now()
+    const now = deps.now()
     for (const [address, event] of events) {
       // The store's own queue for `w`: concurrent changes to one record each read the last.
       await store.apply(
@@ -297,7 +298,7 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
         type: "broadcastOwed",
         address: registrationId(record.sipaAddress),
         owed: { kind: "registration", source: { type: "registration", account: record.account } },
-        at: Date.now(),
+        at: deps.now(),
       },
       w,
     )

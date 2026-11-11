@@ -6,13 +6,13 @@ import {
 } from "@obsidion/front-core"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
 import { captureSession } from "./control"
-import { getConfig } from "../../../src/config/env"
 import { demoClaimFragments } from "../../../src/dev/demoFixtures"
 import { entryPath } from "./data"
 
 /** Test-only corpus through production encoders. It does not register contacts or submit funds. */
 export async function scannerCorpus() {
-  const masterSecret = await captureSession().auth.getSecretKey()
+  const session = captureSession()
+  const masterSecret = await session.auth.getSecretKey()
   if (!masterSecret) throw new Error("Seed the local demo wallet first")
   const paylink = demoClaimFragments().direct
   // A link is complete before its deposit lands, so the prepared form is the same fragment.
@@ -21,7 +21,7 @@ export async function scannerCorpus() {
     connect: buildHandshakeLink(
       `https://${"preview".repeat(9)}.${"branch".repeat(10)}.zk.money`,
       encodeInline({
-        version: `${CONNECT_FORMAT_VERSION}:${getConfig().network}`,
+        version: `${CONNECT_FORMAT_VERSION}:${session.page.config.network}`,
         kind: "handshake",
         xmtpHandle: deriveBootstrapKey(masterSecret).address,
         uuid: "00000000-0000-4000-8000-000000000001",

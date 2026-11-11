@@ -158,11 +158,11 @@ Run it over a [database tunnel](operations.md#open-a-database-tunnel) as the RDS
 curl -fsS https://api.$ZONE/health
 ```
 
-Then send an event through the wallet (`/svc/usage/events`) and check the stored `user_agent` is the browser's, not `Amazon CloudFront`. The cloud console's read access to error reports is set up separately: [cloud-console reader](../zkmoney-app/README.md#cloud-console-reader).
+Then send an event through the wallet (`/svc/usage/events`) and check the stored `user_agent` is the browser's, not `Amazon CloudFront`.
 
 ## oidc-jwk-cron
 
-The scheduled backend is retired: it has no image recipe, ECS task, hourly schedule, or alarms. Source under `packages/backend/oidc-jwk-cron` remains for manual OIDC administration; the staging audience workflow reads the canonical `deploy/` credentials.
+The scheduled backend is retired: it has no image recipe, ECS task, hourly schedule, or alarms. Source under `packages/backend/oidc-jwk-cron` remains for manual OIDC administration.
 
 Apply the prod account root's Sentinel subscription removal before applying the app tier removal, so the subscription no longer refers to the cron log group. The app apply updates `backend/services` in SSM to exclude the cron; backend CI reads that fact. Apply this infrastructure change before running backend-only deployments from this source against an existing tier. Cron-scoped SSM secret copies and the old fingerprint state are not Terraform-owned and may be removed separately after retirement; the deploy gate no longer requires those mirrors.
 
@@ -183,7 +183,7 @@ A new container service touches the package, the image recipe, Terraform, secret
 6. **First deploy.** The task family does not exist yet, so the image lookup fails on the first apply. Build the image first, then apply once with the tag pinned and tracking off, then deploy normally:
 
    ```sh
-   pnpm deployctl backend deploy --target $ENV --services <name> --build-only
+   pnpm deployctl backend prepare --target $ENV --services <name>
    iac/scripts/tf.sh $ENV zkmoney-app apply \
      -var '<name_underscored>_image_tag=<full git sha>' \
      -var '<name_underscored>_track_deployed_image=false'

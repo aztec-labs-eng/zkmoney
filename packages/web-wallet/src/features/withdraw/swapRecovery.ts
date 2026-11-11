@@ -1,7 +1,7 @@
 /**
- * The two exits from a swap-on-withdraw escrow no relayer is running, in the browser: run the swap
- * yourself (`factory.deployAndExecute`, the tip comes back to you) or recover the DAI (`recoverERC20`,
- * to an address you name). A wallet's own escrow is signed by its Oxide account with its passkey; a
+ * The two exits from a withdrawal's escrow (a swap or a bridge-out) no relayer is running, in the
+ * browser: run it yourself (`factory.deployAndExecute`, the tip comes back to you) or recover what it
+ * holds (`recoverERC20`, to an address you name). A wallet's own escrow is signed by its Oxide account with its passkey; a
  * paylink visitor's is signed by the destination wallet with `personal_sign`. front-core's
  * `runSwapEscrowExecute` / `runSwapEscrowRecovery` own the calls, the commitment check and the
  * store write; this file supplies the browser collaborators — the L1 channel shared with the
@@ -16,17 +16,17 @@ import {
   deriveSwapEscrowRecoverySalt,
   runSkyEscrow,
   runSkyEscrowRecovery,
+  escrowLeg,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
   signAccountDigestWithPasskey,
-  skyEscrowTarget,
-  swapEscrowTarget,
+  skyEscrowLeg,
   type SavingsMoveRecord,
   type SavingsMoves,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import type { PageFacts } from "../../session/pageChain"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import {
@@ -50,7 +50,7 @@ export interface SwapExitOptions {
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
   /** The session whose burn this is. */
-  session: Pick<Session, "withdrawals" | "auth">
+  session: Pick<Session, "withdrawals" | "auth" | "page">
 }
 
 /**
@@ -64,9 +64,10 @@ async function swapExitChannel(
   title: string,
   opts: SwapExitOptions,
 ): Promise<L1ExitChannel> {
-  const config = getConfig()
+  const { config } = opts.session.page
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, {
+      pace: opts.session.page.pace,
       wagmi: opts.wagmi,
       from: opts.from,
       onStage: opts.onStage,
@@ -85,13 +86,15 @@ async function swapExitChannel(
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
+    pace: opts.session.page.pace,
   })
 }
 
-async function escrowReader(): Promise<{ reader: L1SwapEscrowReader; dai: Address }> {
-  const config = getConfig()
-  const dai = requireTupleField(await getOxideTuple(config), "token") as Address
-  return { reader: new L1SwapEscrowReader(l1PublicClient(config), { dai }), dai }
+async function escrowReader(
+  page: PageFacts,
+): Promise<{ reader: L1SwapEscrowReader; dai: Address }> {
+  const dai = requireTupleField(await page.chain.oxideTuple.read(), "token") as Address
+  return { reader: new L1SwapEscrowReader(l1PublicClient(page.config), { dai }), dai }
 }
 
 /** Run `record`'s swap yourself. Resolves to the L1 tx hash. */
@@ -99,14 +102,20 @@ export async function executeSwapWithdrawal(
   record: WithdrawalRecord,
   opts: SwapExitOptions,
 ): Promise<Hex> {
-  const { reader } = await escrowReader()
+  const { reader, dai } = await escrowReader(opts.session.page)
   const channel = await swapExitChannel(
     record,
     { label: "Recipient", address: record.recipient },
     "Run your zk.money swap",
     opts,
   )
-  return await runSwapEscrowExecute({ record, channel, reader, store: opts.session.withdrawals })
+  return await runSwapEscrowExecute({
+    record,
+    channel,
+    reader,
+    dai,
+    store: opts.session.withdrawals,
+  })
 }
 
 /**
@@ -122,18 +131,18 @@ export async function recoverSwapWithdrawal(
   if (!isAddress(target)) {
     throw new Error("Enter the Ethereum address that should receive the recovered funds.")
   }
-  const nonce = swapEscrowTarget(record)?.args.nonce
+  const nonce = escrowLeg(record)?.nonce
   if (!nonce) {
     throw new Error(
       "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
     )
   }
-  const config = getConfig()
+  const { config } = opts.session.page
   const l1 = l1PublicClient(config)
   const { account, secret, signAccount } = opts.linkFragment
-    ? bearerRecoverer(record, opts.linkFragment, opts.wagmi, opts.from)
+    ? bearerRecoverer(record, opts.linkFragment, config.l1ChainId, opts)
     : await walletRecoverer(opts.session, l1)
-  const { reader, dai } = await escrowReader()
+  const { reader, dai } = await escrowReader(opts.session.page)
   const channel = await swapExitChannel(
     record,
     { label: "Recovered to", address: target },
@@ -155,29 +164,28 @@ export async function recoverSwapWithdrawal(
 }
 
 /** A Savings move's escrow, rebuilt from its burn's Sky meta. */
-function moveEscrow(move: SavingsMoveRecord, burn: WithdrawalRecord) {
-  const target = skyEscrowTarget(move, burn)
-  if (!target) {
+function moveEscrow(burn: WithdrawalRecord) {
+  const leg = skyEscrowLeg(burn)
+  if (!leg) {
     throw new Error("This move's escrow details weren't stored, so this wallet can't act on it.")
   }
-  return target
+  return leg
 }
 
 /** Run a Savings move's escrow yourself: its deposit lands and the tip comes back. Resolves to the L1 tx hash. */
 export async function runSkyEscrowMove(
-  move: SavingsMoveRecord,
   burn: WithdrawalRecord,
   opts: SwapExitOptions,
 ): Promise<Hex> {
-  const target = moveEscrow(move, burn)
-  const { reader } = await escrowReader()
+  const leg = moveEscrow(burn)
+  const { reader, dai } = await escrowReader(opts.session.page)
   const channel = await swapExitChannel(
     burn,
-    { label: "Escrow", address: target.escrow },
+    { label: "Escrow", address: leg.escrow },
     "Run your zk.money move",
     opts,
   )
-  return await runSkyEscrow({ target, channel, reader })
+  return await runSkyEscrow({ leg, dai, channel, reader })
 }
 
 /**
@@ -194,11 +202,11 @@ export async function recoverSkyEscrowMove(
   if (!to || !isAddress(to)) {
     throw new Error("Enter the Ethereum address that should receive the recovered funds.")
   }
-  const target = moveEscrow(move, burn)
-  const config = getConfig()
+  const leg = moveEscrow(burn)
+  const { config } = opts.session.page
   const l1 = l1PublicClient(config)
   const { account, secret, signAccount } = await walletRecoverer(opts.session, l1)
-  const { reader, dai } = await escrowReader()
+  const { reader, dai } = await escrowReader(opts.session.page)
   const channel = await swapExitChannel(
     burn,
     { label: "Recovered to", address: to },
@@ -207,7 +215,7 @@ export async function recoverSkyEscrowMove(
   )
   const hash = await runSkyEscrowRecovery(
     {
-      target,
+      leg,
       channel,
       reader,
       recovery: { account, salt: deriveSkyEscrowSalts(secret, move.nonce).recovery },
@@ -228,13 +236,13 @@ export async function recoverSkyEscrowMove(
 type Recoverer = SwapRecoverer & { signAccount: (account: Address, digest: Hex) => Promise<Hex> }
 
 async function walletRecoverer(
-  session: Pick<Session, "auth">,
+  session: Pick<Session, "auth" | "page">,
   l1: ReturnType<typeof l1PublicClient>,
 ): Promise<Recoverer> {
-  const config = getConfig()
+  const { config, chain } = session.page
   const keys = await session.auth.sessionKeys()
   if (!keys) throw new Error("Unlock your wallet with your passkey and try again.")
-  const tuple = await getOxideTuple(config)
+  const tuple = await chain.oxideTuple.read()
   const { account, secret } = await sessionSwapRecoverer(session, tuple, keys.secretKey)
   const passkey = await oxideAccountPasskey(keys.authProvider)
   const reader = createOxideL1Reader(l1)
@@ -256,8 +264,8 @@ async function walletRecoverer(
 function bearerRecoverer(
   record: WithdrawalRecord,
   fragment: string,
-  wagmi: Config,
-  from?: Hex,
+  l1ChainId: number,
+  { wagmi, from }: Pick<SwapExitOptions, "wagmi" | "from">,
 ): Recoverer {
   if (isDesktopL1SubmitActive()) {
     throw new Error("Open this link in a browser with the recipient's wallet to recover the funds.")
@@ -269,11 +277,7 @@ function bearerRecoverer(
     // ponytail: EOA personal_sign only (what the escrow checks for an address with no code); a smart-wallet
     // recipient would need its own ERC-1271 signing flow.
     signAccount: async (signer, digest) => {
-      const { walletClient, account: connected } = await getL1Clients(
-        wagmi,
-        getConfig().l1ChainId,
-        from,
-      )
+      const { walletClient, account: connected } = await getL1Clients(wagmi, l1ChainId, from)
       if (connected.toLowerCase() !== signer.toLowerCase()) {
         throw new Error(
           `Connect ${signer} — the address this link was claimed to — to sign the recovery.`,

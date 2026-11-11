@@ -33,7 +33,7 @@ For infrastructure, CI3 runs `.github/scripts/tf-check.sh`, and `ci-infra.yml` a
 
 | Job | Runs when | Does | Credentials |
 | --- | --- | --- | --- |
-| `plan-staging-app` | Any `iac/**` or `deployctl` change | `deployctl infra plan --target staging --pr <n>`; posts the plan as a PR comment | `github-actions-plan-staging` (read-only) |
+| `plan-staging-app` | Any `iac/**` or `deployctl` change | `deployctl infra prepare --target staging --pr <n>`; posts the plan as a PR comment | `github-actions-plan-staging` (read-only) |
 
 Prod is never planned on a pull request. Its only PR coverage is CI3's `tf-check` (fmt and validate of every root but `accounts/prod`) plus the staging plan, which runs the same code.
 
@@ -49,7 +49,7 @@ AWS staging deployments are manual. Dispatch `Deploy zkMoney` and tick the layer
 
 `deploy-new-version.yml` deploys one tier end to end from one commit, under one identity. Dispatch it for dev or staging; the release tag calls it for prod. A production dispatch from `main` can select backend, web wallet, or both, with infra and contracts off. See [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#publish) for the wallet-only command and environment requirements.
 
-After a credential-free guard, one job runs `pnpm deployctl all deploy`, the same command a workstation runs. Its tracks run at once, and nothing goes live until all of them succeed:
+After a credential-free guard, one job runs `pnpm deployctl deploy`, the same command a workstation runs. Its tracks run at once, and nothing goes live until all of them succeed:
 
 ```mermaid
 flowchart LR
@@ -80,13 +80,13 @@ The gates stop the run before Terraform changes anything: environment preflight,
 
 Each newly composed profile writes `shared.previousGenerationProfile`, a version-profile URL or `null`, identifying the final profile of the generation it replaced. On a routine deployment, this reference stays fixed. The snapshot step passes it to profile composition as a job output and the `PREVIOUS_GENERATION_PROFILE` environment variable; the CLI exports the same variable. An empty value writes `null`. The reference names a version document, never `current.json`.
 
-V5 starts the supported profile history, so its bootstrap writes `null`. Later-generation bootstraps read the same tier's preceding-generation `current.json` and capture its version-profile URL. A fresh tier must select `no_previous_generation`, or `--no-previous-generation` with `deployctl all deploy --bootstrap-generation`, to write `null`. An unsuccessful lookup stops `snapshot-current` in `prepare`, before Terraform apply or deployment. Routine deployments copy the value from the environment's existing `current.json`; they cannot override it. Older profiles may omit the field and remain valid, with a missing reference treated as `null`. The wallet follows previous-generation URLs to discover migration sources; unavailable history does not block active-profile boot. Object-form references and deployment predecessor fields are unsupported.
+V5 starts the supported profile history, so its bootstrap writes `null`. Later-generation bootstraps read the same tier's preceding-generation `current.json` and capture its version-profile URL. A fresh tier must select `no_previous_generation`, or `--no-previous-generation` with `deployctl deploy --bootstrap-generation`, to write `null`. An unsuccessful lookup stops the config profile snapshot in the gates of `deployctl deploy`, before Terraform apply or deployment. Routine deployments copy the value from the environment's existing `current.json`; they cannot override it. Older profiles may omit the field and remain valid, with a missing reference treated as `null`. The wallet follows previous-generation URLs to discover migration sources; unavailable history does not block active-profile boot. Object-form references and deployment predecessor fields are unsupported.
 
 Disposable v6 environments with the old profile shape must reset their config-service store before deploying this version. Clear `profiles/v6/` and `artifacts/v6/`, remove `profiles/<target>-v6.json` if present, and invalidate the matching CDN paths. Removing only `current.json` is insufficient: bootstrap requires an empty profile prefix, and retained artifact version files can conflict with the restarted version sequence. Keep v5 profiles and artifacts. Bootstrap with `web_wallet: false`, deriving the v5 reference when that tier has one; use `no_previous_generation` only for a tier with no preceding generation. Publish the wallet after promotion. Reset generated sandbox profiles before exercising cutovers.
 
 ## Backend roll
 
-How a new image replaces a running service (`.github/scripts/backend-roll.sh` and `ecs-roll.sh`).
+How a new image replaces a running service (`packages/tooling/deployctl/bash/backend/roll_services.sh` and `roll_ecs_service.sh`).
 
 ```mermaid
 sequenceDiagram
@@ -158,11 +158,12 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 
 | Role | Account | Can do | Trusted for | Wired as |
 | --- | --- | --- | --- | --- |
-| `github-actions-admin-dev` | dev | Administrator | `environment:dev`, `environment:launch-campaign-dev` | secret `AWS_DEPLOY_ROLE_DEV`; var `AWS_DEPLOY_ROLE_ARN` in `launch-campaign-dev` |
-| `github-actions-admin-staging` | staging | Administrator | `environment:staging`, `environment:launch-campaign-staging` | secret `AWS_DEPLOY_ROLE_STAGING`; var `AWS_DEPLOY_ROLE_ARN` in `launch-campaign-staging` |
-| `github-actions-admin-prod` | prod | Administrator | `environment:production`, `environment:launch-campaign-production` | secret `AWS_DEPLOY_ROLE_PROD`; var `AWS_DEPLOY_ROLE_ARN` in `launch-campaign-production` |
+| `github-actions-admin-dev` | dev | Administrator | `environment:dev` | secret `AWS_DEPLOY_ROLE_DEV` |
+| `github-actions-admin-staging` | staging | Administrator | `environment:staging` | secret `AWS_DEPLOY_ROLE_STAGING` |
+| `github-actions-admin-prod` | prod | Administrator | `environment:production` | secret `AWS_DEPLOY_ROLE_PROD` |
 | `github-actions-plan-staging` | staging | Read-only, for the app plan | `pull_request` | repo secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
 | `github-actions-web-wallet-prod-preview-staging` | staging | Publish prod-backed wallet previews only (`previews/*`) | `environment:web-wallet-preview-prod` | var `AWS_PREVIEW_ROLE_ARN` in `web-wallet-preview-prod` |
+| `github-actions-marketing-web-prod` | prod | Publish the marketing site only (apex bucket, its invalidation, its facts) | `environment:marketing-production` | var `AWS_MARKETING_ROLE_ARN` in `marketing-production` |
 
 Rules that keep this safe:
 
@@ -178,7 +179,6 @@ Rules that keep this safe:
 | Deploy zkMoney | `target`, layer toggles, `services`, `bootstrap_*` | Deploy dev or staging end to end or one layer at a time, or production code layers from `main` |
 | CD — App Tier IAC | `staging_app`, `plan_only` | Re-run or preview the staging app apply |
 | Release Prod | `version`, `commit`, `bootstrap` | Cut a production release or bootstrap a profile generation |
-| Add OIDC aud (staging) | `aud` | Register a new OAuth client id on the staging `OidcKeyRegistry` |
 | Cleanup Expired Previews | none | Run the preview sweep now |
 
 ## Known gaps

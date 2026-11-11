@@ -12,7 +12,7 @@ import badgeArt from "../../../assets/onboarding/past-user-badge.webp"
 import { Modal } from "../../../ui/Modal"
 import { shortL1Addr } from "../../../ui/format"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { useL1Wallet } from "../../../session/l1Wallet"
+import { useL1Wallet } from "../../../session/useL1Wallet"
 import type { ChosenNameClaim } from "../chooseOwnName"
 import { PastUserAddressInput } from "../PastUserAddressInput/PastUserAddressInput"
 import { usePastUserCheck } from "../pastUser"
@@ -74,8 +74,8 @@ export function VerifyPastUserModal(props: {
   const session = useSession()
   const { pastUser } = session
   const setVerifyOpen = pastUser.setOpen
-  const flow = useScreenFlow({ connect: wallet.connect }, (live) =>
-    openVerifyPastUserFlow({ session, wagmi: wallet.wagmi, claim: props.claim }, live),
+  const flow = useScreenFlow({ connect: wallet.connect }, (latest) =>
+    openVerifyPastUserFlow({ session, wagmi: wallet.wagmi, claim: props.claim }, latest),
   )
   const { address, lookup, claiming, error: claimError } = useStore(flow.view)
 

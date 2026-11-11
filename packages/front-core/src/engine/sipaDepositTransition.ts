@@ -65,6 +65,8 @@ export type SipaDepositEvent =
         "fundingTxHash" | "walletName" | "walletAddress" | "tokenSymbol"
       >
     }
+  /** The funding tx's receipt was read: it was a plain transfer or a bridge fill. Set once. */
+  | { type: "fundingRead"; funding: NonNullable<SipaDeposit["funding"]> }
   /** A sweep this wallet sent, or one the registration's detection saw. */
   | { type: "sweepSent"; txHash: Hash }
   /**
@@ -120,6 +122,7 @@ const BEFORE_SWEEP: ReadonlySet<SIPADepositPhase> = new Set([
   "broadcast",
 ])
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const CREATIONS = new Set<SipaDepositEvent["type"]>([
   "derived",
   "seeded",
@@ -505,6 +508,8 @@ export function sipaDepositTransition(
       if (defined.length === 0 && job === record.broadcast) return undefined
       return { ...record, ...Object.fromEntries(defined), broadcast: job }
     }
+    case "fundingRead":
+      return record.funding ? undefined : { ...record, funding: event.funding }
     case "sweepSent": {
       const phase = BEFORE_SWEEP.has(record.phase) ? "sweeping" : record.phase
       if (phase === record.phase && record.sweepTxHash) return undefined

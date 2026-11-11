@@ -6,12 +6,13 @@ import {
   readBridgeDestination,
   metadataMigrationContext,
   readNameClaimLog,
-  recordNamesOtherAccount,
+  accountRecordState as readAccountRecordState,
   SipaSelfResolver,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
   type ContractService,
   type ObsidionAccount,
+  type AccountRecordState,
   type ObsidionWallet,
   type TokenService,
   type MetadataMigrationServiceOptions,
@@ -26,7 +27,7 @@ import {
   metadataMigrationBinding,
   registrationKeyProof,
 } from "../../oxide/metadataMigrationBinding"
-import { readResolverOperatorRecords } from "../../oxide/resolverOperatorRecords"
+import type { DeploymentScans } from "../../oxide/resolverOperatorRecords"
 import type { IStorageAdapter, StorageLock } from "../storages/adapter"
 import { claimedSweepsTotal, directDepositKey, type SipaDeposits } from "../../engine/sipaDeposits"
 import { MetadataMigrationController } from "./MetadataMigrationController"
@@ -54,6 +55,8 @@ export interface MetadataMigrationSessionOptions {
   network: Network
   secretKey: Fr
   client: PublicClient
+  scans: DeploymentScans
+  // eslint-disable-next-line local/legacy-store -- ZKM-1625
   storage: Pick<IStorageAdapter, "getItem" | "setItem">
   lock: StorageLock
   key: string
@@ -114,18 +117,18 @@ async function accountOwner(
   )
 }
 
-/** Whether the account's L1 record still names another account or rollup. L1 reads only. */
-export async function accountRecordStale(
+/** How the account's L1 record relates to it on the destination rollup. L1 reads only. */
+export async function accountRecordState(
   o: Pick<
     MetadataMigrationSessionOptions,
     "account" | "current" | "metadataCurrent" | "secretKey" | "client"
   >,
-): Promise<boolean> {
+): Promise<AccountRecordState> {
   const [destination, owner] = await Promise.all([
     readBridgeDestination(o.client, o.metadataCurrent ?? o.current),
     accountOwner(o),
   ])
-  return recordNamesOtherAccount(
+  return readAccountRecordState(
     o.client,
     destination.metadataRegistry,
     owner,
@@ -158,11 +161,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
         depositSubsidy: o.current.depositSubsidy as Address,
       }
     : destination
-  const records = await readResolverOperatorRecords(
-    o.client,
-    destination.metadataRegistry,
-    o.current,
-  )
+  const records = await o.scans.operatorRecords(destination.metadataRegistry, o.current).read()
   const resolver = selectManifestResolverOperator(records, {
     forwardingTable: destination.forwardingTable,
     resolverGatewayUrl: o.current.resolverGatewayUrl,

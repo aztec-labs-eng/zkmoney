@@ -53,6 +53,7 @@ export interface RequestReceiverLike {
   process(input: {
     content: AztecPaymentRequestContent
     senderXmtpAddresses: string[]
+    sentAt: number
   }): Promise<RequestReceiveStatus>
 }
 
@@ -135,6 +136,7 @@ export interface XmtpInboxReceiverDriverOptions {
 }
 
 export class XmtpInboxReceiverDriver {
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1628
   private static instance: XmtpInboxReceiverDriver | null = null
 
   /**
@@ -856,6 +858,7 @@ export class XmtpInboxReceiverDriver {
           requestResult = await this.opts.requestReceiver.process({
             content: requestContent,
             senderXmtpAddresses: requestSenders,
+            sentAt: Number(sentNs / 1_000_000n),
           })
         } catch (err) {
           // The receiver never throws; a throw is treated as deferred — hold

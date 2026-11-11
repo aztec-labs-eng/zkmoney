@@ -1,3 +1,4 @@
+/** Guards: the mount waits for the PXE, drives the account's rotation once, and no other's. */
 import { StrictMode, act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -19,11 +20,10 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
 
 import { BackupRotationMount } from "../../../src/features/backupPasskey/BackupRotationMount"
 import { buildBackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
-import { getRotationDriver, ownsRotation } from "../../../src/features/backupPasskey/rotationDrive"
+import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import {
   OWNER,
   SIPA,
-  TWO_KEY,
   makeFlowDeps,
   receipt,
   sent,
@@ -88,7 +88,6 @@ describe("BackupRotationMount", () => {
     await flush(3)
     expect(buildBackupFlowDeps).toHaveBeenCalledWith({
       session: expect.objectContaining({ backupRotations: boot.made.store }),
-      wallet: { tag: "wallet" },
       owner: OWNER,
       switchAccount: expect.any(Function),
     })
@@ -107,7 +106,7 @@ describe("BackupRotationMount", () => {
     await untilPhase("rerooted")
     expect(deps.reroot).toHaveBeenCalledTimes(1)
     await flush(5)
-    expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "approval" })
+    expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "approval", watch: true })
     expect(deps.move.send).not.toHaveBeenCalled()
     // Its re-root commits its two-key account, then hands it to the page's committed session.
     const reRooted = { tag: "two-key" } as never
@@ -142,15 +141,5 @@ describe("BackupRotationMount", () => {
     await flush(5)
     expect(boot.made.deps.verify).not.toHaveBeenCalled()
     expect(getRotationDriver().getSnapshot().size).toBe(0)
-  })
-})
-
-describe("ownsRotation", () => {
-  it("matches the account the change was built over or the one it moves to, in any case", () => {
-    const record = signedRecord()
-    expect(ownsRotation(record, ONE_KEY.toUpperCase().replace("0X", "0x"))).toBe(true)
-    expect(ownsRotation(record, TWO_KEY)).toBe(true)
-    expect(ownsRotation(record, word(0x99))).toBe(false)
-    expect(ownsRotation(record, undefined)).toBe(false)
   })
 })

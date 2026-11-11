@@ -2,9 +2,10 @@
  * Drives the saved backup-passkey rotations of the session's account for as long as the session
  * lives, so a rotation advances whichever screen is open. No UI, no React.
  */
-import { pollAfter } from "@obsidion/core/cadence"
 import type { BackupRotationRecord, BackupRotations } from "../../engine/backupRotations"
 import { WalletError } from "../../engine/errors"
+import { RootPasskeyRequiredError } from "../../oxide/accountUserOp"
+import type { Pace } from "@obsidion/core/cadence"
 import {
   recordMoved,
   resumeRotation,
@@ -16,6 +17,8 @@ import {
 
 /** How long the driver waits before asking the chain again while a step is pending on it. */
 export const RESUME_POLL_MS = 15_000
+/** The wait while a step's answer is a block or two away, such as a sweep seen but not settled. */
+export const RESUME_POLL_SOON_MS = 5_000
 
 /** Waits only a user's tap ends (Fund, Approve, Try again), so none is polled. */
 const USER_WAITS: ReadonlySet<FlowWait> = new Set(["funding", "approval", "declined"])
@@ -23,16 +26,27 @@ const USER_WAITS: ReadonlySet<FlowWait> = new Set(["funding", "approval", "decli
 /** What a resume answered. */
 export interface ResumeAnswer {
   wait?: FlowWait
+  /** The flow still re-reads the sweep: polled whatever the wait. */
+  watch?: true
+  /** Polled at `RESUME_POLL_SOON_MS`. */
+  soon?: true
   error?: unknown
 }
 
 /** One account's record as the driver holds it. */
 export interface RotationDrive {
   record: BackupRotationRecord
-  /** The last resume's answer for the record as it stands; none while one runs. */
+  /**
+   * The last resume's answer for the record as it stands, kept through a poll and the user's
+   * recheck until the next one lands. None until a run answers for the record.
+   */
   resume?: ResumeAnswer
   /** A step the user started is running. */
   approving: boolean
+  /** The user's recheck is running. */
+  rechecking?: true
+  /** When a run last read the chain for the record in full, epoch ms. */
+  checkedAt?: number
 }
 
 export interface RotationDriveSource {
@@ -43,6 +57,8 @@ export interface RotationDriveSource {
   owns(record: BackupRotationRecord): boolean
   report?(what: string, error: unknown): void
   pollMs?: number
+  /** The page's: a resume poll waits on it. */
+  pace: Pick<Pace, "after">
 }
 
 interface Lane {
@@ -75,6 +91,12 @@ const resumeKey = (record: BackupRotationRecord) =>
 /** A park the chain alone can lift. */
 const parked = (record: BackupRotationRecord) =>
   record.attention === "route" || record.attention === "stranded"
+
+const answered = ({ wait, watch, soon }: FlowResult): ResumeAnswer => ({
+  wait,
+  ...(watch && { watch }),
+  ...(soon && { soon }),
+})
 
 /**
  * One run at a time per account: a resume whenever the record's key changes, and again after
@@ -134,7 +156,9 @@ export class RotationDriver {
   /** Resumes the record now, for the user's recheck. */
   check(owner: string): void {
     const lane = this.lanes.get(owner.toLowerCase())
-    if (lane) this.kick(lane)
+    if (!lane) return
+    this.update(lane, this.generation, { rechecking: true })
+    this.kick(lane)
   }
 
   /**
@@ -211,13 +235,14 @@ export class RotationDriver {
     lane.queued = false
     if (generation !== this.generation || !lane.active) return
     const record = lane.drive.record
-    lane.ran = resumeKey(record)
-    this.update(lane, generation, { resume: undefined })
+    const key = resumeKey(record)
+    if (key !== lane.ran) this.update(lane, generation, { resume: undefined })
+    lane.ran = key
     try {
       const deps = await this.depsFor(lane)
       if (generation !== this.generation || !lane.active) return
       const result = await resumeRotation(deps, record)
-      this.answer(lane, generation, { wait: result.wait })
+      this.answer(lane, generation, answered(result))
     } catch (err) {
       if (recordMoved(err)) return this.answer(lane, generation, undefined)
       this.source?.report?.("resume failed", err)
@@ -240,7 +265,7 @@ export class RotationDriver {
         const deps = await this.depsFor(lane)
         this.assertLive(lane, generation)
         const result = await step(deps, lane.drive.record)
-        this.answer(lane, generation, { wait: result.wait })
+        this.answer(lane, generation, answered(result))
         return result
       } catch (err) {
         // Resume what the failed step left, without a prompt.
@@ -271,15 +296,24 @@ export class RotationDriver {
   /** Shows a run's answer unless a newer run is queued, and polls again when the wait is the chain's. */
   private answer(lane: Lane, generation: number, resume: ResumeAnswer | undefined): void {
     if (generation !== this.generation || lane.queued || !lane.active) return
-    if (resume) this.update(lane, generation, { resume })
+    // `unverifiable` answers when the chain could not be read.
+    const read = resume?.error === undefined && resume?.wait !== "unverifiable"
+    // The user's recheck ends with its run, whatever it answered.
+    if (lane.drive.rechecking) this.update(lane, generation, { rechecking: undefined })
+    if (resume) this.update(lane, generation, read ? { resume, checkedAt: Date.now() } : { resume })
+    // A session on the wrong passkey fails the same way on every poll; signing in with the first
+    // passkey starts the driver again.
     const due =
       !resume ||
-      resume.error !== undefined ||
+      (resume.error !== undefined && !(resume.error instanceof RootPasskeyRequiredError)) ||
+      resume.watch ||
       (resume.wait !== undefined && !USER_WAITS.has(resume.wait)) ||
       parked(lane.drive.record)
-    if (!due) return
+    const source = this.source
+    if (!due || !source) return
     lane.timer?.()
-    lane.timer = pollAfter(this.source?.pollMs ?? RESUME_POLL_MS, () => this.kick(lane))
+    const pollMs = source.pollMs ?? (resume?.soon ? RESUME_POLL_SOON_MS : RESUME_POLL_MS)
+    lane.timer = source.pace.after(pollMs, () => this.kick(lane))
   }
 
   private update(lane: Lane, generation: number, fields: Partial<RotationDrive>): void {

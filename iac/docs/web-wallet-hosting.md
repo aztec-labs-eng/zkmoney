@@ -40,7 +40,7 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 
 ## Publish
 
-Every path ends in [`.github/scripts/web-wallet-publish.sh`](../../.github/scripts/web-wallet-publish.sh).
+Every path ends in [`packages/tooling/deployctl/bash/web/publish_wallet_bundle.sh`](../../packages/tooling/deployctl/bash/web/publish_wallet_bundle.sh).
 
 | From | Command |
 | --- | --- |
@@ -56,7 +56,7 @@ The script:
 4. Removes any maintenance-page copies.
 5. Invalidates `/`, `/index.html`, `/link`, `/link.html`, `/request`, `/request.html`, `/pay/*`, `/pay.html` and the sqlite pair.
 
-Every published build compiles Oxide's refund circuits with the pinned Aztec toolchain (`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them, and the wallet refuses a stub. A workstation build sets the variable itself.
+Every published build extracts Oxide's pinned refund circuits and fails without them (`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them, and the wallet refuses a stub. A workstation build sets the variable itself.
 
 The build bakes in the live config profile as a boot fallback. On the first deploy of a new profile id (a new tier, or a `MANIFEST_AZTEC_VERSION` bump) there is no live profile yet, so run `Deploy zkMoney` with `bootstrap_generation` and without `web_wallet` first, then again with only `web_wallet`. For production, select `bootstrap` in `Release Prod` for the first run; its `-bootstrap` tag selects these inputs. After it succeeds, use a wallet-only dispatch from `main` or a regular release to publish the wallet.
 
@@ -91,8 +91,8 @@ The simple way: re-publish the last good commit (`Deploy zkMoney` with only `web
 The fast way, by hand:
 
 ```sh
-BUCKET=$(.github/scripts/read-ssm-facts.sh $ENV web-wallet/bucket)
-DIST=$(.github/scripts/read-ssm-facts.sh $ENV web-wallet/distribution-id)
+BUCKET=$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh $ENV web-wallet/bucket)
+DIST=$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh $ENV web-wallet/distribution-id)
 aws s3api list-object-versions --bucket "$BUCKET" --prefix index.html --max-items 5 \
   --query 'Versions[].[VersionId,LastModified,IsLatest]' --output table
 # Repeat for each page with the version from the same release:
@@ -172,7 +172,7 @@ A labeled pull request publishes its bundle to a per-PR prefix in a staging-acco
 1. **Zone.** Apply `iac/accounts/staging`. Note `terraform output preview_zone_name_servers`.
 2. **Delegation.** Make the `preview` NS record in `iac/accounts/prod/dns.tf` match, apply prod, and wait until `dig NS preview.zk.money +short` answers. The certificate validates in this zone.
 3. **Host.** Apply `iac/zkmoney-app` as staging. It creates the certificate, record, bucket, distribution, KeyValueStore, WAF, publish role and the `web-wallet/prod-preview/*` facts. Note the outputs `web_wallet_prod_preview_publish_role_arn` and `web_wallet_prod_preview_auth_kvs_arn`.
-4. **GitHub.** Environment `web-wallet-preview-prod`: branch policy `main` only, variable `AWS_PREVIEW_ROLE_ARN` = the publish role. Environment `preview-prod`: same branch policy as `Preview`, variables only, copied from `production` with `WEB_WALLET_PREVIEW_*` names, plus `WEB_WALLET_PREVIEW_HOST_ZONE` = `preview.zk.money`.
+4. **GitHub.** Environment `web-wallet-preview-prod`: branch policy `main` only, variable `AWS_PREVIEW_ROLE_ARN` = the publish role. Environment `preview-prod`: same branch policy as `Preview`, variables only, copied from `production` with `WEB_WALLET_PREVIEW_*` names, plus `WEB_WALLET_PREVIEW_HOST_ZONE` = `preview.zk.money`. `WEB_WALLET_PREVIEW_BACKUP_PASSKEY_SETTINGS` = `true` turns on backup passkeys in prod-backed previews (adding one from settings, plus Windows Hello and Proton Pass at sign-up). It is set on its own, not copied from `production`'s `WEB_WALLET_BACKUP_PASSKEY_SETTINGS`, which stays unset. Set it on `preview-prod` only (a repository or organization variable of that name would reach these builds too), and only once mainnet's Oxide deployment lists the add-passkey route, the prod profile pins that deployment, and adding a backup passkey takes turns with the upgrade's record update ([metadata migration](../../docs/state-migration/metadata-migration.md)).
 5. **Google sign-in (optional).** Keep one PR open forever with `preview-prod` and `preview-keep`, and register `https://wallet-pr-<n>.preview.zk.money` and its `/auth/google/callback` on the prod Google client. Other prod-backed previews are passkey-only.
 
 Before the first preview, confirm prod's node gateway, L1 RPC keys and Oxide enclave accept the `*.preview.zk.money` origin.
@@ -241,9 +241,9 @@ Staging (canonical wallet, then every wallet preview in both preview buckets):
 
 ```bash
 if account_is staging; then
-  bucket="$(.github/scripts/read-ssm-facts.sh staging web-wallet/bucket)"
+  bucket="$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging web-wallet/bucket)"
   seed_link_pages "${bucket}" "" no-cache
-  for b in "${bucket}" "$(.github/scripts/read-ssm-facts.sh staging web-wallet/prod-preview/bucket)"; do
+  for b in "${bucket}" "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging web-wallet/prod-preview/bucket)"; do
     for prefix in $(aws s3api list-objects-v2 --bucket "${b}" --prefix previews/wallet-pr- --delimiter / \
       --query 'CommonPrefixes[].Prefix' --output text); do
       [ "${prefix}" = None ] || seed_link_pages "${b}" "${prefix}" "no-store,max-age=0"
@@ -255,7 +255,7 @@ fi
 Prod, before the release tag whose run first applies these functions:
 
 ```bash
-account_is prod && seed_link_pages "$(.github/scripts/read-ssm-facts.sh prod web-wallet/bucket)" "" no-cache
+account_is prod && seed_link_pages "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh prod web-wallet/bucket)" "" no-cache
 ```
 
 Rolling back to a release older than the link pages: after its `index.html` is live, replace the pages from it and invalidate.
@@ -263,9 +263,9 @@ Rolling back to a release older than the link pages: after its `index.html` is l
 ```bash
 target=prod
 account_is "${target}" &&
-  seed_link_pages "$(.github/scripts/read-ssm-facts.sh "${target}" web-wallet/bucket)" "" no-cache replace &&
+  seed_link_pages "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh "${target}" web-wallet/bucket)" "" no-cache replace &&
   aws cloudfront create-invalidation --no-cli-pager \
-    --distribution-id "$(.github/scripts/read-ssm-facts.sh "${target}" web-wallet/distribution-id)" \
+    --distribution-id "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh "${target}" web-wallet/distribution-id)" \
     --paths / /index.html /link /link.html /request /request.html '/pay/*' /pay.html
 ```
 

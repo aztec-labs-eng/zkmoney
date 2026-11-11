@@ -5,7 +5,9 @@
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import { hiddenBehindOwnWithdrawal, itemStartTime, type ActivityItem } from "./feedRules"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
+import type { BridgeInPays, BridgeInRecord } from "../core/services/crossChain/types"
 import type { BackupRotationRecord } from "./backupRotations"
+import { bridgeInDelivers, bridgeInPaying } from "./bridgeIns"
 import { WITHDRAWAL_TERMINAL_PHASES } from "../core/services/bridge/types"
 import {
   isFundsLegUnsent,
@@ -114,6 +116,7 @@ export interface FeedSources {
   requestsLoaded?: boolean
   deposits: RecordSet<SipaDeposit>
   withdrawals: Loaded<WithdrawalRecord>
+  bridgeIns: Loaded<BridgeInRecord>
   /** `recipients`: every deposit address a run pays, a live source's included. */
   upgrades: {
     items: readonly UpgradeBatchItem[]
@@ -141,7 +144,10 @@ export interface FeedContext {
   chainNowSec?: number
   /** The active rollup's network: a link made on another is retired here. */
   activeNetworkId?: string
-  /** The session's account: a link another account made offers no creator recovery. */
+  /**
+   * The session's account: a link another account made offers no creator recovery, and a send
+   * from the previous account to it is the wallet's own move.
+   */
   account?: string
   /** When each stored balance's read resolved, ms. */
   balanceReadAt?: { main?: number; savings?: number }
@@ -152,6 +158,8 @@ export interface FeedContext {
   savingsUnknown?: boolean
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
+  /** What a backup passkey add has yet to move into the account, as `balanceToMove` reads it. */
+  backupMove?: BackupMove
   /**
    * A rotated wallet's previous account. Transfers from it leave the feed, and so do deposits still
    * waiting there, which the Passkeys panel's check finds.
@@ -241,15 +249,28 @@ export type FeedItem = Base &
         /** A backup passkey's deposit that was swept: the add ran. */
         added?: true
         tag?: string
+        /**
+         * The price its tag purchase row lists, in the record's units. The row's figure adds it to
+         * what landed, so the two rows net what the balance gained.
+         */
+        tagPrice?: bigint
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
         subline?: { reason: SipaProcessingState["reason"]["kind"] } | "stuck"
         /** A migration's arrival before its funds land; no figure while a fee is unknown. */
         arriving?: { net?: bigint }
+        /** The bridge-in that paid the address from another chain. */
+        bridgeIn?: BridgeInRecord
       }
     | { kind: "tagPurchase"; record: SipaDeposit; tag: string; price: bigint }
     | { kind: "registration" }
     | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
+    | {
+        kind: "bridgeIn"
+        record: BridgeInRecord
+        /** Set when it pays someone else: an outgoing payment. */
+        pays?: BridgeInPays
+      }
   )
 
 export interface SavingsItem extends Base {
@@ -260,6 +281,12 @@ export interface SavingsItem extends Base {
 export interface ArrivingFunds {
   main: bigint
   savings: bigint
+}
+
+/** Main's atomic units and Savings' shares. */
+export interface BackupMove {
+  main: bigint
+  shares: bigint
 }
 
 export interface Feed {
@@ -356,6 +383,7 @@ const isPaidLink = (r: PaymentRequest) =>
   r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled"
 
 // A refund is not a movement of its own: the creator's PAY row carries the round trip.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const VISIBLE_ACTIONS = new Set<string>([
   "send",
   "receive",
@@ -436,7 +464,7 @@ function txItems(
   directory: TxContactDirectory,
   funded: ReadonlySet<string>,
   nowSec: number,
-  previousAccount: string | undefined,
+  { previousAccount, account }: Pick<FeedContext, "previousAccount" | "account">,
 ): FeedItem[] {
   // A receive that paid a request link shows as the paid link.
   const paidByLink = new Set(
@@ -448,7 +476,7 @@ function txItems(
     .filter(isVisible)
     .filter((tx) => !isLinkFunding(tx, funded))
     .filter((tx) => tx.action !== "receive" || !tx.txHash || !paidByLink.has(lower(tx.txHash)))
-    .filter((tx) => !isMoveFromPrevious(tx, previousAccount))
+    .filter((tx) => !isMoveFromPrevious(tx, previousAccount, account))
     .sort((a, b) => b.timestamp - a.timestamp)
     .map((tx): FeedItem => {
       // A created link's row with no link record: one an older build never finished.
@@ -682,6 +710,7 @@ function depositItems(
   const { record, processing, payment } = item
   const address = lower(record.sipaAddress)
   if (hide.upgradeArrivals.has(address)) return []
+  const bridgeIn = bridgeInPaying(sources.bridgeIns.records, record.sipaAddress)
   const burn = sources.withdrawals.records.find(
     (r) => r.intent === "migration" && lower(r.recipient) === address,
   )
@@ -750,11 +779,39 @@ function depositItems(
         ? { added: true as const }
         : {}),
       tag,
+      ...(purchase.length ? { tagPrice: price } : {}),
       offer,
       subline,
       arriving: arriving ? { net: burn && migrationAmounts(burn)?.netAtomic } : undefined,
+      ...(bridgeIn ? { bridgeIn } : {}),
     },
   ]
+}
+
+/**
+ * Bridge-ins from another chain, once their call is sent. One still delivering shows until its
+ * deposit is funded, then the deposit's row carries it. One that pays someone else is an outgoing
+ * payment.
+ */
+function bridgeInItems(sources: FeedSources): FeedItem[] {
+  const deposits = new Map(sources.deposits.records.map((d) => [lower(d.sipaAddress), d]))
+  return sources.bridgeIns.records.flatMap((record): FeedItem[] => {
+    if (!record.originTxHash) return []
+    const deposit = !record.pays && deposits.get(lower(record.recipient))
+    if (bridgeInDelivers(record) && deposit && !isUnfundedSipaDeposit(deposit)) return []
+    return [
+      {
+        kind: "bridgeIn",
+        id: record.id,
+        ts: record.startTime,
+        direction: record.pays ? "out" : "in",
+        // Filled, it is still swept into the balance; a payment is done.
+        pending: record.status === "pending" || (!record.pays && record.status === "filled"),
+        record,
+        ...(record.pays && { pays: record.pays }),
+      },
+    ]
+  })
 }
 
 function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[] {
@@ -791,7 +848,8 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
  * source, at its quote, then at its deposit once the escrow has run, until its destination's
  * balance is read after this device stored the claim. A move rebuilt from
  * a rescan has no quote and counts only from its deposit. An upgrade's own deposits never count:
- * the upgrade lock holds Home's figure until the balance holds them.
+ * the upgrade lock holds Home's figure until the balance holds them. A backup passkey add's move
+ * counts until the balance holds each chunk.
  */
 export function arrivingFunds(input: {
   deposits: readonly SipaDeposit[]
@@ -805,12 +863,15 @@ export function arrivingFunds(input: {
   balanceReadAt?: { main?: number; savings?: number }
   upgradeRecipients?: ReadonlySet<string>
   oldVersions?: ArrivingFunds
+  backupMove?: BackupMove
   previousAccount?: string
 }): ArrivingFunds {
   const { deposits, burns, moves, sharePrice, balanceReadAt = {} } = input
+  const { backupMove = { main: 0n, shares: 0n } } = input
   const upgrades = input.upgradeRecipients ?? new Set<string>()
-  let main = input.oldVersions?.main ?? 0n
+  let main = (input.oldVersions?.main ?? 0n) + backupMove.main
   let savings = input.oldVersions?.savings ?? 0n
+  if (sharePrice !== undefined) savings += savingsValue(backupMove.shares, sharePrice)
   const swept = (record: SipaDeposit) => record.phase === "pendingClaim" && record.netAmount != null
   // A spent deposit is history the balance already holds or spent.
   const spent = (record: SipaDeposit) =>
@@ -914,7 +975,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const items: FeedItem[] = [
     ...requestItems(sources.requests, rows, deposits, directory, ctx, now, paidBy),
     ...linkItems(links, ops, statusByHash, { now }, ctx),
-    ...txItems(rows, sources.requests, directory, funded, clockSec, ctx.previousAccount),
+    ...txItems(rows, sources.requests, directory, funded, clockSec, ctx),
     ...upgradeRuns.map(
       (run): FeedItem => ({
         kind: "upgrade",
@@ -936,6 +997,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       }),
     ),
     ...groupItems(groups, now),
+    ...bridgeInItems(sources),
     ...bridge.flatMap((item): FeedItem[] => {
       if (item.kind === "bridge.withdrawal")
         return item.record.groupId ? [] : [withdrawalItem(item.record, sources, ctx, moves)]
@@ -985,6 +1047,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       !sources.deposits.failed &&
       sources.upgrades.loaded &&
       sources.withdrawals.hydrated &&
+      sources.bridgeIns.hydrated &&
       (ctx.contacts.hydrated || ctx.contacts.failed) &&
       !sources.catchingUp,
     requestsUnavailable: ctx.contacts.failed,
@@ -1000,6 +1063,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       balanceReadAt: ctx.balanceReadAt,
       upgradeRecipients: sources.upgrades.recipients,
       oldVersions: ctx.oldVersions,
+      backupMove: ctx.backupMove,
       previousAccount: ctx.previousAccount,
     }),
     upgradesLoaded: sources.upgrades.loaded,

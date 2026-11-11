@@ -5,8 +5,10 @@ import {
   useEffect,
   useRef,
   useState,
+  type Context,
   type ReactNode,
 } from "react"
+import type { Network } from "@obsidion/sdk"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -23,8 +25,6 @@ import {
   savingsMoveExitOffer,
   savingsMoveOfWithdrawal,
   tagPriceOf,
-  useSavingsPosition,
-  useSavingsSource,
   useStore,
   withdrawalExit,
   worstWithdrawalPhase,
@@ -46,8 +46,8 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type Transaction,
-  useResource,
   WalletError,
+  serviceStatus,
 } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "../../../features/actionGate"
@@ -55,10 +55,13 @@ import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMo
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
 import { declineRequestById } from "../../../features/contacts/requestActions"
 import { useRemind, type RemindState } from "../../../features/contacts/useRemind"
+import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
 import { settlementDecimals, useDepositTokens } from "../../../features/sipa/loadDepositFacts"
+import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
+import { profileBridge } from "../../../session/walletChains"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
-import { upgradeRunAccount, upgradeRunToken } from "../../../features/migration/upgradeRunAccount"
+import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import {
   useRegistrationDepositEntry,
@@ -70,17 +73,22 @@ import { CancelRequestLinkModal } from "../../../features/requests/CancelRequest
 import { IncomingRequestDetailModal } from "../../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal"
-import { savingsFinalizeDeployment } from "../../../features/savings/savingsGateway"
+import {
+  savingsFinalizeDeployment,
+  useSavingsAsset,
+} from "../../../features/savings/savingsGateway"
 import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
 import { useWithdrawals } from "../../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitModal"
-import { wallClock } from "../../../lib/clock"
 import { writeClipboard } from "../../hooks"
 import { usdFigure } from "../../format"
-import { PasskeysModal } from "../../PasskeysModal"
-import { DepositDetailModal, TagPurchaseModal } from "../../screens/DepositDetailModal"
+import { PasskeysSheet } from "../../PasskeysSheet/PasskeysSheet"
+import {
+  DepositDetailModal,
+  TagPurchaseModal,
+} from "../../screens/DepositDetailModal/DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "../../screens/FreshWithdrawalDetailModal"
 import { TxDetailModal } from "../../screens/TxDetailModal/TxDetailModal"
 import { UpgradeBatchDetailModal } from "../../screens/UpgradeBatchDetailModal"
@@ -131,6 +139,8 @@ export type DetailTarget =
   | { kind: "cancelRequest"; id: string }
   | { kind: "sentRequest"; id: string }
   | { kind: "incomingRequest"; id: string }
+  /** A bridge-in from another chain, by origin hash. */
+  | { kind: "bridgeIn"; id: string }
 
 /**
  * The open exit sheet, held by value: a submitted exit advances its record out of the list under
@@ -176,6 +186,12 @@ export interface ActivityHost {
   remindState(id: string, remindedAt?: number): RemindState
   shareLink(url: string, text: string): void
   copyLink(id: string, url: string): void
+  /** The page's network, which names the short-link host. */
+  network: Network
+  /** The profile's L1. */
+  l1ChainId: number
+  /** A bridge chain's name from the profile; empty for a chain it does not list. */
+  chainName(chainId: number): string
   copiedLinkId: string | null
   registration?: RegistrationDepositEntry
   sharePrice?: bigint
@@ -186,7 +202,10 @@ export interface ActivityHost {
   savingsEta(move: SavingsMoveRecord, burn?: WithdrawalRecord): SavingsMoveEta | undefined
 }
 
-const HostContext = createContext<ActivityHost | null>(null)
+// Kept across hot updates: a re-run module's new context would leave mounted rows outside its host.
+const hot = import.meta.hot?.data as { hostContext?: Context<ActivityHost | null> } | undefined
+const HostContext = hot?.hostContext ?? createContext<ActivityHost | null>(null)
+if (hot) hot.hostContext = HostContext
 
 export function useActivityHost(): ActivityHost {
   const host = useContext(HostContext)
@@ -203,6 +222,8 @@ interface RouterState {
   openUpgradeRun?: string
   /** A request link's id: its share sheet. */
   openRequestId?: string
+  /** A bridge-in's origin hash. */
+  openBridgeIn?: string
   /** Full text of the notification that opened the detail. */
   notice?: string
   noticeStaleOn?: "success"
@@ -231,28 +252,23 @@ export function ActivityDetailHost({
   const guard = useActionGuard()
   const pauseForMove = useBalanceMovingPause()
   const session = useSession()
-  const tokenService = useResource(session.token)
-  const obsidionWallet = useResource(session.wallet)
-  const obsidionAccount = useResource(session.account)
+  const tokenAddress = useStore(session.mainToken)?.address
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
+  const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
-  const savingsSource = useSavingsSource()
-  const sharePrice = useSavingsPosition().position?.sharePrice
+  const savingsAsset = useSavingsAsset() ?? undefined
+  const savingsPosition = useStore(session.savingsHolding).position
+  const sharePrice = savingsPosition?.sharePrice
+  const settleTask = session.tasks.savingsSettle
   const depositTokens = useDepositTokens()
-  const upgradePricing: UpgradePricing = {
-    mainToken: depositTokens?.settlement.address,
-    savingsToken: savingsSource?.assetAddress,
-    sharePrice,
-    runToken: (run) =>
-      upgradeRunToken(run, {
-        main: depositTokens?.settlement.address,
-        savings: savingsSource?.assetAddress,
-      }),
-  }
+  const upgradePricing = useStore(session.upgradePricing)
   const timing = useSavingsMoveTiming()
+  const { wallClock } = useSession().page
   const now = useStore(wallClock)
   const registrationDeposit = useRegistrationDepositEntry()
+  const savedWallets = useSavedL1Wallets(Infinity)
   // A just-created paylink or a tapped notification lands here with its row key in router state;
   // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
   const {
@@ -262,6 +278,7 @@ export function ActivityDetailHost({
     openDepositAddress,
     openUpgradeRun,
     openRequestId,
+    openBridgeIn,
     notice: routedText,
     noticeStaleOn: routedStale,
   } = (useLocation().state as RouterState | null) ?? {}
@@ -273,8 +290,8 @@ export function ActivityDetailHost({
     registration: registrationDeposit
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
       : undefined,
-    chainNode: paylinkDeps && obsidionWallet?.node,
-    account: paylinkDeps && obsidionAccount?.getAddress().toString(),
+    chainTime: !!paylinkDeps,
+    account: paylinkDeps && accountAddress,
     rows,
     txHash: openTxHash ?? shownHash,
   })
@@ -298,15 +315,17 @@ export function ActivityDetailHost({
   // flash on the one row that was clicked.
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null)
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => () => clearTimeout(copiedTimer.current), [])
   const copyLink = useCallback(async (id: string, url: string) => {
     if (!(await writeClipboard(url))) return
     setCopiedLinkId(id)
     clearTimeout(copiedTimer.current)
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     copiedTimer.current = setTimeout(() => setCopiedLinkId(null), 2000)
   }, [])
 
-  const { remind, stateOf } = useRemind(tokenService?.tokenAddress?.toString())
+  const { remind, stateOf } = useRemind(tokenAddress)
   const requests = feed.csv.requests
   const requestById = (id: string) => requests.find((r) => r.id === id)
   const send = (request: PaymentRequest) =>
@@ -345,6 +364,7 @@ export function ActivityDetailHost({
     setSheet({ exit: { kind: "deposit", record, ...offer } })
   }
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const notice = routedText ? { text: routedText, staleOn: routedStale } : undefined
     const settle = (target: DetailTarget, withNotice: DetailNotice | undefined = notice) => {
@@ -369,7 +389,8 @@ export function ActivityDetailHost({
         routedText ? { text: routedText } : undefined,
       )
     if (openRequestId && feed.csv.requests.some((r) => r.id === openRequestId))
-      settle({ kind: "requestLink", id: openRequestId })
+      return settle({ kind: "requestLink", id: openRequestId })
+    if (openBridgeIn) settle({ kind: "bridgeIn", id: openBridgeIn })
   }, [
     openTxHash,
     openPaylink,
@@ -377,6 +398,7 @@ export function ActivityDetailHost({
     openDepositAddress,
     openUpgradeRun,
     openRequestId,
+    openBridgeIn,
     routedText,
     routedStale,
     feed,
@@ -385,13 +407,14 @@ export function ActivityDetailHost({
 
   // The savings ledger's figure may be off: the console says why, once per change.
   const { ledger } = feed.savings
-  const position = useSavingsPosition().position
+  const position = savingsPosition
   const ledgerKey =
     ledger && position
       ? `${ledger.shares}/${position.shares}/${ledger.excluded
           .map((e) => e.withdrawalLocalId)
           .join(",")}`
       : undefined
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!ledger || !position || !ledgerKey) return
     if (ledger.shares !== position.shares || ledger.excluded.length > 0)
@@ -409,7 +432,7 @@ export function ActivityDetailHost({
             : ""),
       )
     // Keyed on what the line would say, so it prints once per change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806
   }, [ledgerKey])
 
   const host: ActivityHost = {
@@ -446,6 +469,10 @@ export function ActivityDetailHost({
     remindState: stateOf,
     shareLink,
     copyLink: (id, url) => void copyLink(id, url),
+    network: session.network,
+    l1ChainId: session.page.config.l1ChainId,
+    chainName: (chainId) =>
+      profileBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name ?? "",
     copiedLinkId,
     registration: registrationDeposit ?? undefined,
     sharePrice,
@@ -466,7 +493,7 @@ export function ActivityDetailHost({
     if (exit) return exitModal(exit)
     if (sheet && "passkeys" in sheet) {
       const from = sheet.passkeys
-      return <PasskeysModal onClose={() => open(from)} />
+      return <PasskeysSheet onClose={() => open(from)} onLeave={close} />
     }
     if (!detail) return null
     switch (detail.kind) {
@@ -562,7 +589,7 @@ export function ActivityDetailHost({
         return run ? (
           <UpgradeRunDetailModal
             run={run}
-            title={upgradeRunTitle[upgradeRunAccount(run.run)]}
+            title={upgradeRunTitle[upgradeRunAccount(session.page.config, run.run)]}
             pricing={upgradePricing}
             onViewDeposit={(deposit) =>
               setSheet({
@@ -589,9 +616,26 @@ export function ActivityDetailHost({
           registration: registrationFor(regs, record.sipaAddress),
           now,
         })
+        const bridgeIn = feed.items.flatMap((i) =>
+          i.kind === "deposit" && i.record.sipaAddress === record.sipaAddress && i.bridgeIn
+            ? [i.bridgeIn]
+            : [],
+        )[0]
+        const funder =
+          bridgeIn &&
+          savedWallets.find((w) => w.address.toLowerCase() === bridgeIn.depositor.toLowerCase())
         return (
           <DepositDetailModal
             record={record}
+            bridgeIn={
+              bridgeIn && {
+                record: bridgeIn,
+                walletName: funder?.name,
+                chainName: profileBridge(session.page.config)?.chains.find(
+                  (c) => c.chainId === bridgeIn.originChainId,
+                )?.name,
+              }
+            }
             registrationTag={registrationTagForDeposit(regs, record)}
             exit={
               offer
@@ -637,12 +681,7 @@ export function ActivityDetailHost({
             sharePrice={sharePrice}
             eta={savingsEta(move, burn)}
             onCheckAgain={
-              savingsSource
-                ? () =>
-                    void savingsSource
-                      .settle()
-                      .catch((err) => console.warn("[savings] settle failed:", err))
-                : undefined
+              savingsAsset && settleTask ? () => void session.wake(settleTask) : undefined
             }
             exit={
               burn && offer
@@ -679,6 +718,8 @@ export function ActivityDetailHost({
           />
         ) : null
       }
+      case "bridgeIn":
+        return <BridgeInDetailModal id={detail.id} onClose={close} />
       case "cancelLink":
         return <CancelRequestLinkModal requestId={detail.id} onClose={close} />
       case "cancelRequest":
@@ -746,8 +787,8 @@ export function ActivityDetailHost({
           <WithdrawalExitModal
             record={sheet.record}
             deployment={
-              sheet.savings && obsidionWallet
-                ? () => savingsFinalizeDeployment(sheet.record)
+              sheet.savings && walletBuilt
+                ? () => savingsFinalizeDeployment(session, sheet.record)
                 : undefined
             }
             onClose={close}
@@ -761,6 +802,7 @@ export function ActivityDetailHost({
               moves.find((m) => m.withdrawalLocalId === sheet.move.withdrawalLocalId) ?? sheet.move
             }
             reason="stuck"
+            pace={session.page.pace}
             onClose={close}
           />
         )
@@ -773,6 +815,7 @@ export function ActivityDetailHost({
           <SwapExitModal
             record={burns.get(sheet.record.localId) ?? sheet.record}
             reason={sheet.reason}
+            pace={session.page.pace}
             onClose={close}
           />
         )
@@ -783,9 +826,7 @@ export function ActivityDetailHost({
   const incomingGone =
     detail?.kind === "incomingRequest" &&
     !feed.items.some((i) => i.kind === "request" && i.role === "incoming" && i.id === detail.id)
-  useEffect(() => {
-    if (incomingGone) close()
-  }, [incomingGone, close])
+  if (incomingGone) close()
 
   return (
     <HostContext.Provider value={host}>

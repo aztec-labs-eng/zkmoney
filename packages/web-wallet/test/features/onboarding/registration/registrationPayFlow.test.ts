@@ -13,12 +13,13 @@ import {
 } from "viem"
 import { foundry } from "viem/chains"
 import {
+  admitDeposit,
   createPortalCapacityStore,
+  NOMINAL_USD_VALUATION,
   registrationAt,
   registrationPayment,
   UNKNOWN_HASH_MS,
   unresolvedSendState,
-  type RequiredCredit,
 } from "@obsidion/front-core"
 import { FakeTransferNode } from "../../../../../front-core/test/engine/fakeTransferNode"
 import {
@@ -35,6 +36,7 @@ import { testWalletDbs } from "../../../support/fakeWalletDb"
 import { seedDeviceKeys } from "../../../support/page"
 import { pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
 import { openTestSession } from "../../../support/session"
+import { testQuery } from "../../../support/query"
 
 testWalletDbs()
 
@@ -43,7 +45,15 @@ const PAYER = "0x00000000000000000000000000000000000000aa" as Address
 const ELSEWHERE = "0x00000000000000000000000000000000000000ee" as Address
 const DAI = tokenOption("DAI", "0x00000000000000000000000000000000000000dd")
 const PLENTY = 1_000n * 10n ** 18n
-const REQUIRED: RequiredCredit = { status: "known", atomic: 1n, token: DAI.address, decimals: 18 }
+/** An ask of 11 that credits 1. */
+const ADMISSION = admitDeposit(
+  {
+    token: { symbol: "DAI", decimals: 18, settlesIn: DAI.address, swapped: false },
+    depositFeeAtomic: 10n,
+    minimumAtomic: 0n,
+  },
+  { landedAtomic: 11n, gross: { atomic: 11n, decimals: 18, valuation: NOMINAL_USD_VALUATION } },
+)
 /** A saved transfer's submission time. */
 const SENT = expect.any(Number) as number
 
@@ -64,7 +74,7 @@ const fundingStore = () =>
         txAmountCapAtomic: PLENTY * 10n,
       }),
       policy: { maxHeadAgeMs: Infinity },
-      visibility: { isVisible: () => true, onResume: () => () => {} },
+      query: testQuery(),
     },
   )
 
@@ -168,7 +178,7 @@ beforeEach(async () => {
     total: 11n,
     ask: 11n,
     token: DAI.address,
-    funding: { store: fundingStore(), required: REQUIRED, canFund: true },
+    funding: { store: fundingStore(), admission: ADMISSION, canFund: true },
     account: PAYER,
     wagmi: {} as never,
     cleared: true,
@@ -548,7 +558,7 @@ describe("what stops a payment", () => {
 
   it.each([
     ["over a limit", { overLimit: "public" }],
-    ["with capacity unconfirmed", { funding: { required: REQUIRED, canFund: false } }],
+    ["with capacity unconfirmed", { funding: { admission: ADMISSION, canFund: false } }],
   ])("still rechecks a sent payment %s, without a capacity read", async (_, over) => {
     node.failing = (method) => method === "waitForTransactionReceipt"
     const flow = open()

@@ -1,6 +1,8 @@
 # Every test in the repository through CI3 (ci3/, a submodule): ./.github/ci3.sh runs ./ci.sh, which runs
 # ./bootstrap.sh ci-fast (ci-full with the ci-full label or on main) on an EC2 spot instance in the devbox image.
 # Labels: ci-full, ci-skip, ci-no-fail-fast, no-cache; a draft PR runs only with ci-draft.
+# Adding any other label runs nothing and leaves the PR's CI3 run and required check alone. The concurrency group, job
+# name and job if each hold the label list.
 name: CI3
 
 on:
@@ -12,16 +14,20 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 concurrency:
-  group: ci3-${{ github.ref_name }}
+  # An ignored label gets its own group, so its run cancels nothing.
+  group: ci3-${{ github.ref_name }}-${{ (github.event.action == 'labeled' && !contains(fromJSON('["ci-full", "ci-skip", "ci-no-fail-fast", "no-cache", "ci-draft"]'), github.event.label.name)) && github.run_id || 'selected' }}
   cancel-in-progress: ${{ github.ref_name != 'main' }}
 
 jobs:
   ci:
+    # `ci` is the required check, and a skipped check passes it. An ignored label's skipped job must not report as `ci`.
+    name: ${{ (github.event.action == 'labeled' && !contains(fromJSON('["ci-full", "ci-skip", "ci-no-fail-fast", "no-cache", "ci-draft"]'), github.event.label.name)) && 'ci (label ignored)' || 'ci' }}
     runs-on: ubuntu-latest
-    if: github.event.pull_request.draft == false || contains(github.event.pull_request.labels.*.name, 'ci-draft') || github.event_name != 'pull_request'
+    if: (github.event.pull_request.draft == false || contains(github.event.pull_request.labels.*.name, 'ci-draft') || github.event_name != 'pull_request') && !(github.event.action == 'labeled' && !contains(fromJSON('["ci-full", "ci-skip", "ci-no-fail-fast", "no-cache", "ci-draft"]'), github.event.label.name))
     permissions:
       id-token: write # OIDC assume-role with AWS
       contents: read
+      actions: read # v5-deps waits on the commit's ci-generation-v5 run
       statuses: write # per-job commit statuses posted with github.token
     steps:
       # No submodules here: ./bootstrap.sh init fetches ci3, and the build instance clones the rest itself.
@@ -63,13 +69,50 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
           GITHUB_ACTOR: ${{ github.actor }}
+          # The default branch, so ci3 files main's runs under its own dashboard section rather than asking the remote.
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           # Groups this workflow's CI dashboard entries under the run id (stable across re-runs).
           RUN_ID: ${{ github.run_id }}
           CI3_INSTANCE_PROFILE_NAME: ${{ vars.CI3_INSTANCE_PROFILE_NAME }}
           CI3_SECURITY_GROUP_ID: ${{ vars.CI3_SECURITY_GROUP_ID }}
           AWS_OIDC_ROLE_ARN: ${{ vars.AWS_OIDC_ROLE_ARN }}
+          CI3_EVENT_ENDPOINT: ${{ vars.CI_OTEL_ENDPOINT || 'https://otel.aztec-labs.com' }}
+          CI3_EVENT_TOKEN: ${{ secrets.CI_OTEL_TOKEN }}
+          CI3_EVENT_PROJECT: ${{ vars.CI_OTEL_PROJECT || 'zkmoney' }}
         # CI_MODE is set by the Determine CI Mode step.
         run: ./.github/ci3.sh $CI_MODE
 
       - name: Post-Actions
         run: ./.github/ci3_success.sh
+
+  # Each test that failed on main gets a Linear issue assigned to the person responsible for the
+  # commit's PR, and a Slack ping.
+  file-failures:
+    needs: ci
+    if: failure() && github.event_name != 'pull_request' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: read
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            /.github/scripts/
+            /.github/ci-people.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: File the tests that failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          COMMIT_HASH: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: node .github/scripts/file-main-failures.mjs

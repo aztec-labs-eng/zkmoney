@@ -45,7 +45,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
-    "typecheck": "tsc --noEmit && eslint",
+    "typecheck": "tsc --noEmit && eslint --max-warnings 0",
     "test": "node --test"
   },
   "devDependencies": {

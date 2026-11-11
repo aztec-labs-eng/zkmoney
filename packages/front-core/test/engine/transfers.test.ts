@@ -76,7 +76,7 @@ const link = (
 })
 
 function open(backend: DatabaseBackend = memoryBackend()): Transfers {
-  return createTransfers({ db: openDatabase(backend) })
+  return createTransfers({ db: openDatabase(backend), now: () => Date.now() })
 }
 
 const ids = async (transfers: Transfers) => (await transfers.all()).map((row) => row.id).sort()
@@ -141,9 +141,9 @@ describe("activity: indexes", () => {
       networkId: "net",
     })
     await transfers.record(payout, { replaces: TokenActionEnum.RECEIVE })
-    expect(await loadRecords(transfers.query("peer", "0xbob"))).toEqual([])
-    expect((await loadRecords(transfers.query("time", { before: timeKey(6) }))).length).toBe(0)
-    expect((await loadRecords(transfers.query("hash", "0x01"))).map((r) => r.id)).toEqual(["0x01"])
+    expect(await loadRecords(transfers.where("peer", "0xbob"))).toEqual([])
+    expect((await loadRecords(transfers.where("time", { before: timeKey(6) }))).length).toBe(0)
+    expect((await loadRecords(transfers.where("hash", "0x01"))).map((r) => r.id)).toEqual(["0x01"])
   })
 
   it("reads a contact's rows by address and by tag, and a request's by its id", async () => {
@@ -153,10 +153,10 @@ describe("activity: indexes", () => {
     const sent = { ...scanned({ txHash: "0x03" }), action: "send", to: "0xa1", toTag: "alice" }
     await transfers.record(sent as OnNetwork<TokenTransaction>)
     const peer = async (value: string) =>
-      (await loadRecords(transfers.query("peer", value))).map((r) => r.id).sort()
+      (await loadRecords(transfers.where("peer", value))).map((r) => r.id).sort()
     expect(await peer("0xa1")).toEqual(["0x01", "0x03"])
     expect(await peer("alice")).toEqual(["0x01", "0x03"])
-    const paying = await loadRecords(transfers.query("request", "0xr"))
+    const paying = await loadRecords(transfers.where("request", "0xr"))
     expect(paying.map((r) => r.id)).toEqual(["0x02"])
   })
 
@@ -165,7 +165,7 @@ describe("activity: indexes", () => {
     await transfers.record(scanned())
     await transfers.record(scanned({ txHash: "0xBB" }))
     const { reorgEpoch } = await transfers.demoteByTxHash("0xaa")
-    const pending = transfers.query("pending", PENDING)
+    const pending = transfers.where("pending", PENDING)
     expect((await loadRecords(pending)).map((r) => r.id)).toEqual(["0xaa"])
     await transfers.settleByHash("0xaa", QueueStatus.SUCCESS, 5, reorgEpoch)
     expect(await loadRecords(pending)).toEqual([])
@@ -246,7 +246,7 @@ describe("activity: lifecycle", () => {
   it("commits writes that share a transaction together, or not at all", async () => {
     const backend = memoryBackend()
     const db = openDatabase(backend)
-    const transfers = createTransfers({ db })
+    const transfers = createTransfers({ db, now: () => Date.now() })
     await transfers.ready
     backend.failing.commits = true
     await expect(

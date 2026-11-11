@@ -52,6 +52,7 @@ const WITHDRAWAL_PHASES: Record<string, boolean> = {
   awaiting_proven: false,
   finalizing_l1: false,
   swapping: false,
+  bridging: false,
   recoverable: false,
   failed: false,
 }
@@ -92,7 +93,7 @@ const DEPOSIT_KINDS: Record<
 > = {
   "deposit": [{}, {}, "Deposit"],
   "registration": [{}, { intent: "registration" }, "Name registration"],
-  "user-op": [{}, { intent: "user-op" }, "Backup passkey added"],
+  "add-passkey": [{}, { intent: "add-passkey" }, "Backup passkey added"],
   "request": [
     { requests: [{ paidByDeposit: { sipaAddress: SIPA, inboxIndex: "7" } } as never] },
     {},

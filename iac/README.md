@@ -25,7 +25,7 @@ A root is a directory you run `terraform` in. Each has its own state.
 | Root | What it owns | State (bucket / key) | Applied by |
 | --- | --- | --- | --- |
 | [`accounts/dev`](accounts/dev/README.md) | `dev.zk.money` zone, dev CI role | `zkmoney-tfstate-dev` / `iac/envs/dev/accounts/terraform.tfstate` | workstation only |
-| [`accounts/staging`](accounts/staging/README.md) | `staging.zk.money` and `preview.zk.money` zones, DNSSEC, staging CI roles, cloud-console roles | `obsidion-tfstate-staging` / `iac/envs/staging/core/terraform.tfstate` | workstation only |
+| [`accounts/staging`](accounts/staging/README.md) | `staging.zk.money` and `preview.zk.money` zones, DNSSEC, staging CI roles | `obsidion-tfstate-staging` / `iac/envs/staging/core/terraform.tfstate` | workstation only |
 | [`accounts/prod`](accounts/prod/README.md) | `zk.money` zone, DNSSEC, prod CI role, alert topics to Slack and Grafana OnCall, log forwarding to Sentinel, Mailgun DNS | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` | workstation only |
 | [`zkmoney-app`](zkmoney-app/README.md) | The app tier: VPC, ALB, RDS, ECS services, wallet host, config store, WAFs, alarms | `<tier bucket>` / `iac/envs/<env>/app/terraform.tfstate` | CI, or `tf.sh` |
 | [`apex`](apex/README.md) | The zone apex and `www`: short-link function, distribution, certificate, alias records, site bucket | `<tier bucket>` / `iac/envs/<env>/apex/terraform.tfstate` | workstation |
@@ -98,8 +98,8 @@ Account roots are plain `terraform` with a hard-coded backend. See each account 
 `pnpm deployctl` is the same entry point CI uses. It checks your credentials belong to the target account first:
 
 ```sh
-pnpm deployctl infra plan --target staging              # plan iac/zkmoney-app
-pnpm deployctl infra deploy --target staging --dry-run  # same as plan
+pnpm deployctl infra prepare --target staging           # plan iac/zkmoney-app
+pnpm deployctl infra deploy --target staging --dry-run  # same as prepare
 ```
 
 > [!IMPORTANT]

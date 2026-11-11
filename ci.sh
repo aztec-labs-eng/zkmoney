@@ -49,10 +49,12 @@ export RUN_ID=${RUN_ID:-$(date +%s%3N)}
 # One build instance running ./bootstrap.sh <mode>, its log under the run's.
 function run_on_instance {
   local mode=$1
-  export CI_DASHBOARD=${CI_DASHBOARD:-prs}
+  # The dashboard section: the default branch's own (main), a mainline branch's (v6, ...), "tags" for a release, else
+  # "prs" (ci3's ci_dashboard_section), as aztec-node's ci.sh files its runs.
+  export CI_DASHBOARD=${CI_DASHBOARD:-$(ci_dashboard_section)}
   export DENOISE=1 DENOISE_WIDTH=32
   # The build instance's size: 64 vCPUs, else 96 when spot's capacity favours it, not CI3's default 192 or 128. Not 32:
-  # with SMT that is 16 tests at once, and a run's slow tests then queue for minutes.
+  # CI3 runs a test per vCPU, and at 32 a run's slow tests queue for minutes.
   # A run keeps a fraction of them busy; its wall time is the build chain's and the slowest tests'.
   export CPUS=${CPUS:-64,96}
   PARENT_LOG_ID=$RUN_ID JOB_ID=x-$mode INSTANCE_POSTFIX=x-$mode \

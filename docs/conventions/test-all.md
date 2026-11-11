@@ -27,14 +27,27 @@ What every change to the build or the tests holds to. A change that breaks one s
 - **In-process stand-ins replace the infrastructure.** The light node stands in for the Aztec local
   network and the L1 sim for anvil, each built from Aztec's and ethereumjs's own code where it can be,
   so a test exercises the real stores, receipts and contracts.
-- **Tests never sleep.** Every wait on outside state goes through `@obsidion/core/cadence`, which a
-  test world wakes when its chains change (see Polls). A fixed sleep in a test is a bug.
+- **Tests never sleep.** Every wait on outside state goes through the page's pace
+  (`@obsidion/core/cadence`), which a test world wakes when its chains change (see Polls). A fixed
+  sleep in a test is a bug.
 - **Tests start from a snapshot.** Building a world once and restoring it before each test is what
   makes the suite fast. The aim is one snapshot, built only when its inputs change, that initialises
   every test's state.
 - **A real network is the exception.** A test that needs one (today only the v5 migration suite) runs
   in a container of its own (CI3's `ISOLATE=1`) and only under `ci-full`. Every test runner sources
   `scripts/stand-ins-only.sh`, whose `anvil`, `aztec` and `docker` refuse to run and say why.
+- **A browser test runs in a container with only loopback.** The web wallet's Playwright tests run
+  under CI3's `ISOLATE=1` on every run, though they need no network. Chromium aborts its in-flight requests with
+  `ERR_NETWORK_CHANGED` whenever a network interface appears or goes on the host, as another test's
+  Docker network does, and its flags cannot turn that off. A container of its own hides the host's
+  interfaces from the browser. The test inside is unchanged: everything it needs is still in its process.
+- **A test keeps what explains its failure in `$TEST_ARTIFACTS_DIR`.** CI3 gives each test that directory and
+  publishes what it holds afterwards, with a link in the test's log. A browser test's Playwright output goes there
+  (`packages/web-wallet/scripts/run_test.sh`), so a failed test's screenshots and page snapshot are one click away.
+- **No test reaches the internet.** A browser test's every request beyond its world and the wallet's origin is
+  answered by `packages/web-wallet/e2e/support/outside.ts`, one entry per host: bb.js's CRS from the local cache
+  (`localCrs.ts`, a port of aztec-packages#25767), and a stand-in answer for every other service the wallet calls.
+  A request to an unlisted host fails the test, naming the URL.
 - **`ci-full` runs on the `ci-full` label and on every push to the default branch.**
 - **Tests share no state.** A test writes only to memory or to a temporary directory of its own: never
   a tracked file, a build output or another test's input. Fixtures are part of the build (a target
@@ -48,9 +61,9 @@ What every change to the build or the tests holds to. A change that breaks one s
   `beforeAll`, not inside the first test.
 - **Passing logs are clean.** A panic, a swallowed error or a recurring warning in a passing run is a
   bug in the test or the code, fixed where it starts, not filtered.
-- **Test seams are inert in production.** Code that tests reach into (cadence's test world, the PXE's
-  simulated kernels, env-named state directories) behaves exactly as before unless a test sets it, and
-  a change to test infrastructure changes no production behaviour.
+- **Test seams are inert in production.** Code that tests reach into (cadence's test world,
+  env-named state directories) behaves exactly as before unless a test sets it, and a change to test
+  infrastructure changes no production behaviour.
 - **The same commands everywhere.** `scripts/test-all.sh` here and `./ci.sh fast|full` on an instance
   run the commands CI3 runs, so a CI failure reproduces on a developer's machine.
 - **The light model is checked against the real thing.** Under `ci-full`, light suites also run
@@ -61,8 +74,8 @@ What every change to the build or the tests holds to. A change that breaks one s
   (`SLOW_TEST_SECONDS`), but a minute is the line to look into.
 
 Where the suite falls short today: the Postgres suites (`account-service`'s and `zkmoney-api`'s `test:pg`,
-the web wallet's `test:reports`) each start a throwaway Postgres container, the guard's one exception
-(`TEST_REAL_POSTGRES=1`), and the metadata settlement suite opens
+the web wallet's `test:reports`) need a real Postgres beside them, which CI3 starts as a compose project
+(`scripts/postgres-suite.sh`) rather than the test, and the metadata settlement suite opens
 loopback ports (`LIGHT_NODE_HTTP`) for its relayer's child process. Besides the E2E world's snapshot,
 the light node restores a checked-in L1 fixture, and light suites that share a setup snapshot it once
 per run.
@@ -88,9 +101,10 @@ instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's 
 | `wallet-dist` | the wallet built against the world | the world's inputs and the wallet |
 
 Each step's output is a CI3 cache entry named by a hash of its inputs (`bootstrap.sh`, never a test
-file or a doc); a hit restores it, a miss builds and uploads it. The Aztec toolchain is installed
-only to compile what the `contracts`, `oxide-build` or `e2e-runtime` cache lacks: the zkJWT suites execute the
-cached circuit with `noir_js`.
+file or a doc); a hit restores it, a miss builds and uploads it. No step compiles Noir: `contracts`,
+`oxide-build` and `e2e-runtime` extract the pinned artifacts ([pinned contracts](pinned-contracts.md)), and the zkJWT
+suites execute the pinned circuit with `noir_js`. The Aztec toolchain is installed only for a contract the pins lack
+and for the v5 suite's local network.
 
 Only the target that owns an output writes it, and nothing after it rebuilds or deletes it. A test
 writes nothing another test or step reads: its PXE stores, proofs and reports go to directories of
@@ -105,15 +119,49 @@ Labels: `ci-full` (also every push to `main`), `ci-skip`, `ci-no-fail-fast`, `no
 runs only with `ci-draft`. `.test_patterns.yml` lists tests CI3 skips or retries. The same run on
 this machine: `./bootstrap.sh && ./bootstrap.sh test` (`./bootstrap.sh` is `make build`).
 
+## Flaky tests
+
+A test command that matches a `.test_patterns.yml` entry with `retry: true` runs once more when it
+fails, and passing then makes it a flake, which does not fail the build. A command that matches no
+such entry fails on its first failure. On `main`, CI3 posts each flake to the entry's `channel` and
+tags its `owners`.
+
+When a test flakes, add a retry entry, in the PR where it flaked or in a PR of its own. Give it a
+`regex` for the command, an `error_regex` for the failure when you know it, `retry: true`,
+`channel: *ci_channel`, and yourself under `owners`. Link the flake's Linear issue in the PR body
+with "Part of ZKM-<n>". `.github/workflows/label-flaky-test.yml` labels each PR that adds a retry
+entry `flaky-test`, and removes the label when a later push leaves the PR adding none. When that
+PR merges, LabsBox starts a session that finds the flake's cause and
+opens a draft PR that fixes it and removes the entry. `.github/workflows/ping-deflake.yml` pings a person in
+the thread of the session's card in #obsidion-ci.
+
+When a CI3 run on `main` fails, `.github/scripts/file-main-failures.mjs` files each failed test command in
+Linear ZKM, from the `ci/<command>` failure statuses that CI3 posts. Each command has one open
+issue, found by the command's key at the end of its description, and a later failure adds a comment
+to it. A new issue is labeled `test-failure` and assigned to the person responsible for the commit's
+PR, who is pinged in #obsidion-ci. That person is the commit's author, else the assignee of an issue the PR links, else whoever merged it, the same chain as the deflake ping. When the command names a test file, the new issue is related to the open ZKM issues
+that name the same file, and the ping lists them. `.github/ci-people.json` maps GitHub logins to Slack member ids and Linear users. Add
+yourself there to be tagged and assigned. The failed run also starts a LabsBox session, which tells
+a flake from a real break. For a flake it opens a retry entry PR, and for a break a fix PR that
+says "Fixes ZKM-<n>". When LabsBox opens a PR that fixes an issue,
+`.github/workflows/request-fix-review.yml` requests a review from the issue's assignee.
+
 ## The commands
 
 `scripts/test-cmds.sh` lists every test as a bash command, one per line, each runnable on its own
-from the repository root: `scripts/run_test.sh` with a package and a test file or package script,
+from the repository root once any leading `:KEY=VAL:...` is dropped. That prefix is CI3's settings for the
+command, such as `ISOLATE=1` and its resources, which `scripts/test-all.sh` drops too. The command is
+`scripts/run_test.sh` with a package and a test file or package script,
 such as `scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts` or
 `scripts/run_test.sh packages/core typecheck`, or with one of the repository's own checks
-(`graph-check`, `tf-check`, `stand-ins-only`). A file runs under the package's vitest and a script
-through pnpm, unless the package has a `scripts/run_test.sh` of its own: the few with needs of
-their own (a config per kind of file, a database) do, and pass on what they do not handle.
+(`graph-check`, `debt-check`, `tf-check`, `stand-ins-only`). `debt-check` checks the refactor's
+debt rules over what HEAD adds since its merge base with the target branch (CI3's `TARGET_BRANCH`,
+else `main`), or since HEAD's parent on that branch. CI3's clone holds one commit, so the check
+fetches the branch and deepens both histories until they meet. Its result depends on that branch,
+not only on the tree, so its line carries `disabled-cache` and CI3 never serves it from its test
+cache. It runs its own tests first (`scripts/debtTags.test.mjs` and the others it uses). A file runs under the package's vitest and a script through pnpm, unless the package
+has a `scripts/run_test.sh` of its own: the few with needs of their own (a config per kind of file,
+a database) do, and pass on what they do not handle.
 `scripts/run_vitest.sh` holds the flags every vitest file runs with. `test-all.sh` runs the commands
 with GNU parallel, slowest kinds first, and writes each command's output and exit code under
 `.test-all/<run>/`.
@@ -123,8 +171,10 @@ with GNU parallel, slowest kinds first, and writes each command's output and exi
 | A unit test file of a vitest package | None: the package's vitest, one worker. |
 | An SDK `*.sandbox.test.ts`, a deployer FPC suite or a front-core `test/e2e/*.e2e.ts` suite | Its own light node and L1, in the test process. |
 | A front-core `*.l1.test.ts` | Its own [L1 sim](../../packages/tooling/l1-sim). |
-| A web wallet E2E test | Its own E2E world in the Playwright worker. |
-| A package typecheck, a Postgres suite, a repository check | As the package defines it. |
+| A web wallet E2E test | Its own E2E world in the Playwright worker, in a container with only loopback (CI3's `ISOLATE=1`), so a Docker network appearing on the host cannot make its browser drop requests. |
+| A package typecheck, a repository check | As the package defines it. |
+| A Postgres suite (`test:pg`, the web wallet's `test:reports`) | A disposable Postgres 16 beside it, as a CI3 compose project (`scripts/postgres-suite.sh`), on the host's network: a project network's interface would make the E2E tests' browsers drop requests. The suite reads `TEST_DATABASE_URL` and runs no docker. |
+| The reader provisioner's suites (`zkmoney-api`'s `test:provisioner`, `ci-full` only) | Postgres 16's server and `psql`, fetched without root into a temporary directory of a container of its own (CI3's `ISOLATE=1`). |
 | The v5 migration suite (`ci-full` and pushes to `main` only) | A local network (`aztec start --local-network`) in a container of its own (CI3's `ISOLATE=1`), with the v5 bundle and Oxide's v5 source runner that the `v5-deps` target fetches. |
 
 Vitest runs with `--experimental.fsModuleCache`, so a source file is transformed once for every
@@ -133,14 +183,14 @@ would rewrite.
 
 ## Each test's own chain
 
-- **The light node** (`packages/sdk/test/lightnode`) is an Aztec node in the test's process: no
-  p2p and no sequencer. A transaction is executed and sealed into a block of its own, and the
-  PXE takes the kernels' outputs from its simulator instead of proving. Its L1 is an L1 sim
-  restored from a snapshot of Aztec's L1 contracts as the local network deploys them
+- **The light node** (`packages/sdk/test/lightnode`) is an Aztec node in the test's process: no p2p
+  and no sequencer. A transaction is executed and sealed into a block of its own. Its PXE runs with
+  proving off, so it proves kernelless: the kernels' outputs come from its simulator. Its L1 is an
+  L1 sim restored from a snapshot of Aztec's L1 contracts as the local network deploys them
   (`fixtures/aztec-l1.json`). The snapshot holds two such deployments, each with its own registry,
-  as two local networks on one anvil: a migration test starts a second light node on the other
-  one (`otherRollup`), and the others never see it. The metadata settlement suite's relayer is a
-  child process, so that suite's node and L1 also listen on local ports (`LIGHT_NODE_HTTP`).
+  as two local networks on one anvil: a migration test starts a second light node on the other one
+  (`otherRollup`), and the others never see it. The metadata settlement suite's relayer is a child
+  process, so that suite's node and L1 also listen on local ports (`LIGHT_NODE_HTTP`).
 - **The L1 sim** (`@obsidion/l1-sim`) is an `@ethereumjs/vm` chain behind an EIP-1193 provider or
   a local JSON-RPC URL. It mines each transaction as it arrives, or with automine off pools it for
   the next mine as anvil does, and answers anvil's cheat codes.
@@ -156,10 +206,14 @@ The PXE and kv-store patches these rely on change nothing unless a test sets the
 
 ## Polls
 
-Every wait on outside state goes through `@obsidion/core/cadence`. In an E2E world each page's
-polls wait for the world's signal, sent whenever its chains move, instead of a live network's
-interval; on a live network every poll keeps its interval. With no timer behind them, a signal that
-comes while a poll or a task is running is kept, and starts its next run as soon as this one ends.
+Every wait on outside state goes through a `Pace` (`@obsidion/core/cadence`) that the page builds
+once and passes to the runtime, the page wallet and each poll. A live page's pace keeps each poll's
+interval. An E2E build (`VITE_E2E_WALLET_HOOK`) takes its pace from the test world
+(`src/platform/pagePace.ts`): when the world sets its globals, every poll waits for the world's
+signal, sent whenever its chains move. With no timer behind them, a signal that comes while a poll
+or a task is running is kept, and starts its next run as soon as this one ends. A viem receipt wait
+keeps its own timer, which no signal reaches, so it polls at the pace's `foreignMs`, the world's
+short interval.
 
 ## One test on its own
 

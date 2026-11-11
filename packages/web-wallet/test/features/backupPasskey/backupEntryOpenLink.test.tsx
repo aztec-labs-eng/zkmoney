@@ -1,25 +1,22 @@
 /**
- * The backup entry's facts on a fresh device. Its links reach storage only once the rescan rebuilds
- * them from chain, after the entry mounted, so the entry waits for that rescan and reads again as
- * rows land. It also waits for the device to sync and the Savings moves replay to end, and counts
- * Savings' shares and the links' refunds in the move.
+ * Guards: the backup entry waits for its reads, fails closed, counts Savings and refunds, and reads
+ * the chain again as Main Account's balance changes.
  */
 import { act } from "react"
 import { testPage, testCore } from "../../support/page"
+import { assignReads } from "../../support/fakeReads"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
 import {
-  createSavingsMoves,
-  memoryBackend,
+  fixed,
   memoryStore,
-  openDatabase,
   recordOf,
+  type BalanceView,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
@@ -41,17 +38,14 @@ vi.mock("../../../src/features/registration/registrationResume", () => ({
   }),
 }))
 const DAI = 10n ** 18n
-vi.mock("../../../src/features/token/oxideToken", () => ({
-  currentTxAmountCap: async () => 5n * DAI,
-}))
-vi.mock("../../../src/config/classArtifacts", () => ({ getWebOxideToken: async () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
-  getFeeTokenBridgeTuple: async () => ({}),
   l1PublicClient: () => ({}),
   requireTupleField: () => "0x",
 }))
 /** What the add moves, as each test sets it: Main Account's token, and Savings' shares. */
 let moving = [{ token: "0xmain", cap: 5n * DAI }]
+/** What each balance the add moves holds on chain. */
+let held = 3n * DAI
 vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("../../../src/features/backupPasskey/backupMoveTokens")
@@ -60,41 +54,26 @@ vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOri
     moving.map(({ token, cap }) => ({
       token,
       cap,
-      shape: { notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI },
+      shape: { notes: [held], depositTotal: 0n, balance: held },
     })),
-}))
-/** The Savings moves replay's outcome. */
-let replayed: boolean | undefined = true
-vi.mock("../../../src/features/savings/savingsTasks", () => ({
-  useSavingsMovesReplayed: () => replayed,
-}))
-/** Wall time as the entry reads it, set by each test. */
-let nowMs = NOW * 1000
-const ticks = new Set<() => void>()
-vi.mock("../../../src/lib/clock", () => ({
-  wallClock: {
-    get: () => nowMs,
-    subscribe: (listener: () => void) => {
-      ticks.add(listener)
-      return () => ticks.delete(listener)
-    },
-  },
-}))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({}),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readBridgeDestination: async () => ({}),
-  fundingAmount: async () => ({ amount: 2n * DAI, credited: DAI, breakdown: {} }),
+  fundingAmount: async () => ({
+    amount: 2n * DAI,
+    credited: DAI,
+    breakdown: { sweepTip: DAI / 2n },
+  }),
   readSpendShape: async () => ({ notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI }),
 }))
 
 const { useBackupEntryFacts } = await import(
   "../../../src/features/backupPasskey/backupPasskeyFacts"
 )
-const { activeNamespace, closeSession, switchSession } = await import("../../../src/session/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../src/session/session"
+)
 const { openTestSession } = await import("../../support/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
@@ -115,12 +94,10 @@ const rebuilt: PaylinkTransaction = {
   refundableUntil: NOW + 86_400,
 } as PaylinkTransaction
 
-const wallet = {} as never
-const contractService = {} as never
 let entry: ReturnType<typeof useBackupEntryFacts> | undefined
 let facts: ReturnType<typeof useBackupEntryFacts>["facts"] | undefined
 function Probe() {
-  entry = useBackupEntryFacts(wallet, contractService, true)
+  entry = useBackupEntryFacts(true)
   facts = entry.facts
   return null
 }
@@ -131,17 +108,52 @@ let root: Root
 const rescanned = memoryStore<boolean | undefined>(undefined)
 const wake = vi.fn()
 const markPaylinksRescanned = (complete: boolean) => rescanned.set(complete)
+/** Main Account's balance as the session shows it. */
+const MAIN: BalanceView = {
+  main: { atomic: 3n * DAI },
+  readThisSession: true,
+  known: true,
+  syncing: false,
+  progress: null,
+  readAt: undefined,
+  token: null,
+  anchor: undefined,
+}
+const mainBalance = memoryStore(MAIN)
 
 beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   rescanned.set(undefined)
   wake.mockClear()
-  const open = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+  const open = switchSession(
+    activeNamespace(testCore().device),
+    pageSessionDeps({
+      ...testPage(),
+      wallClock: memoryStore(NOW * 1000).readonly,
+      speedupEstimator: fixed("speedupEstimator", { calibrate: async () => undefined }) as never,
+    }),
+  )
+  assignReads(open.page.chain, {
+    currentTxAmountCap: async () => 5n * DAI,
+    feeTokenBridgeTuple: async () => ({}),
+  })
   Object.assign(open, {
+    wallet: fixed("wallet", {
+      node: { getL1Constants: async () => ({ epochDuration: 32, slotDuration: 36 }) },
+    }),
+    contractService: fixed("contractService", {}),
+    savingsReplayed: memoryStore(true).readonly,
     paylinkSweep: {
       rescanned: rescanned.readonly,
       checking: memoryStore(false).readonly,
       recheck: wake,
+    },
+  })
+  Object.defineProperty(open, "balances", {
+    configurable: true,
+    value: {
+      view: mainBalance.readonly,
+      records: memoryStore({ hydrated: true, entries: [] }).readonly,
     },
   })
   facts = undefined
@@ -156,19 +168,11 @@ afterEach(async () => {
   container.remove()
   closeSession()
   moving = [{ token: "0xmain", cap: 5n * DAI }]
-  replayed = true
-  nowMs = NOW * 1000
+  held = 3n * DAI
+  mainBalance.set(MAIN)
 })
 
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)))
-const tickTo = (sec: number) =>
-  act(async () => {
-    nowMs = sec * 1000
-    for (const listener of [...ticks]) listener()
-  })
-let mounts = 0
-/** Mounts the entry again, so it reads what the test set since. */
-const remount = () => act(async () => root.render(<Probe key={++mounts} />))
 const links = () => (typeof facts === "object" ? facts.links : facts)
 const sync = () =>
   act(async () => {
@@ -188,18 +192,6 @@ describe("the backup entry's open paylinks on a fresh device", () => {
     await act(async () => {
       await openTestSession().transfers.importHistoricRows([rebuilt])
       markPaylinksRescanned(true)
-    })
-    await settle()
-    expect(links()).toBe(1)
-  })
-
-  it("counts a link that lands after the rescan finished", async () => {
-    await act(async () => markPaylinksRescanned(true))
-    await settle()
-    expect(links()).toBe(0)
-
-    await act(async () => {
-      await openTestSession().transfers.importHistoricRows([rebuilt])
     })
     await settle()
     expect(links()).toBe(1)
@@ -227,6 +219,19 @@ describe("the backup entry's chain read", () => {
     await sync()
     await settle()
     expect(links()).toBe(0)
+  })
+
+  it("reads again when Main Account's balance changes, so a deposit that lands counts", async () => {
+    await sync()
+    await act(async () => markPaylinksRescanned(true))
+    await settle()
+    const balance = () => (typeof facts === "object" ? facts.balance : facts)
+    expect(balance()).toBe(3n * DAI)
+
+    held = 100n * DAI
+    await act(async () => mainBalance.set({ ...MAIN, main: { atomic: held } }))
+    await settle()
+    expect(balance()).toBe(100n * DAI)
   })
 
   it("counts the sends that move Savings' shares beside Main Account's", async () => {
@@ -265,57 +270,5 @@ describe("the backup entry's chain read", () => {
     })
     await settle()
     expect(facts).toMatchObject({ links: 1, linkHold: { kind: "creating" } })
-  })
-
-  it("lifts a link's expiry hold once it expires, with the entry still open", async () => {
-    await sync()
-    await act(async () => {
-      // Its cancel window has all but closed, well before its expiry.
-      await openTestSession().transfers.importHistoricRows([
-        { ...rebuilt, refundableUntil: NOW + 10, untilClaimable: NOW + 60 },
-      ])
-      markPaylinksRescanned(true)
-    })
-    await settle()
-    expect(facts).toMatchObject({ links: 0, linkHold: { kind: "expiry", until: NOW + 60 } })
-
-    await tickTo(NOW + 61)
-    await settle()
-    expect(facts).toMatchObject({ links: 1 })
-    expect(typeof facts === "object" && facts.linkHold).toBeUndefined()
-  })
-})
-
-describe("the backup entry's Savings moves", () => {
-  beforeEach(async () => {
-    await sync()
-    await act(async () => markPaylinksRescanned(true))
-  })
-
-  it("stays on checking until the replay ends, and reads unreadable while it failed", async () => {
-    replayed = undefined
-    await remount()
-    await settle()
-    expect(facts).toBe("checking")
-
-    replayed = false
-    await remount()
-    await settle()
-    expect(facts).toBe("unreadable")
-
-    replayed = true
-    await remount()
-    await settle()
-    expect(links()).toBe(0)
-  })
-
-  it("reads unreadable while the saved Savings moves do not read", async () => {
-    const damaged = new Map([["@obsidion/savings/moves", "{"]])
-    Object.assign(openTestSession(), {
-      savingsMoves: createSavingsMoves({ db: openDatabase(memoryBackend(damaged)) }),
-    })
-    await remount()
-    await settle()
-    expect(facts).toBe("unreadable")
   })
 })

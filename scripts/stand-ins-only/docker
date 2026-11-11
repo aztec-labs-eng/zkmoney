@@ -1,8 +1,1 @@
-#!/usr/bin/env bash
-# docker for the Postgres suites alone (TEST_REAL_POSTGRES=1), which start their database in it; refused to the rest.
-here=$(cd "$(dirname "$0")" && pwd)
-if [ "${TEST_REAL_POSTGRES:-0}" = 1 ]; then
-  PATH=$(tr ':' '\n' <<< "$PATH" | grep -vxF "$here" | paste -sd:)
-  exec docker "$@"
-fi
-STUB_NAME=docker exec "$here/refuse" "$@"
+refuse

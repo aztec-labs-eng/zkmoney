@@ -11,12 +11,14 @@
  * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
+import type { PageFacts } from "../../session/pageChain"
 import { refundedEntry } from "../registration/admission"
 import { assertEarnedQuote } from "../registration/earnedQuote"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
+  MAX_PASSKEY_CANDIDATES,
   composeWireNameHash,
   matchWireNameHash,
   createOxideL1Reader,
@@ -56,14 +58,15 @@ import { tabStash } from "../../platform/storage/tabStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { getConfig, type WebWalletConfig } from "../../config/env"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import type { WebWalletConfig } from "../../config/env"
 import {
   AmbiguousPasskeyError,
   type PasskeyRequestScope,
   currentDevicePosture,
 } from "@obsidion/passkey-web"
-import { GateCancelledError, type CeremonyGate } from "../identity/ceremonyGate"
+import { GateCancelledError, type CeremonyGate, isGateCancelled } from "../identity/ceremonyGate"
+import { markMovedAccount, movedAccount, type MovedAccount } from "../identity/movedAccount"
 import {
   PasskeyMismatchError,
   adoptRecoveredAccount,
@@ -89,9 +92,12 @@ import {
   type Observation,
   type UnsettledRecovery,
   type WebAlphaAuthService,
+  type WebRecoverResult,
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
+import { backupPasskeyOutcomeFor } from "../../lib/backupPasskeyTelemetry"
+import { type BackupSignInFacts, noteBackupSignIn } from "../identity/backupSignIn"
 import { enterTiers, requireResolved } from "./recoveryProbes"
 import { generationAddresses } from "../registration/generationAddresses"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
@@ -167,8 +173,8 @@ export interface EnteredClaim {
   ensDomain: string
 }
 
-export async function getClaimStatus(handle: string): Promise<ClaimStatus> {
-  const resolution = await resolveTagForCommit(handle)
+export async function getClaimStatus(page: PageFacts, handle: string): Promise<ClaimStatus> {
+  const resolution = await resolveTagForCommit(page, handle)
   // Unclaimed names are reserved for whoever typed them; a claimed one (incl. a
   // stale-rollup record) routes to /enter, where the passkey proves ownership.
   return resolution.status === "notFound" ? "reserved" : "claimed"
@@ -408,7 +414,7 @@ export const isRegistrationStage = (stage: SignupStage): stage is OxideRegistrat
  * tab never reaches this signup.
  */
 export async function redeemLinkedGoldenTicket(
-  session: TicketDevice & Pick<Session, "page">,
+  session: TicketDevice & Pick<Session, "page" | "contractService">,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   wallet: ObsidionWallet | undefined,
@@ -419,13 +425,15 @@ export async function redeemLinkedGoldenTicket(
   if (!wallet) throw new WalletError("wallet.notReady")
   const outcome = await redeemGoldenTicketForLink({
     wallet,
+
+    contractService: await session.contractService.ready(),
     accountService: accountServiceFor(config, keys),
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
     device: session,
     prepared: session.page.preparedTicket,
     covers: async (amount, advertised) =>
-      linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee()),
+      linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee(session.page.chain)),
     onProving,
   })
   if (outcome.amount !== undefined)
@@ -507,7 +515,7 @@ export interface LinkDeposit {
 export async function linkCoversDeposit(
   link: LinkDeposit,
   terms: NameClaimResponse["terms"],
-  readWithdrawalFee: () => Promise<bigint> = activeWithdrawalFee,
+  readWithdrawalFee: () => Promise<bigint>,
 ): Promise<boolean> {
   if (!terms || !wireTermsFundLink(terms)) return false
   const withdrawalFee = await bestEffort("unknown", readWithdrawalFee())
@@ -529,6 +537,7 @@ export type ClaimSession = Pick<
   | "database"
   | "device"
   | "page"
+  | "contractService"
 >
 
 /** `claimWith` over this browser's account service, chain reads and ticket. */
@@ -554,11 +563,11 @@ export function claimTag(
     sessionDeps: async (stage) => {
       // Settled before anything registers: account-service refuses an invitee who already is.
       await attributeInboundInvite(accountServiceFor(config, keys))
-      return registrationSessionDeps(handle, keys, config, wallet.networkId, session, stage)
+      return registrationSessionDeps(handle, keys, session.page, wallet.networkId, session, stage)
     },
     redeemTicket: (onProving) =>
       redeemLinkedGoldenTicket(session, keys, config, wallet, ticket, onProving),
-    withdrawalFee: activeWithdrawalFee,
+    withdrawalFee: () => activeWithdrawalFee(session.page.chain),
   }
   const request = { handle, keys, onStage, requireEarnedQuote, refundedRecord, replacedRecord }
   return claimWith(deps, { ...request, ticket, linkDeposit, route })
@@ -572,7 +581,7 @@ export const claimChosenName =
       session,
       tag,
       keys,
-      getConfig(),
+      session.page.config,
       wallet,
       undefined,
       earned,
@@ -773,7 +782,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
  */
 export async function enterWithPasskey(
   wallet: ObsidionWallet,
-  config: WebWalletConfig,
+  page: PageFacts,
   handle: string | undefined,
   options: {
     signIn: SignInDeps
@@ -795,19 +804,46 @@ export async function enterWithPasskey(
     own?: PasskeyRequestScope
   },
 ): Promise<EnterResult> {
-  const tuple = await getOxideTuple(config)
+  // Set once a backup passkey's envelope opened: every end after that is this backup sign-in's.
+  const backup: { facts?: BackupSignInFacts } = {}
+  try {
+    const result = await enterOnce(wallet, page, handle, options, backup)
+    if (backup.facts && !result.entered && result.reason === "unknown") {
+      noteBackupSignIn("failed", backup.facts)
+    }
+    return result
+  } catch (err) {
+    if (backup.facts) {
+      const outcome = isGateCancelled(err) ? "cancelled" : backupPasskeyOutcomeFor(err)
+      noteBackupSignIn(outcome, backup.facts)
+    }
+    throw err
+  }
+}
+
+async function enterOnce(
+  wallet: ObsidionWallet,
+  page: PageFacts,
+  handle: string | undefined,
+  options: Parameters<typeof enterWithPasskey>[3],
+  backup: { facts?: BackupSignInFacts },
+): Promise<EnterResult> {
+  const { config } = page
+  const tuple = await page.chain.oxideTuple.read()
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))
   const strict = options.strictTag || options.hints !== undefined
   // Started before the prompt, so the assertion still opens inside the click's activation window,
   // and awaited before the first account prediction.
-  const generationsRead = loadOxideGenerations(wallet, options.contractService, config)
+  const generationsRead = loadOxideGenerations(wallet, options.contractService, page)
   void bestEffort("unknown", generationsRead)
 
   const { auth } = options.signIn.session
   const material = await enterKeyMaterial({ ...options, auth })
   if (!material) return { entered: false, reason: "ceremony-required" }
   const { recovered: begun, attempt } = material
+  // A settled key's backup envelope is already open.
+  if (!isUnsettled(begun)) backup.facts = begun.backupFacts
   const active = () => !options.signal?.aborted && !attempt?.aborted
   const throwIfEnded = () => {
     if (!active()) throw new GateCancelledError()
@@ -830,9 +866,10 @@ export async function enterWithPasskey(
     throwIfEnded()
   }
   const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)
+  backup.facts = recovered.backupFacts
   throwIfEnded()
   const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(recovered)))
-  const addressesFor = generationAddresses(config, recovered.pubkey)
+  const addressesFor = generationAddresses(page, recovered.pubkey)
   // A record the chain's list has moved past still picks the key, by the set it was written with;
   // the entry then derives under the chain's set and rewrites the record to it.
   const anchorDerive = recovered.staleSet
@@ -882,8 +919,27 @@ export async function enterWithPasskey(
     : usertagFor(auth.device.get().passkeyMap, config.rpId, recovered.credentialId) ??
       recovered.usertag
 
-  const derived = await deriver.derive(msk)
+  let derived = await deriver.derive(msk)
+  // A record the chain's list has moved past (a backup added on another browser): the entry derives
+  // under the chain's set and rewrites the record to it. Any miss or failure leaves the refusal.
+  const movedPast = async (err: UnverifiedOxideIdentityError) => {
+    if (recovered.expectedAddress === undefined || recovered.staleSet) return undefined
+    try {
+      return await movedAccount({
+        generations,
+        bootstrap: deriveBootstrapKey(msk).address,
+        accounts: err.accounts,
+        record: { pubkey: recovered.pubkey, passkeySet: recovered.passkeys },
+        msk,
+        readAuthKeys: (account) => l1.readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
+        derive: (msk, passkeys) => deriveAddressWith(wallet, passkeys)(msk),
+      })
+    } catch {
+      return undefined
+    }
+  }
   let identity: ReturnType<typeof requireVerifiedIdentity>
+  let moved: MovedAccount | undefined
   try {
     identity = requireVerifiedIdentity(
       await resolveOxideIdentity(
@@ -898,7 +954,10 @@ export async function enterWithPasskey(
     // derives an address the key alone cannot, so the tag-first sign-in is the way in.
     const setUnread = isUnsettled(begun) && installedKey === undefined
     if (err instanceof UnverifiedOxideIdentityError && setUnread) throw new PasskeySetUnreadError()
-    throw err
+    moved = err instanceof UnverifiedOxideIdentityError ? await movedPast(err) : undefined
+    if (!moved) throw err
+    identity = moved.identity
+    derived = moved.address
   }
   throwIfEnded()
   // A tag named the account: the key must open that account and no other. Nothing is written for
@@ -906,13 +965,28 @@ export async function enterWithPasskey(
   // name the registry holds for it now is the claim's, confirmed below when it is not the tag.
   const pinned = options.hints && isAccountHints(options.hints) ? options.hints.account : undefined
   if (pinned && (!identity || identity.account.toLowerCase() !== pinned.toLowerCase())) {
+    // Refused, like a key the tag does not list.
+    if (recovered.backupFacts) noteBackupSignIn("refused", recovered.backupFacts)
     return { entered: false, reason: "unknown", ...evidence(), storedAddressMismatch, verdict }
   }
+  // A moved record signs over the chain's set; its own set picked the key and is rewritten.
+  const entry: WebRecoverResult = moved
+    ? {
+        ...recovered,
+        passkeys: moved.passkeys,
+        staleSet: keySetOf(recovered),
+        authProvider: auth.providerFor({
+          credentialId: recovered.credentialId,
+          pubkeyHex: recovered.pubkey,
+          passkeys: moved.passkeys,
+        }),
+      }
+    : recovered
   const adopt = async () => {
     const adopted = await adoptRecoveredAccount(
       wallet,
       options.signIn,
-      recovered,
+      entry,
       msk,
       slot,
       derived,
@@ -920,6 +994,7 @@ export async function enterWithPasskey(
       undefined,
       active,
     )
+    if (moved) markMovedAccount(derived)
     // The commit stands, but a scope that ended while the account was persisted hands nothing back:
     // no result reaches a screen the user left.
     throwIfEnded()

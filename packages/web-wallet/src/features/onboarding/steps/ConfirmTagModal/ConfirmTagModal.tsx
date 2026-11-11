@@ -160,7 +160,7 @@ function AccountRow({
           )}
         </span>
         {picked ? (
-          <span className={styles.check} aria-hidden="true">
+          <span className={`zkm-on-brand ${styles.check}`} aria-hidden="true">
             <Icon name="check" size={12} color="#fff" strokeWidth={3} />
           </span>
         ) : (

@@ -13,7 +13,7 @@ export const Primary: Story = {
   args: { title: "Continue", trailingIcon: "arrow-right" },
 }
 
-/* Glass is invisible over a flat fill: show the secondary over the brand gradient
+/* Glass is invisible over a flat fill: show the dark capsule over the brand gradient
    plus a list of rows, side by side with the gradient primary. */
 export const Dark: Story = {
   args: { title: "Keep waiting", buttonStyle: "dark" },
@@ -76,6 +76,15 @@ export const Dark: Story = {
   ),
 }
 
+export const Secondary: Story = {
+  args: {
+    title: "Button",
+    buttonStyle: "secondary",
+    leadingIcon: "arrow-left",
+    trailingIcon: "arrow-right",
+  },
+}
+
 export const Loading: Story = {
   args: { title: "Continue", isLoading: true },
 }
@@ -86,4 +95,8 @@ export const Disabled: Story = {
 
 export const Danger: Story = {
   args: { title: "Cancel paylink", buttonStyle: "danger" },
+}
+
+export const Plain: Story = {
+  args: { title: "Close", buttonStyle: "plain" },
 }

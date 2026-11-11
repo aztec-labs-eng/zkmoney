@@ -68,8 +68,8 @@ A sandbox that has been up a while has a chain clock behind wall time (it only a
 ## Pointing it at another network
 
 Every network-dependent value resolves once in `src/config/env.ts` — `resolveBootConfig()` runs
-before React mounts and seeds the memoized `getConfig()` every consumer reads — so switching targets
-is env-only. `VITE_NETWORK` picks the L1 chain id, `VITE_CONFIG_PROFILE_URL` names the config
+before React mounts, and every consumer reads its config from the page built over it (`openPage`) —
+so switching targets is env-only. `VITE_NETWORK` picks the L1 chain id, `VITE_CONFIG_PROFILE_URL` names the config
 profile that supplies the endpoints and contract addresses, and everything else overrides a
 default.
 
@@ -180,7 +180,7 @@ To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtur
 `.github/workflows/deploy-new-version.yml` builds this package and publishes `dist/` to the tier's
 S3 + CloudFront host (`iac/modules/app-tier/modules/web-wallet`, stood up behind the
 `enable_web_wallet` tier flag). A merge to `main` publishes staging; production ships only from a
-release tag through `Deploy zkMoney` with `web_wallet: true`, or `pnpm deployctl all deploy --web`
+release tag through `Deploy zkMoney` with `web_wallet: true`, or `pnpm deployctl deploy --web`
 / `pnpm deployctl web deploy` from a workstation; labelled PRs get previews (below). The build always runs on GitHub runners or a
 workstation — the host never builds (it can't clone the private `vendor/oxide` submodule or run
 the Aztec/Foundry toolchains the statically-imported contract artifacts need).
@@ -191,7 +191,7 @@ The CDN implements the serving contract (spelled out in
 `vite.config.ts`), the SPA rewrite in a viewer-request CloudFront Function for extension-less
 non-`/assets/` paths only (a missing asset 404s — `index.html` served where `sqlite3.wasm` was
 expected hangs the PXE boot), no CSP, and per-file-class cache headers set at upload by
-`.github/scripts/web-wallet-publish.sh`.
+`packages/tooling/deployctl/bash/web/publish_wallet_bundle.sh`.
 
 Every build writes `dist/build-target.json`: the profile pair it was built against and, under
 `bakedProfile`, the document it baked (`profileId`, `network`, `current`, `publishedAt`, the
@@ -235,7 +235,7 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                                   |
 | `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | Legacy build value; the selected profile's account-service URL wins                                                                    |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                         |
-| `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                          |
+| `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | Predicate's chain name for the L1: `ethereum`, or `sepolia` on testnet                                                                                                          |
 | `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim)                                             |
 | `WEB_WALLET_ADMISSION_GATE`              | var    | `VITE_ADMISSION_GATE`              | `true` — still required by canonical staging and production deploys, but the wallet arms no waitlist gate: every passkey enters                                         |
 
@@ -271,7 +271,7 @@ retargeting a tier is a settings change plus a redeploy.
 | `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | Legacy build value; the selected profile's account-service URL wins                                                      |
 | `WEB_WALLET_PREDICATE_API_KEY`           | secret | `VITE_PREDICATE_API_KEY`           | a rate-limited Predicate key                                                                                           |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                |
-| `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                 |
+| `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | Predicate's chain name for the L1: `ethereum`, or `sepolia` on testnet                                                                                                 |
 | `WEB_WALLET_PREDICATE_BASE_URL`          | var    | `VITE_PREDICATE_BASE_URL`          | leave unset — the `/svc/predicate` default rides the `vercel.json` rewrite, whose destination picks the Predicate tier |
 | `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim). Must NOT also exist as a Vercel project env var — the pulled value outranks the baked one |
 | `WEB_WALLET_CONFIG_PROFILE_URL`          | var    | `VITE_CONFIG_PROFILE_URL`          | the published profile                                                                                                  |
@@ -401,12 +401,12 @@ without the flag carries none of it. Caveats and how to read a report:
    fee entrypoint was rejected — it can't constrain what it pays for). Eligibility = NameClaim +
    user bootstrap-key L2 binding; zero backend changes; migration-recoverable from the master
    secret + public L1.
-3. **Aztec version:** v5.1.0 across the repo (the plan to develop on v4.3.0 and flip at release
-   completed).
+3. **Aztec version:** `@aztec-labs/*` 6.0.0 across the repo, the vendored Oxide pin.
 4. **Web origin:** `wallet.zk.money`, with production passkeys under `auth.zk.money` through the related-origins document. Physical-provider checks are part of the rollout.
 5. **Stack:** React + Vite 8 (minimal config, measured polyfills), design-system CSS consumed from
-   source, OPFS-sqlite storage, the MSK cached in the clear in `localStorage` beside the session
-   pointers (an accepted risk; see `docs/account/secret-key.md`).
+   source, OPFS-sqlite storage, the MSK cached in the clear as a device key in the wallet
+   **Database** (`webwallet.msk`) beside the session pointers (an accepted risk; see
+   `docs/account/secret-key.md`).
 
 ## External dependencies (tracked in roadmap §3)
 

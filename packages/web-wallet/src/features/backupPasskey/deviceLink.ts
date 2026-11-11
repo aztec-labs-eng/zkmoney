@@ -15,6 +15,8 @@ import { tabStash } from "../../platform/storage/tabStash"
 
 export const DEVICE_LINK_PATH = "/link-device"
 const STASH_KEY = "obsidion.pending-device-link"
+/** Set once the Passkeys sheet opened for the stashed pairing, so the wallet sends the user there once. */
+const SHOWN_KEY = "zkm.once.deviceLinkShown"
 const KEYBOARD_LINK_URL = "zkmkeyboard://link"
 
 /** What the keyboard hands over: its Secure Enclave key, the secret its key is sealed under, and its credential id. */
@@ -61,7 +63,10 @@ export function captureDeviceLink(
 ): boolean {
   if (loc.pathname !== DEVICE_LINK_PATH) return false
   const pairing = decodePairing(loc.hash)
-  if (pairing) stash.set(STASH_KEY, JSON.stringify(pairing))
+  if (pairing) {
+    stash.set(STASH_KEY, JSON.stringify(pairing))
+    stash.remove(SHOWN_KEY)
+  }
   return true
 }
 
@@ -76,6 +81,7 @@ export function pendingDeviceLink(stash: TabStash = tabStash): DevicePairing | n
 
 export function dropDeviceLink(stash: TabStash = tabStash): void {
   stash.remove(STASH_KEY)
+  stash.remove(SHOWN_KEY)
 }
 
 /** Browser entry for App: stash, then go to Settings with the pairing out of the URL and history. */
@@ -89,15 +95,13 @@ export function stashInboundDeviceLink(): void {
 export const deviceLinkWaiting = (stash: TabStash = tabStash) =>
   deviceLinkEnabled ? pendingDeviceLink(stash) : null
 
-/** The Passkeys sheet opened for the link on this page load, so the wallet sends the user there once. */
-let shown = false
-
-export const deviceLinkUnseen = () => !shown && deviceLinkWaiting() !== null
+export const deviceLinkUnseen = (stash: TabStash = tabStash) =>
+  stash.get(SHOWN_KEY) === null && deviceLinkWaiting(stash) !== null
 
 /** Settings asks on mount whether to open the Passkeys sheet for a waiting link. */
-export function openDeviceLink(): boolean {
-  if (!deviceLinkUnseen()) return false
-  shown = true
+export function openDeviceLink(stash: TabStash = tabStash): boolean {
+  if (!deviceLinkUnseen(stash)) return false
+  stash.set(SHOWN_KEY, "1")
   return true
 }
 
@@ -120,7 +124,7 @@ export function pairingBackupDriver(pairing: DevicePairing): BackupCreationDrive
 }
 
 /** What the keyboard needs to open the master key and sign for the account. */
-export interface KeyboardKeys {
+interface KeyboardKeys {
   owner: string
   /** The sign-up passkey's key, 64 bytes hex. */
   root: string
@@ -131,6 +135,27 @@ export interface KeyboardKeys {
   tag?: string
 }
 
-export function keyboardLinkUrl(keys: KeyboardKeys): string {
+/** The keyboard's keys once its key carries an envelope on the account; null until then. */
+export function keyboardHandBackUrl(
+  rows: readonly { pubkeyHex: string; label: string; envelopeHex?: string }[],
+  owner: string,
+  pairing: DevicePairing,
+  address: string | undefined,
+  tag?: string,
+): string | null {
+  const own = rows.find((row) => row.pubkeyHex.toLowerCase() === pairing.pubkey)
+  const root = rows.find((row) => row.label === "Sign-up")
+  if (!own?.envelopeHex || !root || !address) return null
+  return keyboardLinkUrl({
+    owner,
+    root: root.pubkeyHex,
+    envelope: own.envelopeHex,
+    credentialId: pairing.credentialId,
+    address,
+    ...(tag && { tag }),
+  })
+}
+
+function keyboardLinkUrl(keys: KeyboardKeys): string {
   return `${KEYBOARD_LINK_URL}#${bytesToBase64Url(new TextEncoder().encode(JSON.stringify(keys)))}`
 }

@@ -17,10 +17,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     stop: () => {},
   }),
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
-}))
 const fakeAuth = () => ({ getSecretKey: async () => undefined })
 
 const { runBurn } = await import("../../../src/features/withdraw/withdrawGateway")

@@ -4,8 +4,9 @@
  * never reaches a phone installed later unless another installation hands it over.
  *
  * History exchange over the XMTP history server:
- *   - `importHistory` on a fresh installation: newest accessible archive first, then a live sync request as the fallback.
- *     A brand-new installation needs an existing device online to share the archive keys.
+ *   - `importHistory` on a fresh installation: newest accessible archive first, then a live sync
+ *     request as the fallback. A brand-new installation needs an existing device online to share
+ *     the archive keys.
  *   - `startArchivePublisher` on every running installation: pushes the inbox's archive on a
  *     cadence so the import lane has something to pick up.
  *
@@ -70,9 +71,10 @@ function archivePinPrefix(port: DeviceSyncPort): string {
 }
 
 /**
- * Sync the device sync groups while the receiver runs, which brings in replies to this installation's sync request
- * that arrive late. No archive listing: the browser SDK's (listAvailableArchives) panics in wasm on every call, as its
- * archive timestamps exceed what a JavaScript number holds (xmtp/libxmtp, bindings/wasm/src/device_sync.rs).
+ * Sync the device sync groups while the receiver runs, which brings in replies to this
+ * installation's sync request that arrive late. No archive listing: the browser SDK's
+ * (listAvailableArchives) panics in wasm on every call, as its archive timestamps exceed what a
+ * JavaScript number holds (xmtp/libxmtp, bindings/wasm/src/device_sync.rs).
  */
 export function startHistoryImporter(
   port: DeviceSyncPort,

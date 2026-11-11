@@ -1,5 +1,5 @@
 import { leavePage } from "../../platform/storage/walletStorage"
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   ComingSoonPill,
@@ -15,7 +15,6 @@ import {
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core"
 import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
-import { getConfig } from "../../config/env"
 import { backupPasskeySettingsEnabled } from "../../config/features"
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
@@ -23,6 +22,10 @@ import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
 import { PasskeysSheet } from "../PasskeysSheet/PasskeysSheet"
 import { useBackupRotation } from "../../features/backupPasskey/backupRotations"
+import {
+  BackupNudgeBadge,
+  SettingsBackupNudge,
+} from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { allowanceRowValue } from "../../features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
@@ -39,6 +42,7 @@ import { selectHistoryRow } from "../../features/backupPasskey/accountHistory"
 import { openDeviceLink } from "../../features/backupPasskey/deviceLink"
 import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
 import historyCopy from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
+import copy from "./SettingsScreen.copy"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -74,11 +78,12 @@ function Section({ label, children }: { label: ReactNode; children: ReactNode })
 /** Settings card: identity, feedback banner, general/others/socials groups, version. */
 export function SettingsScreen() {
   const navigate = useNavigate()
-  const config = getConfig()
-  const { database, device, identity: entered } = useSession()
+  const { database, device, identity: entered, page } = useSession()
+  const { config } = page
   const hideBal = useStore(device, (s) => s.hideBalances)
   const identity = useStore(entered).value
   const consent = useStore(device, (s) => s.analyticsConsent)
+  const theme = useStore(page.theme.current)
   const nonContact = useNonContactRequests()
   const [modal, setModal] = useState<
     | "feedback"
@@ -98,11 +103,6 @@ export function SettingsScreen() {
   const allowance = useSponsoredAllowance()
   const backupRotation = useBackupRotation()
   const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
-  useEffect(() => {
-    // Uses change with every sponsored batch, so each visit reads again.
-    allowance.refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per visit
-  }, [])
 
   return (
     <div className="ww-panel ww-panel--settings">
@@ -119,6 +119,8 @@ export function SettingsScreen() {
           </GradientText>
           <span className="ww-settings__domain">.zk.money</span>
         </div>
+
+        <SettingsBackupNudge onAdd={() => setModal("passkeys")} />
 
         <div className="ww-settings__banners">
           <button
@@ -168,6 +170,16 @@ export function SettingsScreen() {
             }
           />
           <SettingsRow
+            icon="sun"
+            label={copy.lightMode}
+            trailing={
+              <GradientToggle
+                isOn={theme === "light"}
+                onChange={(on) => page.theme.set(on ? "light" : "dark")}
+              />
+            }
+          />
+          <SettingsRow
             icon="at"
             label="Tag"
             trailing={
@@ -196,6 +208,7 @@ export function SettingsScreen() {
                 {backupRotation && typeof backupRotation === "object" && (
                   <StatusBadge label="Pending" badgeStyle="pending" />
                 )}
+                <BackupNudgeBadge />
                 <RowChevron />
               </>
             }
@@ -348,7 +361,9 @@ export function SettingsScreen() {
       {modal === "limits" && (
         <WalletAboutLimitsSheet capacity={false} onClose={() => setModal(undefined)} />
       )}
-      {modal === "endpoints" && <EndpointsModal onClose={() => setModal(undefined)} />}
+      {modal === "endpoints" && (
+        <EndpointsModal config={config} onClose={() => setModal(undefined)} />
+      )}
       {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
         <ConfigProfileModal onClose={() => setModal(undefined)} />
       )}

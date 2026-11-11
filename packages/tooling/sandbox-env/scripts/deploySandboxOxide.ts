@@ -84,10 +84,12 @@ import {
   MintableTokenAbi,
   MintableTokenBytecode,
   RegistrationControllerAbi,
+  ADD_PASSKEY_SWEEP_FEE,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
-  USER_OP_SWEEP_FEE,
   SipaIntent,
+  blessSIPAImplementation,
+  deployAddPasskeySIPA,
   deployForwardingTable,
   deployFrozenDepositsRefundVerifier,
   deployFrozenNotesRefundVerifier,
@@ -162,7 +164,7 @@ const DEFAULT_WITHDRAWAL_FEE = "100000000000000000"
 const feeBeneficiary = () =>
   env("OXIDE_SANDBOX_FEE_BENEFICIARY", DEFAULT_FEE_BENEFICIARY) as Address
 /** Anvil mines just after accepting a tx; a receipt missed on the first check would wait viem's default 4s poll. */
-const anvilPublicClient = (l1RpcUrl: string, opts: { ccipRead?: false } = {}) =>
+export const anvilPublicClient = (l1RpcUrl: string, opts: { ccipRead?: false } = {}) =>
   createPublicClient({ chain: foundry, transport: http(l1RpcUrl), pollingInterval: 100, ...opts })
 
 /** The relayer's cut each registration sweep pays: the sweep tip of the table's registration row. */
@@ -583,7 +585,7 @@ const SANDBOX_SUBSIDY_MIN_CREDITED = 10n ** 17n
 const SANDBOX_SUBSIDY_GAS_PRICE_FLOOR = 10n ** 10n
 
 /**
- * Makes the subsidy read as live to the wallet: a relayer profit, a cap at or above its own quote for a user-op
+ * Makes the subsidy read as live to the wallet: a relayer profit, a cap at or above its own quote for an add-passkey
  * sweep with a clone deploy by a relayer new to the token, a credit minimum, and a token balance.
  */
 async function configureSandboxDepositSubsidy(
@@ -594,7 +596,7 @@ async function configureSandboxDepositSubsidy(
   const subsidy = { address: args.depositSubsidy.toString() as Address, abi: DepositSubsidyAbi } as const
   const feed = { address: args.priceFeed.toString() as Address, abi: MockV3AggregatorAbi } as const
   const [sweepGas, deployGas, freshGas, round, feedDecimals, tokenDecimals, gasPrice] = await Promise.all([
-    publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_USER_OP_CEILING" }),
+    publicClient.readContract({ ...subsidy, functionName: "$sweepGasCeilings", args: [SipaIntent.AddPasskey] }),
     publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_DEPLOY_ALLOWANCE" }),
     publicClient.readContract({ ...subsidy, functionName: "FRESH_BALANCE_GAS" }),
     publicClient.readContract({ ...feed, functionName: "latestRoundData" }),
@@ -616,7 +618,7 @@ async function configureSandboxDepositSubsidy(
     await client.writeContract({
       ...subsidy,
       functionName: "setDepositConfig",
-      args: [USER_OP_SWEEP_FEE, max, SANDBOX_SUBSIDY_MIN_CREDITED],
+      args: [ADD_PASSKEY_SWEEP_FEE, max, SANDBOX_SUBSIDY_MIN_CREDITED],
     }),
   )
   await waitFor(
@@ -1164,7 +1166,10 @@ export async function deployLocalOxideSandbox(params: {
   pcr0: Buffer
   /** Adopt these shared L1 contracts (the source band's) instead of deploying them. */
   adoptShared?: SharedAddresses
-  /** With `adoptShared`: keep only its accounts and token, and deploy a new name-core (another Oxide generation). */
+  /**
+   * With `adoptShared`: keep only its accounts and token, and deploy a new name-core (another Oxide generation).
+   * Required when the adopted SIPA factory predates the add-passkey intent: blessing that intent on it reverts.
+   */
   newNameCore?: boolean
   /** Deploy Sky savings as the deployment's second bridge. */
   sky: boolean
@@ -1385,9 +1390,9 @@ export async function deployLocalOxideSandbox(params: {
               sweepTip: registrationSweepFee(),
             },
             {
-              intent: SipaIntent.UserOp,
+              intent: SipaIntent.AddPasskey,
               beneficiaryFee: 0n,
-              sweepTip: USER_OP_SWEEP_FEE,
+              sweepTip: ADD_PASSKEY_SWEEP_FEE,
             },
           ],
         },
@@ -1408,15 +1413,24 @@ export async function deployLocalOxideSandbox(params: {
           : []),
       ],
     })
-    const {
-      depositSIPAImplementation,
-      registrationSIPAImplementation,
-      userOpSIPAImplementation,
-    } = await deploySIPAImplementations(walletClient, publicClient, {
-      sipaFactory: shared.sipaFactory as Address,
-      forwardingTable,
+    const { depositSIPAImplementation, registrationSIPAImplementation } =
+      await deploySIPAImplementations(walletClient, publicClient, {
+        sipaFactory: shared.sipaFactory as Address,
+        forwardingTable,
+        nameRegistry: shared.registry as Address,
+      })
+    if (!shared.namePortal) throw new Error("The add-passkey SIPA needs a NamePortal; none in the shared set")
+    const addPasskeySIPAImplementation = await deployAddPasskeySIPA(walletClient, publicClient, {
+      accountFactory: shared.accountFactory as Address,
       nameRegistry: shared.registry as Address,
+      namePortal: shared.namePortal as Address,
     })
+    await blessSIPAImplementation(
+      walletClient,
+      publicClient,
+      shared.sipaFactory as Address,
+      addPasskeySIPAImplementation,
+    )
     // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
     // manifest entry at boot.
     const operationExecutor = await deployOperationExecutor(extendedClient)
@@ -1438,7 +1452,7 @@ export async function deployLocalOxideSandbox(params: {
       priceFeed,
     })
     console.log(
-      `User-op SIPA implementation ${userOpSIPAImplementation}; DAI deposit subsidy configured and funded`,
+      `Add-passkey SIPA implementation ${addPasskeySIPAImplementation}; DAI deposit subsidy configured and funded`,
     )
     // The deployed bridges' fee by default, paid to the stand-in FPC funder.
     // OXIDE_SANDBOX_WITHDRAWAL_FEE=0 deploys a fee-free executor.
@@ -1643,7 +1657,12 @@ for the DAI bridge from those supplied addresses.`)
   // Single source of truth for the TEE PCR0: the mock enclave (env), the manifest and the
   // TeeRegistry must agree on the exact same value.
   const pcr0Hex = env("OXIDE_SANDBOX_PCR0", `0x${LOCAL_DEV_PCR0.toString("hex")}`)
-  const outputs = allRequiredEnvPresent()
+  const deployed = allRequiredEnvPresent()
+  // A wallet scan starts at the deployment's block, so it is read before anything deploys.
+  const deployedAtBlock = deployed
+    ? env("OXIDE_SANDBOX_DEPLOYED_AT_BLOCK", "0")
+    : String(await anvilPublicClient(l1RpcUrl).getBlockNumber())
+  const outputs = deployed
     ? envOutputs()
     : await deployLocalOxideSandbox({
         l1RpcUrl,
@@ -1670,6 +1689,7 @@ for the DAI bridge from those supplied addresses.`)
   await ensureResolverL2AccountDeployed(aztecNodeUrl)
 
   const entries = sandboxDeployment(outputs, {
+    deployedAtBlock,
     enclaveUrl,
     pcr0: pcr0Hex,
     chainId,

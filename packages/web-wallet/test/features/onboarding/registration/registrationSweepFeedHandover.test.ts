@@ -1,11 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { setIdentity } from "../../../support/identity"
 import { loadRecords, type PendingRegistrationRecord } from "@obsidion/front-core"
 
 const IDENTITY = { address: `0x${"cd".repeat(32)}`, handle: "taga", claimedAt: 1 }
-vi.mock("../../../../src/config/env", () => ({
-  getConfig: () => ({ network: "testnet", l1ChainId: 11155111, l1Chain: { name: "Sepolia" } }),
-}))
 
 const { accountRecords } = await import("../../../support/registrationFixtures")
 const { registrationForFeed, registrationTagForDeposit, registrationTagForSipa } = await import(

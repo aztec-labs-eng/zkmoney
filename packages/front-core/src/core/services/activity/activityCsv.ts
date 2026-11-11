@@ -117,6 +117,7 @@ const WITHDRAWAL_SETTLED: Record<WithdrawalPhase, boolean> = {
   awaiting_proven: false,
   finalizing_l1: false,
   swapping: false,
+  bridging: false,
   recoverable: false,
   failed: false,
 }
@@ -220,7 +221,7 @@ const DEPOSIT_TYPE: Record<DepositKind, ActivityCsvType> = {
   "request": "Payment request paid",
   "registration": "Name registration",
   "migration": "Upgrade in",
-  "user-op": "Backup passkey added",
+  "add-passkey": "Backup passkey added",
 }
 
 type ItemRows = (item: ActivityItem, ctx: ItemContext) => ActivityCsvRow[]

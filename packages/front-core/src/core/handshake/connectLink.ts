@@ -5,14 +5,6 @@
 import { Network } from "@obsidion/core/constants"
 
 /**
- * Drop the scheme so the label under a QR reads as a friendly handle
- * rather than a URL.
- */
-export function qrPayloadDisplayLabel(payload: string): string {
-  return payload.replace(/^https?:\/\//, "")
-}
-
-/**
  * Parse a bare user tag out of a QR-code payload.
  *
  * The wallet's current QR encodes `https://<tag>.zk.money`, but we accept

@@ -6,7 +6,11 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { zeroAddress, type Address } from "viem"
 import { broadcastJobs, nextBroadcast } from "../../../src/engine/sipaBroadcasts"
 import { isUnfundedSipaDeposit } from "../../../src/engine/sipaDeposits"
-import { createResolverWindow, type ResolverDeployment } from "../../../src/oxide/resolverPayments"
+import {
+  createResolverWindow,
+  RESOLVER_SLOTS,
+  type ResolverDeployment,
+} from "../../../src/oxide/resolverPayments"
 import {
   DAI,
   DEPOSIT_IMPL,
@@ -37,8 +41,8 @@ const deployment: ResolverDeployment = {
 
 /** The resolver's addresses for the chain's day, as the scan task reads them. */
 async function candidates(w: PipelineWorld) {
-  return createResolverWindow()(
-    { stealthScalar: w.stealth.scalar, recipient: RECIPIENT },
+  return createResolverWindow(RESOLVER_SLOTS)(
+    { stealthScalar: w.stealth.scalar, selfSipaKey: new Fr(9n), recipient: RECIPIENT },
     [deployment],
     await w.records(),
     Number(w.l1.timeOf(w.l1.head)) * 1000,

@@ -1,33 +1,37 @@
+import { bestEffort } from "@obsidion/core/errors"
 import {
   updateSavedL1WalletContact,
   upsertSavedL1WalletContact,
   useStore,
-  type Contact,
-  type Contacts,
-  type RecordSet,
 } from "@obsidion/front-core"
+import type { Contact, Contacts, RecordSet } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { getConfig } from "../../config/env"
 import { contactBook } from "../../session/contacts"
+import { ETHERFI_PROVIDER, isEtherfiContact } from "../../session/savedL1Wallets"
 import { useSession } from "../../session/session"
 import { networkHasSwapStack, SWAP_ROUTE_SHOWCASE } from "./freshAddressAvailability"
 import { useOxideTuple } from "./useOxideTuple"
+import type { BridgeOutChain } from "./bridgeOutQuote"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
 /** Where ether.fi Cash shows the user the address its balance is funded at. */
 export const ETHERFI_SHARE_ADDRESS_URL = "https://www.ether.fi/app/cash/add/crypto/share-address"
 
-/** Provider slug of the saved ether.fi Cash address; a real slug, so it never collapses into a manual row. */
-export const ETHERFI_PROVIDER = "etherfi"
 export const ETHERFI_CONTACT_NAME = "ether.fi Cash"
 
-/** What ether.fi Cash credits: USDC and USDT on Ethereum. DAI and ETH sent there are not credited. */
+/** What ether.fi Cash credits: USDC and USDT. DAI and ETH sent there are not credited. */
 export const ETHERFI_RECEIVE_ASSETS: readonly WithdrawalReceiveAsset[] = ["USDC", "USDT"]
-export const ETHERFI_DEFAULT_ASSET: WithdrawalReceiveAsset = "USDC"
-export const ETHERFI_ASSETS_COPY = "USDC or USDT on Ethereum only"
 
-export const isEtherfiContact = (entry: Contact) =>
-  entry.addressKind === "ethereum-l1" && entry.l1Wallet?.provider === ETHERFI_PROVIDER
+/**
+ * The chains where a Cash account's own address takes USDC and USDT, by id: OP Mainnet, where the
+ * account lives, and the top-up chains Ethereum, Arbitrum, Base and HyperEVM, which bridge to it.
+ * ether.fi's other networks deposit through a provider address of their own, never this one.
+ */
+export const ETHERFI_TOP_UP_CHAINS: ReadonlySet<number> = new Set([1, 10, 42161, 8453, 999])
+
+/** The bridge-out routes an ether.fi Cash address can take: those on its top-up chains. */
+export const etherfiRoutes = (routes: readonly BridgeOutChain[]): BridgeOutChain[] =>
+  routes.filter((route) => ETHERFI_TOP_UP_CHAINS.has(route.chain.chainId))
 
 /**
  * Keeps the address as the ether.fi Cash contact, so the next withdrawal starts from it. One
@@ -40,17 +44,16 @@ export async function saveEtherfiAddress(
   previous?: Address,
 ): Promise<void> {
   if (previous && previous.toLowerCase() !== address.toLowerCase()) {
-    try {
-      await updateSavedL1WalletContact(contacts, {
+    const rewritten = await bestEffort(
+      "unknown",
+      updateSavedL1WalletContact(contacts, {
         originalAddress: previous,
         provider: ETHERFI_PROVIDER,
         address,
         name: ETHERFI_CONTACT_NAME,
-      })
-      return
-    } catch {
-      // fall through to a fresh save
-    }
+      }).then(() => true),
+    )
+    if (rewritten) return
   }
   await upsertSavedL1WalletContact(contacts, {
     address,
@@ -64,17 +67,18 @@ export async function saveEtherfiAddress(
  * must carry a swap stack and the manifest must name the factory and the executor that prices it.
  * `undefined` until the manifest answers; one that cannot be read fails closed.
  */
-export function useEtherfiAvailable(): boolean | undefined {
-  const swapStack = networkHasSwapStack(getConfig().network)
-  const tuple = useOxideTuple(!SWAP_ROUTE_SHOWCASE && swapStack)
+export function useEtherfiAvailable(enabled = true): boolean | undefined {
+  const swapStack = networkHasSwapStack(useSession().page.config.network)
+  const tuple = useOxideTuple(enabled && !SWAP_ROUTE_SHOWCASE && swapStack)
+  if (!enabled) return false
   if (SWAP_ROUTE_SHOWCASE) return true
   if (!swapStack) return false
   if (tuple === undefined) return undefined
   return !!tuple?.swapEscrowFactoryV2?.trim() && !!tuple?.operationExecutor?.trim()
 }
 
-/** The most recently used saved ether.fi Cash address of `book`; undefined while it reads. */
-function savedEtherfiAddress({
+/** The most recently used live ether.fi Cash address of `book`; undefined while it reads. */
+export function savedEtherfiAddress({
   records,
   loaded,
   failed,

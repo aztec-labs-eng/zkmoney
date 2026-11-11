@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { WalletError } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   requestLinkOperationId,
   trackSubmission,
   TxInFlightError,
-  useContractServiceContext,
-  useResource,
+  NO_SERVICE,
+  serviceStatus,
+  useStore,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -14,7 +16,6 @@ import {
   buildClaimSubscribePayload,
   bytesToBase64Url,
   claimFpcSponsoredFee,
-  type ContractService,
   findLinkPayloads,
   linkAnnounceInteraction,
   type LinkKey,
@@ -33,14 +34,14 @@ import {
 } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { shortRequestUrl } from "../shortLinks"
-import { useSession, type Session } from "../../session/session"
+import { signerKitOf, useSession, type Session } from "../../session/session"
 import type { Operations, ReceiveCode } from "@obsidion/front-core"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
 export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">
 
 /** A code's fragment as the bytes its short link announces, or undefined when they don't fit. */
-function codePayload(code: ShareableRequest): Uint8Array | undefined {
+export function codePayload(code: ShareableRequest): Uint8Array | undefined {
   const fragment = code.url.slice(code.url.indexOf("#") + 1)
   const bytes = base64UrlToBytes(fragment)
   return bytes.length > 0 && bytes.length <= MAX_LINK_PAYLOAD_BYTES ? bytes : undefined
@@ -50,7 +51,7 @@ function codePayload(code: ShareableRequest): Uint8Array | undefined {
  * Publish a code signed by its short link's key: one sponsored call, no passkey. The FPC
  * subscription pays, folded into this tx when the account has none yet.
  */
-async function announceCode(
+export async function announceCode(
   deps: ClaimSponsorDeps,
   key: LinkKey,
   bytes: Uint8Array,
@@ -76,7 +77,7 @@ async function announceCode(
   const payload = subscribe
     ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
     : await buildClaimSponsorPayload(common)
-  const submission = trackSubmission(operationId)
+  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
   try {
     // The user tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
     await wallet.sendTx(payload, {
@@ -105,7 +106,8 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
     const check = () => {
       const record = view.get().records.find((r) => r.operationId === operationId)
       if (record?.state === "settled") resolve()
-      else if (!record || record.state === "failed") reject(new Error(record?.error ?? "dropped"))
+      else if (!record || record.state === "failed")
+        reject(new WalletError("tx.failed", record?.error ?? "dropped"))
       else return
       off()
     }
@@ -115,7 +117,7 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
 }
 
 /** Publish a code as an operation the bell lists; resolves once the chain includes it. */
-async function publishCode(
+export async function publishCode(
   session: Pick<Session, "operations" | "page">,
   deps: ClaimSponsorDeps,
   requestId: string,
@@ -147,7 +149,9 @@ interface ShortLink {
 }
 
 // One record per request across every mount, so a remounted sheet neither re-keys nor re-sends.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1628
 const links = new Map<string, ShortLink>()
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1628
 const listeners = new Set<() => void>()
 const changed = () => listeners.forEach((listener) => listener())
 
@@ -159,20 +163,18 @@ const changed = () => listeners.forEach((listener) => listener())
  */
 export function useShortRequestLink(code: ShareableRequest | undefined) {
   const session = useSession()
-  const obsidionWallet = useResource(session.wallet)
-  const obsidionAccount = useResource(session.account)
-  const { contractService } = useContractServiceContext()
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
+  const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
+  const contracts = useStore(session.contractService, serviceStatus) === "ready"
   const [, rerender] = useReducer((n: number) => n + 1, 0)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     listeners.add(rerender)
     return () => void listeners.delete(rerender)
   }, [])
 
-  const enabled = useShortLinksEnabled(contractService)
-  const deps = useMemo((): ClaimSponsorDeps | undefined => {
-    if (!obsidionWallet || !obsidionAccount || !contractService || !enabled) return undefined
-    return { session, wallet: obsidionWallet, account: obsidionAccount, contractService }
-  }, [session, obsidionWallet, obsidionAccount, contractService, enabled])
+  const enabled = useShortLinksEnabled(contracts)
+  const deps = walletBuilt && unlocked && contracts && enabled
 
   const bytes = useMemo(() => (code ? codePayload(code) : undefined), [code])
   let link: ShortLink | undefined
@@ -180,7 +182,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
     link = links.get(code.requestId) ?? { key: randomLinkKey(), status: "idle" }
     links.set(code.requestId, link)
   }
-  const url = link ? shortRequestUrl(link.key.seed) : code?.url
+  const url = link ? shortRequestUrl(link.key.seed, session.network) : code?.url
   const status = link?.status ?? "idle"
   const qrUrl = status === "ready" ? url : code?.url
 
@@ -191,38 +193,52 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
     if (!current || current.status === "publishing" || current.status === "ready") return
     current.status = "publishing"
     changed()
-    void publishCode(session, deps, requestId, current.key, bytes, code.amount).then(
-      () => {
-        current.status = "ready"
-        changed()
-        // Later shares of this request, from Activity too, use the short link.
-        void Promise.resolve()
-          .then(() => session.requests.setShortLink(requestId, shortRequestUrl(current.key.seed)))
-          .catch((e: unknown) => console.warn("[request] short link not saved:", e))
-      },
-      (e: unknown) => {
-        // The next hand-out shares and publishes a fresh link rather than one that never resolves.
-        links.set(requestId, { key: randomLinkKey(), status: "failed" })
-        changed()
-        // The bell row and Receive tell the user; no dialog for a background publish.
-        console.warn("[request] short link not published:", e)
-      },
-    )
+    void signerKitOf(session)
+      .then((kit) =>
+        publishCode(session, { session, ...kit }, requestId, current.key, bytes, code.amount),
+      )
+      .then(
+        () => {
+          current.status = "ready"
+          changed()
+          // Later shares of this request, from Activity too, use the short link.
+          void Promise.resolve()
+            .then(() =>
+              session.requests.setShortLink(
+                requestId,
+                shortRequestUrl(current.key.seed, session.network),
+              ),
+            )
+            .catch((e: unknown) => console.warn("[request] short link not saved:", e))
+        },
+        (e: unknown) => {
+          // The next hand-out shares and publishes a fresh link rather than one that never resolves.
+          links.set(requestId, { key: randomLinkKey(), status: "failed" })
+          changed()
+          // The bell row and Receive tell the user; no dialog for a background publish.
+          console.warn("[request] short link not published:", e)
+        },
+      )
   }, [code, bytes, deps, session])
 
   return { url, qrUrl, status, publish }
 }
 
-function useShortLinksEnabled(contractService: ContractService | null | undefined): boolean {
+function useShortLinksEnabled(contracts: boolean): boolean {
+  const { contractService } = useSession()
   const [enabled, setEnabled] = useState(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!contractService) return
+    if (!contracts) return
     let stopped = false
-    void shortLinksEnabled(contractService).then((on) => !stopped && setEnabled(on))
+    void contractService
+      .ready()
+      .then(shortLinksEnabled)
+      .then((on) => !stopped && setEnabled(on))
     return () => {
       stopped = true
     }
-  }, [contractService])
+  }, [contracts, contractService])
   return enabled
 }
 

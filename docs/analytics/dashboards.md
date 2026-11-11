@@ -109,7 +109,7 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 
 ### 1e. Acquisition
 
-Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `unknown` is an older build.
+Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `unknown` is an older build.
 
 | Panel | Insight | Events |
 | --- | --- | --- |
@@ -446,15 +446,20 @@ Two consent-gated wallet usage events, on the `web` channel like the wallet's ot
 | `prf_at_create` | boolean: the creation returned key material with no second prompt; absent before a passkey was made | adds |
 | `reason` | `provider`, `no-prf`, `key-no-prf`, `unverified`, `other-credential` | refused adds |
 | `aaguid` | the lowercased AAGUID, only when `provider` is `other` and the id is unlisted | both, Postgres only |
+| `windows_release` | `10` or `11`, from Client Hints; absent where the browser sends none, such as Firefox or any other OS | adds |
 
 Caveats:
 
 - **`succeeded` on an add means the whole add step finished**, not only that a passkey was made. A refusal or failure after the passkey was made still names its provider and `prf_at_create`; a saved passkey whose response could not be decoded names its provider without `prf_at_create`; one before any passkey reads `provider = unknown`.
 - **A sign-in's provider is the one this browser recorded for the key**, so it usually reads `unknown`: assertions carry no AAGUID.
+- **A sign-in on /enter reports from the moment the backup's envelope opens.** A prompt closed before that sends nothing, since nothing yet says a backup answered; unlock knows its key up front and reports the prompt too. A key that opens an account other than the tag's is `refused`.
+- **`windows_release` is the release only.** Client Hints' Windows `platformVersion` is 13 or more on Windows 11; the build number and the raw version never leave the browser.
 - **`aaguid` stays in Postgres.** The API never forwards it to PostHog (`STORED_ONLY_PROPS` in `packages/backend/zkmoney-api/src/routes/events.ts`).
 - **Both events carry geography** like the other consented wallet events.
-- **The API must roll before the wallet.** PostHog gets a row only when the API knows its event at ingest, and nothing replays rows stored earlier. The release workflow rolls the backend first when both ship in one run.
+- **The API must roll before the wallet.** PostHog gets a row only when the API knows its event at ingest, and a prop only when the API has its export rule then. Nothing replays rows stored earlier. The release workflow rolls the backend first when both ship in one run.
 - **No panel reads them yet.** The seed lists both as exported without a panel.
+
+`backup_rotation_unreadable` is sent once each time an account session opens its rotations and a saved row fails its record check, for the first such row, since the read stops there: usually once per page load. The wallet keeps that row as it was. Until a build reads it, that account cannot add or finish a backup passkey on this device, its payment links, Savings and link claims wait, and so do its deposit-address broadcasts, so deposits to new addresses wait too. It carries `phase`, the row's phase or `unknown`; `outcome`, its latest funding's outcome (`pending`, `never-sent`, `mined`, `swept`, `reverted`, `dead`), `none` when it lists no funding, or `unknown`; and `unswept`, a boolean, absent when the row's flag is malformed. A row with `unswept`, or a `pending` or `mined` funding, may have funds at its deposit address, and recovering them needs the salt that row holds. Nothing else of the row is sent. A row whose text does not parse sends nothing.
 
 ### 8. Wallet geography
 
@@ -499,7 +504,20 @@ Consenting browsers only (`features/migration/migrationFunnel.ts`); the L1 value
 | `migration_resumed` | `stage`, `gap_ms` | A later start |
 | `migration_completed` | `duration_ms`, `legs`, `sessions` | The end |
 
-Panels: the funnel by `source`, prompt answers by `action`, median and p90 duration, median time to each stage, failures by `step`, `kind` and `code`, and restarts.
+Panels: the funnel, prompt answers by `action`, median and p90 duration, median time to each stage, failures by `step`, `kind` and `code`, and restarts.
+
+### 10. Marketing site
+
+The zk.money page (`packages/marketing-web/src/metrics.ts`) sends four identifier-free pings with `platform = marketing-web`: no id, cookie or stored value, no consent prompt, and only closed values, the same terms as the paylink-web landing beacon. The apex `zk.money` and `www.zk.money` report to production; every other host, previews and localhost included, reports to staging. They carry no geography. The page keeps working when a ping fails or JavaScript is off; with JavaScript off it sends nothing.
+
+`marketing_landing_view.source` is the wallet's traffic source rule (`packages/web-wallet/src/lib/trafficSource.ts`): a known `utm_source`, any other tag as `other`, else the referrer's site. The page also copies the visit's `utm_*` tags, or without a `utm_source` the referrer's host as `ref`, onto its wallet links, so the wallet's `landing_viewed` attributes the arrival to the original source. The wallet treats zk.money hosts as a hand-off, so a visit with neither shows as `direct` there.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Page views by source | Trends, breakdown `source`. Page loads, not visitors | `marketing_landing_view` |
+| Clicks by call to action | Trends, breakdown `cta`: the link's place on the page and where it leads (`data-cta` in `index.html`). Every link that leaves the page has one | `marketing_cta_clicked` |
+| Film opens | Trends | `marketing_film_opened` |
+| Sections reached | Trends, breakdown `section` (`data-section` in `index.html`): page loads that showed each section, once per load, when half of it is on screen or it fills half the screen. How far down visitors get | `marketing_section_viewed` |
 
 ### Health (pinned to every dashboard)
 
@@ -588,13 +606,13 @@ Earlier API builds advanced the cursor before PostHog confirmed anything and dro
 
 ## Error reports (ULT-827)
 
-Each environment's analytics Postgres database stores error reports, and staff read them in the cloud-console. The wallet error modal's Report action and the campaign's "Report this issue" link submit the original diagnostics to `POST /v1/usage/error-reports`. Each accepted submission creates one `error_reports` row with its metadata and the `report_environment` that the server selects from its deployment tier. A report can carry an `env` device description: device class, OS and browser families and majors, and the passkey provider, in the `passkey_ceremony` vocabulary. When that provider is `other` and the page saw its passkey on this visit, `env` also carries the passkey's `aaguid`, so triage can tell which authenticator it was. Ingest stores a valid `env` in the `env` column and stores NULL for an invalid one; an invalid `env` never rejects the report. zkmoney-api does not export reports to PostHog, including when the environment's capture key is configured. Usage forwarding and the delayed paylink export use that key and are not affected.
+Each environment's analytics Postgres database stores error reports. The cloud console that staff read them in is deprecated. The wallet error modal's Report action and the campaign's "Report this issue" link submit the original diagnostics to `POST /v1/usage/error-reports`. Each accepted submission creates one `error_reports` row with its metadata and the `report_environment` that the server selects from its deployment tier. A report can carry an `env` device description: device class, OS and browser families and majors, and the passkey provider, in the `passkey_ceremony` vocabulary. When that provider is `other` and the page saw its passkey on this visit, `env` also carries the passkey's `aaguid`, so triage can tell which authenticator it was. Ingest stores a valid `env` in the `env` column and stores NULL for an invalid one; an invalid `env` never rejects the report. zkmoney-api does not export reports to PostHog, including when the environment's capture key is configured. Usage forwarding and the delayed paylink export use that key and are not affected.
 
 The Report click is the submission consent, so it works with analytics consent enabled or disabled. The wallet sends a report-scoped identifier that differs from its analytics identifier, and it sends no reports in demo mode. Campaign reports use `platform=campaign-web`. The campaign cannot read the response, so confirm campaign reports in Postgres, not by their dispatch. Mobile opens the native share sheet, and `/feedback` sends email only; neither creates a report row.
 
 ### Reading reports
 
-The cloud-console reads the `cloud_console_error_reports` view in each database through a separate restricted reader login. The [read contract](../cloud-console-read-contract.md) defines the view columns, the visibility policy and the reader privileges. The view does not include `env`. Staff sign in with a verified `aztec-labs.com` Google Workspace account and select staging or production explicitly. The console shows the original diagnostics as inert text. Counts are submissions, not distinct bugs or users. Missing metadata appears as Unknown, and reports have no stored severity.
+The deprecated cloud console reads the `cloud_console_error_reports` view in each database through a separate restricted reader login. The [read contract](../cloud-console-read-contract.md) defines the view columns, the visibility policy and the reader privileges. The view does not include `env`. Staff sign in with a verified `aztec-labs.com` Google Workspace account and select staging or production explicitly. The console shows the original diagnostics as inert text. Counts are submissions, not distinct bugs or users. Missing metadata appears as Unknown, and reports have no stored severity.
 
 Monitor reports with console and source checks: sign-in, availability of the selected environment, list, detail and summary responses, query latency, the last refresh time, and the visibility of a new report after refresh. An unavailable environment stays visibly unavailable and never shows another environment's rows. Keep the ingestion health checks, and confirm one stored row per accepted Report action.
 
@@ -614,4 +632,4 @@ Deployments that ran the report export worker left `error_reported` events and s
 
 ### Verification
 
-`pnpm test` in `packages/backend/zkmoney-api` checks report validation, `env` storage, environment routing and the seed specification without Docker. Three suites need Docker and `python3`: `pnpm test:pg` in the same package, and `pnpm test:reports` in `packages/web-wallet` and in `packages/launch-campaign-web`. They run the real zkmoney-api app for staging and production with both capture keys set, submit reports, and assert zero report exports and continued usage and paylink exports. The two report suites also read each accepted report back through that environment's `cloud_console_error_reports` view. By default the three suites use the same Postgres container name and port, and each suite removes an existing container with that name when it starts. Run them one at a time, or give each run its own `ZKMONEY_API_TEST_DB_CONTAINER` and `ZKMONEY_API_TEST_DB_PORT`; [Tests](../cloud-console-read-contract.md#tests) lists the defaults. The Postgres CI workflow runs all three suites, and before the report suites it runs `pnpm typecheck:reports` in `packages/launch-campaign-web`, because the campaign's `typecheck` does not cover its report suite. The PostHog capture endpoint in these tests is a local test server, so the tests do not show live PostHog behavior. Hosted verification for each environment is part of the [cutover record](../cloud-console-cutover.md#per-environment-cutover-record).
+`pnpm test` in `packages/backend/zkmoney-api` checks report validation, `env` storage, environment routing and the seed specification without Docker. Two suites need a disposable Postgres and `python3`: `scripts/run_test.sh packages/backend/zkmoney-api test:pg` and `scripts/run_test.sh packages/web-wallet test:reports`, each of which starts Postgres beside the suite as a CI3 compose project (`scripts/postgres-suite.sh`), so they need Docker but run none themselves. They run the real zkmoney-api app for staging and production with both capture keys set, submit reports, and assert zero report exports and continued usage and paylink exports. The report suite also reads each accepted report back through that environment's `cloud_console_error_reports` view. Each run gets its own server on a free port, so the suites can run at once. CI3 runs both. The PostHog capture endpoint in these tests is a local test server, so the tests do not show live PostHog behavior. Hosted verification for each environment is part of the [cutover record](../cloud-console-cutover.md#per-environment-cutover-record).

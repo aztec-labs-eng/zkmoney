@@ -5,7 +5,7 @@ import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../storageMigrations/backupRotations"
 import type { Database } from "./database"
-import { bestEffort, WalletError } from "./errors"
+import { bestEffort, bestEffortSync, WalletError } from "./errors"
 import { loadRecords, type RecordSet } from "./persistentStore"
 import type { SipaOrigin } from "./sipaDeposits"
 import type { ReadonlyStore } from "./store"
@@ -14,7 +14,7 @@ import { strictRecords, type StrictRecords } from "./strictRecords"
 /**
  * Where a backup-passkey rotation stands: the backup is created and sealed (`created`), the account
  * change is signed (`signed`), its deposit address is published to the relayer (`published`), a
- * funding is on its way (`funded`), the sweep that runs the change is final (`swept`), the wallet
+ * funding is on its way (`funded`), the sweep that runs the change is settled (`swept`), the wallet
  * runs on the two-key account (`rerooted`), the balance has moved (`moved`) and the backup is ready
  * (`done`). `installed`: the change ran without this wallet's funding; it joins at `swept`.
  * `conflict`: the account's keys changed elsewhere. `recovered`: stranded funding was recovered.
@@ -70,28 +70,27 @@ export interface BackupRotationPlan {
    */
   deposited?: string
   credited: string
+  /** The prover tip inside `fundingAmount`, written when the funding is sent; absent when none. */
+  proverTip?: string
   /** Prompts now, then prompts to take back open paylinks and to move the balance. */
   approvals: number
   /** A record planned before the add took back paylinks has none. */
   refunds?: number
   moves: number
+  /** The add's time, as quoted when planned. */
+  takesMs?: number
 }
 
-export interface StoredCondition {
-  target: Address
-  data: Hex
-  resultHash: Hex
-}
-
-export interface StoredUserOpIntent {
+export interface StoredAddPasskeyIntent {
   rollupVersion: string
-  precondition: StoredCondition
-  postcondition: StoredCondition
   recipientCommitment: Hex
   owner: Address
   nonce: string
-  callData: Hex
   accountGasLimits: Hex
+  record: StoredUserRecord
+  namePortalRecipient: Hex
+  key: StoredKey
+  metadata: Hex
 }
 
 export interface StoredUserRecord {
@@ -127,7 +126,7 @@ export interface StoredDeployArgs {
  */
 export interface BackupRotationStored {
   owner: Address
-  intent: StoredUserOpIntent
+  intent: StoredAddPasskeyIntent
   sharedSecretSalt?: Hex
   nonce: string
   builtOver: StoredUserRecord
@@ -145,13 +144,22 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
     owner: rotation.owner,
     intent: {
       rollupVersion: intent.rollupVersion.toString(),
-      precondition: { ...intent.precondition },
-      postcondition: { ...intent.postcondition },
       recipientCommitment: intent.recipientCommitment,
       owner: intent.owner,
       nonce: intent.nonce.toString(),
-      callData: intent.callData,
       accountGasLimits: intent.accountGasLimits,
+      record: {
+        l2Address: intent.record.l2Address,
+        rollupVersion: intent.record.rollupVersion.toString(),
+        publicKey: {
+          x: intent.record.publicKey.x.toString(),
+          y: intent.record.publicKey.y.toString(),
+        },
+        resolverOperator: intent.record.resolverOperator,
+      },
+      namePortalRecipient: intent.namePortalRecipient,
+      key: { qx: intent.key.qx, qy: intent.key.qy },
+      metadata: intent.metadata,
     },
     sharedSecretSalt: rotation.sharedSecretSalt.toString() as Hex,
     nonce: rotation.nonce.toString(),
@@ -178,8 +186,9 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
 }
 
 /**
- * The deposit address's CREATE2 origin, as its recovery needs it: the args that deploy the user-op
- * clone when no sweep has, and the account whose signature, with the salt, the clone accepts.
+ * The deposit address's CREATE2 origin, as its recovery needs it: the args that deploy the
+ * add-passkey clone when no sweep has, and the account whose signature, with the salt, the clone
+ * accepts.
  */
 export function rotationDepositOrigin(
   rotation: Pick<BackupRotationStored, "owner" | "deployArgs">,
@@ -217,13 +226,19 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
     owner: stored.owner,
     intent: {
       rollupVersion: BigInt(intent.rollupVersion),
-      precondition: { ...intent.precondition },
-      postcondition: { ...intent.postcondition },
       recipientCommitment: intent.recipientCommitment,
       owner: intent.owner,
       nonce: BigInt(intent.nonce),
-      callData: intent.callData,
       accountGasLimits: intent.accountGasLimits,
+      record: {
+        l2Address: intent.record.l2Address,
+        rollupVersion: BigInt(intent.record.rollupVersion),
+        publicKey: { x: BigInt(intent.record.publicKey.x), y: BigInt(intent.record.publicKey.y) },
+        resolverOperator: intent.record.resolverOperator,
+      },
+      namePortalRecipient: intent.namePortalRecipient,
+      key: { ...intent.key },
+      metadata: intent.metadata,
     },
     sharedSecretSalt: Fr.fromHexString(stored.sharedSecretSalt),
     nonce: BigInt(stored.nonce),
@@ -247,7 +262,7 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
 }
 
 /**
- * What became of one funding send. `pending` until its transaction is final or past its expiry;
+ * What became of one funding send. `pending` until its transaction is finalized on L2 or past its expiry;
  * `never-sent` when the send was aborted before the node took it; `swept` once its withdrawal
  * reached the deposit address and a sweep took the money.
  */
@@ -293,7 +308,7 @@ export interface MoveSend<State extends string = MoveChunkState> {
   claim?: { id: string; session: string }
   txHash?: Hex
   expiresAtMs?: number
-  /** The block an `included` send was seen in; re-read until it is `mined`. */
+  /** The block the send was seen in, kept once `mined`; a send first read as final has none. */
   inclusion?: { blockNumber: number; blockHash: string }
   /** An included send whose transaction reverted; nothing moved, re-read like any inclusion. */
   effect?: "reverted"
@@ -351,12 +366,24 @@ export interface BackupRotationRecord {
   fromBlock?: number
   publish?: BackupPublish
   fundings: BackupFunding[]
-  /** The change ran without this wallet's funding, read so at this finalized block. */
+  /** The change ran without this wallet's funding, read so at this settled block. */
   installed?: { blockHash: Hex }
-  /** The sweep that ran the change, counted once its block is final. */
-  sweep?: { index: string; blockHash: Hex; credited: string }
+  /**
+   * The sweep that ran the change, counted once its block is settled and re-read from the chain
+   * until `L1_SWEEP_RECHECK_DEPTH` blocks deep (`deep`). `gone` while a reorg dropped it and the
+   * relayer's re-sweep has yet to settle, `lost` once no re-sweep came within that depth.
+   */
+  sweep?: {
+    index: string
+    blockNumber?: number
+    blockHash: Hex
+    credited: string
+    recheck?: "gone" | "deep" | "lost"
+  }
   /** Money held at the deposit address when the change ran without a sweep: reported as stranded once the attempt ends, the salt kept for its recovery. */
   unswept?: true
+  /** The user left the done screen; the record is removed once nothing is watched. */
+  dismissed?: true
   /** The L1 transaction that sent the deposit address's money back out. */
   recovery?: { txHash: Hex }
   /** The recovery that ended the attempt at `recovered`; money recovered after it never replaces it. */
@@ -370,6 +397,9 @@ export interface BackupRotationRecord {
 }
 
 const PRF_SLOTS: readonly PrfSlot[] = ["first", "second"]
+const SWEEP_RECHECKS: readonly NonNullable<
+  NonNullable<BackupRotationRecord["sweep"]>["recheck"]
+>[] = ["gone", "deep", "lost"]
 /** Phases from the signature to the end of the settlement, where the signed change is kept whole. */
 const APPROVED: readonly BackupRotationPhase[] = [
   "signed",
@@ -384,7 +414,7 @@ const APPROVED: readonly BackupRotationPhase[] = [
 const PLANNED: readonly BackupRotationPhase[] = [...APPROVED, "done"]
 /** Phases where the envelope may already have left the record. */
 const STRIPPED: readonly BackupRotationPhase[] = ["done", "recovered", "attention"]
-const FUNDING_OUTCOMES: readonly BackupFundingOutcome[] = [
+export const BACKUP_FUNDING_OUTCOMES: readonly BackupFundingOutcome[] = [
   "pending",
   "never-sent",
   "mined",
@@ -426,28 +456,29 @@ function isPlan(v: unknown): v is BackupRotationPlan {
     isDecimal(v.fundingAmount) &&
     optional(v.deposited, isDecimal) &&
     isDecimal(v.credited) &&
+    optional(v.proverTip, isDecimal) &&
     isNum(v.approvals) &&
     optional(v.refunds, isNum) &&
-    isNum(v.moves)
+    isNum(v.moves) &&
+    optional(v.takesMs, isNum)
   )
 }
 
-const isCondition = (v: unknown): v is StoredCondition =>
-  isObj(v) && isAddress(v.target) && isHex(v.data) && isWord(v.resultHash)
 const isKey = (v: unknown): v is StoredKey => isObj(v) && isWord(v.qx) && isWord(v.qy)
 const isAuthKey = (v: unknown): v is StoredAuthKey => isObj(v) && isKey(v.key) && isHex(v.metadata)
 
-function isIntent(v: unknown): v is StoredUserOpIntent {
+function isIntent(v: unknown): v is StoredAddPasskeyIntent {
   return (
     isObj(v) &&
     isDecimal(v.rollupVersion) &&
-    isCondition(v.precondition) &&
-    isCondition(v.postcondition) &&
     isWord(v.recipientCommitment) &&
     isAddress(v.owner) &&
     isDecimal(v.nonce) &&
-    isHex(v.callData) &&
-    isWord(v.accountGasLimits)
+    isWord(v.accountGasLimits) &&
+    isUserRecord(v.record) &&
+    isWord(v.namePortalRecipient) &&
+    isKey(v.key) &&
+    isHex(v.metadata)
   )
 }
 
@@ -496,7 +527,7 @@ function isFunding(v: unknown): v is BackupFunding {
     isStr(v.session) &&
     optional(v.txHash, isWord) &&
     optional(v.expiresAtMs, isNum) &&
-    oneOf(FUNDING_OUTCOMES, v.outcome)
+    oneOf(BACKUP_FUNDING_OUTCOMES, v.outcome)
   )
 }
 
@@ -576,11 +607,18 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
   if (
     !optional(
       v.sweep,
-      (s) => isObj(s) && isDecimal(s.index) && isWord(s.blockHash) && isDecimal(s.credited),
+      (s) =>
+        isObj(s) &&
+        isDecimal(s.index) &&
+        optional(s.blockNumber, isNum) &&
+        isWord(s.blockHash) &&
+        isDecimal(s.credited) &&
+        optional(s.recheck, (r) => oneOf(SWEEP_RECHECKS, r)),
     )
   )
     return false
   if (!optional(v.unswept, (u) => u === true)) return false
+  if (!optional(v.dismissed, (d) => d === true)) return false
   if (!optional(v.recovery, (r) => isObj(r) && isWord(r.txHash))) return false
   if (!optional(v.recovered, (r) => isObj(r) && isWord(r.txHash))) return false
   if (
@@ -603,13 +641,22 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
 /** Whether a funding can still land: sent, or seeded and not yet known to be aborted. */
 export const fundingOpen = (funding: BackupFunding): boolean => funding.outcome === "pending"
 
-/** Whether a funding's money may reach the deposit address with no sweep to take it: open, or final on L2 and not swept. */
+/** Whether a funding's money may reach the deposit address with no sweep to take it: open, or on L2 and not swept. */
 export const fundingLanding = (funding: BackupFunding): boolean =>
   fundingOpen(funding) || funding.outcome === "mined"
 
 /** Whether a funding entry was ever appended; the next send mints its own id. */
 export const fundingStarted = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
   record.fundings.length > 0
+
+/** Whether the sweep is still re-read from the chain: it has a block to compare and is not yet deep or lost. */
+export const sweepWatched = (record: Pick<BackupRotationRecord, "sweep">): boolean =>
+  record.sweep?.blockNumber !== undefined &&
+  (record.sweep.recheck === undefined || record.sweep.recheck === "gone")
+
+/** Whether a reorg dropped the sweep and the relayer's re-sweep has yet to settle. */
+export const sweepGone = (record: Pick<BackupRotationRecord, "sweep">): boolean =>
+  record.sweep?.recheck === "gone"
 
 /**
  * Whether the rotation has yet to switch the wallet onto the two-key account. Until then the wallet
@@ -685,18 +732,17 @@ export function movesBalance(record: Pick<BackupRotationRecord, "phase" | "reroo
 
 /**
  * The record as `done` keeps it: the signature and the envelope gone, the salt too once no funding
- * can land unswept and nothing is held. A record whose funding resolves later is stripped again by
- * the same function.
+ * can land unswept, nothing is held and the sweep is no longer re-read. A record whose funding
+ * resolves later is stripped again by the same function.
  */
 export function stripSettled(record: BackupRotationRecord): BackupRotationRecord {
-  /* eslint-disable @typescript-eslint/no-unused-vars -- the fields a settled record drops */
   const { envelopeHex: _envelope, ...backup } = record.backup
   if (!record.rotation) return { ...record, backup }
   const { signature: _signature, sharedSecretSalt, add, ...rest } = record.rotation
   const { envelope: _sealed, ...addRest } = add
-  /* eslint-enable @typescript-eslint/no-unused-vars */
   const rotation: BackupRotationStored = { ...rest, add: addRest }
-  if ((record.fundings.some(fundingLanding) || record.unswept) && sharedSecretSalt) {
+  const held = record.fundings.some(fundingLanding) || record.unswept || sweepWatched(record)
+  if (held && sharedSecretSalt) {
     rotation.sharedSecretSalt = sharedSecretSalt
   }
   return { ...record, backup, rotation }
@@ -738,6 +784,40 @@ export function balanceMoving(
 }
 
 /**
+ * Whether a balance read at PXE block `anchor` holds the chunk. A chunk with no block saved was
+ * final when first read, and is taken as held.
+ */
+const chunkHeld = (chunk: MoveChunkRecord, anchor: number | undefined): boolean =>
+  (chunk.state === "mined" || (chunk.state === "included" && chunk.effect !== "reverted")) &&
+  (!chunk.inclusion || (anchor !== undefined && chunk.inclusion.blockNumber <= anchor))
+
+/**
+ * What a backup passkey add still has to move into the two-key account at `address` in `token`,
+ * beyond what that account's balance read at `anchor` holds. The session runs on the two-key
+ * account from the re-root, so its balance alone leaves the rest out until the move ends. A run is
+ * planned only once the one before is checkpointed, so only the latest counts.
+ */
+export function balanceToMove(
+  records: readonly BackupRotationRecord[],
+  address: string | undefined,
+  token: string | null | undefined,
+  anchor: number | undefined,
+): bigint {
+  if (!address || !token) return 0n
+  const key = address.toLowerCase()
+  const unit = token.toLowerCase()
+  const record = records.find(
+    (r) =>
+      r.plan?.address.toLowerCase() === key &&
+      // A move paused for the user's retry still owes its balance.
+      movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
+  )
+  return (record?.move?.runs.at(-1)?.chunks ?? [])
+    .filter((c) => c.token.toLowerCase() === unit && !chunkHeld(c, anchor))
+    .reduce((total, c) => total + BigInt(c.amount), 0n)
+}
+
+/**
  * {@link balanceMoving} once the records have loaded, for callers outside React that defer while it
  * holds. Records that do not read count as moving: a rotation may resume over them after a reload.
  */
@@ -756,18 +836,62 @@ export interface BackupRotations extends StrictRecords<BackupRotationRecord> {
   remove(owner: string): Promise<void>
 }
 
+/**
+ * What telemetry learns of a saved row that fails its check: whether funds may hang on it, never
+ * the row, which may hold a salt.
+ */
+export interface UnreadableRotationRow {
+  phase: BackupRotationPhase | "unknown"
+  /** The latest funding's outcome; `none` when the row lists no funding. */
+  outcome: BackupFundingOutcome | "none" | "unknown"
+  /** The row's `unswept` flag; absent when the row holds one that is not a flag. */
+  unswept?: boolean
+}
+
+function lastOutcome(fundings: unknown): UnreadableRotationRow["outcome"] {
+  if (!Array.isArray(fundings)) return "unknown"
+  if (fundings.length === 0) return "none"
+  const last: unknown = fundings.at(-1)
+  return isObj(last) && oneOf(BACKUP_FUNDING_OUTCOMES, last.outcome) ? last.outcome : "unknown"
+}
+
+function unreadableRow(v: unknown): UnreadableRotationRow {
+  const row = isObj(v) ? v : {}
+  return {
+    phase: oneOf(BACKUP_ROTATION_PHASES, row.phase) ? row.phase : "unknown",
+    outcome: isObj(v) ? lastOutcome(row.fundings) : "unknown",
+    unswept: row.unswept === undefined ? false : row.unswept === true ? true : undefined,
+  }
+}
+
+const damaged = (key: string) => new WalletError("unknown", `backup rotation ${key} is damaged`)
+
 /** A stored record every reader can act on, or a throw that fails the read. */
 export function rotationRecordOf(value: unknown, key: string): BackupRotationRecord {
-  if (!isRecord(value, key)) throw new WalletError("unknown", `backup rotation ${key} is damaged`)
+  if (!isRecord(value, key)) throw damaged(key)
   return value
 }
 
-export function createBackupRotations({ db }: { db: Database }): BackupRotations {
+export function createBackupRotations({
+  db,
+  onUnreadable,
+}: {
+  db: Database
+  /** Hears a saved row that fails its check, before the read fails. */
+  onUnreadable?(row: UnreadableRotationRow): void
+}): BackupRotations {
+  const saved = (value: unknown, key: string): BackupRotationRecord => {
+    if (isRecord(value, key)) return value
+    // A hook that throws must not replace the damaged-row error the read fails with.
+    bestEffortSync(() => onUnreadable?.(unreadableRow(value)), undefined)
+    throw damaged(key)
+  }
   const records = strictRecords(db, {
     prefix: "acct/backupRotations",
     field: "owner",
     check: rotationRecordOf,
-    migrate: (from, w, store) => migrateBackupRotations(from, w, store, rotationRecordOf),
+    checkSaved: saved,
+    migrate: (from, w, store) => migrateBackupRotations(from, w, store, saved),
   })
   return {
     ...records,

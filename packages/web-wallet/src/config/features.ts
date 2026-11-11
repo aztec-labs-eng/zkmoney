@@ -1,5 +1,5 @@
 /**
- * Feature switches read from the build environment. Each defaults to off and is turned on with the
+ * Feature switches. Those read from the build environment default to off and are turned on with the
  * string "true", the convention the other VITE_ flags follow.
  */
 
@@ -42,3 +42,6 @@ export const backupPasskeySettingsEnabled = import.meta.env.VITE_BACKUP_PASSKEY_
  * label. The link runs the same rotation as a backup passkey.
  */
 export const deviceLinkEnabled = import.meta.env.VITE_DEVICE_LINK === "true"
+
+/** Shows the ether.fi entry on the withdraw landing; set to false to hide it. */
+export const etherfiEntryShown = false

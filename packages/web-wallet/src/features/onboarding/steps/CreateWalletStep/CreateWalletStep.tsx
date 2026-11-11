@@ -3,19 +3,13 @@ import { BrandLockup } from "../../../../ui/BrandLockup"
 import { PRIVACY_URL, TERMS_URL } from "../../../../lib/links"
 import type { InviteNotice } from "../../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { LandingFeatureCards, useLandingRate } from "../LandingFeatureCards"
+import type { LandingRate } from "../../../savings/savingsGateway"
+import { useSession } from "../../../../session/session"
 import { BootSplash } from "../../../../ui/PxeBoot"
 import copy from "./CreateWalletStep.copy"
 import styles from "./CreateWalletStep.module.css"
 
-/** The landing for a visitor with nothing here yet: the claim server draws their tag. */
-export function CreateWalletStep({
-  busy,
-  returning = false,
-  notice,
-  onCreate,
-  onLogIn,
-  onCancel,
-}: {
+type CreateWalletProps = {
   busy: boolean
   /** This browser opened an account before: "Log in" leads and "Create Account" moves to the footer. */
   returning?: boolean
@@ -25,8 +19,24 @@ export function CreateWalletStep({
   onLogIn: () => void
   /** Abandons the draw the busy state is waiting on. */
   onCancel: () => void
-}) {
-  const rate = useLandingRate()
+}
+
+/** The landing for a visitor with nothing here yet: the claim server draws their tag. */
+export function CreateWalletStep(props: CreateWalletProps) {
+  return <CreateWalletLanding {...props} landingRate={useSession().page.landingRate} />
+}
+
+/** The same landing before any session, over the page's rate. */
+export function CreateWalletLanding({
+  busy,
+  returning = false,
+  notice,
+  onCreate,
+  onLogIn,
+  onCancel,
+  landingRate,
+}: CreateWalletProps & { landingRate: LandingRate }) {
+  const rate = useLandingRate(landingRate)
   if (!rate.ready) return <BootSplash />
   const loginFirst = returning && !busy
   return (

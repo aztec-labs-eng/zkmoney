@@ -96,6 +96,8 @@ export type AnalyticsEvent =
   // One per backup passkey add attempt and per backup passkey sign-in (lib/backupPasskeyTelemetry.ts).
   | "backup_passkey_add"
   | "backup_passkey_sign_in"
+  // Sent when a saved backup rotation fails its check (lib/backupPasskeyTelemetry.ts).
+  | "backup_rotation_unreadable"
   // ── v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts) ──
   | "migration_prompted"
   | "migration_started"
@@ -174,6 +176,7 @@ export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefine
  * identifier (see `fireSignupEvent`), and a report the user submits by hand, which is its own
  * consent.
  */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let consentGranted: () => boolean = () => false
 
 export function bindAnalyticsConsent(getter: () => boolean) {
@@ -244,6 +247,7 @@ function deriveId(domain: string, base: string): string {
   )}-${hex.slice(20)}`
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let derived: { base: string; sid: string; rid: string } | undefined
 
 function derivedIds(): { sid: string; rid: string } {

@@ -5,7 +5,7 @@ import {
   decodePairing,
   dropDeviceLink,
   encodePairing,
-  keyboardLinkUrl,
+  keyboardHandBackUrl,
   pairingBackupDriver,
   pendingDeviceLink,
   type DevicePairing,
@@ -61,18 +61,20 @@ describe("device link", () => {
     expect(creation.slot).toBe("first")
   })
 
-  it("sends the keys back on the keyboard's scheme", () => {
-    const keys = {
+  it("sends the keys back on the keyboard's scheme once its key carries an envelope", () => {
+    const root = { pubkeyHex: "ef".repeat(64), label: "Sign-up" }
+    const added = { pubkeyHex: pairing.pubkey, label: "Backup" }
+    expect(keyboardHandBackUrl([root, added], "0x1", pairing, "0x2", "alice")).toBeNull()
+    const url = keyboardHandBackUrl([root, { ...added, envelopeHex: "01" }], "0x1", pairing, "0x2", "alice")
+    expect(url?.startsWith("zkmkeyboard://link#")).toBe(true)
+    const body = new TextDecoder().decode(base64UrlToBytes(url!.split("#")[1]!))
+    expect(JSON.parse(body)).toEqual({
       owner: "0x1",
-      root: "ef".repeat(64),
+      root: root.pubkeyHex,
       envelope: "01",
       credentialId: pairing.credentialId,
       address: "0x2",
       tag: "alice",
-    }
-    const url = keyboardLinkUrl(keys)
-    expect(url.startsWith("zkmkeyboard://link#")).toBe(true)
-    const body = new TextDecoder().decode(base64UrlToBytes(url.split("#")[1]!))
-    expect(JSON.parse(body)).toEqual(keys)
+    })
   })
 })

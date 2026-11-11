@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest"
 import { BroadcastDeferred, memoryBackend, type BroadcastJobOf } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import type { WebWalletConfig } from "../../../src/config/env"
 import { rotationExecutor } from "../../../src/features/broadcasts/rotationBroadcastExecutor"
 import type { ExecutorSession } from "../../../src/session/session"
 import { OWNER, SIPA, signedRecord, testRotations } from "../../support/backupAdd"
@@ -21,8 +20,9 @@ describe("the rotation executor over records that do not read", () => {
     )
     const executor = rotationExecutor(
       {} as ObsidionWallet,
-      {} as WebWalletConfig,
-      { backupRotations: testRotations(backend) } as ExecutorSession,
+      {
+        backupRotations: testRotations(backend),
+      } as ExecutorSession,
     )
     const attempt = { onTxHash: async () => {} }
     await expect(executor.send(job, attempt)).rejects.toBeInstanceOf(BroadcastDeferred)

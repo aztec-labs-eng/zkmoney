@@ -8,11 +8,11 @@ import {
   type StoredRequest,
   type SipaOrigin,
 } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
+import type { Network } from "@obsidion/sdk"
 
 /** Request links land on this deploy's pay page, unless a scanner would refuse its origin. */
-export function requestLinkOrigin(): string {
-  return mintableOrigin(location.origin, getConfig().network)
+export function requestLinkOrigin(network: Network): string {
+  return mintableOrigin(location.origin, network)
 }
 
 export interface RequestLinkStore {

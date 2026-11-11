@@ -7,7 +7,6 @@ import {
   BroadcastDeferred,
   WalletError,
   isTerminalRegistrationPhase,
-  readyValue,
   rebuildRegistrationBroadcast,
   registrationAt,
   type AccountRecord,
@@ -15,7 +14,7 @@ import {
   type BroadcastJobOf,
   type PendingRegistrationRecord,
   type RegistrationBroadcastPayload,
-  type Resource,
+  type Service,
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
@@ -77,7 +76,7 @@ async function rebuild(
   const signDeps = await buildRetrySignDeps(
     session.signup.grantToken(record.tag),
     keys,
-    config,
+    session.page,
     networkId,
     session.sipaDeposits,
     session.accountRecord,
@@ -134,7 +133,7 @@ export function registrationExecutor(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
   session: RegistrationBroadcastStores,
-  contractService: Resource<ContractService>,
+  contractService: Service<ContractService>,
 ): BroadcastExecutor<BroadcastJobOf<"registration">> {
   const recordOf = (job: BroadcastJobOf<"registration">) =>
     registrationAt(knownRegistrations(session.registrations), job.address)
@@ -146,7 +145,7 @@ export function registrationExecutor(
       return registrationBroadcastSeen(
         session.sipaDeposits,
         record,
-        config,
+        session.page,
         wallet,
         job.republishSince,
       )
@@ -165,7 +164,8 @@ export function registrationExecutor(
       const broadcast = createWebRegistrationBroadcaster({
         wallet,
         account,
-        contractService: await readyValue(contractService),
+
+        contractService: await contractService.ready(),
         config,
         handle: record.tag,
         session,

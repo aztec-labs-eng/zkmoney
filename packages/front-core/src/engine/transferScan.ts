@@ -14,7 +14,7 @@ import {
 } from "../core/services/transactions/TransferEventScanner"
 import { bestEffort, WalletError } from "./errors"
 import { BOOT_WAIT_MS, type After } from "./milestones"
-import type { Resource } from "./resource"
+import type { Service } from "./service"
 import { task, within, type Needs, type RunCtx, type Task } from "./runtime"
 import type { ReadonlyStore } from "./store"
 
@@ -53,7 +53,8 @@ type Ready = {
   contractService: ContractService
 }
 
-export type TransferScanDeps = { [K in keyof Ready]: Resource<Ready[K]> } & {
+export type TransferScanDeps = { [K in keyof Ready]: Service<Ready[K]> } & {
+  now: () => number
   /** The account's display tag; a nameless account shows its address. */
   tag(): string | undefined
   endpointScope?(): string | undefined
@@ -90,7 +91,7 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
       // Each token is stamped when its read resolves: a Savings claim stored after it is missing.
       const stamp = (address: string, atomic: bigint) => {
         balances[address] = atomic
-        readAt[address] = Date.now()
+        readAt[address] = deps.now()
       }
       stamp(token.metadata.address, await token.readBalanceAssumingSynced(account))
       // Another token's failed read leaves Main's standing; the next pass reads it again.
@@ -101,7 +102,7 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
       return { balances, readAt }
     })
     detach?.()
-    detach = disposed ? undefined : coordinator.attach({ wake, live })
+    detach = disposed ? undefined : coordinator.attach({ wake, canRun: live })
     return (built = { token, coordinator, wake })
   }
 
@@ -136,8 +137,8 @@ type SavingsToken = { tokenService: BalanceReader & { tokenAddress: { toString()
 
 /** Savings' token, looked up after the first balance; from then on its shares are read beside Main's. */
 export function savingsLookup<W, A>(deps: {
-  wallet: Resource<W>
-  account: Resource<A>
+  wallet: Service<W>
+  account: Service<A>
   lookup(wallet: W, account: A): Promise<SavingsToken | undefined>
   scan: Pick<TransferScan, "alsoRead" | "refreshBalance">
 }): Task {
@@ -171,7 +172,8 @@ const PREVIOUS_ACCOUNT_SCAN_AFTER: After = {
 
 type Scanner = Pick<TransferEventScanner, "pass">
 
-export type PreviousAccountScanDeps = { [K in keyof Ready]: Resource<Ready[K]> } & {
+export type PreviousAccountScanDeps = { [K in keyof Ready]: Service<Ready[K]> } & {
+  now: () => number
   /** The previous account once the PXE can read its events; undefined while there is none. */
   previousAccount(wallet: ObsidionWallet): Promise<string | undefined>
   /** The account's display tag; a nameless account shows its address. */
@@ -183,13 +185,21 @@ export type PreviousAccountScanDeps = { [K in keyof Ready]: Resource<Ready[K]> }
    * them, and a refund's payout lands there. Answers whether it read every link.
    */
   links(ready: Ready, previousAccount: string, signal: AbortSignal): Promise<boolean>
+  /**
+   * Rebuilds the burns the account made, once a session: a device signed in later lacks them, and
+   * a backup passkey's funding is one, which the add's row is priced from. Rejects when it could
+   * not read them all.
+   */
+  burns(ready: Ready, previousAccount: string): Promise<unknown>
 }
 
 /**
- * A rotated wallet's previous account's transfers and paylinks, filed into the account's history
- * like its own: a transfer sent there after the rotation keeps its sender, and a device signed in
- * later gets the history from before it. The moves between the two accounts stay out. Showing the
- * page wakes every task, so a show sooner than the cadence after the last pass skips it.
+ * A rotated wallet's previous account's burns, transfers and paylinks, filed into the account's
+ * history like its own: a transfer sent there after the rotation keeps its sender, and a device
+ * signed in later gets the history from before it. The moves between the two accounts stay out.
+ * Links are rebuilt before the transfers are filed, so a link's funding and refund never show as
+ * plain transfers first. A step that fails or reads short ends the pass. Showing the page wakes
+ * every task, so a show sooner than the cadence after the last pass skips it.
  */
 export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
   let built: { previous: string; token: TokenService; scanner: Scanner } | undefined
@@ -202,7 +212,7 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
     backoff: { baseMs: 60_000, maxMs: PREVIOUS_ACCOUNT_SCAN_MS },
     async run(ctx) {
       const { signal, woken } = ctx
-      const fresh = passedAt !== undefined && Date.now() - passedAt < PREVIOUS_ACCOUNT_SCAN_MS
+      const fresh = passedAt !== undefined && deps.now() - passedAt < PREVIOUS_ACCOUNT_SCAN_MS
       if (woken && fresh && built?.token === ctx.token) return
       passedAt = undefined
       const previous = await within(deps.previousAccount(ctx.wallet), "previousAccount", {
@@ -220,18 +230,19 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
         endpointScope: deps.endpointScope?.(),
         ownAccount: address,
       }
-      if (!(await built.scanner.pass(context, { full: woken, signal })))
-        throw new WalletError("scan.incomplete")
+      await within(deps.burns(ctx, previous), "previousAccountBurns", { signal })
       if (!(await within(deps.links(ctx, previous, signal), "previousAccountLinks", { signal })))
         throw new WalletError("scan.incomplete")
-      passedAt = Date.now()
+      if (!(await built.scanner.pass(context, { full: woken, signal })))
+        throw new WalletError("scan.incomplete")
+      passedAt = deps.now()
     },
   })
 }
 
 export interface PreviousAccountHistoryDeps {
-  wallet: Resource<ObsidionWallet>
-  account: Resource<ObsidionAccount>
+  wallet: Service<ObsidionWallet>
+  account: Service<ObsidionAccount>
   /** One scan of the account's deposit addresses, with no claim; answers whether it read all. */
   read(wallet: ObsidionWallet): Promise<boolean>
 }
@@ -255,8 +266,8 @@ export function previousAccountHistory(deps: PreviousAccountHistoryDeps): Task {
 }
 
 export interface PreviousAccountFindDeps {
-  wallet: Resource<ObsidionWallet>
-  account: Resource<ObsidionAccount>
+  wallet: Service<ObsidionWallet>
+  account: Service<ObsidionAccount>
   /** Finds the account from the session's keys and record, and saves it for the feed and bell. */
   find(wallet: ObsidionWallet): Promise<unknown>
 }

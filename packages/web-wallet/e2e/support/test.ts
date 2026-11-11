@@ -6,9 +6,10 @@
  * `fetch` reaches the placeholders); every browser context's requests to them are answered from here. Without the
  * snapshot env this is Playwright's own `test`.
  */
-import { test as base, type Browser, type BrowserContext } from "@playwright/test"
+import { test as base, type Browser, type BrowserContext, type Page } from "@playwright/test"
 import type { E2EWorld, StartE2EWorld } from "../../../tooling/sandbox-env/scripts/e2e-world/types"
 import { bindL1Env } from "./l1"
+import { routeOutside, takeUnlistedRequests } from "./outside"
 import { fulfillFromWorld, fulfillService, serveDist } from "./worldRoute"
 
 export { devices, expect } from "@playwright/test"
@@ -48,8 +49,41 @@ function wakePages(): void {
         .evaluate(() =>
           (globalThis as { __obsidionWakePolls?: () => void }).__obsidionWakePolls?.(),
         )
-        .catch(() => {})
+        // A page that closed meanwhile has nothing left to wake.
+        .catch((err: unknown) => {
+          if (!page.isClosed()) console.warn(`[world] could not wake ${page.url()}:`, err)
+        })
 }
+
+/** The poll waits a page was still in, as one log line. A page that doesn't answer in 2 s is skipped. */
+async function waitingPolls(page: Page): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const stacks = await Promise.race([
+      page.evaluate(() =>
+        (globalThis as { __obsidionWaitingPolls?: () => string[] }).__obsidionWaitingPolls?.(),
+      ),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("no answer in 2 s")), 2_000)
+      }),
+    ])
+    const frames = (stacks ?? []).map((stack) =>
+      stack
+        .split("\n")
+        .slice(2, 6)
+        .map((line) => line.trim())
+        .join(" < "),
+    )
+    return `[waiting polls] ${page.url()} (${frames.length}):\n  ${frames.join("\n  ")}`
+  } catch (err) {
+    return `[waiting polls] could not read ${page.url()}: ${String(err)}`
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** The waiting polls of the contexts a spec closed itself, printed if its test fails. */
+let closedPolls: string[] = []
 
 /** The world's account-service database, for a spec that seeds it directly (onboarding/earned-tag). */
 export function worldAccountDb(): E2EWorld["accountDb"] | undefined {
@@ -61,10 +95,7 @@ async function routeToWorld(context: BrowserContext): Promise<void> {
   routed.add(context)
   contexts.add(context)
   context.on("close", () => contexts.delete(context))
-  // The light node checks no proofs, so the PXE takes the kernels' outputs from its simulator
-  // instead of executing the kernel circuits (the patched PXE's flag, which a page has no env for).
   await context.addInitScript((foreignMs) => {
-    ;(globalThis as { __PXE_SIMULATED_KERNELS?: boolean }).__PXE_SIMULATED_KERNELS = true
     // The patched kv-store's OPFS rows skip hashing their value, which costs seconds for a contract artifact.
     ;(globalThis as { __KV_SKIP_VALUE_HASH?: boolean }).__KV_SKIP_VALUE_HASH = true
     // The world answers in milliseconds, so no poll waits a live network's interval for it.
@@ -79,13 +110,16 @@ async function routeToWorld(context: BrowserContext): Promise<void> {
   }, FOREIGN_POLL_MS)
   await context.route(PLACEHOLDER_ORIGIN, fulfillFromWorld)
   if (walletOrigin) await context.route(`${walletOrigin}/svc/**`, fulfillService)
+  await routeOutside(context)
 }
 
 export const test = SNAPSHOT
   ? base.extend<{ world: E2EWorld }, { routedBrowser: Browser; warmWorld: void; wallet: string }>({
       // The built wallet at an origin of its own, for every context in this worker.
       wallet: [
-        async ({}, use) => {
+        // Playwright reads a fixture's needs from its first parameter's pattern, which may not be empty.
+        async ({ playwright }, use) => {
+          void playwright
           const { origin, close } = await serveDist()
           walletOrigin = origin
           await use(origin)
@@ -99,7 +133,8 @@ export const test = SNAPSHOT
       // migrated database template): seconds of CPU, which all workers spend at once. Spent here, before any test,
       // it never overlaps a test's page boot, and every test's world is a warm one.
       warmWorld: [
-        async ({}, use) => {
+        async ({ wallet }, use) => {
+          void wallet
           const startE2EWorld = await loadWorld()
           await (await startE2EWorld(SNAPSHOT)).stop()
           await use()
@@ -113,6 +148,11 @@ export const test = SNAPSHOT
           browser.newContext = async (options) => {
             const context = await newContext(options)
             await routeToWorld(context)
+            const close = context.close.bind(context)
+            context.close = async (closeOptions) => {
+              for (const page of context.pages()) closedPolls.push(await waitingPolls(page))
+              await close(closeOptions)
+            }
             return context
           }
           await use(browser)
@@ -120,7 +160,8 @@ export const test = SNAPSHOT
         { scope: "worker", auto: true },
       ],
       world: [
-        async ({}, use) => {
+        async ({ warmWorld }, use) => {
+          void warmWorld
           const startE2EWorld = await loadWorld()
           const world = await startE2EWorld(SNAPSHOT)
           current = world
@@ -140,30 +181,22 @@ export const test = SNAPSHOT
       context: async ({ context, world }, use, testInfo) => {
         void world
         await routeToWorld(context)
+        closedPolls = []
+        takeUnlistedRequests()
         await use(context)
-        if (testInfo.status === testInfo.expectedStatus) return
-        // A step that never came, with every poll waiting for a signal, is a change nothing signalled: name
-        // what was still waiting.
-        for (const page of contexts.size ? [...contexts].flatMap((c) => c.pages()) : [])
-          await page
-            .evaluate(() =>
-              (
-                globalThis as { __obsidionWaitingPolls?: () => string[] }
-              ).__obsidionWaitingPolls?.(),
-            )
-            .then((stacks) => {
-              const frames = (stacks ?? []).map((stack) =>
-                stack
-                  .split("\n")
-                  .slice(2, 6)
-                  .map((line) => line.trim())
-                  .join(" < "),
-              )
-              console.log(
-                `[waiting polls] ${page.url()} (${frames.length}):\n  ${frames.join("\n  ")}`,
-              )
-            })
-            .catch(() => {})
+        const outside = takeUnlistedRequests()
+        if (testInfo.status !== testInfo.expectedStatus) {
+          // A step that never came, with every poll waiting for a signal, is a change nothing signalled: name
+          // what was still waiting.
+          const open = await Promise.all([...contexts].flatMap((c) => c.pages()).map(waitingPolls))
+          for (const line of [...closedPolls, ...open]) console.log(line)
+        }
+        if (outside.length)
+          throw new Error(
+            `requests outside the test world, which e2e/support/outside.ts does not list:\n  ${[
+              ...new Set(outside),
+            ].join("\n  ")}`,
+          )
       },
     })
   : base

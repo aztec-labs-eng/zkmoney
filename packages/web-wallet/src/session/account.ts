@@ -1,14 +1,13 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { stageIdentity, type IdentityView, type WalletIdentity } from "@obsidion/front-core"
 import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
-import { getConfig } from "../config/env"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
 import { activeNamespace, type Session } from "./session"
 
 /** Where the page's identity writes go: the committed account's namespace. */
-type IdentityPage = Pick<Session, "database" | "device">
+type IdentityPage = Pick<Session["page"], "database" | "device" | "config">
 
 /**
  * Saves the committed account's identity, whose session may not be open yet, then the passkey
@@ -23,7 +22,7 @@ export async function saveIdentity(
   identity: WalletIdentity,
   stillOwns?: () => boolean,
 ): Promise<void> {
-  const { database, device } = page
+  const { database, device, config } = page
   await database.write(async (w) => {
     const committed = activeNamespace(device)
     if (committed.id !== null) stageIdentity(w, committed.prefix, identity)
@@ -33,7 +32,7 @@ export async function saveIdentity(
   if (identity.pending || !handle || !credentialId) return
   await bestEffort(
     "unknown",
-    rememberUsertag(database, getConfig().rpId, credentialId, handle, stillOwns),
+    rememberUsertag(database, config.rpId, credentialId, handle, stillOwns),
   )
 }
 
@@ -48,8 +47,9 @@ export async function saveIdentity(
 export function enteredIdentity(
   identity: IdentityView,
   passkeyMap: string | null,
+  rpId: string,
 ): WalletIdentity | null | undefined {
-  if (!hasOpeningBreadcrumb(passkeyMap, getConfig().rpId)) return null
+  if (!hasOpeningBreadcrumb(passkeyMap, rpId)) return null
   return identity.loaded && !identity.failed ? identity.value : undefined
 }
 
@@ -69,6 +69,23 @@ export function pubkeyHexFrom(x: Buffer, y: Buffer): string {
   return `0x${Buffer.concat([x, y]).toString("hex")}`
 }
 
+type SessionAuth = { auth: Pick<Session["auth"], "sessionKeys"> }
+
+const signsFor = (keys: { authProvider: AlphaAuthProvider }, account: ObsidionAccount) =>
+  account.getAuthProvider() === keys.authProvider
+
+/**
+ * Whether the session's keys sign for `account`: false while the session is locked, and for an
+ * account built for another session (a rotated wallet's previous account).
+ */
+export async function sessionOwnsAccount(
+  session: SessionAuth,
+  account: ObsidionAccount,
+): Promise<boolean> {
+  const keys = await session.auth.sessionKeys()
+  return keys !== undefined && signsFor(keys, account)
+}
+
 /**
  * Gather the key material the claim + FPC steps need. Call right after
  * `createAccount`, which drove the session's auth service, so the MSK / auth provider are already
@@ -76,12 +93,12 @@ export function pubkeyHexFrom(x: Buffer, y: Buffer): string {
  * must be too: one built for a session since replaced is refused as `SessionChangedError`.
  */
 export async function collectOnboardingKeys(
-  session: { auth: Pick<Session["auth"], "sessionKeys"> },
+  session: SessionAuth,
   account: ObsidionAccount,
 ): Promise<OnboardingKeys> {
   const keys = await session.auth.sessionKeys()
   if (!keys) throw new WalletError("account.locked", "no session keys to continue onboarding")
-  if (account.getAuthProvider() !== keys.authProvider) throw new SessionChangedError()
+  if (!signsFor(keys, account)) throw new SessionChangedError()
   const { secretKey, authProvider } = keys
   const [x, y] = await authProvider.getPubkeys()
   return { account, secretKey, authProvider, pubkeyHex: pubkeyHexFrom(x, y) }

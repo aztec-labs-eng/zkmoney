@@ -10,6 +10,8 @@
 #   scripts/test-cmds.sh --kind v5       the v5 migration suite (ci-full only, never in the default listing). It
 #                                        starts a local network, so its line starts with CI3's variables for a
 #                                        container of its own, which bootstrap.sh's test_cmds joins to the hash
+#   scripts/test-cmds.sh --kind isolated the reader provisioner's suites (ci-full only, never in the default listing),
+#                                        which install psql and a server in a container of their own
 #
 # Assumes a built checkout (./bootstrap.sh, the Makefile's build): a kind's commands need only what the Makefile builds
 # before that kind's -tests target, and so does listing them.
@@ -25,7 +27,8 @@ const run = promisify(execFile)
 const args = process.argv.slice(2)
 const kindAt = args.indexOf("--kind")
 const kind = kindAt >= 0 ? args.splice(kindAt, 2)[1] : undefined
-if (kind !== undefined && !["unit", "chain", "e2e", "v5"].includes(kind)) throw new Error(`unknown --kind ${kind}`)
+if (kind !== undefined && !["unit", "chain", "e2e", "v5", "isolated"].includes(kind))
+  throw new Error(`unknown --kind ${kind}`)
 const want = (k) => kind === undefined || kind === k
 const filters = args
 const root = process.cwd()
@@ -108,22 +111,31 @@ for (const check of ["test:passkey-rp-browser", "test:wallet-modal"]) medium.pus
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
 for (const check of ["graph-check", "tf-check", "stand-ins-only"]) medium.push(`scripts/run_test.sh ${check}`)
+// The debt check's result depends on the branch it compares against, not only on the tree, so CI3
+// never serves it from its test cache: a command whose text holds disabled-cache always runs.
+medium.push("CI3_CACHE=disabled-cache scripts/run_test.sh debt-check")
 }
 
 if (want("e2e")) {
-// The web wallet E2E suite, one test per command, each in its own in-process world.
+// The web wallet E2E suite, one test per command, each in its own in-process world. Each runs in a container with only
+// loopback (CI3's ISOLATE=1): Chromium aborts in-flight requests with ERR_NETWORK_CHANGED whenever a Docker network
+// appears or goes on the host.
 const listed = execFileSync("npx", ["playwright", "test", "-c", "playwright.light.config.ts", "--list"], {
   cwd: `${root}/packages/web-wallet`,
   encoding: "utf8",
   env: { ...process.env, E2E_WORLD_SNAPSHOT: process.env.E2E_WORLD_SNAPSHOT ?? `${root}/.test-all/e2e-world` },
 })
 for (const m of listed.matchAll(/^\s+\[wallet\] › (\S+?\.spec\.ts):(\d+):\d+ › /gm))
-  slow.push(runTest("packages/web-wallet", `e2e/${m[1]}:${m[2]}`))
+  slow.push(`:ISOLATE=1:CPUS=4:TMPFS_SIZE=4g ${runTest("packages/web-wallet", `e2e/${m[1]}:${m[2]}`)}`)
 }
 
 if (kind === "v5")
   // Its own container's local network: the one test not limited to stand-ins (scripts/stand-ins-only.sh).
   slow.push(`:ISOLATE=1:NET=1:CPUS=16:TMPFS_SIZE=8g:TIMEOUT=1800s scripts/run_test.sh packages/front-core v5-migration`)
+
+if (kind === "isolated")
+  // The reader provisioner's suites fetch Postgres 16 into their container and start a server there.
+  medium.push(`:ISOLATE=1:NET=1:CPUS=4:TIMEOUT=900s scripts/run_test.sh packages/backend/zkmoney-api test:provisioner`)
 
 const wanted = (cmd) => filters.length === 0 || filters.some((f) => cmd.includes(f))
 // Two tests at one line run under one command.

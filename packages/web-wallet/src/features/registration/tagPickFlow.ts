@@ -1,7 +1,7 @@
 /** A sheet that picks a tag: what is typed, whether it is free, and the pick it runs. */
 import { derived, memoryStore, normalizeTag } from "@obsidion/front-core"
 import { fireOnboardingEvent } from "../../lib/analytics"
-import { nameCheck, type NameAvailability } from "./nameAvailability"
+import { nameCheck, type NameAvailability, type ProbePage } from "./nameAvailability"
 import type { SignupStash } from "./signupStash"
 
 const VERDICTS: Partial<Record<NameAvailability, string>> = {
@@ -12,6 +12,7 @@ const VERDICTS: Partial<Record<NameAvailability, string>> = {
 }
 
 export interface TagPickDeps {
+  page: ProbePage
   screen: "activation" | "deposit" | "settings"
   /** The tag already held, which a pick must differ from; only this sheet's pick changes it. */
   current?: string
@@ -26,6 +27,7 @@ export function openTagPickFlow(deps: TagPickDeps) {
   /** The sheet's own text, seeded from the tab's draft, which keeps a copy for a reload. */
   const typed = memoryStore(signup?.state.get().tagDraft ?? "")
   const names = nameCheck(
+    deps.page,
     derived([typed], (text) => {
       const handle = normalizeTag(text)
       return handle !== null && handle !== deps.current ? { handle } : undefined

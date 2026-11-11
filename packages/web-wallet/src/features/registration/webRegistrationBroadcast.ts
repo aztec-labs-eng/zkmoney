@@ -1,5 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
-import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classArtifacts"
+import { getWebOxideToken } from "../../config/classArtifacts"
 /**
  * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the
  * one-shot `registration-broadcast` rail, so the tx that subscribes against the NameClaim also pays
@@ -42,15 +42,11 @@ import {
 
 import { claimSponsorContext, type ClaimSponsorDeps } from "./claimSponsorship"
 import { RAIL_REGISTRATION_BROADCAST } from "./rails"
-import {
-  getFeeTokenBridgeTuple,
-  getOxideTuple,
-  l1PublicClient,
-  requireTupleField,
-} from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import type { WebWalletConfig } from "../../config/env"
+import type { PageChain } from "../../session/pageChain"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
@@ -71,10 +67,10 @@ export interface WebRegistrationBroadcasterDeps {
  * registration's broadcast, wherever it is sent.
  */
 export async function cacheFreshClaim(
-  deps: Pick<WebRegistrationBroadcasterDeps, "account" | "config" | "handle" | "session">,
+  deps: Pick<WebRegistrationBroadcasterDeps, "account" | "handle" | "session">,
   payload: RegistrationBroadcastPayload,
 ): Promise<void> {
-  const tuple = await getOxideTuple(deps.config)
+  const tuple = await deps.session.page.chain.oxideTuple.read()
   await deps.session.nameClaims.put({
     address: deps.account.getAddress().toString(),
     handle: deps.handle,
@@ -103,6 +99,7 @@ export async function cacheFreshClaim(
  * but only once the wallet is open). A PXE that already holds it is not asked again.
  */
 export async function registeredBroadcaster(
+  chain: PageChain,
   wallet: ObsidionWallet,
   tuple: OxideEnvTuple,
 ): Promise<BroadcasterContract> {
@@ -110,7 +107,7 @@ export async function registeredBroadcaster(
   const instance = await wallet.node.getContract(address)
   if (!instance)
     throw new WalletError("config.invalid", `Broadcaster instance not found at ${address}`)
-  const artifact = await getWebBroadcasterArtifact(wallet, address, instance)
+  const artifact = await chain.broadcasterArtifact(wallet, address, instance)
   // The instance is read once: the registration takes the one the artifact lookup used.
   await ensureContractRegisteredInPXE(
     wallet.pxe,
@@ -132,10 +129,10 @@ export async function registrationBroadcastCalls(
 ): Promise<ContractFunctionInteraction[]> {
   const { wallet, contractService, config } = deps
   // A registration settles on the fee token's row, so it sweeps through that bridge.
-  const tuple = await getFeeTokenBridgeTuple(config)
+  const tuple = await deps.session.page.chain.feeTokenBridgeTuple.read()
   const l1 = l1PublicClient(config)
   const routes = getSipaSweepRoutes(
-    config,
+    deps.session.page,
     tuple,
     payload.sipaArgs,
     "registration",
@@ -155,7 +152,7 @@ export async function registrationBroadcastCalls(
       }
       return deployed
     }),
-    registeredBroadcaster(wallet, tuple),
+    registeredBroadcaster(deps.session.page.chain, wallet, tuple),
     getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
     routes,
   ])

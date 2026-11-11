@@ -5,8 +5,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
-import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
-import { TxInFlightError, trackSubmission, userFlowActive, WalletError } from "@obsidion/front-core"
+import { ProvingStage } from "@obsidion/core/types"
+import {
+  TxInFlightError,
+  trackSubmission,
+  userFlowActive,
+  WalletError,
+  type OperationRecord,
+} from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testWalletDbs } from "../../support/fakeWalletDb"
@@ -15,6 +21,7 @@ import {
   runBackgroundOperation,
   runListedOperation,
   runOperation,
+  tabLineOf,
   type OperationFlow,
   type OperationHandle,
   type RunOptions,
@@ -91,14 +98,15 @@ describe("runOperation", () => {
   })
 
   it("drops the record when nothing was sent", async () => {
+    const cancel = new Error("Cancelled")
     const cancelled = runOperation(
       testSession(),
       { operationId: "op-c", flow: "send", summary: "$1" },
       async () => {
-        throw new Error("Cancelled")
+        throw cancel
       },
     )
-    await expect(cancelled).rejects.toThrow("Cancelled")
+    await expect(cancelled).rejects.toBe(cancel)
     expect(operationRecord("op-c")).toBeUndefined()
   })
 
@@ -146,7 +154,9 @@ describe("runOperation", () => {
       testSession(),
       { operationId: "op-f", flow: "send", summary: "$1" },
       async () => {
-        provingProgress.emitStageStart(ProvingStage.Simulating, "op-f")
+        await testSession().page.prover.turn(async ({ stage }) =>
+          stage(ProvingStage.Simulating, "op-f"),
+        )
         await flush()
         throw teeDown
       },
@@ -163,7 +173,9 @@ describe("runOperation", () => {
     const fail = (operationId: string, err: Error) =>
       expect(
         runOperation(testSession(), { operationId, flow: "send", summary: "$1" }, async () => {
-          provingProgress.emitStageStart(ProvingStage.Simulating, operationId)
+          await testSession().page.prover.turn(async ({ stage }) =>
+            stage(ProvingStage.Simulating, operationId),
+          )
           await flush()
           throw err
         }),
@@ -238,8 +250,10 @@ describe("runOperation", () => {
       testSession(),
       { operationId: "op-w", flow: "send", summary: "$1" },
       async () => {
-        const submission = trackSubmission("op-w")
-        provingProgress.emitStageStart(ProvingStage.Mining, "op-w", hash)
+        const submission = trackSubmission(testSession().page.prover.progress, "op-w")
+        await testSession().page.prover.turn(async ({ stage }) =>
+          stage(ProvingStage.Mining, "op-w", hash),
+        )
         submission.stop()
         throw new TxInFlightError(hash, new Error("socket closed"))
       },
@@ -300,11 +314,11 @@ describe("runOperation", () => {
       testSession(),
       { operationId: "op-g", flow: "send", summary: "$1" },
       async () => {
-        gated = userFlowActive(testSession().page.proving.state.get())
+        gated = userFlowActive(testSession().page.prover.state.get())
       },
     )
     expect(gated).toBe(true)
-    expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
+    expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
   })
 })
 
@@ -371,7 +385,7 @@ describe("runBackgroundOperation", () => {
     )
     await flush()
     expect(operationRecord("op-step")).toMatchObject({ state: "local", background: true })
-    expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
+    expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
     expect(!!testOperations().tabBound.get()).toBe(false)
     let sent = false
     const user = runOperation(
@@ -413,14 +427,14 @@ describe("runListedOperation", () => {
       testSession(),
       { operationId: "op-listed", flow: "migration", summary: "Upgrade" },
       async () => {
-        expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
+        expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
         expect(operationRecord("op-listed")).toMatchObject({ state: "local" })
         expect(operationRecord("op-listed")?.background).toBeFalsy()
         expect(!!testOperations().tabBound.get()).toBe(true)
         await runBackgroundOperation(
           testSession(),
           { operationId: "op-step", flow: "migration", summary: "Upgrade" },
-          async () => void steps.push(userFlowActive(testSession().page.proving.state.get())),
+          async () => void steps.push(userFlowActive(testSession().page.prover.state.get())),
         )
       },
     )
@@ -484,5 +498,21 @@ describe("recoverInterrupted", () => {
     expect(operationRecord("other-scope")).toMatchObject({ state: "failed", cause: "interrupted" })
     expect(operationRecord("never-proved")).toBeUndefined()
     expect(operationRecord("new")?.state).toBe("local")
+  })
+})
+
+describe("tabLineOf", () => {
+  const record = (state: string) => ({ operationId: "t", flow: "send", state } as OperationRecord)
+
+  it("keeps the tab while this page proves the operation, and frees it once sent", () => {
+    expect(tabLineOf(record("local"), true)).toBe("keep")
+    expect(tabLineOf(record("sent"), true)).toBe("safe")
+    expect(tabLineOf(record("sent"), false)).toBe("safe")
+  })
+
+  it("says nothing for a record no flow in this page runs, one that ended, or none", () => {
+    expect(tabLineOf(record("local"), false)).toBeUndefined()
+    expect(tabLineOf(record("settled"), true)).toBeUndefined()
+    expect(tabLineOf(null, true)).toBeUndefined()
   })
 })

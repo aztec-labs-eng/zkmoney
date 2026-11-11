@@ -67,7 +67,7 @@ const fakeCreate = async (
   // Synthetic fields for rendering; no escrow or funding transaction is created.
   const prepared = { ...params, secret: Fr.fromString(txHash) }
   const link = {
-    ...actual.decodeLink(encodePaylinkInline(prepared)),
+    ...actual.decodeLink(deps.session.page.config, encodePaylinkInline(prepared)),
     amount,
     email: opts?.email,
     memo: opts?.memo,
@@ -112,7 +112,7 @@ async function fakeClaim(op: OperationHandle, ...args: Parameters<typeof actual.
   const [deps, fragment, onStage, zkProof] = args
   onStage?.("building")
   const params = decodePaylinkInline(fragment)
-  const link = actual.decodeLink(fragment)
+  const link = actual.decodeLink(deps.session.page.config, fragment)
   if (link.flavor === "email" && !zkProof)
     throw new Error("This link is locked to an email — sign in first to prove ownership")
   const { txHash } = await fixtureIdentity("paylink-claim", demoFundingTxHash(fragment))
@@ -149,9 +149,9 @@ export const viewLink: typeof actual.viewLink = async (...args) => {
   if (!fixtureState()) return actual.viewLink(...args)
   if (fixtureState() === "loading") await new Promise<void>(() => {})
   await pause()
-  const fragment = args[1]
+  const [deps, fragment] = args
   return {
-    ...actual.decodeLink(fragment),
+    ...actual.decodeLink(deps.session.page.config, fragment),
     amount: formatUnits(demoEscrowAmount(fragment), TOKEN_INFO.decimals),
     status: fixtureState() === "claimed" ? "claimed" : "unclaimed",
     memo: "Dinner and groceries for the weekend, including the train tickets home.",

@@ -12,7 +12,6 @@ import {
   fundsIn,
   registrationRecoveryNeeded,
   selectSipaDeposit,
-  useResource,
   useStore,
   type SipaProcessingState,
 } from "@obsidion/front-core"
@@ -20,11 +19,10 @@ import { railStage, type RailStage } from "./railStage"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
-import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
+import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
 import rowCopy from "../../../ui/activity/ActivityRow.copy"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
-import { getConfig } from "../../../config/env"
 import { usePolledChainSeconds } from "../../paylink/chainTime"
 import { claimWaitSeconds, useClaimCountdown } from "../../paylink/claimWindow"
 import { peekClaimStash } from "../../paylink/claimStash"
@@ -58,7 +56,6 @@ import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { useSession } from "../../../session/session"
-import { wallClock } from "../../../lib/clock"
 import { fmt } from "../../../lib/fmt"
 import copy from "./SecureNameNoticeCard.copy"
 
@@ -138,12 +135,13 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
  */
 export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode }) {
   const navigate = useNavigate()
-  const config = getConfig()
+  const session = useSession()
+  const { config } = session.page
   const escalated = useRegistrationEscalated()
+  const { wallClock } = useSession().page
   const nowMs = useStore(wallClock)
   const open = useOpenRegistration()
   const record = open?.record ?? null
-  const session = useSession()
   const deposits = useStore(session.sipaDeposits.view)
   const observer = session.sipaProcessingObserver
   useStore(observer?.states ?? NO_STATES)
@@ -161,14 +159,13 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const publishStalled = useRegistrationPublishStalled(record)
   // Whether this page is claiming the stashed link, for a ticket-funded name, or will on its own.
   const stashed = peekClaimStash(tabStash)
-  const stashedLink = stashed === null ? null : linkOf(stashed)
+  const stashedLink = stashed === null ? null : linkOf(config, stashed)
   const claims = useStore(session.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)
   const operations = useStore(session.operations.view, (view) => view.records)
-  const node = useResource(session.wallet)?.node
-  const chainNow = usePolledChainSeconds(stashedLink === null ? undefined : node)
+  const chainNow = usePolledChainSeconds(stashedLink !== null)
   const opensAt = stashedLink?.claimableFrom ?? undefined
-  const countdown = useClaimCountdown(claimWaitSeconds(opensAt, chainNow), chainNow, node)
+  const countdown = useClaimCountdown(claimWaitSeconds(opensAt, chainNow), chainNow, session.page)
   const claimOpen = useActionVerdict("claim") === "open"
   const linkFunding = claims.funding
   const terms = useRegistrationTerms(record?.account, record?.tag)
@@ -200,7 +197,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         ? ticketClaimView(
             ticketClaimGate({
               activation: ticket.state,
-              link: linkOf(ticket.stash.fragment),
+              link: linkOf(config, ticket.stash.fragment),
               chainNow,
               open: claimOpen,
             }),

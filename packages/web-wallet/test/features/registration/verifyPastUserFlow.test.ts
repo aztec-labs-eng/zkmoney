@@ -1,13 +1,12 @@
 // @vitest-environment node
 /** The past-user modal's flow over the page's real check and wagmi, with the list standing in. */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { createConfig, http, type Config } from "wagmi"
 import { foundry } from "wagmi/chains"
 import { WalletError } from "@obsidion/core/errors"
 import { openVerifyPastUserFlow } from "../../../src/features/registration/verifyPastUserFlow"
 import { closeSession } from "../../../src/session/session"
-import { seedBootConfig } from "../../support/seedBootConfig"
 import { openTestSession } from "../../support/session"
 
 const OLD = `0x3f${"00".repeat(17)}a91c` as Hex
@@ -38,8 +37,6 @@ function connectOn(wagmi: Config, address: Hex | undefined, chainId: number = fo
       : { ...s, current: null, status: "disconnected", connections: new Map() },
   )
 }
-
-beforeAll(() => seedBootConfig())
 beforeEach(() => {
   vi.useFakeTimers()
   const tab = new Map<string, string>()

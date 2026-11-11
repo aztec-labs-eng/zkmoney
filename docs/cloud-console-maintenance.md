@@ -4,6 +4,8 @@ title: Error-report maintenance
 
 # Error-report maintenance
 
+> The cloud console this page mentions is deprecated and no longer used. Report maintenance still applies.
+
 zkmoney-api stores user-submitted error reports in the `error_reports` table. The wallet owns that table, its read contract and its maintenance. The cloud console only reads the `cloud_console_error_reports` view described in [the read contract](cloud-console-read-contract.md). It has no write access and runs no maintenance.
 
 This runbook covers two manual operations in `packages/backend/zkmoney-api/src/maintenance/`:
@@ -47,7 +49,7 @@ Usage errors print a fixed message. A database failure that stops the command pr
 
 ## Run in a deployed environment
 
-The deployed image has no pnpm. Run the CLI as a one-off Fargate task on the service's current task definition, the same way `.github/scripts/db-migrate.sh` runs migrations. The task definition sets `OBSIDION_TIER` and `OBSIDION_SECRETS_SOURCE=aws`, and its task role reads `DATABASE_URL` from `/obsidion/<tier>/zkmoney-api/`.
+The deployed image has no pnpm. Run the CLI as a one-off Fargate task on the service's current task definition, the same way `packages/tooling/deployctl/bash/backend/run_db_migration.sh` runs migrations. The task definition sets `OBSIDION_TIER` and `OBSIDION_SECRETS_SOURCE=aws`, and its task role reads `DATABASE_URL` from `/obsidion/<tier>/zkmoney-api/`.
 
 The names below follow `iac/modules/app-tier`: cluster `obsidion-<tier>-cluster`, service `obsidion-<tier>-zkmoney-api`, container `zkmoney-api`, log group `/ecs/obsidion-<tier>-zkmoney-api`.
 

@@ -166,7 +166,7 @@ For prod, check out the commit you will release, then run the same layers with `
 pnpm i && pnpm build-contracts && pnpm codegen
 export MANIFEST_AZTEC_VERSION=v5 PAYLINK_DOMAIN=<value> \
   OXIDE_MANIFEST_URL=<value> OXIDE_PORTAL=<value>     # same values as the production environment
-AWS_PROFILE=zkmoney-prod pnpm deployctl all deploy --target prod --bootstrap-generation --promote
+AWS_PROFILE=zkmoney-prod pnpm deployctl deploy --target prod --bootstrap-generation --promote
 ```
 
 The run deploys the L2 contracts, builds and pushes the images, publishes the first profile, runs migrations and rolls the services. Watch for the services to turn healthy:
@@ -202,4 +202,3 @@ In a browser: `crossOriginIsolated` is `true`, onboarding completes, one proof r
 
 - Later applies need no `-var` overrides: CI owns the images from now on.
 - Staging only: bring up the prod-backed preview host when you need it ([Web wallet hosting](web-wallet-hosting.md#prod-backed-preview-host)).
-- Enable the cloud-console reader when the console team is ready ([zkmoney-app README](../zkmoney-app/README.md#cloud-console-reader)).

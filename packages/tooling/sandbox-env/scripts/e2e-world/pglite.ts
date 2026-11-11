@@ -77,7 +77,9 @@ export class PglitePool {
       query: (text: string | { text: string; values?: unknown[] }, values?: unknown[]) =>
         this.run(text, values),
       release: () => {
-        if (!released) (released = true), release()
+        if (released) return
+        released = true
+        release()
       },
       // An in-process database has no connection to drop, so a client never emits `error`.
       on: () => {},

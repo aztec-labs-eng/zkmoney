@@ -75,7 +75,7 @@ flowchart LR
 | Tag redirect | Sends `alice.zk.money` to `wallet.zk.money/pay/alice` | `iac/modules/app-tier/function/tag-redirect.js.tftpl` | CloudFront Function | `*.zk.money` |
 | Desktop launcher | Serves the wallet bundle from the user's machine | `packages/web-wallet-desktop` | User's computer | none |
 | Paylink page | Redirects paylinks to the wallet | `packages/paylink-web` | Vercel | `paylink.zk.money` |
-| Cloud console | Internal console that reads error reports | separate repo `aztec-labs-eng/cloud-console` | ECS in the staging account | internal |
+| Cloud console | Deprecated; not in use. Was the internal console for error reports | separate repo `aztec-labs-eng/cloud-console` | none | none |
 
 ### Third parties
 
@@ -115,8 +115,8 @@ Nothing hard-codes another service's address. Two mechanisms carry it.
 
 | Mechanism | What it is | Written by | Read by |
 | --- | --- | --- | --- |
-| Config profile | Public JSON at `cdn.<zone>/profiles/v5/current.json`: contract addresses, node URL, public L1 RPC, service URLs, Oxide manifest pointer | The deploy (`.github/scripts/publish-manifest.sh`) | Wallet at boot (a copy is baked into each build as a fallback), account-service at boot |
-| SSM facts | Plain strings under `/obsidion/<env>/facts/*`: bucket names, distribution ids, ECR URL, cluster, service URLs | Terraform (`iac/zkmoney-app/ssm-facts.tf`) | Deploy scripts (`.github/scripts/read-ssm-facts.sh`) |
+| Config profile | Public JSON at `cdn.<zone>/profiles/v5/current.json`: contract addresses, node URL, public L1 RPC, service URLs, Oxide manifest pointer | The deploy (`packages/tooling/deployctl/bash/config_profile`) | Wallet at boot (a copy is baked into each build as a fallback), account-service at boot |
+| SSM facts | Plain strings under `/obsidion/<env>/facts/*`: bucket names, distribution ids, ECR URL, cluster, service URLs | Terraform (`iac/zkmoney-app/ssm-facts.tf`) | Deploy scripts (`packages/tooling/deployctl/bash/shared/read_ssm_facts.sh`) |
 | SSM secrets | SecureStrings under `/obsidion/<env>/<service>/*` | Operators (`iac/scripts/seed-secrets.sh`) | Each service at boot, scoped by IAM to its own path |
 
 ```mermaid

@@ -1,15 +1,13 @@
 // A name of the user's own claimed over the registration still owed its deposit.
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
-import { getConfig } from "../../../src/config/env"
 import { claimWith } from "../../../src/features/onboarding/oxideOnboarding"
 import { chooseOwnName, type ClaimOver } from "../../../src/features/registration/chooseOwnName"
 import { usertagFor } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { savedIdentity, setIdentity } from "../../support/identity"
 import { closeSession, type Session } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys, committed } from "../../support/page"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { seedDeviceKeys, committed, defaultConfig } from "../../support/page"
 import { accountRecords, nameClaim } from "../../support/registrationFixtures"
 import { HASH, L2, NEW, OLD, OWNER, TOKEN, claimHarness } from "../../support/claimHarness"
 
@@ -47,8 +45,6 @@ const keptDrawn = async () => {
   expect(accountRecords.current()?.sipaAddress).toBe(OLD)
   expect((await savedIdentity())?.handle).toBe(DRAWN)
 }
-
-beforeAll(seedBootConfig)
 beforeEach(async () => {
   localStorage.clear()
   await seedDeviceKeys({ storageId: "a1" })
@@ -74,7 +70,7 @@ describe("chooseOwnName", () => {
 
   it("renames the passkey under the handle it was created with and remembers the new name", async () => {
     await seed()
-    const { rpId } = getConfig()
+    const { rpId } = defaultConfig
     await seedDeviceKeys({
       credentialId: "cred-1",
       passkeyMap: JSON.stringify({

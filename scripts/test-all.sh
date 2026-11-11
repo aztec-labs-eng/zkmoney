@@ -46,7 +46,9 @@ TASKS=/sys/fs/cgroup/pids.current
     prev=$busy; prevall=$all
   done ) &
 SAMPLER=$!
-parallel --jobs "$JOBS" --joblog "$OUT/joblog.raw" --results "$OUT/results/{#}/" < "$OUT/commands" > /dev/null
+# A leading `:KEY=VAL:...` is CI3's settings for the command (its container and resources); here it runs as written.
+sed -E 's/^:[^ ]* //' "$OUT/commands" |
+  parallel --jobs "$JOBS" --joblog "$OUT/joblog.raw" --results "$OUT/results/{#}/" > /dev/null
 T3=$(date +%s.%N)
 cp "$OUT/joblog.raw" "$OUT/joblog"
 kill "$SAMPLER" 2>/dev/null
@@ -73,5 +75,5 @@ printf '\n%s commands, %s failed. prepare %.0fs, listing %.0fs, tests %.0fs, %.0
   "$(since "$T2" "$T3")" "$(since "$T0" "$T3")" "$OUT"
 awk '{ n++; c+=$2; if ($2>=95) sat++ } END { if (n) printf "Host CPU: %d%% busy on average over %ds, at least 95%% busy for %ds.\n", c/n, n, sat }' "$OUT/load"
 [ -s "$OUT/peak-tasks" ] && echo "Peak host tasks: $(cat "$OUT/peak-tasks") of $(cat /sys/fs/cgroup/pids.max)."
-echo "Not yet without infrastructure (not run): the v5 migration."
+echo "Not run here (ci-full, each in a container of its own): the v5 migration, the provisioner suites."
 [ "$FAILED" -eq 0 ]

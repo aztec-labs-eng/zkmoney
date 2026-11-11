@@ -9,8 +9,9 @@ import type {
 } from "@obsidion/sdk"
 import type { TransferScanContext } from "../../src/core/services/transactions/TransferEventScanner"
 import { createCatchUp } from "../../src/engine/catchUp"
+import { WalletError } from "../../src/engine/errors"
 import { createMilestones } from "../../src/engine/milestones"
-import { fixed } from "../../src/engine/resource"
+import { fixed } from "../../src/engine/service"
 import { startRuntime } from "../../src/engine/runtime"
 import {
   PREVIOUS_ACCOUNT_SCAN_MS,
@@ -52,8 +53,8 @@ describe("transferScan task", () => {
     const h = sessions(startRuntime)
     const scan = transferScan({
       wallet,
-      account: account.resource,
-      token: token.resource,
+      account: account.service,
+      token: token.service,
       contractService: fixed("contractService", {} as ContractService),
       tag: () => opts.tag,
       endpointScope: () => "edge",
@@ -71,13 +72,14 @@ describe("transferScan task", () => {
           readBalanceCoalesced,
         }
       },
+      now: () => Date.now(),
     })
     const lookup = async () => {
       lookups()
       if (lookupFails-- > 0) throw new Error("no deployment")
       return { tokenService: { tokenAddress: "0xshares", ...reader(shares) } }
     }
-    h.tasks.push(scan.task, savingsLookup({ wallet, account: account.resource, lookup, scan }))
+    h.tasks.push(scan.task, savingsLookup({ wallet, account: account.service, lookup, scan }))
     ends.push(h.end, scan.dispose)
     const read = () => readBalances()
     return { h, token, account, events, contexts, shares, lookups, readBalanceCoalesced, read }
@@ -177,14 +179,15 @@ describe("previousAccountScan task", () => {
     const passes: [string, string | undefined, boolean | undefined][] = []
     const built: string[] = []
     const links: string[] = []
-    const complete = { next: true, links: true }
+    const steps: string[] = []
+    const complete = { next: true, links: true, burns: true }
     const token = later<TokenService>("token")
     const h = sessions(startRuntime, milestones)
     h.tasks.push(
       previousAccountScan({
         wallet: fixed("wallet", { networkId: "net" } as ObsidionWallet),
         account: fixed("account", ME),
-        token: token.resource,
+        token: token.service,
         contractService: fixed("contractService", {} as ContractService),
         previousAccount: async () => previous(),
         tag: () => "me",
@@ -193,14 +196,21 @@ describe("previousAccountScan task", () => {
           return {
             pass: async (context: TransferScanContext, opts) => {
               passes.push([context.accountAddress, context.ownAccount, opts?.full])
+              steps.push(`transfers:${context.accountAddress}`)
               return complete.next
             },
           }
         },
         links: async (_ready, address) => {
           links.push(address)
+          steps.push(`links:${address}`)
           return complete.links
         },
+        burns: async (_ready, address) => {
+          steps.push(`burns:${address}`)
+          if (!complete.burns) throw new WalletError("scan.incomplete")
+        },
+        now: () => Date.now(),
       }),
     )
     ends.push(h.end)
@@ -213,7 +223,7 @@ describe("previousAccountScan task", () => {
       h.show()
       await flush()
     }
-    return { passes, built, links, away, complete, token }
+    return { passes, built, links, steps, away, complete, token }
   }
 
   it("does nothing while the wallet has no previous account", async () => {
@@ -223,7 +233,10 @@ describe("previousAccountScan task", () => {
   })
 
   it("waits for the balance, both replays and the account's own history, as every history reader", async () => {
-    const milestones = createMilestones({ catchUp: createCatchUp() })
+    const milestones = createMilestones({
+      catchUp: createCatchUp(),
+      sinceLoad: () => performance.now(),
+    })
     ends.push(() => milestones.stop())
     const { passes } = start(() => "0xprev", milestones)
     milestones.mark("historyAtHead")
@@ -272,17 +285,28 @@ describe("previousAccountScan task", () => {
     expect(passes).toHaveLength(4)
   })
 
-  it("rebuilds the account's paylinks after each pass, and retries a short rebuild after a minute", async () => {
-    const { passes, links, complete } = start(() => "0xprev")
+  // A fresh device lists the backup add's funding only once the burn is rebuilt, and a link's
+  // funding and refund as the link only if it is rebuilt before the transfers land.
+  it("rebuilds the account's burns and paylinks before it files the transfers", async () => {
+    const { steps } = start(() => "0xprev")
     await flush()
-    expect(links).toEqual(["0xprev"])
-    complete.links = false
-    await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_SCAN_MS)
-    expect([passes.length, links.length]).toEqual([2, 2])
-    complete.links = true
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect([passes.length, links.length]).toEqual([3, 3])
+    expect(steps).toEqual(["burns:0xprev", "links:0xprev", "transfers:0xprev"])
   })
+
+  it.each(["burns", "links"] as const)(
+    "ends the pass at a short %s read, before the transfers, and runs it again after a minute",
+    async (short) => {
+      const { passes, steps, complete } = start(() => "0xprev")
+      await flush()
+      complete[short] = false
+      await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_SCAN_MS)
+      expect(passes).toHaveLength(1)
+      complete[short] = true
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(passes).toHaveLength(2)
+      expect(steps.filter((s) => s.startsWith(short))).toHaveLength(3)
+    },
+  )
 
   it("scans again at once over a replaced token, with a scanner built on it", async () => {
     const { passes, built, token } = start(() => "0xprev")
@@ -334,7 +358,10 @@ describe("previousAccountHistory task", () => {
   }
 
   it("reads once a session, after the balance, both replays and the account's own history", async () => {
-    const milestones = createMilestones({ catchUp: createCatchUp() })
+    const milestones = createMilestones({
+      catchUp: createCatchUp(),
+      sinceLoad: () => performance.now(),
+    })
     ends.push(() => milestones.stop())
     const { reads, h } = start(milestones)
     milestones.mark("historyAtHead")
@@ -374,7 +401,10 @@ describe("previousAccountFind task", () => {
   })
 
   it("finds once a session as it opens, waiting on no milestone, and again after a failure", async () => {
-    const milestones = createMilestones({ catchUp: createCatchUp() })
+    const milestones = createMilestones({
+      catchUp: createCatchUp(),
+      sinceLoad: () => performance.now(),
+    })
     ends.push(() => milestones.stop())
     const h = sessions(startRuntime, milestones)
     const wallet = {} as ObsidionWallet

@@ -7,8 +7,8 @@ cd "$(dirname "$0")/.."
 root=$(git rev-parse --show-toplevel)
 source "$root/scripts/stand-ins-only.sh"
 case "$1" in
-  # The Postgres suite starts its database in docker: the one suite family scripts/stand-ins-only.sh allows it.
-  test:pg) TEST_REAL_POSTGRES=1 exec pnpm run "$@" ;;
+  # The Postgres suite, beside a disposable Postgres that a CI3 compose project serves.
+  test:pg) exec "$root/scripts/postgres-suite.sh" packages/backend/account-service test:pg account_service_test ;;
   *.test.* | *.spec.*) exec "$root/scripts/run_vitest.sh" "$@" ;;
   *) exec pnpm run "$@" ;;
 esac
