@@ -4,6 +4,7 @@ import {
   LiquidGlassPill,
   PrimaryGradientButton,
   ProgressSpinner,
+  RatePill,
   Spinner,
 } from "@obsidion/web-ds"
 import { type SavingsDirection, selectHome, selectHomeMain, useStore } from "@obsidion/front-core"
@@ -496,11 +497,7 @@ function Home() {
         )}
         {onSavings && (apyLabel || (!hideBal && (earned !== undefined || calculating))) && (
           <div className={styles.homeBalanceMeta}>
-            {apyLabel && (
-              <span className={`${styles.pill} ${styles.pillGreen}`} title={copy.apyTitle}>
-                {apyLabel}
-              </span>
-            )}
+            {apyLabel && <RatePill label={apyLabel} title={copy.apyTitle} />}
             {!hideBal && earned !== undefined && (
               <span className="ww-home__earned" title={copy.earnedTitle}>
                 <b data-positive={earned > 0n || undefined}>

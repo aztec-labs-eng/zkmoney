@@ -86,18 +86,44 @@ const USDC_VAULT: FixtureLine = {
 /** Both tips of a move, in DAI; a move in also pays the executor's fee. */
 const TIPS = (56n * UNIT) / 100n
 
-/** Each fixture's lines, in the order its profile lists them. */
+/** A fixture: the lines it holds shares of, in deployment order, and what its profile lists. */
+interface FixtureSpec {
+  held: readonly FixtureLine[]
+  /** Undefined: the profile names none, so the deployment's default lists. */
+  listed?: readonly FixtureLine[]
+  /** The balance store has not read the shares yet. */
+  unread?: true
+  /** How the USDC vault's price reads go: no rate a window ago, or no price at all. */
+  vault?: "unrated" | "unpriced"
+}
+
+const BOTH = { held: [SKY, USDC_VAULT], listed: [SKY, USDC_VAULT] } as const
+
 const FIXTURES = {
-  funded: [SKY],
-  vaults: [SKY, USDC_VAULT],
-  delayed: [SKY, USDC_VAULT],
-} as const
+  funded: { held: [SKY] },
+  vaults: BOTH,
+  delayed: BOTH,
+  exit: { held: [SKY, USDC_VAULT], listed: [SKY] },
+  delisted: { held: [SKY], listed: [] },
+  loading: { ...BOTH, unread: true },
+  unrated: { ...BOTH, vault: "unrated" },
+  unpriced: { ...BOTH, vault: "unpriced" },
+} as const satisfies Record<string, FixtureSpec>
 type SavingsFixture = keyof typeof FIXTURES
+const spec = (fixture: SavingsFixture): FixtureSpec => FIXTURES[fixture]
+
+/** What the fixtures' profile calls each line; the vault is new. */
+const WORDS = {
+  [SKY.holding]: { rateName: "Sky Savings Rate" },
+  [USDC_VAULT.holding]: { rateName: "Steakhouse Prime on Morpho", new: true },
+}
 
 /**
  * `?savingsFixture=<name>`: `funded` is one Sky holding with shares, a price, a settled move and
  * one on its way; `vaults` adds a listed USDC vault the account also holds; `delayed` holds both
- * with a move the relayer dropped in place of the one on its way. It needs an active
+ * with a move the relayer dropped in place of the one on its way. `exit` lists Sky alone while the
+ * vault's shares stay held; `delisted` lists none while Sky's do. `loading` holds both with their
+ * shares unread; `unrated` reads no rate for the vault, and `unpriced` no price. It needs an active
  * `flowFixture`, and each path a plan loads carries it.
  */
 export function savingsFixture(): SavingsFixture | null {
@@ -110,14 +136,17 @@ export function savingsFixture(): SavingsFixture | null {
 
 /** The holdings `fixture`'s profile lists; undefined where the deployment's default stands. */
 export const savingsListed = (fixture: SavingsFixture): readonly string[] | undefined =>
-  fixture === "funded" ? undefined : FIXTURES[fixture].map((line) => line.holding)
+  spec(fixture).listed?.map((line) => line.holding)
+
+/** The fixtures' profile's words for each line. */
+export const savingsWords = () => WORDS
 
 /**
  * The demo's bridge and each of `fixture`'s vault bridges: Sky's bound by a Sky feature, any other
  * by a vault feature on the deployment's executor.
  */
 export function savingsDeployment(fixture: SavingsFixture = "funded"): PinnedOxideDeployment {
-  const lines = FIXTURES[fixture]
+  const lines = spec(fixture).held
   const sky = {
     id: SKY.holding,
     project: SKY_PROJECT,
@@ -173,9 +202,9 @@ const LINES = [SKY, USDC_VAULT]
 
 /**
  * Answers each vault's reads, its symbol and the share price by the block asked, and its asset's
- * symbol and decimals; `base` answers the rest.
+ * symbol and decimals; `vault` takes the USDC vault's price or rate away. `base` answers the rest.
  */
-export function savingsRpc(base: RpcHandler): RpcHandler {
+export function savingsRpc(base: RpcHandler, vault?: FixtureSpec["vault"]): RpcHandler {
   return async (method, params = []) => {
     const [call, block] = params as [{ data?: Hex; to?: string } | undefined, unknown]
     const to = method === "eth_call" ? call?.to?.toLowerCase() : undefined
@@ -186,10 +215,13 @@ export function savingsRpc(base: RpcHandler): RpcHandler {
     if (asset?.assetDecimals !== undefined && selector === SELECTOR.decimals)
       return word(BigInt(asset.assetDecimals))
     const line = LINES.find((held) => held.vault === to)
-    if (line && selector === SELECTOR.convertToAssets)
-      return word(
-        block === undefined || block === "latest" ? line.sharePrice : line.sharePriceBefore,
-      )
+    if (line && selector === SELECTOR.convertToAssets) {
+      const latest = block === undefined || block === "latest"
+      // No data: a vault with no code at the block read, so no price or no rate.
+      const reads = line === USDC_VAULT ? vault : undefined
+      if (reads === "unpriced" || (reads === "unrated" && !latest)) return "0x"
+      return word(latest ? line.sharePrice : line.sharePriceBefore)
+    }
     if (line && selector === SELECTOR.symbol)
       return encodeAbiParameters([{ type: "string" }], [line.shareSymbol])
     if (line && selector === SELECTOR.asset)
@@ -256,12 +288,16 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
     throw new WalletError("wallet.notReady", "the savings fixture seeds an account")
   installL1RpcStub(
     page.config.l1RpcUrl,
-    savingsRpc((method, params) => window.ethereum!.request({ method, params })),
+    savingsRpc(
+      (method, params) => window.ethereum!.request({ method, params }),
+      spec(fixture).vault,
+    ),
   )
   const now = Date.now()
   const scope = balanceScope(page.config.network, DEMO_COMPLETE_ADDRESS)
-  for (const line of FIXTURES[fixture])
-    await balanceStore.write(scope, line.sharesToken, line.shares)
+  const { held, unread } = spec(fixture)
+  if (!unread)
+    for (const line of held) await balanceStore.write(scope, line.sharesToken, line.shares)
   // No sync runs here, so the seeded balances are the first: Savings shows after it.
   milestones.mark("firstBalance")
   const move = (line: FixtureLine, id: string, amount: bigint, startTime: number): BuiltMove => ({
@@ -287,7 +323,7 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
       : { rail: "executor", destination: line.portal }),
   })
   const fees = DEMO_WITHDRAWAL_FEE + TIPS
-  for (const [index, line] of FIXTURES[fixture].entries()) {
+  for (const [index, line] of held.entries()) {
     const cost = (line.cost * UNIT) / 10n ** BigInt(line.assetDecimals ?? 18)
     const id = line === SKY ? "capture-move-settled" : `capture-move-${line.holding}`
     const bought = move(line, id, cost + fees, now - (30 - index) * DAY)
