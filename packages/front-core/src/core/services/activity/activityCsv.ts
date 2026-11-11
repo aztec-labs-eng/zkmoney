@@ -17,6 +17,7 @@ import type { PaymentRequest } from "../../../engine/requests"
 import type { ActivityItem } from "../../../engine/feedRules"
 import type { WithdrawalRecord } from "../bridge/types"
 import { withdrawalAmounts } from "../bridge/withdrawalAmounts"
+import type { HoldingPrice } from "../holdings/holdingFigures"
 import type { SipaDeposit, SIPASweep } from "../../../engine/sipaDeposits"
 import type { MoveRecord } from "../../../engine/moveTransition"
 import type { UpgradeBatchItem } from "../../migration/upgradeActivity"
@@ -99,6 +100,8 @@ export interface SavingsCsvSources {
   moves: readonly MoveRecord[]
   /** The moves' burns by local id. */
   burns: ReadonlyMap<string, WithdrawalRecord>
+  /** Each priced holding's asset decimals, by holding id: a vault's figures are in its asset. */
+  prices: ReadonlyMap<string, Pick<HoldingPrice, "assetDecimals">>
 }
 
 /** Only settled transactions moved funds; pending ones may still fail. */
@@ -298,12 +301,13 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
  * The Savings account's rows: each move as that side sees it, in the wallet token, once its deposit
  * is claimed where the funds land. In: what the vault took, the figure the earnings basis counts,
  * else its quote's, else what the move burned. Out: what landed on Main, with the rest of what the
- * vault paid as the fee.
+ * vault paid as the fee. A vault's figures are unknown while its holding is unpriced.
  */
 export function buildSavingsCsvRows({
   walletToken: { symbol, decimals },
   moves,
   burns,
+  prices,
 }: SavingsCsvSources): ActivityCsvRow[] {
   return moves
     .flatMap((move): ActivityCsvRow[] => {
@@ -311,13 +315,17 @@ export function buildSavingsCsvRows({
       const burn =
         move.withdrawalLocalId === undefined ? undefined : burns.get(move.withdrawalLocalId)
       const landed = move.deposit.amount
-      const paid = move.assets
+      const price = prices.get(move.holdingId)
+      /** An amount of the vault's asset, in the wallet token's units. */
+      const assets = (amount: bigint | undefined) =>
+        amount === undefined || !price ? undefined : rescale(amount, price.assetDecimals, decimals)
+      const paid = assets(move.assets)
       const hashes = {
         aztecTxHash: burn?.l2TxHash ?? move.replayedFrom,
         ethereumTxHash: move.l1?.depositTx ?? move.l1?.releaseTx,
       }
       if (move.direction === "in") {
-        const took = move.assets ?? move.quote?.conversionOut ?? move.amount
+        const took = paid ?? assets(move.quote?.conversionOut) ?? move.amount
         return [
           {
             timestampMs: move.deposit.at,

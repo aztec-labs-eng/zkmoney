@@ -1,11 +1,12 @@
 # Savings plans
 
-`funded.json` opens `/savings` on an account with one funded Sky holding, then the account menu and a move in up to its review. `vaults.json` opens `/savings` on an account that also holds a listed USDC vault, then the account menu. `delayed.json` opens `/activity` on that account with a move the relayer dropped, then its sheet and a vault move's. Run each at a phone and a desktop size:
+`funded.json` opens `/savings` on an account with one funded Sky holding, then the account menu and a move in up to its review. `vaults.json` opens `/savings` on an account that also holds a listed USDC vault, then the account menu. `delayed.json` opens `/activity` on that account with a move the relayer dropped, then its sheet and a vault move's. `list.json` opens the Savings activity list on the `delayed` account, then a claimed move in to the vault. Run each at a phone and a desktop size:
 
 ```sh
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/funded.json --viewport 402x879,1280x832
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/vaults.json --viewport 402x879,1280x832
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/delayed.json --viewport 402x879,1280x832
+pnpm ui:capture --plan scripts/ui-capture/plans/savings/list.json --viewport 402x879,1280x832
 ```
 
 `?savingsFixture=<name>` (`fixtures/savings-seed.ts`) needs an active `flowFixture`, and each path a plan loads carries it. `funded` gives the demo what Savings reads:
@@ -13,7 +14,7 @@ pnpm ui:capture --plan scripts/ui-capture/plans/savings/delayed.json --viewport 
 - **Holdings.** The primed deployment gains a Sky savings bridge and one Sky feature that binds it, so the real `pinnedHoldings` and `holdingCatalog` list the holding.
 - **Prices.** The demo's L1 answers the vault's `asset()` and `convertToAssets()`, now and a rate window ago, so the real price read gives a share price of 1.10 and a rate of 3.8%.
 - **Shares.** 500 shares under the demo account in the balance store, worth $550.00, and the `firstBalance` milestone, which no sync reaches here.
-- **Moves.** Through the moves store's transition: a claimed move in that cost $540.00, so the shares have earned $10.00, and a move in still on its way.
+- **Moves.** Through the moves store's transition: a claimed move in that cost $540.00, so the shares have earned $10.00, and a move in still on its way. Each move's quote is at its own line's price, in its asset's decimals.
 
 `vaults` adds a second line on the executor rail:
 
