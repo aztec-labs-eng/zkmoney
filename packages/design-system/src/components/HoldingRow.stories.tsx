@@ -37,6 +37,11 @@ export const New: Story = {
   },
 }
 
+/** A row that opens the holding: a button ending in a chevron. */
+export const Clickable: Story = {
+  args: { ...Funded.args, onClick: () => {} },
+}
+
 export const NoRate: Story = {
   args: { icon: coin("#2775ca"), title: "USDC", subtitle: "Move out only", value: "$315.00" },
 }

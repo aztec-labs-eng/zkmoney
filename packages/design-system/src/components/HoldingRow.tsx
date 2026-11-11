@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { RowChevron } from "./GlassCircle"
 
 export interface RatePillProps {
   /** The rate as it reads, e.g. "3.8% APY". */
@@ -34,12 +35,22 @@ export interface HoldingRowProps {
   value?: ReactNode
   /** Under the value, such as a `RatePill`. */
   rate?: ReactNode
+  /** Makes the row a button that ends in a chevron. */
+  onClick?: () => void
 }
 
 /** One holding in a list: its coin, name and yield on the left, its worth and rate on the right. */
-export function HoldingRow({ icon, title, badge, subtitle, value, rate }: HoldingRowProps) {
-  return (
-    <div className="zkm-holding-row">
+export function HoldingRow({
+  icon,
+  title,
+  badge,
+  subtitle,
+  value,
+  rate,
+  onClick,
+}: HoldingRowProps) {
+  const body = (
+    <>
       <span className="zkm-holding-row__icon">{icon}</span>
       <span className="zkm-holding-row__text">
         <span className="zkm-holding-row__name">
@@ -54,6 +65,17 @@ export function HoldingRow({ icon, title, badge, subtitle, value, rate }: Holdin
           {rate}
         </span>
       )}
-    </div>
+    </>
+  )
+  if (!onClick) return <div className="zkm-holding-row">{body}</div>
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable zkm-holding-row zkm-holding-row--button"
+      onClick={onClick}
+    >
+      {body}
+      <RowChevron />
+    </button>
   )
 }
