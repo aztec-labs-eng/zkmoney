@@ -354,7 +354,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
     notifications: createNotifications({ db, now }),
     savedPreviousAccount: createSavedPreviousAccount(db),
-    milestones: createMilestones({ catchUp: deps.catchUp }),
+    milestones: createMilestones({ catchUp: deps.catchUp, sinceLoad: () => performance.now() }),
     teeSigner,
     assetsWanted,
     accountRecord,
@@ -443,6 +443,7 @@ export function openSession(deps: SessionDeps): Session {
     visible: deps.visible,
     pace: deps.page.pace,
     now: deps.page.now,
+    sinceLoad: () => performance.now(),
   })
   features.started()
   return {
