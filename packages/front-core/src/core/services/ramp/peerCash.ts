@@ -33,6 +33,9 @@ const ETHEREUM_USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 /** Peer's recommended least cash-out, and the least the wallet moves on to the next step. */
 export const PEER_CASH_MIN_USDC = 1_000_000n
 
+/** The Base gas a cash-out's bridge buys from its USDC, in USD with six decimals. */
+const BASE_GAS_TOPUP_USD = "200000"
+
 /** The reads a cash-out's step needs, on either chain. */
 type ChainReads = Pick<PublicClient, "getTransactionCount" | "readContract">
 
@@ -138,10 +141,10 @@ export async function openPeerCash({
     import("@zkp2p/cash"),
     import("@relayprotocol/relay-sdk"),
   ])
-  const relay = relaySdk.createClient({
-    // No `source`: Relay refuses a named referrer that has no API key.
-    baseApiUrl: relaySdk.MAINNET_RELAY_API,
-  })
+  const relay = relaySdk.createClient({ baseApiUrl: relaySdk.MAINNET_RELAY_API })
+  // In a browser the SDK names the page's host as the source, and Relay refuses a named source
+  // that has no API key.
+  relay.source = undefined
   const client = cash.createCashClient({ environment: "production", relay: { client: relay } })
   const reads = {
     ethereum: createPublicClient({ chain: mainnet, transport: http(ethereumRpcUrl) }),
@@ -204,7 +207,7 @@ export async function openPeerCash({
         recipient: account.address,
         amount: amount.toString(),
         tradeType: "EXACT_INPUT",
-        options: { topupGas: true },
+        options: { topupGas: true, topupGasAmount: BASE_GAS_TOPUP_USD },
       })
       const { requestId } = await client.executeSourceQuote(quote, {
         signer: signer(account, true),
