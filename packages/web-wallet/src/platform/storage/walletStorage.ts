@@ -17,6 +17,7 @@ import {
   listStores,
   storePoolDirectory,
 } from "@aztec-labs/kv-store/sqlite-opfs"
+import { bestEffort } from "@obsidion/core/errors"
 import type { Database, DatabaseBackend, RangeOptions } from "@obsidion/front-core"
 import { mapRange } from "./mapRange"
 import { openPooledStore } from "./openPooledStore"
@@ -608,23 +609,72 @@ async function visitOtherDatabases<T>(
   return results
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+const exitSteps = new Set<() => Promise<void> | void>()
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+const exitChecks = new Set<() => boolean>()
+
+/**
+ * Work to stop before this page navigates away, run in the order added; the returned function
+ * removes it. Chrome crashes the tab when a navigation tears down a worker in the middle of an
+ * OPFS sync-handle write, so every worker that writes OPFS stops first.
+ */
+export function beforePageExit(step: () => Promise<void> | void): () => void {
+  exitSteps.add(step)
+  return () => void exitSteps.delete(step)
+}
+
+/**
+ * A check, such as asking the user, that a page exit passes before it stops anything; false keeps
+ * the page. The browser's own leave prompt comes too late: a user who stays there keeps a page
+ * whose work has already stopped. The returned function removes it.
+ */
+export function confirmPageExit(check: () => boolean): () => void {
+  exitChecks.add(check)
+  return () => void exitChecks.delete(check)
+}
+
 /** Navigates once every queued write has committed. A lost background write is reported, not fatal. */
 export async function leavePage(url: string, replace = false): Promise<void> {
-  await flushForExit()
+  if (!(await releaseForExit())) return
   if (replace) location.replace(url)
   else location.assign(url)
 }
 
 export async function reloadPage(): Promise<void> {
-  await flushForExit()
-  location.reload()
+  if (await releaseForExit()) location.reload()
 }
 
 /**
- * A database that stops answering must not trap the user on the page: an exit gives up once no
- * write has been saved for this long. A queue that keeps saving is waited out however long it is.
+ * Leaves no worker writing OPFS: the writers stop, then every queued write saves. The store stays
+ * open, idle, for the page's last render; an open handle with no write in flight is safe. False,
+ * with nothing stopped, when a check keeps the page.
+ */
+async function releaseForExit(): Promise<boolean> {
+  if (![...exitChecks].every((check) => check())) return false
+  for (const step of exitSteps) await runExitStep(step)
+  await flushForExit()
+  return true
+}
+
+/**
+ * Nothing an exit waits on may trap the user on the page: a step that runs this long, or a
+ * database with no write saved for this long, is given up. A queue that keeps saving is waited
+ * out however long it is.
  */
 const EXIT_STALL_MS = 5_000
+
+async function runExitStep(step: () => Promise<void> | void): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const stalled = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      console.error("[walletStorage] leaving before a step finished")
+      resolve()
+    }, EXIT_STALL_MS)
+  })
+  await Promise.race([bestEffort("unknown", Promise.resolve().then(step)), stalled])
+  clearTimeout(timer)
+}
 
 async function flushForExit(): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined

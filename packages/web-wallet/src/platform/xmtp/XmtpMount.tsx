@@ -35,6 +35,7 @@ import {
   setXmtpInboxState,
   setXmtpSender,
   setXmtpUiState,
+  startForPage,
   withTimeout,
   type XmtpClientHandle,
 } from "./xmtpLifecycle"
@@ -234,8 +235,8 @@ export function XmtpMount(): null {
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })
-    lifecycle.start()
-    return () => lifecycle.stop()
+    // The client's worker writes its OPFS database.
+    return startForPage(lifecycle)
   }, [ready, networkId, session])
   return null
 }

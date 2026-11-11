@@ -75,6 +75,7 @@ import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import {
   accountsOfSession,
   followSavedSession,
+  stopSession,
   switchSession,
   type PageSessionDeps,
   type PageSessions,
@@ -85,7 +86,7 @@ import { sessionLock, type SessionLock } from "../platform/storage/activeStorage
 import { deviceState, type Device } from "../platform/storage/deviceKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import { pageTheme, type PageTheme } from "../platform/storage/theme"
-import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
+import { beforePageExit, bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
 import { createPageWallet, type PageWallet } from "../platform/wallet"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
@@ -383,7 +384,14 @@ export function openPage(
     ...dev,
   }
   const sessions = pageSessionDeps(page)
+  beforePageExit(() => stopPageWork(page))
   return page
+}
+
+/** Stops the session's tasks, then the page PXE they call, before it leaves: both write OPFS. */
+export async function stopPageWork(page: Pick<Page, "stopWallet">): Promise<void> {
+  stopSession()
+  await page.stopWallet()
 }
 
 export const pageSessionDeps =

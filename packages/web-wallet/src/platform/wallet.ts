@@ -161,19 +161,22 @@ export interface PageWallet {
   wantWallet(): void
   /** Builds the wallet over the active tab's store; the first call wins. */
   openWallet(node: AztecNode, target: PxeTarget, create: CreateWallet): void
+  /** Stops the PXE, after a boot still running: a booting PXE writes its store too. */
+  stopWallet(): Promise<void>
 }
 
 /** A want before the store opens boots nothing, even once it opens. */
 export function createPageWallet(contractService: ContractServiceFactory): PageWallet {
   const wanted = memoryStore(false)
   const opened = memoryStore<(() => Promise<ObsidionWallet>) | undefined>(undefined)
+  let booting: Promise<ObsidionWallet> | undefined
   const wallet = service(
     "wallet",
     { from: [], when: wanted.readonly, dispose: (w) => w.pxe.stop(), retry: "manual" },
     () => {
       const open = opened.get()
       if (!open) throw new WalletError("invariant", "the wallet is wanted before its store opened")
-      return open()
+      return (booting = open())
     },
   )
   const wantWallet = () => void (opened.get() && wanted.set(true))
@@ -185,6 +188,10 @@ export function createPageWallet(contractService: ContractServiceFactory): PageW
     wantWallet,
     openWallet(node, target, create) {
       if (!opened.get()) opened.set(() => boot(node, target, create, contractService))
+    },
+    async stopWallet() {
+      const [booted] = await Promise.allSettled([booting])
+      if (booted.status === "fulfilled") await booted.value?.pxe.stop()
     },
   }
 }

@@ -16,6 +16,7 @@ import {
   memoryStore,
 } from "@obsidion/front-core"
 import words from "../../errors/catalog.copy"
+import { beforePageExit } from "../storage/walletStorage"
 import type { WebXmtpClient } from "./WebXmtpClient"
 
 export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported" | "error"
@@ -150,6 +151,7 @@ export class XmtpLifecycle {
   private errored = false
   private requesting = false
   private client: XmtpClientHandle | null = null
+  private leading: Promise<void> | null = null
   private abort: AbortController | null = null
   private construction: AbortController | null = null
   private releaseHold: (() => void) | null = null
@@ -172,6 +174,12 @@ export class XmtpLifecycle {
     this.abort = null
     this.construction?.abort()
     this.setState("off")
+  }
+
+  /** `stop`, resolved once the client has closed: a leaving page waits for its OPFS writes. */
+  async stopAndClose(): Promise<void> {
+    this.stop()
+    await this.leading
   }
 
   private onVisibility(): void {
@@ -199,7 +207,11 @@ export class XmtpLifecycle {
       // An abort withdraws the request (hidden / stopped).
       await bestEffort(
         "aborted",
-        this.deps.locks.request(XMTP_LOCK_NAME, { signal: abort.signal }, () => this.lead()),
+        this.deps.locks.request(
+          XMTP_LOCK_NAME,
+          { signal: abort.signal },
+          () => (this.leading = this.lead()),
+        ),
       )
     } finally {
       this.requesting = false
@@ -270,4 +282,14 @@ export class XmtpLifecycle {
   private setState(state: XmtpUiState): void {
     this.deps.onState?.(state)
   }
+}
+
+/**
+ * Starts `lifecycle` and returns its stop. A page exit waits for the client to close, also after
+ * that stop: the exit can unmount the owner before the exit's steps reach this one.
+ */
+export function startForPage(lifecycle: XmtpLifecycle): () => void {
+  lifecycle.start()
+  const offExit = beforePageExit(() => lifecycle.stopAndClose())
+  return () => void bestEffort("unknown", lifecycle.stopAndClose()).then(offExit)
 }

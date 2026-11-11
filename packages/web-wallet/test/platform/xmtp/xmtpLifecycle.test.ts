@@ -169,6 +169,37 @@ describe("XmtpLifecycle", () => {
     expect(b.states.at(-1)).toBe("leader")
   })
 
+  it("stopAndClose() resolves only once the client has closed", async () => {
+    let closed!: () => void
+    const close = vi.fn(() => new Promise<void>((resolve) => (closed = resolve)))
+    const a = makeTab(new FakeLocks(), { createClient: async () => ({ close }) })
+    a.lifecycle.start()
+    await flush()
+    expect(a.states.at(-1)).toBe("leader")
+
+    let done = false
+    const stopping = a.lifecycle.stopAndClose().then(() => (done = true))
+    await flush()
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(done).toBe(false)
+    closed()
+    await stopping
+    expect(a.states.at(-1)).toBe("off")
+  })
+
+  it("stopAndClose() resolves at once for a tab that never led", async () => {
+    const locks = new FakeLocks()
+    const a = makeTab(locks)
+    const b = makeTab(locks)
+    a.lifecycle.start()
+    await flush()
+    b.lifecycle.start()
+    await flush()
+    await b.lifecycle.stopAndClose()
+    expect(b.createClient).not.toHaveBeenCalled()
+    await a.lifecycle.stopAndClose()
+  })
+
   it("a transient construction failure retries on the next visibility transition", async () => {
     const locks = new FakeLocks()
     let fail = true

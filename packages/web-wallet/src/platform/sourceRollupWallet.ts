@@ -5,6 +5,7 @@ import { barretenbergWasm } from "./barretenberg"
 import { SessionChangedError } from "./auth/sessionErrors"
 import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
 import { createPxeStore } from "./storage/createPxeStore"
+import { beforePageExit } from "./storage/walletStorage"
 
 export interface SourceRollupWallet {
   wallet: ObsidionWallet
@@ -29,9 +30,14 @@ export async function openSourceRollupWallet(
   const { account } = active
   let source = opened.get(nodeUrl)
   if (!source) {
-    source = open(config, nodeUrl, active, auth)
-    opened.set(nodeUrl, source)
-    source.catch(() => opened.delete(nodeUrl))
+    const opening = open(config, nodeUrl, active, auth)
+    const offExit = beforePageExit(() => stopOnceOpen(opening))
+    opened.set(nodeUrl, opening)
+    opening.catch(() => {
+      opened.delete(nodeUrl)
+      offExit()
+    })
+    source = opening
   }
   const held = await source
   const signer = account.getAuthProvider()
@@ -42,6 +48,12 @@ export async function openSourceRollupWallet(
   opened.set(nodeUrl, resigned)
   resigned.catch(() => opened.set(nodeUrl, first))
   return resigned
+}
+
+/** Stops the PXE before a page exit, after an open in flight: it writes its own OPFS store. */
+async function stopOnceOpen(opening: Promise<SourceRollupWallet>): Promise<void> {
+  const [held] = await Promise.allSettled([opening])
+  if (held.status === "fulfilled") await held.value.wallet.pxe.stop()
 }
 
 type SessionKeys = Pick<WebAlphaAuthService, "sessionKeys">
