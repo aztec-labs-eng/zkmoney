@@ -1,6 +1,6 @@
 import { assetUsd } from "@obsidion/front-core"
 import type { HoldingCopy, HoldingWords } from "../../config/env"
-import type { SavingsLine } from "./savingsLine"
+import type { SavingsLine, SavingsLineFigures } from "./savingsLine"
 
 /** One line of "You're earning on". */
 export interface HoldingRowView {
@@ -21,25 +21,30 @@ export interface HoldingRowView {
   rate?: bigint
 }
 
-/** Savings' rows in line order, named by the profile's words; empty until every line is read. */
+/** A Savings line as a row, named by the profile's words. */
+export function holdingRow(
+  { line, price, shares, position }: SavingsLineFigures,
+  words: HoldingCopy,
+): HoldingRowView {
+  const own = Object.hasOwn(words, line.id) ? words[line.id] : undefined
+  const rate = position?.rate ?? price?.rate
+  return {
+    id: line.id,
+    ...(price ? { symbol: price.assetSymbol } : {}),
+    ...(own ? { words: own } : {}),
+    isNew: !line.exitOnly && own?.new === true,
+    exitOnly: line.exitOnly,
+    held: (shares ?? 0n) > 0n,
+    ...(position
+      ? { value: assetUsd(position.value, position) }
+      : shares === 0n
+      ? { value: 0n }
+      : {}),
+    ...(rate === undefined ? {} : { rate }),
+  }
+}
+
+/** Savings' rows in line order; empty until every line is read. */
 export function selectHoldingRows(savings: SavingsLine, words: HoldingCopy): HoldingRowView[] {
-  if (!savings.hydrated) return []
-  return savings.lines.map(({ line, price, shares, position }) => {
-    const own = Object.hasOwn(words, line.id) ? words[line.id] : undefined
-    const rate = position?.rate ?? price?.rate
-    return {
-      id: line.id,
-      ...(price ? { symbol: price.assetSymbol } : {}),
-      ...(own ? { words: own } : {}),
-      isNew: !line.exitOnly && own?.new === true,
-      exitOnly: line.exitOnly,
-      held: (shares ?? 0n) > 0n,
-      ...(position
-        ? { value: assetUsd(position.value, position) }
-        : shares === 0n
-        ? { value: 0n }
-        : {}),
-      ...(rate === undefined ? {} : { rate }),
-    }
-  })
+  return savings.hydrated ? savings.lines.map((figures) => holdingRow(figures, words)) : []
 }
