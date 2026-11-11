@@ -5,6 +5,8 @@ export default {
   doing: "{live} {summary}",
   /** A page the phone suspends stops proving, as a closed one does. */
   phone: "Don't close the app, switch apps or lock your phone until it's sent.",
+  /** The phone card's tap: it shrinks to a strip, out of the top bar's way. */
+  shrink: "Shrink this notice. The transaction keeps going.",
   /** The desktop tab's ask, in the wallet's own voice. */
   desktop: "Keep this {place} open, I'm still working on it.",
   /** The browser tab's title, read off the tab strip. */

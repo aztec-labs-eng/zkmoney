@@ -1,5 +1,6 @@
 import { useStore } from "@obsidion/front-core"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
+import { useState } from "react"
 import { fmt } from "../../../lib/fmt"
 import { openedSession, useSession } from "../../../session/session"
 import { useDomEffect } from "../../../ui/useDomEffect"
@@ -12,8 +13,8 @@ import styles from "./KeepOpenNotice.module.css"
 
 /**
  * Says at the top of every page that closing it now would stop a transaction, then that it is sent.
- * A phone gets a notification card over the top bar, a desktop a tab hanging from the window's top
- * edge, and the browser tab's title says it in the tab strip.
+ * A phone gets a notification card over the top bar, which a tap shrinks to a strip on the top edge;
+ * a desktop gets a tab hanging from the window's top edge; the browser tab's title says it too.
  */
 export function KeepOpenNotice() {
   return useStore(openedSession) ? <Notice /> : null
@@ -22,6 +23,7 @@ export function KeepOpenNotice() {
 function Notice() {
   const notice = useKeepOpenNotice()
   const phone = usePhoneLayout()
+  const [shrunk, shrink] = useState<string>()
   const place: TabPlace = useSession().account ? "tab" : "page"
   const keep = notice?.line === "keep"
   const live = notice ? flowCopy(notice.operation.flow).live : ""
@@ -46,24 +48,47 @@ function Notice() {
       </p>
       {notice &&
         (phone ? (
-          <div
-            className={styles.card}
-            data-testid="keep-open-notice"
-            data-line={notice.line}
-            aria-hidden
-          >
-            {keep ? (
-              <GradientSpinner size={28} />
-            ) : (
-              <Icon name="check-circle" size={28} color="var(--accent-green)" />
-            )}
-            <span className={styles.text}>
-              <span className={styles.title}>{keep ? copy.title : safe}</span>
-              <span className={styles.doing}>{keep ? doing : summary}</span>
-              {keep && <span className={styles.ask}>{ask}</span>}
+          keep && shrunk === notice.operation.operationId ? (
+            <span
+              className={styles.strip}
+              data-testid="keep-open-notice"
+              data-line={notice.line}
+              data-shrunk
+              aria-hidden
+            >
+              <span className={styles.progress} />
             </span>
-            {keep && <span className={styles.progress} />}
-          </div>
+          ) : keep ? (
+            <button
+              type="button"
+              className={styles.card}
+              data-testid="keep-open-notice"
+              data-line={notice.line}
+              aria-label={copy.shrink}
+              onClick={() => shrink(notice.operation.operationId)}
+            >
+              <GradientSpinner size={28} />
+              <span className={styles.text}>
+                <span className={styles.title}>{copy.title}</span>
+                <span className={styles.doing}>{doing}</span>
+                <span className={styles.ask}>{ask}</span>
+              </span>
+              <span className={styles.progress} />
+            </button>
+          ) : (
+            <div
+              className={styles.card}
+              data-testid="keep-open-notice"
+              data-line={notice.line}
+              aria-hidden
+            >
+              <Icon name="check-circle" size={28} color="var(--accent-green)" />
+              <span className={styles.text}>
+                <span className={styles.title}>{safe}</span>
+                <span className={styles.doing}>{summary}</span>
+              </span>
+            </div>
+          )
         ) : (
           <div
             className={styles.tab}

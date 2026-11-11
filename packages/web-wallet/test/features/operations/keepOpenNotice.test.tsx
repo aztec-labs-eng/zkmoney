@@ -34,6 +34,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
   await act(async () => flow?.end())
   flow = undefined
   await act(async () => root.unmount())
@@ -99,6 +100,27 @@ describe("KeepOpenNotice", () => {
     expect(line()).toBe("safe")
     await act(async () => void (await vi.advanceTimersByTimeAsync(2_500)))
     expect(line()).toBeNull()
+  })
+
+  it("shrinks to a strip when tapped on a phone, and shows the sent card in full", async () => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: true,
+      media,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await act(async () => root.render(<KeepOpenNotice />))
+    const notice = () => container.querySelector<HTMLElement>("[data-testid=keep-open-notice]")
+    await start("op-shrink")
+    expect(notice()?.hasAttribute("data-shrunk")).toBe(false)
+    await act(async () => notice()!.click())
+    expect(notice()?.hasAttribute("data-shrunk")).toBe(true)
+    expect(line()).toBe("keep")
+    await act(async () => flow!.op.sent(`0x${"ab".repeat(32)}`))
+    expect(line()).toBe("safe")
+    expect(notice()?.hasAttribute("data-shrunk")).toBe(false)
   })
 
   it("leaves a failure to the flow and the bell", async () => {
