@@ -1,9 +1,7 @@
-# The prod admin role: every credentialed prod job — the one-button tier deploy
-# (deploy-new-version.yml) and the campaign's
-# deploys. Those jobs reach prod only from a `v<semver>` tag, and the Block Manual Release Tags
-# ruleset lets only the deployer App create one; that App token is pushed by release-prod.yml's
-# release job, behind `release-production`'s required reviewers. The one exception is the maintenance-page
-# swap (web-wallet-maintenance.yml), which runs from main behind `maintenance-production`'s reviewers.
+# The prod admin role, for the one-button tier deploy (deploy-new-version.yml). It reaches prod only
+# from a `v<semver>` tag, and the Block Manual Release Tags ruleset lets only the deployer App create
+# one; that App token is pushed by release-prod.yml's release job, behind `release-production`'s
+# required reviewers.
 #
 # The subject is the environment, not the ref: a bare `refs/tags/v*` subject would let any
 # tag-push job that omits `environment:` assume this role.
@@ -31,15 +29,8 @@ module "deploy_oidc" {
   role_name = "github-actions-admin-prod"
   repo      = var.github_repo
 
-  # The campaign's canonical deploys run in their own environment — its variables are the campaign
-  # front end's build inputs — but under this same identity, one admin role per tier. Both
-  # environments admit the `v*` tag only. `maintenance-production` runs web-wallet-maintenance.yml
-  # from main, behind its own required reviewers.
-  allowed_refs = [
-    "environment:production",
-    "environment:launch-campaign-production",
-    "environment:maintenance-production",
-  ]
+  # `production` admits the `v*` tag only.
+  allowed_refs = ["environment:production"]
 
   create_oidc_provider       = false
   existing_oidc_provider_arn = local.oidc_provider_arn

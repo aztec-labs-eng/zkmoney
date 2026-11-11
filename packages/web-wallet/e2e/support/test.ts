@@ -4,11 +4,19 @@
  * with the sandbox's services and a fixture coordinator, all in this worker process at placeholder origins
  * (`*.e2e.invalid`), with no port open. The test process finds it through the shared stack's env names (in-process
  * `fetch` reaches the placeholders); every browser context's requests to them are answered from here. Without the
- * snapshot env this is Playwright's own `test`.
+ * snapshot env this is Playwright's own `test`. In both, a failed test prints what each page it opened displayed.
  */
-import { test as base, type Browser, type BrowserContext, type Page } from "@playwright/test"
+import {
+  test as base,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type TestInfo,
+} from "@playwright/test"
 import type { E2EWorld, StartE2EWorld } from "../../../tooling/sandbox-env/scripts/e2e-world/types"
 import { bindL1Env } from "./l1"
+import { routeOutside, takeUnlistedRequests } from "./outside"
+import { pageState } from "./pageState"
 import { fulfillFromWorld, fulfillService, serveDist } from "./worldRoute"
 
 export { devices, expect } from "@playwright/test"
@@ -81,8 +89,62 @@ async function waitingPolls(page: Page): Promise<string> {
   }
 }
 
-/** The waiting polls of the contexts a spec closed itself, printed if its test fails. */
-let closedPolls: string[] = []
+/** The contexts the running test opened, its own first; undefined between tests. */
+let opened: BrowserContext[] | undefined
+/** What each page of a context the test closed itself showed as it closed, printed if the test fails. */
+let closedState: string[] = []
+
+/** A page's lines for a failed test's log: its poll waits in a world, then what it displays. */
+async function failureState(page: Page, label: string): Promise<string[]> {
+  return SNAPSHOT
+    ? [await waitingPolls(page), await pageState(page, label)]
+    : [await pageState(page, label)]
+}
+
+const tracked = new WeakSet<Browser>()
+
+/** Every context the browser opens during a test is listed in `opened`, and keeps its state when closed. */
+function trackContexts(browser: Browser): void {
+  if (tracked.has(browser)) return
+  tracked.add(browser)
+  const newContext = browser.newContext.bind(browser)
+  browser.newContext = async (options) => {
+    const context = await newContext(options)
+    if (!opened) return context
+    const label = `context ${opened.push(context) - 1}`
+    const close = context.close.bind(context)
+    context.close = async (closeOptions) => {
+      if (opened?.includes(context))
+        for (const [i, page] of context.pages().entries())
+          closedState.push(...(await failureState(page, `${label} page ${i} (closed)`)))
+      await close(closeOptions)
+    }
+    return context
+  }
+}
+
+async function watchContexts(
+  browser: Browser,
+  context: BrowserContext,
+  use: (c: BrowserContext) => Promise<void>,
+  testInfo: TestInfo,
+) {
+  trackContexts(browser)
+  opened = [context]
+  closedState = []
+  const ours = opened
+  try {
+    await use(context)
+  } finally {
+    opened = undefined
+  }
+  if (testInfo.status === testInfo.expectedStatus) return
+  const open = ours.flatMap((c, n) =>
+    c.pages().map((page, i) => ({ page, label: `context ${n} page ${i}` })),
+  )
+  const lines = await Promise.all(open.map(({ page, label }) => failureState(page, label)))
+  for (const line of [...closedState, ...lines.flat()]) console.log(line)
+}
 
 /** The world's account-service database, for a spec that seeds it directly (onboarding/earned-tag). */
 export function worldAccountDb(): E2EWorld["accountDb"] | undefined {
@@ -109,6 +171,7 @@ async function routeToWorld(context: BrowserContext): Promise<void> {
   }, FOREIGN_POLL_MS)
   await context.route(PLACEHOLDER_ORIGIN, fulfillFromWorld)
   if (walletOrigin) await context.route(`${walletOrigin}/svc/**`, fulfillService)
+  await routeOutside(context)
 }
 
 export const test = SNAPSHOT
@@ -146,11 +209,6 @@ export const test = SNAPSHOT
           browser.newContext = async (options) => {
             const context = await newContext(options)
             await routeToWorld(context)
-            const close = context.close.bind(context)
-            context.close = async (closeOptions) => {
-              for (const page of context.pages()) closedPolls.push(await waitingPolls(page))
-              await close(closeOptions)
-            }
             return context
           }
           await use(browser)
@@ -176,16 +234,23 @@ export const test = SNAPSHOT
         },
         { auto: true, timeout: 180_000 },
       ],
-      context: async ({ context, world }, use, testInfo) => {
+      context: async ({ browser, context, world }, use, testInfo) => {
         void world
         await routeToWorld(context)
-        closedPolls = []
-        await use(context)
-        if (testInfo.status === testInfo.expectedStatus) return
-        // A step that never came, with every poll waiting for a signal, is a change nothing signalled: name
-        // what was still waiting.
-        const open = await Promise.all([...contexts].flatMap((c) => c.pages()).map(waitingPolls))
-        for (const line of [...closedPolls, ...open]) console.log(line)
+        takeUnlistedRequests()
+        // A step that never came, with every poll waiting for a signal, is a change nothing signalled: the dump
+        // names what was still waiting.
+        await watchContexts(browser, context, use, testInfo)
+        const outside = takeUnlistedRequests()
+        if (outside.length)
+          throw new Error(
+            `requests outside the test world, which e2e/support/outside.ts does not list:\n  ${[
+              ...new Set(outside),
+            ].join("\n  ")}`,
+          )
       },
     })
-  : base
+  : base.extend({
+      context: async ({ browser, context }, use, testInfo) =>
+        watchContexts(browser, context, use, testInfo),
+    })

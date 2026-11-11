@@ -1,7 +1,13 @@
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { deriveBootstrapKey, fixed, fundingLocalId, persistedRotation } from "@obsidion/front-core"
+import {
+  deriveBootstrapKey,
+  fixed,
+  fundingLocalId,
+  persistedRotation,
+  RootPasskeyRequiredError,
+} from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import {
   encodeUserHandle,
@@ -360,8 +366,10 @@ describe("signedChangeFor", () => {
 
   it("refuses a session signed in with another passkey", () => {
     const other = `${word(21).slice(2)}${word(22).slice(2)}`
-    expect(() => signedChangeFor(rotation, other)).toThrow("first passkey")
-    expect(() => signedChangeFor({ ...rotation, expectedKeys: [] }, root)).toThrow("first passkey")
+    expect(() => signedChangeFor(rotation, other)).toThrow(RootPasskeyRequiredError)
+    expect(() => signedChangeFor({ ...rotation, expectedKeys: [] }, root)).toThrow(
+      RootPasskeyRequiredError,
+    )
   })
 
   it("refuses a record with nothing signed", () => {
