@@ -267,12 +267,10 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
         if (!recover || !onRail(record, routes.rail) || !BEFORE_RELEASE.has(record.phase)) {
           throw new WalletError("move.noRecovery", `${moveId}: ${record.rail}, ${record.phase}`)
         }
-        const at = await withInto(
-          { holding, routes, route: await routes.read(holding) },
-          record,
-          holdings,
-          routes.read,
-        )
+        const own = { holding, routes, route: await routes.read(holding) }
+        // Recovery pays the source's shares: a switch's destination it cannot read leaves it that.
+        const at =
+          (await bestEffort("unknown", withInto(own, record, holdings, routes.read))) ?? own
         const burn =
           record.withdrawalLocalId === undefined
             ? undefined
