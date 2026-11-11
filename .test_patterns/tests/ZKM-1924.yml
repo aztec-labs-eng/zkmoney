@@ -1,0 +1,7 @@
+# ZKM-1924: the golden-ticket visitor reaches Home but its balance card never shows. Remove this entry
+# once ZKM-1924 finds why the visitor's Home stalls.
+- regex: 'web-wallet e2e/paylink-swap/ticket-signup\.spec\.ts'
+  error_regex: 'Locator: getByText\(/\^\(Balance\|Main account\)'
+  retry: true
+  channel: *ci_channel
+  owners: [*gregorio]

@@ -116,17 +116,17 @@ is built, and the test engine skips a command that already passed at the same ha
 (`ci-full`), `v5-tests` also queues `--kind v5` once `v5-deps` has fetched its inputs.
 
 Labels: `ci-full` (also every push to `main`), `ci-skip`, `ci-no-fail-fast`, `no-cache`; a draft PR
-runs only with `ci-draft`. `.test_patterns.yml` lists tests CI3 skips or retries. The same run on
+runs only with `ci-draft`. `.test_patterns/` lists tests CI3 skips or retries. The same run on
 this machine: `./bootstrap.sh && ./bootstrap.sh test` (`./bootstrap.sh` is `make build`).
 
 ## Flaky tests
 
-A test command that matches a `.test_patterns.yml` entry with `retry: true` runs once more when it
+A test command that matches a `.test_patterns/tests/` entry with `retry: true` runs once more when it
 fails, and passing then makes it a flake, which does not fail the build. A command that matches no
 such entry fails on its first failure. On `main`, CI3 posts each flake to the entry's `channel` and
 tags its `owners`.
 
-When a test flakes, add a retry entry, in the PR where it flaked or in a PR of its own. Give it a
+When a test flakes, add a retry entry, in the PR where it flaked or in a PR of its own. An entry is a file of its own, `.test_patterns/tests/<Linear issue>.yml`, so that two PRs that each add or remove one do not conflict. `./bootstrap.sh` joins `.test_patterns/header.yml` and the entries into `.test_patterns.yml`, the file CI3 reads, which git ignores. Give the entry a
 `regex` for the command, an `error_regex` for the failure when you know it, `retry: true`,
 `channel: *ci_channel`, and yourself under `owners`. Link the flake's Linear issue in the PR body
 with "Part of ZKM-<n>". `.github/workflows/label-flaky-test.yml` labels each PR that adds a retry
