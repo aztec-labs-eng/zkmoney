@@ -91,6 +91,7 @@ describe("pot summary", () => {
     validUntil: 2_000n,
     recipient: BOB,
     amount: 4n,
+    label: "",
     approvers: [ALICE],
     executed: false,
     live: true,

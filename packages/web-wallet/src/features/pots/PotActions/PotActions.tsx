@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { normalizeTag, WalletError, type PotRecord, type PotSummary } from "@obsidion/front-core"
-import type { PotState } from "@obsidion/sdk"
+import { POT_LABEL_MAX_BYTES, type PotState } from "@obsidion/sdk"
 import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -68,9 +68,12 @@ function ProposeForm({
   )
   const [to, setTo] = useState<string>(others[0]?.account.toString() ?? "")
   const [tag, setTag] = useState("")
+  const [label, setLabel] = useState("")
   const someoneElse = to === ""
+  const what = label.trim()
+  const long = new TextEncoder().encode(what).length > POT_LABEL_MAX_BYTES
 
-  const propose = async (amount: bigint, label: string) => {
+  const propose = async (amount: bigint, shown: string) => {
     try {
       const recipient = someoneElse
         ? await recipientOf(session, tag)
@@ -78,8 +81,8 @@ function ProposeForm({
       await proposePayment(
         session,
         record,
-        { recipient, amount, validUntil: state.config.expiresAt },
-        fmt(copy.proposeSummary, { amount: label }),
+        { recipient, amount, validUntil: state.config.expiresAt, label: what },
+        fmt(copy.proposeSummary, { amount: shown, label: what }),
       )
       done()
     } catch (e) {
@@ -89,6 +92,13 @@ function ProposeForm({
 
   return (
     <section className={shared.card}>
+      <TextField
+        label={copy.label}
+        placeholder={copy.labelPlaceholder}
+        value={label}
+        onChange={setLabel}
+        error={long ? copy.labelLong : undefined}
+      />
       <span className={styles.label}>{copy.to}</span>
       <Segments label={copy.to}>
         {others.map((m) => (
@@ -120,6 +130,7 @@ function ProposeForm({
         limit={(atomic) => (atomic > state.config.transferCap ? copy.overTransfer : undefined)}
         action={(amount) => (amount ? fmt(copy.proposeAmount, { amount }) : copy.propose)}
         run={propose}
+        incomplete={!what || long}
         testId="pot-propose"
       />
       <span className={shared.hint}>

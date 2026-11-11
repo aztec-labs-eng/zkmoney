@@ -20,6 +20,7 @@ export function PotAmountForm({
   limit,
   action,
   run,
+  incomplete,
   testId,
 }: {
   /** The wallet's balance, or what the pot holds. */
@@ -30,6 +31,8 @@ export function PotAmountForm({
   /** The button's label for the amount typed, "" for none. */
   action: (amount: string) => string
   run: (atomic: bigint, label: string) => Promise<unknown>
+  /** The rest of the form is not filled in. */
+  incomplete?: boolean
   testId: string
 }) {
   const session = useSession()
@@ -66,7 +69,7 @@ export function PotAmountForm({
       {available && <span className={styles.available}>{available}</span>}
       <PrimaryGradientButton
         title={flowActive ? busyLabel : action(atomic ? usdAtomic(atomic, decimals) : "")}
-        isDisabled={!atomic || !!problem || flowActive}
+        isDisabled={!atomic || !!problem || flowActive || incomplete}
         onClick={() => atomic && void run(atomic, usdAtomic(atomic, decimals))}
         testId={testId}
       />

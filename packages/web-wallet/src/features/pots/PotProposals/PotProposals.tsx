@@ -50,6 +50,7 @@ function Pending({
     nameOf(state, proposal.proposer.toString()),
   )
   const amount = usdAtomic(proposal.amount, decimals)
+  const payment = fmt(copy.pay, { name, amount })
   const { threshold } = state.config
   const ready = potReady(proposal, threshold)
   const mine = approvedBy(proposal, me)
@@ -77,7 +78,8 @@ function Pending({
     <div className={styles.proposal} data-testid="pot-proposal">
       <div className={shared.row}>
         <span className={shared.rowMain}>
-          <span className={shared.rowTitle}>{fmt(copy.pay, { name, amount })}</span>
+          <span className={shared.rowTitle}>{proposal.label || payment}</span>
+          {proposal.label && <span className={shared.rowSub}>{payment}</span>}
           <span className={shared.rowSub}>
             {fmt(copy.approvals, {
               count: proposal.approvers.length,
@@ -119,10 +121,12 @@ function Paid({
   const decimals = useDecimals()
   const recipient = proposal.recipient.toString()
   const name = usePotName(recipient, me, nameOf(state, recipient))
+  const paid = fmt(copy.paidRow, { name })
   return (
     <div className={shared.row}>
       <span className={shared.rowMain}>
-        <span className={shared.rowTitle}>{fmt(copy.paidRow, { name })}</span>
+        <span className={shared.rowTitle}>{proposal.label || paid}</span>
+        {proposal.label && <span className={shared.rowSub}>{paid}</span>}
       </span>
       <span className={shared.rowAmount}>{usdAtomic(proposal.amount, decimals)}</span>
     </div>

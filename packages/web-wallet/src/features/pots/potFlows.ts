@@ -230,7 +230,7 @@ export function addToPot(session: Session, record: PotRecord, amount: bigint, la
 export function proposePayment(
   session: Session,
   record: PotRecord,
-  payment: { recipient: AztecAddress; amount: bigint; validUntil: bigint },
+  payment: { recipient: AztecAddress; amount: bigint; validUntil: bigint; label: string },
   summary: string,
 ) {
   const proposal = { ...payment, salt: Fr.random() }
