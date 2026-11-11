@@ -23,6 +23,7 @@ import {
   type BackupRotationPlan,
   type BackupRotationRecord,
   type FlowWait,
+  type MoveSend,
   type RecoveryState,
   type RotationDrive,
 } from "@obsidion/front-core"
@@ -94,6 +95,8 @@ export interface BackupScreenInput {
   entry?: EntryInput
   /** Whether one transfer funds the add; read only while the funding waits on the user. */
   fit?: FundFit
+  /** The l2 tokens the move sends, once read. */
+  tokens?: MoveTokens
   /** A new add may start from this build. */
   addable: boolean
   laptop: boolean
@@ -126,6 +129,26 @@ export type BackupStage =
   | "installing"
   | "moving"
 
+/** Main Account's l2 token, and Savings' where the deployment has Savings. */
+export interface MoveTokens {
+  main: string
+  savings?: string
+}
+
+/**
+ * Where a row of the move stands. `sending`: its prompt or proof is out. `next`: its send is the
+ * one the move makes next. `confirming`: sent, and no checkpoint holds it yet.
+ */
+export type MoveRowState = "done" | "sending" | "next" | "confirming" | "todo"
+
+/**
+ * One thing step 4 does: the paylinks it takes back, then each balance it moves. `funds` stands
+ * for the balances before they are planned, `other` for a token that is neither Main's nor Savings'.
+ */
+export type BackupMoveRow =
+  | { kind: "links"; count: number; state: MoveRowState }
+  | { kind: "funds" | "main" | "savings" | "other"; state: MoveRowState }
+
 export interface BackupProgress {
   step: 2 | 3 | 4
   stage: BackupStage
@@ -135,6 +158,10 @@ export interface BackupProgress {
   moved?: { included: number; total: number }
   /** A reorg dropped the sweep; the relayer's re-sweep has yet to settle. */
   relanding?: true
+  /** Chunks of that run approved and sent that no block holds yet. */
+  out?: number
+  /** Step 4 as rows, once the tokens are read and it has paylinks or a balance to show. */
+  rows?: readonly BackupMoveRow[]
 }
 
 /** Why a step is slower than it should be (C6); `late` is past the time the add quoted. */
@@ -610,7 +637,7 @@ function recordScreen(
     : undefined
   const paid = amount === undefined ? {} : { paid: amount }
   const at = (phase: TrackedPhase): Tracked => ({
-    progress: progressAt(record, phase),
+    progress: progressAt(record, phase, input.tokens),
     ...(approver && { approver }),
     ...(savedIn && { savedIn }),
     ...paid,
@@ -760,8 +787,70 @@ const payFacts = (plan: BackupRotationPlan, fit?: FundFit): BackupPayFacts => ({
   moves: plan.moves,
 })
 
+type Send = Pick<MoveSend<string>, "state" | "effect">
+
+/** A send the move waits on before it makes another. */
+const sendOpen = (send: Send) =>
+  send.state === "claimed" ||
+  send.state === "submitted" ||
+  (send.state === "included" && send.effect === "reverted")
+
+/** The send the move makes next: none while one is open. */
+const nextSend = (sends: readonly Send[]) =>
+  sends.some(sendOpen) ? undefined : sends.find((send) => send.state === "planned")
+
+/** A row's state from its own sends, `next` being the move's next send. */
+function rowState(own: readonly Send[], next: Send | undefined): MoveRowState {
+  if (own.every((send) => send.state === "mined")) return "done"
+  if (own.some((send) => send.state === "claimed")) return "sending"
+  if (next && own.includes(next)) return "next"
+  // An inclusion that reverted is read again like any other.
+  return own.some((send) => send.state === "submitted" || send.state === "included")
+    ? "confirming"
+    : "todo"
+}
+
+const BALANCES = ["main", "savings", "other"] as const
+
+/**
+ * Step 4 as rows: the paylinks taken back, then the latest run's balances, each from its own
+ * chunks. Before a run is planned one row stands for the balances. A link spent another way was
+ * not taken back and is not counted.
+ */
+function moveRows(
+  record: Pick<BackupRotationRecord, "move" | "refunds">,
+  tokens: MoveTokens,
+): BackupMoveRow[] {
+  const taken = (record.refunds?.links ?? []).filter((link) => link.state !== "skipped")
+  const run = record.move?.runs.at(-1)
+  if (!run) {
+    if (taken.every((link) => link.state === "mined")) return []
+    return [
+      { kind: "links", count: taken.length, state: rowState(taken, nextSend(taken)) },
+      { kind: "funds", state: "todo" },
+    ]
+  }
+  const is = (token: string, other?: string) => token.toLowerCase() === other?.toLowerCase()
+  const kindOf = (token: string) =>
+    is(token, tokens.main) ? "main" : is(token, tokens.savings) ? "savings" : "other"
+  const next = nextSend(run.chunks)
+  const links: BackupMoveRow[] =
+    taken.length > 0 ? [{ kind: "links", count: taken.length, state: "done" }] : []
+  return [
+    ...links,
+    ...BALANCES.flatMap((kind) => {
+      const own = run.chunks.filter((chunk) => kindOf(chunk.token) === kind)
+      return own.length > 0 ? [{ kind, state: rowState(own, next) }] : []
+    }),
+  ]
+}
+
 /** The record's place on the tracker, at `phase`: its own, or the one a parked record left. */
-function progressAt(record: BackupRotationRecord, phase: TrackedPhase): BackupProgress {
+function progressAt(
+  record: BackupRotationRecord,
+  phase: TrackedPhase,
+  tokens?: MoveTokens,
+): BackupProgress {
   const relanding = sweepGone(record) ? { relanding: true as const } : {}
   switch (phase) {
     case "created":
@@ -779,12 +868,18 @@ function progressAt(record: BackupRotationRecord, phase: TrackedPhase): BackupPr
     case "moved": {
       const refunds = refundProgress(record)
       const run = moveProgress(record)
+      const rows = tokens ? moveRows(record, tokens) : []
+      const out = (record.move?.runs.at(-1)?.chunks ?? []).filter(
+        (chunk) => chunk.state === "submitted",
+      ).length
       return {
         step: 4,
         stage: phase === "rerooted" && !record.refunds && !run ? "installing" : "moving",
         ...(refunds && { refunds }),
         ...(run && { moved: { included: run.included, total: run.total } }),
         ...relanding,
+        ...(out > 0 && { out }),
+        ...(rows.length > 0 && { rows }),
       }
     }
   }
