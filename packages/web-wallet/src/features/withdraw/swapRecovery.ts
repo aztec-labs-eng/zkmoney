@@ -233,9 +233,37 @@ export async function recoverSkyEscrowMove(
   return hash
 }
 
+/** What a sheet follows a move's L1 send by: the account it sends from, and the channel's progress. */
+export type MoveSendWatch = Pick<SwapExitOptions, "from" | "onHelperOpened" | "onStage">
+
+/**
+ * The channel a move's L1 call goes out on; the desktop helper page shows `paid`. It reports to
+ * `watch` as a swap exit's channel does.
+ */
+export async function l1ExitChannel(
+  session: Pick<Session, "page">,
+  title: string,
+  paid: { label: string; address: Address },
+  watch: MoveSendWatch = {},
+): Promise<L1ExitChannel> {
+  const { config, pace, wagmi } = session.page
+  const { from, onHelperOpened, onStage } = watch
+  if (!isDesktopL1SubmitActive())
+    return await injectedWalletChannel(config, { pace, wagmi, from, onStage })
+  return desktopBridgeChannel({
+    destination: paid.address,
+    chainId: config.l1ChainId,
+    publicClient: l1PublicClient(config),
+    display: { title, lines: [[paid.label, paid.address]] },
+    onHelperOpened,
+    onStage,
+    pace,
+  })
+}
+
 type Recoverer = SwapRecoverer & { signAccount: (account: Address, digest: Hex) => Promise<Hex> }
 
-async function walletRecoverer(
+export async function walletRecoverer(
   session: Pick<Session, "auth" | "page">,
   l1: ReturnType<typeof l1PublicClient>,
 ): Promise<Recoverer> {
