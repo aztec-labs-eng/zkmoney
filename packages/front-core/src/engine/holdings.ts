@@ -67,19 +67,23 @@ export function savingsHoldings(
   )
 }
 
-/** The Sky holding an older build's Savings is: the listed one, else the deployment's first. */
+/** The first holding Savings prices, for a reader that takes one. */
 export const savingsHolding = (
   deployment: DeploymentHoldings,
   listed: readonly string[] | undefined,
-): SkyEscrowHolding | undefined =>
-  savingsHoldings(deployment, listed).find((h): h is SkyEscrowHolding => h.rail === "skyEscrow")
+): Holding | undefined => savingsHoldings(deployment, listed)[0]
 
-/** The Sky holding an older build's Savings moves count in. */
+/**
+ * The holding an older build's Savings moves count in. Those moves ran through a Sky escrow, so it
+ * is the first holding on that rail, whose factory their replay reads.
+ */
 export function savingsHoldingRef(
   deployment: DeploymentHoldings,
   listed: readonly string[] | undefined,
 ): SkyHoldingRef | undefined {
-  const sky = savingsHolding(deployment, listed)
+  const sky = savingsHoldings(deployment, listed).find(
+    (h): h is SkyEscrowHolding => h.rail === "skyEscrow",
+  )
   if (!sky) return undefined
   const blocks = [sky.base, sky.held].map((bridge) => BigInt(bridge.tuple.deployedAtBlock ?? 0))
   const fromBlock = blocks.reduce((first, block) => (block < first ? block : first))
