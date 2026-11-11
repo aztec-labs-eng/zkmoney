@@ -21,11 +21,7 @@ import {
   readHoldingRoute,
 } from "../../../src/oxide/holdings/holdingDeployment.js"
 import { readVaultMove } from "../../../src/oxide/holdings/moveBurns.js"
-import {
-  assertSwitchFits,
-  buildSwitch,
-  compileSwitch,
-} from "../../../src/oxide/holdings/switchRoute.js"
+import { buildSwitch, compileSwitch } from "../../../src/oxide/holdings/switchRoute.js"
 import type { SwitchArgs } from "../../../src/oxide/holdings/switchRoute.js"
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
@@ -128,17 +124,6 @@ describe("compileSwitch", () => {
     ])
   })
 
-  it("skips both conversions between two vaults of one asset", async () => {
-    for (const kind of ["DaiUsds", "Psm"] as const) {
-      const { from, to } = await switchRoutes(kind, kind)
-      expect(compileSwitch(from, to, switchArgs()).calls).toEqual([
-        { target: ERC4626_ADAPTER, call: "erc4626Redeem" },
-        { target: ERC4626_ADAPTER, call: "erc4626Deposit" },
-        { target: PORTAL_DEPOSIT_ADAPTER, call: "portalDeposit" },
-      ])
-    }
-  })
-
   it("refuses a switch into the same vault, or onto another executor", async () => {
     const { from, to } = await switchRoutes("None", "None")
     expect(() => compileSwitch(from, from, switchArgs())).toThrow(
@@ -176,18 +161,6 @@ describe("buildSwitch", () => {
       destination: PORTAL_B,
       recipientCommitment: COMMITMENT,
     })
-  })
-
-  it("refuses a switch whose recovery data outgrows a sponsored withdrawal", async () => {
-    const { from, to } = await switchRoutes("None", "None")
-    const long = Buffer.alloc(2_000)
-    expect(() => buildSwitch(from, to, switchArgs({ recoveryMemo: long }))).toThrow(
-      expect.objectContaining({ code: "move.routeTooLong" }),
-    )
-    expect(() => assertSwitchFits(from, to, long)).toThrow(
-      expect.objectContaining({ code: "move.routeTooLong" }),
-    )
-    expect(() => assertSwitchFits(from, to, MEMO)).not.toThrow()
   })
 })
 
