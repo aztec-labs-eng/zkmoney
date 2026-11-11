@@ -160,7 +160,7 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 | --- | --- | --- | --- | --- |
 | `github-actions-admin-dev` | dev | Administrator | `environment:dev` | secret `AWS_DEPLOY_ROLE_DEV` |
 | `github-actions-admin-staging` | staging | Administrator | `environment:staging` | secret `AWS_DEPLOY_ROLE_STAGING` |
-| `github-actions-admin-prod` | prod | Administrator | `environment:production`, `environment:maintenance-production` | secret `AWS_DEPLOY_ROLE_PROD` |
+| `github-actions-admin-prod` | prod | Administrator | `environment:production` | secret `AWS_DEPLOY_ROLE_PROD` |
 | `github-actions-plan-staging` | staging | Read-only, for the app plan | `pull_request` | repo secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
 | `github-actions-web-wallet-prod-preview-staging` | staging | Publish prod-backed wallet previews only (`previews/*`) | `environment:web-wallet-preview-prod` | var `AWS_PREVIEW_ROLE_ARN` in `web-wallet-preview-prod` |
 | `github-actions-marketing-web-prod` | prod | Publish the marketing site only (apex bucket, its invalidation, its facts) | `environment:marketing-production` | var `AWS_MARKETING_ROLE_ARN` in `marketing-production` |
@@ -179,7 +179,6 @@ Rules that keep this safe:
 | Deploy zkMoney | `target`, layer toggles, `services`, `bootstrap_*` | Deploy dev or staging end to end or one layer at a time, or production code layers from `main` |
 | CD — App Tier IAC | `staging_app`, `plan_only` | Re-run or preview the staging app apply |
 | Release Prod | `version`, `commit`, `bootstrap` | Cut a production release or bootstrap a profile generation |
-| Add OIDC aud (staging) | `aud` | Register a new OAuth client id on the staging `OidcKeyRegistry` |
 | Cleanup Expired Previews | none | Run the preview sweep now |
 
 ## Known gaps

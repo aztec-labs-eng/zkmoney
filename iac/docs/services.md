@@ -158,7 +158,7 @@ Run it over a [database tunnel](operations.md#open-a-database-tunnel) as the RDS
 curl -fsS https://api.$ZONE/health
 ```
 
-Then send an event through the wallet (`/svc/usage/events`) and check the stored `user_agent` is the browser's, not `Amazon CloudFront`. The cloud console's read access to error reports is set up separately: [cloud-console reader](../zkmoney-app/README.md#cloud-console-reader).
+Then send an event through the wallet (`/svc/usage/events`) and check the stored `user_agent` is the browser's, not `Amazon CloudFront`.
 
 ## oidc-jwk-cron
 

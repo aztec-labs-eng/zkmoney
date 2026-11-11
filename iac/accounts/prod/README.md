@@ -16,7 +16,7 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 
 | Role | Can do | Trusted for | Wired as |
 | --- | --- | --- | --- |
-| `github-actions-admin-prod` | AdministratorAccess | `environment:production`, `environment:maintenance-production` | Secret `AWS_DEPLOY_ROLE_PROD` (in `production` and `maintenance-production`) |
+| `github-actions-admin-prod` | AdministratorAccess | `environment:production` | Secret `AWS_DEPLOY_ROLE_PROD` in env `production` |
 | `obsidion-prod-slack-alerts` | CloudWatch read, for Amazon Q in Slack | `chatbot.amazonaws.com` | Slack channel configuration |
 
 ## Records in `dns.tf`
@@ -50,7 +50,7 @@ terraform -chdir=iac/accounts/prod apply /tmp/prod-account.tfplan
 
 Apply this root before either prod app root: their alarms publish to the topics it creates.
 
-After apply, set `deploy_oidc_role_arn` as secret `AWS_DEPLOY_ROLE_PROD` (envs `production` and `maintenance-production`).
+After apply, set `deploy_oidc_role_arn` as secret `AWS_DEPLOY_ROLE_PROD` (env `production`).
 
 ## Delegate a subzone
 
