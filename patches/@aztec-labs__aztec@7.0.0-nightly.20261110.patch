@@ -47,15 +47,16 @@ index 5ed5475ad6d8aed3a92b1f395cde2d0a3707a74c..350930feeb891996b41896894fc65ccc
  export interface DeployPlan {
      /** Human label for the target (e.g. `local`, or a caller-chosen name). */
 diff --git a/dest/deploy/runner.d.ts b/dest/deploy/runner.d.ts
-index c54f4711cc807aaad77c58265e00d296c8292262..37a151180827e97030a445266ffeb311d93d4673 100644
+index a4305995209564914773fadc9ddae8833ccf235c..893b4ad23a8510f13991910bc1add3ebc3143d53 100644
 --- a/dest/deploy/runner.d.ts
 +++ b/dest/deploy/runner.d.ts
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
++import type { DeployPlan } from './reporter.js';
 +import type { DeployPlan } from './reporter.js';
  import type { DeploymentSpec, Steps } from './types.js';
  /**
   * Runs a {@link DeploymentSpec}: resolves accounts and deterministic addresses, inventories what's
-@@ -5,4 +6,9 @@ import type { DeploymentSpec, Steps } from './types.js';
+@@ -5,4 +7,9 @@ import type { DeploymentSpec, Steps } from './types.js';
   * dependency layers. Idempotent — a re-run sends nothing when everything is already in place.
   */
  export declare function runDeployment<C extends Steps>(spec: DeploymentSpec<C>): Promise<void>;
@@ -64,13 +65,13 @@ index c54f4711cc807aaad77c58265e00d296c8292262..37a151180827e97030a445266ffeb311
 + * inventories what's already on-chain, then returns the plan. Funds nothing and sends nothing.
 + */
 +export declare function planDeployment<C extends Steps>(spec: DeploymentSpec<C>): Promise<DeployPlan>;
- //# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoicnVubmVyLmQudHMiLCJzb3VyY2VSb290IjoiIiwic291cmNlcyI6WyIuLi8uLi9zcmMvZGVwbG95L3J1bm5lci50cyJdLCJuYW1lcyI6W10sIm1hcHBpbmdzIjoiQUF3REEsT0FBTyxLQUFLLEVBSVYsY0FBYyxFQUtkLEtBQUssRUFDTixNQUFNLFlBQVksQ0FBQztBQXFEcEI7Ozs7R0FJRztBQUNILHdCQUFzQixhQUFhLENBQUMsQ0FBQyxTQUFTLEtBQUssRUFBRSxJQUFJLEVBQUUsY0FBYyxDQUFDLENBQUMsQ0FBQyxHQUFHLE9BQU8sQ0FBQyxJQUFJLENBQUMsQ0FjM0YifQ==
+ //# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoicnVubmVyLmQudHMiLCJzb3VyY2VSb290IjoiIiwic291cmNlcyI6WyIuLi8uLi9zcmMvZGVwbG95L3J1bm5lci50cyJdLCJuYW1lcyI6W10sIm1hcHBpbmdzIjoiQUF5REEsT0FBTyxLQUFLLEVBSVYsY0FBYyxFQUtkLEtBQUssRUFDTixNQUFNLFlBQVksQ0FBQztBQXFEcEI7Ozs7R0FJRztBQUNILHdCQUFzQixhQUFhLENBQUMsQ0FBQyxTQUFTLEtBQUssRUFBRSxJQUFJLEVBQUUsY0FBYyxDQUFDLENBQUMsQ0FBQyxHQUFHLE9BQU8sQ0FBQyxJQUFJLENBQUMsQ0FjM0YifQ==
 \ No newline at end of file
 diff --git a/dest/deploy/runner.js b/dest/deploy/runner.js
-index 45052592339a0078ccffa03ddab3cb9e62f80d2f..44feeb7586f13746c9fc85a6be389015c61f51d6 100644
+index e1bb28e60c2766cfb8d66bbf27d6d729407ca6ca..4044149de26aca469487d5e574e2156de98de268 100644
 --- a/dest/deploy/runner.js
 +++ b/dest/deploy/runner.js
-@@ -92,6 +92,15 @@ function isDeferred(step) {
+@@ -93,6 +93,15 @@ function isDeferred(step) {
      await run.writeOutputs();
      run.reportSummary();
  }
@@ -86,7 +87,7 @@ index 45052592339a0078ccffa03ddab3cb9e62f80d2f..44feeb7586f13746c9fc85a6be389015
  /**
   * One deployment run: the state shared across phases, with one method per phase. Build with
   * {@link DeploymentRun.create}, then call the phase methods in the order {@link runDeployment}
-@@ -351,7 +360,9 @@ function isDeferred(step) {
+@@ -352,7 +361,9 @@ function isDeferred(step) {
                      dependsOn: [
                          ...this.contractRefs.get(id) ?? [],
                          ...step.dependsOn ?? []

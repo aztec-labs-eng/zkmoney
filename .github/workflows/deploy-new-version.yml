@@ -120,7 +120,7 @@ concurrency:
 
 env:
   REQUESTED_TARGET: ${{ inputs.target }}
-  AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
+  AZTEC_VERSION: 7.0.0-nightly.20261110 # must match pnpm-lock.yaml
   AWS_REGION: eu-west-2
 
 jobs:

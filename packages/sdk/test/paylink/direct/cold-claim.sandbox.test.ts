@@ -75,7 +75,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
       pxeOptions: {
         loggers: {},
         hooks: {
-          resolveTaggingSecretStrategy: async ({ deliveryMode }) =>
+          resolveMessagingSecretStrategy: async ({ deliveryMode }) =>
             legacyTagging && deliveryMode === "unconstrained"
               ? { type: "address-derived" }
               : { type: "non-interactive-handshake" },

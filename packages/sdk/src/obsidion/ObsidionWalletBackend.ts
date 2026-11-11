@@ -32,6 +32,7 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import type { SendInteractionOptions, WaitOpts } from "@aztec-labs/aztec.js/contracts"
 import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { withWalletHooks } from "./pxeHooks.js"
 
 /**
  * ObsidionWalletBackend - Backend-only wallet extension for administrative operations.
@@ -101,7 +102,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     // default to the rollup-keyed path so prod restarts reuse the cache.
     pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${networkId}`
 
-    const pxe = await createPXE(node, pxeConfig, options)
+    const pxe = await createPXE(node, pxeConfig, withWalletHooks(options))
     return new ObsidionWalletBackend(pxe, node, networkId, walletOpts)
   }
 

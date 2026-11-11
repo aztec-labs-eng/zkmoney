@@ -1,7 +1,7 @@
 # zk.money Wallet
 
 Aztec-based privacy wallet monorepo — web wallet, backend, and smart contracts. Aztec SDK
-version: `@aztec-labs/*` `6.0.0` (mirrors the vendored oxide pin exactly). The native iOS app is paused and lives in git history.
+version: `@aztec-labs/*` `7.0.0-nightly.20261110` (a prototype pin; the vendored oxide pin is still on `6.0.0`). The native iOS app is paused and lives in git history.
 
 System documentation lives under [docs/](./docs/README.md) — start with the index there.
 

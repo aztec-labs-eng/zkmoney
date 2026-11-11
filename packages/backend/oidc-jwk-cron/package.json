@@ -22,9 +22,9 @@
   },
   "dependencies": {
     "@aws-sdk/client-ssm": "^3.620.0",
-    "@aztec-labs/aztec.js": "v6.0.0",
-    "@aztec-labs/foundation": "v6.0.0",
-    "@aztec-labs/stdlib": "v6.0.0",
+    "@aztec-labs/aztec.js": "v7.0.0-nightly.20261110",
+    "@aztec-labs/foundation": "v7.0.0-nightly.20261110",
+    "@aztec-labs/stdlib": "v7.0.0-nightly.20261110",
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/sdk": "workspace:*",

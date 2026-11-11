@@ -4,7 +4,7 @@ title: The planDeployment patch to @aztec-labs/aztec
 
 # The planDeployment patch to @aztec-labs/aztec
 
-`patches/@aztec-labs__aztec@6.0.0.patch` adds `planDeployment` to `@aztec-labs/aztec/deploy`. It is an exception to the rule against locally patching `@aztec/*` logic: pnpm applies it to the package's built output on every install.
+`patches/@aztec-labs__aztec@7.0.0-nightly.20261110.patch` adds `planDeployment` to `@aztec-labs/aztec/deploy`. It is an exception to the rule against locally patching `@aztec/*` logic: pnpm applies it to the package's built output on every install.
 
 ## Why it exists
 
@@ -14,7 +14,7 @@ A release's profile holds every contract address, and those addresses are determ
 
 ## What it relies on
 
-- `runDeployment`'s phase order in `yarn-project/aztec/src/deploy/runner.ts` at `aztec-labs-eng/aztec-node` `v6.0.0`: fees are prepared and state is persisted only after the plan is reported.
+- `runDeployment`'s phase order in `yarn-project/aztec/src/deploy/runner.ts` at `aztec-labs-eng/aztec-node` `v7.0.0-nightly.20261110`: fees are prepared and state is persisted only after the plan is reported.
 - The internal `DeploymentRun` maps `contractAddresses` and `classIds`, keyed by step alias.
 
 ## Drift

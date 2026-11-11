@@ -119,6 +119,7 @@ import {
   type IPendingTxStore,
   type PendingTxRecord,
 } from "./pending/index.js"
+import { withWalletHooks } from "./pxeHooks.js"
 
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
@@ -329,7 +330,7 @@ export class ObsidionWallet extends BaseWallet {
     // Rollup-keyed default so restarts reuse the cache; tests pass their own for isolation.
     pxeConfig.dataDirectory ??= `pxe-${networkId}`
 
-    const pxe = await createPXELazy(node, pxeConfig, options)
+    const pxe = await createPXELazy(node, pxeConfig, withWalletHooks(options))
     return new ObsidionWallet(pxe, node, networkId, walletOpts)
   }
 

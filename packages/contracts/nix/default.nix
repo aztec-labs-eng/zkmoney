@@ -23,7 +23,7 @@ let
 
   # A fetch's store path is its name and hash, so each fetch is named after its version: a bump that misses a hash
   # fails instead of reusing the previous release's download.
-  aztecVersion = "6.0.0";
+  aztecVersion = "7.0.0-nightly.20261110";
   noirVersion = "1.0.0-rc.3";
   nodejs = pkgs.nodejs_24;
 
@@ -33,7 +33,7 @@ let
     pkgs.fetchurl {
       name = "aztec-${aztecVersion}-versions";
       url = "https://install.aztec-labs.com/${aztecVersion}/versions";
-      hash = "sha256-IZk9x3H9hUOcp28u+YCBJXN9miEwaa8LpoIlwUnnji8=";
+      hash = "sha256-VxElrOeFV8AyuRkMpCgOAkdxAd9CUXv6i4Jz/8HNCL8=";
     }
   );
   toolchainLock = lib.importJSON ./aztec-toolchain/package-lock.json;
