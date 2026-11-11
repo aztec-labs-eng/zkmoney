@@ -2,7 +2,7 @@
 export default {
   row: "Private relay",
   degraded: "Degraded",
-  degradedDetail: "zk.money runs this relay, so it can see your IP address.",
+  degradedDetail: "zk.money runs this relay, so zk.money can see your IP address.",
   notice:
     "Privacy degraded: the wallet is using a backup relay that zk.money runs, so zk.money can see your IP address.",
   /** Each pinned relay's display name, by its pin `name`. */
