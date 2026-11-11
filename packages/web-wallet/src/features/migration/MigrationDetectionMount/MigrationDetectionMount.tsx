@@ -129,7 +129,7 @@ import "../migration.css"
 import {
   createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
-  webAccountRecordStale,
+  webAccountRecordState,
   webMetadataMigrationKey,
 } from "../createWebMetadataMigration"
 import {
@@ -328,6 +328,8 @@ export function MigrationDetectionMount() {
   // upgrade, read within `RECORD_CHECK_WAIT_MS`.
   const account = obsidionAccount?.getAddress().toString()
   const [bootChoice, setBootChoice] = useState<{ account: string; choose: boolean }>()
+  // The account whose L1 record names it on this version: it upgraded or was made here.
+  const [recordCurrent, setRecordCurrent] = useState<string>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!obsidionAccount) return
@@ -340,10 +342,11 @@ export function MigrationDetectionMount() {
     if (answered !== undefined) decide(answered)
     // eslint-disable-next-line local/timer-in-view -- ZKM-1625
     const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
-    webAccountRecordStale(session, obsidionAccount)
-      .then((stale) => {
-        console.info(`[migration] record stale=${stale} at ${Math.round(performance.now())}ms`)
-        decide(stale)
+    webAccountRecordState(session, obsidionAccount)
+      .then((state) => {
+        console.info(`[migration] record ${state} at ${Math.round(performance.now())}ms`)
+        decide(state === "other")
+        if (live && state === "current") setRecordCurrent(account)
       })
       .catch((error) => {
         console.warn("[migration] record check failed:", error)
@@ -362,11 +365,13 @@ export function MigrationDetectionMount() {
       : upgradeMovedFunds(config, account)
   const mainBalance = useStore(balances.view)
   const oldHoldings = useOldVersionHoldings()
-  // Old versions not read yet hold the boot sync open.
+  // Old versions not read yet hold the boot sync open, unless the record names the account here: the
+  // check then reads them in the background.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
-    if (!oldHoldings.pending) milestones.mark("oldVersionsRead")
-  }, [oldHoldings.pending, milestones])
+    if (!oldHoldings.pending || (account !== undefined && recordCurrent === account))
+      milestones.mark("oldVersionsRead")
+  }, [oldHoldings.pending, recordCurrent, account, milestones])
   const savings = useStore(useSession().savingsHolding)
 
   // A source moves into the pinned deployment, or into the product of its asset.
