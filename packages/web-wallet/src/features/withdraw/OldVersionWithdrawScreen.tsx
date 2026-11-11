@@ -17,7 +17,8 @@ import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { tokenAtomicFloor, usdAtomicFloor } from "../../ui/format"
 import { useScreenedAddress } from "../../ui/screening"
-import { isWalletRejection, useL1Wallet } from "../../session/l1Wallet"
+import { isWalletRejection } from "../../session/l1Wallet"
+import { useL1Wallet } from "../../session/useL1Wallet"
 import {
   desktopBridgeChannel,
   injectedWalletChannel,

@@ -383,7 +383,7 @@ export const WrongPasskey: Story = {
       <StepTracker
         label="Adding a backup"
         progress="Step 2 of 4"
-        steps={tracker(2, { detail: "Try again with This Mac", tone: "error" })}
+        steps={tracker(2, { detail: "Try again with This Mac", tone: "error", failed: true })}
       />
     ),
   },
@@ -447,7 +447,7 @@ export const LastPromptClosed: Story = {
       <StepTracker
         label="Adding a backup"
         progress="Step 4 of 4"
-        steps={tracker(4, { detail: "Prompt closed, try again", tone: "warning" })}
+        steps={tracker(4, { detail: "Prompt closed, try again", tone: "warning", failed: true })}
       />
     ),
   },

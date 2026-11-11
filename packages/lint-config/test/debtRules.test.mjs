@@ -306,6 +306,12 @@ test("a view or a file that defines a hook starts no timer or pace poll", async 
     assert.equal(count(await lintAt(file, code), TIMER), 1, `${file}: ${code}`)
 })
 
+test("a helper under ui/ or in a component's folder starts no timer", async () => {
+  const code = "export const later = () => setTimeout(() => {}, 1)\n"
+  for (const file of ["src/ui/afterEvent.ts", "src/ui/flow/plan.ts", "src/features/Sheet/flow.ts"])
+    assert.equal(count(await lintAt(file, code), TIMER), 1, file)
+})
+
 test("engine code, a test and another object's every are no view timer", async () => {
   for (const [file, code] of [
     ["src/ticks.ts", "export const tick = (pace: any) => pace.every(1, () => {})\n"],
@@ -313,6 +319,8 @@ test("engine code, a test and another object's every are no view timer", async (
     ["src/View.tsx", "export const View = (xs: any) => { xs.every(Boolean); return null }\n"],
     ["test/view.test.tsx", "setTimeout(() => {}, 1)\n"],
     ["src/View.test.tsx", "setTimeout(() => {}, 1)\n"],
+    ["src/features/Sheet/sheetFlow.ts", "export const later = () => setTimeout(() => {}, 1)\n"],
+    ["src/features/Sheet/sheetTransition.ts", "export const later = () => setTimeout(() => {}, 1)\n"],
   ])
     assert.equal(count(await lintAt(file, code), TIMER), 0, `${file}: ${code}`)
 })

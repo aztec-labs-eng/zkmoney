@@ -12,7 +12,10 @@ pnpm ui:capture --plan scripts/ui-capture/plans/create.json --viewport 600x844
 pnpm ui:capture --plan scripts/ui-capture/plans/home.json --viewport 1280x832
 pnpm ui:capture --plan scripts/ui-capture/plans/registration.json --safe-area 20,12,34,12
 pnpm ui:capture --scenario onboarding --path '/claim?mock=create' --path '/claim?mock=funded' --viewport 402x879,1280x832
+pnpm ui:capture --scenario fresh --path /dev/mock/deposit/bridging --path /dev/mock/withdraw/review --viewport 402x879
 ```
+
+`/dev/mock/deposit`, `/dev/mock/withdraw` and `/dev/mock/pay` list the deposit, withdraw and pay mocks; `/dev/mock/<area>/<name>` opens one on the demo page's fakes.
 
 Each run starts a Vite server, a browser and the app, which costs about 20 seconds before the first screenshot. Capture several states in one run: repeat `--path`, and list the sizes in `--viewport`. Each extra route costs one page load, about 5 seconds. Each route is saved as its own file, for example `402x879/claim-mock-create.png`. A single `--path` keeps the name `final.png`. Several `--path` values cannot run plan steps.
 

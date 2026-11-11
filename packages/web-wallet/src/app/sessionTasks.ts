@@ -8,6 +8,8 @@ import {
   WalletSyncCoordinator,
   balanceScope,
   bestEffort,
+  bridgeInRebuild,
+  bridgeInTracker,
   createCatchUp,
   createRequests,
   createTagForwardResolver,
@@ -48,6 +50,7 @@ import {
   type Service,
   type SponsoredAllowance,
   type UpgradePricing,
+  valueOf,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -76,6 +79,7 @@ import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { fpcRefuels } from "../features/fees/fpcRefuel"
 import { movedAccountCatchUp } from "./movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
+import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
 import { resolverDeployments, openSipaDiscovery, openSipaKeys } from "../features/deposit/sipaRail"
@@ -142,6 +146,7 @@ import {
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
+import { profileBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
 import type { Page } from "./sessionDeps"
@@ -208,6 +213,7 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     requests,
     withdrawals,
     sipaDeposits,
+    session.bridgeIns,
     processing,
     paylinks,
     session.operations,
@@ -446,6 +452,8 @@ export function sessionTasks(session: Core) {
       wake: () => void wake(session.withdrawalTracker),
       readExecutor: session.page.chain.withdrawalExecutorAt,
       chain: session.page.chain,
+      chainName: (chainId) =>
+        profileBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name,
     }
     const rescan = rescanWithdrawals(rescanDeps)
     // Sky burns stay out: the Savings settle would try to claim their deposits for the session's
@@ -716,8 +724,31 @@ export function sessionTasks(session: Core) {
     now: session.page.now,
   })
   const { operations } = session
-  // They need the page's wallet: demo mode has none, so they never run.
+  const { config } = session.page
+  const { originChain: origin } = session.page.chain
+  const bridgeProvider = valueOf(session.page.bridgeInProvider) ?? undefined
+  const acrossDeposits = valueOf(session.page.bridgeInDeposits) ?? undefined
+  const bridgeIns = {
+    tracker: bridgeInTracker({
+      store: session.bridgeIns,
+      provider: () => bridgeProvider,
+      origin,
+      now: session.page.now,
+    }),
+    rebuild: bridgeInRebuild({
+      deposits: sipaDeposits,
+      bridgeIns: session.bridgeIns,
+      fills: bridgeFills(config),
+      provider: () => acrossDeposits,
+      origin,
+      listedSymbol: (chainId, token) => listedBridgeSymbol(config, chainId, token),
+      landingDecimals: async (token) => (await tokenMetadata(session.page, token)).decimals,
+    }),
+  }
   const tasks = [
+    bridgeIns.tracker,
+    bridgeIns.rebuild,
+    // They need the page's wallet: demo mode has none, so they never run.
     broadcasts.task,
     refuels,
     detection,
@@ -752,12 +783,15 @@ export function sessionTasks(session: Core) {
   ]
   const fasterOffer = fasterOffers(
     page.query,
-    (signal) => loadFasterWithdrawal(session.burnDurations, session.page, signal),
+    page.loaders.fasterOffer ??
+      ((signal) => loadFasterWithdrawal(session.burnDurations, session.page, signal)),
     page.now,
   )
   return {
     tasks: [...tasks, ...writers],
     named: {
+      bridgeInTracker: bridgeIns.tracker,
+      bridgeInRebuild: bridgeIns.rebuild,
       transferScan: work?.scan.task ?? null,
       sipaBroadcasts: broadcasts.task,
       sipaCheck: pipeline?.check ?? null,

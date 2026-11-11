@@ -3,7 +3,12 @@
  * choice, prices its fee with `pricedTip`, then settles the tip it burns against what it can afford.
  */
 import { useState } from "react"
-import { fasterIsWorthIt, useFasterWithdrawal, type FasterWithdrawal } from "./useFasterWithdrawal"
+import {
+  fasterIsWorthIt,
+  useFasterWithdrawal,
+  type FasterWithdrawal,
+  type WithdrawalEta,
+} from "./useFasterWithdrawal"
 import {
   WithdrawalSpeedChecking,
   WithdrawalSpeedPicker,
@@ -18,6 +23,8 @@ export const LIMIT_TIP_BLOCKED_COPY = `The tip would put this over the ${formatP
 
 export interface SpeedChoice {
   offer?: FasterWithdrawal
+  /** The standard ETA of the latest quote, tip or not. */
+  eta?: WithdrawalEta
   /** The first quote is still out. */
   loading: boolean
   speed: WithdrawalSpeed
@@ -70,7 +77,16 @@ export function useSpeedChoice({
   const speed = chosen ?? opening ?? "standard"
   const settled = !held && !!offer && !fasterIsWorthIt(offer)
   const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
-  return { offer, loading: live.loading, speed, setSpeed, settled, held: !!held, pricedTip }
+  return {
+    offer,
+    eta: live.eta,
+    loading: live.loading,
+    speed,
+    setSpeed,
+    settled,
+    held: !!held,
+    pricedTip,
+  }
 }
 
 export interface SpeedOutcome {

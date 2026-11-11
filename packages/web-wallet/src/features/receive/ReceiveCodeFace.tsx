@@ -61,7 +61,7 @@ export function ReceivePaid({
           <Icon
             name="check"
             size={40}
-            color={ethereum ? "#eed04e" : "var(--accent-green)"}
+            color={ethereum ? "var(--accent-gold)" : "var(--accent-green)"}
             strokeWidth={2.2}
           />
         </span>

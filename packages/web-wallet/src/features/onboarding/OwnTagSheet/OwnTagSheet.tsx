@@ -26,7 +26,7 @@ export function OwnTagSheet(props: {
       className={`ww-deposit-warning ww-deposit-sheet ${styles.sheet}`}
       label={copy.label}
       art={
-        <span className={styles.icon}>
+        <span className={`zkm-on-brand ${styles.icon}`}>
           <Icon name="user-search" size={32} color="#fff" />
         </span>
       }
@@ -43,7 +43,10 @@ export function OwnTagSheet(props: {
         <>
           {available && <Icon name="check-circle" size={16} color="var(--accent-green)" />}
           <span>{copy.domain}</span>
-          <b className={styles.price} data-free={props.free || undefined}>
+          <b
+            className={props.free ? `zkm-on-brand ${styles.price}` : styles.price}
+            data-free={props.free || undefined}
+          >
             {props.free ? copy.free : PAY_PRICE}
           </b>
         </>

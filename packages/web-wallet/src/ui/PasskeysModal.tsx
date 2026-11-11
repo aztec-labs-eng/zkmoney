@@ -103,7 +103,7 @@ function KeyRow({
             onClick={save}
             testId="passkey-name-save"
           >
-            <Icon name="check" size={14} color="#fff" />
+            <Icon name="check" size={14} color="var(--ink)" />
           </GlassCircleButton>
         </span>
       </div>
@@ -124,7 +124,7 @@ function KeyRow({
             onClick={() => setDraft(name ?? "")}
             testId="passkey-rename"
           >
-            <Icon name="pencil" size={14} color="#fff" />
+            <Icon name="pencil" size={14} color="var(--ink)" />
           </GlassCircleButton>
         </span>
       }

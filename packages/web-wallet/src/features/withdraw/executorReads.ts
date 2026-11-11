@@ -21,10 +21,14 @@ import type { Address, Hex, PublicClient } from "viem"
 import { requireTupleField } from "../../config/oxideTuple"
 
 /**
- * The tracker's L1 readers over `tuple`; null when the tuple lacks the oxide-rails coordinates,
- * where withdrawals are unavailable.
+ * The tracker's L1 readers over `tuple`, and the page's bridge-out providers; null when the tuple
+ * lacks the oxide-rails coordinates, where withdrawals are unavailable.
  */
-export function trackerRails(client: PublicClient, tuple: OxideEnvTuple): TrackerRails | null {
+export function trackerRails(
+  client: PublicClient,
+  tuple: OxideEnvTuple,
+  bridgeOut: TrackerRails["bridgeOut"],
+): TrackerRails | null {
   const wiring = resolveWithdrawalWiring(tuple)
   const publicClient = client as unknown as ConstructorParameters<
     typeof L1WithdrawalFinalizationReader
@@ -41,6 +45,7 @@ export function trackerRails(client: PublicClient, tuple: OxideEnvTuple): Tracke
       swapEscrowReader: new L1SwapEscrowReader(publicClient, {
         dai: requireTupleField(tuple, "token") as Address,
       }),
+      bridgeOut,
       l1BlockAt: async (ms) =>
         findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
     }

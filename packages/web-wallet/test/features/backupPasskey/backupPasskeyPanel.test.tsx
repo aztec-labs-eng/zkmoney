@@ -75,7 +75,6 @@ import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskey
 import type { BackupActions } from "../../../src/features/backupPasskey/backupScreen"
 import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/features/withdraw/speedChoice"
 import {
-  FASTER_WITHDRAWAL_CHECKING,
   etaLabel,
   type WithdrawalSpeed,
 } from "../../../src/features/withdraw/WithdrawalSpeedPicker"
@@ -730,9 +729,7 @@ describe("the pay step's speed", () => {
     await made.store.put(signedRecord({ phase: "published" }))
     await render(made, false)
     await flush(3)
-    expect(container.querySelector('[aria-busy="true"]')?.textContent).toContain(
-      FASTER_WITHDRAWAL_CHECKING,
-    )
+    expect(container.querySelector('[aria-busy="true"]')?.textContent).toContain(speedCopy.checking)
     expect(fundButton()!.disabled).toBe(true)
     expect(fact(approveCopy.pay.cost)).toBe(cost(0n))
     await act(async () => answer())

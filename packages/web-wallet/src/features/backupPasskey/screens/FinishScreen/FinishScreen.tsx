@@ -46,7 +46,9 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
       >
         <AddTracker
           screen={screen}
-          {...(screen.paused && { line: { detail: copy.paused.detail, tone: "warning" } })}
+          {...(screen.paused && {
+            line: { detail: copy.paused.detail, tone: "warning", failed: true },
+          })}
         />
       </SheetShell>
     )

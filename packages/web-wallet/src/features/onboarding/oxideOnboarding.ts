@@ -65,7 +65,7 @@ import {
   type PasskeyRequestScope,
   currentDevicePosture,
 } from "@obsidion/passkey-web"
-import { GateCancelledError, type CeremonyGate } from "../identity/ceremonyGate"
+import { GateCancelledError, type CeremonyGate, isGateCancelled } from "../identity/ceremonyGate"
 import { markMovedAccount, movedAccount, type MovedAccount } from "../identity/movedAccount"
 import {
   PasskeyMismatchError,
@@ -96,6 +96,8 @@ import {
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
+import { backupPasskeyOutcomeFor } from "../../lib/backupPasskeyTelemetry"
+import { type BackupSignInFacts, noteBackupSignIn } from "../identity/backupSignIn"
 import { enterTiers, requireResolved } from "./recoveryProbes"
 import { generationAddresses } from "../registration/generationAddresses"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
@@ -802,6 +804,30 @@ export async function enterWithPasskey(
     own?: PasskeyRequestScope
   },
 ): Promise<EnterResult> {
+  // Set once a backup passkey's envelope opened: every end after that is this backup sign-in's.
+  const backup: { facts?: BackupSignInFacts } = {}
+  try {
+    const result = await enterOnce(wallet, page, handle, options, backup)
+    if (backup.facts && !result.entered && result.reason === "unknown") {
+      noteBackupSignIn("failed", backup.facts)
+    }
+    return result
+  } catch (err) {
+    if (backup.facts) {
+      const outcome = isGateCancelled(err) ? "cancelled" : backupPasskeyOutcomeFor(err)
+      noteBackupSignIn(outcome, backup.facts)
+    }
+    throw err
+  }
+}
+
+async function enterOnce(
+  wallet: ObsidionWallet,
+  page: PageFacts,
+  handle: string | undefined,
+  options: Parameters<typeof enterWithPasskey>[3],
+  backup: { facts?: BackupSignInFacts },
+): Promise<EnterResult> {
   const { config } = page
   const tuple = await page.chain.oxideTuple.read()
   const ensDomain = requireTupleField(tuple, "ensDomain")
@@ -816,6 +842,8 @@ export async function enterWithPasskey(
   const material = await enterKeyMaterial({ ...options, auth })
   if (!material) return { entered: false, reason: "ceremony-required" }
   const { recovered: begun, attempt } = material
+  // A settled key's backup envelope is already open.
+  if (!isUnsettled(begun)) backup.facts = begun.backupFacts
   const active = () => !options.signal?.aborted && !attempt?.aborted
   const throwIfEnded = () => {
     if (!active()) throw new GateCancelledError()
@@ -838,6 +866,7 @@ export async function enterWithPasskey(
     throwIfEnded()
   }
   const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)
+  backup.facts = recovered.backupFacts
   throwIfEnded()
   const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(recovered)))
   const addressesFor = generationAddresses(page, recovered.pubkey)
@@ -936,6 +965,8 @@ export async function enterWithPasskey(
   // name the registry holds for it now is the claim's, confirmed below when it is not the tag.
   const pinned = options.hints && isAccountHints(options.hints) ? options.hints.account : undefined
   if (pinned && (!identity || identity.account.toLowerCase() !== pinned.toLowerCase())) {
+    // Refused, like a key the tag does not list.
+    if (recovered.backupFacts) noteBackupSignIn("refused", recovered.backupFacts)
     return { entered: false, reason: "unknown", ...evidence(), storedAddressMismatch, verdict }
   }
   // A moved record signs over the chain's set; its own set picked the key and is rewritten.

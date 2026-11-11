@@ -150,6 +150,7 @@ export function notificationSources(
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
       deposits: feed.deposits,
       withdrawals: feed.withdrawals,
+      bridgeIns: feed.bridgeIns,
       upgrades: feed.upgrades,
       processing: feed.processing,
       // Newest first: the bell speaks for the account's latest registration.
@@ -169,6 +170,7 @@ export function notificationSources(
         feed.deposits.loaded &&
         !feed.deposits.failed &&
         feed.withdrawals.hydrated &&
+        feed.bridgeIns.hydrated &&
         feed.upgrades.loaded &&
         registrations.loaded &&
         !registrations.failed &&

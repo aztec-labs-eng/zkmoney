@@ -5,16 +5,12 @@ import type { PreviousAccountState, PreviousHolding } from "./previousAccountWat
 const MAX_REFUSALS = 3
 
 /** Why found funds can't move from here, or how the last move ended. */
-export type FoundNote =
-  | "resume"
-  | "rotationsUnread"
-  | "backupSession"
-  | "refused"
-  | "stuck"
-  | "failed"
+export type FoundNote = "backupSession" | "refused" | "stuck" | "failed"
 
 /** Where the check of the earlier address stands. */
 export type CheckStatus =
+  | { kind: "settingUp" }
+  | { kind: "setupUnread" }
   | { kind: "unchecked" }
   | { kind: "checking" }
   | { kind: "incomplete" }
@@ -33,13 +29,18 @@ export type AccountHistory =
   | { kind: "none" }
   | { kind: "rotation"; earlier: string; status: CheckStatus }
 
-/** A rotation that no longer moves its one-key account's balance. */
+/** A rotation that no longer moves its one-key account's balance; a damaged one never moves on. */
 const finished = (record: BackupRotationRecord) =>
   record.phase === "done" ||
   record.phase === "conflict" ||
   record.phase === "recovered" ||
   (record.phase === "attention" &&
-    (record.suspended === "done" || record.suspended === "recovered"))
+    (record.attention === "corrupt" ||
+      record.suspended === "done" ||
+      record.suspended === "recovered"))
+
+const owns = (record: BackupRotationRecord, earlier: string) =>
+  record.rotation?.builtOver.l2Address.toLowerCase() === earlier.toLowerCase()
 
 const worthMoving = (holding: PreviousHolding) => !isDust(holding.amount, holding.dust)
 
@@ -61,6 +62,12 @@ function checkStatus(
 ): CheckStatus {
   if (state.moving) return { kind: "moving" }
   if (state.checking) return { kind: "checking" }
+  if (typeof rotations === "string") return { kind: "setupUnread" }
+  // An unfinished rotation still moves this balance itself: a check would list it as found, and a
+  // second mover would ask for a second prompt.
+  if (rotations.some((record) => owns(record, earlier) && !finished(record))) {
+    return { kind: "settingUp" }
+  }
   const held = (state.holdings ?? []).filter(worthMoving)
   if (held.length === 0) {
     if (state.checkFailed) return { kind: "incomplete" }
@@ -77,11 +84,6 @@ function checkStatus(
     ...(action && { action }),
   })
   if (!state.signs) return found("backupSession")
-  if (typeof rotations === "string") return found("rotationsUnread")
-  const owns = (record: BackupRotationRecord) =>
-    record.rotation?.builtOver.l2Address.toLowerCase() === earlier.toLowerCase()
-  // Two movers would ask for two prompts: an unfinished rotation keeps moving this balance itself.
-  if (rotations.some((record) => owns(record) && !finished(record))) return found("resume")
   if (state.refusals >= MAX_REFUSALS || (state.cap !== undefined && state.cap < 1n)) {
     return found("stuck")
   }

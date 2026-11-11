@@ -8,6 +8,7 @@ import {
   runBackupPasskeyCreation,
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
+import { RevertingSweepError } from "@obsidion/sdk"
 import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"
 import { TransactionReceiptNotFoundError } from "viem"
 import type { Address } from "viem"
@@ -314,6 +315,40 @@ describe("sweepFunding", () => {
   })
 })
 
+describe("the route check", () => {
+  const rotation = persistedRotation(storedRotation())
+
+  const setup = async () => {
+    const root = storedRotation().expectedKeys[0]!.key
+    fakes.keys = {
+      secretKey: {},
+      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
+      account: {},
+      authProvider: {},
+    }
+    fakes.store = testRotations()
+    openTestSession({ contractService: {} })
+    const wallet = {
+      deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
+    } as unknown as ObsidionWallet
+    return buildBackupFlowDeps({ owner: RECORD_OWNER, session: sessionWith(undefined, wallet) })
+  }
+
+  it("parks on the route when the chain refuses the sweep", async () => {
+    const deps = await setup()
+    // Any refusal the sdk names parks, whichever read raised it.
+    fakes.fundingAmount.mockRejectedValueOnce(new RevertingSweepError("does not run", new Error()))
+    expect(await deps.route(rotation)).toBe("route")
+  })
+
+  it("throws a read that did not complete, so the check is tried again", async () => {
+    const deps = await setup()
+    const failed = new Error("fetch failed")
+    fakes.fundingAmount.mockRejectedValueOnce(failed)
+    await expect(deps.route(rotation)).rejects.toBe(failed)
+  })
+})
+
 describe("signedChangeFor", () => {
   const word = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
   const rotation = {
@@ -590,8 +625,8 @@ describe("the move's tokens", () => {
     })
     // Main's 3 under a cap of 2 is two sends; Savings' 10 under a cap of 7 is two more.
     expect(plan.moves).toBe(4)
-    // No burns yet and no proofs this node can show: 600 s, 32 slots of 36 s, 900 s, 15 min.
-    expect(plan.takesMs).toBe(3_552_000)
+    // No burns yet and no proofs this node can show: 600 s, 32 slots of 36 s, 300 s, 15 min.
+    expect(plan.takesMs).toBe(2_952_000)
   })
 })
 
@@ -998,7 +1033,9 @@ describe("the re-root", () => {
     openTestSession({ contractService: {} })
     Object.assign(h.auth, {
       accountRecord: async () => undefined,
-      recordRecoveryMetadata: async () => {},
+      stageRecoveryMetadata: async () => {},
+      recordLearned: async () => {},
+      holdsSession: () => () => true,
       commitSecret: async () => 1,
       sessionHeld: () => true,
     })

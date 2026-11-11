@@ -416,7 +416,7 @@ export function MoveFundsSheet({
               </span>
             ) : limitProblem ?? grossLimitProblem ? (
               <LimitNotice
-                operation="withdrawal"
+                operation="move"
                 problem={(limitProblem ?? grossLimitProblem)!}
                 maximum={maxAmount && usdFigureGrouped(maxAmount)}
                 onUseMaximum={maxAmount ? () => setMaxed(true) : undefined}
