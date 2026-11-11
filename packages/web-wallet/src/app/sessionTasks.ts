@@ -29,6 +29,7 @@ import {
   keyedService,
   moveQuotes,
   openMoves,
+  boundRails,
   recoverableRails,
   runnableRails,
   replayMoves,
@@ -127,7 +128,7 @@ import {
 } from "../features/registration/registrationTasks"
 import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
-import { movesPorts, portRails, shareRescanTokens } from "../features/savings/movesSession"
+import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "../features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
@@ -436,10 +437,10 @@ export function sessionTasks(session: Core) {
     const moves = openMoves(movesDeps)
     const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
     const holding = savingsLine(session, account, balanceStore)
-    const follows = { moves: session.moves.view, balances: balanceStore.view }
+    const bound = boundRails(ports)
     const rails = {
-      recoverable: portRails(ports, follows, recoverableRails),
-      runnable: portRails(ports, follows, runnableRails),
+      recoverable: derived([bound], recoverableRails),
+      runnable: derived([bound], runnableRails),
     }
     const paylinks = paylinkSweep(
       { wallet, account, token, contractService },

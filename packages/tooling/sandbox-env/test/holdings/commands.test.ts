@@ -5,6 +5,7 @@ import {
   bindRail,
   createWithdrawals,
   memoryBackend,
+  memoryStore,
   openDatabase,
   TxInFlightError,
   type MoveRecord,
@@ -66,7 +67,8 @@ async function world(listed: readonly string[] = [SKY], wrap = (a: MovesAccount)
     db,
     withdrawals,
     ports: {
-      rails: [bindRail({ routes, holdings: [SKY_HOLDING], listed: new Set(listed) })],
+      rails: memoryStore([bindRail({ routes, holdings: [SKY_HOLDING], listed: new Set(listed) })])
+        .readonly,
       account: wrap(frontAccount(account, withdrawals, now)),
     },
     tasks: [],

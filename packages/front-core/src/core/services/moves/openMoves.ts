@@ -1,12 +1,14 @@
 import type { Address, Hash } from "viem"
 import { bytesToHex } from "viem"
 import { bestEffort, WalletError } from "../../../engine/errors"
+import { liveStore } from "../../../engine/liveStore"
 import { selectMoveState } from "../../../engine/moveState"
 import type { MoveDirection, MoveQuote, MoveRail, MoveRecord } from "../../../engine/moveTransition"
 import { service, type Service } from "../../../engine/service"
+import type { ReadonlyStore } from "../../../engine/store"
 import { newWithdrawalLocalId } from "../../../engine/withdrawals"
 import { moveAtHead, onRail, type MovesDeps } from "./settleMoves"
-import type { MovePorts, MoveRoute, MoveRoutes, RouteHolding } from "./types"
+import type { BoundRail, MovePorts, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
 /**
  * The commands a view's flow runs on the account's moves. A `watch` goes to the account that makes
@@ -48,18 +50,55 @@ export interface Moves<Watch = never> {
 
 const BEFORE_RELEASE: ReadonlySet<MoveRecord["phase"]> = new Set(["burning", "burned"])
 
+const NO_RAILS: readonly BoundRail[] = []
+
+/**
+ * The rails `ports` binds: none until they are built, then their rails store, as it changes. What
+ * a view or a task's `on` reads.
+ */
+export function boundRails(
+  ports: Service<Pick<MovePorts, "rails">>,
+): ReadonlyStore<readonly BoundRail[]> {
+  const current = () => {
+    const state = ports.get()
+    return state.status === "ready" ? state.value.rails.get() : NO_RAILS
+  }
+  return liveStore(current(), {
+    whileSubscribed(set) {
+      let followed: ReadonlyStore<readonly BoundRail[]> | undefined
+      let unfollow = () => {}
+      const follow = () => {
+        const state = ports.get()
+        const rails = state.status === "ready" ? state.value.rails : undefined
+        if (rails !== followed) {
+          unfollow()
+          followed = rails
+          unfollow = rails?.subscribe(() => set(current())) ?? (() => {})
+        }
+        set(current())
+      }
+      const off = ports.subscribe(follow)
+      follow()
+      return () => {
+        off()
+        unfollow()
+      }
+    },
+  })
+}
+
 /** The rails whose port can send a move's funds back before its route runs. */
-export const recoverableRails = (ports: Pick<MovePorts, "rails">): ReadonlySet<MoveRail> =>
+export const recoverableRails = (rails: readonly BoundRail[]): ReadonlySet<MoveRail> =>
   new Set(
-    ports.rails.flatMap((bound) =>
+    rails.flatMap((bound) =>
       bound(({ routes }) => (routes.recover === undefined ? [] : [routes.rail])),
     ),
   )
 
 /** The rails whose route anyone can run. */
-export const runnableRails = (ports: Pick<MovePorts, "rails">): ReadonlySet<MoveRail> =>
+export const runnableRails = (rails: readonly BoundRail[]): ReadonlySet<MoveRail> =>
   new Set(
-    ports.rails.flatMap((bound) =>
+    rails.flatMap((bound) =>
       bound(({ routes }) => (routes.run === undefined ? [] : [routes.rail])),
     ),
   )
@@ -83,7 +122,7 @@ export async function withHolding<T>(
     listed: boolean,
   ) => Promise<T>,
 ): Promise<T> {
-  for (const bound of ports.rails) {
+  for (const bound of ports.rails.get()) {
     const run = bound(({ routes, holdings, listed }) => {
       const holding = holdings.find((h) => h.id === holdingId)
       return holding && (() => use(routes, holding, listed.has(holding.id)))

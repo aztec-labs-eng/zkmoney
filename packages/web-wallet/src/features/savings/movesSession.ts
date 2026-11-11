@@ -38,7 +38,6 @@ import {
   type BurnResult,
   type L1Call,
   type MovePorts,
-  type MoveRail,
   type MoveRecord,
   type MovesAccount,
   type ReadonlyStore,
@@ -123,9 +122,7 @@ export function movesPorts(
       })
       const { account: recoveryAccount } = await walletRecoverer(session, l1)
       return {
-        get rails() {
-          return rails.get()
-        },
+        rails,
         account: browserAccount(
           { session, wallet, account, main, contractService, sky, vaults, recoveryAccount },
           secret,
@@ -206,28 +203,6 @@ export function liveMoveRails(
   )
   const ports = { sky: once(routes.sky), executor: once(routes.executor) }
   return derived([held], (holds) => moveRails(holdings, listed, ports, holds))
-}
-
-const sameRails = (a: ReadonlySet<MoveRail>, b: ReadonlySet<MoveRail>) =>
-  a.size === b.size && [...a].every((rail) => b.has(rail))
-
-/**
- * The rails `pick` names, once the account's ports are built. Their bound rails follow the account's
- * moves and share balances, so the rails are picked again when either changes.
- */
-export function portRails(
-  ports: Service<Pick<MovePorts, "rails">>,
-  account: {
-    moves: ReadonlyStore<RecordSet<MoveRecord>>
-    balances: ReadonlyStore<RecordSet<BalanceEntry>>
-  },
-  pick: (ports: Pick<MovePorts, "rails">) => ReadonlySet<MoveRail>,
-): ReadonlyStore<ReadonlySet<MoveRail>> {
-  return derived(
-    [ports, account.moves, account.balances],
-    (state) => (state.status === "ready" ? pick(state.value) : new Set<MoveRail>()),
-    sameRails,
-  )
 }
 
 /** The terms of an executor a Sky portal's burn names, each read by the portal it serves. */

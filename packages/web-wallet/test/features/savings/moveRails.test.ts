@@ -6,6 +6,8 @@ import {
   type DeploymentHoldings,
 } from "@obsidion/core/oxide"
 import {
+  boundRails,
+  derived,
   memoryStore,
   recoverableRails,
   service,
@@ -18,7 +20,7 @@ import {
 import { describe, expect, it } from "vitest"
 import prod from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import staging from "../../../../front-core/test/fixtures/oxideReleases.v6-staging.json"
-import { liveMoveRails, moveRails, portRails } from "../../../src/features/savings/movesSession"
+import { liveMoveRails, moveRails } from "../../../src/features/savings/movesSession"
 
 type Routes = Parameters<typeof moveRails>[2]
 
@@ -179,7 +181,7 @@ describe("liveMoveRails", () => {
   })
 })
 
-describe("portRails", () => {
+describe("boundRails", () => {
   const SCOPE = "sandbox:0xacc"
   const deployment = withVault()
   const shareToken = deployment.holdings.find((h) => h.id === "fea-vault-psm-v6b")!.l2Token
@@ -197,13 +199,11 @@ describe("portRails", () => {
     const account = { moves: moves.readonly, balances: balances.readonly }
     const rails = liveMoveRails(deployment.holdings, listed, routes, { ...account, scope: SCOPE })
     const ports = service("movePorts", { from: [], retry: "manual" }, async () => ({
-      get rails() {
-        return rails.get()
-      },
+      rails,
       account: {} as MovesAccount,
     }))
     await ports.ready()
-    const recoverable = portRails(ports, account, recoverableRails)
+    const recoverable = derived([boundRails(ports)], recoverableRails)
     const seen: ReadonlySet<string>[] = []
     recoverable.subscribe(() => seen.push(recoverable.get()))
     expect([...recoverable.get()]).toEqual(["skyEscrow"])

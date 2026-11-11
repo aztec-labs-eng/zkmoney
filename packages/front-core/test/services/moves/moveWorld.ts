@@ -7,6 +7,7 @@ import { replayPass } from "../../../src/core/services/moves/replayMoves"
 import { settlePass, type MovesDeps } from "../../../src/core/services/moves/settleMoves"
 import {
   bindRail,
+  type BoundRail,
   type MovePorts,
   type MoveRoutes,
   type MovesAccount,
@@ -16,6 +17,7 @@ import { memoryBackend } from "../../../src/engine/memoryBackend"
 import { createMoveStore } from "../../../src/engine/moves"
 import type { MoveRecord } from "../../../src/engine/moveTransition"
 import { fixed } from "../../../src/engine/service"
+import { memoryStore } from "../../../src/engine/store"
 import { createWithdrawals } from "../../../src/engine/withdrawals"
 import {
   DAI_PORTAL,
@@ -74,7 +76,7 @@ export async function moveWorld(opts: WorldOptions = {}) {
           listed: new Set(opts.listed ?? [SKY_HOLDING.id]),
         })
   const ports: MovePorts = {
-    rails: [rail],
+    rails: memoryStore<readonly BoundRail[]>([rail]).readonly,
     account: frontAccount(account, withdrawals, now, opts.burns),
   }
   const deps: MovesDeps = { db, moves, withdrawals, now }

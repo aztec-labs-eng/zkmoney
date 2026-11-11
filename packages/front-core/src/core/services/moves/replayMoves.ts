@@ -162,7 +162,7 @@ export async function replayPass(
   const known = new Set((await loadRecords(deps.moves.view)).map((r) => lower(r.nonce)))
   let read: Promise<bigint> | undefined
   const result: ReplayResult = { written: 0, unread: false, skipped: 0 }
-  for (const bound of ports.rails) {
+  for (const bound of ports.rails.get()) {
     const head = () => (read ??= bound(({ routes }) => routes.head()))
     const rail = await bound((r) => replayRail(deps, ports.account, r, known, head, signal))
     result.written += rail.written
