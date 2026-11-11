@@ -27,7 +27,10 @@ import {
   type WebWalletConfig,
 } from "../../src/config/env"
 import type { EndpointOverrides } from "../../src/config/endpointOverrides"
-import { boundNameGrantOwner } from "../../src/features/onboarding/recoveryProbes"
+import {
+  boundNameGrantOwner,
+  reservedNameHashes,
+} from "../../src/features/onboarding/recoveryProbes"
 import { setBakedOhttpPin } from "../fixtures/bakedConfigProfile"
 import { serve, testnetProfile } from "../fixtures/sandboxProfile"
 
@@ -40,6 +43,7 @@ const CUSTOM_L1 = "https://my-l1.example/"
 /** What each target answers: a JSON-RPC result, the account service's name check, Predicate, a CCIP-read. */
 async function target(request: Request): Promise<Response> {
   const url = new URL(request.url)
+  if (url.pathname === "/domain/reservation") return Response.json({ nameHashes: [] })
   if (url.pathname.startsWith("/domain/available")) {
     return Response.json({ status: "available", grantBound: true, grantValid: true })
   }
@@ -108,7 +112,10 @@ async function bootPinned(key: GatewayKey, overrides: EndpointOverrides = {}) {
   }
 }
 
-/** Every data-plane client the page composes, each making one call. */
+/**
+ * One client of each kind the page composes, each making one call; for the account service, a read-only and a
+ * bootstrap-signed one. Its other call sites are left to the Playwright spec.
+ */
 async function useEveryClient(config: WebWalletConfig) {
   await createNode(
     config.nodeUrl,
@@ -123,6 +130,7 @@ async function useEveryClient(config: WebWalletConfig) {
     privateKeyToAccount(`0x${"11".repeat(32)}`),
     config,
   )
+  await reservedNameHashes(privateKeyToAccount(`0x${"22".repeat(32)}`), config)
   await addressScreener(config).screen("0x00000000000000000000000000000000000000aa")
   await ccipRead(config)!.request({
     data: "0x12",
