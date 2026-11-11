@@ -1135,9 +1135,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     }),
     upgradesLoaded: sources.upgrades.loaded,
     savings: {
-      // Savings is the Sky holdings', each moved through its escrow.
       items: holdingMoves.items
-        .filter((item) => item.move.rail === "skyEscrow")
         .map((item) => ({ ...item, direction: item.move.direction }))
         .sort((a, b) => b.ts - a.ts),
       hydrated: movesRead && (moves.length > 0 || sources.movesReplayed),
@@ -1151,7 +1149,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       items: bridge,
       requests: sources.requests,
     },
-    savingsCsv: { moves, burns },
+    savingsCsv: { moves, burns, prices: ctx.holdingPrices ?? new Map() },
   }
 }
 

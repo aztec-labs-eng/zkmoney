@@ -298,14 +298,14 @@ function Home() {
   const onSavings = account === "savings"
   const apy = selectSavingsRate(savings)
   const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
-  const { feed, moveSharePrice } = useActivityHost()
+  const { feed, movePrice } = useActivityHost()
   const { arriving, upgradesLoaded, hydrated, requestsUnavailable } = feed
   const { items: savingsItems, hydrated: savingsHydrated } = feed.savings
   // What old versions still hold that no balance here shows.
   const oldVersionLeft = oldVersionLeftovers({
     moves: savingsItems.map((item) => item.move),
     items: feed.items,
-    sharePrice: moveSharePrice,
+    price: movePrice,
     network: networkId,
   })
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.

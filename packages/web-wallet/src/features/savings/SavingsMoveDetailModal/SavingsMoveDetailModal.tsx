@@ -24,6 +24,7 @@ import { useWithdrawableSources } from "../../migration/oldVersionWithdraw"
 import shared from "../savingsMove.copy"
 import {
   isStrandedMove,
+  moveNet,
   moveValue,
   savingsMoveDestination,
   savingsMoveFigure,
@@ -104,7 +105,7 @@ export function SavingsMoveDetailModal({
   /** The burn's withdrawal record, for its leg and its transactions. */
   burn?: WithdrawalRecord
   /** The move's holding, once priced: values the shares a move into Savings lands and names them. */
-  price?: Pick<HoldingPrice, "sharePrice" | "shareDecimals" | "shareSymbol">
+  price?: HoldingPrice
   /** How long the move still takes, while it is in flight. */
   eta?: SavingsMoveEta
   onCheckAgain?: () => void
@@ -120,17 +121,16 @@ export function SavingsMoveDetailModal({
   const from = into ? copy.main : copy.savings
   const to = into ? copy.savings : copy.main
   const { reason: delay, ...status } = moveStatus(move, state)
-  const sharePrice = price?.sharePrice
-  const quoted = move.quote && moveValue(move)
+  const quoted = move.quote && moveValue(move, price)
   const value = quoted === undefined ? undefined : usdAtomicFloor(quoted)
-  const routed = move.quote?.conversionOut
+  const routed = moveNet(move, price)
   const net = routed === undefined ? undefined : usdAtomicFloor(routed)
   const fee = quoted !== undefined && routed !== undefined ? usdAtomic(quoted - routed) : undefined
   // What the source gave up, in dollars: the quote's value, else the shares at the vault's price.
-  const moved = savingsMoveFigure(move, into ? "main" : "savings", sharePrice)
+  const moved = savingsMoveFigure(move, into ? "main" : "savings", price)
   // What the destination got, in dollars, once the deposit is found: what the row credits.
   const landed = move.deposit
-    ? savingsMoveFigure(move, into ? "savings" : "main", sharePrice)
+    ? savingsMoveFigure(move, into ? "savings" : "main", price)
     : undefined
   const received = landed === undefined ? undefined : usdAtomicFloor(landed)
   const shares =

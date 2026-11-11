@@ -201,17 +201,8 @@ export function savingsRpc(base: RpcHandler): RpcHandler {
   }
 }
 
-/**
- * A move's quote at its line's price and the fixture's fees, without an L1 read; Sky's line where
- * `holdingId` names none. Past its line's limits it throws `move.routeUnread`, as a route the vault
- * reverts does.
- */
-export function savingsQuote(
-  direction: MoveDirection,
-  amount: bigint,
-  holdingId?: string,
-): MoveQuote {
-  const line = LINES.find((held) => held.holding === holdingId) ?? SKY
+/** A move's quote at its line's price and the fixture's fees, whatever its vault takes. */
+function lineQuote(line: FixtureLine, direction: MoveDirection, amount: bigint): MoveQuote {
   const asset = 10n ** BigInt(line.assetDecimals ?? 18)
   const assets = (dai: bigint) => (dai * asset) / UNIT
   const fee = direction === "in" ? DEMO_WITHDRAWAL_FEE : 0n
@@ -225,9 +216,6 @@ export function savingsQuote(
       },
     })
   const conversionOut = direction === "in" ? assets(net) : net
-  const limits = holdingId === undefined ? NO_LIMIT : savingsLimits(holdingId)
-  if (direction === "in" ? conversionOut > limits.maxDeposit : amount > limits.maxRedeem)
-    throw new WalletError("move.routeUnread", "capture")
   const expectedOut = direction === "in" ? (conversionOut * UNIT) / line.sharePrice : assets(value)
   return {
     routed: direction === "in" ? conversionOut : amount,
@@ -239,6 +227,26 @@ export function savingsQuote(
     withdrawalFee: fee,
     ...(direction === "in" ? { feeBeneficiary: DEMO_WITHDRAWAL_FEE_BENEFICIARY } : {}),
   }
+}
+
+/**
+ * A move's quote without an L1 read; Sky's line where `holdingId` names none. Past its line's
+ * limits it throws `move.routeUnread`, as a route the vault reverts does.
+ */
+export function savingsQuote(
+  direction: MoveDirection,
+  amount: bigint,
+  holdingId?: string,
+): MoveQuote {
+  const quote = lineQuote(
+    LINES.find((held) => held.holding === holdingId) ?? SKY,
+    direction,
+    amount,
+  )
+  const limits = holdingId === undefined ? NO_LIMIT : savingsLimits(holdingId)
+  if (direction === "in" ? quote.conversionOut > limits.maxDeposit : amount > limits.maxRedeem)
+    throw new WalletError("move.routeUnread", "capture")
+  return quote
 }
 
 const NO_LIMIT: MoveLimits = { maxDeposit: 2n ** 255n, maxRedeem: 2n ** 255n }
@@ -322,7 +330,7 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
     recipientCommitment: field("5f") as Hex,
     scanFrom: 0n,
     startTime,
-    quote: savingsQuote(direction, amount),
+    quote: lineQuote(line, direction, amount),
     withdrawalLocalId: `capture-burn-${id}`,
     ...(line === SKY
       ? {

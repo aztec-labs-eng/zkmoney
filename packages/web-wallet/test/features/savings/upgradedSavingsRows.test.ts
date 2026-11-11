@@ -4,6 +4,7 @@ import {
   createMoveStore,
   createWithdrawals,
   loadRecords,
+  type HoldingPrice,
   memoryBackend,
   openDatabase,
 } from "@obsidion/front-core"
@@ -27,13 +28,17 @@ describe("an upgraded device's Savings rows", () => {
       blockAt: noL1,
     })
     const records = await loadRecords(moves.view)
-    const sharePrice = BigInt(base.base.sharePrice)
+    const price = {
+      sharePrice: BigInt(base.base.sharePrice),
+      shareDecimals: 18,
+      assetDecimals: 18,
+    } as HoldingPrice
     const shown = Object.fromEntries(
       records.map((move) => [
         move.id,
         {
-          savings: savingsMoveFigure(move, "savings", sharePrice)?.toString(),
-          main: savingsMoveFigure(move, "main", sharePrice)?.toString(),
+          savings: savingsMoveFigure(move, "savings", price)?.toString(),
+          main: savingsMoveFigure(move, "main", price)?.toString(),
         },
       ]),
     )

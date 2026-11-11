@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   isMoveSettled,
+  type HoldingPrice,
   type MoveDeposit,
   type MoveQuote,
   type MoveState,
@@ -10,7 +11,18 @@ import { savingsEtaCopy } from "../../../src/features/savings/savingsMoveTiming"
 import { moveRecord as move } from "../../support/moves"
 
 const ONE = 10n ** 18n
-const PRICE = (107n * ONE) / 100n
+/** A vault of an 18-decimal asset whose share redeems for 1.07. */
+const PRICE: HoldingPrice = {
+  sharePrice: (107n * ONE) / 100n,
+  shareDecimals: 18,
+  shareSymbol: "sUSDS",
+  assetDecimals: 18,
+  assetSymbol: "USDS",
+  readAt: 1,
+}
+const USDC = 10n ** 6n
+/** A vault of a 6-decimal asset whose share redeems for 1.05. */
+const USDC_VAULT: HoldingPrice = { ...PRICE, sharePrice: 1_050_000n, assetDecimals: 6 }
 const quote = (expectedOut: bigint, conversionOut: bigint) =>
   ({ expectedOut, conversionOut } as MoveQuote)
 const deposit = (amount: bigint): MoveDeposit => ({ inboxIndex: 1n, amount, at: 1 })
@@ -25,7 +37,8 @@ describe("savingsMoveFigure", () => {
       deposit: deposit(23n * ONE),
     })
     expect(savingsMoveFigure(landed, "savings", PRICE)).toBe((2335n * ONE) / 100n)
-    expect(savingsMoveFigure(landed, "savings")).toBe((2335n * ONE) / 100n)
+    const dearer = { ...PRICE, sharePrice: 2n * PRICE.sharePrice }
+    expect(savingsMoveFigure(landed, "savings", dearer)).toBe((2335n * ONE) / 100n)
     // Main gave up the move's DAI.
     expect(savingsMoveFigure(landed, "main", PRICE)).toBe(25n * ONE)
     // Without a quote, a replayed move's landed shares at the price.
@@ -53,9 +66,49 @@ describe("savingsMoveFigure", () => {
       assets: (1060n * ONE) / 100n,
     })
     expect(savingsMoveFigure(read, "savings", PRICE)).toBe((1060n * ONE) / 100n)
-    expect(savingsMoveFigure({ ...read, quote: undefined }, "savings", PRICE * 2n)).toBe(
+    const dearer = { ...PRICE, sharePrice: 2n * PRICE.sharePrice }
+    expect(savingsMoveFigure({ ...read, quote: undefined }, "savings", dearer)).toBe(
       (1060n * ONE) / 100n,
     )
+  })
+
+  it("reads a vault's asset in its own decimals, in each direction and from each side", () => {
+    // 25 DAI in: 24.9 USDC reach the vault for 23.7 shares.
+    const into = move({
+      amount: 25n * ONE,
+      quote: quote((237n * ONE) / 10n, (249n * USDC) / 10n),
+      phase: "claimed",
+      deposit: deposit((237n * ONE) / 10n),
+    })
+    expect(savingsMoveFigure(into, "savings", USDC_VAULT)).toBe((249n * ONE) / 10n)
+    expect(savingsMoveFigure({ ...into, assets: (248n * USDC) / 10n }, "savings", USDC_VAULT)).toBe(
+      (248n * ONE) / 10n,
+    )
+    expect(savingsMoveFigure(into, "main", USDC_VAULT)).toBe(25n * ONE)
+    // 10 shares out: the vault pays 10.5 USDC, and 10.4 DAI land on Main.
+    const out = move({
+      direction: "out",
+      amount: 10n * ONE,
+      quote: quote((105n * USDC) / 10n, (104n * ONE) / 10n),
+    })
+    expect(savingsMoveFigure(out, "savings", USDC_VAULT)).toBe((105n * ONE) / 10n)
+    expect(savingsMoveFigure({ ...out, assets: (103n * USDC) / 10n }, "savings", USDC_VAULT)).toBe(
+      (103n * ONE) / 10n,
+    )
+    expect(savingsMoveFigure(out, "main", USDC_VAULT)).toBe((104n * ONE) / 10n)
+    expect(savingsMoveFigure({ ...out, quote: undefined }, "savings", USDC_VAULT)).toBe(
+      (105n * ONE) / 10n,
+    )
+  })
+
+  it("names no figure in the vault's asset until the vault is priced, and still the ones in DAI", () => {
+    const into = move({ amount: 25n * ONE, quote: quote(23n * ONE, 24n * ONE) })
+    expect(savingsMoveFigure(into, "savings")).toBeUndefined()
+    expect(savingsMoveFigure(into, "main")).toBe(25n * ONE)
+    const out = move({ direction: "out", amount: 10n * ONE, quote: quote(11n * ONE, 9n * ONE) })
+    expect(savingsMoveFigure(out, "savings")).toBeUndefined()
+    expect(savingsMoveFigure({ ...out, assets: 11n * ONE }, "savings")).toBeUndefined()
+    expect(savingsMoveFigure(out, "main")).toBe(9n * ONE)
   })
 })
 
