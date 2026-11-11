@@ -15,6 +15,7 @@ import {
   type EndpointKind,
   type EndpointOverrides,
 } from "../config/endpointOverrides"
+import relayCopy from "./relay.copy"
 
 type Field = {
   kind: EndpointKind
@@ -192,18 +193,24 @@ export function useEndpointEditor({ onEdit }: { onEdit?: () => void } = {}) {
   return { values, apiKey, keyWithheld, baseline, errors, keyError, valid, dirty, edit, commit }
 }
 
+/** The kinds the private relay carries by default, which a custom address takes off it. */
+const RELAYED: ReadonlySet<EndpointKind> = new Set(["node", "l1Rpc"])
+
 /**
  * The fields. `defaults` holds the host of each default the wallet dials, for its placeholder; a
- * kind it lacks shows the fixed text instead.
+ * kind it lacks shows the fixed text instead. `relayed` marks a build whose defaults go through
+ * the private relay.
  */
 export function EndpointFields({
   editor,
   defaults = {},
   disabled = false,
+  relayed = false,
 }: {
   editor: EndpointEditor
   defaults?: Partial<Record<EndpointKind, string>>
   disabled?: boolean
+  relayed?: boolean
 }) {
   const { values, apiKey, keyWithheld, baseline, errors, keyError, edit } = editor
   return (
@@ -257,6 +264,12 @@ export function EndpointFields({
                   <span>{hint}</span>
                 </p>
               ))}
+              {relayed && RELAYED.has(field.kind) && (
+                <p className="ww-endpoints__note" data-testid={`endpoints-direct-${field.kind}`}>
+                  <Icon name="info-circle" size={14} color="var(--text-secondary)" />
+                  <span>{relayCopy.direct}</span>
+                </p>
+              )}
             </div>
             {field.kind === "node" && (
               <div className="ww-endpoints__field">

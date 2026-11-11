@@ -1,6 +1,7 @@
 /**
  * Two guards the Endpoints sheet's view decides: no save, which reloads, while a transaction is
- * being sent, and no node API key sent to a node it was not saved for.
+ * being sent, and no node API key sent to a node it was not saved for. Also which fields say a
+ * custom address leaves the private relay.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -13,7 +14,7 @@ const { EndpointsModal } = await import("../../../src/ui/EndpointsModal")
 const { readEndpointOverrides } = await import("../../../src/config/endpointOverrides")
 
 /** The booted config: each endpoint is the default unless the record holds one. */
-function config() {
+function config(ohttp?: { relayName: string; degraded: boolean }) {
   const stored = readEndpointOverrides()
   const provenance = (custom?: string) => ({
     source: custom ? "settings" : "default",
@@ -28,6 +29,7 @@ function config() {
       l1Rpc: provenance(stored.l1Rpc),
       enclave: provenance(stored.enclave),
     },
+    ohttp,
   } as never
 }
 
@@ -38,12 +40,12 @@ let endOperation: (() => Promise<void>) | undefined
 const onClose = vi.fn()
 const reload = vi.fn()
 
-async function mount() {
+async function mount(ohttp?: { relayName: string; degraded: boolean }) {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
   await act(async () =>
-    root.render(<EndpointsModal config={config()} onClose={onClose} reload={reload} />),
+    root.render(<EndpointsModal config={config(ohttp)} onClose={onClose} reload={reload} />),
   )
 }
 
@@ -135,3 +137,17 @@ describe("the node API key", () => {
     expect(stored()).toBeNull()
   })
 })
+
+it.each([
+  ["a relayed build", { relayName: "relay-a", degraded: false }, ["node", "l1Rpc"]],
+  ["a direct build", undefined, []],
+])(
+  "on %s, the fields the relay carries say a custom address goes direct",
+  async (_, ohttp, kinds) => {
+    await mount(ohttp)
+    const noted = [...container.querySelectorAll("[data-testid^='endpoints-direct-']")].map((el) =>
+      el.getAttribute("data-testid")!.replace("endpoints-direct-", ""),
+    )
+    expect(noted).toEqual(kinds)
+  },
+)

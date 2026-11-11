@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react"
+import { bakedOhttpPin } from "virtual:baked-config-profile"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import type { Network } from "@obsidion/core/constants"
 import { tryNormalizeEndpoint } from "../config/endpointOverrides"
@@ -148,9 +149,12 @@ function banners(state: DesktopSettingsState, shippedOn: boolean): ReactNode[] {
 export function DesktopSettingsScreen({
   state = readDesktopSettingsState(),
   network = parseNetwork(import.meta.env.VITE_NETWORK),
+  relayed = bakedOhttpPin !== undefined,
 }: {
   state?: DesktopSettingsState | null
   network?: Network
+  /** The build pins a private relay, so the wallet's default endpoints go through it. */
+  relayed?: boolean
 }) {
   if (!state) {
     return (
@@ -162,10 +166,18 @@ export function DesktopSettingsScreen({
       </main>
     )
   }
-  return <SettingsForm state={state} network={network} />
+  return <SettingsForm state={state} network={network} relayed={relayed} />
 }
 
-function SettingsForm({ state, network }: { state: DesktopSettingsState; network: Network }) {
+function SettingsForm({
+  state,
+  network,
+  relayed,
+}: {
+  state: DesktopSettingsState
+  network: Network
+  relayed: boolean
+}) {
   const [status, setStatus] = useState<Status>()
   const editor = useEndpointEditor({ onEdit: () => setStatus(undefined) })
   const [url, setUrl] = useState(state.values.configProfileUrl ?? "")
@@ -289,7 +301,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         value built into the app.
       </p>
 
-      <EndpointFields editor={editor} disabled={busy || relaunching} />
+      <EndpointFields editor={editor} disabled={busy || relaunching} relayed={relayed} />
 
       <h2>Contract configuration</h2>
       <p className="ww-dsettings__hint">
