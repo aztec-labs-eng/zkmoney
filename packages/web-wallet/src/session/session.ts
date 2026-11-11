@@ -114,8 +114,11 @@ export interface PreviousAccountParts {
     ): Promise<{ completed: boolean }>
     historyFor(recipient: AztecAddress): Promise<{ completed: boolean }>
   } | null
-  /** What Savings' `shares` redeem for; undefined where the session has no price. */
-  savingsValue(shares: bigint): Promise<bigint | undefined>
+  /**
+   * What `shares` of the holding whose share token is `token` redeem for, in dollars; undefined
+   * where the deployment has no such holding.
+   */
+  savingsValue(token: string, shares: bigint): Promise<bigint | undefined>
 }
 
 /** What an account's session reads beside what every session does. */
