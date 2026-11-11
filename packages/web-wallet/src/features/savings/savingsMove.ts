@@ -33,7 +33,8 @@ export function savingsMoveStatus(
     case "done":
       return undefined
     case "delayed":
-      return { kind: "delayed", reason: state.reason }
+      // Once the relayer dropped the release, the vault's cause clearing no longer finishes the move.
+      return { kind: "delayed", reason: state.dropped ? "relayerDropped" : state.reason }
     default:
       return { kind: "moving" }
   }
