@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { pageState } from "../support/pageState"
+import { CLOSED, pageState } from "../support/pageState"
 
 const LABEL = "context 0 page 0"
 const DIALOG = "last dialog"
@@ -18,9 +18,8 @@ test("a long page keeps its head and its last dialog within the bound", async ({
 })
 
 test("a closed page reports itself closed", async ({ page }) => {
-  const open = await pageState(page, LABEL)
   await page.close()
-  const closed = await pageState(page, LABEL)
-  expect(closed).not.toBe(open)
-  expect(closed.startsWith(`[page state] ${LABEL} ${page.url()}`)).toBe(true)
+  const state = await pageState(page, LABEL)
+  expect(state.startsWith(`[page state] ${LABEL} ${page.url()}`)).toBe(true)
+  expect(state.split(": ").at(-1)).toBe(CLOSED)
 })

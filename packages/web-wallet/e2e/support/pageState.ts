@@ -4,6 +4,8 @@ import type { Page } from "@playwright/test"
 const HEAD_LINES = 60
 const TAIL_LINES = 60
 const LINE_CHARS = 200
+/** The state of a page that closed before the dump. */
+export const CLOSED = "closed"
 
 /**
  * What `page` displays, as its URL and its aria snapshot, for a failed test's log. Bounded in size and time, and
@@ -11,7 +13,7 @@ const LINE_CHARS = 200
  */
 export async function pageState(page: Page, label: string): Promise<string> {
   const head = `[page state] ${label} ${page.url()}`
-  if (page.isClosed()) return `${head}: closed`
+  if (page.isClosed()) return `${head}: ${CLOSED}`
   try {
     const snapshot = await page.ariaSnapshot({ timeout: 2_000 })
     if (!snapshot) return `${head}: nothing accessible on the page`
