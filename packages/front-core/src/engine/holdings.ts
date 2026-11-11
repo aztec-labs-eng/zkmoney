@@ -5,6 +5,8 @@ import {
   type HoldingCatalog,
   type SkyEscrowHolding,
 } from "@obsidion/core/oxide"
+import type { Address } from "viem"
+import type { SkyHoldingRef } from "../storageMigrations/savingsMoves"
 import type { BalanceEntry } from "./balances"
 import type { RecordSet } from "./persistentStore"
 
@@ -73,3 +75,15 @@ export const savingsHolding = (
   deployment: DeploymentHoldings,
   listed: readonly string[],
 ): SkyEscrowHolding | undefined => savingsHoldings(deployment, listed)[0]
+
+/** The Sky holding an older build's Savings moves count in. */
+export function savingsHoldingRef(
+  deployment: DeploymentHoldings,
+  listed: readonly string[],
+): SkyHoldingRef | undefined {
+  const sky = savingsHolding(deployment, listed)
+  if (!sky) return undefined
+  const blocks = [sky.base, sky.held].map((bridge) => BigInt(bridge.tuple.deployedAtBlock ?? 0))
+  const fromBlock = blocks.reduce((first, block) => (block < first ? block : first))
+  return { id: sky.id, factory: sky.escrow.factory as Address, fromBlock }
+}
