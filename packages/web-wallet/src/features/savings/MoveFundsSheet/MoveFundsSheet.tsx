@@ -331,7 +331,10 @@ export function MoveFundsSheet({
     feeOnTop && quoted !== undefined
       ? withdrawalLimitProblem(quoted.amount, txAmountCap)
       : undefined
-  const vaultLimit = selectVaultLimit(direction, quoted, limits, picked?.price)
+  // A move whose quote failed is judged on its burn.
+  const unpriced =
+    current?.error !== undefined && burnAtomic !== undefined ? { amount: burnAtomic } : undefined
+  const vaultLimit = selectVaultLimit(direction, quoted ?? unpriced, limits, picked?.price)
   const vaultLimitLine =
     vaultLimit &&
     (vaultLimit.room === undefined
