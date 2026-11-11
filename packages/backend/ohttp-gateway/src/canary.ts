@@ -14,6 +14,7 @@ import {
 import {
   ohttpKeyConfigBytes,
   parseOhttpPin,
+  selectOhttpRelay,
   type ConfigOhttpBlock,
   type ResolvedWalletProfile,
 } from "@obsidion/config-client"
@@ -44,32 +45,22 @@ export type CanaryProfile = Pick<ResolvedWalletProfile, "nodeUrl"> & {
   version: { l1RpcUrl: string; accountServiceUrl: string }
 }
 
-export interface PlanOverrides {
-  /** A relay name from the pin, in place of the one the profile picks. */
-  relay?: string
-  nodeUrl?: string
-  l1RpcUrl?: string
-}
-
 /**
- * The relay a wallet on this profile uses: its live stand-in pick, else the independent relay.
- * The published block is the committed pin, so its key is the one shipped builds hold.
+ * The relay and key a wallet on this profile uses, chosen as the wallet chooses. `relayOverride`
+ * replaces the profile's pick, but only with a relay a wallet would honor.
  */
-export function canaryPlan(resolved: CanaryProfile, overrides: PlanOverrides = {}): CanaryPlan {
+export function canaryPlan(resolved: CanaryProfile, relayOverride?: string): CanaryPlan {
   const block = resolved.profile.ohttp
   if (!block) throw new Error("the profile names no OHTTP gateway")
   const { relay: pick, ...fields } = block
   const pin = parseOhttpPin(fields)
-  const name = overrides.relay ?? pick
-  const relay = name
-    ? pin.relays.find((r) => r.name === name)
-    : pin.relays.find((r) => r.independent)
-  if (!relay) throw new Error(`the pin lists no relay "${name}"`)
+  const { relay, refused } = selectOhttpRelay(pin, relayOverride ?? pick)
+  if (refused && relayOverride) throw new Error(`the pin lists no relay "${relayOverride}"`)
   return {
     relay: { name: relay.name, url: relay.url },
     keyConfig: selectKeyConfig(parseKeyConfigs(ohttpKeyConfigBytes(pin))),
-    nodeUrl: overrides.nodeUrl ?? resolved.nodeUrl,
-    l1RpcUrl: overrides.l1RpcUrl ?? resolved.version.l1RpcUrl,
+    nodeUrl: resolved.nodeUrl,
+    l1RpcUrl: resolved.version.l1RpcUrl,
     accountServiceUrl: resolved.version.accountServiceUrl,
   }
 }

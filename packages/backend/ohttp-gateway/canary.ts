@@ -19,11 +19,7 @@ async function report(env: NodeJS.ProcessEnv): Promise<CanaryReport> {
       expectedProfileId: required(env, "CANARY_EXPECTED_PROFILE_ID"),
       network: required(env, "CANARY_NETWORK"),
     })
-    plan = canaryPlan(resolved, {
-      relay: env.CANARY_RELAY || undefined,
-      nodeUrl: env.CANARY_NODE_URL || undefined,
-      l1RpcUrl: env.CANARY_L1_RPC_URL || undefined,
-    })
+    plan = canaryPlan(resolved, env.CANARY_RELAY || undefined)
   } catch (error) {
     console.error("ohttp-canary: no plan:", error instanceof Error ? error.message : error)
     return planFailure(tier)

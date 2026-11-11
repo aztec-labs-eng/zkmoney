@@ -7,6 +7,7 @@
 import {
   assertProfileUrlShape,
   ohttpKeyConfigBytes,
+  selectOhttpRelay,
   type ConfigOhttpBlock,
   type ConfigVersion,
   type OhttpPin,
@@ -123,8 +124,6 @@ export function resolveOhttpRoute(
   conflict: (why: string) => void,
 ): OhttpRoute | undefined {
   if (!pin) return undefined
-  const primary = pin.relays.find((r) => r.independent)
-  if (!primary) throw new WalletError("invariant", "the OHTTP pin has no independent relay")
   if (live && live.gatewayOrigin !== pin.gatewayOrigin) {
     conflict(`names the OHTTP gateway ${live.gatewayOrigin}; this build pins ${pin.gatewayOrigin}`)
   }
@@ -134,11 +133,9 @@ export function resolveOhttpRoute(
       conflict(`defines the OHTTP relay "${relay.name}" otherwise than this build's pin`)
     }
   }
-  let relay = primary
-  if (live?.relay && live.relay !== primary.name) {
-    const standIn = pin.relays.find((r) => r.name === live.relay && !r.independent)
-    if (standIn) relay = standIn
-    else conflict(`picks the OHTTP relay "${live.relay}", which is not a stand-in of this build`)
+  const { relay, refused } = selectOhttpRelay(pin, live?.relay)
+  if (refused) {
+    conflict(`picks the OHTTP relay "${live?.relay}", which is not a stand-in of this build`)
   }
   return {
     relayUrl: relay.url,

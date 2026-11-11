@@ -400,6 +400,28 @@ describe("bakeOhttpPin", () => {
     }
   })
 
+  it.each<[Record<string, string>, RegExp | undefined]>([
+    [{ VITE_NODE_URL: "", VITE_L1_RPC_URL: "" }, undefined],
+    [
+      { VITE_NODE_URL: "http://profile-node.test", VITE_L1_RPC_URL: "http://profile-l1.test" },
+      undefined,
+    ],
+    [
+      { VITE_L1_RPC_URL: "https://eth.example/v2/secret" },
+      /VITE_L1_RPC_URL must be unset or http:\/\/profile-l1.test:/,
+    ],
+    [{ VITE_NODE_URL: "https://user:secret@node.example/" }, /VITE_NODE_URL must be unset/],
+  ])(
+    "bakes a pinned build with %j only if its target URLs are the profile's",
+    async (urls, error) => {
+      const baked = bakeConfigProfile({ ...ENV, ...urls }, serve(sandboxProfile()), PIN)
+
+      if (error) await expect(baked).rejects.toThrow(error)
+      else await expect(baked).resolves.toBeDefined()
+      await baked.catch((e: Error) => expect(e.message).not.toMatch(/secret/))
+    },
+  )
+
   it.each([
     ["names another gateway", { ...PIN, gatewayOrigin: "https://other.example" }, /gateway/],
     ["picks the primary", { ...PIN, relay: "vendor" }, undefined],

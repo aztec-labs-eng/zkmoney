@@ -1,7 +1,7 @@
 import { serializeKeyConfigs } from "@obsidion/ohttp"
 import { describe, expect, it } from "vitest"
 import { canaryPlan, runCanary, type CanaryPlan, type CanaryProfile } from "../src/canary.js"
-import { type Gateway, keyList, startGateway, startUpstream, target } from "./support.js"
+import { type Gateway, NEXT_SEED, keyList, startGateway, startUpstream, target } from "./support.js"
 
 const RELAY = "https://relay.vendor.example/gateway.example"
 const STANDIN = "https://relay.zk.example/"
@@ -119,6 +119,22 @@ describe("the canary", () => {
     expect(report.checks.node).toBe("status403")
   })
 
+  it("reports a key the gateway does not hold as the relay's forwarded 400", async () => {
+    const { gateway } = await stack()
+    const held = await keyList(gateway)
+    const rotated = await startGateway([target("node", "https://node.example")], {
+      next: NEXT_SEED,
+    })
+    const plan: CanaryPlan = {
+      ...canaryPlan(await profile(gateway)),
+      keyConfig: (await keyList(rotated)).find((k) => !held.some((h) => h.keyId === k.keyId))!,
+    }
+
+    const report = await runCanary(plan, { fetchImpl: relayTo(gateway) })
+
+    expect(report.checks).toEqual({ node: "relay400", l1: "relay400", account: "relay400" })
+  })
+
   it.each<[string, typeof fetch, string]>([
     ["unreachable", () => Promise.reject(new TypeError("fetch failed")), "relayUnreachable"],
     ["answering 502", async () => new Response(null, { status: 502 }), "relay502"],
@@ -143,15 +159,15 @@ describe("the canary", () => {
 })
 
 describe("the canary's plan", () => {
-  it("takes the profile's stand-in pick, and an override over both", async () => {
+  it.each<[string, string | undefined, string | undefined, string]>([
+    ["no pick", undefined, undefined, "vendor"],
+    ["a stand-in pick", "standin", undefined, "standin"],
+    ["a pick no wallet honors", "other", undefined, "vendor"],
+    ["an override of the pick", "standin", "vendor", "vendor"],
+  ])("takes the relay a wallet takes, given %s", async (_, pick, override, name) => {
     const { gateway } = await stack()
-    const picked = await profile(gateway, "standin")
 
-    expect(canaryPlan(picked).relay).toEqual({ name: "standin", url: STANDIN })
-    expect(canaryPlan(picked, { relay: "vendor" }).relay.name).toBe("vendor")
-    expect(canaryPlan(picked, { nodeUrl: "https://other.example" }).nodeUrl).toBe(
-      "https://other.example",
-    )
+    expect(canaryPlan(await profile(gateway, pick), override).relay.name).toBe(name)
   })
 
   it("refuses a profile with no OHTTP block, or a relay the pin does not list", async () => {
@@ -159,6 +175,6 @@ describe("the canary's plan", () => {
     const resolved = await profile(gateway)
 
     expect(() => canaryPlan({ ...resolved, profile: {} })).toThrow(/no OHTTP gateway/)
-    expect(() => canaryPlan(resolved, { relay: "other" })).toThrow(/no relay "other"/)
+    expect(() => canaryPlan(resolved, "other")).toThrow(/no relay "other"/)
   })
 })

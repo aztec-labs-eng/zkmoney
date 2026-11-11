@@ -16,6 +16,7 @@ import {
   resolveWalletProfileDocument,
   type ConfigProfile,
   type OhttpPin,
+  type ResolvedWalletProfile,
 } from "@obsidion/config-client"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -117,6 +118,7 @@ export async function bakeConfigProfile(
     network,
   })
   assertProfilePolicy(resolved, network)
+  if (ohttpPin) assertPinnedTargetUrls(env, resolved)
   // A stand-in pick belongs to the emergency it was published for, not to the bundle's lifetime.
   if (profile.ohttp?.relay !== undefined) payload = withoutRelayPick(payload)
   resolveOhttpRoute(ohttpPin, profile.ohttp && { ...profile.ohttp, relay: undefined }, (why) => {
@@ -133,6 +135,21 @@ export async function bakeConfigProfile(
       currentVersionGitSha: resolved.version.gitSha ?? null,
       sha256: createHash("sha256").update(payload).digest("hex"),
     },
+  }
+}
+
+/**
+ * Every `VITE_` value ships in the bundle, so a pinned build's target URL must be the profile's
+ * own: a keyed upstream URL belongs in the gateway. The message never echoes the value.
+ */
+function assertPinnedTargetUrls(env: Env, resolved: ResolvedWalletProfile): void {
+  const urls = { VITE_NODE_URL: resolved.nodeUrl, VITE_L1_RPC_URL: resolved.version.l1RpcUrl }
+  for (const [key, url] of Object.entries(urls)) {
+    if (env[key] && env[key] !== url) {
+      throw new Error(
+        `${key} must be unset or ${url}: profile "${resolved.profile.profileId}" pins OHTTP`,
+      )
+    }
   }
 }
 
