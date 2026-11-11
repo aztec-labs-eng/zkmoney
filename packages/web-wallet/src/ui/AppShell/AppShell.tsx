@@ -31,7 +31,6 @@ import { NO_SERVICE, serviceStatus, useStore, WalletError } from "@obsidion/fron
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useSavingsAvailable } from "../../features/savings/savingsGateway"
-import { KeepOpenNotice } from "../../features/operations/KeepOpenNotice/KeepOpenNotice"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
 import "../shell.css"
@@ -517,10 +516,8 @@ export function SidebarLayout({
                     )}
                   </div>
                 </div>
-                <KeepOpenNotice />
               </div>
             )}
-            {pageHeader && <KeepOpenNotice />}
             <Outlet />
           </div>
         </main>

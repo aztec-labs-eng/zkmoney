@@ -1,6 +1,7 @@
+import { useStore } from "@obsidion/front-core"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
-import { useSession } from "../../../session/session"
+import { openedSession, useSession } from "../../../session/session"
 import { useDomEffect } from "../../../ui/useDomEffect"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { flowCopy } from "../operationCopy"
@@ -10,11 +11,15 @@ import copy from "./KeepOpenNotice.copy"
 import styles from "./KeepOpenNotice.module.css"
 
 /**
- * Says at the top of the wallet that closing it now would stop a transaction, then that it is sent.
- * A phone gets a notification card under the top bar, a desktop a tab hanging from the window's top
+ * Says at the top of every page that closing it now would stop a transaction, then that it is sent.
+ * A phone gets a notification card over the top bar, a desktop a tab hanging from the window's top
  * edge, and the browser tab's title says it in the tab strip.
  */
 export function KeepOpenNotice() {
+  return useStore(openedSession) ? <Notice /> : null
+}
+
+function Notice() {
   const notice = useKeepOpenNotice()
   const phone = usePhoneLayout()
   const place: TabPlace = useSession().account ? "tab" : "page"
@@ -36,7 +41,7 @@ export function KeepOpenNotice() {
   const ask = phone ? copy.phone : fmt(copy.desktop, { place })
   return (
     <>
-      <p className={styles.announce} role="status">
+      <p className={styles.announce} aria-live="polite">
         {notice && (keep ? [copy.title, doing, ask].join(". ") : safe)}
       </p>
       {notice &&

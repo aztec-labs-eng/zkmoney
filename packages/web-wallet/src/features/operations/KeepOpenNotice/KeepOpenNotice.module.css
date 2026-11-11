@@ -28,9 +28,13 @@
   animation: sweep 1.6s ease-in-out infinite;
 }
 
-/* Phone: a notification card dropped in under the top bar. */
+/* Phone: a notification card dropped in over the top bar. */
 .card {
-  position: relative;
+  position: fixed;
+  top: calc(8px + var(--ww-safe-area-top, 0px));
+  right: calc(12px + var(--ww-safe-area-right, 0px));
+  left: calc(12px + var(--ww-safe-area-left, 0px));
+  z-index: 30;
   display: flex;
   align-items: center;
   gap: var(--space-12);
