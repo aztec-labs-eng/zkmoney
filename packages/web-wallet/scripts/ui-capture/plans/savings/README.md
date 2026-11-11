@@ -28,7 +28,7 @@ pnpm ui:capture --plan scripts/ui-capture/plans/savings/capped.json --viewport 4
 - **Nothing free.** A move out of the vault five hours old, with observed limits whose `maxRedeem` is zero.
 - **Dropped.** A move in to Sky a day past the relayer's max pending age, with no limits observed.
 
-`capped` holds the same two lines with the vault listed first, so a move in goes to it. Its limits answer room for 50 USDC and 100 shares free to redeem, worth $105.00; every other holding takes any amount.
+`capped` holds the same two lines with the vault listed first, so a move in goes to it. Its limits answer room for 50 USDC and 100 shares free to redeem, worth $105.00; every other holding takes any amount. A quote past a limit fails with `move.routeUnread`, as a route the vault reverts does.
 
 The demo builds no account service, so three reads are replaced at the capture boundary: `fixtures/savings.ts` hands the Savings line the demo account's address, and `fixtures/savings-quotes.ts` prices a move at its line's price and the fixture's fees in place of an L1 quote, and answers a holding's limits from the fixture. The selectors, the stores and every view are the wallet's own. `test/dev/captureSavings.test.ts` runs the wallet's holding and price reads over each fixture.
 

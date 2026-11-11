@@ -341,6 +341,31 @@ describe("MoveFundsSheet", () => {
     expect(button("Review").disabled).toBe(true)
   })
 
+  it("names the vault's limit, not the fee, when the route past it cannot be priced", async () => {
+    // A vault reverts a route past its limit, so the quote of such a move fails.
+    state.quote.mockRejectedValue(new WalletError("move.routeUnread", "past the vault's limit"))
+    readLimits({ maxDeposit: 5n * ONE, maxRedeem: ONE })
+    const [held] = line.get().lines
+    const price = { assetDecimals: 18, shareDecimals: 18, sharePrice: 105n * 10n ** 16n }
+    line.set({
+      ...line.get(),
+      lines: [{ ...held!, price: price as SavingsLineFigures["price"] }],
+    })
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    type("21")
+    await settle()
+    expect(host.querySelector('[data-testid="vault-limit"]')).not.toBeNull()
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!.click())
+    type("10")
+    await settle()
+    expect(host.querySelector('[data-testid="vault-limit"]')).not.toBeNull()
+    // A quote that fails within the limit is not the vault's doing.
+    type("5")
+    await settle()
+    expect(host.querySelector('[data-testid="vault-limit"]')).toBeNull()
+    expect(button("Review").disabled).toBe(true)
+  })
+
   it("moves out in shares worth the typed dollars, and every share for MAX", async () => {
     // A position worth $714.287899…: MAX shows the cents, rounded down, and takes every share.
     setPosition({

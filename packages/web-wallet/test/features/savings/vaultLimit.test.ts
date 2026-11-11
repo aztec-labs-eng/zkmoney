@@ -52,6 +52,22 @@ describe("selectVaultLimit", () => {
     })
   })
 
+  it("refuses a move its vault's route could not price for being over the limit", () => {
+    const limits = { maxDeposit: 50n * USDC, maxRedeem: 40n * ONE }
+    expect(selectVaultLimit("in", { amount: 50n * ONE + 1n }, limits, PRICE)).toEqual({
+      reason: "vaultFull",
+      room: 50n * ONE,
+    })
+    expect(selectVaultLimit("in", { amount: 50n * ONE }, limits, PRICE)).toBeUndefined()
+    expect(selectVaultLimit("out", { amount: 40n * ONE + 1n }, limits, PRICE)).toEqual({
+      reason: "illiquidVault",
+      room: 42n * ONE,
+    })
+    expect(selectVaultLimit("out", { amount: 40n * ONE }, limits, PRICE)).toBeUndefined()
+    // Unpriced, a move in has no figure in the asset to hold against the limit.
+    expect(selectVaultLimit("in", { amount: 50n * ONE + 1n }, limits, undefined)).toBeUndefined()
+  })
+
   it("refuses nothing before the move is priced or the limits are read", () => {
     const shut = { maxDeposit: 0n, maxRedeem: 0n }
     expect(selectVaultLimit("in", undefined, shut, PRICE)).toBeUndefined()

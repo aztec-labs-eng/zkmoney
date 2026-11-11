@@ -203,7 +203,8 @@ export function savingsRpc(base: RpcHandler): RpcHandler {
 
 /**
  * A move's quote at its line's price and the fixture's fees, without an L1 read; Sky's line where
- * `holdingId` names none.
+ * `holdingId` names none. Past its line's limits it throws `move.routeUnread`, as a route the vault
+ * reverts does.
  */
 export function savingsQuote(
   direction: MoveDirection,
@@ -224,6 +225,9 @@ export function savingsQuote(
       },
     })
   const conversionOut = direction === "in" ? assets(net) : net
+  const limits = holdingId === undefined ? NO_LIMIT : savingsLimits(holdingId)
+  if (direction === "in" ? conversionOut > limits.maxDeposit : amount > limits.maxRedeem)
+    throw new WalletError("move.routeUnread", "capture")
   const expectedOut = direction === "in" ? (conversionOut * UNIT) / line.sharePrice : assets(value)
   return {
     routed: direction === "in" ? conversionOut : amount,
