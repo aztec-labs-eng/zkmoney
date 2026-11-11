@@ -28,4 +28,5 @@ it("lists one Sky holding by default and prices it with a rate", async () => {
   expect(price.sharePrice).toBeGreaterThan(10n ** BigInt(price.shareDecimals))
   expect(price.rate).toBeGreaterThan(RATE_SCALE / 100n)
   expect(price.rate).toBeLessThan(RATE_SCALE / 10n)
+  expect(price.assetSymbol).toBe("USDS")
 })

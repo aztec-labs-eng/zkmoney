@@ -27,6 +27,8 @@ export interface HoldingPrice {
   sharePrice: bigint
   shareDecimals: number
   assetDecimals: number
+  /** The vault asset's symbol, as its token gives it. */
+  assetSymbol: string
   /** The yearly yield in `RATE_SCALE`; absent before the vault is a window old, or when unread. */
   rate?: bigint
   readAt: number
@@ -68,8 +70,8 @@ const unborn = (err: unknown) =>
  * Each holding's price, keyed by its vault: read when a view subscribes, every minute while it
  * does, and by a task's `read()` once a minute old. A pass reads the L1 head once, and per holding
  * the latest share price and the price a window before that head, three holdings at a time; the
- * share's and the asset's decimals are read once. Only the earlier read is pinned, so a node a
- * block behind still prices the holding.
+ * share's decimals and the asset's decimals and symbol are read once. Only the earlier read is
+ * pinned, so a node a block behind still prices the holding.
  */
 export function holdingPrices(
   query: QueryFactory,
@@ -85,21 +87,28 @@ export function holdingPrices(
   })()
   const decimalsOf = (token: Address) =>
     l1().readContract({ address: token, abi: erc20Abi, functionName: "decimals" })
-  const decimals = query<[vault: string], [share: number, asset: number]>("holdingDecimals", {
-    load: (vault) =>
-      Promise.all([
+  const symbolOf = (token: Address) =>
+    l1().readContract({ address: token, abi: erc20Abi, functionName: "symbol" })
+  const units = query<
+    [vault: string],
+    [shareDecimals: number, assetDecimals: number, assetSymbol: string]
+  >("holdingUnits", {
+    load: async (vault) => {
+      const [shareDecimals, [assetDecimals, assetSymbol]] = await Promise.all([
         decimalsOf(vault as Address),
         l1()
           .readContract({ address: vault as Address, abi: erc4626Abi, functionName: "asset" })
-          .then(decimalsOf),
-      ]),
+          .then((asset) => Promise.all([decimalsOf(asset), symbolOf(asset)])),
+      ])
+      return [shareDecimals, assetDecimals, assetSymbol]
+    },
   })
   const price = query<[vault: string], HoldingPrice>("holdingPrice", {
     load: (vault, signal) =>
       limit(async () => {
-        const [at, [shareDecimals, assetDecimals]] = await Promise.all([
+        const [at, [shareDecimals, assetDecimals, assetSymbol]] = await Promise.all([
           head.read(signal),
-          decimals(vault).read(signal),
+          units(vault).read(signal),
         ])
         const unit = 10n ** BigInt(shareDecimals)
         const priceAt = (blockNumber?: bigint) =>
@@ -126,6 +135,7 @@ export function holdingPrices(
           sharePrice,
           shareDecimals,
           assetDecimals,
+          assetSymbol,
           ...(then !== undefined && then > 0n ? { rate: yearlyRate(sharePrice, then) } : {}),
           readAt: now(),
         }
