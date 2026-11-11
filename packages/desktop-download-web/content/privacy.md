@@ -42,17 +42,27 @@ tag and address, and the amount. Neither one sees your balance, and neither can 
 
 ## <span id="the-private-relay"></span>The private relay
 
-When **Settings > Advanced** shows a **Private relay** row, your wallet sends its requests to the
-Aztec node, the Ethereum RPC, zk.money's account service, the address screening service and the
-deposit-address resolver through a relay run by another company. The relay sees your IP address
-but cannot read the requests. zk.money's gateway reads the requests but sees only the relay's
-address. Every copy of the same app version uses the same relay and the same gateway key, so the
-gateway cannot single you out by them.
+Builds of zk.money that use a private relay show a **Private relay** row in **Settings >
+Advanced**. In those builds your wallet sends most of its requests to the Aztec node, the Ethereum
+RPC, zk.money's account service, the address screening service and the deposit-address resolver
+through a relay run by another company. The relay sees your IP address but cannot read the
+requests. zk.money's gateway reads the requests but sees only the relay's address. Every copy of the
+same app version uses the same relay and the same gateway key, so the gateway cannot single you out
+by them.
 
-The relay does not hide when you are online, how much your wallet sends, or how often. A node or an
-Ethereum RPC you set yourself is reached directly, so its operator sees your IP address, and the
-endpoint editor says so. A few other requests also go directly: the files the wallet needs for its
-first proof, the enclave, messaging, and the services you connect another wallet through.
+The relay does not hide when you are online, how much your wallet sends, or how often. Some
+requests still go directly, so whoever answers them sees your IP address:
+
+- some Ethereum reads made for deposits and co-signing, which reach the same Ethereum RPC provider;
+- the enclave, and the files the wallet needs for its first proof;
+- the app, its configuration, and the list of Oxide deployments it points to;
+- the node of an earlier zk.money network, and the public Ethereum RPCs the wallet checks ether.fi
+  deposits on;
+- the list of earlier users that a past-user tag claim is checked against, from zk.money;
+- messaging, Google sign-in for email payment links, swap quotes, and the services you connect
+  another wallet through, such as WalletConnect;
+- usage events, if you allowed them, which go to zk.money;
+- a node or Ethereum RPC you set yourself. The endpoint editor says so.
 
 If the row says **Degraded**, the wallet is using a backup relay that zk.money runs while the usual
 relay is down, so zk.money can see your IP address until it switches back.

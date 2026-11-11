@@ -92,7 +92,7 @@ Full serving rules: [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#se
 
 ## A pinned wallet request (OHTTP)
 
-A build that pins OHTTP sends each data-plane request as an RFC 9458 Oblivious HTTP request: the default node, the default L1 RPC, the account service, Predicate, and the SIPA and ENS CCIP-reads. The relay belongs to a third party and sees the client's IP address but only ciphertext. The gateway is ours and sees the plaintext but only the relay's address. The wallet trusts that the two do not collude: [TA-4](../conventions/trust-assumptions.md#ta-4-the-ohttp-relay-and-gateway-do-not-collude-and-a-build-gives-every-user-the-same-gateway). A build with no pin sends every request direct, as every tier does today; the E2E world runs one pinned build against a mock relay ([sandbox-env](../../packages/tooling/sandbox-env/README.md#mock-ohttp-relay)).
+A build that pins OHTTP sends each data-plane request as an RFC 9458 Oblivious HTTP request: the default node, the default L1 RPC (except the Oxide and TEE co-signer reads, [below](#egress-outside-ohttp)), the account service, Predicate, and the SIPA and ENS CCIP-reads. The relay belongs to a third party and sees the client's IP address but only ciphertext. The gateway is ours and sees the plaintext but only the relay's address. The wallet trusts that the two do not collude: [TA-4](../conventions/trust-assumptions.md#ta-4-the-ohttp-relay-and-gateway-do-not-collude-and-a-build-gives-every-user-the-same-gateway). A build with no pin sends every request direct; no tier pins one yet. The E2E world runs one pinned build against a mock relay ([sandbox-env](../../packages/tooling/sandbox-env/README.md#mock-ohttp-relay)).
 
 ```mermaid
 sequenceDiagram
@@ -136,19 +136,19 @@ Desktop's Chrome posts to the relay itself, from the launcher's local origin; th
 
 ## Egress outside OHTTP
 
-What a pinned wallet still sends outside the relay, and who sees its IP address. `e2e/preflight/ohttp-egress.privacy.ts` in the web wallet fails on any other origin it sees during onboarding, a deposit, a sync and a send, and lists each row it allows.
+What a pinned wallet still sends outside the relay, and who sees its IP address. `e2e/preflight/ohttp-egress.privacy.ts` in the web wallet records every request off the wallet's origin and every same-origin `/svc/*` request during onboarding, a deposit, a sync and a send. It fails on one this table does not list, on a relay request that is not a sealed `POST`, and when the node, L1 or account service is not reached through the relay.
 
 | Flow | Who sees the IP address | Status |
 | --- | --- | --- |
 | The bundle and the config profile, from `wallet.` and `cdn.` | Us | Inherent: whoever serves the bundle sees the address |
 | The Oxide manifest the profile points to | Oxide | Accepted |
-| The Oxide enclave: `oxide-client` calls the global fetch | Oxide | Gap: needs a fetch seam upstream in Oxide, then a gateway target |
+| The Oxide enclave: `oxide-client` calls the global fetch, at the enclave URL or the sandbox's `/svc/enclave` | Oxide | Gap: needs a fetch seam upstream in Oxide, then a gateway target |
 | The CRS download before a first proof: bb.js calls the global fetch on `crs.aztec-cdn.foundation` and `crs.aztec-labs.com` | Aztec | Gap: needs a CRS base URL option upstream in bb.js, then a copy on our CDN |
-| L1 reads of the Oxide client (the ContractService's `l1RpcUrl`) and of the TEE co-signer (`teeSignerSource`, `fleetSignerConnector`) | The profile's L1 RPC provider | Gap: these clients take no fetch yet. The privacy spec allows the L1 origin for them until they do |
+| L1 reads of the Oxide client (the ContractService's `l1RpcUrl`) and of the TEE co-signer (`teeSignerSource`, `fleetSignerConnector`) | The profile's L1 RPC provider | Gap: these clients take no fetch yet. Until they do, the privacy spec allows direct `eth_call` batches to the L1 origin |
 | The v5 archive node and the profile's retired rollup nodes | Their operator | Gap: dialed directly, with the archive node's own key |
 | The ether.fi check's public RPCs (`ethereum-rpc.publicnode.com`, `optimism-rpc.publicnode.com`) | PublicNode | Gap: not routed |
 | The domain eligibility leaves (`/domain/eligibility/leaves`, about 11 MB, fetched by a worker) | Us, at the account service | Above the gateway's response cap. Needs a static copy on the CDN or paging before it can be routed |
-| XMTP, Google sign-in for email paylinks, swap quote APIs, and the wallet-connection libraries (RainbowKit, WalletConnect, and their ENS lookups) | Each provider | Accepted |
+| XMTP and its message history server, Google sign-in for email paylinks, swap quote APIs, and the wallet-connection libraries (RainbowKit, WalletConnect's AppKit and telemetry, and their ENS lookups) | Each provider | Accepted |
 | Usage events and error reports, `/svc/usage` | Us | Unchanged; usage events need consent |
 | A node, L1 RPC, old-network node or enclave set in Settings | That endpoint | Direct by design; the editor says so ([custom endpoints](../web-wallet/custom-endpoints.md#the-private-relay)) |
 
