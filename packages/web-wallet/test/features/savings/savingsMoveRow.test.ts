@@ -11,7 +11,7 @@ import {
   savingsMoveFigure,
   savingsMoveStatus,
   STRANDED_STATUS,
-} from "../../../src/features/savings/SavingsMoveRow"
+} from "../../../src/features/savings/SavingsMoveRow/SavingsMoveRow"
 import { savingsEtaCopy } from "../../../src/features/savings/savingsMoveTiming"
 import { moveRecord as move } from "../../support/moves"
 

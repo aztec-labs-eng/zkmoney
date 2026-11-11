@@ -6,9 +6,9 @@ import {
   type MoveState,
   type SavingsMoveEta,
 } from "@obsidion/front-core"
-import { rowTimestamp, shortL1Addr, usdAtomicFloor } from "../../ui/format"
-import type { SavingsAccount } from "./AccountSwitcher/AccountSwitcher"
-import { savingsEtaCopy } from "./savingsMoveTiming"
+import { rowTimestamp, shortL1Addr, usdAtomicFloor } from "../../../ui/format"
+import type { SavingsAccount } from "../AccountSwitcher/AccountSwitcher"
+import { savingsEtaCopy } from "../savingsMoveTiming"
 
 const LABEL: Record<SavingsAccount, Record<MoveRecord["direction"], string>> = {
   main: { in: "To Savings", out: "From Savings" },
