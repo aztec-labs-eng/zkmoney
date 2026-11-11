@@ -1,7 +1,8 @@
-import { SheetShell } from "@obsidion/web-ds"
+import { InfoBox, SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { MoveSteps, type MoveStepRow } from "../../../../ui/MoveSteps/MoveSteps"
 import stepsCopy from "../../../../ui/MoveSteps/MoveSteps.copy"
+import { relandingCopy } from "../../backupPasskeyCopy"
 import type { BackupMoveRow, BackupProgress, BackupScreenProps } from "../../backupScreen"
 import trackerCopy from "../AddTracker/AddTracker.copy"
 import {
@@ -81,18 +82,21 @@ function FinishSteps({
   line?: StepLine
   prompt?: StepLine
 }) {
-  const { rows } = screen.progress
+  const { rows, relanding } = screen.progress
   if (!rows)
     return <AddTracker screen={screen} {...(line && { line })} {...(prompt && { prompt })} />
   const left = promptsLeft(screen.progress)
   const warning = warningOf(screen)
   return (
-    <MoveSteps
-      caption={copy.step}
-      header={left === "several" || left > 0 ? promptsLine(left) : ""}
-      rows={moveRows(screen, rows, warning !== undefined)}
-      {...(warning && { warning })}
-    />
+    <>
+      <MoveSteps
+        caption={copy.step}
+        header={left === "several" || left > 0 ? promptsLine(left) : ""}
+        rows={moveRows(screen, rows, warning !== undefined)}
+        {...(warning && { warning })}
+      />
+      {relanding && <InfoBox title={relandingCopy.title}>{relandingCopy.line}</InfoBox>}
+    </>
   )
 }
 
