@@ -537,6 +537,17 @@ describe("MoveFundsSheet, confirm step", () => {
     expect(button("Confirm move").disabled).toBe(true)
   })
 
+  it("names the vault and its provider's terms before every line's shares are read", async () => {
+    line.set({ ...line.get(), hydrated: false })
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    expect(host.querySelector(".zkm-holding-select")).not.toBeNull()
+    type("10")
+    await settle()
+    act(() => button("Review").click())
+    const links = [...host.querySelectorAll<HTMLAnchorElement>('[data-testid="savings-terms"] a')]
+    expect(links.map((a) => a.href)).toEqual(["https://docs.zk.money/terms", ...TERMS])
+  })
+
   it("cancels a move while it builds, and comes back to the review", async () => {
     // As the account's burn refuses one cancelled before it proves.
     building = (_operationId, signal) =>

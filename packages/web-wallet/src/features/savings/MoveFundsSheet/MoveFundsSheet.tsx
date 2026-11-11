@@ -52,7 +52,7 @@ import {
 } from "../../limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
 import { moveOperationId } from "../movesSession"
-import { selectHoldingRows } from "../holdingRows"
+import { holdingRow } from "../holdingRows"
 import { MoveVault } from "../MoveVault/MoveVault"
 import { moveInLine, moveLine, moveLines, type SavingsPosition } from "../savingsLine"
 import { moveNowEta, savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
@@ -154,10 +154,10 @@ export function MoveFundsSheet({
     !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
   const picked = moveLine(savings, direction, chosen)
   const line = picked?.line
-  const rows = selectHoldingRows(savings, session.page.config.holdingCopy)
-  const row = rows.find(({ id }) => id === line?.id)
-  const choosable = new Set(moveLines(savings, direction).map((l) => l.line.id))
-  const choices = rows.filter(({ id }) => choosable.has(id))
+  // Named without waiting for every line's shares: a move in needs none of them.
+  const { holdingCopy } = session.page.config
+  const row = picked && holdingRow(picked, holdingCopy)
+  const choices = moveLines(savings, direction).map((figures) => holdingRow(figures, holdingCopy))
   const position = picked?.position ?? null
   const assetDecimals = position?.assetDecimals ?? picked?.price?.assetDecimals
   // What the shares are worth, in dollars like the typed figure.
