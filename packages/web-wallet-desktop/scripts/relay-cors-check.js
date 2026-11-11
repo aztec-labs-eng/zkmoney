@@ -27,10 +27,13 @@ const RESPONSE = Buffer.from([9, 8, 7])
 
 const page = (relayUrl) => `<!doctype html><script>
 const relay = ${JSON.stringify(relayUrl)}
+// Mirrors the request front-core's createOhttpFetch sends.
 fetch(relay, {
   method: "POST",
   headers: { "content-type": "message/ohttp-req" },
   body: new Uint8Array(${JSON.stringify(REQUEST)}),
+  credentials: "omit",
+  referrerPolicy: "no-referrer",
   redirect: "error",
 })
   .then(async (r) => ({ ok: r.ok, type: r.headers.get("content-type"),
@@ -43,7 +46,7 @@ fetch(relay, {
   })
 </script>`
 
-// The payjoin relay's CORS answers, as the spike recorded them.
+// A relay answering CORS with `*`, as the payjoin relay does.
 function startRelay(onReport) {
   const seen = []
   const relay = http.createServer((request, response) => {
