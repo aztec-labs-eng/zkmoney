@@ -13,7 +13,7 @@ export async function pageState(page: Page, label: string): Promise<string> {
   const head = `[page state] ${label} ${page.url()}`
   if (page.isClosed()) return `${head}: closed`
   try {
-    const snapshot = await page.locator("body").ariaSnapshot({ timeout: 2_000 })
+    const snapshot = await page.ariaSnapshot({ timeout: 2_000 })
     if (!snapshot) return `${head}: nothing accessible on the page`
     const lines = snapshot
       .split("\n")

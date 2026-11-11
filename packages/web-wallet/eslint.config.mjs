@@ -433,6 +433,8 @@ export default migrated({
     "src/features/deposit/ChangeWalletPicker/ChangeWalletPicker.tsx",
   ],
   tests: [
+    "e2e/preflight/page-state.spec.ts",
+    "e2e/support/pageState.ts",
     "e2e/support/test.ts",
     "e2e/support/worldRoute.ts",
     "test/app/sessionDeps.test.ts",
