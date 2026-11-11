@@ -21,10 +21,7 @@ export type MovePhase =
   | "migrated"
   | "dropped"
 
-/**
- * What a move was priced at when built, in base units. A switch is priced as a move into its
- * destination, and `out` holds the floors of its leg out of the source.
- */
+/** What a move was priced at when built, in base units. */
 export interface MoveQuote {
   /** What the route keeps: the burn less both tips and the bridge fee. */
   routed: bigint
@@ -85,7 +82,7 @@ export type MoveRail = MoveRailFields["rail"]
 
 interface MoveFields {
   id: string
-  /** The holding the burn leaves: the destination moving in, the source moving out. */
+  /** The holding moved into or out of; a switch's source. */
   holdingId: string
   /** A switch's direction is `out`: it burns `holdingId`'s token. */
   direction: MoveDirection
@@ -133,6 +130,12 @@ interface MoveFields {
 
 /** One move: a burn to its rail's L1 target, then a deposit the account claims. */
 export type MoveRecord = MoveRailFields & MoveFields
+
+/** The holding a move's funds land in, a switch's destination; undefined when they land on Main. */
+export const landsIn = (
+  move: Pick<MoveRecord, "direction" | "holdingId" | "intoHoldingId">,
+): string | undefined =>
+  move.intoHoldingId ?? (move.direction === "in" ? move.holdingId : undefined)
 
 /** What a move is built with, before its burn is sent. */
 export type BuiltMove = MoveRailFields &

@@ -67,6 +67,11 @@ describe("selectFeed: holding moves", () => {
     })
   })
 
+  it("shows a switch as out of the balance, as a move into Savings is", () => {
+    const switched = move({ direction: "out", holdingId: "fea-a", intoHoldingId: "fea-b" })
+    expect(feedOf({ moves: [switched] }).items).toMatchObject([{ direction: "out" }])
+  })
+
   it("shows a bridging withdrawal and a move once each, neither as the other", () => {
     const own = burn({
       localId: "w-move",

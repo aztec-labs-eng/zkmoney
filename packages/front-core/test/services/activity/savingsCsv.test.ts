@@ -141,6 +141,11 @@ describe("savings", () => {
     ).toBe("0xrun")
   })
 
+  it("a claimed switch has no row: its funds stay in Savings", () => {
+    const switched = move({ direction: "out", holdingId: "fea-a", intoHoldingId: "fea-b" })
+    expect(buildSavingsCsvRows({ walletToken: DAI, moves: [switched], burns })).toEqual([])
+  })
+
   it("a move whose deposit is not yet claimed has no row", () => {
     const pending = move({ phase: "depositSeen" })
     expect(

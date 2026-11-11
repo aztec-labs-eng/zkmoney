@@ -89,7 +89,7 @@ import {
 import type { Loaded } from "./recordSource"
 import type { RecordSet } from "./persistentStore"
 import { selectMoveState, type MoveState } from "./moveState"
-import { isMoveSettled, type MoveRecord } from "./moveTransition"
+import { isMoveSettled, landsIn, type MoveRecord } from "./moveTransition"
 import { fulfillingReceive, type PaymentRequest } from "./requests"
 
 /** An amount in base units at its decimals. */
@@ -938,9 +938,10 @@ export function arrivingFunds(input: {
   const burnById = new Map(burns.map((burn) => [burn.localId, burn] as const))
   for (const move of moves) {
     if (move.replayedFrom !== undefined) continue
-    const into = move.direction === "in"
+    const holding = landsIn(move)
+    const into = holding !== undefined
     const claimedAt = move.phase === "claimed" ? move.endTime : undefined
-    const unread = claimedAt !== undefined && readAt(into ? move.holdingId : undefined) < claimedAt
+    const unread = claimedAt !== undefined && readAt(holding) < claimedAt
     if (isMoveSettled(move) && !unread) continue
     const local = move.withdrawalLocalId
     if (local !== undefined && !left(burnById.get(local))) continue
@@ -949,8 +950,8 @@ export function arrivingFunds(input: {
       main += landed ?? move.quote?.conversionOut ?? 0n
       continue
     }
-    // Shares, and a quote in the vault's asset: unknown until the move's own holding is priced.
-    const price = holdingPrices?.get(move.holdingId)
+    // Shares, and a quote in the vault's asset: unknown until the holding they land in is priced.
+    const price = holdingPrices?.get(holding)
     if (!price) continue
     savings +=
       landed !== undefined
@@ -997,7 +998,7 @@ function moveItems(
         // Where the row sorts: its burn's withdrawal's end, once it has ended.
         ts: burn ? bridgeItemTime({ kind: "bridge.withdrawal", record: burn }) : move.startTime,
         // Into a holding is out of the balance.
-        direction: move.direction === "in" ? "out" : "in",
+        direction: landsIn(move) === undefined ? "in" : "out",
         pending: !SETTLED_MOVE.has(state.kind),
         move,
         ...(burn ? { burn } : {}),
