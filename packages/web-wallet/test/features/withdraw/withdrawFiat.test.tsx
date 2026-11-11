@@ -10,7 +10,7 @@ const { WithdrawFiatScreen } = await import(
 )
 const { openTestSession } = await import("../../support/session")
 
-const env = { network: Network.SANDBOX as string, l1ChainId: 31337 }
+const env = { network: Network.SANDBOX as string, l1ChainId: 31337, features: {} }
 /** Every contract the fresh-address withdrawal that funds a Peer sale reads. */
 const STACK = {
   swapEscrowFactoryV2: "0x11",
