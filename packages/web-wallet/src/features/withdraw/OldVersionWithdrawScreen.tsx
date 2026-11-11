@@ -108,7 +108,11 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const sources = useWithdrawableSources()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const bridgeMode = isDesktopL1SubmitActive()
-  const sharePrice = useStore(session.savingsLine, (s) => s.price?.sharePrice)
+  // An old version's Savings is Sky's: its shares are worth Sky's line's price.
+  const sharePrice = useStore(
+    session.savingsLine,
+    (s) => s.lines.find(({ line }) => line.rail === "skyEscrow")?.price?.sharePrice,
+  )
   // The sources the screen opened with: a scan after the withdrawal must not reset them.
   const opened = useRef(sources)
   const [destination, setDestination] = useState("")

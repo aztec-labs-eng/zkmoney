@@ -11,6 +11,7 @@ import {
   type Transaction,
 } from "@obsidion/front-core"
 import { rotationView } from "../../features/backupPasskey/backupRotations"
+import { skyLine } from "../../features/savings/savingsLine"
 import { useHoldingPrices, useSavingsAsset } from "../../features/savings/useSavings"
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
@@ -63,7 +64,8 @@ export function useFeed({
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
   const mainToken = useStore(session.balances.view, (v) => v.token)
   const mainAnchor = useStore(session.balances.view, (v) => v.anchor)
-  const position = useStore(session.savingsLine).position
+  // Sky's shares: what a share deposit and a backup passkey's share move are in.
+  const position = useStore(session.savingsLine, (s) => skyLine(s)?.position)
   const holdingPrices = useHoldingPrices()
   // Pending until the session knows whether Savings has a row; null where it has none.
   const savings = useSavingsAsset()

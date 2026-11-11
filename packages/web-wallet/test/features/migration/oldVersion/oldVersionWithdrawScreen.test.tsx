@@ -141,7 +141,10 @@ const { closeSession } = await import("../../../../src/session/session")
 beforeEach(async () => {
   openTestSession({
     primed: { tuple: { withdrawalSubsidy: "0xsubsidy" } as never },
-    savingsLine: memoryStore({ price: { sharePrice: 105n * 10n ** 16n } }).readonly,
+    savingsLine: memoryStore({
+      lines: [{ line: { rail: "skyEscrow" }, price: { sharePrice: 105n * 10n ** 16n } }],
+      hydrated: true,
+    }).readonly,
   })
   await setIdentity({ handle: "brave-otter-42" })
 })

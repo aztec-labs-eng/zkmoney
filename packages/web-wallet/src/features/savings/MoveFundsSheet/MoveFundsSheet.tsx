@@ -53,7 +53,7 @@ import {
 } from "../../limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
 import { moveOperationId } from "../movesSession"
-import { moveOutSource, type SavingsPosition } from "../savingsLine"
+import { moveInLine, moveOutSource, type SavingsPosition } from "../savingsLine"
 import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
@@ -143,18 +143,21 @@ export function MoveFundsSheet({
   const session = useSession()
   const savings = useStore(session.savingsLine)
   const [chosen, setDirection] = useState(initialDirection)
-  // A line the profile no longer lists only lets its shares leave.
-  const direction: SavingsDirection = savings.line?.exitOnly ? "out" : chosen
+  const into = moveInLine(savings)
+  // Lines the profile no longer lists only let their shares leave.
+  const exitOnly = !into && savings.lines.length > 0
+  const direction: SavingsDirection = exitOnly ? "out" : chosen
   const [amount, setAmount] = useState(initialAmount)
   const parsed = parseAmount(amount)
   const valueAtomic =
     !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
-  // A move in goes to the first line. A move out empties a line the profile no longer lists first,
-  // and takes from the next what that line cannot cover.
-  const source = direction === "out" ? moveOutSource(savings, valueAtomic) : undefined
-  const line = source?.line ?? savings.line
-  const position = source?.position ?? savings.position
-  const assetDecimals = position?.assetDecimals ?? savings.price?.assetDecimals
+  // A move in goes to the first listed line. A move out empties a line the profile no longer lists
+  // first, and takes from the next what that line cannot cover.
+  const picked =
+    direction === "out" ? moveOutSource(savings, valueAtomic) ?? savings.lines[0] : into
+  const line = picked?.line
+  const position = picked?.position ?? null
+  const assetDecimals = position?.assetDecimals ?? picked?.price?.assetDecimals
   // What the shares are worth, in dollars like the typed figure.
   const worth = position ? assetUsd(position.value, position) : undefined
   const savingsCap = useStore(
@@ -439,7 +442,7 @@ export function MoveFundsSheet({
                 type="button"
                 className={`zkm-btn-reset ${styles.moveSwap}`}
                 aria-label={copy.swap}
-                disabled={savings.line?.exitOnly}
+                disabled={exitOnly}
                 onClick={() => {
                   setDirection(direction === "in" ? "out" : "in")
                   setMaxed(false)
