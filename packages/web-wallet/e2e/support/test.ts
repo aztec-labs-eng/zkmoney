@@ -155,6 +155,11 @@ export function worldAccountDb(): E2EWorld["accountDb"] | undefined {
   return current?.accountDb
 }
 
+/** The origins the world's mock OHTTP gateway has forwarded to, for the privacy spec. */
+export function worldRelayedOrigins(): string[] | undefined {
+  return current?.relayedOrigins()
+}
+
 async function routeToWorld(context: BrowserContext): Promise<void> {
   if (routed.has(context)) return
   routed.add(context)

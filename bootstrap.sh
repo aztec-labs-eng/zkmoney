@@ -390,7 +390,7 @@ function wallet_dist {
   cached wallet-dist "${WALLET_DIST_HASH:-$(hash_of wallet_dist_patterns)}" build_wallet_dist wallet_dist_outputs
 }
 # The same build pinned to the world's mock OHTTP relay (packages/tooling/sandbox-env/mock-ohttp-relay), for the
-# privacy spec (e2e/preflight/ohttp-egress.spec.ts).
+# privacy spec (e2e/preflight/ohttp-egress.privacy.ts).
 function build_wallet_dist_ohttp {
   OHTTP_SANDBOX_PIN_DIR=$root/packages/tooling/sandbox-env/mock-ohttp-relay/pins build_wallet_dist dist-ohttp
 }

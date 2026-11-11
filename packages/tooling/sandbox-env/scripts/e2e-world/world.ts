@@ -158,12 +158,19 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
 
   // ---- the mock OHTTP relay and gateway, for the build that pins OHTTP (mock-ohttp-relay/pins) ----
   const { relayHandler, sandboxGateway } = await import("../../mock-ohttp-relay/mockOhttp.js")
-  const gateway = await sandboxGateway({
-    node: PLACEHOLDERS.node,
-    l1: PLACEHOLDERS.l1,
-    account: PLACEHOLDERS.account,
-    resolver: PLACEHOLDERS.resolver,
-  })
+  const relayedOrigins = new Set<string>()
+  const gateway = await sandboxGateway(
+    {
+      node: PLACEHOLDERS.node,
+      l1: PLACEHOLDERS.l1,
+      account: PLACEHOLDERS.account,
+      resolver: PLACEHOLDERS.resolver,
+    },
+    (input, init) => {
+      relayedOrigins.add(new URL(String(input)).origin)
+      return fetch(input, init)
+    },
+  )
   unroutes.push(routeOrigin(PLACEHOLDERS.relay, relayHandler(nodeHandler(gateway as never))))
 
   // ---- the suite's own L1 key and withdrawal recipient, as the shared coordinator's `activate` hands out ----
@@ -283,6 +290,7 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
       E2E_L1_RECIPIENT: recipient,
     },
     accountDb,
+    relayedOrigins: () => [...relayedOrigins],
     onChange: (listener) => {
       serviceListeners.add(listener)
       const offChains = world.onChange(listener)
