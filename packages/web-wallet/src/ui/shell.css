@@ -4793,12 +4793,6 @@ dialog.ww-modal-overlay[data-closing] {
   line-height: 1.5;
   color: var(--text-secondary);
 }
-/* A check line under the facts: aligned with them, wrapping anywhere a long error needs. */
-.ww-sheet__note--check {
-  width: 100%;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
 /* A status with its reason beneath, right-aligned in a fact or detail row. */
 .ww-status-reason {
   display: flex;
@@ -7436,12 +7430,6 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 13px;
   line-height: 1.5;
   color: var(--accent-pink);
-}
-
-/* "From Main Account" wraps rather than clipping to "From Main A…" beside a wide status pill. */
-.ww-shell .ww-savings-move-row .zkm-activity-row__name {
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 /* The calculator sheet. */

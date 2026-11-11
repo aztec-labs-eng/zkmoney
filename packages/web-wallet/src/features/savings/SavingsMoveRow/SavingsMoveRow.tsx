@@ -1,87 +1,32 @@
 import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
 import {
   savingsMoveLabel,
-  savingsValue,
   type MoveRecord,
   type MoveState,
   type SavingsMoveEta,
 } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import { rowTimestamp, shortL1Addr, usdAtomicFloor } from "../../../ui/format"
 import type { SavingsAccount } from "../AccountSwitcher/AccountSwitcher"
+import shared from "../savingsMove.copy"
+import { savingsMoveFigure, savingsMoveStatus, type SavingsMoveStatus } from "../savingsMove"
 import { savingsEtaCopy } from "../savingsMoveTiming"
+import copy from "./SavingsMoveRow.copy"
+import styles from "./SavingsMoveRow.module.css"
 
-const LABEL: Record<SavingsAccount, Record<MoveRecord["direction"], string>> = {
-  main: { in: "To Savings", out: "From Savings" },
-  savings: { in: "From Main Account", out: "To Main Account" },
-}
-
-/** The account a move's deposit lands in. */
-export const savingsMoveDestination = (move: Pick<MoveRecord, "direction">): SavingsAccount =>
-  move.direction === "in" ? "savings" : "main"
-
-/** A move an old version's record shows unfinished when that version closed. It can't finish here. */
-export const isStrandedMove = (move: Pick<MoveRecord, "phase">): boolean =>
-  move.phase === "migrated"
-
-/** A stranded move's status. */
-export const STRANDED_STATUS: StatusLabel = "Needs recovery"
-
-/**
- * One state from submit until the destination claims the deposit, like a deposit's row; nothing
- * once claimed. A move whose escrow's DAI was recovered ends there.
- */
-export function savingsMoveStatus(
-  move: Pick<MoveRecord, "phase" | "direction">,
-  state: MoveState,
-): StatusLabel | undefined {
-  if (isStrandedMove(move)) return STRANDED_STATUS
-  switch (state.kind) {
+function statusLabel(status: SavingsMoveStatus, direction: MoveRecord["direction"]): StatusLabel {
+  switch (status.kind) {
+    case "stranded":
+      return copy.stranded
     case "failed":
-    case "dropped":
-      return "Failed"
+      return shared.failed
     case "recovered":
-      return "Recovered"
-    case "done":
-      return undefined
-    default:
-      return savingsMoveLabel(move.direction)
+      return shared.recovered
+    case "delayed":
+      return shared.delayed
+    case "moving":
+      return savingsMoveLabel(direction)
   }
-}
-
-/** Where a recovered move's funds went, for its row and its sheet. */
-export const recoveredTo = (move: Pick<MoveRecord, "recoveredTo">): string | undefined =>
-  move.recoveredTo && `Recovered to ${shortL1Addr(move.recoveredTo)}`
-
-/** The DAI value of what the move burned: its amount moving in, the quoted redemption moving out. */
-export const moveValue = (move: Pick<MoveRecord, "direction" | "amount" | "quote">) =>
-  move.direction === "in" ? move.amount : move.quote?.expectedOut
-
-/**
- * The dollars a row shows for a move, as `perspective` sees it. A credit into Savings is what the
- * move put in, fixed from its record; sUSDS shares are priced at the vault's share price, never
- * shown as a count, and a figure with no price or record yet is unknown.
- */
-export function savingsMoveFigure(
-  move: Pick<MoveRecord, "direction" | "amount" | "quote" | "deposit" | "assets">,
-  perspective: SavingsAccount,
-  sharePrice?: bigint,
-): bigint | undefined {
-  const into = move.direction === "in"
-  const credit = into === (perspective === "savings")
-  const priced = (shares: bigint) =>
-    sharePrice === undefined ? undefined : savingsValue(shares, sharePrice)
-  if (into && credit) {
-    return (
-      move.assets ??
-      move.quote?.conversionOut ??
-      (move.deposit ? priced(move.deposit.amount) : move.amount)
-    )
-  }
-  if (credit && move.deposit) return move.deposit.amount
-  // A move out's debit: the USDS the vault paid for its shares, once read.
-  if (!into && move.assets !== undefined) return move.assets
-  const fallback = into ? move.amount : priced(move.amount)
-  return (credit ? move.quote?.conversionOut : moveValue(move)) ?? fallback
 }
 
 /**
@@ -108,21 +53,26 @@ export function SavingsMoveRow({
   const credit = (move.direction === "in") === (perspective === "savings")
   const figure = savingsMoveFigure(move, perspective, sharePrice)
   const status = savingsMoveStatus(move, state)
-  // While the move is in flight the pill names the route, so the subline carries the time left.
-  const note =
-    recoveredTo(move) ??
-    (eta && status === savingsMoveLabel(move.direction) ? savingsEtaCopy(eta) : undefined)
-  const route = move.direction === "in" ? "Main Account → Savings" : "Savings → Main Account"
+  // The pill names the route or the delay, so the subline carries the time left or the cause.
+  const note = move.recoveredTo
+    ? fmt(shared.recoveredTo, { address: shortL1Addr(move.recoveredTo) })
+    : status?.kind === "delayed"
+    ? copy.delay[status.reason]
+    : eta && status?.kind === "moving"
+    ? savingsEtaCopy(eta)
+    : undefined
   return (
     <ActivityListRow
-      counterparty={LABEL[perspective][move.direction]}
-      timestamp={`${note ?? route} · ${rowTimestamp(move.startTime)}`}
-      amount={figure === undefined ? "—" : `${credit ? "+" : "-"}${usdAtomicFloor(figure)}`}
-      statusLabel={status}
+      counterparty={copy.counterparty[perspective][move.direction]}
+      timestamp={`${note ?? copy.route[move.direction]} · ${rowTimestamp(move.startTime)}`}
+      amount={
+        figure === undefined ? copy.noFigure : `${credit ? "+" : "-"}${usdAtomicFloor(figure)}`
+      }
+      statusLabel={status && statusLabel(status, move.direction)}
       avatarIcon="earn"
-      className="ww-savings-move-row"
+      className={styles.row}
       onClick={onOpen}
-      ariaLabel="Open move details"
+      ariaLabel={copy.open}
     />
   )
 }

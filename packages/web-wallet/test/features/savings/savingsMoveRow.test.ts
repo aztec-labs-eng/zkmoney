@@ -1,17 +1,11 @@
 import { describe, expect, it } from "vitest"
 import {
   isMoveSettled,
-  savingsMoveLabel,
   type MoveDeposit,
   type MoveQuote,
   type MoveState,
 } from "@obsidion/front-core"
-import {
-  recoveredTo,
-  savingsMoveFigure,
-  savingsMoveStatus,
-  STRANDED_STATUS,
-} from "../../../src/features/savings/SavingsMoveRow/SavingsMoveRow"
+import { savingsMoveFigure, savingsMoveStatus } from "../../../src/features/savings/savingsMove"
 import { savingsEtaCopy } from "../../../src/features/savings/savingsMoveTiming"
 import { moveRecord as move } from "../../support/moves"
 
@@ -75,42 +69,52 @@ describe("savingsEtaCopy", () => {
 })
 
 describe("savingsMoveStatus", () => {
-  it("ends a move an old version's record left unfinished, as one that needs recovery", () => {
+  const kind = (...args: Parameters<typeof savingsMoveStatus>) => savingsMoveStatus(...args)?.kind
+
+  it("ends a move an old version's record left unfinished, as stranded", () => {
     const stranded = move({ phase: "migrated" })
-    expect(savingsMoveStatus(stranded, { kind: "done" })).toBe(STRANDED_STATUS)
+    expect(kind(stranded, { kind: "done" })).toBe("stranded")
     expect(isMoveSettled(stranded)).toBe(true)
     // A move here, and an old move that finished, keep their states.
-    expect(savingsMoveStatus(move(), PENDING)).toBe(savingsMoveLabel("in"))
-    expect(savingsMoveStatus(move({ phase: "claimed" }), { kind: "done" })).toBeUndefined()
+    expect(kind(move(), PENDING)).toBe("moving")
+    expect(kind(move({ phase: "claimed" }), { kind: "done" })).toBeUndefined()
   })
 
-  it("ends a move whose escrow's DAI was recovered, and says where it went", () => {
+  it("ends a move whose escrow's DAI was recovered", () => {
     const recovered = move({
       phase: "recovered",
       recoveredTo: "0x1234000000000000000000000000000000abcd",
     })
-    expect(savingsMoveStatus(recovered, { kind: "recovered" })).toBe("Recovered")
+    expect(kind(recovered, { kind: "recovered" })).toBe("recovered")
     expect(isMoveSettled(recovered)).toBe(true)
-    expect(recoveredTo(recovered)).toBe("Recovered to 0x12340…0abcd")
     expect(isMoveSettled(move())).toBe(false)
   })
 
   it("keeps one state from submit until the deposit is claimed, then nothing", () => {
-    const states: MoveState[] = [
-      { kind: "proving" },
-      { kind: "submitting" },
-      PENDING,
-      { kind: "delayed", reason: "vaultFull", dropped: false },
-    ]
+    const states: MoveState[] = [{ kind: "proving" }, { kind: "submitting" }, PENDING]
     for (const state of states) {
-      expect(savingsMoveStatus(move(), state)).toBe(savingsMoveLabel("in"))
-      expect(savingsMoveStatus(move({ direction: "out" }), state)).toBe(savingsMoveLabel("out"))
+      expect(kind(move(), state)).toBe("moving")
+      expect(kind(move({ direction: "out" }), state)).toBe("moving")
     }
-    expect(savingsMoveStatus(move({ phase: "claimed" }), { kind: "done" })).toBeUndefined()
+    expect(kind(move({ phase: "claimed" }), { kind: "done" })).toBeUndefined()
   })
 
+  it.each(["vaultFull", "illiquidVault", "relayerDropped"] as const)(
+    "reads a move that waits on %s as delayed by it, in either direction",
+    (reason) => {
+      for (const dropped of [false, true]) {
+        const state: MoveState = { kind: "delayed", reason, dropped }
+        expect(savingsMoveStatus(move(), state)).toEqual({ kind: "delayed", reason })
+        expect(savingsMoveStatus(move({ direction: "out" }), state)).toEqual({
+          kind: "delayed",
+          reason,
+        })
+      }
+    },
+  )
+
   it("reads a failed or dropped burn as failed", () => {
-    expect(savingsMoveStatus(move({ phase: "failed" }), { kind: "failed" })).toBe("Failed")
-    expect(savingsMoveStatus(move({ phase: "dropped" }), { kind: "dropped" })).toBe("Failed")
+    expect(kind(move({ phase: "failed" }), { kind: "failed" })).toBe("failed")
+    expect(kind(move({ phase: "dropped" }), { kind: "dropped" })).toBe("failed")
   })
 })

@@ -393,6 +393,8 @@ export default migrated({
     "src/features/savings/AccountSwitcher/AccountSwitcher.tsx",
     "src/features/savings/MoveFundsSheet/MoveFundsSheet.tsx",
     "src/features/savings/SavingsCards/SavingsCards.tsx",
+    "src/features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.tsx",
+    "src/features/savings/SavingsMoveRow/SavingsMoveRow.tsx",
     "src/features/savings/SavingsTerms/SavingsTerms.tsx",
     "src/features/withdraw/WithdrawFlow/SpeedCards/SpeedCards.tsx",
     "src/features/withdraw/WithdrawFlow/WithdrawFlow.tsx",

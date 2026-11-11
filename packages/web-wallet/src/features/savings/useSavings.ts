@@ -6,7 +6,7 @@ import {
   type After,
   type QueryState,
 } from "@obsidion/front-core"
-import { useCallback, useMemo } from "react"
+import { useMemo } from "react"
 import { useSession } from "../../session/session"
 import {
   selectHoldingPrices,
@@ -56,10 +56,4 @@ export function useHoldingPrices(): ReadonlyMap<string, HoldingPrice> {
   const holdings = useStore(moveCommands ? page.chain.holdings : NO_HOLDINGS)
   const prices = useStore(moveCommands ? page.chain.savingsPrices : NO_HOLDINGS)
   return useMemo(() => selectHoldingPrices(holdings, prices), [holdings, prices])
-}
-
-/** Values a move's shares at its own holding's share price; a visitor has none. */
-export function useMoveSharePrice(): (holdingId: string) => bigint | undefined {
-  const prices = useHoldingPrices()
-  return useCallback((holdingId) => prices.get(holdingId)?.sharePrice, [prices])
 }
