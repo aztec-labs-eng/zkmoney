@@ -1,7 +1,7 @@
 import { Agentation, type Annotation } from "agentation"
 import { createRoot } from "react-dom/client"
 
-/** Posts a batch of notes to the prototype server, which relays it to the agent. */
+/** Posts a batch of notes to the dev server, which relays it to the agent. */
 async function send(output: string, annotations: Annotation[]): Promise<void> {
   const reply = await fetch("/__prototype/notes", {
     method: "POST",

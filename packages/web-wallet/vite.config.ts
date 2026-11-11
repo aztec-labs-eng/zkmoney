@@ -19,6 +19,7 @@ import { resolveBuildCommit } from "./buildCommit.js"
 import { desktopSettingsGuard } from "./desktopSettingsGuard.js"
 import { l1RpcCapability } from "./l1RpcCapability.js"
 import { nativePasskeyLock } from "./nativePasskeyLock.js"
+import { prototypeToolbar } from "./prototypeToolbar.js"
 import {
   mountProxies,
   parsePublicOrigin,
@@ -228,6 +229,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
       nativePasskeyLock(),
       sourceGenerations(),
       ...(origin ? [publicOrigin(origin, mounts)] : []),
+      ...(devServer && setting("WALLET_PROTOTYPE", "") === "true" ? [prototypeToolbar()] : []),
     ],
     // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
     // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.

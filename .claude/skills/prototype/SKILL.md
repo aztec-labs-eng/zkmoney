@@ -1,24 +1,26 @@
 ---
 name: prototype
-description: Run a live prototyping session on the web wallet in Capy. The demo wallet runs in the thread's Browser tab with a click-to-comment toolbar; each comment the person sends wakes this thread, you change the code, and hot reload shows the result. Use when someone asks to prototype or try out a wallet screen or flow, wants point-and-click visual or flow feedback on the wallet, or runs $prototype.
+description: Run a live prototyping session on the web wallet in Capy. The wallet dev server runs behind a preview link with a click-to-comment toolbar; each comment the person sends wakes this thread, you change the code, and hot reload shows the result. Use when someone asks to prototype or try out a wallet screen or flow, wants point-and-click visual or flow feedback on the wallet, or runs $prototype.
 ---
 
 # Prototype the web wallet live
 
-The person clicks an element in the running wallet, writes what should change, and presses Send. The note reaches this thread as a webhook request, you edit the source, and Vite hot reload shows the change in a second or two. The wallet runs on its demo fixtures, so no sandbox is needed.
+The person clicks an element in the running wallet, writes what should change, and presses Send. The note reaches this thread as a webhook request, you edit the source, and Vite hot reload shows the change in a second or two.
+
+`WALLET_PROTOTYPE=true` turns the toolbar on in the wallet's dev server (`prototypeToolbar.ts`). It works with the demo fixtures alone, or with the full sandbox stack that the run skill brings up.
 
 The thread's model handles every note. When you start, tell the person which model the thread is on, and that a quick model, such as Opus 5.5 at medium reasoning, makes each round faster. They change it in the composer.
 
 ## 1. Start the session
 
-Run the commands from `packages/web-wallet`. In a new worktree, run `pnpm bootstrap` from the repository root first.
-
 1. Open a webhook watch with `tools.capy.subscribe`: source `{ type: "incoming_webhook" }`, `until` 24 hours ahead unless the person asks for longer (30 days at most). Keep its `operation_id`.
-2. Write the returned `webhook_url` to `packages/web-wallet/node_modules/.cache/prototype/webhook-url` with your file-writing tool. The URL is a bearer secret: never echo it, put it on a command line, or commit it. The server reads the file on every Send, so a new watch needs no restart.
-3. Start `pnpm proto` detached. It serves on port 5199; `pnpm proto --port <n>` picks another. Wait until `http://127.0.0.1:5199/` answers.
-4. Publish the port as a preview titled "zk.money prototype", with `pnpm proto` as its start command in `packages/web-wallet`.
+2. Write the returned `webhook_url` to `packages/web-wallet/node_modules/.cache/prototype/webhook-url` with your file-writing tool. The URL is a bearer secret: never echo it, put it on a command line, or commit it. The dev server reads the file on every Send, so a new watch needs no restart.
+3. Put `WALLET_PROTOTYPE=true` in `packages/web-wallet/.env.local`, replacing any line for it. Every dev server started from this checkout then carries the toolbar, including one a relaunch starts after the machine sleeps.
+4. Start the wallet on port 5173, then publish it and give the dev server its public origin:
+   - **Demo fixtures only**, when the flow needs no chain: in a new worktree run `pnpm bootstrap` first. Start `pnpm dev --strictPort --host 127.0.0.1` detached from `packages/web-wallet`. Publish 5173 titled "zk.money prototype", with that command and `packages/web-wallet` as its directory. Then write `SANDBOX_PUBLIC_ORIGIN=<preview_url>` to `.env.local` as step 2 of the run skill's "Remote preview on Capy" shows.
+   - **The full sandbox**, for real flows and passkeys: follow the run skill, through its "Remote preview on Capy".
 5. Tell the person, in one short message:
-   - Open the Browser tab (Cmd/Ctrl+Shift+L), go to port 5199, and start at `/?demo=activity`. `src/dev/demoScenarios.json` lists the other scenarios. `/dev/mock/deposit`, `/dev/mock/withdraw` and `/dev/mock/pay` list the flow mocks, and `/?demo=off` leaves demo mode.
+   - Open the preview link in their own browser or the thread's Browser tab. Start at `/?demo=activity` for the fixtures (`src/dev/demoScenarios.json` lists the others; `/?demo=off` leaves demo mode), or at `/` for the sandbox wallet.
    - Click the toolbar button at the bottom right, click an element (Shift-click or drag for several), type the change, press Enter, then Send. One Send can carry several notes.
    - The toolbar needs a desktop browser. To try a flow on a phone, open the preview link on a cloud phone or their own phone.
 
@@ -33,12 +35,12 @@ Each Send wakes the thread with a JSON body: `page` (the URL the person was on),
 5. Reply with one line per note: the feedback in a few words, what changed, and the file. Ask a question only when a guess would waste a round.
 6. Do not commit per note. Keep the watch: it wakes the thread on every Send until it expires or you cancel it.
 
-When Send fails in the toolbar, the server's output has a `[prototype] Send failed` line. 503 means the webhook file is missing. 502 means the webhook refused the request, usually because the watch expired: open a new watch and write its URL.
+When Send fails in the toolbar, the dev server's log has a `[prototype] Send failed` line. 503 means the webhook file is missing. 502 means the webhook refused the request, usually because the watch expired: open a new watch and write its URL.
 
 ## 3. End the session
 
-When the person is done, cancel the watch, delete the webhook file, unpublish the preview and stop the server. Then show what changed (`git status --short`) and offer to keep it as a draft pull request or discard it.
+When the person is done, cancel the watch, delete the webhook file, and remove the `WALLET_PROTOTYPE` line from `.env.local`, and the `SANDBOX_PUBLIC_ORIGIN` line if this session added it. Unpublish the preview and stop the server: `pnpm sandbox:down` for the full stack, or the dev server you started. Then show what changed (`git status --short`) and offer to keep it as a draft pull request or discard it.
 
 ## Outside Capy
 
-Without a webhook file, Send fails. Use the toolbar's Copy button instead and paste the notes into the agent.
+Run `WALLET_PROTOTYPE=true pnpm dev` from `packages/web-wallet`. Without a webhook file, Send fails, so use the toolbar's Copy button and paste the notes into the agent.

@@ -140,7 +140,7 @@ cd packages/backend/account-service && pnpm test:pg   # Store + route tests on a
 pnpm build:backend                              # Aggregate build/typecheck across all backend services
 cd packages/web-wallet && pnpm typecheck        # Incremental; about 10s after the first run
 cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x879,1280x832   # Screenshot every state and size in one run (each run costs ~20s to start)
-cd packages/web-wallet && pnpm proto           # Demo wallet with a click-to-comment toolbar for live prototyping (prototype skill)
+cd packages/web-wallet && WALLET_PROTOTYPE=true pnpm dev   # Dev server with the click-to-comment toolbar (prototype skill)
 cd packages/tooling/l2-contracts-deployer && pnpm test:fpc   # FPC deploy-helper integration tests (needs a running sandbox)
 ```
 
