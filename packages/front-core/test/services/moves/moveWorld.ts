@@ -1,5 +1,6 @@
 // One account's moves over one fake L1: the real stores on a memory database, the fake ports, and
 // the service and passes built over them. A second device shares the L1 and the account's burns.
+import type { ExecutorHolding } from "@obsidion/core/oxide"
 import type { Address } from "viem"
 import { executorRoutes } from "../../../src/core/services/moves/executorRoutes"
 import { openMoves } from "../../../src/core/services/moves/openMoves"
@@ -53,6 +54,8 @@ export interface WorldOptions {
   rail?: "skyEscrow" | "executor"
   /** Binds no rail until `bind()`, as a wallet does for a rail it learns to bind later. */
   unbound?: boolean
+  /** The executor rail's holdings; `VAULT_HOLDING` by default. */
+  vaults?: readonly ExecutorHolding[]
 }
 
 export async function moveWorld(opts: WorldOptions = {}) {
@@ -65,12 +68,17 @@ export async function moveWorld(opts: WorldOptions = {}) {
   const account = opts.account ?? fakeAccount(l1, opts.balances ?? { [DAI_PORTAL]: 1_000n }, now)
   const escrow = fakeEscrowRoutes(l1)
   const routes = opts.routes ? opts.routes(escrow) : escrow
+  const vaults = opts.vaults ?? [VAULT_HOLDING]
   const rail =
     opts.rail === "executor"
       ? bindRail({
-          routes: executorRoutes({ l1: l1.client, eth: { feed: FEED } }),
-          holdings: [VAULT_HOLDING],
-          listed: new Set(opts.listed ?? [VAULT_HOLDING.id]),
+          // The fake account claims only the deposits whose commitment the fake L1 stubbed.
+          routes: {
+            ...executorRoutes({ l1: l1.client, eth: { feed: FEED } }),
+            commitment: async (secret, recipient) => l1.commitment(secret, recipient),
+          },
+          holdings: vaults,
+          listed: new Set(opts.listed ?? vaults.map((h) => h.id)),
         })
       : bindRail({
           routes,
