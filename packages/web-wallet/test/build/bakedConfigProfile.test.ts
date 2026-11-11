@@ -357,6 +357,30 @@ describe("bakeOhttpPin", () => {
     expect(() => bakeOhttpPin(env, pinDir("sandbox", contents))).toThrow(message)
   })
 
+  it.each([
+    [{ VITE_NODE_API_KEY: "k" }, /VITE_NODE_API_KEY must be unset/],
+    [{ VITE_PREDICATE_API_KEY: "k" }, /VITE_PREDICATE_API_KEY must be unset/],
+    [
+      { VITE_NODE_API_KEY: "k", VITE_PREDICATE_API_KEY: "k" },
+      /VITE_NODE_API_KEY and VITE_PREDICATE_API_KEY must be unset/,
+    ],
+  ])("refuses a pinned build that sets %j, a key the gateway injects", (keys, message) => {
+    const dir = pinDir("sandbox", JSON.stringify(PIN))
+
+    expect(() => bakeOhttpPin({ ...ENV, ...keys }, dir)).toThrow(message)
+  })
+
+  it("pins a build whose keys are empty or the v5 archive node's own", () => {
+    const env = {
+      ...ENV,
+      VITE_NODE_API_KEY: "",
+      VITE_PREDICATE_API_KEY: "",
+      VITE_V5_ARCHIVE_NODE_API_KEY: "archive-key",
+    }
+
+    expect(bakeOhttpPin(env, pinDir("sandbox", JSON.stringify(PIN)))?.pin).toEqual(PIN)
+  })
+
   it("bakes a fetched or a file profile without its stand-in pick", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "profile-")), "sandbox.json")
     writeFileSync(

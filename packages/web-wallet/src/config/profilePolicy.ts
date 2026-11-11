@@ -87,6 +87,21 @@ export function assertProfilePolicy(boot: PolicyInput, network: Network): OxideE
   return { ...oxide }
 }
 
+/**
+ * The API keys the OHTTP gateway injects. A pinned build must not set them: every `VITE_` value
+ * ships in the bundle, and the gateway is what keeps them out of it.
+ */
+export const GATEWAY_INJECTED_KEYS = ["VITE_NODE_API_KEY", "VITE_PREDICATE_API_KEY"] as const
+
+/** `env` with the gateway-injected keys unset, as a pinned build reads it. */
+export function withoutGatewayKeys(
+  env: Record<string, string | undefined>,
+): Record<string, string | undefined> {
+  const keyless = { ...env }
+  for (const key of GATEWAY_INJECTED_KEYS) delete keyless[key]
+  return keyless
+}
+
 /** The relay and gateway the page's OHTTP fetch uses. */
 export interface OhttpRoute {
   relayUrl: string

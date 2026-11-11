@@ -18,7 +18,12 @@ import {
   type OhttpPin,
 } from "@obsidion/config-client"
 import { WalletError } from "@obsidion/core/errors"
-import { assertProfilePolicy, parseNetwork, resolveOhttpRoute } from "./src/config/profilePolicy.js"
+import {
+  GATEWAY_INJECTED_KEYS,
+  assertProfilePolicy,
+  parseNetwork,
+  resolveOhttpRoute,
+} from "./src/config/profilePolicy.js"
 
 /**
  * Bakes the config profile into the bundle so the wallet can boot when the config service is
@@ -137,7 +142,10 @@ function withoutRelayPick(payload: string): string {
   return JSON.stringify(doc)
 }
 
-/** The expected profile's committed OHTTP pin, if any. A pin with no usable key fails the build. */
+/**
+ * The expected profile's committed OHTTP pin, if any. A pin with no usable key fails the build, and
+ * so does a pinned build that sets a key the gateway injects.
+ */
 export function bakeOhttpPin(env: Env, dir = OHTTP_PIN_DIR): BakedOhttpPin | undefined {
   const profileId = env.VITE_CONFIG_EXPECTED_PROFILE_ID
   if (!profileId) return undefined
@@ -150,13 +158,21 @@ export function bakeOhttpPin(env: Env, dir = OHTTP_PIN_DIR): BakedOhttpPin | und
   const file = join(dir, `${profileId}.json`)
   if (!existsSync(file)) return undefined
   const payload = readFileSync(file, "utf8")
+  let pin: OhttpPin
   try {
-    const pin = parseOhttpPin(JSON.parse(payload))
+    pin = parseOhttpPin(JSON.parse(payload))
     selectKeyConfig(parseKeyConfigs(ohttpKeyConfigBytes(pin)))
-    return { payload, pin }
   } catch (e) {
     throw new WalletError("config.invalid", `${file}: ${(e as Error).message}`, { cause: e })
   }
+  const keyed = GATEWAY_INJECTED_KEYS.filter((key) => env[key])
+  if (keyed.length > 0) {
+    throw new Error(
+      `${keyed.join(" and ")} must be unset: profile "${profileId}" pins OHTTP, and its gateway ` +
+        "injects the key",
+    )
+  }
+  return { payload, pin }
 }
 
 async function fetchProfile(
