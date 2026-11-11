@@ -16,9 +16,6 @@ export const minutes = (ms: number) => Math.ceil(ms / MINUTE)
 /** The passkey that approves, by the key list's name for it. */
 export const approverOf = ({ approver }: Pick<Tracked, "approver">) => approver ?? copy.yourPasskey
 
-export const approveLabel = (screen: Pick<Tracked, "approver">) =>
-  fmt(copy.approve, { approver: approverOf(screen) })
-
 /**
  * The current step's line. A warning or error is announced as `say`, else as the line itself, so
  * a line that changes every minute can say what holds the step once.
@@ -87,8 +84,9 @@ export function AddTracker({
   /** What the step asks the user to do. */
   prompt?: StepLine
 }) {
-  const { step, relanding } = screen.progress
+  const { step, stage, relanding } = screen.progress
   const approver = approverOf(screen)
+  const approved = fmt(copy.approved, { approver })
   const kept = screen.failure ? failedLine(screen.failure) : prompt
   const shown = kept ?? (relanding ? RELANDING : line)
   // Any action in flight, such as a retry, turns a failed step's ring again.
@@ -106,7 +104,7 @@ export function AddTracker({
     { label: copy.saved, detail: savedLine(screen.savedIn), state: "done" },
     step > 2
       ? {
-          label: fmt(copy.approved, { approver }),
+          label: approved,
           // What left the balance, as the pay button named it.
           detail:
             screen.paid === undefined
@@ -114,7 +112,8 @@ export function AddTracker({
               : fmt(copy.paid, { amount: usdFromCents(addCost(screen.paid).total) }),
           state: "done",
         }
-      : { label: approveLabel(screen), ...at(2) },
+      : // The payment is on this step too, so it stays current once approved.
+        { label: stage === "sign" ? fmt(copy.approve, { approver }) : approved, ...at(2) },
     step > 3
       ? { label: copy.confirmed, detail: copy.confirmedDetail, state: "done" }
       : { label: step === 3 ? copy.waiting : copy.wait, ...at(3) },

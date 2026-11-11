@@ -9,7 +9,6 @@ import type {
   BackupScreen,
   Tracked,
 } from "../../../src/features/backupPasskey/backupScreen"
-import { approveLabel } from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker"
 import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import { AddingScreen } from "../../../src/features/backupPasskey/screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen"
@@ -190,7 +189,7 @@ describe("the tracker screens", () => {
     expect(alert()).toBe(failureLine(unknown))
   })
 
-  it("shows step 4 as the move's rows once they are read, the asking row naming the approver", () => {
+  it("shows step 4 as the move's rows once they are read, leaving the ask to the button", () => {
     const rows = [
       { kind: "links", count: 1, state: "done" },
       { kind: "main", state: "confirming" },
@@ -199,9 +198,9 @@ describe("the tracker screens", () => {
     const moved = { included: 1, total: 2 }
     render({ id: "finish", ...moving({ rows, moved }), ...finish, ask: "approve" })
     expect(container.textContent).toContain(finishCopy.step)
-    expect(container.textContent).toContain(finishCopy.one)
+    expect(texts(".zkm-step-tracker__progress")).toEqual([""])
     expect(labels()).toEqual([finishCopy.rows.link, finishCopy.rows.main, finishCopy.rows.savings])
-    expect(details()).toEqual([stepsCopy.confirming, approveLabel({})])
+    expect(details()).toEqual([stepsCopy.confirming])
     expect(container.querySelector('[data-testid="backup-move-approve"]')).not.toBeNull()
     // The tap's send is out: the row prepares it.
     render({ id: "finish", ...moving({ rows, moved }), ...finish, ask: "approve", approving: true })
@@ -265,7 +264,6 @@ describe("the tracker screens", () => {
       ...finish,
     })
     expect(container.textContent).toContain(finishCopy.working.lead)
-    expect(container.textContent).not.toContain(finishCopy.one)
     tap("backup-close")
     expect(actions.close).toHaveBeenCalledTimes(1)
   })
@@ -295,6 +293,34 @@ describe("the tracker screens", () => {
     render({ id: "finish", ...moving({ rows, relanding: true }), ...finish, ask: "approve" })
     expect(container.textContent).toContain(relandingCopy.title)
     expect(container.textContent).toContain(relandingCopy.line)
+  })
+
+  it("gives step 2 its done label once approved, and keeps it the current step", () => {
+    const step2 = () => labels()[1]
+    render({ id: "adding", ...at(3, "funded") })
+    const done = step2()
+    render({ id: "approve", ...at(2, "sign") })
+    expect(step2()).not.toBe(done)
+    for (const stage of ["publish", "pay"] as const) {
+      render({ id: "approve", ...at(2, stage), ...(stage === "pay" && { pay: PAY }) })
+      expect(step2()).toBe(done)
+      expect(texts('[aria-current="step"] .zkm-step-tracker__step-label')).toEqual([done])
+    }
+  })
+
+  it("opens each of step 2's sheets at the top of the card, and keeps the scroll within one", () => {
+    const actions = render({ id: "approve", ...at(2, "sign") })
+    container.classList.add("ww-modal")
+    const show = (screen: Extract<BackupScreen, { id: "approve" }>, scrolled: number) => {
+      container.scrollTop = scrolled
+      act(() => root!.render(<ApproveScreen screen={screen} actions={actions} />))
+    }
+    show({ id: "approve", ...at(2, "publish") }, 120)
+    expect(container.scrollTop).toBe(0)
+    show({ id: "approve", ...at(2, "pay"), pay: PAY }, 120)
+    expect(container.scrollTop).toBe(0)
+    show({ id: "approve", ...at(2, "pay"), pay: PAY, busy: true }, 120)
+    expect(container.scrollTop).toBe(120)
   })
 
   it("prices a send already going out with the tip its plan saved", () => {

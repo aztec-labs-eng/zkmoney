@@ -115,7 +115,7 @@ import {
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import unreadableCopy from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
 import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
-import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
@@ -357,6 +357,15 @@ describe("the Passkeys modal's start screens", () => {
     expect(proceed()).not.toBeNull()
   })
 
+  it("goes back from A2 to the key list", async () => {
+    await recordPasskey(false)
+    await mount()
+    await walkTo("intro")
+    await act(async () => byTestId("backup-back")!.click())
+    expect(proceed()).toBeNull()
+    expect(start()).not.toBeNull()
+  })
+
   it("quotes the cost on A2, and the time once the release is read", async () => {
     const quote = { total: (7n * DAI) / 10n, fixed: DAI / 2n, network: DAI / 5n }
     h.facts = { ...FACTS, fundingAmount: (21n * DAI) / 10n, quote }
@@ -562,9 +571,7 @@ describe("the Passkeys modal's add entry", () => {
     expect(text()).not.toContain(unreadableCopy.title.keys)
     expect(panel()).not.toBeNull()
     expect(start()).toBeNull()
-    expect(approveButton()?.textContent).toBe(
-      fmt(trackerCopy.approve, { approver: trackerCopy.yourPasskey }),
-    )
+    expect(approveButton()?.textContent).toBe(approveCopy.confirm)
   })
 
   it("shows the pending panel when the account does not verify", async () => {
