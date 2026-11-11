@@ -170,7 +170,7 @@ async function heldByPausedVault(direction: MoveDirection, amount: bigint) {
   const held = await current().moves.get(move.id)
   expect(held?.phase).toBe("burned")
   expect(held?.failure).toBeUndefined()
-  return { move, withdrawalId: burn!.withdrawalId as Hex }
+  return { move, withdrawalId: burn!.withdrawalId as Hex, burnTx: burn!.l2TxHash! }
 }
 
 /** A stuck move's recovery to the account's recovery account; resolves to what that received. */
@@ -180,6 +180,13 @@ async function recovered(id: string, token: string) {
   await recoverMove(current(), id)
   expect(await current().moves.get(id)).toMatchObject({ phase: "recovered", recoveredTo: to })
   return (await balanceOf(token, to)) - before
+}
+
+/** Reopens the session on an empty database, as a fresh device opens the same account. */
+async function freshDatabase() {
+  await close()
+  rmSync(accountPaths(stateDir, ALIAS).db)
+  await open()
 }
 
 /** Quotes, starts and settles a move as `holdings in` and `out` do; resolves to what landed. */
@@ -334,11 +341,32 @@ describe("the holdings commands on the sandbox's vault", () => {
     const saved = await savedMoves()
     const phases = [...Array(6).fill("claimed"), "recovered", "recovered"]
     expect(saved.map((m) => m.phase).sort()).toEqual(phases.sort())
-    await close()
-    rmSync(accountPaths(stateDir, ALIAS).db)
-    await open()
+    await freshDatabase()
     await vi.waitFor(async () => {
       expect(await savedMoves()).toEqual(saved.map((m) => ({ ...m, replayed: true })))
     }, L1_WAIT)
+  })
+
+  it("rebuilds an unfinished move into a vault the profile no longer lists on an empty database, and recovers it", async () => {
+    expect((await figures()).shares).toBe(0n)
+    try {
+      const { burnTx } = await heldByPausedVault("in", AMOUNT)
+      listed = served.holdings.holdings.map((h) => h.id).filter((id) => id !== VAULT)
+      await freshDatabase()
+      const rebuilt = await vi.waitFor(async () => {
+        const move = current()
+          .moves.view.get()
+          .records.find((m) => m.replayedFrom === burnTx)
+        expect(move?.phase).toBe("burned")
+        return move!
+      }, L1_WAIT)
+      // A rebuilt move waits from its burn's block time, which the sandbox's chain runs ahead of.
+      ahead = Math.max(STUCK_MS, rebuilt.startTime + STUCK_MS - Date.now())
+      expect(await recovered(rebuilt.id, holding.base.token)).toBe(AMOUNT)
+    } finally {
+      ahead = 0
+      listed = served.listed
+      await setPaused(false)
+    }
   })
 })
