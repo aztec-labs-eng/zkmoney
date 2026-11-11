@@ -2,7 +2,6 @@ import { readFileSync, readdirSync } from "fs"
 import { basename, join, resolve } from "path"
 import { fileURLToPath } from "url"
 import {
-  type ConfigProfile,
   type ConfigVersion,
   type FeaturesDocument,
   FeaturesDocumentError,
@@ -72,26 +71,19 @@ export interface ProfileTarget {
   network: Network
 }
 
-/** The profile's current version: what the document builds on once published. */
-export function profileTarget(
-  document: FeaturesDocument,
-  profile: ConfigProfile,
-  source: string,
-): ProfileTarget {
-  if (profile.profileId !== document.profileId || profile.network !== document.network)
-    throw new Error(
-      `${source} is ${profile.profileId} on ${profile.network}, not ${document.profileId} on ` +
-        document.network,
-    )
-  return { version: resolveVersion(profile).version, network: profile.network as Network }
-}
-
+/** The profile's live version: what the document builds on once published. */
 export async function fetchProfileTarget(
   document: FeaturesDocument,
   profileUrl: string,
   fetchImpl?: typeof fetch,
 ): Promise<ProfileTarget> {
-  return profileTarget(document, await fetchConfigProfile(profileUrl, { fetchImpl }), profileUrl)
+  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
+  if (profile.profileId !== document.profileId || profile.network !== document.network)
+    throw new Error(
+      `${profileUrl} is ${profile.profileId} on ${profile.network}, not ${document.profileId} on ` +
+        document.network,
+    )
+  return { version: resolveVersion(profile).version, network: profile.network as Network }
 }
 
 /** Every bound Oxide role must resolve in the profile's pinned deployment; any failure refuses. */

@@ -7,7 +7,6 @@ import {
   featuresUrlOf,
   fetchConfigProfile,
   fetchFeaturesDocument,
-  parseServedFeatures,
   parseServedProfile,
   resolveWalletProfileDocument,
   type ConfigProfile,
@@ -134,9 +133,8 @@ export interface BakedFeatures {
 }
 
 /**
- * The features document, read with the checks the wallet runs at boot: `VITE_BAKED_FEATURES_FILE`
- * byte for byte, the release's own document before it is published, or else the one beside
- * `VITE_CONFIG_PROFILE_URL`. One the store does not hold yet bakes nothing, as a profile does.
+ * The features document beside `VITE_CONFIG_PROFILE_URL`, read with the checks the wallet runs at
+ * boot. One the store does not hold yet bakes nothing, as a profile does.
  */
 export async function bakeFeatures(
   env: Env,
@@ -144,30 +142,21 @@ export async function bakeFeatures(
 ): Promise<BakedFeatures | undefined> {
   const profileUrl = env.VITE_CONFIG_PROFILE_URL
   const profileId = env.VITE_CONFIG_EXPECTED_PROFILE_ID
-  const file = env.VITE_BAKED_FEATURES_FILE
-  if (!(file || profileUrl) || !profileId) return undefined
+  if (!profileUrl || !profileId) return undefined
   const expected = { profileId, network: parseNetwork(env.VITE_NETWORK) }
-  const stamped = (payload: string, document: { profileId: string; publishedAt?: string }) => ({
-    payload,
-    stamp: {
-      profileId: document.profileId,
-      publishedAt: document.publishedAt ?? null,
-      sha256: createHash("sha256").update(payload).digest("hex"),
-    },
-  })
-  if (file) {
-    const payload = readFileSync(file, "utf8")
-    try {
-      return stamped(payload, parseServedFeatures(JSON.parse(payload), { expected }).document)
-    } catch (e) {
-      throw new WalletError("config.invalid", `${file}: ${(e as Error).message}`, { cause: e })
-    }
-  }
-  const url = featuresUrlOf(profileUrl!)
+  const url = featuresUrlOf(profileUrl)
   if (!url) return undefined
   try {
     const { document, features } = await fetchFeaturesDocument(url, { expected, fetchImpl })
-    return stamped(JSON.stringify({ ...document, features }), document)
+    const payload = JSON.stringify({ ...document, features })
+    return {
+      payload,
+      stamp: {
+        profileId: document.profileId,
+        publishedAt: document.publishedAt ?? null,
+        sha256: createHash("sha256").update(payload).digest("hex"),
+      },
+    }
   } catch (e) {
     // The store answers a key it does not hold with 403.
     const absent =

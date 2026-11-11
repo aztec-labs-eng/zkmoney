@@ -1,13 +1,12 @@
 # One-button tier deploy: a credential-free guard, then one job that runs `deployctl deploy`,
 # the same path a workstation runs. Inside it, image builds, the terraform apply, and prepare ->
 # plan -> contracts deploy and wallet build run at once; the profile publish, roll, wallet publish
-# and promote follow in order once every one of them has succeeded, then the features document.
-# Each layer — infra, contracts, backend, web wallet, features — is a tick-what-you-ship input, all
-# on by default; only a run with both profile slices (infra and contracts) plans, checks and
-# promotes a profile. Called by the v-tag production release and dispatchable directly for dev,
-# staging, or a production code-only deploy from main. The job sits behind the tier's GH
-# environment, so prod asks its required reviewers once, and the guard limits manual production
-# runs to the backend, web wallet and features layers.
+# and promote follow in order once every one of them has succeeded. Each layer — infra, contracts,
+# backend, web wallet — is a tick-what-you-ship input, all on by default; only a run with both
+# profile slices (infra and contracts) plans, checks and promotes a profile. Called by the v-tag
+# production release and dispatchable directly for dev, staging, or a production code-only deploy
+# from main. The job sits behind the tier's GH environment, so prod asks its required reviewers
+# once, and the guard limits manual production runs to backend and web wallet layers.
 
 name: Deploy zkMoney
 
@@ -48,10 +47,6 @@ on:
         required: false
         type: boolean
         default: true
-      features:
-        required: false
-        type: boolean
-        default: true
       bootstrap_generation:
         required: false
         type: boolean
@@ -67,8 +62,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description:
-          "Deployment target (manual prod from main permits backend, web wallet and features only)"
+        description: "Deployment target (manual prod from main permits backend and web wallet only)"
         required: true
         type: string
       infra:
@@ -89,11 +83,6 @@ on:
         default: true
       web_wallet:
         description: "Web wallet — build + publish to the tier CDN"
-        required: false
-        type: boolean
-        default: true
-      features:
-        description: "Features — publish the tier's committed features document"
         required: false
         type: boolean
         default: true
@@ -156,7 +145,6 @@ jobs:
           DEPLOY_CONTRACTS: ${{ inputs.contracts }}
           DEPLOY_BACKEND: ${{ inputs.backend }}
           DEPLOY_WEB: ${{ inputs.web_wallet }}
-          DEPLOY_FEATURES: ${{ inputs.features }}
           BOOTSTRAP_INFRA: ${{ inputs.bootstrap_infra }}
           BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
           PLYG_MANIFEST: ${{ inputs.oxide_manifest_url }}
@@ -189,8 +177,8 @@ jobs:
                 fi
               elif [ "$EVENT_NAME" = workflow_dispatch ] && [ "$REF" = refs/heads/main ]; then
                 if [ "$DEPLOY_INFRA" != false ] || [ "$DEPLOY_CONTRACTS" != false ] ||
-                   [ "${DEPLOY_BACKEND}${DEPLOY_WEB}${DEPLOY_FEATURES}" = falsefalsefalse ]; then
-                  echo "::error::manual prod from main permits backend, web wallet and features only; select at least one"
+                   [ "${DEPLOY_BACKEND}${DEPLOY_WEB}" = falsefalse ]; then
+                  echo "::error::manual prod from main permits backend and web wallet only; select at least one"
                   exit 1
                 fi
               else
@@ -210,7 +198,7 @@ jobs:
     needs: guard
     # One layer fits 8 cores; two or more run at once on 32.
     runs-on: >-
-      ${{ contains(fromJSON('["truefalsefalsefalse","falsetruefalsefalse","falsefalsetruefalse","falsefalsefalsetrue","falsefalsefalsefalse"]'),
+      ${{ contains(fromJSON('["truefalsefalsefalse","falsetruefalsefalse","falsefalsetruefalse","falsefalsefalsetrue"]'),
       format('{0}{1}{2}{3}', inputs.infra, inputs.contracts, inputs.backend, inputs.web_wallet))
       && fromJSON('["self-hosted","linux","x64","gantry-aztec-6.0.0-8cpu-ondemand"]')
       || fromJSON('["self-hosted","linux","x64","gantry-aztec-6.0.0-32cpu-ondemand"]') }}
@@ -326,7 +314,6 @@ jobs:
           DEPLOY_CONTRACTS: ${{ inputs.contracts }}
           DEPLOY_BACKEND: ${{ inputs.backend }}
           DEPLOY_WEB: ${{ inputs.web_wallet }}
-          DEPLOY_FEATURES: ${{ inputs.features }}
           SERVICES: ${{ inputs.services }}
           BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
           NO_PREVIOUS_GENERATION: ${{ inputs.no_previous_generation }}
@@ -373,7 +360,6 @@ jobs:
           [ "$DEPLOY_CONTRACTS" = true ] || args+=(--skip-contracts)
           [ "$DEPLOY_BACKEND" = true ] || args+=(--skip-backend)
           [ "$DEPLOY_WEB" != true ] || args+=(--web)
-          [ "$DEPLOY_FEATURES" = true ] || args+=(--skip-features)
           [ -z "$SERVICES" ] || args+=(--services "$SERVICES")
           # Only a run that composes both slices has a whole profile to promote.
           [ "${DEPLOY_INFRA}${DEPLOY_CONTRACTS}" != truetrue ] || args+=(--promote)

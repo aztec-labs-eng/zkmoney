@@ -4,8 +4,7 @@ import { S3Client } from "@aws-sdk/client-s3"
 import { CloudFrontClient } from "@aws-sdk/client-cloudfront"
 import { type FeaturesDocument, parseFeaturesDocument } from "@obsidion/config-client"
 import { checkFeatureChains } from "./checkFeatureChains.ts"
-import { checkOxideRoles, fetchProfileTarget, loadFeaturesFile, profileTarget } from "./features.ts"
-import { loadProfileFile } from "./profiles.ts"
+import { checkOxideRoles, fetchProfileTarget, loadFeaturesFile } from "./features.ts"
 import {
   CURRENT_CACHE_CONTROL,
   GENERATION,
@@ -20,11 +19,10 @@ import {
  * Write one features document to `features/<generation>/current.json`, the only key the store
  * keeps for it: git holds the history, and a rollback is a revert.
  *
- *   pnpm publish:features -- --features features/staging-v6.json --generation v6 --bucket <b> (--profile-url <url> | --profile <file>) [--distribution <id>] [--dry-run]
+ *   pnpm publish:features -- --features features/staging-v6.json --generation v6 --bucket <b> --profile-url <url> [--distribution <id>] [--dry-run]
  *
  * Before any write it refuses a document whose Oxide roles do not resolve in the profile's pinned
- * deployment, or whose chains, contracts or tokens are not live. `--profile` checks against a
- * profile a deploy composed and promoted, which the CDN may not serve yet.
+ * deployment, or whose chains, contracts or tokens are not live.
  */
 
 export interface FeaturesPublishOptions {
@@ -72,14 +70,13 @@ export function planFeaturesPublish(options: FeaturesPublishOptions): FeaturesPu
 }
 
 interface CliArgs extends FeaturesPublishOptions {
-  profile: { url: string } | { file: string }
+  profileUrl: string
   dryRun: boolean
 }
 
 function parseArgs(argv: string[]): CliArgs {
   let featuresPath: string | undefined
   let profileUrl: string | undefined
-  let profileFile: string | undefined
   let bucket = process.env.CONFIG_SERVICE_BUCKET
   let generation = process.env.MANIFEST_AZTEC_VERSION
   let distributionId = process.env.CONFIG_SERVICE_DISTRIBUTION_ID
@@ -89,7 +86,6 @@ function parseArgs(argv: string[]): CliArgs {
     if (arg === "--") continue
     if (arg === "--features") featuresPath = argv[++i]
     else if (arg === "--profile-url") profileUrl = argv[++i]
-    else if (arg === "--profile") profileFile = argv[++i]
     else if (arg === "--bucket") bucket = argv[++i]
     else if (arg === "--generation") generation = argv[++i]
     else if (arg === "--distribution") distributionId = argv[++i]
@@ -97,25 +93,16 @@ function parseArgs(argv: string[]): CliArgs {
     else throw new Error(`unknown argument: ${arg}`)
   }
   if (!featuresPath) throw new Error("--features <path> is required")
-  if (!profileUrl === !profileFile)
-    throw new Error("exactly one of --profile-url <url> and --profile <file> is required")
+  if (!profileUrl) throw new Error("--profile-url <url> is required")
   if (!bucket) throw new Error("--bucket (or CONFIG_SERVICE_BUCKET) is required")
   if (!generation) throw new Error("--generation (or MANIFEST_AZTEC_VERSION) is required")
-  const profile = profileUrl ? { url: profileUrl } : { file: profileFile! }
-  return { featuresPath, profile, bucket, generation, distributionId, dryRun }
+  return { featuresPath, profileUrl, bucket, generation, distributionId, dryRun }
 }
 
 async function main() {
   const options = parseArgs(process.argv.slice(2))
   const plan = planFeaturesPublish(options)
-  const target =
-    "url" in options.profile
-      ? await fetchProfileTarget(plan.document, options.profile.url)
-      : profileTarget(
-          plan.document,
-          loadProfileFile(options.profile.file).profile,
-          options.profile.file,
-        )
+  const target = await fetchProfileTarget(plan.document, options.profileUrl)
   const roleErrors = await checkOxideRoles(plan.document, target)
   const { errors, warnings } = await checkFeatureChains(plan.document, target)
   for (const warning of warnings) console.warn(`WARN ${warning}`)

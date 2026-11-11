@@ -4,9 +4,6 @@
  * refuses. Every scenario runs the plugin's own functions against a fetch double — no build.
  */
 import { createHash } from "node:crypto"
-import { mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import {
   BAKED_PROFILE_MODULE_ID,
@@ -183,24 +180,10 @@ describe("bakeFeatures", () => {
     features: {},
   })
   const status = (code: number) => (async () => new Response("", { status: code })) as typeof fetch
-  const fileOf = (body: unknown) => {
-    const path = join(mkdtempSync(join(tmpdir(), "baked-features-")), "sandbox.json")
-    writeFileSync(path, JSON.stringify(body, null, 2))
-    return path
-  }
 
-  it("bakes the release's own file byte for byte", async () => {
-    const file = fileOf(document())
-    const baked = await bakeFeatures({ ...FEATURES_ENV, VITE_BAKED_FEATURES_FILE: file })
-    expect(baked!.payload).toBe(JSON.stringify(document(), null, 2))
-    expect(baked!.stamp.profileId).toBe("sandbox")
-  })
-
-  it("fails the build on a file for another profile", async () => {
-    const file = fileOf(document("prod-v6"))
-    await expect(bakeFeatures({ ...FEATURES_ENV, VITE_BAKED_FEATURES_FILE: file })).rejects.toThrow(
-      /sandbox\.json: .*prod-v6/,
-    )
+  it("fails the build on a served document for another profile", async () => {
+    const other = (async () => Response.json(document("prod-v6"))) as typeof fetch
+    await expect(bakeFeatures(FEATURES_ENV, other)).rejects.toThrow(/features.*prod-v6/)
   })
 
   it.each<[string, typeof fetch, string | undefined]>([
