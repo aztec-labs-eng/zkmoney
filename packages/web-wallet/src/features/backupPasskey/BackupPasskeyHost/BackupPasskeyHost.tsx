@@ -123,6 +123,8 @@ function PayReads({
 
 interface HostProps {
   keys: KeysRead
+  /** `keys` is an earlier read while a new one is out. */
+  refreshing?: boolean
   /** The L1 account the keys are installed on, once read. */
   owner?: Address
   onAction?: (action: EntryAction) => void
@@ -157,6 +159,7 @@ export interface FlowDeps {
  */
 export function BackupPasskeyScreens({
   keys,
+  refreshing,
   owner,
   saved,
   flow,
@@ -287,6 +290,7 @@ export function BackupPasskeyScreens({
   }
   const input: BackupScreenInput = {
     keys,
+    ...(refreshing && { keysRefreshing: true }),
     saved,
     deps: flow.state,
     ...(drive && { drive }),
