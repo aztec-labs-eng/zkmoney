@@ -251,7 +251,7 @@ const type = (value: string) =>
 const button = (label: string) =>
   [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!
 const termsBox = () =>
-  host.querySelector<HTMLInputElement>('.ww-savings__terms input[type="checkbox"]')
+  host.querySelector<HTMLInputElement>('[data-testid="savings-terms"] input[type="checkbox"]')
 const accept = () => act(() => termsBox()!.click())
 // The debounce, then the quote and the quote of the way back, each a tick of microtasks.
 const settle = () =>
@@ -503,7 +503,7 @@ describe("MoveFundsSheet, confirm step", () => {
   it("holds Confirm on a move in until the terms are accepted, and links all three", async () => {
     await review()
     expect(host.textContent).toContain("Confirm you have read and accept the terms")
-    const links = [...host.querySelectorAll<HTMLAnchorElement>(".ww-savings__terms a")]
+    const links = [...host.querySelectorAll<HTMLAnchorElement>('[data-testid="savings-terms"] a')]
     expect(links.map((a) => a.href)).toEqual([
       "https://docs.zk.money/terms",
       "https://docs.sky.money/legal/skybase-international/terms-of-use",
