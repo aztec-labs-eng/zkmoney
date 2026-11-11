@@ -339,6 +339,12 @@ export interface LinkRefunds {
   links: LinkRefundRecord[]
 }
 
+export interface HeldBalance {
+  token: string
+  /** Atomic units, decimal. */
+  amount: string
+}
+
 /** One forwarding run: `m` chunks planned together, counted as "n of m". */
 export interface MoveRun {
   plannedAt: number
@@ -389,7 +395,17 @@ export interface BackupRotationRecord {
   /** The recovery that ended the attempt at `recovered`; money recovered after it never replaces it. */
   recovered?: { txHash: Hex }
   /** The re-root's checkpoints, each written as it completes. */
-  reroot?: { batch?: Hex; switched?: boolean; rebound?: boolean; receiveCode?: boolean }
+  reroot?: {
+    batch?: Hex
+    switched?: boolean
+    rebound?: boolean
+    receiveCode?: boolean
+    /**
+     * What the one-key account held just before the switch, per token in atomic decimal. Until the
+     * move plans its first run, nothing else records what it still has to move.
+     */
+    held?: HeldBalance[]
+  }
   move?: { runs: MoveRun[] }
   refunds?: LinkRefunds
   createdAt: number
@@ -629,7 +645,10 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
         optional(r.batch, isWord) &&
         optional(r.switched, isBool) &&
         optional(r.rebound, isBool) &&
-        optional(r.receiveCode, isBool),
+        optional(r.receiveCode, isBool) &&
+        optional(r.held, (h) =>
+          arrayOf(h, (b): b is HeldBalance => isObj(b) && isStr(b.token) && isDecimal(b.amount)),
+        ),
     )
   )
     return false
@@ -795,7 +814,9 @@ const chunkHeld = (chunk: MoveChunkRecord, anchor: number | undefined): boolean 
  * What a backup passkey add still has to move into the two-key account at `address` in `token`,
  * beyond what that account's balance read at `anchor` holds. The session runs on the two-key
  * account from the re-root, so its balance alone leaves the rest out until the move ends. A run is
- * planned only once the one before is checkpointed, so only the latest counts.
+ * planned only once the one before is checkpointed, so only the latest counts. Before the first,
+ * which waits on the paylink refunds and a read of the one-key account, what that account held at
+ * the switch counts.
  */
 export function balanceToMove(
   records: readonly BackupRotationRecord[],
@@ -812,8 +833,10 @@ export function balanceToMove(
       // A move paused for the user's retry still owes its balance.
       movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
   )
-  return (record?.move?.runs.at(-1)?.chunks ?? [])
-    .filter((c) => c.token.toLowerCase() === unit && !chunkHeld(c, anchor))
+  const run = record?.move?.runs.at(-1)
+  const owed = run ? run.chunks.filter((c) => !chunkHeld(c, anchor)) : record?.reroot?.held ?? []
+  return owed
+    .filter((c) => c.token.toLowerCase() === unit)
     .reduce((total, c) => total + BigInt(c.amount), 0n)
 }
 

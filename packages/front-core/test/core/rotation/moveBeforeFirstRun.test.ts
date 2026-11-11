@@ -4,10 +4,7 @@
  * one-key account held: the session's balance has only what reached the two-key account.
  */
 import { describe, expect, it, vi } from "vitest"
-import {
-  rerootRotation,
-  resumeRotation,
-} from "../../../src/core/rotation/backupRotationFlow"
+import { rerootRotation, resumeRotation } from "../../../src/core/rotation/backupRotationFlow"
 import { balanceToMove } from "../../../src/engine/backupRotations"
 import { OWNER, TWO_KEY, signedRecord } from "../../__test-helpers__/backupRotation"
 import { DAI, harness } from "./rotationFlowHarness"

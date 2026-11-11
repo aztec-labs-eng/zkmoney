@@ -37,6 +37,7 @@ import {
   type BackupRotationPlan,
   type BackupRotationRecord,
   type BackupRotations,
+  type HeldBalance,
   type LinkRefundRecord,
   type LinkRefunds,
   type MoveChunkRecord,
@@ -745,10 +746,26 @@ export async function rerootRotation(
       c.phase === record.phase ? { reroot: { ...c.reroot, ...fields } } : null,
     )
   }
+  // Read before the switch, while the session's account is the one-key one. Home counts it until
+  // the move plans its first run; without it Home shows less, never more.
+  if (!record.reroot?.switched) {
+    const held = await bestEffort("unknown", heldBalances(deps.move))
+    if (held) await checkpoint({ held })
+  }
   const reroot = await deps.reroot(record, checkpoint)
   return save(deps, record, (c) =>
     c.phase === record.phase ? { phase: "rerooted", reroot: { ...c.reroot, ...reroot } } : null,
   )
+}
+
+/** The one-key account's balance in each token the move takes. */
+async function heldBalances(move: MoveDeps): Promise<HeldBalance[]> {
+  const tokens = await move.tokens()
+  const shapes = await Promise.all(tokens.map((token) => move.shape(token)))
+  return tokens.flatMap((token, i) => {
+    const { balance } = shapes[i]!
+    return balance > 0n ? [{ token, amount: `${balance}` }] : []
+  })
 }
 
 const sendDone = (c: MoveSend<string>) =>
