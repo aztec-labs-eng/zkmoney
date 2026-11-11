@@ -1,3 +1,7 @@
+import { fmtNodes } from "../../../lib/fmt"
+import copy from "./SavingsTerms.copy"
+import styles from "./SavingsTerms.module.css"
+
 /** Where Savings' terms live: ours, then Sky's, whose vault holds the funds. */
 export const SAVINGS_TERMS = {
   zkMoney: "https://docs.zk.money/terms",
@@ -20,16 +24,17 @@ export function SavingsTermsAccept({
   onChange: (accepted: boolean) => void
 }) {
   return (
-    <div className="ww-savings__terms">
+    <div className={styles.terms} data-testid="savings-terms">
       <p className="ww-sheet__note">
-        Savings is governed by zk.money's {link(SAVINGS_TERMS.zkMoney, "Terms of Use")} and Sky's{" "}
-        {link(SAVINGS_TERMS.sky, "Terms of Use")} and {link(SAVINGS_TERMS.skyRisks, "User Risks")}.
-        By using it, you acknowledge and agree that you have read and understood these terms and the
-        risks involved.
+        {fmtNodes(copy.terms, {
+          zkMoney: link(SAVINGS_TERMS.zkMoney, copy.termsOfUse),
+          sky: link(SAVINGS_TERMS.sky, copy.termsOfUse),
+          skyRisks: link(SAVINGS_TERMS.skyRisks, copy.userRisks),
+        })}
       </p>
-      <label className="ww-deposit-warning__again ww-savings__terms-accept">
+      <label className={`ww-deposit-warning__again ${styles.accept}`}>
         <input type="checkbox" checked={accepted} onChange={(e) => onChange(e.target.checked)} />
-        Confirm you have read and accept the terms
+        {copy.accept}
       </label>
     </div>
   )
