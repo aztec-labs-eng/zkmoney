@@ -8,11 +8,14 @@ import {
   PrimaryGradientButton,
 } from "@obsidion/web-ds"
 import { WalletError, useStore, serviceStatus, bestEffort } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
-import { selectHeldTotal, type CheckStatus } from "../accountHistory"
-import { getPreviousAccountWatcher } from "../previousAccountWatcher"
+import { approvalsLeft, MoveSteps, type MoveStepRow } from "../../../ui/MoveSteps/MoveSteps"
+import stepsCopy from "../../../ui/MoveSteps/MoveSteps.copy"
+import { selectHeldTotal, type CheckStatus, type MoveRowView } from "../accountHistory"
+import { getPreviousAccountWatcher, type MoveForecast } from "../previousAccountWatcher"
 import copy from "./AccountHistorySheet.copy"
 import styles from "./AccountHistorySheet.module.css"
 
@@ -81,6 +84,34 @@ function Busy({ title }: { title: string }) {
       <span className={styles.statusTitle}>{title}</span>
     </div>
   )
+}
+
+/** A balance's row: it turns while the move works on it, and says how far a paused move got. */
+function stepRow({ kind, state }: MoveRowView, paused: boolean): MoveStepRow {
+  const label = kind === "main" ? copy.main : copy.savings
+  switch (state) {
+    case "moved":
+      return { label, state: "done" }
+    case "preparing":
+      return { label, state: "current", detail: stepsCopy.preparing }
+    case "confirming":
+      return { label, state: "current", detail: stepsCopy.confirming }
+    case "working":
+      return { label, state: "current" }
+    case "partial":
+      return { label, state: "todo", detail: copy.steps.partly }
+    case "none":
+      return { label, state: "todo", ...(paused && { detail: copy.steps.notMoved }) }
+  }
+}
+
+/** How many approvals the move takes, or the plain line where none could be planned. */
+function approvalsLine(forecast: MoveForecast | undefined): string {
+  if (!forecast) return copy.approve
+  if (forecast.upper) return fmt(copy.approveUpTo, { count: forecast.approvals })
+  return forecast.approvals === 1
+    ? copy.approveOnce
+    : fmt(copy.approveCount, { count: forecast.approvals })
 }
 
 function Status({
@@ -158,11 +189,30 @@ function Status({
         </>
       )
     case "moving":
-      return <Busy title={status.sent ? copy.sent : copy.moving} />
+      if (status.rows.length === 0) return <Busy title={copy.moving} />
+      return (
+        <>
+          {status.earlier && (
+            <p className={`ww-sheet__note ${styles.note}`}>{copy.steps.earlier}</p>
+          )}
+          <MoveSteps
+            caption={copy.steps.moving}
+            header={approvalsLeft(status.left?.count, status.left?.upper)}
+            rows={status.rows.map((row) => stepRow(row, false))}
+            note={copy.steps.keepOpen}
+          />
+        </>
+      )
     case "found": {
       const total = selectHeldTotal(status.held)
       return (
         <>
+          {status.rows && (
+            <MoveSteps
+              caption={copy.steps.paused}
+              rows={status.rows.map((row) => stepRow(row, true))}
+            />
+          )}
           {total !== undefined && (
             <div className={styles.status}>
               <GradientText gradient="title" size={40} weight={700}>
@@ -189,10 +239,13 @@ function Status({
           {status.note && (
             <p className={`ww-sheet__note ${styles.note}`}>{copy.note[status.note]}</p>
           )}
-          {status.action === "move" && (
+          {(status.action === "move" || status.action === "continue") && (
             <>
-              <PrimaryGradientButton title={copy.move} onClick={move} />
-              <p className={`ww-sheet__note ${styles.note}`}>{copy.approve}</p>
+              <PrimaryGradientButton
+                title={status.action === "move" ? copy.move : copy.continue}
+                onClick={move}
+              />
+              <p className={`ww-sheet__note ${styles.note}`}>{approvalsLine(status.forecast)}</p>
             </>
           )}
           {status.action === "retry" && (

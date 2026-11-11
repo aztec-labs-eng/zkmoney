@@ -30,7 +30,7 @@ export const approveLabel = (screen: Pick<Tracked, "approver">) =>
 export type StepLine = Pick<TrackerStep, "detail" | "tone" | "failed"> & { say?: string }
 
 /** A closed prompt names the step to retry; other failures say what stopped it. */
-const failedLine = (failure: BackupFailure): StepLine => ({
+export const failedLine = (failure: BackupFailure): StepLine => ({
   detail: failure.kind === "declined" ? copy.closed : failureLine(failure),
   tone: "warning",
   failed: true,
