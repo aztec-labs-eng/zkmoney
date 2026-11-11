@@ -74,7 +74,9 @@ contract MockVault is ERC4626, Ownable, Pausable {
     }
 
     function maxMint(address receiver) public view override returns (uint256) {
-        return paused() ? 0 : super.maxMint(receiver);
+        if (paused()) return 0;
+        if (depositCap == UNLIMITED) return super.maxMint(receiver);
+        return convertToShares(maxDeposit(receiver));
     }
 
     function maxWithdraw(address owner) public view override returns (uint256) {

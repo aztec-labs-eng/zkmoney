@@ -114,6 +114,29 @@ contract MockVaultTest {
         vault.setFees(10_001, 0);
     }
 
+    function test_theDepositCapBoundsDepositsAndMintsAndTheirMaximums() external {
+        vault.setDepositCap(130e18);
+        _eq(vault.maxDeposit(USER), 30e18);
+        uint256 shares = vault.maxMint(USER);
+        _eq(shares, vault.convertToShares(30e18));
+
+        uint256 assets = vault.previewMint(shares);
+        asset.mint(USER, assets);
+        vm.prank(USER);
+        asset.approve(address(vault), assets);
+        vm.prank(USER);
+        vault.mint(shares, USER);
+        _eq(vault.maxDeposit(USER), 0);
+        _eq(vault.maxMint(USER), 0);
+
+        asset.mint(USER, 1);
+        vm.prank(USER);
+        asset.approve(address(vault), 1);
+        vm.expectRevert(abi.encodeWithSelector(MockVault.AllCapsReached.selector));
+        vm.prank(USER);
+        vault.deposit(1, USER);
+    }
+
     function test_onlyTheOwnerTurnsTheKnobs() external {
         bytes memory unauthorized = abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, USER);
         vm.expectRevert(unauthorized);
