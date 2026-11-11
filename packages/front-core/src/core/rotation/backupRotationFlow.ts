@@ -37,12 +37,12 @@ import {
   type BackupRotationPlan,
   type BackupRotationRecord,
   type BackupRotations,
-  type HeldBalance,
   type LinkRefundRecord,
   type LinkRefunds,
   type MoveChunkRecord,
   type MoveRun,
   type MoveSend,
+  type TokenAmount,
 } from "../../engine/backupRotations"
 import { bestEffort } from "../../engine/errors"
 import { planMove, type MoveDeposits } from "./planMove"
@@ -746,11 +746,12 @@ export async function rerootRotation(
       c.phase === record.phase ? { reroot: { ...c.reroot, ...fields } } : null,
     )
   }
-  // Read before the switch, while the session's account is the one-key one. Home counts it until
-  // the move plans its first run; without it Home shows less, never more.
+  // Read before the switch, so the figure is saved by the time Home counts it.
   if (!record.reroot?.switched) {
-    const held = await bestEffort("unknown", heldBalances(deps.move))
-    if (held) await checkpoint({ held })
+    const read = await readOneKeyBalances(deps.move)
+    if (read.length > 0) {
+      await save(deps, record, (c) => (c.phase === record.phase ? withBalances(c, read) : null))
+    }
   }
   const reroot = await deps.reroot(record, checkpoint)
   return save(deps, record, (c) =>
@@ -758,14 +759,49 @@ export async function rerootRotation(
   )
 }
 
-/** The one-key account's balance in each token the move takes. */
-async function heldBalances(move: MoveDeps): Promise<HeldBalance[]> {
-  const tokens = await move.tokens()
-  const shapes = await Promise.all(tokens.map((token) => move.shape(token)))
-  return tokens.flatMap((token, i) => {
-    const { balance } = shapes[i]!
-    return balance > 0n ? [{ token, amount: `${balance}` }] : []
-  })
+/**
+ * The one-key account's balance in each move token `known` lacks; a token whose read fails is left
+ * out.
+ */
+async function readOneKeyBalances(
+  move: MoveDeps,
+  known: readonly TokenAmount[] = [],
+): Promise<TokenAmount[]> {
+  const tokens = (await bestEffort("unknown", move.tokens())) ?? []
+  const read = await Promise.all(
+    tokens
+      .filter((token) => !known.some((b) => b.token === token))
+      .map((token) =>
+        bestEffort(
+          "unknown",
+          move.shape(token).then(({ balance }) => ({ token, amount: `${balance}` })),
+        ),
+      ),
+  )
+  return read.filter((balance) => balance !== undefined)
+}
+
+/** `read` over the saved balances: a token whose read failed keeps its earlier figure. */
+const withBalances = (c: BackupRotationRecord, read: readonly TokenAmount[]) => ({
+  reroot: {
+    ...c.reroot,
+    oneKeyBalances: [
+      ...(c.reroot?.oneKeyBalances ?? []).filter((b) => !read.some((r) => r.token === b.token)),
+      ...read,
+    ],
+  },
+})
+
+/** The tokens the re-root's read missed, saved while no run is planned. */
+async function fillOneKeyBalances(
+  deps: RotationFlowDeps,
+  record: BackupRotationRecord,
+): Promise<BackupRotationRecord> {
+  const read = await readOneKeyBalances(deps.move, record.reroot?.oneKeyBalances)
+  if (read.length === 0) return record
+  return save(deps, record, (c) =>
+    c.phase === record.phase && !c.move?.runs.length ? withBalances(c, read) : null,
+  )
 }
 
 const sendDone = (c: MoveSend<string>) =>
@@ -874,6 +910,7 @@ export async function moveRotation(
   let run = runs.at(-1)
   let current = record
   if (!run) {
+    current = await fillOneKeyBalances(deps, current)
     const links = await takeBackLinks(deps, current, { prompt, signal })
     if ("stop" in links) return links.stop
     current = links.settled

@@ -107,15 +107,18 @@ describe("balanceToMove", () => {
   })
 
   it("counts what the one-key account held at the switch until the first run is planned", () => {
-    const held = [
-      { token: MAIN, amount: "500" },
-      { token: SHARES, amount: "9" },
-    ]
+    const reroot = {
+      switched: true,
+      oneKeyBalances: [
+        { token: MAIN, amount: "500" },
+        { token: SHARES, amount: "9" },
+      ],
+    }
     expect(owed([record()])).toBe(0n)
-    expect(owed([record({ reroot: { switched: true, held } })])).toBe(500n)
-    expect(owed([record({ reroot: { switched: true, held } })], SHARES)).toBe(9n)
+    expect(owed([record({ reroot })])).toBe(500n)
+    expect(owed([record({ reroot })], SHARES)).toBe(9n)
     // The run's chunks are cut from a later read and replace the switch's.
-    expect(owedOne([chunk()], { reroot: { switched: true, held } })).toBe(100n)
+    expect(owedOne([chunk()], { reroot })).toBe(100n)
   })
 
   it("keeps counting a run the user declined, and a move paused for their retry", () => {

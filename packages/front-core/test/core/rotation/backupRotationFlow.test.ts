@@ -200,7 +200,7 @@ describe("the happy path", () => {
     expect(rerooted.reroot).toEqual({
       switched: true,
       rebound: true,
-      held: [{ token: "tok", amount: `${3n * DAI}` }],
+      oneKeyBalances: [{ token: "tok", amount: `${3n * DAI}` }],
     })
 
     const first = await moveRotation(deps, rerooted)

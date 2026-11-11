@@ -314,11 +314,13 @@ export interface MoveSend<State extends string = MoveChunkState> {
   effect?: "reverted"
 }
 
-export interface MoveChunkRecord extends MoveSend {
+export interface TokenAmount {
   token: string
   /** Atomic units, decimal. */
   amount: string
 }
+
+export interface MoveChunkRecord extends MoveSend, TokenAmount {}
 
 /**
  * An open paylink the move takes back: its refund pays the one-key account, which the move then
@@ -337,12 +339,6 @@ export interface LinkRefunds {
   /** The user closed the prompt for the next refund; nothing is sent until they ask again. */
   declined?: true
   links: LinkRefundRecord[]
-}
-
-export interface HeldBalance {
-  token: string
-  /** Atomic units, decimal. */
-  amount: string
 }
 
 /** One forwarding run: `m` chunks planned together, counted as "n of m". */
@@ -401,10 +397,12 @@ export interface BackupRotationRecord {
     rebound?: boolean
     receiveCode?: boolean
     /**
-     * What the one-key account held just before the switch, per token in atomic decimal. Until the
-     * move plans its first run, nothing else records what it still has to move.
+     * What the one-key account held per move token, read just before the switch; a token whose
+     * read failed there is read before the move's first run. Home counts it until the first run
+     * names what is left to move: the session then runs on the two-key account, whose balance
+     * leaves it out.
      */
-    held?: HeldBalance[]
+    oneKeyBalances?: TokenAmount[]
   }
   move?: { runs: MoveRun[] }
   refunds?: LinkRefunds
@@ -573,8 +571,11 @@ function isSend(v: Record<string, unknown>, states: readonly string[]): boolean 
   )
 }
 
+const isTokenAmount = (v: unknown): v is TokenAmount =>
+  isObj(v) && isStr(v.token) && isDecimal(v.amount)
+
 const isChunk = (v: unknown): v is MoveChunkRecord =>
-  isObj(v) && isStr(v.token) && isDecimal(v.amount) && isSend(v, CHUNK_STATES)
+  isObj(v) && isSend(v, CHUNK_STATES) && isTokenAmount(v)
 
 const isRefunds = (v: unknown): v is LinkRefunds =>
   isObj(v) &&
@@ -646,9 +647,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
         optional(r.switched, isBool) &&
         optional(r.rebound, isBool) &&
         optional(r.receiveCode, isBool) &&
-        optional(r.held, (h) =>
-          arrayOf(h, (b): b is HeldBalance => isObj(b) && isStr(b.token) && isDecimal(b.amount)),
-        ),
+        optional(r.oneKeyBalances, (b) => arrayOf(b, isTokenAmount)),
     )
   )
     return false
@@ -815,8 +814,7 @@ const chunkHeld = (chunk: MoveChunkRecord, anchor: number | undefined): boolean 
  * beyond what that account's balance read at `anchor` holds. The session runs on the two-key
  * account from the re-root, so its balance alone leaves the rest out until the move ends. A run is
  * planned only once the one before is checkpointed, so only the latest counts. Before the first,
- * which waits on the paylink refunds and a read of the one-key account, what that account held at
- * the switch counts.
+ * `reroot.oneKeyBalances` counts.
  */
 export function balanceToMove(
   records: readonly BackupRotationRecord[],
@@ -834,7 +832,9 @@ export function balanceToMove(
       movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
   )
   const run = record?.move?.runs.at(-1)
-  const owed = run ? run.chunks.filter((c) => !chunkHeld(c, anchor)) : record?.reroot?.held ?? []
+  const owed = run
+    ? run.chunks.filter((c) => !chunkHeld(c, anchor))
+    : record?.reroot?.oneKeyBalances ?? []
   return owed
     .filter((c) => c.token.toLowerCase() === unit)
     .reduce((total, c) => total + BigInt(c.amount), 0n)
