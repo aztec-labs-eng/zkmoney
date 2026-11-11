@@ -28,7 +28,13 @@ export function fasterOffers(
           () => quoting.abort(),
         ),
       )
-      return quoted ? { offer: fasterWithdrawalOffer(quoted), quotedAt } : { quotedAt: now() }
+      return quoted
+        ? {
+            offer: fasterWithdrawalOffer(quoted),
+            eta: { standardSeconds: quoted.estimate.standardEtaSeconds },
+            quotedAt,
+          }
+        : { quotedAt: now() }
     },
     poll: SWAP_QUOTE_REFRESH_MS,
     stale: SWAP_QUOTE_MAX_AGE_MS,

@@ -10,17 +10,17 @@ Ethereum gas on payments inside zk.money, although sending a deposit from Ethere
 requires Ethereum gas, and these deposit transactions from Ethereum are public (as are all Ethereum
 transactions).
 
-Because zk.money is non-custodial and powered by immutable smart contracts, any crypto held in
-zk.money wallets remains completely under the user's control. No one can spend or move funds in
-zk.money, apart from the user themselves. There is no privileged admin role in the system and there
-is no centralized zk.money server whatsoever with admin keys to move funds.
+zk.money is self-custodial. No zk.money or Oxide service holds your signing key, and no service or
+operator in the zk.money system can move your funds without a signature from your device.
+
+An operator, such as an Oxide enclave, a relayer, or an Aztec node, can decline to take part in
+your transaction, but no operator can spend funds for you. You may also choose to run your own
+[Oxide enclave](/docs/run-an-enclave), [relayer](/docs/run-a-relayer) and/or an Aztec node.
 
 ## Before you start
 
-If you lose every passkey on your account, you lose the wallet. zk.money holds no copy of your
-passkeys, there is no escrow, and no one can restore your account. Add a
-[backup passkey](/docs/passkeys#backup-passkeys) so that one lost device does not cost you the
-wallet.
+If you lose your passkey, you lose the wallet. zk.money holds no copy of your passkey, and there is
+no escrow. No one can restore your account if the passkey is lost.
 
 Every deposit, payment, and withdrawal will initially be restricted to be below $5,000.
 

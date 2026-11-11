@@ -97,9 +97,11 @@ export {
 } from "./components/Backgrounds"
 export {
   Shimmer,
+  SkeletonBlock,
   DoubleCheckIcon,
   Spinner,
   ProgressSpinner,
+  ArcSpinner,
   GradientSpinner,
   GlassRowCard,
   TitledGlassRowCard,

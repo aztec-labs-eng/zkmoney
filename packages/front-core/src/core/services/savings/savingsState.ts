@@ -27,6 +27,8 @@ export function selectSavingsHolding(
       value: savingsValue(shares, price.sharePrice),
       ...price,
       sharesReadAt: entry?.readAt,
+      sharesAnchor: entry?.anchor,
+      sharesToken: entry?.token,
     },
     hydrated: true,
   }
@@ -38,7 +40,9 @@ export const sameHolding = (a: SavingsHolding, b: SavingsHolding) =>
   a.position?.sharePrice === b.position?.sharePrice &&
   a.position?.apy === b.position?.apy &&
   a.position?.readAt === b.position?.readAt &&
-  a.position?.sharesReadAt === b.position?.sharesReadAt
+  a.position?.sharesReadAt === b.position?.sharesReadAt &&
+  a.position?.sharesAnchor === b.position?.sharesAnchor &&
+  a.position?.sharesToken === b.position?.sharesToken
 
 /** What the settle pass has left: burns it has not adopted, and whether any move waits on it. */
 export interface SettleDue {

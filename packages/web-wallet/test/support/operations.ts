@@ -31,6 +31,7 @@ export function operationEntry(record: OperationRecord) {
       oldVersionWithdrawals: [],
       deposits: { records: [], loaded: true, failed: false },
       withdrawals: none,
+      bridgeIns: none,
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
       upgradePricing: { settled: true },
       processing: new Map(),

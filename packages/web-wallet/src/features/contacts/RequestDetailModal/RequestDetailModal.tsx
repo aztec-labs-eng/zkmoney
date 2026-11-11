@@ -24,10 +24,10 @@ const STATUS_VIEW: Record<
   PaymentRequest["status"],
   { label: string; icon: string; color: string }
 > = {
-  pending: { label: copy.status.pending, icon: "clock", color: "#eed04e" },
+  pending: { label: copy.status.pending, icon: "clock", color: "var(--accent-gold)" },
   fulfilled: { label: copy.status.fulfilled, icon: "check", color: "#2ecc71" },
-  declined: { label: copy.status.declined, icon: "x", color: "#fe708b" },
-  cancelled: { label: copy.status.cancelled, icon: "x", color: "#fe708b" },
+  declined: { label: copy.status.declined, icon: "x", color: "var(--accent-pink)" },
+  cancelled: { label: copy.status.cancelled, icon: "x", color: "var(--accent-pink)" },
 }
 
 /** The one confirm sheet every request-cancel path goes through. */
@@ -66,7 +66,7 @@ export function RequestCancelledModal() {
     <Modal variant="create" label={copy.cancel.done}>
       <div className="ww-create-modal__body">
         <div className={styles.cancelConfirm}>
-          <Icon name="x" size={28} color="#fe708b" />
+          <Icon name="x" size={28} color="var(--accent-pink)" />
           <span className={styles.cancelConfirmTitle}>{copy.cancel.done}</span>
         </div>
       </div>

@@ -12,7 +12,7 @@
   flex-direction: column;
   gap: 12px;
   padding: 16px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--ink-rgb), 0.1);
   box-shadow: 0 0 22.4px rgba(0, 0, 0, 0.05);
 }
 .zkm-amount-source__header {
@@ -130,7 +130,7 @@
   width: 64px;
   height: 4px;
   border-radius: 9999px;
-  background: #fff;
+  background: var(--ink);
   flex: none;
 }
 
@@ -173,7 +173,7 @@
   font-size: 20px;
   font-weight: 600;
   letter-spacing: 0.3px;
-  color: #fff;
+  color: var(--ink);
 }
 .zkm-confirm-sheet-header__back {
   position: absolute;
@@ -197,7 +197,7 @@
   padding: 12px;
   border-radius: var(--radius-12);
   background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
 }
 .zkm-confirm-party-card__id {
   display: flex;
@@ -259,7 +259,7 @@
   font-family: var(--font-body);
   font-size: 14px;
   font-weight: 500;
-  color: #fff;
+  color: var(--ink);
   margin-left: auto;
   min-width: 0;
   text-align: right;
@@ -275,7 +275,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: #070707;
+  background: var(--surface-dark);
 }
 .zkm-bg__content {
   position: relative;
@@ -288,7 +288,7 @@
     radial-gradient(480px at 55% 5%, rgba(153, 7, 255, 0.5), transparent 70%),
     radial-gradient(480px at 50% 30%, rgba(83, 73, 255, 0.4), transparent 70%),
     radial-gradient(480px at 45% 55%, rgba(3, 150, 255, 0.25), transparent 70%),
-    #070707;
+    var(--surface-dark);
 }
 
 .zkm-bg--modal {
@@ -301,6 +301,15 @@
       transparent 100%
     ),
     #0b0b0b;
+}
+:root[data-theme="light"] .zkm-bg--modal {
+  background: radial-gradient(
+      620px at 19% 0%,
+      rgba(99, 58, 255, 0.18),
+      rgba(99, 58, 255, 0.1) 25%,
+      transparent 60%
+    ),
+    var(--surface-sheet);
 }
 
 /* Circle glow, radius 80% of the container height, centered past the anchored edge. */
@@ -315,8 +324,8 @@
     #a000ff 0%,
     #a000ff 40%,
     #0099ff 65%,
-    rgba(7, 7, 7, 0.5) 85%,
-    #070707 100%
+    rgba(var(--canvas-rgb), 0.5) 85%,
+    var(--surface-dark) 100%
   );
 }
 .zkm-bg-radial-glow--top {
@@ -376,37 +385,39 @@
    Effects
    ============================================================ */
 
+/* Each block's light is placed against the Shimmer, not the block, so one light crosses every
+   block at once. The block's clip-path still clips it; overflow would not. The Shimmer's own clip
+   keeps the parked light from widening the page's scroll area. */
 .zkm-shimmer {
   position: relative;
+  overflow-x: clip;
 }
-.zkm-shimmer--active > .zkm-shimmer__content {
-  opacity: 0.35;
+.zkm-skeleton {
+  background: var(--surface-card);
 }
-.zkm-shimmer__band {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
+@media (prefers-reduced-motion: no-preference) {
+  .zkm-shimmer--active .zkm-skeleton::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 50%;
+    background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+    animation: zkm-shimmer-slide 2s ease-in-out infinite;
+    will-change: transform;
+  }
 }
 /* Moved by transform, not background-position, so it slides on the compositor while the main
-   thread is busy. 55% wide: -100% parks it fully off-left, 182% (100 / 55) fully off-right. */
-.zkm-shimmer__band::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 55%;
-  background-image: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.4) 50%, transparent 100%);
-  animation: zkm-shimmer-slide 1.4s linear infinite;
-  will-change: transform;
-}
+   thread is busy. 50% wide: -100% parks it fully off-left, 200% fully off-right, where it rests for
+   the last quarter. */
 @keyframes zkm-shimmer-slide {
-  from {
+  0% {
     transform: translateX(-100%);
   }
-  to {
-    transform: translateX(182%);
+  75%,
+  100% {
+    transform: translateX(200%);
   }
 }
 /* The glyph-clipped shimmer can only move its background: a 55% band maps position % to the
@@ -567,7 +578,7 @@
   gap: 16px;
   margin: 0;
   padding: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
   border-radius: var(--radius-12);
   background: var(--surface-card);
 }
@@ -601,7 +612,7 @@
   padding: 18px 20px;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-16);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--ink-rgb), 0.04);
 }
 .zkm-step-tracker__head {
   display: flex;
@@ -647,7 +658,7 @@
   flex: 1 0 30px;
   width: 2px;
   border-radius: 1px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(var(--ink-rgb), 0.12);
 }
 .zkm-step-tracker__step--done .zkm-step-tracker__line {
   background: color-mix(in srgb, var(--accent-green) 50%, transparent);
@@ -690,7 +701,7 @@
 /* Next-steps disclosure */
 .zkm-next-steps {
   padding: 12px;
-  border: 1px dashed rgba(255, 255, 255, 0.15);
+  border: 1px dashed rgba(var(--ink-rgb), 0.15);
   border-radius: var(--radius-12);
   background: var(--surface-card);
 }
@@ -868,7 +879,7 @@
 .zkm-info-box__body {
   font-size: 13px;
   line-height: 1.4;
-  color: rgba(253, 253, 253, 0.85);
+  color: rgba(var(--ink-rgb), 0.85);
 }
 
 /* Choice card */
@@ -878,7 +889,7 @@
   align-items: flex-start;
   gap: 12px;
   padding: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
   border-radius: var(--radius-12);
   background: var(--surface-card);
   line-height: normal;
@@ -949,7 +960,7 @@
 .zkm-choice-card__badge {
   padding: 4px 10px;
   border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--ink-rgb), 0.08);
   font-size: 12px;
   font-weight: 600;
   color: var(--text-primary);
@@ -1007,7 +1018,7 @@
   width: 36px;
   height: 36px;
   border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--ink-rgb), 0.08);
 }
 .zkm-key-status-row__text {
   display: flex;
@@ -1100,8 +1111,8 @@
   width: 16px;
   height: 16px;
   border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.6);
+  background: rgba(var(--ink-rgb), 0.12);
+  color: rgba(var(--ink-rgb), 0.6);
 }
 /* A 16px circle is too small to tap; the hit area reaches 8px past it. */
 .zkm-nudge-card__dismiss::after {
