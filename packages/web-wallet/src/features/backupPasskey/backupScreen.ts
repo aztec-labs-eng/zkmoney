@@ -114,6 +114,8 @@ export interface BackupScreenInput {
   /** A new add may start from this build. */
   addable: boolean
   laptop: boolean
+  /** The session passkey lives on one device, which the key list warns about. */
+  oneDevice: boolean
   /** How far into the start screens the user went. */
   start?: "intro" | "place"
   picked?: BackupAddChoice
@@ -249,13 +251,14 @@ export type BackupScreen =
    * the key list, which waits on the read.
    */
   | { id: "loading"; rotation: boolean; cancelled?: boolean }
-  /** A1: the key list and its add. */
+  /** A1: the key list and its add. `oneDevice` warns and lists the backup as missing. */
   | {
       id: "keys"
       keys: readonly BackupKey[]
       add: BackupAddState
       place?: BackupAddOptions
       device?: UserAgentInfo
+      oneDevice: boolean
       busy: boolean
       cancelled: boolean
     }
@@ -512,6 +515,7 @@ function startScreen(
       add,
       ...(place && { place }),
       ...(device && { device }),
+      oneDevice: input.oneDevice,
       busy: input.busy,
       cancelled: input.cancelled,
     }
