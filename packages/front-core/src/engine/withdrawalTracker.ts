@@ -60,7 +60,13 @@ import {
 import type { BridgeOutProviderId } from "@obsidion/sdk"
 import type { Hex } from "viem"
 import type { BridgeOutTracking } from "../core/services/bridge/bridgeOutProvider"
-import { escrowLeg, escrowRunCall, escrowRunPayee } from "../core/services/bridge/escrowLeg"
+import {
+  bridgeRefundToken,
+  isBridgeRefunded,
+  escrowLeg,
+  escrowRunCall,
+  escrowRunPayee,
+} from "../core/services/bridge/escrowLeg"
 import { withdrawalRecipients } from "../core/services/bridge/withdrawalRecipients"
 import type {
   WithdrawalDeployment,
@@ -418,9 +424,21 @@ export function withdrawalStepper(
     }
   }
 
-  /** A bridge-out's deposit, once its escrow ran: filled on the other chain, or refunded to the escrow. */
+  /**
+   * A bridge-out's deposit, once its escrow ran: refunded to the escrow, or filled on the other
+   * chain. A refund lands on L1, so the escrow's balance is its ground truth, read whatever the
+   * bridge reports and with no provider at all; a fill lands elsewhere, so the bridge reports it.
+   */
   const stepBridge = async (record: WithdrawalRecord): Promise<void> => {
     if (!record.swapExecuteTxHash || !record.bridgeOut) return
+    const leg = escrowLeg(record)
+    if (leg?.kind === "bridge" && swapEscrowReader) {
+      const held = await swapEscrowReader.tokenBalance(bridgeRefundToken(leg), leg.escrow)
+      if (isBridgeRefunded(leg, held)) {
+        await advancePhase(record, "recoverable")
+        return
+      }
+    }
     const provider = bridgeOut?.(record.bridgeOut.provider)
     if (!provider) return
     const status = await provider.status(record.swapExecuteTxHash)
