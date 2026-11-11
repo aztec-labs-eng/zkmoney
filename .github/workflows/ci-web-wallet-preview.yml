@@ -32,7 +32,7 @@ permissions:
   contents: read
 
 env:
-  AZTEC_VERSION: "6.0.0"
+  AZTEC_VERSION: 7.0.0-nightly.20261110
 
 concurrency:
   group:
