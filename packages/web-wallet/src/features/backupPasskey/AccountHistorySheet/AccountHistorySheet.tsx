@@ -147,7 +147,7 @@ function Status({
             <span className={styles.statusTitle}>{copy.incomplete}</span>
           </div>
           <PrimaryGradientButton
-            buttonStyle="dark"
+            buttonStyle="secondary"
             title={copy.tryAgain}
             isDisabled={!check}
             onClick={check}
@@ -163,7 +163,7 @@ function Status({
           </div>
           <p className={`ww-sheet__note ${styles.note}`}>{copy.unclaimedNote}</p>
           <PrimaryGradientButton
-            buttonStyle="dark"
+            buttonStyle="secondary"
             title={copy.checkAgain}
             isDisabled={!check}
             onClick={check}
@@ -181,7 +181,7 @@ function Status({
             </GradientText>
           </div>
           <PrimaryGradientButton
-            buttonStyle="dark"
+            buttonStyle="secondary"
             title={copy.checkAgain}
             isDisabled={!check}
             onClick={check}
@@ -252,7 +252,7 @@ function Status({
             <PrimaryGradientButton title={copy.tryAgain} onClick={move} />
           )}
           <PrimaryGradientButton
-            buttonStyle="dark"
+            buttonStyle="secondary"
             title={copy.checkAgain}
             isDisabled={!check}
             onClick={check}
