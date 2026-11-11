@@ -288,4 +288,13 @@ describe("milestones", () => {
     m.stop()
     expect(await later).toBe(false)
   })
+
+  it("logs a milestone that another one reaches", () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {})
+    log.mockClear()
+    const { mark } = boot()
+    mark("firstBalance", "movesReplayed")
+    const lines = log.mock.calls.map(([line]) => String(line))
+    expect(lines.filter((line) => line.startsWith("[boot] movesReplayed at"))).toHaveLength(1)
+  })
 })

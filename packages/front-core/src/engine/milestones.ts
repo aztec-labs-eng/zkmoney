@@ -110,11 +110,14 @@ export function createMilestones(deps: {
 
   const write = (change: (s: MilestoneState) => MilestoneState) => {
     if (ended.signal.aborted) return
+    const before = state.get()
     state.update((s) => {
       const next = change(s)
       return { ...next, shown: selectSync(next).progress ?? next.shown }
     })
     const s = state.get()
+    for (const [m, at] of Object.entries(s.at))
+      if (!has(before, m as Milestone)) logger.log(`[boot] ${m} at ${Math.round(at)}ms`)
     if (!logged && settled(s)) {
       logged = true
       unwatch()
@@ -148,7 +151,6 @@ export function createMilestones(deps: {
       if (m === "oldVersionsRead") s = { ...s, oldVersions: { done: old, total: old } }
       return { ...s, at }
     })
-    logger.log(`[boot] ${m} at ${Math.round(now())}ms`)
     if (m !== "firstBalance") return
     later(waits.deposits, (s) => ({ ...s, depositsWaitEnded: true }))
     later(waits.sync, (s) => ({ ...s, syncWaitEnded: true }))
