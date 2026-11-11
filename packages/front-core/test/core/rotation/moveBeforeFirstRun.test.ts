@@ -71,9 +71,10 @@ describe("the balance a backup add still has to move, before its first run", () 
 
     it("keeps its earlier figure when a retry before the switch fails to read it", async () => {
       const { deps, store, fails } = twoTokens()
-      vi.mocked(deps.reroot).mockRejectedValueOnce(new Error("rebind failed"))
+      const rebindFailed = new Error("rebind failed")
+      vi.mocked(deps.reroot).mockRejectedValueOnce(rebindFailed)
       await store.put(signedRecord("swept"))
-      await expect(rerootRotation(deps, (await store.get(OWNER))!)).rejects.toThrow("rebind failed")
+      await expect(rerootRotation(deps, (await store.get(OWNER))!)).rejects.toBe(rebindFailed)
 
       fails.shares = true
       const rerooted = await rerootRotation(deps, (await store.get(OWNER))!)
