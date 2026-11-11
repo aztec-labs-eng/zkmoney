@@ -11,6 +11,11 @@ import { DOM_SEP__POT_LINK, DOM_SEP__POT_PROPOSAL, isWireTag } from "@obsidion/c
 /** One member per invite. */
 export const POT_MAX_MEMBERS = 8
 
+const LABEL_FIELDS = 2
+const LABEL_FIELD_BYTES = 31
+/** The longest proposal label, in UTF-8 bytes. */
+export const POT_LABEL_MAX_BYTES = LABEL_FIELDS * LABEL_FIELD_BYTES
+
 /** The pot's terms. */
 export interface PotConfig {
   token: AztecAddress
@@ -46,6 +51,8 @@ export interface PotProposal {
   validUntil: bigint
   recipient: AztecAddress
   amount: bigint
+  /** What the payment is for; "" for nothing. */
+  label: string
 }
 
 /** A proposal as `propose` and `execute` take it. */
@@ -54,6 +61,7 @@ export interface PotProposalArgs {
   valid_until: bigint
   recipient: AztecAddress
   amount: bigint
+  label: Fr[]
 }
 
 function padded<T>(items: T[], length: number, pad: T, what: string): T[] {
@@ -99,15 +107,51 @@ export function potProposalArgs(proposal: PotProposal): PotProposalArgs {
     valid_until: proposal.validUntil,
     recipient: proposal.recipient,
     amount: proposal.amount,
+    label: potLabelFields(proposal.label),
   }
 }
 
 /** Hashes the proposal's Noir serialization. */
 export function potProposalHash(args: PotProposalArgs): Promise<Fr> {
   return poseidon2HashWithSeparator(
-    [args.salt, new Fr(args.valid_until), args.recipient.toField(), new Fr(args.amount)],
+    [
+      args.salt,
+      new Fr(args.valid_until),
+      args.recipient.toField(),
+      new Fr(args.amount),
+      ...args.label,
+    ],
     DOM_SEP__POT_PROPOSAL,
   )
+}
+
+/** `Proposal.label`: the label's UTF-8 bytes, 31 to a field, zero-padded at the end. */
+export function potLabelFields(label: string): Fr[] {
+  const utf8 = Buffer.from(label, "utf8")
+  if (utf8.length > POT_LABEL_MAX_BYTES) {
+    throw new Error(`a label takes at most ${POT_LABEL_MAX_BYTES} bytes`)
+  }
+  const bytes = Buffer.alloc(POT_LABEL_MAX_BYTES)
+  utf8.copy(bytes)
+  return Array.from({ length: LABEL_FIELDS }, (_, i) => {
+    const chunk = bytes.subarray(i * LABEL_FIELD_BYTES, (i + 1) * LABEL_FIELD_BYTES)
+    return Fr.fromBuffer(Buffer.concat([Buffer.alloc(1), chunk]))
+  })
+}
+
+/** The label `fields` hold, undefined unless `potLabelFields` makes exactly them. */
+export function potLabelOf(fields: bigint[]): string | undefined {
+  if (fields.length !== LABEL_FIELDS) return undefined
+  const bytes = Buffer.concat(fields.map((f) => new Fr(f).toBuffer().subarray(1)))
+  let end = bytes.length
+  while (end > 0 && bytes[end - 1] === 0) end--
+  let label: string
+  try {
+    label = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, end))
+  } catch {
+    return undefined
+  }
+  return potLabelFields(label).every((f, i) => f.toBigInt() === fields[i]) ? label : undefined
 }
 
 /** The approvers as `execute` takes them: increasing, zero-padded. */
@@ -159,6 +203,7 @@ export interface PotProposedEvent {
   valid_until: bigint
   recipient: AztecAddress
   amount: bigint
+  label: bigint[]
 }
 
 export interface PotMember {
@@ -203,7 +248,10 @@ export function potMembers(
   )
 }
 
-/** Each proposal once, the first event found for it, at an anchor of `anchorTime`. */
+/**
+ * Each proposal once, the first event found for it, at an anchor of `anchorTime`. One whose label
+ * does not read back is left out: no wallet writes one, so none approves it.
+ */
 export function potProposals(
   proposed: PotProposedEvent[],
   executed: bigint[],
@@ -213,7 +261,8 @@ export function potProposals(
   const ran = new Set(executed)
   const seen = new Set<bigint>()
   return proposed.flatMap((p) => {
-    if (seen.has(p.proposal_hash)) return []
+    const label = potLabelOf(p.label)
+    if (label === undefined || seen.has(p.proposal_hash)) return []
     seen.add(p.proposal_hash)
     const isExecuted = ran.has(p.proposal_hash)
     return [
@@ -224,6 +273,7 @@ export function potProposals(
         validUntil: p.valid_until,
         recipient: p.recipient,
         amount: p.amount,
+        label,
         executed: isExecuted,
         live: !isExecuted && anchorTime < p.valid_until && anchorTime < expiresAt,
       },

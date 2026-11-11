@@ -248,10 +248,12 @@ describe("pot (e2e)", () => {
         validUntil: config.expiresAt,
         recipient: vendor,
         amount: 4n * UNIT,
+        label: "Vendor bill",
       }
       await alice.pots.propose(pot.alice, proposal, sponsor)
       const seen = (await bob.pots.read(pot.bob)).proposals
       expect(seen).toHaveLength(1)
+      expect(seen[0]!.label).toBe("Vendor bill")
       expect(seen[0]!.approvers.map(String)).toEqual([alice.account.getAddress().toString()])
 
       await bob.pots.approve(pot.bob, seen[0]!.hash, sponsor)
@@ -274,6 +276,7 @@ describe("pot (e2e)", () => {
         validUntil: config.expiresAt,
         recipient: vendor,
         amount: UNIT,
+        label: "",
       }
       await alice.pots.propose(pot.alice, proposal, sponsor)
       const seen = (await bob.pots.read(pot.bob)).proposals[1]!

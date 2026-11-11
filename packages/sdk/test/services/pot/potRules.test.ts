@@ -13,6 +13,7 @@ import {
   potProposals,
   potRefund,
   potInvitesArgs,
+  potLabelFields,
   potTagField,
   potTagOf,
 } from "../../../src/services/pot/potRules.js"
@@ -20,7 +21,7 @@ import type { PotProposal, PotProposedEvent } from "../../../src/services/pot/po
 
 // The vectors `pot/lib`'s Noir tests pin (config.nr, proposal.nr).
 const LINK_VECTOR = "0x0ce32087dbbe408032f015ec587f6b0b5c858138537c09dc3152ca367a0ce6b0"
-const PROPOSAL_VECTOR = "0x0d001e250cd22c85b2b794a42cf03ced9bcfa98dce0864149543c226eaf3adc9"
+const PROPOSAL_VECTOR = "0x2c740a2adaaf9c2b240e69a71f4e9207339a0f5c3857d32a625ab91d880696b7"
 
 const address = (n: bigint) => AztecAddress.fromBigIntUnsafe(n)
 
@@ -51,12 +52,12 @@ describe("pot rules", () => {
   })
 
   it("matches the contract's proposal hash", async () => {
-    // Pay 0xba5 7.
     const proposal: PotProposal = {
       salt: new Fr(1n),
       validUntil: 1_800_000_000n,
       recipient: address(0xba5n),
       amount: 7n,
+      label: "Dinner at Luigi's on Friday night",
     }
     const args = potProposalArgs(proposal)
     expect(args).toEqual({
@@ -64,6 +65,10 @@ describe("pot rules", () => {
       valid_until: 1_800_000_000n,
       recipient: proposal.recipient,
       amount: 7n,
+      label: [
+        new Fr(0x44696e6e6572206174204c756967692773206f6e20467269646179206e6967n),
+        new Fr(0x68740000000000000000000000000000000000000000000000000000000000n),
+      ],
     })
     expect((await potProposalHash(args)).toString()).toBe(PROPOSAL_VECTOR)
   })
@@ -125,6 +130,7 @@ describe("pot proposals", () => {
     valid_until: validUntil,
     recipient: address(0xba5n),
     amount: 4n,
+    label: [0n, 0n],
   })
 
   it("keeps each proposal once, the first copy found", () => {
@@ -138,6 +144,22 @@ describe("pot proposals", () => {
       [1n, 1n],
       [2n, 1n],
     ])
+  })
+
+  it("reads each label, and leaves out a proposal whose label does not read back", () => {
+    const seen = potProposals(
+      [
+        { ...proposed(1n, 900n), label: potLabelFields("rent").map((f) => f.toBigInt()) },
+        // A first field past 31 bytes.
+        { ...proposed(2n, 900n), label: [1n << 248n, 0n] },
+        // 0xff is no UTF-8.
+        { ...proposed(3n, 900n), label: [0xffn << 240n, 0n] },
+      ],
+      [],
+      500n,
+      EXPIRES_AT,
+    )
+    expect(seen.map(({ hash, label }) => [hash.toBigInt(), label])).toEqual([[1n, "rent"]])
   })
 
   it.each([
