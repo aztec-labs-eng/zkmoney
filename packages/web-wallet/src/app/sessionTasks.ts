@@ -2,6 +2,7 @@
  * A session's feature tasks, services and views, built over its core. `openSession` takes them from
  * here through its deps, so `session/` imports no feature.
  */
+import type { Holding } from "@obsidion/core/oxide"
 import {
   BroadcastDeferred,
   TransferEventScanner,
@@ -27,6 +28,7 @@ import {
   provingBusy,
   rebuildPaylinks,
   holdingLimits,
+  isMoveBurn,
   keyedService,
   moveQuotes,
   openMoves,
@@ -468,11 +470,12 @@ export function sessionTasks(session: Core) {
         acrossBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name,
     }
     const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
-    // Sky burns stay out: the Savings settle would try to claim their deposits for the session's
-    // account, but they were paid to the previous one.
+    // Move burns stay out: their deposits were paid to the previous account, so nothing here can
+    // claim them. `deployed` is read before each scan.
+    let deployed: readonly Holding[] = []
     const previousRescan = rescanWithdrawals({
       ...rescanDeps,
-      keep: (burn) => !burn.sky,
+      keep: (burn) => !isMoveBurn(burn, deployed),
       strict: true,
     })
     const replay = replayMoves({ ...movesDeps, milestones, settle })
@@ -584,8 +587,10 @@ export function sessionTasks(session: Core) {
             })
             return complete
           },
-          burns: ({ wallet, token }, address) =>
-            previousRescan(wallet, address, [{ tokenService: token }]),
+          burns: async ({ wallet, token }, address) => {
+            deployed = (await page.chain.holdings.read()).holdings
+            return previousRescan(wallet, address, [{ tokenService: token }])
+          },
         }),
       )
     }
