@@ -11,7 +11,9 @@ import { startTabBoundOperation } from "../../support/operations"
 type Kind = "node" | "l1Rpc" | "enclave"
 
 const { EndpointsModal } = await import("../../../src/ui/EndpointsModal")
-const { readEndpointOverrides } = await import("../../../src/config/endpointOverrides")
+const { readEndpointOverrides, RELAYED_KINDS } = await import(
+  "../../../src/config/endpointOverrides"
+)
 
 /** The booted config: each endpoint is the default unless the record holds one. */
 function config(ohttp?: { relayName: string; degraded: boolean }) {
@@ -139,7 +141,7 @@ describe("the node API key", () => {
 })
 
 it.each([
-  ["a relayed build", { relayName: "relay-a", degraded: false }, ["node", "l1Rpc"]],
+  ["a relayed build", { relayName: "relay-a", degraded: false }, [...RELAYED_KINDS]],
   ["a direct build", undefined, []],
 ])(
   "on %s, the fields the relay carries say a custom address goes direct",
