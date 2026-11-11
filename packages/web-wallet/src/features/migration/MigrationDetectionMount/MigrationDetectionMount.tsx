@@ -1833,7 +1833,7 @@ export function MigrationDetectionMount() {
           <div className="ww-logout__actions">
             <PrimaryGradientButton
               title={copy.repoint.later}
-              buttonStyle="dark"
+              buttonStyle="secondary"
               onClick={() => setRepointDismissed(true)}
             />
             <PrimaryGradientButton title={copy.repoint.action} onClick={() => void reloadPage()} />

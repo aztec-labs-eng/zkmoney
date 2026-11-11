@@ -88,7 +88,7 @@ function EndpointsDialog({
         isDisabled={!canSave}
         onClick={save}
       />
-      <PrimaryGradientButton title="Cancel" buttonStyle="dark" onClick={onClose} />
+      <PrimaryGradientButton title="Cancel" buttonStyle="secondary" onClick={onClose} />
     </Modal>
   )
 }

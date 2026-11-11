@@ -91,7 +91,11 @@ export function SharePaylinkModal({
         {status.active &&
           (url && onCancel ? (
             <div className="ww-share-modal__buttons">
-              <PrimaryGradientButton title="Cancel request" buttonStyle="dark" onClick={onCancel} />
+              <PrimaryGradientButton
+                title="Cancel request"
+                buttonStyle="secondary"
+                onClick={onCancel}
+              />
               <PrimaryGradientButton
                 title={copied ? "Copied!" : phone ? "Share" : "Copy link"}
                 onClick={() => void (phone ? share() : copy())}
@@ -101,7 +105,7 @@ export function SharePaylinkModal({
             <div className="ww-share-modal__buttons">
               <PrimaryGradientButton
                 title={copied ? "Copied!" : "Copy link"}
-                buttonStyle="dark"
+                buttonStyle="secondary"
                 onClick={() => void copy()}
               />
               {phone && <PrimaryGradientButton title="Share" onClick={() => void share()} />}
@@ -114,7 +118,7 @@ export function SharePaylinkModal({
               {onCancel && (
                 <PrimaryGradientButton
                   title="Cancel request"
-                  buttonStyle="dark"
+                  buttonStyle="secondary"
                   onClick={onCancel}
                 />
               )}

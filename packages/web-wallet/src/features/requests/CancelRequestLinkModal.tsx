@@ -60,7 +60,7 @@ export function CancelRequestLinkModal({
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
               This request was already paid or cancelled.
             </p>
-            <PrimaryGradientButton title="Close" buttonStyle="dark" onClick={onClose} />
+            <PrimaryGradientButton title="Close" buttonStyle="secondary" onClick={onClose} />
           </>
         ) : (
           <>
@@ -75,7 +75,7 @@ export function CancelRequestLinkModal({
             />
             <PrimaryGradientButton
               title="Keep"
-              buttonStyle="dark"
+              buttonStyle="secondary"
               isDisabled={busy}
               onClick={onClose}
             />

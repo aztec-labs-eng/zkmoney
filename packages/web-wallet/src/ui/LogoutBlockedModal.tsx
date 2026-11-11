@@ -33,7 +33,7 @@ export function LogoutBlockedModal({
         account. Once registration is complete, you can log out.
       </p>
       <div className="ww-logout__actions">
-        <PrimaryGradientButton title="OK" buttonStyle="dark" onClick={onClose} />
+        <PrimaryGradientButton title="OK" buttonStyle="secondary" onClick={onClose} />
       </div>
       <button type="button" className="zkm-btn-reset ww-logout__anyway" onClick={onConfirm}>
         Log out anyway

@@ -72,7 +72,7 @@ export function IncomingRequestDetailModal({
         )}
       </div>
       <div className="ww-txd__actions">
-        <PrimaryGradientButton title="Decline" buttonStyle="dark" onClick={onDecline} />
+        <PrimaryGradientButton title="Decline" buttonStyle="secondary" onClick={onDecline} />
         <PrimaryGradientButton title="Send" onClick={onSend} />
       </div>
     </Modal>

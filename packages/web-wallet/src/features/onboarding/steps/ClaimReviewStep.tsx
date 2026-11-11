@@ -118,13 +118,7 @@ export function ClaimReviewStep({
       {notices && <div className="ww-claim-review__notices">{notices}</div>}
       {busy && <OperationHandOff ref={working} onLeave={onHandOff ?? onClose} until="sent" />}
       <div className="ww-claim-review__actions ww-sheet__actions">
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-claim-review__close"
-          onClick={close}
-        >
-          Close
-        </button>
+        <PrimaryGradientButton title="Close" buttonStyle="secondary" onClick={close} />
         {!settled && !busy && (
           <PrimaryGradientButton
             title="Claim"
