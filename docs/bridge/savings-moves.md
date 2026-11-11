@@ -41,3 +41,17 @@ Both tips are paid in DAI. A move out's release pays its tip after the Sky execu
 - `quoteSkyEscrowTip` simulates the relayer's exact run of the escrow, funded with `escrowFunding`, and prices its gas.
 
 The ETH/USD price comes from the subsidy's `PRICE_FEED`. A stale or non-positive answer fails the quote, and no fixed tip replaces it.
+
+## Switching between vaults
+
+A switch moves a vault holding's shares straight into another vault holding in one burn, without passing through Main. Both holdings must run on the executor rail, through one `MultiStepExecutor` on one chain; Sky's escrow rail runs no switch and refuses one with `move.noSwitch`. The engine starts one with `Moves.switch(fromId, toId, amount, …)`, and the sandbox with `pnpm holdings switch --from <id> --into <id> --amount <n>`. A switch into a holding the profile does not list is refused with `move.exitOnly`.
+
+**Route.** The sdk's `compileSwitch` runs the source's steps out, then the destination's steps in: the source vault's redeem, its conversion to the base's token, the destination's conversion to its vault's asset, the destination vault's deposit, and a portal deposit into the destination's held bridge. When the two vaults hold one asset, both conversions are skipped. The burn's recovery data takes up to seven chunks (a USDC vault into a USDS vault), so the Claim FPC's per-call withdraw budget is priced at seven (`MAX_WITHDRAWAL_RECOVERY_CHUNKS`). A route that needs more chunks is refused with `move.routeTooLong` before any L1 read.
+
+**Quote.** `quoteSwitch` prices the relayer tip in the source's shares, as a move out does, and simulates the route to set a floor for each step that returns a token: the redeem, the source's conversion, what the destination vault takes in, and the destination's shares. The simulation alone says whether a switch runs: a reverting route is refused with `move.routeUnread`. A switch is never refused or delayed because of `maxDeposit` or `maxRedeem`, which some vaults report as zero.
+
+**Record.** A switch is a move record with `direction: "out"`, `holdingId` naming the source and `intoHoldingId` naming the destination. Its `destination` is the destination's held portal. On a switch, the quote's `conversionOut` is what the destination vault takes in, `expectedOut` and `minOut` are the destination's shares, and `quote.out` keeps the two floors on the way out. Once this build opens the moves store, an older build refuses it.
+
+**Settling and recovery.** The settle pass reads the destination vault's `Deposit` event before the portal deposit in the release's transaction as `assets`, and claims the deposit at the destination's held bridge. A switch records no vault limits, so it is delayed only once the relayer drops it. A stuck switch's recovery pays the source's shares on L1. On a fresh device, the replay finds the burn on the source's held bridge and asks the rail's switch port which holding it lands in.
+
+**Earned.** The source's ledger takes a switch out at average cost once its burn is mined. The destination's ledger takes it in once its deposit is claimed, at what the destination vault took in, so Earned restarts at the switch. Funds on their way count in Savings at the destination's price. The Savings CSV lists no switch, because its funds never leave Savings.
