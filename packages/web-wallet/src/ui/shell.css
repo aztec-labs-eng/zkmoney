@@ -6579,6 +6579,12 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 24px;
   width: 100%;
 }
+/* The description also uses the switch's column, as on Settings' phone layout. */
+.ww-feedback .zkm-settings-row--described {
+  grid-template-areas:
+    "leading label trailing"
+    "leading description description";
+}
 .ww-feedback__field {
   display: flex;
   flex-direction: column;

@@ -68,6 +68,7 @@ import {
   useMigrationFunnel,
 } from "../migrationFunnel"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
+import { saveSetting } from "../../../platform/storage/deviceKeys"
 import type { HistoricResidualSummary } from "../historicResiduals"
 import {
   migrationFeatureListed,
@@ -293,6 +294,7 @@ export function MigrationDetectionMount() {
   const [leaving, setLeaving] = useState(false)
   const [errorClosed, setErrorClosed] = useState(false)
   const [supportOpen, setSupportOpen] = useState(false)
+  const analyticsConsent = useStore(device, (s) => s.analyticsConsent)
   const [celebrate, setCelebrate] = useState(false)
   // Whether the run the user started here moves no funds, fixed at its start: a funded run's
   // sources read empty once its funds land, before Done shows.
@@ -1979,7 +1981,15 @@ export function MigrationDetectionMount() {
   const reopen = state === "stopped" && metadataRecord ? reopenScreen(metadataRecord) : undefined
   if (metadataFlow && reopen && metadataRecord && !actionAsked && !withdrawing) {
     const resume = () => void onMigrate()
-    const support = supportOpen && <BugReportModal onClose={() => setSupportOpen(false)} />
+    const support = supportOpen && (
+      <BugReportModal
+        analyticsConsent={analyticsConsent}
+        onAnalyticsConsent={(granted) =>
+          void saveSetting(session.database, "analyticsConsent", granted)
+        }
+        onClose={() => setSupportOpen(false)}
+      />
+    )
     if (reopen === "finish") {
       return (
         <>

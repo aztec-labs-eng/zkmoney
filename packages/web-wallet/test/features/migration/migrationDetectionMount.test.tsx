@@ -156,6 +156,8 @@ vi.mock("../../../src/session/session", async () => {
     },
     balanceStore: stored.balances,
     registrations,
+    // The bug report sheet reads the usage data consent.
+    device: core.memoryStore({ analyticsConsent: false }).readonly,
     savingsHolding: { get: () => h.savings, subscribe: () => () => {} },
     metadataRecordState: () => ({ read: () => h.recordState() }),
   }
@@ -202,6 +204,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   TopNavIconButton: () => null,
   Icon: () => null,
+  GlassRowCard: () => null,
+  SettingsRow: () => null,
+  GradientToggle: () => null,
   GradientSpinner: () => null,
   ProgressSpinner: () => null,
   Shimmer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
