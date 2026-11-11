@@ -542,7 +542,8 @@ export function backupFundingQuote(
 /**
  * The exit a stalled move offers: `finalize` when no relayer has sent its release, `run` once its
  * release funded the route and nobody ran it within a swap's wait, `recover` once the relayer
- * dropped it. The run's sheet offers recovery too.
+ * dropped it. The run's sheet offers recovery too. A move its vault refuses offers no `finalize`:
+ * the release runs the route, so it would revert.
  */
 export function moveExitOffer(
   item: {
@@ -553,8 +554,9 @@ export function moveExitOffer(
   rail: { recoverable: boolean; runnable: boolean },
   now: number,
 ): "finalize" | "run" | "recover" | null {
-  const { burn } = item
-  if (burn && canSelfFinalizeWithdrawal(burn, now)) return "finalize"
+  const { burn, state } = item
+  const refused = state.kind === "delayed" && state.reason !== "relayerDropped"
+  if (!refused && burn && canSelfFinalizeWithdrawal(burn, now)) return "finalize"
   const doneAt = burn?.phase === "done" ? burn.endTime ?? burn.startTime : undefined
   const released = burn ? doneAt : item.move.releasedAt
   if (
