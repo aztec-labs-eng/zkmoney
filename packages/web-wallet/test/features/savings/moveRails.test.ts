@@ -7,15 +7,18 @@ import {
 } from "@obsidion/core/oxide"
 import {
   memoryStore,
+  recoverableRails,
+  service,
   type BalanceEntry,
   type BoundRail,
   type MoveRecord,
+  type MovesAccount,
   type RecordSet,
 } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
 import prod from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import staging from "../../../../front-core/test/fixtures/oxideReleases.v6-staging.json"
-import { liveMoveRails, moveRails } from "../../../src/features/savings/movesSession"
+import { liveMoveRails, moveRails, portRails } from "../../../src/features/savings/movesSession"
 
 type Routes = Parameters<typeof moveRails>[2]
 
@@ -173,5 +176,41 @@ describe("liveMoveRails", () => {
     movesStore.set(loaded([]))
     expect(rails.get()).toBe(first)
     expect(built.executorPorts).toBe(1)
+  })
+})
+
+describe("portRails", () => {
+  const SCOPE = "sandbox:0xacc"
+  const deployment = withVault()
+  const shareToken = deployment.holdings.find((h) => h.id === "fea-vault-psm-v6b")!.l2Token
+  const loaded = <T>(records: T[]): RecordSet<T> => ({ records, loaded: true, failed: false })
+
+  it("offers an unlisted vault's recovery once its shares arrive after the ports are built", async () => {
+    const recover = async () => ({ to: shareToken, data: "0x" as const })
+    const routes: Routes = {
+      sky: () => ({ rail: "skyEscrow", recover } as unknown as ReturnType<Routes["sky"]>),
+      executor: () => ({ rail: "executor", recover } as unknown as ReturnType<Routes["executor"]>),
+    }
+    const moves = memoryStore(loaded<MoveRecord>([]))
+    const balances = memoryStore(loaded<BalanceEntry>([]))
+    const { holdings: listed } = holdingCatalog(deployment, ["fea-sky-v6b"])
+    const account = { moves: moves.readonly, balances: balances.readonly }
+    const rails = liveMoveRails(deployment.holdings, listed, routes, { ...account, scope: SCOPE })
+    const ports = service("movePorts", { from: [], retry: "manual" }, async () => ({
+      get rails() {
+        return rails.get()
+      },
+      account: {} as MovesAccount,
+    }))
+    await ports.ready()
+    const recoverable = portRails(ports, account, recoverableRails)
+    const seen: ReadonlySet<string>[] = []
+    recoverable.subscribe(() => seen.push(recoverable.get()))
+    expect([...recoverable.get()]).toEqual(["skyEscrow"])
+    const entry = { scope: SCOPE, token: shareToken, atomic: 5n, updatedAt: 1 } as BalanceEntry
+    balances.set(loaded([entry]))
+    expect([...recoverable.get()]).toEqual(["skyEscrow", "executor"])
+    await Promise.resolve()
+    expect(seen.map((rails) => [...rails])).toEqual([["skyEscrow", "executor"]])
   })
 })

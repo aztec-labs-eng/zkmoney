@@ -43,7 +43,6 @@ import {
   type Contacts,
   type Loaded,
   type MoveRail,
-  type MovePorts,
   type AccountService,
   type Milestones,
   type NotificationSources,
@@ -128,7 +127,7 @@ import {
 } from "../features/registration/registrationTasks"
 import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
-import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
+import { movesPorts, portRails, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "../features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
@@ -179,13 +178,6 @@ const NO_HISTORY: ReadonlyStore<AccountHistory> = memoryStore<AccountHistory>({
 const NO_RAILS: ReadonlyStore<ReadonlySet<MoveRail>> = memoryStore<ReadonlySet<MoveRail>>(
   new Set(),
 ).readonly
-
-/** The rails `pick` names, once the account's ports are built. */
-const railsOf = (
-  ports: Service<MovePorts>,
-  pick: (ports: MovePorts) => ReadonlySet<MoveRail>,
-): ReadonlyStore<ReadonlySet<MoveRail>> =>
-  derived([ports], (state) => (state.status === "ready" ? pick(state.value) : new Set()))
 
 /** Whether the boot sync's move replay is in, or its wait ran out. */
 const movesReplayed = (milestones: Milestones): ReadonlyStore<boolean> =>
@@ -444,6 +436,11 @@ export function sessionTasks(session: Core) {
     const moves = openMoves(movesDeps)
     const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
     const holding = savingsLine(session, account, balanceStore)
+    const follows = { moves: session.moves.view, balances: balanceStore.view }
+    const rails = {
+      recoverable: portRails(ports, follows, recoverableRails),
+      runnable: portRails(ports, follows, runnableRails),
+    }
     const paylinks = paylinkSweep(
       { wallet, account, token, contractService },
       chainPass({
@@ -588,7 +585,7 @@ export function sessionTasks(session: Core) {
         }),
       )
     }
-    return { scan, ports, moves, settle, holding, paylinks, claim, tasks }
+    return { scan, ports, rails, moves, settle, holding, paylinks, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -918,9 +915,9 @@ export function sessionTasks(session: Core) {
       /** What a move costs and lands; null for a visitor. */
       moveQuote: work ? moveQuotes(page.query, work.ports) : null,
       /** The rails whose moves the account can recover itself. */
-      recoverableRails: work ? railsOf(work.ports, recoverableRails) : NO_RAILS,
+      recoverableRails: work?.rails.recoverable ?? NO_RAILS,
       /** The rails whose stalled moves the account can run itself. */
-      runnableRails: work ? railsOf(work.ports, runnableRails) : NO_RAILS,
+      runnableRails: work?.rails.runnable ?? NO_RAILS,
       /** The Savings line and its figures; a visitor holds none. */
       savingsLine: work?.holding ?? NO_SAVINGS,
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
