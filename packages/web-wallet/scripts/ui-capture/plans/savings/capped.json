@@ -19,7 +19,8 @@
       "file": "move-in-over-cap.png",
       "state": "Move in over the vault's room"
     },
-    { "action": "click", "role": "button", "name": "Swap direction", "exact": true },
+    { "action": "click", "role": "button", "name": "Close", "exact": true },
+    { "action": "click", "role": "button", "name": "Move to Main Account", "exact": true },
     { "action": "fill", "label": "Amount to move", "value": "200" },
     { "action": "waitFor", "selector": "[data-testid=\"vault-limit\"]" },
     {

@@ -1,6 +1,6 @@
 # Savings plans
 
-`funded.json` opens `/savings` on an account with one funded Sky holding, then the account menu and a move in up to its review. `vaults.json` opens `/savings` on an account that also holds a listed USDC vault, then the account menu. `delayed.json` opens `/activity` on that account with a move delayed by each cause, then each move's sheet. `capped.json` opens the move sheet on a vault with little room and little free, and types an amount over each. `list.json` opens the Savings activity list on the `delayed` account, then a move out of the vault and a claimed move in to it. `earning.json` opens `/savings` under each fixture that draws "You're earning on" in another state. `details.json` opens a vault's details from its row: Sky funded, a new vault with nothing held (`fresh`), and a vault no longer listed. Run each at a phone and a desktop size:
+`funded.json` opens `/savings` on an account with one funded Sky holding, then the account menu and a move in up to its review. `vaults.json` opens `/savings` on an account that also holds a listed USDC vault, then the account menu. `delayed.json` opens `/activity` on that account with a move delayed by each cause, then each move's sheet. `capped.json` opens the move sheet on a vault with little room and little free, and types an amount over each. `list.json` opens the Savings activity list on the `delayed` account, then a move out of the vault and a claimed move in to it. `earning.json` opens `/savings` under each fixture that draws "You're earning on" in another state. `details.json` opens a vault's details from its row: Sky funded, a new vault with nothing held (`fresh`), and a vault no longer listed. `move.json` opens the move sheet: a move in on Sky, "Change" and the USDC vault picked, up to its review; a move in with one vault listed (`funded`); and a move out of a vault no longer listed (`exit`). Run each at a phone and a desktop size:
 
 ```sh
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/funded.json --viewport 402x879,1280x832
@@ -10,6 +10,7 @@ pnpm ui:capture --plan scripts/ui-capture/plans/savings/capped.json --viewport 4
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/list.json --viewport 402x879,1280x832
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/earning.json --viewport 402x879,1280x832
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/details.json --viewport 402x879,1280x832
+pnpm ui:capture --plan scripts/ui-capture/plans/savings/move.json --viewport 402x879,1280x832
 ```
 
 `?savingsFixture=<name>` (`fixtures/savings-seed.ts`) needs an active `flowFixture`, and each path a plan loads carries it. `funded` gives the demo what Savings reads:
