@@ -132,7 +132,8 @@ class CanaryFailure extends Error {
 
 function sender(plan: CanaryPlan, options: RunOptions) {
   const fetchImpl = options.fetchImpl ?? fetch
-  const timeoutMs = options.timeoutMs ?? 20_000
+  // Above the slowest target's gateway timeout, so a slow target reports as `timeout`.
+  const timeoutMs = options.timeoutMs ?? 50_000
   return async (request: BhttpRequest): Promise<BhttpResponse> => {
     const sealed = await encapsulateRequest(plan.keyConfig, encodeRequest(request))
     let response: Response
@@ -144,8 +145,9 @@ function sender(plan: CanaryPlan, options: RunOptions) {
         redirect: "error",
         signal: AbortSignal.timeout(timeoutMs),
       })
-    } catch {
-      throw new CanaryFailure("relayUnreachable")
+    } catch (error) {
+      const timedOut = error instanceof DOMException && error.name === "TimeoutError"
+      throw new CanaryFailure(timedOut ? "timeout" : "relayUnreachable")
     }
     if (response.status !== 200) {
       await response.body?.cancel()

@@ -373,14 +373,16 @@ locals {
   } : {}
 
   ohttp_canary_alarms = local.ohttp_canary ? {
-    # Two failed runs in fifteen minutes: the wallet's own path is down for most users.
+    # Two of the last three five-minute runs failed: the wallet's own path is down for most users.
     ohttp-canary-failed = merge(local.ohttp_gateway_alarm_base, {
-      description = "The OHTTP canary failed at least twice within fifteen minutes. Its log line names the failing check."
-      metric_name = "CanaryFailed"
-      threshold   = 2
-      period      = 900
-      severity    = "critical"
-      service     = "ohttp-canary"
+      description         = "Two of the last three OHTTP canary runs failed. Its log line names the failing check."
+      metric_name         = "CanaryFailed"
+      threshold           = 1
+      period              = 300
+      evaluation_periods  = 3
+      datapoints_to_alarm = 2
+      severity            = "critical"
+      service             = "ohttp-canary"
     })
     # No passing run in twenty minutes, failed or not running: no outage signal is left. Missing
     # data breaches so a task that never starts alarms; it also alarms once on enable.

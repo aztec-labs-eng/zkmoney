@@ -257,7 +257,7 @@ When every wallet gets `ohttp.rejected`, the gateway usually lacks the key the b
 
 `ohttp-canary` (`enable_ohttp_canary`, needs the gateway and the config service) runs `canary.ts` from the gateway's image every five minutes, in its own security group with outbound HTTPS only. It reads the tier's live profile, takes the relay and key its wallets use, and sends a node batch, an L1 batch and `GET /domain/info` through relay and gateway to the profile's URLs. It holds no secret. It takes the gateway's image at each apply (the deployed one once `ohttp_gateway_track_deployed_image` is set), so a gateway roll reaches it at the next apply. Each run prints one `ohttp.canary` line: `ok`, `relay`, and per check `ok` or a reason.
 
-Alarms: `ohttp-canary-failed` (critical, two failed runs in fifteen minutes) and `ohttp-canary-silent` (warning, no passing run in twenty minutes, so it also catches a task that never starts). Enabling the canary trips `ohttp-canary-silent` once, until the first run passes a few minutes later.
+Alarms: `ohttp-canary-failed` (critical, two of the last three runs failed) and `ohttp-canary-silent` (warning, no passing run in twenty minutes, so it also catches a task that never starts). Enabling the canary trips `ohttp-canary-silent` once, until the first run passes a few minutes later.
 
 A relay forwards the gateway's own status, so a `relay<status>` is often ours. Never move users to the stand-in for a gateway-side failure: the stand-in reaches the same gateway, and it costs them privacy.
 
@@ -268,6 +268,7 @@ A relay forwards the gateway's own status, so a `relay<status>` is often ours. N
 | `relay503` | The gateway is past its memory budget or `MAX_IN_FLIGHT` | The gateway's `overloaded` outcome and task count |
 | `relay411`, `relay413`, `relay415` | The relay changed the request, or the gateway's caps are too low | The gateway's `lengthRequired`, `tooLarge`, `unsupportedMedia` outcomes |
 | `relayUnreachable`, other `relay<status>`, `invalidResponse` | The relay, if the gateway is healthy | ALB 5xx and the gateway's tasks; if both are healthy, the vendor. Only then consider the [emergency path](#ohttp-emergency-path) |
+| `timeout` | A target slower than its gateway timeout, or a stalled relay | The per-target p95 alarms, then the gateway's tasks |
 | `status403` | `TARGETS` refused the route, or the profile names a URL `TARGETS` lacks | `TARGETS` and the profile's URLs |
 | `status<other>`, `rpcError`, `malformed` | The target itself | The per-target alarms |
 | `plan` | The profile, or its pin, cannot be read | The config service and the profile |

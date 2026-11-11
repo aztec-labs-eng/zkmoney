@@ -137,6 +137,11 @@ describe("the canary", () => {
 
   it.each<[string, typeof fetch, string]>([
     ["unreachable", () => Promise.reject(new TypeError("fetch failed")), "relayUnreachable"],
+    [
+      "timing out",
+      () => Promise.reject(new DOMException("signal timed out", "TimeoutError")),
+      "timeout",
+    ],
     ["answering 502", async () => new Response(null, { status: 502 }), "relay502"],
     [
       "answering another media type",
