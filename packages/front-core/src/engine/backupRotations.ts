@@ -398,7 +398,8 @@ export interface BackupRotationRecord {
     receiveCode?: boolean
     /**
      * What the one-key account held per move token, read just before the switch; a token whose
-     * read failed there is read before the move's first run. Home counts it until the first run
+     * read failed there is read again while a paylink refund holds the first run. Home counts it
+     * until the first run
      * names what is left to move: the session then runs on the two-key account, whose balance
      * leaves it out.
      */

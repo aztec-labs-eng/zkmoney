@@ -792,7 +792,7 @@ const withBalances = (c: BackupRotationRecord, read: readonly TokenAmount[]) => 
   },
 })
 
-/** The tokens the re-root's read missed, saved while no run is planned. */
+/** The tokens the re-root's read missed, saved while a paylink refund holds the first run. */
 async function fillOneKeyBalances(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
@@ -910,7 +910,6 @@ export async function moveRotation(
   let run = runs.at(-1)
   let current = record
   if (!run) {
-    current = await fillOneKeyBalances(deps, current)
     const links = await takeBackLinks(deps, current, { prompt, signal })
     if ("stop" in links) return links.stop
     current = links.settled
@@ -1108,9 +1107,11 @@ async function takeBackLinks(
     current,
     write(current, { refunds: { links, ...(declined && { declined }) } }),
   )
+  if (links.every((l) => l.state === "mined" || l.state === "skipped")) return { settled: current }
+  // A refund still to land holds the first run, whose own read would otherwise name the balance.
+  current = await fillOneKeyBalances(deps, current)
   if (links.some(sendOpen)) return { stop: { record: current, wait: "chunk" } }
   if (left) return { stop: await sendNextRefund(deps, current, options) }
-  if (links.every((l) => l.state === "mined" || l.state === "skipped")) return { settled: current }
   return { stop: { record: current, wait: "chunk" } }
 }
 
