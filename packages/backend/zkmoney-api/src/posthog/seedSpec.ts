@@ -848,6 +848,12 @@ group by method, code order by failures desc`,
   ],
 }
 
+const UPGRADE_DIGEST_URL = "https://aztecprotocol.slack.com/archives/C0C9C1PE3KR"
+
+/** The dashboard defaults to all environments, where its panels show staging's test token. */
+const UPGRADE_GRAFANA_URL =
+  "https://grafana.aztec-labs.com/d/oxide-observability/oxide-e28094-observability?var-env=prod&from=now-14d&to=now"
+
 export const DASHBOARDS: DashboardSpec[] = [
   {
     name: "Onboarding",
@@ -3023,24 +3029,20 @@ from (
   },
   {
     name: "Upgrade",
-    description:
-      "The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). Consenting devices only.",
+    description: `The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). Consenting devices only. Production chain numbers: [daily digest](${UPGRADE_DIGEST_URL}), [v5 DAI portal in Grafana](${UPGRADE_GRAFANA_URL}).`,
     insights: [
       {
         name: "Upgrade funnel",
         description:
-          "The upgrade prompt shown, an upgrade started and the upgrade completed, within 14 days, by old deployment.",
-        query: funnel(
-          [
-            ev("migration_prompted", {
-              label: "Prompt shown",
-              filters: [where("action", "shown")],
-            }),
-            ev("migration_started", { label: "Started" }),
-            ev("migration_completed", { label: "Completed" }),
-          ],
-          { breakdown: "source" },
-        ),
+          "The upgrade prompt shown, an upgrade started and the upgrade completed, within 14 days.",
+        query: funnel([
+          ev("migration_prompted", {
+            label: "Prompt shown",
+            filters: [where("action", "shown")],
+          }),
+          ev("migration_started", { label: "Started" }),
+          ev("migration_completed", { label: "Completed" }),
+        ]),
       },
       {
         name: "Upgrade prompt answers",

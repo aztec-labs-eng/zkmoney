@@ -93,6 +93,7 @@ function run(h: Harness, backend: MemoryBackend = memoryBackend()) {
     visible: h.visible.readonly,
     pace: createPace(),
     now: () => Date.now(),
+    sinceLoad: () => performance.now(),
   })
   running.push({ runtime, scan: h.scan })
   return runtime

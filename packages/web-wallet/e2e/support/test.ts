@@ -9,6 +9,7 @@
 import { test as base, type Browser, type BrowserContext, type Page } from "@playwright/test"
 import type { E2EWorld, StartE2EWorld } from "../../../tooling/sandbox-env/scripts/e2e-world/types"
 import { bindL1Env } from "./l1"
+import { routeOutside, takeUnlistedRequests } from "./outside"
 import { fulfillFromWorld, fulfillService, serveDist } from "./worldRoute"
 
 export { devices, expect } from "@playwright/test"
@@ -109,6 +110,7 @@ async function routeToWorld(context: BrowserContext): Promise<void> {
   }, FOREIGN_POLL_MS)
   await context.route(PLACEHOLDER_ORIGIN, fulfillFromWorld)
   if (walletOrigin) await context.route(`${walletOrigin}/svc/**`, fulfillService)
+  await routeOutside(context)
 }
 
 export const test = SNAPSHOT
@@ -180,12 +182,21 @@ export const test = SNAPSHOT
         void world
         await routeToWorld(context)
         closedPolls = []
+        takeUnlistedRequests()
         await use(context)
-        if (testInfo.status === testInfo.expectedStatus) return
-        // A step that never came, with every poll waiting for a signal, is a change nothing signalled: name
-        // what was still waiting.
-        const open = await Promise.all([...contexts].flatMap((c) => c.pages()).map(waitingPolls))
-        for (const line of [...closedPolls, ...open]) console.log(line)
+        const outside = takeUnlistedRequests()
+        if (testInfo.status !== testInfo.expectedStatus) {
+          // A step that never came, with every poll waiting for a signal, is a change nothing signalled: name
+          // what was still waiting.
+          const open = await Promise.all([...contexts].flatMap((c) => c.pages()).map(waitingPolls))
+          for (const line of [...closedPolls, ...open]) console.log(line)
+        }
+        if (outside.length)
+          throw new Error(
+            `requests outside the test world, which e2e/support/outside.ts does not list:\n  ${[
+              ...new Set(outside),
+            ].join("\n  ")}`,
+          )
       },
     })
   : base

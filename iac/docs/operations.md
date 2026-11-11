@@ -175,9 +175,10 @@ themselves after `off`.
 
 Run it from Actions as **Web Wallet Maintenance** (target, `on`/`off`, page, and an optional end
 time `YYYY-MM-DD HH:MM` in UTC that the maintenance page shows as "Back around …" in the visitor's
-local time until it passes; the under-load page refuses one), dispatched from `main` for staging and prod or from any branch for dev. A prod run waits for a reviewer on the `maintenance-production` environment, then uses
-the prod admin role; dev and staging run in their deploy environments. It shares the wallet publish mutex, so it queues
-behind a publish instead of racing it.
+local time until it passes; the under-load page refuses one), dispatched from `main`. Staging runs in
+the `staging` environment with the staging admin role. Prod runs in `maintenance-production`, which no
+AWS role trusts, so a prod run fails at sign-in; swap prod by hand as below. It shares the wallet
+publish mutex, so it queues behind a publish instead of racing it.
 
 Or by hand, with that tier's AWS credentials. Do not run it by hand while a wallet publish is
 running:

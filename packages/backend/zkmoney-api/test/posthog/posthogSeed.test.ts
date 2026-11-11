@@ -175,6 +175,7 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         "backup_passkey_sign_in",
         "behind the backup passkey flag; a panel follows once it has data",
       ],
+      ["backup_rotation_unreadable", "a rare diagnostic; read ad hoc, no panel of its own"],
     ])
     const referenced = new Set<string>()
     for (const dashboard of DASHBOARDS) {
