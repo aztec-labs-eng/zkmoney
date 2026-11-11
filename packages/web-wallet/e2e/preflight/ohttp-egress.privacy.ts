@@ -82,7 +82,8 @@ const KNOWN_GAPS: Exception[] = [
   {
     why:
       "the Oxide client's L1 reads (ContractService `l1RpcUrl`) and the TEE co-signer's (`teeSignerSource`), " +
-      "which send only `eth_call`. RELAYED_TARGETS proves the wallet's own L1 client still goes through the relay",
+      "which send only `eth_call`. A wallet L1 client that goes direct with only `eth_call` also passes; " +
+      "RELAYED_TARGETS proves only that some wallet L1 traffic is relayed",
     matches: (egress) =>
       origin(PLACEHOLDERS.l1)(egress) &&
       egress.rpc.length > 0 &&
