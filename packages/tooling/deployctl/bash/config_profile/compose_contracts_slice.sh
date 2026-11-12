@@ -4,7 +4,6 @@
 # $OXIDE_MANIFEST_URL plus $OXIDE_PORTAL, asserted against the envelope's own provenance so the
 # recorded portal can only come from the read the deploy bound itself to. Assets: DAI at that
 # deployment, then targets/<tier>.json's other assets, each pinned to its manifest entry's cut.
-# Portals: targets/<tier>.json's `portals`, which names each portal Main or savings.
 #
 # Usage: compose_contracts_slice.sh <target> <full-sha> [slot]
 
@@ -92,12 +91,10 @@ if [ "${extra_assets}" != "[]" ]; then
 fi
 
 doc="$(echo "${doc}" | jq --arg ver "${ver}" --slurpfile envelope "${SLICE_FILE}" \
-  --arg omanifest "${OXIDE_MANIFEST}" --argjson extra "${extra_assets}" \
-  --argjson portals "$(jq -c '.portals // null' "${TARGET_FILE}")" '
+  --arg omanifest "${OXIDE_MANIFEST}" --argjson extra "${extra_assets}" '
   ($envelope[0].oxide | if .gitSha then {expectedGitSha: .gitSha} else {} end) as $pin
   | .versions[$ver] += ({
     oxide: ({manifestUrl: $omanifest, portal: $envelope[0].oxide.portal} + $pin),
     assets: ([{symbol: "DAI", portal: $envelope[0].oxide.portal} + $pin] + $extra)}
-    + (if $portals then {portals: $portals} else {} end)
     + {contracts: $envelope[0].contracts, vkeys: $envelope[0].vkeys})')"
 save_config_profile_version
