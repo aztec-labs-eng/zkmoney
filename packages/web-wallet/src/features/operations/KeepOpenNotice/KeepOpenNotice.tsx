@@ -7,7 +7,7 @@ import { useDomEffect } from "../../../ui/useDomEffect"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { flowCopy } from "../operationCopy"
 import { useKeepOpenNotice } from "../operations"
-import { tabLineText, type TabPlace } from "../TabLine"
+import type { TabPlace } from "../TabLine"
 import copy from "./KeepOpenNotice.copy"
 import styles from "./KeepOpenNotice.module.css"
 
@@ -39,12 +39,11 @@ function Notice() {
 
   const summary = notice?.operation.summary ?? ""
   const doing = fmt(copy.doing, { live, summary }).trim()
-  const safe = tabLineText("safe", place)
   const ask = phone ? copy.phone : fmt(copy.desktop, { place })
   return (
     <>
       <p className={styles.announce} aria-live="polite">
-        {notice && (keep ? [copy.title, doing, ask].join(". ") : safe)}
+        {notice && (keep ? [copy.title, doing, ask] : [copy.sent, summary]).join(". ")}
       </p>
       {notice &&
         (phone ? (
@@ -84,7 +83,7 @@ function Notice() {
             >
               <Icon name="check-circle" size={28} color="var(--accent-green)" />
               <span className={styles.text}>
-                <span className={styles.title}>{safe}</span>
+                <span className={styles.title}>{copy.sent}</span>
                 <span className={styles.doing}>{summary}</span>
               </span>
             </div>
@@ -98,8 +97,8 @@ function Notice() {
           >
             <span className={styles.buddy} />
             <span className={styles.text}>
-              <strong>{keep ? doing : safe}</strong>
-              {keep && <span className={styles.ask}>{ask}</span>}
+              <strong>{keep ? doing : copy.sent}</strong>
+              <span className={styles.ask}>{keep ? ask : summary}</span>
             </span>
             {keep && <span className={styles.progress} />}
           </div>
