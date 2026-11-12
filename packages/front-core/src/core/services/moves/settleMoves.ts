@@ -94,7 +94,18 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
     const seen = range && (await releaseSeen(routes, route, move, withdrawalId, range))
     if (seen) released.push(seen)
     const outcome =
-      range && (await routes.outcome(route, { ...rail, direction: move.direction }, range, signal))
+      range &&
+      (await routes.outcome(
+        route,
+        {
+          ...rail,
+          direction: move.direction,
+          recipientCommitment: move.recipientCommitment,
+          withdrawalId,
+        },
+        range,
+        signal,
+      ))
     if (outcome?.kind === "recovered") {
       return [{ type: "recovered", txHash: outcome.txHash, to: outcome.to, at }]
     }
@@ -264,7 +275,7 @@ export async function settlePass(
   let read: Promise<bigint> | undefined
   const failures: unknown[] = []
   let served = 0
-  for (const bound of ports.rails) {
+  for (const bound of ports.rails.get()) {
     const head = () => (read ??= bound(({ routes }) => routes.head()))
     await bound(async ({ routes, holdings }) => {
       for (const holding of holdings) {

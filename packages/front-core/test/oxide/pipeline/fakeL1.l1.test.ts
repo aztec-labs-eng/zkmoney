@@ -11,6 +11,8 @@ import { deployMulticall3 } from "@aztec-labs/ethereum/contracts"
 import { startL1Sim } from "@obsidion/l1-sim"
 import { createLogger } from "@aztec-labs/foundation/log"
 import {
+  BaseError,
+  ContractFunctionZeroDataError,
   createPublicClient,
   createWalletClient,
   erc20Abi,
@@ -191,7 +193,13 @@ beforeAll(async () => {
   fake.transfer(token, deployer.address, OTHER, parseEther("1"))
   fake.transfer(token, deployer.address, SIPA, parseEther("2"))
   fake.setBalance(SIPA, zeroAddress, parseEther("0.01"))
-  fake.vault(vault, 18, (block) => (block < priced[1] ? parseEther("1") : parseEther("1.05")))
+  fake.vault(
+    vault,
+    18,
+    (block) => (block < priced[1] ? parseEther("1") : parseEther("1.05")),
+    token,
+  )
+  fake.deployedAt.set(vault.toLowerCase(), priced[0])
 }, 180_000)
 
 afterAll(async () => {
@@ -262,11 +270,29 @@ describe("the fake L1 against the L1 sim", () => {
     expect(typeof faked.timestamp).toBe(typeof real.timestamp)
   })
 
-  it("answers a vault's decimals, and its share price at each block", async () => {
-    const [real, faked] = await both((c) =>
-      c.readContract({ address: vault, abi: erc20Abi, functionName: "decimals" }),
-    )
-    expect(faked).toBe(real)
+  it("answers a vault's decimals and asset, its share price at each block, and none before it", async () => {
+    for (const read of [
+      (c: PublicClient) =>
+        c.readContract({ address: vault, abi: erc20Abi, functionName: "decimals" }),
+      (c: PublicClient) =>
+        c.readContract({ address: vault, abi: erc4626Abi, functionName: "asset" }),
+    ]) {
+      const [real, faked] = await both(read)
+      expect(faked).toBe(real)
+    }
+    const unborn = (c: PublicClient) =>
+      c
+        .readContract({
+          address: vault,
+          abi: erc4626Abi,
+          functionName: "convertToAssets",
+          args: [parseEther("1")],
+          blockNumber: priced[0] - 1n,
+        })
+        .catch((err: BaseError) => err.walk((e) => e instanceof ContractFunctionZeroDataError))
+    const [real, faked] = await both(unborn)
+    expect(real).toBeInstanceOf(ContractFunctionZeroDataError)
+    expect(faked).toBeInstanceOf(ContractFunctionZeroDataError)
     for (const blockNumber of priced) {
       const [real, faked] = await both((c) =>
         c.readContract({

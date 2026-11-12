@@ -32,3 +32,8 @@ output "marketing_role_arn" {
   description = "Set as the AWS_MARKETING_ROLE_ARN variable in the marketing-staging GitHub environment."
   value       = module.marketing.role_arn
 }
+
+output "maintenance_role_arn" {
+  description = "Set as the AWS_MAINTENANCE_ROLE_ARN variable in the maintenance-staging GitHub environment."
+  value       = module.maintenance.role_arn
+}
