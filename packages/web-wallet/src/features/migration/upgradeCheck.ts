@@ -234,11 +234,15 @@ export interface UpgradeReads {
     /** The last answer here offered to move funds; undefined when none answered. */
     movedFunds(account: string): boolean | undefined
   }
-  readLock: (account: string) => Promise<void>
+  /**
+   * `listed`: the sources the last scan lists, asked only while a run is unfinished. A run set
+   * aside takes the lock again once they name its source.
+   */
+  readLock: (account: string, listed: () => readonly string[] | undefined) => Promise<void>
   /** Kept while a run whose source `listed` names, or any run without it, is unfinished. */
   releaseLock: (
     account: string,
-    listed: readonly string[] | undefined,
+    listed: () => readonly string[] | undefined,
     signal: AbortSignal,
   ) => Promise<void>
   now: () => number
@@ -257,6 +261,17 @@ export function upgradeChecking(reads?: UpgradeReads) {
     sameStatus,
   )
   const address = (account: ObsidionAccount) => account.getAddress().toString()
+  const scanned = derived([checks.view], (record) => record.scan)
+  /** The sources the last scan lists: a run on one may still be needed. */
+  const listed = () => {
+    const { scan } = checks.view.get()
+    return (
+      scan &&
+      [scan.current, ...scan.historic, ...scan.residuals.map((r) => r.tuple)].map((t) =>
+        t.portal.toLowerCase(),
+      )
+    )
+  }
   const tasks = reads && {
     /** Probes the account's old versions after the first balance, within its bounds. */
     upgradeCheck: task("upgradeCheck", {
@@ -339,14 +354,18 @@ export function upgradeChecking(reads?: UpgradeReads) {
         checks.choose(state === "other")
       },
     }),
-    /** Reads the account's upgrade lock as soon as the account is up. */
+    /**
+     * Reads the account's upgrade lock as soon as the account is up, and again on each scan, which
+     * may list again a source whose run the last release set aside.
+     */
     upgradeLockRead: task("upgradeLockRead", {
       needs: { account: reads.account },
+      on: { scanned },
       every: "once",
       backoff: LOCK_BACKOFF,
       run: async ({ account, signal }) => {
         try {
-          await within(reads.readLock(address(account)), "upgrade lock read", {
+          await within(reads.readLock(address(account), listed), "upgrade lock read", {
             ms: LOCK_READ_MS,
             signal,
           })
@@ -367,18 +386,11 @@ export function upgradeChecking(reads?: UpgradeReads) {
       on: { status },
       every: "once",
       backoff: LOCK_BACKOFF,
-      run: ({ account, signal }) => {
-        const { scan } = checks.view.get()
-        const listed =
-          scan &&
-          [scan.current, ...scan.historic, ...scan.residuals.map((r) => r.tuple)].map((t) =>
-            t.portal.toLowerCase(),
-          )
-        return within(reads.releaseLock(address(account), listed, signal), "upgrade lock release", {
+      run: ({ account, signal }) =>
+        within(reads.releaseLock(address(account), listed, signal), "upgrade lock release", {
           ms: LOCK_READ_MS,
           signal,
-        })
-      },
+        }),
     }),
   }
   return { checks, run, status, tasks }

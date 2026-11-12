@@ -42,7 +42,7 @@ export function upgradeReads(
       holdingsKnown: (account) => oldHoldingsRead(config, account),
       movedFunds: (account) => upgradeMovedFunds(config, account),
     },
-    readLock: (account) => checkUpgradeLock(session, account),
+    readLock: (account, listed) => checkUpgradeLock(session, account, listed),
     releaseLock: (account, listed, signal) => releaseUpgradeLock(session, account, listed, signal),
     now,
   }

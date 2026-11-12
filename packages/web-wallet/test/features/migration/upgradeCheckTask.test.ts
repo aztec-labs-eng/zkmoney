@@ -585,6 +585,22 @@ describe("an orphaned upgrade lock", () => {
     await webStorage.setItem(run, JSON.stringify({ phase: "arriving" }))
     return run
   }
+  /** The check's Tasks over `own`, the probe answering `load` only once `answer` is called. */
+  function bootHeld(own: Session, load: () => Promise<ResidualScan>) {
+    let answer!: () => void
+    const read = new Promise<void>((resolve) => (answer = resolve))
+    return { ...boot(() => read.then(load), { session: own }), answer }
+  }
+  /** A run left on `LEFT`, and a first boot that released the lock over it. */
+  async function setAside(own: Session) {
+    await leave(own, LEFT)
+    const { answer } = bootHeld(own, async () => scan())
+    await flush()
+    answer()
+    await flush()
+    expect(upgradeLock(own, ACCOUNT).state).toBe("released")
+    stopChecks()
+  }
 
   it("releases once a complete check no longer lists the run's source, opening Deposit and leaving the run's record", async () => {
     const own = openTestSession()
@@ -667,9 +683,7 @@ describe("an orphaned upgrade lock", () => {
   ])("keeps the lock for %s", async (_, source, load, facts, state) => {
     const own = openTestSession()
     await leave(own, source(pinned(own)))
-    let answer!: () => void
-    const read = new Promise<void>((resolve) => (answer = resolve))
-    const { run, status } = boot(() => read.then(() => load(pinned(own))), { session: own })
+    const { answer, run, status } = bootHeld(own, () => load(pinned(own)))
     run.set(facts)
     await flush()
     expect(upgradeLock(own, ACCOUNT).state).toBe("held")
@@ -677,6 +691,32 @@ describe("an orphaned upgrade lock", () => {
     answer()
     await vi.advanceTimersByTimeAsync(30_000)
     expect(status.get().state).toBe(state)
+    expect(upgradeLock(own, ACCOUNT).state).toBe("held")
+  })
+
+  it("takes no lock on a reload after the release, so Deposit opens before the check answers", async () => {
+    const own = openTestSession()
+    await setAside(own)
+
+    const { verdict } = bootHeld(own, async () => scan())
+    await flush()
+    expect(upgradeLock(own, ACCOUNT).state).toBe("released")
+    expect(verdict(true)).toBeUndefined()
+  })
+
+  it("takes the lock again once a check lists the set-aside run's source again, and keeps it", async () => {
+    const own = openTestSession()
+    await setAside(own)
+
+    const { answer, status } = bootHeld(own, async () => ({
+      ...scan(),
+      historic: [old("03").tuple],
+    }))
+    await flush()
+    expect(upgradeLock(own, ACCOUNT).state).toBe("released")
+    answer()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(status.get().state).toBe("none")
     expect(upgradeLock(own, ACCOUNT).state).toBe("held")
   })
 })

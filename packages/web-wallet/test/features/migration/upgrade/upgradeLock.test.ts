@@ -54,7 +54,7 @@ describe("the upgrade lock", () => {
   it("writes no release once its run has ended", async () => {
     await acquireUpgradeLock(own, ACCOUNT, 7n)
 
-    await expect(releaseUpgradeLock(own, ACCOUNT, [], AbortSignal.abort())).rejects.toThrow()
+    await expect(releaseUpgradeLock(own, ACCOUNT, () => [], AbortSignal.abort())).rejects.toThrow()
     expect(upgradeLock(own, ACCOUNT)).toEqual({ state: "held", main: 7n })
   })
 

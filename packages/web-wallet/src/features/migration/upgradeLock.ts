@@ -53,20 +53,25 @@ export async function acquireUpgradeLock(
 /**
  * The account is fully upgraded here: the lock opens and the account is current. Refused while a
  * run this account saved on this deployment is unfinished, unless a complete check that finds
- * nothing to move or resume no longer lists its source: `listed`, absent without one. Once
- * `signal` ends it writes nothing.
+ * nothing to move or resume no longer lists its source: `listed`, asked only then, and absent
+ * without one. Once `signal` ends it writes nothing.
  */
 export async function releaseUpgradeLock(
   own: Locks,
   account: string,
-  listed?: readonly string[],
+  listed?: () => readonly string[] | undefined,
   signal?: AbortSignal,
 ): Promise<void> {
   if (upgradeLock(own, account).state === "released") return
   const portal = pin(own.page.config)
   const unfinished = await own.page.rollup.upgrades.unfinished(portal, account)
   signal?.throwIfAborted()
-  await own.upgradeLocks.apply(account, { type: "release", portal, unfinished, listed })
+  await own.upgradeLocks.apply(account, {
+    type: "release",
+    portal,
+    unfinished,
+    listed: unfinished.length ? listed?.() : undefined,
+  })
   if (upgradeLock(own, account).state !== "released")
     throw new WalletError("migration.upgradeUnfinished")
 }
@@ -115,13 +120,24 @@ export async function recordRetiredSourceRead(
 
 /**
  * Takes the lock, with no figure, for a run on this deployment that an older build started and
- * left unfinished, once the saved locks are in, then marks the lock as read for this page. A failed
- * read leaves it unread.
+ * left unfinished, once the saved locks are in, then marks the lock as read for this page. A run the
+ * last release set aside takes it only once a check lists its source again: `listed`, asked only
+ * while a run is unfinished. A failed read leaves it unread.
  */
-export async function checkUpgradeLock(own: Locks, account: string) {
+export async function checkUpgradeLock(
+  own: Locks,
+  account: string,
+  listed?: () => readonly string[] | undefined,
+) {
   await loadRecords(own.upgradeLocks.view)
-  if ((await own.page.rollup.upgrades.unfinished(pin(own.page.config), account)).length)
-    await acquireUpgradeLock(own, account)
+  const portal = pin(own.page.config)
+  const unfinished = await own.page.rollup.upgrades.unfinished(portal, account)
+  await own.upgradeLocks.apply(account, {
+    type: "runsRead",
+    portal,
+    unfinished,
+    listed: unfinished.length ? listed?.() : undefined,
+  })
   const read = own.page.upgradeRunsRead
   read.set(new Set([...read.get(), account.toLowerCase()]))
 }

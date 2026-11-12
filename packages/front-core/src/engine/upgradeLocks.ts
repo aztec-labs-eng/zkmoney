@@ -24,6 +24,8 @@ export interface UpgradeLockRecord {
   createdOn?: string
   /** Per `<portal>/<source>`: settled, or the L1 tip that closed its latest empty read. */
   sources?: Readonly<Record<string, "settled" | L1Tip>>
+  /** The sources of the unfinished runs the last release left behind: no complete check listed them. */
+  setAside?: { portal: string; sources: readonly string[] }
 }
 
 /** Held, Home shows the account at what the upgrade will land; released, it is current here. */
@@ -37,6 +39,11 @@ export type RetiredSourceRead = { empty: false } | { empty: true; tip: L1Tip; pr
 
 export type UpgradeLockEvent =
   | { type: "take"; portal: string; main?: bigint; savings?: bigint }
+  /**
+   * The account's saved runs were read: an unfinished one takes the lock with no figure, unless the
+   * last release set it aside and no check lists its source again (`listed`).
+   */
+  | { type: "runsRead"; portal: string; unfinished: readonly string[]; listed?: readonly string[] }
   /**
    * Refused while a run saved on this deployment has not reached `done` (`unfinished`, by source),
    * unless a complete check that finds nothing to move or resume no longer lists its source:
@@ -77,11 +84,21 @@ export function upgradeLockTransition(
     case "take":
       if (state === "held") return undefined
       return { ...record, held: { portal: e.portal, main: e.main, savings: e.savings } }
+    case "runsRead": {
+      const aside = record.setAside?.portal === e.portal ? record.setAside.sources : []
+      const holds = e.unfinished.some((s) => !aside.includes(s) || !!e.listed?.includes(s))
+      return holds && state !== "held" ? { ...record, held: { portal: e.portal } } : undefined
+    }
     case "release":
       // A run whose source the check no longer lists has nothing left for the lock to cover.
       if (state === "released" || e.unfinished.some((s) => !e.listed || e.listed.includes(s)))
         return undefined
-      return { ...record, held: undefined, current: e.portal }
+      return {
+        ...record,
+        held: undefined,
+        current: e.portal,
+        setAside: e.unfinished.length ? { portal: e.portal, sources: e.unfinished } : undefined,
+      }
     case "createdHere":
       return state === "pending" ? { ...record, current: e.portal } : undefined
     case "newAccount":
