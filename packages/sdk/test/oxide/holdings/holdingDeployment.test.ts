@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest"
 import { adapters, withdrawalRoute } from "@oxide/l1-contracts/multi_step/index.js"
 import type { MultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
 import type { Address, Hex } from "viem"
+import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
 import {
   assertRouteOnExecutor,
   readHoldingDeployment,
+  readHoldingRoute,
 } from "../../../src/oxide/holdings/holdingDeployment.js"
+import { termsAdapters } from "../../../src/oxide/holdings/terms.js"
 import {
   ERC4626_ADAPTER,
   EXECUTOR,
@@ -14,6 +17,7 @@ import {
   USDS,
   USDS_VAULT,
   VAULT,
+  fakeChain,
   vaultHolding,
 } from "./holdingFixtures.js"
 
@@ -29,6 +33,29 @@ describe("readHoldingDeployment", () => {
     expect(await readHoldingDeployment(client as never, vaultHolding("DaiUsds"))).toEqual(
       USDS_VAULT,
     )
+  })
+})
+
+describe("readHoldingRoute", () => {
+  it("binds a vault's terms and conversion on its deployment", async () => {
+    const route = await readHoldingRoute(fakeChain(), HOLDING_ADAPTERS, vaultHolding("DaiUsds"))
+    expect(route.deployment).toEqual(USDS_VAULT)
+    expect(route.terms.steps("in", 1n).map((step) => step.fn)).toEqual(["erc4626Deposit"])
+    expect(route.conversion.steps("in", 1n).map((step) => step.fn)).toEqual(["daiToUsds"])
+  })
+
+  it("refuses a vault whose terms have no implementation", async () => {
+    const adapters = { ...HOLDING_ADAPTERS, terms: termsAdapters() }
+    await expect(
+      readHoldingRoute(fakeChain(), adapters, vaultHolding("DaiUsds")),
+    ).rejects.toMatchObject({ code: "holding.unsupported" })
+  })
+
+  it("reads a failed read as an unread route", async () => {
+    const chain = { ...fakeChain(), getChainId: () => Promise.reject(new Error("rpc down")) }
+    await expect(
+      readHoldingRoute(chain, HOLDING_ADAPTERS, vaultHolding("DaiUsds")),
+    ).rejects.toMatchObject({ code: "move.routeUnread" })
   })
 })
 

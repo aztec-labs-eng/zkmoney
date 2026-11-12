@@ -5,6 +5,11 @@ import { WalletError } from "@obsidion/core/errors"
 import type { MultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
 import { erc4626Abi, getAddress, isAddressEqual } from "viem"
 import type { Address, PublicClient } from "viem"
+import type { HoldingAdapters } from "./adapters.js"
+import { bindConversion } from "./conversion.js"
+import type { BoundConversion } from "./conversion.js"
+import { bindTerms } from "./terms.js"
+import type { BoundTerms } from "./terms.js"
 
 /** The L1 addresses a move of one vault routes through. */
 export interface HoldingDeployment {
@@ -86,5 +91,32 @@ export function assertRouteOnExecutor(
   const stranger = paid.find((address) => !adapters.some((a) => isAddressEqual(a, address)))
   if (stranger) {
     throw new WalletError("move.routeMismatch", `the route pays ${stranger}, not an adapter`)
+  }
+}
+
+/** A vault's deployment, with its terms and conversion bound to the executor's adapters. */
+export interface HoldingRoute {
+  deployment: HoldingDeployment
+  terms: BoundTerms
+  conversion: BoundConversion
+}
+
+/**
+ * Reads `holding`'s deployment and binds its terms and conversion through `adapters`. Throws
+ * `holding.unsupported` when neither routes it, and `move.routeUnread` when a read fails.
+ */
+export async function readHoldingRoute(
+  client: Pick<PublicClient, "getChainId" | "readContract" | "getBlock">,
+  adapters: HoldingAdapters,
+  holding: ExecutorHolding,
+): Promise<HoldingRoute> {
+  try {
+    const deployment = await readHoldingDeployment(client, holding)
+    const terms = bindTerms(adapters.terms, client, holding, deployment)
+    const conversion = await bindConversion(adapters.conversions, client, holding, deployment)
+    return { deployment, terms, conversion }
+  } catch (error) {
+    if (error instanceof WalletError) throw error
+    throw new WalletError("move.routeUnread", `${holding.id}: ${String(error)}`, { cause: error })
   }
 }
