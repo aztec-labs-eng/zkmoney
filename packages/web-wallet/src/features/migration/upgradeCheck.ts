@@ -390,11 +390,19 @@ export function upgradeChecking(reads?: UpgradeReads) {
       on: { status },
       every: "once",
       backoff: LOCK_BACKOFF,
-      run: ({ account, signal }) =>
-        within(reads.releaseLock(address(account), listed, signal), "upgrade lock release", {
-          ms: LOCK_READ_MS,
-          signal,
-        }),
+      run: async ({ account, signal }) => {
+        // A release that outlives its bound writes nothing.
+        const bound = new AbortController()
+        try {
+          await within(
+            reads.releaseLock(address(account), listed, AbortSignal.any([signal, bound.signal])),
+            "upgrade lock release",
+            { ms: LOCK_READ_MS, signal },
+          )
+        } finally {
+          bound.abort()
+        }
+      },
     }),
   }
   return { checks, run, status, tasks }

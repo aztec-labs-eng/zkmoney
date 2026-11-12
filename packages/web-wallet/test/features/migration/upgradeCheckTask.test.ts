@@ -642,7 +642,9 @@ describe("an orphaned upgrade lock", () => {
       () => old("05").tuple.portal,
       async () => ({
         ...scan(),
-        residuals: [old("05", { frozen: false, awaitingFreeze: true, balance: 0n })],
+        residuals: [
+          old("05", { frozen: false, awaitingFreeze: true, balance: 10n, hasResiduals: true }),
+        ],
       }),
       SETTLED,
       "none",
@@ -691,6 +693,36 @@ describe("an orphaned upgrade lock", () => {
     answer()
     await vi.advanceTimersByTimeAsync(30_000)
     expect(status.get().state).toBe(state)
+    expect(upgradeLock(own, ACCOUNT).state).toBe("held")
+  })
+
+  it("writes nothing from a release that outlives its bound", async () => {
+    const own = openTestSession()
+    await leave(own, LEFT)
+    const { upgrades } = own.page.rollup
+    const read = upgrades.unfinished.bind(upgrades)
+    let late!: () => void
+    const held = new Promise<void>((resolve) => (late = resolve))
+    let answer!: (found: ResidualScan) => void
+    const { run, status } = boot(() => new Promise((resolve) => (answer = resolve)), {
+      session: own,
+      release: (address, listed, signal) => {
+        vi.spyOn(upgrades, "unfinished").mockImplementationOnce(async (...args) => {
+          const found = await read(...args)
+          await held
+          return found
+        })
+        return releaseUpgradeLock(own, address, listed, signal)
+      },
+    })
+    await flush()
+    answer(scan())
+    await vi.advanceTimersByTimeAsync(LOCK_READ_MS)
+    // The user's own run starts once the release's bound has passed.
+    run.set({ ...SETTLED, runActive: true })
+    late()
+    await flush()
+    expect(status.get().state).toBe("running")
     expect(upgradeLock(own, ACCOUNT).state).toBe("held")
   })
 
