@@ -36,8 +36,4 @@ export default {
     timeValue: "About {minutes} min",
     pay: "Pay {amount}",
   },
-  stays: {
-    title: "If you cancel",
-    body: "The approval you gave stays usable until your account next changes.",
-  },
 } as const
