@@ -2,7 +2,7 @@
  * Withdrawal detail — the L2→L1 counterpart of the deposit detail sheet: hero amount over a facts
  * card whose Status row names the leg the tracker is on and flips to Paid when the L1 release
  * lands, or, for a backup passkey funding whose attempt stopped, names its recovery instead. A
- * backup passkey fee leads with the fee and its hold, and folds the chain facts away. The sheet
+ * backup passkey fee leads with the fee and any hold, and folds the chain facts away. The sheet
  * stays open on the live store row, so the status updates as phases advance.
  *
  * The re-check and the exit it offers are the row's own, handed back so one owner drives the chain
@@ -48,7 +48,7 @@ import { DepositFact } from "./DepositFact"
 import { Hops } from "../MoveReview/MoveReview"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
-import { backupFeeStatus, backupFundingTitle, backupNote } from "./backupFee"
+import { backupFeeStatus, backupFundingTitle, backupHold, backupNote } from "./backupFee"
 
 const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
   submitting: "pending",
@@ -160,6 +160,7 @@ export function WithdrawalDetailModal({
     ? backupNote({ record, fee, added, running, exit: !!exit })
     : waitingNote(record)
   const backupLabel = backup ? backupFeeStatus({ record, added, running, recovery }) : undefined
+  const held = fee && backupHold(fee, record.tokenDecimals)
   const deposited = recovery?.deposited
   const recoveryTx = recovery?.recoveryTxHash
   const amounts = withdrawalAmounts(record)
@@ -361,9 +362,11 @@ export function WithdrawalDetailModal({
                 <DepositFact label={copy.facts.fee}>
                   <b>-{dollars(fee.amount)}</b>
                 </DepositFact>
-                <DepositFact label={fee.returned ? costCopy.returned : copy.backup.hold}>
-                  <b>{dollars(fee.hold)}</b>
-                </DepositFact>
+                {held && (
+                  <DepositFact label={fee.returned ? costCopy.returned : copy.backup.hold}>
+                    <b>{held}</b>
+                  </DepositFact>
+                )}
               </>
             ) : (
               <DepositFact label={copy.sent}>

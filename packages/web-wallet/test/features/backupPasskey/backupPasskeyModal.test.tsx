@@ -132,6 +132,7 @@ import {
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
 import type { Session } from "../../../src/session/session"
+import { holdCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import introCopy from "../../../src/features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "../../../src/features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
@@ -366,12 +367,13 @@ describe("the Passkeys modal's start screens", () => {
     expect(start()).not.toBeNull()
   })
 
-  it("quotes the cost on A2, and the time once the release is read", async () => {
+  it("quotes the cost on A2 with no hold, and the time once the release is read", async () => {
     const quote = { total: (7n * DAI) / 10n, fixed: DAI / 2n, network: DAI / 5n }
     h.facts = { ...FACTS, fundingAmount: (21n * DAI) / 10n, quote }
     await mount()
     await walkTo("intro")
     expect(text()).toContain(fmt(introCopy.costValue, { amount: "$0.70" }))
+    expect(text()).not.toContain(holdCopy.label)
     // A minute to land, a 10 minute release, then two relayer pickups and the sweep's settle.
     const value = {
       landingSeconds: 60,

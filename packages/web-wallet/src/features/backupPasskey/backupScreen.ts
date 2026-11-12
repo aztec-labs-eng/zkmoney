@@ -284,7 +284,7 @@ export type BackupScreen =
   /** B1: what holds the add. */
   | { id: "blocked"; blocks: readonly EntryBlock[] }
   /** B1 when a short balance is all that holds the add: the funding it needs, and the balance. */
-  | { id: "lowBalance"; funding: BackupFundingSplit; have: bigint }
+  | { id: "lowBalance"; need: bigint; have: bigint }
   /** B2: entered from A1, or raised over the step a missing route stopped. */
   | { id: "unavailable"; under?: BackupScreen; failure?: BackupFailure }
   /** B3: a read failed. `cancelled` as on the key list, which the read stopped. */
@@ -562,7 +562,7 @@ function blockedScreen(blocks: readonly EntryBlock[]): BackupScreen {
   const open = blocks.filter((block): block is OpenEntryBlock => !block.done)
   const only = open.length === 1 ? open[0] : undefined
   return only?.id === "balance"
-    ? { id: "lowBalance", funding: { sent: only.need, credited: only.hold }, have: only.have }
+    ? { id: "lowBalance", need: only.need, have: only.have }
     : { id: "blocked", blocks }
 }
 

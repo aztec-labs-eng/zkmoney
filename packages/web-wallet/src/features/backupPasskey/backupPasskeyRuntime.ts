@@ -118,13 +118,13 @@ export function depositedAmount(live: FundingAmount, withdrawn: bigint): bigint 
 
 /**
  * What the deposit address holds once the funding is released: the withdrawal of `saved` (the live
- * amount before a plan is saved) less the withdrawal's current charges. Undefined once that no longer
- * covers the route's own charges and minimum credit, so the saved funding cannot be swept.
+ * amount before a plan is saved) less the withdrawal's current charges. Undefined once that leaves
+ * nothing to bridge past the route's own charges, so the saved funding cannot be swept.
  */
 export function sweepFunding(live: FundingAmount, saved: string | undefined): bigint | undefined {
   const b = live.breakdown
   const held = depositedAmount(live, saved === undefined ? live.amount : BigInt(saved))
-  return held >= b.sweepTip + b.beneficiaryFee + b.minCredited ? held : undefined
+  return held > b.sweepTip + b.beneficiaryFee ? held : undefined
 }
 
 /** The token's service for `account` with the co-signer its sponsored sends go through. */
