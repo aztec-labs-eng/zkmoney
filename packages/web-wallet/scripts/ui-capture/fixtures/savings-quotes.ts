@@ -27,7 +27,7 @@ export const vaultSwapQuotes: typeof actual.vaultSwapQuotes = (query, ports) =>
       })
     : actual.vaultSwapQuotes(query, ports)
 
-/** The vaults each fixture vault swaps into: the demo binds no rail to ask. */
+/** What the engine offers each fixture line to swap into, over the fixture's own rails. */
 export const vaultSwapTargets: typeof actual.vaultSwapTargets = (rails) => {
   const fixture = savingsFixture()
   return fixture ? savingsVaultSwapTargets(fixture) : actual.vaultSwapTargets(rails)
