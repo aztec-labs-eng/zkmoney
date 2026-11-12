@@ -1,6 +1,6 @@
 # Savings plans
 
-`funded.json` opens `/savings` on an account with one funded Sky holding, then the account menu and a move in up to its review. `vaults.json` opens `/savings` on an account that also holds a listed USDC vault, then the account menu. `delayed.json` opens `/activity` on that account with a move the relayer dropped, then its sheet and a vault move's. `list.json` opens the Savings activity list on the `delayed` account, then a claimed move in to the vault. `earning.json` opens `/savings` under each fixture that draws "You're earning on" in another state. `details.json` opens a vault's details from its row: Sky funded, a new vault with nothing held (`fresh`), and a vault no longer listed. `move.json` opens the move sheet: a move in on Sky, "Change" and the USDC vault picked, up to its review; a move in with one vault listed (`funded`); and a move out of a vault no longer listed (`exit`). Run each at a phone and a desktop size:
+`funded.json` opens `/savings` on an account with one funded Sky holding, then the account menu and a move in up to its review. `vaults.json` opens `/savings` on an account that also holds a listed USDC vault, then the account menu. `delayed.json` opens `/activity` on that account with a move the relayer dropped, then its sheet and a vault move's. `list.json` opens the Savings activity list on the `delayed` account, then a claimed move in to the vault. `earning.json` opens `/savings` under each fixture that draws "You're earning on" in another state. `details.json` opens a vault's details from its row: Sky funded, a new vault with nothing held (`fresh`), and a vault no longer listed. `move.json` opens the move sheet: a move in on Sky, "Change" and the USDC vault picked, up to its review; a move in with one vault listed (`funded`); and a move out of a vault no longer listed (`exit`), past what it holds; and a move in under a profile with no words (`unworded`). Run each at a phone and a desktop size:
 
 ```sh
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/funded.json --viewport 402x879,1280x832
@@ -27,7 +27,7 @@ pnpm ui:capture --plan scripts/ui-capture/plans/savings/move.json --viewport 402
 
 `delayed` holds the same two lines, with a move in to Sky a day past the relayer's max pending age in place of the one on its way. Its burn's withdrawal record waits on its release, which the real `selectMoveState` reads.
 
-Every fixture's profile names its lines in `holdingCopy`: each one's rate name and facts, and the vault's with `new`. Six more fixtures draw the list's other states, each over Sky and the USDC vault:
+Every fixture's profile but `unworded`'s names its lines in `holdingCopy`: each one's rate name and facts, and the vault's with `new`. Six more fixtures draw the list's other states, each over Sky and the USDC vault:
 
 - `fresh` lists both while only Sky's shares are held.
 - `exit` lists Sky alone while the vault's shares stay held, so the vault moves out only.
@@ -35,6 +35,7 @@ Every fixture's profile names its lines in `holdingCopy`: each one's rate name a
 - `loading` writes no shares, so the lines stay unread.
 - `unrated` answers no data for the vault's price a rate window ago, so it has no rate.
 - `unpriced` answers no data for the vault's price at all.
+- `unworded` holds Sky alone under a profile with no `holdingCopy`, so no move in can go.
 
 The demo builds no account service, so two reads are replaced at the capture boundary: `fixtures/savings.ts` hands the Savings line the demo account's address, and `fixtures/savings-quotes.ts` prices a move at its own vault's price and asset decimals and the fixture's fees in place of an L1 quote. The selectors, the stores and every view are the wallet's own. `test/dev/captureSavings.test.ts` runs the wallet's holding and price reads over each fixture, and the move sheet's figures over each vault's quote.
 

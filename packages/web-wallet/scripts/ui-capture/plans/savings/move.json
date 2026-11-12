@@ -50,7 +50,28 @@
     },
     { "action": "click", "role": "button", "name": "Review", "exact": true },
     { "action": "wait", "ms": 300 },
-    { "action": "screenshot", "file": "move-out-review.png", "state": "Move out, review" }
+    { "action": "screenshot", "file": "move-out-review.png", "state": "Move out, review" },
+    { "action": "goto", "path": "/savings?demo=fresh&flowFixture=success&savingsFixture=exit" },
+    { "action": "waitFor", "testId": "savings-balance" },
+    { "action": "click", "role": "button", "name": "Move to Main Account", "exact": true },
+    { "action": "fill", "label": "Amount to move", "value": "400" },
+    { "action": "waitFor", "testId": "move-other-vault" },
+    {
+      "action": "screenshot",
+      "file": "move-out-other-vault.png",
+      "state": "Move out past the vault's shares, pointing to Change"
+    },
+    { "action": "goto", "path": "/savings?demo=fresh&flowFixture=success&savingsFixture=unworded" },
+    { "action": "waitFor", "testId": "savings-balance" },
+    { "action": "click", "role": "button", "name": "Add to Savings", "exact": true },
+    { "action": "fill", "label": "Amount to move", "value": "1" },
+    { "action": "waitFor", "testId": "move-no-terms" },
+    { "action": "wait", "ms": 600 },
+    {
+      "action": "screenshot",
+      "file": "move-in-no-terms.png",
+      "state": "Move in through a vault with no words: blocked"
+    }
   ],
   "finalScreenshot": false
 }

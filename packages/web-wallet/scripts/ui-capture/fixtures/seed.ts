@@ -48,7 +48,7 @@ export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => 
         config: {
           ...boot.config,
           holdings: savingsListed(savings),
-          holdingCopy: savingsWords(),
+          holdingCopy: savingsWords(savings),
         },
       }
     : boot
