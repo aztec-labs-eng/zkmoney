@@ -546,6 +546,8 @@ export default migrated({
     "test/features/migration/upgradeState.test.ts",
     "test/features/migration/upgradeCheck.test.ts",
     "test/features/migration/upgradeCheckTask.test.ts",
+    "test/features/migration/upgradeRegistrationTask.test.ts",
+    "test/support/upgradeChecks.ts",
     "test/features/migration/oldVersionReads.test.ts",
     "test/features/migration/upgrade/upgradeLock.test.ts",
     "test/features/migration/residualProbe.test.ts",

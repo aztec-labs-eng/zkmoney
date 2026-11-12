@@ -15,7 +15,13 @@ import {
 } from "@obsidion/front-core"
 import { toFailure, type Failure } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { MigrationSourceQuote, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import type {
+  AccountRecordState,
+  MigrationSourceQuote,
+  ObsidionAccount,
+  ObsidionWallet,
+} from "@obsidion/sdk"
+import type { RegistrationPending } from "../registration/registrationRail"
 import { FREEZE_POLL_MS, ManifestUnavailableError } from "./freezeWatch"
 import type { OldHoldings } from "./oldVersionBalance"
 import type { OldVersionAsk, OldVersionRead } from "./oldVersionReads"
@@ -34,6 +40,10 @@ export const LOCK_READ_MS = 10_000
 export const PROBE_READ_MS = 60_000
 export const QUOTE_READ_MS = 30_000
 export const REGISTRATION_READ_MS = 30_000
+export const RAIL_READ_MS = 30_000
+export const REGISTERED_HERE_READ_MS = 10_000
+/** How long boot waits for the account's record before it shows Home. */
+export const RECORD_CHECK_WAIT_MS = 3_000
 /** A check with no answer by then reads failed, an unreadable manifest's quiet retries included. */
 export const CHECK_RUN_MS = 120_000
 const CHECK_BACKOFF: Backoff = { baseMs: 5_000, maxMs: FREEZE_POLL_MS }
@@ -49,8 +59,11 @@ export interface CheckReads {
   quoteFailed: boolean
   /** No check has read every old version's holdings yet, and this one left one unread. */
   holdingsMissing: boolean
-  /** Whether the account's record still needs its update; asked only of a complete scan. */
-  registration?: { needed: boolean } | { failed: true }
+  /**
+   * Whether the account's record still needs its update; asked only of a complete scan. `finishing`:
+   * the sponsored rail still holds a named account's registration, which this browser did not send.
+   */
+  registration?: { needed: boolean; finishing?: boolean } | { failed: true }
 }
 
 /** Off the metadata flow the check reads nothing past its probe. */
@@ -79,6 +92,8 @@ export interface UpgradeCheckRecord {
   check?: CheckRun
   /** The last answer's scan, kept through a re-check under the same name. */
   scan?: ResidualScan
+  /** Boot's choice: 1 Choose stands in for Home while the check runs. */
+  choice?: boolean
 }
 
 export type UpgradeCheckEvent =
@@ -91,6 +106,7 @@ export type UpgradeCheckEvent =
   /** A run moved funds the check counted: the next run checks anew. */
   | { type: "moved" }
   | { type: "lock"; failure?: Failure }
+  | { type: "choose"; choose: boolean }
 
 /**
  * A woken run starts a new check, keeping the last failure; a backoff retry goes on with the last
@@ -104,6 +120,11 @@ export function upgradeCheckTransition(
     const { lockFailure: _, ...rest } = record
     return e.failure ? { ...rest, lockFailure: e.failure } : rest
   }
+  // The first choice stands, until 1 Choose leaves the screen for good.
+  if (e.type === "choose")
+    return record.choice === false || (record.choice && e.choose)
+      ? undefined
+      : { ...record, choice: e.choose }
   const c = record.check
   // As a wake, though no run begins: the run in flight, if any, answers nothing.
   if (e.type === "moved")
@@ -169,6 +190,8 @@ export function createUpgradeChecks() {
     fail: (run: number, at: number, failure: Failure, quiet: boolean) =>
       apply({ type: "fail", run, at, failure, quiet }),
     lock: (failure?: Failure) => apply({ type: "lock", failure }),
+    /** Boot's choice, or false once 1 Choose leaves the screen. */
+    choose: (choose: boolean) => apply({ type: "choose", choose }),
     /**
      * A run moved funds the check counted: drops the check in flight and its answer, and `wake`
      * runs the next. When the Task can't run now, the Runtime runs it once it can.
@@ -192,6 +215,12 @@ export interface UpgradeReads {
   probe: Query<[handle: string | undefined], ResidualScan>
   quote: Query<[OldVersionAsk], OldVersionRead>
   registration: Query<[handle: string | undefined, current: OxideEnvTuple], boolean>
+  /** Why the account can't ride the sponsored rail yet; false when it can. */
+  rail: QueryEntry<RegistrationPending | false>
+  /** This browser registered `account` on this version. */
+  registeredHere: (account: string) => Promise<boolean>
+  /** How the account's L1 metadata record names it. */
+  record: Query<[], AccountRecordState>
   sharePrice: (portal: string, signal: AbortSignal) => Promise<bigint>
   writeHoldings: (source: OxideEnvTuple, account: string, held: OldHoldings) => Promise<unknown>
   /** Boot's sync, as each old version is read. */
@@ -202,6 +231,8 @@ export interface UpgradeReads {
     holdingsRead(account: string): void
     /** A check read every old version's holdings for `account` once. */
     holdingsKnown(account: string): boolean
+    /** The last answer here offered to move funds; undefined when none answered. */
+    movedFunds(account: string): boolean | undefined
   }
   readLock: (account: string) => Promise<void>
   releaseLock: (account: string) => Promise<void>
@@ -245,6 +276,7 @@ export function upgradeChecking(reads?: UpgradeReads) {
           const { writes, holdingsUnread, ...read } = await readCheck(
             reads,
             handle,
+            owner,
             woken,
             ended,
             (scan) => checks.scan(id, scan),
@@ -279,6 +311,27 @@ export function upgradeChecking(reads?: UpgradeReads) {
           off()
           bound.abort()
         }
+      },
+    }),
+    /**
+     * Boot's choice, once the account is up: this browser's last answer, else whether the account's
+     * record still waits for the upgrade, read within `RECORD_CHECK_WAIT_MS`.
+     */
+    upgradeBootChoice: task("upgradeBootChoice", {
+      needs: { account: reads.account },
+      every: "once",
+      run: async ({ account, signal }) => {
+        const answered = reads.marks.movedFunds(address(account))
+        if (answered !== undefined) return checks.choose(answered)
+        const state = await within(reads.record().read(signal), "account record", {
+          ms: RECORD_CHECK_WAIT_MS,
+          signal,
+        }).catch((error: unknown) => {
+          if (signal.aborted) throw error
+          console.warn("[migration] record check failed:", error)
+          return undefined
+        })
+        checks.choose(state === "other")
       },
     }),
     /** Reads the account's upgrade lock as soon as the account is up. */
@@ -318,11 +371,13 @@ export function upgradeChecking(reads?: UpgradeReads) {
 
 /**
  * The check's reads, each within its own bound: the probe, then each old version's holdings and
- * quote beside the registration check. `signal` ends them; a read the manifest fails ends the run.
+ * quote beside the registration check, the rail and this browser's registrations. `signal` ends
+ * them; a read the manifest fails ends the run.
  */
 async function readCheck(
   reads: UpgradeReads,
   handle: string | undefined,
+  owner: string,
   woken: boolean,
   signal: AbortSignal,
   scanned: (scan: ResidualScan) => void,
@@ -414,6 +469,22 @@ async function readCheck(
     )
     return needed === undefined ? { failed: true } : { needed }
   }
+  // A named account the rail still holds is finishing an upgrade, unless this browser registered it.
+  const finishing = async (
+    asked: CheckReads["registration"],
+  ): Promise<CheckReads["registration"]> => {
+    if (!asked || "failed" in asked || asked.needed) return asked
+    const rail = await settle(read(reads.rail, "sponsored rail", RAIL_READ_MS), "rail read")
+    if (rail === undefined || (rail && rail.pending === "read-error")) return { failed: true }
+    if (!rail || !handle) return asked
+    const here = await settle(
+      within(reads.registeredHere(owner), "registrations", { ms: REGISTERED_HERE_READ_MS, signal }),
+      "registrations read",
+    )
+    return here === undefined ? { failed: true } : { needed: false, finishing: !here }
+  }
   const [quoted, asked] = await Promise.all([quoteAll(), registration()])
-  return { scan, ...quoted, registration: asked }
+  // Funds to move come first: only a scan that quotes none asks whether the registration finishes.
+  const moves = [...quoted.quotes.values()].some((q) => q.movable > 0n)
+  return { scan, ...quoted, registration: moves ? asked : await finishing(asked) }
 }

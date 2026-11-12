@@ -24,7 +24,6 @@ import {
   bestEffort,
   checkSpentViaPaylinkService,
   dataKey,
-  loadRecords,
   useStore,
   retryableStop,
   runMetadataMigration,
@@ -133,15 +132,7 @@ import {
   type MountFacts,
 } from "../upgradeState"
 import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
-import {
-  useSponsoredRailPending,
-  useSponsoredRailReadFailed,
-} from "../../registration/sponsoredRailReadiness"
-import {
-  markUpgradeMovesFunds,
-  upgradeMovedFunds,
-  useOldVersionHoldings,
-} from "../oldVersionBalance"
+import { markUpgradeMovesFunds, useOldVersionHoldings } from "../oldVersionBalance"
 import { acquireUpgradeLock, useUpgradeLock } from "../upgradeLock"
 import { savingsTotal } from "../../savings/savingsLine"
 import styles from "./MigrationDetectionMount.module.css"
@@ -149,8 +140,6 @@ import copy from "./MigrationDetectionMount.copy"
 import { fmt } from "../../../lib/fmt"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
-/** How long boot waits for the record check before it shows Home. */
-export const RECORD_CHECK_WAIT_MS = 3_000
 
 const RESIDUALS_NOTIFICATION_ID = "migration:residuals"
 const RUN_NOTIFICATION_ID = "migration:run"
@@ -192,8 +181,7 @@ export function MigrationDetectionMount() {
   const obsidionAccount = useResource(session.account)
   // eslint-disable-next-line local/held-service -- ZKM-1625
   const tokenService = useResource(session.token)
-  const { auth, balances, sipaDeposits, registrations, device, identity } = session
-  const named = useStore(identity, (s) => !!s.value?.handle)
+  const { auth, balances, sipaDeposits, device, identity } = session
   // eslint-disable-next-line local/held-service -- ZKM-1625
   const contractService = useResource(session.contractService)
   const { notifications, milestones } = session
@@ -237,12 +225,6 @@ export function MigrationDetectionMount() {
   const ringShown = useRef(0)
   // No unfinished migration record was found for this account.
   const [recordChecked, setRecordChecked] = useState(false)
-  const railPending = useSponsoredRailPending()
-  const railReadFailed = useSponsoredRailReadFailed()
-  // A failed readiness read is no answer: the account is neither finishing nor settled on it.
-  const railUnread = railPending === undefined || railReadFailed
-  // This browser registered the account on this version, so it is not finishing an upgrade.
-  const [registeredHere, setRegisteredHere] = useState<boolean>()
   // Followers of each arriving upgrade's source: its funds already move, so it is not offered.
   const [following, setFollowing] = useState<ReadonlyMap<string, number>>(new Map())
   const migrationRun = useRef<AbortController | undefined>(undefined)
@@ -275,45 +257,10 @@ export function MigrationDetectionMount() {
   const ask = useApprovalAsk()
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
-  // Boot decides once, before the wallet shows, whether 1 Choose stands in for Home while the check
-  // runs: from this browser's last answer, else whether the account's L1 record still waits for the
-  // upgrade, read within `RECORD_CHECK_WAIT_MS`.
+  // Whether 1 Choose stands in for Home while the check runs, which boot decides once before the
+  // wallet shows.
   const account = obsidionAccount?.getAddress().toString()
-  const [bootChoice, setBootChoice] = useState<{ account: string; choose: boolean }>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => {
-    const record = session.metadataRecordState
-    if (!obsidionAccount || !record) return
-    const account = obsidionAccount.getAddress().toString()
-    let live = true
-    const decide = (choose: boolean) => {
-      if (live) setBootChoice((now) => (now?.account === account ? now : { account, choose }))
-    }
-    const answered = upgradeMovedFunds(config, account)
-    if (answered !== undefined) decide(answered)
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1625
-    const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
-    record()
-      .read()
-      .then((state) => {
-        console.info(`[migration] record ${state} at ${Math.round(performance.now())}ms`)
-        decide(state === "other")
-      })
-      .catch((error) => {
-        console.warn("[migration] record check failed:", error)
-        decide(false)
-      })
-    return () => {
-      live = false
-      clearTimeout(wait)
-    }
-  }, [session, config, obsidionAccount])
-  const chooseFirst =
-    account === undefined
-      ? undefined
-      : bootChoice?.account === account
-      ? bootChoice.choose
-      : upgradeMovedFunds(config, account)
+  const chooseFirst = account === undefined ? undefined : record.choice
   const mainBalance = useStore(balances.view)
   const oldHoldings = useOldVersionHoldings()
   // Old versions not read yet hold the boot sync open.
@@ -663,31 +610,12 @@ export function MigrationDetectionMount() {
     recordChecked,
     followed: [...following].flatMap(([portal, n]) => (n > 0 ? [portal] : [])),
     resuming: !!resumeSource,
-    railPending,
-    railUnread,
-    named,
   }
   const facts = checkFacts(record, checkMount)
   // Every movable source is frozen and moves only funds, through its destination's migration
   // executor. None updates the record: the registration run does.
   const fundsOnly = residuals.filter((_, i) => facts.movable[i] === true)
-  const { checkingMovable, scanFailed, registrationNeeded, askRegisteredHere } =
-    selectUpgradeCheck(facts)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => {
-    if (!obsidionAccount || !askRegisteredHere) return
-    let cancelled = false
-    const address = obsidionAccount.getAddress().toString().toLowerCase()
-    void loadRecords(registrations.view)
-      .then((records) => {
-        if (cancelled) return
-        setRegisteredHere(records.some((r) => r.l2Address.toLowerCase() === address))
-      })
-      .catch((error) => console.warn("[migration] registration record read failed:", error))
-    return () => {
-      cancelled = true
-    }
-  }, [obsidionAccount, askRegisteredHere, registrations])
+  const { checkingMovable, scanFailed, registrationNeeded } = selectUpgradeCheck(facts)
   const source =
     resumeSource ??
     (registrationNeeded ? current : registrationNeeded === false ? fundsOnly[0]?.tuple : undefined)
@@ -874,7 +802,6 @@ export function MigrationDetectionMount() {
   const updateFollowed = !!current && (following.get(current.portal.toLowerCase()) ?? 0) > 0
   const runFacts: MountFacts = {
     ...checkMount,
-    registeredHere,
     runFailed,
     runActive,
     sourceFollowed,
@@ -893,7 +820,8 @@ export function MigrationDetectionMount() {
   })
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => session.upgradeRun.set(NO_RUN), [session.upgradeRun])
-  // What an answered check found, so the next boot shows 1 Choose before its probe answers.
+  // What an answered check found, so the next boot shows 1 Choose before its probe answers. It reads
+  // the run's choice of source, so it stays with the run.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!obsidionAccount || !metadataFlow) return
@@ -970,9 +898,8 @@ export function MigrationDetectionMount() {
   const onScreen = expected && !withdrawing && !repointAsked
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
-    if (account && chooseFirst && !(onScreen && !actionAsked))
-      setBootChoice({ account, choose: false })
-  }, [account, chooseFirst, onScreen, actionAsked])
+    if (chooseFirst && !(onScreen && !actionAsked)) session.upgradeChecks.choose(false)
+  }, [chooseFirst, onScreen, actionAsked, session.upgradeChecks])
   // It shows before Home, which holds every way to ask for the dialog, so no request can reach it.
   // One that does is reported, and still answered.
   const askedOverChoose = onScreen && requested

@@ -31,11 +31,7 @@ const settled: CheckFacts & RunFacts = {
   quoteFailed: false,
   resuming: false,
   registration: { needed: false },
-  railPending: false,
-  railUnread: false,
-  named: true,
   probed: true,
-  registeredHere: undefined,
   checkFailed: false,
   holdingsMissing: false,
   runActive: false,
@@ -45,6 +41,7 @@ const settled: CheckFacts & RunFacts = {
   losesTransaction: false,
 }
 
+const FINISHING = { needed: false, finishing: true }
 const derive = (over: Partial<CheckFacts & RunFacts>) =>
   selectUpgradeStatus({ ...settled, ...over })
 
@@ -59,24 +56,17 @@ describe("selectUpgradeStatus", () => {
     // Holds with no bound (ZKM-2113): each reads checking.
     ["the probe has not answered", { probed: false, scanned: false }, "checking"],
     ["the probe read nothing", { scanned: false }, "checking"],
-    ["the sponsored rail is unread", { railPending: undefined, railUnread: true }, "checking"],
     ["the registration check has not answered", { registration: undefined }, "checking"],
     ["an old version's quote has not answered", { movable: [undefined] }, "checking"],
-    ["this browser's registrations are unread", { railPending: true }, "checking"],
     [
       "a movable source waits for the saved runs",
       { movable: [true], recordChecked: false },
       "checking",
     ],
+    ["another browser's registration finishing", { registration: FINISHING }, "finishing"],
     [
-      "this browser does not hold the registration",
-      { railPending: true, registeredHere: false },
-      "finishing",
-    ],
-    ["this browser holds the registration", { railPending: true, registeredHere: true }, "none"],
-    [
-      "a nameless account has no registration to finish",
-      { railPending: true, named: false },
+      "off the metadata flow, a registration finishing",
+      { metadataFlow: false, registration: FINISHING },
       "none",
     ],
     ["an old version holds funds to move", { movable: [true] }, "offered"],
@@ -128,7 +118,7 @@ describe("selectUpgradeStatus", () => {
 
   it("marks the registration and keeps the tab only on the metadata flow", () => {
     expect(derive({ registration: { needed: true } }).status.registration).toBe(true)
-    expect(derive({ railPending: true, registeredHere: false }).status.registration).toBe(true)
+    expect(derive({ registration: FINISHING }).status.registration).toBe(true)
     expect(derive({ resuming: true, metadataFlow: false }).status.registration).toBe(false)
     expect(derive({ runActive: true, losesTransaction: true }).status.keepOpen).toBe(true)
     expect(

@@ -21,11 +21,7 @@ export interface CheckFacts {
   /** A saved run waits to go on. */
   resuming: boolean
   /** This scan's registration check, once it answers. */
-  registration?: { needed?: boolean; failed?: boolean }
-  /** The sponsored rail still holds the account's registration; undefined until read. */
-  railPending: boolean | undefined
-  railUnread: boolean
-  named: boolean
+  registration?: { needed?: boolean; failed?: boolean; finishing?: boolean }
 }
 
 export interface UpgradeCheck {
@@ -36,16 +32,14 @@ export interface UpgradeCheck {
   /** Undefined until this scan's registration check answers. */
   registrationNeeded: boolean | undefined
   registrationFailed: boolean
-  /** A named account that would otherwise read as finishing needs this browser's records. */
-  askRegisteredHere: boolean
+  /** A named account the sponsored rail still holds, which this browser did not register. */
+  finishing: boolean
 }
 
 /** What the run and the rest of the boot know. */
 export interface RunFacts {
   /** The boot probe answered. */
   probed: boolean
-  /** This browser holds the account's registration; undefined until read. */
-  registeredHere: boolean | undefined
   checkFailed: boolean
   holdingsMissing: boolean
   runActive: boolean
@@ -72,8 +66,7 @@ export function selectUpgradeCheck(f: CheckFacts): UpgradeCheck {
     nothingToMove,
     registrationNeeded,
     registrationFailed: asked && !!f.registration?.failed,
-    askRegisteredHere:
-      asked && registrationNeeded === false && f.railPending === true && !f.railUnread && f.named,
+    finishing: asked && !!f.registration?.finishing,
   }
 }
 
@@ -94,15 +87,8 @@ export function selectUpgradeStatus(f: CheckFacts & RunFacts): {
     !f.runActive && !f.sourceFollowed && f.resuming && f.phase && !SENT.has(f.phase)
       ? f.phase
       : undefined
-  const finishing = c.askRegisteredHere && f.registeredHere === false
   // A probe that read nothing (a sign-out mid-check) settles nothing.
-  const settled =
-    f.probed &&
-    c.nothingToMove &&
-    (!f.metadataFlow ||
-      (c.registrationNeeded === false &&
-        !f.railUnread &&
-        (!c.askRegisteredHere || f.registeredHere === true)))
+  const settled = f.probed && c.nothingToMove && (!f.metadataFlow || c.registrationNeeded === false)
   const state = f.runActive
     ? "running"
     : // A run that waits for the user shows over another source's followed run.
@@ -118,7 +104,7 @@ export function selectUpgradeStatus(f: CheckFacts & RunFacts): {
     ? "offered"
     : c.scanFailed
     ? "failed"
-    : finishing
+    : c.finishing
     ? "finishing"
     : settled
     ? "none"
@@ -140,7 +126,7 @@ export function selectUpgradeStatus(f: CheckFacts & RunFacts): {
     status: {
       state,
       phase,
-      registration: f.metadataFlow && (offered || finishing),
+      registration: f.metadataFlow && (offered || c.finishing),
       keepOpen: (f.metadataFlow && f.runActive && f.losesTransaction) || undefined,
     },
   }
@@ -167,10 +153,6 @@ export const NO_RUN: MountFacts = {
   recordChecked: false,
   followed: [],
   resuming: false,
-  railPending: undefined,
-  railUnread: true,
-  named: false,
-  registeredHere: undefined,
   runActive: false,
   sourceFollowed: false,
   followingRun: false,
