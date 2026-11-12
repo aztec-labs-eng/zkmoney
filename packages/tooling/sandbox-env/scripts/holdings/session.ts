@@ -203,6 +203,7 @@ async function accountSession(
         bindRail({
           routes: executorRoutes({ l1, eth: { chainId: BigInt(await l1.getChainId()) } }),
           holdings: vaults,
+          switchOnly: sky.flatMap((h) => h.executorView ?? []),
           listed: listedIds,
         }),
       ]).readonly,

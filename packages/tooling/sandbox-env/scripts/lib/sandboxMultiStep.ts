@@ -80,6 +80,20 @@ export async function externalVariables(
   return variables
 }
 
+/**
+ * The Sky converter's variables, which deploy the Sky converter adapter where oxide's plan deploys
+ * it for a supplied converter; none without one.
+ */
+export async function skyConverterVariables(
+  client: Pick<PublicClient, "getCode">,
+  converter: Address | undefined,
+): Promise<Record<string, string>> {
+  if (converter === undefined) return {}
+  const code = await client.getCode({ address: converter })
+  if (!code || code === "0x") throw new Error(`the Sky converter ${converter} has no code`)
+  return { skyDaiUsdsAddress: converter, skyDaiUsdsCodeHash: keccak256(code) }
+}
+
 export async function deployMultiStep(params: {
   client: Pick<PublicClient, "getCode" | "getChainId" | "getBlock" | "request">
   rpcUrl: string
@@ -88,20 +102,23 @@ export async function deployMultiStep(params: {
   /** Etherplan's state for this sandbox; each chain keeps its own below it. */
   stateRoot: string
   externals?: Partial<Record<MultiStepExternal, Address>>
+  /** Sky's DAI–USDS converter, when the sandbox has Sky savings. */
+  skyConverter?: Address
 }): Promise<SandboxFeature> {
   await ensureCreate2Factory(params.client)
-  const [chainId, genesis, externals] = await Promise.all([
+  const [chainId, genesis, externals, sky] = await Promise.all([
     params.client.getChainId(),
     params.client.getBlock({ blockNumber: 0n }),
     externalVariables(params.client, params.externals ?? {}),
+    skyConverterVariables(params.client, params.skyConverter),
   ])
   const contracts = await applyOxideFeature({
     project: MULTI_STEP_KEY,
     rpcUrl: params.rpcUrl,
     deployerKey: params.deployerKey,
     deployer: params.deployer,
-    variables: { mixer: "obsidion/sandbox/fea-multistep", chainId, ...externals },
+    variables: { mixer: "obsidion/sandbox/fea-multistep", chainId, ...externals, ...sky },
     stateDir: `${params.stateRoot}/${genesis.hash}/${MULTI_STEP_KEY}`,
   })
-  return multiStepFeature(contracts, externals)
+  return multiStepFeature(contracts, { ...externals, ...sky })
 }

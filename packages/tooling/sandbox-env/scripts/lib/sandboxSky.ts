@@ -25,6 +25,8 @@ type Deploy = (abi: Abi, bytecode: Hex, args: readonly unknown[]) => Promise<Add
 
 export interface SkyBridge {
   sUsds: Address
+  /** The DAI–USDS converter the executor's Sky converter adapter binds. */
+  daiUsds: Address
   portal: Address
   l2Token: string
   deployedAtBlock: string
@@ -72,6 +74,7 @@ export async function deploySkyBridge(params: {
   ])
   return {
     sUsds,
+    daiUsds,
     portal: portalAddress,
     l2Token,
     deployedAtBlock,

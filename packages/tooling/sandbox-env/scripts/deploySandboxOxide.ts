@@ -1600,6 +1600,7 @@ export async function deployLocalOxideSandbox(params: {
             deployer: deployer.address,
             stateRoot: ETHERPLAN_STATE_DIR,
             externals: forkedSky && mainnetExternals(),
+            skyConverter: sky?.daiUsds,
           })
         : undefined
 
