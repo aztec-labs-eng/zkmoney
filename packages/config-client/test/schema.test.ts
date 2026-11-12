@@ -308,24 +308,29 @@ describe("versions", () => {
     }
   })
 
-  it("declares vaults by bridge id and a conversion the wallet reads", () => {
-    const withVaults = (vaults: unknown) => {
+  it("names each portal Main or savings, by address", () => {
+    const withPortals = (portals: unknown) => {
       const doc = stagingDoc()
-      doc.versions["0.0.2"].vaults = vaults
+      doc.versions["0.0.2"].portals = portals
       return doc
     }
-    const vault = {
-      id: "fea-vault-steakusdc-v6",
-      base: "brg-dai-v6",
-      held: "brg-steakusdc-v6",
+    const main = "0x1E6142c98D83c8D14b09668d90583E940A646458"
+    const steak = {
+      id: "fea-vault-steakusdc",
+      portal: "0x3E6142c98D83c8D14b09668d90583E940A646458",
+      base: main,
       conversion: "Psm",
     }
-    expect(parseConfigProfile(withVaults([vault])).versions["0.0.2"]).toMatchObject({
-      vaults: [vault],
-    })
-    const bad = [[{ ...vault, conversion: "Curve" }], [{ ...vault, held: "" }], [{ id: vault.id }]]
-    for (const vaults of bad) {
-      expect(() => parseConfigProfile(withVaults(vaults))).toThrow(/vaults/)
+    const portals = { main: [main], savings: [steak] }
+    expect(parseConfigProfile(withPortals(portals)).versions["0.0.2"]).toMatchObject({ portals })
+    const bad = [
+      { main: [], savings: [] },
+      { main: [main] },
+      { main: [main], savings: [{ ...steak, conversion: "Curve" }] },
+      { main: [main], savings: [{ ...steak, portal: "brg-steakusdc-v6" }] },
+    ]
+    for (const each of bad) {
+      expect(() => parseConfigProfile(withPortals(each))).toThrow(/portals/)
     }
   })
 

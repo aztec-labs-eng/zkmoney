@@ -9,7 +9,7 @@ import {
   isRetiredRollupSource,
   loadOxideDeployment,
   loadRetiredRollupSources,
-  withDeclaredVaults,
+  withSavingsPortals,
   type DeploymentHoldings,
   type OxideDeployment,
   type OxideDeploymentTable,
@@ -186,8 +186,9 @@ export function createPageChain(
               network,
               ...(revalidate ? { cache: "no-cache" as const } : {}),
             })
-      return config.vaults?.length
-        ? { ...pinned, deployment: withDeclaredVaults(pinned.deployment, config.vaults) }
+      const savings = config.portals?.savings
+      return savings?.length
+        ? { ...pinned, deployment: withSavingsPortals(pinned.deployment, savings) }
         : pinned
     },
   })()

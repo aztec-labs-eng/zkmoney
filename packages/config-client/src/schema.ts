@@ -145,19 +145,23 @@ const versionSchema = z.strictObject({
    */
   holdings: z.array(featureId).optional(),
   /**
-   * Vaults `oxide`'s manifest lists no feature for: each holds the `held` bridge's token over the
-   * `base` bridge, by bridge id. A vault's `held` token is never a deposit token. It shows once
-   * `holdings` names its id. The manifest's own feature of an id wins.
+   * What each portal of `oxide`'s pinned deployment is to the wallet. `main`: the portals whose
+   * tokens the deposit surfaces offer. `savings`: each holds `portal`'s token over `base`'s, under
+   * an `id` that `holdings` lists it by; a manifest feature of that id supplies its contracts. A
+   * portal in neither shows nowhere. Absent: the manifest's features split the rows.
    */
-  vaults: z
-    .array(
-      z.strictObject({
-        id: featureId,
-        base: z.string().min(1),
-        held: z.string().min(1),
-        conversion: z.enum(CONVERSION_KINDS),
-      }),
-    )
+  portals: z
+    .strictObject({
+      main: z.array(l1Address).min(1),
+      savings: z.array(
+        z.strictObject({
+          id: featureId,
+          portal: l1Address,
+          base: l1Address,
+          conversion: z.enum(CONVERSION_KINDS),
+        }),
+      ),
+    })
     .optional(),
   /**
    * Exact bytes at `artifacts/<generation>/<version>.json`; absent on profiles predating catalogs.

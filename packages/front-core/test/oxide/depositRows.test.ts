@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts"
 import {
   pinnedOxideDeployment,
-  withDeclaredVaults,
+  withSavingsPortals,
   type OxideDeploymentTable,
 } from "@obsidion/core/oxide"
 import { depositRows, mainDepositTokenRoutes } from "../../src/oxide/depositTokenRoutes"
@@ -120,20 +120,31 @@ describe("depositRows", () => {
     expect(underlying(depositRows(table(SKY_ROWS, { features })).main)).toEqual([SUSDS, DAI])
   })
 
-  it("keeps a vault the profile declares off Main, and its base on Main whatever pays the fees", () => {
+  it("offers only the portals the profile lists as Main, and a row it names nowhere shows nowhere", () => {
+    const rows = table([...SKY_ROWS, bridge("usd2", USD2, l1("cc"), "a3")], {
+      features: SKY_FEATURE,
+    })
+
+    const listed = depositRows(rows, [MAIN_PORTAL.toUpperCase().replace("0X", "0x")])
+    expect(underlying(listed.main)).toEqual([DAI])
+    expect(underlying(listed.product.map(({ row }) => row))).toEqual([SUSDS])
+
+    expect(underlying(depositRows(rows, [l1("cc")]).main)).toEqual([USD2])
+  })
+
+  it("keeps a savings portal the profile names off Main, and its base on Main whatever pays the fees", () => {
     const plain = table([...SKY_ROWS, bridge("usd2", USD2, l1("cc"), "a3")], {}, USD2)
-    const vault = { id: "fea-vault-susds-sandbox", conversion: "DaiUsds" as const }
-    const declared = {
+    const named = {
       ...plain,
-      deployment: withDeclaredVaults(plain.deployment, [
-        { ...vault, base: "brg-dai-sandbox", held: "brg-susds-sandbox" },
+      deployment: withSavingsPortals(plain.deployment, [
+        { id: "fea-vault-susds", portal: l1("bb"), base: MAIN_PORTAL, conversion: "DaiUsds" },
       ]),
     }
 
     expect(underlying(depositRows(plain).main)).toEqual([SUSDS, DAI, USD2])
-    const rows = depositRows(declared)
+    const rows = depositRows(named)
     expect(underlying(rows.main)).toEqual([DAI, USD2])
-    expect(rows.product).toMatchObject([{ feature: { id: vault.id }, role: "position" }])
+    expect(rows.product).toMatchObject([{ feature: { id: "fea-vault-susds" }, role: "position" }])
   })
 })
 

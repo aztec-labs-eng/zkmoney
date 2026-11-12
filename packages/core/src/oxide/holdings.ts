@@ -229,35 +229,40 @@ function vaultHolding(
   }
 }
 
-/** A vault the profile declares, by its bridges' ids, where the manifest lists no feature for it. */
-export interface DeclaredVault {
-  /** The feature id the vault takes, e.g. `fea-vault-steakusdc-v6`. */
+/** A savings portal the profile names: `portal`'s token held over `base`'s. */
+export interface SavingsPortal {
+  /** The holding's id: a manifest feature's, or a name the profile gives it. */
   id: string
+  portal: string
   base: string
-  held: string
   conversion: ConversionKind
 }
 
 /**
- * `deployment` with a vault feature for each of `vaults` whose id it lacks, so the holdings and the
- * deposit rows read a declared vault as they read the manifest's.
+ * `deployment` with a vault feature for each of `savings` that no manifest feature has the id of,
+ * so its holding reads as a manifest vault's. One whose portals the deployment lacks adds none.
  */
-export function withDeclaredVaults(
+export function withSavingsPortals(
   deployment: OxideDeployment,
-  vaults: readonly DeclaredVault[] | undefined,
+  savings: readonly SavingsPortal[] | undefined,
 ): OxideDeployment {
   const features = deployment.features ?? []
-  const added = (vaults ?? [])
-    .filter(({ id }) => !features.some((feature) => feature.id === id))
-    .map(
-      ({ id, base, held, conversion }): OxideFeature => ({
+  const idOf = (portal: string) =>
+    deployment.bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())?.id
+  const added = (savings ?? []).flatMap(({ id, portal, base, conversion }): OxideFeature[] => {
+    const held = idOf(portal)
+    const main = idOf(base)
+    if (!held || !main || features.some((feature) => feature.id === id)) return []
+    return [
+      {
         id,
         project: VAULT_PROJECT,
-        bridges: { [VAULT_ROLES.base]: base, [VAULT_ROLES.held]: held },
+        bridges: { [VAULT_ROLES.base]: main, [VAULT_ROLES.held]: held },
         contracts: {},
         variables: { conversion },
-      }),
-    )
+      },
+    ]
+  })
   return added.length === 0 ? deployment : { ...deployment, features: [...features, ...added] }
 }
 

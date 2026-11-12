@@ -5,7 +5,7 @@ import {
   holdingCatalog,
   pinnedHoldings,
   pinnedOxideDeployment,
-  withDeclaredVaults,
+  withSavingsPortals,
 } from "../../dist/oxide/index.js"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
@@ -417,40 +417,49 @@ test("a vault whose base is another holding's held token keeps its own line", ()
   )
 })
 
-const DECLARED = {
-  id: "fea-vault-steakusdc-v6",
-  base: "brg-dai-v6",
-  held: "brg-steakusdc-v6",
+const STEAK = {
+  id: "fea-vault-steakusdc",
+  portal: SHARE_PORTAL,
+  base: DAI_PORTAL,
   conversion: "Psm",
 }
 
-test("a vault the profile declares is the holding its manifest feature would be", () => {
+test("a savings portal the profile names is the holding a manifest vault feature would be", () => {
   const executor = { "fea-multistep-v6": executorFeature() }
   const listed = deployment({ ...executor, "fea-vault-steakusdc-v6": vaultFeature() })
-  const declared = withDeclaredVaults(deployment(executor), [DECLARED])
-
+  const named = withSavingsPortals(deployment(executor), [
+    { ...STEAK, portal: SHARE_PORTAL.toLowerCase() },
+  ])
   const read = (d) => {
     const { holdings, rejected } = deploymentHoldings(d)
     return {
-      holdings: holdings.map((h) => ({ ...h, base: h.base.id, held: h.held.id })),
+      holdings: holdings.map((h) => ({ ...h, id: "", base: h.base.id, held: h.held.id })),
       rejected,
     }
   }
-  assert.equal(read(declared).holdings.length, 1)
-  assert.deepEqual(read(declared), read(listed))
+
+  assert.equal(read(named).holdings.length, 1)
+  assert.deepEqual(read(named), read(listed))
 })
 
-test("a declared vault is checked like a feature, and the manifest's feature of its id wins", () => {
+test("a savings portal is checked like a feature, and a manifest feature of its id keeps its own contracts", () => {
   const bare = deployment({})
-  assert.equal(withDeclaredVaults(bare, undefined), bare)
-  assert.deepEqual(deploymentHoldings(withDeclaredVaults(bare, [DECLARED])), {
-    holdings: [],
-    rejected: [{ id: DECLARED.id, code: "holding.noExecutor", detail: "multistep" }],
-  })
+  assert.equal(withSavingsPortals(bare, undefined), bare)
+  assert.deepEqual(
+    deploymentHoldings(withSavingsPortals(bare, [{ ...STEAK, id: "fea-vault-steak" }])),
+    {
+      holdings: [],
+      rejected: [{ id: "fea-vault-steak", code: "holding.noExecutor", detail: "multistep" }],
+    },
+  )
 
-  const listed = deployment({
-    "fea-multistep-v6": executorFeature(),
-    "fea-vault-steakusdc-v6": vaultFeature("None"),
-  })
-  assert.equal(withDeclaredVaults(listed, [DECLARED]), listed)
+  const sky = deployment({ "fea-sky-v6": skyFeature() })
+  const named = { id: "fea-sky-v6", portal: SUSDS_PORTAL, base: DAI_PORTAL, conversion: "DaiUsds" }
+  assert.equal(withSavingsPortals(sky, [named]), sky)
+})
+
+test("a savings portal the deployment lacks adds no holding", () => {
+  const bare = deployment({})
+  const gone = { ...STEAK, portal: "0x4E6142c98D83c8D14b09668d90583E940A646458" }
+  assert.equal(withSavingsPortals(bare, [gone]), bare)
 })

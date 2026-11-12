@@ -93,17 +93,23 @@ function productBinding(
 }
 
 /**
- * Splits the table's rows into Main's and products'. A row is a product's when a feature binds its bridge in a role
- * other than Main's (Sky binds DAI as `dai`), unless it is the fee token's row, which is Main's whatever binds it. So a
- * new plain row is offered with no release, and a new feature-bound row stays hidden until its product surfaces it.
+ * Splits the table's rows into Main's and products'. With `mainPortals`, the profile's list, Main's rows are those
+ * of its portals alone, so a new row is offered nowhere until the profile names it. Without it, a row is a product's
+ * when a feature binds its bridge in a role other than Main's (Sky binds DAI as `dai`), unless it is the fee token's
+ * row, and every other row is Main's.
  */
-export function depositRows(table: OxideDeploymentTable): DepositRows {
+export function depositRows(
+  table: OxideDeploymentTable,
+  mainPortals?: readonly string[],
+): DepositRows {
   const fee = feeTokenRow(table)
+  const listed = mainPortals && new Set(mainPortals.map((portal) => portal.toLowerCase()))
   const rows: DepositRows = { main: [], product: [] }
   for (const row of table.rows) {
-    const binding = row === fee ? undefined : productBinding(table.deployment, row.bridge)
+    const main = listed ? listed.has(row.bridge.portal.toLowerCase()) : row === fee
+    const binding = main ? undefined : productBinding(table.deployment, row.bridge)
     if (binding) rows.product.push({ row, ...binding })
-    else rows.main.push(row)
+    else if (main || !listed) rows.main.push(row)
   }
   return rows
 }
@@ -113,8 +119,9 @@ export function mainDepositTokenRoutes(
   table: OxideDeploymentTable,
   chainId: number | bigint,
   intent: SipaIntentName = "deposit",
+  mainPortals?: readonly string[],
 ): DepositTokenRoute[] {
-  const main = new Set(depositRows(table).main)
+  const main = new Set(depositRows(table, mainPortals).main)
   return depositTokenRoutes(table, chainId, intent).filter((route) => main.has(route.row))
 }
 
