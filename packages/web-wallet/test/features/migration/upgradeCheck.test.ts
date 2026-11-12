@@ -5,6 +5,7 @@ import type { ResidualScan } from "../../../src/features/migration/residualProbe
 import {
   CHECK_RUN_MS,
   createUpgradeChecks,
+  NOTHING_READ,
   upgradeCheckTransition,
   type UpgradeCheckEvent,
   type UpgradeCheckRecord,
@@ -26,7 +27,7 @@ const answered = (run: number, found = scan): UpgradeCheckRecord => ({
     since: 0,
     handle: "taga",
     state: "answered",
-    answer: { probeIncomplete: found === partial },
+    answer: { ...NOTHING_READ, probeIncomplete: found === partial },
   },
 })
 const failed = (run: number, failure = down): UpgradeCheckRecord => ({
@@ -41,6 +42,12 @@ const begin = (n: number, woken: boolean, at = 50, handle = "taga"): UpgradeChec
 })
 const answer = (n: number, found = scan): UpgradeCheckEvent => ({
   type: "answer",
+  run: n,
+  scan: found,
+  read: NOTHING_READ,
+})
+const scanned = (n: number, found = partial): UpgradeCheckEvent => ({
+  type: "scan",
   run: n,
   scan: found,
 })
@@ -74,6 +81,43 @@ describe("upgradeCheckTransition", () => {
     ["a begin no newer than the run", checking(2), begin(2, true), undefined],
     ["5: the run answers with its scan", checking(1), answer(1), answered(1)],
     ["5: an incomplete scan", checking(1), answer(1, partial), answered(1, partial)],
+    [
+      "5: the run answers with what it read past the probe",
+      checking(1),
+      { ...answer(1), read: { ...NOTHING_READ, quoteFailed: true } } as UpgradeCheckEvent,
+      {
+        scan,
+        check: {
+          run: 1,
+          since: 0,
+          handle: "taga",
+          state: "answered",
+          answer: { ...NOTHING_READ, quoteFailed: true, probeIncomplete: false },
+        },
+      },
+    ],
+    [
+      "the probe's scan shows while the run reads on",
+      checking(1),
+      scanned(1),
+      { scan: partial, ...checking(1) },
+    ],
+    ["a replaced run's scan", checking(2), scanned(1), undefined],
+    ["a scan once the run failed", failed(1), scanned(1), undefined],
+    [
+      "a run's move drops the answer, keeping its scan",
+      answered(1),
+      { type: "moved" },
+      { scan, ...checking(2) },
+    ],
+    [
+      "a run's move drops the run in flight, keeping its failure",
+      checking(1, unread),
+      { type: "moved" },
+      checking(2, unread),
+    ],
+    ["a run's move before any check", {}, { type: "moved" }, undefined],
+    ["the dropped run's answer", checking(2), answer(1), undefined],
     ["6: a replaced run's answer", checking(2), answer(1), undefined],
     ["6: a replaced run's failure", checking(2), fail(1, down), undefined],
     ["7: a second answer", answered(1), answer(1, partial), undefined],
@@ -107,7 +151,7 @@ describe("upgradeCheckTransition", () => {
     const checks = createUpgradeChecks()
     const run = checks.begin(0, true, "taga")
     expect(run).toBe(1)
-    checks.answer(run!, scan)
+    checks.answer(run!, scan, NOTHING_READ)
     expect(checks.begin(10, false, "taga")).toBeUndefined()
     expect(checks.view.get()).toEqual(answered(1))
   })

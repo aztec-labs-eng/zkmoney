@@ -1,4 +1,5 @@
 import type { MetadataMigrationPhase } from "@obsidion/front-core"
+import type { HistoricResidualSummary } from "./historicResiduals"
 import type { UpgradeStatus } from "./migrationDialog"
 import type { UpgradeCheckRecord } from "./upgradeCheck"
 
@@ -145,9 +146,18 @@ export function selectUpgradeStatus(f: CheckFacts & RunFacts): {
   }
 }
 
+/** What the check's facts take from the mount. */
+export type CheckMount = Omit<
+  CheckFacts,
+  "scanned" | "probeIncomplete" | "movable" | "quoteFailed" | "registration"
+> & {
+  /** The old versions, by portal, whose funds a run already moves. */
+  followed: readonly string[]
+}
+
 /** What the mount still decides while the run stays in it (ZKM-1625). */
-export type MountFacts = Omit<CheckFacts, "scanned" | "probeIncomplete"> &
-  Omit<RunFacts, "probed" | "checkFailed"> & {
+export type MountFacts = CheckMount &
+  Omit<RunFacts, "probed" | "checkFailed" | "holdingsMissing"> & {
     /** A follow, or the read of the saved runs, failed. */
     runFailed: boolean
   }
@@ -155,14 +165,12 @@ export type MountFacts = Omit<CheckFacts, "scanned" | "probeIncomplete"> &
 export const NO_RUN: MountFacts = {
   metadataFlow: false,
   recordChecked: false,
-  movable: [],
-  quoteFailed: false,
+  followed: [],
   resuming: false,
   railPending: undefined,
   railUnread: true,
   named: false,
   registeredHere: undefined,
-  holdingsMissing: false,
   runActive: false,
   sourceFollowed: false,
   followingRun: false,
@@ -170,27 +178,66 @@ export const NO_RUN: MountFacts = {
   runFailed: false,
 }
 
-/** `movable` compares by its entries. */
+/** `followed` compares by its entries. */
 export function sameMountFacts(a: MountFacts, b: MountFacts): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof MountFacts)[])
   return [...keys].every((k) =>
-    k === "movable"
-      ? a.movable.length === b.movable.length && a.movable.every((m, i) => m === b.movable[i])
+    k === "followed"
+      ? a.followed.length === b.followed.length && a.followed.every((p, i) => p === b.followed[i])
       : Object.is(a[k], b[k]),
   )
 }
 
-/** The check's facts from its record, and the rest from the mount. */
-export function upgradeFacts(
-  { check, lockFailure }: UpgradeCheckRecord,
-  { runFailed, ...mount }: MountFacts,
-): CheckFacts & RunFacts {
+/** A source still taking transactions. The metadata flow neither reads nor moves one without a run. */
+export function liveSource(r: HistoricResidualSummary): boolean {
+  return !r.frozen && !r.incomplete
+}
+
+/** Funds a source's first batch could move: a balance, or a frozen source's unclaimed deposits. */
+export function holdsFunds(r: HistoricResidualSummary): boolean {
+  return r.balance > 0n || (r.frozen && r.sweptDeposits > 0)
+}
+
+/** Funds Home counts on a source: what a batch could move, and deposits still waiting to. */
+export function holdsBalance(r: HistoricResidualSummary): boolean {
+  return holdsFunds(r) || (r.frozen && r.waitingDeposits > 0)
+}
+
+/** The check's facts from its record, the rest from the mount. */
+export function checkFacts(
+  { check, scan }: UpgradeCheckRecord,
+  { followed, ...mount }: CheckMount,
+): CheckFacts {
   const answer = check?.state === "answered" ? check.answer : undefined
+  // Only a frozen source moves, through the metadata flow; nothing moves one awaiting its freeze.
+  const movable = (r: HistoricResidualSummary) => {
+    if (!mount.metadataFlow || r.awaitingFreeze || r.awaitingFeature) return false
+    const portal = r.tuple.portal.toLowerCase()
+    if (!holdsFunds(r) || !r.frozen || followed.includes(portal)) return false
+    const quote = answer?.quotes.get(portal)
+    return quote && quote.movable > 0n
+  }
   return {
     ...mount,
     scanned: !!answer,
-    probed: !!answer,
     probeIncomplete: !!answer?.probeIncomplete,
+    movable: (scan?.residuals ?? []).map(movable),
+    quoteFailed: !!answer?.quoteFailed,
+    registration: answer?.registration,
+  }
+}
+
+export function upgradeFacts(
+  record: UpgradeCheckRecord,
+  { runFailed, followed, ...mount }: MountFacts,
+): CheckFacts & RunFacts {
+  const { check, lockFailure } = record
+  const answer = check?.state === "answered" ? check.answer : undefined
+  return {
+    ...mount,
+    ...checkFacts(record, { ...mount, followed }),
+    probed: !!answer,
+    holdingsMissing: !!answer?.holdingsMissing,
     checkFailed: runFailed || check?.state === "failed" || !!lockFailure,
   }
 }

@@ -2,7 +2,6 @@ import {
   accountRecordState,
   createMetadataMigrationSession,
   pubkeyToR1KeyArg,
-  savingsValue,
   UpgradeActivity,
   type SipaDeposits,
 } from "@obsidion/front-core"
@@ -28,10 +27,10 @@ import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { portalContract } from "../token/oxideToken"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
-import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
+import { sourceFrozenEscrows, sourceLinkRows, type LinkOwner } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSweptDeposits } from "./sourceSipaSources"
-import { oldVersionScope } from "./oldVersionBalance"
+import { writeOldHoldings, type OldHoldings } from "./oldVersionBalance"
 import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
 import { SourceBusyError } from "./migrationErrors"
 import { sharePriceAt } from "../savings/savingsLine"
@@ -72,7 +71,7 @@ export async function createWebMetadataMigration(params: {
   deposits: Pick<SipaDeposits, "get">
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys" | "signMetadataChallenge">
   /** The session the run is for; the run records old-version holdings in its balance store. */
-  own: Session
+  own: LinkOwner & Pick<Session, "balanceStore">
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined
   contractService: ContractService
@@ -86,6 +85,8 @@ export async function createWebMetadataMigration(params: {
   tipRecipient?: Address
   /** Swept deposits the account's own scan misses, such as an address no `SIPA` event announced. */
   extraDeposits?: FrozenDepositDescriptor[]
+  /** Takes what the source holds in place of the balance store. */
+  holdings?: (held: OldHoldings) => void
 }) {
   const { config, chain: pageChain } = params.own.page
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
@@ -194,17 +195,14 @@ export async function createWebMetadataMigration(params: {
     deposits: params.deposits,
     holdings: async (amount, anchor) => {
       checkSession()
-      const value =
+      const held =
         params.current.portal.toLowerCase() === config.oxideProfile.portal.toLowerCase()
-          ? amount
-          : savingsValue(amount, await sharePriceAt(pageChain, params.current.portal))
+          ? { amount, anchor }
+          : { amount, anchor, sharePrice: await sharePriceAt(pageChain, params.current.portal) }
       checkSession()
-      await balances.write(
-        oldVersionScope(config, params.historic.portal, params.account.getAddress().toString()),
-        params.historic.l2Token,
-        value,
-        anchor,
-      )
+      if (params.holdings) return params.holdings(held)
+      const account = params.account.getAddress().toString()
+      await writeOldHoldings(config, balances, params.historic, account, held)
     },
     storage: {
       getItem: async (key) => {

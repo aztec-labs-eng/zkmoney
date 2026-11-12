@@ -70,15 +70,15 @@ import {
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
 import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
-import { webAccountRecordState } from "../features/migration/createWebMetadataMigration"
+import {
+  createWebMetadataMigration,
+  webAccountRecordState,
+} from "../features/migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "../features/migration/metadataRecord"
+import { oldVersionReads } from "../features/migration/oldVersionReads"
 import { residualProbes } from "../features/migration/residualProbe"
 import { upgradeChecking } from "../features/migration/upgradeCheck"
-import { checkUpgradeLock, releaseUpgradeLock } from "../features/migration/upgradeLock"
-import {
-  markOldHoldingsRead,
-  setOldVersionDestinations,
-} from "../features/migration/oldVersionBalance"
+import { upgradeReads } from "../features/migration/upgradeReads"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { l1PublicClient } from "../config/oxideTuple"
@@ -345,22 +345,24 @@ export function sessionTasks(session: Core) {
       sessionLock: deps.sessionLock,
       account,
     })
+  const oldVersions =
+    account &&
+    token &&
+    oldVersionReads(
+      page.query,
+      { ...session, namespace, device: deps.device, account, token },
+      createWebMetadataMigration,
+    )
   const upgrade = upgradeChecking(
-    account && residualProbe
-      ? {
+    account && residualProbe && oldVersions && balanceStore
+      ? upgradeReads(session, balanceStore, {
           wallet,
           account,
           handle: derived([session.identity], (identity) => identity.value?.handle),
           probe: residualProbe,
-          marks: {
-            destinations: (scan) =>
-              setOldVersionDestinations(page.config, scan.current.portal, scan.destinations),
-            holdingsRead: (address) => markOldHoldingsRead(page.config, address),
-          },
-          readLock: (address) => checkUpgradeLock(session, address),
-          releaseLock: (address) => releaseUpgradeLock(session, address),
-          now: page.now,
-        }
+          quote: oldVersions.quote,
+          registration: oldVersions.registration,
+        })
       : undefined,
   )
   const upgradeStatus = upgrade.status
@@ -930,6 +932,8 @@ export function sessionTasks(session: Core) {
       metadataRecordState,
       /** What the account still holds on retired deployments; null for a visitor. */
       residualProbe,
+      /** The approvals the account's record update asks for; null for a visitor. */
+      registrationApprovals: oldVersions && oldVersions.approvals,
       /** What the upgrade check read. */
       upgradeChecks: upgrade.checks,
       /** The run's facts, which the migration mount writes while the run stays in it (ZKM-1625). */
@@ -1019,6 +1023,7 @@ declare module "../session/session" {
     accountKeys: Services["accountKeys"]
     metadataRecordState: Services["metadataRecordState"]
     residualProbe: Services["residualProbe"]
+    registrationApprovals: Services["registrationApprovals"]
     upgradeChecks: Services["upgradeChecks"]
     upgradeRun: Services["upgradeRun"]
     upgradeStatus: Services["upgradeStatus"]
