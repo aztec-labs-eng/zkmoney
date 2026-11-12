@@ -316,7 +316,9 @@ const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS, RECORD_CHECK_WAIT_MS }
 const { openMigrationDialog, useUpgradeStatus } = await import(
   "../../../src/features/migration/migrationDialog"
 )
-const { UpgradeKeepOpenBanner } = await import("../../../src/features/migration/UpgradeIntro")
+const { KeepOpenNotice } = await import(
+  "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
+)
 const { markOldHoldingsRead, markUpgradeMovesFunds, oldVersionScope, useOldVersionHoldings } =
   await import("../../../src/features/migration/oldVersionBalance")
 const { loadRecords, selectEntry } = await import("@obsidion/front-core")
@@ -1926,11 +1928,13 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).toContain("Keep zk.money open")
     const shell = document.createElement("div")
     const shellRoot = createRoot(shell)
-    await act(async () => shellRoot.render(<UpgradeKeepOpenBanner />))
+    await act(async () => shellRoot.render(<KeepOpenNotice />))
+    const line = () =>
+      shell.querySelector("[data-testid=keep-open-notice]")?.getAttribute("data-line")
     expect(detectedModal()?.textContent).toContain("Upgrading...")
-    expect(shell.textContent).toContain("Keep zk.money open")
+    expect(line()).toBe("keep")
     await act(async () => finish({ phase: "arriving", plan: "p" }))
-    expect(shell.textContent).toBe("")
+    expect(line()).not.toBe("keep")
     expect(detectedModal()?.textContent).toContain("Moving your funds")
     await act(async () => shellRoot.unmount())
   })

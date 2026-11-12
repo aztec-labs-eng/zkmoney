@@ -308,6 +308,75 @@ describe("versions", () => {
     }
   })
 
+  describe("portals", () => {
+    const main = stagingDoc().versions["0.0.2"].oxide.portal as string
+    const steak = {
+      id: "steakusdc",
+      portal: "0x3E6142c98D83c8D14b09668d90583E940A646458",
+      base: main,
+      conversion: "Psm",
+    }
+    const withPortals = (portals: unknown, holdings?: string[]) => {
+      const doc = stagingDoc()
+      doc.versions["0.0.2"].portals = portals
+      if (holdings) doc.versions["0.0.2"].holdings = holdings
+      return doc
+    }
+
+    it("names each portal Main or savings by address, under a conversion a later build may add", () => {
+      const portals = { main: [main], savings: [{ ...steak, conversion: "Curve" }] }
+      expect(parseConfigProfile(withPortals(portals)).versions["0.0.2"]).toMatchObject({ portals })
+      expect(() =>
+        parseConfigProfile(withPortals({ main: [main], savings: [steak] }, [steak.id])),
+      ).not.toThrow()
+    })
+
+    it.each([
+      ["no savings list", { main: [main] }, undefined, /portals/],
+      [
+        "a savings portal that is no address",
+        { main: [main], savings: [{ ...steak, portal: "brg-x" }] },
+        undefined,
+        /portals/,
+      ],
+      [
+        "a main without oxide.portal",
+        { main: [steak.portal], savings: [] },
+        undefined,
+        /leaves oxide\.portal out/,
+      ],
+      [
+        "a savings id twice",
+        {
+          main: [main],
+          savings: [steak, { ...steak, portal: "0x4E6142c98D83c8D14b09668d90583E940A646458" }],
+        },
+        undefined,
+        /two savings portals/,
+      ],
+      [
+        "a savings portal over itself",
+        { main: [main], savings: [{ ...steak, base: steak.portal }] },
+        undefined,
+        /over itself/,
+      ],
+      [
+        "a portal in both lists",
+        { main: [main], savings: [{ ...steak, portal: main.toLowerCase() }] },
+        undefined,
+        /as Main and as savings/,
+      ],
+      [
+        "a holding that savings does not name",
+        { main: [main], savings: [steak] },
+        ["fea-sky-v6"],
+        /does not name/,
+      ],
+    ])("refuses %s", (_, portals, holdings, message) => {
+      expect(() => parseConfigProfile(withPortals(portals, holdings))).toThrow(message)
+    })
+  })
+
   it("validates a vkey hash when present, and a version may omit the block entirely", () => {
     const doc = stagingDoc()
     for (const version of Object.values<any>(doc.versions)) {

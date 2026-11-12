@@ -30,3 +30,7 @@ export const selectAddStep: typeof actual.selectAddStep = (saved, input = {}) =>
     ...(input.now !== undefined && { now: CAPTURE_NOW }),
   })
 }
+
+/** How the Passkeys sheet closes under the open fixture: with its driver, as its screen reads it. */
+export const selectSheetClose: typeof actual.selectSheetClose = (saved, drive) =>
+  actual.selectSheetClose(saved, backupFixture()?.input.drive ?? drive)
