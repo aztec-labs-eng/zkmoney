@@ -7,6 +7,17 @@
   "l1RpcUrl": "https://ethereum-rpc.publicnode.com",
   "domain": "zk.money",
   "zkmoneyApi": true,
+  "portals": {
+    "main": ["0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042"],
+    "savings": [
+      {
+        "id": "fea-sky-v6",
+        "portal": "0x2EbFEE284bABf94869FAC44BC85eDb3C34e536D8",
+        "base": "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042",
+        "conversion": "DaiUsds"
+      }
+    ]
+  },
   "shared": {
     "l1ChainId": 1,
     "xmtpEnv": "production",
