@@ -59,7 +59,7 @@ const stub = (path: string, body: string) => {
   chmodSync(path, 0o755)
 }
 
-const runPublish = (overrides: Record<string, string | undefined> = {}) => {
+const runPublish = (overrides: Record<string, string | undefined> = {}, target = TARGET) => {
   const merged: Record<string, string | undefined> = {
     ...process.env,
     MANIFEST_AZTEC_VERSION: "v5",
@@ -76,7 +76,7 @@ const runPublish = (overrides: Record<string, string | undefined> = {}) => {
   for (const [key, value] of Object.entries(merged)) {
     if (value !== undefined) env[key] = value
   }
-  return spawnSync("bash", [join(PROFILE_SCRIPTS, "compose_contracts_slice.sh"), TARGET, SHA], {
+  return spawnSync("bash", [join(PROFILE_SCRIPTS, "compose_contracts_slice.sh"), target, SHA], {
     cwd: REPO_ROOT,
     env,
     encoding: "utf8",
@@ -301,6 +301,162 @@ describe("contracts publish: composition", () => {
       "schemaVersion",
       "vkeys",
     ])
+  })
+})
+
+describe("contracts publish: the target's portals and holdings", () => {
+  // The committed prod target, against a manifest built from the portals it names.
+  const prod = JSON.parse(readFileSync(join(REPO_ROOT, "targets/prod.json"), "utf8"))
+  const PROD_URL = "https://oxide.example/v6/v6-prod/releases.json"
+  const [DAI_PORTAL] = prod.portals.main
+  const SKY = "fea-sky-v6"
+  const savings = (id: string) =>
+    prod.portals.savings.find((entry: { id: string }) => entry.id === id)
+  const vault = savings(prod.holdings.find((id: string) => id !== SKY))
+  const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+  const OXIDE_SHA = "d".repeat(40)
+  const address = (byte: string) => "0x" + byte.repeat(20)
+  const bridge = (key: string, portal: string, token: string) => ({
+    key,
+    bridgeId: `brg-${key}-v6`,
+    token,
+    underlying: token,
+    portal,
+    l2Token: "0x" + key.length.toString(16).padStart(2, "0").repeat(32),
+  })
+  const BRIDGES = [
+    bridge("dai", DAI_PORTAL, DAI),
+    bridge("susds", savings(SKY).portal, "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"),
+    bridge("steakusdc", vault.portal, "0xbeef088055857739C12CD3765F20b7679Def0f51"),
+  ]
+  const FEATURES = {
+    [SKY]: {
+      project: "sky",
+      bridges: { dai: "brg-dai-v6", sUsds: "brg-susds-v6" },
+      contracts: { skyEscrowFactory: address("fa"), skyWithdrawalExecutor: address("e5") },
+    },
+    "fea-multistep-v6": {
+      project: "multistep",
+      bridges: {},
+      contracts: {
+        multiStepExecutor: address("e7"),
+        erc4626Adapter: address("a1"),
+        portalDepositAdapter: address("a2"),
+        skyConverterAdapter: address("a3"),
+        makerPsmAdapter: address("a4"),
+        uniswapV3Adapter: address("a5"),
+      },
+    },
+  }
+  const serve = ({
+    bridges = BRIDGES,
+    features = FEATURES as Record<string, unknown>,
+    updatedAt = TIMESTAMP,
+  } = {}) => {
+    const manifest = join(dir, "v6-prod.json")
+    writeFileSync(
+      manifest,
+      JSON.stringify({
+        schemaVersion: "5",
+        deployments: [
+          {
+            label: "v6",
+            gitSha: OXIDE_SHA,
+            deployedAt: TIMESTAMP,
+            updatedAt,
+            chainId: "1",
+            rollupVersion: prod.shared.rollupVersion,
+            enclaveUrl: "https://enclave.example/rpc",
+            feeToken: DAI,
+            bridges,
+            features,
+          },
+        ],
+      }),
+    )
+    stub(
+      join(dir, "bin", "curl"),
+      `[ "\${@: -1}" = "${PROD_URL}" ] || { echo "unexpected curl: $*" >&2; exit 1; }\ncat "${manifest}"`,
+    )
+  }
+  const composeProd = () => {
+    write(
+      envelope({
+        network: prod.network,
+        oxide: {
+          manifestUrl: PROD_URL,
+          portal: DAI_PORTAL,
+          timestamp: TIMESTAMP,
+          gitSha: OXIDE_SHA,
+        },
+      }),
+    )
+    return runPublish(
+      { MANIFEST_AZTEC_VERSION: "v6", OXIDE_MANIFEST_URL: PROD_URL, OXIDE_PORTAL: DAI_PORTAL },
+      "prod",
+    )
+  }
+  const prodProfile = () => JSON.parse(readFileSync(join(outDir, "prod-v6.json"), "utf8"))
+  const prodVersion = () => {
+    const profile = prodProfile()
+    return profile.versions[profile.current]
+  }
+
+  it("writes them as the target has them once the pinned deployment carries them", () => {
+    serve()
+    const { status, stderr } = composeProd()
+    expect(status, stderr).toBe(0)
+    const version = prodVersion()
+    expect(version.portals).toEqual(prod.portals)
+    expect(version.holdings).toEqual(prod.holdings)
+    expect(version.holdingCopy).toEqual(prod.holdingCopy)
+  })
+
+  it("composes a version the profile validator accepts", () => {
+    serve()
+    expect(composeProd().status).toBe(0)
+    const profile = prodProfile()
+    profile.versions[profile.current] = {
+      ...prodVersion(),
+      nodeUrl: "https://node.example",
+      l1RpcUrl: prod.l1RpcUrl,
+      accountServiceUrl: "https://account.example",
+      zkmoneyApiUrl: "https://api.example",
+      paylinkDomain: "https://paylink.example",
+    }
+    mkdirSync(join(dir, "full"))
+    const file = join(dir, "full", "prod-v6.json")
+    writeFileSync(file, JSON.stringify(profile))
+    const { status, stdout, stderr } = spawnSync(
+      "pnpm",
+      ["--dir", "packages/backend/config-service", "--silent", "validate", file],
+      { cwd: REPO_ROOT, encoding: "utf8" },
+    )
+    expect(status, stdout + stderr).toBe(0)
+  })
+
+  it("refuses a savings portal the pinned deployment lacks", () => {
+    serve({ bridges: BRIDGES.filter(({ key }) => key !== "steakusdc") })
+    const { status, stderr } = composeProd()
+    expect(status).toBe(1)
+    expect(stderr).toContain("holdings do not fit")
+    expect(stderr).toContain(
+      `savings portal ${vault.id}'s portal ${vault.portal} is no bridge of v6`,
+    )
+  })
+
+  it("refuses a savings portal named for a manifest feature that is no holding", () => {
+    serve({ features: { ...FEATURES, [SKY]: { ...FEATURES[SKY], project: "swap" } } })
+    const { status, stderr } = composeProd()
+    expect(status).toBe(1)
+    expect(stderr).toContain(`holding ${SKY} is refused: holding.unsupported`)
+  })
+
+  it("refuses a manifest republished since the contracts deploy read it", () => {
+    serve({ updatedAt: "2026-08-20T12:00:00Z" })
+    const { status, stderr } = composeProd()
+    expect(status).toBe(1)
+    expect(stderr).toContain("since the contracts deploy read it")
   })
 })
 
