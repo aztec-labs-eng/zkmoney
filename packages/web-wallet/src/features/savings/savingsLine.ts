@@ -342,17 +342,19 @@ export function moveOutSource(savings: SavingsLine): PricedLine | undefined {
 }
 
 /**
- * The line a move uses: the one picked when it takes the move, else a move in's first listed line,
- * or the line `moveOutSource` empties first. A line the profile no longer lists takes no move in.
+ * The line a move uses: the one picked, or none when it cannot take the move, as a line the profile
+ * no longer lists takes no move in. With nothing picked, a move in's first listed line, or the line
+ * `moveOutSource` empties first.
  */
 export function moveLine(
   savings: SavingsLine,
   direction: SavingsDirection,
   picked?: string,
 ): SavingsLineFigures | undefined {
+  if (picked === undefined)
+    return direction === "in" ? moveInLine(savings) : moveOutSource(savings) ?? savings.lines[0]
   const asked = savings.lines.find(({ line }) => line.id === picked)
-  if (direction === "in") return asked && !asked.line.exitOnly ? asked : moveInLine(savings)
-  return asked ?? moveOutSource(savings) ?? savings.lines[0]
+  return direction === "in" && asked?.line.exitOnly ? undefined : asked
 }
 
 /** The lines a move can go through: listed ones going in, those with shares going out. */

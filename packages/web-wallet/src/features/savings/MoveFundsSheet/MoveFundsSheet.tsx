@@ -181,7 +181,9 @@ export function MoveFundsSheet({
   /** Why the review shows figures other than the ones confirmed. */
   const [requoted, setRequoted] = useState<string>()
   // A move in needs the terms accepted here, each time; a move out is the user's own funds coming back.
-  const [accepted, setAccepted] = useState(false)
+  // Kept by line: one provider's terms never stand for another's.
+  const [acceptedFor, setAcceptedFor] = useState<string>()
+  const accepted = line !== undefined && acceptedFor === line.id
   const termsNeeded = direction === "in" && !accepted
   const left = useRef(false)
   /** The move this sheet runs: its operation, and the cancel its build honors. */
@@ -366,6 +368,7 @@ export function MoveFundsSheet({
     </span>
   )
   const valid =
+    line !== undefined &&
     !unworded &&
     burnAtomic !== undefined &&
     burnAtomic > 0n &&
@@ -619,7 +622,11 @@ export function MoveFundsSheet({
             {requoted && <Warning tone="warning" title={requoted} />}
             <p className="ww-sheet__note">{copy.keepOpen}</p>
             {direction === "in" && row?.words && (
-              <SavingsTermsAccept words={row.words} accepted={accepted} onChange={setAccepted} />
+              <SavingsTermsAccept
+                words={row.words}
+                accepted={accepted}
+                onChange={(on) => setAcceptedFor(on ? line?.id : undefined)}
+              />
             )}
           </div>
           <SponsoredActionNotice reason={unsponsored} />

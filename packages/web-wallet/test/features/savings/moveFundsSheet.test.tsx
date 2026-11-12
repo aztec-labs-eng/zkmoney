@@ -450,6 +450,41 @@ describe("MoveFundsSheet", () => {
       expect(hint()).toBeNull()
       expect(button("Review").disabled).toBe(true)
     })
+
+    it("blocks a move in through a picked vault the profile no longer lists", async () => {
+      withVault(50n * ONE)
+      line.set({
+        ...line.get(),
+        lines: line
+          .get()
+          .lines.map((l) =>
+            l.line.id === VAULT.id ? { ...l, line: { ...VAULT, exitOnly: true } } : l,
+          ),
+      })
+      act(() =>
+        root.render(<MoveFundsSheet direction="in" holdingId={VAULT.id} onClose={() => {}} />),
+      )
+      type("10")
+      await settle()
+      expect(button("Review").disabled).toBe(true)
+      expect(state.quote).not.toHaveBeenCalled()
+    })
+
+    it("drops the terms accepted for one vault when the review's vault changes", async () => {
+      words({ [LINE.id]: WORDS, [VAULT.id]: { ...WORDS, provider: "Other" } })
+      act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+      type("10")
+      await settle()
+      act(() => button("Review").click())
+      accept()
+      expect(button("Confirm move").disabled).toBe(false)
+      // The vault becomes the first listed line, the one a move in with nothing picked goes through.
+      const [first] = line.get().lines
+      line.set({ ...line.get(), lines: [figures(VAULT, first!.position), first!] })
+      await settle()
+      expect(termsBox()!.checked).toBe(false)
+      expect(button("Confirm move").disabled).toBe(true)
+    })
   })
 
   describe("through a vault the profile gives no words", () => {

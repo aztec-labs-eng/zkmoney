@@ -275,9 +275,15 @@ describe("a vault's line beside Sky's", () => {
     expect(moveLine(savings, "out", LISTED.id)?.line.id).toBe(LISTED.id)
     expect(moveLine(savings, "in")?.line.id).toBe(LISTED.id)
     const delisted = select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id])
-    expect(moveLine(delisted, "in", VAULT.id)?.line.id).toBe(LISTED.id)
     expect(moveLine(delisted, "out", LISTED.id)?.line.id).toBe(LISTED.id)
     expect(moveLine(delisted, "out")?.line.id).toBe(VAULT.id)
+  })
+
+  it("never swaps a picked vault for another: one that cannot take the move is no line", () => {
+    const delisted = select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id])
+    expect(moveLine(delisted, "in", VAULT.id)).toBeUndefined()
+    expect(moveLine(delisted, "in", "fea-unknown")).toBeUndefined()
+    expect(moveLine(delisted, "out", "fea-unknown")).toBeUndefined()
   })
 
   it("offers each listed line for a move in, and each line with shares for a move out", () => {
