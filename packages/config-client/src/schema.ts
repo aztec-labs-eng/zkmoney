@@ -139,7 +139,8 @@ const versionSchema = z.strictObject({
     .optional(),
   /**
    * The holdings the wallet shows, in order: each names a holding feature of `oxide`'s pinned
-   * deployment. One the deployment lacks does not show.
+   * deployment. One the deployment lacks does not show. Absent: the deployment's Sky savings on the
+   * pinned bridge show. An empty list shows none.
    */
   holdings: z.array(featureId).optional(),
   /**

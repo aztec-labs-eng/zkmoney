@@ -1,10 +1,16 @@
 export default {
   title: "Approve to finish",
-  lead: "Almost there. One last approval with {approver} and you're done.",
-  leadMore: "Almost there. A few more approvals with {approver} and you're done.",
-  one: "One more passkey prompt",
-  count: "{count} more passkey prompts",
-  several: "A few more passkey prompts",
+  // Proposed: the button that asks for the approval, and `finishTitle` the same words as its
+  // sheet's title, where the word joiner keeps a balanced title from breaking at "sign-".
+  finish: "Finish with sign-up passkey",
+  finishTitle: "Finish with sign-\u2060up passkey",
+  // Proposed.
+  lead: {
+    one: "Almost there. Confirm once more with the passkey you signed in with.",
+    count: "Almost there. Confirm {count} more times with the passkey you signed in with.",
+    // While the paylinks' approvals are not counted yet.
+    several: "Almost there. Confirm a few more times with the passkey you signed in with.",
+  },
   closed: "The window closed before you approved. Your backup won't work until you do.",
   paused: {
     lead: "Part of your balance couldn't move. Try again to finish adding your backup.",

@@ -164,6 +164,7 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 | `github-actions-admin-prod` | prod | Administrator | `environment:production` | secret `AWS_DEPLOY_ROLE_PROD` |
 | `github-actions-plan-staging` | staging | Read-only, for the app plan | `pull_request` | repo secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
 | `github-actions-preview-staging` | staging | Publish and clean up wallet and marketing previews (`previews/*`), read hosting facts, invalidate staging distributions | `environment:preview-deployments` | var `AWS_PREVIEW_ROLE_ARN` in `preview-deployments` |
+| `github-actions-marketing-web-staging` | staging | Publish the canonical apex site, read two apex facts, invalidate staging distributions (defined in `iac/accounts/staging`) | `environment:marketing-staging` | var `AWS_MARKETING_ROLE_ARN` in `marketing-staging` |
 | `github-actions-marketing-web-prod` | prod | Publish the apex site, invalidate prod distributions, read apex facts (defined in `iac/accounts/prod`) | `environment:marketing-production` | var `AWS_MARKETING_ROLE_ARN` in `marketing-production` |
 | `github-actions-feature-config-dev` | dev | Publish v6 feature config, read two store facts, invalidate dev distributions | `environment:cdn-dev` | secret `AWS_ROLE_ARN` in `cdn-dev` |
 | `github-actions-feature-config-staging` | staging | Publish v6 feature config, read two store facts, invalidate staging distributions | `environment:cdn-staging` | secret `AWS_ROLE_ARN` in `cdn-staging` |
@@ -172,7 +173,8 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 Rules that keep this safe:
 
 - A pull request can assume only the read-only plan role.
-- The admin, plan, preview, feature-config and prod marketing roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
+- The admin, plan, preview, feature-config and marketing roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
+- Canonical marketing publication uses `marketing-staging` or `marketing-production`, each with its own `AWS_MARKETING_ROLE_ARN` variable. Both environments allow only `main`; production also requires reviewers.
 - Preview builds run without credentials. The publish job runs the `main` copy of the workflow.
 - Wallet and marketing preview publication and cleanup share the narrow staging preview role through the main-only `preview-deployments` environment. Build configuration stays in `Preview` and `preview-prod`.
 

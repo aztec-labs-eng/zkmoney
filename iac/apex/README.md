@@ -25,6 +25,14 @@ AWS_PROFILE=zkmoney-<env> .github/scripts/marketing-web-publish.sh <env>
 
 The workflow publishes prod from `main` through the `marketing-production` GitHub environment: branch policy `main` only, required reviewers, variable `AWS_MARKETING_ROLE_ARN` = the `marketing_role_arn` output from `iac/accounts/prod`. That account root owns the role in `marketing_deploy_role.tf`: site bucket writes, prod distribution invalidation, and apex fact reads.
 
+Staging publishes on pushes to `main`, or a dispatch with `target=staging`, through the main-only `marketing-staging` environment. Its `AWS_MARKETING_ROLE_ARN` variable is the `marketing_role_arn` output from `iac/accounts/staging`.
+
+### Staging marketing cutover
+
+1. Complete PR review and required CI.
+2. Immediately before merge, create the `marketing-staging` environment with a `main`-only deployment branch rule, apply the reviewed staging account plan, and set its `AWS_MARKETING_ROLE_ARN` variable from `marketing_role_arn`.
+3. Merge the approved workflow change, which triggers staging publication. Verify it assumes `github-actions-marketing-web-staging`, uploads the site and invalidates successfully; require a clean staging account post-apply plan.
+
 ## Apply
 
 For the marketing-role handoff, apply `iac/accounts/prod` first to import the role, then apply this root as prod to forget it without destroying it. No other apex apply may run between those steps.

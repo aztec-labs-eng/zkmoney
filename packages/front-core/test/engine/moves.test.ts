@@ -19,6 +19,7 @@ const built: BuiltMove = {
     conversionMinOut: 97n,
     expectedOut: 96n,
     minOut: 95n,
+    withdrawalFee: 0n,
   },
   withdrawalLocalId: "wdraw_a",
   nonce: `0x${"01".repeat(32)}` as Hex,

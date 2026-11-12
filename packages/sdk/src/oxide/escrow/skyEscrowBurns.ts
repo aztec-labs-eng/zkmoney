@@ -1,6 +1,7 @@
 /**
- * The account's burns into Sky escrows of one factory, read back from their recovery events through
- * one portal's withdrawal source: what a device with no record of a Sky move rebuilds it from.
+ * The account's burns into Sky escrows of given factories, read back from their recovery events
+ * through one portal's withdrawal source: what a device with no record of a Sky move rebuilds it
+ * from.
  */
 import { isAddressEqual, type Address } from "viem"
 import type {
@@ -22,13 +23,21 @@ export function readSkyEscrowBurn(
 }
 
 /**
- * The burns `source` reads in L2 blocks `[fromBlock, toBlockExclusive)` that paid an escrow of
- * `factory`: the account's burns through that source's portal only.
+ * The burns `source` reads in L2 blocks `[fromBlock, toBlockExclusive)` that paid an escrow of one
+ * of `factories`: the account's burns through that source's portal only. `unread`: a burn of the
+ * range this read could not read, which a later read finds.
  */
 export async function recoverSkyEscrowBurns(
-  source: Pick<WithdrawEventSource, "listWithdrawals">,
-  args: { factory: Address; fromBlock: number; toBlockExclusive: number },
-): Promise<SkyEscrowBurn[]> {
-  const burns = await source.listWithdrawals(args.fromBlock, args.toBlockExclusive)
-  return burns.flatMap((burn) => readSkyEscrowBurn(burn, args.factory) ?? [])
+  source: Pick<WithdrawEventSource, "scanWithdrawals">,
+  args: { factories: readonly Address[]; fromBlock: number; toBlockExclusive: number },
+): Promise<{ burns: SkyEscrowBurn[]; unread: boolean }> {
+  const { withdrawals, unread } = await source.scanWithdrawals(
+    args.fromBlock,
+    args.toBlockExclusive,
+  )
+  const burns = withdrawals.flatMap((burn) => {
+    const factory = args.factories.find((f) => burn.sky && isAddressEqual(burn.sky.factory, f))
+    return (factory && readSkyEscrowBurn(burn, factory)) ?? []
+  })
+  return { burns, unread: unread.length > 0 }
 }

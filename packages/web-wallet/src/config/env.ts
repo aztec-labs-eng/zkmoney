@@ -139,6 +139,11 @@ export type WebWalletConfig = {
   assets: ProfileAsset[]
   /** The wallet features on top of the profile's deployment, from the features document. */
   features: Features
+  /**
+   * The holding features the wallet shows, in order. Undefined where the profile carries no list:
+   * the pinned deployment's default then shows.
+   */
+  holdings: readonly string[] | undefined
 }
 
 /** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
@@ -306,6 +311,7 @@ export type BaseWebWalletConfig = Omit<
   | "assets"
   | "features"
   | "xmtpEnv"
+  | "holdings"
 >
 
 export function loadConfig(
@@ -457,6 +463,7 @@ function mergeProfileConfig(
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
     features,
+    holdings: boot.version.holdings,
   }
 }
 

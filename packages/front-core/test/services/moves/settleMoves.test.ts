@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { settlePass } from "../../../src/core/services/moves/settleMoves"
 import { MOVE_SCAN_MARGIN, MOVE_SCAN_SPAN } from "../../../src/engine/moveScanCursor"
 import type { MoveStore } from "../../../src/engine/moves"
@@ -19,7 +19,7 @@ describe("settlePass", () => {
     const world = await moveWorld()
     const { service, account, settle, read } = world
     const into = await service.add(SKY, 100n, "op-in")
-    expect(into).toMatchObject({ phase: "burned", quote: { routed: 97n } })
+    expect(into).toMatchObject({ phase: "burned", quote: { routed: 96n, withdrawalFee: 1n } })
     expect(await account.balance(SKY_HOLDING.base)).toBe(900n)
 
     await settle()
@@ -46,6 +46,16 @@ describe("settlePass", () => {
     expect(await read(out.id)).toMatchObject({ phase: "claimed", assets: 95n })
     expect(await account.balance(SKY_HOLDING.held)).toBe(0n)
     expect(await account.balance(SKY_HOLDING.base)).toBe(994n)
+  })
+
+  it("reads the balance again only once the claim is recorded, so its funds count once", async () => {
+    const world = await moveWorld()
+    const move = await world.service.add(SKY, 100n, "op-1")
+    await runRoute(world, move, { assets: 97n, deposit: 90n })
+    const seen: string[] = []
+    const refreshBalance = async () => void seen.push((await world.read(move.id)).phase)
+    await settlePass({ ...world.deps, refreshBalance }, world.ports, new AbortController().signal)
+    expect(seen).toEqual(["claimed"])
   })
 
   it("finds a deposit a reorg moved behind the last head, since the cursor keeps the margin", async () => {
@@ -84,8 +94,9 @@ describe("settlePass", () => {
       apply: (id, event, w) =>
         event.type === "scanned" ? Promise.reject(new Error("crash")) : moves.apply(id, event, w),
     }
-    const crashed = { ...world.deps, moves: crashing }
-    await expect(settlePass(crashed, world.ports, new AbortController().signal)).rejects.toThrow()
+    const crashed = { ...world.deps, refreshBalance: async () => undefined, moves: crashing }
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    await settlePass(crashed, world.ports, new AbortController().signal)
     expect(await world.read(move.id)).toMatchObject({ phase: "burned" })
     expect((await world.read(move.id)).scannedTo).toBeUndefined()
 
@@ -191,6 +202,90 @@ describe("settlePass", () => {
     })
     expect((await world.read(waiting.id)).phase).toBe("burned")
     for (const move of ran) expect((await world.read(move.id)).phase).toBe("claimed")
+  })
+})
+
+describe("a deposit's claim", () => {
+  it("waits for a deposit's message to reach L2 without failing the pass or the other claims", async () => {
+    const world = await moveWorld()
+    const late = await world.service.add(SKY, 100n, "op-1")
+    const landed = await world.service.add(SKY, 100n, "op-2")
+    const { made } = await runRoute(world, late, { assets: 97n, deposit: 90n })
+    await runRoute(world, landed, { assets: 97n, deposit: 90n })
+    world.l1.inTransit.add(made.deposit.messageKey)
+
+    await world.settle()
+    expect(await world.read(late.id)).toMatchObject({ phase: "depositSeen" })
+    expect(await world.read(landed.id)).toMatchObject({ phase: "claimed" })
+
+    world.l1.inTransit.delete(made.deposit.messageKey)
+    await world.settle()
+    expect(await world.read(late.id)).toMatchObject({ phase: "claimed" })
+    expect(await world.account.balance(SKY_HOLDING.held)).toBe(180n)
+  })
+
+  it("leaves a deposit with no message key, claimed before its message is on L2, for the next pass", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const world = await moveWorld()
+    const early = await world.service.add(SKY, 100n, "op-1")
+    const other = await world.service.add(SKY, 100n, "op-2")
+    const { made } = await runRoute(world, early, { assets: 97n, deposit: 90n })
+    await runRoute(world, other, { assets: 97n, deposit: 90n })
+    // As an older build's record carries it: the deposit seen, its message key not kept.
+    const { messageKey, ...deposit } = made.deposit
+    await world.moves.apply(early.id, { type: "depositSeen", txHash: made.txHash, deposit })
+    world.l1.inTransit.add(messageKey)
+
+    await world.settle()
+    expect(await world.read(early.id)).toMatchObject({ phase: "depositSeen" })
+    expect(await world.read(other.id)).toMatchObject({ phase: "claimed" })
+
+    world.l1.inTransit.delete(messageKey)
+    await world.settle()
+    expect(await world.read(early.id)).toMatchObject({ phase: "claimed" })
+  })
+
+  it("fails the pass when the head, every move's read, cannot be read", async () => {
+    let down: Error | undefined
+    const world = await moveWorld({
+      routes: (routes) => ({
+        ...routes,
+        head: () => (down ? Promise.reject(down) : routes.head()),
+      }),
+    })
+    await world.service.add(SKY, 100n, "op-1")
+    down = new Error("rpc down")
+    await expect(world.settle()).rejects.toBe(down)
+  })
+
+  it("leaves a move whose claim faults for the next pass, and settles the others", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const first = await moveWorld()
+    const fault = new Error("the claim faulted")
+    let faulty: bigint | undefined
+    const world = await moveWorld({
+      l1: first.l1,
+      account: {
+        ...first.account,
+        claim: async (bridge, deposit, signal) => {
+          if (deposit.inboxIndex === faulty) throw fault
+          return first.account.claim(bridge, deposit, signal)
+        },
+      },
+    })
+    const broken = await world.service.add(SKY, 100n, "op-1")
+    const sound = await world.service.add(SKY, 100n, "op-2")
+    const { made } = await runRoute(world, broken, { assets: 97n, deposit: 90n })
+    await runRoute(world, sound, { assets: 97n, deposit: 90n })
+    faulty = made.deposit.inboxIndex
+
+    await world.settle()
+    expect(await world.read(broken.id)).toMatchObject({ phase: "depositSeen" })
+    expect(await world.read(sound.id)).toMatchObject({ phase: "claimed" })
+
+    faulty = undefined
+    await world.settle()
+    expect(await world.read(broken.id)).toMatchObject({ phase: "claimed" })
   })
 })
 

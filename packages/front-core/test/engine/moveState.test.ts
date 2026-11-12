@@ -15,6 +15,7 @@ const QUOTE: MoveQuote = {
   conversionMinOut: 99n,
   expectedOut: 100n,
   minOut: 99n,
+  withdrawalFee: 0n,
 }
 
 type Move = Parameters<typeof selectMoveState>[0]
@@ -63,6 +64,44 @@ describe("selectMoveState", () => {
     expect(selectMoveState(move({ direction, observed }), burn("finalizing_l1"), MINED)).toEqual(
       state,
     )
+  })
+
+  it("bounds a move in by what its conversion delivers, in the vault's asset", () => {
+    // 1,000 DAI (18 decimals) converts to 1,000 USDC (6 decimals) for a USDC vault.
+    const DAI = 10n ** 18n
+    const USDC = 10n ** 6n
+    const quote = { ...QUOTE, routed: 1_000n * DAI, conversionOut: 1_000n * USDC }
+    const into = (maxDeposit: bigint) =>
+      selectMoveState(
+        move({ direction: "in", quote, observed: { at: MINED, ...LIMITS, maxDeposit } }),
+        burn("finalizing_l1"),
+        MINED,
+      )
+    expect(into(1_000n * USDC)).toEqual({ kind: "pending" })
+    expect(into(1_000n * USDC - 1n)).toEqual({
+      kind: "delayed",
+      reason: "vaultFull",
+      dropped: false,
+    })
+  })
+
+  it("keeps a Sky move's delays: its conversion is one to one moving in", () => {
+    const sky = { ...QUOTE, routed: 100n, conversionOut: 100n }
+    const at = (direction: "in" | "out", limit: bigint) =>
+      selectMoveState(
+        move({
+          rail: "skyEscrow",
+          direction,
+          quote: sky,
+          observed: { at: MINED, maxDeposit: limit, maxRedeem: limit },
+        }),
+        burn("finalizing_l1"),
+        MINED,
+      )
+    expect(at("in", 99n)).toEqual({ kind: "delayed", reason: "vaultFull", dropped: false })
+    expect(at("in", 100n)).toEqual({ kind: "pending" })
+    expect(at("out", 99n)).toEqual({ kind: "delayed", reason: "illiquidVault", dropped: false })
+    expect(at("out", 100n)).toEqual({ kind: "pending" })
   })
 
   it("marks the relayer's drop at its max pending age, delaying a move with no reason left", () => {
@@ -115,6 +154,11 @@ describe("selectMoveState", () => {
       reason: "illiquidVault",
       dropped: false,
     })
+    // Moving in, the burn's amount is in the base token, not the vault's asset: no bound.
+    const full = { at: MINED, ...LIMITS, maxDeposit: 0n }
+    expect(
+      selectMoveState(replayed({ direction: "in", observed: full }), undefined, MINED),
+    ).toEqual({ kind: "pending" })
     expect(selectMoveState(replayed({}), undefined, LATE - 1).kind).toBe("pending")
     expect(selectMoveState(replayed({}), undefined, LATE)).toEqual({
       kind: "delayed",
