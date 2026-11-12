@@ -22,10 +22,11 @@ import type { EntryAction } from "../features/backupPasskey/backupPasskeyEntry"
 import { useBackupRotation } from "../features/backupPasskey/backupRotations"
 import {
   pendingRecord,
-  selectAddStep,
+  selectSheetClose,
   type BackupKey,
   type KeysRead,
 } from "../features/backupPasskey/backupScreen"
+import { useRotationDrive } from "../features/backupPasskey/rotationDrive"
 import { LeaveSheet } from "../features/backupPasskey/screens/LeaveSheet/LeaveSheet"
 import { hostSheetShows } from "../features/backupPasskey/screens/KeysScreen/keysSheet"
 import { Modal } from "./Modal"
@@ -207,18 +208,19 @@ export function PasskeysModal({
   // backup's own sheet says the keys did not read.
   const unreadLine = keys === "unreadable" && !backupPasskeySettingsEnabled
   const own = list || keys === undefined || unreadLine
-  // Once the backup is saved, a click outside does nothing and the close button asks first.
-  const holds = selectAddStep(pendingRecord(read, saved)) !== undefined
+  const record = pendingRecord(read, saved)
+  const drive = useRotationDrive(record?.owner ?? "")
+  const closing = selectSheetClose(record, drive)
   const [leaving, setLeaving] = useState(false)
-  if (leaving && !holds) setLeaving(false)
+  if (leaving && closing !== "asks") setLeaving(false)
 
   return (
     <>
       <Modal
         variant="create"
         label={copy.title}
-        onClose={holds ? () => setLeaving(true) : onClose}
-        closeOnBackdrop={!holds}
+        onClose={closing === "asks" ? () => setLeaving(true) : onClose}
+        closeOnBackdrop={closing === "closes"}
         className="ww-feedback"
       >
         {own && (
