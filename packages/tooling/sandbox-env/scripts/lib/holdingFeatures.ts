@@ -29,8 +29,11 @@ export const multiStepFeature = (
   variables: { ...variables },
 })
 
-/** The conversions the sandbox deploys a vault with. */
-export const VAULT_CONVERSIONS = ["None"] as const satisfies readonly ConversionKind[]
+/**
+ * The conversions the sandbox deploys a vault with: `None` for a vault of Main's token, `Psm` for a
+ * USDC vault on a mainnet fork.
+ */
+export const VAULT_CONVERSIONS = ["None", "Psm"] as const satisfies readonly ConversionKind[]
 export type VaultConversion = (typeof VAULT_CONVERSIONS)[number]
 
 /** The feature key of the vault holding tagged `tag`: the feature is `fea-vault-<tag>-<label>`. */
