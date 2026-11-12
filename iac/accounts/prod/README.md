@@ -18,6 +18,7 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 | --- | --- | --- | --- |
 | `github-actions-admin-prod` | AdministratorAccess | `environment:production` | Secret `AWS_DEPLOY_ROLE_PROD` in env `production` |
 | `github-actions-marketing-web-prod` | Publish the apex site, invalidate prod distributions, read apex facts | `environment:marketing-production` | Variable `AWS_MARKETING_ROLE_ARN` in env `marketing-production` |
+| `github-actions-maintenance-prod` | Swap wallet pages, read two hosting facts, invalidate prod distributions | `environment:maintenance-production` | `AWS_MAINTENANCE_ROLE_ARN` variable in `maintenance-production` |
 | `github-actions-feature-config-prod` | Publish `features/v6/current.json`, read two config-store facts, invalidate prod distributions | `environment:cdn-production` | `AWS_ROLE_ARN` secret in `cdn-production` |
 | `obsidion-prod-slack-alerts` | CloudWatch read, for Amazon Q in Slack | `chatbot.amazonaws.com` | Slack channel configuration |
 
@@ -36,6 +37,8 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 Service records (`wallet.`, `account.`, `api.`, `cdn.`, `addresses.`, `*.`, `launch.`, `invite.`) belong to the app and campaign roots, not here. `download.zk.money` was created by hand and is not managed by Terraform.
 
 ## Apply
+
+Follow the [maintenance role cutover](../../docs/operations.md#maintenance-role-cutover) before merging the workflow change. Preserve existing environment protections; this migration adds none.
 
 Before applying the feature-config publisher role, restrict the `cdn-production` GitHub environment to `main` and require reviewers.
 
@@ -62,6 +65,7 @@ For the marketing-role handoff, apply the import here, then the state removal in
 | --- | --- |
 | `deploy_role_arn` | Secret `AWS_DEPLOY_ROLE_PROD` in GitHub environment `production` |
 | `marketing_role_arn` | Variable `AWS_MARKETING_ROLE_ARN` in GitHub environment `marketing-production` |
+| `maintenance_role_arn` | Set variable `AWS_MAINTENANCE_ROLE_ARN` in GitHub environment `maintenance-production` |
 | `feature_config_publish_role_arn` | Secret `AWS_ROLE_ARN` in GitHub environment `cdn-production` |
 
 ## Delegate a subzone

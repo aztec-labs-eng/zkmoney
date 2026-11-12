@@ -1395,7 +1395,7 @@ function DepositScreenBody({
               <div className="ww-method-banners">
                 {bridgeChains.length > 0 && (
                   <MethodOption
-                    glow="blue"
+                    banner
                     title={depositCopy.landing.bridgeTitle}
                     body={depositCopy.landing.bridgeBody}
                     testId="deposit-bridge-in"
@@ -1413,7 +1413,7 @@ function DepositScreenBody({
                   </MethodOption>
                 )}
                 <MethodOption
-                  glow="purple"
+                  banner
                   title={depositCopy.landing.addressTitle}
                   body={fmt(depositCopy.landing.addressBody, { chain: chainName })}
                   testId="deposit-show-address"
@@ -1593,7 +1593,7 @@ function DepositScreenBody({
                         disabled={!offering || (busy && !shown)}
                         onClick={() => openSheet(t)}
                       >
-                        <CoinIcon token={t} />
+                        <CoinIcon token={t} badge={l1Chain} />
                         <span className="ww-deposit__coin-name">
                           {t.symbol}
                           <small>{coinName(t)}</small>

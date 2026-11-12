@@ -186,7 +186,7 @@ export function createPageChain(
           }),
   })()
   const holdings = query<[], DeploymentHoldings>("holdings", {
-    load: async (signal) => pinnedHoldings(await deployment.read(signal)),
+    load: async (signal) => pinnedHoldings(await deployment.read(signal), config.portals?.savings),
   })()
   const holdingPrice = holdingPrices(query, client, now)
   const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {

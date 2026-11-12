@@ -72,8 +72,10 @@ export function selectMoveState(
 }
 
 /**
- * A move whose release waits on L1 since `since`. A replayed move keeps no quote; its burn amount
- * bounds what its route asks of the terms.
+ * A move whose release waits on L1 since `since`, held to the terms' limits in their own units:
+ * a move in by what its conversion delivers in the vault's asset, a move out by the shares it
+ * redeems. A replayed move keeps no quote: moving out its burn's shares bound it, moving in nothing
+ * does.
  */
 function waiting(
   move: Pick<MoveRecord, "direction" | "amount" | "quote" | "observed">,
@@ -82,11 +84,15 @@ function waiting(
 ): MoveState {
   const dropped = now - since >= RELAYER_MAX_PENDING_AGE_MS
   const limits = move.observed
-  const routed = move.quote?.routed ?? move.amount
+  const redeemed = move.quote?.routed ?? move.amount
+  const deposited = move.quote?.conversionOut
   const reason: MoveDelay | undefined =
-    limits && move.direction === "out" && limits.maxRedeem < routed
+    limits && move.direction === "out" && limits.maxRedeem < redeemed
       ? "illiquidVault"
-      : limits && move.direction === "in" && limits.maxDeposit < routed
+      : limits &&
+        move.direction === "in" &&
+        deposited !== undefined &&
+        limits.maxDeposit < deposited
       ? "vaultFull"
       : dropped
       ? "relayerDropped"

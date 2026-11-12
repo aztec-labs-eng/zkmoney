@@ -29,6 +29,12 @@ export const SANDBOX_HISTORIC_MANIFEST_PATH = generatedPath(
 /** The sandbox operator env: `sandbox-up.sh` generates ADMIN_SECRET_KEY here. */
 export const OPERATOR_ENV_PATH = generatedPath(resolve(SANDBOX_ENV_ROOT, ".env"))
 
+/** The vaults the sandbox deploys, a seed file. */
+export const SANDBOX_HOLDINGS_PATH = resolve(SANDBOX_ENV_ROOT, "holdings.json")
+
+/** Etherplan's state of the oxide features the sandbox applies, per chain. */
+export const ETHERPLAN_STATE_DIR = generatedPath(resolve(SANDBOX_ENV_ROOT, ".etherplan"))
+
 /** The `holdings` commands' accounts: keys, PXE stores and engine databases. */
 export const HOLDINGS_STATE_DIR = generatedPath(resolve(SANDBOX_ENV_ROOT, ".holdings"))
 

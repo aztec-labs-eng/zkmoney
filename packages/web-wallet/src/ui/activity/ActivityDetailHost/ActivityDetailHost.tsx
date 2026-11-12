@@ -168,8 +168,11 @@ type Exit =
 type Sheet =
   | { detail: DetailTarget; notice?: DetailNotice; backRun?: string }
   | { exit: Exit }
-  /** Where a stopped backup attempt's funding is recovered; closing it reopens the funding's sheet. */
-  | { passkeys: DetailTarget }
+  /**
+   * Where a backup passkey add shows its progress, or a stopped one's funding is recovered. Closing
+   * it reopens the sheet it came from, if any.
+   */
+  | { passkeys: { back?: DetailTarget } }
   | null
 
 export interface ActivityHost {
@@ -310,9 +313,12 @@ export function ActivityDetailHost({
     (target: DetailTarget) => {
       // A sent link's sheet asks the chain whether it was claimed since the last sweep.
       if (target.kind === "tx" && target.item.kind === "link") sweep.recheck()
-      setSheet({ detail: target })
+      const running =
+        target.kind === "withdrawal" &&
+        feed.items.some((i) => i.kind === "withdrawal" && i.id === target.id && i.running)
+      setSheet(running ? { passkeys: {} } : { detail: target })
     },
-    [sweep],
+    [sweep, feed.items],
   )
   const regs = { records: registrations, handle }
 
@@ -489,8 +495,8 @@ export function ActivityDetailHost({
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
     if (sheet && "passkeys" in sheet) {
-      const from = sheet.passkeys
-      return <PasskeysSheet onClose={() => open(from)} onLeave={close} />
+      const { back } = sheet.passkeys
+      return <PasskeysSheet onClose={back ? () => open(back) : close} onLeave={close} />
     }
     if (!detail) return null
     switch (detail.kind) {
@@ -535,7 +541,7 @@ export function ActivityDetailHost({
           i.kind === "withdrawal" && i.id === record.localId ? [i] : [],
         )[0]
         const recovery = item?.recovery
-        const cost = item?.cost
+        const fee = item?.fee
         const intent = item?.intent
         const cashOut = cashOuts.find(
           (c) => c.address?.toLowerCase() === record.recipient.toLowerCase(),
@@ -544,13 +550,14 @@ export function ActivityDetailHost({
           <WithdrawalDetailModal
             record={record}
             intent={intent}
-            amount={withdrawalHeroAmount(record, cost)}
-            cost={cost}
+            amount={withdrawalHeroAmount(record, fee)}
+            fee={fee}
             added={item?.added}
+            running={item?.running}
             recovery={recovery}
             onOpenPasskeys={
-              recovery && recovery.state !== "recovered"
-                ? () => setSheet({ passkeys: detail })
+              (recovery ? recovery.state !== "recovered" : item?.running)
+                ? () => setSheet({ passkeys: { back: detail } })
                 : undefined
             }
             sale={

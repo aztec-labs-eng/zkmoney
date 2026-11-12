@@ -155,14 +155,15 @@ Wait until Home shows the notes, then run this.`)
   // A wallet scan starts at the deployment's block, so it is read before anything deploys.
   const deployedAtBlock = String(await anvilPublicClient(l1RpcUrl).getBlockNumber())
   const adoptShared = extractSharedAddresses(live, retiringPortal)
-  // B's TeeRegistry admits the image the live enclave attests to. B is a DAI deployment: Sky savings stays on A's,
-  // whose escrow factory is bound to A's DAI portal.
+  // B's TeeRegistry admits the image the live enclave attests to. B is a DAI deployment: Sky savings
+  // and the vaults stay on A's, whose bridges are bound to A's DAI portal.
   const outputs = await deployLocalOxideSandbox({
     l1RpcUrl,
     aztecNodeUrl,
     pcr0: pcr0Bytes(retiringTuple.pcr0),
     adoptShared,
     sky: false,
+    vaults: [],
   })
 
   const resolverGatewayUrl = str(retiring.resolverGatewayUrl)

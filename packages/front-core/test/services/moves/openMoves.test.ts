@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it, vi } from "vitest"
-import type { Address } from "viem"
+import { getAddress, type Address } from "viem"
 import { moveQuotes } from "../../../src/core/services/moves/moveQuotes"
 import {
   openMoves,
@@ -11,14 +11,17 @@ import {
 } from "../../../src/core/services/moves/openMoves"
 import type { MovesAccount } from "../../../src/core/services/moves/types"
 import { MOVE_SCAN_SPAN } from "../../../src/engine/moveScanCursor"
+import { RELAYER_MAX_PENDING_AGE_MS } from "../../../src/engine/moveState"
+import type { MoveDirection, MoveRecord } from "../../../src/engine/moveTransition"
 import { queries } from "../../../src/engine/query"
 import { fixed } from "../../../src/engine/service"
 import { memoryStore } from "../../../src/engine/store"
-import { SKY_HOLDING } from "./fixtures"
-import { moveWorld, runRoute, type MoveWorld } from "./moveWorld"
+import { DAI_PORTAL, SKY_HOLDING, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
+import { moveWorld, runRoute, runVaultRoute, type MoveWorld, type WorldOptions } from "./moveWorld"
 
 const SKY = SKY_HOLDING.id
-const TO = `0x${"0d".repeat(20)}` as Address
+const TO = getAddress(`0x${"0d".repeat(20)}`)
+const ALL = { from: 0n, to: 10_000n }
 
 const quotesOf = (world: MoveWorld) =>
   moveQuotes(
@@ -86,7 +89,7 @@ describe("openMoves", () => {
 
   it("recovers a move before its route runs, and refuses once it has", async () => {
     const world = await moveWorld()
-    const rails = recoverableRails(world.ports)
+    const rails = recoverableRails(world.ports.rails.get())
     const move = await world.service.add(SKY, 100n, "op-1")
     expect(selectMoveRecoverable(move, rails)).toBe(true)
     // Before its release there is nothing to recover, and after it nothing until the escrow is paid.
@@ -273,7 +276,7 @@ describe("openMoves", () => {
 
   it("runs a stalled move's escrow with the account's keys, and refuses once it ran", async () => {
     const world = await moveWorld()
-    expect(runnableRails(world.ports)).toEqual(new Set(["skyEscrow"]))
+    expect(runnableRails(world.ports.rails.get())).toEqual(new Set(["skyEscrow"]))
     const move = await world.service.add(SKY, 100n, "op-1")
     if (move.rail !== "skyEscrow") throw new Error("the move is not on the escrow rail")
     await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
@@ -310,5 +313,138 @@ describe("openMoves", () => {
     await service.run((await fund("op-1")).id, (sent) => void seen.push(sent))
     await service.recover((await fund("op-2")).id, TO, (sent) => void seen.push(sent))
     expect(seen).toEqual(["run", "recovery"])
+  })
+
+  describe("a vault move's recovery", () => {
+    const VAULT = VAULT_HOLDING.id
+    const AMOUNT = 1_000n * 10n ** 18n
+    const vaultWorld = (opts: WorldOptions = {}) =>
+      moveWorld({
+        rail: "executor",
+        balances: { [DAI_PORTAL]: AMOUNT, [VAULT_PORTAL]: AMOUNT },
+        ...opts,
+      })
+    const moveOn = (world: MoveWorld, direction: MoveDirection) =>
+      direction === "in"
+        ? world.service.add(VAULT, AMOUNT, "op-1")
+        : world.service.withdraw(VAULT, AMOUNT, "op-1")
+    const burnOf = async (world: MoveWorld, move: MoveRecord) =>
+      (await world.withdrawals.get(move.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
+    const ROUTE = { assets: 900n, deposit: 900n }
+
+    it.each(["in", "out"] as const)(
+      "recovers a move %s whose route never ran, once, and no release pays it again",
+      async (direction) => {
+        const world = await vaultWorld()
+        const move = await moveOn(world, direction)
+        expect(selectMoveRecoverable(move, recoverableRails(world.ports.rails.get()))).toBe(true)
+        world.clock.now += RELAYER_MAX_PENDING_AGE_MS
+
+        const txHash = await world.service.recover(move.id, TO)
+        const recovered = await world.read(move.id)
+        expect(recovered).toMatchObject({ phase: "recovered", recoveredTo: TO })
+        expect(recovered.l1?.recoveryTx).toBe(txHash)
+        const withdrawalId = await world.withdrawalId(move)
+        expect(world.l1.executorRecoveries).toMatchObject([
+          { txHash, withdrawalId, recipient: TO, amount: AMOUNT },
+        ])
+
+        await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
+          code: "move.noRecovery",
+        })
+        await expect(runVaultRoute(world, move, ROUTE)).rejects.toThrow()
+        await world.settle()
+        expect((await world.read(move.id)).phase).toBe("recovered")
+        expect(world.l1.executorRecoveries).toHaveLength(1)
+        expect(world.l1.depositIn(VAULT_PORTAL, move.recipientCommitment, ALL)).toBeUndefined()
+      },
+    )
+
+    it("refuses a recovery before the relayer is given up on or the burn's epoch is proven", async () => {
+      const world = await vaultWorld()
+      const move = await moveOn(world, "in")
+      const burn = await burnOf(world, move)
+      const refused = { code: "move.noRecovery" }
+
+      world.clock.now += RELAYER_MAX_PENDING_AGE_MS - 1
+      await expect(world.service.recover(move.id, TO)).rejects.toMatchObject(refused)
+      world.clock.now += 1
+      world.l1.unproven.add(burn)
+      await expect(world.service.recover(move.id, TO)).rejects.toMatchObject(refused)
+      expect(world.l1.executorRecoveries).toEqual([])
+      expect((await world.read(move.id)).phase).toBe("burned")
+
+      world.l1.unproven.delete(burn)
+      await world.service.recover(move.id, TO)
+      expect((await world.read(move.id)).phase).toBe("recovered")
+    })
+
+    it("refuses a recovery once the relayer released the move, which settles as it ran", async () => {
+      const world = await vaultWorld()
+      const move = await moveOn(world, "in")
+      world.clock.now += RELAYER_MAX_PENDING_AGE_MS
+      await runVaultRoute(world, move, ROUTE)
+
+      await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
+        code: "move.noRecovery",
+      })
+      expect(await world.read(move.id)).toMatchObject({ phase: "depositSeen", assets: 900n })
+      expect(world.l1.executorRecoveries).toEqual([])
+    })
+
+    it("refuses a recovery the relayer's release overtook while it was signed, and settles the move as released", async () => {
+      const first = await vaultWorld()
+      let overtake = async () => {}
+      const world = await vaultWorld({
+        l1: first.l1,
+        account: {
+          ...first.account,
+          recovery: {
+            ...first.account.recovery,
+            send: async (call, to) => {
+              await overtake()
+              return first.account.recovery.send(call, to)
+            },
+          },
+        },
+      })
+      const move = await moveOn(world, "in")
+      world.clock.now += RELAYER_MAX_PENDING_AGE_MS
+      overtake = async () => void (await runVaultRoute(world, move, ROUTE))
+
+      await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
+        code: "move.noRecovery",
+      })
+      expect(await world.read(move.id)).toMatchObject({ phase: "depositSeen", assets: 900n })
+      expect(world.l1.executorRecoveries).toEqual([])
+    })
+
+    it("settles a released vault move in one pass, from burned to its deposit", async () => {
+      const world = await vaultWorld()
+      const move = await moveOn(world, "in")
+      const phases: string[] = []
+      const unsubscribe = world.moves.view.subscribe(() =>
+        world.moves.view.get().records.forEach((r) => phases.push(r.phase)),
+      )
+      await runVaultRoute(world, move, ROUTE)
+      await world.settle()
+      unsubscribe()
+      expect(await world.read(move.id)).toMatchObject({ phase: "depositSeen", assets: 900n })
+      expect(phases).not.toContain("released")
+    })
+
+    it("reads a recovery another device made as the move's end", async () => {
+      const world = await vaultWorld()
+      const move = await moveOn(world, "out")
+      world.clock.now += RELAYER_MAX_PENDING_AGE_MS
+      const txHash = await world.service.recover(move.id, TO)
+
+      const other = await vaultWorld({ l1: world.l1, account: world.account })
+      await other.replay()
+      await other.settle()
+      const [replayed] = (await other.moves.view.get()).records
+      expect(replayed).toMatchObject({ phase: "recovered", recoveredTo: TO })
+      expect(replayed?.l1?.recoveryTx).toBe(txHash)
+    })
   })
 })

@@ -20,6 +20,7 @@ import { withdrawalAmounts } from "../bridge/withdrawalAmounts"
 import type { SipaDeposit, SIPASweep } from "../../../engine/sipaDeposits"
 import type { MoveRecord } from "../../../engine/moveTransition"
 import type { UpgradeBatchItem } from "../../migration/upgradeActivity"
+import { rescale } from "../../../utils/rescale"
 
 export const ACTIVITY_CSV_COLUMNS = [
   "Date",
@@ -415,10 +416,6 @@ function aztecCounterparty(nameOrAddress?: string, address?: string): Counterpar
   if (!name && !resolved) return undefined
   if (resolved && /^0x0+$/i.test(resolved)) return { name: "Faucet", network: "Aztec" }
   return { name, address: resolved, network: "Aztec" }
-}
-
-function rescale(amount: bigint, from: number, to: number): bigint {
-  return to >= from ? amount * 10n ** BigInt(to - from) : amount / 10n ** BigInt(from - to)
 }
 
 /** Undefined for a non-positive amount: a fee the chain shows as none is left blank, not 0. */
