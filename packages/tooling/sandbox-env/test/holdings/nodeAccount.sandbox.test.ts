@@ -59,7 +59,8 @@ const RACES_RELAYER =
 const served = await readServed(PROFILE_URL)
 const sky = served.holdings.holdings.filter((h): h is SkyEscrowHolding => h.rail === "skyEscrow")
 const holding = savingsHolding(served.holdings, served.listed)
-if (!holding) throw new Error(`the sandbox at ${PROFILE_URL} serves no Sky escrow holding`)
+if (holding?.rail !== "skyEscrow")
+  throw new Error(`the sandbox at ${PROFILE_URL} serves no Sky escrow holding`)
 
 const stateDir = mkdtempSync(join(tmpdir(), "holdings-contract-"))
 const env = { stateDir, served }

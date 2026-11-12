@@ -43,7 +43,7 @@ const L1_WAIT = { timeout: WAIT_MS, interval: 2_000 }
 
 const served = await readServed(servedProfileUrl())
 const found = savingsHolding(served.holdings, served.listed)
-if (!found) throw new Error("the sandbox serves no Sky escrow holding")
+if (found?.rail !== "skyEscrow") throw new Error("the sandbox serves no Sky escrow holding")
 const holding = found
 const SKY = holding.id
 const l1 = createTestClient({
