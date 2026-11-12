@@ -1,0 +1,26 @@
+{
+  "name": "@obsidion/protocol",
+  "version": "1.0.0-draft.0",
+  "private": true,
+  "description": "The zk.money protocol interface: the versioned contract every zk.money wallet programs against",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./v1": {
+      "source": "./src/v1/index.ts",
+      "types": "./dist/v1/index.d.ts",
+      "import": "./dist/v1/index.js",
+      "require": "./dist/v1/index.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -b tsconfig.build.json",
+    "clean": "rm -rf ./dist .tsbuildinfo",
+    "typecheck": "tsc --noEmit && eslint --max-warnings 0"
+  },
+  "devDependencies": {
+    "@obsidion/lint-config": "workspace:*",
+    "eslint": "^9.36.0",
+    "typescript": "5.7.3"
+  }
+}

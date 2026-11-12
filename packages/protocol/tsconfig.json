@@ -1,0 +1,11 @@
+{
+  // Typecheck, lint and editor config. The conformance consumer compiles against the interface so a
+  // change that breaks a v1 consumer fails typecheck.
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "customConditions": ["source"],
+    "noEmit": true,
+    "rootDir": "."
+  },
+  "include": ["src/**/*.ts", "conformance/**/*.ts"]
+}
