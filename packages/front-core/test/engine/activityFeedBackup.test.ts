@@ -48,7 +48,7 @@ describe("selectFeed: backup passkey adds", () => {
     expect(shown(reopened)).toEqual([expect.not.objectContaining({ stopped: true })])
   })
 
-  it("marks a backup funding added once its add ran, and running until its attempt is done", () => {
+  it("marks a backup funding added once its add finished, and running until then", () => {
     const funding = burn({ localId: "wdraw_backup_a1", recipient: addr("08"), intent: "backup" })
     const attempt = (phase: BackupRotationRecord["phase"]) =>
       ({ attemptId: "a1", phase, fundings: [{ localId: funding.localId }] } as BackupRotationRecord)
@@ -57,12 +57,9 @@ describe("selectFeed: backup passkey adds", () => {
     expect(item([attempt("funded")])).not.toHaveProperty("added")
     // A landed funding whose add still runs is pending until the add is done.
     expect(item([attempt("funded")])).toMatchObject({ running: true, pending: true })
-    // Its final approval waits with the backup added: no longer in progress.
-    expect(item([attempt("rerooted")])).toMatchObject({
-      added: true,
-      running: true,
-      pending: false,
-    })
+    // Its final approval is still in progress: the backup counts as added only once it is done.
+    expect(item([attempt("rerooted")])).not.toHaveProperty("added")
+    expect(item([attempt("rerooted")])).toMatchObject({ running: true, pending: true })
     expect(item([attempt("done")])).toMatchObject({ kind: "withdrawal", added: true })
     expect(item([attempt("done")])).not.toHaveProperty("running")
     expect(item([attempt("done")])).toMatchObject({ pending: false })

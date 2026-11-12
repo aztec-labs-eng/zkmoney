@@ -58,7 +58,6 @@ const HOST: Omit<BackupScreenInput, "keys"> = {
   deps: "building",
   addable: false,
   laptop: false,
-  oneDevice: false,
   busy: false,
   cancelled: false,
   now: CAPTURE_NOW,

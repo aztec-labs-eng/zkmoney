@@ -14,6 +14,7 @@ import {
   type BackupAddOptions,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
+import { GPM_AAGUID } from "@obsidion/core/constants"
 import { EcdsaK256AlphaAuthProvider, pubkeyHexOf, RotationRouteNotLiveError } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { isDemoMode } from "../../../src/dev/demoFlag"
@@ -55,6 +56,8 @@ export interface FixtureKey {
   role: "sign-up" | "backup"
   session: boolean
   name?: string
+  /** The manager id this browser recorded at the key's creation. */
+  aaguid?: string
 }
 
 /** What the sheet's key read answers. */
@@ -66,9 +69,13 @@ interface BackupFixture {
   keys: FixtureKeys
   /** What overrides the host's own input. */
   input: Partial<BackupScreenInput>
+  /** The session passkey lives on one device: Settings shows its card and badge. */
+  oneDevice?: true
 }
 
 const SIGN_UP: FixtureKey = { role: "sign-up", session: true, name: "This Mac" }
+/** Unnamed, so the key list names its manager. */
+const SIGN_UP_GPM: FixtureKey = { role: "sign-up", session: true, aaguid: GPM_AAGUID }
 const BOTH: readonly FixtureKey[] = [SIGN_UP, { role: "backup", session: false, name: "iPhone" }]
 /** A session signed in with a key the account doesn't list as installed here. */
 const ELSEWHERE: readonly FixtureKey[] = [{ ...SIGN_UP, session: false }]
@@ -317,9 +324,9 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: { saved: signed(), deps: "building" },
   },
-  // A1. `keys` leaves the tier to the host: the demo passkey's record carries no flag, so it syncs.
-  "keys": { screen: "keys", keys: [SIGN_UP], input: start() },
-  "keys-one-device": { screen: "keys", keys: [SIGN_UP], input: start({ oneDevice: true }) },
+  // A1. Only Settings reads the one-device flag; `keys` names the sign-up key's manager.
+  "keys": { screen: "keys", keys: [SIGN_UP_GPM], input: start() },
+  "keys-one-device": { screen: "keys", keys: [SIGN_UP], input: start(), oneDevice: true },
   "keys-two": { screen: "keys", keys: BOTH, input: { saved: null } },
   "keys-unregistered": { screen: "keys", keys: "unverified", input: start() },
   // A2, A3

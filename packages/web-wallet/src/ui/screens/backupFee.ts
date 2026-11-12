@@ -14,8 +14,8 @@ import { usdFigure } from "../format"
 import copy from "./WithdrawalDetailModal.copy"
 
 /**
- * A backup passkey add's title, for its funding's or its deposit's row and sheet: added only once
- * the add ran, not added once it stopped, else `untilAdded`.
+ * A backup passkey add's title, for its funding's or its deposit's row and sheet: added as the feed
+ * marks it, not added once it stopped, else `untilAdded`.
  */
 export function backupFundingTitle(
   item: { recovery?: FundingRecovery; stopped?: true; added?: true },
@@ -28,7 +28,7 @@ export function backupFundingTitle(
 
 /**
  * A backup passkey fee's status, on its row and its sheet: a stopped add's recovery, else in
- * progress while the payment is in flight or the add runs, and nothing once the add ran.
+ * progress while the payment is in flight or the add runs, and nothing once the add finished.
  */
 export function backupFeeStatus({
   record,

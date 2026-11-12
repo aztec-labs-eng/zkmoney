@@ -332,10 +332,10 @@ export function withdrawalExit(record: WithdrawalRecord, now: number): Withdrawa
 const BEFORE_SWEEP: readonly BackupRotationPhase[] = ["created", "signed", "published", "funded"]
 
 /**
- * Phases past the account change: the backup was added. Money parked over them is extra, which the
- * Passkeys card reports on its own, so the funding keeps the tracker's status.
+ * Phases past the account change, with the key on Ethereum. Money parked over them is extra, which
+ * the Passkeys card reports on its own, so the funding keeps the tracker's status.
  */
-const BACKUP_ADDED: readonly BackupRotationPhase[] = [
+const PAST_ACCOUNT_CHANGE: readonly BackupRotationPhase[] = [
   "swept",
   "installed",
   "rerooted",
@@ -375,9 +375,10 @@ const attemptOf = (
     : rotations.find((r) => r.fundings.some((f) => f.localId === record.localId))
 
 /**
- * Whether a backup passkey funding's add ran: the burn landed and its attempt passed the account
- * change, or, with no attempt here, its deposit address was swept. Until then the funding may still
- * be releasing, have failed, or wait on the sweep, so the row does not say added.
+ * Whether a backup passkey funding's add finished: the burn landed and its attempt is done, or, with
+ * the attempts read and none here, its deposit address was swept. The key is on Ethereum from the
+ * sweep, but the user still has the final approval to give, so the row says added only once that
+ * is done. Unread attempts may hold one still waiting on it.
  */
 export function backupAdded(
   record: WithdrawalRecord,
@@ -385,10 +386,11 @@ export function backupAdded(
   deposit: SipaDeposit | undefined,
 ): boolean {
   if (withdrawalIntent(record, deposit) !== "backup" || record.phase !== "done") return false
+  if (rotations === "unread") return false
   const rotation = attemptOf(record, rotations)
   if (!rotation) return !!deposit && swept(deposit)
   const phase = rotation.phase === "attention" ? rotation.suspended : rotation.phase
-  return !!phase && BACKUP_ADDED.includes(phase)
+  return phase === "done"
 }
 
 /**
@@ -405,7 +407,7 @@ export function fundingRecovery(
   const rotation = attemptOf(record, rotations)
   if (rotation) {
     const { suspended, plan, recovery, recovered } = rotation
-    if (suspended && BACKUP_ADDED.includes(suspended)) return undefined
+    if (suspended && PAST_ACCOUNT_CHANGE.includes(suspended)) return undefined
     // An attempt ends at `recovered` only once none of its fundings can still land, so money parked
     // over it later is not this funding's: its recovery is the one that ended the attempt.
     if (suspended === "recovered") {
@@ -426,8 +428,9 @@ export function fundingRecovery(
     }
   }
   // The deposit address outlives the attempt's record, which the Recovered card's Done removes. A
-  // swept address ran the change, so the backup was added.
-  if (deposit && swept(deposit)) return undefined
+  // swept address ran the change, so nothing waits on a recovery; an unread attempt may still wait
+  // on its final approval.
+  if (deposit && swept(deposit)) return rotations === "unread" ? { state: "unread" } : undefined
   if (deposit?.recoveryTxHash) {
     // With the attempts read and none holding the funding, its attempt ended at `recovered`.
     const final = deposit.phase === "recovered" || rotations !== "unread"

@@ -236,7 +236,7 @@ async function recordPasskey(oneDevice: boolean) {
 }
 /** The `key` hero's mark; the `warning` hero draws an icon alone. */
 const keyHero = () => container.querySelector(".zkm-sheet-shell__key")
-/** A1's key rows, and those marked added; a missing row draws an icon alone. */
+/** A1's key rows, and those marked added. */
 const rows = () => container.querySelectorAll(".zkm-key-status-row")
 const added = () => container.querySelectorAll(".zkm-key-status-row__added")
 
@@ -347,12 +347,12 @@ describe("the Passkeys modal's start screens", () => {
     expect(h.addInputs).toMatchObject([{ choice: "key" }])
   })
 
-  it("lists a synced key without the missing backup, and still offers the add", async () => {
+  it("lists a synced key with the backup missing too, and still offers the add", async () => {
     await recordPasskey(false)
     await mount()
-    expect(rows()).toHaveLength(1)
+    expect(rows()).toHaveLength(2)
     expect(added()).toHaveLength(1)
-    expect(keyHero()).not.toBeNull()
+    expect(keyHero()).toBeNull()
     await walkTo("intro")
     expect(proceed()).not.toBeNull()
   })

@@ -135,7 +135,7 @@ export function WithdrawalDetailModal({
   /** Headline figure, as the feed row shows it. */
   amount: string
   fee?: BackupFee
-  /** A backup passkey funding whose add ran. */
+  /** A backup passkey funding whose add finished. */
   added?: true
   /** A backup passkey funding whose add still runs. */
   running?: true

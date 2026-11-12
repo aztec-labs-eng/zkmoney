@@ -237,7 +237,7 @@ export type FeedItem = Base &
         /** A burn to this wallet's registration SIPA paid for its tag. */
         registrationTag?: string
         recovery?: FundingRecovery
-        /** A backup passkey funding whose add ran, as {@link backupAdded} reads it. */
+        /** A backup passkey funding whose add finished, as {@link backupAdded} reads it. */
         added?: true
         /** A backup passkey funding's fee and hold, as {@link backupFee} reads them. */
         fee?: BackupFee
@@ -699,7 +699,7 @@ function withdrawalItem(
     direction: "out",
     pending:
       !WITHDRAWAL_TERMINAL_PHASES.has(record.phase) ||
-      // In progress until the add runs; its final approval waits under "added".
+      // In progress until the add finishes, its final approval included.
       (running && !added) ||
       recovery?.state === "sent" ||
       recovery?.state === "unread",
