@@ -56,7 +56,7 @@ AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
 if [ -d "$HOME/.foundry/bin" ]; then PATH="$HOME/.foundry/bin:$PATH"; fi
 LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/webwallet-sandbox-logs}"
 mkdir -p "$LOG_DIR"
-wait_for_sandbox_up_lock "$LOG_DIR"
+hold_sandbox_up_lock "$LOG_DIR"
 
 # The config leaf, built before anything starts. Both the profile generator and the config server
 # import its compiled output, and its build wipes @obsidion/core's dist — harmless here, but not

@@ -1,17 +1,21 @@
 import assert from "node:assert/strict"
-import { execFileSync, spawn, spawnSync } from "node:child_process"
-import { mkdtempSync, readlinkSync, symlinkSync } from "node:fs"
+import { spawn } from "node:child_process"
+import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { test } from "node:test"
 
 const lib = fileURLToPath(new URL("../../scripts/dev-env/lib.sh", import.meta.url))
-// $0 names the caller, as sandbox-up.sh's own path does.
-const script = (then) => `. "$1"; wait_for_sandbox_up_lock "$2"; echo locked $$; ${then}`
-const args = (dir, then) => ["-c", script(then), "sandbox-up.sh", lib, dir]
-const lockDir = () => mkdtempSync(join(tmpdir(), "sandbox-up-lock-"))
-
+const run = (dir, then, options) =>
+  spawn(
+    "bash",
+    ["-c", `. "$1"; hold_sandbox_up_lock "$2"; echo locked; ${then}`, "test", lib, dir],
+    {
+      stdio: ["ignore", "pipe", "inherit"],
+      ...options,
+    },
+  )
 const output = (child) => {
   let out = ""
   child.stdout.on("data", (chunk) => (out += chunk))
@@ -24,47 +28,35 @@ const until = async (done) => {
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
 }
+const kill = (pid) => {
+  try {
+    process.kill(pid, "SIGKILL")
+  } catch {}
+}
 
 test(
-  "a second sandbox:up waits until the running one exits, then holds the lock",
+  "a second sandbox:up waits until the first is killed, though a service the first started lives on",
   { timeout: 30_000 },
   async (t) => {
-    const dir = lockDir()
-    const first = spawn("bash", args(dir, "sleep 30 & wait"), {
+    const dir = mkdtempSync(join(tmpdir(), "sandbox-up-lock-"))
+    const first = run(dir, '"${DETACH[@]}" sleep 60 >/dev/null 2>&1 & echo service $!; sleep 60', {
       detached: true,
-      stdio: ["ignore", "pipe", "inherit"],
     })
-    const stopFirst = () => {
-      try {
-        process.kill(-first.pid, "SIGKILL")
-      } catch {}
-    }
-    t.after(stopFirst)
     const firstOut = output(first)
-    await until(() => firstOut().includes("locked"))
-    const second = spawn("bash", args(dir, ""), { stdio: ["ignore", "pipe", "inherit"] })
-    t.after(() => second.kill("SIGKILL"))
+    t.after(() => kill(-first.pid))
+    await until(() => /service \d+/.test(firstOut()))
+    const service = Number(/service (\d+)/.exec(firstOut())[1])
+    t.after(() => kill(service))
+
+    const second = run(dir, "")
     const secondOut = output(second)
+    t.after(() => kill(second.pid))
     await until(() => /waiting|locked/.test(secondOut()))
     assert.match(secondOut(), /waiting for the sandbox:up already running/)
     assert.doesNotMatch(secondOut(), /locked/)
-    stopFirst()
+
+    kill(first.pid)
     await until(() => secondOut().includes("locked"))
-    assert.equal(readlinkSync(join(dir, "sandbox-up.lock")), String(second.pid))
+    assert.doesNotThrow(() => process.kill(service, 0))
   },
 )
-
-test("a lock whose holder exited, or is not sandbox:up, is taken at once", () => {
-  const cases = [
-    ["an exited run", spawnSync("true").pid],
-    ["another process", process.pid],
-  ]
-  for (const [holder, pid] of cases) {
-    const dir = lockDir()
-    symlinkSync(String(pid), join(dir, "sandbox-up.lock"))
-    const out = execFileSync("bash", args(dir, ""), { encoding: "utf8", timeout: 5_000 })
-    const [, taker] = /locked (\d+)/.exec(out)
-    assert.equal(readlinkSync(join(dir, "sandbox-up.lock")), taker, holder)
-    assert.doesNotMatch(out, /waiting/, holder)
-  }
-})
