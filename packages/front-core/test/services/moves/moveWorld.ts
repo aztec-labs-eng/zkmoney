@@ -51,6 +51,8 @@ export interface WorldOptions {
   listed?: readonly string[]
   /** The rail the world moves on: Sky's escrows by default, or a vault's multi-step executor. */
   rail?: "skyEscrow" | "executor"
+  /** Binds no rail until `bind()`, as a wallet does for a rail it learns to bind later. */
+  unbound?: boolean
 }
 
 export async function moveWorld(opts: WorldOptions = {}) {
@@ -75,8 +77,9 @@ export async function moveWorld(opts: WorldOptions = {}) {
           holdings: [SKY_HOLDING],
           listed: new Set(opts.listed ?? [SKY_HOLDING.id]),
         })
+  const rails = memoryStore<readonly BoundRail[]>(opts.unbound ? [] : [rail])
   const ports: MovePorts = {
-    rails: memoryStore<readonly BoundRail[]>([rail]).readonly,
+    rails: rails.readonly,
     account: frontAccount(account, withdrawals, now, opts.burns),
   }
   const deps: MovesDeps = { db, moves, withdrawals, now }
@@ -100,6 +103,7 @@ export async function moveWorld(opts: WorldOptions = {}) {
     read,
     settle: () => settlePass({ ...deps, refreshBalance: async () => undefined }, ports, signal),
     replay: () => replayPass(deps, ports, signal),
+    bind: () => rails.set([rail]),
     /** The move's withdrawal id, as its burn's record holds it. */
     withdrawalId: async (move: MoveRecord) =>
       move.withdrawalId ?? (await withdrawals.get(move.withdrawalLocalId ?? ""))?.withdrawalId,

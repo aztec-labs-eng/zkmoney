@@ -111,4 +111,36 @@ describe("readRecoveredWithdrawals", () => {
     expect(scan).toEqual({ withdrawals: [], unread: [] })
     expect(reads).toBe(0)
   })
+
+  const failingDeps = (sighted: string[]) => ({
+    node,
+    portal: PORTAL,
+    readExecutor: async (): Promise<WithdrawalExecutor> => {
+      throw new Error("rpc down")
+    },
+    onSighted: (txHash: string) => void sighted.push(txHash),
+  })
+
+  it("tells `onSighted` of a vault move's burn, which the scan still leaves out", async () => {
+    const [burn] = recovered.withdrawals
+    const memo = encodeWithdrawalMemo({ vaultMove: { nonce: `0x${"ab".repeat(32)}` } })
+    const moved = { withdrawals: [{ ...burn!, memo }], failures: [] } as unknown as typeof recovered
+    const sighted: string[] = []
+
+    expect(await readRecoveredWithdrawals(moved, failingDeps(sighted))).toEqual({
+      withdrawals: [],
+      unread: [],
+    })
+    expect(sighted).toEqual([TX.toString()])
+  })
+
+  it("tells `onSighted` of each burn it could not read, and still reports them unread", async () => {
+    const sighted: string[] = []
+
+    expect(await readRecoveredWithdrawals(recovered, failingDeps(sighted))).toEqual({
+      withdrawals: [],
+      unread: [UNINDEXED.toString(), TX.toString()],
+    })
+    expect(sighted).toEqual([UNINDEXED.toString(), TX.toString()])
+  })
 })

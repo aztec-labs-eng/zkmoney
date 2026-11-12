@@ -103,6 +103,11 @@ export async function readRecoveredWithdrawals(
     node: Pick<ObsidionWallet["node"], "getTxEffect" | "getTxReceipt">
     portal: Address
     readExecutor(address: Address): Promise<WithdrawalExecutor>
+    /**
+     * Told of each burn the moves engine may own: one whose memo names a vault move, which the scan
+     * leaves out, and one the scan could not read. It changes nothing the scan returns.
+     */
+    onSighted?: (txHash: string) => void
   },
 ): Promise<WithdrawScan> {
   const { node, portal } = deps
@@ -112,7 +117,10 @@ export async function readRecoveredWithdrawals(
   for (const { txHash, messageHash, finalizationData, memo } of recovered.withdrawals) {
     const decoded = decodeWithdrawalMemo(memo)
     // A vault move's burn pays an executor with no plain terms; the moves engine reads it.
-    if (decoded.vaultMove) continue
+    if (decoded.vaultMove) {
+      deps.onSighted?.(txHash.toString())
+      continue
+    }
     const address = getAddress(finalizationData.executor.toString())
     let read = executors.get(address)
     if (!read) {
@@ -148,6 +156,7 @@ export async function readRecoveredWithdrawals(
       ...memoForEscrow(decoded, l1Recipient),
     })
   }
+  for (const txHash of unread) deps.onSighted?.(txHash)
   return { withdrawals: scanned, unread }
 }
 
@@ -157,6 +166,7 @@ export function createWithdrawEventSource(deps: {
   accountAddress: string
   /** The terms of an executor a burn names. A burn through an executor of another portal is skipped. */
   readExecutor(address: Address): Promise<WithdrawalExecutor>
+  onSighted?: (txHash: string) => void
 }): WithdrawEventSource {
   const owner = AztecAddress.fromStringUnsafe(deps.accountAddress)
   const node = deps.wallet.node
@@ -174,7 +184,7 @@ export function createWithdrawEventSource(deps: {
         recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
         filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
       }),
-      { node, portal, readExecutor: deps.readExecutor },
+      { node, portal, readExecutor: deps.readExecutor, onSighted: deps.onSighted },
     )
   return {
     headBlock: async () => Number(await node.getBlockNumber()),

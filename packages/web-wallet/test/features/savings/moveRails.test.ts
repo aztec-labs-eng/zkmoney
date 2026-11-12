@@ -134,12 +134,14 @@ describe("liveMoveRails", () => {
     } as BalanceEntry
     const balances = memoryStore(loaded([entry]))
     const { holdings: listed } = holdingCatalog(deployment, [SKY])
+    const sighted = memoryStore(false)
     const rails = liveMoveRails(deployment.holdings, listed, routes, {
       moves: movesStore.readonly,
       balances: balances.readonly,
+      sighted: sighted.readonly,
       scope: SCOPE,
     })
-    return { rails, built, movesStore, balances }
+    return { rails, built, movesStore, balances, sighted }
   }
 
   const SKY_ONLY = [{ rail: "skyEscrow", holdings: [SKY], listed: [SKY] }]
@@ -158,6 +160,28 @@ describe("liveMoveRails", () => {
     const { rails, built } = live([], 5n)
     expect(shown(rails.get())).toEqual(EXIT_ONLY)
     expect(built.executorPorts).toBe(1)
+  })
+
+  it("binds an unlisted vault's rail, exit-only, once the rescan sights a burn the moves engine may own", () => {
+    const { rails, built, sighted } = live([], 0n)
+    expect(shown(rails.get())).toEqual(SKY_ONLY)
+    sighted.set(true)
+    expect(shown(rails.get())).toEqual(EXIT_ONLY)
+    expect(built.executorPorts).toBe(1)
+  })
+
+  it("binds no executor rail for a sighting on a deployment with no vault", () => {
+    const { routes, built } = countingRoutes()
+    const sky = pinned(staging, staging.deployments[0]!.bridges[0]!.portal)
+    const none = memoryStore(loaded<never>([]))
+    const rails = liveMoveRails(sky.holdings, holdingCatalog(sky, undefined).holdings, routes, {
+      moves: none.readonly,
+      balances: none.readonly,
+      sighted: memoryStore(true).readonly,
+      scope: SCOPE,
+    })
+    expect(shown(rails.get()).map((bound) => bound.rail)).toEqual(["skyEscrow"])
+    expect(built.executorPorts).toBe(0)
   })
 
   it("binds no executor rail and builds no executor port for an account with neither", () => {
@@ -196,7 +220,11 @@ describe("boundRails", () => {
     const moves = memoryStore(loaded<MoveRecord>([]))
     const balances = memoryStore(loaded<BalanceEntry>([]))
     const { holdings: listed } = holdingCatalog(deployment, ["fea-sky-v6b"])
-    const account = { moves: moves.readonly, balances: balances.readonly }
+    const account = {
+      moves: moves.readonly,
+      balances: balances.readonly,
+      sighted: memoryStore(false).readonly,
+    }
     const rails = liveMoveRails(deployment.holdings, listed, routes, { ...account, scope: SCOPE })
     const ports = service("movePorts", { from: [], retry: "manual" }, async () => ({
       rails,
