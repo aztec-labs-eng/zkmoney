@@ -187,7 +187,7 @@ An installed desktop app and an open browser tab keep the old URL until they upd
 
 ## Check recovery in a fresh browser
 
-Run this check with the archive node unreachable from the browser. Before teardown, block the archive host in the browser's developer tools. The check needs an account that holds refundable v5 funds and v5 history on the tier. On `prod` those are real funds.
+Run this check with the archive node unreachable from the browser. Before teardown, block the archive host in the browser's developer tools. The check needs two accounts that hold refundable v5 funds and v5 history on the tier: one for web and one for desktop. Reserve both before the web check. On `prod` those are real funds.
 
 1. Open the tier's wallet in a new browser profile with no site data.
 2. Open the Network panel and confirm that no request goes to the archive node host.
@@ -197,7 +197,7 @@ Run this check with the archive node unreachable from the browser. Before teardo
 6. Run one full refund into v6. Approve the upgrade and wait until the batch's deposit settles on v6.
 7. Confirm that Home counts the refunded amount once and that Activity shows the upgrade row.
 8. Record every `Method not found` from the console. Any one fails the check.
-9. Repeat steps 3 to 8 in the desktop release for the tier.
+9. Repeat steps 3 to 8 in the desktop release for the tier, with a second account that holds refundable v5 funds and v5 history.
 
 `Couldn't read v5` or `Couldn't check your old funds` fails the check. Set the secret back to the archive node URL and redeploy while the node is still up.
 
