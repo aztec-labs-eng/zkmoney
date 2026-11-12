@@ -78,8 +78,8 @@ export async function paylinkVoucherUses(
   const result = await fpc.methods.get_subscription_uses!(
     instance.address,
     deps.sponsor.railId,
-  ).simulate({ from: instance.address, additionalScopes: [instance.address] } as never)
-  return Number((result as { result: unknown }).result)
+  ).simulate({ from: NO_FROM, additionalScopes: [instance.address] })
+  return Number(result.result)
 }
 
 export interface PaylinkExitArgs extends PaylinkVoucherDeps {

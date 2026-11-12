@@ -5,7 +5,7 @@
  *
  * Prerequisites: pnpm sandbox:up (aztec local network, anvil, the enclave).
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
@@ -13,6 +13,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { FunctionSelector } from "@aztec-labs/stdlib/abi"
 import { TxHash } from "@aztec-labs/stdlib/tx"
+import { WASMSimulator } from "@aztec-labs/simulator/client"
 import {
   SipaIntent,
   encodeRegistrationIntentData,
@@ -289,6 +290,40 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       await expect(exit(holder, params)).rejects.toThrow()
     },
     TIMEOUT * 3,
+  )
+
+  it(
+    "counts a fresh holder's voucher uses with no ClaimFPC sync left running after the read",
+    async () => {
+      const params = await createLink(true)
+      const holder = await linkHolder()
+
+      // The holder's first ClaimFPC sync waits for the read to return (2s at most): on a slow node,
+      // the first of two concurrent syncs can finish last.
+      let readReturned!: () => void
+      const returned = new Promise<void>((resolve) => (readReturned = resolve))
+      let firstSync: ReturnType<WASMSimulator["executeUserCircuit"]> | undefined
+      const execute = WASMSimulator.prototype.executeUserCircuit
+      const spy = vi
+        .spyOn(WASMSimulator.prototype, "executeUserCircuit")
+        .mockImplementation(function (this: WASMSimulator, input, artifact, callback) {
+          const run = () => execute.call(this, input, artifact, callback)
+          const fpcSync =
+            artifact.contractName === fpc.fpcArtifact.name && artifact.name === "sync_state"
+          if (firstSync || !fpcSync) return run()
+          const late = new Promise((resolve) => setTimeout(resolve, 2_000))
+          firstSync = Promise.race([returned, late]).then(run)
+          return firstSync
+        })
+      try {
+        expect(await usesOf(holder, params)).toBe(1)
+        readReturned()
+        await expect(firstSync).resolves.toBeDefined()
+      } finally {
+        spy.mockRestore()
+      }
+    },
+    TIMEOUT,
   )
 
   it(
