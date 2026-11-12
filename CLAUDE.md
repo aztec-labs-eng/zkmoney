@@ -1,7 +1,7 @@
 # zk.money Wallet
 
 Aztec-based privacy wallet monorepo — web wallet, backend, and smart contracts. Aztec SDK
-version: `@aztec-labs/*` `6.0.0` (mirrors the vendored oxide pin exactly). The native iOS app is paused and lives in git history.
+version: `@aztec-labs/*` `6.0.0` (mirrors the vendored oxide pin exactly). The mobile app (`packages/mobile`) is an Expo app that hosts the wallet engine in a hidden web view; see [the mobile app](./docs/mobile/README.md). The earlier native iOS app lives in git history.
 
 System documentation lives under [docs/](./docs/README.md) — start with the index there.
 
@@ -207,6 +207,8 @@ packages/
   web-bench/         — Web benchmarking tool
   web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
   web-wallet-desktop/ — Electron launcher running the built web wallet locally
+  mobile-engine/     — The wallet page the mobile app hosts (@obsidion/mobile-engine): the PXE over sdk and front-core, built with Vite, with a typed bridge to the app and no UI
+  mobile/            — Expo app for iOS: React Native screens over a hidden web view that runs mobile-engine's built page. NOT a pnpm workspace member — its own pnpm root and lockfile
   paylink-web/       — Static paylink landing page (paylink.zk.money / paylink.test.zk.money); redirects paylinks to the web wallet
   auth-web/          — Static site at auth.zk.money, the production WebAuthn RP origin; serves `.well-known/webauthn` for the related origins
   desktop-download-web/ — Desktop wallet download page (download.zk.money) and product docs (docs.zk.money); React + Vite, static
@@ -289,6 +291,10 @@ reaches every front that composes it, the funded wallet among them.
 
 `packages/tooling/*` sit above sdk, beside the backend services, and nothing in the chain imports them. `@obsidion/l2-contracts-deployer` is operator code: it deploys and calls the L2 contracts, but with L1 keys, secrets and resume state that do not belong in the client-bundled sdk, so the FPC deploy helpers live there too. It reads every network's inputs from env and never reaches into sandbox files. `@obsidion/sandbox-env` owns the local sandbox and depends on the deployer, never the other way round; its `deploy:contracts` supplies the sandbox's inputs to the deployer.
 
+### Where the mobile packages sit
+
+`@obsidion/mobile-engine` is a second front at the top of the stack, beside `web-wallet`: a page that composes sdk and front-core, with no UI, and nothing imports it. It must not import `web-wallet`; code both fronts need moves down to the layer that owns it. `packages/mobile`, the Expo app, is outside the workspace. It takes the page's built `dist` and the types of its bridge (`mobile-engine/src/protocol.ts`), and imports no workspace package at run time, so no Aztec code runs in React Native. See [the mobile app](./docs/mobile/README.md).
+
 ### Decision tree
 
 ```
@@ -304,6 +310,8 @@ calls contract.methods.X() or models on-chain types         → sdk
 persists state, talks to an HTTP backend, or transforms
   data without contract calls                               → front-core
 browser-only runtime adapters or wallet UI                  → web-wallet
+composes the wallet page the mobile app hosts               → mobile-engine
+React Native screens or native iOS code                     → mobile
 deploys or funds L2 contracts as an operator                → tooling/l2-contracts-deployer
 stands up, funds, or stands in for the local sandbox        → tooling/sandbox-env
 runs an L1 inside a test's own process                     → tooling/l1-sim

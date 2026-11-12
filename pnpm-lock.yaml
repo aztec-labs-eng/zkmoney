@@ -780,6 +780,55 @@ importers:
 
   packages/metrics-policy: {}
 
+  packages/mobile-engine:
+    dependencies:
+      '@aztec-labs/foundation':
+        specifier: v6.0.0
+        version: 6.0.0
+      '@aztec-labs/kv-store':
+        specifier: v6.0.0
+        version: 6.0.0(patch_hash=ud5hv65twfrg6enwfedphclafq)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/sqlite3mc-wasm':
+        specifier: v6.0.0
+        version: 6.0.0(patch_hash=j2fw5h63rb6yyccxmtiw6h352u)
+      '@obsidion/config-client':
+        specifier: workspace:*
+        version: link:../config-client
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../core
+      '@obsidion/front-core':
+        specifier: workspace:*
+        version: link:../front-core
+      '@obsidion/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+    devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
+      '@types/node':
+        specifier: ^22.19.6
+        version: 22.19.20
+      buffer:
+        specifier: ^6.0.3
+        version: 6.0.3
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+      vite:
+        specifier: ^8.3.7
+        version: 8.3.7(@types/node@22.19.20)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.22.4)
+      vite-plugin-node-polyfills:
+        specifier: ^0.28.0
+        version: 0.28.0(rollup@4.61.1)(vite@8.3.7(@types/node@22.19.20)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.22.4))
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@edge-runtime/vm@3.2.0)(@opentelemetry/api@1.9.1)(@types/node@22.19.20)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@22.19.20)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.22.4))
+
   packages/oxide-build: {}
 
   packages/passkey-web:
@@ -23044,6 +23093,14 @@ snapshots:
       '@rollup/plugin-inject': 5.0.5(rollup@4.61.1)
       node-stdlib-browser: 1.3.1
       vite: 8.3.7(@types/node@18.19.130)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.22.4)
+    transitivePeerDependencies:
+      - rollup
+
+  vite-plugin-node-polyfills@0.28.0(rollup@4.61.1)(vite@8.3.7(@types/node@22.19.20)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.22.4)):
+    dependencies:
+      '@rollup/plugin-inject': 5.0.5(rollup@4.61.1)
+      node-stdlib-browser: 1.3.1
+      vite: 8.3.7(@types/node@22.19.20)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.22.4)
     transitivePeerDependencies:
       - rollup
 

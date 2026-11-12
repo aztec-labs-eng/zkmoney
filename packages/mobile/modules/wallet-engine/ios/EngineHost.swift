@@ -1,0 +1,128 @@
+import ExpoModulesCore
+import UIKit
+import WebKit
+
+/// The wallet page in a web view that never shows. It relays the page's state to the app and the
+/// app's requests to the page, both as JSON text, so nothing is converted on the way.
+@MainActor
+final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
+  /// The page's name for this handler, and for its own entry on `window`.
+  private static let bridge = "zkmEngine"
+
+  /// Hears each state the page posts, and nil when the page's process ends.
+  var onState: (String?) -> Void = { _ in }
+  /// The last state the page posted, for an app that starts listening after it.
+  private(set) var state: String?
+  private let web: WKWebView
+
+  /// Loads the page. WebKit suspends a web view outside a window, so it sits in `window`.
+  init(window: UIWindow, page: URL) {
+    let content = WKUserContentController()
+    let config = WKWebViewConfiguration()
+    config.userContentController = content
+    config.setURLSchemeHandler(EnginePageScheme(root: page), forURLScheme: EnginePageScheme.scheme)
+    // bb.js sizes its memory by the user agent, and a desktop one gets a Mac's sizes.
+    config.defaultWebpagePreferences.preferredContentMode = .mobile
+    #if DEBUG
+    content.addUserScript(
+      WKUserScript(
+        source: Self.reportErrors, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    #endif
+    web = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: config)
+    super.init()
+    content.addScriptMessageHandler(self, contentWorld: .page, name: Self.bridge)
+    #if DEBUG
+    web.isInspectable = true
+    #endif
+    web.navigationDelegate = self
+    web.alpha = 0.01
+    web.isUserInteractionEnabled = false
+    web.accessibilityElementsHidden = true
+    attach(to: window)
+    web.load(URLRequest(url: EnginePageScheme.start))
+  }
+
+  /// Moves the web view when the app has a new window, as after its scene reconnects.
+  func attach(to window: UIWindow) {
+    if web.window !== window { window.insertSubview(web, at: 0) }
+  }
+
+  /// The page's reply to `method`, as JSON. Throws while the page has no entry on `window`.
+  func request(method: String, params: String) async throws -> String {
+    let body = """
+      const entry = window.\(Self.bridge)
+      if (!entry) throw new Error("the wallet page has not loaded")
+      return entry.request(method, params)
+      """
+    let reply = try await web.callAsyncJavaScript(
+      body, arguments: ["method": method, "params": params], in: nil, contentWorld: .page)
+    guard let reply = reply as? String else {
+      throw Exception(
+        name: "WalletEngineReply", description: "The wallet page replied without text.")
+    }
+    return reply
+  }
+
+  #if DEBUG
+  /// A web view that never shows has no console, so a debug build logs the page's uncaught errors.
+  private static let reportErrors = """
+    (() => {
+      const handler = window.webkit.messageHandlers.\(bridge)
+      const log = (text) => handler.postMessage({ kind: "log", body: String(text) })
+      const loadFailure = (e) => `could not load ${e.target?.src ?? e.target?.href}`
+      addEventListener("error", (e) => log(e.message || loadFailure(e)), true)
+      addEventListener("unhandledrejection", (e) => log(e.reason?.stack ?? e.reason))
+    })()
+    """
+  #endif
+
+  func userContentController(
+    _ controller: WKUserContentController,
+    didReceive message: WKScriptMessage,
+    replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void
+  ) {
+    // WebKit gives the handler to every frame; only the page itself is heard.
+    let origin = message.frameInfo.securityOrigin
+    guard message.frameInfo.isMainFrame, origin.`protocol` == EnginePageScheme.scheme,
+      origin.host == EnginePageScheme.host
+    else {
+      replyHandler(nil, "unknown sender")
+      return
+    }
+    let body = message.body as? [String: Any]
+    switch (body?["kind"] as? String, body?["body"] as? String) {
+    case ("state", let json?):
+      state = json
+      onState(json)
+      replyHandler(nil, nil)
+    #if DEBUG
+    case ("log", let text?):
+      NSLog("[wallet page] %@", text)
+      replyHandler(nil, nil)
+    #endif
+    default:
+      replyHandler(nil, "unknown message")
+    }
+  }
+
+  /// The page never leaves its own origin; anything else is refused.
+  func webView(
+    _ webView: WKWebView,
+    decidePolicyFor action: WKNavigationAction,
+    decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+  ) {
+    let url = action.request.url
+    let own = url?.scheme == EnginePageScheme.scheme && url?.host == EnginePageScheme.host
+    #if DEBUG
+    if !own { NSLog("[wallet page] refused navigation to %@", url?.absoluteString ?? "nil") }
+    #endif
+    decisionHandler(own ? .allow : .cancel)
+  }
+
+  /// iOS kills a web view's process under memory pressure; the page boots again on its saved data.
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    state = nil
+    onState(nil)
+    webView.load(URLRequest(url: EnginePageScheme.start))
+  }
+}

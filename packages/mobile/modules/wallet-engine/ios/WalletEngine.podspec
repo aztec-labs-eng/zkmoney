@@ -1,0 +1,21 @@
+Pod::Spec.new do |s|
+  s.name           = 'WalletEngine'
+  s.version        = '0.0.1'
+  s.summary        = 'Hosts the wallet page in a web view that never shows'
+  s.description    = 'Serves the bundled wallet page to a hidden web view and relays its state and requests'
+  s.author         = 'zk.money'
+  s.homepage       = 'https://zk.money'
+  s.platforms      = { :ios => '16.4' }
+  s.swift_version  = '5.9'
+  s.source         = { git: '' }
+  s.static_framework = true
+
+  s.dependency 'ExpoModulesCore'
+
+  s.source_files = '*.swift'
+  # The built page, copied here by `pnpm engine:sync`. A folder, so its paths survive in the app.
+  s.resources = ['engine-page']
+  s.pod_target_xcconfig = {
+    'DEFINES_MODULE' => 'YES'
+  }
+end
