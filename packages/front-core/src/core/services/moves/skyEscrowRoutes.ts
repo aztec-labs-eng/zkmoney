@@ -5,15 +5,12 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { OxideBridge } from "@obsidion/core/oxide"
 import {
   buildSkyEscrowMove,
-  isWithdrawalSpent,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
   readExecutorPortal,
   readExecutorSubsidy,
-  readPortalDeposits,
   readSkyEscrowOutcome,
   readWithdrawalExecutor,
-  readWithdrawalRelease,
   recoverSkyEscrowBurns,
   SkyTipExceedsFundingError,
 } from "@obsidion/sdk"
@@ -23,16 +20,15 @@ import type {
   WithdrawalExecutor,
   WithdrawEventSource,
 } from "@obsidion/sdk"
-import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { erc20Abi, erc4626Abi, getAddress, isAddressEqual, maxUint256 } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import { WalletError } from "../../../engine/errors"
 import type { MoveDirection, MoveQuote } from "../../../engine/moveTransition"
-import { findBlockAtTime } from "../../../oxide/deploymentScanRange"
 import { signEscrowRecovery } from "../../../oxide/swapEscrowRecovery"
 import { escrowRecoverCall, escrowRunCall, type SkyLeg } from "../bridge/escrowLeg"
 import { skyEscrow, skyLeg, skyRoute } from "../bridge/skyEscrowLeg"
+import { l1MoveReads, movePortals } from "./moveReads"
 import { readSkyFactoryPortals } from "./skyFactoryPortals"
 import type { MoveBurn, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
@@ -91,11 +87,6 @@ export interface SkyEscrowRoutesDeps {
   /** A recovery's 32 random nonce bytes. */
   nonce?: () => Uint8Array
 }
-
-const portals = (route: MoveRoute, direction: MoveDirection) =>
-  direction === "in"
-    ? { source: route.base.portal, destination: route.held.portal }
-    : { source: route.held.portal, destination: route.base.portal }
 
 function tupleAddress(
   bridge: OxideBridge,
@@ -230,6 +221,7 @@ export function skyEscrowRoutes(
   }
 
   return {
+    ...l1MoveReads(l1),
     rail: "skyEscrow",
 
     read: (holding) => readRoute(holding).catch(routeUnread),
@@ -243,7 +235,7 @@ export function skyEscrowRoutes(
         factory: route.factory,
         dai: route.base.token,
         from: args.from,
-        portal: portals(route, args.direction).source,
+        portal: movePortals(route, args.direction).source,
         executor: { address: executor.address, fee: executor.fee },
         amount: args.amount,
         route: skyRoute(args.direction),
@@ -260,46 +252,6 @@ export function skyEscrowRoutes(
         withdrawal: { escrow: move.options },
         releaseTip: quote.releaseTip,
       }
-    },
-
-    commitment: async (secret, recipient) =>
-      (await computeRecipientCommitment(secret, recipient)).toString() as Hex,
-
-    findDeposit: async (route, direction, recipientCommitment, range, signal) => {
-      signal?.throwIfAborted()
-      const { destination } = portals(route, direction)
-      const [found] = await readPortalDeposits(
-        l1,
-        [destination],
-        [recipientCommitment],
-        range.from,
-        range.to,
-      )
-      signal?.throwIfAborted()
-      if (!found) return undefined
-      const { timestamp } = await l1.getBlock({ blockNumber: found.blockNumber })
-      signal?.throwIfAborted()
-      return {
-        deposit: {
-          inboxIndex: found.index,
-          amount: found.amount,
-          messageKey: found.key,
-          at: Number(timestamp) * 1000,
-        },
-        txHash: found.txHash,
-        blockNumber: found.blockNumber,
-      }
-    },
-
-    withdrawalSpent: (route, direction, withdrawalId) =>
-      isWithdrawalSpent(l1, portals(route, direction).source, withdrawalId),
-
-    release: async (route, direction, withdrawalId, range) => {
-      const { source } = portals(route, direction)
-      const found = await readWithdrawalRelease(l1, source, withdrawalId, range.from, range.to)
-      if (!found) return undefined
-      const { timestamp } = await l1.getBlock({ blockNumber: found.blockNumber })
-      return { txHash: found.txHash, at: Number(timestamp) * 1000 }
     },
 
     // Only a recovery of the DAI `recover` takes back is the move's.
@@ -392,21 +344,6 @@ export function skyEscrowRoutes(
     limits: async () => ({ maxDeposit: maxUint256, maxRedeem: maxUint256 }),
 
     assetsOf: (route, amount) => vault(route, "convertToAssets", amount),
-
-    token: async (address) => {
-      const [symbol, decimals] = await Promise.all([
-        l1.readContract({ address, abi: erc20Abi, functionName: "symbol" }),
-        l1.readContract({ address, abi: erc20Abi, functionName: "decimals" }),
-      ])
-      return { symbol, decimals }
-    },
-
-    head: () => l1.getBlockNumber(),
-
-    blockAt: async (timeMs) => {
-      const head = await l1.getBlockNumber()
-      return (await findBlockAtTime(l1, Math.ceil(timeMs / 1000), head)) ?? head
-    },
   }
 }
 

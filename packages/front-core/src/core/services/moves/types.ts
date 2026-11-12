@@ -1,8 +1,9 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideBridge } from "@obsidion/core/oxide"
-import type { SwapRecovery, WithdrawalOptions } from "@obsidion/sdk"
+import type { SwapRecovery, WithdrawalOptions, WithdrawArgs } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
+import type { ReadonlyStore } from "../../../engine/store"
 import type {
   MoveDeposit,
   MoveDirection,
@@ -51,9 +52,9 @@ export interface MoveArgs {
 
 /** A move's burn as its port built it: where it pays and what rides it. */
 export type BuiltBurn<Rail extends MoveRail = MoveRail> = RailFields<Rail> & {
-  /** The L1 address the burn pays: a Sky escrow move's escrow. */
+  /** The L1 address the burn pays: a Sky escrow move's escrow, or a vault move's executor. */
   target: Address
-  withdrawal: Pick<WithdrawalOptions, "escrow">
+  withdrawal: Pick<WithdrawalOptions, "escrow" | "multiStep">
   /** What the burn pays its release's relayer: the tip its withdrawal record shows. */
   releaseTip: bigint
 }
@@ -144,18 +145,23 @@ export interface MoveRoutes<
    */
   outcome: (
     route: R,
-    move: RailFields<H["rail"]> & Pick<MoveRecord, "direction">,
+    move: RailFields<H["rail"]> &
+      Pick<MoveRecord, "direction" | "recipientCommitment"> & { withdrawalId: Hex },
     range: BlockRange,
     signal?: AbortSignal,
   ) => Promise<MoveOutcome | undefined>
   /** Whether `burn` is one of `route`'s moves. */
   owns: (route: R, burn: MoveBurn) => burn is MoveBurn<H["rail"]>
-  /** The call that sends a move's funds back to `to` before its route runs, on rails that can. */
+  /**
+   * The call that sends a move's funds back to `to` before its route runs, on rails that can.
+   * `release` reads the burn's release arguments from L2, for a rail whose recovery releases it.
+   */
   recover?: (
     route: R,
     move: RailMove<H["rail"]>,
     keys: RecoveryKeys,
     to: Address,
+    release: (executor: Address, tipRecipient: Address) => Promise<WithdrawArgs>,
   ) => Promise<L1Call>
   /**
    * The call that runs a move's route as its relayer would, once its funds wait at the route's L1
@@ -172,7 +178,9 @@ export interface MoveRoutes<
   blockAt: (timeMs: number) => Promise<bigint>
 }
 
-export interface BurnRequest extends Pick<BuiltBurn, "target" | "withdrawal" | "releaseTip"> {
+export interface BurnRequest
+  extends Pick<BuiltBurn, "target" | "withdrawal" | "releaseTip">,
+    Pick<MoveRecord, "holdingId" | "nonce"> {
   direction: MoveDirection
   /** Tags the sdk's progress events, so the submission tracker sees the hash. */
   operationId: string
@@ -239,6 +247,14 @@ export interface MovesAccount<Watch = never> {
     bridge: OxideBridge,
     rail: MoveRail,
   ) => Promise<{ burns: MoveBurn[]; unread: boolean }>
+  /**
+   * The release arguments of the burn `txHash` from `source` through `executor`, its relayer tip
+   * paid to `tipRecipient`. Refuses with `move.noRecovery` until the burn's epoch is proven on L1.
+   */
+  releaseArgs: (
+    burn: { txHash: string; source: OxideBridge; executor: Address },
+    tipRecipient: Address,
+  ) => Promise<WithdrawArgs>
 }
 
 /** One rail's port and the holdings it serves, in the port's own types. */
@@ -271,6 +287,7 @@ export function bindRail<H extends RouteHolding, R extends MoveRoute, Q extends 
 
 /** What moves run through: each bound rail, and the account. */
 export interface MovePorts<Watch = never> {
-  rails: readonly BoundRail[]
+  /** The rails bound now; a pass reads them as it starts. */
+  rails: ReadonlyStore<readonly BoundRail[]>
   account: MovesAccount<Watch>
 }

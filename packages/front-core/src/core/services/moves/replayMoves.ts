@@ -14,6 +14,7 @@ import { loadRecords } from "../../../engine/persistentStore"
 import { logger } from "../../../utils/logger"
 import { task, within, type Task } from "../../../engine/runtime"
 import type { Service } from "../../../engine/service"
+import { boundRails } from "./openMoves"
 import { chainEvents, type MovesDeps } from "./settleMoves"
 import type {
   MoveBurn,
@@ -162,7 +163,7 @@ export async function replayPass(
   const known = new Set((await loadRecords(deps.moves.view)).map((r) => lower(r.nonce)))
   let read: Promise<bigint> | undefined
   const result: ReplayResult = { written: 0, unread: false, skipped: 0 }
-  for (const bound of ports.rails) {
+  for (const bound of ports.rails.get()) {
     const head = () => (read ??= bound(({ routes }) => routes.head()))
     const rail = await bound((r) => replayRail(deps, ports.account, r, known, head, signal))
     result.written += rail.written
@@ -177,7 +178,7 @@ export async function replayPass(
  * It then wakes `settle` and waits for its run, which claims the replayed deposits, so the boot sync
  * ends with them in, and marks `movesReplayed`. A failed pass backs off, as does one that met a burn
  * the node has not indexed, until a pass reads every burn; the milestone's own bound stops the boot
- * waiting on it.
+ * waiting on it. A rail bound later, such as a vault the account is found to hold, replays again.
  */
 export function replayMoves(
   deps: MovesDeps & {
@@ -188,6 +189,7 @@ export function replayMoves(
 ): Task {
   return task("replayMoves", {
     needs: { ports: deps.ports },
+    on: { rails: boundRails(deps.ports) },
     after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
     every: "once",
     backoff: REPLAY_BACKOFF,

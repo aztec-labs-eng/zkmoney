@@ -115,7 +115,7 @@ describe("selectFeed: holding moves", () => {
     expect(kinds(feed.items)).toEqual(["move:move:m1", "withdrawal:w-plain", "move:move:m2"])
   })
 
-  it("lists Savings' moves as Savings sees them, and hides a Sky burn no move carries yet", () => {
+  it("lists Savings' moves as Savings sees them, and hides a move's burn no move carries yet", () => {
     const sky = move({ rail: "skyEscrow", escrow: { factory: "0xf", address: "0xe", tip: 1n } })
     const orphan = burn({
       localId: "w-orphan",
@@ -128,7 +128,14 @@ describe("selectFeed: holding moves", () => {
         nonce: "0x01",
       },
     })
-    const feed = feedOf({ withdrawals: [orphan], moves: [sky, move({ id: "m-exec" })] })
+    const vaultOrphan = burn({
+      localId: "w-vault-orphan",
+      vaultMove: { holdingId: "fea-vault", nonce: "0x02" },
+    })
+    const feed = feedOf({
+      withdrawals: [orphan, vaultOrphan],
+      moves: [sky, move({ id: "m-exec" })],
+    })
     expect(kinds(feed.items)).toEqual(["move:move:m1", "move:move:m-exec"])
     expect(feed.savings).toMatchObject({
       hydrated: true,

@@ -38,6 +38,18 @@ describe("chainFacts", () => {
     expect(facts.quote).toEqual({ total: 2n * DAI, fixed: DAI, network: DAI })
   })
 
+  it("says the funding comes back in part, and whether one transfer funds a tip on top", () => {
+    // Main Account holds one 3 DAI note: one transfer funds up to it, not a unit more.
+    const facts = chainFacts({
+      funding: funding(2n * DAI),
+      shape: shape([3n * DAI]),
+      cap: 5n * DAI,
+    })
+    expect(facts.credited).toBe(DAI)
+    expect(facts.fits(3n * DAI)).toBe(true)
+    expect(facts.fits(3n * DAI + 1n)).toBe(false)
+  })
+
   it("has no plan over a cap of nothing", () => {
     const facts = chainFacts({
       funding: funding(DAI),
@@ -106,8 +118,11 @@ describe("savingsMoving", () => {
   const burn = (phase: WithdrawalRecord["phase"]) =>
     ({ localId: "w1", l2TxHash, phase } as WithdrawalRecord)
 
-  it("counts a Sky burn until a move carries it", () => {
-    const rebuilt = { ...burn("done"), skyMove: { direction: "in" } } as WithdrawalRecord
+  it.each([
+    ["Sky", { skyMove: { direction: "in" } }],
+    ["vault", { vaultMove: { holdingId: "fea-vault", nonce: "0x01" } }],
+  ])("counts a %s move's burn until a move carries it", (_rail, marker) => {
+    const rebuilt = { ...burn("done"), ...marker } as WithdrawalRecord
     expect(savingsMoving([], [rebuilt])).toBe(true)
     expect(savingsMoving([], [{ ...rebuilt, phase: "failed" }])).toBe(false)
     expect(savingsMoving([move({ phase: "claimed" })], [rebuilt])).toBe(false)

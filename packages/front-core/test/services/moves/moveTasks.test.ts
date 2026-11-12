@@ -1,16 +1,19 @@
 // @vitest-environment node
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { getAddress } from "viem"
+import { recoverableRails, selectMoveRecoverable } from "../../../src/core/services/moves/openMoves"
 import { replayMoves } from "../../../src/core/services/moves/replayMoves"
 import { settleMoves } from "../../../src/core/services/moves/settleMoves"
 import { openDatabase } from "../../../src/engine/database"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
 import type { Milestone } from "../../../src/engine/milestones"
+import { RELAYER_MAX_PENDING_AGE_MS } from "../../../src/engine/moveState"
 import { startRuntime, type Runtime, type Task } from "../../../src/engine/runtime"
 import { fixed } from "../../../src/engine/service"
 import { memoryStore } from "../../../src/engine/store"
 import { table } from "../../engine/taskTable"
-import { SKY_HOLDING } from "./fixtures"
+import { DAI_PORTAL, SKY_HOLDING, VAULT_HOLDING } from "./fixtures"
 import { moveWorld, runRoute, type MoveWorld } from "./moveWorld"
 
 const runtimes: Runtime[] = []
@@ -59,6 +62,32 @@ describe("the moves' tasks", () => {
     await runtime.wake(settle)
     const [move] = (await fresh.moves.view.get()).records
     expect(move?.phase).toBe("claimed")
+  })
+
+  it("replay again once a rail binds, so a fresh device rebuilds a vault move it can recover", async () => {
+    const amount = 1_000n * 10n ** 18n
+    const first = await moveWorld({ rail: "executor", balances: { [DAI_PORTAL]: amount } })
+    const made = await first.service.add(VAULT_HOLDING.id, amount, "op-1")
+    const fresh = await moveWorld({
+      rail: "executor",
+      unbound: true,
+      l1: first.l1,
+      account: first.account,
+    })
+    const marked: Milestone[] = []
+
+    run(fresh, marked)
+    await vi.waitFor(() => expect(marked).toEqual(["movesReplayed"]))
+    expect((await fresh.moves.view.get()).records).toEqual([])
+    fresh.bind()
+    await vi.waitFor(() => expect(marked).toEqual(["movesReplayed", "movesReplayed"]))
+    const [move] = (await fresh.moves.view.get()).records
+    if (!move) throw new Error("the move is not rebuilt")
+    expect(move).toMatchObject({ nonce: made.nonce, phase: "burned" })
+    expect(selectMoveRecoverable(move, recoverableRails(fresh.ports.rails.get()))).toBe(true)
+    fresh.clock.now += RELAYER_MAX_PENDING_AGE_MS
+    await fresh.service.recover(move.id, getAddress(`0x${"70".repeat(20)}`))
+    expect((await fresh.read(move.id)).phase).toBe("recovered")
   })
 
   it("replay a burn the node indexed late on the backoff, after marking the milestone", async () => {

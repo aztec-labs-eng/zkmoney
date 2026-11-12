@@ -1,15 +1,16 @@
 import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   memoryStore,
+  type HoldingPrice,
   savingsHolding,
   useAfter,
   useStore,
   type After,
   type QueryState,
 } from "@obsidion/front-core"
-import { useCallback } from "react"
+import { useCallback, useMemo } from "react"
 import { useSession } from "../../session/session"
-import { selectMoveSharePrice, selectSavingsListed, type SavingsLine } from "./savingsLine"
+import { selectHoldingPrices, selectSavingsListed, type SavingsLine } from "./savingsLine"
 
 /** The Savings surfaces show after the first balance. */
 const SHOWN_AFTER: After = { firstBalance: true }
@@ -44,13 +45,16 @@ export function useSavingsAvailable(): boolean {
   return listed || held
 }
 
-/** Values a move's shares at its own holding's share price; a visitor has none. */
-export function useMoveSharePrice(): (holdingId: string) => bigint | undefined {
+/** Each holding's price by id; a visitor has none. */
+export function useHoldingPrices(): ReadonlyMap<string, HoldingPrice> {
   const { moveCommands, page } = useSession()
   const holdings = useStore(moveCommands ? page.chain.holdings : NO_HOLDINGS)
   const prices = useStore(moveCommands ? page.chain.savingsPrices : NO_HOLDINGS)
-  return useCallback(
-    (holdingId) => selectMoveSharePrice(holdings, prices, holdingId),
-    [holdings, prices],
-  )
+  return useMemo(() => selectHoldingPrices(holdings, prices), [holdings, prices])
+}
+
+/** Values a move's shares at its own holding's share price; a visitor has none. */
+export function useMoveSharePrice(): (holdingId: string) => bigint | undefined {
+  const prices = useHoldingPrices()
+  return useCallback((holdingId) => prices.get(holdingId)?.sharePrice, [prices])
 }

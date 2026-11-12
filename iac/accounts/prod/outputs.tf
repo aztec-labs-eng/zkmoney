@@ -47,3 +47,8 @@ output "feature_config_publish_role_arn" {
   description = "Set as the AWS_ROLE_ARN secret in the cdn-production GitHub environment."
   value       = module.feature_config_publish.role_arn
 }
+
+output "maintenance_role_arn" {
+  description = "Set as the AWS_MAINTENANCE_ROLE_ARN variable in the maintenance-production GitHub environment."
+  value       = module.maintenance.role_arn
+}

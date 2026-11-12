@@ -171,6 +171,12 @@ export interface WithdrawalRecord {
     value?: string
   }
 
+  /** The vault move a burn funds through the multi-step executor; its move record holds the rest. */
+  vaultMove?: {
+    holdingId: string
+    nonce: Hex
+  }
+
   /**
    * A bridge-out: the burn pays `swapEscrow`, an Across escrow from `swapEscrowFactory`, which swaps
    * the DAI into `swapOutput` and deposits it to Across for `recipient` on `chainId`.

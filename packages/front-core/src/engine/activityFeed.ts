@@ -38,6 +38,8 @@ import {
 } from "../core/services/paylink/creatorLinkAction"
 import { paylinkRowView, type PaylinkRowView } from "../core/services/paylink/paylinkRowView"
 import { paylinkStatusFor, type PaylinkStatusKind } from "../core/services/paylink/paylinkStatus"
+import { assetUsd, holdingUsd } from "../core/services/holdings/holdingFigures"
+import type { HoldingPrice } from "../core/services/holdings/holdingFigures"
 import { savingsValue } from "../core/services/savings/savingsMath"
 import {
   resolveContactByCounterparty,
@@ -60,8 +62,9 @@ import { fundingKeys, isLinkFunding } from "./paylinks"
 import { normalizeTag } from "../utils/normalizeTag"
 import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
-  backupAddCost,
+  backupAddRunning,
   backupAdded,
+  backupFee,
   bridgeItemTime,
   depositExitOffer,
   depositRowPayment,
@@ -78,7 +81,7 @@ import {
   tagPriceOf,
   withdrawalExit,
   withdrawalIntent,
-  type BackupAddCost,
+  type BackupFee,
   type DepositOffer,
   type FundingRecovery,
   type Registrations,
@@ -153,6 +156,7 @@ export interface FeedContext {
   /** When each stored balance's read resolved, ms. */
   balanceReadAt?: { main?: number; savings?: number }
   sharePrice?: bigint
+  holdingPrices?: ReadonlyMap<string, HoldingPrice>
   /** The L1 token of Savings' row: a deposit swept on it lands in Savings. */
   savingsToken?: string
   /** Whether Savings has a row is not known yet, so no swept deposit can be placed. */
@@ -233,10 +237,12 @@ export type FeedItem = Base &
         /** A burn to this wallet's registration SIPA paid for its tag. */
         registrationTag?: string
         recovery?: FundingRecovery
-        /** A backup passkey funding whose add ran, as {@link backupAdded} reads it. */
+        /** A backup passkey funding whose add finished, as {@link backupAdded} reads it. */
         added?: true
-        /** A backup passkey funding, once its deposit address credited the rest back. */
-        cost?: BackupAddCost
+        /** A backup passkey funding's fee and hold, as {@link backupFee} reads them. */
+        fee?: BackupFee
+        /** A backup passkey funding whose add still runs, as {@link backupAddRunning} reads it. */
+        running?: true
       }
     | {
         kind: "deposit"
@@ -685,12 +691,16 @@ function withdrawalItem(
     (d) => lower(d.sipaAddress) === lower(record.recipient),
   )
   const recovery = fundingRecovery(record, sources.rotations, recipient)
+  const running = backupAddRunning(record, sources.rotations, recipient)
+  const added = backupAdded(record, sources.rotations, recipient)
   return {
     ...base,
     kind: "withdrawal",
     direction: "out",
     pending:
       !WITHDRAWAL_TERMINAL_PHASES.has(record.phase) ||
+      // In progress until the add finishes, its final approval included.
+      (running && !added) ||
       recovery?.state === "sent" ||
       recovery?.state === "unread",
     record,
@@ -701,8 +711,9 @@ function withdrawalItem(
     exit,
     registrationTag: registrationTagForSipa(ctx.registrations, record.recipient, recipient),
     recovery,
-    ...(backupAdded(record, sources.rotations, recipient) ? { added: true as const } : {}),
-    cost: backupAddCost(record, recipient),
+    ...(added ? { added: true as const } : {}),
+    ...(running ? { running: true as const } : {}),
+    fee: backupFee(record, sources.rotations, recipient),
   }
 }
 
@@ -860,7 +871,10 @@ export function arrivingFunds(input: {
   deposits: readonly SipaDeposit[]
   burns: readonly WithdrawalRecord[]
   moves: readonly MoveRecord[]
+  /** Savings' share price: a Savings deposit and a backup passkey add's shares count at it. */
   sharePrice?: bigint
+  /** Each holding's price by holding id: a move in counts at its own holding's. */
+  holdingPrices?: ReadonlyMap<string, HoldingPrice>
   savingsToken?: string
   /** A deposit is held until its row can be placed: the balance rises late, never drops. */
   savingsUnknown?: boolean
@@ -925,14 +939,17 @@ export function arrivingFunds(input: {
     const local = move.withdrawalLocalId
     if (local !== undefined && !left(burnById.get(local))) continue
     const landed = move.deposit?.amount
-    const figure =
-      landed !== undefined && (!into || sharePrice !== undefined)
-        ? into
-          ? savingsValue(landed, sharePrice!)
-          : landed
-        : move.quote?.conversionOut ?? 0n
-    if (into) savings += figure
-    else main += figure
+    if (!into) {
+      main += landed ?? move.quote?.conversionOut ?? 0n
+      continue
+    }
+    // Shares, and a quote in the vault's asset: unknown until the move's own holding is priced.
+    const price = input.holdingPrices?.get(move.holdingId)
+    if (!price) continue
+    savings +=
+      landed !== undefined
+        ? holdingUsd(landed, price)
+        : assetUsd(move.quote?.conversionOut ?? 0n, price)
   }
   for (const tx of input.rows) {
     const inbound = tx.action === PaylinkActionEnum.CLAIM || tx.action === "faucet"
@@ -1049,7 +1066,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
         const { record } = item
         if (record.groupId || holdingMoves.burns.has(record.localId)) return []
         // A move's burn no move here carries yet: the move replay rebuilds it.
-        if (record.skyMove) return []
+        if (record.skyMove || record.vaultMove) return []
         return [withdrawalItem(record, sources, ctx)]
       }
       if (item.kind === "bridge.sipaDeposit") return depositItems(item, sources, ctx, hide)
@@ -1101,6 +1118,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       burns: withdrawals,
       moves,
       sharePrice: ctx.sharePrice,
+      holdingPrices: ctx.holdingPrices,
       savingsToken: ctx.savingsToken,
       savingsUnknown: ctx.savingsUnknown,
       rows,

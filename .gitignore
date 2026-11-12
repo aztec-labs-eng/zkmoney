@@ -51,6 +51,8 @@ packages/contracts/contracts/**/*.nr.bak
 packages/backend/config-service/generated/
 # The holdings CLI's sandbox accounts: keys, PXE stores and engine databases
 packages/tooling/sandbox-env/.holdings/
+# Etherplan's state of the oxide features the sandbox applies, per chain
+packages/tooling/sandbox-env/.etherplan/
 # Legacy generated-manifest home — stale copies linger on machines that ran older checkouts
 packages/backend/address-registry/
 packages/backend/scripts/mint-fee-juice.ts
