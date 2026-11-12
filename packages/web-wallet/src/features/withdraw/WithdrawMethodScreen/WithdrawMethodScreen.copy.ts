@@ -1,8 +1,8 @@
 export default {
   title: "Withdraw",
   fresh: {
-    title: "To a fresh address",
-    body: "Send to a new address and add gas simultaneously.",
+    title: "To an Ethereum address",
+    body: "Send to an address and add gas simultaneously.",
   },
   bridge: {
     title: "To your app, card or wallet",
