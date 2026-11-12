@@ -152,6 +152,7 @@ export function executorRoutes(
           withdrawalId: move.withdrawalId,
           ...range,
         })
+        signal?.throwIfAborted()
         if (!recovery) return undefined
         const token = move.direction === "in" ? route.base.token : route.held.token
         const { txHash, recipient: to, blockNumber } = recovery
