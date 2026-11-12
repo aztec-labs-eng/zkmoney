@@ -1,5 +1,5 @@
 /** Guards: no action starts while the upgrade runs or is not known, then it opens. */
-import { useStore } from "@obsidion/front-core"
+import { memoryStore, useStore } from "@obsidion/front-core"
 import { act } from "react"
 import type { UpgradeStatus } from "../../../../src/features/migration/migrationDialog"
 import { createRoot, type Root } from "react-dom/client"
@@ -19,7 +19,6 @@ vi.mock("../../../../src/features/contacts/SendScreen/SendScreen", () => ({
   SendScreen: () => <div>send list</div>,
 }))
 const { ActionGate, ContactRoute } = await import("../../../../src/App")
-const { setUpgradeStatus } = await import("../../../../src/features/migration/migrationDialog")
 const { checkUpgradeLock, markCreatedHere } = await import(
   "../../../../src/features/migration/upgradeLock"
 )
@@ -27,8 +26,8 @@ const { activeNamespace, closeSession, openedSession, switchSession } = await im
   "../../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
-const setStatus = (next: UpgradeStatus) =>
-  setUpgradeStatus(openedSession.get()!.page.upgradeStatus, next)
+const upgradeStatus = memoryStore<UpgradeStatus>({ state: "none", registration: false })
+const setStatus = (next: UpgradeStatus) => upgradeStatus.set(next)
 const { openTestSession } = await import("../../../support/session")
 const { testPage, testCore } = await import("../../../support/page")
 beforeEach(
@@ -44,7 +43,7 @@ describe("gates on the wallet's flows", () => {
 
   beforeEach(async () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
-    const session = openTestSession()
+    const session = openTestSession({ upgradeStatus })
     await session.registrations.ready
     await checkUpgradeLock(session, "0xabc")
     await checkUpgradeLock(session, "0xdef")

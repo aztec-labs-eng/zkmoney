@@ -1,5 +1,6 @@
 import type { MetadataMigrationPhase } from "@obsidion/front-core"
 import type { UpgradeStatus } from "./migrationDialog"
+import type { UpgradeCheckRecord } from "./upgradeCheck"
 
 /** Every batch is sent: what is left needs no tab and no user. */
 export const SENT: ReadonlySet<string> = new Set(["arriving", "done"])
@@ -143,3 +144,63 @@ export function selectUpgradeStatus(f: CheckFacts & RunFacts): {
     },
   }
 }
+
+/** What the mount still decides while the run stays in it (ZKM-1625). */
+export type MountFacts = Omit<CheckFacts, "scanned" | "probeIncomplete"> &
+  Omit<RunFacts, "probed" | "checkFailed"> & {
+    /** A follow, or the read of the saved runs, failed. */
+    runFailed: boolean
+  }
+
+export const NO_RUN: MountFacts = {
+  metadataFlow: false,
+  recordChecked: false,
+  movable: [],
+  quoteFailed: false,
+  resuming: false,
+  railPending: undefined,
+  railUnread: true,
+  named: false,
+  registeredHere: undefined,
+  holdingsMissing: false,
+  runActive: false,
+  sourceFollowed: false,
+  followingRun: false,
+  losesTransaction: false,
+  runFailed: false,
+}
+
+/** `movable` compares by its entries. */
+export function sameMountFacts(a: MountFacts, b: MountFacts): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof MountFacts)[])
+  return [...keys].every((k) =>
+    k === "movable"
+      ? a.movable.length === b.movable.length && a.movable.every((m, i) => m === b.movable[i])
+      : Object.is(a[k], b[k]),
+  )
+}
+
+/** The check's facts from its record, and the rest from the mount. */
+export function upgradeFacts(
+  { check, lockFailure }: UpgradeCheckRecord,
+  { runFailed, ...mount }: MountFacts,
+): CheckFacts & RunFacts {
+  const answer = check?.state === "answered" ? check.answer : undefined
+  return {
+    ...mount,
+    scanned: !!answer,
+    probed: !!answer,
+    probeIncomplete: !!answer?.probeIncomplete,
+    checkFailed: runFailed || check?.state === "failed" || !!lockFailure,
+  }
+}
+
+/** The check read nothing, the wallet locked; a re-check keeps that until it reads. */
+export const readNothing = ({ check }: UpgradeCheckRecord): boolean =>
+  check?.state !== "answered" && check?.failure?.code === "account.locked"
+
+export const sameStatus = (a: UpgradeStatus, b: UpgradeStatus): boolean =>
+  a.state === b.state &&
+  a.phase === b.phase &&
+  a.registration === b.registration &&
+  a.keepOpen === b.keepOpen

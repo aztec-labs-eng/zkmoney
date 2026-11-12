@@ -13,7 +13,6 @@ vi.mock("../../src/features/registration/sponsoredRailReadiness", () => ({
 }))
 
 const { actionVerdict, useActionGuard } = await import("../../src/features/actionGate")
-const { setUpgradeStatus } = await import("../../src/features/migration/migrationDialog")
 type State = Parameters<typeof actionVerdict>[1]
 type Action = Parameters<typeof actionVerdict>[0]
 
@@ -82,9 +81,14 @@ describe("whether an action may start", () => {
     },
   )
 
-  it.each(ACTIONS)("holds %s until the page has read the account's upgrade runs", (action) => {
-    expect(actionVerdict(action, { ...ready, current: true, lockChecked: false })).toBe("holding")
-  })
+  it.each(ACTIONS)(
+    "holds %s until the page has read the account's upgrade runs, unless the check failed",
+    (action) => {
+      const unread = { ...ready, current: true, lockChecked: false }
+      expect(actionVerdict(action, unread)).toBe("holding")
+      expect(actionVerdict(action, { ...unread, upgrade: "failed" })).toBe("upgrade")
+    },
+  )
 
   it("never holds the demo", () => {
     for (const action of ACTIONS)
@@ -204,7 +208,6 @@ describe("starting an action from a press", () => {
   }
 
   it("holds it in the upgrade sheet while that is not known, ready to start it", () => {
-    setUpgradeStatus(own().page.upgradeStatus, { state: "checking", registration: false })
     const run = press("savings")
     expect(run).not.toHaveBeenCalled()
     const reason = own().page.migrationDialog.get().reason as { action: Action; then?: () => void }
@@ -215,7 +218,6 @@ describe("starting an action from a press", () => {
   })
 
   it("drops a held action once the screen that started it is gone", () => {
-    setUpgradeStatus(own().page.upgradeStatus, { state: "checking", registration: false })
     const run = press("claim")
     const reason = own().page.migrationDialog.get().reason as { action: Action; then?: () => void }
     run.leave()

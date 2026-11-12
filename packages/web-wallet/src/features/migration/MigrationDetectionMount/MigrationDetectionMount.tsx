@@ -6,9 +6,9 @@ import { Modal } from "../../../ui/Modal"
 /**
  * Boot-time migration detection: derives where the signed-in account's upgrade stands from what it
  * still holds on a retired oxide deployment (`probeAccountResiduals`), its saved runs, the sponsored
- * rail's readiness and the registration check, and publishes it (`setUpgradeStatus`) for Home's
- * banner and the bell. The dialog opens only on a request. Mounted inside WalletGate (post-PXE,
- * post-unlock) because the probes need the wallet + account.
+ * rail's readiness and the registration check, and hands the run's facts to the **Session**
+ * (`upgradeRun`) for Home's banner and the bell. The dialog opens only on a request. Mounted
+ * inside WalletGate (post-PXE, post-unlock) because the probes need the wallet + account.
  *
  * Paylinks still inside their claim window cannot be refunded yet; `probeAccountResiduals` hands
  * them to `PendingPaylinkMigrationService`, which waits out the window and mints a reclaim
@@ -23,7 +23,6 @@ import { useLocation, useNavigate } from "react-router-dom"
 import {
   bestEffort,
   checkSpentViaPaylinkService,
-  type After,
   dataKey,
   loadRecords,
   useStore,
@@ -73,12 +72,7 @@ import {
   type ResidualDestination,
 } from "../probeAccountResiduals"
 import type { ResidualScan } from "../residualProbe"
-import {
-  FREEZE_POLL_MS,
-  ManifestUnavailableError,
-  watchForFeature,
-  watchForFreeze,
-} from "../freezeWatch"
+import { FREEZE_POLL_MS, watchForFeature, watchForFreeze } from "../freezeWatch"
 import { itemNote, lockedUntil, money } from "../residualNotes"
 import { useSession, type Session } from "../../../session/session"
 import {
@@ -129,8 +123,18 @@ import {
   createWebMetadataMigrationQuietly,
   webMetadataMigrationKey,
 } from "../createWebMetadataMigration"
-import { setUpgradeStatus, type MigrationDialogReason } from "../migrationDialog"
-import { SENT, selectUpgradeCheck, selectUpgradeStatus, type CheckFacts } from "../upgradeState"
+import type { MigrationDialogReason } from "../migrationDialog"
+import {
+  NO_RUN,
+  readNothing,
+  sameMountFacts,
+  SENT,
+  selectUpgradeCheck,
+  selectUpgradeStatus,
+  upgradeFacts,
+  type CheckFacts,
+  type MountFacts,
+} from "../upgradeState"
 import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
 import {
   useSponsoredRailPending,
@@ -141,33 +145,23 @@ import {
   markUpgradeMovesFunds,
   oldHoldingsRead,
   oldVersionScope,
-  releaseOldHoldingsWait,
-  setOldVersionDestinations,
   upgradeMovedFunds,
   useOldVersionHoldings,
 } from "../oldVersionBalance"
-import {
-  acquireUpgradeLock,
-  checkUpgradeLock,
-  releaseUpgradeLock,
-  useUpgradeLock,
-} from "../upgradeLock"
+import { acquireUpgradeLock, useUpgradeLock } from "../upgradeLock"
 import { savingsTotal, sharePriceAt } from "../../savings/savingsLine"
 import styles from "./MigrationDetectionMount.module.css"
 import copy from "./MigrationDetectionMount.copy"
 import { fmt } from "../../../lib/fmt"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
-/** The probe of old versions waits for the v6 balance. */
-const PROBE_AFTER: After = { firstBalance: true }
 /** How long boot waits for the record check before it shows Home. */
 export const RECORD_CHECK_WAIT_MS = 3_000
-/** How long a failed read or release of the upgrade lock waits before it is tried again. */
-const LOCK_RETRY_MS = 12_000
 
 const RESIDUALS_NOTIFICATION_ID = "migration:residuals"
 const RUN_NOTIFICATION_ID = "migration:run"
 const NO_DESTINATIONS: ReadonlyMap<string, ResidualDestination> = new Map()
+const NO_RESIDUALS: ResidualScan["residuals"] = []
 
 /** The upgrade stopped for the user: the dialog and the bell say why. */
 class UpgradeStopped extends Error {}
@@ -211,26 +205,27 @@ export function MigrationDetectionMount() {
   const contractService = useResource(session.contractService)
   const { notifications, milestones } = session
   const { config } = session.page
-  const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
-  const [historic, setHistoric] = useState<OxideEnvTuple[]>()
-  const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
-  const [destinations, setDestinations] =
-    useState<ReadonlyMap<string, ResidualDestination>>(NO_DESTINATIONS)
-  const [pendingWithdrawals, setPendingWithdrawals] = useState(0)
+  const record = useStore(session.upgradeChecks.view)
+  const { check, scan } = record
+  const residuals = scan?.residuals ?? NO_RESIDUALS
+  const historic = scan?.historic
+  const current = scan?.current ?? null
+  const destinations = scan?.destinations ?? NO_DESTINATIONS
+  const pendingWithdrawals = scan?.pendingWithdrawals ?? 0
+  const chainTimeUnknown = !!scan?.chainTimeUnknown
   const [migrating, setMigrating] = useState(false)
-  const [refreshing, setRefreshing] = useState(false)
-  const [scanRevision, setScanRevision] = useState(0)
-  // The last probe ran to a result: a locked wallet or a manifest with no history reads nothing.
-  const [scanned, setScanned] = useState(false)
-  // The boot probe answered, with or without history.
-  const [probed, setProbed] = useState(false)
-  // A check could not read the manifest. It reads it again with nothing shown, so 1 Choose waits
-  // for the offer.
+  // A failed lock read is retried at once, even while the check runs.
+  const refreshing = check?.state === "checking" && !record.lockFailure
+  // The answered run: a later run's quotes and registration check are its own.
+  const scanRevision = check?.state === "answered" ? check.run : 0
+  const scanned = check?.state === "answered"
+  // A probe answered: a re-check keeps its scan on screen.
+  const probed = !!scan
+  // A quote or the registration check could not read the manifest. It reads it again with nothing
+  // shown, so 1 Choose waits for the offer.
   const [manifestUnread, setManifestUnread] = useState(false)
-  // A check of the old versions failed; `checks` runs them all again.
-  const [checkFailed, setCheckFailed] = useState(false)
-  const [checks, setChecks] = useState(0)
-  const [chainTimeUnknown, setChainTimeUnknown] = useState(false)
+  // A follow, or the read of the saved runs, failed.
+  const [runFailed, setRunFailed] = useState(false)
   // The dialog opens only on request; with nothing to move or register it lists what is left.
   const [requested, setRequested] = useState(false)
   // The residuals row asked: the dialog lists what is left unless it offers the upgrade.
@@ -299,24 +294,6 @@ export function MigrationDetectionMount() {
   const ask = useApprovalAsk()
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => {
-    if (!obsidionAccount) return
-    const account = obsidionAccount.getAddress().toString()
-    let live = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const check = () =>
-      checkUpgradeLock(session, account).catch((error) => {
-        console.warn("[migration] upgrade lock check failed:", error)
-        // eslint-disable-next-line local/timer-in-view -- ZKM-1625
-        if (live) timer = setTimeout(check, LOCK_RETRY_MS)
-      })
-    void check()
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [session, obsidionAccount])
   // Boot decides once, before the wallet shows, whether 1 Choose stands in for Home while the check
   // runs: from this browser's last answer, else whether the account's L1 record still waits for the
   // upgrade, read within `RECORD_CHECK_WAIT_MS`.
@@ -381,107 +358,12 @@ export function MigrationDetectionMount() {
     [obsidionWallet, obsidionAccount, tokenService, contractService],
   )
 
-  // Only the latest scan answers for the inventory.
-  const scans = useRef(0)
-  // Probes in flight, and the timer that probes again after the manifest could not be read.
-  const probing = useRef(0)
-  const probeRetry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  /**
-   * Probes again. `ifIdle` (a timer's probe) starts nothing while a probe is in flight, so a probe
-   * slower than the timer still lands. A manifest that cannot be read keeps the last scan, shows
-   * nothing, and is read again soon.
-   */
-  const refresh = useCallback(
-    async ({ ifIdle = false }: { ifIdle?: boolean } = {}): Promise<void> => {
-      const { residualProbe } = session
-      if (!obsidionWallet || !obsidionAccount || !residualProbe) return
-      if (ifIdle && probing.current > 0) return
-      const scan = ++scans.current
-      probing.current++
-      setRefreshing(true)
-      let found: ResidualScan
-      try {
-        const probe = residualProbe(identity.get().value?.handle)
-        probe.refresh()
-        found = await probe.read()
-      } catch (error) {
-        console.warn("[migration] re-probe failed:", error)
-        if (error instanceof ManifestUnavailableError && scan === scans.current) {
-          clearTimeout(probeRetry.current)
-          // eslint-disable-next-line local/timer-in-view -- ZKM-1806
-          probeRetry.current = setTimeout(() => void refresh({ ifIdle: true }), FREEZE_POLL_MS)
-        }
-        return
-      } finally {
-        probing.current--
-        if (scan === scans.current) setRefreshing(false)
-      }
-      if (scan !== scans.current) return
-      setScanRevision((n) => n + 1)
-      setScanned(!!found)
-      if (!found) {
-        setResiduals([])
-        return
-      }
-      setCurrent(found.current)
-      setOldVersionDestinations(config, found.current.portal, found.destinations ?? NO_DESTINATIONS)
-      setDestinations(found.destinations ?? NO_DESTINATIONS)
-      setResiduals(found.residuals)
-      setPendingWithdrawals(found.pendingWithdrawals)
-      setChainTimeUnknown(!!found.chainTimeUnknown)
-      // A source that froze since the last probe is historic now.
-      setHistoric(found.historic ?? [])
-    },
-    [session, config, obsidionWallet, obsidionAccount, identity],
+  const { tasks, wake } = session
+  // Checks again: Try again, a run's end, a source that froze or was withdrawn.
+  const recheck = useCallback(
+    async () => void (tasks.upgradeCheck && (await wake(tasks.upgradeCheck))),
+    [tasks, wake],
   )
-  // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => () => clearTimeout(probeRetry.current), [refresh])
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => {
-    const { residualProbe } = session
-    if (!obsidionWallet || !obsidionAccount || !residualProbe) return
-    let cancelled = false
-    let retry: ReturnType<typeof setTimeout> | undefined
-    // A retry's probe holds every Try again, as a re-probe does.
-    setRefreshing(true)
-    void (async () => {
-      if (!(await milestones.after(PROBE_AFTER)) || cancelled) return
-      logStep("probe start")
-      const probe = residualProbe(identity.get().value?.handle)
-      probe.refresh()
-      const found = await probe.read()
-      logStep("probe answer")
-      if (cancelled) return
-      setScanRevision((n) => n + 1)
-      setScanned(!!found)
-      setProbed(true)
-      if (!found) return
-      setCurrent(found.current)
-      setOldVersionDestinations(config, found.current.portal, found.destinations ?? NO_DESTINATIONS)
-      setDestinations(found.destinations ?? NO_DESTINATIONS)
-      setResiduals(found.residuals)
-      setPendingWithdrawals(found.pendingWithdrawals)
-      setChainTimeUnknown(!!found.chainTimeUnknown)
-      setHistoric(found.historic ?? [])
-    })()
-      .catch((error) => {
-        console.warn("[migration] boot probe failed:", error)
-        if (cancelled) return
-        // A manifest that cannot be read is no failed check: the check runs again soon, and
-        // nothing shows meanwhile.
-        if (error instanceof ManifestUnavailableError) {
-          setManifestUnread(true)
-          // eslint-disable-next-line local/timer-in-view -- ZKM-1625
-          retry = setTimeout(() => setChecks((n) => n + 1), FREEZE_POLL_MS)
-        } else setCheckFailed(true)
-      })
-      .finally(() => !cancelled && setRefreshing(false))
-    return () => {
-      cancelled = true
-      clearTimeout(retry)
-    }
-  }, [session, config, obsidionWallet, obsidionAccount, checks, milestones, identity])
 
   // The sources that wait for their migration feature: a saved run of one waits with it.
   const featurePending = residuals
@@ -567,7 +449,7 @@ export function MigrationDetectionMount() {
           if (record.phase === "done") {
             if (shown) setResumeSource(null)
             await WalletSyncCoordinator.refresh()
-            await refresh()
+            await recheck()
             return
           }
           setResumeSource(source)
@@ -589,7 +471,7 @@ export function MigrationDetectionMount() {
           setResumeSource(null)
           setMetadataRecord(null)
         }
-        setCheckFailed(true)
+        setRunFailed(true)
       })
     const awaitsFeature = (source: OxideEnvTuple) =>
       featurePending.split(",").includes(source.portal.toLowerCase())
@@ -634,7 +516,7 @@ export function MigrationDetectionMount() {
       } else setRecordChecked(true)
     })().catch((error) => {
       console.warn("[migration] metadata probe failed:", error)
-      if (!cancelled) setCheckFailed(true)
+      if (!cancelled) setRunFailed(true)
     })
     return () => {
       cancelled = true
@@ -660,7 +542,7 @@ export function MigrationDetectionMount() {
     void reconcilePendingPaylinks(session, obsidionWallet, checkSpent).catch((error) =>
       console.warn("[migration] paylink reconcile failed:", error),
     )
-  }, [session, obsidionWallet, checkSpent, scanRevision])
+  }, [session, obsidionWallet, checkSpent, scan])
 
   // A destination with a metadata registry settles every source through the record update.
   const metadataFlow = !!current?.accountMetadataRegistry
@@ -841,10 +723,10 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!awaitingPortals) return
     const awaiting = residuals.filter((r) => r.awaitingFreeze).map((r) => r.tuple)
-    return watchForFreeze(config, awaiting, () => void refresh(), session.page.pace)
+    return watchForFreeze(config, awaiting, () => void recheck(), session.page.pace)
     // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
-  }, [awaitingPortals, refresh, session.page.pace])
+  }, [awaitingPortals, recheck, session.page.pace])
   // Withdraw refunds a frozen source to L1 instead, while no upgrade run holds its funds.
   const withdrawable = useMemo(
     () =>
@@ -924,8 +806,8 @@ export function MigrationDetectionMount() {
   const withdrawn = useOldVersionWithdrawals()
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
-    if (withdrawn) void refresh()
-  }, [withdrawn, refresh])
+    if (withdrawn) void recheck()
+  }, [withdrawn, recheck])
   // A frozen source waits for its destination's migration feature: each poll reads only the
   // manifest again, and probes again once a waiting source has a route, with no reload.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
@@ -936,12 +818,12 @@ export function MigrationDetectionMount() {
       .map((r) => ({ source: r.tuple, destination: destinationOf(r.tuple) ?? current }))
     return watchForFeature(
       () => migrationFeatureListed(session.page.chain, waiting),
-      () => void refresh({ ifIdle: true }),
+      () => void recheck(),
       session.page.pace,
     )
     // `featurePending` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
-  }, [featurePending, current, destinationOf, refresh, session.page.pace])
+  }, [featurePending, current, destinationOf, recheck, session.page.pace])
   // A run waits with its source for the migration feature, as at boot; the saved runs are read
   // again once the feature is back.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
@@ -954,7 +836,7 @@ export function MigrationDetectionMount() {
   // Every movable source is frozen and moves only funds, through its destination's migration
   // executor. None updates the record: the registration run does.
   const fundsOnly = residuals.filter((r) => movableState(r) === true)
-  const probeIncomplete = residuals.some((r) => r.incomplete)
+  const probeIncomplete = check?.state === "answered" && check.answer.probeIncomplete
   // The registration check for this scan. Its answer does not depend on the quotes, so it runs
   // alongside them; it counts only once they find nothing to move.
   const registrationAsk = useMemo(
@@ -985,12 +867,10 @@ export function MigrationDetectionMount() {
       contractService,
     ],
   )
-  const checkFacts: CheckFacts = {
+  const checkMount = {
     metadataFlow,
-    scanned,
     recordChecked,
     movable: residuals.map(movableState),
-    probeIncomplete,
     quoteFailed: !!quoted?.failed,
     resuming: !!resumeSource,
     // Only this scan's own answer counts, so an earlier one never stands in.
@@ -999,7 +879,8 @@ export function MigrationDetectionMount() {
     railUnread,
     named,
   }
-  const { checkingMovable, scanFailed, registrationNeeded, registrationFailed, askRegisteredHere } =
+  const checkFacts: CheckFacts = { ...checkMount, scanned, probeIncomplete }
+  const { checkingMovable, scanFailed, registrationNeeded, askRegisteredHere } =
     selectUpgradeCheck(checkFacts)
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
@@ -1060,17 +941,6 @@ export function MigrationDetectionMount() {
       cancelled = true
     }
   }, [obsidionAccount, askRegisteredHere, registrations])
-  // Home waits until a check reads every old version, unless the deployment counts none. With the
-  // wallet locked nothing can be read in this page.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => {
-    if (!obsidionAccount) return
-    if (probed && scanned && !metadataFlow)
-      markOldHoldingsRead(config, obsidionAccount.getAddress().toString())
-    releaseOldHoldingsWait(probed && !scanned)
-  }, [config, obsidionAccount, probed, scanned, metadataFlow])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => () => releaseOldHoldingsWait(false), [])
   // No check has read every old version yet, and the last one left one unread.
   const holdingsMissing =
     holdingsUnread &&
@@ -1253,38 +1123,28 @@ export function MigrationDetectionMount() {
   const sourceFollowed = !!source && (following.get(source.portal.toLowerCase()) ?? 0) > 0
   // A background run sends the account's update.
   const updateFollowed = !!current && (following.get(current.portal.toLowerCase()) ?? 0) > 0
-  const { waiting, retrying, status } = selectUpgradeStatus({
-    ...checkFacts,
-    probed,
+  const runFacts: MountFacts = {
+    ...checkMount,
     registeredHere,
-    checkFailed,
+    runFailed,
     holdingsMissing,
     runActive,
     sourceFollowed,
     followingRun: [...following.values()].some((n) => n > 0),
     phase: metadataRecord?.phase,
     losesTransaction,
-  })
-  const { state, phase: runPhase, registration } = status
+  }
+  const { waiting, retrying, status } = selectUpgradeStatus(upgradeFacts(record, runFacts))
+  const { state, phase: runPhase } = status
   // A run's operation keeps the tab, as the bell says.
   const keepOpen = !!status.keepOpen
+  // The Session's status reads each render's facts, written only when they changed.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(
-    () =>
-      setUpgradeStatus(session.page.upgradeStatus, {
-        state,
-        phase: runPhase,
-        registration,
-        keepOpen: keepOpen || undefined,
-      }),
-    [session.page.upgradeStatus, state, runPhase, registration, keepOpen],
-  )
+  useEffect(() => {
+    if (!sameMountFacts(session.upgradeRun.get(), runFacts)) session.upgradeRun.set(runFacts)
+  })
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(
-    () => () =>
-      setUpgradeStatus(session.page.upgradeStatus, { state: "checking", registration: false }),
-    [session.page.upgradeStatus],
-  )
+  useEffect(() => () => session.upgradeRun.set(NO_RUN), [session.upgradeRun])
   // What an answered check found, so the next boot shows 1 Choose before its probe answers.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
@@ -1334,19 +1194,6 @@ export function MigrationDetectionMount() {
     runActive &&
     (keepOpen || (!handedOff && !prepared && !SENT.has(metadataRecord?.phase ?? "")))
   useBackGuard(preparingShown, () => setLeaving(true))
-  // Fully upgraded here: Home shows the live balance again.
-  const [releaseRetries, setReleaseRetries] = useState(0)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => {
-    if (state !== "none" || !obsidionAccount) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    releaseUpgradeLock(session, obsidionAccount.getAddress().toString()).catch((error) => {
-      console.warn("[migration] upgrade lock release failed:", error)
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1625
-      timer = setTimeout(() => setReleaseRetries((n) => n + 1), LOCK_RETRY_MS)
-    })
-    return () => clearTimeout(timer)
-  }, [session, state, obsidionAccount, releaseRetries])
   // A held action goes ahead once the gate would let a press through now.
   const lock = useUpgradeLock(obsidionAccount?.getAddress().toString())
   const cleared = !upgradeVerdict({
@@ -1369,6 +1216,7 @@ export function MigrationDetectionMount() {
     !!chooseFirst &&
     state === "checking" &&
     !manifestUnread &&
+    !(check?.state === "checking" && check.failure) &&
     lock.state !== "held" &&
     (!probed || (metadataFlow && residuals.some((r) => movableState(r) !== false)))
   const repointAsked = repointed && !repointDismissed && !losesTransaction
@@ -1391,9 +1239,11 @@ export function MigrationDetectionMount() {
   const movedOn =
     runActive ||
     recordChecked ||
-    (probed && !scanned) ||
+    readNothing(record) ||
     SENT.has(metadataRecord?.phase ?? "preparing")
-  const needsYou = waiting ?? (state === "failed" ? "failed" : undefined)
+  // A current account is not held, so only the sheet says its check failed.
+  const needsYou =
+    waiting ?? (state === "failed" && lock.state !== "released" ? "failed" : undefined)
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!needsYou) {
@@ -1615,7 +1465,7 @@ export function MigrationDetectionMount() {
             setMetadataRecord(null)
           }
         } finally {
-          await refresh()
+          await recheck()
         }
         return
       }
@@ -1721,7 +1571,7 @@ export function MigrationDetectionMount() {
         setChecked(undefined)
         rescans.current++
         try {
-          await refresh()
+          await recheck()
         } finally {
           rescans.current--
         }
@@ -2024,8 +1874,13 @@ export function MigrationDetectionMount() {
   // A saved run may still hold funds the scan no longer sees.
   const runsUnread = !recordChecked && !resumeSource
   const retryChecks = () => {
-    setCheckFailed(false)
-    setChecks((n) => n + 1)
+    setRunFailed(false)
+    if (tasks.upgradeLockRead) void wake(tasks.upgradeLockRead)
+    // An answered check that failed only on its lock read stands.
+    const lockOnly =
+      check?.state === "answered" &&
+      selectUpgradeStatus(upgradeFacts({ check, scan }, runFacts)).status.state !== "failed"
+    if (!lockOnly) void recheck()
   }
 
   const close = () => {
@@ -2065,7 +1920,7 @@ export function MigrationDetectionMount() {
           <PrimaryGradientButton
             title={copy.tryAgain}
             isDisabled={refreshing}
-            onClick={() => void refresh()}
+            onClick={() => void recheck()}
           />
           <button
             type="button"
@@ -2177,9 +2032,7 @@ export function MigrationDetectionMount() {
                 <PrimaryGradientButton
                   title={copy.tryAgain}
                   isDisabled={refreshing}
-                  onClick={() =>
-                    checkFailed || registrationFailed ? retryChecks() : void refresh()
-                  }
+                  onClick={retryChecks}
                 />
               )
             )}

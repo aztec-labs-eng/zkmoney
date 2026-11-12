@@ -15,6 +15,7 @@ import {
   linkedActivity,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
+  WalletError,
 } from "@obsidion/front-core"
 import {
   detectHistoricDeployments,
@@ -159,6 +160,8 @@ export async function probeAccountResiduals(
   account: ObsidionAccount,
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined,
+  /** Aborted, it reads no further old version. */
+  signal?: AbortSignal,
 ): Promise<{
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
@@ -169,7 +172,7 @@ export async function probeAccountResiduals(
   pendingWithdrawals: number
   /** The chain tip was unreadable, so no paylink was judged against its claim window. */
   chainTimeUnknown: boolean
-} | null> {
+}> {
   const { config, chain: pageChain } = session.page
   // A previous generation whose profile boot could not read is missing from the config, so its
   // sources would read as no history too. Only a reload reads its profile again.
@@ -238,23 +241,19 @@ export async function probeAccountResiduals(
   const { rows, pendingPaylinks } = pendingPaylinkService(session)
   const chainSec = await chainSeconds(wallet)
   const msk = await session.auth.getSecretKey()
-  if (!msk || !storageId) {
-    console.info("[migration] wallet locked — probe skipped")
-    return null
-  }
+  if (!msk || !storageId) throw new WalletError("account.locked", "probe skipped")
   // The key and the link rows must be the account the probe started for.
-  if (!stillCommitted(session)) {
-    console.info("[migration] account changed — probe skipped")
-    return null
-  }
+  if (!stillCommitted(session)) throw new WalletError("aborted", "account changed")
   const recipient = account.getAddress()
   const depositMetadata = await (
     await account.makeDepositSpendMetadataResolver()
   )(recipient as never)
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
   // A retired deployment on another rollup is read through that rollup's node and PXE.
-  const chainFor = (tuple: OxideEnvTuple) =>
-    sourceChain(config, { wallet, account }, current, tuple, session.auth)
+  const chainFor = async (tuple: OxideEnvTuple) => {
+    if (signal?.aborted) throw new WalletError("aborted", "residual probe")
+    return sourceChain(config, { wallet, account }, current, tuple, session.auth)
+  }
   const found = await probeHistoricResiduals({
     wallet,
     account,
@@ -425,10 +424,8 @@ export async function probeAccountResiduals(
     }),
   )
   // A scan that outlived its account writes nothing; the next account's probe reads its own.
-  if (!stillCommitted(session)) {
-    console.info("[migration] account changed — probe results dropped")
-    return null
-  }
+  if (!stillCommitted(session) || signal?.aborted)
+    throw new WalletError("aborted", "probe results dropped")
   const { withdrawals } = session
   await withdrawals.ready
   const pending = found.flatMap((r) => r.paylinkCandidates)
@@ -465,7 +462,9 @@ export async function probeAccountResiduals(
         await recordRetiredSourceRead(session, accountId, r.tuple.portal, {
           empty: true,
           tip: { number: tip.number, hash: tip.hash },
-          priorFinal: await onFinalChain(retiredSourceCandidate(session, accountId, r.tuple.portal)),
+          priorFinal: await onFinalChain(
+            retiredSourceCandidate(session, accountId, r.tuple.portal),
+          ),
         })
       })
       .catch((error) => console.warn(`[migration] settling ${r.tuple.portal} failed:`, error))

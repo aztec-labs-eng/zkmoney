@@ -268,7 +268,9 @@ describe("probeAccountResiduals — frozen sources", () => {
       return { current, historic: [tuple], destinations: new Map() }
     })
     try {
-      expect(await probeAccountResiduals(session, wallet, account, undefined)).toBeNull()
+      await expect(
+        probeAccountResiduals(session, wallet, account, undefined),
+      ).rejects.toMatchObject({ code: "aborted" })
       expect(h.probe).not.toHaveBeenCalled()
     } finally {
       h.detect.mockReset()
@@ -283,7 +285,9 @@ describe("probeAccountResiduals — frozen sources", () => {
       h.storageId = "other"
     }
     try {
-      expect(await probeAccountResiduals(session, wallet, account, undefined)).toBeNull()
+      await expect(
+        probeAccountResiduals(session, wallet, account, undefined),
+      ).rejects.toMatchObject({ code: "aborted" })
       expect(h.probe).not.toHaveBeenCalled()
     } finally {
       h.onSecretKey = () => {}
@@ -291,15 +295,21 @@ describe("probeAccountResiduals — frozen sources", () => {
     }
   })
 
-  it("writes nothing when the account changes during the scan", async () => {
+  it.each([
+    ["the account changes", () => void (h.storageId = "other")],
+    ["its read is aborted", (reading: AbortController) => reading.abort()],
+  ])("writes nothing when %s during the scan", async (_, change) => {
+    const reading = new AbortController()
     h.latestChainSeconds.mockResolvedValue(1234)
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     h.probe.mockImplementation(async () => {
-      h.storageId = "other"
+      change(reading)
       return [{ tuple, frozenLinks: [{ txHash: "0xa" }], paylinkCandidates: [{ txHash: "0xb" }] }]
     })
     try {
-      expect(await probeAccountResiduals(session, wallet, account, undefined)).toBeNull()
+      await expect(
+        probeAccountResiduals(session, wallet, account, undefined, reading.signal),
+      ).rejects.toMatchObject({ code: "aborted" })
       expect(h.recordPending).not.toHaveBeenCalled()
       expect(h.retire).not.toHaveBeenCalled()
     } finally {
@@ -308,15 +318,48 @@ describe("probeAccountResiduals — frozen sources", () => {
     }
   })
 
+  it("reads no old version's chain once its read is aborted", async () => {
+    const reading = new AbortController()
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
+    let chain: Promise<unknown> | undefined
+    h.probe.mockImplementation(async ({ frozenSource }) => {
+      reading.abort()
+      chain = frozenSource(tuple, async () => []).catch((error: unknown) => error)
+      return []
+    })
+    try {
+      await expect(
+        probeAccountResiduals(session, wallet, account, undefined, reading.signal),
+      ).rejects.toMatchObject({ code: "aborted" })
+      expect(await chain).toMatchObject({ code: "aborted" })
+      expect(h.sourceChain).not.toHaveBeenCalled()
+    } finally {
+      h.probe.mockReset()
+    }
+  })
+
   it("skips the probe without an active account, whose link rows it could not read", async () => {
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     h.storageId = null
     try {
-      expect(await probeAccountResiduals(session, wallet, account, undefined)).toBeNull()
+      await expect(
+        probeAccountResiduals(session, wallet, account, undefined),
+      ).rejects.toMatchObject({ code: "aborted" })
       expect(h.probe).not.toHaveBeenCalled()
     } finally {
       h.storageId = "acct"
     }
+  })
+
+  it("fails as locked while the wallet holds no key", async () => {
+    h.latestChainSeconds.mockResolvedValue(1234)
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
+    vi.spyOn(session.auth, "getSecretKey").mockResolvedValue(undefined as never)
+    await expect(probeAccountResiduals(session, wallet, account, undefined)).rejects.toMatchObject({
+      code: "account.locked",
+    })
+    expect(h.probe).not.toHaveBeenCalled()
   })
 
   it("keeps the reclaim of a legacy link a live source also claims", async () => {

@@ -2,7 +2,7 @@
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import type { BackupRotationRecord, BackupRotations } from "@obsidion/front-core"
+import { memoryStore, type BackupRotationRecord, type BackupRotations } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
 import { signedRecord, storedRotation, testRotations, TWO_KEY, word } from "../../support/backupAdd"
@@ -30,7 +30,6 @@ const { useActionGuard } = await import("../../../src/features/actionGate")
 const { useBalanceMovingPause } = await import(
   "../../../src/features/backupPasskey/balanceMovingPause"
 )
-const { setUpgradeStatus } = await import("../../../src/features/migration/migrationDialog")
 const { checkUpgradeLock } = await import("../../../src/features/migration/upgradeLock")
 type Action = Parameters<typeof ActionGate>[0]["action"]
 
@@ -38,7 +37,7 @@ const record = (over: Partial<BackupRotationRecord>) => signedRecord(over)
 const moving = () => record({ phase: "rerooted", reroot: { switched: true } })
 
 const { openTestSession } = await import("../../support/session")
-const { closeSession, openedSession } = await import("../../../src/session/session")
+const { closeSession } = await import("../../../src/session/session")
 describe("sponsored spends during a backup passkey's balance move", () => {
   let host: HTMLDivElement
   let root: Root
@@ -48,14 +47,13 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
     localStorage.clear()
     rotations = testRotations()
-    const session = openTestSession({ backupRotations: rotations })
+    const session = openTestSession({
+      backupRotations: rotations,
+      upgradeStatus: memoryStore({ state: "none", registration: false }),
+    })
     await checkUpgradeLock(session, TWO_KEY)
     await checkUpgradeLock(session, ONE_KEY)
     await setIdentity({ address: TWO_KEY, handle: "taga" })
-    setUpgradeStatus(openedSession.get()!.page.upgradeStatus, {
-      state: "none",
-      registration: false,
-    })
     showErrorModal.mockReset()
     host = document.createElement("div")
     document.body.appendChild(host)

@@ -122,7 +122,10 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
   return s.railPending ? "registering" : "open"
 }
 
-/** A held lock waits for its upgrade; an account current here waits only on one it is known to need. */
+/**
+ * A held lock waits for its upgrade; an account current here waits only on one it is known to need.
+ * An unread lock holds, unless the check failed: the sheet then offers to try again.
+ */
 export function upgradeVerdict({
   upgrade,
   current,
@@ -133,7 +136,7 @@ export function upgradeVerdict({
   | "holding"
   | undefined {
   if (locked) return "upgrade"
-  if (!lockChecked) return "holding"
+  if (!lockChecked) return upgrade === "failed" ? "upgrade" : "holding"
   switch (upgrade) {
     case "offered":
     case "running":
@@ -170,7 +173,7 @@ export function useActionState(): ActionState {
 
 /** A claim's verdict outside a render: it waits only on the upgrade and a balance move. */
 export async function claimVerdictNow(
-  own: Pick<Session, "page" | "backupRotations" | "upgradeLocks">,
+  own: Pick<Session, "page" | "backupRotations" | "upgradeLocks" | "upgradeStatus">,
   account: string,
 ): Promise<ActionVerdict> {
   const lock = upgradeLockNow(own, account)
@@ -181,7 +184,7 @@ export async function claimVerdictNow(
     railPending: false,
     rerootPending: false,
     oldWithdrawable: false,
-    upgrade: own.page.upgradeStatus.get().state,
+    upgrade: own.upgradeStatus.get().state,
     current: lock.state === "released",
     locked: lock.state === "held",
     lockChecked: lock.checked,
