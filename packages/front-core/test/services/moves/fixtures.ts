@@ -43,7 +43,7 @@ import { WalletError } from "../../../src/engine/errors"
 import type { Withdrawals } from "../../../src/engine/withdrawals"
 
 export const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
-const SUSDS = "0x00000000000000000000000000000000000000d2" as Address
+export const SUSDS = "0x00000000000000000000000000000000000000d2" as Address
 /** sUSDS's asset. */
 const USDS = "0x00000000000000000000000000000000000000d3" as Address
 export const DAI_PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458" as Address
@@ -74,6 +74,8 @@ export const VAULT_PORTAL = "0x3E6142c98D83c8D14b09668d90583E940A646458" as Addr
 export const VAULT_B = "0x00000000000000000000000000000000000007a2" as Address
 export const VAULT_B_PORTAL = "0x4e6142C98D83C8d14B09668D90583e940a646458" as Address
 export const MULTI_STEP_EXECUTOR = "0x00000000000000000000000000000000000000e6" as Address
+/** The executor's adapter over Sky's DAI–USDS converter. */
+export const SKY_CONVERTER_ADAPTER = "0x0000000000000000000000000000000000000ad3" as Address
 /** The escrow tip the fake prices each way. */
 export const ESCROW_TIPS: Record<MoveDirection, bigint> = { in: 1n, out: 3n }
 const WAD = 10n ** 18n
@@ -137,8 +139,22 @@ export const VAULT_HOLDING: ExecutorHolding = {
     adapters: {
       erc4626: "0x0000000000000000000000000000000000000ad1",
       portalDeposit: "0x0000000000000000000000000000000000000ad2",
+      skyConverter: SKY_CONVERTER_ADAPTER,
     },
   },
+}
+
+/** `SKY_HOLDING` on `VAULT_HOLDING`'s executor: what a swap to or from a vault runs on. */
+export const SKY_VIEW: ExecutorHolding = {
+  id: SKY_HOLDING.id,
+  kind: "yield",
+  l2Token: `0x${"b2".repeat(32)}`,
+  base: SKY_HOLDING.base,
+  held: SKY_HOLDING.held,
+  terms: "erc4626",
+  conversion: "DaiUsds",
+  rail: "executor",
+  executor: VAULT_HOLDING.executor,
 }
 
 /** `VAULT_B` on `VAULT_HOLDING`'s executor. */
@@ -366,9 +382,9 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       return { ...tx, deposit }
     },
     /**
-     * The executor runs a swap's route in one tx: the release of `release`'s withdrawal, `VAULT`'s
-     * redeem paying `redeemed`, `VAULT_B`'s deposit taking `took` in, then `VAULT_B_PORTAL`'s
-     * deposit of `deposited`.
+     * The executor runs a swap's route in one tx: the release of `release`'s withdrawal, the
+     * source vault's redeem paying `redeemed`, the destination vault's deposit taking `took` in,
+     * then its portal's deposit of `deposited`. `VAULT` into `VAULT_B` unless `from` and `to` say.
      */
     executorVaultSwap: async (
       recipientCommitment: Hex,
@@ -377,29 +393,33 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
         took,
         deposited,
         release,
+        from = VAULT,
+        to = { vault: VAULT_B, portal: VAULT_B_PORTAL },
       }: {
         redeemed: bigint
         took: bigint
         deposited: bigint
         release: { portal: Address; withdrawalId: Hex }
+        from?: Address
+        to?: { vault: Address; portal: Address }
       },
     ) => {
       const tx = releaseTx(release.portal, release.withdrawalId)
       vaultEvents.push({
         ...tx,
-        vault: VAULT,
+        vault: from,
         eventName: "Withdraw",
         assets: redeemed,
         logIndex: 0,
       })
-      vaultEvents.push({ ...tx, vault: VAULT_B, eventName: "Deposit", assets: took, logIndex: 1 })
+      vaultEvents.push({ ...tx, vault: to.vault, eventName: "Deposit", assets: took, logIndex: 1 })
       const deposit = {
         inboxIndex: BigInt(deposits.length),
         amount: deposited,
         messageKey: stub(0x4d, deposits.length, 32),
         at: head().timeMs,
       } satisfies MoveDeposit
-      deposits.push({ ...tx, deposit, portal: VAULT_B_PORTAL, recipientCommitment, logIndex: 2 })
+      deposits.push({ ...tx, deposit, portal: to.portal, recipientCommitment, logIndex: 2 })
       return { ...tx, deposit }
     },
     fund: async (escrow: Address, amount: bigint) => {
@@ -673,6 +693,10 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
       case "latestRoundData":
         if (same(address, FEED))
           return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
+        break
+      case "DAI":
+      case "USDS":
+        if (same(address, SKY_CONVERTER_ADAPTER)) return functionName === "DAI" ? DAI : USDS
         break
       case "asset":
         if (same(address, VAULT) || same(address, VAULT_B)) return DAI
