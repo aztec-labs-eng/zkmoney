@@ -821,13 +821,15 @@ export function MoveFundsSheet({
               />
             )}
           </div>
-          <SponsoredActionNotice reason={unsponsored} />
-          <PrimaryGradientButton
-            title={busy ? busyLabel : copy.confirm}
-            isDisabled={!valid || busy || !!unsponsored || termsNeeded}
-            onClick={run}
-            style={{ width: "100%" }}
-          />
+          <div className={styles.actions}>
+            <SponsoredActionNotice reason={unsponsored} />
+            <PrimaryGradientButton
+              title={busy ? busyLabel : copy.confirm}
+              isDisabled={!valid || busy || !!unsponsored || termsNeeded}
+              onClick={run}
+              style={{ width: "100%" }}
+            />
+          </div>
         </>
       )}
 
