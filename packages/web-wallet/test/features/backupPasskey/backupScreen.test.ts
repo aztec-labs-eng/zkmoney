@@ -19,6 +19,7 @@ import type { FasterWithdrawal } from "../../../src/features/withdraw/useFasterW
 import {
   pendingRecord,
   recoveryKey,
+  selectAddBadge,
   selectAddStep,
   selectBackupScreen,
   selectSheetClose,
@@ -739,6 +740,20 @@ describe("selectAddStep", () => {
     expect(selectAddStep(record, { drive: drive(record), now: 5 * MIN })).toEqual({
       kind: "adding",
     })
+  })
+})
+
+describe("selectAddBadge", () => {
+  it.each([
+    ["on its tracker", signedRecord(), "finishSetup"],
+    ["off its tracker", signedRecord({ phase: "conflict" }), "pending"],
+    [
+      "finished and left",
+      signedRecord({ phase: "done", dismissed: true, ...sent(5, { outcome: "swept" }) }),
+      undefined,
+    ],
+  ] as const)("badges Settings' Passkeys row for a saved add %s", (_, saved, badge) => {
+    expect(selectAddBadge(saved)).toBe(badge)
   })
 })
 
