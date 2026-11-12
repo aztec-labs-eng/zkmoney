@@ -249,7 +249,7 @@ export function WithdrawMethodScreen({
               <div className="ww-method-banners">
                 {available && (
                   <MethodOption
-                    banner
+                    banner="green"
                     title={copy.fresh.title}
                     body={copy.fresh.body}
                     testId="withdraw-fresh"
@@ -264,7 +264,7 @@ export function WithdrawMethodScreen({
                 )}
                 {routes.length > 0 && (
                   <MethodOption
-                    banner
+                    banner="blue"
                     title={copy.bridge.title}
                     body={copy.bridge.body}
                     testId="withdraw-bridge-out"

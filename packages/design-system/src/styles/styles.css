@@ -337,6 +337,41 @@
   opacity: 0.7;
 }
 
+/* Lift: a card that rises and glows under the pointer or keyboard focus, so it reads as
+   clickable. The glow is brand purple, or the card's own color with a --blue or --green modifier.
+   Reduced motion keeps the glow without the rise. */
+.zkm-lift {
+  --zkm-lift-glow: var(--purple-500);
+  --zkm-lift-shadow: 0 24px 48px -20px color-mix(in srgb, var(--zkm-lift-glow) 80%, transparent);
+  transition: translate 200ms ease, box-shadow 200ms ease;
+}
+.zkm-lift--blue {
+  --zkm-lift-glow: var(--blue-500);
+}
+.zkm-lift--green {
+  --zkm-lift-glow: var(--accent-green);
+}
+/* Transition lists do not merge, so a pressable lift lists both. */
+.zkm-lift.zkm-pressable {
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease,
+    translate 200ms ease, box-shadow 200ms ease;
+}
+.zkm-lift:focus-visible {
+  translate: 0 -2px;
+  box-shadow: var(--zkm-lift-shadow);
+}
+@media (hover: hover) {
+  .zkm-lift:hover {
+    translate: 0 -2px;
+    box-shadow: var(--zkm-lift-shadow);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zkm-lift:is(:hover, :focus-visible) {
+    translate: none;
+  }
+}
+
 /* Liquid-glass chrome: translucent fill + backdrop blur + soft ambient shadow. */
 .zkm-glass-circle {
   display: inline-flex;

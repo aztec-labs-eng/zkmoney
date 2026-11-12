@@ -2,6 +2,13 @@ import type { ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import styles from "./MethodOption.module.css"
 
+/** A banner's lift, glowing in the color of its kind of move. */
+const GLOWS = {
+  blue: "zkm-lift zkm-lift--blue",
+  green: "zkm-lift zkm-lift--green",
+  purple: "zkm-lift",
+} as const
+
 const chevron = (size: number) => (
   <span className={styles.chevron}>
     <Icon name="chevron-right" size={size} color="var(--text-secondary)" />
@@ -10,14 +17,15 @@ const chevron = (size: number) => (
 
 /**
  * A card with a chevron that opens a way to move funds. Plain, it is a row with an icon, the
- * recommended one framed; as a `banner` it is the page's entry banner.
+ * recommended one framed; as a `banner` it is the page's entry banner, glowing in the `banner` color
+ * under the pointer or keyboard focus.
  */
 export function MethodOption({
   icon,
   title,
   body,
   recommended = false,
-  banner = false,
+  banner,
   onOpen,
   testId,
   children,
@@ -26,7 +34,7 @@ export function MethodOption({
   title: string
   body: string
   recommended?: boolean
-  banner?: boolean
+  banner?: keyof typeof GLOWS
   onOpen: () => void
   testId?: string
   children?: ReactNode
@@ -35,7 +43,7 @@ export function MethodOption({
     return (
       <button
         type="button"
-        className={`zkm-btn-reset zkm-pressable ${styles.banner}`}
+        className={`zkm-btn-reset zkm-pressable ${GLOWS[banner]} ${styles.banner}`}
         data-testid={testId}
         onClick={onOpen}
       >
