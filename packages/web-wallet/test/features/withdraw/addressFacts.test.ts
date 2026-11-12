@@ -4,10 +4,11 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
-import type { Contact, WithdrawalRecord } from "@obsidion/front-core"
+import type { Contact, SipaDeposit, WithdrawalRecord } from "@obsidion/front-core"
 import {
   addressFacts,
   l1AddressActivities,
+  selectDepositFunders,
   verdictFromFacts,
   type AddressFacts,
   type FreshAddressVerdict,
@@ -45,6 +46,9 @@ const contact =
 const att = contact("deposit-attested")
 const sav = contact("saved-recipient")
 
+const dep = (extra: Partial<SipaDeposit> = {}) =>
+  ({ fundingFromAddress: TARGET, ...extra } as SipaDeposit)
+
 type Client = ReturnType<typeof cl>
 /** An Error in place of a list is a store that did not load. */
 const rows = <T>(list: T[] | Error) =>
@@ -53,10 +57,16 @@ const deps = (
   client: Client = cl(),
   w: WithdrawalRecord[] | Error = [],
   c: Contact[] | Error = [],
-) => ({ client, w, c })
-const readFacts = async (address: Address, { client, w, c }: ReturnType<typeof deps>) => {
+  s: SipaDeposit[] | Error = [],
+) => ({ client, w, c, s })
+const readFacts = async (address: Address, { client, w, c, s }: ReturnType<typeof deps>) => {
   const activity = await l1AddressActivities(testQuery(), () => client)(address).read()
-  return addressFacts(address, activity, undefined, rows(w), rows(c))
+  const funders = selectDepositFunders(
+    s instanceof Error
+      ? { records: [], loaded: true, failed: true }
+      : { records: s, loaded: true, failed: false },
+  )
+  return addressFacts(address, activity, undefined, rows(w), rows(c), funders)
 }
 
 const FRESH: AddressFacts = {
@@ -132,6 +142,11 @@ describe("addressFacts", () => {
     ["getCode down, nonce 2", "history", deps({ ...cl(2), getCode: down() })],
     ["a store throws, nothing else", "unknown", deps(cl(), [], LOCKED)],
     ["records throw, attested contact", "linked-deposit", deps(cl(), LOCKED, [att()])],
+    ["deposits throw, nothing else", "unknown", deps(cl(), [], [], LOCKED)],
+    // deposit records
+    ["funded a deposit", "linked-deposit", deps(cl(3), [rec()], [], [dep()])],
+    ["relayed an Across fill", "fresh", deps(cl(), [], [], [dep({ funding: "bridge" })])],
+    ["funded another deposit", "fresh", deps(cl(), [], [], [dep({ fundingFromAddress: OTHER })])],
     // local filters
     ["tombstoned contact", "fresh", deps(cl(), [], [att({ deletedAt: 10 })])],
     ["revived contact", "linked-deposit", deps(cl(), [], [att({ deletedAt: 10, lastUsedAt: 20 })])],
