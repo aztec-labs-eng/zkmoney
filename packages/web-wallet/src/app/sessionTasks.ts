@@ -620,7 +620,7 @@ export function sessionTasks(session: Core) {
     prover: page.prover,
   })
   const pipeline =
-    work && account && token && contacts && sipaKeys
+    work && account && token && sipaKeys
       ? sipaPipeline({
           store: sipaDeposits,
           registrations: session.registrations,
@@ -635,7 +635,6 @@ export function sessionTasks(session: Core) {
           visible: deps.visible,
           catchUp: deps.catchUp,
           custody: deps.custody(session.registrations.view, sipaDeposits.view, withdrawals.list),
-          contacts,
           upgrades: session.rollup.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
           wakeBroadcasts,
