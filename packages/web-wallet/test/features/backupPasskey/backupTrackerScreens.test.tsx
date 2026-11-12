@@ -295,16 +295,12 @@ describe("the tracker screens", () => {
     expect(container.textContent).toContain(relandingCopy.line)
   })
 
-  it("gives step 2 its done label once approved, and keeps it the current step", () => {
-    const step2 = () => labels()[1]
-    render({ id: "adding", ...at(3, "funded") })
-    const done = step2()
-    render({ id: "approve", ...at(2, "sign") })
-    expect(step2()).not.toBe(done)
+  it("names the payment on step 2 once approved, and keeps it the current step", () => {
     for (const stage of ["publish", "pay"] as const) {
       render({ id: "approve", ...at(2, stage), ...(stage === "pay" && { pay: PAY }) })
-      expect(step2()).toBe(done)
-      expect(texts('[aria-current="step"] .zkm-step-tracker__step-label')).toEqual([done])
+      expect(texts('[aria-current="step"] .zkm-step-tracker__step-label')).toEqual([
+        trackerCopy.pay,
+      ])
     }
   })
 

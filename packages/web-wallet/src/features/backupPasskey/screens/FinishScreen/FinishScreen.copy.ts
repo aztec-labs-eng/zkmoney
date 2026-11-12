@@ -1,10 +1,9 @@
 export default {
   title: "Approve to finish",
-  // Proposed: the button that asks for the approval, and `finishTitle` the same words as its
-  // sheet's title, where the word joiner keeps a balanced title from breaking at "sign-".
+  // The button that asks for the approval, and `finishTitle` the same words as its sheet's
+  // title, where the word joiner keeps a balanced title from breaking at "sign-".
   finish: "Finish with sign-up passkey",
   finishTitle: "Finish with sign-\u2060up passkey",
-  // Proposed.
   lead: {
     one: "Almost there. Confirm once more with the passkey you signed in with.",
     count: "Almost there. Confirm {count} more times with the passkey you signed in with.",
