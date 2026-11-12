@@ -712,6 +712,12 @@ export function selectAddStep(
   }
 }
 
+/** Settings' Passkeys badge: the add's tracker, else any saved add but a finished one the user left. */
+export function selectAddBadge(saved: BackupRotationState): "finishSetup" | "pending" | undefined {
+  if (selectAddStep(saved)) return "finishSetup"
+  return typeof saved === "object" && saved !== null && !dismissed(saved) ? "pending" : undefined
+}
+
 /**
  * The prompts step 4 still asks for. Paylinks are taken back before the move, whose parts are
  * counted only once it is planned.
