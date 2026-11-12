@@ -149,8 +149,8 @@ const versionSchema = z.strictObject({
    * tokens the deposit surfaces offer, `oxide.portal` among them. `savings`: each holds `portal`'s
    * token over `base`'s, under an `id` that `holdings` lists it by. A manifest feature of that id
    * supplies its contracts. A portal in neither shows nowhere, but for the fee token's. Absent:
-   * the deposit surfaces offer the portals of `assets`, and without `assets` the manifest's
-   * features split the rows.
+   * the manifest's features split the rows, and the deposit surfaces offer only the Main rows
+   * that `assets` names.
    * `conversion` is open, so a kind a later build adds does not fail this one's parse.
    */
   portals: z

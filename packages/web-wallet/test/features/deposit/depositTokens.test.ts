@@ -167,6 +167,18 @@ describe("loadDepositTokens", () => {
 
     expect(symbols(tokens)).toEqual(["USD2", "TEST"])
     expect(tokens.offered.map((t) => t.symbol)).toEqual(["TEST"])
+    // An asset entry for the product row does not put it on Main.
+    const listed = await loadDepositTokens({
+      ...sky,
+      config: {
+        ...sky.config,
+        assets: [
+          { symbol: "TEST", portal: TEST_PORTAL },
+          { symbol: "USD2", portal: USD2_PORTAL },
+        ],
+      } as WebWalletConfig,
+    })
+    expect(listed.offered.map((t) => t.symbol)).toEqual(["TEST"])
     expect(tokens.settlement.symbol).toBe("TEST")
     expect((await sipaFundingTokens(sky, TEST)).map((t) => t.address)).toEqual([TEST, USD2])
     expect((await recoveryProbeTokens(sky, TEST)).map((t) => t.address)).toEqual([TEST, USD2])
