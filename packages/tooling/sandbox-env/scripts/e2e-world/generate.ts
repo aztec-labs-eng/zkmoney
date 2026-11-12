@@ -84,20 +84,6 @@ const l1Bridge = await bridge(PLACEHOLDERS.l1)
 const http = { nodeUrl: nodeBridge.url, l1Url: l1Bridge.url }
 console.log(`[e2e-world] node ${http.nodeUrl}, L1 ${http.l1Url}`)
 
-const env = {
-  L1_RPC_URL: http.l1Url,
-  AZTEC_NODE_URL: http.nodeUrl,
-  CI: "true",
-  // Etherplan lists a signer's journals, by chain, under the home directory, and refuses to apply while one is
-  // missing. Every build makes the same chain and deletes its state, so the list stays with that state.
-  ETHERPLAN_TEST_SIGNER_COORDINATION_ROOT: `${process.env.SANDBOX_STATE_ROOT}/etherplan-signers`,
-  OXIDE_SANDBOX_RESOLVER_GATEWAY_URL: `${PLACEHOLDERS.resolver}/{sender}/{data}.json`,
-  OXIDE_SANDBOX_ENCLAVE_URL: `${PLACEHOLDERS.enclave}/rpc`,
-  OXIDE_SANDBOX_ACCOUNT_SERVICE_URL: PLACEHOLDERS.account,
-  // The operator's admin key, which sandbox-up keeps in packages/tooling/sandbox-env/.env; the world keeps its own.
-  ADMIN_SECRET_KEY: (await import("@aztec-labs/foundation/curves/bn254")).Fr.random().toString(),
-}
-mkdirSync(out, { recursive: true })
 // The deploys write the sandbox's generated files (its .env.sandbox files, manifest and deployer state): under their
 // own root, never over a developer's sandbox, and fresh, as the deployer resumes from any state it finds.
 const stateRoot = process.env.SANDBOX_STATE_ROOT
@@ -105,6 +91,20 @@ if (!stateRoot || existsSync(dirname(SANDBOX_DEPLOY_STATE_PATH)))
   throw new Error(
     "generate.ts needs SANDBOX_STATE_ROOT, a fresh directory for the deploys' files (bootstrap.sh's e2e_world)",
   )
+const env = {
+  L1_RPC_URL: http.l1Url,
+  AZTEC_NODE_URL: http.nodeUrl,
+  CI: "true",
+  // Etherplan lists a signer's journals, by chain, under the home directory, and refuses to apply while one is
+  // missing. Every build makes the same chain and deletes its state, so the list stays with that state.
+  ETHERPLAN_TEST_SIGNER_COORDINATION_ROOT: resolve(stateRoot, "etherplan-signers"),
+  OXIDE_SANDBOX_RESOLVER_GATEWAY_URL: `${PLACEHOLDERS.resolver}/{sender}/{data}.json`,
+  OXIDE_SANDBOX_ENCLAVE_URL: `${PLACEHOLDERS.enclave}/rpc`,
+  OXIDE_SANDBOX_ACCOUNT_SERVICE_URL: PLACEHOLDERS.account,
+  // The operator's admin key, which sandbox-up keeps in packages/tooling/sandbox-env/.env; the world keeps its own.
+  ADMIN_SECRET_KEY: (await import("@aztec-labs/foundation/curves/bn254")).Fr.random().toString(),
+}
+mkdirSync(out, { recursive: true })
 const manifestPath = join(out, "oxide-sandbox.json")
 try {
   await run(
