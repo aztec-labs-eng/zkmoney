@@ -194,7 +194,9 @@ function accountSession(
     db,
     withdrawals,
     ports: {
-      rails: [bindRail({ routes, holdings: sky, listed: new Set(listed.map((h) => h.id)) })],
+      rails: memoryStore([
+        bindRail({ routes, holdings: sky, listed: new Set(listed.map((h) => h.id)) }),
+      ]).readonly,
       account: nodeAccount({ opened, sky, withdrawals, live, now }),
     },
     tasks: [tracker],

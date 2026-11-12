@@ -1,7 +1,7 @@
 /**
- * The session's moves ports: the Sky escrow rail and, when the profile lists a vault on it, the
- * executor rail, over the pinned deployment's holdings, and this browser's account. Each burn runs
- * as one user operation through the withdrawal burn sequence.
+ * The session's moves ports: the Sky escrow rail and, when the profile lists a vault on it or the
+ * account holds one, the executor rail, over the pinned deployment's holdings, and this browser's
+ * account. Each burn runs as one user operation through the withdrawal burn sequence.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
@@ -15,11 +15,15 @@ import {
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  balanceScope,
   bindRail,
+  derived,
   deriveSkyEscrowSalts,
   deriveVaultMoveSalts,
   executorMoveBurns,
   executorRoutes,
+  heldShares,
+  isMoveSettled,
   service,
   skyEscrowExecutors,
   skyEscrowMoveBurns,
@@ -28,12 +32,16 @@ import {
   WalletError,
   bestEffort,
   savingsHolding,
+  type BalanceEntry,
   type BurnRequest,
   type BoundRail,
   type BurnResult,
   type L1Call,
   type MovePorts,
+  type MoveRecord,
   type MovesAccount,
+  type ReadonlyStore,
+  type RecordSet,
   type Service,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -73,11 +81,16 @@ const RETRY = { baseMs: 30_000, maxMs: 30_000 }
 
 export type MovesSession = BurnSession &
   ClaimSponsorDeps["session"] &
-  Pick<Session, "auth" | "account" | "token" | "contractService" | "page">
+  Pick<Session, "auth" | "account" | "token" | "contractService" | "page" | "moves">
 
 /** The account's moves ports, once its wallet is up. A locked key fails the build, which retries. */
 export function movesPorts(
-  session: MovesSession & { account: Service<ObsidionAccount>; token: Service<TokenService> },
+  session: MovesSession & {
+    account: Service<ObsidionAccount>
+    token: Service<TokenService>
+    /** The balance store's reads, share tokens among them. */
+    balances: ReadonlyStore<RecordSet<BalanceEntry>>
+  },
 ): Service<MovePorts<MoveSendWatch>> {
   const { wallet, account, token, contractService, page } = session
   return service(
@@ -94,13 +107,18 @@ export function movesPorts(
       const vaults = deployment.holdings.filter(isVault)
       const { holdings: listed } = holdingCatalog(deployment, page.config.holdings)
       const l1 = l1PublicClient(page.config)
-      const rails = moveRails(deployment.holdings, listed, {
+      const routes = {
         sky: () =>
           skyEscrowRoutes({
             l1,
             broadcaster: (address) => registerBroadcaster(wallet, contractService, address),
           }),
         executor: () => executorRoutes({ l1, eth: { chainId: BigInt(page.config.l1ChainId) } }),
+      }
+      const rails = liveMoveRails(deployment.holdings, listed, routes, {
+        moves: session.moves.view,
+        balances: session.balances,
+        scope: balanceScope(page.config.network, account.getCompleteAddress().toString()),
       })
       const { account: recoveryAccount } = await walletRecoverer(session, l1)
       return {
@@ -121,25 +139,70 @@ const isSky = (holding: { rail: string }): holding is SkyEscrowHolding =>
 const isVault = (holding: { rail: string }): holding is ExecutorHolding =>
   holding.rail === "executor"
 
+type RailRoutes = {
+  sky: () => ReturnType<typeof skyEscrowRoutes>
+  executor: () => ReturnType<typeof executorRoutes>
+}
+
 /**
- * The rails the session binds: Sky's, and the executor's only when `listed` has a vault on it, so a
- * session that lists none builds no executor port and makes no executor read.
+ * The rails the session binds: Sky's, and the executor's only when `listed` has a vault on it or
+ * the account `holdsVault`, so a session with neither builds no executor port and makes no executor
+ * read. Only a listed holding takes a move in: an unlisted vault's funds can only leave.
  */
 export function moveRails(
   holdings: readonly Holding[],
   listed: readonly Holding[],
-  routes: {
-    sky: () => ReturnType<typeof skyEscrowRoutes>
-    executor: () => ReturnType<typeof executorRoutes>
-  },
+  routes: RailRoutes,
+  holdsVault: boolean,
 ): BoundRail[] {
   const ids = new Set(listed.map((h) => h.id))
   const rails = [bindRail({ routes: routes.sky(), holdings: holdings.filter(isSky), listed: ids })]
-  if (listed.some(isVault))
+  if (listed.some(isVault) || holdsVault)
     rails.push(
       bindRail({ routes: routes.executor(), holdings: holdings.filter(isVault), listed: ids }),
     )
   return rails
+}
+
+/** Whether the account has an unfinished move on, or shares of, one of `vaults`. */
+const holdsVault = (
+  vaults: readonly ExecutorHolding[],
+  moves: readonly MoveRecord[],
+  balances: RecordSet<BalanceEntry>,
+  scope: string,
+) =>
+  vaults.some(
+    (vault) =>
+      moves.some((move) => move.holdingId === vault.id && !isMoveSettled(move)) ||
+      (heldShares(balances, scope, vault.l2Token) ?? 0n) > 0n,
+  )
+
+/** Builds a port once, on first use. */
+const once = <T>(build: () => T): (() => T) => {
+  let built: T | undefined
+  return () => (built ??= build())
+}
+
+/**
+ * `moveRails`, rebound when whether the account holds a vault changes: a vault the profile stops
+ * listing keeps its rail while a move on it is unfinished or its shares are held.
+ */
+export function liveMoveRails(
+  holdings: readonly Holding[],
+  listed: readonly Holding[],
+  routes: RailRoutes,
+  account: {
+    moves: ReadonlyStore<RecordSet<MoveRecord>>
+    balances: ReadonlyStore<RecordSet<BalanceEntry>>
+    scope: string
+  },
+): ReadonlyStore<readonly BoundRail[]> {
+  const vaults = holdings.filter(isVault)
+  const held = derived([account.moves, account.balances], (moves, balances) =>
+    holdsVault(vaults, moves.records, balances, account.scope),
+  )
+  const ports = { sky: once(routes.sky), executor: once(routes.executor) }
+  return derived([held], (holds) => moveRails(holdings, listed, ports, holds))
 }
 
 /** The terms of an executor a Sky portal's burn names, each read by the portal it serves. */

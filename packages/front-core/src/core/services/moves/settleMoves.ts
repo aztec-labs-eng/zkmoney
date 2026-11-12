@@ -275,7 +275,7 @@ export async function settlePass(
   let read: Promise<bigint> | undefined
   const failures: unknown[] = []
   let served = 0
-  for (const bound of ports.rails) {
+  for (const bound of ports.rails.get()) {
     const head = () => (read ??= bound(({ routes }) => routes.head()))
     await bound(async ({ routes, holdings }) => {
       for (const holding of holdings) {

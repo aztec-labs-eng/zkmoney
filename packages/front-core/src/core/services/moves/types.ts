@@ -3,6 +3,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideBridge } from "@obsidion/core/oxide"
 import type { SwapRecovery, WithdrawalOptions, WithdrawArgs } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
+import type { ReadonlyStore } from "../../../engine/store"
 import type {
   MoveDeposit,
   MoveDirection,
@@ -286,6 +287,7 @@ export function bindRail<H extends RouteHolding, R extends MoveRoute, Q extends 
 
 /** What moves run through: each bound rail, and the account. */
 export interface MovePorts<Watch = never> {
-  rails: readonly BoundRail[]
+  /** The rails bound now; a pass reads them as it starts. */
+  rails: ReadonlyStore<readonly BoundRail[]>
   account: MovesAccount<Watch>
 }

@@ -89,7 +89,7 @@ describe("openMoves", () => {
 
   it("recovers a move before its route runs, and refuses once it has", async () => {
     const world = await moveWorld()
-    const rails = recoverableRails(world.ports)
+    const rails = recoverableRails(world.ports.rails.get())
     const move = await world.service.add(SKY, 100n, "op-1")
     expect(selectMoveRecoverable(move, rails)).toBe(true)
     // Before its release there is nothing to recover, and after it nothing until the escrow is paid.
@@ -276,7 +276,7 @@ describe("openMoves", () => {
 
   it("runs a stalled move's escrow with the account's keys, and refuses once it ran", async () => {
     const world = await moveWorld()
-    expect(runnableRails(world.ports)).toEqual(new Set(["skyEscrow"]))
+    expect(runnableRails(world.ports.rails.get())).toEqual(new Set(["skyEscrow"]))
     const move = await world.service.add(SKY, 100n, "op-1")
     if (move.rail !== "skyEscrow") throw new Error("the move is not on the escrow rail")
     await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
@@ -337,7 +337,7 @@ describe("openMoves", () => {
       async (direction) => {
         const world = await vaultWorld()
         const move = await moveOn(world, direction)
-        expect(selectMoveRecoverable(move, recoverableRails(world.ports))).toBe(true)
+        expect(selectMoveRecoverable(move, recoverableRails(world.ports.rails.get()))).toBe(true)
         world.clock.now += RELAYER_MAX_PENDING_AGE_MS
 
         const txHash = await world.service.recover(move.id, TO)

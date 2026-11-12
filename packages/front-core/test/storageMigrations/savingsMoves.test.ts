@@ -25,6 +25,7 @@ import { memoryBackend } from "../../src/engine/memoryBackend"
 import { selectMoveState } from "../../src/engine/moveState"
 import { isMoveSettled, type MovePhase, type MoveRecord } from "../../src/engine/moveTransition"
 import { createMoveStore } from "../../src/engine/moves"
+import { memoryStore } from "../../src/engine/store"
 import { decodeRecord, loadRecords } from "../../src/engine/persistentStore"
 import { createWithdrawals } from "../../src/engine/withdrawals"
 import { selectFeed, type FeedItem, type FeedSources } from "../../src/engine/activityFeed"
@@ -194,7 +195,7 @@ describe("converting the base build's Savings moves", () => {
         : [],
     )
     const ports: MovePorts = {
-      rails: [skyRail(fakeEscrowRoutes(l1), SKY_HOLDING.id)],
+      rails: memoryStore([skyRail(fakeEscrowRoutes(l1), SKY_HOLDING.id)]).readonly,
       account: { ...account, moveBurns: async () => ({ burns, unread: false }) },
     }
     const signal = new AbortController().signal
@@ -342,7 +343,7 @@ describe("a converted move still works", () => {
     const l1 = fakeL1()
     const claims: DepositClaim[] = []
     const ports: MovePorts = {
-      rails: [skyRail(fakeEscrowRoutes(l1))],
+      rails: memoryStore([skyRail(fakeEscrowRoutes(l1))]).readonly,
       account: {
         ...fakeAccount(l1),
         address: ACCOUNT,
@@ -446,7 +447,7 @@ describe("a move saved without its search floor", () => {
     expect(BigInt(saved.cursor)).toBeGreaterThan(DEPOSIT_BLOCK)
     const claims: DepositClaim[] = []
     const ports: MovePorts = {
-      rails: [skyRail(routes)],
+      rails: memoryStore([skyRail(routes)]).readonly,
       account: {
         ...fakeAccount(l1),
         address: ACCOUNT,
