@@ -24,6 +24,6 @@ pnpm ui:capture --plan scripts/ui-capture/plans/savings/list.json --viewport 402
 
 `delayed` holds the same two lines, with a move in to Sky a day past the relayer's max pending age in place of the one on its way. Its burn's withdrawal record waits on its release, which the real `selectMoveState` reads.
 
-The demo builds no account service, so two reads are replaced at the capture boundary: `fixtures/savings.ts` hands the Savings line the demo account's address, and `fixtures/savings-quotes.ts` prices a move at Sky's price and the fixture's fees in place of an L1 quote. The selectors, the stores and every view are the wallet's own. `test/dev/captureSavings.test.ts` runs the wallet's holding and price reads over each fixture.
+The demo builds no account service, so two reads are replaced at the capture boundary: `fixtures/savings.ts` hands the Savings line the demo account's address, and `fixtures/savings-quotes.ts` prices a move at its own vault's price and asset decimals and the fixture's fees in place of an L1 quote. The selectors, the stores and every view are the wallet's own. `test/dev/captureSavings.test.ts` runs the wallet's holding and price reads over each fixture, and the move sheet's figures over each vault's quote.
 
 These captures show what Savings draws for this state. They do not burn, release, deposit or claim a move, and the plan confirms none.

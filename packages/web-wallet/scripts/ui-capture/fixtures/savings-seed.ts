@@ -226,9 +226,16 @@ function lineQuote(line: FixtureLine, direction: MoveDirection, amount: bigint):
   }
 }
 
-/** A move's quote at Sky's price, as the move sheet reads it. */
-export const savingsQuote = (direction: MoveDirection, amount: bigint): MoveQuote =>
-  lineQuote(SKY, direction, amount)
+/** A move's quote at its holding's own price and asset decimals, as the move sheet reads it. */
+export function savingsQuote(
+  holdingId: string,
+  direction: MoveDirection,
+  amount: bigint,
+): MoveQuote {
+  const line = LINES.find((held) => held.holding === holdingId)
+  if (!line) throw new WalletError("invariant", `no savings fixture line ${holdingId}`)
+  return lineQuote(line, direction, amount)
+}
 
 const DAY = 86_400_000
 

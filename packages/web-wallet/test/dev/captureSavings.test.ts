@@ -6,9 +6,11 @@ import { createPace } from "@obsidion/core/cadence"
 import { holdingCatalog, pinnedHoldings } from "@obsidion/core/oxide"
 import { RATE_SCALE, holdingPrices, memoryStore, queries } from "@obsidion/front-core"
 import { createL1RpcHandler } from "../../src/dev/fakeL1Rpc"
+import { sheetQuote } from "../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
 import {
   savingsDeployment,
   savingsListed,
+  savingsQuote,
   savingsRpc,
 } from "../../scripts/ui-capture/fixtures/savings-seed"
 
@@ -57,3 +59,28 @@ it("lists a USDC vault on the executor beside Sky, priced in its asset's six dec
   expect(price.rate).toBeGreaterThan(RATE_SCALE / 100n)
   expect(price.rate).toBeLessThan(RATE_SCALE / 10n)
 })
+
+it.each(["in", "out"] as const)(
+  "quotes a move %s of each listed vault at that vault's own price and decimals",
+  async (direction) => {
+    const { holdings } = holdingCatalog(
+      pinnedHoldings(savingsDeployment("vaults")),
+      savingsListed("vaults"),
+    )
+    const read = prices()
+    for (const holding of holdings) {
+      const { assetDecimals } = await read(holding).read()
+      const amount = 100n * 10n ** 18n
+      const { value, fee } = sheetQuote(
+        direction,
+        amount,
+        savingsQuote(holding.id, direction, amount),
+        assetDecimals,
+      )
+      // The fixture's fees: under a dollar on a move worth about a hundred.
+      expect(fee).toBeGreaterThan(0n)
+      expect(fee).toBeLessThan(10n ** 18n)
+      expect(value).toBeGreaterThan(99n * 10n ** 18n)
+    }
+  },
+)
