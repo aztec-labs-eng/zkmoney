@@ -9,6 +9,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
+import type { WithdrawalRecoveryResult } from "@oxide/oxide-client/withdrawal_recovery.js"
 import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
 import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
@@ -78,6 +79,21 @@ export function memoForEscrow(memo: WithdrawalMemo, escrow: Address): Withdrawal
 }
 
 /**
+ * The failed burns a later scan reads: those whose tx the node has not indexed. One it has indexed
+ * will never verify, so it is logged.
+ */
+export async function unindexedFailures(
+  failures: WithdrawalRecoveryResult["failures"],
+  node: Pick<ObsidionWallet["node"], "getTxEffect">,
+): Promise<string[]> {
+  const unread: string[] = []
+  for (const { txHash, reason } of failures)
+    if (!(await node.getTxEffect(txHash))) unread.push(txHash.toString())
+    else log.warn(`burn ${txHash.toString()} does not verify: ${reason}`)
+  return unread
+}
+
+/**
  * The scan of what `recoverWithdrawals` returned: each burn through an executor of `portal`, and the
  * txs a later scan reads.
  */
@@ -90,11 +106,7 @@ export async function readRecoveredWithdrawals(
   },
 ): Promise<WithdrawScan> {
   const { node, portal } = deps
-  // A tx the node has not indexed reads later; one it has will never verify, so it is logged.
-  const unread: string[] = []
-  for (const { txHash, reason } of recovered.failures)
-    if (!(await node.getTxEffect(txHash))) unread.push(txHash.toString())
-    else log.warn(`burn ${txHash.toString()} does not verify: ${reason}`)
+  const unread = await unindexedFailures(recovered.failures, node)
   const executors = new Map<Address, Promise<WithdrawalExecutor | "unread">>()
   const scanned: ScannedWithdrawEvent[] = []
   for (const { txHash, messageHash, finalizationData, memo } of recovered.withdrawals) {
