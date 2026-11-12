@@ -40,7 +40,13 @@ describe("transferScan task", () => {
   })
 
   function start(
-    opts: { lookupFails?: number; vaultFails?: number; incomplete?: boolean; tag?: string } = {},
+    opts: {
+      lookupFails?: number
+      vaultFails?: number
+      vaultOpensInMs?: number
+      incomplete?: boolean
+      tag?: string
+    } = {},
   ) {
     const events: string[] = []
     const contexts: TransferScanContext[] = []
@@ -84,6 +90,9 @@ describe("transferScan task", () => {
       })
       const vault = async () => {
         if (vaultFails!-- > 0) throw new Error("no instance")
+        if (opts.vaultOpensInMs) {
+          await new Promise((resolve) => setTimeout(resolve, opts.vaultOpensInMs))
+        }
         return open("0xvault")()
       }
       return vaultFails === undefined ? [open("0xshares")] : [open("0xshares"), vault]
@@ -168,6 +177,22 @@ describe("transferScan task", () => {
     await flush()
     await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n, "0xshares": 7n })
     await vi.advanceTimersByTimeAsync(SAVINGS_LOOKUP_RETRY_MS)
+    await expect(balances()).resolves.toEqual({
+      [TOKEN.address]: 100n,
+      "0xshares": 7n,
+      "0xvault": 7n,
+    })
+  })
+
+  it("reads the shares that open while another token is still opening", async () => {
+    const t = start({ lookupFails: 0, vaultFails: 0, vaultOpensInMs: 60_000 })
+    t.account.ready(ME)
+    t.token.ready(mainToken())
+    t.h.start()
+    const balances = async () => (await t.read()).balances
+    await flush()
+    await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n, "0xshares": 7n })
+    await vi.advanceTimersByTimeAsync(60_000)
     await expect(balances()).resolves.toEqual({
       [TOKEN.address]: 100n,
       "0xshares": 7n,

@@ -137,8 +137,8 @@ type SavingsToken = { tokenService: BalanceReader & { tokenAddress: { toString()
 
 /**
  * The holdings' share tokens, looked up after the first balance; from then on their shares are read
- * beside Main's. Each opens on its own, so one that cannot open is retried without holding back the
- * others.
+ * beside Main's. Each is read as soon as it opens, so one that is slow or cannot open never holds
+ * back the others; a failed one is retried.
  */
 export function savingsLookup<W, A>(deps: {
   wallet: Service<W>
@@ -154,17 +154,17 @@ export function savingsLookup<W, A>(deps: {
     async run({ wallet, account, signal }) {
       const found = await within(deps.lookup(wallet, account), "savingsLookup", { signal })
       const opened = await within(
-        Promise.allSettled(found.map((open) => open())),
+        Promise.allSettled(
+          found.map(async (open) => {
+            const { tokenService } = await open()
+            signal.throwIfAborted()
+            deps.scan.alsoRead(tokenService.tokenAddress.toString(), tokenService)
+            await deps.scan.refreshBalance()
+          }),
+        ),
         "savingsLookup",
         { signal },
       )
-      const tokens = opened.flatMap((r) => (r.status === "fulfilled" ? [r.value.tokenService] : []))
-      for (const tokenService of tokens) {
-        deps.scan.alsoRead(tokenService.tokenAddress.toString(), tokenService)
-      }
-      if (tokens.length > 0) {
-        await within(deps.scan.refreshBalance(), "refreshBalance", { signal })
-      }
       const failed = opened.find((r): r is PromiseRejectedResult => r.status === "rejected")
       if (failed) throw failed.reason
     },
