@@ -31,7 +31,10 @@ function vaultL1(vaults: Address[], now: bigint, then = ONE, head = 1_000_000n) 
   const l1 = new FakeL1({ factory: zeroAddress, table: zeroAddress, portals: [] })
   l1.head = head
   l1.token(ASSET, "USDC", 6)
-  for (const v of vaults) l1.vault(v, 18, (block) => (block === head ? now : then), ASSET)
+  for (const v of vaults) {
+    l1.vault(v, 18, (block) => (block === head ? now : then), ASSET)
+    l1.symbols.set(v.toLowerCase(), "svUSDC")
+  }
   const reading = new Set<string>()
   let mostAtOnce = 0
   l1.before = async (call) => {
@@ -70,26 +73,32 @@ const GROWN = (1001n * ONE) / 1000n
 const HEAD = 1_000_000n
 
 describe("holdingPrices", () => {
-  it("reads the head once a pass and three holdings at a time; the decimals and the asset's symbol once", async () => {
+  it("reads the head once a pass and three holdings at a time; the decimals and the symbols once", async () => {
     const vaults = [1, 2, 3, 4, 5].map(vault)
     const { l1, mostAtOnce } = vaultL1(vaults, GROWN)
     const { prices, pass } = world(l1)
     const read = () => Promise.all(vaults.map((v) => prices(holdingOn(v)).read()))
 
     const first = await read()
-    expect(
-      first.map((p) => [p.sharePrice, p.shareDecimals, p.assetDecimals, p.assetSymbol]),
-    ).toEqual(vaults.map(() => [GROWN, 18, 6, "USDC"]))
-    // Each vault's share and asset decimals, its asset, and the asset's symbol.
-    expect(readsOf(l1)).toEqual([1, 10, 5, 5, 10])
+    expect(first).toMatchObject(
+      vaults.map(() => ({
+        sharePrice: GROWN,
+        shareDecimals: 18,
+        shareSymbol: "svUSDC",
+        assetDecimals: 6,
+        assetSymbol: "USDC",
+      })),
+    )
+    // Each vault's share and asset decimals, its asset, and both symbols.
+    expect(readsOf(l1)).toEqual([1, 10, 5, 10, 10])
     expect(mostAtOnce()).toBe(3)
 
     await read()
-    expect(readsOf(l1)).toEqual([1, 10, 5, 5, 10])
+    expect(readsOf(l1)).toEqual([1, 10, 5, 10, 10])
 
     pass(HOLDING_PRICE_EVERY_MS)
     await read()
-    expect(readsOf(l1)).toEqual([2, 10, 5, 5, 20])
+    expect(readsOf(l1)).toEqual([2, 10, 5, 10, 20])
   })
 
   it.each([

@@ -37,7 +37,7 @@ it("lists one Sky holding by default and prices it with a rate", async () => {
   expect(price.sharePrice).toBeGreaterThan(10n ** BigInt(price.shareDecimals))
   expect(price.rate).toBeGreaterThan(RATE_SCALE / 100n)
   expect(price.rate).toBeLessThan(RATE_SCALE / 10n)
-  expect(price.assetSymbol).toBe("USDS")
+  expect(price).toMatchObject({ shareSymbol: "sUSDS", assetSymbol: "USDS" })
 })
 
 it("lists a USDC vault on the executor beside Sky, priced in its asset's six decimals", async () => {
@@ -47,7 +47,12 @@ it("lists a USDC vault on the executor beside Sky, priced in its asset's six dec
   expect(holdings.map((h) => h.rail)).toEqual(["skyEscrow", "executor"])
 
   const price = await prices()(holdings[1]!).read()
-  expect(price).toMatchObject({ shareDecimals: 18, assetDecimals: 6, assetSymbol: "USDC" })
+  expect(price).toMatchObject({
+    shareDecimals: 18,
+    shareSymbol: "vUSDC",
+    assetDecimals: 6,
+    assetSymbol: "USDC",
+  })
   expect(price.sharePrice).toBeGreaterThan(10n ** 6n)
   expect(price.rate).toBeGreaterThan(RATE_SCALE / 100n)
   expect(price.rate).toBeLessThan(RATE_SCALE / 10n)
