@@ -42,12 +42,13 @@ describe("erc4626Terms", () => {
 })
 
 describe("erc4626Reader", () => {
-  it("reads a vault's limits and rates", async () => {
+  it("reads a vault's limits, previews and rate", async () => {
     const answers: Record<string, bigint> = {
       maxDeposit: 1n,
       maxRedeem: 2n,
-      convertToShares: 3n,
-      convertToAssets: 4n,
+      previewDeposit: 3n,
+      previewRedeem: 4n,
+      convertToAssets: 5n,
     }
     const vault = erc4626Reader(
       client((fn) => answers[fn]),
@@ -56,9 +57,10 @@ describe("erc4626Reader", () => {
     expect([
       await vault.maxDeposit(HOLDER),
       await vault.maxRedeem(HOLDER),
-      await vault.convertToShares(10n),
+      await vault.previewDeposit(10n),
+      await vault.previewRedeem(10n),
       await vault.convertToAssets(10n),
-    ]).toEqual([1n, 2n, 3n, 4n])
+    ]).toEqual([1n, 2n, 3n, 4n, 5n])
   })
 
   it("reads a limit the vault does not have as unbounded, and fails on any other revert", async () => {

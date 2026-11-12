@@ -32,8 +32,10 @@ export function erc4626Reader(
       limit(client.readContract({ ...at, functionName: "maxDeposit", args: [receiver] })),
     maxRedeem: (owner) =>
       limit(client.readContract({ ...at, functionName: "maxRedeem", args: [owner] })),
-    convertToShares: (assets) =>
-      client.readContract({ ...at, functionName: "convertToShares", args: [assets] }),
+    previewDeposit: (assets) =>
+      client.readContract({ ...at, functionName: "previewDeposit", args: [assets] }),
+    previewRedeem: (shares) =>
+      client.readContract({ ...at, functionName: "previewRedeem", args: [shares] }),
     convertToAssets: (shares) =>
       client.readContract({ ...at, functionName: "convertToAssets", args: [shares] }),
   }
