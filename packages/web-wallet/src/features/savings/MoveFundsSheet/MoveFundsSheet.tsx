@@ -157,7 +157,8 @@ export function MoveFundsSheet({
   // Named without waiting for every line's shares: a move in needs none of them.
   const { holdingCopy } = session.page.config
   const row = picked && holdingRow(picked, holdingCopy)
-  const choices = moveLines(savings, direction).map((figures) => holdingRow(figures, holdingCopy))
+  const through = moveLines(savings, direction)
+  const choices = through.map((figures) => holdingRow(figures, holdingCopy))
   // A move in accepts the provider's terms, so a vault without words for them takes none.
   const unworded = direction === "in" && row !== undefined && row.words === undefined
   const position = picked?.position ?? null
@@ -228,6 +229,9 @@ export function MoveFundsSheet({
   // A move in pays its fee on top, so Savings receives what was typed; MAX has nothing on top.
   const feeOnTop = direction === "in" && !maxed
   const overspent = availableKnown && valueAtomic !== undefined && valueAtomic > available
+  // A move out takes one vault's shares; past them, another vault that holds some may cover it.
+  const heldElsewhere =
+    direction === "out" && through.some((figures) => figures.line.id !== line?.id)
   // The limit a withdrawal of this burn meets: Main's on the DAI moving in, the per-burn maximum on
   // the shares moving out.
   const limitProblem =
@@ -497,7 +501,13 @@ export function MoveFundsSheet({
                 {copy.noTerms}
               </span>
             ) : overspent ? (
-              <span className="ww-pay__error">{copy.overspent}</span>
+              heldElsewhere ? (
+                <span className="ww-pay__error" data-testid="move-other-vault">
+                  {copy.overVault}
+                </span>
+              ) : (
+                <span className="ww-pay__error">{copy.overspent}</span>
+              )
             ) : feeOverspent ? (
               <span className="ww-pay__error">
                 {fmt(copy.feeOverspent, { amount: usdAtomic(quoted!.amount) })}

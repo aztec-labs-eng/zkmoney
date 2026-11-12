@@ -417,6 +417,41 @@ describe("MoveFundsSheet", () => {
     })
   })
 
+  describe("beside a second vault", () => {
+    const VAULT: HoldingLine = { ...LINE, id: "fea-vault" }
+    const withVault = (shares: bigint) => {
+      const [first] = line.get().lines
+      const position = { ...first!.position!, shares, value: (shares * 105n) / 100n }
+      line.set({
+        lines: [first!, figures(VAULT, position)],
+        hydrated: true,
+        sharesReadAt: NO_READS,
+      })
+    }
+    const hint = () => host.querySelector('[data-testid="move-other-vault"]')
+
+    it("points a move out past this vault's value to another vault that holds shares", async () => {
+      withVault(50n * ONE)
+      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      type("120")
+      await settle()
+      expect(hint()).not.toBeNull()
+      expect(button("Review").disabled).toBe(true)
+      type("20")
+      await settle()
+      expect(hint()).toBeNull()
+    })
+
+    it("gives no such pointer when no other vault holds shares", async () => {
+      withVault(0n)
+      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      type("120")
+      await settle()
+      expect(hint()).toBeNull()
+      expect(button("Review").disabled).toBe(true)
+    })
+  })
+
   describe("through a vault the profile gives no words", () => {
     beforeEach(() => {
       words({})
