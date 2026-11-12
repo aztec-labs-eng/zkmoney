@@ -45,7 +45,7 @@ export function MethodOption({
         </span>
         <span className={styles.foot}>
           {children}
-          {chevron(20)}
+          {chevron(10)}
         </span>
       </button>
     )

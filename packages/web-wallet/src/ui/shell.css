@@ -4435,11 +4435,11 @@ dialog.ww-modal-overlay[data-closing] {
   color: var(--text-primary);
   text-decoration: underline;
 }
-/* Entry banners of the deposit and withdraw pages: the glow names the kind of move. */
+/* Entry banners of the deposit and withdraw pages. */
 .ww-method-banners {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 12px;
+  gap: 10px;
   width: 100%;
 }
 /* Phone: the banners scroll sideways from the gutter to the screen edge, the next one peeking in. */
