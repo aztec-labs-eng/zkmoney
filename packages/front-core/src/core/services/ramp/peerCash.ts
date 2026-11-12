@@ -9,6 +9,7 @@ import {
   createPublicClient,
   createWalletClient,
   http,
+  nonceManager,
   parseAbi,
   type Address,
   type PrivateKeyAccount,
@@ -44,7 +45,10 @@ const ERC20 = parseAbi(["function balanceOf(address) view returns (uint256)"])
 /** The Base account that makes cash-out `index`. Only the master secret derives it. */
 export function derivePeerCashAccount(masterSecret: FieldLike, index: number): PrivateKeyAccount {
   const label = `${PEER_CASH_KEY_LABEL}:${index}`
-  return privateKeyToAccount(bytes32(deriveScalar(masterSecret, label, secp256k1.CURVE.n)))
+  // A step can send two transactions in a row; without the manager the second reuses the nonce.
+  return privateKeyToAccount(bytes32(deriveScalar(masterSecret, label, secp256k1.CURVE.n)), {
+    nonceManager,
+  })
 }
 
 /** The platforms a cash-out can pay to. An identity attestation needs Peer's browser extension. */
