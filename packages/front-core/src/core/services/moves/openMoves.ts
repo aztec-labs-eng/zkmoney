@@ -8,14 +8,15 @@ import { service, type Service } from "../../../engine/service"
 import type { ReadonlyStore } from "../../../engine/store"
 import { newWithdrawalLocalId } from "../../../engine/withdrawals"
 import { moveAtHead, onRail, withInto, type MovesDeps } from "./settleMoves"
-import type {
-  BoundRail,
-  MovePorts,
-  MoveRoute,
-  MoveRoutes,
-  RailPorts,
-  RouteHolding,
-  SwitchRoutes,
+import {
+  railHoldings,
+  type BoundRail,
+  type MovePorts,
+  type MoveRoute,
+  type MoveRoutes,
+  type RailPorts,
+  type RouteHolding,
+  type SwitchRoutes,
 } from "./types"
 
 /**
@@ -130,7 +131,10 @@ export const selectMoveRecoverable = (
   rails: ReadonlySet<MoveRail>,
 ): boolean => BEFORE_RELEASE.has(move.phase) && rails.has(move.rail)
 
-/** Runs `use` with the rail that serves the holding `holdingId`, in its port's types, and it. */
+/**
+ * Runs `use` with the rail that moves the holding `holdingId` in and out, in its port's types, and
+ * it.
+ */
 export async function withHolding<T>(
   ports: MovePorts,
   holdingId: string,
@@ -149,11 +153,31 @@ export async function withHolding<T>(
   throw new WalletError("holding.noRoute", `no holding ${holdingId}`)
 }
 
+/** Runs `use` with the rail `move` runs on and its holding, as `withHolding` does. */
+async function withMove<T>(
+  ports: MovePorts,
+  move: Pick<MoveRecord, "id" | "holdingId" | "rail">,
+  use: <H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+    rail: RailPorts<H, R, Q>,
+    holding: H,
+  ) => Promise<T>,
+): Promise<T> {
+  for (const bound of ports.rails.get()) {
+    const run = bound((rail) => {
+      if (rail.routes.rail !== move.rail) return undefined
+      const holding = railHoldings(rail).find((h) => h.id === move.holdingId)
+      return holding && (() => use(rail, holding))
+    })
+    if (run) return run()
+  }
+  throw new WalletError("holding.noRoute", `no ${move.rail} holding ${move.holdingId}`)
+}
+
 /** Whether a rail serves a holding `holdingId`. */
 const served = (ports: MovePorts, holdingId: string) =>
   ports.rails
     .get()
-    .some((bound) => bound(({ holdings }) => holdings.some((h) => h.id === holdingId)))
+    .some((bound) => bound((rail) => railHoldings(rail).some((h) => h.id === holdingId)))
 
 function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> {
   const { account } = ports
@@ -247,22 +271,36 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
       withHolding(ports, holdingId, ({ routes }, holding) =>
         move(routes, holding, "out", amount, operationId, reviewed, signal),
       ),
-    switch: (fromId, toId, amount, operationId, reviewed, signal) =>
-      withHolding(ports, fromId, ({ routes, holdings, listed }, holding) => {
-        const into = holdings.find((h) => h.id === toId)
-        if (!into && !served(ports, toId)) throw new WalletError("holding.noRoute", toId)
-        if (!into || !routes.switch || toId === fromId)
-          throw new WalletError("move.noSwitch", `${fromId} (${routes.rail}) to ${toId}`)
-        if (!listed.has(toId)) throw new WalletError("move.exitOnly", toId)
-        return move(routes, holding, "out", amount, operationId, reviewed, signal, {
-          holding: into,
-          switches: routes.switch,
+    // A switch runs on the rail that switches both holdings, whichever moves each in and out.
+    async switch(fromId, toId, amount, operationId, reviewed, signal) {
+      for (const id of [fromId, toId])
+        if (!served(ports, id)) throw new WalletError("holding.noRoute", id)
+      for (const bound of ports.rails.get()) {
+        const run = bound((rail) => {
+          const { routes, listed } = rail
+          const holdings = railHoldings(rail)
+          const from = holdings.find((h) => h.id === fromId)
+          const into = holdings.find((h) => h.id === toId)
+          const switches = routes.switch
+          if (!from || !into || !switches || toId === fromId) return undefined
+          return () => {
+            if (!listed.has(toId)) throw new WalletError("move.exitOnly", toId)
+            return move(routes, from, "out", amount, operationId, reviewed, signal, {
+              holding: into,
+              switches,
+            })
+          }
         })
-      }),
+        if (run) return run()
+      }
+      throw new WalletError("move.noSwitch", `${fromId} to ${toId}`)
+    },
     async recover(moveId, to, watch) {
       const record = await deps.moves.get(moveId)
       if (!record) throw new WalletError("invariant", `no move ${moveId}`)
-      return withHolding(ports, record.holdingId, async ({ routes, holdings }, holding) => {
+      return withMove(ports, record, async (rail, holding) => {
+        const { routes } = rail
+        const holdings = railHoldings(rail)
         const { recover } = routes
         if (!recover || !onRail(record, routes.rail) || !BEFORE_RELEASE.has(record.phase)) {
           throw new WalletError("move.noRecovery", `${moveId}: ${record.rail}, ${record.phase}`)
@@ -344,7 +382,7 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
       if (!record) throw new WalletError("invariant", `no move ${moveId}`)
       // What the signer is shown: the escrow the run empties.
       const shown = record.rail === "skyEscrow" ? record.escrow.address : undefined
-      return withHolding(ports, record.holdingId, async ({ routes }, holding) => {
+      return withMove(ports, record, async ({ routes }, holding) => {
         if (!routes.run || !onRail(record, routes.rail))
           throw new WalletError("invariant", `${moveId}: no run on ${record.rail}`)
         if (!BEFORE_RELEASE.has(record.phase)) throw new WalletError("move.escrowRan", moveId)

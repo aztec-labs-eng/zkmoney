@@ -291,9 +291,19 @@ export interface RailPorts<
 > {
   routes: MoveRoutes<H, R, Q>
   holdings: readonly H[]
+  /**
+   * Holdings another rail moves in and out, as this rail reads them: it only switches them, to or
+   * from one of its own. Sky's savings on the executor.
+   */
+  switchOnly?: readonly H[]
   /** The ids of the holdings the wallet lists: only they take a move in. */
   listed: ReadonlySet<string>
 }
+
+/** Every holding `rail` serves: its own, then those it only switches. */
+export const railHoldings = <H extends RouteHolding>(
+  rail: Pick<RailPorts<H>, "holdings" | "switchOnly">,
+): readonly H[] => (rail.switchOnly ? [...rail.holdings, ...rail.switchOnly] : rail.holdings)
 
 /**
  * A rail's port bound to its holdings. A port's types are its own, so ports of different rails

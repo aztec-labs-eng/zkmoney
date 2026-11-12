@@ -16,14 +16,15 @@ import { task, within, type Task } from "../../../engine/runtime"
 import type { Service } from "../../../engine/service"
 import { boundRails } from "./openMoves"
 import { chainEvents, type MovesDeps } from "./settleMoves"
-import type {
-  MoveBurn,
-  MovePorts,
-  MoveRoute,
-  MoveRoutes,
-  MovesAccount,
-  RailPorts,
-  RouteHolding,
+import {
+  railHoldings,
+  type MoveBurn,
+  type MovePorts,
+  type MoveRoute,
+  type MoveRoutes,
+  type MovesAccount,
+  type RailPorts,
+  type RouteHolding,
 } from "./types"
 
 /** An L2 block's time may run ahead of L1's clock: the deposit search starts this much before. */
@@ -62,11 +63,13 @@ function burnedMove(
 
 /**
  * The holding and direction whose move `burn`, read from `bridge`, is, and a switch's destination.
- * A switch burns its source's held token, so it is a move out of the holding `bridge` holds.
+ * A switch burns its source's held token, so it is a move out of the holding `bridge` holds. Only
+ * the rail's own holdings move in and out; `switched` adds those it only switches.
  */
 function ownerOf<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   routes: MoveRoutes<H, R, Q>,
   routed: readonly { holding: H; route: R }[],
+  switched: readonly { holding: H; route: R }[],
   bridge: OxideBridge,
   burn: MoveBurn,
 ) {
@@ -79,9 +82,9 @@ function ownerOf<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuot
   }
   const switches = routes.switch
   if (!switches) return undefined
-  for (const from of routed) {
+  for (const from of switched) {
     if (lower(from.holding.held.portal) !== lower(bridge.portal)) continue
-    for (const to of routed) {
+    for (const to of switched) {
       if (to.holding.id === from.holding.id || !switches.owns(from.route, to.route, burn)) continue
       return { ...from, direction: "out" as const, burn, into: { ...to, switches } }
     }
@@ -108,14 +111,21 @@ function skip(result: ReplayResult, burn: MoveBurn, why: string) {
 async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: MovesDeps,
   account: MovesAccount,
-  { routes, holdings }: RailPorts<H, R, Q>,
+  rail: RailPorts<H, R, Q>,
   known: Set<string>,
   head: () => Promise<bigint>,
   signal: AbortSignal,
 ): Promise<ReplayResult> {
-  const routed: { holding: H; route: R }[] = []
-  for (const holding of holdings) routed.push({ holding, route: await routes.read(holding) })
-  const sources = holdings.flatMap((h) => [h.base, h.held])
+  const { routes, holdings } = rail
+  const switched: { holding: H; route: R }[] = []
+  for (const holding of railHoldings(rail))
+    switched.push({ holding, route: await routes.read(holding) })
+  const routed = switched.filter(({ holding }) => holdings.includes(holding))
+  // A holding the rail only switches burns on its held bridge alone.
+  const sources = [
+    ...holdings.flatMap((h) => [h.base, h.held]),
+    ...(rail.switchOnly ?? []).map((h) => h.held),
+  ]
   const bridges = sources.filter(
     (b, i) => sources.findIndex((o) => lower(o.portal) === lower(b.portal)) === i,
   )
@@ -126,7 +136,7 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
     for (const read of burns) {
       if (signal.aborted) return result
       if (known.has(lower(read.nonce))) continue
-      const owner = ownerOf(routes, routed, bridge, read)
+      const owner = ownerOf(routes, routed, switched, bridge, read)
       if (!owner) {
         skip(result, read, "no holding's route owns it")
         continue

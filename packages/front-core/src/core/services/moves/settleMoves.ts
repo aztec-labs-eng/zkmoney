@@ -7,17 +7,18 @@ import type { MoveEvent, MoveQuote, MoveRail, MoveRecord } from "../../../engine
 import { task, type Task } from "../../../engine/runtime"
 import type { Service } from "../../../engine/service"
 import { WITHDRAWAL_SUBMIT_TIMEOUT_MS, type Withdrawals } from "../../../engine/withdrawals"
-import type {
-  BlockRange,
-  MovePorts,
-  MoveRoute,
-  MoveRoutes,
-  MovesAccount,
-  RailFields,
-  RailMove,
-  RailPorts,
-  RouteHolding,
-  SwitchRoutes,
+import {
+  railHoldings,
+  type BlockRange,
+  type MovePorts,
+  type MoveRoute,
+  type MoveRoutes,
+  type MovesAccount,
+  type RailFields,
+  type RailMove,
+  type RailPorts,
+  type RouteHolding,
+  type SwitchRoutes,
 } from "./types"
 
 export const MOVES_SETTLE_MS = 10_000
@@ -296,11 +297,13 @@ async function settleHolding<H extends RouteHolding, R extends MoveRoute, Q exte
 async function settleRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: SettleDeps,
   account: MovesAccount,
-  { routes, holdings }: RailPorts<H, R, Q>,
+  rail: RailPorts<H, R, Q>,
   open: readonly MoveRecord[],
   head: () => Promise<bigint>,
   signal: AbortSignal,
 ): Promise<{ served: number; failures: unknown[] }> {
+  const { routes } = rail
+  const holdings = railHoldings(rail)
   // A switch's destination route is read once a pass, as each holding's is.
   const reads = new Map<string, Promise<R>>()
   const read = (holding: H) => {
@@ -317,8 +320,8 @@ async function settleRail<H extends RouteHolding, R extends MoveRoute, Q extends
     result.served += moves.length
     if (moves.length === 0 || signal.aborted) continue
     try {
-      const rail = { holdings, read }
-      await settleHolding(deps, account, { routes, holding }, rail, moves, head, signal)
+      const served = { holdings, read }
+      await settleHolding(deps, account, { routes, holding }, served, moves, head, signal)
     } catch (error) {
       result.failures.push(error)
     }
