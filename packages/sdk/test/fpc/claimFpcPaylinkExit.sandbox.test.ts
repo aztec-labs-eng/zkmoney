@@ -142,7 +142,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       wallet,
       sandbox.accounts[0]!,
       sandbox.sponsoredFeePaymentMethod,
-      await makeTestClaimFpcConfig([openRailSpec({ maxTx: 16 }), voucherRailSpec()]),
+      await makeTestClaimFpcConfig([openRailSpec({ maxTx: 17 }), voucherRailSpec()]),
     )
     openRail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     voucherRail = fixtureRail(fpc, TEST_RAIL_VOUCHER)
@@ -299,10 +299,12 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       const holder = await linkHolder()
 
       // The holder's first ClaimFPC sync waits for the read to return (2s at most): on a slow node,
-      // the first of two concurrent syncs can finish last.
+      // the first of two concurrent syncs can finish last. A read slower than 2s hides that late
+      // write, so the sync count is checked too.
       let readReturned!: () => void
       const returned = new Promise<void>((resolve) => (readReturned = resolve))
       let firstSync: ReturnType<WASMSimulator["executeUserCircuit"]> | undefined
+      let fpcSyncs = 0
       const execute = WASMSimulator.prototype.executeUserCircuit
       const spy = vi
         .spyOn(WASMSimulator.prototype, "executeUserCircuit")
@@ -310,7 +312,9 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           const run = () => execute.call(this, input, artifact, callback)
           const fpcSync =
             artifact.contractName === fpc.fpcArtifact.name && artifact.name === "sync_state"
-          if (firstSync || !fpcSync) return run()
+          if (!fpcSync) return run()
+          fpcSyncs++
+          if (firstSync) return run()
           const late = new Promise((resolve) => setTimeout(resolve, 2_000))
           firstSync = Promise.race([returned, late]).then(run)
           return firstSync
@@ -319,6 +323,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         expect(await usesOf(holder, params)).toBe(1)
         readReturned()
         await expect(firstSync).resolves.toBeDefined()
+        expect(fpcSyncs).toBe(1)
       } finally {
         spy.mockRestore()
       }
