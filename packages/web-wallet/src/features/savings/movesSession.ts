@@ -1,16 +1,25 @@
 /**
- * The session's moves ports: the Sky escrow rail over the pinned deployment's holdings, and this
- * browser's account. Each burn runs as one user operation through the withdrawal burn sequence.
+ * The session's moves ports: the Sky escrow rail and, when the profile lists a vault on it, the
+ * executor rail, over the pinned deployment's holdings, and this browser's account. Each burn runs
+ * as one user operation through the withdrawal burn sequence.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { holdingCatalog, type OxideBridge, type SkyEscrowHolding } from "@obsidion/core/oxide"
+import {
+  holdingCatalog,
+  type ExecutorHolding,
+  type Holding,
+  type OxideBridge,
+  type SkyEscrowHolding,
+} from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   bindRail,
   deriveSkyEscrowSalts,
   deriveVaultMoveSalts,
+  executorMoveBurns,
+  executorRoutes,
   service,
   skyEscrowExecutors,
   skyEscrowMoveBurns,
@@ -20,6 +29,7 @@ import {
   bestEffort,
   savingsHolding,
   type BurnRequest,
+  type BoundRail,
   type BurnResult,
   type L1Call,
   type MovePorts,
@@ -30,6 +40,7 @@ import {
 import {
   createWithdrawEventSource,
   nextOperationId,
+  recoverVaultMoveBurns,
   registerBroadcaster,
   type ContractService,
   type ObsidionAccount,
@@ -78,17 +89,22 @@ export function movesPorts(
       ])
       if (!secret) throw new WalletError("account.locked", "moves need the unlocked key")
       const sky = deployment.holdings.filter(isSky)
+      const vaults = deployment.holdings.filter(isVault)
       const { holdings: listed } = holdingCatalog(deployment, page.config.holdings)
       const l1 = l1PublicClient(page.config)
-      const routes = skyEscrowRoutes({
-        l1,
-        broadcaster: (address) => registerBroadcaster(wallet, contractService, address),
+      const rails = moveRails(deployment.holdings, listed, {
+        sky: () =>
+          skyEscrowRoutes({
+            l1,
+            broadcaster: (address) => registerBroadcaster(wallet, contractService, address),
+          }),
+        executor: () => executorRoutes({ l1, eth: { chainId: BigInt(page.config.l1ChainId) } }),
       })
       const { account: recoveryAccount } = await walletRecoverer(session, l1)
       return {
-        rails: [bindRail({ routes, holdings: sky, listed: new Set(listed.map((h) => h.id)) })],
+        rails,
         account: browserAccount(
-          { session, wallet, account, main, contractService, sky, recoveryAccount },
+          { session, wallet, account, main, contractService, sky, vaults, recoveryAccount },
           secret,
           pinned.portal,
         ),
@@ -99,6 +115,30 @@ export function movesPorts(
 
 const isSky = (holding: { rail: string }): holding is SkyEscrowHolding =>
   holding.rail === "skyEscrow"
+
+const isVault = (holding: { rail: string }): holding is ExecutorHolding =>
+  holding.rail === "executor"
+
+/**
+ * The rails the session binds: Sky's, and the executor's only when `listed` has a vault on it, so a
+ * session that lists none builds no executor port and makes no executor read.
+ */
+export function moveRails(
+  holdings: readonly Holding[],
+  listed: readonly Holding[],
+  routes: {
+    sky: () => ReturnType<typeof skyEscrowRoutes>
+    executor: () => ReturnType<typeof executorRoutes>
+  },
+): BoundRail[] {
+  const ids = new Set(listed.map((h) => h.id))
+  const rails = [bindRail({ routes: routes.sky(), holdings: holdings.filter(isSky), listed: ids })]
+  if (listed.some(isVault))
+    rails.push(
+      bindRail({ routes: routes.executor(), holdings: holdings.filter(isVault), listed: ids }),
+    )
+  return rails
+}
 
 /** The terms of an executor a Sky portal's burn names, each read by the portal it serves. */
 const skyExecutorReads = (
@@ -141,6 +181,7 @@ interface AccountParts {
   main: TokenService
   contractService: ContractService
   sky: readonly SkyEscrowHolding[]
+  vaults: readonly ExecutorHolding[]
   recoveryAccount: Address
 }
 
@@ -149,7 +190,7 @@ function browserAccount(
   secret: Parameters<typeof deriveSkyEscrowSalts>[0],
   mainPortal: string,
 ): MovesAccount<MoveSendWatch> {
-  const { session, wallet, account, main, sky } = parts
+  const { session, wallet, account, main, sky, vaults } = parts
   const { page } = session
   const l1 = l1PublicClient(page.config)
   const onMain = (bridge: OxideBridge) =>
@@ -182,10 +223,11 @@ function browserAccount(
       const sponsor = await claimSponsorContext(kit, RAIL_REGISTERED)
       const tokenInfo = await sourceToken.fetchTokenInformation()
       const options = withdrawalOptions(page.config, source.tuple)
-      const { escrow } = request.withdrawal
-      if (!escrow || !("sky" in escrow.memo))
-        throw new WalletError("invariant", "a Sky move's burn has no escrow")
-      const skyArgs = escrow.memo.sky
+      const { escrow, multiStep } = request.withdrawal
+      const skyArgs = escrow && "sky" in escrow.memo ? escrow.memo.sky : undefined
+      if (!skyArgs && !multiStep)
+        throw new WalletError("invariant", "a move's burn pays no Sky escrow or executor route")
+      const executor = escrow?.executor ?? multiStep?.executor.address
       const { record, result } = await runBurn({
         op,
         session,
@@ -197,7 +239,7 @@ function browserAccount(
           amount: formatUnits(amount, tokenInfo.decimals),
           rawAmount: amount.toString(),
           relayerTip: request.releaseTip.toString(),
-          ...(escrow.withdrawalFee ? { withdrawalFee: escrow.withdrawalFee.toString() } : {}),
+          ...(escrow?.withdrawalFee ? { withdrawalFee: escrow.withdrawalFee.toString() } : {}),
           tokenSymbol: tokenInfo.symbol,
           tokenDecimals: tokenInfo.decimals,
           phase: "submitting",
@@ -205,16 +247,20 @@ function browserAccount(
           deployment: {
             portal: source.portal as Hex,
             l2Token: source.l2Token,
-            ...(escrow.executor ? { executor: escrow.executor } : {}),
+            ...(executor ? { executor: executor as Hex } : {}),
           },
-          skyMove: {
-            direction,
-            factory: skyArgs.factory,
-            recipientCommitment: skyArgs.recipientCommitment,
-            recoveryCommitment: skyArgs.recoveryCommitment,
-            relayerTip: skyArgs.relayerTip.toString(),
-            nonce: skyArgs.nonce,
-          },
+          ...(skyArgs
+            ? {
+                skyMove: {
+                  direction,
+                  factory: skyArgs.factory,
+                  recipientCommitment: skyArgs.recipientCommitment,
+                  recoveryCommitment: skyArgs.recoveryCommitment,
+                  relayerTip: skyArgs.relayerTip.toString(),
+                  nonce: skyArgs.nonce,
+                },
+              }
+            : {}),
         },
         burn: (_record, stamp) => {
           // Only here: past the proof the burn is away, and a cancel would erase a real move.
@@ -286,18 +332,24 @@ function browserAccount(
       })
     },
     async moveBurns(bridge, rail) {
-      if (rail !== "skyEscrow") return { burns: [], unread: false }
       // The PXE reads the token's events only once its contract is registered.
       await (await tokenOf(bridge)).getTokenContract()
+      const portal = await portalContract(l1, bridge.portal as Address).getPortalDomain()
+      const owner = account.getAddress()
       const source = createWithdrawEventSource({
         wallet,
-        portal: await portalContract(l1, bridge.portal as Address).getPortalDomain(),
-        accountAddress: account.getAddress().toString(),
+        portal,
+        accountAddress: owner.toString(),
         readExecutor,
       })
+      const range = { fromBlock: 1, toBlockExclusive: (await source.headBlock()) + 1 }
+      if (rail === "executor") {
+        const executors = [...new Set(vaults.map((h) => h.executor.address as Address))]
+        const scan = await recoverVaultMoveBurns({ wallet, portal, owner, executors, ...range })
+        return executorMoveBurns(scan, source.blockTimestampMs)
+      }
       const factories = sky.map((h) => h.escrow.factory as Address)
-      const head = await source.headBlock()
-      return skyEscrowMoveBurns(source, { factories, fromBlock: 1, toBlockExclusive: head + 1 })
+      return skyEscrowMoveBurns(source, { factories, ...range })
     },
   }
 }

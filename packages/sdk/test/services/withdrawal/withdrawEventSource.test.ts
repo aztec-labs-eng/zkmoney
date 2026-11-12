@@ -7,6 +7,7 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { readRecoveredWithdrawals } from "../../../src/services/withdrawal/withdrawEventSource.js"
+import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import type { WithdrawalExecutor } from "../../../src/oxide/withdrawal/withdrawalExecutor.js"
 
 const PORTAL = getAddress(`0x${"0a".repeat(20)}`)
@@ -89,5 +90,25 @@ describe("readRecoveredWithdrawals", () => {
         relayerTip: 2n,
       },
     ])
+  })
+
+  it("leaves a vault move's burn to the moves engine, without reading its executor", async () => {
+    const [burn] = recovered.withdrawals
+    const memo = encodeWithdrawalMemo({ vaultMove: { nonce: `0x${"ab".repeat(32)}` } })
+    const moved = {
+      withdrawals: [{ ...burn!, memo }],
+      failures: [],
+    } as unknown as typeof recovered
+    let reads = 0
+    const scan = await readRecoveredWithdrawals(moved, {
+      node,
+      portal: PORTAL,
+      readExecutor: async () => {
+        reads += 1
+        throw new Error("no PORTAL on a MultiStepExecutor")
+      },
+    })
+    expect(scan).toEqual({ withdrawals: [], unread: [] })
+    expect(reads).toBe(0)
   })
 })

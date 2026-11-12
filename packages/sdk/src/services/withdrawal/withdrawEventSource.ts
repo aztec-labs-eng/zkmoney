@@ -110,6 +110,9 @@ export async function readRecoveredWithdrawals(
   const executors = new Map<Address, Promise<WithdrawalExecutor | "unread">>()
   const scanned: ScannedWithdrawEvent[] = []
   for (const { txHash, messageHash, finalizationData, memo } of recovered.withdrawals) {
+    const decoded = decodeWithdrawalMemo(memo)
+    // A vault move's burn pays an executor with no plain terms; the moves engine reads it.
+    if (decoded.vaultMove) continue
     const address = getAddress(finalizationData.executor.toString())
     let read = executors.get(address)
     if (!read) {
@@ -142,7 +145,7 @@ export async function readRecoveredWithdrawals(
       amount: finalizationData.amount,
       proverTip: finalizationData.proverTip,
       relayerTip,
-      ...memoForEscrow(decodeWithdrawalMemo(memo), l1Recipient),
+      ...memoForEscrow(decoded, l1Recipient),
     })
   }
   return { withdrawals: scanned, unread }

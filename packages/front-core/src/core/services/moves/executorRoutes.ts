@@ -10,7 +10,7 @@ import {
   readPortalDeposits,
   readTermsLimits,
 } from "@obsidion/sdk"
-import type { EthUsdSource, HoldingRoute } from "@obsidion/sdk"
+import type { EthUsdSource, HoldingRoute, VaultMoveBurn } from "@obsidion/sdk"
 import { erc4626Abi, isAddressEqual, zeroHash } from "viem"
 import type { PublicClient } from "viem"
 import { WalletError } from "../../../engine/errors"
@@ -147,4 +147,29 @@ export function executorRoutes(
 
     assetsOf: (route, amount) => route.holding.terms.reader.convertToAssets(amount),
   }
+}
+
+/** The account's vault move burns as the engine reads them, each stamped with its L2 block's time. */
+export async function executorMoveBurns(
+  scan: { burns: readonly VaultMoveBurn[]; unread: readonly string[] },
+  blockTimestampMs: (blockNumber: number) => Promise<number | undefined>,
+): Promise<{ burns: MoveBurn<"executor">[]; unread: boolean }> {
+  const burns = await Promise.all(
+    scan.burns.map(async (burn): Promise<MoveBurn<"executor">> => {
+      const timestampMs = await blockTimestampMs(burn.blockNumber)
+      if (timestampMs === undefined)
+        throw new WalletError("scan.incomplete", `L2 block ${burn.blockNumber} unread`)
+      return {
+        rail: "executor",
+        destination: burn.destination,
+        txHash: burn.txHash,
+        timestampMs,
+        withdrawalId: burn.withdrawalId,
+        amount: burn.amount,
+        nonce: burn.nonce,
+        recipientCommitment: burn.recipientCommitment,
+      }
+    }),
+  )
+  return { burns, unread: scan.unread.length > 0 }
 }
