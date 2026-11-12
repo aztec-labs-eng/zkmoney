@@ -1,6 +1,6 @@
 export default {
   title: "Your account is protected",
-  lead: "If you lose access to your sign-up passkey, you can recover your funds with your backup passkey.",
+  lead: "If you lose access to your sign-up passkey, you can now recover your funds with your backup passkey.",
   keys: "On this account",
   signUp: "Sign-up passkey",
   backup: "Backup passkey",
