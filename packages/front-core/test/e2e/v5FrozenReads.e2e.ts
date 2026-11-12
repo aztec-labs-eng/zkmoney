@@ -115,6 +115,7 @@ describe("v5 frozen source reads", () => {
       destinationRollup: (
         await sandbox.node.getNodeInfo()
       ).l1ContractAddresses.rollupAddress.toString() as Address,
+      readFrom: "live-node",
       notes: [
         { owner, ...OWN_NOTES },
         ...links.map((link) => ({
