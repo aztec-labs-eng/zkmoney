@@ -1,5 +1,5 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { ConfigBridgeChain } from "@obsidion/config-client"
+import type { AcrossChain } from "@obsidion/config-client"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -32,12 +32,12 @@ import {
   type WithdrawStage,
 } from "./withdrawGateway"
 import { withdrawalExecutor } from "./withdrawalFee"
-import { requireAcrossEscrowFactory } from "./bridgeOutQuote"
+import { readAcrossExit, requireAcrossEscrowFactory } from "./bridgeOutQuote"
 import { accountKitOf, type Chain } from "../../session/session"
 
 /** What a bridge-out pays and lands, chosen and priced before the burn. */
 export interface BridgeOutChoice {
-  chain: ConfigBridgeChain
+  chain: AcrossChain
   token: BridgeOutToken
   quote: BridgeOutQuote
 }
@@ -63,7 +63,7 @@ export async function planBridgeLeg(
 }> {
   const route = acrossBridgeRoute(args.token, args.chain.chainId)
   if (!route) throw new WalletError("invariant", "Across has no route there")
-  const factory = requireAcrossEscrowFactory(config, tuple)
+  const factory = requireAcrossEscrowFactory(await readAcrossExit({ config, chain }), tuple)
   const l2Broadcaster = requireTupleField(tuple, "l2Broadcaster")
   const [executor, broadcaster] = await Promise.all([
     withdrawalExecutor(chain, tuple),
@@ -140,7 +140,7 @@ export function submitBridgeOut(
       const kit = { ...deps, ...(await accountKitOf(deps.session)) }
       const { page } = deps.session
       assertWithinWithdrawalLimit(amount, await page.chain.currentTxAmountCap.read())
-      const ctx = await burnContext(kit, args.recipient)
+      const ctx = await burnContext(kit, args.recipient, args.chain.chainId)
       const leg = await planBridgeLeg(page, kit, ctx.tuple, {
         ...args,
         from: kit.account.getAddress(),

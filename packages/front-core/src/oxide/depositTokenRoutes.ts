@@ -11,7 +11,7 @@ import {
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 import type { Address } from "viem"
-import { SKY_PROJECT, SKY_ROLES } from "../core/services/savings/savingsDeployment"
+import { SKY_PROJECT, SKY_ROLES } from "@obsidion/core/oxide"
 
 /** A token a SIPA of the pinned table accepts, and the row its sweep settles on. */
 export interface DepositTokenRoute {
@@ -72,7 +72,7 @@ export interface DepositRows {
 }
 
 /** The role a known feature binds Main's bridge in. */
-const MAIN_ROLES: Readonly<Record<string, string>> = { [SKY_PROJECT]: SKY_ROLES.main }
+const MAIN_ROLES: Readonly<Record<string, string>> = { [SKY_PROJECT]: SKY_ROLES.base }
 
 /** The first feature that binds `bridge` in a role other than Main's. */
 function productBinding(

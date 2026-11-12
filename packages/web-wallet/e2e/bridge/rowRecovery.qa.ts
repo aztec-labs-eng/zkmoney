@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { L1_RPC, L1_WALLET as WALLET, connectInjectedWallet, injectWallet } from "../support/l1"
 import { onboard } from "../support/onboarding"
