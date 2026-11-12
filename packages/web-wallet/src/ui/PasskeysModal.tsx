@@ -200,15 +200,16 @@ export function PasskeysModal({
           count: keys.authKeyCount,
         }
       : keys
+  const pending = pendingRecord(read, saved)
   const list =
     (keys === "unverified" || typeof keys === "object") &&
-    !hostSheetShows(keys === "unverified" ? 0 : keys.rows.length, saved)
+    !hostSheetShows(keys === "unverified" ? 0 : keys.rows.length, pending)
   // The modal's title stays over its own list and its key-read lines. With the flag on, the
   // backup's own sheet says the keys did not read.
   const unreadLine = keys === "unreadable" && !backupPasskeySettingsEnabled
   const own = list || keys === undefined || unreadLine
   // Once the backup is saved, a click outside does nothing and the close button asks first.
-  const holds = selectAddStep(pendingRecord(read, saved)) !== undefined
+  const holds = selectAddStep(pending) !== undefined
   const [leaving, setLeaving] = useState(false)
   if (leaving && !holds) setLeaving(false)
 
