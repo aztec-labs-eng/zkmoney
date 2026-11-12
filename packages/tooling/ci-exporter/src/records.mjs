@@ -116,3 +116,31 @@ export function runRecord(run, jobs, { repo, pr, prDraft = null, previousConclus
     self_hosted_s: selfHosted,
   }
 }
+
+const LOCKFILE = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|Cargo\.lock)$/
+
+/**
+ * One record for a merged PR. `additions` and `deletions` are GitHub's totals for the PR.
+ * `code_additions` and `code_deletions` leave out lockfiles, which a dependency change rewrites by
+ * the thousand lines.
+ */
+export function prMergedRecord(pr, files, { repo }) {
+  const locks = files.filter((f) => LOCKFILE.test(f.filename))
+  const sum = (key) => locks.reduce((s, f) => s + f[key], 0)
+  return {
+    event: "pr.merged",
+    repo,
+    pr_number: pr.number,
+    base_branch: pr.base.ref,
+    author: pr.user?.login ?? null,
+    created_at: pr.created_at,
+    merged_at: pr.merged_at,
+    open_s: seconds(pr.created_at, pr.merged_at),
+    commits: pr.commits,
+    changed_files: pr.changed_files,
+    additions: pr.additions,
+    deletions: pr.deletions,
+    code_additions: pr.additions - sum("additions"),
+    code_deletions: pr.deletions - sum("deletions"),
+  }
+}

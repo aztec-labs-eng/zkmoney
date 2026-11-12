@@ -3,7 +3,14 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
-import { jobRecords, needsPrLookup, resolvePr, runRecord, runnerLost } from "../src/records.mjs"
+import {
+  jobRecords,
+  needsPrLookup,
+  prMergedRecord,
+  resolvePr,
+  runRecord,
+  runnerLost,
+} from "../src/records.mjs"
 
 const fixture = (name) =>
   JSON.parse(readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8"))
@@ -74,4 +81,30 @@ test("a lost runner is told apart from a test failure", () => {
   const annotations = new Map([[e2e.id, lost]])
   assert.equal(jobRecords(run, [failed], { ...opts, annotations })[0].runner_lost, true)
   assert.equal(jobRecords(run, [failed], opts)[0].runner_lost, false)
+})
+
+test("a merged PR's code lines leave out lockfiles", () => {
+  const pr = {
+    number: 3931,
+    base: { ref: "main" },
+    user: { login: "octocat" },
+    created_at: "2026-11-12T16:21:52Z",
+    merged_at: "2026-11-12T17:21:52Z",
+    commits: 2,
+    changed_files: 3,
+    additions: 1210,
+    deletions: 905,
+  }
+  const files = [
+    { filename: "pnpm-lock.yaml", additions: 1200, deletions: 900 },
+    { filename: "packages/web-wallet/src/lock.ts", additions: 8, deletions: 5 },
+    { filename: "iac/lambda/package-lock.json", additions: 2, deletions: 0 },
+  ]
+  const r = prMergedRecord(pr, files, { repo: opts.repo })
+  assert.equal(r.event, "pr.merged")
+  assert.equal(r.pr_number, 3931)
+  assert.equal(r.base_branch, "main")
+  assert.equal(r.open_s, 3600)
+  assert.deepEqual([r.additions, r.deletions], [1210, 905])
+  assert.deepEqual([r.code_additions, r.code_deletions], [8, 5])
 })

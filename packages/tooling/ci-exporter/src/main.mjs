@@ -7,9 +7,9 @@ import { checkResponse, encodeLogs } from "./otlp.mjs"
 import { jobRecords, mayHaveLostRunner, needsPrLookup, resolvePr, runRecord } from "./records.mjs"
 
 const DEFAULT_ENDPOINT = "https://otel.aztec-labs.com"
-const DEFAULT_PROJECT = "zkmoney"
+export const DEFAULT_PROJECT = "zkmoney"
 
-function github(repo, token) {
+export function github(repo, token) {
   const get = async (path) => {
     const res = await request(`https://api.github.com/repos/${repo}/${path}`, {
       headers: {
@@ -74,6 +74,17 @@ export async function collect({ repo, token, runId, attempt, now }) {
   return [runRec, ...jobRecs, cacheRec]
 }
 
+/** Posts one OTLP logs request to the collector and throws unless it accepted every record. */
+export async function send(payload, env) {
+  const endpoint = (env.CI_OTEL_ENDPOINT || DEFAULT_ENDPOINT).replace(/\/$/, "")
+  const res = await request(`${endpoint}/v1/logs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": `Bearer ${env.CI_OTEL_TOKEN}` },
+    body: JSON.stringify(payload),
+  })
+  checkResponse(res.status, await res.text())
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -113,14 +124,8 @@ async function main() {
     console.log(JSON.stringify(payload, null, 2))
     return
   }
-  const endpoint = (env.CI_OTEL_ENDPOINT || DEFAULT_ENDPOINT).replace(/\/$/, "")
-  const res = await request(`${endpoint}/v1/logs`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Authorization": `Bearer ${env.CI_OTEL_TOKEN}` },
-    body: JSON.stringify(payload),
-  })
-  checkResponse(res.status, await res.text())
-  console.log(`sent ${records.length} records to ${endpoint}`)
+  await send(payload, env)
+  console.log(`sent ${records.length} records`)
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

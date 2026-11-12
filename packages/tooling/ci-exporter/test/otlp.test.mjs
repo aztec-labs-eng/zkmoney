@@ -27,6 +27,20 @@ test("records encode to deterministic OTLP log records at the run's completion",
   assert.deepEqual(JSON.parse(rec.body.stringValue), record)
 })
 
+test("a merged PR is timestamped at its merge, in the stream the caller names", () => {
+  const merged = { event: "pr.merged", merged_at: "2026-11-12T17:21:52Z" }
+  const { resource, scopeLogs } = encodeLogs([merged], {
+    repo: "o/r",
+    project: "p",
+    service: "pr-exporter",
+    environment: "backfill",
+  }).resourceLogs[0]
+  assert.equal(scopeLogs[0].logRecords[0].timeUnixNano, `${Date.parse(merged.merged_at)}000000`)
+  const attrs = Object.fromEntries(resource.attributes.map((a) => [a.key, a.value.stringValue]))
+  assert.equal(attrs["service.name"], "pr-exporter")
+  assert.equal(attrs["deployment.environment.name"], "backfill")
+})
+
 test("the response check accepts only full success", () => {
   checkResponse(200, "")
   checkResponse(200, JSON.stringify({ partialSuccess: {} }))
