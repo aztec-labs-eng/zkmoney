@@ -203,14 +203,12 @@ function browserAccount(
 
   const burn = async (request: BurnRequest, signal?: AbortSignal): Promise<BurnResult> => {
     const { source, amount, direction } = request
-    const holding = sky.find((h) =>
-      isAddressEqual(h.held.portal as Address, source.portal as Address),
-    )
-    const sharePrice =
+    const holding = [...sky, ...vaults].find((h) => h.id === request.holdingId)
+    const price =
       direction === "out" && holding
-        ? (await bestEffort("unknown", page.chain.holdingPrice(holding).read()))?.sharePrice
+        ? await bestEffort("unknown", page.chain.holdingPrice(holding).read())
         : undefined
-    const summary = moveSummary(direction, amount, sharePrice)
+    const summary = moveSummary(direction, amount, price)
     const input = { operationId: request.operationId, flow: "savings" as const, summary }
     return runOperation(session, input, async (op) => {
       const sourceToken = await tokenOf(source)

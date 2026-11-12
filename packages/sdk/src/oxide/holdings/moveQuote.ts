@@ -43,10 +43,10 @@ const BPS = 10_000n
 export const MOVE_BUFFER_BPS: Record<MoveDirection, bigint> = { in: 10n, out: 0n }
 
 /**
- * A plain release of the fee token, as measured on the sandbox. It bounds the portal's part of a
- * move's release; the plain executor's own transfers in it are margin.
+ * A move's release outside its simulated route: the most measured on a mainnet fork, 141,359 gas
+ * for a `Psm` move in, plus 10%, rounded up to the thousand.
  */
-export const RELEASE_GAS_WITHOUT_ROUTE = 215_000n
+export const RELEASE_GAS_WITHOUT_ROUTE = 156_000n
 
 /** The simulated `execute` pays it once more than the release does. */
 const TX_INTRINSIC_GAS = 21_000n

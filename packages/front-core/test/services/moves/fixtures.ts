@@ -49,6 +49,8 @@ import type { Withdrawals } from "../../../src/engine/withdrawals"
 
 export const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 const SUSDS = "0x00000000000000000000000000000000000000d2" as Address
+/** sUSDS's asset. */
+const USDS = "0x00000000000000000000000000000000000000d3" as Address
 export const DAI_PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458" as Address
 export const SUSDS_PORTAL = "0x2E6142c98D83c8D14b09668d90583E940A646458" as Address
 export const SKY_FACTORY = "0x00000000000000000000000000000000000000fa" as Address
@@ -296,6 +298,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     tokens: new Map<string, { symbol: string; decimals: number }>([
       [DAI.toLowerCase(), { symbol: "DAI", decimals: 18 }],
       [SUSDS.toLowerCase(), { symbol: "sUSDS", decimals: 18 }],
+      [USDS.toLowerCase(), { symbol: "USDS", decimals: 18 }],
       [VAULT.toLowerCase(), { symbol: "vDAI", decimals: 18 }],
     ]),
 
@@ -632,6 +635,7 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         break
       case "asset":
         if (same(address, VAULT)) return DAI
+        if (same(address, SUSDS)) return USDS
         break
       case "maxDeposit":
       case "maxRedeem":

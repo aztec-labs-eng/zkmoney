@@ -179,6 +179,8 @@ describe("a vault move's burn under the open policy every network commits", () =
     methods: new Proxy({}, { get: (_, method) => () => interaction(String(method)) }),
   }
   const accountCall = { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } }
+  /** The largest vault burn measured on a mainnet fork: a `Psm` move sponsored by the ClaimFPC. */
+  const MEASURED = { l2Gas: 962_501, daGas: 5_600 }
 
   /** A move into a USDS vault whose memo is the shortest that makes its burn emit `chunks`. */
   const burnOf = async (chunks: number) => {
@@ -233,6 +235,9 @@ describe("a vault move's burn under the open policy every network commits", () =
         call.name === "withdraw" ? { ...call, recoveryChunks: chunks as number } : call,
       ),
     )
+    // The model bounds a real burn, and the caps bound the model.
+    expect(metered.daGas).toBeGreaterThanOrEqual(MEASURED.daGas)
+    expect(metered.l2Gas).toBeGreaterThanOrEqual(MEASURED.l2Gas)
     expect(metered.daGas).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.daGas)
     expect(metered.l2Gas).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.l2Gas)
     const { gasLimits } = (result as { sendOpts: { fee: ReturnType<typeof claimFpcSponsoredFee> } })

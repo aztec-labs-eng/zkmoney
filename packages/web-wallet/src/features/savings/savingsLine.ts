@@ -1,6 +1,7 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
 import {
+  assetUsd,
   balanceScope,
   derived,
   memoryStore,
@@ -11,6 +12,7 @@ import {
   type BalanceEntry,
   type HoldingLine,
   type HoldingLedger,
+  type HoldingPrice,
   type LedgerBurn,
   type MoveRecord,
   type QueryState,
@@ -37,6 +39,8 @@ export interface SavingsPosition {
   /** When the price was read. */
   readAt: number
   shareDecimals: number
+  /** The vault's asset's, which `value` is in. */
+  assetDecimals: number
   /** When the balance store last wrote the shares: a claim counts as arriving until then. */
   sharesReadAt?: number
   /** The PXE block the shares were read at; shares moved in a later block are not in them. */
@@ -94,19 +98,24 @@ export async function sharePriceAt(
 const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.value : undefined)
 
 /**
- * The share price a move in `holdingId` is valued at: its own holding's, read by its share token.
- * Undefined until read, and for a holding the deployment does not have.
+ * Each holding's price by id: its own holding's, read by its share token. Absent until read, and
+ * for a holding whose price failed or the deployment does not have.
  */
-export function selectMoveSharePrice(
+export function selectHoldingPrices(
   holdings: QueryState<DeploymentHoldings>,
   prices: QueryState<readonly SavingsPriceRead[]>,
-  holdingId: string,
-): bigint | undefined {
-  const token = ready(holdings)
-    ?.holdings.find((h) => h.id === holdingId)
-    ?.l2Token.toLowerCase()
-  const read = ready(prices)?.find((p) => p.holding.l2Token.toLowerCase() === token)
-  return read && !("failed" in read) ? read.sharePrice : undefined
+): ReadonlyMap<string, HoldingPrice> {
+  const byToken = new Map(
+    (ready(prices) ?? []).flatMap((read) =>
+      "failed" in read ? [] : [[read.holding.l2Token.toLowerCase(), read] as const],
+    ),
+  )
+  return new Map(
+    (ready(holdings)?.holdings ?? []).flatMap((holding) => {
+      const price = byToken.get(holding.l2Token.toLowerCase())
+      return price ? [[holding.id, price] as const] : []
+    }),
+  )
 }
 
 /** Whether the wallet lists a Sky holding: what offers Savings to an account that holds no shares. */
@@ -149,6 +158,7 @@ export function selectSavingsLine(
             ...(price.rate === undefined ? {} : { rate: price.rate }),
             readAt: price.readAt,
             shareDecimals: price.shareDecimals,
+            assetDecimals: price.assetDecimals,
             ...(entry.readAt === undefined ? {} : { sharesReadAt: entry.readAt }),
             ...(entry.anchor === undefined ? {} : { sharesAnchor: entry.anchor }),
             sharesToken: entry.token,
@@ -248,8 +258,10 @@ export function moveOutSource(
     ...first,
     ...others.filter((other) => !other.line.exitOnly),
   ]
-  const covers = ({ position }: (typeof lines)[number]) =>
-    position.value >= CENT && position.value >= amount
+  const covers = ({ position }: (typeof lines)[number]) => {
+    const worth = assetUsd(position.value, position)
+    return worth >= CENT && worth >= amount
+  }
   return lines.find(covers) ?? first[0] ?? lines[0]
 }
 

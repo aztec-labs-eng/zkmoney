@@ -169,6 +169,25 @@ const quote = async (
     ...overrides,
   })
 
+describe("RELEASE_GAS_WITHOUT_ROUTE", () => {
+  /** Releases on a mainnet fork at the vendor pin: the gas spent, and the route's simulated gas. */
+  const MEASURED = [
+    { release: "None in", real: 378_631n, route: 238_215n },
+    { release: "None out", real: 357_134n, route: 216_870n },
+    { release: "Psm in", real: 754_951n, route: 613_592n },
+    { release: "Psm out", real: 754_877n, route: 620_656n },
+  ]
+
+  it.each(MEASURED)(
+    "prices the $release release at no less gas than it spent, and errs high by under 25,000",
+    ({ real, route }) => {
+      const quoted = RELEASE_GAS_WITHOUT_ROUTE + route
+      expect(quoted).toBeGreaterThanOrEqual(real)
+      expect(quoted - real).toBeLessThan(25_000n)
+    },
+  )
+})
+
 describe("quoteMove", () => {
   it("moving in, tips in DAI and buffers the shares below the current rate", async () => {
     const quoted = await quote(fakeChain(), "in", { proverTip: ONE })
