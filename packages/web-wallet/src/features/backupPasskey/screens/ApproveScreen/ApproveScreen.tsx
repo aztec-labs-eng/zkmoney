@@ -107,7 +107,8 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
 }
 
 /**
- * The payment from Main Account, as its fee, the hold that comes back and their total. Its
+ * The payment from Main Account, as its fee. A plan an older build saved with a hold also shows
+ * the hold that comes back and the total. Its
  * Standard/Faster choice opens on Faster: the tip is small next to the wait it saves, and the
  * funding has to settle before the key is installed. The tip rides inside the funding, so Faster is
  * refused when the one-key account cannot fund both in one transfer; a fit read that fails lets the
@@ -204,11 +205,15 @@ function PaySheet({
               rows: feeRows(quote, cost.fee),
             },
           },
-          {
-            label: holdCopy.label,
-            value: fmt(holdCopy.value, { amount: usdFromCents(cost.hold) }),
-          },
-          { label: copy.pay.total, value: amount },
+          ...(cost.hold > 0n
+            ? [
+                {
+                  label: holdCopy.label,
+                  value: fmt(holdCopy.value, { amount: usdFromCents(cost.hold) }),
+                },
+                { label: copy.pay.total, value: amount },
+              ]
+            : []),
           ...(speed ? [{ label: copy.pay.speed, value: speed }] : []),
           ...(time ? [{ label: copy.pay.time, value: time }] : []),
         ]}

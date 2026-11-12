@@ -23,7 +23,10 @@ import {
 } from "../../../src/ui/screens/activityView"
 import { tokenAmount, usdFigure } from "../../../src/ui/format"
 import { depositStatus } from "../../../src/ui/screens/DepositDetailModal/DepositDetailModal"
-import { backupFeeStatus } from "../../../src/ui/screens/backupFee"
+import { backupFeeStatus, backupHoldLine, backupNote } from "../../../src/ui/screens/backupFee"
+import { fmt } from "../../../src/lib/fmt"
+import rowCopy from "../../../src/ui/activity/ActivityRow.copy"
+import modalCopy from "../../../src/ui/screens/WithdrawalDetailModal.copy"
 import { statusBadgeStyle } from "@obsidion/web-ds"
 
 const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(
@@ -170,6 +173,35 @@ describe("backupFeeStatus", () => {
     expect(badge({ record: record("failed") })).toBe("failed")
     expect(badge({ record: record("done"), recovery: { state: "held" } })).toBeDefined()
   })
+})
+
+describe("a backup passkey fee's hold", () => {
+  const E16 = 10n ** 16n
+  const record = { phase: "l2_mined", tokenDecimals: 18 } as const
+
+  it.each([
+    {
+      hold: 140n * E16,
+      returned: false,
+      line: fmt(rowCopy.hold.held, { amount: "$1.40" }),
+      note: fmt(modalCopy.backup.heldNote, { amount: "$1.40" }),
+    },
+    {
+      hold: 140n * E16,
+      returned: true,
+      line: fmt(rowCopy.hold.returned, { amount: "$1.40" }),
+      note: undefined,
+    },
+    { hold: 1n, returned: false, line: undefined, note: modalCopy.backup.adding },
+    { hold: 1n, returned: true, line: undefined, note: undefined },
+  ])(
+    "names a hold on the row and the sheet only from a cent: $hold, returned $returned",
+    ({ hold, returned, line, note }) => {
+      const fee = { amount: 70n * E16, hold, returned }
+      expect(backupHoldLine(fee, 18)).toBe(line)
+      expect(backupNote({ record, fee, running: true, exit: false })).toBe(note)
+    },
+  )
 })
 
 describe("upgradeRowStatusLabel", () => {

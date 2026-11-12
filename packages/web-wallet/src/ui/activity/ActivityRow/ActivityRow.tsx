@@ -242,9 +242,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
       timestamp={
         delayed
           ? copy.stuck
-          : fee
-          ? backupHoldLine(fee, record.tokenDecimals)
-          : rowTimestamp(item.ts)
+          : (fee && backupHoldLine(fee, record.tokenDecimals)) ?? rowTimestamp(item.ts)
       }
       amount={withdrawalHeroAmount(record, fee)}
       statusLabel={backup ? backupFeeStatus(item) : phaseLabel(record.phase)}
