@@ -34,13 +34,16 @@ What every change to the build or the tests holds to. A change that breaks one s
   makes the suite fast. The aim is one snapshot, built only when its inputs change, that initialises
   every test's state.
 - **A real network is the exception.** A test that needs one (today only the v5 migration suite) runs
-  in a container of its own (CI3's `ISOLATE=1`) and only under `ci-full`. Every test runner sources
+  in a container of its own and only under `ci-full`. Every test runner sources
   `scripts/stand-ins-only.sh`, whose `anvil`, `aztec` and `docker` refuse to run and say why.
 - **A browser test runs in a container with only loopback.** The web wallet's Playwright tests run
   under CI3's `ISOLATE=1` on every run, though they need no network. Chromium aborts its in-flight requests with
   `ERR_NETWORK_CHANGED` whenever a network interface appears or goes on the host, as another test's
   Docker network does, and its flags cannot turn that off. A container of its own hides the host's
   interfaces from the browser. The test inside is unchanged: everything it needs is still in its process.
+- **A test keeps what explains its failure in `$TEST_ARTIFACTS_DIR`.** CI3 gives each test that directory and
+  publishes what it holds afterwards, with a link in the test's log. A browser test's Playwright output goes there
+  (`packages/web-wallet/scripts/run_test.sh`), so a failed test's screenshots and page snapshot are one click away.
 - **No test reaches the internet.** A browser test's every request beyond its world and the wallet's origin is
   answered by `packages/web-wallet/e2e/support/outside.ts`, one entry per host: bb.js's CRS from the local cache
   (`localCrs.ts`, a port of aztec-packages#25767), and a stand-in answer for every other service the wallet calls.
@@ -169,10 +172,11 @@ with GNU parallel, slowest kinds first, and writes each command's output and exi
 | An SDK `*.sandbox.test.ts`, a deployer FPC suite or a front-core `test/e2e/*.e2e.ts` suite | Its own light node and L1, in the test process. |
 | A front-core `*.l1.test.ts` | Its own [L1 sim](../../packages/tooling/l1-sim). |
 | A web wallet E2E test | Its own E2E world in the Playwright worker, in a container with only loopback (CI3's `ISOLATE=1`), so a Docker network appearing on the host cannot make its browser drop requests. |
+| A sandbox-env `*.sandbox.test.ts` | Its own E2E world in the test process, which also mines its L2 blocks on a timer. |
 | A package typecheck, a repository check | As the package defines it. |
 | A Postgres suite (`test:pg`, the web wallet's `test:reports`) | A disposable Postgres 16 beside it, as a CI3 compose project (`scripts/postgres-suite.sh`), on the host's network: a project network's interface would make the E2E tests' browsers drop requests. The suite reads `TEST_DATABASE_URL` and runs no docker. |
 | The reader provisioner's suites (`zkmoney-api`'s `test:provisioner`, `ci-full` only) | Postgres 16's server and `psql`, fetched without root into a temporary directory of a container of its own (CI3's `ISOLATE=1`). |
-| The v5 migration suite (`ci-full` and pushes to `main` only) | A local network (`aztec start --local-network`) in a container of its own (CI3's `ISOLATE=1`), with the v5 bundle and Oxide's v5 source runner that the `v5-deps` target fetches. |
+| The v5 migration suite (`ci-full` and pushes to `main` only) | A local network (`aztec start --local-network`) in a container of its own: a CI3 compose project on the host's network, like the Postgres suites (`packages/front-core/scripts/v5-migration`). It reads the v5 bundle and Oxide's v5 source runner that the `v5-deps` target fetches. |
 
 Vitest runs with `--experimental.fsModuleCache`, so a source file is transformed once for every
 process that imports it, not once per test file, and without its results cache, which every process
@@ -193,10 +197,12 @@ would rewrite.
   the next mine as anvil does, and answers anvil's cheat codes.
 - **The E2E world** (`packages/tooling/sandbox-env/scripts/e2e-world`) is the sandbox's services
   (enclave, config service, account service on PGlite, resolver, relayer, fixture coordinator)
-  around a light node, all in the Playwright worker at placeholder origins (`*.e2e.invalid`).
+  around a light node, all in the test's process at placeholder origins (`*.e2e.invalid`): a
+  Playwright worker, or the Vitest worker of a sandbox-env sandbox suite.
   The `e2e-world` target generates its snapshot once (its deploys write their files under a
   directory of their own, `SANDBOX_STATE_ROOT`, never over a local sandbox's); each test restores
-  it. The worker also serves the wallet `wallet-dist` built, from `dist/`, on a port of its own.
+  it. A Playwright worker also serves the wallet `wallet-dist` built, from `dist/`, on a port of
+  its own.
 
 The PXE and kv-store patches these rely on change nothing unless a test sets their switches; see
 [Local patches to dependencies](./dependency-patches.md).
@@ -220,4 +226,5 @@ After `./bootstrap.sh` (or the one `make` target a test needs):
 scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts
 scripts/run_test.sh packages/front-core test/oxide/sipaRecovery.l1.test.ts
 scripts/run_test.sh packages/web-wallet e2e/payments/send.spec.ts:64 --headed
+scripts/run_test.sh packages/tooling/sandbox-env test/holdings/moves.sandbox.test.ts
 ```

@@ -7,8 +7,10 @@ export default {
   approve: "Approve with {approver}",
   approved: "Approved with {approver}",
   paid: "Paid {amount}",
-  wait: "Wait for the network",
-  waiting: "Waiting for the network",
+  // Proposed: as the intro names the step.
+  wait: "Wait for confirmation",
+  // Proposed.
+  waiting: "Waiting for confirmation",
   confirmed: "Network confirmed",
   confirmedDetail: "Done",
   finish: "Approve to finish",

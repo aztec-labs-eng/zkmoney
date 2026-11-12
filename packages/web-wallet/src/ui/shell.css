@@ -1870,7 +1870,10 @@ dialog.ww-modal-overlay[data-closing] {
      declared later in the file and would silently drop the home-indicator inset. They opt into
      their own base via --sheet-pad-bottom. */
   .ww-modal.ww-modal {
-    padding-bottom: calc(var(--sheet-pad-bottom, var(--space-24)) + var(--ww-safe-area-bottom));
+    --sheet-actions-inset: calc(
+      var(--sheet-pad-bottom, var(--space-24)) + var(--ww-safe-area-bottom)
+    );
+    padding-bottom: var(--sheet-actions-inset);
   }
   /* A sheet on the bottom edge rounds only its top corners, whatever radius its own class sets. */
   .ww-modal-overlay:not(.ww-modal-overlay--page)
@@ -2349,6 +2352,8 @@ dialog.ww-modal-overlay[data-closing] {
   --modal-pad-y: 40px;
   --modal-pad-x: 64px;
   --sheet-pad-bottom: var(--modal-pad-y);
+  /* SheetShell's actions cover the bottom padding while the card scrolls. */
+  --sheet-actions-inset: var(--sheet-pad-bottom);
   width: min(500px, calc(100vw - 32px));
   padding: var(--modal-pad-y) var(--modal-pad-x);
   overflow-x: hidden;
@@ -4742,6 +4747,42 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-sheet__fact > span {
   flex-shrink: 0;
 }
+/* Facts most readers skip, folded under a summary row inside the facts card. The padding grows the
+   tap target; the margin keeps the row in the card's rhythm. */
+.ww-sheet__more summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+  padding: 8px 0;
+  margin: -8px 0;
+  font-weight: 600;
+  color: var(--text-primary);
+  list-style: none;
+  cursor: pointer;
+}
+.ww-sheet__more summary::-webkit-details-marker {
+  display: none;
+}
+.ww-sheet__more summary:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.ww-sheet__more-chevron {
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+.ww-sheet__more[open] .ww-sheet__more-chevron {
+  transform: rotate(180deg);
+}
+.ww-sheet__more-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
 .ww-ens-name {
   max-width: 180px;
   overflow: hidden;
@@ -5518,6 +5559,13 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-phone-steps__tiprow .ww-tiprow__tip p + p {
   margin-top: 6px;
+}
+/* Beside a sheet link in a picker card: the row spans the card so the tip, padding and all, can. */
+.ww-phone-steps__tiprow--link {
+  align-self: stretch;
+}
+.ww-phone-steps__tiprow--link .ww-tiprow__tip {
+  box-sizing: border-box;
 }
 /* A sentence to act on in the browser's prompt: plain text, so it reads without a press. */
 .ww-phone-steps__note {
@@ -6579,6 +6627,12 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 24px;
   width: 100%;
 }
+/* The description also uses the switch's column, as on Settings' phone layout. */
+.ww-feedback .zkm-settings-row--described {
+  grid-template-areas:
+    "leading label trailing"
+    "leading description description";
+}
 .ww-feedback__field {
   display: flex;
   flex-direction: column;
@@ -7443,18 +7497,6 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-claim-review__actions > * {
   flex: 1;
-}
-.ww-claim-review__actions .ww-claim-review__close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 56px;
-  border-radius: 9999px;
-  background: rgba(var(--ink-rgb), 0.1);
-  color: var(--text-primary);
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 600;
 }
 
 .ww-allowance-notice {

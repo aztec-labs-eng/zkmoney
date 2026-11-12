@@ -112,8 +112,10 @@ import type { FeeRow } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import { addressName, asksName, connectedRecipient, walletPillName } from "./walletRecipient"
 import { openWithdrawFlow, withdrawFlowDeps, withdrawInitial } from "./withdrawFlow"
 import type { WithdrawInputs } from "./withdrawFlow"
+import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import copy from "./WithdrawFlow.copy"
+import brandCopy from "../../../ui/brand/brand.copy"
 import chainsCopy from "../../../ui/chains.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import styles from "./WithdrawFlow.module.css"
@@ -270,7 +272,9 @@ export function WithdrawFlow({
   const typed = asksName(search, target, !!match)
   const fieldName = addressName(typed, typedName, match?.name, ens.name)
 
+  // A bridge-out's recipient is screened on the chain it lands on.
   const screened = useScreenedAddress(recipient, "withdraw", {
+    chainId: s.route.chainId === l1ChainId ? undefined : s.route.chainId,
     debounceMs: 300,
     waitMs: READ_WAIT_MS,
   })
@@ -384,10 +388,20 @@ export function WithdrawFlow({
     v.offered(id).map((symbol) => ({
       symbol,
       name: tokenName(symbol),
-      icon: <CoinIcon token={withdrawalReceiveAsset(symbol)} size={32} badge={false} />,
+      icon: <CoinIcon token={withdrawalReceiveAsset(symbol)} size={32} />,
+      // Only the connected wallet's balances: a typed or saved address is not read.
+      trailing: recipient && same(recipient, connected) && (
+        <RecipientCoinBalance
+          recipient={recipient}
+          chainId={id}
+          symbol={symbol}
+          l1ChainId={l1ChainId}
+          routes={ctx.routes}
+        />
+      ),
     }))
   const network = networks.find((n) => n.chainId === v.chainId) ?? networks[0]!
-  const chainBadge = onL1 ? undefined : { chainId: network.chainId, name: network.name }
+  const coinBadge = { id: network.chainId, name: network.name }
 
   inputs = {
     view: v,
@@ -895,9 +909,9 @@ export function WithdrawFlow({
           },
           max: { disabled: !v.canMax, onClick: flow.max },
           asset: {
-            icon: <CoinIcon token={withdrawalReceiveAsset("DAI")} size={32} />,
+            icon: <CoinIcon token={withdrawalReceiveAsset("DAI")} size={32} badge="brand" />,
             symbol: "DAI",
-            chain: chainsCopy.ethereum,
+            chain: brandCopy.name,
           },
         }}
         receive={{
@@ -928,7 +942,7 @@ export function WithdrawFlow({
             ? { error: copy.amount.quoteFailed }
             : "unknown",
           asset: {
-            icon: <CoinIcon token={asset} size={32} chain={chainBadge} />,
+            icon: <CoinIcon token={asset} size={32} badge={coinBadge} />,
             symbol: coin,
             chain: network.name,
             onPick: openPicker,
@@ -1072,7 +1086,7 @@ export function WithdrawFlow({
       copy.title,
       <>
         <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
-          <CoinIcon token={asset} chain={chainBadge} />
+          <CoinIcon token={asset} badge={coinBadge} />
           <GradientText size={24} weight={700}>
             {copy.title}
           </GradientText>
@@ -1125,7 +1139,7 @@ export function WithdrawFlow({
           }
           total={dollars(v.burnAtomic)}
           network={{
-            hops: onL1 ? [copy.review.network] : [copy.review.network, network.name],
+            hops: [brandCopy.name, network.name],
             arrivesInMinutes: v.arrivesIn,
           }}
         />
@@ -1171,7 +1185,7 @@ export function WithdrawFlow({
       title={copy.picker.title}
       networks={networks}
       coinsOn={coinsOn}
-      current={{ chainId: network.chainId, symbol: coin }}
+      current={{ chainId: network.chainId }}
       onPick={choose}
       onBack={back}
       onClose={flow.close}
