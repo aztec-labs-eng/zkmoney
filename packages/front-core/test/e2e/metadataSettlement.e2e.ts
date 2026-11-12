@@ -700,6 +700,8 @@ describe("metadata migration through the real relayer", () => {
             waiting: 0,
             waitingAmount: "0",
           })
+          // The snapshot answered every node read of the recovery.
+          expect(v5Source.bundle.nodeErrors()).toEqual({})
         }
         if (frozenSource) {
           for (const id of ids)
