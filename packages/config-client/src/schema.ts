@@ -1,6 +1,5 @@
 import { z } from "zod"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { CONVERSION_KINDS } from "@obsidion/core/oxide"
 import { assetSymbol, fullGitSha, httpUrl, isoInstant, l1Address, profileId } from "./fields.js"
 
 /**
@@ -140,15 +139,18 @@ const versionSchema = z.strictObject({
     .optional(),
   /**
    * The holdings the wallet shows, in order: each names a holding feature of `oxide`'s pinned
-   * deployment. One the deployment lacks does not show. Absent: the deployment's Sky savings on the
-   * pinned bridge show. An empty list shows none.
+   * deployment, or a savings portal of `portals`. One the deployment lacks does not show. Absent:
+   * the deployment's Sky savings on the pinned bridge show, unless `portals.savings` leaves them
+   * out. An empty list shows none.
    */
   holdings: z.array(featureId).optional(),
   /**
    * What each portal of `oxide`'s pinned deployment is to the wallet. `main`: the portals whose
-   * tokens the deposit surfaces offer. `savings`: each holds `portal`'s token over `base`'s, under
-   * an `id` that `holdings` lists it by; a manifest feature of that id supplies its contracts. A
-   * portal in neither shows nowhere. Absent: the manifest's features split the rows.
+   * tokens the deposit surfaces offer, `oxide.portal` among them. `savings`: each holds `portal`'s
+   * token over `base`'s, under an `id` that `holdings` lists it by. A manifest feature of that id
+   * supplies its contracts. A portal in neither shows nowhere, but for the fee token's. Absent:
+   * the manifest's features split the rows.
+   * `conversion` is open, so a kind a later build adds does not fail this one's parse.
    */
   portals: z
     .strictObject({
@@ -158,7 +160,7 @@ const versionSchema = z.strictObject({
           id: featureId,
           portal: l1Address,
           base: l1Address,
-          conversion: z.enum(CONVERSION_KINDS),
+          conversion: z.string().min(1),
         }),
       ),
     })
@@ -317,6 +319,29 @@ export const configProfileSchema = baseSchema.check((ctx) => {
         input: version.oxide,
         path: ["versions", id, "oxide", "expectedGitSha"],
       })
+    }
+    if (version.portals) {
+      const { main, savings } = version.portals
+      const refuse = (message: string) =>
+        ctx.issues.push({
+          code: "custom",
+          message: `version "${id}" ${message}`,
+          input: version.portals,
+          path: ["versions", id, "portals"],
+        })
+      const own = savings.find((entry) => entry.portal.toLowerCase() === entry.base.toLowerCase())
+      if (own) refuse(`names the savings portal ${own.id} over itself`)
+      const ids = savings.map((entry) => entry.id)
+      const twice = ids.find((entry, i) => ids.indexOf(entry) !== i)
+      if (twice !== undefined) refuse(`names two savings portals ${twice}`)
+      const mains = new Set(main.map((portal) => portal.toLowerCase()))
+      if (!mains.has(version.oxide.portal.toLowerCase()))
+        refuse("leaves oxide.portal out of portals.main")
+      const both = savings.find((entry) => mains.has(entry.portal.toLowerCase()))
+      if (both) refuse(`lists the portal ${both.portal} as Main and as savings`)
+      const unnamed = version.holdings?.find((holding) => !ids.includes(holding))
+      if (unnamed !== undefined)
+        refuse(`lists the holding ${unnamed}, which portals.savings does not name`)
     }
     const assets = version.assets ?? []
     const isOxides = (portal: string) => portal.toLowerCase() === version.oxide.portal.toLowerCase()

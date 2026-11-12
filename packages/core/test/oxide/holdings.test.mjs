@@ -5,7 +5,6 @@ import {
   holdingCatalog,
   pinnedHoldings,
   pinnedOxideDeployment,
-  withSavingsPortals,
 } from "../../dist/oxide/index.js"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
@@ -417,46 +416,62 @@ test("a vault whose base is another holding's held token keeps its own line", ()
   )
 })
 
-const STEAK = {
-  id: "steakusdc",
-  portal: SHARE_PORTAL,
-  base: DAI_PORTAL,
-  conversion: "Psm",
-}
+const STEAK = { id: "steakusdc", portal: SHARE_PORTAL, base: DAI_PORTAL, conversion: "Psm" }
+const SKY = { id: "fea-sky-v6", portal: SUSDS_PORTAL, base: DAI_PORTAL, conversion: "DaiUsds" }
 
-test("a savings portal the profile names is the holding a manifest vault feature would be", () => {
+test("a savings portal the profile names is the holding a manifest vault feature would be, under its id", () => {
   const executor = { "fea-multistep-v6": executorFeature() }
-  const listed = deployment({ ...executor, "fea-vault-steakusdc-v6": vaultFeature() })
-  const named = withSavingsPortals(deployment(executor), [
+  const listed = deploymentHoldings(
+    deployment({ ...executor, "fea-vault-steakusdc-v6": vaultFeature() }),
+  )
+  const named = deploymentHoldings(deployment(executor), [
     { ...STEAK, portal: SHARE_PORTAL.toLowerCase() },
   ])
-  const read = (d) => {
-    const { holdings, rejected } = deploymentHoldings(d)
-    return {
-      holdings: holdings.map((h) => ({ ...h, id: "", base: h.base.id, held: h.held.id })),
-      rejected,
-    }
-  }
 
-  assert.equal(read(named).holdings.length, 1)
-  assert.deepEqual(read(named), read(listed))
+  const flat = ({ holdings }) => holdings.map((h) => ({ ...h, base: h.base.id, held: h.held.id }))
+  assert.deepEqual(named.rejected, [])
+  assert.deepEqual(flat(named), [{ ...flat(listed)[0], id: "steakusdc" }])
 })
 
-test("a savings portal is checked like a feature, and a manifest feature of its id keeps its own contracts", () => {
+test("a savings portal is checked like a vault feature", () => {
   const bare = deployment({})
-  assert.equal(withSavingsPortals(bare, undefined), bare)
-  assert.deepEqual(deploymentHoldings(withSavingsPortals(bare, [STEAK])), {
+  assert.deepEqual(deploymentHoldings(bare, [STEAK]), {
     holdings: [],
     rejected: [{ id: "steakusdc", code: "holding.noExecutor", detail: "multistep" }],
   })
-
-  const sky = deployment({ "fea-sky-v6": skyFeature() })
-  const named = { id: "fea-sky-v6", portal: SUSDS_PORTAL, base: DAI_PORTAL, conversion: "DaiUsds" }
-  assert.equal(withSavingsPortals(sky, [named]), sky)
+  assert.deepEqual(
+    deploymentHoldings(deployment({ "fea-multistep-v6": executorFeature() }), [
+      { ...STEAK, conversion: "Curve" },
+    ]).rejected,
+    [{ id: "steakusdc", code: "holding.unsupported", detail: "conversion Curve" }],
+  )
 })
 
 test("a savings portal the deployment lacks adds no holding", () => {
-  const bare = deployment({})
   const gone = { ...STEAK, portal: "0x4E6142c98D83c8D14b09668d90583E940A646458" }
-  assert.equal(withSavingsPortals(bare, [gone]), bare)
+  assert.deepEqual(deploymentHoldings(deployment({}), [gone]), { holdings: [], rejected: [] })
+})
+
+test("a savings portal that names a manifest feature keeps that holding, and is rejected when their portals differ", () => {
+  const sky = deployment({ "fea-sky-v6": skyFeature() })
+  assert.deepEqual(deploymentHoldings(sky, [SKY]), deploymentHoldings(sky))
+
+  const off = deploymentHoldings(sky, [{ ...SKY, base: SHARE_PORTAL }])
+  assert.deepEqual(off.holdings, deploymentHoldings(sky).holdings)
+  assert.deepEqual(off.rejected, [
+    { id: "fea-sky-v6", code: "holding.unknownBridge", detail: `base ${SHARE_PORTAL}` },
+  ])
+  assert.deepEqual(deploymentHoldings(sky, [{ ...SKY, id: "fea-swap-v6" }]).rejected, [
+    { id: "fea-swap-v6", code: "holding.unsupported", detail: "fea-swap-v6" },
+  ])
+})
+
+test("with the profile's savings portals, Sky is the default only when they name it", () => {
+  const read = pinnedTo({ "fea-sky-v6": skyFeature() })
+
+  assert.equal(pinnedHoldings(read).listedByDefault, "fea-sky-v6")
+  assert.equal(pinnedHoldings(read, [SKY]).listedByDefault, "fea-sky-v6")
+  const unnamed = pinnedHoldings(read, [])
+  assert.equal(unnamed.listedByDefault, undefined)
+  assert.equal(unnamed.holdings.length, 1)
 })

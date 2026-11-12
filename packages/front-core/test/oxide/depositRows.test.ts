@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts"
-import {
-  pinnedOxideDeployment,
-  withSavingsPortals,
-  type OxideDeploymentTable,
-} from "@obsidion/core/oxide"
+import { pinnedOxideDeployment, type OxideDeploymentTable } from "@obsidion/core/oxide"
 import { depositRows, mainDepositTokenRoutes } from "../../src/oxide/depositTokenRoutes"
 
 const DAI = "0x00000000000000000000000000000000000000d1"
@@ -120,31 +116,32 @@ describe("depositRows", () => {
     expect(underlying(depositRows(table(SKY_ROWS, { features })).main)).toEqual([SUSDS, DAI])
   })
 
-  it("offers only the portals the profile lists as Main, and a row it names nowhere shows nowhere", () => {
+  it("offers only the portals the profile lists as Main and the fee token's, and no other row", () => {
     const rows = table([...SKY_ROWS, bridge("usd2", USD2, l1("cc"), "a3")], {
       features: SKY_FEATURE,
     })
 
     const listed = depositRows(rows, [MAIN_PORTAL.toUpperCase().replace("0X", "0x")])
     expect(underlying(listed.main)).toEqual([DAI])
-    expect(underlying(listed.product.map(({ row }) => row))).toEqual([SUSDS])
+    expect(listed.product).toEqual([])
 
-    expect(underlying(depositRows(rows, [l1("cc")]).main)).toEqual([USD2])
+    expect(underlying(depositRows(rows, [l1("cc")]).main)).toEqual([DAI, USD2])
   })
 
-  it("keeps a savings portal the profile names off Main, and its base on Main whatever pays the fees", () => {
-    const plain = table([...SKY_ROWS, bridge("usd2", USD2, l1("cc"), "a3")], {}, USD2)
-    const named = {
-      ...plain,
-      deployment: withSavingsPortals(plain.deployment, [
-        { id: "fea-vault-susds", portal: l1("bb"), base: MAIN_PORTAL, conversion: "DaiUsds" },
-      ]),
+  it("keeps a vault feature's base on Main whatever pays the fees, and its held row a product's", () => {
+    const features = {
+      "fea-vault-susds-sandbox": {
+        project: "position",
+        bridges: { main: "brg-dai-sandbox", position: "brg-susds-sandbox" },
+        contracts: {},
+      },
     }
+    const rows = depositRows(
+      table([...SKY_ROWS, bridge("usd2", USD2, l1("cc"), "a3")], { features }, USD2),
+    )
 
-    expect(underlying(depositRows(plain).main)).toEqual([SUSDS, DAI, USD2])
-    const rows = depositRows(named)
     expect(underlying(rows.main)).toEqual([DAI, USD2])
-    expect(rows.product).toMatchObject([{ feature: { id: "fea-vault-susds" }, role: "position" }])
+    expect(rows.product).toMatchObject([{ role: "position" }])
   })
 })
 

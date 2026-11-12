@@ -9,7 +9,6 @@ import {
   isRetiredRollupSource,
   loadOxideDeployment,
   loadRetiredRollupSources,
-  withSavingsPortals,
   type DeploymentHoldings,
   type OxideDeployment,
   type OxideDeploymentTable,
@@ -177,23 +176,17 @@ export function createPageChain(
   // a feature.
   let revalidate = false
   const deployment = query<[], PinnedOxideDeployment>("oxideDeployment", {
-    load: async () => {
-      const pinned =
-        !revalidate && primed?.deployment
-          ? primed.deployment
-          : await loadOxideDeployment({
-              ...config.oxideProfile,
-              network,
-              ...(revalidate ? { cache: "no-cache" as const } : {}),
-            })
-      const savings = config.portals?.savings
-      return savings?.length
-        ? { ...pinned, deployment: withSavingsPortals(pinned.deployment, savings) }
-        : pinned
-    },
+    load: async () =>
+      !revalidate && primed?.deployment
+        ? primed.deployment
+        : loadOxideDeployment({
+            ...config.oxideProfile,
+            network,
+            ...(revalidate ? { cache: "no-cache" as const } : {}),
+          }),
   })()
   const holdings = query<[], DeploymentHoldings>("holdings", {
-    load: async (signal) => pinnedHoldings(await deployment.read(signal)),
+    load: async (signal) => pinnedHoldings(await deployment.read(signal), config.portals?.savings),
   })()
   const holdingPrice = holdingPrices(query, client, now)
   const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {

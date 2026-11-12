@@ -94,22 +94,28 @@ function productBinding(
 
 /**
  * Splits the table's rows into Main's and products'. With `mainPortals`, the profile's list, Main's rows are those
- * of its portals alone, so a new row is offered nowhere until the profile names it. Without it, a row is a product's
- * when a feature binds its bridge in a role other than Main's (Sky binds DAI as `dai`), unless it is the fee token's
- * row, and every other row is Main's.
+ * of its portals and the fee token's, and no row is a product's, so a new row is offered nowhere until the profile
+ * names it.
+ * Without it, a row is a product's when a feature binds its bridge in a role other than Main's (Sky binds DAI as
+ * `dai`), unless it is the fee token's row, and every other row is Main's.
  */
 export function depositRows(
   table: OxideDeploymentTable,
   mainPortals?: readonly string[],
 ): DepositRows {
   const fee = feeTokenRow(table)
-  const listed = mainPortals && new Set(mainPortals.map((portal) => portal.toLowerCase()))
+  if (mainPortals) {
+    const listed = new Set(mainPortals.map((portal) => portal.toLowerCase()))
+    const main = table.rows.filter(
+      (row) => row === fee || listed.has(row.bridge.portal.toLowerCase()),
+    )
+    return { main, product: [] }
+  }
   const rows: DepositRows = { main: [], product: [] }
   for (const row of table.rows) {
-    const main = listed ? listed.has(row.bridge.portal.toLowerCase()) : row === fee
-    const binding = main ? undefined : productBinding(table.deployment, row.bridge)
+    const binding = row === fee ? undefined : productBinding(table.deployment, row.bridge)
     if (binding) rows.product.push({ row, ...binding })
-    else if (main || !listed) rows.main.push(row)
+    else rows.main.push(row)
   }
   return rows
 }
@@ -119,9 +125,8 @@ export function mainDepositTokenRoutes(
   table: OxideDeploymentTable,
   chainId: number | bigint,
   intent: SipaIntentName = "deposit",
-  mainPortals?: readonly string[],
 ): DepositTokenRoute[] {
-  const main = new Set(depositRows(table, mainPortals).main)
+  const main = new Set(depositRows(table).main)
   return depositTokenRoutes(table, chainId, intent).filter((route) => main.has(route.row))
 }
 
