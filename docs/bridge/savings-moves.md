@@ -44,7 +44,7 @@ The ETH/USD price comes from the subsidy's `PRICE_FEED`. A stale or non-positive
 
 ## Swapping between vaults
 
-A swap moves a vault holding's shares straight into another vault holding in one burn, without passing through Main. The wallet's screens call it a switch. Both holdings must run on the executor rail, through one `MultiStepExecutor` on one chain; Sky's escrow rail runs no swap and refuses one with `move.noVaultSwap`. The engine starts one with `Moves.vaultSwap(fromId, toId, amount, …)`, and the sandbox with `pnpm holdings swap --from <id> --into <id> --amount <n>`. A swap into a holding the profile does not list is refused with `move.exitOnly`.
+A swap moves a holding's shares straight into another holding in one burn, without passing through Main. The wallet's screens call it a switch. Both holdings must run on the executor rail, through one `MultiStepExecutor` on one chain; Savings swaps there through its executor view ([Swapping Savings](#swapping-savings)), and any other pair is refused with `move.noVaultSwap`. The engine starts one with `Moves.vaultSwap(fromId, toId, amount, …)`, and the sandbox with `pnpm holdings swap --from <id> --into <id> --amount <n>`. A swap into a holding the profile does not list is refused with `move.exitOnly`.
 
 **Route.** The sdk's `compileVaultSwap` runs the source's steps out, then the destination's steps in: the source vault's redeem, its conversion to the base's token, the destination's conversion to its vault's asset, the destination vault's deposit, and a portal deposit into the destination's held bridge. When the two vaults hold one asset, both conversions are skipped. The burn's recovery data takes up to seven chunks (a USDC vault into a USDS vault), so the Claim FPC's per-call withdraw budget is priced at seven (`MAX_WITHDRAWAL_RECOVERY_CHUNKS`). A route that needs more chunks is refused with `move.routeTooLong` before any L1 read.
 
@@ -55,3 +55,11 @@ A swap moves a vault holding's shares straight into another vault holding in one
 **Settling and recovery.** The settle pass reads the destination vault's `Deposit` event before the portal deposit in the release's transaction as `assets`, and claims the deposit at the destination's held bridge. A stuck swap's recovery pays the source's shares on L1. On a fresh device, the replay finds the burn on the source's held bridge and asks the rail's swap port which holding it lands in.
 
 **Earned.** The source's ledger takes a swap out at average cost once its burn is mined. The destination's ledger takes it in once its deposit is claimed, at what the destination vault took in, so Earned restarts at the swap. Funds on their way count in Savings at the destination's price. The Savings CSV lists no swap, because its funds never leave Savings.
+
+## Swapping Savings
+
+Savings has two paths. Its moves in and out use its Sky escrows, as above. A swap between Savings and a vault uses the executor: when the deployment's executor has the `erc4626`, `skyConverter` and `portalDeposit` adapters, `@obsidion/core/oxide` gives the Sky holding an `executorView`, which is Savings as a USDS vault with the `DaiUsds` conversion, and the executor rail binds it as a holding it only swaps (`vaultSwapOnly`). `vaultSwapTargets` and `vaultSwapQuotes` find the swapping rail as `Moves.vaultSwap` does, so the move sheet offers and quotes the swap both ways. Without the view, a swap to or from Savings is refused with `move.noVaultSwap`.
+
+Both paths burn zk-sUSDS, so a fresh device tells them apart by the burn's recovery memo and where it pays: a move out names a listed Sky factory and is replayed by the escrow rail, while a swap names a vault move, pays the executor and is replayed by the executor rail.
+
+A recovered swap out of Savings pays sUSDS shares on L1 to the recovery address, not DAI as a recovered move out does.
