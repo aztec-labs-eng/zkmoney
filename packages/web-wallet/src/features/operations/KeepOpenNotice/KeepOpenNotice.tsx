@@ -1,15 +1,17 @@
 import { useStore } from "@obsidion/front-core"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
-import { useState } from "react"
+import { useState, type CSSProperties } from "react"
 import { fmt } from "../../../lib/fmt"
 import { openedSession, useSession } from "../../../session/session"
 import { useDomEffect } from "../../../ui/useDomEffect"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { flowCopy } from "../operationCopy"
-import { useKeepOpenNotice } from "../operations"
+import { SAFE_SHOWN_MS, useKeepOpenNotice } from "../operations"
 import type { TabPlace } from "../TabLine"
 import copy from "./KeepOpenNotice.copy"
 import styles from "./KeepOpenNotice.module.css"
+
+const shown = { "--shown": `${SAFE_SHOWN_MS}ms` } as CSSProperties
 
 /**
  * Says at the top of every page that closing it now would stop a transaction, then that it is sent.
@@ -79,6 +81,7 @@ function Notice() {
               className={styles.card}
               data-testid="keep-open-notice"
               data-line={notice.line}
+              style={shown}
               aria-hidden
             >
               <Icon name="check-circle" size={28} color="var(--accent-green)" />
@@ -93,6 +96,7 @@ function Notice() {
             className={styles.tab}
             data-testid="keep-open-notice"
             data-line={notice.line}
+            style={shown}
             aria-hidden
           >
             <span className={styles.buddy} />

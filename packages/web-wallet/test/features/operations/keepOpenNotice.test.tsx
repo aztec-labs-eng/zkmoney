@@ -42,8 +42,8 @@ afterEach(async () => {
   closeSession()
 })
 
-const line = () =>
-  container.querySelector("[data-testid=keep-open-notice]")?.getAttribute("data-line") ?? null
+const notice = () => container.querySelector<HTMLElement>("[data-testid=keep-open-notice]")
+const line = () => notice()?.getAttribute("data-line") ?? null
 
 /** A send that runs until `flow.end`. */
 async function start(operationId: string) {
@@ -91,11 +91,12 @@ describe("KeepOpenNotice", () => {
     expect(line()).toBe("safe")
   })
 
-  it("goes a moment after it is sent", async () => {
+  it("fades out over the moment it shows once sent, then goes", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     await start("op-gone")
     await act(async () => flow!.op.sent(`0x${"ab".repeat(32)}`))
     expect(line()).toBe("safe")
+    expect(notice()?.style.getPropertyValue("--shown")).toBe(`${SAFE_SHOWN_MS}ms`)
     await act(async () => void (await vi.advanceTimersByTimeAsync(SAFE_SHOWN_MS - 1_500)))
     expect(line()).toBe("safe")
     await act(async () => void (await vi.advanceTimersByTimeAsync(2_500)))
@@ -112,7 +113,6 @@ describe("KeepOpenNotice", () => {
     await act(async () => root.unmount())
     root = createRoot(container)
     await act(async () => root.render(<KeepOpenNotice />))
-    const notice = () => container.querySelector<HTMLElement>("[data-testid=keep-open-notice]")
     await start("op-shrink")
     expect(notice()?.hasAttribute("data-shrunk")).toBe(false)
     await act(async () => notice()!.click())
