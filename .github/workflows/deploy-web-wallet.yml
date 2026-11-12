@@ -22,6 +22,7 @@ on:
       - "packages/generation-v5/**"
       - "packages/oxide-build/**"
       - "vendor/**"
+      - "package.json"
       - "pnpm-lock.yaml"
       - "iac/modules/app-tier/modules/web-wallet/lambda/**"
       - ".github/workflows/deploy-web-wallet.yml"
