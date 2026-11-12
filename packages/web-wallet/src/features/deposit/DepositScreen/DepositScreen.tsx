@@ -1427,6 +1427,15 @@ function DepositScreenBody({
                   </span>
                 </MethodOption>
               </div>
+              {peerToken && (
+                <BuyWithCashRow
+                  disabled={busy && !shown}
+                  onClick={() => {
+                    steps.entry({ intent: "address" })
+                    buyWithCash()
+                  }}
+                />
+              )}
             </div>
             <span className="ww-move-landing__wallets-head">
               {depositCopy.landing.savedWallets}

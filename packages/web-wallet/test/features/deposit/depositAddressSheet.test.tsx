@@ -178,6 +178,17 @@ describe("DepositScreen with the address sheet", () => {
     )
   })
 
+  it("buys with cash from the landing: opens the picker over the USDC address", async () => {
+    await render()
+    await act(async () => (byTestId("deposit-buy-with-cash") as HTMLButtonElement).click())
+    expect(picker()).not.toBeNull()
+    await vi.waitFor(() => {
+      const link = byTestId("peer-method-revolut") as HTMLAnchorElement
+      expect(new URL(link.href).searchParams.get("recipientAddress")).toBe(ADDRESS)
+    })
+    expect(sheet()!.textContent).toContain("Send USDC to this address")
+  })
+
   it("returns to the USDC address sheet when the picker closes", async () => {
     await openPicker()
     const close = picker()!.querySelector<HTMLButtonElement>("button[aria-label='Close']")!
