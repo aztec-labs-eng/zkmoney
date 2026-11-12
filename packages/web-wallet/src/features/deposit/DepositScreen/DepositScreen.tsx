@@ -1564,7 +1564,7 @@ function DepositScreenBody({
                         disabled={!offering || (busy && !shown)}
                         onClick={() => openSheet(t)}
                       >
-                        <CoinIcon token={t} />
+                        <CoinIcon token={t} badge={l1Chain} />
                         <span className="ww-deposit__coin-name">
                           {t.symbol}
                           <small>{coinName(t)}</small>

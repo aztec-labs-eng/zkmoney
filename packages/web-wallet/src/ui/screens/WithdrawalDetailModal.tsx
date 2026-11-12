@@ -174,10 +174,6 @@ export function WithdrawalDetailModal({
     label: record.tokenSymbol,
     icon: burnedIcon && <img src={burnedIcon} alt="" width={16} height={16} />,
   }
-  const ethereumHop = {
-    label: chainsCopy.ethereum,
-    icon: <img src={ethIcon} alt="" width={16} height={16} />,
-  }
   // A failed exit released nothing, and a recovered one swapped nothing, so neither names a fee or
   // an output figure.
   const unpaid = record.phase === "failed" || record.phase === "recovered"
@@ -261,24 +257,17 @@ export function WithdrawalDetailModal({
       </DepositFact>
       <DepositFact label={copy.facts.network}>
         <b>
-          <Hops
-            hops={
-              bridgeOut
-                ? [
-                    {
-                      label: bridgeOut.chainName,
-                      icon: (
-                        <ChainIcon
-                          chainId={bridgeOut.chainId}
-                          name={bridgeOut.chainName}
-                          size={16}
-                        />
-                      ),
-                    },
-                  ]
-                : [ethereumHop]
-            }
-          />
+          {bridgeOut ? (
+            <>
+              <ChainIcon chainId={bridgeOut.chainId} name={bridgeOut.chainName} size={16} />
+              {bridgeOut.chainName}
+            </>
+          ) : (
+            <>
+              <img src={ethIcon} alt="" width={16} height={16} />
+              {chainsCopy.ethereum}
+            </>
+          )}
         </b>
       </DepositFact>
     </>

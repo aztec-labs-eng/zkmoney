@@ -257,7 +257,7 @@ export function WithdrawMethodScreen({
                   >
                     <IconStack front>
                       {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
-                        <CoinIcon key={asset.id} token={asset} size={26} badge={false} />
+                        <CoinIcon key={asset.id} token={asset} size={26} />
                       ))}
                     </IconStack>
                   </MethodOption>
