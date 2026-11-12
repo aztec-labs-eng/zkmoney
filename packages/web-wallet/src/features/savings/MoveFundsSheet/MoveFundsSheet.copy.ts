@@ -11,6 +11,7 @@ export default {
   },
   fallbackEstimate: "Usually about 40 min",
   main: "Main Account",
+  mainInitial: "M",
   savings: "Savings",
   feeNotCovered: "The amount does not cover the L1 fee ({fee}).",
   quoteChanged: "Fees went up since your review: {fee} now. Nothing was sent.",

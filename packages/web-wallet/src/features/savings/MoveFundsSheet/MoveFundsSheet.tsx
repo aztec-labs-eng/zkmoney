@@ -23,6 +23,8 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
+import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
+import { PickerList } from "../../../ui/PickerList/PickerList"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import {
   amountError,
@@ -45,6 +47,7 @@ import { SavingsTermsAccept } from "../SavingsTerms/SavingsTerms"
 import { failureCodeOf, useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
+import { mainTransferAsset } from "../../withdraw/withdrawAssets"
 import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
 import {
   sharesBurnLimitProblem,
@@ -54,9 +57,8 @@ import {
 } from "../../limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
 import { moveOperationId } from "../movesSession"
-import { holdingRow } from "../holdingRows"
-import { MoveVault } from "../MoveVault/MoveVault"
-import { MoveDestination } from "../MoveDestination/MoveDestination"
+import { holdingRow, type HoldingRowView } from "../holdingRows"
+import { MoveVault, vaultPickerItem, vaultTransferAsset } from "../MoveVault/MoveVault"
 import { moveInLine, moveLine, moveLines, type SavingsPosition } from "../savingsLine"
 import { moveNowEta, savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
@@ -126,6 +128,14 @@ export function vaultSwapSheetQuote(
 }
 
 const NO_TARGETS: readonly string[] = []
+
+/** The "Move to" picker's id for Main Account; a holding id never takes it. */
+const MAIN = "main"
+
+/** A vault by the profile's name for it, else its asset's. */
+const vaultName = (vault: HoldingRowView | undefined) =>
+  vault?.words?.rateName ??
+  (vault?.symbol === undefined ? copy.savings : fmt(copy.vaultName, { symbol: vault.symbol }))
 
 /** The tips a quote refused for exceeding the burn, in the burn's units. */
 const tipsOf = (err: unknown): bigint | undefined =>
@@ -385,6 +395,23 @@ export function MoveFundsSheet({
     feeOnTop && quoted !== undefined
       ? withdrawalLimitProblem(quoted.amount, txAmountCap)
       : undefined
+  // One problem shows at a time, the first that applies.
+  const limitNotice =
+    unworded || overspent || feeOverspent ? undefined : limitProblem ?? grossLimitProblem
+  const shown = overspent
+    ? copy.overspent
+    : feeOverspent
+    ? fmt(copy.feeOverspent, { amount: usdAtomic(quoted!.amount) })
+    : limitNotice
+    ? undefined
+    : amountError(amount) || current?.error
+  const problem: { text: string; testId?: string } | undefined = unworded
+    ? { text: copy.noTerms, testId: "move-no-terms" }
+    : overspent && heldElsewhere
+    ? { text: copy.overVault, testId: "move-other-vault" }
+    : shown
+    ? { text: shown }
+    : undefined
   const rate = row?.rate
   const payback =
     direction === "in" && quoted && rate !== undefined
@@ -421,18 +448,19 @@ export function MoveFundsSheet({
           fee: usdAtomic(quoted.fee),
         })
       : undefined
-  // Names a vault under Savings' side of the review.
+  // Names a vault under Savings' side of the review; a swap heads each side with its vault.
   const vaultFact = (vault: typeof row) => {
+    const vaultSwapping = intoRow !== undefined
     const named = [
       vault?.symbol,
-      vault?.words?.rateName,
+      vaultSwapping ? undefined : vault?.words?.rateName,
       vault?.rate === undefined ? undefined : fmt(copy.rate, { apy: apyPercent(vault.rate) }),
     ]
       .filter((part) => part !== undefined)
       .join(copy.separator)
     return (
       <span className={styles.side}>
-        <b>{copy.savings}</b>
+        <b>{vaultSwapping ? vaultName(vault) : copy.savings}</b>
         {named && <small>{named}</small>}
       </span>
     )
@@ -454,6 +482,22 @@ export function MoveFundsSheet({
     quoting ? "…" : value === undefined ? "$--" : usdAtomicFloor(value)
   const exact = (value: bigint | undefined) =>
     quoting ? "…" : value === undefined ? "$--" : usdAtomic(value)
+
+  // Both amount steps show these alike.
+  const limitLine = limitNotice && (
+    <LimitNotice
+      operation="move"
+      problem={limitNotice}
+      maximum={maxAmount && usdFigureGrouped(maxAmount)}
+      onUseMaximum={maxAmount ? () => setMaxed(true) : undefined}
+    />
+  )
+  const protocolFee = (
+    <ProtocolFeeNote
+      fee={quoting ? undefined : quoted?.quote.withdrawalFee}
+      beneficiary={quoted?.quote.feeBeneficiary}
+    />
+  )
 
   const run = async () => {
     if (!valid || quoted === undefined || !line) return
@@ -527,6 +571,8 @@ export function MoveFundsSheet({
       : onClose
   // Out of a vault that can swap, the move picks where it lands.
   const routed = destinations.length > 0
+  // The swap's amount step brings its own head.
+  const widget = phase === "amount" && routed
   const title =
     phase === "vault"
       ? copy.title.vault
@@ -553,36 +599,63 @@ export function MoveFundsSheet({
               <Icon name="earn" size={24} color="#fff" />
             </span>
           )}
-          <GradientText size={24} weight={700}>
-            {title}
-          </GradientText>
+          {!widget && (
+            <GradientText size={24} weight={700}>
+              {title}
+            </GradientText>
+          )}
         </>
       )}
 
-      {phase === "amount" && (
+      {widget && row && (
+        <AmountStep
+          title={title}
+          send={{
+            who: vaultName(row),
+            onPickWho: choices.length > 1 ? () => setPhase("vault") : undefined,
+            whoTestId: "move-change-from",
+            testId: "move-from",
+            ariaLabel: fmt(copy.amountFrom, { account: from }),
+            value: amount,
+            onChange: (text) => {
+              setMaxed(false)
+              setAmount(text)
+            },
+            note: `${copy.available} ${availableKnown ? usdAtomicFloor(available) : "—"}`,
+            max: { onClick: () => setMaxed(true), disabled: !maxAmount },
+            asset: vaultTransferAsset(row),
+          }}
+          receive={{
+            who: intoRow ? vaultName(intoRow) : copy.main,
+            onPickWho: () => setPhase("to"),
+            whoTestId: "move-change-to",
+            testId: "move-to",
+            approx: true,
+            value: quoted ? floorToCents(quoted.net, DEFAULT_DECIMALS) : "",
+            fee:
+              burnAtomic === undefined || current?.error !== undefined
+                ? "none"
+                : quoted
+                ? { figure: usdAtomic(quoted.fee) }
+                : "unknown",
+            asset: intoRow ? vaultTransferAsset(intoRow) : mainTransferAsset(),
+          }}
+          errors={problem ? [problem] : []}
+          notices={
+            <>
+              {limitLine}
+              {protocolFee}
+              {rateNote && <Warning tone={gain ? "info" : "warning"} title={rateNote} />}
+            </>
+          }
+          button={{ title: copy.review, disabled: !valid, onClick: () => setPhase("confirm") }}
+        />
+      )}
+
+      {phase === "amount" && !routed && (
         <>
           <div className="ww-fund__fields">
-            {routed ? (
-              <div className={styles.route}>
-                <div role="group" aria-label={copy.from} className={styles.route}>
-                  <span className="ww-fund__label">{copy.from}</span>
-                  <MoveVault row={row} choices={choices} onChange={() => setPhase("vault")} />
-                </div>
-                <span className={styles.arrow} aria-hidden>
-                  <Icon name="arrow-down" size={16} />
-                </span>
-                <div role="group" aria-label={copy.to} className={styles.route}>
-                  <span className="ww-fund__label">{copy.to}</span>
-                  <MoveDestination
-                    into={intoRow}
-                    vaults={destinations.map((figures) => holdingRow(figures, holdingCopy))}
-                    onChange={() => setPhase("to")}
-                  />
-                </div>
-              </div>
-            ) : (
-              <MoveVault row={row} choices={choices} onChange={() => setPhase("vault")} />
-            )}
+            <MoveVault row={row} choices={choices} onChange={() => setPhase("vault")} />
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>{fmt(copy.amountFrom, { account: from })}</span>
               <span>
@@ -620,42 +693,17 @@ export function MoveFundsSheet({
                 </button>
               </span>
             </label>
-            {unworded ? (
-              <span className="ww-pay__error" data-testid="move-no-terms">
-                {copy.noTerms}
+            {limitLine}
+            {problem && (
+              <span className="ww-pay__error" data-testid={problem.testId}>
+                {problem.text}
               </span>
-            ) : overspent ? (
-              heldElsewhere ? (
-                <span className="ww-pay__error" data-testid="move-other-vault">
-                  {copy.overVault}
-                </span>
-              ) : (
-                <span className="ww-pay__error">{copy.overspent}</span>
-              )
-            ) : feeOverspent ? (
-              <span className="ww-pay__error">
-                {fmt(copy.feeOverspent, { amount: usdAtomic(quoted!.amount) })}
-              </span>
-            ) : limitProblem ?? grossLimitProblem ? (
-              <LimitNotice
-                operation="move"
-                problem={(limitProblem ?? grossLimitProblem)!}
-                maximum={maxAmount && usdFigureGrouped(maxAmount)}
-                onUseMaximum={maxAmount ? () => setMaxed(true) : undefined}
-              />
-            ) : amountError(amount) ? (
-              <span className="ww-pay__error">{amountError(amount)}</span>
-            ) : (
-              current?.error && <span className="ww-pay__error">{current.error}</span>
             )}
             <div className="ww-sheet__facts">
               <DepositFact label={copy.l1Fee}>
                 <b>{figure(quoted?.fee)}</b>
               </DepositFact>
-              <ProtocolFeeNote
-                fee={quoting ? undefined : quoted?.quote.withdrawalFee}
-                beneficiary={quoted?.quote.feeBeneficiary}
-              />
+              {protocolFee}
               <hr className="ww-divider" />
               {feeOnTop ? (
                 <DepositFact label={fmt(copy.pays, { account: from })}>
@@ -708,13 +756,24 @@ export function MoveFundsSheet({
       )}
 
       {phase === "to" && (
-        <MoveDestination
-          into={intoRow}
-          vaults={destinations.map((figures) => holdingRow(figures, holdingCopy))}
+        <PickerList
+          selected={into ?? MAIN}
           onPick={(id) => {
-            setInto(id)
+            setInto(id === MAIN ? undefined : id)
             setPhase("amount")
           }}
+          items={[
+            {
+              id: MAIN,
+              icon: (
+                <span className={styles.main} aria-hidden>
+                  {copy.mainInitial}
+                </span>
+              ),
+              title: copy.main,
+            },
+            ...destinations.map((figures) => vaultPickerItem(holdingRow(figures, holdingCopy))),
+          ]}
         />
       )}
 
@@ -734,10 +793,7 @@ export function MoveFundsSheet({
               <DepositFact label={copy.l1Fee}>
                 <b>{exact(quoted?.fee)}</b>
               </DepositFact>
-              <ProtocolFeeNote
-                fee={quoting ? undefined : quoted?.quote.withdrawalFee}
-                beneficiary={quoted?.quote.feeBeneficiary}
-              />
+              {protocolFee}
               <hr className="ww-divider" />
               {feeOnTop ? (
                 <DepositFact label={fmt(copy.pays, { account: from })}>
@@ -745,7 +801,7 @@ export function MoveFundsSheet({
                 </DepositFact>
               ) : (
                 <DepositFact label={fmt(copy.receives, { account: to })}>
-                  <b>≈ {exact(quoted?.net)}</b>
+                  <b>≈ {figure(quoted?.net)}</b>
                 </DepositFact>
               )}
               <DepositFact label={copy.estimatedTime}>

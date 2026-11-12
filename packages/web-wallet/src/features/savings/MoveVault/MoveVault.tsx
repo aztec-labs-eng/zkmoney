@@ -1,9 +1,13 @@
 import { HoldingSelect, RatePill } from "@obsidion/web-ds"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { PickerList, type PickerItem } from "../../../ui/PickerList/PickerList"
+import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
 import { COIN, holdingFace } from "../HoldingLineRow/HoldingLineRow"
 import type { HoldingRowView } from "../holdingRows"
 import copy from "./MoveVault.copy"
+
+/** The coin size of a transfer widget's chip. */
+const TRANSFER_COIN = 32
 
 /** A vault as a row of a picker: its coin, name and rate. */
 export function vaultPickerItem(row: HoldingRowView): PickerItem {
@@ -14,6 +18,16 @@ export function vaultPickerItem(row: HoldingRowView): PickerItem {
     title: face.title,
     ...(face.subtitle === undefined ? {} : { detail: face.subtitle }),
     trailing: face.rate && <RatePill size="sm" label={face.rate} />,
+  }
+}
+
+/** A vault as a side of the transfer widget: its asset, and its rate under it. */
+export function vaultTransferAsset(row: HoldingRowView): TransferAsset {
+  const face = holdingFace(row)
+  return {
+    icon: <CoinIcon token={{ icon: face.icon }} size={TRANSFER_COIN} />,
+    symbol: face.title,
+    detail: face.rate ?? "",
   }
 }
 

@@ -43,6 +43,7 @@ export interface SessionValues {
   fasterOffer?: unknown
   backupAddRelease?: unknown
   vaultSwapTargets?: unknown
+  vaultSwapQuote?: unknown
 }
 
 /** Values the session holds as they are, not as services. */
@@ -66,6 +67,7 @@ const PLAIN = new Set([
   "fasterOffer",
   "backupAddRelease",
   "vaultSwapTargets",
+  "vaultSwapQuote",
 ])
 
 /** Services the session builds once something asks: a value stands as the one each builds. */

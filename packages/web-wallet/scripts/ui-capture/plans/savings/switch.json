@@ -16,9 +16,9 @@
     {
       "action": "screenshot",
       "file": "switch-to-main.png",
-      "state": "Move funds: From the USDC vault, To Main Account"
+      "state": "Move funds: From the USDC vault, To Main Account, in the transfer widget"
     },
-    { "action": "click", "selector": ".zkm-holding-select__change", "nth": 1 },
+    { "action": "click", "testId": "move-change-to" },
     { "action": "waitFor", "selector": "[role=listbox]" },
     {
       "action": "screenshot",
@@ -32,7 +32,7 @@
       "file": "switch-higher.png",
       "state": "To the USDT vault at a higher rate, with the rate note"
     },
-    { "action": "click", "selector": ".zkm-holding-select__change", "nth": 1 },
+    { "action": "click", "testId": "move-change-to" },
     { "action": "waitFor", "selector": "[role=listbox]" },
     { "action": "click", "selector": "[role=listbox] > button:nth-of-type(3)" },
     { "action": "waitFor", "selector": "dialog button:has-text(\"Review\"):enabled" },
@@ -41,7 +41,7 @@
       "file": "switch-lower.png",
       "state": "To the DAI vault at a lower rate"
     },
-    { "action": "click", "selector": ".zkm-holding-select__change", "nth": 1 },
+    { "action": "click", "testId": "move-change-to" },
     { "action": "waitFor", "selector": "[role=listbox]" },
     { "action": "click", "selector": "[role=listbox] > button:nth-of-type(2)" },
     { "action": "waitFor", "selector": "dialog button:has-text(\"Review\"):enabled" },
