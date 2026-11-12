@@ -139,8 +139,15 @@ export function selectSourceCandidate(
 
 export interface UpgradeLocks {
   readonly view: ReadonlyStore<RecordSet<UpgradeLockRecord>>
-  /** Resolves to the saved record, or undefined when `event` does not apply. */
-  apply(account: string, event: UpgradeLockEvent): Promise<UpgradeLockRecord | undefined>
+  /**
+   * Resolves to the saved record, or undefined when `event` does not apply or `signal` ended before
+   * the write ran.
+   */
+  apply(
+    account: string,
+    event: UpgradeLockEvent,
+    signal?: AbortSignal,
+  ): Promise<UpgradeLockRecord | undefined>
 }
 
 /** Every account's upgrade lock, at the root of the page's `db`. */
@@ -155,9 +162,11 @@ export function createUpgradeLocks({ db }: { db: Database }): UpgradeLocks {
   })
   return {
     view: store.view,
-    apply: (account, event) => {
+    apply: (account, event, signal) => {
       const id = account.toLowerCase()
-      return store.apply(id, (current) => upgradeLockTransition(id, current, event))
+      return store.apply(id, (current) =>
+        signal?.aborted ? undefined : upgradeLockTransition(id, current, event),
+      )
     },
   }
 }

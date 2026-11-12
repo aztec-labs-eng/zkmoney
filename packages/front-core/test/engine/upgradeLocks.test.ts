@@ -251,4 +251,24 @@ describe("createUpgradeLocks", () => {
     expect(selectUpgradeLock(await record(locks), P).state).toBe("held")
     expect(selectUpgradeLock(await record(open(entries)), P).state).toBe("held")
   })
+
+  it("writes nothing for an event whose signal ended while it waited for the writer", async () => {
+    const db = openDatabase(memoryBackend(new Map()))
+    const locks = createUpgradeLocks({ db })
+    await locks.apply(A, { type: "take", portal: P, main: 5n })
+    let free!: () => void
+    const writing = new Promise<void>((started) => {
+      void db.write(() => {
+        started()
+        return new Promise<void>((resolve) => (free = resolve))
+      })
+    })
+    await writing
+    const ended = new AbortController()
+    const release = locks.apply(A, { type: "release", portal: P, unfinished: [] }, ended.signal)
+    ended.abort()
+    free()
+    expect(await release).toBeUndefined()
+    expect(selectUpgradeLock(await record(locks), P).state).toBe("held")
+  })
 })

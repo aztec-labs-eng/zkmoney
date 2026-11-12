@@ -54,7 +54,7 @@ export async function acquireUpgradeLock(
  * The account is fully upgraded here: the lock opens and the account is current. Refused while a
  * run this account saved on this deployment is unfinished, unless a complete check that finds
  * nothing to move or resume no longer lists its source: `listed`, asked only then, and absent
- * without one. Once `signal` ends it writes nothing.
+ * without one. Once `signal` ends it writes nothing, even from a write already queued.
  */
 export async function releaseUpgradeLock(
   own: Locks,
@@ -66,12 +66,11 @@ export async function releaseUpgradeLock(
   const portal = pin(own.page.config)
   const unfinished = await own.page.rollup.upgrades.unfinished(portal, account)
   signal?.throwIfAborted()
-  await own.upgradeLocks.apply(account, {
-    type: "release",
-    portal,
-    unfinished,
-    listed: unfinished.length ? listed?.() : undefined,
-  })
+  await own.upgradeLocks.apply(
+    account,
+    { type: "release", portal, unfinished, listed: unfinished.length ? listed?.() : undefined },
+    signal,
+  )
   if (upgradeLock(own, account).state !== "released")
     throw new WalletError("migration.upgradeUnfinished")
 }

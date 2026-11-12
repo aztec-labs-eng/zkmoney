@@ -726,6 +726,27 @@ describe("an orphaned upgrade lock", () => {
     expect(upgradeLock(own, ACCOUNT).state).toBe("held")
   })
 
+  it("writes nothing from a release whose run ended while its write waited", async () => {
+    const own = openTestSession()
+    await leave(own, LEFT)
+    let answer!: (found: ResidualScan) => void
+    const { run, status } = boot(() => new Promise((resolve) => (answer = resolve)), {
+      session: own,
+    })
+    await flush()
+    let free!: () => void
+    const busy = own.db.write(() => new Promise<void>((resolve) => (free = resolve)))
+    answer(scan())
+    await flush()
+    // The status leaves none while the release waits for the writer.
+    run.set({ ...SETTLED, runActive: true })
+    free()
+    await busy
+    await flush()
+    expect(status.get().state).toBe("running")
+    expect(upgradeLock(own, ACCOUNT).state).toBe("held")
+  })
+
   it("takes no lock on a reload after the release, so Deposit opens before the check answers", async () => {
     const own = openTestSession()
     await setAside(own)
