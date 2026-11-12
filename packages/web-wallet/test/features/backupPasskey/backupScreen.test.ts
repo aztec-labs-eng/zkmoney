@@ -21,6 +21,7 @@ import {
   recoveryKey,
   selectAddStep,
   selectBackupScreen,
+  selectSheetClose,
   type AddStep,
   type BackupScreen,
   type BackupScreenInput,
@@ -634,42 +635,55 @@ describe("selectAddStep", () => {
     resume,
     approving: false,
   })
-  /** Each phase, with the screen its sheet opens on and the step Home and Settings show. */
-  type Row = [BackupRotationRecord, ResumeAnswer, BackupScreen["id"], AddStep["kind"] | undefined]
+  /**
+   * Each phase, with the screen its sheet opens on, the step Home and Settings show, and how the
+   * Passkeys sheet closes.
+   */
+  type Row = [
+    BackupRotationRecord,
+    ResumeAnswer,
+    BackupScreen["id"],
+    AddStep["kind"] | undefined,
+    ReturnType<typeof selectSheetClose>,
+  ]
   const phases: Row[] = [
-    [createdRecord(), {}, "approve", "resume"],
-    [signedRecord(), {}, "approve", "resume"],
-    [signedRecord({ phase: "published" }), { wait: "funding" }, "approve", "resume"],
-    [signedRecord({ phase: "published", ...landing }), {}, "adding", "adding"],
-    [signedRecord({ phase: "funded", ...landing }), {}, "adding", "adding"],
-    [signedRecord({ phase: "swept", ...landing }), {}, "adding", "adding"],
-    [signedRecord({ phase: "installed" }), {}, "adding", "adding"],
-    [parked("route", landing), {}, "adding", "adding"],
-    [signedRecord({ phase: "rerooted" }), {}, "finish", "adding"],
-    [movedRecord(), { wait: "approval" }, "finish", "finish"],
-    [movedRecord(), { wait: "uses" }, "finish", "adding"],
+    [createdRecord(), {}, "approve", "resume", "asks"],
+    [signedRecord(), {}, "approve", "resume", "asks"],
+    [signedRecord({ phase: "published" }), { wait: "funding" }, "approve", "resume", "asks"],
+    [signedRecord({ phase: "published", ...landing }), {}, "adding", "adding", "holds"],
+    [signedRecord({ phase: "funded", ...landing }), {}, "adding", "adding", "holds"],
+    [signedRecord({ phase: "swept", ...landing }), {}, "adding", "adding", "holds"],
+    [signedRecord({ phase: "installed" }), {}, "adding", "adding", "holds"],
+    [parked("route", landing), {}, "adding", "adding", "holds"],
+    [signedRecord({ phase: "rerooted" }), {}, "finish", "adding", "asks"],
+    [movedRecord(), { wait: "approval" }, "finish", "finish", "asks"],
+    [movedRecord(), { wait: "uses" }, "finish", "adding", "holds"],
+    [movedRecord(), { wait: "link" }, "finish", "adding", "holds"],
     [
       parked("move", { suspended: "moved", ...sent(5, { outcome: "swept" }) }),
       {},
       "finish",
       "finish",
+      "asks",
     ],
-    [signedRecord({ phase: "done" }), {}, "done", undefined],
-    [signedRecord({ phase: "conflict" }), {}, "failed", undefined],
-    [parked("route", { suspended: "signed" }), {}, "failed", undefined],
-    [parked("stranded", sent(5, { outcome: "mined" })), {}, "recovery", undefined],
+    [signedRecord({ phase: "done" }), {}, "done", undefined, "closes"],
+    [signedRecord({ phase: "conflict" }), {}, "failed", undefined, "closes"],
+    [parked("route", { suspended: "signed" }), {}, "failed", undefined, "closes"],
+    [parked("stranded", sent(5, { outcome: "mined" })), {}, "recovery", undefined, "closes"],
     [
       signedRecord({ phase: "recovered", recovery: { txHash: word(0xab) } }),
       {},
       "recovery",
       undefined,
+      "closes",
     ],
   ]
 
   it("follows the screen the add's sheet opens on, for every phase", () => {
-    for (const [record, resume, screen, step] of phases) {
+    for (const [record, resume, screen, step, closing] of phases) {
       expect(at(record, resume).id).toBe(screen)
       expect(selectAddStep(record, { drive: drive(record, resume) })?.kind).toBe(step)
+      expect(selectSheetClose(record, drive(record, resume))).toBe(closing)
     }
   })
 

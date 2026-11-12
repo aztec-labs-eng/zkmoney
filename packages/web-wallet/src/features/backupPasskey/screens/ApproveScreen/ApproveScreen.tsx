@@ -1,18 +1,11 @@
-import { useRef, useState, type ReactNode, type Ref } from "react"
+import { useRef, useState, type Ref } from "react"
 import {
   backupFundingQuote,
   untippedFunding,
   useStore,
   type BackupFundingQuote,
 } from "@obsidion/front-core"
-import {
-  FactBox,
-  InfoBox,
-  KeyStatusRow,
-  SheetCard,
-  SheetShell,
-  type SheetAction,
-} from "@obsidion/web-ds"
+import { FactBox, KeyStatusRow, SheetCard, SheetShell, type SheetAction } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor, usdFromCents } from "../../../../ui/format"
@@ -65,7 +58,6 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
   const cancel: SheetAction | undefined = screen.canCancel
     ? { label: copy.cancel, onClick: actions.askCancel, disabled: busy, testId: "backup-cancel" }
     : undefined
-  const stays = screen.canCancel && <InfoBox title={copy.stays.title}>{copy.stays.body}</InfoBox>
   if (shown === "sign")
     return (
       <SheetShell
@@ -93,11 +85,7 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
       </SheetShell>
     )
   if (pay)
-    return (
-      <PaySheet ref={sheet} screen={screen} actions={actions} pay={pay} cancel={cancel}>
-        {stays}
-      </PaySheet>
-    )
+    return <PaySheet ref={sheet} screen={screen} actions={actions} pay={pay} cancel={cancel} />
   // The driver publishes the deposit address, then reads what the payment needs.
   return (
     <SheetShell
@@ -114,7 +102,6 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
     >
       <AddTracker screen={screen} line={{ detail: copy.ready.detail }} />
       {screen.sipa && <BroadcastStatusRow address={screen.sipa.toLowerCase()} />}
-      {stays}
     </SheetShell>
   )
 }
@@ -132,12 +119,10 @@ function PaySheet({
   actions,
   pay,
   cancel,
-  children,
   ref,
 }: BackupScreenProps<"approve"> & {
   pay: BackupPayFacts
   cancel?: SheetAction
-  children: ReactNode
   ref: Ref<HTMLDivElement>
 }) {
   const busy = screen.busy || screen.sending === true
@@ -228,7 +213,6 @@ function PaySheet({
           ...(time ? [{ label: copy.pay.time, value: time }] : []),
         ]}
       />
-      {children}
     </SheetShell>
   )
 }

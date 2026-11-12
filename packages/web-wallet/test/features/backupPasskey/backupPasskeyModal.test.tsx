@@ -898,19 +898,21 @@ describe("leaving a saved add", () => {
     expect((await rotations.get(OWNER))?.phase).toBe("created")
   })
 
-  it("asks while the network works too, and closes a finished add at once", async () => {
+  it("closes at once from a step that offers Close, and from a finished add", async () => {
     await rotations.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
     await mount()
     await flush(2)
-    await tap(closeButton())
+    await clickOutside()
     expect(onClose).not.toHaveBeenCalled()
-    expect(byTestId("backup-leave-confirm")).not.toBeNull()
+    await tap(closeButton())
+    expect(byTestId("backup-leave-confirm")).toBeNull()
+    expect(onClose).toHaveBeenCalledTimes(1)
 
     await reopen()
     await rotations.put(signedRecord({ phase: "done" }))
     await flush(2)
     await clickOutside()
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledTimes(2)
   })
 
   it("asks before a failed sheet's Cancel, unless dropping the attempt is its only way on", async () => {
