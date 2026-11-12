@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import {
+  deploymentHoldings,
   holdingCatalog,
   pinnedHoldings,
   pinnedOxideDeployment,
@@ -139,5 +140,77 @@ describe("a profile that names no holdings", () => {
     expect(
       selectHoldings(holdingCatalog(PROD, []), PROD, held, SCOPE).map((line) => line.exitOnly),
     ).toEqual([true])
+  })
+})
+
+describe("the committed staging and production manifests", () => {
+  const deployments = (manifest: typeof staging | typeof prod) =>
+    manifest.deployments.map(
+      (entry) => pinnedOxideDeployment(manifest, { portal: entry.bridges[0]!.portal }).deployment,
+    )
+
+  it("hold only their Sky features, and reject none", () => {
+    const read = [...deployments(staging), ...deployments(prod)].map((d) => {
+      const { holdings, rejected } = deploymentHoldings(d)
+      return { holdings: holdings.map((h) => [h.id, h.rail]), rejected }
+    })
+    expect(read).toEqual([
+      { holdings: [["fea-sky-v6", "skyEscrow"]], rejected: [] },
+      { holdings: [["fea-sky-v6b", "skyEscrow"]], rejected: [] },
+      { holdings: [["fea-sky-v6", "skyEscrow"]], rejected: [] },
+    ])
+  })
+
+  it("read a vault on staging's dep-v6b through its fea-multistep-v6c executor", () => {
+    const entry = staging.deployments[1]!
+    const executor = entry.features["fea-multistep-v6c"]!
+    const vault = (conversion: string) => ({
+      project: "position",
+      bridges: { main: "brg-tst-v6b", position: "brg-susds-v6b" },
+      contracts: {},
+      variables: { conversion },
+    })
+    const withVaults = {
+      ...staging,
+      deployments: [
+        staging.deployments[0],
+        {
+          ...entry,
+          features: {
+            ...entry.features,
+            "fea-vault-psm-v6b": vault("Psm"),
+            "fea-vault-susds-v6b": vault("DaiUsds"),
+          },
+        },
+      ],
+    }
+    const { deployment } = pinnedOxideDeployment(withVaults, { portal: entry.bridges[1]!.portal })
+    const { holdings, rejected } = deploymentHoldings(deployment)
+
+    const [, psm] = holdings
+    expect(psm?.rail === "executor" && psm.executor).toEqual({
+      id: "fea-multistep-v6c",
+      address: executor.contracts.multiStepExecutor,
+      adapters: {
+        across: executor.contracts.acrossAdapter,
+        cctp: executor.contracts.cctpAdapter,
+        curve: executor.contracts.curveAdapter,
+        erc4626: executor.contracts.erc4626Adapter,
+        lifiIntent: executor.contracts.lifiIntentAdapter,
+        makerPsm: executor.contracts.makerPsmAdapter,
+        portalDeposit: executor.contracts.portalDepositAdapter,
+        uniswapV3: executor.contracts.uniswapV3Adapter,
+        weth: executor.contracts.wethAdapter,
+      },
+    })
+    // Staging's executor has no Sky converter, so a DAI-to-USDS vault cannot run there.
+    const missing = ["fea-multistep-v6c", "skyConverterAdapter"].join(" ")
+    expect(rejected).toEqual([
+      {
+        id: "fea-vault-susds-v6b",
+        code: "holding.unusableAddress",
+        detail: missing,
+      },
+    ])
   })
 })

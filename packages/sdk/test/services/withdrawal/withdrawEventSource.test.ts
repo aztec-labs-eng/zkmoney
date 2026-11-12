@@ -7,6 +7,7 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { readRecoveredWithdrawals } from "../../../src/services/withdrawal/withdrawEventSource.js"
+import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import type { WithdrawalExecutor } from "../../../src/oxide/withdrawal/withdrawalExecutor.js"
 
 const PORTAL = getAddress(`0x${"0a".repeat(20)}`)
@@ -89,5 +90,57 @@ describe("readRecoveredWithdrawals", () => {
         relayerTip: 2n,
       },
     ])
+  })
+
+  it("leaves a vault move's burn to the moves engine, without reading its executor", async () => {
+    const [burn] = recovered.withdrawals
+    const memo = encodeWithdrawalMemo({ vaultMove: { nonce: `0x${"ab".repeat(32)}` } })
+    const moved = {
+      withdrawals: [{ ...burn!, memo }],
+      failures: [],
+    } as unknown as typeof recovered
+    let reads = 0
+    const scan = await readRecoveredWithdrawals(moved, {
+      node,
+      portal: PORTAL,
+      readExecutor: async () => {
+        reads += 1
+        throw new Error("no PORTAL on a MultiStepExecutor")
+      },
+    })
+    expect(scan).toEqual({ withdrawals: [], unread: [] })
+    expect(reads).toBe(0)
+  })
+
+  const failingDeps = (sighted: string[]) => ({
+    node,
+    portal: PORTAL,
+    readExecutor: async (): Promise<WithdrawalExecutor> => {
+      throw new Error("rpc down")
+    },
+    onSighted: (txHash: string) => void sighted.push(txHash),
+  })
+
+  it("tells `onSighted` of a vault move's burn, which the scan still leaves out", async () => {
+    const [burn] = recovered.withdrawals
+    const memo = encodeWithdrawalMemo({ vaultMove: { nonce: `0x${"ab".repeat(32)}` } })
+    const moved = { withdrawals: [{ ...burn!, memo }], failures: [] } as unknown as typeof recovered
+    const sighted: string[] = []
+
+    expect(await readRecoveredWithdrawals(moved, failingDeps(sighted))).toEqual({
+      withdrawals: [],
+      unread: [],
+    })
+    expect(sighted).toEqual([TX.toString()])
+  })
+
+  it("tells `onSighted` of each burn it could not read, and still reports them unread", async () => {
+    const sighted: string[] = []
+
+    expect(await readRecoveredWithdrawals(recovered, failingDeps(sighted))).toEqual({
+      withdrawals: [],
+      unread: [UNINDEXED.toString(), TX.toString()],
+    })
+    expect(sighted).toEqual([UNINDEXED.toString(), TX.toString()])
   })
 })

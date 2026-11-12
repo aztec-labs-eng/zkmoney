@@ -158,6 +158,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "sdk-vault-moves",
+    "runner": "vitest",
+    "path": "test/sandbox/vaultMoves.relayer.test.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "payments-paylink",
     "runner": "playwright",
     "path": "payments/paylink.spec.ts",

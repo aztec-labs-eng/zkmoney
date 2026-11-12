@@ -9,6 +9,7 @@ import type { WithdrawalPhase, WithdrawalRecord } from "../../src/core/services/
 import type { MoveQuote, MoveRecord } from "../../src/engine/moveTransition"
 import type { Transaction } from "../../src/types/transactions"
 import { arrivingFunds } from "../../src/engine/activityFeed"
+import type { HoldingPrice } from "../../src/core/services/holdings/holdingFigures"
 
 const E18 = 10n ** 18n
 const SIPA = `0x${"5a".repeat(20)}` as const
@@ -56,6 +57,15 @@ const move = (patch: Partial<MoveRecord>): MoveRecord =>
     startTime: 1_000,
     ...patch,
   } as MoveRecord)
+
+/** Each holding's price by its id, for 18-decimal shares of an asset of `assetDecimals`. */
+const pricedAt = (prices: Record<string, bigint>, assetDecimals = 18) =>
+  new Map<string, HoldingPrice>(
+    Object.entries(prices).map(([id, sharePrice]) => [
+      id,
+      { sharePrice, shareDecimals: 18, assetDecimals, readAt: 0 },
+    ]),
+  )
 
 const deposited = (amount: bigint) => ({ inboxIndex: 1n, amount, at: 1_000 })
 
@@ -137,18 +147,41 @@ describe("arrivingFunds", () => {
     expect(at(migration("failed"))).toBe(0n)
   })
 
-  it("counts a move into Savings at its quote, then at the shares it landed, priced", () => {
+  it("counts a move into Savings at its quote, then at the shares it landed, at its holding's price", () => {
     const quoted = (79_937n * E18) / 100n
-    expect(arrivingFunds({ ...none, burns: mined, moves: [move({})] })).toEqual({
+    const holdingPrices = pricedAt({ "fea-sky": (105n * E18) / 100n })
+    expect(arrivingFunds({ ...none, burns: mined, moves: [move({})], holdingPrices })).toEqual({
       main: 0n,
       savings: quoted,
     })
     const landed = move({ phase: "depositSeen", deposit: deposited(760n * E18) })
-    const price = (105n * E18) / 100n
-    expect(
-      arrivingFunds({ ...none, burns: mined, moves: [landed], sharePrice: price }).savings,
-    ).toBe(798n * E18)
-    expect(arrivingFunds({ ...none, burns: mined, moves: [landed] }).savings).toBe(quoted)
+    expect(arrivingFunds({ ...none, burns: mined, moves: [landed], holdingPrices }).savings).toBe(
+      798n * E18,
+    )
+    // Unknown until its own holding is priced: another holding's price never stands in.
+    const elsewhere = pricedAt({ "fea-other": E18 })
+    for (const moves of [[move({})], [landed]])
+      expect(
+        arrivingFunds({ ...none, burns: mined, moves, holdingPrices: elsewhere, sharePrice: E18 })
+          .savings,
+      ).toBe(0n)
+  })
+
+  it("counts a move into a vault of a 6-decimal asset at dollars, at DEFAULT_DECIMALS", () => {
+    // 800 DAI in, a Psm's 799.37 USDC quoted, 760 shares landed at 1.05 USDC each.
+    const usdc = (79_937n * 10n ** 6n) / 100n
+    const into = move({
+      holdingId: "fea-vault",
+      quote: { ...quote(760n * E18), conversionOut: usdc },
+    })
+    const holdingPrices = pricedAt({ "fea-vault": 1_050_000n }, 6)
+    expect(arrivingFunds({ ...none, burns: mined, moves: [into], holdingPrices }).savings).toBe(
+      (79_937n * E18) / 100n,
+    )
+    const landed = { ...into, phase: "depositSeen" as const, deposit: deposited(760n * E18) }
+    expect(arrivingFunds({ ...none, burns: mined, moves: [landed], holdingPrices }).savings).toBe(
+      798n * E18,
+    )
   })
 
   it("counts a move back to Main at its quote, then at what it deposited", () => {
@@ -190,7 +223,7 @@ describe("arrivingFunds", () => {
         ...none,
         burns: mined,
         moves: [stored],
-        sharePrice: E18,
+        holdingPrices: pricedAt({ "fea-sky": E18 }),
         balanceReadAt: { savings },
       }).savings
     expect(at()).toBe(10n * E18)

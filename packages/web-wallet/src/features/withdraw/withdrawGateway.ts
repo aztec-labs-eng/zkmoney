@@ -106,7 +106,9 @@ export interface RescanToken {
 }
 
 /** What a session's rescans read and write beside the wallet and account each call names. */
-export interface RescanDeps extends Pick<WithdrawalRescanDeps, "keep" | "chainName"> {
+export interface RescanDeps
+  extends Pick<WithdrawalRescanDeps, "keep" | "chainName">,
+    Pick<Parameters<typeof createWithdrawEventSource>[0], "onSighted"> {
   store: Withdrawals
   /** Main's deployment, for a token that names none. */
   deployment(): Promise<OxideEnvTuple>
@@ -225,6 +227,7 @@ async function rescanToken(
           forget()
           throw err
         }),
+      onSighted: deps.onSighted,
     }),
     store: deps.store,
     keep: deps.keep,

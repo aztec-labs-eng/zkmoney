@@ -141,6 +141,12 @@ export type ErrorCode =
   | "holding.unknownBridge"
   /** A contract a holding feature needs is missing, malformed or zero; `detail` names it. */
   | "holding.unusableAddress"
+  /** The wallet reads no holding of the feature's kind or conversion; `detail` names it. */
+  | "holding.unsupported"
+  /** A vault feature's deployment has no one usable executor feature; `detail` names why. */
+  | "holding.noExecutor"
+  /** The deployment lists more than one executor feature, so a move cannot pick one. */
+  | "holding.duplicateExecutor"
   /** A holding's yearly rate could not be read; its figures show without one. */
   | "holding.rateUnread"
   /** No port serves the holding's rail, or no holding has the id; `detail` names which. */
@@ -151,6 +157,8 @@ export type ErrorCode =
   | "move.exitOnly"
   /** A move route's escrow factory or executor serves other portals than its holding's bridges. */
   | "move.routeMismatch"
+  /** A move's route makes its burn's recovery data longer than a withdrawal is budgeted for. */
+  | "move.routeTooLong"
   /** L1 failed while a move's route was read or quoted, its simulated run included. */
   | "move.routeUnread"
   /**

@@ -226,6 +226,36 @@ describe("holdingLedger", () => {
     expect(ledger).toMatchObject({ counted: 1, shares: 240n * ONE, basis: 245n * ONE })
   })
 
+  it("keeps a vault of a 6-decimal asset's cost and earnings in that asset, not the base's 18", () => {
+    // 800 DAI in through a Psm: the vault took 799.37 USDC for 760 shares.
+    const usdc = (cents: bigint) => cents * 10_000n
+    const psmIn: LedgerMove = {
+      id: "p",
+      holdingId: "fea-vault",
+      direction: "in",
+      amount: 800n * ONE,
+      phase: "claimed",
+      assets: usdc(79_937n),
+      quote: { conversionOut: usdc(79_940n) },
+      deposit: { amount: 760n * ONE, at: 1 },
+      startTime: 0,
+    }
+    const half: LedgerMove = {
+      ...psmIn,
+      id: "o",
+      direction: "out",
+      amount: 380n * ONE,
+      phase: "burned",
+      startTime: 2,
+    }
+    const ledger = holdingLedger([psmIn, half], new Map())
+    expect(ledger).toMatchObject({ counted: 2, shares: 380n * ONE, basis: usdc(79_937n) / 2n })
+    // The 380 shares left redeem 402.80 USDC.
+    expect(holdingEarned(ledger, usdc(40_280n), 380n * ONE, 18)).toBe(
+      usdc(40_280n) - usdc(79_937n) / 2n,
+    )
+  })
+
   it("takes a millionth of a share as dust, whatever the share's decimals", () => {
     expect(shareDust(18)).toBe(10n ** 12n)
     expect(shareDust(6)).toBe(1n)

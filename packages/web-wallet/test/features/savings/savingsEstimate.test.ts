@@ -60,6 +60,7 @@ describe("selectSavingsEstimate", () => {
     rate: (55n * RATE_SCALE) / 1000n,
     readAt: T0,
     shareDecimals: 18,
+    assetDecimals: 18,
   }
   const at = (ms: number) => selectSavingsEstimate(position, true, T0 + ms)
 

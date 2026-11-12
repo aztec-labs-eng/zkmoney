@@ -9,6 +9,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
+import type { WithdrawalRecoveryResult } from "@oxide/oxide-client/withdrawal_recovery.js"
 import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
 import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
@@ -78,6 +79,21 @@ export function memoForEscrow(memo: WithdrawalMemo, escrow: Address): Withdrawal
 }
 
 /**
+ * The failed burns a later scan reads: those whose tx the node has not indexed. One it has indexed
+ * will never verify, so it is logged.
+ */
+export async function unindexedFailures(
+  failures: WithdrawalRecoveryResult["failures"],
+  node: Pick<ObsidionWallet["node"], "getTxEffect">,
+): Promise<string[]> {
+  const unread: string[] = []
+  for (const { txHash, reason } of failures)
+    if (!(await node.getTxEffect(txHash))) unread.push(txHash.toString())
+    else log.warn(`burn ${txHash.toString()} does not verify: ${reason}`)
+  return unread
+}
+
+/**
  * The scan of what `recoverWithdrawals` returned: each burn through an executor of `portal`, and the
  * txs a later scan reads.
  */
@@ -87,17 +103,24 @@ export async function readRecoveredWithdrawals(
     node: Pick<ObsidionWallet["node"], "getTxEffect" | "getTxReceipt">
     portal: Address
     readExecutor(address: Address): Promise<WithdrawalExecutor>
+    /**
+     * Told of each burn the moves engine may own: one whose memo names a vault move, which the scan
+     * leaves out, and one the scan could not read. It changes nothing the scan returns.
+     */
+    onSighted?: (txHash: string) => void
   },
 ): Promise<WithdrawScan> {
   const { node, portal } = deps
-  // A tx the node has not indexed reads later; one it has will never verify, so it is logged.
-  const unread: string[] = []
-  for (const { txHash, reason } of recovered.failures)
-    if (!(await node.getTxEffect(txHash))) unread.push(txHash.toString())
-    else log.warn(`burn ${txHash.toString()} does not verify: ${reason}`)
+  const unread = await unindexedFailures(recovered.failures, node)
   const executors = new Map<Address, Promise<WithdrawalExecutor | "unread">>()
   const scanned: ScannedWithdrawEvent[] = []
   for (const { txHash, messageHash, finalizationData, memo } of recovered.withdrawals) {
+    const decoded = decodeWithdrawalMemo(memo)
+    // A vault move's burn pays an executor with no plain terms; the moves engine reads it.
+    if (decoded.vaultMove) {
+      deps.onSighted?.(txHash.toString())
+      continue
+    }
     const address = getAddress(finalizationData.executor.toString())
     let read = executors.get(address)
     if (!read) {
@@ -130,9 +153,10 @@ export async function readRecoveredWithdrawals(
       amount: finalizationData.amount,
       proverTip: finalizationData.proverTip,
       relayerTip,
-      ...memoForEscrow(decodeWithdrawalMemo(memo), l1Recipient),
+      ...memoForEscrow(decoded, l1Recipient),
     })
   }
+  for (const txHash of unread) deps.onSighted?.(txHash)
   return { withdrawals: scanned, unread }
 }
 
@@ -142,6 +166,7 @@ export function createWithdrawEventSource(deps: {
   accountAddress: string
   /** The terms of an executor a burn names. A burn through an executor of another portal is skipped. */
   readExecutor(address: Address): Promise<WithdrawalExecutor>
+  onSighted?: (txHash: string) => void
 }): WithdrawEventSource {
   const owner = AztecAddress.fromStringUnsafe(deps.accountAddress)
   const node = deps.wallet.node
@@ -159,7 +184,7 @@ export function createWithdrawEventSource(deps: {
         recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
         filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
       }),
-      { node, portal, readExecutor: deps.readExecutor },
+      { node, portal, readExecutor: deps.readExecutor, onSighted: deps.onSighted },
     )
   return {
     headBlock: async () => Number(await node.getBlockNumber()),

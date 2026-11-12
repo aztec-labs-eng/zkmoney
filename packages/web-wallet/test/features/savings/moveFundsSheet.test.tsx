@@ -130,6 +130,7 @@ vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: 
 import {
   MoveFundsSheet,
   sharesFor,
+  sheetQuote,
 } from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as SavingsLine["line"]
@@ -139,10 +140,12 @@ const line = memoryStore<SavingsLine>({
   others: [],
   hydrated: true,
 })
-const setPosition = (next: Omit<SavingsPosition, "shareDecimals">) =>
+const setPosition = (
+  next: Omit<SavingsPosition, "shareDecimals" | "assetDecimals"> & { assetDecimals?: number },
+) =>
   line.set({
     line: LINE,
-    position: { ...next, shareDecimals: 18 },
+    position: { assetDecimals: 18, ...next, shareDecimals: 18 },
     others: [],
     hydrated: true,
   })
@@ -319,6 +322,25 @@ describe("MoveFundsSheet", () => {
     )
   })
 
+  it("sizes a move out of a vault of a 6-decimal asset in dollars", async () => {
+    // 100 shares worth 105.50 USDC.
+    setPosition({
+      shares: 100n * ONE,
+      value: 105_500_000n,
+      sharePrice: 1_055_000n,
+      readAt: 1,
+      assetDecimals: 6,
+    })
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    act(() => button("MAX").click())
+    await settle()
+    expect(input().value).toBe("105.5")
+    expect(state.quote).toHaveBeenLastCalledWith("out", 100n * ONE)
+    type("21.1")
+    await settle()
+    expect(state.quote).toHaveBeenLastCalledWith("out", 20n * ONE)
+  })
+
   it("moves in the whole DAI balance for MAX, past the cent the field shows", async () => {
     state.balance = 50n * ONE + (129999n * ONE) / 1_000_000n
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
@@ -397,6 +419,24 @@ describe("MoveFundsSheet", () => {
     act(() => button("Review").click())
     await act(async () => button("Confirm move").click())
     expect(state.move).toHaveBeenCalledWith("out", expect.any(BigInt))
+  })
+})
+
+describe("sheetQuote", () => {
+  it("shows a vault's 6-decimal asset in dollars beside the DAI it moves", () => {
+    // In: 800 DAI burned, 799.37 USDC converted for the vault.
+    expect(
+      sheetQuote("in", 800n * ONE, railQuote({ value: 760n * ONE, net: 799_370_000n }), 6),
+    ).toMatchObject({ value: 800n * ONE, net: (79_937n * ONE) / 100n, fee: (63n * ONE) / 100n })
+    // Out: 760 shares redeem 798 USDC, converted to 797.50 DAI.
+    expect(
+      sheetQuote(
+        "out",
+        760n * ONE,
+        railQuote({ value: 798_000_000n, net: (7975n * ONE) / 10n }),
+        6,
+      ),
+    ).toMatchObject({ value: 798n * ONE, net: (7975n * ONE) / 10n, fee: ONE / 2n })
   })
 })
 
