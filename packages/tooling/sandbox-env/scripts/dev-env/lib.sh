@@ -18,6 +18,23 @@ drop_oxide_service_state() {
   rm -rf "$SANDBOX_ENV_DIR/resolver-service/data"/sandbox-resolver*
 }
 
+# One sandbox:up at a time. A second run, such as a preview relaunch fired mid bring-up, would rebuild
+# the dists the first is loading and start every service twice, so it waits, then finds the stack up.
+# The lock is a symlink to the holder's pid, so any exit frees it.
+wait_for_sandbox_up_lock() {
+  local lock="$1/sandbox-up.lock" holder args said=""
+  until ln -s "$$" "$lock" 2>/dev/null; do
+    holder=$(readlink "$lock") || continue
+    if args=$(ps -o args= -p "$holder" 2>/dev/null) && [[ $args == *"${0##*/}"* ]]; then
+      [ -n "$said" ] || say "waiting for the sandbox:up already running (pid $holder)"
+      said=1
+      sleep 2
+    elif [ "$(readlink "$lock")" = "$holder" ]; then
+      rm -f "$lock"
+    fi
+  done
+}
+
 # Prefix for a long-lived service, as in `"${DETACH[@]}" anvil … &`: it runs in a session of its own, so
 # the hangup of the terminal or session that started the stack never reaches it. nohup is not
 # enough, because node resets SIGHUP to its default at startup. macOS has no setsid(1).

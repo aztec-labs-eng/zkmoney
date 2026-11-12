@@ -83,14 +83,14 @@ A browser on another machine cannot reach the stack's `localhost` ports. Put the
    ```shell
    echo SANDBOX_PUBLIC_ORIGIN=https://wallet-dev.ngrok.app >> packages/web-wallet/.env.local
    ```
-3. [A] `pnpm sandbox:up --wallet`. It starts only what is not running, so it is also the command to rerun after the machine restarts.
+3. [A] `pnpm sandbox:up --wallet`. It starts only what is not running, so it is also the command to rerun after the machine restarts. A run started while another is going waits for it.
 4. Open the public URL.
 
 Treat the URL as a secret. Anyone who has it can read this checkout's source through the dev server and call the sandbox's anvil, node, config service and resolver, so share it only with people who may read the repository.
 
 With `SANDBOX_PUBLIC_ORIGIN` set, the dev server (`packages/web-wallet/serviceMounts.ts`):
 
-- accepts the public host, which vite's host check otherwise refuses with 403;
+- accepts the public host, which vite's host check otherwise refuses with 403. A forwarder that rewrites `Host` to `localhost:5173`, as Capy's does, gets the page either way, but without the next point every sandbox request goes to the viewer's own `localhost`;
 - runs a script before the app that sends each request for a loopback service to the path the dev server always serves it at on its own origin: `/svc/node` (8080), `/svc/l1` (8545), `/svc/config` (8083), `/svc/resolver` (5070), `/svc/account` and `/svc/enclave`;
 - uses the public host as the passkey RP. A local build may name any host outside zk.money; a deployed environment's RP cannot change ([browser passkey RPs](account/web-passkey-rps.md)).
 

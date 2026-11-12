@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Bring up the full local sandbox stack (headless) for the web wallet or a
 # non-interactive CI run. Idempotent: every step checks before acting, so
-# re-runs are cheap and a partially-up stack is completed rather than restarted.
+# re-runs are cheap and a partially-up stack is completed rather than restarted. A run started while
+# another is going waits for it.
 #
 #   1. Anvil on 8545 with the P256 precompile (Odyssey flag on foundry ≤1.3,
 #      `--hardfork osaka` on newer anvils — EIP-7951 puts P256VERIFY at 0x100).
@@ -55,6 +56,7 @@ AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
 if [ -d "$HOME/.foundry/bin" ]; then PATH="$HOME/.foundry/bin:$PATH"; fi
 LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/webwallet-sandbox-logs}"
 mkdir -p "$LOG_DIR"
+wait_for_sandbox_up_lock "$LOG_DIR"
 
 # The config leaf, built before anything starts. Both the profile generator and the config server
 # import its compiled output, and its build wipes @obsidion/core's dist — harmless here, but not

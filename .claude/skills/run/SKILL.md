@@ -32,10 +32,10 @@ It ends with `Stack and web wallet are up: http://localhost:5173`. If it exits n
      port: 5173,
      title: "zk.money wallet (sandbox)",
      cwd: "/workspace/obsidion-wallet",
-     command: "pnpm sandbox:up --wallet > /tmp/webwallet-relaunch.log 2>&1",
+     command: "pnpm sandbox:up --wallet >> /tmp/webwallet-relaunch.log 2>&1",
    })
    ```
-   Set `cwd` to the repository root. Capy runs `command` when the machine wakes and nothing listens on 5173. Sleep kills every process, so the command has to bring the whole stack back, and it must leave a running stack alone. `sandbox:up --wallet` does both. Never use a command that tears down or wipes the stack. The result's `preview_url` (`https://5173-<random>.capysandbox.net`) lasts 24 hours. Publishing the port again keeps the same URL.
+   Set `cwd` to the repository root. When someone opens the preview after the machine slept, Capy reruns `command` if nothing listens on 5173. It does not when you wake the machine yourself, so then run `pnpm sandbox:up --wallet`. Sleep kills every process, so the command has to bring the whole stack back, and it must leave a running stack alone. `sandbox:up --wallet` does both. The dev server starts last, so opening the preview again during the two minutes the stack takes can start the command again: that run waits for the first, then changes nothing. Never use a command that tears down or wipes the stack. The result's `preview_url` (`https://5173-<random>.capysandbox.net`) lasts 24 hours. Publishing the port again keeps the same URL.
 2. Give the dev server its public origin, replacing `<preview_url>`. The server restarts by itself, and `web-wallet.log` then shows `server restarted.`:
    ```bash
    URL=<preview_url>
@@ -43,8 +43,8 @@ It ends with `Stack and web wallet are up: http://localhost:5173`. If it exits n
    sed -i '/^SANDBOX_PUBLIC_ORIGIN=/d' packages/web-wallet/.env.local
    echo "SANDBOX_PUBLIC_ORIGIN=$URL" >> packages/web-wallet/.env.local
    ```
-   From then on the dev server accepts the preview host, sends the browser's sandbox requests through its own `/svc/*` paths, and makes the preview host the passkey RP (runbook §2c). The relaunch command reads the file too. If the restart fails with `conflicts with local: expected localhost`, passkey-web's build predates this checkout: run `pnpm build:passkey-web`, then `kill -- -$(cat /tmp/webwallet-sandbox-logs/web-wallet.pid)` and `pnpm sandbox:up --wallet`.
-3. Check the preview. Open the URL with the browser tool. The network log must show no request to `localhost` and the console no errors. **Create Account** must reach the **Save your account** screen.
+   From then on the dev server accepts the preview host, sends the browser's sandbox requests through its own `/svc/*` paths, and makes the preview host the passkey RP (runbook §2c). Before this step the preview still loads, because Capy's forwarder sends `Host: localhost:5173`, but every sandbox request goes to the viewer's own `localhost`. The relaunch command reads the file too. If the restart fails with `conflicts with local: expected localhost`, passkey-web's build predates this checkout: run `pnpm build:passkey-web`, then `kill -- -$(cat /tmp/webwallet-sandbox-logs/web-wallet.pid)` and `pnpm sandbox:up --wallet`.
+3. Check the preview. Open the URL with the browser tool. The console must show no errors, and **Create Account** must reach the **Save your account** screen. A network log with no `localhost` request does not prove the page sends none: this browser runs on the same machine, so a leaked request still succeeds, and the log can miss requests made during boot. For proof, drive a browser whose loopback traffic fails, such as Chromium through a proxy that refuses loopback hosts, started with `--proxy-bypass-list=<-loopback>` so `localhost` goes through the proxy too.
 4. Give the person the URL. They create the passkey in their own browser. Tell them to keep the URL to themselves: it serves this checkout's source and the sandbox's unlocked anvil accounts to anyone who has it.
 5. Keep the machine awake while they use it. Each request to the preview keeps it awake 5 more minutes, for up to 4 hours after the thread was last used. If the machine sleeps, the relaunch starts a fresh chain, so the person's sandbox account is gone. To keep the machine awake longer, end your turn with this background command (`timeout: 21600`, the 6-hour maximum) and `wait` on its operation. It also wakes you if the wallet stops answering:
    ```bash
