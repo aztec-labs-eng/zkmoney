@@ -2,7 +2,7 @@ import { BootGate } from "./BootGate"
 import bakedProfile from "virtual:baked-config-profile"
 import bakedFeatures from "virtual:baked-features"
 import { resolveBootConfig, type ResolveBootConfigInput } from "./config/env"
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import type { Pace } from "@obsidion/core/cadence"
 import { queries, type QueryEntry } from "@obsidion/front-core"
 import { demoScenario } from "./dev/demoFlag"
@@ -81,7 +81,18 @@ function bootRead(profileFetch?: typeof fetch): QueryEntry<PageBoot> {
   })()
 }
 
+// A demo page's boot, rebuilt on a move to another mock; a production build folds this to null.
+const MockBootGate = import.meta.env.DEV
+  ? lazy(() => import("./app/MockBootGate/MockBootGate").then((m) => ({ default: m.MockBootGate })))
+  : null
+
 export default function WalletBoot({ profileFetch }: { profileFetch?: typeof fetch }) {
   const [boot] = useState(() => bootRead(profileFetch))
+  if (MockBootGate && demoScenario())
+    return (
+      <Suspense fallback={null}>
+        <MockBootGate first={boot} next={() => bootRead(profileFetch)} />
+      </Suspense>
+    )
   return <BootGate boot={boot} />
 }
