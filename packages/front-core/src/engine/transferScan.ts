@@ -137,12 +137,13 @@ type SavingsToken = { tokenService: BalanceReader & { tokenAddress: { toString()
 
 /**
  * The holdings' share tokens, looked up after the first balance; from then on their shares are read
- * beside Main's.
+ * beside Main's. Each opens on its own, so one that cannot open is retried without holding back the
+ * others.
  */
 export function savingsLookup<W, A>(deps: {
   wallet: Service<W>
   account: Service<A>
-  lookup(wallet: W, account: A): Promise<readonly SavingsToken[]>
+  lookup(wallet: W, account: A): Promise<readonly (() => Promise<SavingsToken>)[]>
   scan: Pick<TransferScan, "alsoRead" | "refreshBalance">
 }): Task {
   return task("savingsLookup", {
@@ -152,11 +153,20 @@ export function savingsLookup<W, A>(deps: {
     backoff: { baseMs: SAVINGS_LOOKUP_RETRY_MS, maxMs: SAVINGS_LOOKUP_RETRY_MS },
     async run({ wallet, account, signal }) {
       const found = await within(deps.lookup(wallet, account), "savingsLookup", { signal })
-      if (found.length === 0) return
-      for (const { tokenService } of found) {
+      const opened = await within(
+        Promise.allSettled(found.map((open) => open())),
+        "savingsLookup",
+        { signal },
+      )
+      const tokens = opened.flatMap((r) => (r.status === "fulfilled" ? [r.value.tokenService] : []))
+      for (const tokenService of tokens) {
         deps.scan.alsoRead(tokenService.tokenAddress.toString(), tokenService)
       }
-      await within(deps.scan.refreshBalance(), "refreshBalance", { signal })
+      if (tokens.length > 0) {
+        await within(deps.scan.refreshBalance(), "refreshBalance", { signal })
+      }
+      const failed = opened.find((r): r is PromiseRejectedResult => r.status === "rejected")
+      if (failed) throw failed.reason
     },
   })
 }
