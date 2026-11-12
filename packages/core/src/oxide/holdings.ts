@@ -112,6 +112,9 @@ const ADAPTER_CONTRACT = /^(.+)Adapter$/
 
 type Problem = Omit<RejectedHolding, "id">
 
+/** Whether a step returned why it failed. */
+const isProblem = (x: object): x is Problem => "code" in x
+
 const isMember = <T extends string>(values: readonly T[], value: unknown): value is T =>
   (values as readonly unknown[]).includes(value)
 
@@ -136,9 +139,9 @@ function skyHolding(
   feature: OxideFeature,
 ): SkyEscrowHolding | Problem {
   const base = roleBridge(deployment, feature, SKY_ROLES.base)
-  if ("code" in base) return base
+  if (isProblem(base)) return base
   const held = roleBridge(deployment, feature, SKY_ROLES.held)
-  if ("code" in held) return held
+  if (isProblem(held)) return held
   const { skyEscrowFactory: factory, skyWithdrawalExecutor: withdrawalExecutor } = feature.contracts
   if (!isWellFormedNonZeroL1Address(factory)) {
     return { code: "holding.unusableAddress", detail: "skyEscrowFactory" }
@@ -189,7 +192,7 @@ function deploymentExecutor(
   const [feature] = all
   if (!feature) return { code: "holding.noExecutor", detail: EXECUTOR_PROJECT }
   const read = multiStepExecutor(feature)
-  if (!("code" in read)) return read
+  if (!isProblem(read)) return read
   rejected.push({ id: feature.id, ...read })
   return { code: "holding.noExecutor", detail: feature.id }
 }
@@ -202,14 +205,14 @@ function vaultHolding(
 ): ExecutorHolding | Problem {
   if (!VAULT_ID.test(feature.id)) return { code: "holding.unsupported", detail: feature.id }
   const base = roleBridge(deployment, feature, VAULT_ROLES.base)
-  if ("code" in base) return base
+  if (isProblem(base)) return base
   const held = roleBridge(deployment, feature, VAULT_ROLES.held)
-  if ("code" in held) return held
+  if (isProblem(held)) return held
   const { conversion } = feature.variables
   if (!isMember(CONVERSION_KINDS, conversion)) {
     return { code: "holding.unsupported", detail: `conversion ${String(conversion)}` }
   }
-  if ("code" in executor) return executor
+  if (isProblem(executor)) return executor
   const terms = "erc4626"
   const needs = [...MOVE_ADAPTERS, ...TERMS_ADAPTERS[terms], ...CONVERSION_ADAPTERS[conversion]]
   const missing = needs.find((kind) => executor.adapters[kind] === undefined)
@@ -249,7 +252,7 @@ export function deploymentHoldings(deployment: OxideDeployment): DeploymentHoldi
         ? vaultHolding(deployment, feature, executor)
         : undefined
     if (read === undefined) continue
-    if ("code" in read) rejected.push({ id: feature.id, ...read })
+    if (isProblem(read)) rejected.push({ id: feature.id, ...read })
     else holdings.push(read)
   }
   return { holdings, rejected }
