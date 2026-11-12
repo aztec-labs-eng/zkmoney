@@ -855,3 +855,95 @@ describe("the network's sheet raised over a step", () => {
     expect(approveButton()).not.toBeNull()
   })
 })
+
+describe("leaving a saved add", () => {
+  const overlay = () => container.querySelector<HTMLDialogElement>("dialog.ww-modal-overlay")!
+  /** The Passkeys sheet's own close button, not the leave sheet's. */
+  const closeButton = () =>
+    overlay().querySelector<HTMLButtonElement>(":scope > .ww-modal > .ww-modal__close button")!
+  const clickOutside = () => act(async () => overlay().click())
+  const tap = async (button: HTMLButtonElement | null) => {
+    await act(async () => button!.click())
+    await flush()
+  }
+
+  it("closes on a click outside before the backup is saved", async () => {
+    await mount()
+    await clickOutside()
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("stays open on a click outside once it is saved, and asks before the close button leaves", async () => {
+    await rotations.put(createdRecord())
+    await mount()
+    await flush(2)
+    await clickOutside()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(byTestId("backup-leave-confirm")).toBeNull()
+
+    await tap(closeButton())
+    expect(onClose).not.toHaveBeenCalled()
+    await tap(byTestId("backup-stay"))
+    expect(byTestId("backup-leave-confirm")).toBeNull()
+    expect(approveButton()).not.toBeNull()
+
+    // Backing out of leaving leaves Cancel asking as before.
+    await tap(byTestId("backup-cancel"))
+    expect(byTestId("backup-cancel-confirm")).not.toBeNull()
+    await tap(byTestId("backup-stay"))
+
+    await tap(closeButton())
+    await tap(byTestId("backup-leave-confirm"))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect((await rotations.get(OWNER))?.phase).toBe("created")
+  })
+
+  it("asks while the network works too, and closes a finished add at once", async () => {
+    await rotations.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
+    await mount()
+    await flush(2)
+    await tap(closeButton())
+    expect(onClose).not.toHaveBeenCalled()
+    expect(byTestId("backup-leave-confirm")).not.toBeNull()
+
+    await reopen()
+    await rotations.put(signedRecord({ phase: "done" }))
+    await flush(2)
+    await clickOutside()
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks before a failed sheet's Cancel, unless dropping the attempt is its only way on", async () => {
+    const parked = (attention: "route" | "corrupt") =>
+      signedRecord({ phase: "attention", attention, suspended: "signed" })
+    await rotations.put(parked("route"))
+    await mount()
+    await flush(2)
+    await tap(byTestId("backup-failed-cancel"))
+    expect(byTestId("backup-cancel-confirm")).not.toBeNull()
+    expect(await rotations.get(OWNER)).not.toBeNull()
+
+    await reopen()
+    await rotations.put(parked("corrupt"))
+    await flush(2)
+    await tap(byTestId("backup-failed-cancel"))
+    await flush(2)
+    expect(byTestId("backup-cancel-confirm")).toBeNull()
+    expect(await rotations.get(OWNER)).toBeNull()
+  })
+
+  it("asks before Cancel drops the saved attempt", async () => {
+    await rotations.put(createdRecord())
+    await mount()
+    await flush(2)
+    await tap(byTestId("backup-cancel"))
+    await tap(byTestId("backup-stay"))
+    expect(await rotations.get(OWNER)).not.toBeNull()
+
+    await tap(byTestId("backup-cancel"))
+    await tap(byTestId("backup-cancel-confirm"))
+    await flush(2)
+    expect(await rotations.get(OWNER)).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})
