@@ -1,7 +1,8 @@
 /**
  * The CLI account's L2 side of the moves engine. A burn seeds its withdrawal record, as every
  * front's burn does, and pays its fee through the sandbox's SponsoredFPC. A recovery is signed and
- * sent by the account's recovery key, which the sandbox's anvil funds.
+ * sent by the account's recovery key, which the sandbox's anvil funds. A vault move's record is a
+ * plain withdrawal's: the record has no field for one.
  */
 import type { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -9,11 +10,12 @@ import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { toFailure, WalletError } from "@obsidion/core/errors"
-import type { OxideBridge, SkyEscrowHolding } from "@obsidion/core/oxide"
+import type { ExecutorHolding, OxideBridge, SkyEscrowHolding } from "@obsidion/core/oxide"
 import {
   bestEffort,
   conflictingPendingTx,
   deriveSkyEscrowSalts,
+  deriveVaultMoveSalts,
   isFailedSubmission,
   l1ExecutorReads,
   skyEscrowExecutors,
@@ -22,11 +24,19 @@ import {
   type BurnRequest,
   type BurnResult,
   type L1Call,
+  type MoveBurn,
   type MovesAccount,
   type Store,
   type Withdrawals,
 } from "@obsidion/front-core/headless"
-import { createWithdrawEventSource, type TxHashCallback } from "@obsidion/sdk"
+import {
+  buildBurnReleaseArgs,
+  createWithdrawEventSource,
+  recoverVaultMoveBurns,
+  WithdrawFinalizationError,
+  type TxHashCallback,
+  type VaultMoveBurn,
+} from "@obsidion/sdk"
 import {
   createTestClient,
   createWalletClient,
@@ -44,6 +54,8 @@ export interface NodeAccountDeps {
   opened: OpenedAccount
   /** The deployment's Sky holdings: the factories and executors the account's burns name. */
   sky: readonly SkyEscrowHolding[]
+  /** The deployment's vault holdings: the executors their burns pay. */
+  vaults: readonly ExecutorHolding[]
   withdrawals: Pick<Withdrawals, "create" | "apply" | "remove">
   /** The operations with a burn in flight, which the withdrawal tracker leaves to this account. */
   live: Store<ReadonlySet<string>>
@@ -51,7 +63,7 @@ export interface NodeAccountDeps {
 }
 
 export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
-  const { opened, sky, withdrawals, live } = deps
+  const { opened, sky, vaults, withdrawals, live } = deps
   const { account, wallet, l1, stored, tokenService } = opened
   const secret = Fr.fromString(stored.masterSecret)
   const recovery = privateKeyToAccount(stored.recoveryKey)
@@ -66,10 +78,9 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
 
   const burn = async (request: BurnRequest, signal?: AbortSignal): Promise<BurnResult> => {
     const { source, amount, withdrawalLocalId: localId, operationId } = request
-    const { escrow } = request.withdrawal
-    if (!escrow || !("sky" in escrow.memo))
-      throw new WalletError("invariant", "a Sky move's burn has no escrow")
-    const memo = escrow.memo.sky
+    const { escrow, multiStep } = request.withdrawal
+    const sky = escrow && "sky" in escrow.memo ? escrow.memo.sky : undefined
+    if (!sky && !multiStep) throw new WalletError("invariant", "a move's burn has no route")
     const token = await tokenService(source)
     if ((await token.getBalance()) < amount) throw new WalletError("move.overspent")
     token.setTeeSigner(await connectSigner(source))
@@ -83,7 +94,7 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       amount: formatUnits(amount, info.decimals),
       rawAmount: amount.toString(),
       relayerTip: request.releaseTip.toString(),
-      ...(escrow.withdrawalFee ? { withdrawalFee: escrow.withdrawalFee.toString() } : {}),
+      ...(escrow?.withdrawalFee ? { withdrawalFee: escrow.withdrawalFee.toString() } : {}),
       tokenSymbol: info.symbol,
       tokenDecimals: info.decimals,
       phase: "submitting",
@@ -91,16 +102,18 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       deployment: {
         portal: source.portal as Hex,
         l2Token: source.l2Token,
-        ...(escrow.executor ? { executor: escrow.executor } : {}),
+        ...(escrow?.executor ? { executor: escrow.executor } : {}),
       },
-      skyMove: {
-        direction: request.direction,
-        factory: memo.factory,
-        recipientCommitment: memo.recipientCommitment,
-        recoveryCommitment: memo.recoveryCommitment,
-        relayerTip: memo.relayerTip.toString(),
-        nonce: memo.nonce,
-      },
+      ...(sky && {
+        skyMove: {
+          direction: request.direction,
+          factory: sky.factory,
+          recipientCommitment: sky.recipientCommitment,
+          recoveryCommitment: sky.recoveryCommitment,
+          relayerTip: sky.relayerTip.toString(),
+          nonce: sky.nonce,
+        },
+      }),
     })
     let stamped: string | undefined
     own(operationId, true)
@@ -183,10 +196,10 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       send: sendL1,
     },
     runRoute: sendL1,
-    salts: (nonce, rail) => {
-      if (rail !== "skyEscrow") throw new WalletError("invariant", `no salts for rail ${rail}`)
-      return deriveSkyEscrowSalts(secret, nonce)
-    },
+    salts: (nonce, rail) =>
+      rail === "skyEscrow"
+        ? deriveSkyEscrowSalts(secret, nonce)
+        : deriveVaultMoveSalts(secret, nonce),
     balance: async (bridge: OxideBridge) => (await tokenService(bridge)).getBalance(),
     burn,
     messageReady: (messageKey) => isL1ToL2MessageReady(wallet.node, Fr.fromHexString(messageKey)),
@@ -202,18 +215,68 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       })
     },
     async moveBurns(bridge, rail) {
-      if (rail !== "skyEscrow") return { burns: [], unread: false }
       // The PXE reads the token's events only once its contract is registered.
       await (await tokenService(bridge)).getTokenContract()
+      const portal = await portalContract(l1, bridge.portal).getPortalDomain()
       const source = createWithdrawEventSource({
         wallet,
-        portal: await portalContract(l1, bridge.portal).getPortalDomain(),
+        portal,
         accountAddress: account.getAddress().toString(),
         readExecutor,
       })
-      const factories = sky.map((h) => h.escrow.factory as Address)
-      const head = await source.headBlock()
-      return skyEscrowMoveBurns(source, { factories, fromBlock: 1, toBlockExclusive: head + 1 })
+      const range = { fromBlock: 1, toBlockExclusive: (await source.headBlock()) + 1 }
+      if (rail === "skyEscrow") {
+        const factories = sky.map((h) => h.escrow.factory as Address)
+        return skyEscrowMoveBurns(source, { factories, ...range })
+      }
+      const { burns, unread } = await recoverVaultMoveBurns({
+        wallet,
+        portal,
+        owner: account.getAddress(),
+        executors: vaults.map((h) => h.executor.address as Address),
+        ...range,
+      })
+      return {
+        burns: await Promise.all(burns.map((burn) => executorBurn(source, burn))),
+        unread: unread.length > 0,
+      }
     },
+    async releaseArgs({ txHash, source, executor }, tipRecipient) {
+      await (await tokenService(source)).getTokenContract()
+      const [portal, signer] = await Promise.all([
+        portalContract(l1, source.portal).getPortalDomain(),
+        connectSigner(source),
+      ])
+      try {
+        return await buildBurnReleaseArgs(
+          { node: wallet.node, wallet, signer, portal, executor, l1 },
+          { burnTxHash: txHash as Hex, owner: account.getAddress(), tipRecipient },
+        )
+      } catch (error) {
+        if (!(error instanceof WithdrawFinalizationError)) throw error
+        const code =
+          error.reason === "enclave-unavailable" ? "move.signerUnreachable" : "move.noRecovery"
+        throw new WalletError(code, `${txHash}: ${error.reason}`, { cause: error })
+      }
+    },
+  }
+}
+
+async function executorBurn(
+  source: { blockTimestampMs: (blockNumber: number) => Promise<number | undefined> },
+  burn: VaultMoveBurn,
+): Promise<MoveBurn<"executor">> {
+  const timestampMs = await source.blockTimestampMs(burn.blockNumber)
+  if (timestampMs === undefined)
+    throw new WalletError("scan.incomplete", `L2 block ${burn.blockNumber} unread`)
+  return {
+    rail: "executor",
+    destination: burn.destination,
+    txHash: burn.txHash,
+    timestampMs,
+    withdrawalId: burn.withdrawalId,
+    amount: burn.amount,
+    nonce: burn.nonce,
+    recipientCommitment: burn.recipientCommitment,
   }
 }

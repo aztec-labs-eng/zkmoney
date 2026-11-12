@@ -75,6 +75,8 @@ if [ "$WIPE" = "1" ]; then
   rm -rf "$REPO_ROOT/packages/sdk"/pxe-0x*
   # The holdings CLI's accounts and their PXE stores are of the chain that made them.
   rm -rf "$SANDBOX_ENV_DIR/.holdings"
+  # Etherplan's state of the oxide features the deploy applied on that chain.
+  rm -rf "$SANDBOX_ENV_DIR/.etherplan"
   rm -f "$AZTEC_LOG"
   rm -rf "$LOG_DIR"
 fi
