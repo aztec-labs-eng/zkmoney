@@ -2,14 +2,14 @@
 // Builds dist/<framework>.xcframework for one pin: a dynamic framework per iOS slice, named after
 // the Aztec major version, so the frameworks of two versions link into one app.
 //
-// Usage: build.mjs <pin>
+// Usage: pnpm build:xcframework <pin>
 import { cpSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { IOS_SLICES, linkSlice, loadPin, pkg, platformOf, read, run, sha256 } from "./lib.mjs"
+import { IOS_SLICES, linkSlice, loadPin, pkg, platformOf, read, root, run, sha256 } from "./lib.mjs"
 
 const [pinName] = process.argv.slice(2)
 if (!pinName) {
-  console.error("usage: build.mjs <pin>")
+  console.error("usage: pnpm build:xcframework <pin>")
   process.exit(2)
 }
 const pin = loadPin(pinName)
@@ -83,4 +83,4 @@ writeFileSync(
     2,
   )}\n`,
 )
-console.log(`Built ${path.relative(process.cwd(), xcframework)}`)
+console.log(`Built ${path.relative(root, xcframework)}`)

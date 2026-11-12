@@ -24,9 +24,13 @@ import { fileURLToPath } from "node:url"
 
 export const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 
+/** The repository root. A relative path in the environment is read from here, as bootstrap does. */
+export const root = path.resolve(pkg, "../..")
+
 if (process.env.OBSIDION_BUILD_CACHE === "off")
   throw new Error("The native prover needs a build cache: unset OBSIDION_BUILD_CACHE=off")
 export const cache = path.resolve(
+  root,
   process.env.OBSIDION_BUILD_CACHE || path.join(homedir(), ".cache/obsidion-wallet"),
   "mobile-prover",
 )
