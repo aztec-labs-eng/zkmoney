@@ -38,12 +38,6 @@ export interface MoveQuote {
   feeBeneficiary?: Address
 }
 
-/** What the holding's terms take now: a deposit in the asset, a redeem in the held token. */
-export interface MoveLimits {
-  maxDeposit: bigint
-  maxRedeem: bigint
-}
-
 /** The escrow a Sky escrow move's burn pays, and the tip it pays whoever runs it. */
 export interface MoveEscrow {
   factory: Address
@@ -97,8 +91,6 @@ interface MoveFields {
   endTime?: number
   /** When the burn's release paid the route's L1 target, read off L1 for a replayed move. */
   releasedAt?: number
-  /** The terms' limits, read while the release waits. */
-  observed?: { at: number } & MoveLimits
   l1?: { releaseTx?: Hash; depositTx?: Hash; recoveryTx?: Hash }
   deposit?: MoveDeposit
   /** What the vault took in moving in, or paid out moving out, in its asset, as the run reports. */
@@ -134,13 +126,7 @@ export type ReplayedPhase = Extract<MovePhase, "burned" | "released" | "depositS
 export type ReplayedMove = MoveRailFields &
   Omit<
     MoveFields,
-    | "phase"
-    | "quote"
-    | "withdrawalLocalId"
-    | "withdrawalId"
-    | "observed"
-    | "failure"
-    | "replayedFrom"
+    "phase" | "quote" | "withdrawalLocalId" | "withdrawalId" | "failure" | "replayedFrom"
   > & { phase: ReplayedPhase; withdrawalId: Hex; replayedFrom: string }
 
 export type MoveEvent =
@@ -156,7 +142,6 @@ export type MoveEvent =
   | { type: "scanned"; to: bigint }
   | { type: "depositSeen"; txHash: Hash; deposit: MoveDeposit }
   | { type: "claimed"; at: number }
-  | { type: "observed"; limits: MoveLimits; at: number }
   | { type: "failed"; failure: Failure; at: number }
   /** The funds went back to `to` on L1 before the route ran. */
   | { type: "recovered"; txHash: Hash; to: Address; at: number }
@@ -244,17 +229,6 @@ export function moveTransition(
     case "claimed":
       if (record.phase !== "depositSeen") return undefined
       return { ...record, phase: "claimed", endTime: event.at }
-    case "observed":
-      if (!BEFORE_RELEASE.has(record.phase)) return undefined
-      if (record.observed && event.at <= record.observed.at) return undefined
-      return {
-        ...record,
-        observed: {
-          at: event.at,
-          maxDeposit: event.limits.maxDeposit,
-          maxRedeem: event.limits.maxRedeem,
-        },
-      }
     case "failed":
       if (!BEFORE_RELEASE.has(record.phase)) return undefined
       return { ...record, phase: "failed", failure: event.failure, endTime: event.at }

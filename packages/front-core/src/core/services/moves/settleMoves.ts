@@ -88,9 +88,7 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
   const released: MoveEvent[] = []
   if (move.phase === "burning" || move.phase === "burned") {
     if (withdrawalId === undefined) return []
-    if (!(await routes.withdrawalSpent(route, move.direction, withdrawalId))) {
-      return [{ type: "observed", limits: await routes.limits(route), at }]
-    }
+    if (!(await routes.withdrawalSpent(route, move.direction, withdrawalId))) return []
     const seen = range && (await releaseSeen(routes, route, move, withdrawalId, range))
     if (seen) released.push(seen)
     const outcome =
@@ -110,7 +108,7 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
       return [{ type: "recovered", txHash: outcome.txHash, to: outcome.to, at }]
     }
     if (outcome?.kind !== "ran") {
-      return [...released, ...scanned, { type: "observed", limits: await routes.limits(route), at }]
+      return [...released, ...scanned]
     }
     released.push({ type: "released", txHash: releaseTx, assets: outcome.assets })
   }

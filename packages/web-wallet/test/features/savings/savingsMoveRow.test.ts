@@ -100,7 +100,7 @@ describe("savingsMoveStatus", () => {
       { kind: "proving" },
       { kind: "submitting" },
       PENDING,
-      { kind: "delayed", reason: "vaultFull", dropped: false },
+      { kind: "delayed", reason: "relayerDropped", dropped: true },
     ]
     for (const state of states) {
       expect(savingsMoveStatus(move(), state)).toBe(savingsMoveLabel("in"))
