@@ -4442,13 +4442,14 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 10px;
   width: 100%;
 }
-/* Phone: the banners scroll sideways from the gutter to the screen edge, the next one peeking in. */
+/* Phone: the banners scroll sideways from the gutter to the screen edge, the next one peeking in.
+   The row clips its overflow, so 2px above, taken back by the margin, keeps a raised card whole. */
 @media (max-width: 640px) {
   .ww-method-banners {
     display: flex;
     width: auto;
-    margin: 0 calc(-24px - var(--ww-safe-area-right)) 0 calc(-24px - var(--ww-safe-area-left));
-    padding: 0 calc(24px + var(--ww-safe-area-right)) 0 calc(24px + var(--ww-safe-area-left));
+    margin: -2px calc(-24px - var(--ww-safe-area-right)) 0 calc(-24px - var(--ww-safe-area-left));
+    padding: 2px calc(24px + var(--ww-safe-area-right)) 0 calc(24px + var(--ww-safe-area-left));
     overflow-x: auto;
     scroll-padding-left: calc(24px + var(--ww-safe-area-left));
     scroll-snap-type: x mandatory;
