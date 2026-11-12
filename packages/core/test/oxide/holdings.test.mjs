@@ -512,3 +512,69 @@ test("a savings portal that names a feature which is no holding, or a vault with
     ["holding fea-swap-v6 is refused: holding.unsupported fea-swap-v6"],
   )
 })
+
+test("Sky's holding carries its view on the executor, which a swap runs on, and keeps its escrow line", () => {
+  const all = deploymentHoldings(
+    deployment({
+      "fea-sky-v6": skyFeature(),
+      "fea-multistep-v6": executorFeature(),
+      "fea-vault-steakusdc-v6": vaultFeature(),
+    }),
+  )
+  const [sky] = all.holdings
+  const { executorView, ...escrow } = sky
+  const { base: dai, held: susds } = escrow
+
+  assert.deepEqual(executorView, {
+    id: "fea-sky-v6",
+    kind: "yield",
+    l2Token: l2("b2"),
+    base: dai,
+    held: susds,
+    terms: "erc4626",
+    conversion: "DaiUsds",
+    rail: "executor",
+    executor: { id: "fea-multistep-v6", address: EXECUTOR, adapters: ADAPTERS },
+  })
+  assert.equal(escrow.rail, "skyEscrow")
+  assert.deepEqual(holdingCatalog(all, ["fea-sky-v6"]).holdings, [sky])
+})
+
+test("Sky's holding has no executor view without a vault, or on an executor short of its adapters", () => {
+  const noVault = deploymentHoldings(
+    deployment({ "fea-sky-v6": skyFeature(), "fea-multistep-v6": executorFeature() }),
+  )
+  assert.equal(noVault.holdings[0].executorView, undefined)
+  for (const adapter of ["erc4626", "portalDeposit", "skyConverter"]) {
+    const short = deploymentHoldings(
+      deployment({
+        "fea-sky-v6": skyFeature(),
+        "fea-multistep-v6": executorFeature({ [`${adapter}Adapter`]: ZERO }),
+        "fea-vault-steakusdc-v6": vaultFeature("None"),
+      }),
+    )
+    const sky = short.holdings.find((h) => h.id === "fea-sky-v6")
+    assert.equal(sky.rail, "skyEscrow", adapter)
+    assert.equal(sky.executorView, undefined, adapter)
+  }
+})
+
+test("Sky's holding has the same executor view when its vault is a savings portal the profile names", () => {
+  const executor = { "fea-sky-v6": skyFeature(), "fea-multistep-v6": executorFeature() }
+  const listed = deploymentHoldings(
+    deployment({ ...executor, "fea-vault-steakusdc-v6": vaultFeature() }),
+  )
+  const named = deploymentHoldings(deployment(executor), [SKY, STEAK])
+
+  assert.deepEqual(named.rejected, [])
+  assert.deepEqual(
+    named.holdings.map((h) => h.id),
+    ["fea-sky-v6", "steakusdc"],
+  )
+  const view = ({ holdings: [sky] }) => {
+    const { executorView } = sky
+    assert.ok(executorView)
+    return { ...executorView, base: executorView.base.id, held: executorView.held.id }
+  }
+  assert.deepEqual(view(named), view(listed))
+})
