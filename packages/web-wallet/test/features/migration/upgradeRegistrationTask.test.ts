@@ -37,14 +37,30 @@ afterEach(() => {
 describe("the account's registration", () => {
   const HOLDS: RegistrationPending = { pending: "message" }
 
-  it("fails a sponsored rail read that fails (case 5)", async () => {
-    const { check, run, status } = boot(async () => onFlow([]), {
-      rail: async () => ({ pending: "read-error" }),
-    })
+  it("fails a sponsored rail read that fails, and retries it once the rail reads (case 5)", async () => {
+    let waiting: RegistrationPending | false = { pending: "read-error" }
+    const { check, rail, run, status } = boot(async () => onFlow([]), { rail: async () => waiting })
     run.set(FLOW)
     await flush()
-    expect(check()).toMatchObject({ state: "answered", answer: { registration: { failed: true } } })
+    expect(check()?.state).toBe("failed")
     expect(status.get().state).toBe("failed")
+    // The rail's own poll reads it again.
+    waiting = false
+    rail.refresh()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(check()?.state).toBe("answered")
+    expect(status.get().state).toBe("none")
+  })
+
+  it("reads the rail's last answer on a wake, reloading no final one", async () => {
+    const { check, rails, run, wake } = boot(async () => onFlow([]))
+    run.set(FLOW)
+    await flush()
+    expect(check()?.state).toBe("answered")
+    await wake()
+    await flush()
+    expect(check()?.state).toBe("answered")
+    expect(rails).toHaveLength(1)
   })
 
   it.each<[string, HistoricResidualSummary[]]>([
@@ -61,10 +77,7 @@ describe("the account's registration", () => {
       await vi.advanceTimersByTimeAsync(RAIL_READ_MS - 1)
       expect(status.get().state).toBe("checking")
       await vi.advanceTimersByTimeAsync(1)
-      expect(check()).toMatchObject({
-        state: "answered",
-        answer: { registration: { failed: true } },
-      })
+      expect(check()).toMatchObject({ state: "failed", failure: { code: "timeout" } })
       expect(status.get().state).toBe("failed")
     },
   )

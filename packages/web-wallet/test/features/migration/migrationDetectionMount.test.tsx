@@ -526,7 +526,7 @@ function Status() {
 }
 
 /** Mounts, then asks for the dialog as Home's banner does, unless `request` is false. */
-async function render({ request = true } = {}) {
+async function render({ request = true, start = true } = {}) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
@@ -536,7 +536,7 @@ async function render({ request = true } = {}) {
         <Status />
       </QueryClientProvider>,
     )
-    await h.startChecks()
+    if (start) await h.startChecks()
   })
   if (request) await act(async () => openMigrationDialog(dialogRequests))
 }
@@ -2539,7 +2539,6 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(detectedModal()?.textContent).toContain("Finish your upgrade")
     expect(upgradeButton()).toBeUndefined()
   })
-
 })
 
 describe("MigrationDetectionMount — old-version holdings", () => {
@@ -2825,6 +2824,19 @@ describe("MigrationDetectionMount — old-version holdings", () => {
 
       expect(splash()).toBe(false)
       expect(choose()).toBeNull()
+    })
+
+    it("stands in from the first render for an account this browser marked, before boot chooses", async () => {
+      markUpgradeMovesFunds(h.config, "0xabc", true)
+      act(() => root.unmount())
+      await h.resetChecks()
+      root = createRoot(container)
+      h.probe.mockReturnValue(new Promise(() => {}))
+
+      await render({ request: false, start: false })
+
+      expect(splash()).toBe(false)
+      expect(choose()).not.toBeNull()
     })
 
     it("leaves Home up after the new-version prompt", async () => {
