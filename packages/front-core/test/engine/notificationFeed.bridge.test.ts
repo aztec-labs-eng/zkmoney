@@ -161,6 +161,15 @@ describe("a vault move's burn", () => {
     ])
   })
 
+  it("carries a swap's destination", () => {
+    const vaultSwapped = { ...move, intoHoldingId: "fea-vault-b" } as MoveRecord
+    expect(
+      aboutOf(sources({ withdrawals: hydrated([vault]), moves: [vaultSwapped] })),
+    ).toMatchObject([
+      { kind: "bridgeLive", move: { direction: "out", intoHoldingId: "fea-vault-b" } },
+    ])
+  })
+
   it("names no move for a burn of another kind, or one whose move is not read yet", () => {
     const plain = burn({ localId: "w-vault", phase: "finalizing_l1", endTime: undefined })
     const [other] = aboutOf(sources({ withdrawals: hydrated([plain]), moves: [move] }))

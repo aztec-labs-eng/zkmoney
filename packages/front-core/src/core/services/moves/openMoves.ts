@@ -124,6 +124,26 @@ export const runnableRails = (rails: readonly BoundRail[]): ReadonlySet<MoveRail
     ),
   )
 
+/**
+ * The holdings each holding can swap into: on its rail, when the rail swaps, listed, and not
+ * itself. What `Moves.vaultSwap` accepts.
+ */
+export const vaultSwapTargets = (
+  rails: readonly BoundRail[],
+): ReadonlyMap<string, readonly string[]> =>
+  new Map(
+    rails.flatMap((bound) =>
+      bound(({ routes, holdings, listed }) => {
+        if (routes.vaultSwap === undefined) return []
+        const into = holdings.filter((h) => listed.has(h.id)).map((h) => h.id)
+        return holdings.map((h): [string, readonly string[]] => [
+          h.id,
+          into.filter((id) => id !== h.id),
+        ])
+      }),
+    ),
+  )
+
 /** Whether the move's rail can send its funds back, and its route has not run. */
 export const selectMoveRecoverable = (
   move: Pick<MoveRecord, "rail" | "phase">,
@@ -217,6 +237,7 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
       operationId,
       withdrawalLocalId: id,
       holdingId: holding.id,
+      ...(to ? { intoHoldingId: to.holding.id } : {}),
       nonce,
       direction,
       source,
