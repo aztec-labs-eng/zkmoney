@@ -3,13 +3,12 @@ import type { Fact } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { usdFromCents } from "../../../../ui/format"
 import { addCost, feeSplit } from "../../backupCost"
-import { holdCopy } from "../../backupPasskeyCopy"
 import type { BackupScreenProps, IntroCost } from "../../backupScreen"
 import copy from "./IntroScreen.copy"
 
-/** The fee, its breakdown, and the hold that comes back. */
+/** The fee and its breakdown. */
 function costFacts({ funding, fixed }: IntroCost): Fact[] {
-  const { fee, hold } = addCost(funding)
+  const { fee } = addCost(funding)
   // The network part carries Faster's tip.
   const [network, fixedCents] = feeSplit(fee, fixed)
   return [
@@ -28,7 +27,6 @@ function costFacts({ funding, fixed }: IntroCost): Fact[] {
         above: true,
       },
     },
-    { label: holdCopy.label, value: fmt(holdCopy.value, { amount: usdFromCents(hold) }) },
   ]
 }
 

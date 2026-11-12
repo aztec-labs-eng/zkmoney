@@ -951,7 +951,7 @@ describe("selectBackupScreen, the add", () => {
     const short = { ...FACTS, balance: DAI }
     expect(select({ entry: entry({ facts: short }), start: "intro" })).toEqual({
       id: "lowBalance",
-      funding: { sent: 2n * DAI, credited: (14n * DAI) / 10n },
+      need: 2n * DAI,
       have: DAI,
     })
     const more = { ...short, withdrawalInFlight: true }
