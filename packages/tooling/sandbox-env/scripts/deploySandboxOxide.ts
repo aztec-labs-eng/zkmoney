@@ -7,6 +7,7 @@ import { parseArgs } from "util"
 import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./sharedAddresses.js"
 import {
   type OxideSandboxOutputs,
+  type SandboxBridgeOutputs,
   deploymentBridges,
   sandboxDeployment,
   sandboxManifest,
@@ -58,8 +59,12 @@ import {
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { readForkSky, skyVariables, wardDevAccounts } from "./lib/sandboxFork.js"
+import { deployVaults, readSandboxVaults, type SandboxVault } from "./lib/sandboxHoldings.js"
+import { deployMultiStep, mainnetExternals } from "./lib/sandboxMultiStep.js"
+import { MULTI_STEP_KEY, vaultFeature, vaultFeatureKey } from "./lib/holdingFeatures.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
+  ETHERPLAN_STATE_DIR,
   MOCK_TEE_ENV_PATH,
   RELAYER_ENV_PATH,
   RESOLVER_ENV_PATH,
@@ -595,17 +600,29 @@ async function configureSandboxDepositSubsidy(
   publicClient: ReturnType<typeof createPublicClient>,
   args: { depositSubsidy: EthAddress; token: Address; priceFeed: EthAddress },
 ): Promise<void> {
-  const subsidy = { address: args.depositSubsidy.toString() as Address, abi: DepositSubsidyAbi } as const
+  const subsidy = {
+    address: args.depositSubsidy.toString() as Address,
+    abi: DepositSubsidyAbi,
+  } as const
   const feed = { address: args.priceFeed.toString() as Address, abi: MockV3AggregatorAbi } as const
-  const [sweepGas, deployGas, freshGas, round, feedDecimals, tokenDecimals, gasPrice] = await Promise.all([
-    publicClient.readContract({ ...subsidy, functionName: "$sweepGasCeilings", args: [SipaIntent.AddPasskey] }),
-    publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_DEPLOY_ALLOWANCE" }),
-    publicClient.readContract({ ...subsidy, functionName: "FRESH_BALANCE_GAS" }),
-    publicClient.readContract({ ...feed, functionName: "latestRoundData" }),
-    publicClient.readContract({ ...feed, functionName: "decimals" }),
-    publicClient.readContract({ address: args.token, abi: MintableTokenAbi, functionName: "decimals" }),
-    publicClient.getGasPrice(),
-  ])
+  const [sweepGas, deployGas, freshGas, round, feedDecimals, tokenDecimals, gasPrice] =
+    await Promise.all([
+      publicClient.readContract({
+        ...subsidy,
+        functionName: "$sweepGasCeilings",
+        args: [SipaIntent.AddPasskey],
+      }),
+      publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_DEPLOY_ALLOWANCE" }),
+      publicClient.readContract({ ...subsidy, functionName: "FRESH_BALANCE_GAS" }),
+      publicClient.readContract({ ...feed, functionName: "latestRoundData" }),
+      publicClient.readContract({ ...feed, functionName: "decimals" }),
+      publicClient.readContract({
+        address: args.token,
+        abi: MintableTokenAbi,
+        functionName: "decimals",
+      }),
+      publicClient.getGasPrice(),
+    ])
   const usdPerEth = round[1]
   const pricedGasPrice =
     gasPrice > SANDBOX_SUBSIDY_GAS_PRICE_FLOOR ? gasPrice : SANDBOX_SUBSIDY_GAS_PRICE_FLOOR
@@ -1182,6 +1199,8 @@ export async function deployLocalOxideSandbox(params: {
   newNameCore?: boolean
   /** Deploy Sky savings as the deployment's second bridge. */
   sky: boolean
+  /** Vault holdings, each a bridge of its shares; with any, the executor they move through. */
+  vaults: readonly SandboxVault[]
 }): Promise<OxideSandboxOutputs> {
   console.log(
     params.adoptShared
@@ -1382,6 +1401,19 @@ export async function deployLocalOxideSandbox(params: {
           existing: forkedSky,
         })
       : undefined
+    const vaults = await deployVaults({
+      client: extendedClient,
+      owner: deployer.address,
+      asset: token as Address,
+      vaults: params.vaults,
+      deployPortal: async (underlying) => {
+        const deployed = await deployPortal(underlying)
+        return {
+          portal: deployed.portal.address.toString() as Address,
+          l2Token: deployed.l2Token.toString(),
+        }
+      },
+    })
 
     console.log("Deploying the portal's L1 periphery (per-generation)...")
     // A forwarding table routes this generation's SIPAs, one row per token, at each intent's sweep tip — the
@@ -1436,7 +1468,8 @@ export async function deployLocalOxideSandbox(params: {
         forwardingTable,
         nameRegistry: shared.registry as Address,
       })
-    if (!shared.namePortal) throw new Error("The add-passkey SIPA needs a NamePortal; none in the shared set")
+    if (!shared.namePortal)
+      throw new Error("The add-passkey SIPA needs a NamePortal; none in the shared set")
     const addPasskeySIPAImplementation = await deployAddPasskeySIPA(walletClient, publicClient, {
       accountFactory: shared.accountFactory as Address,
       nameRegistry: shared.registry as Address,
@@ -1527,10 +1560,60 @@ export async function deployLocalOxideSandbox(params: {
             variables: forkedSky && skyVariables(forkedSky),
           })
         : {}
+    // Each vault's bridge has its own periphery, as every bridge does; its moves run through the
+    // deployment's executor.
+    const vaultBridges: SandboxBridgeOutputs[] = []
+    for (const vault of vaults) {
+      const portal = EthAddress.fromString(vault.portal)
+      const plain = await deployPlainWithdrawalExecutor(
+        extendedClient,
+        portal,
+        withdrawalFee,
+        withdrawalFee > 0n ? EthAddress.fromString(feeBeneficiary()) : EthAddress.ZERO,
+        owner,
+        priceFeed,
+      )
+      vaultBridges.push({
+        key: vault.tag,
+        token: vault.token,
+        portal: vault.portal,
+        l2Token: vault.l2Token,
+        deployedAtBlock: vault.deployedAtBlock,
+        depositSubsidy: (await depositSubsidyOf(portal)).toString(),
+        withdrawalSubsidy: plain.withdrawalSubsidy.toString(),
+        proverSubsidy: (await deployProverSubsidy(extendedClient, owner, portal)).toString(),
+        plainWithdrawalExecutor: plain.executor.toString(),
+      })
+    }
+    const vaultFeatures = Object.fromEntries(
+      vaults.map((vault) => [
+        vaultFeatureKey(vault.tag),
+        vaultFeature({ base: DAI_ROW, held: vault.tag, conversion: vault.conversion }),
+      ]),
+    )
+    const multiStep =
+      vaults.length > 0
+        ? await deployMultiStep({
+            client: publicClient,
+            rpcUrl: params.l1RpcUrl,
+            deployerKey: relayerKey,
+            deployer: deployer.address,
+            stateRoot: ETHERPLAN_STATE_DIR,
+            externals: forkedSky && mainnetExternals(),
+          })
+        : undefined
+
+    const bridges = [...(skyRows.bridges ?? []), ...vaultBridges]
+    const features = {
+      ...skyRows.features,
+      ...(multiStep ? { [MULTI_STEP_KEY]: multiStep } : {}),
+      ...vaultFeatures,
+    }
 
     return {
       bridgeKey: DAI_ROW,
-      ...skyRows,
+      ...(bridges.length > 0 ? { bridges } : {}),
+      ...(Object.keys(features).length > 0 ? { features } : {}),
       token: shared.token,
       registry: shared.registry,
       accountMetadataRegistry,
@@ -1679,6 +1762,8 @@ for the DAI bridge from those supplied addresses.`)
         newNameCore: env("OXIDE_SANDBOX_NEW_NAME_CORE") === "1",
         // Sky makes the DAI mint for its converter, which an adopted DAI's owner may not allow.
         sky: env("OXIDE_SANDBOX_SKY", adoptShared ? "0" : "1") !== "0",
+        vaults:
+          env("OXIDE_SANDBOX_VAULTS", adoptShared ? "0" : "1") !== "0" ? readSandboxVaults() : [],
       })
   const resolverGatewayUrl = requireHttpUrl(
     "OXIDE_SANDBOX_RESOLVER_GATEWAY_URL",

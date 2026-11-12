@@ -53,6 +53,16 @@ Start the v5 source with `WS_NUM_HISTORIC_CHECKPOINTS=0` to retain its full hist
 
 The sUSDS bridge is laid out as staging's: mock USDS, DaiUsds and sUSDS, the sUSDS Portal with zk-sUSDS, the `SkyWithdrawalExecutor` that redeems a withdrawal's shares to DAI, and the `SkyEscrowFactory` that moves funds between the DAI and sUSDS Portals. Like every bridge, the sUSDS bridge deploys its own `PlainWithdrawalExecutor`, which the manifest names as its `plainWithdrawalExecutor` with that executor's subsidy as its `withdrawalSubsidy`. The deployment's `features` entry `fea-sky-<label>` lists the Sky executor and the escrow factory in oxide's shape, with the bridges they bind by role (`sUsds`, `dai`); the wallet reads Savings from it. The profile lists the bridge as its sUSDS asset, and the relayer serves both bridges.
 
+## Vault holdings
+
+Beside Sky, the deploy adds each vault `holdings.json` lists as a holding whose moves run through oxide's `MultiStepExecutor` and its adapters, with no escrow of its own.
+
+The executor and its adapters are oxide's `multistep` feature project (`vendor/oxide/etherplan/features/multistep`), applied with Etherplan, oxide's deployer, at the commit oxide's `yarn.lock` pins. The deploy builds that Etherplan once into `~/.cache/obsidion-wallet/etherplan/<commit>` (it needs git, npm and the network the first time) and keeps Etherplan's state under `.etherplan/`, per chain. The deployment's `features` lists them as `fea-multistep-<label>`, under oxide's contract ids, with no bridges. The sandbox has none of the contracts the project's Uniswap, WETH, Across and CCTP adapters bind, so it binds the CREATE2 factory in their place: those adapters deploy, and no sandbox route calls them. On a mainnet fork it binds mainnet's, as oxide's mainnet seed (`vendor/oxide/environments/deployments/seeds/v6-prod/features/fea-multistep-v6.json`) names them.
+
+Each vault gets a bridge of its shares, with a Portal from the deployment's factory and the periphery every bridge has, and a feature `fea-vault-<tag>-<label>` (project `position`) that binds Main's bridge as `main`, its own as `position`, and names its `conversion`. A `mock` vault is a `MockVault` over Main's DAI, a stand-in for a MetaMorpho vault (`contracts/src/MockVault.sol`), which the deploy compiles with Foundry. An `address` vault is one already on L1; the deploy skips it where it has no code, and refuses it unless it holds Main's token. `OXIDE_SANDBOX_VAULTS=0` deploys neither the vaults nor the executor; neither does a deploy that adopts shared contracts unless `OXIDE_SANDBOX_VAULTS=1`, nor the E2E world's.
+
+`pnpm test:native` runs the mock's forge tests.
+
 ## Mainnet fork
 
 `SANDBOX_L1_FORK_URL=<rpc> SANDBOX_L1_FORK_BLOCK=<n> pnpm sandbox:up` starts anvil as a fork of Ethereum mainnet at block `n` and brings the same stack up on it: the Aztec local network, the Oxide stack, the Obsidion contracts and the services. Start from `pnpm sandbox:down --wipe`. The bring-up refuses a fork request while the anvil on 8545 is a plain one or forked another block, and the relayer and resolver keep state per sandbox. Without `SANDBOX_L1_FORK_URL` a bring-up from `--wipe` is the plain one, and a re-run over a live fork completes that fork's stack.

@@ -23,9 +23,14 @@
     "scripts/fundSandboxOxideDeposit.ts",
     "scripts/freezeSandboxPortal.ts",
     "scripts/holdings/*.ts",
+    "scripts/lib/etherplan.ts",
+    "scripts/lib/holdingFeatures.ts",
     "scripts/lib/sandboxFork.ts",
+    "scripts/lib/sandboxHoldings.ts",
+    "scripts/lib/sandboxMultiStep.ts",
     "scripts/registerSandboxEnclave.ts",
     "scripts/transferAnvil.ts",
-    "test/holdings/*.ts"
+    "test/holdings/*.ts",
+    "test/sandboxHoldings.test.ts"
   ]
 }
