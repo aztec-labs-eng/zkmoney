@@ -10,7 +10,7 @@ Nothing built is committed. The package holds a pin per Aztec version, a wrapper
 
 ## What the app gets
 
-`node packages/mobile-prover/scripts/build.mjs v6` writes `packages/mobile-prover/dist/ZkmProverV6.xcframework`. It has two slices, iOS arm64 and iOS simulator arm64, of 17 MB each, for iOS 16.3 and later. Each slice exports one symbol:
+`pnpm --filter @obsidion/mobile-prover build:xcframework v6` writes `packages/mobile-prover/dist/ZkmProverV6.xcframework`. It has two slices, iOS arm64 and iOS simulator arm64, of 17 MB each, for iOS 16.3 and later. Each slice exports one symbol:
 
 ```c
 int zkm_prove_v6(const char* inputs_path, const char* out_dir, const char* crs_dir,
@@ -59,10 +59,10 @@ Four risks hold until then.
 
 ## Build
 
-The build needs an Apple silicon Mac with Xcode, and Node. It fetches everything else into `~/.cache/obsidion-wallet/mobile-prover` (`OBSIDION_BUILD_CACHE` moves the cache root) and checks each download against the sha256 in the pin.
+The build needs an Apple silicon Mac with Xcode, Node and pnpm. The package has no dependencies, so the build runs in a checkout with nothing installed. It fetches everything else into `~/.cache/obsidion-wallet/mobile-prover` (`OBSIDION_BUILD_CACHE` moves the cache root) and checks each download against the sha256 in the pin.
 
 ```sh
-node packages/mobile-prover/scripts/build.mjs v6
+pnpm --filter @obsidion/mobile-prover build:xcframework v6
 ```
 
 The script does four things.
@@ -88,7 +88,7 @@ The pin fixes barretenberg's source and its compiler. Two things stay open. Barr
 ## Parity test
 
 ```sh
-node packages/mobile-prover/scripts/parity.mjs v6
+pnpm --filter @obsidion/mobile-prover test:parity v6
 ```
 
 The test needs no phone. It links the wrapper for macOS as the build links a slice, then proves the 11 transactions that upstream pins as its Chonk inputs. For each one, in normal and in low memory mode, it checks four things.
@@ -98,7 +98,7 @@ The test needs no phone. It links the wrapper for macOS as the build links a sli
 - The same `bb` rejects the proof with one bit flipped.
 - `proof.compressed` equals what that `bb` compresses the proof to.
 
-`--simulator` runs the same checks with the simulator framework that `build.mjs` wrote, inside the booted iOS simulator. It measures nothing.
+`--simulator` runs the same checks with the simulator framework that the build wrote, inside the booted iOS simulator. It measures nothing.
 
 These results are from one run on an Apple M5 Pro (15 cores, 64 GB) with macOS 27.2, on 2026-11-12. The footprint is the number iOS limits an app by. It leaves out the files that low memory mode maps, which the resident size counts. Each run also writes its results to `build/v6/parity/<slice>/parity.json`.
 
@@ -135,7 +135,7 @@ A new version is a new pin, built beside the old one.
    ```
 
 6. Check `tools.zig` against `zig_version` in `build-images/src/Dockerfile` at that commit.
-7. Run `build.mjs v7` and `parity.mjs v7`. A changed barretenberg API fails where the wrapper compiles. Fix the wrapper there. If the two versions then need different wrappers, give each pin its own source file.
+7. Run `build:xcframework v7` and `test:parity v7`. A changed barretenberg API fails where the wrapper compiles. Fix the wrapper there. If the two versions then need different wrappers, give each pin its own source file.
 8. Keep `pins/v6.json` while a deployment still verifies v6 proofs, then delete it.
 
 A patch release of the same major replaces the pin's values in place.
@@ -143,5 +143,5 @@ A patch release of the same major replaces the pin's values in place.
 ## What is missing
 
 - No CI job builds or tests the library. Both need a macOS runner.
-- The XCFramework is published nowhere. The app's build runs `build.mjs`.
+- The XCFramework is published nowhere. The app's build runs `build:xcframework`.
 - There is no Android build. Barretenberg has `arm64-android` and `x86_64-android` presets.

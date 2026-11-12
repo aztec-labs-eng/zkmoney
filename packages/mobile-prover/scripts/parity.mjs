@@ -3,7 +3,7 @@
 // barretenberg's own pinned transactions with it in normal and low memory mode, and checks each
 // proof with the `bb` that the Aztec release ships. Prints time and peak memory per proof.
 //
-// Usage: parity.mjs <pin> [--simulator] [flow...]     (no flow: every pinned transaction)
+// Usage: pnpm test:parity <pin> [--simulator] [flow...]     (no flow: every pinned transaction)
 //   --simulator  prove with the simulator framework that build.mjs made, in the booted iOS
 //                simulator. Nothing is measured there.
 // Env:   CRS_PATH  CRS folder (default: one in the build cache, filled on first use)
@@ -25,6 +25,7 @@ import {
   loadPin,
   pkg,
   read,
+  root,
   run,
   sha256,
   unpackPinned,
@@ -34,13 +35,13 @@ import {
 const simulator = process.argv.includes("--simulator")
 const [pinName, ...only] = process.argv.slice(2).filter((arg) => arg !== "--simulator")
 if (!pinName) {
-  console.error("usage: parity.mjs <pin> [--simulator] [flow...]")
+  console.error("usage: pnpm test:parity <pin> [--simulator] [flow...]")
   process.exit(2)
 }
 const pin = loadPin(pinName)
 const slice = simulator ? "ios-arm64-simulator" : "macos-arm64"
 const out = path.join(pkg, "build", pin.name, "parity", slice)
-const crs = process.env.CRS_PATH ?? path.join(cache, "crs")
+const crs = path.resolve(root, process.env.CRS_PATH || path.join(cache, "crs"))
 mkdirSync(crs, { recursive: true })
 
 /** Reads the msgpack subset the PXE's steps file uses: maps, arrays, strings, bytes, integers. */
@@ -99,10 +100,13 @@ function macLibrary() {
 /** What the test driver links in the simulator: the framework whose hash build.mjs recorded. */
 function simulatorFramework() {
   const record = path.join(pkg, "dist", `${pin.framework}.json`)
-  if (!existsSync(record)) throw new Error(`No built framework: run build.mjs ${pin.name} first`)
+  if (!existsSync(record))
+    throw new Error(`No built framework: run build:xcframework ${pin.name} first`)
   const { barretenberg, slices } = JSON.parse(readFileSync(record, "utf8"))
   if (barretenberg !== pin.barretenberg.commit)
-    throw new Error(`The built framework is of another commit: run build.mjs ${pin.name} again`)
+    throw new Error(
+      `The built framework is of another commit: run build:xcframework ${pin.name} again`,
+    )
   const built = slices[slice]
   const frameworks = path.join(pkg, "dist", `${pin.framework}.xcframework`, slice)
   const framework = path.join(frameworks, `${pin.framework}.framework`)

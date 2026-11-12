@@ -780,6 +780,8 @@ importers:
 
   packages/metrics-policy: {}
 
+  packages/mobile-prover: {}
+
   packages/oxide-build: {}
 
   packages/passkey-web:

@@ -10,6 +10,7 @@ packages:
   - packages/front-core
   # The Aztec v5 source generation: its build checks out and builds the pinned v5 wallet commit.
   - packages/generation-v5
+  - packages/mobile-prover
   - packages/backend
   - packages/backend/account-service
   - packages/backend/config-service
