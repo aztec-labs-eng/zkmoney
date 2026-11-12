@@ -27,3 +27,8 @@ output "preview_role_arn" {
   description = "Set as the AWS_PREVIEW_ROLE_ARN variable in the preview-deployments GitHub environment."
   value       = module.preview.role_arn
 }
+
+output "marketing_role_arn" {
+  description = "Set as the AWS_MARKETING_ROLE_ARN variable in the marketing-staging GitHub environment."
+  value       = module.marketing.role_arn
+}
