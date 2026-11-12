@@ -181,21 +181,29 @@ describe("a backup passkey fee's hold", () => {
 
   it.each([
     {
+      held: "$1.40 held",
       hold: 140n * E16,
       returned: false,
       line: fmt(rowCopy.hold.held, { amount: "$1.40" }),
       note: fmt(modalCopy.backup.heldNote, { amount: "$1.40" }),
     },
     {
+      held: "$1.40 returned",
       hold: 140n * E16,
       returned: true,
       line: fmt(rowCopy.hold.returned, { amount: "$1.40" }),
       note: undefined,
     },
-    { hold: 1n, returned: false, line: undefined, note: modalCopy.backup.adding },
-    { hold: 1n, returned: true, line: undefined, note: undefined },
+    {
+      held: "one unit held",
+      hold: 1n,
+      returned: false,
+      line: undefined,
+      note: modalCopy.backup.adding,
+    },
+    { held: "one unit returned", hold: 1n, returned: true, line: undefined, note: undefined },
   ])(
-    "names a hold on the row and the sheet only from a cent: $hold, returned $returned",
+    "names a hold on the row and the sheet only from a cent: $held",
     ({ hold, returned, line, note }) => {
       const fee = { amount: 70n * E16, hold, returned }
       expect(backupHoldLine(fee, 18)).toBe(line)
