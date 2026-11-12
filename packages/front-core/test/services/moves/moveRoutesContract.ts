@@ -1,6 +1,7 @@
 // The cases every `MoveRoutes` implementation passes.
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { decodeWithdrawalMemo } from "@obsidion/sdk"
 import { isAddressEqual, type Address, type Hash, type Hex } from "viem"
 import { expect, it } from "vitest"
 import type {
@@ -77,6 +78,7 @@ export interface MoveRoutesSubject<
 export const NONCE = `0x${"3e".repeat(32)}` as Hex
 export const OTHER_NONCE = `0x${"4f".repeat(32)}` as Hex
 const OTHER_FACTORY = `0x${"fb".repeat(20)}` as Address
+const OTHER_PORTAL = `0x${"fc".repeat(20)}` as Address
 const RECIPIENT = `0x${"0d".repeat(20)}` as Address
 const WITHDRAWAL = `0x${"5a".repeat(32)}` as Hex
 const OTHER_WITHDRAWAL = `0x${"6b".repeat(32)}` as Hex
@@ -175,20 +177,22 @@ export function moveRoutesContract<
     }
   })
 
-  it("charges the executor's fee moving in only, and routes what the fee and tips leave", async () => {
+  // An escrow rail's move in pays the base's plain executor, which takes a fee; the multi-step
+  // executor takes none.
+  it("charges a fee only on an escrow rail's move in, and routes what the fee and tips leave", async () => {
     const { l1, routes, route } = await open()
     const quote = {
       in: await routes.quote(route, "in", amount),
       out: await routes.quote(route, "out", amount),
     }
-    expect(quote.in.withdrawalFee).toBe(l1.withdrawalFee)
-    expect(quote.in.withdrawalFee).toBeGreaterThan(0n)
+    if (isEscrowRail) expect(l1.withdrawalFee).toBeGreaterThan(0n)
+    expect(quote.in.withdrawalFee).toBe(isEscrowRail ? l1.withdrawalFee : 0n)
     expect(quote.out.withdrawalFee).toBe(0n)
     for (const q of [quote.in, quote.out])
       expect(q.relayerTip + q.withdrawalFee + q.routed).toBe(amount)
   })
 
-  it("builds either way a burn of its rail; an escrow burn carries its args and tip", async () => {
+  it("builds either way a burn of its rail, which carries its args; an escrow burn its tip", async () => {
     const { routes, route } = await open()
     expect(routes.rail).toBe(holding.rail)
     const skyRoutes = new Set<unknown>()
@@ -198,7 +202,17 @@ export function moveRoutesContract<
       expect(burn.rail).toBe(holding.rail)
       const tip = burn.rail === "skyEscrow" ? burn.escrow.tip : undefined
       expect(tip).toBe(subject.escrowTip(quote))
-      if (burn.rail !== "skyEscrow") continue
+      if (burn.rail === "executor") {
+        const { destination } = sides(route, direction)
+        expect(isAddressEqual(burn.destination, destination.portal)).toBe(true)
+        const run = burn.withdrawal.multiStep
+        expect(run?.operation.executor.toString().toLowerCase()).toBe(burn.target.toLowerCase())
+        expect(run?.operation.amount).toBe(args.amount)
+        const memo = run?.operation.recoveryMemo ?? Buffer.alloc(0)
+        expect(decodeWithdrawalMemo(memo).vaultMove?.nonce).toBe(args.nonce)
+        expect(burn.withdrawal.escrow).toBeUndefined()
+        continue
+      }
       expect(isAddressEqual(burn.target, burn.escrow.address)).toBe(true)
       const paid = burn.withdrawal.escrow
       expect(paid?.escrow.toString().toLowerCase()).toBe(burn.target.toLowerCase())
@@ -274,7 +288,7 @@ export function moveRoutesContract<
     expect(await routes.release(route, "in", OTHER_WITHDRAWAL, at)).toBeUndefined()
   })
 
-  it("owns the burns its route builds, and none of another factory or rail", async () => {
+  it("owns the burns its route builds, and none of another factory, portal or rail", async () => {
     const { routes, route } = await open()
     const { built, args } = await build(routes, route, "in")
     const read = {
@@ -290,7 +304,13 @@ export function moveRoutesContract<
     if (burn.rail === "skyEscrow") {
       const elsewhere = { ...burn.escrow, factory: OTHER_FACTORY }
       expect(routes.owns(route, { ...read, rail: "skyEscrow", escrow: elsewhere })).toBe(false)
-      expect(routes.owns(route, { ...read, rail: "executor" })).toBe(false)
+      const executorBurn = { ...read, rail: "executor" as const, destination: route.held.portal }
+      expect(routes.owns(route, executorBurn)).toBe(false)
+    }
+    if (burn.rail === "executor") {
+      expect(routes.owns(route, { ...burn, destination: OTHER_PORTAL })).toBe(false)
+      const escrow = { factory: OTHER_FACTORY, address: OTHER_FACTORY, tip: 0n }
+      expect(routes.owns(route, { ...read, rail: "skyEscrow", escrow })).toBe(false)
     }
   })
 
