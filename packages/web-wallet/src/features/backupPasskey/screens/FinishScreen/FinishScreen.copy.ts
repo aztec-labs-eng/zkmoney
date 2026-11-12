@@ -18,7 +18,7 @@ export default {
   // Step 4 while the wallet works on its own.
   working: {
     title: "Finishing your backup",
-    lead: "Almost there. Go ahead and close the tab. We'll keep working on it.",
+    lead: "Almost there. You can close the tab. We'll keep working on it.",
     detail: "Getting the last step ready",
     linkExpiring: "A paylink is about to expire. Its funds come back to you once it does.",
     // Proposed copy, pending review.
