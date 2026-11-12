@@ -132,7 +132,11 @@ import {
   type MountFacts,
 } from "../upgradeState"
 import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
-import { markUpgradeMovesFunds, useOldVersionHoldings } from "../oldVersionBalance"
+import {
+  markUpgradeMovesFunds,
+  upgradeMovedFunds,
+  useOldVersionHoldings,
+} from "../oldVersionBalance"
 import { acquireUpgradeLock, useUpgradeLock } from "../upgradeLock"
 import { savingsTotal } from "../../savings/savingsLine"
 import styles from "./MigrationDetectionMount.module.css"
@@ -260,7 +264,9 @@ export function MigrationDetectionMount() {
   // Whether 1 Choose stands in for Home while the check runs, which boot decides once before the
   // wallet shows.
   const account = obsidionAccount?.getAddress().toString()
-  const chooseFirst = account === undefined ? undefined : record.choice
+  // Until boot's Task chooses, this browser's last answer stands in, so no cover flashes over Home.
+  const chooseFirst =
+    account === undefined ? undefined : record.choice ?? upgradeMovedFunds(config, account)
   const mainBalance = useStore(balances.view)
   const oldHoldings = useOldVersionHoldings()
   // Old versions not read yet hold the boot sync open.

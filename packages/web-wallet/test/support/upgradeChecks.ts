@@ -225,6 +225,7 @@ export function boot(
     signals,
     quotes,
     registrations,
+    rail: wired.rail,
     rails,
     records,
     progress,

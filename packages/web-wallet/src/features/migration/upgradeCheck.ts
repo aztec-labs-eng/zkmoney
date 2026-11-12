@@ -6,6 +6,7 @@ import {
   derived,
   memoryStore,
   task,
+  WalletError,
   within,
   type Backoff,
   type Query,
@@ -501,8 +502,14 @@ async function readCheck(
     asked: CheckReads["registration"],
   ): Promise<CheckReads["registration"]> => {
     if (!asked || "failed" in asked || asked.needed) return asked
-    const rail = await settle(read(reads.rail, "sponsored rail", RAIL_READ_MS), "rail read")
-    if (rail === undefined || (rail && rail.pending === "read-error")) return { failed: true }
+    // The rail polls itself until its answer is final, so a wake reads it without reloading it.
+    const rail = await within(reads.rail.read(signal), "sponsored rail", {
+      ms: RAIL_READ_MS,
+      signal,
+    })
+    // A failed read fails the run, whose backoff retry reads the rail's next poll.
+    if (rail && rail.pending === "read-error")
+      throw new WalletError("unknown", "the sponsored rail could not be read")
     if (!rail || !handle) return asked
     const here = await settle(
       within(reads.registeredHere(owner), "registrations", { ms: REGISTERED_HERE_READ_MS, signal }),
