@@ -33,6 +33,13 @@ const plist = (platform, minOs) => `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `
 
+const dist = path.join(pkg, "dist")
+const xcframework = path.join(dist, `${name}.xcframework`)
+const record = path.join(dist, `${name}.json`)
+// Removed first, so a build that fails leaves neither a framework nor a record of an earlier one.
+rmSync(xcframework, { recursive: true, force: true })
+rmSync(record, { force: true })
+
 const built = IOS_SLICES.map((slice) => {
   const out = path.join(pkg, "build", pin.name, slice)
   const install = `@rpath/${name}.framework/${name}`
@@ -51,9 +58,6 @@ const built = IOS_SLICES.map((slice) => {
   return { slice, framework, sha256: sha256(binary), bytes: statSync(binary).size, minOs }
 })
 
-const dist = path.join(pkg, "dist")
-const xcframework = path.join(dist, `${name}.xcframework`)
-rmSync(xcframework, { recursive: true, force: true })
 mkdirSync(dist, { recursive: true })
 run("xcodebuild", [
   "-create-xcframework",
@@ -64,7 +68,7 @@ run("xcodebuild", [
 
 // The record of this build: each slice's hash, to compare builds by, and the Xcode that linked.
 writeFileSync(
-  path.join(dist, `${name}.json`),
+  record,
   `${JSON.stringify(
     {
       framework: name,

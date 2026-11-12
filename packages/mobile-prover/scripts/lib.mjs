@@ -27,6 +27,10 @@ export const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".
 /** The repository root. A relative path in the environment is read from here, as bootstrap does. */
 export const root = path.resolve(pkg, "../..")
 
+// Refused on load, before a script downloads anything.
+if (process.platform !== "darwin" || process.arch !== "arm64")
+  throw new Error("The native prover builds and tests on an Apple silicon Mac with Xcode")
+
 if (process.env.OBSIDION_BUILD_CACHE === "off")
   throw new Error("The native prover needs a build cache: unset OBSIDION_BUILD_CACHE=off")
 export const cache = path.resolve(
@@ -127,8 +131,6 @@ const findExecutable = (dir, name) => {
 
 /** The environment barretenberg builds in: the pinned Zig, CMake and Ninja in front of PATH. */
 function toolEnv(pin) {
-  if (process.platform !== "darwin" || process.arch !== "arm64")
-    throw new Error("The native prover builds on an Apple silicon Mac with Xcode")
   const dirs = Object.entries(pin.tools).map(([tool, asset]) =>
     path.dirname(findExecutable(unpackPinned(asset, "tools"), tool)),
   )
@@ -203,9 +205,13 @@ function buildBarretenberg(pin, slice) {
     symlinkSync(read("xcrun", ["--sdk", "iphoneos", "--show-sdk-path"]), link)
   }
 
-  // Xcode's link is what applies the deployment target, and it takes it from the preset.
-  const minOs = /-mios-version-min=([\d.]+)/.exec(compiler)?.[1]
-  if (platform && !minOs) throw new Error(`Preset ${preset} names no minimum iOS version`)
+  // The preset's minimum is what barretenberg compiles for. The pin can name a later one, which
+  // Xcode's link then applies.
+  const presetMin = /-mios-version-min=([\d.]+)/.exec(compiler)?.[1]
+  if (platform && !presetMin) throw new Error(`Preset ${preset} names no minimum iOS version`)
+  const minOs = platform ? pin.minimumIos ?? presetMin : undefined
+  if (platform && older(minOs, presetMin))
+    throw new Error(`The pin's minimum, iOS ${minOs}, is below preset ${preset}'s ${presetMin}`)
 
   // CMake's cache keeps the tools' paths and the configure arguments, so a change to either
   // needs a new build folder.
@@ -233,6 +239,23 @@ function buildBarretenberg(pin, slice) {
 }
 
 const quote = (text) => `'${text.replaceAll("'", `'\\''`)}'`
+
+/** Whether version `a` comes before version `b`. */
+const older = (a, b) => a.localeCompare(b, undefined, { numeric: true }) < 0
+
+// A slice loads only where the system's libc++ has every symbol it imports. Nothing else checks
+// that: Zig compiles against its own libc++ headers, which assume the libc++ of their own release
+// whatever the minimum, and the linker accepts any symbol of the current SDK. These are the libc++
+// features that the SDK's __configuration/availability.h dates after iOS 16.3, up to the LLVM 20
+// of Zig 0.15, each with the iOS that first has it.
+const LIBCXX_SINCE = [
+  [/St3__13pmr/, "17.0"],
+  [/___cxa_init_primary_exception/, "18.0"],
+  [/__is_posix_terminal|__get_ostream_file/, "18.0"],
+  [/St3__16chrono.*(tzdb|_zone|remote_version)/, "18.4"],
+  [/St3__1(17bad_function_call|19bad_expected_access)/, "18.4"],
+  [/__from_chars_floating_point/, "26.0"],
+]
 
 /**
  * Links one slice's dynamic library into `out`, with only the entry point exported. Zig compiles
@@ -299,5 +322,16 @@ export function linkSlice(pin, slice, installName, out) {
     .map((line) => line.split(" ").pop())
   if (exported.length !== 1 || exported[0] !== `_${pin.symbol}`)
     throw new Error(`${library} exports ${exported.join(", ")}, not only _${pin.symbol}`)
+
+  if (bb.minOs) {
+    const imported = read("xcrun", ["nm", "-u", library]).split("\n")
+    for (const [feature, since] of LIBCXX_SINCE) {
+      const symbol = older(bb.minOs, since) && imported.find((name) => feature.test(name))
+      if (symbol)
+        throw new Error(
+          `${library} imports ${symbol}, which iOS has from ${since}, and its minimum is iOS ${bb.minOs}: set minimumIos in the pin`,
+        )
+    }
+  }
   return { library, header, minOs: bb.minOs }
 }

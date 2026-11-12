@@ -10,7 +10,7 @@ Nothing built is committed. The package holds a pin per Aztec version, a wrapper
 
 ## What the app gets
 
-`pnpm --filter @obsidion/mobile-prover build:xcframework v6` writes `packages/mobile-prover/dist/ZkmProverV6.xcframework`. It has two slices, iOS arm64 and iOS simulator arm64, of 17 MB each, for iOS 16.3 and later. Each slice exports one symbol:
+`pnpm --filter @obsidion/mobile-prover build:xcframework v6` writes `packages/mobile-prover/dist/ZkmProverV6.xcframework`. It has two slices, iOS arm64 and iOS simulator arm64, of 17 MB each, for iOS 18.4 and later. Each slice exports one symbol:
 
 ```c
 int zkm_prove_v6(const char* inputs_path, const char* out_dir, const char* crs_dir,
@@ -68,7 +68,7 @@ pnpm --filter @obsidion/mobile-prover build:xcframework v6
 The script does four things.
 
 1. It fetches Zig 0.15.1, CMake 3.31.12 and Ninja 1.13.2. Barretenberg cross-compiles with Zig, and 0.15.1 is the version of upstream's build image.
-2. It checks out the pinned commit, limited to the folders barretenberg builds from, and refuses a checkout that has local changes.
+2. It checks out the pinned commit, limited to the folders barretenberg builds from, and refuses a checkout that has local changes. It does not check the files that git ignores there: the build folders and the headers barretenberg's build generates.
 3. It builds two targets with barretenberg's own CMake presets, `arm64-ios` and `arm64-ios-sim`. `bb-external` is the static library that upstream releases for other languages to link. `api_objects` adds `ChonkAPI`.
 4. It compiles the wrapper, links each slice with only the entry point exported, wraps each as a framework and joins the two with `xcodebuild -create-xcframework`.
 
@@ -82,6 +82,8 @@ The build departs from upstream's release build in four places. Each goes when u
 | A `clang-format-20` on `PATH` that runs Xcode's `clang-format`. | Barretenberg's constants step formats its header with a tool of that name, and fails without it. | The constants step skips formatting when the tool is missing. |
 | `api_objects` is built and linked beside `bb-external`. | `ChonkAPI` belongs to the `bb` command line, and `bb-external` leaves it out. | `bb-external` holds `ChonkAPI`. |
 | Xcode compiles libdeflate. | `bb-external` does not hold libdeflate, which unpacks the steps, and Zig fails on it for the simulator. | `bb-external` holds libdeflate. |
+
+The slices' minimum is iOS 18.4, which the pin sets as `minimumIos`. Barretenberg's presets compile for iOS 16.3. But Zig compiles against its own libc++ headers, which assume the libc++ of their own release whatever the minimum, and Xcode's linker accepts any symbol of the current SDK. So each slice imports the destructor, the vtable and the typeinfo of `std::bad_function_call` from the system's libc++, which has them from iOS 18.4. Below that, the slice would not load. The build fails when a slice imports a libc++ feature that the SDK's `__configuration/availability.h` dates after the slice's minimum. In a build that was not kept, defining that destructor in the wrapper removed the three imports and passed the check at iOS 16.3. No iOS 16 or 17 system was there to load the result.
 
 The pin fixes barretenberg's source and its compiler. Two things stay open. Barretenberg's build fetches libdeflate and cpp-httplib by tag, as upstream's release build does. Xcode supplies the linker, the SDK and libdeflate's compiler. On one machine with Xcode 27.2, rebuilding barretenberg from an empty cache gave byte-identical slices. No second machine has built it.
 
@@ -134,7 +136,7 @@ A new version is a new pin, built beside the old one.
    node -e 'const fs=require("fs"),c=require("crypto");for(const n of ["rollup","public"]){const j=JSON.parse(fs.readFileSync(`${process.argv[1]}/hiding_kernel_to_${n}.json`));console.log(n,c.createHash("sha256").update(Buffer.from(j.verificationKey.bytes,"hex")).digest("hex"))}' ~/.aztec/versions/7.0.0/node_modules/@aztec-labs/noir-protocol-circuits-types/artifacts
    ```
 
-6. Check `tools.zig` against `zig_version` in `build-images/src/Dockerfile` at that commit.
+6. Check `tools.zig` against `zig_version` in `build-images/src/Dockerfile` at that commit. A newer Zig has newer libc++ headers: add the features that `availability.h` dates after the old Zig's libc++ release to `LIBCXX_SINCE` in `scripts/lib.mjs`.
 7. Run `build:xcframework v7` and `test:parity v7`. A changed barretenberg API fails where the wrapper compiles. Fix the wrapper there. If the two versions then need different wrappers, give each pin its own source file.
 8. Keep `pins/v6.json` while a deployment still verifies v6 proofs, then delete it.
 
@@ -143,5 +145,6 @@ A patch release of the same major replaces the pin's values in place.
 ## What is missing
 
 - No CI job builds or tests the library. Both need a macOS runner.
+- No system older than iOS 27 has loaded the library. The build's check of a slice's imports covers the libc++ features that Apple dates, up to the libc++ of the pinned Zig, and no other symbol. `test:parity v6 --simulator` in an iOS 18.4 simulator would test the minimum itself.
 - The XCFramework is published nowhere. The app's build runs `build:xcframework`.
 - There is no Android build. Barretenberg has `arm64-android` and `x86_64-android` presets.
