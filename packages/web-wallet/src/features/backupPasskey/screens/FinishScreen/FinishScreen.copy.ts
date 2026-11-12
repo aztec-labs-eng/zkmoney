@@ -6,10 +6,10 @@ export default {
   finishTitle: "Finish with sign-\u2060up passkey",
   // Proposed.
   lead: {
-    one: "Almost there. Confirm once more with the passkey you signed in with.",
-    count: "Almost there. Confirm {count} more times with the passkey you signed in with.",
+    one: "Almost there. Confirm once more with the passkey you signed up with.",
+    count: "Almost there. Confirm {count} more times with the passkey you signed up with.",
     // While the paylinks' approvals are not counted yet.
-    several: "Almost there. Confirm a few more times with the passkey you signed in with.",
+    several: "Almost there. Confirm a few more times with the passkey you signed up with.",
   },
   closed: "The window closed before you approved. Your backup won't work until you do.",
   paused: {
