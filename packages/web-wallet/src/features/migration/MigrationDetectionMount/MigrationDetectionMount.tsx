@@ -123,6 +123,7 @@ import {
   holdsFunds,
   liveSource,
   NO_RUN,
+  railCarries,
   readNothing,
   sameMountFacts,
   SENT,
@@ -191,6 +192,7 @@ export function MigrationDetectionMount() {
   const { notifications, milestones } = session
   const { config } = session.page
   const record = useStore(session.upgradeChecks.view)
+  const railCarried = useStore(session.railPending, railCarries)
   const { check, scan } = record
   const residuals = scan?.residuals ?? NO_RESIDUALS
   const historic = scan?.historic
@@ -815,7 +817,9 @@ export function MigrationDetectionMount() {
     phase: metadataRecord?.phase,
     losesTransaction,
   }
-  const { waiting, retrying, status } = selectUpgradeStatus(upgradeFacts(record, runFacts))
+  const { waiting, retrying, status } = selectUpgradeStatus(
+    upgradeFacts(record, runFacts, railCarried),
+  )
   const { state, phase: runPhase } = status
   // A run's operation keeps the tab, as the bell says.
   const keepOpen = !!status.keepOpen
