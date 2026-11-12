@@ -3,17 +3,20 @@
 import type { ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
 import {
   buildMove,
+  buildMultiStepRecoverCall,
   encodeWithdrawalMemo,
   HOLDING_ADAPTERS,
   quoteMove,
   readHoldingRoute,
+  readMultiStepRecovery,
   readPortalDeposits,
   readTermsLimits,
 } from "@obsidion/sdk"
 import type { EthUsdSource, HoldingRoute, VaultMoveBurn } from "@obsidion/sdk"
-import { erc4626Abi, isAddressEqual, zeroHash } from "viem"
+import { erc4626Abi, isAddressEqual, zeroHash, type Address } from "viem"
 import type { PublicClient } from "viem"
 import { WalletError } from "../../../engine/errors"
+import { SWAP_ESCROW_RECOVERY_DEADLINE_S } from "../../../oxide/swapEscrowRecovery"
 import type { MoveQuote } from "../../../engine/moveTransition"
 import { l1MoveReads, movePortals } from "./moveReads"
 import type { MoveBurn, MoveRoute, MoveRoutes } from "./types"
@@ -106,8 +109,32 @@ export function executorRoutes(
       }
     },
 
+    // A route that cannot run reverts its release, so the withdrawal waits unspent. Recovery
+    // releases it to `to` instead, signed for as a Sky escrow's recovery is.
+    recover: async (route, move, keys, to, release) => {
+      const executor = route.executor.address as Address
+      const portals = movePortals(route, move.direction)
+      const [args, chainId, block] = await Promise.all([
+        release(executor, to),
+        l1.getChainId(),
+        l1.getBlock({ blockTag: "latest" }),
+      ])
+      return buildMultiStepRecoverCall({
+        executor,
+        portal: portals.source,
+        chainId: BigInt(chainId),
+        release: args,
+        recoverySalt: keys.salt.toString(),
+        account: keys.account,
+        sign: keys.sign,
+        recipient: to,
+        deadline: block.timestamp + SWAP_ESCROW_RECOVERY_DEADLINE_S,
+      })
+    },
+
     // The route runs in the release and ends in the deposit, so the deposit shows the run. What the
-    // vault took in or paid out is its last ERC-4626 event before the deposit, in the same tx.
+    // vault took in or paid out is its last ERC-4626 event before the deposit, in the same tx. A
+    // recovery spends the same withdrawal, so a move shows one or the other.
     outcome: async (route, move, range, signal) => {
       signal?.throwIfAborted()
       const { destination } = movePortals(route, move.direction)
@@ -119,7 +146,17 @@ export function executorRoutes(
         range.to,
       )
       signal?.throwIfAborted()
-      if (!deposit) return undefined
+      if (!deposit) {
+        const recovery = await readMultiStepRecovery(l1, {
+          executor: route.executor.address as Address,
+          withdrawalId: move.withdrawalId,
+          ...range,
+        })
+        if (!recovery) return undefined
+        const token = move.direction === "in" ? route.base.token : route.held.token
+        const { txHash, recipient: to, blockNumber } = recovery
+        return { kind: "recovered", txHash, to, token, blockNumber }
+      }
       const logs = await l1.getContractEvents({
         address: route.held.token,
         abi: erc4626Abi,

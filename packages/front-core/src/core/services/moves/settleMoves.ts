@@ -97,7 +97,12 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
       range &&
       (await routes.outcome(
         route,
-        { ...rail, direction: move.direction, recipientCommitment: move.recipientCommitment },
+        {
+          ...rail,
+          direction: move.direction,
+          recipientCommitment: move.recipientCommitment,
+          withdrawalId,
+        },
         range,
         signal,
       ))

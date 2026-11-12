@@ -96,15 +96,16 @@ function escrowBurn(built: BuiltBurn): BuiltBurn<"skyEscrow"> {
   return built
 }
 
-/** The move record a build saves, from what the burn was built with. */
+/** The move record a build saves, from what the burn was built with, and its burn's withdrawal. */
 function moveOf<Rail extends BuiltBurn["rail"]>(
   built: BuiltBurn<Rail>,
   args: MoveArgs,
   holding: RouteHolding,
-): RailMove<Rail> {
+): RailMove<Rail> & { withdrawalId: Hex } {
   const { direction, amount, nonce, recipientCommitment } = args
   return {
     ...built,
+    withdrawalId: WITHDRAWAL,
     id: `move-${nonce}`,
     holdingId: holding.id,
     direction,
@@ -155,7 +156,9 @@ export function moveRoutesContract<
     { move }: Awaited<ReturnType<typeof build>>,
   ) => {
     if (!routes.recover) throw new Error("the escrow rail recovers")
-    return routes.recover(route, move, keys, RECIPIENT)
+    return routes.recover(route, move, keys, RECIPIENT, async () => {
+      throw new Error("an escrow's recovery releases nothing")
+    })
   }
 
   it("reads the portal and L1 token of the holding's two bridges", async () => {

@@ -1,5 +1,5 @@
 // The cases every `MovesAccount` implementation passes.
-import { isAddressEqual, type Hex } from "viem"
+import { getAddress, isAddressEqual, type Hex } from "viem"
 import { expect, it } from "vitest"
 import type { MoveQuote } from "../../../src/engine/moveTransition"
 import type {
@@ -31,7 +31,11 @@ export interface MovesAccountSubject<
   unindex: (l1: L1, txHash: string) => Promise<() => Promise<void>>
   /** The time, in ms, the harness's L2 stamped a burn's block with. */
   burnedAt: (l1: L1, txHash: string) => Promise<number>
+  /** Keeps a burn's epoch unproven on L1; the returned call proves it. */
+  unprove: (l1: L1, txHash: string) => Promise<() => Promise<void>>
 }
+
+const TIP_RECIPIENT = getAddress(`0x${"7e".repeat(20)}`)
 
 const ofTx = <B extends { txHash: string }>(burns: readonly B[], txHash: string) =>
   burns.filter((burn) => burn.txHash === txHash)
@@ -155,6 +159,28 @@ export function movesAccountContract<
     const { burns, unread } = await read()
     expect(burns.map((burn) => burn.txHash)).toEqual([result.txHash])
     expect(unread).toBe(false)
+  })
+
+  it("gives a burn's release arguments once its epoch is proven, and refuses them before", async () => {
+    const opened = await open()
+    const { built, result } = await burnIn(opened)
+    const [burn] = ofTx(
+      (await opened.account.moveBurns(holding.base, holding.rail)).burns,
+      result.txHash,
+    )
+    if (!burn) throw new Error("the burn is not read back")
+    // A Sky burn pays the executor its escrow options name; a vault move's pays its target.
+    const executor = built.withdrawal.escrow?.executor ?? built.target
+    const of = { txHash: result.txHash, source: holding.base, executor }
+    const prove = await subject.unprove(opened.l1, result.txHash)
+    await expect(opened.account.releaseArgs(of, TIP_RECIPIENT)).rejects.toMatchObject({
+      code: "move.noRecovery",
+    })
+    await prove()
+    const args = await opened.account.releaseArgs(of, TIP_RECIPIENT)
+    expect(args.withdrawalId).toBe(burn.withdrawalId)
+    expect(args.content.amount).toBe(amount)
+    expect(isAddressEqual(args.relayerPayload, TIP_RECIPIENT)).toBe(true)
   })
 
   it("rejects a claim whose signal has aborted, and credits nothing", async () => {

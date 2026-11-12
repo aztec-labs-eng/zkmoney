@@ -26,7 +26,12 @@ import {
   type Store,
   type Withdrawals,
 } from "@obsidion/front-core/headless"
-import { createWithdrawEventSource, type TxHashCallback } from "@obsidion/sdk"
+import {
+  buildBurnReleaseArgs,
+  createWithdrawEventSource,
+  WithdrawFinalizationError,
+  type TxHashCallback,
+} from "@obsidion/sdk"
 import {
   createTestClient,
   createWalletClient,
@@ -214,6 +219,24 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       const factories = sky.map((h) => h.escrow.factory as Address)
       const head = await source.headBlock()
       return skyEscrowMoveBurns(source, { factories, fromBlock: 1, toBlockExclusive: head + 1 })
+    },
+    async releaseArgs({ txHash, source, executor }, tipRecipient) {
+      await (await tokenService(source)).getTokenContract()
+      const [portal, signer] = await Promise.all([
+        portalContract(l1, source.portal).getPortalDomain(),
+        connectSigner(source),
+      ])
+      try {
+        return await buildBurnReleaseArgs(
+          { node: wallet.node, wallet, signer, portal, executor, l1 },
+          { burnTxHash: txHash as Hex, owner: account.getAddress(), tipRecipient },
+        )
+      } catch (error) {
+        if (!(error instanceof WithdrawFinalizationError)) throw error
+        const code =
+          error.reason === "enclave-unavailable" ? "move.signerUnreachable" : "move.noRecovery"
+        throw new WalletError(code, `${txHash}: ${error.reason}`, { cause: error })
+      }
     },
   }
 }
