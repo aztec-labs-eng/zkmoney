@@ -1366,7 +1366,7 @@ function DepositScreenBody({
               <div className="ww-method-banners">
                 {bridgeChains.length > 0 && (
                   <MethodOption
-                    glow="blue"
+                    banner
                     title={depositCopy.landing.bridgeTitle}
                     body={depositCopy.landing.bridgeBody}
                     testId="deposit-bridge-in"
@@ -1384,7 +1384,7 @@ function DepositScreenBody({
                   </MethodOption>
                 )}
                 <MethodOption
-                  glow="purple"
+                  banner
                   title={depositCopy.landing.addressTitle}
                   body={fmt(depositCopy.landing.addressBody, { chain: chainName })}
                   testId="deposit-show-address"
