@@ -111,3 +111,31 @@ jobs:
           COMMIT_HASH: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
         run: node .github/scripts/file-main-failures.mjs
+
+  # Each flake CI3 posted during a main run gets a thread reply that links the test's line and its
+  # .test_patterns.yml entry and asks the owner to remove the entry.
+  reply-to-flakes:
+    needs: ci
+    if: always() && github.event_name != 'pull_request' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            /.github/scripts/
+            /.test_patterns.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Reply to the flake posts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          COMMIT_HASH: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: node .github/scripts/reply-to-flake-posts.mjs

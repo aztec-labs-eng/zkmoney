@@ -99,13 +99,13 @@ export async function postToCiChannel(env, text, threadTs) {
   if (!reply.ok) throw new Error(`slack: ${reply.error}`)
 }
 
-/** The top-level messages of the last hour in #obsidion-ci, newest first. */
-export async function recentCiMessages(env) {
+/** The top-level messages in #obsidion-ci since `since` (Unix seconds), newest first. */
+export async function recentCiMessages(env, since = Date.now() / 1000 - 3600) {
   const reply = await post(
     "https://slack.com/api/conversations.history",
     new URLSearchParams({
       channel: "C0CFDNFTTEE",
-      oldest: String(Date.now() / 1000 - 3600),
+      oldest: String(since),
       limit: "100",
     }),
     { Authorization: `Bearer ${env.SLACK_BOT_TOKEN}` },

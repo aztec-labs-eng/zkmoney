@@ -124,7 +124,9 @@ this machine: `./bootstrap.sh && ./bootstrap.sh test` (`./bootstrap.sh` is `make
 A test command that matches a `.test_patterns.yml` entry with `retry: true` runs once more when it
 fails, and passing then makes it a flake, which does not fail the build. A command that matches no
 such entry fails on its first failure. On `main`, CI3 posts each flake to the entry's `channel` and
-tags its `owners`.
+tags its `owners`. After the run, `.github/scripts/reply-to-flake-posts.mjs` replies in each post's
+thread with links to the test's line and its entry, and asks the owner to fix the flake and remove
+the entry.
 
 When a test flakes, add a retry entry, in the PR where it flaked or in a PR of its own. Give it a
 `regex` for the command, an `error_regex` for the failure when you know it, `retry: true`,
