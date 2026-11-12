@@ -11,7 +11,6 @@ export default {
   // The new backup, before the key read lists it.
   added: "Just added",
   // The sign-up passkey when the account's keys could not be read.
-  // Proposed.
   first: "Your sign-up passkey",
   securityKey: "Security key",
   cost: "Cost",
