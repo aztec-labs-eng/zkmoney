@@ -10,9 +10,10 @@ cmd=${1:-}
 arch=${ARCH:-$(arch)}
 BRANCH=${BRANCH:-$(git rev-parse --abbrev-ref HEAD)}
 
-# Tokens passed into the build container out of the logged command: the private vendor/oxide submodule's, and a
-# developer's GitHub token, which fetches the v5 bundle when no workflow's GITHUB_TOKEN does (ci-full).
-export CI3_PASS_ENV="OXIDE_PAT GH_TOKEN ${CI3_PASS_ENV:-}"
+# Tokens passed into the build container out of the logged command: the private vendor/oxide submodule's, a
+# developer's GitHub token, which fetches the v5 bundle when no workflow's GITHUB_TOKEN does (ci-full), and the
+# CI3_EVENT_* settings with the run id and attempt, for the ci.test record of each test.
+export CI3_PASS_ENV="OXIDE_PAT GH_TOKEN CI3_EVENT_ENDPOINT CI3_EVENT_TOKEN CI3_EVENT_PROJECT GITHUB_RUN_ID GITHUB_RUN_ATTEMPT ${CI3_PASS_ENV:-}"
 
 function print_usage {
   echo "usage: $(basename "$0") <cmd>"

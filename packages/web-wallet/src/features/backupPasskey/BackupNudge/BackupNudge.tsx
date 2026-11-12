@@ -5,7 +5,7 @@ import { PasskeysSheet } from "../../../ui/PasskeysSheet/PasskeysSheet"
 import { AccountHistorySheet } from "../AccountHistorySheet/AccountHistorySheet"
 import type { HomeNudge } from "../backupReminder"
 import { useBackupRotation } from "../backupRotations"
-import { selectAddStep } from "../backupScreen"
+import { selectAddBadge } from "../backupScreen"
 import { minutes } from "../screens/AddTracker/AddTracker"
 import { useBackupNudge, useHomeNudge } from "../useBackupNudge"
 import copy from "./BackupNudge.copy"
@@ -106,13 +106,8 @@ export function SettingsBackupNudge({ onAdd }: { onAdd: () => void }) {
 
 /** Settings' Passkeys row while an add is saved: "Finish setup" while it is on its tracker. */
 export function BackupAddBadge() {
-  const saved = useBackupRotation()
-  const label = selectAddStep(saved)
-    ? copy.finishSetup
-    : saved !== null && typeof saved === "object"
-    ? copy.pending
-    : undefined
-  return label ? <StatusBadge label={label} badgeStyle="pending" /> : null
+  const badge = selectAddBadge(useBackupRotation())
+  return badge ? <StatusBadge label={copy[badge]} badgeStyle="pending" /> : null
 }
 
 /** The "!" on Settings and its Passkeys row while the account's only passkey lives on one device. */
