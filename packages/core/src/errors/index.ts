@@ -157,6 +157,8 @@ export type ErrorCode =
   | "move.exitOnly"
   /** A move route's escrow factory or executor serves other portals than its holding's bridges. */
   | "move.routeMismatch"
+  /** A move's route makes its burn's recovery data longer than a withdrawal is budgeted for. */
+  | "move.routeTooLong"
   /** L1 failed while a move's route was read or quoted, its simulated run included. */
   | "move.routeUnread"
   /**
