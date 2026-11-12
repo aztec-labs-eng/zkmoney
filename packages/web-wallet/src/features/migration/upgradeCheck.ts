@@ -6,6 +6,7 @@ import {
   derived,
   memoryStore,
   task,
+  UNREAD,
   WalletError,
   within,
   type Backoff,
@@ -32,6 +33,7 @@ import {
   holdsFunds,
   liveSource,
   NO_RUN,
+  railCarries,
   sameStatus,
   selectUpgradeStatus,
   upgradeFacts,
@@ -256,9 +258,10 @@ export interface UpgradeReads {
 export function upgradeChecking(reads?: UpgradeReads) {
   const checks = createUpgradeChecks()
   const run = memoryStore(NO_RUN)
+  const carried = derived([reads?.rail ?? UNREAD], railCarries)
   const status = derived(
-    [checks.view, run],
-    (record, mount) => selectUpgradeStatus(upgradeFacts(record, mount)).status,
+    [checks.view, run, carried],
+    (record, mount, carried) => selectUpgradeStatus(upgradeFacts(record, mount, carried)).status,
     sameStatus,
   )
   const address = (account: ObsidionAccount) => account.getAddress().toString()

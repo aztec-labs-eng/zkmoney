@@ -1,4 +1,5 @@
-import type { MetadataMigrationPhase } from "@obsidion/front-core"
+import type { MetadataMigrationPhase, QueryState } from "@obsidion/front-core"
+import type { RegistrationPending } from "../registration/registrationRail"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import type { UpgradeStatus } from "./migrationDialog"
 import type { UpgradeCheckRecord } from "./upgradeCheck"
@@ -212,12 +213,17 @@ export function checkFacts(
 export function upgradeFacts(
   record: UpgradeCheckRecord,
   { runFailed, followed, ...mount }: MountFacts,
+  /** `railCarries`, read live: a saved `finishing` ends with no check again. */
+  carried = false,
 ): CheckFacts & RunFacts {
   const { check, lockFailure } = record
   const answer = check?.state === "answered" ? check.answer : undefined
+  const facts = checkFacts(record, { ...mount, followed })
+  const { registration } = facts
   return {
     ...mount,
-    ...checkFacts(record, { ...mount, followed }),
+    ...facts,
+    registration: carried && registration?.finishing ? { needed: false } : registration,
     probed: !!answer,
     holdingsMissing: !!answer?.holdingsMissing,
     checkFailed: runFailed || check?.state === "failed" || !!lockFailure,
@@ -225,6 +231,10 @@ export function upgradeFacts(
 }
 
 /** The check read nothing, the wallet locked; a re-check keeps that until it reads. */
+/** The sponsored rail carries the account: a registration finishing elsewhere has landed. */
+export const railCarries = (s: QueryState<RegistrationPending | false>): boolean =>
+  s.status === "ready" && s.value === false
+
 export const readNothing = ({ check }: UpgradeCheckRecord): boolean =>
   check?.state !== "answered" && check?.failure?.code === "account.locked"
 

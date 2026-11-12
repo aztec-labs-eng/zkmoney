@@ -33,6 +33,8 @@ const h = vi.hoisted(() => ({
   contracts: { contractService: {} },
   railPending: undefined as boolean | undefined,
   railReadFailed: false,
+  /** The check's sponsored rail, which is the session's. */
+  rail: undefined as { refresh(): void } | undefined,
   balance: { main: 0n, known: true },
   savings: {
     position: null as { value: bigint } | null,
@@ -255,6 +257,8 @@ vi.mock("../../../src/session/session", async () => {
     const { upgradeChecking } = await import("../../../src/features/migration/upgradeCheck")
     const { upgradeReads } = await import("../../../src/features/migration/upgradeReads")
     const own = session as unknown as import("../../../src/session/session").Session
+    const rail = rails()
+    h.rail = rail
     const checking = upgradeChecking(
       upgradeReads(own, stored.balances, {
         wallet: core.fixed("wallet", h.aztec.obsidionWallet as never),
@@ -263,7 +267,7 @@ vi.mock("../../../src/session/session", async () => {
         probe,
         quote: reads.quote,
         registration: reads.registration,
-        rail: rails(),
+        rail,
         record: session.metadataRecordState as never,
       }),
     )
@@ -272,6 +276,7 @@ vi.mock("../../../src/session/session", async () => {
       upgradeChecks: checking.checks,
       upgradeRun: checking.run,
       upgradeStatus: checking.status,
+      railPending: rail,
       tasks: {},
       wake: async () => {},
     })
@@ -2538,6 +2543,23 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(upgradeStatus()).toEqual({ state: "finishing", registration: true })
     expect(detectedModal()?.textContent).toContain("Finish your upgrade")
     expect(upgradeButton()).toBeUndefined()
+  })
+
+  it("ends finishing once the rail carries the account, with no check again", async () => {
+    h.railPending = true
+    enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
+    probe()
+    await render()
+    const finishingSheet = () => document.querySelector('[data-testid="migration-detected-modal"]')
+    expect(upgradeStatus().state).toBe("finishing")
+    expect(finishingSheet()).not.toBeNull()
+    h.railPending = false
+    await act(async () => h.rail!.refresh())
+    expect(upgradeStatus()).toMatchObject({ state: "none", registration: false })
+    expect(finishingSheet()).toBeNull()
+    expect(sessionOf().upgradeChecks.view.get().check).toMatchObject({
+      answer: { registration: { finishing: true } },
+    })
   })
 })
 

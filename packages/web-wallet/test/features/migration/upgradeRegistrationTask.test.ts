@@ -120,6 +120,26 @@ describe("the account's registration", () => {
     expect(status.get()).toMatchObject({ state: "none", registration: false })
   })
 
+  it("ends finishing once the rail carries the account, with no check again", async () => {
+    await setIdentity({ handle: "taga" })
+    let waiting: RegistrationPending | false = HOLDS
+    const { check, rail, run, status } = boot(async () => onFlow([]), {
+      session: openTestSession(),
+      account: fixed("account", {
+        getAddress: () => ({ toString: () => "0xABC" }),
+      } as unknown as ObsidionAccount),
+      rail: async () => waiting,
+    })
+    run.set(FLOW)
+    await flush()
+    expect(status.get()).toMatchObject({ state: "finishing", registration: true })
+    waiting = false
+    rail.refresh()
+    await flush()
+    expect(status.get()).toMatchObject({ state: "none", registration: false })
+    expect(check()).toMatchObject({ answer: { registration: { finishing: true } } })
+  })
+
   it.each<[string, Parameters<typeof boot>[1]]>([
     ["a nameless account the rail holds", { handle: undefined, rail: async () => HOLDS }],
     ["an account the rail carries", {}],
