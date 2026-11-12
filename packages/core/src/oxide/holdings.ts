@@ -108,6 +108,8 @@ export const CONVERSION_ADAPTERS: Readonly<Record<ConversionKind, readonly strin
 }
 
 const VAULT_ID = /^fea-vault-./
+/** The variable that marks a vault feature the profile names: its id is the profile's own. */
+const PROFILE_NAMED = "profileNamed"
 const ADAPTER_CONTRACT = /^(.+)Adapter$/
 
 type Problem = Omit<RejectedHolding, "id">
@@ -200,7 +202,9 @@ function vaultHolding(
   feature: OxideFeature,
   executor: MultiStepExecutor | Problem,
 ): ExecutorHolding | Problem {
-  if (!VAULT_ID.test(feature.id)) return { code: "holding.unsupported", detail: feature.id }
+  if (!VAULT_ID.test(feature.id) && feature.variables[PROFILE_NAMED] !== true) {
+    return { code: "holding.unsupported", detail: feature.id }
+  }
   const base = roleBridge(deployment, feature, VAULT_ROLES.base)
   if ("code" in base) return base
   const held = roleBridge(deployment, feature, VAULT_ROLES.held)
@@ -259,7 +263,7 @@ export function withSavingsPortals(
         project: VAULT_PROJECT,
         bridges: { [VAULT_ROLES.base]: main, [VAULT_ROLES.held]: held },
         contracts: {},
-        variables: { conversion },
+        variables: { conversion, [PROFILE_NAMED]: true },
       },
     ]
   })

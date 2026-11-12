@@ -418,7 +418,7 @@ test("a vault whose base is another holding's held token keeps its own line", ()
 })
 
 const STEAK = {
-  id: "fea-vault-steakusdc",
+  id: "steakusdc",
   portal: SHARE_PORTAL,
   base: DAI_PORTAL,
   conversion: "Psm",
@@ -445,13 +445,10 @@ test("a savings portal the profile names is the holding a manifest vault feature
 test("a savings portal is checked like a feature, and a manifest feature of its id keeps its own contracts", () => {
   const bare = deployment({})
   assert.equal(withSavingsPortals(bare, undefined), bare)
-  assert.deepEqual(
-    deploymentHoldings(withSavingsPortals(bare, [{ ...STEAK, id: "fea-vault-steak" }])),
-    {
-      holdings: [],
-      rejected: [{ id: "fea-vault-steak", code: "holding.noExecutor", detail: "multistep" }],
-    },
-  )
+  assert.deepEqual(deploymentHoldings(withSavingsPortals(bare, [STEAK])), {
+    holdings: [],
+    rejected: [{ id: "steakusdc", code: "holding.noExecutor", detail: "multistep" }],
+  })
 
   const sky = deployment({ "fea-sky-v6": skyFeature() })
   const named = { id: "fea-sky-v6", portal: SUSDS_PORTAL, base: DAI_PORTAL, conversion: "DaiUsds" }
