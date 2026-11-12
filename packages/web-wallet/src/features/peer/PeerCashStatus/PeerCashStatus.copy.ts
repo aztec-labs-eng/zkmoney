@@ -7,9 +7,12 @@ export default {
   of: "{sold} of {total} USDC",
   usdc: "{amount} USDC",
   keepOpen: "Keep zk.money open, or come back later, so it can list your USDC on Peer.",
-  cancel: "Cancel and withdraw unsold USDC",
+  received: "You received",
+  unsold: "Not sold yet",
+  account: "Sale account",
+  cancel: "Cancel and withdraw {amount} USDC",
   cancelling: "Cancelling…",
   cancelNote:
-    "Unsold USDC goes back to this cash-out's own account on Base, and stays there for now.",
+    "The sale stays open until a buyer takes the rest. If you cancel, the unsold USDC goes back to this sale's own account on Base, and stays there for now.",
   done: "Done",
 } as const

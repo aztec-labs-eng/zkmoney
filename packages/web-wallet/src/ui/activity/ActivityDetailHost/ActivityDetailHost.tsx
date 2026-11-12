@@ -76,6 +76,8 @@ import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal"
 import { moveFinalizeDeployment } from "../../../features/savings/movesSession"
 import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
+import { PeerSaleFacts } from "../../../features/peer/PeerSaleFacts/PeerSaleFacts"
+import peerSaleCopy from "../../../features/peer/PeerSaleFacts/PeerSaleFacts.copy"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
 import { useMoveSharePrice } from "../../../features/savings/useSavings"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
@@ -258,6 +260,7 @@ export function ActivityDetailHost({
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
+  const cashOuts = useStore(session.peerCashOutRecords).records
   const savingsLine = useStore(session.savingsLine)
   const savingsPosition = savingsLine.position
   const moveSharePrice = useMoveSharePrice()
@@ -534,6 +537,9 @@ export function ActivityDetailHost({
         const recovery = item?.recovery
         const cost = item?.cost
         const intent = item?.intent
+        const cashOut = cashOuts.find(
+          (c) => c.address?.toLowerCase() === record.recipient.toLowerCase(),
+        )
         return (
           <WithdrawalDetailModal
             record={record}
@@ -546,6 +552,16 @@ export function ActivityDetailHost({
               recovery && recovery.state !== "recovered"
                 ? () => setSheet({ passkeys: detail })
                 : undefined
+            }
+            sale={
+              cashOut && {
+                facts: <PeerSaleFacts cashOut={cashOut} />,
+                title: peerSaleCopy.open,
+                onOpen: () => {
+                  close()
+                  navigate("/withdraw/fiat/peer", { state: { sale: cashOut.index } })
+                },
+              }
             }
             notice={detailNoticeFor(notice, record)}
             onClose={close}

@@ -49,14 +49,23 @@ export interface PeerCashFlowDeps {
   peerCash: () => Promise<PeerCash>
   /** Opens on the list when the account has cash-outs. */
   hasCashOuts: boolean
+  /** The cash-out whose status it opens on. */
+  open?: number
 }
 
 /** Starts a cash-out: Peer checks the payee before any funds move, then the withdrawal pays its account. */
-export function openPeerCashFlow({ cashOuts, keys, peerCash, hasCashOuts }: PeerCashFlowDeps) {
-  const state = memoryStore<PeerCashFlowState>({
-    view: hasCashOuts ? "list" : "form",
-    busy: false,
-  })
+export function openPeerCashFlow({
+  cashOuts,
+  keys,
+  peerCash,
+  hasCashOuts,
+  open,
+}: PeerCashFlowDeps) {
+  const state = memoryStore<PeerCashFlowState>(
+    open !== undefined
+      ? { view: "status", busy: false, index: open }
+      : { view: hasCashOuts ? "list" : "form", busy: false },
+  )
   const dispatch = (e: PeerCashFlowEvent) => state.set(peerCashFlowTransition(state.get(), e))
   let ended: AbortSignal | undefined
   const account = async (index: number) => {
@@ -82,8 +91,11 @@ export function openPeerCashFlow({ cashOuts, keys, peerCash, hasCashOuts }: Peer
       run(async () => {
         await (await peerCash()).checkSale(sale, amount)
         // Durable before the withdrawal: the task finds the account's funds by its index.
-        const record = await cashOuts.create({ ...sale, amount: String(amount) })
-        const { address } = await account(record.index)
+        const record = await cashOuts.create(
+          { ...sale, amount: String(amount) },
+          async (index) => (await account(index)).address,
+        )
+        const address = record.address as Address
         if (!ended?.aborted) dispatch({ type: "checked", index: record.index, address })
       }),
     /** The withdrawal closed before it went out. */

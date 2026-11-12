@@ -15,6 +15,7 @@ import {
   type FundingRecovery,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import type { ReactNode } from "react"
 import { formatUnits } from "viem"
 import {
   GradientText,
@@ -137,6 +138,7 @@ export function WithdrawalDetailModal({
   exit,
   recovery,
   onOpenPasskeys,
+  sale,
   notice,
   onClose,
 }: {
@@ -157,6 +159,8 @@ export function WithdrawalDetailModal({
   /** A backup passkey funding whose attempt stopped: the Passkeys panel recovers it, not this sheet. */
   recovery?: FundingRecovery
   onOpenPasskeys?: () => void
+  /** The Peer sale this withdrawal funds: its rows, and the way to its own sheet. */
+  sale?: { facts: ReactNode; title: string; onOpen: () => void }
   onClose: () => void
 }) {
   const { config } = useSession().page
@@ -460,6 +464,7 @@ export function WithdrawalDetailModal({
             </DepositFact>
           </>
         )}
+        {sale?.facts}
       </div>
 
       {note && <p className="ww-sheet__note">{note}</p>}
@@ -472,6 +477,7 @@ export function WithdrawalDetailModal({
         />
       )}
       {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
+      {sale && <PrimaryGradientButton title={sale.title} onClick={sale.onOpen} />}
       {onOpenPasskeys && (
         <PrimaryGradientButton
           title={recoveryCopy.activity.openPasskeys}

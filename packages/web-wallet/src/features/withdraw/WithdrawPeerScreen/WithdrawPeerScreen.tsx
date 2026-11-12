@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { useStore, type PeerCashOut } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { fireEvent } from "../../../lib/analytics"
@@ -56,7 +56,9 @@ function PeerCashSheet({
   const navigate = useNavigate()
   const { page } = useSession()
   const { records } = useStore(cashOuts.view)
-  const flow = useScreenFlow({ ...deps, hasCashOuts: records.length > 0 }, (latest) =>
+  // A withdrawal's detail sheet opens this on its sale.
+  const open = (useLocation().state as { sale?: number } | null)?.sale
+  const flow = useScreenFlow({ ...deps, hasCashOuts: records.length > 0, open }, (latest) =>
     openPeerCashFlow(latest()),
   )
   const s = useStore(flow.state)

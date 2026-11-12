@@ -12,6 +12,8 @@ const PREFIX = "acct/peerCashOuts"
  */
 export interface PeerCashOut {
   index: number
+  /** Its account, which the withdrawal pays. */
+  address?: string
   platform: string
   currency: string
   /** The handle buyers pay. */
@@ -47,8 +49,11 @@ export interface PeerCashOuts {
   readonly view: ReadonlyStore<RecordSet<PeerCashOut>>
   /** The cash-outs with no Peer order yet. */
   readonly unlisted: ReadonlyStore<readonly PeerCashOut[]>
-  /** Saves a cash-out at the next free index; resolves once durable. */
-  create(fields: Omit<PeerCashOut, "index" | "createdAt">): Promise<PeerCashOut>
+  /** Saves a cash-out at the next free index, with that index's account; resolves once durable. */
+  create(
+    fields: Omit<PeerCashOut, "index" | "address" | "createdAt">,
+    addressOf: (index: number) => Promise<string>,
+  ): Promise<PeerCashOut>
   apply(index: number, event: PeerCashOutEvent): Promise<PeerCashOut | undefined>
   /**
    * Drops a cash-out whose withdrawal never went out. Its index can be taken again: the next steps
@@ -68,10 +73,15 @@ export function createPeerCashOuts({ db, now }: { db: Database; now: () => numbe
     ready: store.ready,
     view: store.view,
     unlisted: derived([store.view], ({ records }) => records.filter((r) => !r.depositId)),
-    async create(fields) {
+    async create(fields, addressOf) {
       const records = await loadRecords(store.view)
       const index = records.reduce((next, r) => Math.max(next, r.index + 1), 0)
-      const record: PeerCashOut = { ...fields, index, createdAt: now() }
+      const record: PeerCashOut = {
+        ...fields,
+        index,
+        address: await addressOf(index),
+        createdAt: now(),
+      }
       await store.put(record)
       return record
     },

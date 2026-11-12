@@ -27,4 +27,7 @@ export default {
     "delivered": "Sold",
     "returned": "Cancelled. Unsold USDC returned",
   },
+  /** An order with a part sold and no buyer on the rest. */
+  partlySold: "Partly sold. Waiting for a buyer for the rest",
+  fiat: "{amount} {currency}",
 } as const

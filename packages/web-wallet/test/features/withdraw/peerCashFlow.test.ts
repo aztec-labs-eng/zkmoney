@@ -61,4 +61,18 @@ describe("openPeerCashFlow", () => {
     expect(flow.state.get().view).toBe("form")
     expect(await records()).toEqual([])
   })
+
+  it("opens on one cash-out's status when a withdrawal's detail names it", () => {
+    const flow = openPeerCashFlow({
+      cashOuts: createPeerCashOuts({
+        db: openDatabase(memoryBackend(new Map())).scoped("t."),
+        now: () => 1,
+      }),
+      keys: KEYS,
+      peerCash: async () => ({} as unknown as PeerCash),
+      hasCashOuts: true,
+      open: 3,
+    })
+    expect(flow.state.get()).toMatchObject({ view: "status", index: 3 })
+  })
 })

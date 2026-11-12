@@ -20,6 +20,7 @@ import {
   savingsHoldingRef,
   findBlockAtTime,
   createPeerCashOuts,
+  type PeerCashOut,
   createReceiveCodes,
   createXmtpCursors,
   createXmtpInbox,
@@ -320,6 +321,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     },
   })
   const peerCashOuts = signIn ? createPeerCashOuts({ db, now }) : null
+  const peerCashOutRecords: ReadonlyStore<RecordSet<PeerCashOut>> = peerCashOuts?.view ?? NO_RECORDS
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
   const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
@@ -376,6 +378,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     backupNudges,
     moves,
     peerCashOuts,
+    /** Their records; empty for a visitor. */
+    peerCashOutRecords,
     receiveCodes,
     xmtpCursors,
     xmtpInbox,
@@ -524,6 +528,7 @@ export function openSession(deps: SessionDeps): Session {
     moves: core.moves,
     /** The account's Peer cash-outs; a visitor has none. */
     peerCashOuts: core.peerCashOuts,
+    peerCashOutRecords: core.peerCashOutRecords,
     /** The account's Receive codes; a visitor has none. */
     receiveCodes: core.receiveCodes,
     /** The account's inbox cursors; a visitor has none. */
