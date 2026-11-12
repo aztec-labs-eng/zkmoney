@@ -18,7 +18,8 @@ export default {
     body: "Some funds are still at your earlier address.",
     continue: "Continue",
   },
-  add: "Add backup passkey",
+  // Proposed: as the add's own sheets name it.
+  add: "Add a backup passkey",
   notNow: "Not now",
   // Proposed copy, pending review.
   badge: "Your account has no backup passkey",

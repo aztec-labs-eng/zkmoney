@@ -74,6 +74,7 @@ import {
   panelCopy,
   recoveryCopy,
 } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
 import type { BackupActions } from "../../../src/features/backupPasskey/backupScreen"
@@ -347,7 +348,7 @@ describe("BackupPasskeyScreens", () => {
     })
     await flush(3)
     expect(fundButton()).toBeNull()
-    expect(current()).toContain("Waiting for the network")
+    expect(current()).toContain(trackerCopy.waiting)
     expect(button("Cancel")).toBeUndefined()
   })
 
@@ -386,7 +387,7 @@ describe("BackupPasskeyScreens", () => {
     sweep.mockResolvedValue(undefined)
     await flush(3)
     expect(current()).not.toContain(panelCopy.unverifiable)
-    expect(current()).toContain("Waiting for the network")
+    expect(current()).toContain(trackerCopy.waiting)
   })
 
   it("recovers a stranded funding, ends the attempt at recovered once final, and lets a new add start", async () => {

@@ -1,14 +1,22 @@
-import { useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode, type Ref } from "react"
 import {
   backupFundingQuote,
   untippedFunding,
   useStore,
   type BackupFundingQuote,
 } from "@obsidion/front-core"
-import { FactBox, InfoBox, SheetShell, type SheetAction } from "@obsidion/web-ds"
+import {
+  FactBox,
+  InfoBox,
+  KeyStatusRow,
+  SheetCard,
+  SheetShell,
+  type SheetAction,
+} from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor, usdFromCents } from "../../../../ui/format"
+import { useDomLayoutEffect } from "../../../../ui/useDomEffect"
 import { BroadcastStatusRow } from "../../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {
   BALANCE_TIP_BLOCKED_COPY,
@@ -22,13 +30,7 @@ import { addCost, feeSplit } from "../../backupCost"
 import { costCopy, holdCopy } from "../../backupPasskeyCopy"
 import type { BackupPayFacts, BackupScreenProps } from "../../backupScreen"
 import { mainBalance } from "../../useBackupNudge"
-import {
-  AddTracker,
-  approveLabel,
-  approverOf,
-  minutes,
-  retryAction,
-} from "../AddTracker/AddTracker"
+import { AddTracker, approverOf, minutes, retryAction } from "../AddTracker/AddTracker"
 import copy from "./ApproveScreen.copy"
 
 /** The charges the fee, in cents, is made of, as the funding's Activity sheet names them. */
@@ -51,39 +53,55 @@ const QUOTE_ANSWER_WITHIN_MS = 15_000
  */
 export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">) {
   const approver = approverOf(screen)
-  const approve = approveLabel(screen)
   const { failure, busy, pay } = screen
+  const shown = screen.progress.stage === "sign" ? "sign" : pay ? "pay" : "ready"
+  const sheet = useRef<HTMLDivElement>(null)
+  // The card keeps its scroll when one of these sheets replaces another; each opens at its top.
+  useDomLayoutEffect(() => {
+    const card = sheet.current?.closest<HTMLElement>(".ww-modal")
+    if (card) card.scrollTop = 0
+  }, [shown])
   const hero = failure ? "warning" : "key"
   const cancel: SheetAction | undefined = screen.canCancel
     ? { label: copy.cancel, onClick: actions.cancel, disabled: busy, testId: "backup-cancel" }
     : undefined
   const stays = screen.canCancel && <InfoBox title={copy.stays.title}>{copy.stays.body}</InfoBox>
-  if (screen.progress.stage === "sign")
+  if (shown === "sign")
     return (
       <SheetShell
+        ref={sheet}
         hero={hero}
-        title={approve}
+        title={copy.title}
         lead={failure?.kind === "declined" ? copy.closed : copy.lead}
         primary={{
-          label: approve,
+          label: copy.confirm,
           onClick: actions.approve,
           loading: busy,
           testId: "backup-approve",
         }}
         secondary={cancel}
+        note={copy.pick}
       >
-        <AddTracker screen={screen} line={{ detail: copy.pick }} />
+        <SheetCard>
+          <KeyStatusRow
+            name={copy.passkey}
+            detail={screen.approver ?? copy.unnamed}
+            status="added"
+          />
+        </SheetCard>
+        <AddTracker screen={screen} />
       </SheetShell>
     )
   if (pay)
     return (
-      <PaySheet screen={screen} actions={actions} pay={pay} cancel={cancel}>
+      <PaySheet ref={sheet} screen={screen} actions={actions} pay={pay} cancel={cancel}>
         {stays}
       </PaySheet>
     )
   // The driver publishes the deposit address, then reads what the payment needs.
   return (
     <SheetShell
+      ref={sheet}
       hero={hero}
       title={copy.ready.title}
       lead={fmt(copy.ready.lead, { approver })}
@@ -115,10 +133,12 @@ function PaySheet({
   pay,
   cancel,
   children,
+  ref,
 }: BackupScreenProps<"approve"> & {
   pay: BackupPayFacts
   cancel?: SheetAction
   children: ReactNode
+  ref: Ref<HTMLDivElement>
 }) {
   const busy = screen.busy || screen.sending === true
   const session = useSession()
@@ -170,8 +190,9 @@ function PaySheet({
   ) : undefined
   return (
     <SheetShell
+      ref={ref}
       hero={screen.failure ? "warning" : "key"}
-      title={fmt(copy.pay.title, { approver: approverOf(screen) })}
+      title={copy.pay.title}
       lead={copy.pay.lead}
       primary={{
         label: fmt(copy.pay.pay, { amount }),
