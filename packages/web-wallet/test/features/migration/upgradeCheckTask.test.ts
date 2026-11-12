@@ -31,7 +31,8 @@ import {
   upgradeLock,
   upgradeLockNow,
 } from "../../../src/features/migration/upgradeLock"
-import { NO_RUN, readNothing } from "../../../src/features/migration/upgradeState"
+import { NO_RUN, readNothing, type MountFacts } from "../../../src/features/migration/upgradeState"
+import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { closeSession, namespaceOf, type Session } from "../../../src/session/session"
 import { openTestSession, sessionPage } from "../../support/session"
 import {
@@ -570,6 +571,113 @@ describe("the upgrade lock", () => {
     run.set(SETTLED)
     await flush()
     expect(upgradeLock(own, ACCOUNT).state).toBe("released")
+  })
+})
+
+describe("an orphaned upgrade lock", () => {
+  const LEFT = old("03").tuple.portal
+  const LISTED = old("04")
+  const pinned = (own: Session) => own.page.config.oxideProfile.portal.toLowerCase()
+  /** A run an older build left unfinished on this deployment, for `source`. */
+  async function leave(own: Session, source: string) {
+    const run = `metadata-migration/${pinned(own)}/${source}/${ACCOUNT}`
+    await webStorage.setItem("metadata-migration/runs", JSON.stringify([run]))
+    await webStorage.setItem(run, JSON.stringify({ phase: "arriving" }))
+    return run
+  }
+
+  it("releases once a complete check no longer lists the run's source, opening Deposit and leaving the run's record", async () => {
+    const own = openTestSession()
+    const run = await leave(own, LEFT)
+    let answer!: (found: ResidualScan) => void
+    const { status, verdict } = boot(() => new Promise((resolve) => (answer = resolve)), {
+      session: own,
+    })
+    await flush()
+    expect(upgradeLock(own, ACCOUNT).state).toBe("held")
+    expect(verdict()).toBe("upgrade")
+
+    answer(scan())
+    await flush()
+    expect(status.get().state).toBe("none")
+    expect(upgradeLock(own, ACCOUNT).state).toBe("released")
+    expect(verdict()).toBeUndefined()
+    expect(JSON.parse((await webStorage.getItem(run))!)).toEqual({ phase: "arriving" })
+  })
+
+  it.each<
+    [
+      string,
+      (pinned: string) => string,
+      (pinned: string) => Promise<ResidualScan>,
+      MountFacts,
+      string,
+    ]
+  >([
+    [
+      "a run whose source the check lists",
+      () => LISTED.tuple.portal,
+      async () => ({ ...scan(), historic: [LISTED.tuple] }),
+      SETTLED,
+      "none",
+    ],
+    [
+      "a run whose source awaits its freeze",
+      () => old("05").tuple.portal,
+      async () => ({
+        ...scan(),
+        residuals: [old("05", { frozen: false, awaitingFreeze: true, balance: 0n })],
+      }),
+      SETTLED,
+      "none",
+    ],
+    [
+      "this version's own run",
+      (portal) => portal,
+      async (portal) => ({ ...scan(), current: { ...scan().current, portal } }),
+      SETTLED,
+      "none",
+    ],
+    [
+      "an incomplete scan",
+      () => LEFT,
+      async () => ({
+        ...scan(),
+        historic: [LISTED.tuple],
+        residuals: [old("04", { incomplete: true })],
+      }),
+      SETTLED,
+      "failed",
+    ],
+    [
+      "a failed check",
+      () => LEFT,
+      () => Promise.reject(new WalletError("unknown", "node down")),
+      SETTLED,
+      "failed",
+    ],
+    ["a live run", () => LEFT, async () => scan(), { ...SETTLED, runActive: true }, "running"],
+    [
+      "a followed run",
+      () => LEFT,
+      async () => scan(),
+      { ...SETTLED, followingRun: true, followed: [LEFT] },
+      "running",
+    ],
+  ])("keeps the lock for %s", async (_, source, load, facts, state) => {
+    const own = openTestSession()
+    await leave(own, source(pinned(own)))
+    let answer!: () => void
+    const read = new Promise<void>((resolve) => (answer = resolve))
+    const { run, status } = boot(() => read.then(() => load(pinned(own))), { session: own })
+    run.set(facts)
+    await flush()
+    expect(upgradeLock(own, ACCOUNT).state).toBe("held")
+
+    answer()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(status.get().state).toBe(state)
+    expect(upgradeLock(own, ACCOUNT).state).toBe("held")
   })
 })
 

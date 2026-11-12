@@ -235,7 +235,12 @@ export interface UpgradeReads {
     movedFunds(account: string): boolean | undefined
   }
   readLock: (account: string) => Promise<void>
-  releaseLock: (account: string) => Promise<void>
+  /** Kept while a run whose source `listed` names, or any run without it, is unfinished. */
+  releaseLock: (
+    account: string,
+    listed: readonly string[] | undefined,
+    signal: AbortSignal,
+  ) => Promise<void>
   now: () => number
 }
 
@@ -352,18 +357,28 @@ export function upgradeChecking(reads?: UpgradeReads) {
         checks.lock()
       },
     }),
-    /** Releases the account's upgrade lock each time the upgrade reads `none`. */
+    /**
+     * Releases the account's upgrade lock each time the upgrade reads `none`: the check is complete
+     * and finds nothing to move or resume, so only a run whose source it lists keeps the lock.
+     */
     upgradeLockRelease: task("upgradeLockRelease", {
       needs: { account: reads.account },
       when: derived([status], (s) => s.state === "none"),
       on: { status },
       every: "once",
       backoff: LOCK_BACKOFF,
-      run: ({ account, signal }) =>
-        within(reads.releaseLock(address(account)), "upgrade lock release", {
+      run: ({ account, signal }) => {
+        const { scan } = checks.view.get()
+        const listed =
+          scan &&
+          [scan.current, ...scan.historic, ...scan.residuals.map((r) => r.tuple)].map((t) =>
+            t.portal.toLowerCase(),
+          )
+        return within(reads.releaseLock(address(account), listed, signal), "upgrade lock release", {
           ms: LOCK_READ_MS,
           signal,
-        }),
+        })
+      },
     }),
   }
   return { checks, run, status, tasks }

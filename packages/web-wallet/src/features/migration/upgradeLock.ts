@@ -52,14 +52,23 @@ export async function acquireUpgradeLock(
 
 /**
  * The account is fully upgraded here: the lock opens and the account is current. Refused while a
- * run this account saved on this deployment is unfinished, even one whose source is out of reach.
+ * run this account saved on this deployment is unfinished, unless a complete check that finds
+ * nothing to move or resume no longer lists its source: `listed`, absent without one. Once
+ * `signal` ends it writes nothing.
  */
-export async function releaseUpgradeLock(own: Locks, account: string): Promise<void> {
+export async function releaseUpgradeLock(
+  own: Locks,
+  account: string,
+  listed?: readonly string[],
+  signal?: AbortSignal,
+): Promise<void> {
   if (upgradeLock(own, account).state === "released") return
   const portal = pin(own.page.config)
   const unfinished = await own.page.rollup.upgrades.unfinished(portal, account)
-  await own.upgradeLocks.apply(account, { type: "release", portal, unfinished })
-  if (unfinished) throw new WalletError("migration.upgradeUnfinished")
+  signal?.throwIfAborted()
+  await own.upgradeLocks.apply(account, { type: "release", portal, unfinished, listed })
+  if (upgradeLock(own, account).state !== "released")
+    throw new WalletError("migration.upgradeUnfinished")
 }
 
 /** The account was made here, on this version: it has nothing to upgrade. A held lock stays. */
@@ -111,7 +120,7 @@ export async function recordRetiredSourceRead(
  */
 export async function checkUpgradeLock(own: Locks, account: string) {
   await loadRecords(own.upgradeLocks.view)
-  if (await own.page.rollup.upgrades.unfinished(pin(own.page.config), account))
+  if ((await own.page.rollup.upgrades.unfinished(pin(own.page.config), account)).length)
     await acquireUpgradeLock(own, account)
   const read = own.page.upgradeRunsRead
   read.set(new Set([...read.get(), account.toLowerCase()]))

@@ -43,7 +43,7 @@ export function upgradeReads(
       movedFunds: (account) => upgradeMovedFunds(config, account),
     },
     readLock: (account) => checkUpgradeLock(session, account),
-    releaseLock: (account) => releaseUpgradeLock(session, account),
+    releaseLock: (account, listed, signal) => releaseUpgradeLock(session, account, listed, signal),
     now,
   }
 }

@@ -51,6 +51,13 @@ describe("the upgrade lock", () => {
     expect(upgradeLock(own, ACCOUNT)).toEqual({ state: "released" })
   })
 
+  it("writes no release once its run has ended", async () => {
+    await acquireUpgradeLock(own, ACCOUNT, 7n)
+
+    await expect(releaseUpgradeLock(own, ACCOUNT, [], AbortSignal.abort())).rejects.toThrow()
+    expect(upgradeLock(own, ACCOUNT)).toEqual({ state: "held", main: 7n })
+  })
+
   it("is keyed to the deployment the profile pins, whatever the address's case", async () => {
     await acquireUpgradeLock(own, ACCOUNT.toUpperCase(), 7n)
     expect(upgradeLock(own, ACCOUNT)).toEqual({ state: "held", main: 7n })

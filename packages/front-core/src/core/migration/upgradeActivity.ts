@@ -96,17 +96,19 @@ export class UpgradeActivity {
     return raw ? (JSON.parse(raw) as string[]) : []
   }
 
-  /** A run of `account`'s on deployment `portal` that has not reached `done`, whatever its source. */
-  async unfinished(portal: string, account: string): Promise<boolean> {
+  /** The sources, lowercase, of `account`'s runs on deployment `portal` that have not reached `done`. */
+  async unfinished(portal: string, account: string): Promise<string[]> {
     const prefix = `metadata-migration/${portal.toLowerCase()}/`
+    const suffix = `/${account.toLowerCase()}`
+    const sources: string[] = []
     for (const run of await this.runs()) {
       const key = run.toLowerCase()
-      if (!key.startsWith(prefix) || !key.endsWith(`/${account.toLowerCase()}`)) continue
+      if (!key.startsWith(prefix) || !key.endsWith(suffix)) continue
       const raw = await this.storage.getItem(run)
       const record = raw ? (JSON.parse(raw) as Pick<MetadataMigrationRecord, "phase">) : undefined
-      if (record && record.phase !== "done") return true
+      if (record && record.phase !== "done") sources.push(key.slice(prefix.length, -suffix.length))
     }
-    return false
+    return sources
   }
 
   /** Through the writing session's storage, which refuses another account's namespace. */

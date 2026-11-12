@@ -40,26 +40,38 @@ describe("upgradeLockTransition", () => {
       [
         "releases a held lock",
         held,
-        { type: "release", portal: P, unfinished: false },
+        { type: "release", portal: P, unfinished: [] },
         { account: A, current: P },
       ],
       [
         "releases a pending account",
         undefined,
-        { type: "release", portal: P, unfinished: false },
+        { type: "release", portal: P, unfinished: [] },
         { account: A, current: P },
       ],
       [
         "leaves a released account",
         current,
-        { type: "release", portal: P, unfinished: false },
+        { type: "release", portal: P, unfinished: [] },
         undefined,
       ],
       [
-        "keeps a lock held while a run is unfinished",
+        "keeps a lock held while a run is unfinished, with no complete check",
         held,
-        { type: "release", portal: P, unfinished: true },
+        { type: "release", portal: P, unfinished: [S] },
         undefined,
+      ],
+      [
+        "keeps a lock held while a run whose source the check lists is unfinished",
+        held,
+        { type: "release", portal: P, unfinished: [OLD, S], listed: [S] },
+        undefined,
+      ],
+      [
+        "releases a lock held only for runs whose source the check no longer lists",
+        held,
+        { type: "release", portal: P, unfinished: [S], listed: [OLD] },
+        { account: A, current: P },
       ],
       ["marks a pending account made here", undefined, { type: "createdHere", portal: P }, current],
       ["never marks over a held lock", held, { type: "createdHere", portal: P }, undefined],
@@ -185,9 +197,7 @@ describe("createUpgradeLocks", () => {
     const apply = backend.apply.bind(backend)
     const full = new Error("disk full")
     backend.apply = () => Promise.reject(full)
-    await expect(locks.apply(A, { type: "release", portal: P, unfinished: false })).rejects.toBe(
-      full,
-    )
+    await expect(locks.apply(A, { type: "release", portal: P, unfinished: [] })).rejects.toBe(full)
     backend.apply = apply
     expect(selectUpgradeLock(await record(locks), P).state).toBe("held")
     expect(selectUpgradeLock(await record(open(entries)), P).state).toBe("held")

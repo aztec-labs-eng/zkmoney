@@ -37,8 +37,12 @@ export type RetiredSourceRead = { empty: false } | { empty: true; tip: L1Tip; pr
 
 export type UpgradeLockEvent =
   | { type: "take"; portal: string; main?: bigint; savings?: bigint }
-  /** Refused while `unfinished`: a run saved on this deployment has not reached `done`. */
-  | { type: "release"; portal: string; unfinished: boolean }
+  /**
+   * Refused while a run saved on this deployment has not reached `done` (`unfinished`, by source),
+   * unless a complete check that finds nothing to move or resume no longer lists its source:
+   * `listed`, absent without one.
+   */
+  | { type: "release"; portal: string; unfinished: readonly string[]; listed?: readonly string[] }
   | { type: "createdHere"; portal: string }
   | { type: "newAccount"; portal: string }
   | { type: "sourceRead"; portal: string; source: string; read: RetiredSourceRead }
@@ -74,7 +78,9 @@ export function upgradeLockTransition(
       if (state === "held") return undefined
       return { ...record, held: { portal: e.portal, main: e.main, savings: e.savings } }
     case "release":
-      if (e.unfinished || state === "released") return undefined
+      // A run whose source the check no longer lists has nothing left for the lock to cover.
+      if (state === "released" || e.unfinished.some((s) => !e.listed || e.listed.includes(s)))
+        return undefined
       return { ...record, held: undefined, current: e.portal }
     case "createdHere":
       return state === "pending" ? { ...record, current: e.portal } : undefined
