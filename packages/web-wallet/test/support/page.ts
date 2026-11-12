@@ -31,6 +31,7 @@ import {
   type PrimedReads,
 } from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
+import { pageTheme } from "../../src/platform/storage/theme"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -134,9 +135,14 @@ export function testPage(
   const wallet = createPageWallet({} as never)
   const pace = createPace()
   const visible = memoryStore(true).readonly
-  const query = queries({ pace, visible, now: () => Date.now() })
   const now = () => Date.now()
-  const chain = createPageChain(config, { query, database: testCore().database }, undefined, primed)
+  const query = queries({ pace, visible, now })
+  const chain = createPageChain(
+    config,
+    { query, database: testCore().database, now },
+    undefined,
+    primed,
+  )
   const page: Page = {
     ...testCore(),
     config,
@@ -161,13 +167,14 @@ export function testPage(
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(pageAuth),
-    landingRate: query<[], { apy: undefined }>("landingRate", {
-      load: async () => ({ apy: undefined }),
+    landingRate: query<[], { rate: undefined }>("landingRate", {
+      load: async () => ({ rate: undefined }),
     })(),
     preBoot: createPreBoot(),
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
     ticketOffer: pageTicketOffer(query, config),
+    theme: pageTheme({ dataset: {} }),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },

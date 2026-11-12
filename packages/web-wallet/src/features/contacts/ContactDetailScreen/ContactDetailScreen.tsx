@@ -404,7 +404,7 @@ function ContactDetail() {
       <div className="ww-panel">
         <div className="ww-chat__head">
           <GlassCircleButton ariaLabel={copy.back} onClick={back}>
-            <Icon name="arrow-left" size={20} color="#fff" />
+            <Icon name="arrow-left" size={20} color="var(--ink)" />
           </GlassCircleButton>
           <span>{copy.contact}</span>
           <span style={{ width: 40 }} />
@@ -441,7 +441,7 @@ function ContactDetail() {
     <div className="ww-panel" ref={setPanel}>
       <div className="ww-chat__head">
         <GlassCircleButton ariaLabel={copy.back} onClick={back}>
-          <Icon name="arrow-left" size={20} color="#fff" />
+          <Icon name="arrow-left" size={20} color="var(--ink)" />
         </GlassCircleButton>
         <span className={styles.chatWho}>
           {renamable ? (
@@ -465,7 +465,7 @@ function ContactDetail() {
         <span className={styles.chatHeadActions}>
           {renamable && !renaming && (
             <GlassCircleButton ariaLabel={copy.rename} size={32} onClick={startRename}>
-              <Icon name="pencil" size={14} color="#fff" />
+              <Icon name="pencil" size={14} color="var(--ink)" />
             </GlassCircleButton>
           )}
           {saved && !confirmingDelete && (
@@ -477,7 +477,7 @@ function ContactDetail() {
                 setConfirmingDelete(true)
               }}
             >
-              <Icon name="trash" size={14} color="#fff" />
+              <Icon name="trash" size={14} color="var(--ink)" />
             </GlassCircleButton>
           )}
           <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarKey)} size={40} />
@@ -552,13 +552,12 @@ function ContactDetail() {
 
         {isL1 && !inlineCard && (
           <>
-            <button
-              type="button"
-              className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
+            <PrimaryGradientButton
+              title={copy.actions.receive}
+              buttonStyle="secondary"
+              style={{ flex: 1 }}
               onClick={() => guard("deposit", () => navigate("/deposit"))}
-            >
-              {copy.actions.receive}
-            </button>
+            />
             <PrimaryGradientButton
               title={copy.actions.send}
               style={{ flex: 1 }}
@@ -581,13 +580,12 @@ function ContactDetail() {
 
         {payable && !inlineCard && (
           <>
-            <button
-              type="button"
-              className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
+            <PrimaryGradientButton
+              title={copy.actions.request}
+              buttonStyle="secondary"
+              style={{ flex: 1 }}
               onClick={() => guard("receive", () => setRequestDraft({ amount: "", note: "" }))}
-            >
-              {copy.actions.request}
-            </button>
+            />
             <PrimaryGradientButton
               title={copy.actions.send}
               style={{ flex: 1 }}
@@ -677,13 +675,12 @@ function ContactDetail() {
               </p>
             )}
             <div style={{ display: "flex", gap: 12 }}>
-              <button
-                type="button"
-                className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
+              <PrimaryGradientButton
+                title={copy.actions.cancel}
+                buttonStyle="secondary"
+                style={{ flex: 1 }}
                 onClick={() => setRequestDraft(undefined)}
-              >
-                {copy.actions.cancel}
-              </button>
+              />
               <PrimaryGradientButton
                 title={submitting ? copy.actions.requesting : copy.actions.request}
                 style={{ flex: 1 }}
@@ -714,14 +711,13 @@ function ContactDetail() {
               </p>
             )}
             <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
-              <button
-                type="button"
-                className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
-                disabled={savingAlias}
+              <PrimaryGradientButton
+                title={copy.actions.cancel}
+                buttonStyle="secondary"
+                style={{ flex: 1 }}
+                isDisabled={savingAlias}
                 onClick={() => setRenaming(false)}
-              >
-                {copy.actions.cancel}
-              </button>
+              />
               <PrimaryGradientButton
                 title={savingAlias ? copy.renameForm.saving : copy.renameForm.save}
                 style={{ flex: 1 }}
@@ -741,13 +737,12 @@ function ContactDetail() {
               {copy.deleteConfirm.body}
             </div>
             <div style={{ display: "flex", gap: 12 }}>
-              <button
-                type="button"
-                className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
+              <PrimaryGradientButton
+                title={copy.deleteConfirm.keep}
+                buttonStyle="secondary"
+                style={{ flex: 1 }}
                 onClick={() => setConfirmingDelete(false)}
-              >
-                {copy.deleteConfirm.keep}
-              </button>
+              />
               <PrimaryGradientButton
                 title={copy.deleteConfirm.delete}
                 buttonStyle="danger"

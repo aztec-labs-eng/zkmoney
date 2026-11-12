@@ -5,6 +5,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { TxHash } from "@aztec-labs/stdlib/tx"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import {
@@ -16,6 +17,7 @@ import { getAddress, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { L1_RPC_URL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { fetchWithdrawalIds } from "../../src/oxide/withdrawal/burnWithdrawals.js"
 import { buildWithdrawFinalizationCall } from "../../src/oxide/withdrawal/withdrawFinalizationCall.js"
 import { readWithdrawalExecutor } from "../../src/oxide/withdrawal/withdrawalExecutor.js"
 import { createWithdrawEventSource } from "../../src/services/withdrawal/withdrawEventSource.js"
@@ -96,6 +98,13 @@ describe("a bridge that replaces its withdrawal executor", () => {
       })
       const events = await source.listWithdrawals(1, (await source.headBlock()) + 1)
       const of = (txHash: Hex) => events.find((event) => event.txHash === txHash)
+      const [attested] = await fetchWithdrawalIds(
+        sandbox.node,
+        TxHash.fromString(before.txHash),
+        sandbox.oxideStack.l1Deployment.l2Token,
+      )
+      // The id a finalizer keys the release on.
+      expect(of(before.txHash)?.withdrawalId).toBe(attested?.withdrawalId.toString())
       expect(of(before.txHash)).toMatchObject({
         executor: original,
         withdrawalFee: HARNESS_WITHDRAWAL_FEE,

@@ -115,7 +115,7 @@ export function ScannerModal(props: ScannerModalProps) {
     <Modal variant="bare" className="ww-scan" label="Scan QR code" onClose={close}>
       <div className="ww-scan__toolbar">
         <button ref={closeButton} type="button" className="ww-scan__icon-button" aria-label="Close scanner" onClick={close}>
-          <PhoneIcon name="x" size={24} color="rgba(255, 255, 255, 0.6)" />
+          <PhoneIcon name="x" size={24} color="rgba(var(--ink-rgb), 0.6)" />
         </button>
         {controls?.torch && (
           <button type="button" className="ww-scan__icon-button" aria-label={controls.torchOn ? "Turn flashlight off" : "Turn flashlight on"}

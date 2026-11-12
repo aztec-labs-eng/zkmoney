@@ -5,7 +5,7 @@ import {
   backupLinks,
   FUNDING_STATUS,
   fundingFits,
-  isSavingsMoveSettled,
+  isMoveSettled,
   operationIndex,
   unreadDeposits,
   useAfter,
@@ -20,7 +20,7 @@ import {
   type OperationRecord,
   type PaylinkRecord,
   type RecordSet,
-  type SavingsMoveRecord,
+  type MoveRecord,
   type WithdrawalRecord,
   serviceStatus,
 } from "@obsidion/front-core"
@@ -37,10 +37,8 @@ import { useSession, type Session } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../registration/registrationResume"
-import { useSavingsMovesReplayed } from "../savings/savingsTasks"
 import { gatedLinks } from "./backupEntryGate"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
-import { readBackupAddTakesMs } from "./backupAddTime"
 import { moveCount, readMoveBalances, type MoveBalance } from "./backupMoveTokens"
 
 /** What the entry reads off the chain before it can be pressed. */
@@ -48,19 +46,22 @@ export interface ChainFacts {
   routeLive: boolean
   balance: bigint
   fundingAmount: bigint
+  /** The part of the funding that comes back once the backup is active; none without a route. */
+  credited: bigint
   chunk: ChunkFit
+  /** Whether one transfer from Main Account funds `amount`, such as the funding with a tip. */
+  fits: (amount: bigint) => boolean
   /** A move plan exists over every balance the add moves. */
   plan: boolean
   /** How many sponsored transfers the move takes, at most, Savings' shares included. */
   moves: number
-  /** What the add costs and takes, before it starts; none while the route is not live. */
+  /** What the add costs, before it starts; none while the route is not live. */
   quote?: BackupAddQuote
 }
 
 /** What the entry reads off the chain, before it knows this device's open paylinks. */
 export interface ChainReads {
   funding: FundingAmount | undefined
-  takesMs: number
   /** Main Account's, which pays the funding and takes the paylink refunds. */
   shape: SpendShape
   cap: bigint
@@ -76,7 +77,7 @@ export function chainFacts(
     refunds?: readonly bigint[]
   },
 ): ChainFacts {
-  const { funding, takesMs, shape, cap, others = [], refunds = [] } = input
+  const { funding, shape, cap, others = [], refunds = [] } = input
   const amount = funding?.amount ?? 0n
   const deposits = unreadDeposits(shape)
   // A throw means no plan over this balance and cap; the entry says so.
@@ -84,20 +85,23 @@ export function chainFacts(
     () => moveCount([{ shape: withNotes(shape, refunds), cap }, ...others]),
     undefined,
   )
+  const fit = (at: bigint) => fundingFits(at, cap, shape, deposits)
   return {
     routeLive: funding !== undefined,
     balance: shape.balance,
     fundingAmount: amount,
-    chunk: fundingFits(amount, cap, shape, deposits),
+    credited: funding?.credited ?? 0n,
+    chunk: fit(amount),
+    fits: (at) => fit(at).kind === "fits",
     plan: moves !== undefined,
     moves: moves ?? 0,
-    ...(funding && { quote: { ...backupAddFees(funding), takesMs } }),
+    ...(funding && { quote: backupAddFees(funding) }),
   }
 }
 
 /** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
 export async function readChainReads(
-  session: Pick<Session, "auth" | "burnDurations" | "page" | "wallet" | "contractService">,
+  session: Pick<Session, "auth" | "page" | "wallet" | "contractService">,
 ): Promise<ChainReads & { token: string }> {
   const [wallet, contractService] = await Promise.all([
     session.wallet.ready(),
@@ -108,7 +112,7 @@ export async function readChainReads(
   const { config, chain } = session.page
   const client = l1PublicClient(config)
   const envTuple = await chain.feeTokenBridgeTuple.read()
-  const [funding, takesMs, [main, ...others]] = await Promise.all([
+  const [funding, [main, ...others]] = await Promise.all([
     readBridgeDestination(client, envTuple).then((tuple) =>
       fundingAmount(client, {
         tuple,
@@ -119,10 +123,9 @@ export async function readChainReads(
         throw err
       }),
     ),
-    readBackupAddTakesMs(session.burnDurations, session.page, wallet.node),
     readMoveBalances(chain, wallet, contractService, keys.account.getAddress()),
   ])
-  return { funding, takesMs, ...main!, others }
+  return { funding, ...main!, others }
 }
 
 /**
@@ -166,21 +169,32 @@ function useBackupLinks(
 export const withdrawalInFlight = (records: readonly Pick<WithdrawalRecord, "phase">[]) =>
   records.some((record) => !WITHDRAWAL_TERMINAL_PHASES.has(record.phase))
 
+/** Move burns that funded something and no move carries yet: the replay has not rebuilt them. */
+export function unadoptedBurns(
+  moves: readonly MoveRecord[],
+  burns: readonly WithdrawalRecord[],
+): number {
+  const local = new Set(moves.map((move) => move.withdrawalLocalId))
+  const replayed = new Set(moves.map((move) => move.replayedFrom?.toLowerCase()))
+  return burns.filter(
+    (burn) =>
+      (!!burn.skyMove || !!burn.vaultMove) &&
+      burn.phase !== "failed" &&
+      !local.has(burn.localId) &&
+      !replayed.has(burn.l2TxHash?.toLowerCase()),
+  ).length
+}
+
 /**
- * Whether a Savings move has yet to land. A move whose burn failed funded nothing, and one stranded
- * on an old version can't finish here, so waiting on either would block the add for good. A Sky
- * burn a rescan rebuilt has no move record until the settle pass adopts it, so it counts as moving.
+ * Whether a Savings move has yet to land. A settled move never blocks the add: a failed burn funded
+ * nothing, and a stranded one can't finish here. A Sky burn the replay has not rebuilt yet counts
+ * as moving.
  */
 export function savingsMoving(
-  moves: readonly SavingsMoveRecord[],
+  moves: readonly MoveRecord[],
   burns: readonly WithdrawalRecord[],
 ): boolean {
-  const byId = new Map(burns.map((burn) => [burn.localId, burn]))
-  const adopted = new Set(moves.map((move) => move.withdrawalLocalId))
-  return (
-    moves.some((move) => !isSavingsMoveSettled(move, byId.get(move.withdrawalLocalId))) ||
-    burns.some((burn) => !!burn.skyMove && burn.phase !== "failed" && !adopted.has(burn.localId))
-  )
+  return moves.some((move) => !isMoveSettled(move)) || unadoptedBurns(moves, burns) > 0
 }
 
 export type EntryFacts = ChainFacts & {
@@ -198,9 +212,10 @@ export type EntryFacts = ChainFacts & {
 const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
 
 /**
- * The entry's facts for the signed-in account: the chain's read once the device has synced, and
- * again on `refresh`; the rest kept current and gated by `gatedLinks`. `refresh` also starts a
- * paylink rescan. Saved Savings moves that do not read stay unreadable until the page reloads.
+ * The entry's facts for the signed-in account: the chain's read once the device has synced,
+ * whenever Main's balance changes and on `refresh`; the rest kept current and gated by
+ * `gatedLinks`. `refresh` also starts a paylink rescan. Saved Savings moves that do not read stay
+ * unreadable until the page reloads.
  */
 export function useBackupEntryFacts(active: boolean): {
   facts: "checking" | "unreadable" | EntryFacts
@@ -220,9 +235,9 @@ export function useBackupEntryFacts(active: boolean): {
   const upgrade = useUpgradeLock(identity).state
   const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
   const synced = useAfter(useSession().milestones, READ_AFTER)
-  const savingsMoves = useStore(useSession().savingsMoves.view)
-  const replayed = useSavingsMovesReplayed()
-  const adopted = useStore(useSession().savingsSettleDue, (due) => due.unadopted === 0)
+  const moves = useStore(useSession().moves.view)
+  // A deposit landing while Passkeys is open changes the spend shape, so the chain is read again.
+  const balance = useStore(useSession().balances.view, (view) => view.main?.atomic)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!active || !built || !synced) return
@@ -240,7 +255,7 @@ export function useBackupEntryFacts(active: boolean): {
     return () => {
       stale = true
     }
-  }, [active, session, built, synced, run])
+  }, [active, session, built, synced, run, balance])
   const sweep = useSession().paylinkSweep
   const refresh = useCallback(() => {
     setRun((n) => n + 1)
@@ -249,9 +264,8 @@ export function useBackupEntryFacts(active: boolean): {
   if (typeof chain === "string") return { facts: chain, refresh }
   const open = gatedLinks({
     links,
-    replayed,
-    adopted,
-    savingsMoves,
+    adopted: unadoptedBurns(moves.records, withdrawals.records) === 0,
+    moves,
     withdrawalsHydrated: withdrawals.hydrated,
     holdingsPending: holdings.pending,
     synced,
@@ -262,7 +276,7 @@ export function useBackupEntryFacts(active: boolean): {
       ...chainFacts({ ...chain, refunds: open.open.map((row) => row.amountAtomic) }),
       links: open.open.length,
       ...(open.hold && { linkHold: open.hold }),
-      savingsMoving: savingsMoving(savingsMoves.records, withdrawals.records),
+      savingsMoving: savingsMoving(moves.records, withdrawals.records),
       withdrawalInFlight: withdrawalInFlight(withdrawals.records),
       historicBalance: holdings.total > 0n || upgrade === "held",
     },

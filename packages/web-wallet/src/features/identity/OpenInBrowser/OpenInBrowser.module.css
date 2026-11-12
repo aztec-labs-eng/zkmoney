@@ -29,7 +29,7 @@
   margin: 0;
   padding: var(--space-8) var(--space-12);
   border-radius: var(--radius-16);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--ink-rgb), 0.04);
   color: var(--text-primary);
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 13px;

@@ -104,7 +104,7 @@ export async function loadDepositTokens(
       }
     }),
   )
-  const main = new Set(depositRows(table).main)
+  const main = new Set(depositRows(table, config.portals?.main).main)
   const offered = options.filter((_, i) => main.has(ordered[i]!.row))
   const settles = intent === "deposit" ? pinned.underlying : table.deployment.feeToken
   const settlement =

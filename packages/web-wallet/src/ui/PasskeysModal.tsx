@@ -8,117 +8,38 @@ import {
   StatusPill,
 } from "@obsidion/web-ds"
 import {
-  MAX_PASSKEY_CANDIDATES,
-  authKeyPubkeyHex,
-  createOxideL1Reader,
-  deriveBootstrapKey,
-  envelopeSlot,
-  parseKeyMetadata,
-  resolveOxideIdentity,
-  type ParsedKeyMetadata,
+  UNREAD,
   useStore,
   serviceStatus,
+  type QueryEntry,
+  type QueryState,
 } from "@obsidion/front-core"
-import { isPhysicalOnly, providerNameFor } from "@obsidion/passkey-web"
-import type { Address } from "viem"
 import { backupPasskeySettingsEnabled } from "../config/features"
-import { l1PublicClient } from "../config/oxideTuple"
+import type { AccountKeys, Row } from "../features/backupPasskey/accountKeys"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import { panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
 import type { EntryAction } from "../features/backupPasskey/backupPasskeyEntry"
 import { useBackupRotation } from "../features/backupPasskey/backupRotations"
-import type { BackupKey, KeysRead } from "../features/backupPasskey/backupScreen"
+import {
+  pendingRecord,
+  selectSheetClose,
+  type BackupKey,
+  type KeysRead,
+} from "../features/backupPasskey/backupScreen"
+import { useRotationDrive } from "../features/backupPasskey/rotationDrive"
+import { LeaveSheet } from "../features/backupPasskey/screens/LeaveSheet/LeaveSheet"
 import { hostSheetShows } from "../features/backupPasskey/screens/KeysScreen/keysSheet"
-import { generationAddresses } from "../features/registration/generationAddresses"
-import { loadOxideGenerations } from "../features/registration/oxideGenerations"
-import { authenticatorFor, type AuthenticatorRecord } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
-import { useSession, type Session } from "../session/session"
+import copy from "./PasskeysModal.copy"
+import { fmt } from "../lib/fmt"
+import { useSession } from "../session/session"
 
-type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
+type KeysState = QueryState<AccountKeys | "unverified">
 
-type Row = {
-  pubkeyHex: string
-  label: KeyLabel
-  signsHere: boolean
-  /** The passkey manager, where this browser recorded it at creation. */
-  provider?: string
-}
-
-type AccountKeys = {
-  rows: Row[]
-  authKeyCount: number
-  /** The L1 account the keys are installed on. */
-  owner: Address
-  /** The key signing this session, hex. */
-  session: string
-}
-
-/** The sign-up passkey keeps its raw credential id; a backup passkey carries an envelope the opener accepts. */
-export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
-  if (parsed.kind === "credential-id") return "Sign-up"
-  if (parsed.kind !== "envelope-prefixed") return "Unknown key"
-  try {
-    envelopeSlot(parsed.envelope)
-    return "Backup"
-  } catch {
-    return "Unknown key"
-  }
-}
-
-async function readAccountKeys(
-  own: Pick<Session, "page" | "auth" | "device" | "wallet" | "contractService">,
-  address: string | undefined,
-): Promise<AccountKeys | "unverified"> {
-  const { page, auth, device } = own
-  const keys = await auth.sessionKeys()
-  if (!keys || !address) throw new Error("wallet locked")
-  const [wallet, contractService] = await Promise.all([
-    own.wallet.ready(),
-    own.contractService.ready(),
-  ])
-  const generations = await loadOxideGenerations(wallet, contractService, page)
-  const bootstrap = deriveBootstrapKey(keys.secretKey).address
-  const session = (await keys.authProvider.getPubkeys())
-    .map((part) => part.toString("hex"))
-    .join("")
-  const identity = await resolveOxideIdentity(
-    generations,
-    bootstrap,
-    address,
-    generationAddresses(page, `0x${session}`)(keys.secretKey, address),
-  )
-  // An account the catalog shows and does not verify, or none at all, is not registered; a read
-  // that could not conclude is a failed read, so it gets a retry rather than that verdict.
-  if (identity.kind === "unverified" || identity.kind === "none") return "unverified"
-  if (identity.kind !== "verified") throw new Error(`identity ${identity.kind}`)
-  const { entries, authKeyCount } = await createOxideL1Reader(
-    l1PublicClient(page.config),
-  ).readAuthKeysCounted(identity.identity.account, MAX_PASSKEY_CANDIDATES)
-  const rows = entries.map((entry): Row => {
-    const pubkeyHex = authKeyPubkeyHex(entry) ?? `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`
-    return {
-      pubkeyHex,
-      label: keyLabel(parseKeyMetadata(entry.metadata)),
-      signsHere: pubkeyHex === session,
-      provider: providerFor(authenticatorFor(device.get().passkeyMap, pubkeyHex)),
-    }
-  })
-  return { rows, authKeyCount, owner: identity.identity.account, session }
-}
-
-/** The manager this browser recorded for a key; a hardware key no table names is called what it is. */
-function providerFor(record: AuthenticatorRecord | undefined): string | undefined {
-  if (!record) return undefined
-  const named = providerNameFor(record.prfAaguid)
-  if (named) return named
-  const securityKey =
-    record.securityKey ||
-    record.authenticatorType === "security-key" ||
-    Boolean(record.inferredTransports) ||
-    isPhysicalOnly(record.transports)
-  return securityKey ? "Security key" : undefined
+const failedAt = (entry?: QueryEntry<AccountKeys | "unverified">): KeysState | undefined => {
+  const at = entry?.get()
+  return at?.status === "failed" ? at : undefined
 }
 
 /** A key's name from the user, else its manager. */
@@ -191,7 +112,7 @@ function KeyRow({
             onClick={save}
             testId="passkey-name-save"
           >
-            <Icon name="check" size={14} color="#fff" />
+            <Icon name="check" size={14} color="var(--ink)" />
           </GlassCircleButton>
         </span>
       </div>
@@ -212,7 +133,7 @@ function KeyRow({
             onClick={() => setDraft(name ?? "")}
             testId="passkey-rename"
           >
-            <Icon name="pencil" size={14} color="#fff" />
+            <Icon name="pencil" size={14} color="var(--ink)" />
           </GlassCircleButton>
         </span>
       }
@@ -233,36 +154,45 @@ export function PasskeysModal({
   const contracts = useStore(session.contractService, serviceStatus)
   const { database, device, identity, page } = session
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
+  const address = useStore(identity, (s) => s.value?.address)
+  const entry =
+    contracts === "ready" && walletBuilt && address ? session.accountKeys(address) : undefined
+  const state: KeysState = useStore(entry ?? UNREAD)
   const names = useStore(device, (s) => s.passkeyNames)
-  const [reads, setReads] = useState(0)
+  // The state a retry, or showing an entry whose read failed, waits to see replaced.
+  const [waiting, setWaiting] = useState(() => ({ entry, state: failedAt(entry) }))
+  if (waiting.entry !== entry) setWaiting({ entry, state: failedAt(entry) })
   const readAgain = () => {
-    setKeys(undefined)
-    setReads((n) => n + 1)
+    if (!entry) return
+    entry.refresh()
+    setWaiting({ entry, state: entry.get() })
   }
+  // Keys whose last re-read failed stay hidden until the next read lands.
+  const settled =
+    state !== waiting.state &&
+    !(state.status === "ready" && state.error !== undefined && state.refreshing)
+  const keys: AccountKeys | "unreadable" | "unverified" | undefined = !entry
+    ? "unreadable"
+    : !settled || state.status === "pending"
+    ? undefined
+    : state.status === "failed" || state.error !== undefined
+    ? "unreadable"
+    : state.value
+  const refreshing = settled && state.status === "ready" && state.refreshing
 
+  // The record the host reads.
+  const saved = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (contracts !== "ready" || !walletBuilt) {
-      setKeys("unreadable")
-      return
-    }
-    let cancelled = false
-    readAccountKeys(session, identity.get().value?.address).then(
-      (read) => {
-        if (cancelled) return
-        setKeys(read)
-        if (typeof read === "object" && read.authKeyCount > 1)
-          page.backupReminder.seenOnChain.set(true)
-      },
-      () => {
-        if (!cancelled) setKeys("unreadable")
-      },
+    if (
+      state.status === "ready" &&
+      !state.refreshing &&
+      state.error === undefined &&
+      typeof state.value === "object" &&
+      state.value.authKeyCount > 1
     )
-    return () => {
-      cancelled = true
-    }
-  }, [session, page, identity, contracts, walletBuilt, reads])
+      page.backupReminder.seenOnChain.set(true)
+  }, [page, state])
 
   const read: KeysRead =
     typeof keys === "object"
@@ -271,8 +201,6 @@ export function PasskeysModal({
           count: keys.authKeyCount,
         }
       : keys
-  // The record the host reads.
-  const saved = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
   const list =
     (keys === "unverified" || typeof keys === "object") &&
     !hostSheetShows(keys === "unverified" ? 0 : keys.rows.length, saved)
@@ -280,66 +208,80 @@ export function PasskeysModal({
   // backup's own sheet says the keys did not read.
   const unreadLine = keys === "unreadable" && !backupPasskeySettingsEnabled
   const own = list || keys === undefined || unreadLine
+  const record = pendingRecord(read, saved)
+  const drive = useRotationDrive(record?.owner ?? "")
+  const closing = selectSheetClose(record, drive)
+  const [leaving, setLeaving] = useState(false)
+  if (leaving && closing !== "asks") setLeaving(false)
 
   return (
-    <Modal variant="create" label="Passkeys" onClose={onClose} className="ww-feedback">
-      {own && (
-        <div className="ww-passkeys__head">
-          <span className="ww-deposit__connect-icon">
-            <Icon name="key" size={24} color="#fff" />
-          </span>
-          <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-            Passkeys
-          </GradientText>
+    <>
+      <Modal
+        variant="create"
+        label={copy.title}
+        onClose={closing === "asks" ? () => setLeaving(true) : onClose}
+        closeOnBackdrop={closing === "closes"}
+        className="ww-feedback"
+      >
+        {own && (
+          <div className="ww-passkeys__head">
+            <span className="ww-deposit__connect-icon">
+              <Icon name="key" size={24} color="#fff" />
+            </span>
+            <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+              {copy.title}
+            </GradientText>
+          </div>
+        )}
+        {/* A sheet of the host's scrolls with the modal, not in a box of its own. */}
+        <div className={own ? "ww-addresses ww-passkeys" : "ww-passkeys__host"}>
+          {keys === undefined && <p className="ww-sheet__note">{copy.loading}</p>}
+          {unreadLine && (
+            <p className="ww-sheet__note">
+              {copy.unreadable}{" "}
+              <button
+                type="button"
+                className="zkm-btn-reset ww-deposit__link"
+                onClick={readAgain}
+                data-testid="keys-retry"
+              >
+                {panelCopy.tryAgain}
+              </button>
+            </p>
+          )}
+          {keys === "unverified" && list && <p className="ww-sheet__note">{copy.unregistered}</p>}
+          {typeof keys === "object" && list && (
+            <section className="ww-contacts__section">
+              <span className="ww-contacts__label">{copy.keysOnAccount}</span>
+              <div className="ww-contacts__group">
+                {keys.rows.map((row) => (
+                  <KeyRow
+                    key={row.pubkeyHex}
+                    row={row}
+                    name={names[row.pubkeyHex]}
+                    onRename={(name) => savePasskeyName(database, row.pubkeyHex, name)}
+                  />
+                ))}
+              </div>
+              {keys.authKeyCount > keys.rows.length && (
+                <p className="ww-sheet__note">
+                  {fmt(copy.moreKeys, { count: keys.authKeyCount, shown: keys.rows.length })}
+                </p>
+              )}
+            </section>
+          )}
+          <BackupPasskeyHost
+            keys={read}
+            {...(typeof keys === "object" && { owner: keys.owner })}
+            {...(refreshing && { refreshing })}
+            {...(onAction && { onAction })}
+            onReadKeys={readAgain}
+            onClose={onClose}
+          />
         </div>
-      )}
-      {/* A sheet of the host's scrolls with the modal, not in a box of its own. */}
-      <div className={own ? "ww-addresses ww-passkeys" : "ww-passkeys__host"}>
-        {keys === undefined && <p className="ww-sheet__note">Loading…</p>}
-        {unreadLine && (
-          <p className="ww-sheet__note">
-            Couldn't read the account's keys.{" "}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-deposit__link"
-              onClick={readAgain}
-              data-testid="keys-retry"
-            >
-              {panelCopy.tryAgain}
-            </button>
-          </p>
-        )}
-        {keys === "unverified" && list && (
-          <p className="ww-sheet__note">Keys appear once the account is registered.</p>
-        )}
-        {typeof keys === "object" && list && (
-          <section className="ww-contacts__section">
-            <span className="ww-contacts__label">Keys on the account</span>
-            <div className="ww-contacts__group">
-              {keys.rows.map((row) => (
-                <KeyRow
-                  key={row.pubkeyHex}
-                  row={row}
-                  name={names[row.pubkeyHex]}
-                  onRename={(name) => savePasskeyName(database, row.pubkeyHex, name)}
-                />
-              ))}
-            </div>
-            {keys.authKeyCount > keys.rows.length && (
-              <p className="ww-sheet__note">
-                The account has {keys.authKeyCount} keys; this version shows {keys.rows.length}.
-              </p>
-            )}
-          </section>
-        )}
-        <BackupPasskeyHost
-          keys={read}
-          {...(typeof keys === "object" && { owner: keys.owner })}
-          {...(onAction && { onAction })}
-          onReadKeys={readAgain}
-          onClose={onClose}
-        />
-      </div>
-    </Modal>
+      </Modal>
+      {/* A sibling: nested, it would be copied open into this sheet's closing animation. */}
+      {leaving && <LeaveSheet kind="leave" onStay={() => setLeaving(false)} onConfirm={onClose} />}
+    </>
   )
 }

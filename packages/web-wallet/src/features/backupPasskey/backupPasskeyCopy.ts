@@ -34,8 +34,22 @@ export function stepIndex({ stage }: BackupProgress): number {
   }
 }
 
+/** While a reorg dropped the sweep and the relayer's re-sweep has yet to settle. */
+export const relandingCopy = {
+  // Proposed: titles the note beside the step's own line, and on the done screen.
+  title: "Confirming again",
+  // Proposed.
+  line: "The network is confirming your backup again. Your funds are safe.",
+} as const
+
 /** The line under the current step. */
-export function stepDetail({ stage, refunds, moved }: BackupProgress): string | undefined {
+export function stepDetail({
+  stage,
+  refunds,
+  moved,
+  relanding,
+}: BackupProgress): string | undefined {
+  if (relanding) return relandingCopy.line
   switch (stage) {
     case "publish":
       return "Publishing your deposit address. You can close this tab."
@@ -131,6 +145,12 @@ export const costCopy = {
   // Proposed: the sheet's, once the leftover is back.
   returned: "Returned to your balance",
 }
+
+// Proposed: the part of the funding that comes back, on the intro and the pay step.
+export const holdCopy = {
+  label: "Temporary hold",
+  value: "{amount}, returned when active",
+} as const
 
 // Proposed: new copy for a Savings move held while an add has yet to switch the account.
 export const savingsWaitsCopy = {

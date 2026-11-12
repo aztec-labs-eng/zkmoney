@@ -152,7 +152,6 @@ export default {
     standard: "Standard",
     fast: "Fast",
     speed: "{speed} · {eta}",
-    network: "Ethereum",
     confirm: "Withdraw privately",
     connecting: "Connecting…",
     feeChanged: "The fee changed. Check the new amounts before confirming.",

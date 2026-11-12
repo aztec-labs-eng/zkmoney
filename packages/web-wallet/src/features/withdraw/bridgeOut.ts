@@ -1,5 +1,5 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { ConfigBridgeChain } from "@obsidion/config-client"
+import type { AcrossChain } from "@obsidion/config-client"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -32,12 +32,16 @@ import {
   type WithdrawStage,
 } from "./withdrawGateway"
 import { withdrawalExecutor } from "./withdrawalFee"
-import { requireAcrossEscrowFactory, type BridgeOutPriced } from "./bridgeOutQuote"
+import {
+  readAcrossExit,
+  requireAcrossEscrowFactory,
+  type BridgeOutPriced,
+} from "./bridgeOutQuote"
 import { accountKitOf, type Chain } from "../../session/session"
 
 /** What a bridge-out pays and lands, chosen and priced before the burn. */
 export interface BridgeOutChoice {
-  chain: ConfigBridgeChain
+  chain: AcrossChain
   token: BridgeOutToken
   quote: BridgeOutPriced
 }
@@ -66,14 +70,15 @@ export async function planBridgeLeg(
   args: BridgeLegArgs,
 ): Promise<BridgeLeg> {
   const l2Broadcaster = requireTupleField(tuple, "l2Broadcaster")
-  const [executor, broadcaster] = await Promise.all([
+  const [executor, broadcaster, exit] = await Promise.all([
     withdrawalExecutor(chain, tuple),
     registerBroadcaster(deps.wallet, deps.contractService, l2Broadcaster),
+    readAcrossExit({ config, chain }),
   ])
   return bridgeLeg(tuple, {
     ...args,
     broadcaster,
-    factory: requireAcrossEscrowFactory(config, tuple),
+    factory: requireAcrossEscrowFactory(exit, tuple),
     executor: executor.address,
   })
 }

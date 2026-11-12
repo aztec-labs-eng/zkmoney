@@ -1,12 +1,12 @@
 export default {
   bridging: {
+    chip: "Bridging",
     title: "Bridging your {coin}",
     line: "{amount} from {chain} to your private balance.",
   },
   arriving: {
-    line: "Your {amount} reached {network} as ≈ {landing}.",
+    line: "Your {amount} is confirmed and arriving as ≈ {landing}.",
   },
-  about: "About {minutes} min.",
   paying: {
     title: "Paying @{payee}",
     line: "{amount} from {chain} to @{payee}.",

@@ -45,11 +45,52 @@ export function linear(env) {
 export const people = () =>
   JSON.parse(readFileSync(new URL("../ci-people.json", import.meta.url), "utf8"))
 
-/** Posts text to #obsidion-ci as the CI bot, in the thread of threadTs when it is given. */
+/** The ZKM issues a PR body links. */
+export const linkedIssues = (body) => [
+  ...new Set(
+    [
+      ...(body ?? "").matchAll(
+        /\b(?:part of|fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(ZKM-\d+)\b/gi,
+      ),
+    ].map((match) => match[1].toUpperCase()),
+  ),
+]
+
+/**
+ * The person CI tags about a PR: its author, else the assignee of an issue its body links, else
+ * whoever merged it. Undefined when none of them is in ci-people.json.
+ */
+export async function responsible(query, { author, body, merger }, team = people()) {
+  if (team[author]) return team[author]
+  for (const identifier of linkedIssues(body)) {
+    const data = await query("query($id: String!) { issue(id: $id) { assignee { id } } }", {
+      id: identifier,
+    }).catch((error) => console.error(`responsible: skipped ${identifier}: ${error}`))
+    const id = data?.issue?.assignee?.id
+    const person = id && Object.values(team).find((p) => p.linear === id)
+    if (person) return person
+  }
+  return team[merger]
+}
+
+/** Text with Slack's control characters escaped, for use inside a message or link label. */
+export const slackEscape = (text) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+
+/**
+ * Posts text to #obsidion-ci as the CI bot, in the thread of threadTs when it is given. Links
+ * get no previews.
+ */
 export async function postToCiChannel(env, text, threadTs) {
   const reply = await post(
     "https://slack.com/api/chat.postMessage",
-    JSON.stringify({ channel: "C0CFDNFTTEE", text, thread_ts: threadTs }),
+    JSON.stringify({
+      channel: "C0CFDNFTTEE",
+      text,
+      thread_ts: threadTs,
+      unfurl_links: false,
+      unfurl_media: false,
+    }),
     {
       "Authorization": `Bearer ${env.SLACK_BOT_TOKEN}`,
       "Content-Type": "application/json; charset=utf-8",

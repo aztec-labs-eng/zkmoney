@@ -16,7 +16,7 @@ import {
   ONBOARDING_REQUEST_MAX,
   createLimiters,
 } from "../../src/gating/rateLimiting.js"
-import { liveLimiters, resetLimiterCounters } from "../harness/limiters.js"
+import { liveLimiters, refusedClaimsReleased, resetLimiterCounters } from "../harness/limiters.js"
 import { withServer } from "../harness/withServer.js"
 
 const pool = createPool()
@@ -74,6 +74,7 @@ describe("onboarding budget", () => {
       }
       const fresh = name(ONBOARDING_GATED_MAX)
       expect((await post(base, { nameHash: fresh })).status).toBe(429)
+      await refusedClaimsReleased(pool, ONBOARDING_GATED_MAX)
       expect((await post(base, { nameHash: fresh })).status).toBe(429)
     })
   })
@@ -215,6 +216,7 @@ describe("trusted proxy viewer keying", () => {
       expect((await post(base, { "x-obsidion-viewer-ip": "198.51.100.9" }, name(9))).status).toBe(
         429,
       )
+      await refusedClaimsReleased(pool, ONBOARDING_GATED_MAX)
       const forged = { "x-obsidion-proxy-token": "wrong", "x-obsidion-viewer-ip": "198.51.100.9" }
       expect((await post(base, forged, name(9))).status).toBe(429)
     })

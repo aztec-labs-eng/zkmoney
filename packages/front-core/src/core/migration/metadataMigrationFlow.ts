@@ -6,6 +6,12 @@ import {
   type MigrationHalt,
   type MigrationSendGate,
 } from "@obsidion/sdk"
+import { WalletError } from "../../engine/errors"
+import { within } from "../../engine/runtime"
+import { logger } from "../../utils/logger"
+
+/** An observe still running after this has stalled: its pass ends, and the next observes again. */
+const OBSERVE_MS = 5 * 60_000
 
 /** Shared migration driver. Contract actions live in the SDK adapter; this layer owns durability. */
 export type MetadataMigrationPhase =
@@ -128,8 +134,6 @@ export interface MetadataMigrationSteps {
    * `gate`.
    */
   reconcileRemaining?(plan: string, signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
-  /** Whether the balance holds everything the run imported: the run is done only then. */
-  confirmBalance?(): Promise<boolean>
 }
 
 export function newMetadataMigration(id: string, binding: string): MetadataMigrationRecord {
@@ -177,7 +181,8 @@ function needsApproval(error: unknown): boolean {
  * `start` is the user's own action: before anything is published it first rebuilds the saved plan,
  * so `signal` can still stop it. A cancel leaves the record as last saved. `onPrepared` fires once
  * that pass has nothing left to approve or prove. `observeOnly` reconciles what was sent and saves
- * what it sees, but never prepares, signs or sends. A `promptless` pass carries a published plan on:
+ * what it sees. It never prepares or signs, and it sends only what the run sent before: a batch
+ * again, or a subscription the network dropped. A `promptless` pass carries a published plan on:
  * it sends, but never prepares, signs a consent or broadcasts a bootstrap, and stops for the user
  * where one of those is next. `exclusive` runs each step that sends one transaction, as the
  * operation it names to the step: the bootstrap, the subscription, and each send of the remaining
@@ -263,7 +268,14 @@ export async function advanceMetadataMigration(
     if (start && !observeOnly && !approvalsOnly) onPrepared?.()
     if (prepareOnly) return record
     const plan = record.plan!
-    const observed = await steps.observe(record)
+    let observed: MetadataMigrationObservation
+    try {
+      observed = await within(steps.observe(record), "observe", { ms: OBSERVE_MS, signal })
+    } catch (error) {
+      if (!(error instanceof WalletError && error.code === "timeout")) throw error
+      logger.warn("[upgrade] the run's observe stalled; the next pass observes again")
+      return record
+    }
     await save({
       bootstrapStatus: observed.bootstrapStatus,
       subscriptionStatus: observed.subscriptionStatus,
@@ -283,8 +295,24 @@ export async function advanceMetadataMigration(
       observed.bootstrapStatus === "dropped" &&
       (!observed.bootstrapSpent || observed.recurringSponsorship)
 
+    const subscribe = () => {
+      signal?.throwIfAborted()
+      return send((operationId, sent) =>
+        steps.subscribe(
+          plan,
+          async (txHash) => {
+            signal?.throwIfAborted()
+            await save({ subscriptionTx: txHash, subscriptionStatus: "unknown" })
+            // The record holds the hash, so the step's operation is safe to reload over.
+            await sent?.(txHash)
+          },
+          operationId,
+        ),
+      )
+    }
+
     const complete = observed.complete && observed.recurringSponsorship && observed.metadataSettled
-    if (complete && (await steps.confirmBalance?.()) !== false) {
+    if (complete) {
       await save({ phase: "done", error: undefined })
     } else if (observed.recurringSponsorship && observed.metadataSettled) {
       const phase = observed.sent ? "arriving" : "recovering"
@@ -303,6 +331,10 @@ export async function advanceMetadataMigration(
       else await steps.recoverRemaining(plan, signal, sendFunds)
       if (held) await save({ phase, error: undefined, waitReason: undefined })
     } else if (observeOnly) {
+      // A subscription the network dropped is sent again: it asks nothing, and the run cannot
+      // finish without it. The run keeps its phase.
+      const dropped = !!record.subscriptionTx && observed.subscriptionStatus === "dropped"
+      if (dropped && observed.messagesReady) await subscribe()
       return record
     } else if (steps.waitsForRegistration) {
       // It sends nothing until the registration run sets up the destination; a later pass observes again.
@@ -319,19 +351,7 @@ export async function advanceMetadataMigration(
         return record
       }
       await save({ phase: "subscribing", error: undefined })
-      signal?.throwIfAborted()
-      await send((operationId, sent) =>
-        steps.subscribe(
-          plan,
-          async (txHash) => {
-            signal?.throwIfAborted()
-            await save({ subscriptionTx: txHash, subscriptionStatus: "unknown" })
-            // The record holds the hash, so the step's operation is safe to reload over.
-            await sent?.(txHash)
-          },
-          operationId,
-        ),
-      )
+      await subscribe()
     } else if (record.bootstrapTx && !resend) {
       if (observed.bootstrapStatus === "reverted") {
         throw new MigrationHaltedError(

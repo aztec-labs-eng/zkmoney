@@ -1,4 +1,6 @@
 import { fixed, memoryStore, type Balances } from "@obsidion/front-core"
+import { accountKeys, readKeysOnDone } from "../../src/features/backupPasskey/accountKeys"
+import { rotationView } from "../../src/features/backupPasskey/backupRotations"
 import { activeNamespace, switchSession, type Session } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
@@ -17,8 +19,9 @@ export interface SessionValues {
   account?: unknown
   token?: unknown
   teeSigner?: unknown
-  savings?: unknown
-  savingsHolding?: unknown
+  savingsLine?: unknown
+  moveQuote?: unknown
+  moveCommands?: unknown
   balances?: Pick<Balances, "view" | "records">
   /** Main's token row, a store. */
   mainToken?: unknown
@@ -38,6 +41,7 @@ export interface SessionValues {
   railPending?: unknown
   sponsoredAllowance?: unknown
   fasterOffer?: unknown
+  backupAddRelease?: unknown
 }
 
 /** Values the session holds as they are, not as services. */
@@ -45,7 +49,8 @@ const PLAIN = new Set([
   "auth",
   "balances",
   "mainToken",
-  "savingsHolding",
+  "savingsLine",
+  "moveQuote",
   "sipaProcessingObserver",
   "sipaAddresses",
   "fundDeposit",
@@ -58,6 +63,7 @@ const PLAIN = new Set([
   "railPending",
   "sponsoredAllowance",
   "fasterOffer",
+  "backupAddRelease",
 ])
 
 /** Services the session builds once something asks: a value stands as the one each builds. */
@@ -105,5 +111,9 @@ export function openTestSession(values: SessionValues = {}): Session {
       configurable: true,
       value: { ...session.page, networkId: memoryStore(networkId).readonly },
     })
+  // The session's own read sees its own services, not the values given here.
+  const keys = accountKeys(session.page.query, session)
+  Object.defineProperty(session, "accountKeys", { configurable: true, value: keys })
+  readKeysOnDone(keys, rotationView(session), session.identity)
   return session
 }
