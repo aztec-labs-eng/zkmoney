@@ -138,8 +138,10 @@ afterEach(() => {
 
 const { openTestSession } = await import("../../../support/session")
 const { closeSession } = await import("../../../../src/session/session")
+let session: ReturnType<typeof openTestSession>
+// The account's lines: the listed holdings only.
 beforeEach(async () => {
-  openTestSession({
+  session = openTestSession({
     primed: { tuple: { withdrawalSubsidy: "0xsubsidy" } as never },
     savingsLine: memoryStore({
       lines: [
@@ -149,6 +151,19 @@ beforeEach(async () => {
       hydrated: true,
     }).readonly,
   })
+  // Every holding the deployment prices: the listed ones, and one the profile no longer lists.
+  const priced = [
+    ["0xOther", 3n * 10n ** 18n],
+    ["0xShares", 105n * 10n ** 16n],
+    ["0xDelisted", 2n * 10n ** 18n],
+  ] as const
+  const value = priced.map(([underlying, sharePrice]) => ({
+    holding: { held: { underlying } },
+    sharePrice,
+  }))
+  const savingsPrices = memoryStore({ status: "ready", refreshing: false, value }).readonly
+  const page = { ...session.page, chain: { ...session.page.chain, savingsPrices } }
+  Object.defineProperty(session, "page", { configurable: true, value: page })
   await setIdentity({ handle: "brave-otter-42" })
 })
 
@@ -334,6 +349,18 @@ describe("withdrawing an old version's funds", () => {
       m.l1 = { connect: vi.fn() }
     },
   )
+
+  it("prices shares the old version holds in a vault the profile no longer lists", async () => {
+    m.zk = { fee: vi.fn(async () => BOTH), run: vi.fn() }
+    m.extra = [{ ...SAVINGS, source: { portal: "0xsavings", underlying: "0xdelisted" } }]
+    await render()
+    await press("Continue")
+    await type(ADDRESS)
+    await tick()
+    await press("Continue")
+    expect(button("Confirm with passkey").disabled).toBe(false)
+    m.extra = []
+  })
 
   it("names the token in the banner when the gas is more than the balance", async () => {
     m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
