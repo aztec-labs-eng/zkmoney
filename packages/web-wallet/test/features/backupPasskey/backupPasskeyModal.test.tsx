@@ -135,7 +135,6 @@ import type { Session } from "../../../src/session/session"
 import introCopy from "../../../src/features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "../../../src/features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
-import { usdAtomic } from "../../../src/ui/format"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 const { PasskeysSheet } = await import("../../../src/ui/PasskeysSheet/PasskeysSheet")
 
@@ -166,7 +165,9 @@ const FACTS = {
   routeLive: true,
   balance: 10n * DAI,
   fundingAmount: 2n * DAI,
+  credited: (14n * DAI) / 10n,
   chunk: { kind: "fits" },
+  fits: () => true,
   plan: true,
   moves: 2,
   savingsMoving: false,
@@ -358,10 +359,10 @@ describe("the Passkeys modal's start screens", () => {
 
   it("quotes the cost on A2, and the time once the release is read", async () => {
     const quote = { total: (7n * DAI) / 10n, fixed: DAI / 2n, network: DAI / 5n }
-    h.facts = { ...FACTS, quote }
+    h.facts = { ...FACTS, fundingAmount: (21n * DAI) / 10n, quote }
     await mount()
     await walkTo("intro")
-    expect(text()).toContain(fmt(introCopy.costValue, { amount: usdAtomic(quote.total) }))
+    expect(text()).toContain(fmt(introCopy.costValue, { amount: "$0.70" }))
     // A minute to land, a 10 minute release, then two relayer pickups and the sweep's settle.
     const value = {
       landingSeconds: 60,

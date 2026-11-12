@@ -50,7 +50,9 @@ const FACTS: EntryFacts = {
   routeLive: true,
   balance: 10n * DAI,
   fundingAmount: 2n * DAI,
+  credited: (14n * DAI) / 10n,
   chunk: { kind: "fits" },
+  fits: (amount) => amount <= 10n * DAI,
   plan: true,
   moves: 2,
   savingsMoving: false,
@@ -289,7 +291,7 @@ describe("selectBackupScreen, a saved rotation", () => {
     const manager = createdRecord({ backup: { ...createdRecord().backup, prfAaguid: BITWARDEN } })
     expect(at(manager, null)).toMatchObject({ savedIn: { manager: providerNameFor(BITWARDEN) } })
     expect(at(signedRecord({ phase: "funded", ...landing }))).toMatchObject({
-      paid: (6n * DAI) / 10n,
+      paid: { sent: 2n * DAI, credited: (14n * DAI) / 10n },
     })
   })
 
@@ -388,7 +390,7 @@ describe("selectBackupScreen, a saved rotation", () => {
     expect(at(done, {}, { keys: both })).toEqual({
       id: "done",
       keys: both.keys,
-      paid: (6n * DAI) / 10n,
+      paid: { sent: 2n * DAI, credited: (14n * DAI) / 10n },
     })
     expect(at(signedRecord({ phase: "done" }))).toEqual({
       id: "done",
@@ -808,25 +810,48 @@ describe("selectBackupScreen, the add", () => {
     })
   })
 
-  it("quotes the add's cost on A2, and its time at the speed the pay step opens on", () => {
-    const quote = { total: DAI, fixed: DAI / 2n, network: DAI / 2n }
-    const intro = (over: Partial<BackupScreenInput> = {}) =>
-      select({ entry: entry({ facts: { ...FACTS, quote } }), start: "intro", ...over })
-    expect(intro()).toMatchObject({ id: "intro", quote })
+  it("quotes the add's cost and time on A2 at the speed the pay step opens on", () => {
+    const quote = { total: (6n * DAI) / 10n, fixed: DAI / 2n, network: DAI / 10n }
+    const funding = { sent: 2n * DAI, credited: (14n * DAI) / 10n }
+    const intro = (over: Partial<BackupScreenInput> = {}, facts: Partial<EntryFacts> = {}) =>
+      select({ entry: entry({ facts: { ...FACTS, quote, ...facts } }), start: "intro", ...over })
+    const cost = { funding, fixed: quote.fixed }
+    expect(intro()).toMatchObject({ id: "intro", cost })
     expect(intro()).not.toHaveProperty("eta")
     expect(intro({ release: RELEASE })).toMatchObject({ eta: 120 + 600 + TAIL })
-    // Faster where the offer's tip is worth it, which is what the pay step opens on.
+    // Faster where the offer's tip is worth it, its tip in the cost.
+    const tip = DAI / 10n
     const offer: FasterWithdrawal = {
-      proverTip: 1n,
+      proverTip: tip,
       standardEtaSeconds: 600,
       tippedEtaSeconds: 180,
       worstSpeedupSeconds: 420,
       measured: true,
     }
-    expect(intro({ release: RELEASE, offer })).toMatchObject({ eta: 120 + 180 + TAIL })
+    expect(intro({ release: RELEASE, offer })).toMatchObject({
+      eta: 120 + 180 + TAIL,
+      cost: { ...cost, funding: { ...funding, sent: funding.sent + tip } },
+    })
+    const standard = { eta: 120 + 600 + TAIL, cost }
     expect(intro({ release: RELEASE, offer: { ...offer, worstSpeedupSeconds: 30 } })).toMatchObject(
-      { eta: 120 + 600 + TAIL },
+      standard,
     )
+    // A balance that funds the add but not the tip on top opens the pay step on Standard.
+    const short = { fits: (amount: bigint) => amount <= funding.sent }
+    expect(intro({ release: RELEASE, offer }, short)).toMatchObject(standard)
+  })
+
+  it("shows the balance's own sheet when a short balance is all that holds the add", () => {
+    const short = { ...FACTS, balance: DAI }
+    expect(select({ entry: entry({ facts: short }), start: "intro" })).toEqual({
+      id: "lowBalance",
+      funding: { sent: 2n * DAI, credited: (14n * DAI) / 10n },
+      have: DAI,
+    })
+    const more = { ...short, withdrawalInFlight: true }
+    expect(select({ entry: entry({ facts: more }), start: "intro" })).toMatchObject({
+      id: "blocked",
+    })
   })
 
   it("raises the add's failure over the screen it started from, with nothing charged", () => {

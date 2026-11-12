@@ -42,7 +42,9 @@ function useNudgeFacts(): BackupNudgeFacts {
 /** The session account's one-passkey classification, which Settings and the badges read. */
 export const useBackupNudge = (): BackupNudge | undefined => backupNudge(useNudgeFacts())
 
-const mainBalance = ({ known, main }: BalanceView) => (known ? main?.atomic ?? 0n : undefined)
+/** Main Account's balance once the session knows it. */
+export const mainBalance = ({ known, main }: BalanceView) =>
+  known ? main?.atomic ?? 0n : undefined
 
 /** Home's card for the session's account, and its "Not now". */
 export function useHomeNudge(): { nudge: HomeNudge | undefined; dismiss: () => void } {

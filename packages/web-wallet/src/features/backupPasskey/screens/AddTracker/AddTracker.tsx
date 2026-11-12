@@ -1,8 +1,7 @@
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { InfoBox, StepTracker, type SheetAction, type TrackerStep } from "@obsidion/web-ds"
-import { formatUnits } from "viem"
 import { fmt } from "../../../../lib/fmt"
-import { usdFigure } from "../../../../ui/format"
+import { usdFromCents } from "../../../../ui/format"
+import { addCost } from "../../backupCost"
 import { failureLine, type BackupFailure } from "../../backupFailure"
 import { relandingCopy } from "../../backupPasskeyCopy"
 import type { BackupActions, BackupSaved, Tracked } from "../../backupScreen"
@@ -10,9 +9,6 @@ import copy from "./AddTracker.copy"
 import styles from "./AddTracker.module.css"
 
 const MINUTE = 60_000
-
-/** Dollars, as the add's Activity row shows them. */
-export const dollars = (atomic: bigint) => usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
 
 /** Whole minutes, rounded up the way the time left is, so it never reads past its bound. */
 export const minutes = (ms: number) => Math.ceil(ms / MINUTE)
@@ -111,10 +107,11 @@ export function AddTracker({
     step > 2
       ? {
           label: fmt(copy.approved, { approver }),
+          // What left the balance, as the pay button named it.
           detail:
             screen.paid === undefined
               ? undefined
-              : fmt(copy.paid, { amount: dollars(screen.paid) }),
+              : fmt(copy.paid, { amount: usdFromCents(addCost(screen.paid).total) }),
           state: "done",
         }
       : { label: approveLabel(screen), ...at(2) },

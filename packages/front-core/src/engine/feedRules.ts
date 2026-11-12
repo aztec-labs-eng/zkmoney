@@ -29,6 +29,7 @@ import {
 import { sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
 import type { PendingRegistrationRecord } from "./registrationRecord"
 import { recoveryState, type RecoveryState } from "../core/rotation/backupRotationFlow"
+import type { BackupFundingSplit } from "./backupAddQuote"
 import type {
   BackupRotationPhase,
   BackupRotationPlan,
@@ -518,11 +519,9 @@ export function backupAddCost(
 }
 
 /** The Fund step's figures, priced from the plan before anything is sent; base units. */
-export interface BackupFundingQuote {
-  sent: bigint
+export interface BackupFundingQuote extends BackupFundingSplit {
   /** One figure for a plan saved without what reaches the deposit address. */
   fees: bigint | { withdrawal: bigint; accountChange: bigint }
-  credited: bigint
 }
 
 export function backupFundingQuote(

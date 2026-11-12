@@ -16,9 +16,16 @@ export default {
     title: "Pay with {approver}",
     lead: "Your backup's approved. Paying adds it to your account, and once paid it can't be cancelled.",
     detail: "Approved · now pay {amount}",
-    cost: "Cost",
-    breakdown: "How the cost adds up",
-    note: "Paying sends {sent} from your balance, and {back} of it comes back once the backup is added.",
+    // Proposed: the account the funding leaves, and its balance.
+    from: "Paying from",
+    account: "Main Account",
+    accountBalance: "Main Account · {balance}",
+    // Proposed.
+    fee: "Fee",
+    // Proposed.
+    breakdown: "How the fee adds up",
+    // Proposed.
+    total: "Total",
     speed: "Speed",
     time: "Time",
     timeValue: "About {minutes} min",
