@@ -61,6 +61,16 @@ The executor and its adapters are oxide's `multistep` feature project (`vendor/o
 
 Each vault gets a bridge of its shares, with a Portal from the deployment's factory and the periphery every bridge has, and a feature `fea-vault-<tag>-<label>` (project `position`) that binds Main's bridge as `main`, its own as `position`, and names its `conversion`. A `mock` vault is a `MockVault` over Main's DAI, a stand-in for a MetaMorpho vault (`contracts/src/MockVault.sol`), which the deploy compiles with Foundry. An `address` vault is one already on L1; the deploy skips it where it has no code, and refuses it unless it holds Main's token. `OXIDE_SANDBOX_VAULTS=0` deploys neither the vaults nor the executor; neither does a deploy that adopts shared contracts unless `OXIDE_SANDBOX_VAULTS=1`, nor the E2E world's.
 
+`pnpm sandbox:vault [--vault <tag>] <command>` turns a mock vault's knobs on the running sandbox, as its owner, the deployer (`L1_PRIVATE_KEY`, default anvil account 0). `--vault` defaults to the first mock vault.
+
+| Command | What it does |
+| --- | --- |
+| `status` | The vault's liquidity, assets, share price and whether it is paused. |
+| `liquidity <n\|max>` | What can leave now. A withdrawal past it reverts with `NotEnoughLiquidity()`. |
+| `yield <n>` | Mints `n` DAI to the vault, which raises the share price. |
+| `fees <in> <out>` | Deposit and redeem fees in basis points. Each comes out of what enters or leaves and goes to the owner; the vault's previews quote it. |
+| `pause`, `unpause` | A paused vault takes and pays out nothing (`EnforcedPause()`). |
+
 `pnpm test:native` runs the mock's forge tests.
 
 ## Mainnet fork

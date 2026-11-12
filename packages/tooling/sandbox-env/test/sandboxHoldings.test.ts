@@ -5,7 +5,12 @@ import { describe, expect, it } from "vitest"
 import { keccak256, type Address, type Hex } from "viem"
 import { holdingCatalog, pinnedHoldings, pinnedOxideDeployment } from "@obsidion/core/oxide"
 import { etherplanSource, featureContracts, publishBuild } from "../scripts/lib/etherplan.js"
-import { MULTI_STEP_KEY, vaultFeature, vaultFeatureKey } from "../scripts/lib/holdingFeatures.js"
+import {
+  MULTI_STEP_KEY,
+  vaultBridges,
+  vaultFeature,
+  vaultFeatureKey,
+} from "../scripts/lib/holdingFeatures.js"
 import { parseSandboxVaults, readSandboxVaults } from "../scripts/lib/sandboxHoldings.js"
 import {
   ABSENT_EXTERNAL,
@@ -172,23 +177,20 @@ describe("a deployment with a vault", () => {
       [vaultFeatureKey("svdai")]: vaultFeature({ base: "dai", held: "svdai", conversion: "None" }),
     },
   }
-  const doc = sandboxManifestDocument(
-    sandboxManifest(
-      sandboxDeployment(outputs, {
-        deployedAtBlock: "7",
-        enclaveUrl: "http://localhost:5071/rpc",
-        pcr0: "0x" + "c".repeat(96),
-        chainId: "31337",
-        entryPoint: L1("9"),
-        ensDomain: "sandbox.oxide",
-        ensNode: "",
-        resolverGatewayUrl: "http://localhost:5070/{sender}/{data}.json",
-        accountServiceUrl: "http://localhost:5060",
-        fpcBeneficiary: L2("d"),
-        fpcBeneficiarySalt: L2("e"),
-      }),
-    ),
-  )
+  const meta = {
+    deployedAtBlock: "7",
+    enclaveUrl: "http://localhost:5071/rpc",
+    pcr0: "0x" + "c".repeat(96),
+    chainId: "31337",
+    entryPoint: L1("9"),
+    ensDomain: "sandbox.oxide",
+    ensNode: "",
+    resolverGatewayUrl: "http://localhost:5070/{sender}/{data}.json",
+    accountServiceUrl: "http://localhost:5060",
+    fpcBeneficiary: L2("d"),
+    fpcBeneficiarySalt: L2("e"),
+  }
+  const doc = sandboxManifestDocument(sandboxManifest(sandboxDeployment(outputs, meta)))
 
   it("reads as a vault on the executor, beside Sky, which alone a profile without a list shows", () => {
     const { deployment, pinned } = pinnedOxideDeployment(doc, { portal: L1("1") })
@@ -204,5 +206,21 @@ describe("a deployment with a vault", () => {
     expect(holdingCatalog(holdings, undefined).holdings.map(({ id }) => id)).toEqual([
       "fea-sky-sandbox",
     ])
+  })
+
+  it("keeps its vault found after a portal roll pins a deployment without one", () => {
+    // A roll appends a deployment under a new label, with no vault, and pins it.
+    const rolled = { ...outputs, portal: L1("c"), l2Token: L2("c"), bridges: [], features: {} }
+    const manifest = sandboxManifestDocument(
+      sandboxManifest([
+        ...sandboxDeployment(outputs, meta),
+        ...sandboxDeployment(rolled, { ...meta, label: "sandbox-2" }),
+      ]),
+    )
+    expect(vaultBridges(manifest, "svdai", L1("c"))).toMatchObject({
+      id: "fea-vault-svdai-sandbox",
+      base: { id: "brg-dai-sandbox" },
+      held: { id: "brg-svdai-sandbox" },
+    })
   })
 })
