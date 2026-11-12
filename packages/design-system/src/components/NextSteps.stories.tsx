@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { NextStepsDisclosure } from "@obsidion/web-ds"
+import { NextSteps } from "@obsidion/web-ds"
 
 const meta = {
-  title: "Sheets & Modals/NextStepsDisclosure",
-  component: NextStepsDisclosure,
+  title: "Sheets & Modals/NextSteps",
+  component: NextSteps,
   decorators: [
     (Story) => (
       <div
@@ -13,7 +13,7 @@ const meta = {
       </div>
     ),
   ],
-} satisfies Meta<typeof NextStepsDisclosure>
+} satisfies Meta<typeof NextSteps>
 
 export default meta
 type Story = StoryObj<typeof meta>

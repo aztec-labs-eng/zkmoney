@@ -60,8 +60,9 @@ import { fundingKeys, isLinkFunding } from "./paylinks"
 import { normalizeTag } from "../utils/normalizeTag"
 import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
-  backupAddCost,
+  backupAddRunning,
   backupAdded,
+  backupFee,
   bridgeItemTime,
   depositExitOffer,
   depositRowPayment,
@@ -78,7 +79,7 @@ import {
   tagPriceOf,
   withdrawalExit,
   withdrawalIntent,
-  type BackupAddCost,
+  type BackupFee,
   type DepositOffer,
   type FundingRecovery,
   type Registrations,
@@ -235,8 +236,10 @@ export type FeedItem = Base &
         recovery?: FundingRecovery
         /** A backup passkey funding whose add finished, as {@link backupAdded} reads it. */
         added?: true
-        /** A backup passkey funding, once its deposit address credited the rest back. */
-        cost?: BackupAddCost
+        /** A backup passkey funding's fee and hold, as {@link backupFee} reads them. */
+        fee?: BackupFee
+        /** A backup passkey funding whose add still runs, as {@link backupAddRunning} reads it. */
+        running?: true
       }
     | {
         kind: "deposit"
@@ -685,12 +688,16 @@ function withdrawalItem(
     (d) => lower(d.sipaAddress) === lower(record.recipient),
   )
   const recovery = fundingRecovery(record, sources.rotations, recipient)
+  const running = backupAddRunning(record, sources.rotations, recipient)
+  const added = backupAdded(record, sources.rotations, recipient)
   return {
     ...base,
     kind: "withdrawal",
     direction: "out",
     pending:
       !WITHDRAWAL_TERMINAL_PHASES.has(record.phase) ||
+      // In progress until the add finishes, its final approval included.
+      (running && !added) ||
       recovery?.state === "sent" ||
       recovery?.state === "unread",
     record,
@@ -701,8 +708,9 @@ function withdrawalItem(
     exit,
     registrationTag: registrationTagForSipa(ctx.registrations, record.recipient, recipient),
     recovery,
-    ...(backupAdded(record, sources.rotations, recipient) ? { added: true as const } : {}),
-    cost: backupAddCost(record, recipient),
+    ...(added ? { added: true as const } : {}),
+    ...(running ? { running: true as const } : {}),
+    fee: backupFee(record, sources.rotations, recipient),
   }
 }
 

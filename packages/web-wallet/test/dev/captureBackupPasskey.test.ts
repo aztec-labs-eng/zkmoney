@@ -21,6 +21,7 @@ const SCREENS: Record<BackupScreenId, true> = {
   intro: true,
   place: true,
   blocked: true,
+  lowBalance: true,
   unavailable: true,
   unreadable: true,
   firstPasskey: true,

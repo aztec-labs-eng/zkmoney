@@ -8,6 +8,8 @@ export interface FactHint {
   title: string
   rows: { label: string; value: string }[]
   note?: string
+  /** Opens above the label, for a fact whose rows below must stay readable. */
+  above?: boolean
 }
 
 export interface Fact {
@@ -100,7 +102,7 @@ function FactHintButton({ hint }: { hint: FactHint }) {
       <span
         id={tip}
         role="tooltip"
-        className="zkm-fact-hint__tip"
+        className={`zkm-fact-hint__tip${hint.above ? " zkm-fact-hint__tip--above" : ""}`}
         // Stays mounted while closed, so screen readers read it as the button's description.
         hidden={!open}
       >

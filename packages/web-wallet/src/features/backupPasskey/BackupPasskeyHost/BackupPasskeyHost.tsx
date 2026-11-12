@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  cancellable,
   cancelRotation,
   dismissRotation,
   fundRotation,
@@ -14,7 +15,6 @@ import {
   useStore,
   type BackupRotationRecord,
   type QueryState,
-  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
 import type { Address } from "viem"
@@ -31,7 +31,7 @@ import {
   useSponsoredRailReadFailed,
 } from "../../registration/sponsoredRailReadiness"
 import { backupAddSheetOptions } from "../backupAddOptions"
-import { fundingBlock, useBackupAddRelease } from "../backupAddTime"
+import { fundingBlock, useBackupAddRelease, useFundingRow } from "../backupAddTime"
 import { warnFailure, type BackupStep } from "../backupFailure"
 import { startBackupAdd } from "../backupPasskeyAdd"
 import type { EntryAction } from "../backupPasskeyEntry"
@@ -67,7 +67,9 @@ import { FinishScreen } from "../screens/FinishScreen/FinishScreen"
 import { FirstPasskeyScreen } from "../screens/FirstPasskeyScreen/FirstPasskeyScreen"
 import { IntroScreen } from "../screens/IntroScreen/IntroScreen"
 import { LoadingScreen } from "../screens/LoadingScreen/LoadingScreen"
+import { LowBalanceScreen } from "../screens/LowBalanceScreen/LowBalanceScreen"
 import { KeysScreen } from "../screens/KeysScreen/KeysScreen"
+import { LeaveSheet } from "../screens/LeaveSheet/LeaveSheet"
 import { PlaceScreen } from "../screens/PlaceScreen/PlaceScreen"
 import { RecoveryScreen } from "../screens/RecoveryScreen/RecoveryScreen"
 import { UnavailableScreen } from "../screens/UnavailableScreen/UnavailableScreen"
@@ -207,9 +209,12 @@ export function BackupPasskeyScreens({
   const [cancelled, setCancelled] = useState(false)
   const [start, setStart] = useState<"intro" | "place">()
   const [picked, setPicked] = useState<BackupAddChoice>()
+  const [asking, setAsking] = useState(false)
+  // The question goes once the step no longer offers Cancel, as when a funding lands meanwhile.
+  if (asking && !(record && cancellable(record))) setAsking(false)
   const funding = useFundingRow(record)
   const release = useBackupAddRelease(timeShows({ keys, saved, start }), fundingBlock(funding))
-  // The intro's time is for the speed the pay step opens on, so it reads the same offer.
+  // The intro's figures are for the speed the pay step opens on, so it reads the same offer.
   const { offer } = useFasterWithdrawal({ active: !record && start !== undefined })
   // What the taps found belongs to the attempt they ran on: another attempt, or none, starts clean.
   const attempt = record?.attemptId ?? null
@@ -221,6 +226,7 @@ export function BackupPasskeyScreens({
     setEmptyUnder(undefined)
     setStart(undefined)
     setPicked(undefined)
+    setAsking(false)
   }
   const open = useRef<AbortController>(undefined)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
@@ -295,6 +301,7 @@ export function BackupPasskeyScreens({
         await cancelRotation(deps, record)
         setCancelled(true)
       }),
+    askCancel: () => setAsking(true),
     recover: () =>
       onRecord("recover", async (deps, record) => {
         setEmptyUnder(undefined)
@@ -374,16 +381,18 @@ export function BackupPasskeyScreens({
           onClose={() => setRecovering(undefined)}
         />
       )}
+      {asking && (
+        <LeaveSheet
+          kind="cancel"
+          onStay={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false)
+            actions.cancel()
+          }}
+        />
+      )}
     </>
   )
-}
-
-/** The attempt's funding as the withdrawal tracker has it; each send writes the same row. */
-function useFundingRow(record: BackupRotationRecord | null): WithdrawalRecord | undefined {
-  const session = useSession()
-  const { records } = useStore(session.withdrawals.list)
-  const localId = record?.fundings.at(-1)?.localId
-  return localId === undefined ? undefined : records.find((row) => row.localId === localId)
 }
 
 /**
@@ -442,6 +451,8 @@ function Screen({ screen, actions }: { screen: BackupScreen; actions: BackupActi
       return <PlaceScreen screen={screen} actions={actions} />
     case "blocked":
       return <BlockedScreen screen={screen} actions={actions} />
+    case "lowBalance":
+      return <LowBalanceScreen screen={screen} actions={actions} />
     case "unavailable":
       return <UnavailableScreen screen={screen} actions={actions} />
     case "unreadable":
