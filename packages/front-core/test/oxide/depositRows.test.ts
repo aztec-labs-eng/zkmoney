@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts"
-import { pinnedOxideDeployment, type OxideDeploymentTable } from "@obsidion/core/oxide"
+import {
+  pinnedOxideDeployment,
+  withDeclaredVaults,
+  type OxideDeploymentTable,
+} from "@obsidion/core/oxide"
 import { depositRows, mainDepositTokenRoutes } from "../../src/oxide/depositTokenRoutes"
 
 const DAI = "0x00000000000000000000000000000000000000d1"
@@ -114,6 +118,22 @@ describe("depositRows", () => {
     }
 
     expect(underlying(depositRows(table(SKY_ROWS, { features })).main)).toEqual([SUSDS, DAI])
+  })
+
+  it("keeps a vault the profile declares off Main, and its base on Main whatever pays the fees", () => {
+    const plain = table([...SKY_ROWS, bridge("usd2", USD2, l1("cc"), "a3")], {}, USD2)
+    const vault = { id: "fea-vault-susds-sandbox", conversion: "DaiUsds" as const }
+    const declared = {
+      ...plain,
+      deployment: withDeclaredVaults(plain.deployment, [
+        { ...vault, base: "brg-dai-sandbox", held: "brg-susds-sandbox" },
+      ]),
+    }
+
+    expect(underlying(depositRows(plain).main)).toEqual([SUSDS, DAI, USD2])
+    const rows = depositRows(declared)
+    expect(underlying(rows.main)).toEqual([DAI, USD2])
+    expect(rows.product).toMatchObject([{ feature: { id: vault.id }, role: "position" }])
   })
 })
 

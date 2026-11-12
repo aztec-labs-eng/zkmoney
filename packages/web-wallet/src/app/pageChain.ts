@@ -9,6 +9,7 @@ import {
   isRetiredRollupSource,
   loadOxideDeployment,
   loadRetiredRollupSources,
+  withDeclaredVaults,
   type DeploymentHoldings,
   type OxideDeployment,
   type OxideDeploymentTable,
@@ -176,14 +177,19 @@ export function createPageChain(
   // a feature.
   let revalidate = false
   const deployment = query<[], PinnedOxideDeployment>("oxideDeployment", {
-    load: async () =>
-      !revalidate && primed?.deployment
-        ? primed.deployment
-        : loadOxideDeployment({
-            ...config.oxideProfile,
-            network,
-            ...(revalidate ? { cache: "no-cache" as const } : {}),
-          }),
+    load: async () => {
+      const pinned =
+        !revalidate && primed?.deployment
+          ? primed.deployment
+          : await loadOxideDeployment({
+              ...config.oxideProfile,
+              network,
+              ...(revalidate ? { cache: "no-cache" as const } : {}),
+            })
+      return config.vaults?.length
+        ? { ...pinned, deployment: withDeclaredVaults(pinned.deployment, config.vaults) }
+        : pinned
+    },
   })()
   const holdings = query<[], DeploymentHoldings>("holdings", {
     load: async (signal) => pinnedHoldings(await deployment.read(signal)),

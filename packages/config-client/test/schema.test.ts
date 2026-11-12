@@ -308,6 +308,27 @@ describe("versions", () => {
     }
   })
 
+  it("declares vaults by bridge id and a conversion the wallet reads", () => {
+    const withVaults = (vaults: unknown) => {
+      const doc = stagingDoc()
+      doc.versions["0.0.2"].vaults = vaults
+      return doc
+    }
+    const vault = {
+      id: "fea-vault-steakusdc-v6",
+      base: "brg-dai-v6",
+      held: "brg-steakusdc-v6",
+      conversion: "Psm",
+    }
+    expect(parseConfigProfile(withVaults([vault])).versions["0.0.2"]).toMatchObject({
+      vaults: [vault],
+    })
+    const bad = [[{ ...vault, conversion: "Curve" }], [{ ...vault, held: "" }], [{ id: vault.id }]]
+    for (const vaults of bad) {
+      expect(() => parseConfigProfile(withVaults(vaults))).toThrow(/vaults/)
+    }
+  })
+
   it("validates a vkey hash when present, and a version may omit the block entirely", () => {
     const doc = stagingDoc()
     for (const version of Object.values<any>(doc.versions)) {

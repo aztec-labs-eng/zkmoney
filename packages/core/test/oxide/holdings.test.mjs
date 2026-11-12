@@ -5,6 +5,7 @@ import {
   holdingCatalog,
   pinnedHoldings,
   pinnedOxideDeployment,
+  withDeclaredVaults,
 } from "../../dist/oxide/index.js"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
@@ -414,4 +415,42 @@ test("a vault whose base is another holding's held token keeps its own line", ()
     holdingCatalog(all, ["fea-sky-v6", "fea-vault-steakusdc-v6"]).holdings.map((h) => h.id),
     ["fea-sky-v6", "fea-vault-steakusdc-v6"],
   )
+})
+
+const DECLARED = {
+  id: "fea-vault-steakusdc-v6",
+  base: "brg-dai-v6",
+  held: "brg-steakusdc-v6",
+  conversion: "Psm",
+}
+
+test("a vault the profile declares is the holding its manifest feature would be", () => {
+  const executor = { "fea-multistep-v6": executorFeature() }
+  const listed = deployment({ ...executor, "fea-vault-steakusdc-v6": vaultFeature() })
+  const declared = withDeclaredVaults(deployment(executor), [DECLARED])
+
+  const read = (d) => {
+    const { holdings, rejected } = deploymentHoldings(d)
+    return {
+      holdings: holdings.map((h) => ({ ...h, base: h.base.id, held: h.held.id })),
+      rejected,
+    }
+  }
+  assert.equal(read(declared).holdings.length, 1)
+  assert.deepEqual(read(declared), read(listed))
+})
+
+test("a declared vault is checked like a feature, and the manifest's feature of its id wins", () => {
+  const bare = deployment({})
+  assert.equal(withDeclaredVaults(bare, undefined), bare)
+  assert.deepEqual(deploymentHoldings(withDeclaredVaults(bare, [DECLARED])), {
+    holdings: [],
+    rejected: [{ id: DECLARED.id, code: "holding.noExecutor", detail: "multistep" }],
+  })
+
+  const listed = deployment({
+    "fea-multistep-v6": executorFeature(),
+    "fea-vault-steakusdc-v6": vaultFeature("None"),
+  })
+  assert.equal(withDeclaredVaults(listed, [DECLARED]), listed)
 })

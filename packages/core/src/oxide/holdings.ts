@@ -229,6 +229,38 @@ function vaultHolding(
   }
 }
 
+/** A vault the profile declares, by its bridges' ids, where the manifest lists no feature for it. */
+export interface DeclaredVault {
+  /** The feature id the vault takes, e.g. `fea-vault-steakusdc-v6`. */
+  id: string
+  base: string
+  held: string
+  conversion: ConversionKind
+}
+
+/**
+ * `deployment` with a vault feature for each of `vaults` whose id it lacks, so the holdings and the
+ * deposit rows read a declared vault as they read the manifest's.
+ */
+export function withDeclaredVaults(
+  deployment: OxideDeployment,
+  vaults: readonly DeclaredVault[] | undefined,
+): OxideDeployment {
+  const features = deployment.features ?? []
+  const added = (vaults ?? [])
+    .filter(({ id }) => !features.some((feature) => feature.id === id))
+    .map(
+      ({ id, base, held, conversion }): OxideFeature => ({
+        id,
+        project: VAULT_PROJECT,
+        bridges: { [VAULT_ROLES.base]: base, [VAULT_ROLES.held]: held },
+        contracts: {},
+        variables: { conversion },
+      }),
+    )
+  return added.length === 0 ? deployment : { ...deployment, features: [...features, ...added] }
+}
+
 /**
  * Every holding `deployment` lists: one per usable Sky or vault feature. A deployment keeps a
  * feature listed after it moves to a new id, so several can hold one token; the catalog shows one.

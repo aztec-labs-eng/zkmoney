@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { CONVERSION_KINDS } from "@obsidion/core/oxide"
 import { assetSymbol, fullGitSha, httpUrl, isoInstant, l1Address, profileId } from "./fields.js"
 
 /**
@@ -143,6 +144,21 @@ const versionSchema = z.strictObject({
    * pinned bridge show. An empty list shows none.
    */
   holdings: z.array(featureId).optional(),
+  /**
+   * Vaults `oxide`'s manifest lists no feature for: each holds the `held` bridge's token over the
+   * `base` bridge, by bridge id. A vault's `held` token is never a deposit token. It shows once
+   * `holdings` names its id. The manifest's own feature of an id wins.
+   */
+  vaults: z
+    .array(
+      z.strictObject({
+        id: featureId,
+        base: z.string().min(1),
+        held: z.string().min(1),
+        conversion: z.enum(CONVERSION_KINDS),
+      }),
+    )
+    .optional(),
   /**
    * Exact bytes at `artifacts/<generation>/<version>.json`; absent on profiles predating catalogs.
    * Pre-field clients prune this as an additive version key in their served-profile wire parser;

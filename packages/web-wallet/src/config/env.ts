@@ -27,6 +27,7 @@ import {
   PASSKEY_RP_NAME,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
+import type { DeclaredVault } from "@obsidion/core/oxide"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { loadWalletFeatures } from "./walletFeatures"
@@ -144,6 +145,8 @@ export type WebWalletConfig = {
    * the pinned deployment's default then shows.
    */
   holdings: readonly string[] | undefined
+  /** The vaults the profile declares beside the manifest's features. */
+  vaults: readonly DeclaredVault[] | undefined
 }
 
 /** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
@@ -312,6 +315,7 @@ export type BaseWebWalletConfig = Omit<
   | "features"
   | "xmtpEnv"
   | "holdings"
+  | "vaults"
 >
 
 export function loadConfig(
@@ -464,6 +468,7 @@ function mergeProfileConfig(
     assets: boot.version.assets ?? [],
     features,
     holdings: boot.version.holdings,
+    vaults: boot.version.vaults,
   }
 }
 
