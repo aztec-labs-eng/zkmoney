@@ -106,7 +106,7 @@ export interface HoldingRoute {
  * `holding.unsupported` when neither routes it, and `move.routeUnread` when a read fails.
  */
 export async function readHoldingRoute(
-  client: Pick<PublicClient, "getChainId" | "readContract" | "getBlock">,
+  client: Pick<PublicClient, "getChainId" | "readContract" | "getBlock" | "simulateBlocks">,
   adapters: HoldingAdapters,
   holding: ExecutorHolding,
 ): Promise<HoldingRoute> {
