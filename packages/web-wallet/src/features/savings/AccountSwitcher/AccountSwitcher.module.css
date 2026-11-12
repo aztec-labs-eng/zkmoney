@@ -15,6 +15,11 @@
   font-weight: 500;
 }
 :global(.ww-shell) .trigger[aria-expanded="true"] {
+  --ink-rgb: var(--on-brand-ink-rgb);
+  --ink: rgb(var(--ink-rgb));
+  --text-primary: var(--on-brand-text-primary);
+  --text-secondary: var(--on-brand-text-secondary);
+  color: var(--text-primary);
   border-color: transparent;
   background: linear-gradient(110deg, #a600ff, #009cff) border-box;
 }
