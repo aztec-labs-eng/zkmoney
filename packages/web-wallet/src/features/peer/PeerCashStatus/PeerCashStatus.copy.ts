@@ -10,6 +10,8 @@ export default {
   received: "You received",
   unsold: "Not sold yet",
   account: "Sale account",
+  order: "Peer order",
+  onPeer: "View on Peer",
   cancel: "Cancel and withdraw {amount} USDC",
   cancelling: "Cancelling…",
   cancelNote:

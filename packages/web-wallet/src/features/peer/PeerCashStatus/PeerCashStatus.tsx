@@ -1,6 +1,6 @@
 import { formatUnits } from "viem"
 import { UNREAD, WalletError, useStore, type Failure, type PeerCashOut } from "@obsidion/front-core"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { originAddressUrl } from "../../../lib/explorer"
 import { fmt } from "../../../lib/fmt"
@@ -8,7 +8,7 @@ import { useSession } from "../../../session/session"
 import { L1AddressLabel } from "../../../ui/L1AddressLabel"
 import { appName } from "../PeerCashForm/PeerCashForm"
 import shared from "../peerCash.copy"
-import { peerOrderView } from "../peerOrder"
+import { peerOrderUrl, peerOrderView } from "../peerOrder"
 import copy from "./PeerCashStatus.copy"
 
 const usdc = (atomic: bigint) => formatUnits(atomic, 6)
@@ -78,6 +78,19 @@ export function PeerCashStatus({
           <div className="ww-deposit__input ww-sheet__fact">
             <span>{copy.unsold}</span>
             <b style={{ fontSize: 14 }}>{fmt(copy.usdc, { amount: usdc(view.unsold) })}</b>
+          </div>
+        )}
+        {depositId && (
+          <div className="ww-deposit__input ww-sheet__fact">
+            <span>{copy.order}</span>
+            <a
+              href={peerOrderUrl(depositId)}
+              target="_blank"
+              rel="noreferrer"
+              style={{ fontSize: 14 }}
+            >
+              {copy.onPeer} <Icon name="share-box" size={16} />
+            </a>
           </div>
         )}
         {cashOut.address && (

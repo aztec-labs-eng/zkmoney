@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { PeerCashOrder } from "@obsidion/front-core"
-import { peerOrderView } from "../../../src/features/peer/peerOrder"
+import { peerOrderUrl, peerOrderView } from "../../../src/features/peer/peerOrder"
 
 const order = (fields: Partial<PeerCashOrder>) =>
   ({
@@ -34,5 +34,13 @@ describe("peerOrderView", () => {
     )
     expect(received).toHaveLength(2)
     expect(received[0]).toContain("6.79")
+  })
+})
+
+describe("peerOrderUrl", () => {
+  it("names the escrow and the deposit's number as Peer's site does", () => {
+    expect(peerOrderUrl("0x777777779d229cdf3110e9de47943791c26300ef_8872")).toBe(
+      "https://app.peer.xyz/deposit/0x777777779d229cdf3110e9de47943791c26300ef/8872",
+    )
   })
 })

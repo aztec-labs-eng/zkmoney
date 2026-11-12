@@ -5,4 +5,6 @@ export default {
   received: "You received",
   of: "{sold} of {total} USDC",
   open: "View Peer sale",
+  order: "Peer order",
+  onPeer: "View on Peer",
 } as const

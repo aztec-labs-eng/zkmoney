@@ -2,6 +2,10 @@ import type { PeerCashOrder } from "@obsidion/front-core"
 import { fmt } from "../../lib/fmt"
 import copy from "./peerCash.copy"
 
+/** The order's page on Peer's site. A deposit id is `<escrow>_<number>`. */
+export const peerOrderUrl = (depositId: string) =>
+  `https://app.peer.xyz/deposit/${depositId.replace("_", "/")}`
+
 /** What a Peer order shows: its status line, the USDC no buyer has taken, and the fiat buyers paid. */
 export function peerOrderView(order: PeerCashOrder): {
   status: string
