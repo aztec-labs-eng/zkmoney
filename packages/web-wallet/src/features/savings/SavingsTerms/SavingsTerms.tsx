@@ -31,7 +31,7 @@ export function SavingsTermsAccept({
   accepted,
   onChange,
 }: {
-  words?: HoldingWords
+  words: HoldingWords
   accepted: boolean
   onChange: (accepted: boolean) => void
 }) {
@@ -39,13 +39,11 @@ export function SavingsTermsAccept({
   return (
     <div className={styles.terms} data-testid="savings-terms">
       <p className="ww-sheet__note">
-        {words
-          ? fmtNodes(copy.terms, {
-              zkMoney,
-              provider: words.provider,
-              providerTerms: linkList(words.terms),
-            })
-          : fmtNodes(copy.termsOwn, { zkMoney })}
+        {fmtNodes(copy.terms, {
+          zkMoney,
+          provider: words.provider,
+          providerTerms: linkList(words.terms),
+        })}
       </p>
       <label className={`ww-deposit-warning__again ${styles.accept}`}>
         <input type="checkbox" checked={accepted} onChange={(e) => onChange(e.target.checked)} />

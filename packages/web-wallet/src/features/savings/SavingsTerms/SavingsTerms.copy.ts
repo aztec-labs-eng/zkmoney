@@ -1,8 +1,6 @@
 export default {
   terms:
     "Savings is governed by zk.money's {zkMoney} and {provider}'s {providerTerms}. By using it, you acknowledge and agree that you have read and understood these terms and the risks involved.",
-  termsOwn:
-    "Savings is governed by zk.money's {zkMoney}. By using it, you acknowledge and agree that you have read and understood these terms and the risks involved.",
   termsOfUse: "Terms of Use",
   and: " and ",
   comma: ", ",

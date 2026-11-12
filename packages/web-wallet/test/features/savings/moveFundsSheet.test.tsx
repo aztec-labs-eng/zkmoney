@@ -198,6 +198,14 @@ const moveCommands = {
 let host: HTMLDivElement
 let root: Root
 let session: Session
+/** The page a test opens with: `words` stands in for it until the test ends. */
+let page: Session["page"]
+/** The profile's words for each line, in place of the session's. */
+const words = (holdingCopy: Record<string, typeof WORDS>) =>
+  Object.defineProperty(session, "page", {
+    configurable: true,
+    value: { ...page, config: { ...page.config, holdingCopy } },
+  })
 beforeEach(() => {
   building = undefined
   movedHoldings = []
@@ -208,6 +216,7 @@ beforeEach(() => {
     moveCommands,
     config: { ...defaultConfig, holdingCopy: { [LINE.id]: WORDS } },
   })
+  page = session.page
   setPosition({
     shares: 100n * 10n ** 18n,
     value: 105n * 10n ** 18n,
@@ -237,6 +246,7 @@ beforeEach(() => {
   }))
 })
 afterEach(() => {
+  Object.defineProperty(session, "page", { configurable: true, value: page })
   act(() => root.unmount())
   host.remove()
   vi.useRealTimers()
@@ -404,6 +414,31 @@ describe("MoveFundsSheet", () => {
       accept()
       await act(async () => button("Confirm move").click())
       expect(movedHoldings).toEqual([LINE.id])
+    })
+  })
+
+  describe("through a vault the profile gives no words", () => {
+    beforeEach(() => {
+      words({})
+    })
+
+    it("blocks a move in, and says why", async () => {
+      act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+      expect(host.querySelector('[data-testid="move-no-terms"]')).not.toBeNull()
+      type("10")
+      await settle()
+      expect(button("Review").disabled).toBe(true)
+      expect(state.quote).not.toHaveBeenCalled()
+    })
+
+    it("leaves a move out open", async () => {
+      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      expect(host.querySelector('[data-testid="move-no-terms"]')).toBeNull()
+      type("10")
+      await settle()
+      act(() => button("Review").click())
+      await act(async () => button("Confirm move").click())
+      expect(state.move).toHaveBeenCalledWith("out", expect.any(BigInt))
     })
   })
 

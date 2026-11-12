@@ -158,6 +158,8 @@ export function MoveFundsSheet({
   const { holdingCopy } = session.page.config
   const row = picked && holdingRow(picked, holdingCopy)
   const choices = moveLines(savings, direction).map((figures) => holdingRow(figures, holdingCopy))
+  // A move in accepts the provider's terms, so a vault without words for them takes none.
+  const unworded = direction === "in" && row !== undefined && row.words === undefined
   const position = picked?.position ?? null
   const assetDecimals = position?.assetDecimals ?? picked?.price?.assetDecimals
   // What the shares are worth, in dollars like the typed figure.
@@ -247,6 +249,7 @@ export function MoveFundsSheet({
       burnAtomic === undefined ||
       burnAtomic <= 0n ||
       overspent ||
+      unworded ||
       assetDecimals === undefined
     ) {
       setPriced(null)
@@ -311,6 +314,7 @@ export function MoveFundsSheet({
     direction,
     burnAtomic,
     overspent,
+    unworded,
     feeOnTop,
     session,
     line,
@@ -358,6 +362,7 @@ export function MoveFundsSheet({
     </span>
   )
   const valid =
+    !unworded &&
     burnAtomic !== undefined &&
     burnAtomic > 0n &&
     !overspent &&
@@ -487,7 +492,11 @@ export function MoveFundsSheet({
                 </button>
               </span>
             </label>
-            {overspent ? (
+            {unworded ? (
+              <span className="ww-pay__error" data-testid="move-no-terms">
+                {copy.noTerms}
+              </span>
+            ) : overspent ? (
               <span className="ww-pay__error">{copy.overspent}</span>
             ) : feeOverspent ? (
               <span className="ww-pay__error">
@@ -599,8 +608,8 @@ export function MoveFundsSheet({
             {current?.error && <span className="ww-pay__error">{current.error}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}
             <p className="ww-sheet__note">{copy.keepOpen}</p>
-            {direction === "in" && (
-              <SavingsTermsAccept words={row?.words} accepted={accepted} onChange={setAccepted} />
+            {direction === "in" && row?.words && (
+              <SavingsTermsAccept words={row.words} accepted={accepted} onChange={setAccepted} />
             )}
           </div>
           <SponsoredActionNotice reason={unsponsored} />

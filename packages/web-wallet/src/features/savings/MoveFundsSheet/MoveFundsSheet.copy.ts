@@ -28,6 +28,7 @@ export default {
   available: "Available:",
   max: "MAX",
   overspent: "Balance not enough",
+  noTerms: "Funds can't move into this vault: its terms aren't available.",
   feeOverspent: "Balance not enough for the amount plus the fee ({amount})",
   l1Fee: "L1 fee",
   pays: "{account} pays",
