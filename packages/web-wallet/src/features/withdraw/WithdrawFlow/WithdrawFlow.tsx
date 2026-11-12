@@ -112,6 +112,7 @@ import type { FeeRow } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import { addressName, asksName, connectedRecipient, walletPillName } from "./walletRecipient"
 import { openWithdrawFlow, withdrawFlowDeps, withdrawInitial } from "./withdrawFlow"
 import type { WithdrawInputs } from "./withdrawFlow"
+import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import copy from "./WithdrawFlow.copy"
 import chainsCopy from "../../../ui/chains.copy"
@@ -270,7 +271,9 @@ export function WithdrawFlow({
   const typed = asksName(search, target, !!match)
   const fieldName = addressName(typed, typedName, match?.name, ens.name)
 
+  // A bridge-out's recipient is screened on the chain it lands on.
   const screened = useScreenedAddress(recipient, "withdraw", {
+    chainId: s.route.chainId === l1ChainId ? undefined : s.route.chainId,
     debounceMs: 300,
     waitMs: READ_WAIT_MS,
   })
@@ -385,6 +388,16 @@ export function WithdrawFlow({
       symbol,
       name: tokenName(symbol),
       icon: <CoinIcon token={withdrawalReceiveAsset(symbol)} size={32} badge={false} />,
+      // Only the connected wallet's balances: a typed or saved address is not read.
+      trailing: recipient && same(recipient, connected) && (
+        <RecipientCoinBalance
+          recipient={recipient}
+          chainId={id}
+          symbol={symbol}
+          l1ChainId={l1ChainId}
+          routes={ctx.routes}
+        />
+      ),
     }))
   const network = networks.find((n) => n.chainId === v.chainId) ?? networks[0]!
   const chainBadge = onL1 ? undefined : { chainId: network.chainId, name: network.name }
@@ -1171,7 +1184,7 @@ export function WithdrawFlow({
       title={copy.picker.title}
       networks={networks}
       coinsOn={coinsOn}
-      current={{ chainId: network.chainId, symbol: coin }}
+      current={{ chainId: network.chainId }}
       onPick={choose}
       onBack={back}
       onClose={flow.close}

@@ -224,7 +224,7 @@ const RELEASE: BackupAddRelease = {
 const released = memoryStore({ status: "ready", value: RELEASE, refreshing: false } as const)
 const openSession = (made: Made) =>
   openTestSession({
-    config: { l1ChainId: 31337 } as never,
+    config: { l1ChainId: 31337, features: {} } as never,
     // A built wallet: the Fund step's Speed row quotes once it is.
     wallet: {},
     balances: { view: mainBalance.readonly, records: balancesOf().records },

@@ -4,6 +4,8 @@ title: Error-report forwarding cutover
 
 # Error-report forwarding cutover
 
+> **Deprecated.** The cloud console is no longer used, and no tier has a console reader.
+
 This runbook removes the error-report PostHog export from each deployed `zkmoney-api` tier after the cloud-console can read that environment's reports. It covers the wallet side only. The cloud-console repository documents console access, releases and console rollback.
 
 Related wallet documents: [error reports](analytics/dashboards.md#error-reports-ult-827), the [read contract](cloud-console-read-contract.md) and [report maintenance](cloud-console-maintenance.md).

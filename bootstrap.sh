@@ -307,7 +307,7 @@ function app_builds {
   cached app-builds "${APP_BUILDS_HASH:-$(hash_of app_builds_patterns)}" build_app_builds app_builds_outputs
 }
 
-# The v5 migration suite's inputs (ci-full), fetched here because its isolated container gets no token: the published
+# The v5 migration suite's inputs (ci-full), fetched here because its container gets no token: the published
 # v5 bundle (generation-v5's dist, with the workflow's GITHUB_TOKEN or a developer's GH_TOKEN), and Oxide's pinned v5
 # source runner (with OXIDE_PAT). The suite also starts a local network, so it needs the toolchain on any run.
 function v5_deps_patterns {

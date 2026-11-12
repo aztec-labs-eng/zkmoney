@@ -1,6 +1,6 @@
 # accounts/prod
 
-Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC, delegations to other accounts, the prod CI role, alert delivery to Slack and Grafana OnCall, log forwarding to Sentinel, and mail DNS.
+Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC, delegations to other accounts, the prod CI roles, alert delivery to Slack and Grafana OnCall, log forwarding to Sentinel, and mail DNS.
 
 ## At a glance
 
@@ -16,7 +16,9 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 
 | Role | Can do | Trusted for | Wired as |
 | --- | --- | --- | --- |
-| `github-actions-admin-prod` | AdministratorAccess | `environment:production`, `environment:launch-campaign-production`, `environment:maintenance-production` | Secret `AWS_DEPLOY_ROLE_PROD` (in `production` and `maintenance-production`); variable `AWS_DEPLOY_ROLE_ARN` in `launch-campaign-production` |
+| `github-actions-admin-prod` | AdministratorAccess | `environment:production` | Secret `AWS_DEPLOY_ROLE_PROD` in env `production` |
+| `github-actions-marketing-web-prod` | Publish the apex site, invalidate prod distributions, read apex facts | `environment:marketing-production` | Variable `AWS_MARKETING_ROLE_ARN` in env `marketing-production` |
+| `github-actions-feature-config-prod` | Publish `features/v6/current.json`, read two config-store facts, invalidate prod distributions | `environment:cdn-production` | `AWS_ROLE_ARN` secret in `cdn-production` |
 | `obsidion-prod-slack-alerts` | CloudWatch read, for Amazon Q in Slack | `chatbot.amazonaws.com` | Slack channel configuration |
 
 ## Records in `dns.tf`
@@ -35,10 +37,12 @@ Service records (`wallet.`, `account.`, `api.`, `cdn.`, `addresses.`, `*.`, `lau
 
 ## Apply
 
+Before applying the feature-config publisher role, restrict the `cdn-production` GitHub environment to `main` and require reviewers.
+
 The Slack identifiers and the OnCall URL are required so an apply can never silently remove an alert destination. The Slack values are ids, not secrets. The OnCall URL is a secret: read it from the prompt, not the command line.
 
 ```sh
-terraform -chdir=iac/accounts/prod init
+terraform -chdir=iac/accounts/prod init -lockfile=readonly
 read -rs 'TF_VAR_oncall_sns_endpoint?OnCall SNS URL: ' && export TF_VAR_oncall_sns_endpoint
 terraform -chdir=iac/accounts/prod plan -input=false \
   -var 'slack_alerts_workspace_id=<T...>' \
@@ -50,7 +54,15 @@ terraform -chdir=iac/accounts/prod apply /tmp/prod-account.tfplan
 
 Apply this root before either prod app root: their alarms publish to the topics it creates.
 
-After apply, set `deploy_oidc_role_arn` as secret `AWS_DEPLOY_ROLE_PROD` (env `production`) and variable `AWS_DEPLOY_ROLE_ARN` (env `launch-campaign-production`).
+For the marketing-role handoff, apply the import here, then the state removal in `iac/apex` as prod. Both states temporarily track the role between these steps; no other apex apply may run in that window.
+
+## After apply
+
+| Output | Put it in |
+| --- | --- |
+| `deploy_role_arn` | Secret `AWS_DEPLOY_ROLE_PROD` in GitHub environment `production` |
+| `marketing_role_arn` | Variable `AWS_MARKETING_ROLE_ARN` in GitHub environment `marketing-production` |
+| `feature_config_publish_role_arn` | Secret `AWS_ROLE_ARN` in GitHub environment `cdn-production` |
 
 ## Delegate a subzone
 

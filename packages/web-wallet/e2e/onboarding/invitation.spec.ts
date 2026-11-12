@@ -1,6 +1,7 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "../support/test"
 import { continueSignIn } from "../support/browser"
+import { forwardBrowserProblems } from "../support/console"
 import { expectRegistrationSheet, FIRST_LOAD_MS } from "../support/onboarding"
 
 // Invitation-page states (ULT-667) that the full onboarding flow doesn't exercise:
@@ -8,6 +9,9 @@ import { expectRegistrationSheet, FIRST_LOAD_MS } from "../support/onboarding"
 // editor's two entries before sign-in.
 // None of them sends a transaction, but every page sits behind the PXE gate, and the saved-node
 // boot needs L1 to vouch for the node.
+
+// ZKM-1689: a claim page that stalls prints nothing, so log the browser's errors and failed requests.
+test.beforeEach(({ page }) => forwardBrowserProblems(page))
 
 test("the landing offers one way in, and a claim link's field gates on a valid handle", async ({
   page,

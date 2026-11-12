@@ -73,7 +73,7 @@ export function AnalyticsConsentModal({ onChoose }: { onChoose: (granted: boolea
           <PrimaryGradientButton title={copy.accept} onClick={() => onChoose(true)} />
           <PrimaryGradientButton
             title={copy.decline}
-            buttonStyle="dark"
+            buttonStyle="secondary"
             onClick={() => onChoose(false)}
           />
         </div>

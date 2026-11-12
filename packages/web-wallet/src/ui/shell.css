@@ -6579,6 +6579,12 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 24px;
   width: 100%;
 }
+/* The description also uses the switch's column, as on Settings' phone layout. */
+.ww-feedback .zkm-settings-row--described {
+  grid-template-areas:
+    "leading label trailing"
+    "leading description description";
+}
 .ww-feedback__field {
   display: flex;
   flex-direction: column;
@@ -7443,18 +7449,6 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-claim-review__actions > * {
   flex: 1;
-}
-.ww-claim-review__actions .ww-claim-review__close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 56px;
-  border-radius: 9999px;
-  background: rgba(var(--ink-rgb), 0.1);
-  color: var(--text-primary);
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 600;
 }
 
 .ww-allowance-notice {

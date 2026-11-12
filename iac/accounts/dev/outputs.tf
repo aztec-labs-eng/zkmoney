@@ -7,15 +7,21 @@ output "name_servers" {
   value       = aws_route53_zone.service.name_servers
 }
 
-output "admin_role_arn" {
+output "deploy_role_arn" {
   description = "GitHub Actions deploy role for the dev tier."
-  value       = module.admin.role_arn
+  value       = module.deploy.role_arn
 }
 
 output "plyg_name_servers" {
   value = aws_route53_zone.plyg.name_servers
 }
 
-output "plyg_deploy_role_arn" {
-  value = module.plyg_deploy_role.role_arn
+output "playground_role_arn" {
+  description = "GitHub Actions deploy role for playground."
+  value       = module.playground.role_arn
+}
+
+output "feature_config_publish_role_arn" {
+  description = "Set as the AWS_ROLE_ARN secret in the cdn-dev GitHub environment."
+  value       = module.feature_config_publish.role_arn
 }

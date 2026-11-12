@@ -20,7 +20,7 @@ import {
   worstWithdrawalPhase,
   type BridgeInRecord,
   type FeedItem,
-  type SavingsItem,
+  type MoveItem,
   type WithdrawalExit,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -541,13 +541,13 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
       return <GroupRow item={item} />
     case "withdrawal":
       return <WithdrawalRow item={item} />
-    case "savingsMove":
+    case "move":
       return (
         <SavingsMoveRow
           move={item.move}
-          burn={item.burn}
+          state={item.state}
           perspective="main"
-          sharePrice={host.sharePrice}
+          sharePrice={host.moveSharePrice(item.move.holdingId)}
           eta={host.savingsEta(item.move, item.burn)}
           onOpen={() => host.open({ kind: "savings", id: item.id })}
         />
@@ -589,14 +589,14 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
 }
 
 /** A Savings move as the Savings account's feed shows it. */
-export function SavingsActivityRow({ item }: { item: SavingsItem }) {
+export function SavingsActivityRow({ item }: { item: MoveItem }) {
   const host = useActivityHost()
   return (
     <SavingsMoveRow
       move={item.move}
-      burn={item.burn}
+      state={item.state}
       perspective="savings"
-      sharePrice={host.sharePrice}
+      sharePrice={host.moveSharePrice(item.move.holdingId)}
       eta={host.savingsEta(item.move, item.burn)}
       onOpen={() => host.open({ kind: "savings", id: item.id })}
     />
