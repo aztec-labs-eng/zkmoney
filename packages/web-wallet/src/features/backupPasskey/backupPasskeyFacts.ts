@@ -169,7 +169,7 @@ function useBackupLinks(
 export const withdrawalInFlight = (records: readonly Pick<WithdrawalRecord, "phase">[]) =>
   records.some((record) => !WITHDRAWAL_TERMINAL_PHASES.has(record.phase))
 
-/** Sky burns that funded something and no move carries yet: the replay has not rebuilt them. */
+/** Move burns that funded something and no move carries yet: the replay has not rebuilt them. */
 export function unadoptedBurns(
   moves: readonly MoveRecord[],
   burns: readonly WithdrawalRecord[],
@@ -178,7 +178,7 @@ export function unadoptedBurns(
   const replayed = new Set(moves.map((move) => move.replayedFrom?.toLowerCase()))
   return burns.filter(
     (burn) =>
-      !!burn.skyMove &&
+      (!!burn.skyMove || !!burn.vaultMove) &&
       burn.phase !== "failed" &&
       !local.has(burn.localId) &&
       !replayed.has(burn.l2TxHash?.toLowerCase()),

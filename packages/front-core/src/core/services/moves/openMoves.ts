@@ -143,6 +143,8 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
     const request = {
       operationId,
       withdrawalLocalId: id,
+      holdingId: holding.id,
+      nonce,
       direction,
       source,
       amount,

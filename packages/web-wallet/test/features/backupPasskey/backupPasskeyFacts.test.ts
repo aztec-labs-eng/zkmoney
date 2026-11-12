@@ -118,8 +118,11 @@ describe("savingsMoving", () => {
   const burn = (phase: WithdrawalRecord["phase"]) =>
     ({ localId: "w1", l2TxHash, phase } as WithdrawalRecord)
 
-  it("counts a Sky burn until a move carries it", () => {
-    const rebuilt = { ...burn("done"), skyMove: { direction: "in" } } as WithdrawalRecord
+  it.each([
+    ["Sky", { skyMove: { direction: "in" } }],
+    ["vault", { vaultMove: { holdingId: "fea-vault", nonce: "0x01" } }],
+  ])("counts a %s move's burn until a move carries it", (_rail, marker) => {
+    const rebuilt = { ...burn("done"), ...marker } as WithdrawalRecord
     expect(savingsMoving([], [rebuilt])).toBe(true)
     expect(savingsMoving([], [{ ...rebuilt, phase: "failed" }])).toBe(false)
     expect(savingsMoving([move({ phase: "claimed" })], [rebuilt])).toBe(false)

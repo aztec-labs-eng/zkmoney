@@ -77,6 +77,8 @@ export function movesAccountContract<
       direction: "in" as const,
       operationId: `op-${nonce}`,
       withdrawalLocalId: `wdraw-${nonce}`,
+      holdingId: holding.id,
+      nonce,
       source: holding.base,
       amount,
     }

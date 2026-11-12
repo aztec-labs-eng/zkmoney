@@ -670,6 +670,6 @@ export function bridgeDetailTarget(
 ): { kind: "savings" | "withdrawal"; id: string } | { kind: "deposit"; address: string } {
   if (hit.kind === "bridge.sipaDeposit")
     return { kind: "deposit", address: hit.payment ? depositDetailId(hit) : hit.record.sipaAddress }
-  if (hit.record.skyMove) return { kind: "savings", id: hit.record.localId }
+  if (hit.record.skyMove || hit.record.vaultMove) return { kind: "savings", id: hit.record.localId }
   return { kind: "withdrawal", id: hit.record.groupId ?? hit.record.localId }
 }
