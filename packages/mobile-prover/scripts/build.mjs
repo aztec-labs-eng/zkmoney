@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+// Builds dist/<framework>.xcframework for one pin: a dynamic framework per iOS slice, named after
+// the Aztec major version, so the frameworks of two versions link into one app.
+//
+// Usage: build.mjs <pin>
+import { cpSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import path from "node:path"
+import { IOS_SLICES, linkSlice, loadPin, pkg, platformOf, read, run, sha256 } from "./lib.mjs"
+
+const [pinName] = process.argv.slice(2)
+if (!pinName) {
+  console.error("usage: build.mjs <pin>")
+  process.exit(2)
+}
+const pin = loadPin(pinName)
+const name = pin.framework
+
+const plist = (platform, minOs) => `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleExecutable</key><string>${name}</string>
+  <key>CFBundleIdentifier</key><string>money.zk.${name}</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>${name}</string>
+  <key>CFBundlePackageType</key><string>FMWK</string>
+  <key>CFBundleShortVersionString</key><string>${pin.aztecVersion}</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleSupportedPlatforms</key><array><string>${platform}</string></array>
+  <key>MinimumOSVersion</key><string>${minOs}</string>
+</dict>
+</plist>
+`
+
+const built = IOS_SLICES.map((slice) => {
+  const out = path.join(pkg, "build", pin.name, slice)
+  const install = `@rpath/${name}.framework/${name}`
+  const { library, header, minOs } = linkSlice(pin, slice, install, out)
+  const framework = path.join(out, `${name}.framework`)
+  const binary = path.join(framework, name)
+  mkdirSync(path.join(framework, "Headers"), { recursive: true })
+  mkdirSync(path.join(framework, "Modules"))
+  renameSync(library, binary)
+  cpSync(header, path.join(framework, "Headers", `${name}.h`))
+  writeFileSync(
+    path.join(framework, "Modules/module.modulemap"),
+    `framework module ${name} {\n  umbrella header "${name}.h"\n  export *\n}\n`,
+  )
+  writeFileSync(path.join(framework, "Info.plist"), plist(platformOf(slice), minOs))
+  return { slice, framework, sha256: sha256(binary), bytes: statSync(binary).size, minOs }
+})
+
+const dist = path.join(pkg, "dist")
+const xcframework = path.join(dist, `${name}.xcframework`)
+rmSync(xcframework, { recursive: true, force: true })
+mkdirSync(dist, { recursive: true })
+run("xcodebuild", [
+  "-create-xcframework",
+  ...built.flatMap(({ framework }) => ["-framework", framework]),
+  "-output",
+  xcframework,
+])
+
+// The record of this build: each slice's hash, to compare builds by, and the Xcode that linked.
+writeFileSync(
+  path.join(dist, `${name}.json`),
+  `${JSON.stringify(
+    {
+      framework: name,
+      symbol: pin.symbol,
+      aztecVersion: pin.aztecVersion,
+      barretenberg: pin.barretenberg.commit,
+      xcode: read("xcodebuild", ["-version"]).replace("\n", ", "),
+      slices: Object.fromEntries(
+        built.map(({ slice, sha256, bytes, minOs }) => [
+          slice,
+          { sha256, bytes, minimumOs: minOs },
+        ]),
+      ),
+    },
+    null,
+    2,
+  )}\n`,
+)
+console.log(`Built ${path.relative(process.cwd(), xcframework)}`)

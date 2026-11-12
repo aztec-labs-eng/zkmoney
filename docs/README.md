@@ -67,6 +67,12 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | --- | --- | --- |
 | `current` | [`state-migration/metadata-migration.md`](state-migration/metadata-migration.md) | Moving a registered account's record and funds to a new Oxide deployment. |
 
+## Mobile
+
+| Lifecycle | Document | Scope |
+| --- | --- | --- |
+| `contributor` | [`mobile/native-prover.md`](mobile/native-prover.md) | The mobile app's native Chonk prover: the per-version framework and its C entry point, the barretenberg pin and the tests behind it, the build, the parity test and its measurements, and the steps to move to a new Aztec version. |
+
 ## Operations and verification
 
 | Lifecycle | Document | Scope |
