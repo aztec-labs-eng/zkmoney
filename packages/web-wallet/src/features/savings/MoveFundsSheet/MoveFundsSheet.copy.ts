@@ -20,6 +20,8 @@ export default {
     in: "Add to Savings",
     out: "Move to Main Account",
     vault: "Choose a vault",
+    route: "Move funds",
+    to: "Move to",
   },
   from: "From",
   to: "To",
@@ -34,6 +36,14 @@ export default {
   l1Fee: "L1 fee",
   pays: "{account} pays",
   receives: "{account} receives",
+  vaultName: "{symbol} vault",
+  switchNote: {
+    higher:
+      "{from} → {to} APY. On {amount} that is about {gain} more a year, and the {fee} fee is earned back in about {time}.",
+    lower: "{from} → {to} APY. This vault earns less.",
+  },
+  earnedRestarts:
+    "Your earnings so far stay in your balance. Earned starts again in the new vault.",
   gettingFee: "Getting fee…",
   rate: "{apy} APY",
   separator: " · ",

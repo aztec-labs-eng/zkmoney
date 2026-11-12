@@ -117,6 +117,7 @@ import {
   MoveFundsSheet,
   sharesFor,
   sheetQuote,
+  vaultSwapSheetQuote,
 } from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
@@ -375,6 +376,71 @@ describe("MoveFundsSheet", () => {
     expect(state.quote).not.toHaveBeenCalled()
   })
 
+  describe("with funds in vaults it can swap between", () => {
+    const vaultLine = (id: string, byte: string) =>
+      ({ id, held: { portal: `0x${byte.repeat(20)}` } } as HoldingLine)
+    const [A, B, C] = [vaultLine("fea-a", "aa"), vaultLine("fea-b", "bb"), vaultLine("fea-c", "cc")]
+    /** Each vault's rate, which its card shows: B's alone is 7.2%. */
+    const position = (rate: bigint): SavingsPosition => ({
+      shares: 100n * ONE,
+      value: 105n * ONE,
+      sharePrice: 105n * 10n ** 16n,
+      rate,
+      readAt: 1,
+      assetDecimals: 18,
+      shareDecimals: 18,
+    })
+    const B_RATE = "7.2%"
+    beforeEach(() => {
+      line.set({
+        lines: [
+          figures(A, position(55n * 10n ** 15n)),
+          figures(B, position(72n * 10n ** 15n)),
+          figures(C, position(30n * 10n ** 15n)),
+        ],
+        hydrated: true,
+        sharesReadAt: NO_READS,
+      })
+      session = openTestSession({
+        balances: liveBalances(() => ({ main: state.balance, readThisSession: true })),
+        savingsLine: line.readonly,
+        moveQuote,
+        moveCommands,
+        vaultSwapTargets: memoryStore(
+          new Map([
+            [A.id, [B.id]],
+            [B.id, [C.id]],
+            [C.id, []],
+          ]),
+        ).readonly,
+      })
+    })
+    const changeIn = (group: string) =>
+      act(() =>
+        host
+          .querySelector<HTMLButtonElement>(
+            `[role="group"][aria-label="${group}"] .zkm-holding-select__change`,
+          )!
+          .click(),
+      )
+    const pick = (held: HoldingLine) =>
+      act(() => host.querySelector<HTMLButtonElement>(`[data-testid="picker-${held.id}"]`)!.click())
+    const to = () => host.querySelector('[role="group"][aria-label="To"]')?.textContent ?? ""
+
+    it("drops a destination the new source cannot swap into, so it does not come back", () => {
+      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      changeIn("To")
+      pick(B)
+      expect(to()).toContain(B_RATE)
+      changeIn("From")
+      pick(B)
+      expect(to()).not.toContain(B_RATE)
+      changeIn("From")
+      pick(A)
+      expect(to()).not.toContain(B_RATE)
+    })
+  })
+
   describe("with shares in a vault the profile no longer lists", () => {
     const OLD: HoldingLine = { ...LINE, id: "fea-sky-old", exitOnly: true }
     beforeEach(() => {
@@ -543,6 +609,18 @@ describe("sheetQuote", () => {
         6,
       ),
     ).toMatchObject({ value: 798n * ONE, net: (7975n * ONE) / 10n, fee: ONE / 2n })
+  })
+})
+
+describe("vaultSwapSheetQuote", () => {
+  it("takes the shares' worth as what leaves and the destination's 6-decimal intake as what lands", () => {
+    // $798 of shares swap into a vault that takes in 797.50 USDC.
+    const quote = railQuote({ value: 760n * ONE, net: 797_500_000n })
+    expect(vaultSwapSheetQuote(760n * ONE, 798n * ONE, quote, 6)).toMatchObject({
+      value: 798n * ONE,
+      net: (7975n * ONE) / 10n,
+      fee: ONE / 2n,
+    })
   })
 })
 

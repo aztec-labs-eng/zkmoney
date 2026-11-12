@@ -5,4 +5,5 @@ export default {
   // Proposed copy, pending review.
   delayed: "Delayed",
   recoveredTo: "Recovered to {address}",
+  switching: "Switching",
 } as const

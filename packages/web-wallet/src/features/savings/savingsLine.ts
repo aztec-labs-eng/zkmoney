@@ -10,6 +10,7 @@ import {
   holdingEarnedPending,
   holdingLedger,
   holdingValue,
+  lineMoves,
   savingsHoldings,
   selectHoldings,
   type BackupRotationRecord,
@@ -171,10 +172,7 @@ export function selectSavingsLine(
             sharesToken: entry.token,
           }
         : null
-    const ledger = holdingLedger(
-      moves.filter((m) => line.holdingIds.includes(m.holdingId)),
-      byId,
-    )
+    const ledger = holdingLedger(lineMoves(moves, line.holdingIds), byId)
     return {
       line,
       ...(price ? { price } : {}),
@@ -361,6 +359,20 @@ export function moveLine(
 export const moveLines = (savings: SavingsLine, direction: SavingsDirection) =>
   savings.lines.filter(({ line, shares }) =>
     direction === "in" ? !line.exitOnly : (shares ?? 0n) > 0n,
+  )
+
+/**
+ * Whether shares of a line can swap into another vault: of `holdingId`'s line, or of any line.
+ * What names a move out "Move funds".
+ */
+export const selectVaultSwappable = (
+  savings: SavingsLine,
+  targets: ReadonlyMap<string, readonly string[]>,
+  holdingId?: string,
+): boolean =>
+  moveLines(savings, "out").some(
+    ({ line }) =>
+      (holdingId === undefined || line.id === holdingId) && (targets.get(line.id)?.length ?? 0) > 0,
   )
 
 /** The session's Savings, rebuilt as its holdings, prices, shares and moves change. */

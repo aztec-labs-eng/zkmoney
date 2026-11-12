@@ -29,6 +29,7 @@ import {
   savingsMoveDestination,
   savingsMoveFigure,
   savingsMoveStatus,
+  vaultSwapFigures,
 } from "../savingsMove"
 import { savingsEtaCopy } from "../savingsMoveTiming"
 import { useSession } from "../../../session/session"
@@ -57,7 +58,11 @@ function moveStatus(
     case "delayed":
       return { label: shared.delayed, badge: "pending", reason: copy.delay[status.reason] }
     case "moving":
-      return { label: savingsMoveLabel(move.direction), badge: "pending" }
+      return {
+        label:
+          move.intoHoldingId === undefined ? savingsMoveLabel(move.direction) : shared.switching,
+        badge: "pending",
+      }
   }
 }
 
@@ -88,12 +93,16 @@ function burnFailureReason(
   return dropped ? copy.dropped : undefined
 }
 
-/** A move between Main and Savings: its legs, figures and status, with its burn and escrow as links. */
+/**
+ * A move between Main and Savings, or a swap between two vaults: its legs, figures and status,
+ * with its burn and escrow as links.
+ */
 export function SavingsMoveDetailModal({
   move,
   state,
   burn,
   price,
+  into: intoPrice,
   eta,
   onCheckAgain,
   exit,
@@ -106,6 +115,8 @@ export function SavingsMoveDetailModal({
   burn?: WithdrawalRecord
   /** The move's holding, once priced: values the shares a move into Savings lands and names them. */
   price?: HoldingPrice
+  /** A swap's destination, once priced. */
+  into?: HoldingPrice
   /** How long the move still takes, while it is in flight. */
   eta?: SavingsMoveEta
   onCheckAgain?: () => void
@@ -117,27 +128,42 @@ export function SavingsMoveDetailModal({
 }) {
   const { config } = useSession().page
   const { l1TxUrl, l1AddressUrl } = l1Links(config)
+  const vaultSwapped = move.intoHoldingId !== undefined
   const into = move.direction === "in"
-  const from = into ? copy.main : copy.savings
-  const to = into ? copy.savings : copy.main
+  const vault = (held?: HoldingPrice) =>
+    held ? fmt(copy.vaultName, { symbol: held.assetSymbol }) : copy.savings
+  const from = vaultSwapped ? vault(price) : into ? copy.main : copy.savings
+  const to = vaultSwapped ? vault(intoPrice) : into ? copy.savings : copy.main
   const { reason: delay, ...status } = moveStatus(move, state)
-  const quoted = move.quote && moveValue(move, price)
+  const vaultSwapFigure = vaultSwapped ? vaultSwapFigures(move, price, intoPrice) : undefined
+  const quoted = vaultSwapFigure ? vaultSwapFigure.left : move.quote && moveValue(move, price)
   const value = quoted === undefined ? undefined : usdAtomicFloor(quoted)
-  const routed = moveNet(move, price)
+  const routed = vaultSwapFigure ? vaultSwapFigure.net : moveNet(move, price)
   const net = routed === undefined ? undefined : usdAtomicFloor(routed)
-  const fee = quoted !== undefined && routed !== undefined ? usdAtomic(quoted - routed) : undefined
+  const feeValue = vaultSwapFigure
+    ? vaultSwapFigure.fee
+    : quoted !== undefined && routed !== undefined
+    ? quoted - routed
+    : undefined
+  const fee = feeValue === undefined ? undefined : usdAtomic(feeValue)
   // What the source gave up, in dollars: the quote's value, else the shares at the vault's price.
-  const moved = savingsMoveFigure(move, into ? "main" : "savings", price)
+  const moved = vaultSwapFigure
+    ? vaultSwapFigure.left
+    : savingsMoveFigure(move, into ? "main" : "savings", price)
   // What the destination got, in dollars, once the deposit is found: what the row credits.
-  const landed = move.deposit
+  const landed = vaultSwapFigure
+    ? move.deposit && vaultSwapFigure.landed
+    : move.deposit
     ? savingsMoveFigure(move, into ? "savings" : "main", price)
     : undefined
   const received = landed === undefined ? undefined : usdAtomicFloor(landed)
+  // The shares the move landed, in the vault they landed in.
+  const landedIn = vaultSwapped ? intoPrice : into ? price : undefined
   const shares =
-    into && move.deposit && price
+    move.deposit && landedIn
       ? fmt(copy.shares, {
-          amount: tokenAmount(formatUnits(move.deposit.amount, price.shareDecimals)),
-          symbol: price.shareSymbol,
+          amount: tokenAmount(formatUnits(move.deposit.amount, landedIn.shareDecimals)),
+          symbol: landedIn.shareSymbol,
         })
       : undefined
   const escrow = move.rail === "skyEscrow" ? move.escrow.address : undefined
@@ -241,7 +267,12 @@ export function SavingsMoveDetailModal({
       </div>
       {move.recoveredTo && (
         <p className="ww-sheet__note">
-          {fmt(shared.recoveredTo, { address: shortL1Addr(move.recoveredTo) })}.
+          {vaultSwapped
+            ? fmt(copy.recoveredShares, {
+                vault: from,
+                address: shortL1Addr(move.recoveredTo),
+              })
+            : `${fmt(shared.recoveredTo, { address: shortL1Addr(move.recoveredTo) })}.`}
         </p>
       )}
       {stranded && (

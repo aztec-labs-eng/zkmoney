@@ -278,7 +278,8 @@ function browserAccount(
       direction === "out" && holding
         ? await bestEffort("unknown", page.chain.holdingPrice(holding).read())
         : undefined
-    const summary = moveSummary(direction, amount, price)
+    const vaultSwapping = request.intoHoldingId !== undefined
+    const summary = moveSummary(vaultSwapping ? "vaultSwap" : direction, amount, price)
     const input = { operationId: request.operationId, flow: "savings" as const, summary }
     return runOperation(session, input, async (op) => {
       const sourceToken = await tokenOf(source)
@@ -305,7 +306,7 @@ function browserAccount(
         record: {
           recipient: request.target,
           recipientProvenance: "saved-recipient",
-          recipientAlias: direction === "in" ? "Savings" : "Main Account",
+          recipientAlias: direction === "in" || vaultSwapping ? "Savings" : "Main Account",
           amount: formatUnits(amount, tokenInfo.decimals),
           rawAmount: amount.toString(),
           relayerTip: request.releaseTip.toString(),

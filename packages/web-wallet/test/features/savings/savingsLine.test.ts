@@ -33,7 +33,9 @@ import {
   selectBackupShares,
   selectSavingsRate,
   selectSavingsTokens,
+  selectVaultSwappable,
 } from "../../../src/features/savings/savingsLine"
+import { selectHoldingRows } from "../../../src/features/savings/holdingRows"
 import prodReleases from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import { moveRecord } from "../../support/moves"
 import type { SavingsPrice, SavingsPriceRead } from "../../../src/session/pageChain"
@@ -296,6 +298,18 @@ describe("a vault's line beside Sky's", () => {
     expect(ids(moveLines(delisted, "out"))).toEqual([LISTED.id, VAULT.id])
   })
 
+  it("names a move out a swap only from a line with shares the engine can swap", () => {
+    const savings = select(held(5n * WAD, 0n))
+    const targets = new Map([
+      [LISTED.id, [VAULT.id]],
+      [VAULT.id, [LISTED.id]],
+    ])
+    expect(selectVaultSwappable(savings, targets)).toBe(true)
+    expect(selectVaultSwappable(savings, targets, LISTED.id)).toBe(true)
+    expect(selectVaultSwappable(savings, targets, VAULT.id)).toBe(false)
+    expect(selectVaultSwappable(savings, new Map([[LISTED.id, []]]))).toBe(false)
+  })
+
   it("earns in dollars on the vault's line: its value less what its shares cost", () => {
     const put = moveRecord({
       holdingId: VAULT.id,
@@ -446,6 +460,70 @@ describe("what the feed counts in each holding", () => {
       balanceReadAt: { main: 900, holdings: savings.sharesReadAt },
     })
     expect(arriving.savings).toBe(0n)
+  })
+
+  it("counts a swap on the line it leaves until the line it lands in is read, then there", () => {
+    const [a, b] = [vault("fea-vault-a", "c1"), vault("fea-vault-b", "c2")]
+    const holdings = ready<DeploymentHoldings>({ holdings: [a, b], rejected: [] })
+    const prices = ready([price(a, WAD), price(b, 2n * WAD)])
+    const vaultSwapped = moveRecord({
+      holdingId: a.id,
+      intoHoldingId: b.id,
+      direction: "out",
+      amount: 10n * WAD,
+      phase: "claimed",
+      deposit: { inboxIndex: 1n, amount: 5n * WAD, at: 400 },
+      endTime: 500,
+    })
+    const burns = [{ localId: "w1", phase: "done" } as WithdrawalRecord]
+    const figures = (records: BalanceEntry[]) => {
+      const stored = { ...balances, records }
+      const savings = selectSavingsLine([a.id, b.id], holdings, prices, stored, SCOPE, [], burns)
+      const arriving = arrivingFunds({
+        deposits: [],
+        burns,
+        moves: [vaultSwapped],
+        rows: [],
+        holdingPrices: selectHoldingPrices(holdings, prices),
+        balanceReadAt: { main: 900, holdings: savings.sharesReadAt },
+      })
+      const rows = selectHoldingRows(savings, {}, arriving.vaultSwapping)
+      return { shown: savingsTotal(savings)! + arriving.savings, rows: rows.map((r) => r.value) }
+    }
+    expect(figures([entry(a, 0n, 900), entry(b, 0n, 499)])).toEqual({
+      shown: 10n * WAD,
+      rows: [10n * WAD, 0n],
+    })
+    expect(figures([entry(a, 0n, 900), entry(b, 5n * WAD, 500)])).toEqual({
+      shown: 10n * WAD,
+      rows: [0n, 10n * WAD],
+    })
+  })
+
+  it("counts a swap into the ledger of the line it lands in", () => {
+    const [a, b] = [vault("fea-vault-a", "c1"), vault("fea-vault-b", "c2")]
+    const holdings = ready<DeploymentHoldings>({ holdings: [a, b], rejected: [] })
+    const prices = ready([price(a, WAD), price(b, WAD)])
+    const vaultSwapped = moveRecord({
+      holdingId: a.id,
+      intoHoldingId: b.id,
+      direction: "out",
+      phase: "claimed",
+      deposit: { inboxIndex: 1n, amount: 5n * WAD, at: 400 },
+      endTime: 500,
+    })
+    const burns = [{ localId: "w1", phase: "done" } as WithdrawalRecord]
+    const stored = { ...balances, records: [entry(a, 0n, 900), entry(b, 5n * WAD, 900)] }
+    const savings = selectSavingsLine(
+      [a.id, b.id],
+      holdings,
+      prices,
+      stored,
+      SCOPE,
+      [vaultSwapped],
+      burns,
+    )
+    expect(savings.lines[1]?.ledger).toMatchObject({ counted: 1, shares: 5n * WAD })
   })
 
   const profiles: [string, Holding, Holding][] = [
