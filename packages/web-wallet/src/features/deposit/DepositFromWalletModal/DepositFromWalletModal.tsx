@@ -220,6 +220,7 @@ export function DepositFromWalletModal({
         now: page.now,
         chainId: config.l1ChainId,
         fundDeposit: session.fundDeposit,
+        contacts: session.contacts,
         start,
         fee,
       },

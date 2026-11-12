@@ -284,7 +284,7 @@ export type BackupScreen =
   /** B1: what holds the add. */
   | { id: "blocked"; blocks: readonly EntryBlock[] }
   /** B1 when a short balance is all that holds the add: the funding it needs, and the balance. */
-  | { id: "lowBalance"; funding: BackupFundingSplit; have: bigint }
+  | { id: "lowBalance"; need: bigint; have: bigint }
   /** B2: entered from A1, or raised over the step a missing route stopped. */
   | { id: "unavailable"; under?: BackupScreen; failure?: BackupFailure }
   /** B3: a read failed. `cancelled` as on the key list, which the read stopped. */
@@ -562,7 +562,7 @@ function blockedScreen(blocks: readonly EntryBlock[]): BackupScreen {
   const open = blocks.filter((block): block is OpenEntryBlock => !block.done)
   const only = open.length === 1 ? open[0] : undefined
   return only?.id === "balance"
-    ? { id: "lowBalance", funding: { sent: only.need, credited: only.hold }, have: only.have }
+    ? { id: "lowBalance", need: only.need, have: only.have }
     : { id: "blocked", blocks }
 }
 
@@ -680,6 +680,14 @@ export interface AddStepInput {
   now?: number
 }
 
+/** The saved add's screen as its sheet reads it before any tap; none without one, or dismissed. */
+function savedScreen(saved: BackupRotationState, input: AddStepInput): RotationScreen | undefined {
+  if (saved === null || typeof saved !== "object" || dismissed(saved)) return undefined
+  const answer = answerOf(saved, driveOf(saved, input.drive))
+  const idle: Context = { busy: false, checking: false, canCancel: false }
+  return recordScreen(saved, { keys: undefined, ...input, busy: false }, answer, idle)
+}
+
 /**
  * The step the saved add's sheet opens on, read through the sheet's own screen; none once the add
  * ended or stopped off the tracker.
@@ -688,11 +696,8 @@ export function selectAddStep(
   saved: BackupRotationState,
   input: AddStepInput = {},
 ): AddStep | undefined {
-  if (saved === null || typeof saved !== "object" || dismissed(saved)) return undefined
-  const answer = answerOf(saved, driveOf(saved, input.drive))
-  const idle: Context = { busy: false, checking: false, canCancel: false }
-  const screen = recordScreen(saved, { keys: undefined, ...input, busy: false }, answer, idle)
-  switch (screen.id) {
+  const screen = savedScreen(saved, input)
+  switch (screen?.id) {
     case "approve":
       // A payment whose prompt or proof is out goes on without the user.
       return screen.sending ? { kind: "adding" } : { kind: "resume" }
@@ -705,6 +710,41 @@ export function selectAddStep(
     default:
       return undefined
   }
+}
+
+/**
+ * The prompts step 4 still asks for. Paylinks are taken back before the move, whose parts are
+ * counted only once it is planned.
+ */
+export function promptsLeft({ refunds, moved, out = 0 }: BackupProgress): number | "several" {
+  if (refunds) return "several"
+  return moved ? moved.total - moved.included - out : 1
+}
+
+/** Whether the step offers Close, as what it waits on goes on without the sheet. */
+export function offersClose(screen: BackupScreen): boolean {
+  if (screen.id === "adding") return true
+  if (screen.id !== "finish") return false
+  if (screen.delay && !screen.ask) return true
+  if (screen.ask || screen.approving || screen.declined || screen.paused || screen.failure)
+    return false
+  const left = promptsLeft(screen.progress)
+  // A paylink waiting to expire can take long, so that wait keeps Close.
+  return screen.linkExpiring || (left !== "several" && left <= 0)
+}
+
+/**
+ * How the Passkeys sheet closes over the saved add. On the add's tracker a click outside does
+ * nothing (`holds`), and the close button asks first (`asks`) unless the step offers Close.
+ */
+export function selectSheetClose(
+  saved: BackupRotationState,
+  drive?: RotationDrive,
+): "closes" | "holds" | "asks" {
+  const screen = savedScreen(saved, { drive })
+  if (screen?.id !== "approve" && screen?.id !== "adding" && screen?.id !== "finish")
+    return "closes"
+  return offersClose(screen) ? "holds" : "asks"
 }
 
 function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput): BackupScreen {

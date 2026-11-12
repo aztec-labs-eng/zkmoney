@@ -133,6 +133,7 @@ import {
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
 import type { Session } from "../../../src/session/session"
+import { holdCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import introCopy from "../../../src/features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "../../../src/features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
@@ -368,12 +369,13 @@ describe("the Passkeys modal's start screens", () => {
     expect(start()).not.toBeNull()
   })
 
-  it("quotes the cost on A2, and the time once the release is read", async () => {
+  it("quotes the cost on A2 with no hold, and the time once the release is read", async () => {
     const quote = { total: (7n * DAI) / 10n, fixed: DAI / 2n, network: DAI / 5n }
     h.facts = { ...FACTS, fundingAmount: (21n * DAI) / 10n, quote }
     await mount()
     await walkTo("intro")
     expect(text()).toContain(fmt(introCopy.costValue, { amount: "$0.70" }))
+    expect(text()).not.toContain(holdCopy.label)
     // A minute to land, a 10 minute release, then two relayer pickups and the sweep's settle.
     const value = {
       landingSeconds: 60,
@@ -903,19 +905,21 @@ describe("leaving a saved add", () => {
     expect((await rotations.get(OWNER))?.phase).toBe("created")
   })
 
-  it("asks while the network works too, and closes a finished add at once", async () => {
+  it("closes at once from a step that offers Close, and from a finished add", async () => {
     await rotations.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
     await mount()
     await flush(2)
-    await tap(closeButton())
+    await clickOutside()
     expect(onClose).not.toHaveBeenCalled()
-    expect(byTestId("backup-leave-confirm")).not.toBeNull()
+    await tap(closeButton())
+    expect(byTestId("backup-leave-confirm")).toBeNull()
+    expect(onClose).toHaveBeenCalledTimes(1)
 
     await reopen()
     await rotations.put(signedRecord({ phase: "done" }))
     await flush(2)
     await clickOutside()
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledTimes(2)
   })
 
   it("asks before a failed sheet's Cancel, unless dropping the attempt is its only way on", async () => {
