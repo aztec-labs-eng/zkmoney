@@ -1,12 +1,12 @@
 export default {
   title: "Withdraw",
   fresh: {
-    title: "Withdraw to an address",
-    body: "Exit to an Ethereum address. You can add gas simultaneously.",
+    title: "To a fresh address",
+    body: "Send to a new address and add gas simultaneously.",
   },
   bridge: {
-    title: "Bridge out privately",
-    body: "Exit to another chain. Choose the token and the network it lands on.",
+    title: "To your app, card or wallet",
+    body: "Ether.fi, Hyperliquid and more.",
   },
   etherfi: {
     title: "Withdraw to ether.fi",

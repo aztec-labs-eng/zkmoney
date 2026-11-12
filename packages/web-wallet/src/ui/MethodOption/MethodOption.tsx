@@ -1,28 +1,23 @@
 import type { ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
-import glowBlue from "../../assets/deposit/glow-blue.svg"
-import glowGreen from "../../assets/deposit/glow-green.svg"
-import glowPurple from "../../assets/deposit/glow-purple.svg"
 import styles from "./MethodOption.module.css"
 
-const GLOWS = { blue: glowBlue, green: glowGreen, purple: glowPurple } as const
-
-const chevron = (
+const chevron = (size: number) => (
   <span className={styles.chevron}>
-    <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+    <Icon name="chevron-right" size={size} color="var(--text-secondary)" />
   </span>
 )
 
 /**
  * A card with a chevron that opens a way to move funds. Plain, it is a row with an icon, the
- * recommended one framed; with a `glow` it is the page's entry banner, the glow naming the kind.
+ * recommended one framed; as a `banner` it is the page's entry banner.
  */
 export function MethodOption({
   icon,
   title,
   body,
   recommended = false,
-  glow,
+  banner = false,
   onOpen,
   testId,
   children,
@@ -31,27 +26,26 @@ export function MethodOption({
   title: string
   body: string
   recommended?: boolean
-  glow?: keyof typeof GLOWS
+  banner?: boolean
   onOpen: () => void
   testId?: string
   children?: ReactNode
 }) {
-  if (glow)
+  if (banner)
     return (
       <button
         type="button"
-        className={`zkm-btn-reset zkm-pressable zkm-on-brand ${styles.banner}`}
+        className={`zkm-btn-reset zkm-pressable ${styles.banner}`}
         data-testid={testId}
         onClick={onOpen}
       >
-        <img className={styles.glow} src={GLOWS[glow]} alt="" />
         <span className={styles.text}>
           <b>{title}</b>
           <span>{body}</span>
         </span>
         <span className={styles.foot}>
           {children}
-          {chevron}
+          {chevron(20)}
         </span>
       </button>
     )
@@ -73,7 +67,7 @@ export function MethodOption({
         <span className={styles.body}>{body}</span>
         {children}
       </span>
-      {chevron}
+      {chevron(16)}
     </button>
   )
 }
