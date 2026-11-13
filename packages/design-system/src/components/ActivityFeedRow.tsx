@@ -43,14 +43,16 @@ function TileBadge({ badge, label }: { badge: "progress" | "failed"; label?: str
       {badge === "failed" ? (
         <Icon name="x" size={10} strokeWidth={3} />
       ) : (
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
-          <path
-            d="M8.5 5A3.5 3.5 0 1 1 5 1.5"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-          />
-        </svg>
+        <span className="zkm-spinner-icon">
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+            <path
+              d="M8.5 5A3.5 3.5 0 1 1 5 1.5"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        </span>
       )}
     </span>
   )
