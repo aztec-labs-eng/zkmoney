@@ -202,7 +202,8 @@ export interface WithdrawalRecord {
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
   swapExecuteTxHash?: Hex
 
-  /** L1 tx of the `recoverERC20` that moved the escrow's DAI to `recoveryTarget`. */
+  /** L1 tx of the recovery that moved the DAI to `recoveryTarget`: the escrow's `recoverERC20`, or the stablecoin
+   *  executor's `recover`. */
   recoveryTxHash?: Hex
 
   /** Where a recovery sent the DAI. */

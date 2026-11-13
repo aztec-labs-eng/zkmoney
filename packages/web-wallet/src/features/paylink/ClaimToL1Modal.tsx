@@ -35,7 +35,6 @@ import {
   type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
 import { paylinkTuple } from "./paylinkSource"
-import { requireTupleField } from "../../config/oxideTuple"
 import { claimWindowRevertCopy } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { closedLinkMessage } from "./claimWindow"
@@ -340,15 +339,14 @@ export function ClaimToL1Modal({
     isEmail && valid
       ? swapLeg?.leg.plan.escrow ?? (receiveOption.direct ? getAddress(recipient) : undefined)
       : undefined
+  const emailPayout = swapLeg ? "plain" : "stablecoin"
   const caller = emailCaller && emailCaller.payee === emailPayee ? emailCaller.caller : undefined
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!emailPayee) return
     let live = true
     readSource()
-      .then((tuple) =>
-        emailL1Caller(requireTupleField(tuple, "plainWithdrawalExecutor") as Address, emailPayee),
-      )
+      .then((tuple) => emailL1Caller(tuple, emailPayee, emailPayout))
       .then((hashed) => {
         if (live) setEmailCaller({ payee: emailPayee, caller: hashed })
       })
@@ -359,7 +357,7 @@ export function ClaimToL1Modal({
     return () => {
       live = false
     }
-  }, [emailPayee, readSource])
+  }, [emailPayee, emailPayout, readSource])
 
   // A speed choice that changes the tip moves the escrow, so its plan and the proof bound to it go.
   const replan = !!swapLeg && (speedChoice.held ? speed === "standard" : proverTip > 0n)

@@ -63,6 +63,7 @@ const WIRED_TUPLE = {
   token: SWAP_TUPLE.token,
   l2Token: `0x${"2a".repeat(32)}`,
   plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+  stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
 }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
 const reads = fakeReads({ oxideTuple: () => mockTuple(), currentTxAmountCap: () => TX_AMOUNT_CAP })
@@ -434,7 +435,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         txHash: known.l2TxHash!,
         blockNumber: 42,
         withdrawalId: `0x${"2a".repeat(32)}`,
-        executor: getAddress(WIRED_TUPLE.plainWithdrawalExecutor),
+        executor: getAddress(WIRED_TUPLE.stablecoinWithdrawalExecutor),
         withdrawalFee: 0n,
         l1Recipient: RECIPIENT,
         amount: parseUnits("120", 18),
@@ -477,8 +478,8 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       withdrawalFee: "7",
       rebuilt: true,
     })
-    // A new record names the executor the bridge lists.
-    expect(known.deployment?.executor).toBe(WIRED_TUPLE.plainWithdrawalExecutor)
+    // A new record names the executor its burn pays: the bridge's stablecoin one, for a burn to its recipient.
+    expect(known.deployment?.executor).toBe(WIRED_TUPLE.stablecoinWithdrawalExecutor)
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       2,
     )

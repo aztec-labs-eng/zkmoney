@@ -69,7 +69,7 @@ import { claimSponsorContext, noteSubscribed } from "../registration/claimSponso
 import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
-import { withdrawalExecutorFee } from "./withdrawalFee"
+import { withdrawalExecutorFee, type WithdrawalPayout } from "./withdrawalFee"
 import type { PageChain } from "../../session/pageChain"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 
@@ -82,14 +82,23 @@ export type WithdrawStage = "building" | "proving" | "submitting"
 export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> &
   Partial<Pick<SwapSimulation, "gasOut">>
 
-/** The live deployment's withdrawal coordinates and executor, stamped on every new record. */
+/** The live deployment's withdrawal coordinates and the executor a `payout` burn pays, stamped on its new record. */
 export async function currentDeployment(
   tuple: OxideEnvTuple,
+  payout: WithdrawalPayout,
 ): Promise<WithdrawalDeployment | undefined> {
   const wiring = resolveWithdrawalWiring(tuple)
-  return wiring
-    ? { portal: wiring.portal, l2Token: wiring.l2Token, executor: wiring.plainWithdrawalExecutor }
-    : undefined
+  if (!wiring) return undefined
+  const executor =
+    payout === "stablecoin"
+      ? (requireTupleField(tuple, "stablecoinWithdrawalExecutor") as Hex)
+      : wiring.plainWithdrawalExecutor
+  return { portal: wiring.portal, l2Token: wiring.l2Token, executor }
+}
+
+/** A burn pays the plain executor when it pays an escrow, and the stablecoin executor when it pays its recipient. */
+export function burnPayout(legs: { swap?: unknown; escrow?: unknown }): WithdrawalPayout {
+  return legs.swap || legs.escrow ? "plain" : "stablecoin"
 }
 
 /** A token whose recovery events the rescan rebuilds burns from. */
@@ -467,7 +476,7 @@ export async function planSwapLeg(
   const nonce = Fr.random().toString() as Hex
   const [{ account, secret }, withdrawalFee] = await Promise.all([
     recoverer(tuple),
-    withdrawalExecutorFee(reads, tuple),
+    withdrawalExecutorFee(reads, tuple, "plain"),
   ])
   const plan = planSwapOnWithdraw({
     swapEscrowFactoryV2,
@@ -499,6 +508,20 @@ export function withdrawalOptions(
 ): WithdrawalOptions {
   const l1 = l1PublicClient(config)
   return { tuple, l1, ...(swap ? { swap: swap.plan } : {}) }
+}
+
+/**
+ * How a burn to its recipient settles: through the stablecoin withdrawal executor in DAI, or through a swap leg's
+ * escrow, which the plain executor pays.
+ */
+export function payoutOptions(
+  config: WebWalletConfig,
+  tuple: OxideEnvTuple,
+  swap?: SwapLeg,
+): WithdrawalOptions {
+  return swap
+    ? withdrawalOptions(config, tuple, swap)
+    : { ...withdrawalOptions(config, tuple), stablecoin: { route: "DAI" } }
 }
 
 /** What a swap leg writes on the record before its burn is sent, plus the confirm-time quote for the detail sheet. */
@@ -586,13 +609,7 @@ export async function burnContext(deps: WithdrawKit, recipient: Address, chainId
   const { chain } = deps.session.page
   const tuple = await chain.oxideTuple.read()
   const unit = await tokenMetadata({ chain }, bridgeUnderlying(tuple) as Address)
-  return {
-    tokenSymbol: unit.symbol,
-    tokenDecimals: token.decimals,
-    sponsor,
-    tuple,
-    deployment: await currentDeployment(tuple),
-  }
+  return { tokenSymbol: unit.symbol, tokenDecimals: token.decimals, sponsor, tuple }
 }
 
 export type BurnContext = Awaited<ReturnType<typeof burnContext>>
@@ -620,10 +637,13 @@ async function sponsoredExit(
 ) {
   const { recipient, amount, swap } = input
   const seed = { recipient, ...swapRecordFields(swap), ...input.record }
+  const settles = input.options?.escrow
+    ? withdrawalOptions(config, tuple)
+    : payoutOptions(config, tuple, swap)
   return {
     l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
     amount: seed.rawAmount ?? amount.toString(),
-    withdrawal: { ...withdrawalOptions(config, tuple, swap), ...input.options },
+    withdrawal: { ...settles, ...input.options },
     proverTip: input.proverTip,
   }
 }
@@ -635,14 +655,16 @@ async function sponsoredExit(
 export async function runSponsoredBurn(
   op: OperationHandle,
   deps: WithdrawKit,
-  { tokenSymbol, tokenDecimals, sponsor, tuple, deployment }: BurnContext,
+  { tokenSymbol, tokenDecimals, sponsor, tuple }: BurnContext,
   input: SponsoredBurnInput,
   onStage: (stage: WithdrawStage) => void,
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
-  const [exit, withdrawalFee] = await Promise.all([
+  const payout = burnPayout({ swap, escrow: input.options?.escrow })
+  const [exit, withdrawalFee, deployment] = await Promise.all([
     sponsoredExit(deps.session.page.config, tuple, input),
-    withdrawalExecutorFee(deps.session.page.chain, tuple),
+    withdrawalExecutorFee(deps.session.page.chain, tuple, payout),
+    currentDeployment(tuple, payout),
   ])
 
   const { record, result } = await runBurn({

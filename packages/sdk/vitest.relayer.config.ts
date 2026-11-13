@@ -13,6 +13,7 @@ export default defineConfig({
       "test/sandbox/forwardingTable.relayer.test.ts",
       "test/sandbox/vaultMoves.relayer.test.ts",
       "test/sandbox/vaultSwap.relayer.test.ts",
+      "test/sandbox/stablecoinWithdrawal.relayer.test.ts",
     ],
     exclude: [],
     // The shared stack is reached over loopback, but the canonical no-network guard stays off here.

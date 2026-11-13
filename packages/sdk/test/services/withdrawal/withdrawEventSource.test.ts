@@ -6,6 +6,8 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { stablecoinUserPayload } from "../../../src/services/withdrawal/plainWithdrawal.js"
 import { readRecoveredWithdrawals } from "../../../src/services/withdrawal/withdrawEventSource.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import type { WithdrawalExecutor } from "../../../src/oxide/withdrawal/withdrawalExecutor.js"
@@ -89,6 +91,25 @@ describe("readRecoveredWithdrawals", () => {
         amount: 5n,
         relayerTip: 2n,
       },
+    ])
+  })
+
+  it("rebuilds a burn through the stablecoin executor from its packed payload", async () => {
+    const recipient = EthAddress.fromNumber(0xa2)
+    const [burn] = recovered.withdrawals
+    const userPayload = stablecoinUserPayload(recipient)
+    const sent = {
+      withdrawals: [{ ...burn!, finalizationData: { ...burn!.finalizationData, userPayload } }],
+      failures: [],
+    } as unknown as typeof recovered
+    const stablecoin = { address: EXECUTOR, kind: "plain", portal: PORTAL, fee: 1n } as const
+    const { withdrawals } = await readRecoveredWithdrawals(sent, {
+      node,
+      portal: PORTAL,
+      readExecutor: async () => stablecoin,
+    })
+    expect(withdrawals).toMatchObject([
+      { l1Recipient: getAddress(recipient.toString()), relayerTip: WITHDRAW_RELAYER_TIP },
     ])
   })
 

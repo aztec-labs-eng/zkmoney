@@ -97,9 +97,9 @@ export interface PageChain {
     address: Address,
     kind?: WithdrawalExecutorKind,
   ): QueryEntry<WithdrawalExecutor>
-  /** The pinned deployment's plain withdrawal executor, checked to serve its portal. */
+  /** The pinned deployment's stablecoin withdrawal executor, checked to serve its portal. */
   activeWithdrawalExecutor: QueryEntry<WithdrawalExecutor>
-  /** The plain withdrawal executor of the deployment a paylink in `token` was made on. */
+  /** The stablecoin withdrawal executor of the deployment a paylink in `token` was made on. */
   paylinkExecutor(token: string): QueryEntry<WithdrawalExecutor>
   /** The portal the withdrawal executor at `address` serves. */
   executorPortalAt(address: Address): QueryEntry<Address>
