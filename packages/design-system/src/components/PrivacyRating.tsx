@@ -10,22 +10,38 @@ export interface PrivacyRingProps {
   size?: number
 }
 
-/** The ring's segment `i`, clockwise from the top. */
-const arc = (i: number) => {
-  const r = 7
-  const point = (deg: number) => {
-    const rad = ((deg - 90) * Math.PI) / 180
-    return `${9 + r * Math.cos(rad)} ${9 + r * Math.sin(rad)}`
-  }
-  return `M ${point(i * 120 + 8)} A ${r} ${r} 0 0 1 ${point(i * 120 + 112)}`
+const OUTER = 9
+/** The frame's band: the inner edge at 62% of the radius. */
+const INNER = OUTER * 0.62
+/** Each segment spans 120° less a 12.6° gap, centered on the gaps at 0°, 120° and 240°. */
+const HALF_GAP = 6.3
+
+const point = (radius: number, deg: number) => {
+  const rad = ((deg - 90) * Math.PI) / 180
+  return `${(9 + radius * Math.cos(rad)).toFixed(3)} ${(9 + radius * Math.sin(rad)).toFixed(3)}`
 }
 
-/** Three arcs, one per privacy question, each in its answer's tone. */
+/** Segment `i`, clockwise from the top, as a filled band with square ends, so segments never overlap. */
+const segment = (i: number) => {
+  const from = i * 120 + HALF_GAP
+  const to = (i + 1) * 120 - HALF_GAP
+  return [
+    `M ${point(OUTER, from)}`,
+    `A ${OUTER} ${OUTER} 0 0 1 ${point(OUTER, to)}`,
+    `L ${point(INNER, to)}`,
+    `A ${INNER} ${INNER} 0 0 0 ${point(INNER, from)}`,
+    "Z",
+  ].join(" ")
+}
+
+const SEGMENTS = [0, 1, 2].map(segment)
+
+/** Three segments, one per privacy question, each in its answer's tone. */
 export function PrivacyRing({ tones, size = 18 }: PrivacyRingProps) {
   return (
-    <svg className="zkm-privacy-ring" width={size} height={size} viewBox="0 0 18 18" fill="none" aria-hidden>
+    <svg className="zkm-privacy-ring" width={size} height={size} viewBox="0 0 18 18" aria-hidden>
       {tones.map((tone, i) => (
-        <path key={i} d={arc(i)} data-tone={tone} strokeWidth={3} strokeLinecap="round" />
+        <path key={i} d={SEGMENTS[i]} data-tone={tone} />
       ))}
     </svg>
   )
@@ -61,7 +77,9 @@ export function PrivacyRating({
     <>
       <PrivacyRing tones={tones} />
       {!hideLabel && <span className="zkm-privacy-rating__label">{label}</span>}
-      {chevron && <Icon name="arrow-right-s-line" size={16} className="zkm-privacy-rating__chevron" />}
+      {chevron && (
+        <Icon name="arrow-right-s-line" size={16} className="zkm-privacy-rating__chevron" />
+      )}
     </>
   )
   return onClick ? (
@@ -74,7 +92,11 @@ export function PrivacyRating({
       {body}
     </button>
   ) : (
-    <span className={className} role={hideLabel ? "img" : undefined} aria-label={hideLabel ? label : undefined}>
+    <span
+      className={className}
+      role={hideLabel ? "img" : undefined}
+      aria-label={hideLabel ? label : undefined}
+    >
       {body}
     </span>
   )
