@@ -13,6 +13,7 @@ import {
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
 import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
+import { openCreatePaymentLink } from "../support/wallet"
 
 // One onboarded creator; the visitor is a fresh context with no account, paying with the link's
 // voucher. The running relayer must release the burn through the stablecoin withdrawal executor.
@@ -31,7 +32,7 @@ test("visitor with no account withdraws a direct paylink as DAI through the rela
   const handle = suiteHandle("pv")
   const creatorAddress = await onboard(page, handle, FLOW_TIMEOUT)
   await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
-  await page.getByRole("button", { name: "Create payment link" }).click()
+  await openCreatePaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill("20")
   await page.getByLabel("Add note (optional)").fill("for the tickets")
   await page.getByRole("button", { name: "Next" }).click()
