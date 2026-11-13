@@ -61,6 +61,7 @@ import {
   WithdrawFinalizationError,
 } from "@obsidion/sdk"
 import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
+import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { runOperation } from "../operations/operations"
 import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
@@ -108,7 +109,7 @@ export function movesPorts(
       ])
       if (!secret) throw new WalletError("account.locked", "moves need the unlocked key")
       const sky = deployment.holdings.filter(isSky)
-      const executorHeld = deployment.holdings.filter(onExecutor)
+      const executorHoldings = deployment.holdings.filter(onExecutor)
       const listed = listedHoldings(deployment, page.config)
       const l1 = l1PublicClient(page.config)
       const routes = {
@@ -136,7 +137,7 @@ export function movesPorts(
             main,
             contractService,
             sky,
-            executorHeld,
+            executorHoldings,
             recoveryAccount,
           },
           secret,
@@ -157,7 +158,7 @@ const onExecutor = (holding: { rail: string }): holding is ExecutorHolding =>
 /** The holdings that take a move in: the profile's Savings, then its Invest assets. */
 export const listedHoldings = (
   deployment: DeploymentHoldings,
-  config: { holdings: readonly string[] | undefined; invest: readonly string[] | undefined },
+  config: Pick<WebWalletConfig, "holdings" | "invest">,
 ): Holding[] => [
   ...holdingCatalog(deployment, config.holdings).holdings,
   ...investCatalog(deployment, config.invest).holdings,
@@ -196,16 +197,16 @@ export function moveRails(
 
 /**
  * Whether the account has an unfinished move on the executor, a swap out of Sky among them, or
- * funds in one of `held`.
+ * funds in one of `holdings`.
  */
 const holdsOnExecutor = (
-  held: readonly ExecutorHolding[],
+  holdings: readonly ExecutorHolding[],
   moves: readonly MoveRecord[],
   balances: RecordSet<BalanceEntry>,
   scope: string,
 ) =>
   moves.some((move) => move.rail === "executor" && !isMoveSettled(move)) ||
-  held.some((holding) => (heldShares(balances, scope, holding.l2Token) ?? 0n) > 0n)
+  holdings.some((holding) => (heldShares(balances, scope, holding.l2Token) ?? 0n) > 0n)
 
 /** Builds a port once, on first use. */
 const once = <T>(build: () => T): (() => T) => {
@@ -230,12 +231,12 @@ export function liveMoveRails(
     scope: string
   },
 ): ReadonlyStore<readonly BoundRail[]> {
-  const executorHeld = holdings.filter(onExecutor)
+  const executorHoldings = holdings.filter(onExecutor)
   const held = derived(
     [account.moves, account.balances, account.sighted],
     (moves, balances, sighted) =>
-      (sighted && executorHeld.length > 0) ||
-      holdsOnExecutor(executorHeld, moves.records, balances, account.scope),
+      (sighted && executorHoldings.length > 0) ||
+      holdsOnExecutor(executorHoldings, moves.records, balances, account.scope),
   )
   const ports = { sky: once(routes.sky), executor: once(routes.executor) }
   return derived([held], (holds) => moveRails(holdings, listed, ports, holds))
@@ -282,7 +283,7 @@ interface AccountParts {
   main: TokenService
   contractService: ContractService
   sky: readonly SkyEscrowHolding[]
-  executorHeld: readonly ExecutorHolding[]
+  executorHoldings: readonly ExecutorHolding[]
   recoveryAccount: Address
 }
 
@@ -291,7 +292,7 @@ function browserAccount(
   secret: Parameters<typeof deriveSkyEscrowSalts>[0],
   mainPortal: string,
 ): MovesAccount<MoveSendWatch> {
-  const { session, wallet, account, main, sky, executorHeld } = parts
+  const { session, wallet, account, main, sky, executorHoldings } = parts
   const { page } = session
   const l1 = l1PublicClient(page.config)
   const onMain = (bridge: OxideBridge) =>
@@ -302,7 +303,7 @@ function browserAccount(
 
   const burn = async (request: BurnRequest, signal?: AbortSignal): Promise<BurnResult> => {
     const { source, amount, direction } = request
-    const holding = [...sky, ...executorHeld].find((h) => h.id === request.holdingId)
+    const holding = [...sky, ...executorHoldings].find((h) => h.id === request.holdingId)
     const price =
       direction === "out" && holding
         ? await bestEffort("unknown", page.chain.holdingPrice(holding).read())
@@ -447,7 +448,7 @@ function browserAccount(
       })
       const range = { fromBlock: 1, toBlockExclusive: (await source.headBlock()) + 1 }
       if (rail === "executor") {
-        const executors = [...new Set(executorHeld.map((h) => h.executor.address as Address))]
+        const executors = [...new Set(executorHoldings.map((h) => h.executor.address as Address))]
         const scan = await recoverVaultMoveBurns({ wallet, portal, owner, executors, ...range })
         return executorMoveBurns(scan, source.blockTimestampMs)
       }

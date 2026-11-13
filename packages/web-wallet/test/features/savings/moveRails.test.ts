@@ -196,7 +196,7 @@ describe("Invest on the rails", () => {
   const deployment = withAsset()
   const SKY = "fea-sky-v6b"
 
-  it("lists a profile's Invest asset on the executor rail, so a move into it is taken", () => {
+  it("lists a profile's Invest asset on the executor rail, which a move in is checked against", () => {
     const { routes } = countingRoutes()
     const listed = listedHoldings(deployment, { holdings: [SKY], invest: ["asset"] })
     expect(shown(moveRails(deployment.holdings, listed, routes, false))).toEqual([

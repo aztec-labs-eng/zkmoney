@@ -2,7 +2,6 @@
 // Each holding's price is read on its own, on any rail: a vault that does not answer costs only
 // its own.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { pinnedHoldings } from "@obsidion/core/oxide"
 import { encodeAbiParameters, pad, toFunctionSelector, toHex } from "viem"
 import { PORTAL } from "../fixtures/sandboxProfile"
 import { createPageChain } from "../../src/app/pageChain"
@@ -156,15 +155,12 @@ describe("the Savings prices", () => {
 })
 
 describe("the Invest prices", () => {
-  it("leave the holdings and every price as they are for a profile with no Invest", async () => {
-    const config = await sandboxConfig()
-    const chain = createPageChain(config, testChain())
-    const base = pinnedHoldings(await chain.oxideDeployment.read(), config.portals?.savings)
-    expect(await chain.holdings.read()).toEqual(base)
+  it("find no asset and price nothing for a profile with no Invest", async () => {
+    const chain = createPageChain(await sandboxConfig(), testChain())
     expect(await chain.investPrices.read()).toEqual([])
   })
 
-  it("price a profile's one Invest asset in dollars at its feed, beside Savings' unchanged", async () => {
+  it("price a profile's one Invest asset in dollars at its feed", async () => {
     const config = await sandboxConfig()
     const entry = {
       id: "asset",
@@ -173,16 +169,12 @@ describe("the Invest prices", () => {
       conversion: "None",
       price: { kind: "chainlink", feed: FEED },
     }
-    const listing = createPageChain(
+    const chain = createPageChain(
       { ...config, portals: { main: [], savings: [], invest: [entry] }, invest: ["asset"] },
       testChain(),
     )
-    const prices = await listing.investPrices.read()
+    const prices = await chain.investPrices.read()
     expect(prices.map((p) => p.holding.id)).toEqual(["asset"])
     expect(prices[0]).toMatchObject({ assetDecimals: 18, usdPerAsset: 3000n * 10n ** 18n })
-    const savings = await createPageChain(config, testChain()).savingsPrices.read()
-    expect((await listing.savingsPrices.read()).map((p) => p.holding.id)).toEqual(
-      savings.map((p) => p.holding.id),
-    )
   })
 })

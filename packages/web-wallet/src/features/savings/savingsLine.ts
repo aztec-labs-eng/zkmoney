@@ -369,14 +369,12 @@ export const selectVaultSwappable = (
   savings: SavingsLine,
   targets: ReadonlyMap<string, readonly string[]>,
   holdingId?: string,
-): boolean => {
-  const ids = new Set(savings.lines.map(({ line }) => line.id))
-  return moveLines(savings, "out").some(
+): boolean =>
+  moveLines(savings, "out").some(
     ({ line }) =>
       (holdingId === undefined || line.id === holdingId) &&
-      (targets.get(line.id) ?? []).some((id) => ids.has(id)),
+      savings.lines.some((to) => targets.get(line.id)?.includes(to.line.id)),
   )
-}
 
 /** The session's Savings, rebuilt as its holdings, prices, shares and moves change. */
 export function savingsLine(

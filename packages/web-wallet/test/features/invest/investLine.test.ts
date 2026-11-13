@@ -29,15 +29,16 @@ const holding = (token: string, atomic: bigint): RecordSet<BalanceEntry> => ({
 })
 
 describe("selectInvestLine", () => {
-  it("values a listed asset's units at its dollar price, with no return until it is priced in dollars", () => {
+  it("values a listed asset's units at its dollar price", () => {
     const balances = holding(ASSET.l2Token, WAD / 2n)
-    const { lines } = selectInvestLine(
+    const { lines, hydrated } = selectInvestLine(
       ["asset"],
       ready(deployment),
       ready([price]),
       balances,
       SCOPE,
     )
+    expect(hydrated).toBe(true)
     expect(lines).toEqual([
       {
         line: expect.objectContaining({ id: "asset", exitOnly: false }),
@@ -48,10 +49,11 @@ describe("selectInvestLine", () => {
     ])
   })
 
-  it("shows nothing for a profile with no Invest, Savings shares held or not", () => {
+  it("reads no Invest for a profile with none, but unknown while the holdings are unread", () => {
     const balances = holding(SKY.l2Token, WAD)
-    expect(
-      selectInvestLine(undefined, ready(deployment), ready([]), balances, SCOPE).lines,
-    ).toEqual([])
+    const none = selectInvestLine(undefined, ready(deployment), ready([]), balances, SCOPE)
+    expect(none).toEqual({ lines: [], hydrated: true })
+    const failed = { status: "failed", error: new Error("down") } as const
+    expect(selectInvestLine(["asset"], failed, ready([]), balances, SCOPE).hydrated).toBe(false)
   })
 })

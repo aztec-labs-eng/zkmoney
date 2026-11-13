@@ -2,6 +2,7 @@ import { investCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   balanceScope,
   derived,
+  heldShares,
   holdingUsd,
   memoryStore,
   selectHoldings,
@@ -16,7 +17,7 @@ import type { ObsidionAccount } from "@obsidion/sdk"
 import type { Session } from "../../session/session"
 import type { SavingsPrice, SavingsPriceRead } from "../../session/pageChain"
 
-/** One asset's line: the units held, valued at the asset's dollar price. It carries no rate. */
+/** One asset's line: the units held, valued at the asset's dollar price. */
 export interface InvestLineFigures {
   line: HoldingLine
   /** Undefined until read, and when its read failed with none kept. */
@@ -31,10 +32,15 @@ export interface InvestLineFigures {
 export interface InvestLine {
   /** The profile's assets in its order, then each unlisted one the account holds, exit-only. */
   lines: readonly InvestLineFigures[]
+  /** The holdings and every line's units are read, and the prices have answered: no lines is none. */
+  hydrated: boolean
 }
 
 /** A visitor's: it holds no assets. */
-export const NO_INVEST: ReadonlyStore<InvestLine> = memoryStore<InvestLine>({ lines: [] }).readonly
+export const NO_INVEST: ReadonlyStore<InvestLine> = memoryStore<InvestLine>({
+  lines: [],
+  hydrated: false,
+}).readonly
 
 const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.value : undefined)
 
@@ -47,17 +53,13 @@ export function selectInvestLine(
   scope: string | undefined,
 ): InvestLine {
   const deployment = ready(holdings)
-  const held =
-    deployment && scope !== undefined
-      ? selectHoldings(investCatalog(deployment, listed), deployment, balances, scope, "spot")
-      : []
-  const lines = held.map((line): InvestLineFigures => {
+  if (!deployment || scope === undefined) return { lines: [], hydrated: false }
+  const catalog = investCatalog(deployment, listed)
+  const lines = selectHoldings(catalog, deployment, balances, scope, "spot").map((line) => {
     const token = line.l2Token.toLowerCase()
     const read = ready(prices)?.find((p) => p.holding.l2Token.toLowerCase() === token)
     const price = read && !("failed" in read) ? read : undefined
-    const units = balances.records.find(
-      (e) => e.scope === scope && e.token.toLowerCase() === token,
-    )?.atomic
+    const units = heldShares(balances, scope, line.l2Token)
     return {
       line,
       ...(price ? { price } : {}),
@@ -65,7 +67,10 @@ export function selectInvestLine(
       ...(units !== undefined && price ? { usd: holdingUsd(units, price) } : {}),
     }
   })
-  return { lines }
+  return {
+    lines,
+    hydrated: prices.status !== "pending" && lines.every((l) => l.units !== undefined),
+  }
 }
 
 /** The session's Invest, rebuilt as its holdings, prices and balances change. */

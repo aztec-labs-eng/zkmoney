@@ -197,7 +197,6 @@ export function createPageChain(
       ),
   })()
   const holdingPrice = holdingPrices(query, client, now)
-  /** Each holding `priced` names, priced on its own, as {@link PageChain.savingsPrices} says. */
   const pricesOf = (name: string, priced: (deployment: DeploymentHoldings) => Holding[]) =>
     query<[], readonly SavingsPriceRead[]>(name, {
       load: async (signal) =>
