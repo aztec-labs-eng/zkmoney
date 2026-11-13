@@ -145,7 +145,7 @@ describe("addressFacts", () => {
     ["deposits throw, nothing else", "unknown", deps(cl(), [], [], LOCKED)],
     // deposit records
     ["funded a deposit", "linked-deposit", deps(cl(3), [rec()], [], [dep()])],
-    ["relayed an Across fill", "fresh", deps(cl(), [], [], [dep({ funding: "bridge" })])],
+    ["relayed a bridge fill", "fresh", deps(cl(), [], [], [dep({ funding: "bridge" })])],
     ["funded another deposit", "fresh", deps(cl(), [], [], [dep({ fundingFromAddress: OTHER })])],
     // local filters
     ["tombstoned contact", "fresh", deps(cl(), [], [att({ deletedAt: 10 })])],

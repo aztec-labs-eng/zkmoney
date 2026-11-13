@@ -774,13 +774,16 @@ export function sessionTasks(session: Core) {
       now: session.page.now,
     }),
     rebuild: bridgeInRebuild({
+      db,
       deposits: sipaDeposits,
       bridgeIns: session.bridgeIns,
-      fills: bridgeFills(config),
-      provider: () => acrossDeposits,
+      fills: bridgeFills(config, session.page.query),
+      provider: (bridge) => ({ across: acrossDeposits }[bridge]),
       origin,
+      listsChain: (chainId) => !!acrossBridge(config)?.chains.some((c) => c.chainId === chainId),
       listedSymbol: (chainId, token) => listedBridgeSymbol(config, chainId, token),
       landingDecimals: async (token) => (await tokenMetadata(session.page, token)).decimals,
+      now: session.page.now,
     }),
   }
   const tasks = [

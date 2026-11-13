@@ -69,7 +69,7 @@ export interface DepositFunders {
   addresses: readonly string[]
 }
 
-/** An Across fill's sender is not the user. */
+/** A bridge fill's sender is its relayer, not the user. */
 export const selectDepositFunders = ({
   records,
   loaded,

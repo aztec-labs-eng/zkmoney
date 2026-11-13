@@ -10,21 +10,25 @@ import {
   TimeoutError,
   type Address,
   type Chain,
+  type Hex,
   type PublicClient,
   type Transport,
   formatUnits,
   zeroAddress,
 } from "viem"
 import {
-  acrossFillIn,
   AcrossBridgeIn,
+  acrossFills,
+  bridgeFillIn,
   WalletError,
   type AcrossContracts,
   type BridgeInDepositLookup,
   type BridgeInProvider,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
+  type BridgeFillDetector,
   type FillReader,
+  type ReceiptLog,
   type OriginChain,
   type QueryFactory,
   type Service,
@@ -502,19 +506,42 @@ export function listedBridgeSymbol(
   return chain?.in.find((t) => isAddressEqual(tokenAddress(t), token))?.symbol
 }
 
-/** Reads bridge fills from funding receipts on `client`'s L1. */
-export function fillReader(client: Pick<PublicClient, "getTransactionReceipt">): FillReader {
+/** The profile's bridges whose fills a funding receipt is read for. */
+export function bridgeFillDetectors(
+  config: Pick<WebWalletConfig, "features">,
+): BridgeFillDetector[] {
+  const spokePool = acrossBridge(config)?.spokePool
+  return spokePool ? [acrossFills([spokePool as Address])] : []
+}
+
+/** Reads `detectors`' fills from funding receipts on `client`'s L1. */
+export function fillReader(
+  client: Pick<PublicClient, "getTransactionReceipt">,
+  detectors: readonly BridgeFillDetector[],
+): FillReader {
   return {
     fill: async (hash, recipient) =>
-      acrossFillIn((await client.getTransactionReceipt({ hash })).logs, recipient),
+      bridgeFillIn(detectors, (await client.getTransactionReceipt({ hash })).logs, recipient),
   }
 }
 
-/** Bridge fills on `config`'s L1, over a client built on the first read. */
-export function bridgeFills(config: WebWalletConfig): FillReader {
-  let reader: FillReader | undefined
+/** Whether the profile names a bridge whose fills a funding receipt is read for. */
+export const readsBridgeFills = (config: Pick<WebWalletConfig, "features">) =>
+  bridgeFillDetectors(config).length > 0
+
+/**
+ * The profile's bridge fills on `config`'s L1. Each receipt is read once a page: a mined one does
+ * not change. Undefined where the profile names no bridge to read: a fill would read as a plain
+ * transfer.
+ */
+export function bridgeFills(config: WebWalletConfig, query: QueryFactory): FillReader | undefined {
+  const detectors = bridgeFillDetectors(config)
+  if (detectors.length === 0) return undefined
+  const logs = query<[Hex], readonly ReceiptLog[]>("fundingReceiptLogs", {
+    load: async (hash) => (await l1PublicClient(config).getTransactionReceipt({ hash })).logs,
+    final: () => true,
+  })
   return {
-    fill: (hash, recipient) =>
-      (reader ??= fillReader(l1PublicClient(config))).fill(hash, recipient),
+    fill: async (hash, recipient) => bridgeFillIn(detectors, await logs(hash).read(), recipient),
   }
 }
