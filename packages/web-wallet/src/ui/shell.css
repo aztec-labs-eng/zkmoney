@@ -6087,13 +6087,14 @@ details[open] .ww-withdraw__warning-chevron {
     animation: none;
   }
 }
-/* Hangs from the bell's right edge (frame 2621:44017), 8px below it, and opens leftward. */
+/* Hangs from the bell's right edge (frame 2621:44017), 8px below it, and opens leftward. The bell
+   sets the room and shift that keep it inside the top bar, clear of the side rail. */
 :is(.ww-shell, .ww-invite) .ww-notifications {
   position: absolute;
   top: calc(100% + var(--space-8));
-  right: 0;
+  right: calc(-1 * var(--ww-notifications-shift, 0px));
   z-index: 20;
-  width: min(var(--ww-notifications-width), calc(100vw - 32px));
+  width: min(var(--ww-notifications-width), var(--ww-notifications-room, calc(100vw - 32px)));
   max-height: 420px;
   display: flex;
   flex-direction: column;
@@ -6175,12 +6176,12 @@ details[open] .ww-withdraw__warning-chevron {
 :is(.ww-shell, .ww-invite) .ww-notifications__toast {
   position: absolute;
   top: calc(100% + var(--space-8));
-  right: 0;
+  right: calc(-1 * var(--ww-notifications-shift, 0px));
   z-index: 20;
   /* Capped at the panel width: both open from the bell. */
   box-sizing: border-box;
   width: max-content;
-  max-width: min(var(--ww-notifications-width), calc(100vw - 32px));
+  max-width: min(var(--ww-notifications-width), var(--ww-notifications-room, calc(100vw - 32px)));
   animation: ww-fade-in 160ms ease-out;
 }
 /* The toast carries failure reasons too: wrap them at every width instead of clipping to one line. */

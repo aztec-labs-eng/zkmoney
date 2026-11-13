@@ -20,6 +20,7 @@ import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
+import { useDomLayoutEffect } from "../useDomEffect"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { acrossBridge } from "../../session/walletChains"
 import styles from "./NotificationsBell.module.css"
@@ -104,6 +105,32 @@ export function NotificationsBell({
     dropToast()
     opener(toast)?.()
   }
+
+  // The popover hangs from the bell's right edge but keeps between the page's left edge and the top
+  // bar's last control, so it never runs under the side rail: narrowed to fit, then shifted right.
+  useDomLayoutEffect(() => {
+    const anchor = anchorRef.current
+    if (!anchor || !(open || toast)) return
+    const fit = () => {
+      const pop = anchor.querySelector<HTMLElement>(
+        ":scope > .ww-notifications, :scope > .ww-notifications__toast",
+      )
+      const bar = anchor.closest<HTMLElement>(".zkm-top-bar, .ww-topbar, .ww-invite__topbar")
+      if (!pop || !bar) return
+      const box = bar.getBoundingClientRect()
+      const left = box.left
+      const right = box.right - parseFloat(getComputedStyle(bar).paddingRight)
+      anchor.style.setProperty("--ww-notifications-room", `${right - left}px`)
+      const edge = anchor.getBoundingClientRect().right
+      anchor.style.setProperty(
+        "--ww-notifications-shift",
+        `${Math.max(0, left - (edge - pop.offsetWidth))}px`,
+      )
+    }
+    fit()
+    window.addEventListener("resize", fit)
+    return () => window.removeEventListener("resize", fit)
+  }, [open, toast])
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
