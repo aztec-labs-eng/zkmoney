@@ -142,7 +142,7 @@
   --font-size-48: 48px;
 
   /* ---- Shell layout ---- */
-  --shell-nav-width: 300px; /* the side navigation */
+  --shell-nav-width: clamp(240px, 25vw, 300px); /* the side navigation: 300px from 1200px wide */
   --shell-topbar-height: 72px;
   --shell-content-width: 820px; /* a page's column inside the shell */
   --shell-aside-width: 244px; /* a card beside a page's lead card, such as Invite friends */

@@ -227,10 +227,14 @@
   gap: 16px;
   flex: none;
 }
-/* Desktop: the top bar runs along the top of the content area, 24px above the page. */
+/* Desktop: the top bar runs along the top of the content area, 24px above the page, its last
+   control on the page's right edge at every width. */
 @media (min-width: 641px) {
   .ww-shell-header {
-    margin: -40px -40px -16px 0;
+    margin: -40px 0 -16px;
+  }
+  .ww-shell-header .zkm-top-bar {
+    padding-right: 0;
   }
 }
 .ww-menu-dialog {
@@ -261,10 +265,11 @@
   box-sizing: border-box;
 }
 
+/* The page column keeps the frame's 820px, its gutters easing from 80px at 1280 down to 20px. */
 .ww-content {
-  max-width: 1080px;
+  max-width: calc(var(--shell-content-width) + 160px);
   margin: 0 auto;
-  padding: 40px 80px 80px;
+  padding: 40px clamp(20px, calc((100% - var(--shell-content-width)) / 2), 80px) 80px;
   box-sizing: border-box;
   min-height: 100%;
   display: flex;
@@ -1341,7 +1346,7 @@
 
 @media (max-width: 1180px) {
   .ww-content {
-    padding: 32px 32px 64px;
+    padding-block: 32px 64px;
   }
 }
 
@@ -1543,15 +1548,12 @@ dialog.ww-modal-overlay[data-closing] {
 
 /* Mid-width layouts retain desktop navigation without compressing the content below phone width. */
 @media (min-width: 641px) and (max-width: 960px) {
-  .ww-sidebar {
-    --shell-nav-width: 240px;
-  }
   .ww-content {
-    padding: 24px 20px 48px;
+    padding-block: 24px 48px;
     gap: 24px;
   }
   .ww-shell-header {
-    margin: -24px -20px 0 0;
+    margin: -24px 0 0;
   }
   .ww-topbar {
     flex-wrap: wrap;
