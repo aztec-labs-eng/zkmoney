@@ -5,6 +5,20 @@
   width: 100%;
   max-width: var(--shell-content-width);
 }
+/* The hero and Invite friends share a row on desktop; a phone stacks them. */
+.lead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--shell-aside-width);
+  gap: var(--space-24);
+}
+.lead > :only-child {
+  grid-column: 1 / -1;
+}
+@media (max-width: 640px) {
+  .lead {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .section {
   display: flex;
   flex-direction: column;
