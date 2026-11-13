@@ -19,6 +19,10 @@ export const LeadingIcon: Story = {
 
 export const Plain: Story = { args: { label: "Add contact", onClick: () => {} } }
 
+export const IconOnly: Story = {
+  args: { label: "Export CSV", icon: "download", iconOnly: true, onClick: () => {} },
+}
+
 /** The larger capsule at the end of a page title. */
 export const PageAction: Story = {
   args: { label: "Add contact", trailingIcon: "add-large-line", size: "md", onClick: () => {} },

@@ -224,13 +224,10 @@ export {
   type SegmentedControlOption,
   type SegmentedControlProps,
 } from "./components/SegmentedControl"
-export {
-  FilterChips,
-  type FilterChipOption,
-  type FilterChipsProps,
-} from "./components/FilterChips"
+export { FilterChips, type FilterChipOption, type FilterChipsProps } from "./components/FilterChips"
 export {
   ActivityFeedRow,
+  ActivityFeedSkeleton,
   type ActivityFeedRowProps,
   type ActivityAmountTone,
   type ActivityTileTone,
