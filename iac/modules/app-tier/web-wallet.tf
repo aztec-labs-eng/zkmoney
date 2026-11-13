@@ -95,21 +95,21 @@ resource "aws_acm_certificate" "web_wallet_prod_previews" {
   lifecycle { create_before_destroy = true }
 }
 
-# The apex shares the wildcard's validation record.
+# Keyed by the wildcard's name, which a certificate replacement leaves known; the apex shares its
+# validation record.
 resource "aws_route53_record" "web_wallet_prod_previews_validation" {
   for_each = {
-    for dvo in flatten(aws_acm_certificate.web_wallet_prod_previews[*].domain_validation_options) :
-    dvo.domain_name => {
-      name   = dvo.resource_record_name
-      record = dvo.resource_record_value
-      type   = dvo.resource_record_type
-    } if dvo.domain_name != var.web_wallet_prod_preview_zone
+    for name in local.web_wallet_prod_previews_enabled ? ["*.${var.web_wallet_prod_preview_zone}"] : [] :
+    name => one([
+      for dvo in flatten(aws_acm_certificate.web_wallet_prod_previews[*].domain_validation_options) : dvo
+      if dvo.domain_name == name
+    ])
   }
 
   zone_id         = data.aws_route53_zone.web_wallet_prod_previews[0].zone_id
-  name            = each.value.name
-  type            = each.value.type
-  records         = [each.value.record]
+  name            = each.value.resource_record_name
+  type            = each.value.resource_record_type
+  records         = [each.value.resource_record_value]
   ttl             = 60
   allow_overwrite = true
 }
