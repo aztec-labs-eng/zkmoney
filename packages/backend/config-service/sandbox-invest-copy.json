@@ -11,5 +11,31 @@
         "url": "https://docs.zk.money/terms"
       }
     ]
+  },
+  "invest-weth": {
+    "name": "Wrapped Ether",
+    "symbol": "WETH",
+    "about": "Ether, held as WETH and bought on Uniswap with USDC, on a mainnet fork",
+    "priceFrom": "Chainlink's ETH/USD feed, as the fork read it at bring-up",
+    "risk": "Test funds only. The price moves with ether",
+    "terms": [
+      {
+        "label": "Terms of Use",
+        "url": "https://docs.zk.money/terms"
+      }
+    ]
+  },
+  "invest-wbtc": {
+    "name": "Wrapped Bitcoin",
+    "symbol": "WBTC",
+    "about": "Bitcoin, held as WBTC and bought on Uniswap through WETH, on a mainnet fork",
+    "priceFrom": "Chainlink's BTC/USD feed, as the fork read it at bring-up",
+    "risk": "Test funds only. The price moves with bitcoin, and WBTC relies on its custodian",
+    "terms": [
+      {
+        "label": "Terms of Use",
+        "url": "https://docs.zk.money/terms"
+      }
+    ]
   }
 }

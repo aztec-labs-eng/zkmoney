@@ -36,8 +36,14 @@ export const multiStepFeature = (
 export const VAULT_CONVERSIONS = ["None", "Psm"] as const satisfies readonly ConversionKind[]
 export type VaultConversion = (typeof VAULT_CONVERSIONS)[number]
 
-/** The conversions the sandbox deploys a spot asset with: `DaiUsds` for Sky's USDS. */
-export const SPOT_CONVERSIONS = ["DaiUsds"] as const satisfies readonly ConversionKind[]
+/**
+ * The conversions the sandbox deploys a spot asset with: `DaiUsds` for Sky's USDS, `UniswapV3` for
+ * a mainnet token on a fork.
+ */
+export const SPOT_CONVERSIONS = [
+  "DaiUsds",
+  "UniswapV3",
+] as const satisfies readonly ConversionKind[]
 export type SpotConversion = (typeof SPOT_CONVERSIONS)[number]
 
 /** The key of the spot asset tagged `tag` in the sandbox profile's words, which hold on any label. */

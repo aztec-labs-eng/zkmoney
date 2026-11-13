@@ -64,12 +64,14 @@ import {
   deployMockFeed,
   deploySpots,
   deployVaults,
+  isForkSpot,
   isSpotRow,
   isVaultRow,
   readSandboxHoldings,
   type SandboxSpot,
   type SandboxVault,
 } from "./lib/sandboxHoldings.js"
+import { freezeForkSpots } from "./lib/forkSpots.js"
 import { SKY_DAI_USDS, deployMultiStep, mainnetExternals } from "./lib/sandboxMultiStep.js"
 import { MULTI_STEP_KEY, vaultFeature, vaultFeatureKey } from "./lib/holdingFeatures.js"
 import {
@@ -1385,6 +1387,13 @@ export async function deployLocalOxideSandbox(params: {
     const { portal: portalContract, l2Token } = await deployPortal(token)
 
     const priceFeed = await deployMockPriceFeed(extendedClient)
+    const frozen = await freezeForkSpots({
+      client: extendedClient,
+      fork: Boolean(forkedSky),
+      usdc: mainnetExternals().usdc,
+      stubCode: (await publicClient.getCode({ address: priceFeed.toString() as Address }))!,
+      spots: params.spots.filter(isForkSpot),
+    })
     await etchRelayerPriceFeed(publicClient, priceFeed)
     const sky: SkyBridge | undefined = params.sky
       ? await deploySkyBridge({
@@ -1417,6 +1426,7 @@ export async function deployLocalOxideSandbox(params: {
     const spots = await deploySpots({
       client: extendedClient,
       usds: sky?.usds,
+      frozen,
       spots: params.spots,
       deployPortal: holdingPortal,
     })
@@ -1615,7 +1625,12 @@ export async function deployLocalOxideSandbox(params: {
         : undefined
 
     const bridges = [...(skyRows.bridges ?? []), ...holdingBridges]
-    const invest = spots.map(({ tag, conversion, feed }) => ({ key: tag, conversion, feed }))
+    const invest = spots.map(({ tag, conversion, feed, path }) => ({
+      key: tag,
+      conversion,
+      feed,
+      ...(path && { path }),
+    }))
     const features = {
       ...skyRows.features,
       ...(multiStep ? { [MULTI_STEP_KEY]: multiStep } : {}),

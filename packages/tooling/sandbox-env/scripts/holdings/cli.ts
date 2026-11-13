@@ -4,7 +4,7 @@
  */
 import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
-import type { Holding } from "@obsidion/core/oxide"
+import type { Holding, OxideBridge } from "@obsidion/core/oxide"
 import { erc4626Abi, formatUnits, type Address } from "viem"
 import { createAccount, fundAccount, openAccount, type AccountEnv } from "./account.js"
 import { baseUnits, parseCommand, type Command } from "./args.js"
@@ -19,7 +19,7 @@ import {
   startMove,
   startVaultSwap,
 } from "./commands.js"
-import { readServed, servedProfileUrl } from "./served.js"
+import { readServed, servedProfileUrl, type Served } from "./served.js"
 import { openSession, type HoldingsSession, type TokenFacts } from "./session.js"
 import { HOLDINGS_STATE_DIR } from "../sandboxPaths.js"
 
@@ -33,7 +33,7 @@ const USAGE = `holdings <command> [--account <alias>]
   moves                                         every move and where it stands
   recover --id <id> [--to <address>]            send a stalled move's funds back on L1
   account create [--replace]                    make and save the sandbox account
-  account fund --amount <n>                     mint Main's L1 token and deposit it`
+  account fund --amount <n> [--to <tag>]        deposit Main's L1 token, or a spot asset's`
 
 const out = (line: string) => console.log(line)
 const show = (amount: bigint, token: TokenFacts) =>
@@ -154,6 +154,14 @@ async function run(session: HoldingsSession, command: SessionCommand) {
   }
 }
 
+/** The bridge of the spot asset tagged `tag`: its row key on the pinned deployment. */
+function spotBridge(served: Served, tag: string): OxideBridge {
+  const bridge = served.deployment.bridges.find(({ key }) => key === tag)
+  if (!bridge)
+    throw new WalletError("config.invalid", `--to ${tag} names no bridge of the deployment`)
+  return bridge
+}
+
 function parsed(argv: readonly string[]): Command {
   try {
     return parseCommand(argv)
@@ -176,9 +184,9 @@ async function main(argv: readonly string[]) {
   if (command.name === "account fund") {
     const opened = await openAccount(env, command.alias)
     try {
-      const { main } = env.served
-      const token = await (await opened.tokenService(main)).fetchTokenInformation()
-      await fundAccount(opened, main, baseUnits(command.amount, token))
+      const bridge = command.to ? spotBridge(env.served, command.to) : env.served.main
+      const token = await (await opened.tokenService(bridge)).fetchTokenInformation()
+      await fundAccount(opened, bridge, baseUnits(command.amount, token), { deal: !!command.to })
       return out(`funded ${command.amount} ${token.symbol}`)
     } finally {
       await opened.close()

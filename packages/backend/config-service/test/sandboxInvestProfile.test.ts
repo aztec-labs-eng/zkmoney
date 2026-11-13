@@ -142,6 +142,18 @@ describe("investing assets", () => {
       { skyConverterAdapter: SKY_CONVERTER_ADAPTER },
       undefined,
     ],
+    [
+      "a Uniswap path whose adapters the executor has",
+      { conversion: "UniswapV3", path: [{ fee: 500, token: ASSET_TOKEN }] },
+      { makerPsmAdapter: ELSEWHERE, uniswapV3Adapter: SKY_CONVERTER_ADAPTER },
+      undefined,
+    ],
+    [
+      "a Uniswap path without the swap adapter",
+      { conversion: "UniswapV3", path: [{ fee: 500, token: ASSET_TOKEN }] },
+      { makerPsmAdapter: ELSEWHERE },
+      "holding.unusableAddress",
+    ],
   ])("lists an asset only when the wallet can use it: %s", async (_, change, adapters, refusal) => {
     const entry = { ...asset, ...change }
     const warn = vi.fn()
