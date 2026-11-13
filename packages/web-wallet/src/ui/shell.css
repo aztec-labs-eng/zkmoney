@@ -6087,12 +6087,13 @@ details[open] .ww-withdraw__warning-chevron {
     animation: none;
   }
 }
+/* Hangs from the bell's right edge (frame 2621:44017), 8px below it, and opens leftward. */
 :is(.ww-shell, .ww-invite) .ww-notifications {
   position: absolute;
-  top: calc(100% + 12px);
-  left: 0;
+  top: calc(100% + var(--space-8));
+  right: 0;
   z-index: 20;
-  width: var(--ww-notifications-width);
+  width: min(var(--ww-notifications-width), calc(100vw - 32px));
   max-height: 420px;
   display: flex;
   flex-direction: column;
@@ -6173,8 +6174,8 @@ details[open] .ww-withdraw__warning-chevron {
 }
 :is(.ww-shell, .ww-invite) .ww-notifications__toast {
   position: absolute;
-  top: calc(100% + 12px);
-  left: 0;
+  top: calc(100% + var(--space-8));
+  right: 0;
   z-index: 20;
   /* Capped at the panel width: both open from the bell. */
   box-sizing: border-box;
@@ -6192,12 +6193,6 @@ details[open] .ww-withdraw__warning-chevron {
 :is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast > svg,
 :is(.ww-topbar, .ww-invite__topbar) .ww-notifications__toast > button {
   flex-shrink: 0;
-}
-/* The visitor page's bell is at the right edge, so its panel and toast open leftward. */
-.ww-invite .ww-notifications,
-.ww-invite .ww-notifications__toast {
-  left: auto;
-  right: 0;
 }
 :is(.ww-shell, .ww-invite) .ww-notifications__item {
   display: flex;
