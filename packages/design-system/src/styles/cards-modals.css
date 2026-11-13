@@ -683,17 +683,21 @@
   flex: none;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
 }
 .zkm-step-tracker__mark {
   display: flex;
   flex: none;
 }
+.zkm-step-tracker__step--done .zkm-step-tracker__mark {
+  padding: 4px;
+  border-radius: var(--radius-full);
+  background: var(--accent-green);
+  color: var(--surface-canvas);
+}
 /* Grows with a detail that wraps, so the rail stays joined to the next step. */
 .zkm-step-tracker__line {
-  flex: 1 0 30px;
+  flex: 1 0 34px;
   width: 2px;
-  border-radius: 1px;
   background: rgba(var(--ink-rgb), 0.12);
 }
 .zkm-step-tracker__step--done .zkm-step-tracker__line {
