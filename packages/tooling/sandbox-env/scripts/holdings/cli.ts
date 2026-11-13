@@ -4,8 +4,8 @@
  */
 import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
-import type { Holding, OxideBridge } from "@obsidion/core/oxide"
-import { erc4626Abi, formatUnits, type Address } from "viem"
+import { isSpot, type Holding, type OxideBridge } from "@obsidion/core/oxide"
+import type { Address } from "viem"
 import { createAccount, fundAccount, openAccount, type AccountEnv } from "./account.js"
 import { baseUnits, parseCommand, type Command } from "./args.js"
 import {
@@ -19,8 +19,9 @@ import {
   startMove,
   startVaultSwap,
 } from "./commands.js"
+import { balanceLine, listLine, show } from "./print.js"
 import { readServed, servedProfileUrl, type Served } from "./served.js"
-import { openSession, type HoldingsSession, type TokenFacts } from "./session.js"
+import { openSession, type HoldingsSession } from "./session.js"
 import { bridgeId } from "../sandboxManifest.js"
 import { HOLDINGS_STATE_DIR } from "../sandboxPaths.js"
 
@@ -37,8 +38,6 @@ const USAGE = `holdings <command> [--account <alias>]
   account fund --amount <n> [--to <tag>]        deposit Main's L1 token, or another bridge's`
 
 const out = (line: string) => console.log(line)
-const show = (amount: bigint, token: TokenFacts) =>
-  `${formatUnits(amount, token.decimals)} ${token.symbol}`
 
 async function tokensOf(session: HoldingsSession, holding: Pick<Holding, "base" | "held">) {
   const [base, held] = await Promise.all([
@@ -48,18 +47,10 @@ async function tokensOf(session: HoldingsSession, holding: Pick<Holding, "base" 
   return { base, held }
 }
 
-/** The token a vault's shares redeem for: the base's, or the one a conversion turns it into. */
-const assetOf = (session: HoldingsSession, vault: string) =>
-  session.l1.readContract({ address: vault as Address, abi: erc4626Abi, functionName: "asset" })
-
 async function printBalances(session: HoldingsSession, holdingId?: string) {
   const { main, holdings } = await readBalances(session, holdingId)
   out(`Main: ${show(main, await session.token(session.served.main.underlying as Address))}`)
-  for (const { line, shares, value } of holdings) {
-    const { held } = await tokensOf(session, line)
-    const asset = await session.token(await assetOf(session, line.held.underlying))
-    out(`${line.id}: ${show(shares, held)}, worth ${show(value, asset)}`)
-  }
+  for (const { line, shares, price } of holdings) out(balanceLine(line, shares, price))
 }
 
 async function move(session: HoldingsSession, command: Command & { name: "in" | "out" }) {
@@ -74,10 +65,11 @@ async function move(session: HoldingsSession, command: Command & { name: "in" | 
   const lands = direction === "in" ? show(quote.expectedOut, held) : show(quote.conversionOut, base)
   const fee = show(quote.withdrawalFee, base)
   out(`quote: lands ${lands}`)
+  // An Invest asset's units are not the base's: show the floor, not a cost.
+  if (isSpot(target)) out(`  at least ${show(quote.minOut, held)}, withdrawal fee ${fee}`)
   // Across a conversion to a token of other decimals, such as Psm's USDC, the value and what the
   // route nets are in different units.
-  const asset = await session.token(await assetOf(session, target.held.underlying))
-  if (asset.decimals === base.decimals)
+  else if ((await session.price(target).read()).assetDecimals === base.decimals)
     out(`  costs ${show(value - quote.conversionOut, base)}, withdrawal fee ${fee} of it`)
   const { id } = await startMove(session, direction, holding, amount, quote)
   await follow(session, id, command.wait)
@@ -120,13 +112,8 @@ async function run(session: HoldingsSession, command: SessionCommand) {
   switch (command.name) {
     case "list":
       for (const line of await listHoldings(session)) {
-        const { base, held } = await tokensOf(session, line)
-        const tokens = [
-          `base ${base.symbol} ${line.base.underlying}`,
-          `held ${held.symbol} ${line.held.underlying}`,
-        ]
-        const moves = line.exitOnly ? "closed" : "open"
-        out(`${line.id}: rail ${line.rail}, ${tokens.join(", ")}, moves in ${moves}`)
+        const price = isSpot(line) ? await session.price(line).read() : undefined
+        out(listLine(line, await tokensOf(session, line), price))
       }
       return
     case "balance":

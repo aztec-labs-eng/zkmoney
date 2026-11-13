@@ -3,17 +3,17 @@
  * and a move changes only through the `Moves` service: a view of the wallet could call the same.
  */
 import { WalletError } from "@obsidion/core/errors"
-import { holdingCatalog, type Holding } from "@obsidion/core/oxide"
+import { holdingCatalog, investCatalog, isSpot, type Holding } from "@obsidion/core/oxide"
 import {
   derived,
   heldShares,
-  holdingValue,
   isMoveSettled,
   loadRecords,
   selectHoldings,
   selectMoveState,
   TxInFlightError,
   type HoldingLine,
+  type HoldingPrice,
   type MoveDirection,
   type MoveQuote,
   type MoveRecord,
@@ -30,19 +30,23 @@ export function holdingOf(session: HoldingsSession, id: string): Holding {
   return holding
 }
 
-/** The holdings the account sees, as the wallet lists them. */
+/** The holdings the account sees, as the wallet lists them: its Savings, then its Invest assets. */
 export async function listHoldings(session: HoldingsSession): Promise<HoldingLine[]> {
   const { served, balances, scope } = session
+  const { holdings } = served
   await balances.ready
-  const catalog = holdingCatalog(served.holdings, served.listed)
-  return selectHoldings(catalog, served.holdings, balances.view.get(), scope)
+  const read = balances.view.get()
+  return [
+    ...selectHoldings(holdingCatalog(holdings, served.listed), holdings, read, scope),
+    ...selectHoldings(investCatalog(holdings, served.invest), holdings, read, scope, "spot"),
+  ]
 }
 
 export interface Balances {
   /** Main's balance, in its token's base units. */
   main: bigint
-  /** Each line's shares, and what they redeem for in the vault asset's base units. */
-  holdings: { line: HoldingLine; shares: bigint; value: bigint }[]
+  /** Each line's shares, and its price. */
+  holdings: { line: HoldingLine; shares: bigint; price: HoldingPrice }[]
 }
 
 /** Main's balance and each holding's, read anew; `holdingId` keeps that holding's line only. */
@@ -63,10 +67,17 @@ export async function readBalances(
     holdings: await Promise.all(
       lines.map(async (line) => {
         const shares = heldShares(read, scope, line.l2Token) ?? 0n
-        return { line, shares, value: holdingValue(shares, await session.price(line).read()) }
+        return { line, shares, price: await session.price(line).read() }
       }),
     ),
   }
+}
+
+/** Refuses a sell of an Invest asset, or a swap into or out of one: the CLI runs neither. */
+function refuseSpot(session: HoldingsSession, ...ids: string[]) {
+  const spot = ids.find((id) => isSpot(holdingOf(session, id)))
+  if (spot !== undefined)
+    throw new WalletError("holding.noRoute", `the CLI sells or swaps no Invest asset: ${spot}`)
 }
 
 /** `start`'s move, or the one whose burn it found already sent. */
@@ -89,25 +100,30 @@ async function started(
  * Starts the move; resolves once its burn is mined, or sent with its hash saved: the session's
  * tasks settle that one too. `quote` refuses it if less would now land.
  */
-export function startMove(
+export async function startMove(
   session: HoldingsSession,
   direction: MoveDirection,
   holdingId: string,
   amount: bigint,
   quote?: MoveQuote,
 ): Promise<MoveRecord> {
+  if (direction === "out") refuseSpot(session, holdingId)
   const start = direction === "in" ? session.commands.add : session.commands.withdraw
   return started(session, (operationId) => start(holdingId, amount, operationId, quote))
 }
 
 /** Starts a swap of `amount` of `fromId`'s shares into `intoId`, as `startMove` starts a move. */
-export const startVaultSwap = (
+export async function startVaultSwap(
   session: HoldingsSession,
   fromId: string,
   intoId: string,
   amount: bigint,
-): Promise<MoveRecord> =>
-  started(session, (operationId) => session.commands.vaultSwap(fromId, intoId, amount, operationId))
+): Promise<MoveRecord> {
+  refuseSpot(session, fromId, intoId)
+  return started(session, (operationId) =>
+    session.commands.vaultSwap(fromId, intoId, amount, operationId),
+  )
+}
 
 const stateOf = (move: MoveRecord, burns: readonly WithdrawalRecord[], now: number) => {
   const burn = burns.find((b) => b.localId === move.withdrawalLocalId)

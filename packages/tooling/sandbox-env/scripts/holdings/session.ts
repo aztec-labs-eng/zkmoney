@@ -3,7 +3,7 @@
  * and the engine's tasks under a runtime. Every move goes through the engine.
  */
 import type { Pace } from "@obsidion/core/cadence"
-import { holdingCatalog, type ExecutorHolding, type SkyEscrowHolding } from "@obsidion/core/oxide"
+import type { ExecutorHolding, SkyEscrowHolding } from "@obsidion/core/oxide"
 import {
   balanceScope,
   bindRail,
@@ -38,7 +38,7 @@ import type { Address, Hex } from "viem"
 import { accountPaths, openAccount, type AccountEnv, type OpenedAccount } from "./account.js"
 import { fileBackend } from "./fileBackend.js"
 import { nodeAccount } from "./nodeAccount.js"
-import type { Served } from "./served.js"
+import { listedHoldings, type Served } from "./served.js"
 
 /** An L1 token's symbol and decimals. */
 export interface TokenFacts {
@@ -55,7 +55,7 @@ export interface SessionParts {
   ports: MovePorts
   /** The tasks beside the moves' own: the burn tracker, where a node mines the burns. */
   tasks: readonly Task[]
-  served: Pick<Served, "main" | "holdings" | "listed">
+  served: Pick<Served, "main" | "holdings" | "listed" | "invest">
   /** The account's key in the balance store. */
   scope: string
   /** The L1 the holdings' prices are read on. */
@@ -167,9 +167,8 @@ async function accountSession(
   const { wallet, account, l1 } = opened
   const { holdings } = served.holdings
   const sky = holdings.filter((h): h is SkyEscrowHolding => h.rail === "skyEscrow")
-  const vaults = holdings.filter((h): h is ExecutorHolding => h.rail === "executor")
-  const { holdings: listed } = holdingCatalog(served.holdings, served.listed)
-  const listedIds = new Set(listed.map((h) => h.id))
+  const executorHoldings = holdings.filter((h): h is ExecutorHolding => h.rail === "executor")
+  const listedIds = new Set(listedHoldings(served).map((h) => h.id))
   const db = openDatabase(fileBackend(accountPaths(stateDir, alias).db))
   const withdrawals = createWithdrawals({ db, now })
   const live = memoryStore<ReadonlySet<string>>(new Set())
@@ -202,11 +201,11 @@ async function accountSession(
         bindRail({ routes, holdings: sky, listed: listedIds }),
         bindRail({
           routes: executorRoutes({ l1, eth: { chainId: BigInt(await l1.getChainId()) } }),
-          holdings: vaults,
+          holdings: executorHoldings,
           listed: listedIds,
         }),
       ]).readonly,
-      account: nodeAccount({ opened, sky, vaults, withdrawals, live, now }),
+      account: nodeAccount({ opened, sky, vaults: executorHoldings, withdrawals, live, now }),
     },
     tasks: [tracker],
     served,

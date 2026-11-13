@@ -1,6 +1,6 @@
 // The `holdings` commands over the engine's fakes: what each returns and leaves in the stores.
 import { createPace } from "@obsidion/core/cadence"
-import type { SkyEscrowHolding } from "@obsidion/core/oxide"
+import type { SkyEscrowHolding, SpotHolding } from "@obsidion/core/oxide"
 import {
   bindRail,
   createWithdrawals,
@@ -21,6 +21,7 @@ import {
   frontAccount,
   SKY_HOLDING,
   SUSDS_PORTAL,
+  VAULT_HOLDING,
 } from "../../../../front-core/test/services/moves/fixtures"
 import { L1_START, runRoute } from "../../../../front-core/test/services/moves/moveWorld"
 import {
@@ -33,6 +34,7 @@ import {
   startMove,
   startVaultSwap,
 } from "../../scripts/holdings/commands"
+import { listedHoldings } from "../../scripts/holdings/served"
 import { startSession } from "../../scripts/holdings/session"
 
 const HOLDING: SkyEscrowHolding = {
@@ -43,6 +45,18 @@ const HOLDING: SkyEscrowHolding = {
   conversion: "DaiUsds",
 }
 const SKY = HOLDING.id
+const WETH: SpotHolding = {
+  ...VAULT_HOLDING,
+  id: "invest-weth-sandbox",
+  kind: "spot",
+  terms: "none",
+  conversion: "UniswapV3",
+  spot: {
+    price: { kind: "chainlink", feed: `0x${"fe".repeat(20)}` },
+    path: [],
+    maxSlippageBps: 200,
+  },
+}
 const TO = `0x${"0d".repeat(20)}` as Address
 
 /** An account whose burn is mined, yet reports as a send whose outcome it never read. */
@@ -53,7 +67,11 @@ const unsure = (account: MovesAccount): MovesAccount => ({
   },
 })
 
-async function world(listed: readonly string[] = [SKY], wrap = (a: MovesAccount) => a) {
+async function world(
+  listed: readonly string[] = [SKY],
+  wrap = (a: MovesAccount) => a,
+  invest?: readonly string[],
+) {
   const l1 = fakeL1(L1_START)
   const now = () => L1_START.timeMs
   // Signalled: a task's pass waits for the test's wake, never a timer.
@@ -68,12 +86,23 @@ async function world(listed: readonly string[] = [SKY], wrap = (a: MovesAccount)
     db,
     withdrawals,
     ports: {
-      rails: memoryStore([bindRail({ routes, holdings: [SKY_HOLDING], listed: new Set(listed) })])
-        .readonly,
+      rails: memoryStore([
+        // WETH's id on the escrow rail too: a route that would burn, so only the CLI refuses a sell.
+        bindRail({
+          routes,
+          holdings: [SKY_HOLDING, { ...SKY_HOLDING, id: WETH.id }],
+          listed: new Set(listed),
+        }),
+      ]).readonly,
       account: wrap(frontAccount(account, withdrawals, now)),
     },
     tasks: [],
-    served: { main: HOLDING.base, holdings: { holdings: [HOLDING], rejected: [] }, listed },
+    served: {
+      main: HOLDING.base,
+      holdings: { holdings: [HOLDING, WETH], rejected: [] },
+      listed,
+      invest,
+    },
     scope: "sandbox:account",
     l1: l1.client,
     token: routes.token,
@@ -136,6 +165,22 @@ describe("the holdings commands", () => {
     await relay(out, back.routed, back.expectedOut)
     await settledMove(session, out.id)
     expect(await readBalances(session, SKY)).toMatchObject({ holdings: [] })
+  })
+
+  it("lists a listed Invest asset after Savings, and sells or swaps none of it", async () => {
+    const { session } = await world([SKY], undefined, [WETH.id])
+    expect(await listHoldings(session)).toMatchObject([
+      { id: SKY, exitOnly: false },
+      { id: WETH.id, exitOnly: false },
+    ])
+    expect(listedHoldings(session.served).map((h) => h.id)).toEqual([SKY, WETH.id])
+    for (const refused of [
+      startMove(session, "out", WETH.id, 1n),
+      startVaultSwap(session, SKY, WETH.id, 1n),
+      startVaultSwap(session, WETH.id, SKY, 1n),
+    ])
+      await expect(refused).rejects.toMatchObject({ code: "holding.noRoute" })
+    expect(await session.withdrawals.all()).toEqual([])
   })
 
   it("refuses a swap on Sky's escrow rail and burns nothing", async () => {
