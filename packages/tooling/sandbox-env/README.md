@@ -245,6 +245,56 @@ From a clean checkout to a completed move. The times and balances are one run's,
 
 A move that does not end `done` exits 1; `pnpm holdings moves` shows where it stands, and [Holdings CLI](#holdings-cli) has `recover`.
 
+### Runbook: WETH and WBTC
+
+The fork's investing assets, from a bring-up to funded balances and a relayer that checks profit. The prices are one run's, against the public `https://eth.drpc.org` at block 26406100.
+
+1. Bring the sandbox up on the fork, as steps 1 to 3 of the runbook above do. The deploy log, `/tmp/webwallet-sandbox-logs/oxide-deploy.log`, shows each asset's feed frozen before the etch:
+
+   ```
+   Froze weth's feed at 196125175597 (8 decimals) into 0x9ce79f1fe40ce81535fb0728bb0594a8894bc361
+   Froze wbtc's feed at 6939388000000 (8 decimals) into 0xb0e1884d9d76f8140ec32c635326abe7f698198a
+   ```
+
+   A row it leaves out is logged as `Skipping spot asset <tag>: <reason>`, and a row the wallet cannot use as `sandbox profile: leaving out the holding <id>` in `config-profile.log`. The served profile lists `invest-weth-sandbox` and `invest-wbtc-sandbox` under `portals.invest`, each with its path and its frozen feed. `invest-sasset-sandbox` is left out, as [Investing assets](#investing-assets) says.
+
+2. Read the prices. Each asset's feed is a `MockV3Aggregator` the deploy set to its Chainlink feed's answer, and `--usd` sets another.
+
+   ```shell
+   cd packages/tooling/sandbox-env
+   pnpm sandbox:vault feed --tag weth
+   ```
+
+   ```
+   invest-weth-sandbox feed 0x9ce79f1fe40ce81535fb0728bb0594a8894bc361
+     price  $1961.25175597
+   ```
+
+3. Fund the account with each token (11 s each). Nobody here may mint WETH or WBTC, so `--to` writes the depositor's balance on anvil, then deposits it through the asset's bridge.
+
+   ```shell
+   pnpm holdings account create
+   pnpm holdings account fund --amount 0.5 --to weth
+   pnpm holdings account fund --amount 0.01 --to wbtc
+   ```
+
+   ```
+   funded 0.5 WETH
+   funded 0.01 WBTC
+   ```
+
+4. Run the relayer with its profit check in place of the one `sandbox:up` started. It runs without `--allow-unprofitable`, so it sends an L1 operation only when its tip pays for the gas; its start-up log shows `"allowUnprofitable":false`.
+
+   ```shell
+   pkill -f oxide-relayer.js
+   pnpm --dir oxide-relayer start:profit
+   ```
+
+Two traps:
+
+- **The $1 ETH/USD proxy.** The bring-up etches its $1 stub over Chainlink's ETH/USD proxy, which is `weth`'s feed. The deploy reads the feed before the etch, so no asset is priced from the stub. A deploy run again over the same anvil finds the stub there and leaves `weth` out: `its feed 0x5f4e… is the bring-up's $1 stub`. Start from `pnpm sandbox:down --wipe`. The relayer prices its own gas from that proxy, so `start:profit` counts ETH at $1.
+- **Stale feeds.** A fork's Chainlink feeds stop at the fork block, and the bring-up moves the clock to wall-clock time, so a real feed reads stale at once. The frozen mocks answer at the current block's timestamp and never read stale; their price changes only with `sandbox:vault feed --usd`.
+
 ## The Obsidion contracts
 
 `pnpm deploy:contracts [--version <slot>]` runs [`@obsidion/l2-contracts-deployer`](../l2-contracts-deployer/README.md) against the sandbox. The deployer reads its oxide manifest, portal and domain-owner key from env on every network; this command fills them from the files the oxide deploy wrote, with the newest deployment's fee-token bridge as the portal, reads `ADMIN_SECRET_KEY` from this package's `.env` (`sandbox-up` generates it), and has the run write its contracts envelope to the deployer's `.deploy-state/sandbox/manifest-slice.json`, from which `pnpm generate:sandbox` in config-service builds the sandbox profile: an asset for every bridge of that deployment, named by its token's L1 symbol, and the contracts of its features. Other deployer flags pass through.
@@ -260,7 +310,7 @@ For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount
 | Command | What it does |
 | --- | --- |
 | `account create [--replace]` | Makes the account and saves its keys. `--replace` drops a saved one first. |
-| `account fund --amount <n> [--to <tag>]` | Mints Main's L1 token and deposits it to the account. `--to` deposits the token of the bridge with that row key instead, such as a spot asset's, which it deals by writing the depositor's balance on anvil, since nobody here may mint WETH or WBTC. |
+| `account fund --amount <n> [--to <tag>]` | Mints Main's L1 token and deposits it to the account. `--to` deposits the token of the bridge of that `holdings.json` row instead, such as a spot asset's, which it deals by writing the depositor's balance on anvil, since nobody here may mint WETH or WBTC. |
 | `list` | The holdings the account sees: rail, base and held token, and whether moves in are open. |
 | `balance [--holding <id>]` | Main's balance, and each holding's shares with what they redeem for in the vault's asset. |
 | `in --holding <id> --amount <n> [--no-wait]` | Moves `n` of Main's token into the holding. |

@@ -245,7 +245,8 @@ function requireContract(bridge: SandboxBridgeOutputs, key: BridgeContract): str
   return bridge[key]
 }
 
-const bridgeId = (key: string, label: string): string => `brg-${key}-${label}`
+/** A bridge row's id in the manifest. */
+export const bridgeId = (key: string, label: string): string => `brg-${key}-${label}`
 
 const feeTokenBridgeOf = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs => ({
   key: outputs.bridgeKey,

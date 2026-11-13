@@ -21,6 +21,7 @@ import {
 } from "./commands.js"
 import { readServed, servedProfileUrl, type Served } from "./served.js"
 import { openSession, type HoldingsSession, type TokenFacts } from "./session.js"
+import { bridgeId } from "../sandboxManifest.js"
 import { HOLDINGS_STATE_DIR } from "../sandboxPaths.js"
 
 const USAGE = `holdings <command> [--account <alias>]
@@ -154,9 +155,10 @@ async function run(session: HoldingsSession, command: SessionCommand) {
   }
 }
 
-/** The bridge of the spot asset tagged `tag`: its row key on the pinned deployment. */
+/** The pinned deployment's bridge of the row tagged `tag`, such as a spot asset's. */
 function spotBridge(served: Served, tag: string): OxideBridge {
-  const bridge = served.deployment.bridges.find(({ key }) => key === tag)
+  const id = bridgeId(tag, served.deployment.label)
+  const bridge = served.deployment.bridges.find((row) => row.id === id)
   if (!bridge)
     throw new WalletError("config.invalid", `--to ${tag} names no bridge of the deployment`)
   return bridge
