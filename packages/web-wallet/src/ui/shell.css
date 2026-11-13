@@ -1677,6 +1677,11 @@ dialog.ww-modal-overlay[data-closing] {
     flex: 1 1 auto;
     min-width: 0;
     max-width: none;
+    /* Narrower than the 402 frame, the pill's padding gives way so the placeholder keeps its room. */
+    padding-inline: clamp(12px, calc(100vw - 378px), 24px);
+  }
+  .ww-shell .ww-topbar .ww-search input {
+    min-width: 3ch;
   }
   .ww-shell--home .ww-content {
     gap: 39px;
