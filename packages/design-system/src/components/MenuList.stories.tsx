@@ -12,13 +12,14 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Portfolio's accounts: two open with balances, two not open yet. */
+/** Portfolio's accounts on brand tiles: two open with balances, two coming soon. */
 export const Accounts: Story = {
   args: { ariaLabel: "Accounts", children: null },
   render: (args) => (
     <MenuList {...args}>
       <MenuListRow
         icon="wallet-line"
+        iconTone="brand"
         title="Wallet"
         subtitle="Available to spend"
         value="$4,820.15"
@@ -26,12 +27,36 @@ export const Accounts: Story = {
       />
       <MenuListRow
         icon="line-chart-line"
+        iconTone="brand"
         title="Savings"
         subtitle="Earning 4.5% combined"
         subtitleTone="positive"
         value="$12,406.80"
         onClick={open}
       />
+      <MenuListRow
+        icon="coins-line"
+        iconTone="brand"
+        title="Invest"
+        subtitle="Ether, bitcoin and gold"
+        comingSoon="Coming soon"
+      />
+      <MenuListRow
+        icon="safe-line"
+        iconTone="brand"
+        title="Pots"
+        subtitle="Set funds aside for a goal"
+        comingSoon="Coming soon"
+      />
+    </MenuList>
+  ),
+}
+
+/** Sections not open yet, dimmed instead of labelled. */
+export const Dimmed: Story = {
+  args: { ariaLabel: "Accounts", children: null },
+  render: (args) => (
+    <MenuList {...args}>
       <MenuListRow icon="coins-line" title="Invest" subtitle="Ether, bitcoin and gold" dimmed />
       <MenuListRow icon="safe-line" title="Pots" subtitle="Set funds aside for a goal" dimmed />
     </MenuList>

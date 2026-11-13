@@ -38,6 +38,9 @@
 
   /* ---- Shadows ---- */
   --shadow-raised: 0 0 #0000; /* cards and controls lifted off the canvas */
+  /* The brand glow under a large tappable card (zkm-glow), at rest and lifted. */
+  --shadow-glow-rest: 0 18px 40px -24px rgba(160, 0, 255, 0.7);
+  --shadow-glow-lift: 0 24px 48px -20px rgba(160, 0, 255, 0.8);
 
   /* ---- On-brand foreground: the same in every theme (see zkm-on-brand) ---- */
   --on-brand-ink-rgb: 255, 255, 255;
@@ -134,6 +137,7 @@
   --shell-nav-width: 300px; /* the side navigation */
   --shell-topbar-height: 72px;
   --shell-content-width: 820px; /* a page's column inside the shell */
+  --shell-aside-width: 244px; /* a card beside a page's lead card, such as Invite friends */
 
   /* ---- Breakpoints, mirrored by BREAKPOINTS in tokens.ts. Custom properties cannot drive a
      media query, so stylesheets write the pixel value and name the token beside it. ---- */
@@ -372,6 +376,33 @@
 .zkm-pressable:active:where(:not(:disabled, [aria-disabled="true"])) {
   transform: scale(0.97);
   opacity: 0.7;
+}
+
+/* A large tappable card: the brand glow underneath, lifting on hover and on keyboard focus of the
+   card or a control inside it. A card that draws its own edge or shadow sets it in --glow-base so
+   the glow adds to it. */
+.zkm-glow {
+  box-shadow: var(--glow-base, 0 0 #0000), var(--shadow-glow-rest);
+  transition: transform 200ms ease, box-shadow 200ms ease, opacity 0.2s ease;
+}
+.zkm-glow:focus-visible,
+.zkm-glow:has(:focus-visible) {
+  transform: translateY(-2px);
+  box-shadow: var(--glow-base, 0 0 #0000), var(--shadow-glow-lift);
+}
+@media (hover: hover) {
+  .zkm-glow:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--glow-base, 0 0 #0000), var(--shadow-glow-lift);
+  }
+}
+.zkm-glow.zkm-pressable:active:where(:not(:disabled, [aria-disabled="true"])) {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .zkm-glow {
+    transition: none;
+  }
 }
 
 /* Liquid-glass chrome: translucent fill + backdrop blur + soft ambient shadow. */
