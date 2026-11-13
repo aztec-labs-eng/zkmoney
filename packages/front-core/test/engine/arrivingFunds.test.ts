@@ -58,12 +58,21 @@ const move = (patch: Partial<MoveRecord>): MoveRecord =>
     ...patch,
   } as MoveRecord)
 
-/** Each holding's price by its id, for 18-decimal shares of an asset of `assetDecimals`. */
-const pricedAt = (prices: Record<string, bigint>, assetDecimals = 18) =>
+/**
+ * Each holding's price by its id, for 18-decimal shares of an asset of `assetDecimals` worth
+ * `usdPerAsset`, else $1.
+ */
+const pricedAt = (prices: Record<string, bigint>, assetDecimals = 18, usdPerAsset?: bigint) =>
   new Map<string, HoldingPrice>(
     Object.entries(prices).map(([id, sharePrice]) => [
       id,
-      { sharePrice, shareDecimals: 18, assetDecimals, readAt: 0 },
+      {
+        sharePrice,
+        shareDecimals: 18,
+        assetDecimals,
+        ...(usdPerAsset === undefined ? {} : { usdPerAsset }),
+        readAt: 0,
+      },
     ]),
   )
 
@@ -475,16 +484,7 @@ describe("arrivingFunds with spot holdings", () => {
   const ETH = E18 / 10n
   const holdingPrices = new Map<string, HoldingPrice>([
     ...pricedAt({ "fea-a": E18 }),
-    [
-      "weth",
-      {
-        sharePrice: E18,
-        shareDecimals: 18,
-        assetDecimals: 18,
-        usdPerAsset: 2_000n * E18,
-        readAt: 0,
-      },
-    ],
+    ...pricedAt({ weth: E18 }, 18, 2_000n * E18),
   ])
   const landing = (patch: Partial<MoveRecord>) =>
     move({ phase: "depositSeen", deposit: deposited(ETH), ...patch })

@@ -10,6 +10,7 @@ import { useMemo } from "react"
 import { useSession } from "../../session/session"
 import {
   selectHoldingPrices,
+  selectInvestHoldings,
   selectSavingsListed,
   selectSavingsTokens,
   type SavingsLine,
@@ -29,7 +30,7 @@ export function useSavings(): SavingsLine & { available: boolean } {
   return { available: shown && line.lines.length > 0, ...line }
 }
 
-export const NO_HOLDINGS = memoryStore<QueryState<never>>({ status: "pending" }).readonly
+const NO_HOLDINGS = memoryStore<QueryState<never>>({ status: "pending" }).readonly
 
 /**
  * The holding a deposit swept on each L1 token lands in, once the deployment is read; pending for
@@ -40,6 +41,13 @@ export function useSavingsTokens(): ReadonlyMap<string, string> | undefined {
   const holdings = useStore(moveCommands ? page.chain.holdings : NO_HOLDINGS)
   const listed = page.config.holdings
   return useMemo(() => selectSavingsTokens(holdings, listed), [holdings, listed])
+}
+
+/** `selectInvestHoldings` for the session; pending for a visitor. */
+export function useInvestHoldings(): ReturnType<typeof selectInvestHoldings> {
+  const { moveCommands, page } = useSession()
+  const holdings = useStore(moveCommands ? page.chain.holdings : NO_HOLDINGS)
+  return useMemo(() => selectInvestHoldings(holdings), [holdings])
 }
 
 /** Whether the nav offers Savings: the wallet lists a holding, or the account has a line. */

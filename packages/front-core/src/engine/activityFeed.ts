@@ -879,6 +879,12 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
   })
 }
 
+/** Whether a holding is spot, by `spotHoldings`; every holding is yield without it. */
+const spotOf =
+  (spotHoldings: ReadonlySet<string> | undefined) =>
+  (holdingId: string): boolean =>
+    spotHoldings?.has(holdingId) ?? false
+
 /**
  * Funds each balance is owed but does not hold yet, at what will land, so a balance never drops
  * when funds arrive. A deposit counts in the balance its row credits once its sweep fixes the net:
@@ -915,7 +921,7 @@ export function arrivingFunds(input: {
   let savings = input.oldVersions?.savings ?? 0n
   let invest = 0n
   const vaultSwapping = new Map<string, bigint>()
-  const spot = (holdingId: string) => input.spotHoldings?.has(holdingId) ?? false
+  const spot = spotOf(input.spotHoldings)
   const credit = (holdingId: string, usd: bigint) => {
     if (spot(holdingId)) invest += usd
     else savings += usd
@@ -1130,22 +1136,18 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const burns = new Map(withdrawals.map((record) => [record.localId, record] as const))
   const movesRead = sources.moves.loaded && !sources.moves.failed
   const movesHydrated = movesRead && (moves.length > 0 || sources.movesReplayed)
-  const spot = (holdingId: string) => ctx.spotHoldings?.has(holdingId) ?? false
-  const yieldKind = (holdingId: string) => !spot(holdingId)
-  /** Whether a move leaves or lands in a holding of a kind. */
-  const touches = (kind: (holdingId: string) => boolean, move: MoveRecord) =>
-    kind(move.holdingId) || (move.intoHoldingId !== undefined && kind(move.intoHoldingId))
-  /** The moves of a kind's holdings, direction as that kind sees them. */
-  const listOf = (kind: (holdingId: string) => boolean) => ({
-    items: holdingMoves.items
-      .flatMap((item) =>
-        touches(kind, item.move)
-          ? [{ ...item, direction: kind(item.move.holdingId) ? item.move.direction : "in" }]
-          : [],
+  const spot = spotOf(ctx.spotHoldings)
+  const newestMoves = [...holdingMoves.items].sort((a, b) => b.ts - a.ts)
+  // The moves that leave or land in a holding of a kind, direction as that kind sees them.
+  const listOf = (kind: (holdingId: string) => boolean) =>
+    newestMoves
+      .filter(
+        ({ move }) => kind(move.holdingId) || (!!move.intoHoldingId && kind(move.intoHoldingId)),
       )
-      .sort((a, b) => b.ts - a.ts),
-    hydrated: movesHydrated,
-  })
+      .map((item) => ({
+        ...item,
+        direction: kind(item.move.holdingId) ? item.move.direction : "in",
+      }))
   return {
     items,
     bridge,
@@ -1186,8 +1188,9 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       previousAccount: ctx.previousAccount,
     }),
     upgradesLoaded: sources.upgrades.loaded,
-    savings: listOf(yieldKind),
-    invest: listOf(spot),
+    savings: { items: listOf((holdingId) => !spot(holdingId)), hydrated: movesHydrated },
+    // Unknown kinds would list every move as Savings'.
+    invest: { items: listOf(spot), hydrated: movesHydrated && !ctx.savingsUnknown },
     csv: {
       transactions: rows,
       links: links.map((link) => ({
@@ -1198,9 +1201,10 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       requests: sources.requests,
     },
     savingsCsv: {
-      moves: moves.filter((move) => touches(yieldKind, move)),
+      moves,
       burns,
       prices: ctx.holdingPrices ?? new Map(),
+      ...(ctx.spotHoldings ? { spotHoldings: ctx.spotHoldings } : {}),
     },
   }
 }

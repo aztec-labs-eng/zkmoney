@@ -168,6 +168,7 @@ describe("selectFeed: holding moves", () => {
     const rows = (list: { items: { id: string; direction: string }[] }) =>
       list.items.map((item) => [item.id, item.direction])
     const feed = feedOf({ moves }, { spotHoldings: new Set(["weth"]) })
+    expect(feed.invest.hydrated).toBe(true)
     expect(rows(feed.savings)).toEqual([
       ["move:back", "in"],
       ["move:cross", "out"],
@@ -178,7 +179,6 @@ describe("selectFeed: holding moves", () => {
       ["move:cross", "in"],
       ["move:buy", "in"],
     ])
-    expect(feed.savingsCsv.moves.map((m) => m.id)).toEqual(["save", "cross", "back"])
     // With no spot holding, Savings lists every move as its own, and Invest none.
     const plain = feedOf({ moves })
     expect(rows(plain.savings)).toEqual([
@@ -188,7 +188,8 @@ describe("selectFeed: holding moves", () => {
       ["move:buy", "in"],
     ])
     expect(plain.invest.items).toEqual([])
-    expect(plain.savingsCsv.moves).toEqual(moves)
+    // Before the holdings are read, Invest's history is not known to be empty.
+    expect(feedOf({ moves }, { savingsUnknown: true }).invest.hydrated).toBe(false)
   })
 
   it("opens a move from the notification of its burn", () => {

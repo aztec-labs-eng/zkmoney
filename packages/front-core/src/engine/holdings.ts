@@ -92,13 +92,10 @@ export const investHoldings = (
     [...investCatalog(deployment, listed).holdings, ...deployment.holdings].filter(isSpot),
   )
 
-/** The spot holding a deposit on each L1 token lands in, by the token in lowercase. */
-export function investTokens(
-  deployment: DeploymentHoldings,
-  listed: readonly string[] | undefined,
-): ReadonlyMap<string, string> {
+/** The holding a deposit on each L1 token lands in, by the token in lowercase: the first on it. */
+export function depositTokens(holdings: readonly Holding[]): ReadonlyMap<string, string> {
   const tokens = new Map<string, string>()
-  for (const holding of investHoldings(deployment, listed)) {
+  for (const holding of holdings) {
     const token = tokenKey(holding.held.underlying)
     if (!tokens.has(token)) tokens.set(token, holding.id)
   }
