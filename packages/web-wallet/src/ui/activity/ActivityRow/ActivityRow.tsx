@@ -20,7 +20,6 @@ import {
   worstWithdrawalPhase,
   type BridgeInRecord,
   type FeedItem,
-  type MoveItem,
   type WithdrawalExit,
   type WithdrawalRecord,
   bridgeInReturned,
@@ -679,20 +678,4 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
     case "bridgeIn":
       return <BridgeInRow item={item} />
   }
-}
-
-/** A Savings move as the Savings account's feed shows it. */
-export function SavingsActivityRow({ item }: { item: MoveItem }) {
-  const host = useActivityHost()
-  return (
-    <SavingsMoveRow
-      move={item.move}
-      state={item.state}
-      perspective="savings"
-      price={host.movePrice(item.move.holdingId)}
-      into={host.movePrice(item.move.intoHoldingId)}
-      eta={host.savingsEta(item.move, item.burn)}
-      onOpen={() => host.open({ kind: "savings", id: item.id })}
-    />
-  )
 }
