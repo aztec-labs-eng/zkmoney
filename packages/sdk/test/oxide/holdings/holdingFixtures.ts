@@ -80,7 +80,7 @@ const base = {
   base: { portal: MAIN_PORTAL, token: DAI },
 }
 
-/** The sandbox's stand-in asset: a second bridge over DAI, with no swap. */
+/** A sandbox stand-in asset's terms: a mock feed, and no swap path. */
 export const SANDBOX_SPOT: SpotTerms = {
   price: { kind: "chainlink", feed: ETH_USD_FEED.toLowerCase() },
   path: [],
