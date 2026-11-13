@@ -1,19 +1,31 @@
 // @vitest-environment node
-/** The nav item lit for a route: a contact is reached through Send, a request through Requests. */
+/** The nav entry lit for a route: the flows Payments lists light it, a contact lights Contacts. */
 import { describe, expect, it } from "vitest"
 import { activePath } from "../../../src/ui/AppShell/activePath"
 
 describe("activePath", () => {
   it.each([
-    ["/send", "/send"],
-    ["/contacts", "/send"],
-    ["/contacts/ada", "/send"],
-    ["/contacts/ada/send", "/send"],
-    ["/connect", "/send"],
+    ["/", "/"],
+    ["/wallet", "/wallet"],
+    ["/savings", "/savings"],
+    ["/invest", "/invest"],
+    ["/pots", "/pots"],
+    ["/activity", "/activity"],
+    ["/payments", "/payments"],
+    ["/deposit", "/payments"],
+    ["/send", "/payments"],
+    ["/withdraw/fresh", "/payments"],
+    ["/links/new", "/payments"],
+    ["/contacts", "/contacts"],
+    ["/contacts/ada", "/contacts"],
+    ["/contacts/ada/send", "/contacts"],
+    ["/connect", "/contacts"],
     ["/requests", "/requests"],
     ["/requests/non-contacts", "/requests"],
     ["/receive", "/requests"],
-  ])("%s lights the %s item", (pathname, item) => {
+    ["/settings", "/settings"],
+    ["/unknown", "/"],
+  ])("%s lights the %s entry", (pathname, item) => {
     expect(activePath(pathname)).toBe(item)
   })
 })

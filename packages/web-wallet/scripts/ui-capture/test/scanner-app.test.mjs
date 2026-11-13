@@ -250,7 +250,7 @@ test("actual app scanner transitions, payload routes, guards and dev module work
       try {
         const start = await page.evaluate(() => ({ url: location.href, length: history.length }))
         if (widths[0] <= 640) await button(page, "Open menu").click()
-        const entry = widths[0] <= 640 ? page.getByRole("dialog", { name: "Wallet menu", exact: true }) : page.locator(".ww-topbar")
+        const entry = widths[0] <= 640 ? page.getByRole("dialog", { name: "Wallet menu", exact: true }) : page.locator(".zkm-top-bar")
         await entry.getByRole("button", { name: "Share @tag", exact: true }).click()
         await page.getByLabel("My connect QR code", { exact: true }).waitFor()
         for (const width of widths.slice(1)) {
