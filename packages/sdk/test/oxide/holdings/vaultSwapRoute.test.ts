@@ -21,7 +21,11 @@ import {
   readHoldingRoute,
 } from "../../../src/oxide/holdings/holdingDeployment.js"
 import { readVaultMove } from "../../../src/oxide/holdings/moveBurns.js"
-import { buildVaultSwap, compileVaultSwap } from "../../../src/oxide/holdings/vaultSwapRoute.js"
+import {
+  buildVaultSwap,
+  compileVaultSwap,
+  isDirectVaultSwap,
+} from "../../../src/oxide/holdings/vaultSwapRoute.js"
 import type { VaultSwapArgs } from "../../../src/oxide/holdings/vaultSwapRoute.js"
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
@@ -32,10 +36,12 @@ import {
   MAKER_PSM_ADAPTER,
   MULTI_STEP,
   PORTAL_DEPOSIT_ADAPTER,
+  SANDBOX_SPOT,
   SKY_CONVERTER_ADAPTER,
   UNISWAP_V3_ADAPTER,
   USDC,
   USDS,
+  spotHolding,
   vaultHolding,
 } from "./holdingFixtures.js"
 
@@ -120,6 +126,25 @@ describe("compileVaultSwap", () => {
       { target: UNISWAP_V3_ADAPTER, call: "uniswapV3ExactIn" },
       { target: SKY_CONVERTER_ADAPTER, call: "daiToUsds" },
       { target: ERC4626_ADAPTER, call: "erc4626Deposit" },
+      { target: PORTAL_DEPOSIT_ADAPTER, call: "portalDeposit" },
+    ])
+  })
+
+  it("takes a holding with no vault step's token as its asset, so a swap into one over a vault's asset is direct", async () => {
+    const client = chain("None", "None") as never
+    const vault = await readHoldingRoute(
+      client,
+      HOLDING_ADAPTERS,
+      holding("None", VAULT_A, PORTAL_A),
+    )
+    const spot = await readHoldingRoute(
+      client,
+      HOLDING_ADAPTERS,
+      spotHolding("None", DAI, SANDBOX_SPOT),
+    )
+    expect(isDirectVaultSwap(vault, spot)).toBe(true)
+    expect(compileVaultSwap(vault, spot, vaultSwapArgs()).calls).toEqual([
+      { target: ERC4626_ADAPTER, call: "erc4626Redeem" },
       { target: PORTAL_DEPOSIT_ADAPTER, call: "portalDeposit" },
     ])
   })
