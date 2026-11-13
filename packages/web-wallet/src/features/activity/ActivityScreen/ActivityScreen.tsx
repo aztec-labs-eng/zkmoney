@@ -30,9 +30,7 @@ import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDete
 import { REQUESTS_PATH } from "../../requests/nonContactView"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { useNonContactRequests } from "../../requests/useNonContactRequests"
-import { useSavings, useSavingsAvailable } from "../../savings/useSavings"
-import { selectHoldingRows } from "../../savings/holdingRows"
-import { holdingFace } from "../../savings/HoldingLineRow/HoldingLineRow"
+import { useSavingsAvailable } from "../../savings/useSavings"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -51,7 +49,12 @@ import {
   type ActiveFilter,
   type ActivityFilters as Filters,
 } from "../activityView"
-import { ActivityFeedEntry, SavingsFeedEntry } from "../ActivityFeedEntry/ActivityFeedEntry"
+import {
+  ActivityFeedEntry,
+  SavingsFeedEntry,
+  useVaultNames,
+  useVaults,
+} from "../ActivityFeedEntry/ActivityFeedEntry"
 import {
   ActivityFilters,
   dateLabel,
@@ -123,7 +126,6 @@ function Activity({ pages }: { pages: TransferPages }) {
   const phone = usePhoneLayout()
   const [params, setParams] = useSearchParams()
   const savingsShown = useSavingsAvailable()
-  const savings = useSavings()
   const others = useNonContactRequests().requests.length
   const [filters, setFilters] = useState<Filters>(() =>
     params.get("account") === "savings" ? { ...NO_FILTERS, account: "savings" } : NO_FILTERS,
@@ -134,11 +136,8 @@ function Activity({ pages }: { pages: TransferPages }) {
 
   const now = Date.now()
   const today = dayOf(now)
-  const vaults = selectHoldingRows(savings, session.config.holdingCopy).map((row) => ({
-    id: row.id,
-    name: holdingFace(row).title,
-  }))
-  const vaultNames = new Map(vaults.map((v) => [v.id, v.name]))
+  const vaults = useVaults()
+  const vaultNames = useVaultNames()
   const list = selectActivity(feed, pagedItems(feed.items, page), filters, now)
   const onSavings = list.account === "savings"
   const hydrated = onSavings ? feed.savings.hydrated : feed.hydrated
