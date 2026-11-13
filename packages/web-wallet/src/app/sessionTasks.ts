@@ -35,7 +35,7 @@ import {
   recoverableRails,
   runnableRails,
   replayMoves,
-  savingsValue,
+  holdingUsd,
   settleMoves,
   sponsoredAllowance,
   reorg,
@@ -653,9 +653,10 @@ export function sessionTasks(session: Core) {
         session,
         saved: session.savedPreviousAccount,
         pipeline,
-        savingsValue: async (shares) => {
-          const price = await page.chain.savingsPrice.read()
-          return price ? savingsValue(shares, price.sharePrice) : undefined
+        savingsValue: async (token, shares) => {
+          const { holdings } = await page.chain.holdings.read()
+          const holding = holdings.find((h) => h.held.l2Token.toLowerCase() === token.toLowerCase())
+          return holding && holdingUsd(shares, await page.chain.holdingPrice(holding).read())
         },
       }),
     )

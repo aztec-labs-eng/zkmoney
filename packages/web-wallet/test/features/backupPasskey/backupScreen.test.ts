@@ -28,6 +28,7 @@ import {
   type BackupScreenInput,
   type EntryInput,
   type KeysRead,
+  type MoveTokens,
 } from "../../../src/features/backupPasskey/backupScreen"
 import { createdRecord, PLAN, sent, signedRecord, SIPA, word } from "../../support/backupAdd"
 
@@ -414,7 +415,7 @@ describe("selectBackupScreen, a saved rotation", () => {
 })
 
 describe("selectBackupScreen, the move's rows", () => {
-  const TOKENS = { main: "0xMAIN", savings: "0xsave" }
+  const TOKENS = { main: "0xMAIN", savings: ["0xsave", "0xVAULT"] }
   type Run = NonNullable<BackupRotationRecord["move"]>["runs"][number]
   type Chunk = Run["chunks"][number]
   type Link = NonNullable<BackupRotationRecord["refunds"]>["links"][number]
@@ -433,7 +434,7 @@ describe("selectBackupScreen, the move's rows", () => {
   const links = (...states: Link["state"][]) => ({
     refunds: { links: states.map((state, i) => ({ link: `l${i}`, state })) },
   })
-  const rows = (over: Partial<BackupRotationRecord>, tokens: { main: string } | null = TOKENS) => {
+  const rows = (over: Partial<BackupRotationRecord>, tokens: MoveTokens | null = TOKENS) => {
     const screen = at(movedRecord(over), {}, tokens ? { tokens } : {})
     return screen.id === "finish" ? screen.progress.rows : undefined
   }
@@ -494,7 +495,19 @@ describe("selectBackupScreen, the move's rows", () => {
       { kind: "other", state: "next" },
     ])
     const savings = { move: { runs: [run([chunk("0xsave", "mined")])] } }
-    expect(rows(savings, { main: "0xmain" })).toEqual([{ kind: "other", state: "done" }])
+    expect(rows(savings, { main: "0xmain", savings: [] })).toEqual([
+      { kind: "other", state: "done" },
+    ])
+  })
+
+  it("counts every vault's shares in the one Savings row", () => {
+    const move = (...chunks: Chunk[]) => rows({ move: { runs: [run(chunks)] } })
+    expect(move(chunk("0xsave", "mined"), chunk("0xvault", "planned"))).toEqual([
+      { kind: "savings", state: "next" },
+    ])
+    expect(move(chunk("0xsave", "mined"), chunk("0xvault", "mined"))).toEqual([
+      { kind: "savings", state: "done" },
+    ])
   })
 
   it("keeps the paylinks row done beside a run only when a link was taken back", () => {

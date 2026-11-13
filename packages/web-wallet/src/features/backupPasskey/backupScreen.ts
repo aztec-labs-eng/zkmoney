@@ -143,10 +143,10 @@ export type BackupStage =
   | "installing"
   | "moving"
 
-/** Main Account's l2 token, and Savings' where the deployment has Savings. */
+/** Main Account's l2 token, and the share token of each holding the deployment has. */
 export interface MoveTokens {
   main: string
-  savings?: string
+  savings: readonly string[]
 }
 
 /**
@@ -1038,7 +1038,11 @@ function moveRows(
   }
   const is = (token: string, other?: string) => token.toLowerCase() === other?.toLowerCase()
   const kindOf = (token: string) =>
-    is(token, tokens.main) ? "main" : is(token, tokens.savings) ? "savings" : "other"
+    is(token, tokens.main)
+      ? "main"
+      : tokens.savings.some((share) => is(token, share))
+      ? "savings"
+      : "other"
   const next = nextSend(run.chunks)
   const links: BackupMoveRow[] =
     taken.length > 0 ? [{ kind: "links", count: taken.length, state: "done" }] : []
