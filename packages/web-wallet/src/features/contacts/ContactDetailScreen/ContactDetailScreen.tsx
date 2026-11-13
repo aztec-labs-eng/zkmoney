@@ -22,6 +22,9 @@ import {
   DateDivider,
   DropdownMenu,
   DropdownMenuList,
+  MenuList,
+  MenuListRow,
+  PillButton,
   GradientText,
   IdentityPill,
   PaymentBubble,
@@ -563,19 +566,21 @@ function ContactDetail() {
       </div>
 
       {!saved && (
-        <div className={styles.chatUnsaved}>
-          <span>{copy.unsaved.title}</span>
-          {!notUpgraded && (
-            <button
-              type="button"
-              className={`zkm-btn-reset zkm-pressable ${styles.chatUnsavedAdd}`}
-              disabled={adding}
-              onClick={() => void addToContacts()}
-            >
-              {adding ? copy.unsaved.adding : copy.unsaved.add}
-            </button>
-          )}
-        </div>
+        <MenuList ariaLabel={copy.unsaved.title}>
+          <MenuListRow
+            title={copy.unsaved.title}
+            control={
+              !notUpgraded && (
+                <PillButton
+                  label={adding ? copy.unsaved.adding : copy.unsaved.add}
+                  size="md"
+                  disabled={adding}
+                  onClick={() => void addToContacts()}
+                />
+              )
+            }
+          />
+        </MenuList>
       )}
       {addError && (
         <p role="alert" className={styles.chatUnsavedError}>

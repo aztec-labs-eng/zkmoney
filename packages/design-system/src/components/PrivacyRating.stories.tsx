@@ -50,3 +50,32 @@ export const QuestionGlyphs: Story = {
     </div>
   ),
 }
+
+/** Every level at every size the wallet draws, from a list row's 16px to the explainer's 56px. */
+export const RingSizes: Story = {
+  args: { tones: ["clear", "clear", "clear"], label: "Fully private" },
+  render: () => (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(5, auto)",
+        gap: 16,
+        alignItems: "center",
+      }}
+    >
+      {(
+        [
+          ["clear", "clear", "clear"],
+          ["clear", "weak", "clear"],
+          ["direct", "weak", "clear"],
+          ["unknown", "unknown", "unknown"],
+          ["mark", "unknown", "unknown"],
+        ] as const
+      ).flatMap((tones) =>
+        [16, 18, 20, 24, 56].map((size) => (
+          <PrivacyRing key={tones.join() + size} tones={tones} size={size} />
+        )),
+      )}
+    </div>
+  ),
+}

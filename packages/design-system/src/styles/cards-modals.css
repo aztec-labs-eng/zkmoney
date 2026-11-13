@@ -2801,19 +2801,19 @@
   flex: none;
 }
 .zkm-privacy-ring path {
-  stroke: var(--privacy-unknown);
+  fill: var(--privacy-unknown);
 }
 .zkm-privacy-ring path[data-tone="clear"] {
-  stroke: var(--accent-green);
+  fill: var(--accent-green);
 }
 .zkm-privacy-ring path[data-tone="weak"] {
-  stroke: rgb(var(--privacy-weak-rgb));
+  fill: rgb(var(--privacy-weak-rgb));
 }
 .zkm-privacy-ring path[data-tone="direct"] {
-  stroke: var(--accent-pink);
+  fill: var(--accent-pink);
 }
 .zkm-privacy-ring path[data-tone="mark"] {
-  stroke: var(--text-primary);
+  fill: var(--text-primary);
 }
 .zkm-privacy-rating {
   display: inline-flex;
@@ -3197,13 +3197,12 @@ button.zkm-privacy-rating:focus-visible {
   min-width: 200px;
   max-width: min(320px, 85%);
   padding: var(--space-12) var(--space-16);
-  border-radius: var(--radius-18) var(--radius-18) var(--radius-18) var(--radius-4);
+  border-radius: var(--radius-18);
   background: var(--surface-bubble-in);
   font-family: var(--font-body);
   align-self: flex-start;
 }
 .zkm-payment-bubble[data-side="out"] {
-  border-radius: var(--radius-18) var(--radius-18) var(--radius-4) var(--radius-18);
   background: var(--surface-bubble-out);
   align-self: flex-end;
 }
