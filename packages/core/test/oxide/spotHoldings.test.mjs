@@ -6,6 +6,7 @@ import {
   investCatalog,
   pinnedHoldings,
   pinnedOxideDeployment,
+  profileHoldingsProblems,
 } from "../../dist/oxide/index.js"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
@@ -305,5 +306,79 @@ test("the invest catalog holds the spot holdings listed, in profile order, the f
   assert.deepEqual(
     holdingCatalog(read, ["weth", "steakusdc"]).holdings.map((h) => h.id),
     ["steakusdc"],
+  )
+})
+
+const TERMS = [{ label: "Terms", url: "https://zk.money/terms" }]
+const investProfile = ({ entries = [ETH, BTC], ...rest } = {}) => ({
+  portals: { main: [DAI_PORTAL], savings: [STEAK], invest: entries },
+  holdings: [STEAK.id],
+  invest: ["weth", "wbtc"],
+  investCopy: { weth: { terms: TERMS }, wbtc: { terms: TERMS } },
+  ...rest,
+})
+
+test("a profile's invest portals and assets the pinned deployment carries, with terms on mainnet, are no problem", () => {
+  const d = deployment()
+
+  assert.deepEqual(profileHoldingsProblems(d, investProfile(), { mainnet: true }), [])
+  assert.deepEqual(profileHoldingsProblems(d, investProfile({ investCopy: undefined })), [])
+  assert.deepEqual(
+    profileHoldingsProblems(d, investProfile({ invest: undefined, investCopy: undefined }), {
+      mainnet: true,
+    }),
+    [],
+  )
+})
+
+test("an invest portal the pinned deployment lacks or refuses, or an asset no portal names, is a problem", () => {
+  const cases = [
+    [
+      { entries: [{ ...ETH, portal: GONE_PORTAL }, BTC] },
+      [`invest portal weth's portal ${GONE_PORTAL} is no bridge of v6.0.0`],
+    ],
+    [
+      { entries: [{ ...ETH, base: GONE_PORTAL }, BTC] },
+      [`invest portal weth's base ${GONE_PORTAL} is no bridge of v6.0.0`],
+    ],
+    [
+      { entries: [{ ...ETH, conversion: "Curve" }, BTC] },
+      ["holding weth is refused: holding.unsupported conversion Curve"],
+    ],
+    [
+      { entries: [ETH, { ...BTC, id: STEAK.id }], invest: ["weth"] },
+      [`holding ${STEAK.id} is refused: holding.unsupported ${STEAK.id}`],
+    ],
+    [
+      { entries: [ETH], invest: ["weth", "wbtc"] },
+      ["invest lists wbtc, which portals.invest does not name"],
+    ],
+  ]
+  for (const [overrides, problems] of cases) {
+    assert.deepEqual(profileHoldingsProblems(deployment(), investProfile(overrides)), problems)
+  }
+  assert.deepEqual(profileHoldingsProblems(deployment({}), investProfile()), [
+    "holding steakusdc is refused: holding.noExecutor multistep",
+    "holding weth is refused: holding.noExecutor multistep",
+    "holding wbtc is refused: holding.noExecutor multistep",
+  ])
+})
+
+test("on mainnet, a listed asset without a terms link in investCopy is a problem", () => {
+  const missing = ["asset wbtc is listed on mainnet with no terms link in investCopy"]
+  for (const investCopy of [
+    { weth: { terms: TERMS } },
+    { weth: { terms: TERMS }, wbtc: {} },
+    { weth: { terms: TERMS }, wbtc: { terms: [] } },
+  ]) {
+    const profile = investProfile({ investCopy })
+    assert.deepEqual(profileHoldingsProblems(deployment(), profile, { mainnet: true }), missing)
+    assert.deepEqual(profileHoldingsProblems(deployment(), profile), [])
+  }
+  assert.deepEqual(
+    profileHoldingsProblems(deployment(), investProfile({ investCopy: undefined }), {
+      mainnet: true,
+    }),
+    ["asset weth is listed on mainnet with no terms link in investCopy", ...missing],
   )
 })
