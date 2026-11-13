@@ -175,7 +175,7 @@ export interface PromoCardProps {
 
 /**
  * A 300x87 promotion on a glowing tinted fill that keeps its look in every theme. With `onClick` it
- * is a button with a chevron and the brand glow (zkm-glow) underneath.
+ * is a button with a chevron and, on hover and keyboard focus, a glow in its tone's color.
  */
 export function PromoCard({ title, body, tone, art, onClick, ariaLabel }: PromoCardProps) {
   const content = (
@@ -190,7 +190,7 @@ export function PromoCard({ title, body, tone, art, onClick, ariaLabel }: PromoC
   return (
     <button
       type="button"
-      className={`zkm-btn-reset zkm-pressable zkm-glow ${className} zkm-promo-card--button`}
+      className={`zkm-btn-reset zkm-pressable zkm-glow zkm-glow--hover ${className} zkm-promo-card--button`}
       aria-label={ariaLabel}
       onClick={onClick}
     >

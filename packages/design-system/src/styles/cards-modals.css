@@ -2084,7 +2084,6 @@
   height: 87px;
   padding: var(--space-12) var(--space-16);
   overflow: hidden;
-  border: 1px solid rgba(var(--ink-rgb), 0.12);
   border-radius: var(--radius-12);
   color: var(--text-primary);
   text-align: left;
@@ -2126,6 +2125,7 @@
 }
 .zkm-promo-card--gold {
   --glow-base: var(--shadow-promo);
+  --glow-color: rgb(var(--promo-gold-glow-rgb));
   border-radius: var(--radius-16);
   /* The Figma's blurred ellipses, fitted to its render as one glow from the top-left corner. */
   background: radial-gradient(
@@ -2148,6 +2148,7 @@
   box-shadow: var(--glow-base);
 }
 .zkm-promo-card--violet {
+  --glow-color: var(--promo-violet-glow);
   background: radial-gradient(
       360px 150px at 0 -20px,
       var(--promo-core) 30%,
@@ -2158,6 +2159,7 @@
     var(--promo-violet-base);
 }
 .zkm-promo-card--green {
+  --glow-color: var(--promo-green-glow);
   background: radial-gradient(
       360px 150px at 0 -20px,
       var(--promo-core) 30%,

@@ -38,9 +38,9 @@
 
   /* ---- Shadows ---- */
   --shadow-raised: 0 0 #0000; /* cards and controls lifted off the canvas */
-  /* The brand glow under a large tappable card (zkm-glow), at rest and lifted. */
-  --shadow-glow-rest: 0 18px 40px -24px rgba(160, 0, 255, 0.7);
-  --shadow-glow-lift: 0 24px 48px -20px rgba(160, 0, 255, 0.8);
+  /* The glow under a large tappable card (zkm-glow), at rest and lifted; its color is --glow-color. */
+  --shadow-glow-rest: 0 18px 40px -24px;
+  --shadow-glow-lift: 0 24px 48px -20px;
 
   /* ---- On-brand foreground: the same in every theme (see zkm-on-brand) ---- */
   --on-brand-ink-rgb: 255, 255, 255;
@@ -378,23 +378,32 @@
   opacity: 0.7;
 }
 
-/* A large tappable card: the brand glow underneath, lifting on hover and on keyboard focus of the
-   card or a control inside it. A card that draws its own edge or shadow sets it in --glow-base so
-   the glow adds to it. */
+/* A large tappable card: a glow underneath, lifting on hover and on keyboard focus of the card or a
+   control inside it. --glow-color tints it (the brand purple by default); a card that draws its own
+   edge or shadow sets it in --glow-base so the glow adds to it. zkm-glow--hover shows no glow at
+   rest. */
 .zkm-glow {
-  box-shadow: var(--glow-base, 0 0 #0000), var(--shadow-glow-rest);
+  --glow-rest: var(--shadow-glow-rest)
+    color-mix(in srgb, var(--glow-color, var(--purple-500)) 70%, transparent);
+  --glow-lift: var(--shadow-glow-lift)
+    color-mix(in srgb, var(--glow-color, var(--purple-500)) 80%, transparent);
+  box-shadow: var(--glow-base, 0 0 #0000), var(--glow-rest);
   transition: transform 200ms ease, box-shadow 200ms ease, opacity 0.2s ease;
 }
 .zkm-glow:focus-visible,
 .zkm-glow:has(:focus-visible) {
   transform: translateY(-2px);
-  box-shadow: var(--glow-base, 0 0 #0000), var(--shadow-glow-lift);
+  box-shadow: var(--glow-base, 0 0 #0000), var(--glow-lift);
 }
 @media (hover: hover) {
   .zkm-glow:hover {
     transform: translateY(-2px);
-    box-shadow: var(--glow-base, 0 0 #0000), var(--shadow-glow-lift);
+    box-shadow: var(--glow-base, 0 0 #0000), var(--glow-lift);
   }
+}
+/* Same geometry, transparent, so the glow fades in on hover rather than popping. */
+.zkm-glow.zkm-glow--hover {
+  --glow-rest: var(--shadow-glow-rest) transparent;
 }
 .zkm-glow.zkm-pressable:active:where(:not(:disabled, [aria-disabled="true"])) {
   transform: scale(0.97);
