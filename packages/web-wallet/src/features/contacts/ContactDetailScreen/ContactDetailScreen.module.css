@@ -54,9 +54,6 @@
     mask-image: linear-gradient(to bottom, black calc(100% - var(--space-24)), transparent);
     padding-bottom: var(--space-24);
     scrollbar-gutter: stable;
-    /* Stopgap until ZKT-155's standard scrollbar reaches this branch; delete then. */
-    scrollbar-width: thin;
-    scrollbar-color: rgba(var(--ink-rgb), 0.18) transparent;
   }
 }
 /* A short thread sits at the foot, by the actions, as a chat does. */
