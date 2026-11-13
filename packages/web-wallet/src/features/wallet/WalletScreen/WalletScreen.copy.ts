@@ -26,8 +26,8 @@ export default {
   invite: {
     title: "Invite friends",
     body: "Share your link so they can join zk.money.",
-    pending: "Creating your link…",
     copy: "Copy invite link",
+    copied: "Invite link copied",
     share: "Share",
   },
 } as const

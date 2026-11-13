@@ -118,7 +118,7 @@ function StepHero(props: {
   cta: ReactNode
 }) {
   return (
-    <div className="ww-activation__hero">
+    <div className="ww-activation__hero zkm-glow">
       <GradientHeroCard
         avatar={
           <span className="ww-activation__eyebrow">
@@ -205,7 +205,7 @@ function PastUserBanner(props: { verified: boolean }) {
   return (
     // The whole card verifies; the button's click bubbles up and keeps it keyboard reachable.
     <div
-      className="ww-past-user"
+      className={props.verified ? "ww-past-user" : "ww-past-user zkm-glow"}
       data-verified={props.verified || undefined}
       onClick={props.verified ? undefined : () => pastUser.setOpen(true)}
     >

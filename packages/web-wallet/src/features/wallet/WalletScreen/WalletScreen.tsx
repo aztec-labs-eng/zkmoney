@@ -2,7 +2,7 @@ import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   BalanceHeroCard,
-  InviteLinkRow,
+  InviteCard,
   LiquidGlassPill,
   PageHeader,
   PrimaryGradientButton,
@@ -230,13 +230,12 @@ function Wallet() {
           <MovedAccountLine />
         </BalanceHeroCard>
         {inviteCode && (
-          <InviteLinkRow
+          <InviteCard
+            layout="row"
             title={copy.invite.title}
             body={copy.invite.body}
             link={inviteLink(inviteCode)}
-            pendingLabel={copy.invite.pending}
-            copyLabel={copy.invite.copy}
-            copied={inviteCopied}
+            copyLabel={inviteCopied ? copy.invite.copied : copy.invite.copy}
             onCopy={() => void copyInvite()}
             shareLabel={copy.invite.share}
             onShare={() => void shareInvite()}
