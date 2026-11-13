@@ -81,6 +81,25 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "backup_passkey_sign_in",
   // A saved backup rotation the wallet cannot read: only what it tells of funds.
   "backup_rotation_unreadable",
+  // The backup passkey funnel: the card, the sheet, the add and its payment, the rotation's
+  // phases, failures and exits, and the funds found at the account's earlier address.
+  "backup_nudge_shown",
+  "backup_nudge_exit",
+  "backup_sheet_opened",
+  "backup_add_tapped",
+  "backup_intro_answered",
+  "backup_place_chosen",
+  "backup_pay_submitted",
+  "backup_rotation_phase",
+  "backup_step_failed",
+  "backup_cancelled",
+  "backup_failure_answered",
+  "backup_leave_prompted",
+  "backup_block_action",
+  "backup_delayed",
+  "backup_recovery",
+  "account_history_checked",
+  "account_history_move_ended",
   // The v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts).
   "migration_prompted",
   "migration_started",
@@ -280,18 +299,52 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "upgrade",
     "withdraw",
     "closed",
+    // backup_intro_answered: past the intro, or back out of it.
+    "continue",
+    "back",
+    // backup_block_action: the way out a blocked backup offered.
+    "deposit",
+    "activity",
+    "savings",
+    "migration",
+    "sign_out",
   ),
   // deposit_address_shown: where the shown address came from. `pooled` is sent by older builds.
   address_source: enumOf("pool", "filling", "derived"),
   amount_bucket: enumOf("<5", "<10", "<50", "<100", "<500", "<1k", ">=1k", "any"),
-  // The campaign reservation attempt lifecycle: the page load's first attempt or a later one.
+  // backup_leave_prompted: stayed, or confirmed the leave or the cancel.
+  answer: enumOf("stay", "confirm"),
+  // backup_pay_submitted / account_history_move_ended: the passkey approvals the step asks for.
+  approvals: enumOf("1", "2-3", "4+"),
+  // The campaign reservation attempt lifecycle: the page load's first attempt or a later one;
+  // backup_passkey_add: the add attempt in this sheet.
   attempt: enumOf("1", "2+"),
   attempts: INT,
+  // backup_rotation_phase with phase=attention: what the rotation needs.
+  attention: enumOf("stranded", "route", "corrupt", "move"),
   // migration_started: the batch approvals the upgrade asks for.
   batches: INT,
+  // backup_add_tapped / backup_block_action: what holds a blocked backup back.
+  block: enumOf(
+    "first_passkey",
+    "registered",
+    "route",
+    "savings",
+    "withdrawal",
+    "link",
+    "migration",
+    "balance",
+    "pieces",
+    "synced",
+    "uses",
+  ),
+  // backup_add_tapped: how many things hold a blocked backup back.
+  blocks: enumOf("1", "2", "3+"),
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
+  // backup_step_failed / backup_cancelled: whether the attempt had taken the user's funding.
+  charged: enumOf("nothing", "funding"),
   // marketing_cta_clicked: the link's place on the page and where it leads (marketing-web data-cta).
   cta: enumOf(
     "nav_wallet",
@@ -396,7 +449,19 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "timeout",
     "invariant",
   ),
-  choice: enumOf("account", "ethereum"),
+  choice: enumOf(
+    "account",
+    "ethereum",
+    // backup_place_chosen / backup_passkey_add: where the backup passkey is saved; `none` is an
+    // add with no picker.
+    "phone",
+    "phone-or-key",
+    "key",
+    "1password",
+    "proton",
+    "computer",
+    "none",
+  ),
   // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card. `update_link`
   // is the Play Store link on the in-app card's update line. `try_anyway` is accepted for cached old
   // pages only; no current page sends it.
@@ -408,16 +473,39 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "try_again",
     "phone_link",
     "security_key",
+    // backup_nudge_exit: the backup card's controls.
+    "open",
+    "not_now",
+    // backup_failure_answered: the failure sheet's controls.
+    "retry",
+    "phone",
+    "back",
+    "cancel",
+    "keys",
+    "check",
+    "report",
   ),
   // With hardware_concurrency: the device class proving depends on.
   cross_origin_isolated: BOOL,
   custody_to_confirmed_ms: INT,
+  // backup_place_chosen: the place the picker opened on.
+  default: enumOf("phone", "phone-or-key", "key", "1password", "proton", "computer"),
+  // backup_delayed: why a paid add is held: the route, the sponsor's uses, or past its time.
+  delay: enumOf("route", "uses", "late"),
   // backup_passkey_*: the backup passkey cannot be read by any other device.
   device_bound: BOOL,
   duration_ms: INT,
   deposit_intent: BOOL,
   email_locked: BOOL,
   enclave_ms: INT,
+  // backup_add_tapped: the backup screen the add was tapped on.
+  entry: enumOf("ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"),
+  // backup_intro_answered: the most the add takes from paying, once read.
+  eta: enumOf("<5m", "<15m", "<30m", ">=30m"),
+  // backup_recovery: the funding arrived after the backup was added.
+  extra: BOOL,
+  // backup_pay_submitted: whether the faster speed was offered.
+  faster: enumOf("offered", "blocked", "none"),
   fee_waived: BOOL,
   flavor: enumOf("direct", "email", "zk"),
   flow: enumOf(
@@ -439,6 +527,17 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "migration-arrival",
   ),
   fresh: BOOL,
+  // backup_sheet_opened: where the backup sheet opened from; backup_cancelled: where it was
+  // cancelled.
+  from: enumOf(
+    "home_card",
+    "settings_card",
+    "settings_row",
+    "activity",
+    "cancel",
+    "failure_sheet",
+    "check_passkeys",
+  ),
   // migration_resumed: time since the stopped upgrade's last activity in this browser.
   gap_ms: INT,
   fulfills_request: BOOL,
@@ -446,6 +545,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   funding: enumOf("wallet", "external"),
   // The core count; see cross_origin_isolated.
   hardware_concurrency: INT,
+  // account_history_checked with result=found: where the earlier address's funds are.
+  holdings: enumOf("main", "savings", "both"),
   // campaign_in_app_*, and campaign_landing_view / campaign_reserved with `via`: the platform and
   // app whose built-in browser showed the card.
   in_app: enumOf("ios_x", "ios_other", "android_x", "android_other"),
@@ -469,13 +570,40 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "network",
     "check",
     "error",
+    // backup_nudge_*: which backup card.
+    "one_key",
+    "one_device",
+    "resume",
+    "adding",
+    "finish",
+    "move_funds",
+    // backup_step_failed: why the step failed.
+    "declined",
+    "refused",
+    "credential-too-long",
+    "changed",
+    "first-passkey",
+    "route-not-live",
+    "route",
+    "corrupt",
+    "funding-open",
+    "not-cancellable",
+    "deposit-read",
+    "unknown",
+    // backup_leave_prompted: leaving the sheet, or cancelling the backup.
+    "leave",
+    "cancel",
   ),
+  // backup_step_failed: a passkey was saved on the device that the account never lists.
+  leftover: BOOL,
   // migration_prompted / migration_started: old versions whose funds the upgrade moves; 0 is
   // an account update alone.
   legs: INT,
   // profile_rollup_skew: the portal's rollup version.
   l1_version: INT,
   l1_wait_ms: INT,
+  // backup_add_tapped: the open payment links when the add was tapped.
+  links: enumOf("0", "1", "2+"),
   // withdraw_opened: the withdraw screen opened (`picker` only when it shows on its own).
   method: enumOf("picker", "existing", "fresh", "etherfi"),
   mode: enumOf("create", "enter"),
@@ -484,10 +612,13 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // Whether onboarding_completed ended with a claimed tag; nameless wallets complete without one.
   named: BOOL,
   notes_used: INT,
+  // backup_place_chosen: how many places the picker offered.
+  options: INT,
   // campaign_phone_help_*: the laptop's OS family, in passkey_ceremony's values.
   os: enumOf("ios", "macos", "android", "windows", "linux", "chromeos", "unknown"),
   // admission_checked ("unreachable" is the wire name for a failed verify transport), how a
-  // backup passkey add or sign-in ended, and an unreadable backup rotation's latest funding.
+  // backup passkey add or sign-in ended, an unreadable backup rotation's latest funding, and how
+  // the move of the funds at the account's earlier address ended.
   outcome: enumOf(
     "granted",
     "queued",
@@ -504,6 +635,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "swept",
     "reverted",
     "dead",
+    "moved",
+    "partial",
+    "declined",
+    "stuck",
   ),
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
@@ -517,8 +652,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "no_shared_domain",
     "error",
   ),
-  // registration_lapsed: how far the lapsed reservation got ("none" = no pending record), and
-  // backup_rotation_unreadable: the unreadable rotation's phase.
+  // registration_lapsed: how far the lapsed reservation got ("none" = no pending record), and the
+  // backup events' rotation phase ("none" before a record exists).
   phase: enumOf(
     "awaiting_deposit",
     "funded",
@@ -536,14 +671,19 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "attention",
     "unknown",
   ),
+  // backup_intro_answered: the sheet offers a place picker.
+  picker: BOOL,
   pooled: BOOL,
+  // backup_rotation_phase: time since the previous reported phase.
+  prev_phase_ms: INT,
   prev_stage_ms: INT,
   // backup_passkey_add: the creation itself returned key material, with no second prompt.
   prf_at_create: BOOL,
   // backup_passkey_*: the manager that holds the backup passkey.
   provider: { kind: "enum", values: new Set(PASSKEY_PROVIDERS) },
-  // request_paid: paid from an Ethereum wallet rather than the zk.money balance.
-  route: enumOf("ethereum"),
+  // request_paid: paid from an Ethereum wallet rather than the zk.money balance;
+  // backup_passkey_sign_in: the sign-in screen or the unlock.
+  route: enumOf("ethereum", "enter", "unlock"),
   // profile_rollup_skew: the profile's rollup version.
   profile_version: INT,
   proving_ms: INT,
@@ -565,8 +705,30 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // The deposit funnel events of a registration deposit, which the deposit funnel leaves out.
   registration: BOOL,
+  // account_history_checked: what the check of the account's earlier address found.
+  result: enumOf("empty", "found", "unclaimed", "incomplete"),
   // campaign_wallet_handoff: the campaign screen the user left from.
-  screen: enumOf("tag_reserved", "granted", "verified", "tag_claimed", "landing", "name_sheet"),
+  screen: enumOf(
+    "tag_reserved",
+    "granted",
+    "verified",
+    "tag_claimed",
+    "landing",
+    "name_sheet",
+    // backup_sheet_opened: the backup sheet's first screen.
+    "keys",
+    "blocked",
+    "low_balance",
+    "unavailable",
+    "first_passkey",
+    "approve",
+    "adding",
+    "finish",
+    "done",
+    "recovery",
+    "failed",
+    "unreadable",
+  ),
   // marketing_section_viewed: the page section seen (marketing-web data-section).
   section: enumOf(
     "demo",
@@ -582,6 +744,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // migration_completed: page loads that saw the upgrade between its start and its end.
   sessions: INT,
+  // backup_failure_answered: the failure sheet shown.
+  sheet: enumOf("closed", "refused", "changed", "failed", "fees", "damaged", "mismatch"),
   // campaign_phone_help_*: how long the passkey request was open before it closed.
   sheet_open: enumOf("under_10s", "10s_plus"),
   // campaign_phone_help_*: the route chosen in the app before the sheet closed.
@@ -590,7 +754,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // Time from a withdrawal's start, before its proof, to its L1 leg becoming finalizable
   // (withdrawFunnel).
   since_confirm_ms: INT,
-  // migration_stage: time from the upgrade's start to its first entry into the stage.
+  // migration_stage: time from the upgrade's start to its first entry into the stage;
+  // backup_rotation_phase: time from the backup attempt's creation.
   since_start_ms: INT,
   // request events (contact|link|pay_page) + the campaign acquisition-channel taxonomy (ULT-775;
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule) + marketing-web's
@@ -615,8 +780,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "v6-sky",
     "v6+v6-sky",
   ),
-  // admission_checked: which surface ran the verify.
-  surface: enumOf("gate", "enter", "onboarding"),
+  // backup_pay_submitted: the speed picked.
+  speed: enumOf("standard", "faster"),
+  // admission_checked: which surface ran the verify; backup_nudge_*: where the card showed.
+  surface: enumOf("gate", "enter", "onboarding", "home", "settings"),
   stage: enumOf(
     // Proving flows (signing-in/proving-jwt are the email-claim legs).
     "building",
@@ -652,6 +819,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "waiting",
     "check",
   ),
+  // backup_recovery: where the funding held at a backup's deposit address stands.
+  state: enumOf("held", "sent", "recovered", "empty"),
   // tx_timing outcomes + campaign_name_checked verdicts.
   status: enumOf("ok", "incomplete", "failed", "available", "taken", "blocked"),
   // migration_step_failed: the stage the upgrade stopped in (migrationFunnel.ts MigrationStage).
@@ -664,8 +833,18 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "recovering",
     "arriving",
     "waiting",
+    // backup_step_failed: the backup step that failed.
+    "add",
+    "approve",
+    "fund",
+    "move",
+    "cancel",
+    "recover",
+    "finish",
   ),
   sync_ms: INT,
+  // backup_nudge_* with kind=one_key: the balance step, in USD, that showed the card.
+  threshold: enumOf("100", "1k", "10k", "100k+"),
   // paylink_visitor_chose: whether the network offered to pay the visitor's registration.
   ticket: BOOL,
   time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),
@@ -686,6 +865,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_in_app_*: before any passkey request, or after a request failed in a browser the rule
   // missed. `after_override` is accepted for cached old pages only; no current page sends it.
   when: enumOf("up_front", "after_override", "after_miss"),
+  // backup_place_chosen: the Windows 10 warning showed.
+  windows10_warning: BOOL,
   // backup_passkey_add: the Windows release from Client Hints, never the build.
   windows_release: enumOf("10", "11"),
 }
@@ -916,6 +1097,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "paylink-create",
       "paylink-claim-l1",
       "withdraw",
+      "backup",
       "other",
     ],
   }).map(([key, values]) => [key, new Set(values)] as const),

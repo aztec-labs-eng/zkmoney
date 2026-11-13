@@ -20,6 +20,7 @@ import {
 } from "../../../withdraw/speedChoice"
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
 import { addCost, feeSplit } from "../../backupCost"
+import { reportPaySubmitted } from "../../backupFunnel"
 import { costCopy, holdCopy } from "../../backupPasskeyCopy"
 import type { BackupPayFacts, BackupScreenProps } from "../../backupScreen"
 import { mainBalance } from "../../useBackupNudge"
@@ -56,7 +57,12 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
   }, [shown])
   const hero = failure ? "warning" : "key"
   const cancel: SheetAction | undefined = screen.canCancel
-    ? { label: copy.cancel, onClick: actions.askCancel, disabled: busy, testId: "backup-cancel" }
+    ? {
+        label: copy.cancel,
+        onClick: () => actions.askCancel(),
+        disabled: busy,
+        testId: "backup-cancel",
+      }
     : undefined
   if (shown === "sign")
     return (
@@ -184,6 +190,12 @@ function PaySheet({
         label: fmt(copy.pay.pay, { amount }),
         onClick: () => {
           setSent({ choice, outcome })
+          reportPaySubmitted({
+            speed: choice.speed,
+            faster: !offer ? "none" : outcome.blocked ? "blocked" : "offered",
+            fee: cost.fee,
+            approvals: pay.approvals,
+          })
           actions.fund(proverTip)
         },
         loading: busy,

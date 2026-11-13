@@ -178,6 +178,8 @@ export async function buildBackupAddDeps(input: {
   session: Session
   owner: Address
   choice?: BackupAddChoice
+  /** The add's try in this sheet, from 1; the add's report carries it. */
+  attempt?: number
 }): Promise<BackupAddDeps> {
   const { auth, identity } = input.session
   const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
@@ -192,7 +194,11 @@ export async function buildBackupAddDeps(input: {
         ...(input.choice ? { choice: input.choice } : {}),
         ...(signal ? { signal } : {}),
       }),
-    track: trackBackupPasskeyAdd,
+    track: (run) =>
+      trackBackupPasskeyAdd(run, {
+        choice: input.choice ?? "none",
+        attempt: (input.attempt ?? 1) > 1 ? "2+" : "1",
+      }),
     store: accountRotations(input.session),
   }
 }

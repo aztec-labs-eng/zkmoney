@@ -279,8 +279,14 @@ export type BackupScreen =
       device?: UserAgentInfo
       busy: boolean
     }
-  /** A3: where the backup lives. */
-  | { id: "place"; place: BackupAddOptions; device?: UserAgentInfo; busy: boolean }
+  /** A3: where the backup lives; `opened` is the option it opened on. */
+  | {
+      id: "place"
+      place: BackupAddOptions
+      opened: BackupAddChoice
+      device?: UserAgentInfo
+      busy: boolean
+    }
   /** B1: what holds the add. */
   | { id: "blocked"; blocks: readonly EntryBlock[] }
   /** B1 when a short balance is all that holds the add: the funding it needs, and the balance. */
@@ -366,6 +372,9 @@ export type RotationScreen = Extract<
   { id: "approve" | "adding" | "finish" | "done" | "recovery" | "failed" }
 >
 
+/** Where a dropped attempt was dropped from: its Cancel, a failure sheet, or checking the keys. */
+export type CancelFrom = "cancel" | "failure_sheet" | "check_passkeys"
+
 /** What a screen's taps do; the host runs each and keeps its failure. */
 export interface BackupActions {
   /** Creates the backup passkey where `choice` says, and saves the attempt. */
@@ -383,9 +392,10 @@ export interface BackupActions {
   retryMove(): void
   /** Asks the driver about the record again now. */
   check(): void
-  cancel(): void
+  /** Drops the saved attempt; `from` is where, `cancel` by default. */
+  cancel(from?: CancelFrom): void
   /** A Cancel button's: asks before `cancel` drops the saved attempt. */
-  askCancel(): void
+  askCancel(from?: Exclude<CancelFrom, "check_passkeys">): void
   recover(): void
   /** Ends a finished attempt and reads the keys again. */
   finish(): void
@@ -536,8 +546,9 @@ function startScreen(
     if (add.screen === "unavailable") return { id: "unavailable" }
     return { id: "firstPasskey", keys: rowsOf(keys) }
   }
-  if (input.start === "place" && place)
-    return { id: "place", place, ...(device && { device }), busy: input.busy }
+  const opened = input.entry?.place?.selected
+  if (input.start === "place" && place && opened)
+    return { id: "place", place, opened, ...(device && { device }), busy: input.busy }
   const facts = typeof input.entry?.facts === "object" ? input.entry.facts : undefined
   const tip = facts ? openingTip(input, facts) : 0n
   const cost: IntroCost | undefined = facts?.quote && {
@@ -558,7 +569,7 @@ function startScreen(
 }
 
 /** B1, or its balance sheet when a short balance is all that holds the add. */
-function blockedScreen(blocks: readonly EntryBlock[]): BackupScreen {
+export function blockedScreen(blocks: readonly EntryBlock[]): BackupScreen {
   const open = blocks.filter((block): block is OpenEntryBlock => !block.done)
   const only = open.length === 1 ? open[0] : undefined
   return only?.id === "balance"
