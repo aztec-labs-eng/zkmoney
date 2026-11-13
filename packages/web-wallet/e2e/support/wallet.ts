@@ -59,6 +59,13 @@ export const homeScreen = (page: Page) =>
     .or(page.getByTestId("portfolio-total"))
     .first()
 
+/** The signed-in tag in the shell: the desktop account pill shows the bare handle, other places @handle. */
+export const shownTag = (page: Page, handle: string) =>
+  page
+    .getByText(`@${handle}`)
+    .or(page.getByText(handle, { exact: true }))
+    .first()
+
 /** The balance helpers read the Wallet page, so leave Portfolio for it. */
 async function leavePortfolio(page: Page) {
   if ((await page.getByTestId("wallet-balance").count()) > 0) return
