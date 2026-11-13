@@ -95,7 +95,8 @@ const unborn = (err: unknown) =>
  * pass reads the L1 head once, and per holding the latest share price and the price a window before
  * that head, three holdings at a time; the decimals and symbols of the share and of the asset are
  * read once. Only the earlier read is pinned, so a node a block behind still prices the holding. A
- * spot holding reads its token's decimals and symbol once, and its dollar price each pass.
+ * spot holding reads its token's decimals and symbol once, and its dollar price each pass, aged
+ * against the pass's head.
  */
 export function holdingPrices(
   query: QueryFactory,
@@ -105,8 +106,11 @@ export function holdingPrices(
 ): (holding: PricedHolding) => QueryEntry<HoldingPrice> {
   const limit = makeLimiter(HOLDINGS_AT_ONCE)
   // Half the price's period, so every price of one pass shares a head and the next pass reads anew.
-  const head = query<[], bigint>("holdingsHead", {
-    load: () => l1().getBlockNumber({ cacheTime: 0 }),
+  const head = query<[], { number: bigint; timestamp: bigint }>("holdingsHead", {
+    load: async () => {
+      const { number, timestamp } = await l1().getBlock()
+      return { number, timestamp }
+    },
     stale: HOLDING_PRICE_EVERY_MS / 2,
   })()
   const tokenUnits = query<[token: string], [decimals: number, symbol: string]>("tokenUnits", {
@@ -121,8 +125,11 @@ export function holdingPrices(
   const spotPrice = query<[token: string, source: PriceSource], HoldingPrice>("spotPrice", {
     load: (token, source, signal) =>
       limit(async () => {
-        const [decimals, symbol] = await tokenUnits(token).read(signal)
-        const { usdPerToken } = await readAssetUsd(l1(), source, decimals)
+        const [[decimals, symbol], { timestamp }] = await Promise.all([
+          tokenUnits(token).read(signal),
+          head.read(signal),
+        ])
+        const { usdPerToken } = await readAssetUsd(l1(), source, decimals, { timestamp })
         return {
           sharePrice: 10n ** BigInt(decimals),
           shareDecimals: decimals,
@@ -153,10 +160,8 @@ export function holdingPrices(
   const price = query<[vault: string], HoldingPrice>("holdingPrice", {
     load: (vault, signal) =>
       limit(async () => {
-        const [at, [shareDecimals, shareSymbol, assetDecimals, assetSymbol]] = await Promise.all([
-          head.read(signal),
-          units(vault).read(signal),
-        ])
+        const [{ number: at }, [shareDecimals, shareSymbol, assetDecimals, assetSymbol]] =
+          await Promise.all([head.read(signal), units(vault).read(signal)])
         const unit = 10n ** BigInt(shareDecimals)
         const priceAt = (blockNumber?: bigint) =>
           l1().readContract({
