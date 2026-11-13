@@ -139,11 +139,14 @@ export type ErrorCode =
   | "holding.missingRole"
   /** A holding feature binds a bridge its deployment does not list. */
   | "holding.unknownBridge"
-  /** A contract a holding feature needs is missing, malformed or zero; `detail` names it. */
+  /** A contract, feed or swap path a holding needs is missing or malformed; `detail` names it. */
   | "holding.unusableAddress"
-  /** The wallet reads no holding of the feature's kind or conversion; `detail` names it. */
+  /**
+   * The wallet reads no holding of the feature's or entry's kind, conversion or value, or its id or
+   * token is another holding's; `detail` names which.
+   */
   | "holding.unsupported"
-  /** A vault feature's deployment has no one usable executor feature; `detail` names why. */
+  /** An executor holding's deployment has no one usable executor feature; `detail` names why. */
   | "holding.noExecutor"
   /** The deployment lists more than one executor feature, so a move cannot pick one. */
   | "holding.duplicateExecutor"
@@ -184,7 +187,10 @@ export type ErrorCode =
   | "move.signerUnreachable"
   /** A spot holding's price source is stale or unreadable. */
   | "move.priceUnread"
-  /** The pool pays less than the price bound allows. `data` carries `{ quoted, bound }`. */
+  /**
+   * The pool pays less than the price bound allows. `data.quoted` is what it pays, `data.bound`
+   * the least the price allows.
+   */
   | "move.poolOffPrice"
   | "timeout"
   | "aborted"
