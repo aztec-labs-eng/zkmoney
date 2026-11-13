@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
   deploymentHoldings,
+  holdingCatalog,
   investCatalog,
   pinnedHoldings,
   pinnedOxideDeployment,
@@ -101,7 +102,7 @@ const BTC = {
   ],
 }
 const STEAK = { id: "steakusdc", portal: SHARE_PORTAL, base: DAI_PORTAL, conversion: "Psm" }
-const SKY = {
+const SKY_FEATURE = {
   project: "sky",
   bridges: { dai: "brg-dai-v6", sUsds: "brg-steakusdc-v6" },
   contracts: {
@@ -110,12 +111,19 @@ const SKY = {
   },
 }
 
-test("an invest portal is a spot holding on the executor, with no vault feature beside it", () => {
+test("an invest portal is a spot holding on the executor, without a vault and without unknown keys", () => {
   const d = deployment()
   const [dai, weth, wbtc] = d.bridges
   const executor = { id: "fea-multistep-v6", address: EXECUTOR, adapters: ADAPTERS }
+  const extra = (hop) => ({ ...hop, x: 1 })
+  const btc = {
+    ...BTC,
+    price: extra(BTC.price),
+    path: BTC.path.map(extra),
+    pairs: [extra({ fee: 3000, token: WETH })],
+  }
 
-  assert.deepEqual(deploymentHoldings(d, [], [ETH, { ...BTC, price: { ...BTC.price, x: 1 } }]), {
+  assert.deepEqual(deploymentHoldings(d, [], [ETH, btc]), {
     holdings: [
       {
         id: "weth",
@@ -137,7 +145,12 @@ test("an invest portal is a spot holding on the executor, with no vault feature 
         held: wbtc,
         terms: "none",
         conversion: "UniswapV3",
-        spot: { price: BTC.price, path: BTC.path, maxSlippageBps: 200 },
+        spot: {
+          price: BTC.price,
+          path: BTC.path,
+          maxSlippageBps: 200,
+          pairs: [{ fee: 3000, token: WETH }],
+        },
         rail: "executor",
         executor,
       },
@@ -154,12 +167,13 @@ test("an invest portal it cannot use is rejected with its reason, and never hide
   const without = (adapter) => ({
     "fea-multistep-v6": executorFeature({ [`${adapter}Adapter`]: ZERO }),
   })
-  const plain = { ...ETH, conversion: "None", path: undefined }
   const cases = [
     [{ ...ETH, id: "fea-multistep-v6" }, "holding.unsupported", "fea-multistep-v6"],
     [{ ...ETH, id: "steakusdc" }, "holding.unsupported", "steakusdc"],
     [{ ...ETH, conversion: "Curve" }, "holding.unsupported", "conversion Curve"],
+    [{ ...ETH, portal: SHARE_PORTAL }, "holding.unsupported", `portal ${SHARE_PORTAL}`],
     [{ ...ETH, price: { kind: "pyth", feed: ETH_USD } }, "holding.unsupported", "price pyth"],
+    [{ ...ETH, price: undefined }, "holding.unsupported", "price undefined"],
     ...[undefined, ZERO, "0x123", 7].map((feed) => [
       { ...ETH, price: { kind: "chainlink", feed } },
       "holding.unusableAddress",
@@ -172,9 +186,14 @@ test("an invest portal it cannot use is rejected with its reason, and never hide
       [{ fee: 0, token: WETH }],
       [{ fee: 500, token: ZERO }],
       [{ fee: 500, token: 7 }],
+      [{ fee: 1_000_000, token: WETH }],
+      [null],
+      null,
     ].map((path) => [{ ...ETH, path }, "holding.unusableAddress", "path"]),
-    [{ ...plain, path: ETH.path }, "holding.unusableAddress", "path"],
+    [{ ...ETH, conversion: "None" }, "holding.unusableAddress", "path"],
     ...[
+      "x",
+      [null],
       [{ fee: 3000, token: ZERO }],
       [{ fee: 3000, token: "0x123" }],
       [{ fee: 0, token: WBTC }],
@@ -195,22 +214,26 @@ test("an invest portal it cannot use is rejected with its reason, and never hide
     )
   }
   const onExecutor = [
-    [{}, ETH, "holding.noExecutor", "multistep"],
+    [{}, "holding.noExecutor", "multistep"],
     ...["portalDeposit", "makerPsm", "uniswapV3"].map((adapter) => [
       without(adapter),
-      ETH,
       "holding.unusableAddress",
       `fea-multistep-v6 ${adapter}Adapter`,
     ]),
   ]
-  for (const [features, entry, code, detail] of onExecutor) {
-    assert.deepEqual(deploymentHoldings(deployment(features), [], [entry]), {
+  for (const [features, code, detail] of onExecutor) {
+    assert.deepEqual(deploymentHoldings(deployment(features), [], [ETH]), {
       holdings: [],
-      rejected: [{ id: entry.id, code, detail }],
+      rejected: [{ id: ETH.id, code, detail }],
     })
   }
   // A spot holding with no conversion needs only the deposit adapter.
-  const bare = deploymentHoldings(deployment(without("makerPsm")), [], [plain])
+  const others = Object.keys(ADAPTERS).filter((kind) => kind !== "portalDeposit")
+  const depositOnly = executorFeature(
+    Object.fromEntries(others.map((kind) => [`${kind}Adapter`, ZERO])),
+  )
+  const plain = { ...ETH, conversion: "None", path: undefined }
+  const bare = deploymentHoldings(deployment({ "fea-multistep-v6": depositOnly }), [], [plain])
   assert.deepEqual(bare.rejected, [])
   assert.deepEqual(bare.holdings[0].spot.path, [])
 })
@@ -224,11 +247,27 @@ test("a second invest portal under one id is rejected, the first kept", () => {
   assert.deepEqual(read.rejected, [{ id: "weth", code: "holding.unsupported", detail: "weth" }])
 })
 
-test("an invest portal the deployment lacks adds nothing, and resolves no executor", () => {
+test("an invest portal on a Savings feature's token is rejected, even while that feature is", () => {
+  const noVaultStep = deployment({
+    "fea-multistep-v6": executorFeature({ erc4626Adapter: ZERO }),
+  })
+  const read = deploymentHoldings(noVaultStep, [STEAK], [{ ...ETH, portal: SHARE_PORTAL }])
+
+  assert.deepEqual(read.holdings, [])
+  assert.deepEqual(read.rejected, [
+    { id: "steakusdc", code: "holding.unusableAddress", detail: "fea-multistep-v6 erc4626Adapter" },
+    { id: "weth", code: "holding.unsupported", detail: `portal ${SHARE_PORTAL}` },
+  ])
+})
+
+test("an invest portal the deployment lacks, or one without string ids, adds nothing and resolves no executor", () => {
   const twoExecutors = { ...EXECUTOR_FEATURES, "fea-multistep-v7": executorFeature() }
   for (const entry of [
     { ...ETH, portal: GONE_PORTAL },
     { ...ETH, base: GONE_PORTAL },
+    { ...ETH, portal: 7 },
+    { ...ETH, id: undefined },
+    null,
   ]) {
     assert.deepEqual(deploymentHoldings(deployment(twoExecutors), [], [entry]), {
       holdings: [],
@@ -238,11 +277,10 @@ test("an invest portal the deployment lacks adds nothing, and resolves no execut
 })
 
 test("invest portals change no Savings holding, and give Sky no executor view without a vault", () => {
-  const sky = deployment({ ...EXECUTOR_FEATURES, "fea-sky-v6": SKY })
+  const sky = deployment({ ...EXECUTOR_FEATURES, "fea-sky-v6": SKY_FEATURE })
   const before = deploymentHoldings(sky, [STEAK])
   const after = deploymentHoldings(sky, [STEAK], [ETH])
 
-  assert.deepEqual(deploymentHoldings(sky, [STEAK], []), before)
   assert.deepEqual(after.holdings.slice(0, -1), before.holdings)
   assert.deepEqual(after.rejected, before.rejected)
 
@@ -256,7 +294,7 @@ test("invest portals change no Savings holding, and give Sky no executor view wi
   )
 })
 
-test("the invest catalog holds the spot holdings listed, in profile order, the first per token", () => {
+test("the invest catalog holds the spot holdings listed, in profile order, the first per token, and the savings catalog none", () => {
   const read = deploymentHoldings(deployment(), [STEAK], [ETH, BTC, { ...ETH, id: "weth-again" }])
   const ids = (listed) => investCatalog(read, listed).holdings.map((h) => h.id)
 
@@ -264,4 +302,8 @@ test("the invest catalog holds the spot holdings listed, in profile order, the f
   assert.deepEqual(ids(["weth", "wbtc"]), ["weth", "wbtc"])
   assert.deepEqual(ids([]), [])
   assert.deepEqual(ids(undefined), [])
+  assert.deepEqual(
+    holdingCatalog(read, ["weth", "steakusdc"]).holdings.map((h) => h.id),
+    ["steakusdc"],
+  )
 })
