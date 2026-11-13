@@ -52,6 +52,14 @@ describe("selectAccountTotals", () => {
     expect(selectAccountTotals(view(7n, false), input).total).toBeUndefined()
   })
 
+  it("is busy while deposits sync, and not once they have", () => {
+    expect(selectAccountTotals({ ...view(7n), syncing: true }, input)).toMatchObject({
+      syncing: true,
+      busy: true,
+    })
+    expect(selectAccountTotals(view(7n), input)).toMatchObject({ syncing: false, busy: false })
+  })
+
   it("holds both accounts at what the upgrade will land", () => {
     const totals = selectAccountTotals(view(100n), {
       ...input,

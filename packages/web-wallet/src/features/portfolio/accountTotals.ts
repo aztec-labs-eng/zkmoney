@@ -15,6 +15,10 @@ export interface AccountTotals {
   held: boolean
   /** Savings is held at what the upgrade will land. */
   savingsHeld: boolean
+  /** Deposits are still being replayed, so either account's figure may still rise. */
+  syncing: boolean
+  /** Main, and so the total, may still change: deposits syncing or Main updating. */
+  busy: boolean
 }
 
 /** The whole account's figures. Funds on their way count where they land, flat. */
@@ -54,7 +58,15 @@ export function selectAccountTotals(
     : savings === undefined
     ? undefined
     : main.shown! + savings
-  return { main, savings, total, held: lock.held, savingsHeld }
+  return {
+    main,
+    savings,
+    total,
+    held: lock.held,
+    savingsHeld,
+    syncing: view.syncing,
+    busy: view.syncing || main.updating,
+  }
 }
 
 /** {@link selectAccountTotals} over the session, with the feed the view already holds. */

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { BalanceHeroCard, Shimmer } from "@obsidion/web-ds"
+import { BalanceHeroCard } from "@obsidion/web-ds"
 
 const actions = [
   { title: "Deposit", icon: "arrow-down-line" },
@@ -21,16 +21,10 @@ export const Portfolio: Story = {
   args: { amount: "$17,226", fraction: ".9552", caption: "Across Wallet and Savings", actions },
 }
 
-export const Loading: Story = {
-  args: { ...Portfolio.args, loading: true },
-  render: (args) => (
-    <Shimmer active>
-      <BalanceHeroCard {...args} />
-    </Shimmer>
-  ),
-}
+/** No figure yet: a shimmering placeholder the amount's size. */
+export const Loading: Story = { args: { ...Portfolio.args, loading: true } }
 
-/** Syncing: the last known amount, dimmed and marked busy. */
+/** Syncing: the last known amount, shimmering and marked busy. */
 export const Syncing: Story = { args: { ...Portfolio.args, busy: true } }
 
 /** At phone width the tiles move under the amount. */
