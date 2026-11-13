@@ -1563,4 +1563,534 @@
    header, promo carousel, coming-soon card (New UI 3.0)
    ============================================================ */
 
+/* Tokens the shell content needs that styles.css does not declare yet. */
+:root {
+  --font-size-12: 12px; /* the shell's small capsules */
+  --font-size-15: 15px; /* the coming-soon card's body */
+  --font-size-20: 20px; /* a feature card's title */
+  --font-size-22: 22px; /* the coming-soon card's title */
+  --space-6: 6px; /* inside the shell's small capsules */
+  --space-10: 10px;
+  --space-48: 48px;
+  --space-64: 64px;
+  --shadow-tile: 0 0 22px rgba(0, 0, 0, 0.05); /* a large quick-action tile */
+  --shadow-promo: 0 12px 32px rgba(0, 0, 0, 0.55); /* the golden ticket card */
+  --shadow-promo-nav: 0 0 12px 3px rgba(0, 0, 0, 0.1); /* the carousel's round buttons */
+  /* Promo card palettes: the same in every theme. */
+  --promo-gold-1: #ffeba6;
+  --promo-gold-2: #e3c258;
+  --promo-gold-3: #fffae7;
+  --promo-gold-4: #b9922c;
+  --promo-gold-glow-rgb: 202, 157, 38;
+  --promo-gold-shade: #3a2a00;
+  --promo-gold-core: #1a1400;
+  --promo-core: #121619; /* the dark corner of the violet and green glows */
+  --promo-violet-base: #90cfff;
+  --promo-violet-glow: #5d2fdd;
+  --promo-violet-shade: #261851;
+  --promo-green-base: #b1fed7;
+  --promo-green-glow: #218260;
+  --promo-green-shade: #103221;
+}
+:root[data-theme="light"] {
+  --shadow-tile: 0 0 22px rgba(60, 40, 120, 0.06);
+  --shadow-promo: 0 12px 32px -8px rgba(60, 40, 120, 0.35);
+}
+
+/* ---- PageHeader ---- */
+.zkm-page-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.zkm-page-header__heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  line-height: 1.2;
+}
+.zkm-page-header__title {
+  overflow: hidden;
+  font-size: var(--font-size-26);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.zkm-page-header__currency {
+  font-size: var(--font-size-24);
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.zkm-page-header__toggle {
+  display: inline-flex;
+  flex: none;
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
+}
+.zkm-page-header__trailing {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+/* ---- HomeQuickActionsRow size="lg" ---- */
+.zkm-quick-actions--lg {
+  gap: var(--space-20);
+  width: auto;
+}
+.zkm-quick-actions--lg .zkm-quick-action {
+  flex: none;
+  width: 70px;
+}
+.zkm-quick-actions--lg .zkm-quick-action__tile {
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  box-shadow: var(--shadow-tile), var(--shadow-raised);
+}
+.zkm-quick-actions--lg .zkm-quick-action__caption {
+  line-height: 1.4;
+}
+
+/* ---- BalanceHeroCard ---- */
+.zkm-balance-hero {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  padding: var(--space-24);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-balance-hero__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-24);
+}
+.zkm-balance-hero__stats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.zkm-balance-hero__amount {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  transition: opacity 0.2s ease;
+}
+.zkm-balance-hero__amount--busy {
+  opacity: 0.5;
+}
+.zkm-balance-hero__whole {
+  font-size: var(--font-size-48);
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-balance-hero__fraction {
+  font-size: var(--font-size-17);
+  line-height: 1.2;
+  color: var(--text-muted);
+}
+.zkm-balance-hero__caption {
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+/* 640px: --breakpoint-phone, measured on the card itself. */
+@container (max-width: 640px) {
+  .zkm-balance-hero__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .zkm-balance-hero__actions {
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+}
+
+/* ---- MenuList ---- */
+.zkm-menu-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-menu-list__item + .zkm-menu-list__item {
+  border-top: 1px solid var(--border-card);
+}
+.zkm-menu-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  padding: var(--space-16);
+}
+.zkm-menu-row--button {
+  transition: background 0.15s ease;
+}
+.zkm-menu-row--button:hover {
+  background: rgba(var(--ink-rgb), 0.04);
+}
+.zkm-menu-row__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-full);
+  background: var(--surface-icon);
+  color: var(--text-primary);
+}
+.zkm-menu-row__labels {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.zkm-menu-row__title,
+.zkm-menu-row__subtitle {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.zkm-menu-row__title {
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-menu-row__subtitle {
+  font-size: var(--font-size-13);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+.zkm-menu-row__subtitle--positive {
+  color: var(--accent-green);
+}
+.zkm-menu-row__value {
+  flex: none;
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-menu-row__chevron {
+  flex: none;
+  color: var(--text-primary);
+}
+.zkm-menu-row--dimmed .zkm-menu-row__labels,
+.zkm-menu-row--dimmed .zkm-menu-row__value {
+  opacity: 0.6;
+}
+
+/* ---- SectionHeader, and the small capsule it shares with FeatureCard ---- */
+.zkm-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  margin-bottom: var(--space-12);
+}
+.zkm-section-header__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-18);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-shell-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-8) var(--space-4) var(--space-10);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-full);
+  background: var(--surface-card);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  font-family: var(--font-body);
+  font-size: var(--font-size-12);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-section-header .zkm-shell-pill {
+  align-self: center;
+}
+
+/* ---- FeatureCard ---- */
+.zkm-feature-card-row {
+  display: grid;
+  /* Two columns while each gets 314px, so the row stacks below --breakpoint-phone (640px). */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 314px), 1fr));
+  gap: var(--space-12);
+}
+.zkm-feature-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-12);
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--space-24);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-feature-card--button {
+  width: 100%;
+  transition: background 0.15s ease;
+}
+.zkm-feature-card--button:hover {
+  background: var(--surface-card);
+}
+.zkm-feature-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.zkm-feature-card__title {
+  font-family: var(--font-display);
+  font-size: var(--font-size-20);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.zkm-feature-card__body {
+  font-size: var(--font-size-14);
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.zkm-feature-card__art {
+  display: flex;
+  align-items: center;
+}
+.zkm-feature-card .zkm-shell-pill {
+  margin-top: var(--space-8);
+}
+
+/* ---- PromoCarousel and PromoCard ---- */
+.zkm-promo-carousel {
+  position: relative;
+  min-width: 0;
+}
+.zkm-promo-carousel__track {
+  display: flex;
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.zkm-promo-carousel__track::-webkit-scrollbar {
+  display: none;
+}
+.zkm-promo-carousel__item {
+  display: flex;
+  flex: none;
+  scroll-snap-align: start;
+}
+.zkm-promo-carousel__fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--space-80);
+  pointer-events: none;
+}
+.zkm-promo-carousel__fade--next {
+  right: 0;
+  background: linear-gradient(to right, rgba(var(--canvas-rgb), 0), rgb(var(--canvas-rgb)));
+}
+.zkm-promo-carousel__fade--previous {
+  left: 0;
+  background: linear-gradient(to left, rgba(var(--canvas-rgb), 0), rgb(var(--canvas-rgb)));
+}
+.zkm-promo-carousel__nav {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  border-radius: var(--radius-full);
+  background: var(--gradient-brand);
+  box-shadow: var(--shadow-promo-nav);
+  color: var(--on-brand-text-primary);
+}
+.zkm-promo-carousel__nav--next {
+  right: var(--space-12);
+}
+.zkm-promo-carousel__nav--previous {
+  left: var(--space-12);
+}
+
+.zkm-promo-card {
+  --ink-rgb: var(--on-brand-ink-rgb);
+  --ink: rgb(var(--ink-rgb));
+  --text-primary: var(--on-brand-text-primary);
+  --text-secondary: var(--on-brand-text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  width: 300px;
+  height: 87px;
+  padding: var(--space-12) var(--space-16);
+  overflow: hidden;
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  border-radius: var(--radius-16);
+  color: var(--text-primary);
+  text-align: left;
+}
+.zkm-promo-card__title {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.zkm-promo-card__body {
+  max-width: 162px;
+  font-size: var(--font-size-11);
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.zkm-promo-card__art {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
+  font-size: var(--font-size-12);
+  color: var(--text-secondary);
+}
+.zkm-promo-card--gold {
+  /* The Figma's blurred ellipses, fitted to its render as one glow from the top-left corner. */
+  background: radial-gradient(
+      340px 150px at 0 -20px,
+      var(--promo-gold-core) 22%,
+      var(--promo-gold-shade) 50%,
+      rgba(var(--promo-gold-glow-rgb), 0.7) 80%,
+      transparent 110%
+    ),
+    linear-gradient(
+      281deg,
+      var(--promo-gold-1) 0%,
+      var(--promo-gold-2) 17%,
+      var(--promo-gold-3) 33%,
+      var(--promo-gold-4) 48%
+    );
+  box-shadow: var(--shadow-promo);
+}
+.zkm-promo-card--violet {
+  background: radial-gradient(
+      360px 150px at 0 -20px,
+      var(--promo-core) 30%,
+      var(--promo-violet-shade) 55%,
+      var(--promo-violet-glow) 85%,
+      transparent 120%
+    ),
+    var(--promo-violet-base);
+}
+.zkm-promo-card--green {
+  background: radial-gradient(
+      360px 150px at 0 -20px,
+      var(--promo-core) 30%,
+      var(--promo-green-shade) 55%,
+      var(--promo-green-glow) 85%,
+      transparent 120%
+    ),
+    var(--promo-green-base);
+}
+
+/* ---- ComingSoonCard ---- */
+.zkm-coming-soon-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--space-64) var(--space-48);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+  text-align: center;
+}
+.zkm-coming-soon-card__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-full);
+  background: var(--gradient-brand);
+  color: var(--on-brand-text-primary);
+}
+.zkm-coming-soon-card__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-22);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.zkm-coming-soon-card__body {
+  max-width: 324px;
+  margin: 0;
+  font-size: var(--font-size-15);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+/* ---- Focus ---- */
+.zkm-page-header__toggle:focus-visible,
+.zkm-shell-pill:focus-visible,
+.zkm-feature-card--button:focus-visible,
+.zkm-promo-card:focus-visible,
+.zkm-promo-carousel__nav:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+/* Inside the list's clipped corners, the ring sits within the row. */
+.zkm-menu-row--button:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: -2px;
+}
+
 /* end of shell content */

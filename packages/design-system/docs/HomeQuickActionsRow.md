@@ -1,6 +1,6 @@
 ---
 category: Buttons
 ---
-Home-screen row of equal-width quick-action tiles: a 70.5px rounded glass tile with a centered white icon and a secondary-color caption below. Pass 3-4 `actions` ({ title, icon, onClick }); tiles share the row width equally.
+Row of quick-action tiles: a rounded glass tile with a centered icon and a secondary-color caption below. Pass 3-4 `actions` ({ title, icon, onClick }).
 
-Use only on the home screen directly under the balance header; typical actions are Send, Scan, Add funds, Withdraw. For nav-bar icon actions use `TopNavIconButton` instead.
+`size="md"` (default) is the phone home screen's row: 70.5px tiles that share the row width equally, under the balance header. `size="lg"` is the shell's: fixed 64px tiles with a 32px glyph in 70px columns 20px apart, as `BalanceHeroCard` shows them. For nav-bar icon actions use `TopNavIconButton` instead.
