@@ -1,6 +1,6 @@
 ---
 category: Buttons
 ---
-A 34px capsule button: a 14px label with an optional 14px glyph after it, on the shell's translucent card fill with a hairline outline. It is the quiet action a page offers beside its title, as "Add contact +".
+A small glass capsule with a 12px label, as "View all" beside a section title or "New request" at the end of a page title. `icon` puts a 12px glyph before the label and `trailingIcon` one after it; the padding is wider on the side without a glyph. `size="md"` is the larger capsule, a 14px label and glyph in a 34px pill, for a page's own action in `PageHeader`'s `trailing` where the frame asks for it, as "Add contact +".
 
-Put it in `PageHeader`'s `trailing` slot. The smaller "View all" capsule belongs to `SectionHeader`'s `action`; a primary step in a flow uses `PrimaryGradientButton`.
+Use it for a light secondary action in a header or card. A screen's main action is `PrimaryGradientButton`.

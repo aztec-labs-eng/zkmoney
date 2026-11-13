@@ -178,7 +178,14 @@ export function ContactsScreen() {
       ) : (
         <PageHeader
           title={copy.title}
-          trailing={<PillButton label={copy.add} icon="add-large-line" onClick={addContact} />}
+          trailing={
+            <PillButton
+              label={copy.add}
+              trailingIcon="add-large-line"
+              size="md"
+              onClick={addContact}
+            />
+          }
         />
       )}
       <MessagingBanner />

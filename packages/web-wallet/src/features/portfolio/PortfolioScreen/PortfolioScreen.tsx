@@ -27,6 +27,7 @@ import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import { selectSavingsRate } from "../../savings/savingsLine"
 import { useSavings } from "../../savings/useSavings"
 import { useFreshAddressAvailable } from "../../withdraw/freshAddressAvailability"
+import { useWithdrawChains } from "../../withdraw/useWithdrawChains"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
 import type { WithdrawLocationState } from "../../../session/routeStates"
@@ -36,6 +37,8 @@ import {
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
 import { SAVINGS_PATH, WALLET_PATH } from "../../../ui/navPaths"
+import { AppMarks } from "../../../ui/AppMarks/AppMarks"
+import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { fmt } from "../../../lib/fmt"
 import copy from "./PortfolioScreen.copy"
 import styles from "./PortfolioScreen.module.css"
@@ -64,6 +67,7 @@ function Portfolio() {
   const totals = useAccountTotals(feed)
   const savings = useSavings()
   const fresh = useFreshAddressAvailable() === true
+  const withdrawChains = useWithdrawChains()
   const claimPending = useNameClaimPending()
   const [moving, setMoving] = useState(false)
   const apy = selectSavingsRate(savings)
@@ -136,6 +140,7 @@ function Portfolio() {
                 title={copy.wallet.title}
                 subtitle={copy.wallet.subtitle}
                 value={figure(totals.main.known ? totals.main.shown : undefined)}
+                valueTestId="wallet-balance"
                 onClick={() => navigate(WALLET_PATH)}
               />
               {savings.available && (
@@ -149,6 +154,7 @@ function Portfolio() {
                   }
                   subtitleTone={apy === undefined ? "default" : "positive"}
                   value={figure(totals.savings)}
+                  valueTestId="savings-balance"
                   onClick={() => navigate(SAVINGS_PATH)}
                 />
               )}
@@ -182,12 +188,14 @@ function Portfolio() {
               <PromoCard
                 tone="violet"
                 title={copy.promos.apps.title}
+                art={<AppMarks />}
                 onClick={() => guard("withdraw", () => navigate("/withdraw"))}
               />
               {fresh && (
                 <PromoCard
                   tone="green"
                   title={copy.promos.fresh.title}
+                  art={<ChainStack chains={withdrawChains} size={26} />}
                   onClick={() =>
                     guard("withdraw", () =>
                       navigate("/withdraw", {
