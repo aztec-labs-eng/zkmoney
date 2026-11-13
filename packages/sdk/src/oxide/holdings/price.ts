@@ -1,4 +1,4 @@
-// A spot holding's dollar price, read through the tip seam's feed reader.
+// A spot holding's dollar price, from its price source's feed.
 import { WalletError } from "@obsidion/core/errors"
 import type { PriceSource } from "@obsidion/core/oxide"
 import { AGGREGATOR_V3_READ_ABI } from "@oxide/oxide-client/eth_usd_price_feed.js"
