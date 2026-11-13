@@ -3,7 +3,8 @@ import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 
 /**
- * Dev-only `?mock=create|creating|claim|claiming|deposit|deposit-free|deposit-expired|funded&handle=<tag>`
+ * Dev-only `?mock=create|creating|claim|claiming|deposit|deposit-free|deposit-expired|funded&handle=<tag>`,
+ * and the sign-up backup's `ready|ready-poor|backup|backup-refused|account-ready`
  * on /claim: opens the onboarding modals directly (the -ing forms hold the spinner) and fakes every
  * backend op (passkey, claim) so the UI can be iterated without services. `deposit`/`deposit-free`/
  * `funded` render the campaign deposit panel (registration-fee.md Campaign) over a synthetic record
@@ -14,6 +15,13 @@ import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/sig
  * `&received=<tokens>` seeds a deposit already at the address.
  * `import.meta.env.DEV` is a build-time literal — production drops this.
  */
+const SYNCED = {
+  aaguid: "fbfc3007-154e-4ecc-8c0b-6e020557d7bd",
+  securityKey: false,
+  deviceBound: false,
+}
+const ON_KEY = { securityKey: true, deviceBound: true }
+
 const MOCKS = {
   "create": { step: "create", busy: false },
   "creating": { step: "create", busy: true },
@@ -29,6 +37,23 @@ const MOCKS = {
     expired: true,
   },
   "funded": { step: "pending", busy: false, depositPhase: "funded", free: false },
+  "ready": { step: "ready", busy: false, backup: { rootPasskey: SYNCED, backupOffered: true } },
+  "ready-poor": {
+    step: "ready",
+    busy: false,
+    backup: { rootPasskey: ON_KEY, backupOffered: true },
+  },
+  "backup": { step: "backup", busy: false, backup: { rootPasskey: ON_KEY, backupOffered: true } },
+  "backup-refused": {
+    step: "backup",
+    busy: false,
+    backup: { rootPasskey: SYNCED, backupOffered: true, backupRefused: true },
+  },
+  "account-ready": {
+    step: "accountReady",
+    busy: false,
+    backup: { rootPasskey: ON_KEY, backupPasskey: SYNCED, backupOffered: true },
+  },
 } as const
 
 const TOKENS = ["DAI", "USDC", "USDT"] as const

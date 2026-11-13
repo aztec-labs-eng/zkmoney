@@ -1,4 +1,4 @@
-import { WalletError, type Database, type ReadonlyStore } from "@obsidion/front-core"
+import { WalletError, type Database, type ReadonlyStore, type Write } from "@obsidion/front-core"
 import { TICKET_SIGNUP_PREFIX, type DeviceState } from "../../platform/storage/deviceKeys"
 
 /** The page's device keys and the database they commit through. */
@@ -155,7 +155,17 @@ export function saveTicketSignupAccount(
   paylinkId: string,
   account: TicketSignupAccount,
 ): Promise<void> {
-  return own.database.write(async (w) => w.put(keyFor(rpId, paylinkId), JSON.stringify(account)))
+  return own.database.write(async (w) => stageTicketSignupAccount(w, rpId, paylinkId, account))
+}
+
+/** `saveTicketSignupAccount` inside `w`, a write on the page database. */
+export function stageTicketSignupAccount(
+  w: Pick<Write, "put">,
+  rpId: string,
+  paylinkId: string,
+  account: TicketSignupAccount,
+): void {
+  w.put(keyFor(rpId, paylinkId), JSON.stringify(account))
 }
 
 /** A payment link's signup bound this passkey: only that link's signup continues its account. */

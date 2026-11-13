@@ -1,0 +1,57 @@
+/* The passkey-ready card: the passkey, then its protection, then the backup row. */
+.card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+}
+.card > * + * {
+  border-top: 1px solid var(--border-hairline);
+}
+.passkey {
+  padding: var(--space-12) var(--space-16);
+}
+/* The protection row sits flush inside the card. */
+.card :global(.zkm-protection) {
+  border-width: 0;
+  border-top-width: 1px;
+  border-color: var(--border-hairline);
+  border-radius: 0;
+  background: none;
+}
+/* Two classes, to win over the button reset. */
+.card .add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  padding: var(--space-16);
+  border-top: 1px solid var(--border-hairline);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--purple-400);
+}
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+.done {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.done > svg {
+  flex: none;
+  color: var(--accent-green);
+}
+.later {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--text-secondary);
+}

@@ -1,6 +1,7 @@
 import type { BackupRotationRecord, RerootCheckpoints } from "@obsidion/front-core"
 import { RootPasskeyRequiredError, WalletError } from "@obsidion/front-core"
 import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@obsidion/sdk"
+import { passkeySetRecords } from "../../platform/auth/passkeySetRecords"
 import type { StoredRecoveryMetadata } from "../../platform/auth/WebPasskeyIdentityMap"
 
 /** How a re-root ends once the session it started on is gone: nothing more is saved or shown. */
@@ -43,7 +44,6 @@ export interface RerootDeps {
 }
 
 const sameHex = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-const hex0x = (hex: string) => (hex.startsWith("0x") ? hex : `0x${hex}`)
 
 /**
  * Makes this browser the two-key wallet once the key is installed: the identity map names the set
@@ -59,7 +59,8 @@ export async function rerootToPasskeySet(
   checkpoint: (fields: RerootCheckpoints) => Promise<void>,
 ): Promise<RerootCheckpoints> {
   const { plan, backup } = record
-  if (!plan || !backup.envelopeHex) throw new Error("nothing signed to install")
+  const { envelopeHex } = backup
+  if (!plan || !envelopeHex) throw new Error("nothing signed to install")
   // A backup-passkey session would pair the backup with itself and derive the wrong address.
   const signed = record.rotation?.expectedKeys[0]?.key
   if (signed && !sameHex(`${signed.qx.slice(2)}${signed.qy.slice(2)}`, deps.root.pubkeyHex)) {
@@ -72,32 +73,14 @@ export async function rerootToPasskeySet(
     throw new Error("the two-key address does not match the signed change")
   }
 
-  const stored = await deps.rootRecord()
-  const { backup: _, ...root } = stored ?? {}
-  const records: StoredRecoveryMetadata[] = [
-    {
-      ...root,
-      credentialId: deps.root.credentialId,
-      l2Address: address,
-      pubkey: stored?.pubkey ?? deps.root.pubkeyHex,
-      isMskRoot: true,
-      passkeySet: set,
-    },
-    {
-      credentialId: backup.credentialId,
-      l2Address: address,
-      pubkey: backup.pubkeyHex,
-      isMskRoot: false,
-      backup: { account: record.owner, envelope: hex0x(backup.envelopeHex) },
-      passkeySet: set,
-      prfSlot: backup.prfSlot,
-      ...(backup.prfAaguid ? { prfAaguid: backup.prfAaguid } : {}),
-      authenticatorType: backup.securityKey ? "security-key" : "platform",
-      ...(backup.securityKey ? { securityKey: true } : {}),
-      ...(backup.transports ? { transports: backup.transports } : {}),
-      userHandle: backup.userHandle,
-    },
-  ]
+  const records = passkeySetRecords({
+    root: deps.root,
+    rootRecord: await deps.rootRecord(),
+    backup: { ...backup, envelopeHex },
+    owner: record.owner,
+    address,
+    set,
+  })
 
   const provider = deps.providerFor(set)
   const account = await deps.account(provider)

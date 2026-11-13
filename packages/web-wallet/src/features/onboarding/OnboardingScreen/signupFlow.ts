@@ -28,9 +28,11 @@ import {
   type PasskeyAttemptContext,
   type PasskeyAttemptHandle,
   type PasskeyRequestScope,
+  type BackupAddChoice,
   type SheetReopen,
   type SignUpChoice,
 } from "@obsidion/passkey-web"
+import { backupPasskeySignupEnabled } from "../../../config/features"
 import { errorMessage } from "../../../errors/catalog"
 import { showReportableError } from "../../../errors/errorModal"
 import {
@@ -58,6 +60,8 @@ import { PasskeyMismatchError, reusePasskeyAccount } from "../../identity/passke
 import { signOut } from "../../identity/signOut"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { markNewAccountHere } from "../../migration/upgradeLock"
+import { passkeyDeclined } from "../../backupPasskey/backupPasskeyAdd"
+import { addSignupBackup, signupOffersBackup, signupPasskeyOf } from "../signupBackup"
 import {
   clearClaimStash,
   clearTicketSignup,
@@ -159,7 +163,9 @@ export const SIGNUP_IO = {
 
 /** A dev build's `?mock=` preview, which fakes every backend step (`dev/mockOnboarding.ts`). */
 export interface OnboardingMock {
-  step: "create" | "claim" | "pending"
+  step: "create" | "claim" | "pending" | "ready" | "backup" | "accountReady"
+  /** The backup previews' passkeys and the picker's state. */
+  backup?: Pick<SignupState, "rootPasskey" | "backupPasskey" | "backupOffered" | "backupRefused">
   busy: boolean
   handle: string
   /** Set only for the deposit-panel previews: a synthetic record, never the chain's. */
@@ -336,6 +342,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     pickingName: false,
     inviteBusy: startedBeforeBoot,
     modalBusy: mock?.busy ?? false,
+    ...mock?.backup,
     busyPhase: "passkey",
     busy: 0,
     retrying: false,
@@ -722,6 +729,17 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       })
       if ((await resumeTicketWithKeys(keys, before)) || ran !== op || signal.aborted) return
       if (reloadIfSessionSwitched(before, address)) return abandonOp()
+      // A passkey this tab just created shows its protection, and may take a backup, before the
+      // claim commits the account's address.
+      if (backupPasskeySignupEnabled && lastAttempt === CREATE_PASSKEY) {
+        const offered = await bestEffort("unknown", signupOffersBackup(session))
+        if (ran !== op) return
+        return dispatch({
+          type: "passkeyReady",
+          passkey: signupPasskeyOf(session),
+          offered: offered === true,
+        })
+      }
       dispatch({ type: "claiming" })
       await claimAndApply(keys, claimRoute)
       // Kept at signup: the tag is settled, so its address may be broadcast.
@@ -769,6 +787,49 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       }
     } finally {
       if (ran === op) dispatch({ type: "opEnded" })
+    }
+  }
+
+  /** The backup passkeys this signup tried to create. */
+  let backupAttempts = 0
+  /**
+   * Creates the backup passkey and moves the account to the two-key set before any claim. A backup
+   * in the sign-up passkey's own manager is refused, and the picker shows again.
+   */
+  const addBackup = async (choice?: BackupAddChoice) => {
+    if (mock)
+      return dispatch({ type: "backupAdded", passkey: { securityKey: true, deviceBound: true } })
+    const { keys, handle } = s()
+    if (!keys || s().backupBusy) return
+    op = restart(op)
+    const ran = op
+    dispatch({ type: "backupBusy", on: true })
+    try {
+      const wallet = valueOf(session.wallet)
+      if (!wallet) throw new WalletError("wallet.notReady")
+      const added = await addSignupBackup({
+        session,
+        wallet,
+        keys,
+        tag: handle,
+        attempt: ++backupAttempts,
+        ...(choice && { choice }),
+        ...(fromPaylink && ticketFragment && { ticketId: linkIdentity(ticketFragment) }),
+        signal: ran.signal,
+      })
+      if (ran !== op) return
+      if (added.kind === "sameManager") return dispatch({ type: "backupRefused" })
+      session = added.session
+      const next = await collectOnboardingKeys(session, added.account)
+      const address = next.account.getAddress().toString()
+      dispatch({ type: "keys", keys: next, address, created: address, recovered: s().recovered })
+      dispatch({ type: "backupAdded", passkey: added.passkey })
+    } catch (err) {
+      if (ran !== op || passkeyDeclined(err)) return
+      io.fire("action_failed", { action: "add_backup_passkey", code: failureCode(err) })
+      dispatch({ type: "backupFailed", error: err })
+    } finally {
+      if (ran === op) dispatch({ type: "backupBusy", on: false })
     }
   }
 
@@ -1699,6 +1760,14 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       signup.setDrawnOffer(undefined)
     },
     intoWallet,
+    /** The passkey-ready card's main path: claim with the passkeys the account has now. */
+    readyContinue: onTap(() => {
+      dispatch({ type: "to", step: "create" })
+      void claimTagStep()
+    }),
+    pickBackup: () => dispatch({ type: "backupPick" }),
+    backFromBackup: () => dispatch({ type: "to", step: "ready" }),
+    addBackup: onTap((choice?: BackupAddChoice) => void addBackup(choice)),
     enterGo: go,
     retryClaim: onTap(retryClaim),
     settlePendingPaylink: onTap(settlePendingPaylink),

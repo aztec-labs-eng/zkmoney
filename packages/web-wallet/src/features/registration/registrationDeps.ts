@@ -1,7 +1,8 @@
 /** What the registration rail's sessions, retries and gate witnesses need from the wallet's keys. */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { WalletError } from "@obsidion/core/errors"
-import { toBytes, toHex, type Hex, type PublicClient } from "viem"
+import { bytesToHex, toBytes, toHex, type Hex, type PublicClient } from "viem"
+import { base64UrlToBytes } from "@obsidion/passkey-web"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
   AccountServiceClient,
@@ -13,6 +14,7 @@ import {
   pubkeyToR1KeyArg,
   type AccountRecord,
   type BootstrapKeyProvider,
+  type ReadonlyStore,
   type OxideRegistrationSessionDeps,
   type OxideRegistrationStage,
   type OxideSignDeps,
@@ -27,6 +29,8 @@ import type { WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
+import { accountBackupFor } from "../../platform/auth/WebPasskeyIdentityMap"
+import type { DeviceState } from "../../platform/storage/deviceKeys"
 import type { OnboardingKeys } from "../../session/account"
 import type { SignupStash } from "./signupStash"
 import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
@@ -134,10 +138,13 @@ export async function registrationSessionDeps(
     accountRecord: AccountOf
     signup: Pick<SignupStash, "grantToken">
     page: { registrationTurn: Turn }
+    device: ReadonlyStore<DeviceState>
   },
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<OxideRegistrationSessionDeps> {
   const l2Address = keys.account.getAddress().toString() as Hex
+  // A sign-up backup is in the account's passkey set, so the sweep installs it beside the root.
+  const backup = accountBackupFor(own.device.get().passkeyMap, page.config.rpId, l2Address)
   return {
     ...(await registrationAddressDeps(
       handle,
@@ -152,6 +159,13 @@ export async function registrationSessionDeps(
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(own.accountRecord),
+    ...(backup && {
+      backup: {
+        pubkey: pubkeyToR1KeyArg(backup.pubkey),
+        credentialId: bytesToHex(base64UrlToBytes(backup.credentialId)),
+        envelope: backup.backup.envelope as Hex,
+      },
+    }),
     registrations: own.registrations,
     turn: own.page.registrationTurn,
     onStage,

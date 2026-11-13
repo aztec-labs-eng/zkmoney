@@ -102,6 +102,8 @@ export async function onboard(
     route?: "local"
     /** False when the spec keeps the broadcast off L2: funding then waits only for the address. */
     broadcast?: false
+    /** Runs once the passkey is made, before the claim: the sign-up backup's sheets. */
+    afterPasskey?: (page: Page) => Promise<void>
   },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
@@ -124,6 +126,7 @@ export async function onboard(
       await proceed.click()
     } else await continuePastPhoneSteps(page)
   }
+  await opts?.afterPasskey?.(page)
   // Home's activation card opens the deposit screen, which keeps the claimed tag and broadcasts the
   // registration address.
   await page.getByTestId("activation-deposit").click({ timeout: 180_000 })

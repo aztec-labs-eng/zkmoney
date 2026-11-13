@@ -3,7 +3,13 @@ import { fmt } from "../../../lib/fmt"
 import { useProtection, type Protection } from "../useProtection"
 import copy from "./AccountProtection.copy"
 
-function sentence({ level, passkeys, manager, securityKey }: Protection): string {
+/** What the level means for this account, in one sentence. */
+export function protectionSentence({
+  level,
+  passkeys,
+  manager,
+  securityKey,
+}: Omit<Protection, "manager"> & { manager?: string | undefined }): string {
   if (level === "excellent") return fmt(copy.excellent, { count: passkeys })
   if (level === "poor") return securityKey ? copy.poor : copy.poorDevice
   return manager ? fmt(copy.good, { manager }) : copy.goodUnknown
@@ -24,7 +30,7 @@ export function AccountProtection({ passkeys }: { passkeys?: number }) {
       defaultOpen
       testId="account-protection"
     >
-      {sentence(protection)}
+      {protectionSentence(protection)}
     </ProtectionCard>
   )
 }
