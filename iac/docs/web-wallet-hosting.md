@@ -140,6 +140,12 @@ Check it with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/st
 
 Prod's RP is `auth.zk.money`, served by auth-web, so prod's asset links belong in `packages/auth-web/public/.well-known/`.
 
+## iOS web credentials
+
+An iOS app can use the tier's passkeys only when `https://<rpId>/.well-known/apple-app-site-association` lists its app ID (`<team ID>.<bundle ID>`) under `webcredentials`, and the app's entitlement names `webcredentials:<rpId>`. iOS reads the file through Apple's CDN, which caches it for up to a day.
+
+On staging the RP is the zone apex: the apex's `ios_apps` lists the apps, and the same viewer-request function answers GET and HEAD `/.well-known/apple-app-site-association`. Prod-backed previews' RP, `preview.zk.money`, is an alias of their [preview host](#prod-backed-preview-host): `web_wallet_prod_preview_ios_apps` lists the apps, and its viewer-request function answers the same path there and 404s every other one. Prod's RP, `auth.zk.money`, serves none.
+
 ## PR previews
 
 A labeled pull request publishes its bundle to a per-PR prefix in a staging-account bucket. The build runs PR code with no AWS credentials; a trusted job from `main` publishes it ([Delivery](../../docs/architecture/delivery.md#pr-previews)).
@@ -171,7 +177,7 @@ Wallet and marketing preview publication and cleanup use `github-actions-preview
 | Fact | Value |
 | --- | --- |
 | Zone | `preview.zk.money` in the staging account, delegated from prod |
-| Distribution | One wildcard distribution accepting only `wallet-pr-<n>` host labels; other hosts return 404 |
+| Distribution | One wildcard distribution accepting only `wallet-pr-<n>` host labels, plus the zone apex, which answers only the passkey RP's [well-known documents](#ios-web-credentials); other hosts return 404 |
 | WAF | `obsidion-staging-web-wallet-prod-previews`: per-IP rate rule on `/svc/*`; geo counts only; the 8 KiB body-size rule exempts only `POST /svc/usage/error-reports` on wallet preview hosts (the API caps reports at 16 KiB) |
 | Gate | Optional KVS key `preview-basic-auth` in `obsidion-staging-web-wallet-prod-previews-auth`. Absent means public |
 | Wallet `/svc/*` | Staging's proxy and staging's routes: analytics and screening use staging credentials |

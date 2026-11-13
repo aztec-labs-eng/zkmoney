@@ -1,4 +1,5 @@
-// Prod-backed wallet previews: wallet-pr-<n> → previews/<label>/; other hosts 404.
+// Prod-backed wallet previews: wallet-pr-<n> → previews/<label>/; the RP host answers only its
+// well-known documents, ungated; other hosts 404.
 // KVS "preview-basic-auth" arms the gate. Link cards and the WalletConnect icon bypass it.
 // The cookie viewer-response.js issues after a header login also passes the gate.
 import crypto from 'crypto';
@@ -7,6 +8,8 @@ import cf from 'cloudfront';
 const kvs = cf.kvs();
 
 const WALLET_LABEL = /^wallet-pr-\d+$/;
+const RP_HOST = '${rp_host}';
+const WELL_KNOWN = ${well_known};
 // Same pattern as the canonical wallet function.
 const PAY_PAGE = /^\/pay\/[A-Za-z0-9_-]+$/;
 const BASIC_AUTH_REQUIRED = '${basic_auth_required}' !== 'false';
@@ -84,9 +87,20 @@ async function wallet(request, label) {
   return request;
 }
 
+function wellKnown(request) {
+  const document = WELL_KNOWN[request.uri];
+  if (!document) return notFound();
+  return {
+    statusCode: 200,
+    headers: { 'content-type': { value: 'application/json' } },
+    body: request.method === 'HEAD' ? '' : document,
+  };
+}
+
 async function handler(event) {
   const request = event.request;
   const host = request.headers.host && request.headers.host.value.toLowerCase();
+  if (host === RP_HOST) return wellKnown(request);
   const label = host ? host.split('.')[0] : '';
   if (WALLET_LABEL.test(label)) return wallet(request, label);
   return notFound();
