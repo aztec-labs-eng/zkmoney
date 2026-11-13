@@ -212,6 +212,22 @@ describe("the tracker screens", () => {
     expect(labels()).toContain(trackerCopy.saved)
   })
 
+  it.each<[string, Partial<Tracked["progress"]>, string]>([
+    [
+      "one more while another is out",
+      { moved: { included: 0, total: 2 }, out: 1 },
+      finishCopy.lead.one,
+    ],
+    [
+      "none once the last is out",
+      { moved: { included: 0, total: 1 }, out: 1 },
+      finishCopy.lead.none,
+    ],
+  ])("the approval sheet asks for %s", (_, progress, lead) => {
+    render({ id: "finish", ...moving(progress), ...finish, ask: "approve", approving: true })
+    expect(container.textContent).toContain(lead)
+  })
+
   it("offers Close on the working step only once no approval is left", () => {
     const close = () => container.querySelector('[data-testid="backup-close"]')
     const toCome = [

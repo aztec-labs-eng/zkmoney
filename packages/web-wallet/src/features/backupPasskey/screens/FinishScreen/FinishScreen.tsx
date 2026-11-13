@@ -125,7 +125,7 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
       <SheetShell
         hero={failure ? "warning" : "key"}
         title={copy.finishTitle}
-        lead={byLeft(copy.lead, left)}
+        lead={left === 0 ? copy.lead.none : byLeft(copy.lead, left)}
         primary={{
           label: copy.finish,
           onClick: actions.approveMove,
