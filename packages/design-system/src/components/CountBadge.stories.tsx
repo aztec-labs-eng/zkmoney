@@ -12,3 +12,6 @@ type Story = StoryObj<typeof meta>
 export const Single: Story = { args: { count: 3, label: "3 requests" } }
 
 export const TwoDigits: Story = { args: { count: 12, label: "12 requests" } }
+
+/** The 11px capsule inside a pill, as "Filters 3". */
+export const Small: Story = { args: { count: 3, label: "3 filters", size: "sm" } }

@@ -28,3 +28,17 @@ export const PageAction: Story = {
     </div>
   ),
 }
+
+/** The Filters trigger over Activity, counting the filters applied. */
+export const FiltersWithCount: Story = {
+  args: {
+    label: "Filters",
+    icon: "equalizer-line",
+    size: "control",
+    count: 3,
+    ariaLabel: "Filters, 3 applied",
+    ariaHasPopup: "dialog",
+    ariaExpanded: false,
+    onClick: () => {},
+  },
+}
