@@ -260,6 +260,12 @@ export interface OxideEnvTuple {
   /** L1 executor every wallet withdrawal settles into; it pays the relayer tip and forwards the rest to the
    *  recipient named in the user payload. */
   plainWithdrawalExecutor?: string
+  /** The Portal's second executor, which reads the packed stablecoin payload. Absent until the bridge revision
+   *  deploys it. */
+  stablecoinWithdrawalExecutor?: string
+  /** Relays a withdrawal through {@link stablecoinWithdrawalExecutor} to the Portal and pays the relayer's gas: the
+   *  executor's finalization requests target it. */
+  stablecoinWithdrawalSubsidy?: string
   /** L2 Broadcaster the wallet broadcasts L1 operations through. */
   l2Broadcaster?: string
   frozenNotesRefundVerifier?: string
