@@ -170,6 +170,7 @@ export {
   SideNavItem,
   SideNavGroupLabel,
   SideNavExpandable,
+  useSideNavExpanded,
   SideNavFooterCard,
   SearchField,
   type SideNavProps,

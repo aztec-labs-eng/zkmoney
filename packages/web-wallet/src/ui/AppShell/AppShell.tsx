@@ -10,6 +10,7 @@ import {
   TopBar,
   TopNavIconButton,
   ZkMoneyRoot,
+  useSideNavExpanded,
   type IconName,
 } from "@obsidion/web-ds"
 import { useCallback, useRef, useState, type ReactNode } from "react"
@@ -139,6 +140,10 @@ export function useShellActions(): ShellActions {
 }
 
 /** Wallet navigation and the responsive header around guarded routes. */
+/** What names a control to a person: its label, else its text. */
+const controlName = (control: Element) =>
+  control.getAttribute("aria-label") ?? control.textContent?.trim() ?? null
+
 export function SidebarLayout({
   mobilePageHeaderPaths = [],
   enablePhoneScan = false,
@@ -162,6 +167,11 @@ export function SidebarLayout({
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
+  // Held here, not in the entry: the rail and the phone drawer are separate mounts.
+  const [walletOpen, setWalletOpen] = useSideNavExpanded(
+    active === WALLET_PATH,
+    active === PAYMENTS_PATH || active === REQUESTS_PATH,
+  )
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
   const [logoutPrompt, setLogoutPrompt] = useState<LogoutKind | null>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
@@ -280,11 +290,28 @@ export function SidebarLayout({
     }
     update()
     scroller.addEventListener("scroll", update, { passive: true })
-    return () => {
-      scroller.removeEventListener("scroll", update)
-      bar.style.removeProperty("--ww-header-glass")
+    return () => scroller.removeEventListener("scroll", update)
+  }, [phone])
+  // Focus lost to a layout switch moves to the same control in the new layout, else to the page.
+  const lastFocused = useRef<string | null>(null)
+  const laidOut = useRef(phone)
+  useDomEffect(() => {
+    const record = (event: FocusEvent) => {
+      lastFocused.current = controlName(event.target as Element)
     }
-  }, [phone, pageHeader, notificationsOpen, location.pathname])
+    document.addEventListener("focusin", record)
+    return () => document.removeEventListener("focusin", record)
+  }, [])
+  useDomEffect(() => {
+    if (laidOut.current === phone) return
+    laidOut.current = phone
+    if (document.activeElement && document.activeElement !== document.body) return
+    const name = lastFocused.current
+    const match = [
+      ...document.querySelectorAll<HTMLElement>(".ww-shell button, .ww-shell a[href]"),
+    ].find((control) => name !== null && controlName(control) === name && control.checkVisibility())
+    ;(match ?? main.current)?.focus({ preventScroll: true })
+  }, [phone])
 
   const go = (item: NavItem) => {
     setOpen(false)
@@ -405,6 +432,8 @@ export function SidebarLayout({
         childSelected={active === PAYMENTS_PATH || active === REQUESTS_PATH}
         onSelect={() => go(NAV.wallet)}
         toggleLabel={copy.nav.walletToggle}
+        expanded={walletOpen}
+        onExpandedChange={setWalletOpen}
       >
         {navItem(NAV.payments)}
         {navItem(NAV.requests)}
@@ -450,7 +479,7 @@ export function SidebarLayout({
         ) : (
           navigation
         )}
-        <main ref={main} className="ww-main">
+        <main ref={main} className="ww-main" tabIndex={-1}>
           <div className="ww-content">
             {!pageHeader && (
               <div ref={header} className="ww-shell-header">
