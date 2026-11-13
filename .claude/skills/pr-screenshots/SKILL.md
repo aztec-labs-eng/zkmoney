@@ -55,13 +55,14 @@ Some screens have no demo route, for example the upgrade sheets in `src/features
 Do not commit the two files that these steps write.
 
 1. Copy `index.html` to `capture.html`. In the copy, change the script `src` from `/src/boot.tsx` to `/capture-entry.tsx`. The copy keeps the brand font and the page background.
-2. Write `capture-entry.tsx`. Import the component first, then the two stylesheets that `src/walletBoot.tsx` imports, in the same order. With this order, a design-system rule replaces a wallet rule of the same specificity, as in the wallet:
+2. Write `capture-entry.tsx`. Import the component first, then the three stylesheets that `src/walletBoot.tsx` imports, in the same order. With this order, a design-system rule replaces a wallet rule of the same specificity, as in the wallet:
 
    ```tsx
    import { createRoot } from "react-dom/client"
    import { MoveFundsSheet } from "./src/features/cutover/sheets"
    import "../design-system/src/styles/styles.css"
    import "../design-system/src/styles/cards-modals.css"
+   import "../design-system/src/styles/contacts.css"
 
    createRoot(document.getElementById("root")!).render(
      <MoveFundsSheet

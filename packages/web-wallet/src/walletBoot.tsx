@@ -17,6 +17,7 @@ import { pagePace } from "./platform/pagePace"
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.
 import "../../design-system/src/styles/styles.css"
 import "../../design-system/src/styles/cards-modals.css"
+import "../../design-system/src/styles/contacts.css"
 
 // A demo page boots no PXE, so it skips the proving downloads.
 if (!(import.meta.env.DEV && demoScenario())) void warmBoot(location.pathname)

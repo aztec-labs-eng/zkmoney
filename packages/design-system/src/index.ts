@@ -165,6 +165,24 @@ export {
 export { NudgeCard, type NudgeCardProps } from "./components/NudgeCard"
 export { BREAKPOINTS, atOrBelow, type Breakpoint } from "./tokens"
 
+// ---- Contacts (New UI 3.0) ----
+export {
+  PrivacyRing,
+  PrivacyRating,
+  type PrivacyTone,
+  type PrivacyRingProps,
+  type PrivacyRatingProps,
+} from "./components/PrivacyRating"
+export { ContactAvatar, type ContactAvatarProps } from "./components/ContactAvatar"
+export { IdentityPill, type IdentityPillProps } from "./components/IdentityPill"
+export {
+  PaymentBubble,
+  type PaymentBubbleAction,
+  type PaymentBubbleProps,
+} from "./components/PaymentBubble"
+export { DateDivider, type DateDividerProps } from "./components/DateDivider"
+// ---- end contacts ----
+
 // ---- Shell navigation (New UI 3.0) ----
 export {
   SideNav,
@@ -234,21 +252,6 @@ export {
   type ActivityAmountTone,
   type ActivityTileTone,
 } from "./components/ActivityFeedRow"
-export {
-  PrivacyRing,
-  PrivacyRating,
-  type PrivacyTone,
-  type PrivacyRingProps,
-  type PrivacyRatingProps,
-} from "./components/PrivacyRating"
-export { ContactAvatar, type ContactAvatarProps } from "./components/ContactAvatar"
-export { IdentityPill, type IdentityPillProps } from "./components/IdentityPill"
-export {
-  PaymentBubble,
-  type PaymentBubbleAction,
-  type PaymentBubbleProps,
-} from "./components/PaymentBubble"
-export { DateDivider, type DateDividerProps } from "./components/DateDivider"
 
 // ---- end shell content ----
 

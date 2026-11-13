@@ -19,6 +19,10 @@
   --canvas-rgb: 7, 7, 7;
 
   /* ---- Surfaces ---- */
+  --surface-bubble-out: rgba(168, 204, 244, 0.12); /* a payment the user sent */
+  --surface-bubble-in: rgba(168, 229, 193, 0.12); /* a payment or request a contact sent */
+  --privacy-weak-rgb: 245, 197, 66; /* a privacy ring's weak tone: at risk, or Sender privacy */
+  --privacy-unknown: #6b6f80; /* a privacy ring segment with no answer */
   --surface-canvas: #181818; /* AppTheme.background */
   --surface-dark: #070707; /* AppTheme.surfaceDark — card/modal base, radial stop */
   --surface-sheet: #212121; /* AppTheme.sheetSurface — bottom sheets */
@@ -56,10 +60,6 @@
   --badge-failed: #db3838;
   --badge-ring: #111114;
   --badge-waiting: #212121;
-  --surface-bubble-out: rgba(168, 204, 244, 0.12); /* a payment the user sent */
-  --surface-bubble-in: rgba(168, 229, 193, 0.12); /* a payment or request a contact sent */
-  --privacy-weak-rgb: 245, 197, 66; /* a privacy ring's weak tone: at risk, or Sender privacy */
-  --privacy-unknown: #6b6f80; /* a privacy ring segment with no answer */
 
   /* ---- Shadows ---- */
   --shadow-raised: 0 0 #0000; /* cards and controls lifted off the canvas */
