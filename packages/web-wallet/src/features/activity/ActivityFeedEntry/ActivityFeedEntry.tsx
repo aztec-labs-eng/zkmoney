@@ -342,10 +342,10 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
       amountTone={
         status === "failed"
           ? "failed"
-          : words.amount.startsWith("+")
-          ? "in"
           : status === "inProgress"
           ? "muted"
+          : words.amount.startsWith("+")
+          ? "in"
           : "out"
       }
       icon={tile.icon}
