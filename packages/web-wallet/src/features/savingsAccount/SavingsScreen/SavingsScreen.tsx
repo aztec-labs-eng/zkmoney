@@ -46,7 +46,7 @@ import {
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import {
   SavingsFeedEntry,
-  useVaultNames,
+  useVaultFaces,
 } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
@@ -164,7 +164,7 @@ function Savings() {
   const { feed } = useActivityHost()
   const totals = useAccountTotals(feed)
   const { items, hydrated } = feed.savings
-  const vaultNames = useVaultNames()
+  const vaultNames = useVaultFaces()
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
     selectVaultSwappable(savings, targets),
   )
