@@ -209,7 +209,7 @@ export async function continueToReview(
 
 /** Opens the payment link form from the Wallet page's promo. */
 export async function openPaymentLink(page: Page) {
-  await leavePortfolio(page)
+  await navigateTo(page, "Wallet")
   await page.getByRole("button", { name: "Create payment link" }).click()
 }
 
