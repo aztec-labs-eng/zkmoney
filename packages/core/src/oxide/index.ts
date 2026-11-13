@@ -316,6 +316,8 @@ export function parseDeployment(entry: Record<string, unknown>): {
     withdrawalSubsidy: optionalString(entry.withdrawalSubsidy),
     proverSubsidy: optionalString(entry.proverSubsidy),
     plainWithdrawalExecutor: optionalString(entry.plainWithdrawalExecutor),
+    stablecoinWithdrawalExecutor: optionalString(entry.stablecoinWithdrawalExecutor),
+    stablecoinWithdrawalSubsidy: optionalString(entry.stablecoinWithdrawalSubsidy),
     l2Broadcaster: optionalString(entry.l2Broadcaster),
     frozenNotesRefundVerifier: optionalString(entry.frozenNotesRefundVerifier),
     // Oxide manifests name it `frozenDeposits…` from the batched circuit on.
