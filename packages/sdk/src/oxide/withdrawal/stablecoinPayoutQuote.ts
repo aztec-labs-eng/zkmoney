@@ -1,0 +1,155 @@
+// What the stablecoin withdrawal executor pays a USDC or USDT payout's recipient, read off the executor itself: the
+// portal's call is simulated with the executor holding the release, so the PSM's or the pool's own math prices it.
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { StablecoinWithdrawalExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts/deposit_tokens.js"
+import { encodeExecutorRelayerPayload } from "@oxide/oxide-lib/executor.js"
+import {
+  StablecoinWithdrawalRoute,
+  encodeStablecoinWithdrawalPayload,
+} from "@oxide/oxide-lib/stablecoin_withdrawal_executor.js"
+import {
+  BaseError,
+  bytesToHex,
+  decodeFunctionResult,
+  encodeFunctionData,
+  erc20Abi,
+  keccak256,
+  numberToHex,
+  slice,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
+import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
+import { bufferedMinOut } from "../holdings/moveQuote.js"
+
+/** `IExecutor.Flow.Withdrawal`. */
+const WITHDRAWAL_FLOW = 0
+
+/** The simulation opens no recovery: the commitment only needs to be nonzero and fit 248 bits. */
+const SIMULATION_COMMITMENT = `0x00${keccak256(
+  new TextEncoder().encode("obsidion.stablecoin-payout.simulation"),
+).slice(4)}` as Hex
+
+const SIMULATION_TIP_RECIPIENT = slice(
+  keccak256(new TextEncoder().encode("obsidion.stablecoin-payout.simulation-tip-recipient")),
+  12,
+)
+
+const OUTPUT_TOKENS = { USDC: MAINNET_USDC, USDT: MAINNET_USDT } as const
+
+/** USDC and USDT have 6 decimals on mainnet, where alone the executor swaps. */
+export const STABLECOIN_PAYOUT_DECIMALS = 6
+
+/**
+ * How far under the quote a payout's `minOut` sits: the PSM's fee or the pool's price can move while the burn is
+ * proven, and a release under `minOut` waits for `recover`.
+ */
+export const STABLECOIN_PAYOUT_BUFFER_BPS = 50n
+
+/** The `minOut` a payout the quote priced at `expectedOut` commits to. */
+export function stablecoinPayoutMinOut(expectedOut: bigint): bigint {
+  return bufferedMinOut(expectedOut, STABLECOIN_PAYOUT_BUFFER_BPS)
+}
+
+/**
+ * Whether a deployment's stablecoin withdrawal executor swaps to USDC and USDT: only one that pays mainnet DAI does.
+ */
+export function stablecoinSwapsOffered(tuple: {
+  stablecoinWithdrawalExecutor?: string
+  token?: string
+}): boolean {
+  return (
+    !!tuple.stablecoinWithdrawalExecutor &&
+    tuple.token !== undefined &&
+    EthAddress.fromString(tuple.token).equals(MAINNET_DAI)
+  )
+}
+
+export interface StablecoinPayoutQuoteArgs {
+  /** The deployment's stablecoin withdrawal executor, which pays mainnet DAI. */
+  executor: Address
+  /** Its portal: the only caller it accepts. */
+  portal: Address
+  /** The portal's asset, DAI. */
+  token: Address
+  output: "USDC" | "USDT"
+  /** What the burn withdraws, before the prover tip. */
+  amount: bigint
+  proverTip: bigint
+  relayerTip: bigint
+  recipient: Address
+}
+
+/**
+ * The USDC or USDT the recipient would get, in its decimals, were the release run now. Throws when the swap reverts:
+ * the PSM is halted or short of USDC, or the pool cannot fill.
+ */
+export async function quoteStablecoinPayout(
+  client: Pick<PublicClient, "simulateBlocks" | "readContract">,
+  args: StablecoinPayoutQuoteArgs,
+): Promise<bigint> {
+  const output = OUTPUT_TOKENS[args.output].toString() as Address
+  const executed = args.amount - args.proverTip
+  const userPayload = encodeStablecoinWithdrawalPayload({
+    route: StablecoinWithdrawalRoute[args.output],
+    recipient: EthAddress.fromString(args.recipient),
+    daiForGas: 0n,
+    minOut: 1n,
+    recoveryCommitment: SIMULATION_COMMITMENT,
+    relayerTip: args.relayerTip,
+  })
+  const relayerPayload = encodeExecutorRelayerPayload({
+    tipRecipient: EthAddress.fromString(SIMULATION_TIP_RECIPIENT),
+  })
+  const balanceOf = {
+    to: output,
+    data: encodeFunctionData({ abi: erc20Abi, functionName: "balanceOf", args: [args.recipient] }),
+  }
+  const balanceOfSlot = await findBalanceOfSlot(client, args.token)
+  const [block] = await client.simulateBlocks({
+    blocks: [
+      {
+        stateOverrides: [
+          {
+            address: args.token,
+            stateDiff: [
+              {
+                slot: mappingSlot(args.executor, balanceOfSlot),
+                value: numberToHex(executed, { size: 32 }),
+              },
+            ],
+          },
+        ],
+        calls: [
+          balanceOf,
+          {
+            account: args.portal,
+            to: args.executor,
+            data: encodeFunctionData({
+              abi: StablecoinWithdrawalExecutorAbi,
+              functionName: "execute",
+              args: [
+                WITHDRAWAL_FLOW,
+                executed,
+                bytesToHex(userPayload),
+                bytesToHex(relayerPayload),
+              ],
+            }),
+          },
+          balanceOf,
+        ],
+      },
+    ],
+  })
+  const [before, run, after] = block?.calls ?? []
+  if (!before || !run || !after) throw new Error("the payout simulation returned no calls")
+  if (run.status === "failure") {
+    const reason = run.error instanceof BaseError ? run.error.shortMessage : run.error.message
+    throw new Error(`the stablecoin payout reverts: ${reason}`, { cause: run.error })
+  }
+  const read = (call: { data: Hex }) =>
+    decodeFunctionResult({ abi: erc20Abi, functionName: "balanceOf", data: call.data })
+  return read(after) - read(before)
+}

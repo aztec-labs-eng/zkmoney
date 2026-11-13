@@ -8,8 +8,10 @@ import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { withdrawalAmounts } from "../core/services/bridge/withdrawalAmounts"
 import {
+  canRecoverStablecoinPayout,
   canRecoverSwap,
   canSelfExecuteSwap,
+  isEscrowBurn,
   canSelfFinalizeWithdrawal,
   SWAP_STUCK_THRESHOLD_MS,
 } from "../core/services/bridge/withdrawalPhases"
@@ -315,7 +317,7 @@ export function depositDetailOffer(
 export type SwapExitReason = "unswappable" | "stuck"
 
 export function swapExitReasonFor(record: WithdrawalRecord, now: number): SwapExitReason | null {
-  if (canRecoverSwap(record)) return "unswappable"
+  if (canRecoverSwap(record) || canRecoverStablecoinPayout(record, now)) return "unswappable"
   return canSelfExecuteSwap(record, now) ? "stuck" : null
 }
 
@@ -323,6 +325,13 @@ export function swapExitReasonFor(record: WithdrawalRecord, now: number): SwapEx
 export type WithdrawalExit = { kind: "finalize" } | { kind: "swap"; reason: SwapExitReason }
 
 export function withdrawalExit(record: WithdrawalRecord, now: number): WithdrawalExit | undefined {
+  // A delayed USDC or USDT payout is recovered as DAI. A link's is recovered from the link, which holds the escrow its
+  // release data went to.
+  if (record.stablecoinPayout) {
+    return !isEscrowBurn(record) && canRecoverStablecoinPayout(record, now)
+      ? { kind: "swap", reason: "unswappable" }
+      : undefined
+  }
   if (canSelfFinalizeWithdrawal(record, now)) return { kind: "finalize" }
   const reason = swapExitReasonFor(record, now)
   return reason ? { kind: "swap", reason } : undefined

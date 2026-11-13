@@ -16,7 +16,7 @@ import { fundingKeys, isLinkFunding } from "../../../engine/paylinks"
 import type { PaymentRequest } from "../../../engine/requests"
 import type { ActivityItem } from "../../../engine/feedRules"
 import type { WithdrawalRecord } from "../bridge/types"
-import { withdrawalAmounts } from "../bridge/withdrawalAmounts"
+import { withdrawalAmounts, withdrawalOutput } from "../bridge/withdrawalAmounts"
 import type { HoldingPrice } from "../holdings/holdingFigures"
 import type { SipaDeposit, SIPASweep } from "../../../engine/sipaDeposits"
 import type { MoveRecord } from "../../../engine/moveTransition"
@@ -437,7 +437,9 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   const paidTo = (record.phase === "recovered" && record.recoveryTarget) || record.recipient
   // Only a direct withdrawal arrives in the burned token, so only its difference is a fee.
   const received =
-    record.receivedAmount != null && !record.swapOutput ? BigInt(record.receivedAmount) : undefined
+    record.receivedAmount != null && !withdrawalOutput(record)
+      ? BigInt(record.receivedAmount)
+      : undefined
   return {
     timestampMs: record.endTime ?? record.startTime,
     type: WITHDRAWAL_TYPE[withdrawalKind(record)],

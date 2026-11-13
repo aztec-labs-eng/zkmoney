@@ -10,6 +10,7 @@ import {
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
   isWithdrawalDelayed,
+  withdrawalOutput,
   WITHDRAWAL_TERMINAL_PHASES,
   type WithdrawalRecord,
   type WithdrawalReleaseEta,
@@ -111,9 +112,13 @@ export function releaseNote(
   return withSwapLeg(eta ? releasesIn(eta) : RELEASES_ON_ITS_OWN, record)
 }
 
-// The release pays a swap escrow, not the recipient — say so wherever a note promises the release.
-function withSwapLeg(note: string, record: Pick<WithdrawalRecord, "swapOutput">): string {
-  return record.swapOutput
-    ? `${note} The released funds are swapped to ${record.swapOutput} before they reach the recipient.`
+// The released DAI is swapped before it reaches the recipient — say so wherever a note promises the release.
+function withSwapLeg(
+  note: string,
+  record: Pick<WithdrawalRecord, "swapOutput" | "stablecoinPayout">,
+): string {
+  const output = withdrawalOutput(record)
+  return output
+    ? `${note} The released funds are swapped to ${output} before they reach the recipient.`
     : note
 }

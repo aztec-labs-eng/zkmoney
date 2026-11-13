@@ -171,6 +171,21 @@ export interface WithdrawalRecord {
     value?: string
   }
 
+  /**
+   * A USDC or USDT payout: the burn pays `recipient` through the stablecoin withdrawal executor, which swaps the DAI
+   * into `output` at release. A swap that cannot pay `minOut` reverts the release, and the payout's recovery account
+   * can then `recover` it as DAI. `receivedAmount` counts `output`.
+   */
+  stablecoinPayout?: {
+    output: "USDC" | "USDT"
+    /** The least the recipient gets, in `output`'s units (bigint as string). */
+    minOut: string
+    /** What the payout's recovery salt derives from. */
+    nonce: Hex
+    /** What the quote at confirm expected, in `output`'s units (bigint as string); absent on a rebuilt record. */
+    estimatedOut?: string
+  }
+
   /** The vault move a burn funds through the multi-step executor; its move record holds the rest. */
   vaultMove?: {
     holdingId: string

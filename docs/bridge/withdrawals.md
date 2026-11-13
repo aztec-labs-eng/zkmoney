@@ -129,9 +129,17 @@ The wallet refuses to self-finalize a link's `claim_to_l1` burn (`isEscrowBurn`:
 
 The sandbox relayer runs with `--allow-unprofitable`: its EOA pays the gas, and the deployment's plain withdrawal and prover subsidies are deployed unfunded. The stablecoin withdrawal subsidy is priced from a zero start price and funded, so a sandbox release through it is paid. This is sandbox configuration, not production behavior.
 
+## USDC and USDT
+
+A withdrawal or a paylink claim that receives USDC or USDT pays its recipient through the stablecoin withdrawal executor, which swaps the DAI at release, in the same transaction: USDC through Sky's LitePSM, USDT through Curve's 3pool. Only an executor that pays mainnet DAI swaps, so the wallet offers the two only where the bridge's `stablecoinWithdrawalExecutor` is listed and its token is mainnet DAI (sdk `stablecoinSwapsOffered`); the sandbox and staging offer neither.
+
+The quote simulates the executor's `execute` as the Portal calls it, with the executor holding the release, and reads what the recipient's balance gains (sdk `quoteStablecoinPayout`): the PSM's and the pool's own math price it, and no copy of it runs in the wallet. The fee is the direct route's, the executor's fee and the fixed tips; there is no escrow and no swap relayer tip. The burn commits to a `minOut` 0.5% under the confirmed quote (`STABLECOIN_PAYOUT_BUFFER_BPS`); a swap that would pay less reverts the release, which then waits.
+
+A payout that waits can be taken back as DAI. Its payload commits to a recovery account under a salt, as a swap escrow's does: a signed-in wallet's Oxide account with a salt from the wallet secret and a fresh nonce (front-core `deriveStablecoinPayoutRecoverySalt`), a paylink visitor's destination with a salt from the link secret. The nonce rides the burn's memo (entry `0x11`), so a rebuilt record keeps its recovery. Past the delay threshold the withdrawal's exit is the Recover sheet: the recovery account signs the executor's `recover`, which releases the withdrawal itself and pays its DAI, less the prover tip and the fee, to an address the user names (front-core `runStablecoinPayoutRecovery`, built with oxide's `encodeStablecoinWithdrawalRecover`). The release arguments come from the burn's recovery data: the account's, or for a link a visitor holds, the link escrow's. A signed-in claim's payout is recovered by reopening its link. The tracker settles the record `recovered` when the release that spent the withdrawal carries the executor's `Recovered`.
+
 ## Swap-on-withdraw
 
-A withdrawal that receives USDC, USDT, or ETH, or DAI with ETH for gas (see [Fresh-address withdrawal](#fresh-address-withdrawal)), names a counterfactual `SwapEscrow` as the user payload's recipient instead of the user's address, so the executor pays the escrow.
+A withdrawal that receives ETH, or DAI with ETH for gas (see [Fresh-address withdrawal](#fresh-address-withdrawal)), names a counterfactual `SwapEscrow` as the user payload's recipient instead of the user's address, so the executor pays the escrow.
 The same L2 transaction broadcasts the finalization request and a `SwapEscrowFactory.deployAndExecute(args)` L1 operation under a `Balance` condition, which waits for the escrow's DAI. oxide-client's `buildSwapOnWithdraw` builds the escrow's operation; the wallet supplies the escrow nonce.
 Once the executor pays the escrow, `deployAndExecute` swaps and pays `relayerTip` to whoever called and sends funds to the recipient.
 

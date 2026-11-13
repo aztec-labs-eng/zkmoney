@@ -231,6 +231,19 @@ describe("withdrawalMemo", () => {
     expect(decode([...bridgeBytes(), ...entry(0x09, [SkyRoute.Stake])])).toEqual({})
   })
 
+  it("round-trips a stablecoin payout's nonce, alone", () => {
+    const nonce = `0x${"9a".repeat(32)}` as const
+    expect(decodeWithdrawalMemo(encodeWithdrawalMemo({ stablecoin: { nonce } }))).toEqual({
+      stablecoin: { nonce },
+    })
+    const both = Buffer.concat([
+      encodeWithdrawalMemo({ stablecoin: { nonce } }),
+      Buffer.from([0x10, 32]),
+      Buffer.from(nonce.slice(2), "hex"),
+    ])
+    expect(decodeWithdrawalMemo(both)).toEqual({})
+  })
+
   it("keeps the documented tag table, one tag per entry", () => {
     expect(WITHDRAWAL_MEMO_TAGS).toEqual({
       swapRoute: 0x01,
@@ -249,6 +262,7 @@ describe("withdrawalMemo", () => {
       bridgeFee: 0x0e,
       bridgeMinReceived: 0x0f,
       vaultMoveNonce: 0x10,
+      stablecoinNonce: 0x11,
     })
     const tags = Object.values(WITHDRAWAL_MEMO_TAGS)
     expect(new Set(tags).size).toBe(tags.length)
