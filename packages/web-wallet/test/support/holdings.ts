@@ -1,4 +1,9 @@
-import type { DeploymentHoldings, OxideBridge, SkyEscrowHolding } from "@obsidion/core/oxide"
+import type {
+  DeploymentHoldings,
+  OxideBridge,
+  SkyEscrowHolding,
+  SpotHolding,
+} from "@obsidion/core/oxide"
 
 /** A Sky holding whose held bridge is `held`, as far as a reader keys on it. */
 export const skyHolding = (held: Partial<OxideBridge>, id = "fea-sky"): SkyEscrowHolding =>
@@ -19,3 +24,22 @@ export const holdingsOf = (...held: Partial<OxideBridge>[]): DeploymentHoldings 
   holdings: held.map((bridge, i) => skyHolding(bridge, `fea-sky-${i}`)),
   rejected: [],
 })
+
+/** An Invest asset whose held bridge is `held`, as far as a reader keys on it. */
+export const spotHolding = (held: Partial<OxideBridge>, id = "asset"): SpotHolding =>
+  ({
+    id,
+    kind: "spot",
+    rail: "executor",
+    l2Token: held.l2Token ?? "",
+    held: held as OxideBridge,
+    base: {} as OxideBridge,
+    terms: "none",
+    conversion: "None",
+    spot: {
+      price: { kind: "chainlink", feed: `0x${"fe".repeat(20)}` },
+      path: [],
+      maxSlippageBps: 200,
+    },
+    executor: { id: "fea-multistep", address: `0x${"e0".repeat(20)}`, adapters: {} },
+  } as SpotHolding)

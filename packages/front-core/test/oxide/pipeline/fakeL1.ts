@@ -29,6 +29,8 @@ import {
   SIPAAbi,
   SIPAFactoryAbi,
 } from "@oxide/l1-contracts"
+import { MockV3AggregatorAbi } from "@oxide/l1-contracts/abis/MockV3Aggregator.js"
+import { ETH_USD_FEED_DECIMALS } from "@oxide/oxide-client/eth_usd_price_feed.js"
 
 export const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11" as Address
 /** The address a sweep's relayer sends from. */
@@ -108,6 +110,8 @@ export class FakeL1 {
   /** Each ERC-4626 vault's assets per whole share, by block. */
   readonly sharePrices = new Map<string, (block: bigint) => bigint>()
   readonly vaultAssets = new Map<string, Address>()
+  /** Each Chainlink feed's answer and when it was given, in seconds. */
+  readonly feeds = new Map<string, { answer: bigint; updatedAt: bigint }>()
   /** A contract answers no call at a block before this one: it has no code there. */
   readonly deployedAt = new Map<string, bigint>()
   readonly client: PublicClient
@@ -168,6 +172,13 @@ export class FakeL1 {
     this.decimals.set(lower(address), decimals)
     this.sharePrices.set(lower(address), priceAt)
     this.vaultAssets.set(lower(address), asset)
+  }
+
+  /** A Chainlink USD feed answering `answer` as of the head, which ages as the head moves. */
+  feed(address: Address, answer: bigint): void {
+    this.abis.set(lower(address), MockV3AggregatorAbi as Abi)
+    this.decimals.set(lower(address), Number(ETH_USD_FEED_DECIMALS))
+    this.feeds.set(lower(address), { answer, updatedAt: this.timeOf(this.head) })
   }
 
   row(token: Address, intent: number, row: TableRow): void {
@@ -348,6 +359,10 @@ export class FakeL1 {
         return this.timeOf(this.head)
       case "asset":
         return this.vaultAssets.get(target)
+      case "latestRoundData": {
+        const { answer, updatedAt } = this.feeds.get(target)!
+        return [0n, answer, 0n, updatedAt, 0n]
+      }
       case "convertToAssets": {
         const priceAt = this.sharePrices.get(target)!
         return ((args[0] as bigint) * priceAt(block)) / 10n ** BigInt(this.decimals.get(target)!)

@@ -113,6 +113,11 @@ interface MoveFields {
    * a swap, what the destination vault took in.
    */
   assets?: bigint
+  /**
+   * What landed in a spot holding, in dollars at `DEFAULT_DECIMALS`, at the deposit's block. Absent
+   * for every other move.
+   */
+  usdAt?: bigint
   /** Where a recovered move's funds went. */
   recoveredTo?: Address
   failure?: Failure
@@ -165,7 +170,7 @@ export type MoveEvent =
   | { type: "releaseSeen"; txHash: Hash; at: number }
   /** The deposit search reached `to` without finding it. */
   | { type: "scanned"; to: bigint }
-  | { type: "depositSeen"; txHash: Hash; deposit: MoveDeposit }
+  | { type: "depositSeen"; txHash: Hash; deposit: MoveDeposit; usdAt?: bigint }
   | { type: "claimed"; at: number }
   | { type: "failed"; failure: Failure; at: number }
   /** The funds went back to `to` on L1 before the route ran. */
@@ -245,6 +250,7 @@ export function moveTransition(
         ...record,
         phase: "depositSeen",
         deposit: event.deposit,
+        ...(event.usdAt === undefined ? {} : { usdAt: event.usdAt }),
         l1: {
           ...record.l1,
           // On the executor rail the release makes the deposit in the same transaction.

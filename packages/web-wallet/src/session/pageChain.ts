@@ -13,6 +13,7 @@ import type {
   OriginChain,
   HoldingPrice,
   PortalCapacityKey,
+  PricedHolding,
   RegistryTagResolution,
   QueryEntry,
   Service,
@@ -121,8 +122,8 @@ export interface PageChain {
   connectFleetSigner(fleet: string, portal: Hex): Service<RegisteredTeeSigner>
   /** The pinned deployment's holdings. */
   holdings: QueryEntry<DeploymentHoldings>
-  /** A holding's share price and rate, read on L1. */
-  holdingPrice(holding: Pick<Holding, "held">): QueryEntry<HoldingPrice>
+  /** A holding's share price and rate, or a spot holding's dollar price, read on L1. */
+  holdingPrice(holding: PricedHolding): QueryEntry<HoldingPrice>
   /**
    * The price of the first holding Savings prices, for a reader that takes one. Null where the
    * deployment has none.
