@@ -25,3 +25,9 @@ export const Copied: Story = { args: { copyLabel: "Copied!" } }
 export const Phone: Story = {
   decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
 }
+
+/** One line with the link in the copy capsule, as Wallet's Invite friends. */
+export const Row: Story = {
+  args: { layout: "row", link: "invite.zk.money/b6fbr2d", copyLabel: "Copy invite link" },
+  decorators: [(Story) => <div style={{ width: 820, maxWidth: "100%" }}>{Story()}</div>],
+}

@@ -9,6 +9,8 @@ export interface BalanceHeroCardProps {
   fraction?: string
   /** Under the amount. */
   caption?: ReactNode
+  /** "positive" colors the caption green, for what an account earns. */
+  captionTone?: "default" | "positive"
   /** Shows a skeleton in place of the amount. */
   loading?: boolean
   /** Dims the amount and marks it busy, while it syncs. */
@@ -25,6 +27,7 @@ export function BalanceHeroCard({
   amount,
   fraction,
   caption,
+  captionTone = "default",
   loading,
   busy,
   amountTestId,
@@ -51,7 +54,17 @@ export function BalanceHeroCard({
               {fraction && <span className="zkm-balance-hero__fraction">{fraction}</span>}
             </p>
           )}
-          {caption !== undefined && <div className="zkm-balance-hero__caption">{caption}</div>}
+          {caption !== undefined && (
+            <div
+              className={
+                captionTone === "positive"
+                  ? "zkm-balance-hero__caption zkm-balance-hero__caption--positive"
+                  : "zkm-balance-hero__caption"
+              }
+            >
+              {caption}
+            </div>
+          )}
         </div>
         <HomeQuickActionsRow actions={actions} size="lg" className="zkm-balance-hero__actions" />
       </div>

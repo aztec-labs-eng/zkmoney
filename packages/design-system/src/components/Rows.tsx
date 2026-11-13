@@ -93,6 +93,33 @@ export interface ContactRowProps {
   className?: string
 }
 
+/** How a contact row names a contact: its title and subtitle, and the text its avatar initial
+ *  comes from. */
+export function contactRowLabels({
+  tag,
+  name,
+  isL1 = false,
+}: Pick<ContactRowProps, "tag" | "name" | "isL1">): {
+  title: string
+  subtitle: string
+  initialSource: string
+  labeled: boolean
+} {
+  const handle = tag.replace(/^@/, "").split(".")[0]
+  const label = name?.trim()
+  // An L2 contact saves under its tag, or its messaging address before the tag resolves.
+  const labeled = isL1
+    ? !!label && label !== "External Wallet"
+    : !!label && label !== handle && !/^0x[0-9a-f]+$/i.test(label)
+  // An L1 row names the wallet over its address, "Ethereum wallet" when it has no name.
+  return {
+    title: labeled ? label! : isL1 ? "Ethereum wallet" : `@${handle}`,
+    subtitle: isL1 ? tag : labeled ? `@${handle}.zk.money` : "zk.money",
+    initialSource: labeled ? label! : tag.replace(/^@/, ""),
+    labeled,
+  }
+}
+
 /** Contact list row: gradient initial avatar, gradient handle, muted subtitle, trailing chevron. */
 export function ContactRow({
   tag,
@@ -104,16 +131,12 @@ export function ContactRow({
   trailing,
   className,
 }: ContactRowProps) {
-  const handle = tag.replace(/^@/, "").split(".")[0]
-  const label = name?.trim()
-  // An L2 contact saves under its tag, or its messaging address before the tag resolves.
-  const hasLabel = isL1
-    ? !!label && label !== "External Wallet"
-    : !!label && label !== handle && !/^0x[0-9a-f]+$/i.test(label)
-  // An L1 row names the wallet over its address, "Ethereum wallet" when it has no name.
-  const title = hasLabel ? label! : isL1 ? "Ethereum wallet" : `@${handle}`
-  const subtitle = isL1 ? tag : hasLabel ? `@${handle}.zk.money` : "zk.money"
-  const initialSource = hasLabel ? label! : tag.replace(/^@/, "")
+  const {
+    title,
+    subtitle,
+    initialSource,
+    labeled: hasLabel,
+  } = contactRowLabels({ tag, name, isL1 })
   return (
     <button
       type="button"
