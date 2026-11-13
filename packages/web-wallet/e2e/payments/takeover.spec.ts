@@ -8,6 +8,7 @@ import {
 } from "../support/browser"
 import { fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
+import { homeScreen } from "../support/wallet"
 
 /**
  * "Use this tab" moves the running wallet between tabs the way closing a tab would: the old tab's
@@ -30,7 +31,7 @@ type Operation = {
   error?: string
 }
 
-const home = (page: Page) => page.getByText(/^(Balance|Main account)$/i)
+const home = (page: Page) => homeScreen(page)
 /** The app shell on any route: a tab that takes over mounts on the route it was left on. */
 const shell = (page: Page) => page.getByRole("navigation", { name: "Primary navigation" })
 

@@ -13,8 +13,9 @@ import {
   walletEntries,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
+import { homeScreen } from "../support/wallet"
 
-const home = (page: import("@playwright/test").Page) => page.getByText(/^(Balance|Main account)$/i)
+const home = (page: import("@playwright/test").Page) => homeScreen(page)
 // A warm reload must never show a sign-in prompt: the cached key opens the wallet with no ceremony.
 const SESSION_KEYS = [
   "webwallet.identity",

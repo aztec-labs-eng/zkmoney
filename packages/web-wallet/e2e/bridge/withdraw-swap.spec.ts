@@ -20,6 +20,7 @@ import {
   continueToReview,
   fillWithdrawalAddress,
   leaveWithdrawalStatus,
+  navigateTo,
   startExistingWithdrawal,
 } from "../support/wallet"
 import {
@@ -108,7 +109,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   const handle = suiteHandle("ws")
   await onboard(page, handle, FLOW_TIMEOUT)
 
-  await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
+  await navigateTo(page, "Withdraw")
   const sheet = await startExistingWithdrawal(page)
   await fillWithdrawalAddress(sheet, RECIPIENT)
   await continueToAmount(sheet)

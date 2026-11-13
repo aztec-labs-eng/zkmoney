@@ -12,7 +12,13 @@ import {
 } from "../support/browser"
 import { L1_RPC } from "../support/l1"
 import { onboard, pendingRegistrationRecord } from "../support/onboarding"
-import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../support/wallet"
+import {
+  depositIntoWallet,
+  navigateTo,
+  pollBalance,
+  walletBalance,
+  homeScreen,
+} from "../support/wallet"
 
 /**
  * Paying a person by @tag — the wallet's reason to exist, and the one rail no other spec touches.
@@ -113,7 +119,7 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
     if (msg.text().includes("installed passkey key:")) installedKeyWarnings.push(msg.text())
   }
   page.on("console", onConsole)
-  const home = page.getByText(/^(Balance|Main account)$/i)
+  const home = homeScreen(page)
   try {
     await page.goto("/enter")
     await continueSignIn(page, 180_000)
