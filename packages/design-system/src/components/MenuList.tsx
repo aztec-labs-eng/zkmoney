@@ -99,8 +99,8 @@ export function MenuListRow({
   const mark = external
     ? "share-box"
     : !dimmed && !comingSoon && (chevron ?? interactive)
-      ? "arrow-right-s-line"
-      : undefined
+    ? "arrow-right-s-line"
+    : undefined
   const body = (
     <>
       {leading ??
