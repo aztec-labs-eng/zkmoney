@@ -30,6 +30,8 @@ export interface MenuListRowProps {
   chevron?: boolean
   /** A section not open yet: labels at 60% opacity, no chevron, not interactive. */
   dimmed?: boolean
+  /** The title and subtitle wrap onto more lines instead of ending in an ellipsis. */
+  wrap?: boolean
   onClick?: () => void
   ariaLabel?: string
   testId?: string
@@ -49,6 +51,7 @@ export function MenuListRow({
   value,
   chevron,
   dimmed,
+  wrap,
   onClick,
   ariaLabel,
   testId,
@@ -92,7 +95,9 @@ export function MenuListRow({
       )}
     </>
   )
-  const className = dimmed ? "zkm-menu-row zkm-menu-row--dimmed" : "zkm-menu-row"
+  const className = ["zkm-menu-row", dimmed && "zkm-menu-row--dimmed", wrap && "zkm-menu-row--wrap"]
+    .filter(Boolean)
+    .join(" ")
   return (
     <li className="zkm-menu-list__item" data-testid={testId}>
       {interactive ? (

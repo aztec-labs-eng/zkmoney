@@ -12,6 +12,9 @@ type Story = StoryObj<typeof meta>
 
 export const Plain: Story = { args: { title: "Accounts" } }
 
+/** A group label over a list, as Contacts' "zk.money friends". */
+export const Muted: Story = { args: { title: "zk.money friends", tone: "muted" } }
+
 export const WithViewAll: Story = {
   args: { title: "Transactions", action: { label: "View all", onClick: () => {} } },
 }

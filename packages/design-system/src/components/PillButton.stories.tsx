@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { PillButton } from "@obsidion/web-ds"
+import { PageHeader, PillButton } from "@obsidion/web-ds"
 
 const meta = {
   title: "Buttons/PillButton",
@@ -18,3 +18,13 @@ export const LeadingIcon: Story = {
 }
 
 export const Plain: Story = { args: { label: "Add contact", onClick: () => {} } }
+
+/** The larger capsule at the end of a page title. */
+export const PageAction: Story = {
+  args: { label: "Add contact", trailingIcon: "add-large-line", size: "md", onClick: () => {} },
+  render: (args) => (
+    <div style={{ width: 820, maxWidth: "100%" }}>
+      <PageHeader title="Contacts" trailing={<PillButton {...args} />} />
+    </div>
+  ),
+}
