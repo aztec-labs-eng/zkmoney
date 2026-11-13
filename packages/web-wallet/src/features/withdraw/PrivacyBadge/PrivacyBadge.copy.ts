@@ -34,13 +34,12 @@ export default {
     clear: "No links found",
   },
   etherfiName: "App · ether.fi",
-  rated: "How privacy is rated",
+  rated: "How is privacy rated?",
   fresh: "Use a fresh address",
   close: "Close",
   ratedBody: "The ring rates the privacy level of each segment by answering a specific question.",
-  legend: { clear: "Clear", weak: "At risk", direct: "Exposed" },
   /** A rated address's privacy level. */
-  level: { High: "High", Medium: "Medium", Low: "Low" },
+  level: { High: "Fully private", Medium: "Sender privacy", Low: "No privacy" },
   /** How the segments add up to each level. */
   rule: { High: "3 green", Medium: "1 or more yellow", Low: "1 or more red" },
   gotIt: "Got it",

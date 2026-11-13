@@ -183,7 +183,9 @@ export {
 export { TopBar, AccountPill, type TopBarProps, type AccountPillProps } from "./components/TopBar"
 export {
   DropdownMenu,
+  DropdownMenuList,
   type DropdownMenuItem,
+  type DropdownMenuListProps,
   type DropdownMenuProps,
 } from "./components/DropdownMenu"
 export type { TopNavIconButtonProps } from "./components/NavBars"
@@ -232,6 +234,21 @@ export {
   type ActivityAmountTone,
   type ActivityTileTone,
 } from "./components/ActivityFeedRow"
+export {
+  PrivacyRing,
+  PrivacyRating,
+  type PrivacyTone,
+  type PrivacyRingProps,
+  type PrivacyRatingProps,
+} from "./components/PrivacyRating"
+export { ContactAvatar, type ContactAvatarProps } from "./components/ContactAvatar"
+export { IdentityPill, type IdentityPillProps } from "./components/IdentityPill"
+export {
+  PaymentBubble,
+  type PaymentBubbleAction,
+  type PaymentBubbleProps,
+} from "./components/PaymentBubble"
+export { DateDivider, type DateDividerProps } from "./components/DateDivider"
 
 // ---- end shell content ----
 
