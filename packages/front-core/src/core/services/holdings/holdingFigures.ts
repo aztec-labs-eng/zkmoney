@@ -4,9 +4,9 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Holding, PriceSource, SpotHolding } from "@obsidion/core/oxide"
-import { readAssetUsd, type PriceClient } from "@obsidion/sdk"
+import { readAssetUsd, type PriceClient, type PriceHead } from "@obsidion/sdk"
 import { ContractFunctionZeroDataError, erc20Abi, erc4626Abi } from "viem"
-import type { Address, BaseError, PublicClient } from "viem"
+import type { Address, BaseError } from "viem"
 import type { BalanceEntry } from "../../../engine/balances"
 import { holdingEarned, holdingEarnedPending, lineLedger } from "../../../engine/holdingLedger"
 import type { LedgerBurn, LedgerMove } from "../../../engine/holdingLedger"
@@ -17,7 +17,7 @@ import type { QueryEntry, QueryFactory, QueryState } from "../../../engine/query
 import { makeLimiter } from "../../../utils/makeLimiter"
 import { rescale } from "../../../utils/rescale"
 
-export type HoldingsL1 = PriceClient & Pick<PublicClient, "getBlockNumber">
+export type HoldingsL1 = PriceClient
 
 /** A rate of `RATE_SCALE` is 100% a year. */
 export const RATE_SCALE = 10n ** 18n
@@ -90,18 +90,24 @@ const unborn = (err: unknown) =>
  * pass reads the L1 head once, and per holding the latest share price and the price a window before
  * that head, three holdings at a time; the decimals and symbols of the share and of the asset are
  * read once. Only the earlier read is pinned, so a node a block behind still prices the holding. A
- * spot holding reads its token's decimals and symbol once, and its dollar price each pass.
+ * spot holding reads its token's decimals and symbol once, and its dollar price each pass, aged
+ * against the pass's head.
  */
 export function holdingPrices(
   query: QueryFactory,
-  /** Opened on the first read, so building the reads opens no client. */
-  l1: () => HoldingsL1,
+  /** Opened once, on the first read, so building the reads opens no client. */
+  open: () => HoldingsL1,
   now: () => number,
 ): (holding: PricedHolding) => QueryEntry<HoldingPrice> {
+  let client: HoldingsL1 | undefined
+  const l1 = () => (client ??= open())
   const limit = makeLimiter(HOLDINGS_AT_ONCE)
   // Half the price's period, so every price of one pass shares a head and the next pass reads anew.
-  const head = query<[], bigint>("holdingsHead", {
-    load: () => l1().getBlockNumber({ cacheTime: 0 }),
+  const head = query<[], PriceHead & { number: bigint }>("holdingsHead", {
+    load: async () => {
+      const { number, timestamp } = await l1().getBlock()
+      return { number, timestamp }
+    },
     stale: HOLDING_PRICE_EVERY_MS / 2,
   })()
   const tokenUnits = query<[token: string], [decimals: number, symbol: string]>("tokenUnits", {
@@ -116,8 +122,11 @@ export function holdingPrices(
   const spotPrice = query<[token: string, source: PriceSource], HoldingPrice>("spotPrice", {
     load: (token, source, signal) =>
       limit(async () => {
-        const [decimals, symbol] = await tokenUnits(token).read(signal)
-        const { usdPerToken } = await readAssetUsd(l1(), source, decimals)
+        const [[decimals, symbol], at] = await Promise.all([
+          tokenUnits(token).read(signal),
+          head.read(signal),
+        ])
+        const { usdPerToken } = await readAssetUsd(l1(), source, decimals, at)
         return {
           sharePrice: 10n ** BigInt(decimals),
           shareDecimals: decimals,
@@ -148,10 +157,8 @@ export function holdingPrices(
   const price = query<[vault: string], HoldingPrice>("holdingPrice", {
     load: (vault, signal) =>
       limit(async () => {
-        const [at, [shareDecimals, shareSymbol, assetDecimals, assetSymbol]] = await Promise.all([
-          head.read(signal),
-          units(vault).read(signal),
-        ])
+        const [{ number: at }, [shareDecimals, shareSymbol, assetDecimals, assetSymbol]] =
+          await Promise.all([head.read(signal), units(vault).read(signal)])
         const unit = 10n ** BigInt(shareDecimals)
         const priceAt = (blockNumber?: bigint) =>
           l1().readContract({
