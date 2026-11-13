@@ -2,9 +2,8 @@ import { Network } from "../constants/index.js"
 import { pinnedOxideDeployment } from "./index.js"
 import { profileHoldingsProblems } from "./profileHoldings.js"
 
-// stdin: { manifest, portal, network } and the profile's keys; others are ignored. Prints each
-// problem and fails when the pinned deployment cannot carry the profile's portals, holdings and
-// investing assets, or a mainnet asset lacks terms.
+// stdin: { manifest, portal, network } and the profile's keys; others are ignored. Prints each of
+// profileHoldingsProblems' problems; exits 1 on any.
 try {
   process.stdin.setEncoding("utf8")
   let body = ""

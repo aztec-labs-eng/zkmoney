@@ -111,6 +111,8 @@ doc="$(echo "${doc}" | jq --arg ver "${ver}" --slurpfile envelope "${SLICE_FILE}
   --arg omanifest "${OXIDE_MANIFEST}" --argjson extra "${extra_assets}" \
   --argjson holdingKeys "${holding_keys}" '
   ($envelope[0].oxide | if .gitSha then {expectedGitSha: .gitSha} else {} end) as $pin
+  # The target owns these keys: one it dropped leaves no value from an earlier compose.
+  | .versions[$ver] |= del(.portals, .holdings, .holdingCopy, .invest, .investCopy)
   | .versions[$ver] += ({
     oxide: ({manifestUrl: $omanifest, portal: $envelope[0].oxide.portal} + $pin),
     assets: ([{symbol: "DAI", portal: $envelope[0].oxide.portal} + $pin] + $extra)}

@@ -210,6 +210,18 @@ describe("contracts publish: the target's portals, holdings and investing assets
     },
   )
 
+  it("drops a key the target no longer has when it composes the same commit again", () => {
+    serve({ bridges: INVEST_BRIDGES })
+    expect(compose(INVEST).status).toBe(0)
+    const { status, stderr } = compose()
+    expect(status, stderr).toBe(0)
+    const profile = JSON.parse(readFileSync(join(dir, "profiles", "prod-v6.json"), "utf8"))
+    const version = profile.versions[profile.current]
+    expect(version.portals).toEqual(prod.portals)
+    expect(version).not.toHaveProperty("invest")
+    expect(version).not.toHaveProperty("investCopy")
+  })
+
   it.each([
     [
       "a savings portal the pinned deployment lacks",

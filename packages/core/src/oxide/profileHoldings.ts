@@ -50,11 +50,14 @@ export function profileHoldingsProblems(
     problems.push(`holding ${id} is refused: ${code} ${detail}`)
     faulted.add(id)
   }
+  const listsAsset = (id: string) => assetIds.has(id) && !savingsIds.has(id)
   for (const id of named) {
-    if (assetIds.has(id) && !savingsIds.has(id))
-      problems.push(`holdings lists ${id}, an investing asset`)
-    else if (!faulted.has(id) && !read.holdings.some((holding) => holding.id === id))
-      problems.push(`holding ${id} is no holding of ${deployment.label}`)
+    if (listsAsset(id) || faulted.has(id) || read.holdings.some((holding) => holding.id === id))
+      continue
+    problems.push(`holding ${id} is no holding of ${deployment.label}`)
+  }
+  for (const id of new Set(holdings)) {
+    if (listsAsset(id)) problems.push(`holdings lists ${id}, an investing asset`)
   }
   for (const id of new Set(invest)) {
     if (!assetIds.has(id)) problems.push(`invest lists ${id}, which portals.invest does not name`)
