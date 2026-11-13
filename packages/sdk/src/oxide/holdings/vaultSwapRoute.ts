@@ -2,10 +2,12 @@
 // run first, then the destination's steps in, on the executor both vaults share.
 import { WalletError } from "@obsidion/core/errors"
 import { adapters, withdrawalRoute } from "@oxide/l1-contracts/multi_step/index.js"
-import type { LaneBuilder, Step } from "@oxide/l1-contracts/multi_step/index.js"
+import type { LaneBuilder, Step, UniswapV3Path } from "@oxide/l1-contracts/multi_step/index.js"
 import { isAddressEqual } from "viem"
-import type { Hex } from "viem"
-import type { HoldingRoute } from "./holdingDeployment.js"
+import type { Address, Hex } from "viem"
+import { hopsBack, uniswapPath } from "./conversion.js"
+import type { ConversionLeg } from "./conversion.js"
+import type { CheckedSwapHop, HoldingRoute } from "./holdingDeployment.js"
 import { SIZING_MOVE, routeWithdrawal } from "./moveRoute.js"
 import type { BuiltMove, CompiledMove, MoveArgs } from "./moveRoute.js"
 
@@ -27,6 +29,11 @@ export interface VaultSwapFloors {
 export interface VaultSwapRouteArgs extends VaultSwapFloors {
   /** Opens to the account that claims the deposit at the destination's held portal. */
   recipientCommitment: Hex
+  /**
+   * The joined path the floors were quoted on, one of `vaultSwapPaths`. Without it a joined swap
+   * takes the first.
+   */
+  path?: UniswapV3Path
 }
 
 /**
@@ -35,6 +42,54 @@ export interface VaultSwapRouteArgs extends VaultSwapFloors {
  */
 export const isDirectVaultSwap = (from: HoldingRoute, to: HoldingRoute): boolean =>
   isAddressEqual(from.deployment.held.asset, to.deployment.held.asset)
+
+/** A holding's leg: its conversion's, else its asset with no hops. */
+const legOf = ({ conversion, deployment }: HoldingRoute): Omit<ConversionLeg, "adapter"> =>
+  conversion.leg ?? { stable: deployment.held.asset, path: [] }
+
+/** `hops` from `tokenIn` with every cycle cut: a token seen twice keeps only its first visit. */
+function withoutCycles(tokenIn: Address, hops: readonly CheckedSwapHop[]): CheckedSwapHop[] {
+  const kept: CheckedSwapHop[] = []
+  for (const hop of hops) {
+    const visit = [tokenIn, ...kept.map((k) => k.token)].findIndex((token) =>
+      isAddressEqual(token, hop.token),
+    )
+    if (visit >= 0) kept.length = visit
+    else kept.push(hop)
+  }
+  return kept
+}
+
+/** The Uniswap V3 adapter a joined swap runs on: either leg's, as both share an executor. */
+export const joinAdapter = (from: HoldingRoute, to: HoldingRoute): Address | undefined =>
+  (from.conversion.leg ?? to.conversion.leg)?.adapter
+
+/**
+ * The Uniswap V3 paths that join `from`'s asset to `to`'s without stopping in the base: through the
+ * stable token both legs share, then a direct pool either spot side lists in `pairs`. Empty when
+ * none joins them, or the two hold one asset.
+ */
+export function vaultSwapPaths(from: HoldingRoute, to: HoldingRoute): UniswapV3Path[] {
+  const [a, b] = [from.deployment.held.asset, to.deployment.held.asset]
+  if (isAddressEqual(a, b) || !joinAdapter(from, to)) return []
+  const [out, into] = [legOf(from), legOf(to)]
+  const joined = isAddressEqual(out.stable, into.stable)
+    ? [withoutCycles(a, [...hopsBack(out), ...into.path])]
+    : []
+  const pairs = [
+    ...(from.deployment.spot?.pairs ?? []).filter((hop) => isAddressEqual(hop.token, b)),
+    ...(to.deployment.spot?.pairs ?? [])
+      .filter((hop) => isAddressEqual(hop.token, a))
+      .map((hop) => ({ fee: hop.fee, token: b })),
+  ].map((hop) => [hop])
+  const paths = [...joined, ...pairs].filter((hops) => hops.length > 0)
+  const unique = paths.filter((hops, i) => paths.findIndex((other) => sameHops(other, hops)) === i)
+  return unique.map((hops) => uniswapPath(a, hops))
+}
+
+const sameHops = (x: readonly CheckedSwapHop[], y: readonly CheckedSwapHop[]) =>
+  x.length === y.length &&
+  x.every((hop, i) => hop.fee === y[i]!.fee && isAddressEqual(hop.token, y[i]!.token))
 
 /** Throws `move.routeMismatch` unless one executor on one chain can run both vaults' steps. */
 function assertVaultSwappable(from: HoldingRoute, to: HoldingRoute): void {
@@ -53,8 +108,8 @@ function assertVaultSwappable(from: HoldingRoute, to: HoldingRoute): void {
  * A swap's route: the source's shares, less the relayer tip, redeemed, converted to the base's
  * token and on to the destination vault's asset, deposited into the destination vault, and its
  * shares deposited into the destination's held portal. Both conversions are skipped when the vaults
- * share an asset. Throws as oxide's builders do, and `move.routeMismatch` for two vaults no one
- * route joins.
+ * share an asset, and replaced by one swap on a joined path when `vaultSwapPaths` has one. Throws
+ * as oxide's builders do, and `move.routeMismatch` for two vaults no one route joins.
  */
 export function compileVaultSwap(
   from: HoldingRoute,
@@ -67,10 +122,17 @@ export function compileVaultSwap(
     chainId: to.deployment.chainId,
     configs: { portalDeposit: { address: to.deployment.portalDepositAdapter } },
   })
+  const path = direct ? undefined : args.path ?? vaultSwapPaths(from, to)[0]
   const steps = [
     ...from.terms.steps("out", args.redeemMinOut),
-    ...(direct ? [] : from.conversion.steps("out", args.baseMinOut)),
-    ...(direct ? [] : to.conversion.steps("in", args.assetMinOut)),
+    ...(direct
+      ? []
+      : path
+      ? [joinStep(from, to, path, args.assetMinOut)]
+      : [
+          ...from.conversion.steps("out", args.baseMinOut),
+          ...to.conversion.steps("in", args.assetMinOut),
+        ]),
     ...to.terms.steps("in", args.minOut),
   ]
   const { held } = to.deployment
@@ -83,6 +145,17 @@ export function compileVaultSwap(
   )
   const calls = [...steps, end].map((step) => ({ target: step.adapter, call: step.fn }))
   return { route, calls }
+}
+
+function joinStep(from: HoldingRoute, to: HoldingRoute, path: UniswapV3Path, minOut: bigint) {
+  const adapter = joinAdapter(from, to)
+  if (!adapter)
+    throw new WalletError("move.routeMismatch", "no Uniswap V3 adapter joins the vaults")
+  const { uniswapV3 } = adapters({
+    chainId: to.deployment.chainId,
+    configs: { uniswapV3: { address: adapter } },
+  })
+  return uniswapV3.exactIn({ path, minOut })
 }
 
 export type VaultSwapArgs = VaultSwapRouteArgs &
@@ -108,11 +181,17 @@ export const SIZING_FLOORS: VaultSwapFloors = {
   minOut: 1n,
 }
 
-/** Throws as `buildVaultSwap` does when a swap from `from` into `to` with `recoveryMemo` cannot. */
+/**
+ * Throws as `buildVaultSwap` does when a swap from `from` into `to` with `recoveryMemo` cannot, on
+ * any of its joined paths.
+ */
 export function assertVaultSwapFits(
   from: HoldingRoute,
   to: HoldingRoute,
   recoveryMemo: Buffer,
 ): void {
-  buildVaultSwap(from, to, { ...SIZING_MOVE, ...SIZING_FLOORS, recoveryMemo })
+  const paths = vaultSwapPaths(from, to)
+  for (const path of paths.length > 0 ? paths : [undefined]) {
+    buildVaultSwap(from, to, { ...SIZING_MOVE, ...SIZING_FLOORS, path, recoveryMemo })
+  }
 }

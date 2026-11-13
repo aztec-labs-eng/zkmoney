@@ -4,26 +4,35 @@
  * route, held to those floors, is what says the swap runs.
  */
 import { WalletError } from "@obsidion/core/errors"
+import { adapters } from "@oxide/l1-contracts/multi_step/index.js"
+import type { UniswapV3Path } from "@oxide/l1-contracts/multi_step/index.js"
 import { checkedMultiStepRemainder } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
+import type { PortalTokenPrice } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
+import { erc20Abi } from "viem"
 import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import type { EthUsdSource } from "../tip/tipQuote.js"
+import { quoteStep } from "./conversion.js"
 import type { HoldingRoute } from "./holdingDeployment.js"
 import {
   MOVE_BUFFER_BPS,
   SIMULATION_COMMITMENT,
   bufferedMinOut,
+  exitTipPrice,
+  priceFloor,
   routeTip,
   simulateExecutorRoute,
-  exitTipPrice,
   tipsExceedAmount,
 } from "./moveQuote.js"
 import type { QuoteClient } from "./moveQuote.js"
 import { MOVE_FEE_POOL_CUT } from "./moveRoute.js"
+import { readAssetUsd } from "./price.js"
 import {
   SIZING_FLOORS,
   assertVaultSwapFits,
   compileVaultSwap,
   isDirectVaultSwap,
+  joinAdapter,
+  vaultSwapPaths,
 } from "./vaultSwapRoute.js"
 import type { VaultSwapFloors } from "./vaultSwapRoute.js"
 
@@ -38,14 +47,66 @@ export interface VaultSwapQuote extends VaultSwapFloors, RelayerTipEstimate {
   expectedOut: bigint
   /** Gas the simulated route used, within `gasUsed`. */
   routeGas: bigint
+  /** The joined path the floors are for, which the build takes; absent when none joins them. */
+  path?: UniswapV3Path
+}
+
+type SwapFloors = VaultSwapFloors & { path?: UniswapV3Path }
+
+/** USD per whole unit of a holding's asset: a spot asset at its price, any other at one. */
+async function assetUsd(
+  client: QuoteClient,
+  { deployment }: HoldingRoute,
+): Promise<PortalTokenPrice> {
+  const { spot, held } = deployment
+  const decimals = await client.readContract({
+    address: held.asset,
+    abi: erc20Abi,
+    functionName: "decimals",
+  })
+  return spot ? readAssetUsd(client, spot.price, decimals) : { usdPerToken: 10n ** 18n, decimals }
+}
+
+/**
+ * The best of `paths` for `amount` of `from`'s asset, floored at the two assets' cross price less
+ * the larger slippage of their spot sides. Throws `move.poolOffPrice` when the best pays under it.
+ */
+async function readJoinedSwap(
+  client: QuoteClient,
+  from: HoldingRoute,
+  to: HoldingRoute,
+  paths: readonly UniswapV3Path[],
+  amount: bigint,
+): Promise<{ path: UniswapV3Path; out: bigint; minOut: bigint }> {
+  const { uniswapV3 } = adapters({
+    chainId: from.deployment.chainId,
+    configs: { uniswapV3: { address: joinAdapter(from, to)! } },
+  })
+  const [quotes, priceIn, priceOut] = await Promise.all([
+    Promise.all(
+      paths.map((path) => quoteStep(client, uniswapV3.exactIn({ path, minOut: 0n }), amount)),
+    ),
+    assetUsd(client, from),
+    assetUsd(client, to),
+  ])
+  const best = quotes.reduce((most, out, i) => (out > quotes[most]! ? i : most), 0)
+  const atPrice =
+    (amount * priceIn.usdPerToken * 10n ** BigInt(priceOut.decimals)) /
+    (10n ** BigInt(priceIn.decimals) * priceOut.usdPerToken)
+  const slippage = [from, to]
+    .map(({ deployment }) => deployment.spot?.maxSlippageBps ?? 0n)
+    .reduce((most, bps) => (bps > most ? bps : most))
+  const out = quotes[best]!
+  return { path: paths[best]!, out, minOut: priceFloor(out, atPrice, slippage) }
 }
 
 /** The floors for `routed` of the source's token, and what the destination takes and mints now. */
 async function readVaultSwapTerms(
+  client: QuoteClient,
   from: HoldingRoute,
   to: HoldingRoute,
   routed: bigint,
-): Promise<VaultSwapFloors & { assetOut: bigint; expectedOut: bigint }> {
+): Promise<SwapFloors & { assetOut: bigint; expectedOut: bigint }> {
   const redeemOut = await from.terms.reader.previewRedeem(routed)
   const redeemMinOut = bufferedMinOut(redeemOut, MOVE_BUFFER_BPS.out)
   const deposit = async (assetOut: bigint, assetMinOut: bigint) => {
@@ -58,6 +119,11 @@ async function readVaultSwapTerms(
   if (isDirectVaultSwap(from, to)) {
     return { redeemMinOut, baseMinOut: 0n, ...(await deposit(redeemOut, redeemMinOut)) }
   }
+  const paths = vaultSwapPaths(from, to)
+  if (paths.length > 0) {
+    const { path, out, minOut } = await readJoinedSwap(client, from, to, paths, redeemMinOut)
+    return { redeemMinOut, baseMinOut: 0n, path, ...(await deposit(out, minOut)) }
+  }
   const base = await from.conversion.quote("out", redeemMinOut)
   const [asset, floor] = await Promise.all([
     to.conversion.quote("in", base.out),
@@ -69,8 +135,9 @@ async function readVaultSwapTerms(
 /**
  * Quotes a swap of `amount` of `from`'s shares into `to`. Throws `move.routeMismatch` for two
  * vaults no route joins, `move.routeTooLong` when the route cannot fit `recoveryMemo`,
- * `move.tipsExceedAmount` when the tip leaves nothing, and `move.routeUnread` when a read fails or
- * the simulated route reverts.
+ * `move.tipsExceedAmount` when the tip leaves nothing, `move.poolOffPrice` when a joined path
+ * already pays under its floor, and `move.routeUnread` when a read fails or the simulated route
+ * reverts.
  */
 export async function quoteVaultSwap(
   client: QuoteClient,
@@ -87,7 +154,7 @@ export async function quoteVaultSwap(
   if (amount <= 0n) throw tipsExceedAmount(amount, 0n)
   assertVaultSwapFits(from, to, args.recoveryMemo)
   const source = { portal: from.deployment.held.portal, token: from.deployment.held.token }
-  const simulate = (floors: VaultSwapFloors, run: { executed: bigint; relayerTip: bigint }) =>
+  const simulate = (floors: SwapFloors, run: { executed: bigint; relayerTip: bigint }) =>
     simulateExecutorRoute(
       client,
       from.deployment,
@@ -95,11 +162,19 @@ export async function quoteVaultSwap(
       compileVaultSwap(from, to, { ...floors, recipientCommitment: SIMULATION_COMMITMENT }).route,
       run,
     )
-  try {
-    // The route's gas does not depend on its amount: half of it is an amount the route gets.
-    const tip = await routeTip(client, args.eth, await exitTipPrice(client, from), () =>
-      simulate(SIZING_FLOORS, { executed: amount / 2n + 1n, relayerTip: 1n }),
+  // The route's gas does not depend on its amount: half of it is an amount the route gets. A swap
+  // with joined paths is priced at the most any of them takes.
+  const sizingGas = async () => {
+    const paths = vaultSwapPaths(from, to)
+    const gas = await Promise.all(
+      (paths.length > 0 ? paths : [undefined]).map((path) =>
+        simulate({ ...SIZING_FLOORS, path }, { executed: amount / 2n + 1n, relayerTip: 1n }),
+      ),
     )
+    return gas.reduce((most, used) => (used > most ? used : most))
+  }
+  try {
+    const tip = await routeTip(client, args.eth, await exitTipPrice(client, from), sizingGas)
     const { relayerTip } = tip
     if (amount <= relayerTip) throw tipsExceedAmount(amount, relayerTip)
     const routed = checkedMultiStepRemainder({
@@ -109,7 +184,7 @@ export async function quoteVaultSwap(
       feePoolCut: MOVE_FEE_POOL_CUT.amount,
       fixed: [],
     })
-    const { assetOut, expectedOut, ...floors } = await readVaultSwapTerms(from, to, routed)
+    const { assetOut, expectedOut, ...floors } = await readVaultSwapTerms(client, from, to, routed)
     // The route as the release runs it, held to its floors.
     await simulate(floors, { executed: amount, relayerTip })
     return {
