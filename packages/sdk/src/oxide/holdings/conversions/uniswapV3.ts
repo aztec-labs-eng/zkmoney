@@ -83,6 +83,7 @@ export const uniswapV3Conversion: ConversionAdapter = {
       },
     }
     return {
+      leg: { stable: psm.gem, path: spot.path },
       steps: (direction, minOut) => legs[direction](minOut),
       quote: (direction, amount) => quotes[direction](amount),
     }

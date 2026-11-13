@@ -4,9 +4,9 @@ import type { ConversionKind, ExecutorHolding, MultiStepExecutor } from "@obsidi
 import { WalletError } from "@obsidion/core/errors"
 import type { Step } from "@oxide/l1-contracts/multi_step/index.js"
 import { BaseError, erc20Abi, keccak256, numberToHex, slice } from "viem"
-import type { PublicClient } from "viem"
+import type { Address, PublicClient } from "viem"
 import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
-import type { HoldingDeployment } from "./holdingDeployment.js"
+import type { CheckedSwapHop, HoldingDeployment } from "./holdingDeployment.js"
 
 /** Into the vault, or out of it. */
 export type MoveDirection = "in" | "out"
@@ -21,8 +21,17 @@ export interface ConversionQuote {
   minOut: bigint
 }
 
+/** Where a conversion's asset meets a Uniswap V3 route: a stable token, and the hops from it. */
+export interface ConversionLeg {
+  stable: Address
+  /** From `stable` to the holding's asset; empty when they are one. */
+  path: readonly CheckedSwapHop[]
+}
+
 /** A conversion on one deployment's adapters. */
 export interface BoundConversion {
+  /** Set when a swap may reach the holding's asset from `leg.stable` without the base. */
+  leg?: ConversionLeg
   /** The steps before the terms step moving in and after it moving out; they return `minOut` or more. */
   steps(direction: MoveDirection, minOut: bigint): Step[]
   quote(direction: MoveDirection, amount: bigint): Promise<ConversionQuote>

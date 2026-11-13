@@ -131,7 +131,9 @@ describe("the UniswapV3 conversion", () => {
       out: shape(conversion.steps("out", 1n)),
       buy: encodedPath(buy!),
       sell: encodedPath(sell!),
+      leg: conversion.leg,
     }).toEqual({
+      leg: { stable: USDC, path: PATH },
       in: [
         [MAKER_PSM_ADAPTER, "psmBuyGem", DAI, USDC],
         [UNISWAP_V3_ADAPTER, "uniswapV3ExactIn", USDC, WBTC],

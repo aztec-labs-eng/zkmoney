@@ -103,6 +103,7 @@ export const psmConversion: ConversionAdapter = {
       },
     }
     return {
+      leg: { stable: psm.gem, path: [] },
       steps: (direction, minOut) => legs[direction](minOut),
       quote: (direction, amount) => quotes[direction](amount),
     }
