@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { HomeQuickActionsRow, type HomeQuickAction } from "./Buttons"
-import { SkeletonBlock } from "./Effects"
+import { Shimmer, SkeletonBlock } from "./Effects"
 
 export interface BalanceHeroCardProps {
   /** The whole part, such as "$17,226". */
@@ -9,9 +9,9 @@ export interface BalanceHeroCardProps {
   fraction?: string
   /** Under the amount. */
   caption?: ReactNode
-  /** Shows a skeleton in place of the amount. */
+  /** No figure yet: a shimmering placeholder of the amount's size, marked busy. */
   loading?: boolean
-  /** Dims the amount and marks it busy, while it syncs. */
+  /** A known figure still being read: the amount shimmers and is marked busy. */
   busy?: boolean
   amountTestId?: string
   /** The tiles on the right, at size "lg". */
@@ -34,15 +34,15 @@ export function BalanceHeroCard({
   return (
     <section className="zkm-balance-hero">
       <div className="zkm-balance-hero__row">
-        <div className="zkm-balance-hero__stats">
+        <div className="zkm-balance-hero__stats" aria-busy={loading || busy || undefined}>
           {loading ? (
-            <SkeletonBlock width={220} height={58} radius={12} />
+            <Shimmer className="zkm-balance-hero__placeholder">
+              <SkeletonBlock width="100%" height={58} radius={12} style={{ height: "100%" }} />
+            </Shimmer>
           ) : (
             <p
               className={
-                busy
-                  ? "zkm-balance-hero__amount zkm-balance-hero__amount--busy"
-                  : "zkm-balance-hero__amount"
+                busy ? "zkm-balance-hero__amount zkm-glyph-shimmer" : "zkm-balance-hero__amount"
               }
               aria-busy={busy || undefined}
               data-testid={amountTestId}

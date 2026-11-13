@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { Icon } from "./Icon"
 import { ComingSoonPill } from "./Rows"
+import { Shimmer, SkeletonBlock } from "./Effects"
 
 export interface MenuListProps {
   children: ReactNode
@@ -34,7 +35,8 @@ export interface MenuListRowProps {
   testId?: string
   /** On the `value`, for a test that reads the figure alone. */
   valueTestId?: string
-  /** Marks the `value` busy, as a balance that is still syncing. */
+  /** A balance still being read: the `value` shimmers and is marked busy; without a `value`, a
+   * shimmering placeholder stands in for it. */
   valueBusy?: boolean
   /** "brand" puts the glyph on the brand gradient tile, as the Portfolio account rows do. */
   iconTone?: "neutral" | "brand"
@@ -85,14 +87,22 @@ export function MenuListRow({
           </span>
         )}
       </span>
-      {value !== undefined && (
+      {value !== undefined ? (
         <span
-          className="zkm-menu-row__value"
+          className={valueBusy ? "zkm-menu-row__value zkm-glyph-shimmer" : "zkm-menu-row__value"}
           data-testid={valueTestId}
           aria-busy={valueBusy || undefined}
         >
           {value}
         </span>
+      ) : (
+        valueBusy && (
+          <span className="zkm-menu-row__placeholder" aria-busy="true">
+            <Shimmer>
+              <SkeletonBlock width="100%" height={19} radius={6} />
+            </Shimmer>
+          </span>
+        )
       )}
       {comingSoon && <ComingSoonPill label={comingSoon} tone="neutral" />}
       {!dimmed && !comingSoon && (chevron ?? interactive) && (

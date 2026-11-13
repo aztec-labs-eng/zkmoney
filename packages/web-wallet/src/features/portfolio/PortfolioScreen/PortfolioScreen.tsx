@@ -75,7 +75,6 @@ function Portfolio() {
   const claimPending = useNameClaimPending()
   const [moving, setMoving] = useState(false)
   const apy = selectSavingsRate(savings)
-  const syncing = useStore(useSession().balances.view, (v) => v.syncing)
   const phone = usePhoneLayout()
   const { code: inviteCode } = useInvite()
   const inviteUrl = inviteCode && `https://${inviteLink(inviteCode)}`
@@ -138,7 +137,7 @@ function Portfolio() {
             <BalanceHeroCard
               {...splitCents(total ?? "")}
               loading={total === undefined}
-              busy={syncing}
+              busy={totals.busy}
               amountTestId="portfolio-total"
               caption={copy.totalCaption}
               actions={actions}
@@ -169,7 +168,7 @@ function Portfolio() {
                 subtitle={copy.wallet.subtitle}
                 value={figure(totals.main.known ? totals.main.shown : undefined)}
                 valueTestId="wallet-balance"
-                valueBusy={syncing || totals.main.updating}
+                valueBusy={totals.busy}
                 onClick={() => navigate(WALLET_PATH)}
               />
               {savings.available && (
@@ -185,6 +184,7 @@ function Portfolio() {
                   subtitleTone={apy === undefined ? "default" : "positive"}
                   value={figure(totals.savings)}
                   valueTestId="savings-balance"
+                  valueBusy={totals.syncing}
                   onClick={() => navigate(SAVINGS_PATH)}
                 />
               )}
