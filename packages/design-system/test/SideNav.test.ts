@@ -75,6 +75,33 @@ describe("SideNavExpandable", () => {
     expect(toggle().getAttribute("aria-expanded")).toBe("true")
   })
 
+  it("keeps a held open state across a remount", () => {
+    let held = true
+    const mount = () =>
+      act(() =>
+        root.render(
+          createElement(SideNavExpandable, {
+            icon: "wallet-line",
+            label: "Wallet",
+            toggleLabel: "Toggle",
+            onSelect: () => {},
+            expanded: held,
+            onExpandedChange: (next: boolean) => {
+              held = next
+              mount()
+            },
+            children: createElement(SideNavItem, { icon: "add-large-line", label: "Payments" }),
+          }),
+        ),
+      )
+    mount()
+    click(toggle())
+    act(() => root.unmount())
+    root = createRoot(host)
+    mount()
+    expect(toggle().getAttribute("aria-expanded")).toBe("false")
+  })
+
   it("selects the page from the label without toggling", () => {
     render({ childSelected: true })
     const before = selects

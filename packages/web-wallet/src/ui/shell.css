@@ -253,6 +253,10 @@
   -webkit-backdrop-filter: blur(24px);
 }
 
+/* Focused only as the landing spot when a layout switch removes the focused control. */
+.ww-main:focus {
+  outline: none;
+}
 .ww-main {
   flex: 1;
   min-width: 0;

@@ -106,6 +106,22 @@ export interface SideNavExpandableProps {
   toggleLabel: string
   /** SideNavItems shown under the header while expanded. */
   children: ReactNode
+  /** With `onExpandedChange`, the open state from `useSideNavExpanded` held by the caller, so it
+   * survives the entry remounting. Without it the entry holds its own. */
+  expanded?: boolean
+  onExpandedChange?: (expanded: boolean) => void
+}
+
+/** A SideNavExpandable's open state: open at first, and reopened whenever its page or a
+ * sub-entry's becomes current; the chevron wins until then. */
+export function useSideNavExpanded(selected = false, childSelected = false) {
+  const [expanded, setExpanded] = useState(true)
+  const [current, setCurrent] = useState({ selected, childSelected })
+  if (current.selected !== selected || current.childSelected !== childSelected) {
+    setCurrent({ selected, childSelected })
+    if (selected || childSelected) setExpanded(true)
+  }
+  return [expanded, setExpanded] as const
 }
 
 /**
@@ -120,14 +136,14 @@ export function SideNavExpandable({
   onSelect,
   toggleLabel,
   children,
+  expanded: heldExpanded,
+  onExpandedChange,
 }: SideNavExpandableProps) {
   const itemsId = useId()
-  const [expanded, setExpanded] = useState(true)
-  const [current, setCurrent] = useState({ selected, childSelected })
-  if (current.selected !== selected || current.childSelected !== childSelected) {
-    setCurrent({ selected, childSelected })
-    if (selected || childSelected) setExpanded(true)
-  }
+  const [ownExpanded, setOwnExpanded] = useSideNavExpanded(selected, childSelected)
+  const held = heldExpanded !== undefined && onExpandedChange !== undefined
+  const expanded = held ? heldExpanded : ownExpanded
+  const setExpanded = held ? onExpandedChange : setOwnExpanded
   // Collapsed over a current sub-entry, the header carries the selection so the page stays located.
   const showSelected = selected || (childSelected && !expanded)
   return (
