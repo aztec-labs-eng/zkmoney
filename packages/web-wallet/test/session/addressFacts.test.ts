@@ -17,8 +17,8 @@ import {
   verdictFromFacts,
   type AddressFacts,
   type FreshAddressVerdict,
-} from "../../../src/features/withdraw/addressFacts"
-import { testQuery } from "../../support/query"
+} from "../../src/session/addressFacts"
+import { testQuery } from "../support/query"
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
 const LOWER = TARGET.toLowerCase() as Address

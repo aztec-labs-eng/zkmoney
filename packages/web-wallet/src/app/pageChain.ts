@@ -87,7 +87,7 @@ import {
   type BridgeOutPriced,
   type WebBridgeOut,
 } from "../features/withdraw/bridgeOutQuote"
-import { l1AddressActivities, type L1AddressActivity } from "../features/withdraw/addressFacts"
+import { l1AddressActivities, type L1AddressActivity } from "../session/addressFacts"
 import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
 import {
   simulateSwapForTuple,
