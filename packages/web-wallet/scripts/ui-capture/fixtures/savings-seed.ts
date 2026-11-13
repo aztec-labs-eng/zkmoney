@@ -152,6 +152,7 @@ const FIXTURES = {
   unworded: { held: [SKY], unworded: true },
   switch: SWITCH,
   switched: SWITCH,
+  switchUnworded: { ...SWITCH, unworded: true },
 } as const satisfies Record<string, FixtureSpec>
 type SavingsFixture = keyof typeof FIXTURES
 const spec = (fixture: SavingsFixture): FixtureSpec => FIXTURES[fixture]
@@ -212,8 +213,9 @@ const WORDS = {
  * while Sky's do. `loading` holds both with their shares unread; `unrated` reads no rate for the
  * vault, and `unpriced` no price. `unworded` is `funded` under a profile with no words. `switch`
  * holds a USDC and a USDT vault and lists a DAI one too, all on the executor, so each swaps into
- * the others; `switched` adds a swap pending, done, delayed and recovered. It needs an active
- * `flowFixture`, and each path a plan loads carries it.
+ * the others; `switched` adds a swap pending, done, delayed and recovered; `switchUnworded` is
+ * `switch` under a profile with no words. It needs an active `flowFixture`, and each path a plan
+ * loads carries it.
  */
 export function savingsFixture(): SavingsFixture | null {
   const name = new URLSearchParams(location.search).get("savingsFixture")

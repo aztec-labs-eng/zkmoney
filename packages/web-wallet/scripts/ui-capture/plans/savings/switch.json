@@ -52,6 +52,29 @@
       "file": "switch-review.png",
       "state": "Review of a switch into the USDT vault, with its terms"
     },
+    {
+      "action": "goto",
+      "path": "/savings?demo=fresh&flowFixture=success&savingsFixture=switchUnworded"
+    },
+    { "action": "waitFor", "selector": "[data-testid=savings-holdings][data-hydrated]" },
+    { "action": "click", "role": "button", "name": "Move funds", "exact": true },
+    { "action": "fill", "label": "Amount to move", "value": "100" },
+    { "action": "waitFor", "selector": "dialog button:has-text(\"Review\"):enabled" },
+    {
+      "action": "screenshot",
+      "file": "switch-unworded-to-main.png",
+      "state": "No words for any vault: a move to Main Account still goes"
+    },
+    { "action": "click", "testId": "move-change-to" },
+    { "action": "waitFor", "selector": "[role=listbox]" },
+    { "action": "click", "selector": "[role=listbox] > button:nth-of-type(2)" },
+    { "action": "waitFor", "testId": "move-no-terms" },
+    { "action": "wait", "ms": 600 },
+    {
+      "action": "screenshot",
+      "file": "switch-no-terms.png",
+      "state": "A switch into a vault with no words: blocked"
+    },
     { "action": "goto", "path": "/savings?demo=fresh&flowFixture=success&savingsFixture=funded" },
     { "action": "waitFor", "selector": "[data-testid=savings-holdings][data-hydrated]" },
     {
