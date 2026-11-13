@@ -31,6 +31,20 @@ export interface MoveRouteArgs {
   conversionMinOut: bigint
   /** Opens to the account that claims the deposit at the destination portal. */
   recipientCommitment: Hex
+  /** Pays the relayer in the base's token, in place of the relayer tip in the source's. */
+  tipLane?: TipLane
+}
+
+/**
+ * A fixed slice of the source, run through `steps` to the base's token and paid to `to`, the
+ * deployment's `OperationExecutor`, which hands the relayer what it gains.
+ */
+export interface TipLane {
+  /** The slice, in the source token. */
+  amount: bigint
+  /** From the source token to the base's token; the last one bounds what `to` gets. */
+  steps: readonly Step[]
+  to: Address
 }
 
 /** A bridge end of a move: its portal and the token it holds. */
@@ -64,9 +78,10 @@ export interface CompiledMove {
 }
 
 /**
- * A move's route: everything the executor keeps after the relayer tip, in one lane, converted and
- * run through the terms step into the destination portal. Throws as oxide's builders do, on a step
- * that takes the wrong token or an unbounded terms step.
+ * A move's route: everything the executor keeps after the relayer tip and any tip lane, in one
+ * lane, converted and run through the terms step into the destination portal. Throws as oxide's
+ * builders do, on a step that takes the wrong token, an unbounded terms step, or a tip lane paid at
+ * the adapter the move's first step runs on.
  */
 export function compileMove(
   { deployment, conversion, terms }: HoldingRoute,
@@ -86,12 +101,21 @@ export function compileMove(
     portal: { address: destination.portal, asset: destination.token },
     recipientCommitment,
   })
-  const route = withdrawalRoute({ token: source.token }).remainder((lane) =>
-    steps.reduce((built: LaneBuilder, step: Step) => built.step(step), lane).end(end),
-  )
-  const calls = [...steps, end].map((step) => ({ target: step.adapter, call: step.fn }))
+  const { tipLane } = args
+  const lanes = withdrawalRoute({ token: source.token })
+  if (tipLane) {
+    lanes.fixed(tipLane.amount, (lane) => stepAll(lane, tipLane.steps).to(tipLane.to))
+  }
+  const route = lanes.remainder((lane) => stepAll(lane, steps).end(end))
+  const calls = [...(tipLane?.steps ?? []), ...steps, end].map((step) => ({
+    target: step.adapter,
+    call: step.fn,
+  }))
   return { route, calls }
 }
+
+const stepAll = (lane: LaneBuilder, steps: readonly Step[]) =>
+  steps.reduce((built: LaneBuilder, step: Step) => built.step(step), lane)
 
 /** The recovery chunks a move's withdrawal may take: what a sponsored `withdraw` is budgeted at. */
 export const MOVE_RECOVERY_CHUNKS = MAX_WITHDRAWAL_RECOVERY_CHUNKS
@@ -160,7 +184,10 @@ export function routeWithdrawal(
   return { operation, payload, calls, recoveryChunks }
 }
 
-/** Every field of a move is fixed-width, so any amounts and secrets size its recovery data. */
+/**
+ * Every field of a move without a tip lane is fixed-width, so any amounts and secrets size its
+ * recovery data.
+ */
 export const SIZING_MOVE = {
   from: AztecAddress.ZERO,
   amount: 1n,

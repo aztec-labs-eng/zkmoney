@@ -71,7 +71,12 @@ export interface WithdrawalOptions {
    * `MultiStepExecutor`, which the burn's recipient names, under a route through `executor`'s
    * adapters. Its memo names the move. Nothing rides the burn tx.
    */
-  multiStep?: { operation: WithdrawOperation; executor: MultiStepExecutor }
+  multiStep?: {
+    operation: WithdrawOperation
+    executor: MultiStepExecutor
+    /** The token the relayer is paid in, when a tip lane pays it other than the withdrawn token. */
+    payoutToken?: EthAddress
+  }
 }
 
 /** Where a burn settles and what rides its tx; the burn itself is a direct withdraw or a nested one. */
@@ -130,23 +135,23 @@ export async function planPayout(
   }
   if (options.multiStep) assertVaultMove(burn, options, options.multiStep)
   const executor = EthAddress.fromString(options.escrow?.executor ?? tuple.plainWithdrawalExecutor)
-  const dai = EthAddress.fromString(tuple.token)
+  const withdrawnToken = EthAddress.fromString(tuple.token)
   const [broadcaster, fee] = await Promise.all([
     registerBroadcaster(wallet, service, tuple.l2Broadcaster),
     options.escrow?.withdrawalFee ?? readPlainWithdrawalFee(options.l1, executor),
   ])
 
   const portal = EthAddress.fromString(tuple.portal)
-  const finalizationRequest = { broadcaster, portal, payoutToken: dai }
+  const finalizationRequest = { broadcaster, portal, payoutToken: withdrawnToken }
   const plainWithdrawal = { executor, fee }
 
   if (options.multiStep) {
-    const { operation } = options.multiStep
+    const { operation, payoutToken } = options.multiStep
     return {
       executor: operation.executor,
       plainWithdrawal,
       userPayload: operation.userPayload,
-      finalizationRequest,
+      finalizationRequest: { ...finalizationRequest, payoutToken: payoutToken ?? withdrawnToken },
       memo: operation.recoveryMemo ?? Buffer.alloc(0),
       broadcasts: [],
     }
@@ -192,7 +197,7 @@ export async function planPayout(
   const built = buildSwapOnWithdraw({
     broadcaster,
     swapEscrowFactoryV2: EthAddress.fromString(tuple.swapEscrowFactoryV2),
-    dai,
+    dai: withdrawnToken,
     from: burn.from,
     plainWithdrawalExecutor: { address: executor, fee },
     amount: burn.amount,
