@@ -16,7 +16,7 @@ A focused row draws `--focus-ring` inside its edges, and the first and last rows
 
 `control` puts an interactive control at the end, such as a `GradientToggle` (give it an `ariaLabel`) or a `SegmentedControl`; a row with a control is never a button itself. `footer` goes under the subtitle, such as a "3 pending" `PillButton`. `external` swaps the chevron for an external-link mark, for a row that opens a page outside the wallet.
 
-`density="compact"` on the `MenuList` is the settings list: 64px rows, a 32px disc on `--surface-disc`, a 16px medium title, an 11px subtitle, and a 14px value in the secondary color that ends in an ellipsis when it runs out of room.
+`density="compact"` on the `MenuList` is the settings list: 64px rows, a 32px disc on `--surface-disc`, a 16px medium title that wraps rather than ending in an ellipsis, an 11px subtitle, and a 14px value in the secondary color that ends in an ellipsis when it runs out of room.
 
 `wrap` lets the title and subtitle run onto more lines, for a row whose subtitle is a sentence that must be read whole, as the Contacts entry for requests from people not in your contacts.
 
