@@ -224,26 +224,6 @@ export function bufferedMinOut(expectedOut: bigint, bufferBps: bigint): bigint {
   return (expectedOut * (BPS - bufferBps)) / BPS
 }
 
-/** What a vault takes and gives back now: a deposit in its asset, a redeem in its shares. */
-export interface TermsLimits {
-  /** For a deposit by the portal-deposit adapter's route, in the asset. */
-  maxDeposit: bigint
-  /** For a redeem of the vault portal's shares, in shares. */
-  maxRedeem: bigint
-}
-
-/** The vault's limits for a move's terms step. */
-export async function readTermsLimits({
-  deployment,
-  terms,
-}: Pick<HoldingRoute, "deployment" | "terms">): Promise<TermsLimits> {
-  const [maxDeposit, maxRedeem] = await Promise.all([
-    terms.reader.maxDeposit(deployment.portalDepositAdapter),
-    terms.reader.maxRedeem(deployment.held.portal),
-  ])
-  return { maxDeposit, maxRedeem }
-}
-
 interface MoveTerms {
   /** What the terms step returns for the routed amount at the current rate. */
   expectedOut: bigint
