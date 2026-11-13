@@ -52,6 +52,32 @@ export const Accounts: Story = {
   ),
 }
 
+/** Balances still being read: one known and refreshing, one not known yet. */
+export const Busy: Story = {
+  args: { ariaLabel: "Accounts", children: null },
+  render: (args) => (
+    <MenuList {...args}>
+      <MenuListRow
+        icon="wallet-line"
+        iconTone="brand"
+        title="Wallet"
+        subtitle="Available to spend"
+        value="$4,820.15"
+        valueBusy
+        onClick={open}
+      />
+      <MenuListRow
+        icon="line-chart-line"
+        iconTone="brand"
+        title="Savings"
+        subtitle="Earns interest on your funds"
+        valueBusy
+        onClick={open}
+      />
+    </MenuList>
+  ),
+}
+
 /** Sections not open yet, dimmed instead of labelled. */
 export const Dimmed: Story = {
   args: { ariaLabel: "Accounts", children: null },
