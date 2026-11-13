@@ -1,6 +1,6 @@
 /**
  * A sell of WETH, quoted and built by the sdk, releases with its relayer tip paid in DAI by its tip
- * lane. Requires the mainnet-fork sandbox with WETH listed (`pnpm sandbox:up` with
+ * lane, and the same sell tipped as much in WETH does not. Requires the mainnet-fork sandbox with WETH listed (`pnpm sandbox:up` with
  * `SANDBOX_L1_FORK_URL`), the mock TEE, and the relayer that checks profit
  * (`pnpm --dir packages/tooling/sandbox-env/oxide-relayer start:profit`).
  * Run: pnpm --dir packages/sdk test:fork test/sandbox/spotTipLane.fork.test.ts
@@ -40,9 +40,10 @@ import {
   hasClaimFpcSubscription,
   loadTeeSigner,
   quoteMove,
+  readAssetUsd,
   readHoldingRoute,
 } from "../../src/index.js"
-import type { MoveArgs } from "../../src/index.js"
+import type { HoldingRoute, MoveArgs } from "../../src/index.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
 import { fundOxideDeposit } from "../utils/relayer/oxideDeposit.js"
@@ -61,6 +62,8 @@ const WETH = getAddress("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2")
 const UNISWAP_V3_FACTORY = getAddress("0x1F98431c8aD98523631AE4a59f267346ea31F984")
 const FUNDED = 200n * 10n ** 18n
 const ONE = 10n ** 18n
+/** How long the relayer has to decide on the control sell: several of its 30 s retries. */
+const CONTROL_WAIT_MS = 5 * 60_000
 const RELAYER_STATE_DIR =
   process.env.RELAYER_WORKDIR ??
   fileURLToPath(new URL("../../../tooling/sandbox-env/oxide-relayer/runtime/", import.meta.url))
@@ -138,7 +141,7 @@ function relayerRecord(portal: Address, l2TxHash: string) {
 await assertFork()
 const holding = await wethHolding()
 
-it("releases a WETH sell whose quoted tip lane pays the relayer in DAI", async () => {
+it("releases a WETH sell whose tip lane pays in DAI, and defers one tipped as much in WETH", async () => {
   const baseTuple = holding.base.tuple
   const heldTuple = holding.held.tuple
   const route = await readHoldingRoute(l1, HOLDING_ADAPTERS, holding)
@@ -211,8 +214,9 @@ it("releases a WETH sell whose quoted tip lane pays the relayer in DAI", async (
       source: typeof main,
       sourceTuple: typeof baseTuple,
       args: Omit<MoveArgs, "from" | "recovery" | "recoveryMemo" | "proverTip">,
+      moveRoute: HoldingRoute = route,
     ) => {
-      const { operation, payload, payoutToken } = buildMove(route, {
+      const { operation, payload, payoutToken } = buildMove(moveRoute, {
         ...args,
         from: account.getAddress(),
         proverTip: 0n,
@@ -357,6 +361,51 @@ it("releases a WETH sell whose quoted tip lane pays the relayer in DAI", async (
         `the executor's gas floor ${cost} DAI wei (gasToCover ${gasToCover} at ` +
         `${receipt.effectiveGasPrice} wei, ${tokenWeiPerEth} DAI wei per ETH); ` +
         `released ${releaseMs} ms after the burn; sold for ${sold.args.amount} DAI wei`,
+    )
+
+    // The control: the other half, built as before tip lanes and tipped in WETH worth the lane's DAI
+    // at the feed price.
+    const { spot, ...unlaned } = deployment
+    const { usdPerToken } = await readAssetUsd(l1, spot!.price, 18)
+    const controlTip = (tipLane.minOut * ONE + usdPerToken - 1n) / usdPerToken
+    const controlFloor = await route.conversion.quote("out", weth - half - controlTip)
+    const controlCommitment = await commitment(Fr.random())
+    const control = await burn(
+      held,
+      heldTuple,
+      {
+        direction: "out",
+        amount: weth - half,
+        minOut: 1n,
+        conversionMinOut: controlFloor.minOut,
+        relayerTip: controlTip,
+        recipientCommitment: controlCommitment,
+      },
+      { ...route, deployment: unlaned },
+    )
+    const deferred = await vi.waitFor(
+      async () => {
+        await advanceChain(wallet, accounts[0]!, sponsoredFeePaymentMethod)
+        const record = relayerRecord(heldTuple.portal as Address, control.txHash)
+        if (record?.last_reason !== "unprofitable") {
+          throw new Error(`the relayer has not deferred the control: ${JSON.stringify(record)}`)
+        }
+        return record
+      },
+      { timeout: CONTROL_WAIT_MS, interval: 10_000 },
+    )
+    expect(deferred).toMatchObject({ status: "pending", last_reason: "unprofitable" })
+    const controlReleased = await l1.getContractEvents({
+      address: baseTuple.portal as Address,
+      abi: OxidePortalAbi,
+      eventName: "Deposit",
+      args: { recipientCommitment: controlCommitment },
+      fromBlock: control.fromBlock,
+    })
+    expect(controlReleased).toEqual([])
+    console.log(
+      `control sell of ${weth - half} WETH wei tipped ${controlTip} WETH wei: ` +
+        `the relayer deferred it as ${deferred.last_reason}, status ${deferred.status}`,
     )
   } finally {
     await wallet.stop()
