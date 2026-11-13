@@ -28,7 +28,7 @@ export default {
   },
   kind: { friend: "zk.money friend", wallet: "External wallet", app: "App" },
   kindShort: { friend: "Friend", wallet: "External", app: "App" },
-  privacy: "{level}. How is privacy rated?",
+  privacy: "{level}. How privacy is rated",
   unsaved: {
     title: "Not in your contacts",
     adding: "Adding…",

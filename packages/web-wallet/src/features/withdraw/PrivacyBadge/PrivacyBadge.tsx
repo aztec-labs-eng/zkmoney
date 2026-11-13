@@ -137,6 +137,11 @@ export function PrivacyRatedModal({ onClose }: { onClose: () => void }) {
         <h2>{copy.rated}</h2>
         <p>{copy.ratedBody}</p>
       </div>
+      <span className={styles.legend}>
+        <span data-tone="clear">{copy.legend.clear}</span>
+        <span data-tone="weak">{copy.legend.weak}</span>
+        <span data-tone="direct">{copy.legend.direct}</span>
+      </span>
       <div className={`${styles.card} ${styles.questions}`}>
         {QUESTIONS.map(([question, body], i) => (
           <span key={question} className={styles.question}>
