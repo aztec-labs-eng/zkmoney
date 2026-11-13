@@ -24,7 +24,8 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
-import { PickerList } from "../../../ui/PickerList/PickerList"
+import { PickerList, type PickerItem } from "../../../ui/PickerList/PickerList"
+import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import {
   amountError,
@@ -212,7 +213,9 @@ export function MoveFundsSheet({
   )
   const wallet = useStore(session.balances.view)
   const [maxed, setMaxed] = useState(false)
-  const [phase, setPhase] = useState<"amount" | "vault" | "to" | "confirm" | "working">("amount")
+  const [phase, setPhase] = useState<"amount" | "vault" | "confirm" | "working">("amount")
+  /** Which asset chip's choices are open. The From and To labels stay labels. */
+  const [menu, setMenu] = useState<"from" | "to">()
   const [priced, setPriced] = useState<{
     key: string
     quote?: SheetQuote
@@ -564,23 +567,51 @@ export function MoveFundsSheet({
     onClose()
   }
   const dismiss =
-    phase === "working"
-      ? undefined
-      : phase === "vault" || phase === "to"
-      ? () => setPhase("amount")
-      : onClose
+    phase === "working" ? undefined : phase === "vault" ? () => setPhase("amount") : onClose
   // Out of a vault that can swap, the move picks where it lands.
   const routed = destinations.length > 0
   // The swap's amount step brings its own head.
   const widget = phase === "amount" && routed
   const title =
-    phase === "vault"
-      ? copy.title.vault
-      : phase === "to"
-      ? copy.title.to
-      : routed
-      ? copy.title.route
-      : copy.title[direction]
+    phase === "vault" ? copy.title.vault : routed ? copy.title.route : copy.title[direction]
+  const pickSource = (id: string) => {
+    setChosen(id)
+    // A destination the new source cannot swap into is dropped, not kept for later.
+    if (into && !session.vaultSwapTargets.get().get(id)?.includes(into)) setInto(undefined)
+    setMaxed(false)
+    setMenu(undefined)
+    setPhase("amount")
+  }
+  const pickDestination = (id: string) => {
+    setInto(id === MAIN ? undefined : id)
+    setMenu(undefined)
+  }
+  const assetChoice = (
+    asset: TransferAsset,
+    side: "from" | "to",
+    items: readonly PickerItem[],
+    selected: string | undefined,
+    onPick: (id: string) => void,
+  ): TransferAsset => ({
+    ...asset,
+    testId: `move-change-${side}`,
+    onPick: () => setMenu((open) => (open === side ? undefined : side)),
+    onDismiss: () => setMenu(undefined),
+    menu:
+      menu === side ? <PickerList selected={selected} onPick={onPick} items={items} /> : undefined,
+  })
+  const toItems: PickerItem[] = [
+    {
+      id: MAIN,
+      icon: (
+        <span className={styles.main} aria-hidden>
+          {copy.mainInitial}
+        </span>
+      ),
+      title: copy.main,
+    },
+    ...destinations.map((figures) => vaultPickerItem(holdingRow(figures, holdingCopy))),
+  ]
 
   return (
     <Modal
@@ -612,8 +643,6 @@ export function MoveFundsSheet({
           title={title}
           send={{
             who: vaultName(row),
-            onPickWho: choices.length > 1 ? () => setPhase("vault") : undefined,
-            whoTestId: "move-change-from",
             testId: "move-from",
             ariaLabel: fmt(copy.amountFrom, { account: from }),
             value: amount,
@@ -623,12 +652,19 @@ export function MoveFundsSheet({
             },
             note: `${copy.available} ${availableKnown ? usdAtomicFloor(available) : "—"}`,
             max: { onClick: () => setMaxed(true), disabled: !maxAmount },
-            asset: vaultTransferAsset(row),
+            asset:
+              choices.length > 1
+                ? assetChoice(
+                    vaultTransferAsset(row),
+                    "from",
+                    choices.map(vaultPickerItem),
+                    row.id,
+                    pickSource,
+                  )
+                : vaultTransferAsset(row),
           }}
           receive={{
             who: intoRow ? vaultName(intoRow) : copy.main,
-            onPickWho: () => setPhase("to"),
-            whoTestId: "move-change-to",
             testId: "move-to",
             approx: true,
             value: quoted ? floorToCents(quoted.net, DEFAULT_DECIMALS) : "",
@@ -638,7 +674,13 @@ export function MoveFundsSheet({
                 : quoted
                 ? { figure: usdAtomic(quoted.fee) }
                 : "unknown",
-            asset: intoRow ? vaultTransferAsset(intoRow) : mainTransferAsset(),
+            asset: assetChoice(
+              intoRow ? vaultTransferAsset(intoRow) : mainTransferAsset(),
+              "to",
+              toItems,
+              into ?? MAIN,
+              pickDestination,
+            ),
           }}
           errors={problem ? [problem] : []}
           notices={
@@ -648,7 +690,14 @@ export function MoveFundsSheet({
               {rateNote && <Warning tone={gain ? "info" : "warning"} title={rateNote} />}
             </>
           }
-          button={{ title: copy.review, disabled: !valid, onClick: () => setPhase("confirm") }}
+          button={{
+            title: copy.review,
+            disabled: !valid,
+            onClick: () => {
+              setMenu(undefined)
+              setPhase("confirm")
+            },
+          }}
         />
       )}
 
@@ -741,41 +790,7 @@ export function MoveFundsSheet({
         </>
       )}
 
-      {phase === "vault" && (
-        <MoveVault
-          row={row}
-          choices={choices}
-          onPick={(id) => {
-            setChosen(id)
-            // A destination the new source cannot swap into is dropped, not kept for later.
-            if (into && !session.vaultSwapTargets.get().get(id)?.includes(into)) setInto(undefined)
-            setMaxed(false)
-            setPhase("amount")
-          }}
-        />
-      )}
-
-      {phase === "to" && (
-        <PickerList
-          selected={into ?? MAIN}
-          onPick={(id) => {
-            setInto(id === MAIN ? undefined : id)
-            setPhase("amount")
-          }}
-          items={[
-            {
-              id: MAIN,
-              icon: (
-                <span className={styles.main} aria-hidden>
-                  {copy.mainInitial}
-                </span>
-              ),
-              title: copy.main,
-            },
-            ...destinations.map((figures) => vaultPickerItem(holdingRow(figures, holdingCopy))),
-          ]}
-        />
-      )}
+      {phase === "vault" && <MoveVault row={row} choices={choices} onPick={pickSource} />}
 
       {phase === "confirm" && (
         <>
