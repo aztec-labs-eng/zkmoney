@@ -4,14 +4,17 @@ import {
   assetUsd,
   balanceScope,
   balanceToMove,
+  holdingByDepositToken,
   derived,
   memoryStore,
   holdingEarned,
   holdingEarnedPending,
   lineLedger,
   holdingValue,
+  investHoldings,
   savingsHoldings,
   selectHoldings,
+  spotHoldings,
   type BackupRotationRecord,
   type BalanceEntry,
   type HoldingLine,
@@ -296,13 +299,23 @@ export function selectSavingsTokens(
   listed: readonly string[] | undefined,
 ): ReadonlyMap<string, string> | undefined {
   const deployment = ready(holdings)
-  if (!deployment) return undefined
-  const tokens = new Map<string, string>()
-  for (const holding of savingsHoldings(deployment, listed)) {
-    const token = holding.held.underlying.toLowerCase()
-    if (!tokens.has(token)) tokens.set(token, holding.id)
-  }
-  return tokens
+  return deployment && holdingByDepositToken(savingsHoldings(deployment, listed))
+}
+
+/**
+ * Where a deposit on each asset's L1 token lands, and every spot holding, once the deployment is
+ * read.
+ */
+export function selectInvestHoldings(
+  holdings: QueryState<DeploymentHoldings>,
+): { investTokens: ReadonlyMap<string, string>; spotHoldings: ReadonlySet<string> } | undefined {
+  const deployment = ready(holdings)
+  return (
+    deployment && {
+      investTokens: holdingByDepositToken(investHoldings(deployment, undefined)),
+      spotHoldings: spotHoldings(deployment),
+    }
+  )
 }
 
 /**

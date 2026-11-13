@@ -146,6 +146,13 @@ describe("savings", () => {
     expect(buildSavingsCsvRows({ walletToken: DAI, moves: [vaultSwapped], burns })).toEqual([])
   })
 
+  it("a spot holding's move has no row: it is Invest's", () => {
+    const buy = move({ holdingId: "weth" })
+    const csv = { walletToken: DAI, prices: PRICES, moves: [buy], burns }
+    expect(buildSavingsCsvRows(csv)).toHaveLength(1)
+    expect(buildSavingsCsvRows({ ...csv, spotHoldings: new Set(["weth"]) })).toEqual([])
+  })
+
   it("a move whose deposit is not yet claimed has no row", () => {
     const pending = move({ phase: "depositSeen" })
     expect(

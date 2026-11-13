@@ -2,8 +2,10 @@
 import { describe, expect, it } from "vitest"
 import type { Hash, Hex } from "viem"
 import type { MoveRecord } from "../../src/engine/moveTransition"
+import { buildSavingsCsvRows } from "../../src/core/services/activity/activityCsv"
 import { findMoveItem } from "../../src/engine/activityFeed"
 import { bridgeDetailTarget, findBridgeItem } from "../../src/engine/feedRules"
+import { DAI } from "../services/activity/csvFixtures"
 import { burn, feedOf, HOUR, kinds, NOW } from "./feedFixtures"
 
 const move = (over: Partial<MoveRecord> = {}): MoveRecord =>
@@ -154,6 +156,49 @@ describe("selectFeed: holding moves", () => {
     expect(feedOf({ movesReplayed: false }).savings.hydrated).toBe(false)
     expect(feedOf({ movesReplayed: true }).savings.hydrated).toBe(true)
     expect(feedOf({ moves: [move()], movesReplayed: false }).savings.hydrated).toBe(true)
+  })
+
+  it("lists a spot holding's moves in Invest, a swap across kinds in both, as each sees it", () => {
+    const at = (id: string, hours: number, over: Partial<MoveRecord>) =>
+      move({ id, startTime: NOW - hours * HOUR, ...over })
+    const moves = [
+      at("buy", 4, { holdingId: "weth" }),
+      at("save", 3, {}),
+      at("cross", 2, { direction: "out", intoHoldingId: "weth" }),
+      at("back", 1, { direction: "out", holdingId: "weth", intoHoldingId: "fea-sky" }),
+    ]
+    const rows = (list: { items: { id: string; direction: string }[] }) =>
+      list.items.map((item) => [item.id, item.direction])
+    const feed = feedOf({ moves }, { spotHoldings: new Set(["weth"]) })
+    expect(feed.invest.hydrated).toBe(true)
+    // The detail modal finds any move in savingsCsv; the export drops a spot holding's.
+    const deposit = { inboxIndex: 1n, amount: 100n, at: NOW - HOUR }
+    const claimed = moves.map((m) => ({ ...m, phase: "claimed" as const, deposit }))
+    const withClaims = feedOf({ moves: claimed }, { spotHoldings: new Set(["weth"]) })
+    expect(withClaims.savingsCsv.moves).toEqual(claimed)
+    const exported = buildSavingsCsvRows({ ...withClaims.savingsCsv, walletToken: DAI })
+    expect(exported).toHaveLength(1)
+    expect(rows(feed.savings)).toEqual([
+      ["move:back", "in"],
+      ["move:cross", "out"],
+      ["move:save", "in"],
+    ])
+    expect(rows(feed.invest)).toEqual([
+      ["move:back", "out"],
+      ["move:cross", "in"],
+      ["move:buy", "in"],
+    ])
+    // With no spot holding, Savings lists every move as its own, and Invest none.
+    const plain = feedOf({ moves })
+    expect(rows(plain.savings)).toEqual([
+      ["move:back", "out"],
+      ["move:cross", "out"],
+      ["move:save", "in"],
+      ["move:buy", "in"],
+    ])
+    expect(plain.invest.items).toEqual([])
+    // Before the holdings are read, Invest's history is not known to be empty.
+    expect(feedOf({ moves }, { savingsUnknown: true }).invest.hydrated).toBe(false)
   })
 
   it("opens a move from the notification of its burn", () => {

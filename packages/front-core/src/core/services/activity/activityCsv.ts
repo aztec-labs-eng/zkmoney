@@ -102,6 +102,8 @@ export interface SavingsCsvSources {
   burns: ReadonlyMap<string, WithdrawalRecord>
   /** Each priced holding's asset decimals, by holding id: a vault's figures are in its asset. */
   prices: ReadonlyMap<string, Pick<HoldingPrice, "assetDecimals">>
+  /** Every spot holding's id: their moves are Invest's, not Savings'. */
+  spotHoldings?: ReadonlySet<string>
 }
 
 /** Only settled transactions moved funds; pending ones may still fail. */
@@ -308,11 +310,13 @@ export function buildSavingsCsvRows({
   moves,
   burns,
   prices,
+  spotHoldings,
 }: SavingsCsvSources): ActivityCsvRow[] {
   return moves
     .flatMap((move): ActivityCsvRow[] => {
-      // A swap's funds stay in Savings.
+      // A swap's funds stay in the account's holdings.
       if (move.phase !== "claimed" || !move.deposit || move.intoHoldingId !== undefined) return []
+      if (spotHoldings?.has(move.holdingId)) return []
       const burn =
         move.withdrawalLocalId === undefined ? undefined : burns.get(move.withdrawalLocalId)
       const landed = move.deposit.amount
