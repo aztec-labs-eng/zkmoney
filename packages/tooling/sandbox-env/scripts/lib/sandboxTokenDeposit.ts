@@ -1,19 +1,16 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { findBalanceOfSlot, mappingSlot } from "@obsidion/sdk"
 import { depositThroughPortal, type SandboxDepositParams } from "@obsidion/sdk/test"
 import {
   createPublicClient,
   createTestClient,
   createWalletClient,
   http,
-  encodeAbiParameters,
-  keccak256,
   parseAbi,
-  parseAbiParameters,
   parseEther,
   publicActions,
   toHex,
-  zeroHash,
   type Address,
   type Hex,
 } from "viem"
@@ -22,16 +19,10 @@ import { foundry } from "viem/chains"
 import { wardOnFork } from "./sandboxFork.js"
 
 const DRIVE_TIMEOUT_MS = 3 * 60 * 1000
-const erc20Abi = parseAbi([
-  "function mint(address to, uint256 amount)",
-  "function balanceOf(address holder) view returns (uint256)",
-])
-/** The storage slots searched for a token's balance mapping. */
-const BALANCE_SLOTS = 64n
-
+const erc20Abi = parseAbi(["function mint(address to, uint256 amount)"])
 /**
  * Sets `holder`'s balance of `token` to `amount` by writing anvil storage, for a token nobody here
- * may mint, as a fork's WETH or WBTC. Finds the balance mapping's slot by trying each.
+ * may mint, as a fork's WETH or WBTC.
  */
 export async function dealToken(
   l1RpcUrl: string,
@@ -44,18 +35,11 @@ export async function dealToken(
     chain: foundry,
     transport: http(l1RpcUrl),
   }).extend(publicActions)
-  const balance = () =>
-    anvil.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [holder] })
-  for (let slot = 0n; slot < BALANCE_SLOTS; slot++) {
-    const index = keccak256(
-      encodeAbiParameters(parseAbiParameters("address, uint256"), [holder, slot]),
-    )
-    const before = (await anvil.getStorageAt({ address: token, slot: index })) ?? zeroHash
-    await anvil.setStorageAt({ address: token, index, value: toHex(amount, { size: 32 }) })
-    if ((await balance()) === amount) return
-    await anvil.setStorageAt({ address: token, index, value: before })
-  }
-  throw new Error(`found no balance slot of ${token} in its first ${BALANCE_SLOTS} slots`)
+  const slot = await findBalanceOfSlot(anvil, token).catch((cause: unknown) => {
+    throw new Error(`cannot deal ${token}: found no balance slot`, { cause })
+  })
+  const index = mappingSlot(holder, slot)
+  await anvil.setStorageAt({ address: token, index, value: toHex(amount, { size: 32 }) })
 }
 
 /**
@@ -82,7 +66,7 @@ export interface SandboxTokenDeposit {
   token: Address
   deal?: boolean
   portal: Address
-  /** Holds ETH; mints `amount` to itself and deposits it. */
+  /** Holds ETH; mints or is dealt `amount`, and deposits it. */
   depositorKey: Hex
   recipient: AztecAddress
   amount: bigint

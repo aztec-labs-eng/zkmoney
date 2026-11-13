@@ -8,6 +8,8 @@ const ASSET_TOKEN = "0x9999999999999999999999999999999999999999"
 const FEED = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const ELSEWHERE = "0x1212121212121212121212121212121212121212"
 const SKY_CONVERTER_ADAPTER = "0x1313131313131313131313131313131313131313"
+const MAKER_PSM_ADAPTER = "0x1414141414141414141414141414141414141414"
+const UNISWAP_V3_ADAPTER = "0x1515151515151515151515151515151515151515"
 const ID = "invest-sasset-v4"
 const WORDS = {
   name: "Sandbox Asset",
@@ -145,14 +147,14 @@ describe("investing assets", () => {
     [
       "a Uniswap path whose adapters the executor has",
       { conversion: "UniswapV3", path: [{ fee: 500, token: ASSET_TOKEN }] },
-      { makerPsmAdapter: ELSEWHERE, uniswapV3Adapter: SKY_CONVERTER_ADAPTER },
+      { makerPsmAdapter: MAKER_PSM_ADAPTER, uniswapV3Adapter: UNISWAP_V3_ADAPTER },
       undefined,
     ],
     [
       "a Uniswap path without the swap adapter",
       { conversion: "UniswapV3", path: [{ fee: 500, token: ASSET_TOKEN }] },
-      { makerPsmAdapter: ELSEWHERE },
-      "holding.unusableAddress",
+      { makerPsmAdapter: MAKER_PSM_ADAPTER },
+      "holding.unusableAddress: fea-multistep-v4 uniswapV3Adapter",
     ],
   ])("lists an asset only when the wallet can use it: %s", async (_, change, adapters, refusal) => {
     const entry = { ...asset, ...change }

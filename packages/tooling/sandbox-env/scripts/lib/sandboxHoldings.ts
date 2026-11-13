@@ -170,6 +170,9 @@ function usdsSpot(row: Record<string, unknown>, fail: (what: string) => never): 
   return row as unknown as UsdsSpot
 }
 
+/** Uniswap V3's largest fee, in hundredths of a basis point: 100%. */
+const MAX_POOL_FEE = 1_000_000
+
 /** One key, holding an address. */
 const addressOnly = (value: unknown, key: string): boolean => {
   const entries = Object.entries((value ?? {}) as Record<string, unknown>)
@@ -186,6 +189,7 @@ function forkSpot(row: Record<string, unknown>, fail: (what: string) => never): 
       Object.keys(hop ?? {}).length === 2 &&
       Number.isInteger(hop.fee) &&
       (hop.fee as number) > 0 &&
+      (hop.fee as number) <= MAX_POOL_FEE &&
       isAddress(String(hop.token)),
   )
   if (!hops.length || hops.length > 4 || !wellFormed) {
@@ -296,30 +300,33 @@ export async function deploySpots(params: {
   spots: readonly SandboxSpot[]
   deployPortal: (underlying: Address) => Promise<{ portal: Address; l2Token: string }>
 }): Promise<DeployedSpot[]> {
-  const { usds, frozen } = params
+  const { client, usds, frozen } = params
+  const held = async (spot: SandboxSpot) => {
+    if (isForkSpot(spot)) {
+      const feed = frozen.get(spot.tag)
+      return feed && { token: spot.token.address, feed, path: spot.path }
+    }
+    if (!usds) {
+      console.log(`Skipping spot asset ${spot.tag}: the sandbox deploys no Sky, so has no USDS`)
+      return undefined
+    }
+    const feed = await deployMockFeed(client, feedAnswer(spot.price.mock)!)
+    return { token: usds, feed: feed.toString() as Address }
+  }
   const deployed: DeployedSpot[] = []
   for (const spot of params.spots) {
-    if (isForkSpot(spot) && !frozen.has(spot.tag)) continue
-    if (!isForkSpot(spot) && !usds) {
-      console.log(`Skipping spot asset ${spot.tag}: the sandbox deploys no Sky, so has no USDS`)
-      continue
-    }
+    const asset = await held(spot)
+    if (!asset) continue
     console.log(`Deploying the portal of ${spot.name} (${spot.tag})...`)
-    const feed = isForkSpot(spot)
-      ? frozen.get(spot.tag)!
-      : ((await deployMockFeed(params.client, feedAnswer(spot.price.mock)!)).toString() as Address)
-    const token = isForkSpot(spot) ? spot.token.address : usds!
-    const deployedAtBlock = String(await params.client.getBlockNumber())
-    const { portal, l2Token } = await params.deployPortal(token)
+    const deployedAtBlock = String(await client.getBlockNumber())
+    const { portal, l2Token } = await params.deployPortal(asset.token)
     deployed.push({
       tag: spot.tag,
       conversion: spot.conversion,
-      token,
       portal,
       l2Token,
       deployedAtBlock,
-      feed,
-      ...(isForkSpot(spot) && { path: spot.path }),
+      ...asset,
     })
   }
   return deployed

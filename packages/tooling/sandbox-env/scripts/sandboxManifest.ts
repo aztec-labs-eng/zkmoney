@@ -8,8 +8,8 @@ import {
   extractPinnedOxideEnvTuple,
   oxideManifestEntries,
   oxideManifestGroups,
+  type SwapHop,
 } from "@obsidion/core/oxide"
-import type { SwapHop } from "@obsidion/core/oxide"
 import type { ConfigInvestPortal } from "@obsidion/config-client"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { investId } from "./lib/holdingFeatures.js"
@@ -245,7 +245,8 @@ function requireContract(bridge: SandboxBridgeOutputs, key: BridgeContract): str
   return bridge[key]
 }
 
-const bridgeId = (key: string, label: string): string => `brg-${key}-${label}`
+/** A bridge row's id in the manifest. */
+export const bridgeId = (key: string, label: string): string => `brg-${key}-${label}`
 
 const feeTokenBridgeOf = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs => ({
   key: outputs.bridgeKey,
@@ -279,7 +280,7 @@ export function sandboxInvestPortals(outputs: OxideSandboxOutputs): ConfigInvest
       base: outputs.portal,
       conversion,
       price: { kind: "chainlink", feed },
-      ...(path && { path }),
+      path,
     }
   })
 }

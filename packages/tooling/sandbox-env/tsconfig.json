@@ -33,6 +33,7 @@
     "scripts/sandboxVaultKnobs.ts",
     "scripts/transferAnvil.ts",
     "test/holdings/*.ts",
+    "test/forkSpots.test.ts",
     "test/sandboxHoldings.test.ts"
   ]
 }

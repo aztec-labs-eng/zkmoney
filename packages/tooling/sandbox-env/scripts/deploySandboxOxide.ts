@@ -662,10 +662,8 @@ const MAINNET_ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" as Add
  */
 async function etchRelayerPriceFeed(
   publicClient: ReturnType<typeof createPublicClient>,
-  deployedFeed: EthAddress,
+  runtime: Hex,
 ): Promise<void> {
-  const runtime = await publicClient.getCode({ address: deployedFeed.toString() as Address })
-  if (!runtime) throw new Error(`price feed ${deployedFeed} has no runtime code`)
   await publicClient.request({
     method: "anvil_setCode" as never,
     params: [MAINNET_ETH_USD_FEED, runtime] as never,
@@ -1387,14 +1385,23 @@ export async function deployLocalOxideSandbox(params: {
     const { portal: portalContract, l2Token } = await deployPortal(token)
 
     const priceFeed = await deployMockPriceFeed(extendedClient)
+    const stubCode = await publicClient.getCode({ address: priceFeed.toString() as Address })
+    if (!stubCode) throw new Error(`price feed ${priceFeed} has no runtime code`)
     const frozen = await freezeForkSpots({
       client: extendedClient,
       fork: Boolean(forkedSky),
       usdc: mainnetExternals().usdc,
-      stubCode: (await publicClient.getCode({ address: priceFeed.toString() as Address }))!,
+      stubCode,
+      bridged: [
+        token as Address,
+        ...(params.sky && forkedSky ? [forkedSky.usds, forkedSky.sUsds] : []),
+        ...params.vaults.flatMap(({ vault }) => ("address" in vault ? [vault.address] : [])),
+      ],
       spots: params.spots.filter(isForkSpot),
+      deployFeed: async (answer, decimals) =>
+        (await deployMockFeed(extendedClient, answer, decimals)).toString() as Address,
     })
-    await etchRelayerPriceFeed(publicClient, priceFeed)
+    await etchRelayerPriceFeed(publicClient, stubCode)
     const sky: SkyBridge | undefined = params.sky
       ? await deploySkyBridge({
           client: extendedClient,
@@ -1583,11 +1590,13 @@ export async function deployLocalOxideSandbox(params: {
     const holdingBridges: SandboxBridgeOutputs[] = []
     for (const holding of [...vaults, ...spots]) {
       const portal = EthAddress.fromString(holding.portal)
+      // The fee is in DAI's units: a fork asset, whose token is no dollar, is charged none.
+      const fee = "path" in holding && holding.path ? 0n : withdrawalFee
       const plain = await deployPlainWithdrawalExecutor(
         extendedClient,
         portal,
-        withdrawalFee,
-        withdrawalFee > 0n ? EthAddress.fromString(feeBeneficiary()) : EthAddress.ZERO,
+        fee,
+        fee > 0n ? EthAddress.fromString(feeBeneficiary()) : EthAddress.ZERO,
         owner,
         priceFeed,
       )
@@ -1629,7 +1638,7 @@ export async function deployLocalOxideSandbox(params: {
       key: tag,
       conversion,
       feed,
-      ...(path && { path }),
+      path,
     }))
     const features = {
       ...skyRows.features,
