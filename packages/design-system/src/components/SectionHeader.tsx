@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { Icon } from "./Icon"
+import { PillButton } from "./PillButton"
 
 export interface SectionHeaderProps {
   title: string
@@ -25,14 +25,11 @@ export function SectionHeader({
         {accessory}
       </div>
       {action && (
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable zkm-shell-pill"
+        <PillButton
+          label={action.label}
+          trailingIcon="arrow-right-s-line"
           onClick={action.onClick}
-        >
-          {action.label}
-          <Icon name="arrow-right-s-line" size={12} />
-        </button>
+        />
       )}
     </div>
   )

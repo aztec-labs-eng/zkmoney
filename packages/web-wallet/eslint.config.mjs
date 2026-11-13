@@ -11,6 +11,7 @@ export default migrated({
   storageBaseline: ["src/dev/seedDemo.ts"],
   browserStorage: ["src/dev/**/*.ts"],
   react: [
+    "src/features/activity/activityView.ts",
     "src/features/portfolio/accountTotals.ts",
     "src/ui/navPaths.ts",
     "src/ui/AppShell/activePath.ts",
@@ -421,7 +422,7 @@ export default migrated({
     "src/ui/activity/ActivityRow/ActivityRow.tsx",
     "src/ui/activity/pagedRows/pagedRows.tsx",
     "src/ui/flow/**/*.tsx",
-    "src/ui/screens/ActivityScreen/ActivityScreen.tsx",
+    "src/features/activity/ActivityScreen/ActivityScreen.tsx",
     "src/features/onboarding/OnboardingScreen/OnboardingScreen.tsx",
     "src/features/onboarding/EnterAppScreen/EnterAppScreen.tsx",
     "src/features/identity/OpenInBrowser/OpenInBrowser.tsx",
@@ -452,6 +453,7 @@ export default migrated({
     "src/features/deposit/ChangeWalletPicker/ChangeWalletPicker.tsx",
   ],
   tests: [
+    "test/features/activity/activityView.test.ts",
     "test/features/portfolio/accountTotals.test.ts",
     "test/ui/AppShell/activePath.test.ts",
     "e2e/preflight/page-state.spec.ts",
