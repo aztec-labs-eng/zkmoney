@@ -17,6 +17,7 @@ import {
   savingsHoldingRef,
   savingsHoldings,
   selectHoldings,
+  swapPairAllowed,
 } from "../../src/engine/holdings"
 import type { RecordSet } from "../../src/engine/persistentStore"
 import prod from "../fixtures/oxideReleases.v6-prod.json"
@@ -168,6 +169,17 @@ describe("a spot holding", () => {
       [WBTC.id, false],
       [WETH.id, true],
     ])
+  })
+
+  it("swaps with an asset or a Savings holding, either way", () => {
+    expect(
+      [
+        [WETH, WBTC],
+        [VAULT, SKY],
+        [SKY, WETH],
+        [WBTC, VAULT],
+      ].map(([from, to]) => swapPairAllowed(from!, to!)),
+    ).toEqual([true, true, true, true])
   })
 
   it("is read by every reader that must see all funds, listed or not", () => {

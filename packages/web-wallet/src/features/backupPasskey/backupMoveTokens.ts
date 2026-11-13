@@ -20,7 +20,10 @@ export async function backupMoveTokens(reads: PageChain): Promise<string[]> {
     reads.feeTokenBridgeTuple.read(),
     reads.holdings.read(),
   ])
-  const tokens = [requireTupleField(main, "l2Token"), ...heldBridges(holdings).map((h) => h.l2Token)]
+  const tokens = [
+    requireTupleField(main, "l2Token"),
+    ...heldBridges(holdings).map((h) => h.l2Token),
+  ]
   return tokens.filter((t, i) => tokens.findIndex((o) => o.toLowerCase() === t.toLowerCase()) === i)
 }
 

@@ -103,6 +103,16 @@ export const savingsHolding = (
   listed: readonly string[] | undefined,
 ): Holding | undefined => savingsHoldings(deployment, listed)[0]
 
+/** The kinds a holding of each kind swaps into: its own, and across Savings and Invest. */
+const SWAPS_INTO: Readonly<Record<HoldingKind, readonly HoldingKind[]>> = {
+  yield: ["yield", "spot"],
+  spot: ["spot", "yield"],
+}
+
+/** Whether the wallet offers a swap from `from` into `to`, by their kinds. */
+export const swapPairAllowed = (from: Holding, to: Holding): boolean =>
+  SWAPS_INTO[from.kind].includes(to.kind)
+
 /**
  * The holding an older build's Savings moves count in. Those moves ran through a Sky escrow, so it
  * is the first holding on that rail, whose factory their replay reads.
