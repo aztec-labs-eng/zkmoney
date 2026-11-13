@@ -264,7 +264,7 @@ describe("createPageChain", () => {
       activeWithdrawalExecutor: reads.activeWithdrawalExecutor,
       paylinkExecutor: reads.paylinkExecutor(FEE_TOKEN),
       holdings: reads.holdings,
-      holdingPrice: reads.holdingPrice({ held: DEMO_OXIDE_DEPLOYMENT.pinned }),
+      holdingPrice: reads.holdingPrice({ kind: "yield", held: DEMO_OXIDE_DEPLOYMENT.pinned }),
       savingsPrice: reads.savingsPrice,
       savingsPrices: reads.savingsPrices,
       tagResolution: reads.tagResolution("alice"),

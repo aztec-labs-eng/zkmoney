@@ -86,6 +86,29 @@ export class Reverted extends Error {
 }
 
 const lower = (a: string) => a.toLowerCase()
+
+const AGGREGATOR_ABI = [
+  {
+    type: "function",
+    name: "decimals",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "uint8" }],
+  },
+  {
+    type: "function",
+    name: "latestRoundData",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [
+      { name: "roundId", type: "uint80" },
+      { name: "answer", type: "int256" },
+      { name: "startedAt", type: "uint256" },
+      { name: "updatedAt", type: "uint256" },
+      { name: "answeredInRound", type: "uint80" },
+    ],
+  },
+] as const satisfies Abi
 const ETH = zeroAddress
 
 export class FakeL1 {
@@ -108,6 +131,8 @@ export class FakeL1 {
   /** Each ERC-4626 vault's assets per whole share, by block. */
   readonly sharePrices = new Map<string, (block: bigint) => bigint>()
   readonly vaultAssets = new Map<string, Address>()
+  /** Each Chainlink feed's answer and when it was given, in seconds. */
+  readonly feeds = new Map<string, { answer: bigint; updatedAt: bigint }>()
   /** A contract answers no call at a block before this one: it has no code there. */
   readonly deployedAt = new Map<string, bigint>()
   readonly client: PublicClient
@@ -168,6 +193,13 @@ export class FakeL1 {
     this.decimals.set(lower(address), decimals)
     this.sharePrices.set(lower(address), priceAt)
     this.vaultAssets.set(lower(address), asset)
+  }
+
+  /** A Chainlink USD feed of 8 decimals, last answering `answer` at the head's time. */
+  feed(address: Address, answer: bigint): void {
+    this.abis.set(lower(address), AGGREGATOR_ABI)
+    this.decimals.set(lower(address), 8)
+    this.feeds.set(lower(address), { answer, updatedAt: this.timeOf(this.head) })
   }
 
   row(token: Address, intent: number, row: TableRow): void {
@@ -348,6 +380,10 @@ export class FakeL1 {
         return this.timeOf(this.head)
       case "asset":
         return this.vaultAssets.get(target)
+      case "latestRoundData": {
+        const { answer, updatedAt } = this.feeds.get(target)!
+        return [1n, answer, updatedAt, updatedAt, 1n]
+      }
       case "convertToAssets": {
         const priceAt = this.sharePrices.get(target)!
         return ((args[0] as bigint) * priceAt(block)) / 10n ** BigInt(this.decimals.get(target)!)

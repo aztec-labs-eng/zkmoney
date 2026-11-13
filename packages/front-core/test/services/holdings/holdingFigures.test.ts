@@ -7,10 +7,15 @@ import {
   HOLDING_PRICE_EVERY_MS,
   RATE_SCALE,
   RATE_WINDOW_BLOCKS,
+  assetUsd,
   holdingPrices,
+  holdingUsd,
   selectHoldingFigures,
 } from "../../../src/core/services/holdings/holdingFigures"
-import type { HoldingPrice } from "../../../src/core/services/holdings/holdingFigures"
+import type {
+  HoldingPrice,
+  PricedHolding,
+} from "../../../src/core/services/holdings/holdingFigures"
 import type { LedgerMove } from "../../../src/engine/holdingLedger"
 import { queries } from "../../../src/engine/query"
 import type { QueryState } from "../../../src/engine/query"
@@ -21,7 +26,8 @@ const ONE = 10n ** 18n
 const vault = (n: number) => `0x${String(n).padStart(2, "0").repeat(20)}` as Address
 /** The vaults' asset: 6 decimals, as USDC under a Psm holding. */
 const ASSET = vault(99)
-const holdingOn = (address: string) => ({ held: { underlying: address } } as Pick<Holding, "held">)
+const holdingOn = (address: string) =>
+  ({ kind: "yield", held: { underlying: address } } as PricedHolding)
 
 /**
  * An L1 whose vaults' share price is `now` at the head and `then` before it, which counts the most
@@ -174,6 +180,86 @@ describe("holdingPrices", () => {
       error: expect.anything(),
     })
     expect(mostAtOnce()).toBe(3)
+  })
+})
+
+describe("a spot holding's price", () => {
+  const WETH = vault(31)
+  const WBTC = vault(32)
+  const ETH_USD = vault(41)
+  const BTC_USD = vault(42)
+  const spotOn = (token: Address, feed: Address) =>
+    ({
+      kind: "spot",
+      held: { underlying: token } as Holding["held"],
+      spot: { price: { kind: "chainlink", feed }, path: [], maxSlippageBps: 200 },
+    } satisfies PricedHolding)
+  const spotL1 = () => {
+    const l1 = new FakeL1({ factory: zeroAddress, table: zeroAddress, portals: [] })
+    l1.head = HEAD
+    l1.token(WETH, "WETH", 18)
+    l1.token(WBTC, "WBTC", 8)
+    l1.feed(ETH_USD, 1_930_61000000n)
+    l1.feed(BTC_USD, 69_045_37000000n)
+    return l1
+  }
+
+  it("reads the token once and its feed each pass, as a share worth one asset with no rate", async () => {
+    const l1 = spotL1()
+    const { prices, pass } = world(l1)
+    const read = () =>
+      Promise.all([prices(spotOn(WETH, ETH_USD)).read(), prices(spotOn(WBTC, BTC_USD)).read()])
+    const [eth, btc] = await read()
+    expect([eth, btc]).toEqual([
+      {
+        sharePrice: ONE,
+        shareDecimals: 18,
+        shareSymbol: "WETH",
+        assetDecimals: 18,
+        assetSymbol: "WETH",
+        usdPerAsset: 1_930_61n * (ONE / 100n),
+        readAt: 1_000,
+      },
+      {
+        sharePrice: 10n ** 8n,
+        shareDecimals: 8,
+        shareSymbol: "WBTC",
+        assetDecimals: 8,
+        assetSymbol: "WBTC",
+        usdPerAsset: 69_045_37n * (ONE / 100n),
+        readAt: 1_000,
+      },
+    ])
+    expect(holdingUsd(ONE / 2n, eth)).toBe(965_305n * (ONE / 1000n))
+    expect(holdingUsd(10n ** 6n, btc)).toBe(690_4537n * (ONE / 10_000n))
+    const reads = () => [l1.count({ fn: "latestRoundData" }), l1.count({ fn: "decimals" })]
+    // Each token's decimals and each feed's.
+    expect(reads()).toEqual([2, 4])
+    expect([l1.count({ fn: "asset" }), l1.count({ fn: "convertToAssets" })]).toEqual([0, 0])
+
+    pass(HOLDING_PRICE_EVERY_MS)
+    await read()
+    expect(reads()).toEqual([4, 6])
+  })
+
+  it("refuses a stale answer, and keeps the price it read before", async () => {
+    const l1 = spotL1()
+    const { prices, pass } = world(l1)
+    const entry = prices(spotOn(WETH, ETH_USD))
+    await entry.read()
+    l1.feeds.get(ETH_USD)!.updatedAt -= 65n * 60n + 1n
+    pass(HOLDING_PRICE_EVERY_MS)
+    await expect(entry.read()).rejects.toMatchObject({ code: "move.priceUnread" })
+    expect(entry.get()).toMatchObject({
+      status: "ready",
+      value: { usdPerAsset: 1_930_61n * (ONE / 100n) },
+      error: expect.anything(),
+    })
+  })
+
+  it("values an asset with no dollar price at $1", () => {
+    expect(assetUsd(5_000_000n, { assetDecimals: 6 })).toBe(5n * ONE)
+    expect(assetUsd(5_000_000n, { assetDecimals: 6, usdPerAsset: 2n * ONE })).toBe(10n * ONE)
   })
 })
 
