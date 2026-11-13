@@ -35,6 +35,7 @@ const FEED = "0x000000000000000000000000000000000000feed" as Address
 const SPOT_FEED = "0x000000000000000000000000000000000005f0d0" as Address
 const SPOT_USD = 137n * 10n ** (ETH_USD_FEED_DECIMALS - 2n)
 const isSpotFeed = (address: Address) => address.toLowerCase() === SPOT_FEED
+const isFeed = (address: Address) => isSpotFeed(address) || address.toLowerCase() === FEED
 const NOW = 1_800_000_000n
 const BASE_FEE = parseGwei("10")
 const PRIORITY_FEE = parseGwei("1")
@@ -98,7 +99,7 @@ function fakeChain({
           ? [0n, SPOT_USD, 0n, spotUpdatedAt, 0n]
           : [0n, ETH_USD, 0n, NOW, 0n]
       case "decimals":
-        return isSpotFeed(address) ? 8 : 18
+        return isFeed(address) ? 8 : 18
       case "asset":
         return USDS
       case "balanceOf": {
