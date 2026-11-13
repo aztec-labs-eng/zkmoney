@@ -1332,6 +1332,8 @@ describe("enterWithPasskey under a credential hint", () => {
   it("a plain enter's unknown carries the answering credential and its evidence, no verdict", async () => {
     const { service } = phone()
     const a = await service.createPasskey("@alice")
+    // The name the passkey carries reads no account.
+    h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const result = await enterWithPasskey(walletFor(a.secretKey), page, undefined, {
       signIn: signInDeps,

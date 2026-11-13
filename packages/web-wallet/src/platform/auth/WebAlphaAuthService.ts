@@ -234,12 +234,16 @@ export type UnsettledRecovery = RecoveredCandidates & {
   pubkeyCandidates: readonly string[]
   /** Which device answered the first assertion; a key-settling second one never overwrites it. */
   observed?: Observation
+  /** The name the passkey's user handle carries, a hint for reading its account on L1. */
+  userHandle?: string
   /** `passkeys` is the account's whole key set when the caller read it beside `pubkey`. */
   settle: (
     pubkey?: string,
     attempt?: AbortSignal,
     passkeys?: readonly string[],
   ) => Promise<WebRecoverResult>
+  /** Settle against an account's installed keys, as `adoptAccountPasskey` does, with no new prompt. */
+  adopt: (account: AccountPasskeys) => Promise<WebRecoverResult>
 }
 
 export type BeginRecoveryResult = WebRecoverResult | UnsettledRecovery
@@ -1766,6 +1770,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
 
     const pubkeyCandidates = await candidatePubkeys(assertion)
+    const userHandle = decodeUserHandle(assertion.userHandle)
     if (record) {
       // A record whose key the signature cannot have come from is another credential's.
       if (!pubkeyCandidates.includes(normalKey(record.pubkey))) throw new RotatedCredentialError()
@@ -1788,6 +1793,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
       credentialId: assertion.credentialId,
       pubkeyCandidates,
       observed: this.observationOf(assertion, steered),
+      ...(userHandle ? { userHandle } : {}),
+      adopt: (account) => this.settleOnAccount(assertion, account, steered),
       settle: async (pubkey?: string, attempt?: AbortSignal, passkeys?: readonly string[]) => {
         if (pubkey !== undefined) {
           const wanted = normalKey(pubkey)
@@ -1851,7 +1858,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     hint: AccountPasskeys & { signal?: AbortSignal; own?: PasskeyRequestScope; phone?: boolean },
   ): Promise<WebRecoverResult> {
     const posture = this.posture()
-    const { account, keys, chosen } = hint
+    const { keys, chosen } = hint
     const rawIds = candidateCredentialIds(keys)
     if (chosen !== undefined && !rawIds.includes(chosen)) throw new HintedKeyMismatchError()
     const named = chosen !== undefined ? [chosen] : rawIds
@@ -1867,8 +1874,20 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (chosen !== undefined && assertion.credentialId !== chosen) {
       throw new WalletError("passkey.unasked")
     }
+    return this.settleOnAccount(assertion, hint, hint.phone === true)
+  }
+
+  /**
+   * An assertion settled against an account's installed keys: the answering credential must name
+   * one of them and its signature must carry that key. A raw-id key derives the master key from the
+   * PRF, a hash-named one opens its envelope.
+   */
+  private async settleOnAccount(
+    assertion: PasskeyAssertResult,
+    { account, keys }: AccountPasskeys,
+    steered: boolean,
+  ): Promise<WebRecoverResult> {
     const record = await this.openingRecord(assertion.credentialId)
-    const steered = hint.phone === true
     const answer = answeringKey(keys, assertion.credentialId)
     if (!answer) throw new HintedKeyMismatchError()
     const wanted = normalKey(answer.key.pubkeyHex)
