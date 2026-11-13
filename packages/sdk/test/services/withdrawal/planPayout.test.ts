@@ -222,6 +222,25 @@ describe("planPayout of a vault move", () => {
     expect(operation.recoveryMemo).toEqual(MEMO)
   })
 
+  it("pays the relayer in the withdrawn token, or in the payout token a tip lane names", async () => {
+    const multiStep = await vaultMove()
+    const payoutToken = (over: object) =>
+      planPayout(
+        wallet,
+        service,
+        token,
+        { from, recipient, amount },
+        {
+          tuple,
+          l1: l1(),
+          multiStep: { ...multiStep, ...over },
+        },
+      ).then(({ finalizationRequest }) => finalizationRequest.payoutToken)
+    const dai = EthAddress.fromNumber(0xda1)
+    expect(await payoutToken({})).toEqual(EthAddress.fromString(tuple.token))
+    expect(await payoutToken({ payoutToken: dai })).toEqual(dai)
+  })
+
   it("refuses a vault move beside an escrow or a swap, or built for another burn", async () => {
     const multiStep = await vaultMove()
     const burn = { from, recipient, amount }

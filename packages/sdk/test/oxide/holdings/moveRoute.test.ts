@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { UniswapV3AdapterAbi } from "@oxide/l1-contracts/artifacts.js"
+import { adapters } from "@oxide/l1-contracts/multi_step/index.js"
+import { decodeFunctionData, getAddress } from "viem"
 import type { Address, Hex } from "viem"
 import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
 import {
@@ -22,7 +25,9 @@ import {
   PORTAL_DEPOSIT_ADAPTER,
   SANDBOX_SPOT,
   SKY_CONVERTER_ADAPTER,
+  UNISWAP_V3_ADAPTER,
   USDS,
+  VAULT,
   fakeChain,
   spotHolding,
   vaultHolding,
@@ -122,5 +127,51 @@ describe("buildMove", () => {
       expect.objectContaining({ code: "move.routeTooLong" }),
     )
     expect(() => assertMoveFits(holding, "out", Buffer.alloc(0))).not.toThrow()
+  })
+})
+
+describe("a move with a tip lane", () => {
+  const OPERATION_EXECUTOR = `0x${"0e".repeat(20)}` as Address
+  const SLICE = 30n
+  const { uniswapV3, erc4626 } = adapters({
+    chainId: 1n,
+    configs: { uniswapV3: { address: UNISWAP_V3_ADAPTER }, erc4626: { address: ERC4626_ADAPTER } },
+  })
+  const toDai = uniswapV3.exactIn({
+    path: { tokenIn: VAULT, hops: [{ fee: 500, tokenOut: DAI }] },
+    minOut: 5n,
+  })
+  const tipLane = (steps = [toDai]) => ({ amount: SLICE, steps, to: OPERATION_EXECUTOR })
+  const withTip = (over: Partial<MoveArgs> = {}) =>
+    move({ direction: "out", relayerTip: 0n, tipLane: tipLane(), ...over })
+
+  it("pays its slice at its first adapter, and its steps run first, paying the OperationExecutor", async () => {
+    const { route: compiled, calls } = compileMove(await route(), withTip())
+    expect(compiled.transfers).toEqual([{ amount: SLICE, recipient: UNISWAP_V3_ADAPTER }])
+    expect(calls.map((step) => step.call)).toEqual([
+      "uniswapV3ExactIn",
+      "erc4626Redeem",
+      "usdsToDai",
+      "portalDeposit",
+    ])
+    const { args } = decodeFunctionData({ abi: UniswapV3AdapterAbi, data: compiled.steps[0]!.data })
+    expect(args.at(-1)).toBe(getAddress(OPERATION_EXECUTOR))
+  })
+
+  it("leaves the move the amount less the tips and the slice", async () => {
+    const built = buildMove(await route(), withTip())
+    expect(built.payload.relayerTip).toBe(0n)
+    expect(built.payload.transfers).toEqual([{ amount: SLICE, recipient: UNISWAP_V3_ADAPTER }])
+  })
+
+  it("refuses a tip lane paid at the adapter the move's first step runs on", async () => {
+    const r = await route()
+    const redeem = erc4626.redeem({ vault: { asset: USDS, share: VAULT }, minOut: 1n })
+    expect(() => compileMove(r, withTip({ tipLane: tipLane([redeem]) }))).toThrow(/both paid at/)
+  })
+
+  it("passes the executor's guard, which never sees the OperationExecutor in a step's calldata", async () => {
+    const { payload } = buildMove(await route(), withTip())
+    expect(() => assertRouteOnExecutor({ executor: EXECUTOR, payload }, MULTI_STEP)).not.toThrow()
   })
 })
