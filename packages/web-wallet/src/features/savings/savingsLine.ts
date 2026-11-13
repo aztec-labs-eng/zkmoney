@@ -75,8 +75,9 @@ export interface SavingsLine {
   /** Every line's shares are read and the first price read has answered, with a price or not. */
   hydrated: boolean
   /**
-   * Whether `lines` is complete: `pending` until the deployment's holdings and the account are
-   * read, `failed` while the holdings' read has failed.
+   * Whether `lines` is complete: `pending` until the deployment's holdings, the account and every
+   * holding's shares are read, as an unlisted holding is a line only once its shares are read.
+   * `failed` while the holdings' read has failed.
    */
   linesRead: "pending" | "failed" | "ready"
   /**
@@ -197,7 +198,9 @@ export function selectSavingsLine(
     linesRead:
       holdings.status === "failed"
         ? "failed"
-        : deployment && scope !== undefined
+        : deployment &&
+          scope !== undefined &&
+          deployment.holdings.every((holding) => entryOf(holding) !== undefined)
         ? "ready"
         : "pending",
     sharesReadAt: new Map(
@@ -236,10 +239,10 @@ export function selectHomeSavings(
   { arriving, held }: { arriving: bigint; held?: bigint },
 ): HomeSavings {
   if (held !== undefined) return { status: "read", atomic: held }
-  const total = savingsTotal(savings)
-  if (total !== undefined) return { status: "read", atomic: total + arriving }
   if (savings.linesRead === "failed") return { status: "failed" }
   if (savings.linesRead === "pending") return { status: "loading" }
+  const total = savingsTotal(savings)
+  if (total !== undefined) return { status: "read", atomic: total + arriving }
   if (savings.lines.length === 0)
     return arriving > 0n ? { status: "read", atomic: arriving } : { status: "none" }
   return { status: savings.hydrated ? "failed" : "loading" }

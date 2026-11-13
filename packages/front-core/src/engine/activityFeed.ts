@@ -864,8 +864,9 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
 /**
  * Funds each balance is owed but does not hold yet, at what will land, so a balance never drops
  * when funds arrive. A deposit counts in the balance its row credits once its sweep fixes the net:
- * Savings' for a deposit on a holding's token, at that holding's price. A migration or a holding
- * move counts once its burn has left the source, at its quote, then at its deposit once the route
+ * Savings' for a deposit on a holding's token, at that holding's price. A migration counts once its
+ * burn has left the source, a holding move once its source is also read after the burn: at its
+ * quote, then at its deposit once the route
  * has run, until its destination's balance, a move in's own holding's, is read after the claim. A replayed move never counts: another device may have claimed
  * its deposit into the balance already. An upgrade's own deposits never count: the upgrade lock
  * holds Home's figure until the balance holds them. A backup passkey add's move counts until the
@@ -943,7 +944,12 @@ export function arrivingFunds(input: {
     const unread = claimedAt !== undefined && readAt(into ? move.holdingId : undefined) < claimedAt
     if (isMoveSettled(move) && !unread) continue
     const local = move.withdrawalLocalId
-    if (local !== undefined && !left(burnById.get(local))) continue
+    const burn = local === undefined ? undefined : burnById.get(local)
+    if (local !== undefined && !left(burn)) continue
+    // The source's figure holds the burned funds until it is read after the burn.
+    const sourceReadAt = into ? balanceReadAt.main : balanceReadAt.holdings?.get(move.holdingId)
+    if (burn?.minedAt !== undefined && sourceReadAt !== undefined && sourceReadAt < burn.minedAt)
+      continue
     const landed = move.deposit?.amount
     if (!into) {
       main += landed ?? move.quote?.conversionOut ?? 0n
