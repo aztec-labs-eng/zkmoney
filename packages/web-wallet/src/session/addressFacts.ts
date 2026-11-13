@@ -21,7 +21,7 @@ import type {
   SipaDeposit,
   WithdrawalRecord,
 } from "@obsidion/front-core"
-import { useSession } from "../../session/session"
+import { useSession } from "./session"
 
 /** Each chain fact is undefined when its read did not answer. */
 export interface AddressFacts {

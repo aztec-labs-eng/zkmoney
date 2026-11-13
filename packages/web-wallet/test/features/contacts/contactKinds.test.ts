@@ -6,7 +6,7 @@ import {
   contactRating,
   filterByKind,
 } from "../../../src/features/contacts/contactKinds"
-import type { WalletPrivacy } from "../../../src/features/withdraw/useWalletPrivacy"
+import type { WalletPrivacy } from "../../../src/session/useWalletPrivacy"
 
 const friend: ContactRow = { id: "alex", name: "alex", tag: "alex", address: "0xaa", addressKind: "aztec-l2" }
 const wallet: ContactRow = {

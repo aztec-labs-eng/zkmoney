@@ -67,7 +67,7 @@ import { ContactKindAvatar } from "../ContactsScreen/ContactsScreen"
 import { Modal } from "../../../ui/Modal"
 import { PrivacyRatedModal } from "../../withdraw/PrivacyBadge/PrivacyBadge"
 import levelCopy from "../privacyLevel.copy"
-import { useWalletPrivacy } from "../../withdraw/useWalletPrivacy"
+import { useWalletPrivacy } from "../../../session/useWalletPrivacy"
 import {
   contactDetail,
   findContactEntry,

@@ -4,8 +4,8 @@
  */
 import type { ContactRow } from "@obsidion/front-core"
 import { ETHERFI_PROVIDER } from "../../session/savedL1Wallets"
-import type { PrivacyLevel, PrivacyRing } from "../withdraw/privacyRing"
-import type { WalletPrivacy } from "../withdraw/useWalletPrivacy"
+import type { PrivacyLevel, PrivacyRing } from "../../session/privacyRing"
+import type { WalletPrivacy } from "../../session/useWalletPrivacy"
 
 /** A person on zk.money, an external wallet, or an app's address such as ether.fi Cash. */
 export type ContactKind = "friend" | "wallet" | "app"
