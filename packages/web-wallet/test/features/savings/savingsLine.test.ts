@@ -23,6 +23,7 @@ import {
 import {
   moveInLine,
   moveLine,
+  moveLines,
   moveOutSource,
   savingsTotal,
   selectHoldingPrices,
@@ -146,12 +147,7 @@ describe("selectSavingsLine", () => {
     expect(moveOutSource(select(listedOnly))).toMatchObject({ line: { id: LISTED.id } })
   })
 
-  it("passes a move the unlisted vault cannot cover to the listed line, so shares too few to move hold nothing back", () => {
-    // The unlisted vault's 10 shares are worth 11; the listed line's 5 are worth 10.
-    const savings = select(both)
-    expect(moveOutSource(savings, 11n * WAD)).toMatchObject({ line: { id: HELD.id } })
-    expect(moveOutSource(savings, 11n * WAD + 1n)).toMatchObject({ line: { id: LISTED.id } })
-    // Under a cent's worth is left in the unlisted vault: no move can carry it.
+  it("passes over an unlisted vault holding under a cent: no move can carry it", () => {
     const dust = {
       ...both,
       records: both.records.map((e) =>
@@ -275,13 +271,29 @@ describe("a vault's line beside Sky's", () => {
 
   it("moves through the vault a user picked, and a move in past a vault no longer listed", () => {
     const savings = select(held(5n * WAD, 100n * WAD))
-    expect(moveLine(savings, "in", 0n, VAULT.id)?.line.id).toBe(VAULT.id)
-    expect(moveLine(savings, "out", 0n, LISTED.id)?.line.id).toBe(LISTED.id)
-    expect(moveLine(savings, "in", 0n)?.line.id).toBe(LISTED.id)
+    expect(moveLine(savings, "in", VAULT.id)?.line.id).toBe(VAULT.id)
+    expect(moveLine(savings, "out", LISTED.id)?.line.id).toBe(LISTED.id)
+    expect(moveLine(savings, "in")?.line.id).toBe(LISTED.id)
     const delisted = select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id])
-    expect(moveLine(delisted, "in", 0n, VAULT.id)?.line.id).toBe(LISTED.id)
-    expect(moveLine(delisted, "out", 0n, LISTED.id)?.line.id).toBe(LISTED.id)
-    expect(moveLine(delisted, "out", 0n)?.line.id).toBe(VAULT.id)
+    expect(moveLine(delisted, "out", LISTED.id)?.line.id).toBe(LISTED.id)
+    expect(moveLine(delisted, "out")?.line.id).toBe(VAULT.id)
+  })
+
+  it("never swaps a picked vault for another: one that cannot take the move is no line", () => {
+    const delisted = select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id])
+    expect(moveLine(delisted, "in", VAULT.id)).toBeUndefined()
+    expect(moveLine(delisted, "in", "fea-unknown")).toBeUndefined()
+    expect(moveLine(delisted, "out", "fea-unknown")).toBeUndefined()
+  })
+
+  it("offers each listed line for a move in, and each line with shares for a move out", () => {
+    const ids = (lines: readonly { line: { id: string } }[]) => lines.map(({ line }) => line.id)
+    const savings = select(held(5n * WAD, 0n))
+    expect(ids(moveLines(savings, "in"))).toEqual([LISTED.id, VAULT.id])
+    expect(ids(moveLines(savings, "out"))).toEqual([LISTED.id])
+    const delisted = select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id])
+    expect(ids(moveLines(delisted, "in"))).toEqual([LISTED.id])
+    expect(ids(moveLines(delisted, "out"))).toEqual([LISTED.id, VAULT.id])
   })
 
   it("earns in dollars on the vault's line: its value less what its shares cost", () => {

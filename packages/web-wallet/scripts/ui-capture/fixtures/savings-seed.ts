@@ -95,6 +95,8 @@ interface FixtureSpec {
   unread?: true
   /** How the USDC vault's price reads go: no rate a window ago, or no price at all. */
   vault?: "unrated" | "unpriced"
+  /** The profile has no words for its lines. */
+  unworded?: true
 }
 
 const BOTH = { held: [SKY, USDC_VAULT], listed: [SKY, USDC_VAULT] } as const
@@ -109,6 +111,7 @@ const FIXTURES = {
   loading: { ...BOTH, unread: true },
   unrated: { ...BOTH, vault: "unrated" },
   unpriced: { ...BOTH, vault: "unpriced" },
+  unworded: { held: [SKY], unworded: true },
 } as const satisfies Record<string, FixtureSpec>
 type SavingsFixture = keyof typeof FIXTURES
 const spec = (fixture: SavingsFixture): FixtureSpec => FIXTURES[fixture]
@@ -125,6 +128,14 @@ const WORDS = {
     yieldFrom: "Sky Savings Rate, set by Sky governance",
     moveBack: "Any time",
     risk: "Low · backed 1:1 by dollar assets",
+    provider: "Sky",
+    terms: [
+      {
+        label: "Terms of Use",
+        url: "https://docs.sky.money/legal/skybase-international/terms-of-use",
+      },
+      { label: "User Risks", url: "https://docs.sky.money/legal/skybase-international/user-risks" },
+    ],
   },
   [USDC_VAULT.holding]: {
     rateName: "Steakhouse Prime on Morpho",
@@ -132,6 +143,8 @@ const WORDS = {
     yieldFrom: "Interest from USDC loans on Morpho",
     moveBack: "When the vault has funds free",
     risk: "Medium · lent to borrowers, curated by Steakhouse",
+    provider: "Morpho",
+    terms: [{ label: "Terms of Use", url: "https://morpho.org/terms-of-use" }],
   },
 }
 
@@ -141,7 +154,7 @@ const WORDS = {
  * with a move the relayer dropped in place of the one on its way. `fresh` lists the vault without
  * holding it. `exit` lists Sky alone while the vault's shares stay held; `delisted` lists none while
  * Sky's do. `loading` holds both with their shares unread; `unrated` reads no rate for the vault,
- * and `unpriced` no price. It needs an active `flowFixture`, and each path a plan loads carries it.
+ * and `unpriced` no price. `unworded` is `funded` under a profile with no words. It needs an active `flowFixture`, and each path a plan loads carries it.
  */
 export function savingsFixture(): SavingsFixture | null {
   const name = new URLSearchParams(location.search).get("savingsFixture")
@@ -155,8 +168,8 @@ export function savingsFixture(): SavingsFixture | null {
 export const savingsListed = (fixture: SavingsFixture): readonly string[] | undefined =>
   spec(fixture).listed?.map((line) => line.holding)
 
-/** The fixtures' profile's words for each line. */
-export const savingsWords = () => WORDS
+/** `fixture`'s profile's words for each line. */
+export const savingsWords = (fixture: SavingsFixture) => (spec(fixture).unworded ? {} : WORDS)
 
 /**
  * The demo's bridge and each of `fixture`'s vault bridges: Sky's bound by a Sky feature, any other
