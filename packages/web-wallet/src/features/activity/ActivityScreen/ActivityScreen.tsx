@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useId, useMemo, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
@@ -7,29 +7,59 @@ import {
   transferPages,
   bestEffort,
   savingsCsv,
+  selectRequests,
   type ActivityCsvToken,
   type TransferPages,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { FilterChips, PageHeader, PillButton } from "@obsidion/web-ds"
+import {
+  ActiveFilters,
+  CountBadge,
+  MenuList,
+  MenuListRow,
+  PageHeader,
+  PillButton,
+  Popover,
+  SectionHeader,
+  SheetDragHandle,
+} from "@obsidion/web-ds"
+import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
-import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"
+import { REQUESTS_PATH } from "../../requests/nonContactView"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
-import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { useNonContactRequests } from "../../requests/useNonContactRequests"
+import { useSavings, useSavingsAvailable } from "../../savings/useSavings"
+import { selectHoldingRows } from "../../savings/holdingRows"
+import { holdingFace } from "../../savings/HoldingLineRow/HoldingLineRow"
 import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { ActivityRow, SavingsActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
 import { PageEnd, pagedItems } from "../../../ui/activity/pagedRows/pagedRows"
 import { mergedRows } from "@obsidion/front-core"
 import { ActivityListSkeleton } from "../../../ui/Skeletons"
-import { selectActivityList, type ActivityChip } from "../activityView"
+import { Modal } from "../../../ui/Modal"
+import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+import {
+  activeFilters,
+  dayOf,
+  groupByDay,
+  NO_FILTERS,
+  removeFilter,
+  selectActivity,
+  type ActiveFilter,
+  type ActivityFilters as Filters,
+} from "../activityView"
+import { ActivityFeedEntry, SavingsFeedEntry } from "../ActivityFeedEntry/ActivityFeedEntry"
+import {
+  ActivityFilters,
+  dateLabel,
+  filterWords,
+  type FilterDraft,
+} from "../ActivityFilters/ActivityFilters"
 import copy from "./ActivityScreen.copy"
 import styles from "./ActivityScreen.module.css"
-
-type MainChip = Exclude<ActivityChip, "savings">
 
 function downloadCsv(csv: string, fileName: string): void {
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }))
@@ -52,9 +82,20 @@ function useWalletToken(): ActivityCsvToken | undefined {
   return decimals === undefined ? undefined : { symbol: WALLET_TOKEN_SYMBOL, decimals }
 }
 
+/** A day's label: Today, else its date, with the year once it is not this year's. */
+function dayLabel(day: string, today: string): string {
+  if (day === today) return copy.today
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "long",
+    ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
+    timeZone: "UTC",
+  })
+}
+
 /**
- * Activity: the feed under All, Wallet, Savings and Requests chips. `?account=savings` selects
- * Savings, which Savings' "View all" opens.
+ * Activity: the feed under date labels, the way to Requests, and filters. `?account=savings` opens
+ * on Savings, which Savings' "View all" links to.
  */
 export function ActivityScreen() {
   const { transfers, reads } = useSession()
@@ -73,40 +114,70 @@ export function ActivityScreen() {
 
 function Activity({ pages }: { pages: TransferPages }) {
   const { feed, chainName } = useActivityHost()
-  const session = useSession()
-  const { transfers, reads, page: sessionPage } = session
+  const { transfers, reads, page: session } = useSession()
   const page = useStore(pages.rows)
   const walletToken =
     useWalletToken() ??
     (import.meta.env.DEV && session.page.demo.active() ? DEMO_WALLET_TOKEN : undefined)
   const navigate = useNavigate()
+  const phone = usePhoneLayout()
   const [params, setParams] = useSearchParams()
-  const savingsShown = useSavingsAvailable(session)
-  const [mainChip, setMainChip] = useState<MainChip>("all")
-  const chip: ActivityChip = params.get("account") === "savings" ? "savings" : mainChip
-  const list = selectActivityList(feed, pagedItems(feed.items, page), chip)
-  const savings = list.account === "savings"
-  const hydrated = savings ? feed.savings.hydrated : feed.hydrated
-  const total = savings ? feed.savings.items.length : feed.items.length
-  const paged = chip === "all" || chip === "wallet"
-  const requests = chip === "requests"
+  const savingsShown = useSavingsAvailable()
+  const savings = useSavings()
+  const others = useNonContactRequests().requests.length
+  const [filters, setFilters] = useState<Filters>(() =>
+    params.get("account") === "savings" ? { ...NO_FILTERS, account: "savings" } : NO_FILTERS,
+  )
+  const [draft, setDraft] = useState<FilterDraft | null>(null)
+  const panelId = useId()
+  const titleId = useId()
 
-  const choose = (next: ActivityChip) => {
-    if (next !== "savings") setMainChip(next)
-    setParams(
-      (current) => {
-        if (next === "savings") current.set("account", "savings")
-        else current.delete("account")
-        return current
-      },
-      { replace: true },
-    )
+  const now = Date.now()
+  const today = dayOf(now)
+  const vaults = selectHoldingRows(savings, session.config.holdingCopy).map((row) => ({
+    id: row.id,
+    name: holdingFace(row).title,
+  }))
+  const vaultNames = new Map(vaults.map((v) => [v.id, v.name]))
+  const list = selectActivity(feed, pagedItems(feed.items, page), filters, now)
+  const onSavings = list.account === "savings"
+  const hydrated = onSavings ? feed.savings.hydrated : feed.hydrated
+  const total = onSavings ? feed.savings.items.length : feed.items.length
+  const requests = selectRequests(feed, others)
+  const open = requests.sent.length + requests.receivedCount
+  const applied = activeFilters(filters)
+  const days =
+    list.account === "savings"
+      ? groupByDay(list.items).map(({ day, items }) => ({
+          day,
+          rows: items.map((item) => (
+            <SavingsFeedEntry key={item.id} item={item} vaults={vaultNames} />
+          )),
+        }))
+      : groupByDay(list.items).map(({ day, items }) => ({
+          day,
+          rows: items.map((item) => (
+            <ActivityFeedEntry key={item.id} item={item} vaults={vaultNames} />
+          )),
+        }))
+
+  const apply = (next: Filters) => {
+    setFilters(next)
+    setDraft(null)
+    if (params.has("account"))
+      setParams(
+        (current) => {
+          current.delete("account")
+          return current
+        },
+        { replace: true },
+      )
   }
 
   const exportCsv = () => {
     if (!walletToken) return
-    const name = activityCsvFileName(new Date(), savings ? "savings" : "main")
-    if (savings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
+    const name = activityCsvFileName(new Date(), onSavings ? "savings" : "main")
+    if (onSavings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
     // Every row, read once for the file, and every transfer this device made.
     const csv = transfers.all().then((rows) =>
       activityCsv({
@@ -114,7 +185,7 @@ function Activity({ pages }: { pages: TransferPages }) {
         transactions: [...rows, ...reads.transfers.get().records],
         walletToken,
         chainName,
-        readsFills: readsBridgeFills(sessionPage.config),
+        readsFills: readsBridgeFills(session.config),
       }),
     )
     void bestEffort(
@@ -123,51 +194,122 @@ function Activity({ pages }: { pages: TransferPages }) {
     )
   }
 
-  const chips = (["all", "wallet", "savings", "requests"] as const)
-    .filter((value) => value !== "savings" || savingsShown || chip === "savings")
-    .map((value) => ({ value, label: copy.chips[value] }))
+  const chipLabel = (active: ActiveFilter): string => {
+    switch (active.kind) {
+      case "account":
+        return filterWords.account(active.value)
+      case "vault":
+        return vaultNames.get(active.value) ?? active.value
+      case "type":
+        return filterWords.type(active.value)
+      case "status":
+        return filterWords.status(active.value)
+      case "date":
+        return dateLabel(active.value)
+    }
+  }
+  const chips = applied.map((active, index) => ({ value: String(index), label: chipLabel(active) }))
+
+  const panel = draft && (
+    <ActivityFilters
+      draft={draft}
+      onChange={setDraft}
+      vaults={vaults}
+      savings={savingsShown || filters.account === "savings"}
+      today={today}
+      onApply={() => apply(draft.filters)}
+      titleId={titleId}
+    />
+  )
+  const filtersButton = (
+    <PillButton
+      label={copy.filters}
+      icon="equalizer-line"
+      size="control"
+      count={applied.length || undefined}
+      ariaLabel={applied.length ? fmt(copy.filtersApplied, { count: applied.length }) : undefined}
+      ariaExpanded={!!draft}
+      ariaControls={draft && !phone ? panelId : undefined}
+      ariaHasPopup="dialog"
+      onClick={() => setDraft(draft ? null : { filters })}
+    />
+  )
 
   return (
     <div className={styles.page} data-testid="activity">
       <PageHeader
         title={copy.title}
         trailing={
-          hydrated && total > 0 && walletToken ? (
-            <PillButton label={copy.export} icon="download" onClick={exportCsv} />
-          ) : undefined
+          <div className={styles.actions}>
+            {hydrated && total > 0 && walletToken && (
+              <PillButton label={copy.export} icon="download" onClick={exportCsv} />
+            )}
+            {phone ? (
+              filtersButton
+            ) : (
+              <Popover
+                open={!!draft}
+                onClose={() => setDraft(null)}
+                content={panel}
+                id={panelId}
+                ariaLabelledBy={titleId}
+              >
+                {filtersButton}
+              </Popover>
+            )}
+          </div>
         }
       />
-      <FilterChips options={chips} value={chip} onChange={choose} ariaLabel={copy.filterLabel} />
-      {(chip === "all" || requests) && hydrated && feed.requestsUnavailable && (
-        <RequestsUnavailableNotice />
+      {phone && panel && (
+        <Modal variant="bare" label={copy.filters} onClose={() => setDraft(null)}>
+          <div className={styles.sheet}>
+            <SheetDragHandle className={styles.handle} />
+            {panel}
+          </div>
+        </Modal>
       )}
-      {/* Requests from outside the contacts collapse into their inbox. */}
-      {requests && <NonContactRequestsEntry className={styles.requestsEntry} />}
+      <MenuList ariaLabel={copy.requests.title}>
+        <MenuListRow
+          icon="arrow-up-down-line"
+          title={copy.requests.title}
+          subtitle={copy.requests.subtitle}
+          value={
+            open > 0 ? (
+              <CountBadge count={open} label={fmt(copy.requestsCount, { count: open })} />
+            ) : undefined
+          }
+          onClick={() => navigate(REQUESTS_PATH)}
+          testId="activity-requests"
+          wrap
+        />
+      </MenuList>
+      {hydrated && feed.requestsUnavailable && <RequestsUnavailableNotice />}
+      {chips.length > 0 && (
+        <ActiveFilters
+          items={chips}
+          onRemove={(index) => setFilters(removeFilter(filters, applied[Number(index)]))}
+          removeLabel={(label) => fmt(copy.remove, { label })}
+          clearLabel={copy.clearAll}
+          onClear={() => setFilters(NO_FILTERS)}
+          ariaLabel={copy.applied}
+        />
+      )}
       {!hydrated && <ActivityListSkeleton rows={5} />}
-      {hydrated && list.items.length > 0 && (
-        <div className={styles.list}>
-          {list.account === "savings"
-            ? list.items.map((item) => <SavingsActivityRow key={item.id} item={item} />)
-            : list.items.map((item) => <ActivityRow key={item.id} item={item} />)}
-        </div>
-      )}
+      {hydrated &&
+        days.map(({ day, rows }) => (
+          <section key={day} className={styles.day}>
+            <SectionHeader title={dayLabel(day, today)} tone="muted" as="h3" />
+            <div className={styles.list}>{rows}</div>
+          </section>
+        ))}
       {/* Keyed by the page, so each page watches the end afresh. */}
-      {paged && hydrated && !page.complete && (
+      {!onSavings && hydrated && !page.complete && (
         <PageEnd key={page.records.length} onReach={pages.more} />
       )}
       {hydrated && list.items.length === 0 && (
         <div className="ww-empty">
-          <span>{copy.empty[chip]}</span>
+          <span>{applied.length > 0 ? copy.noMatch : copy.empty}</span>
         </div>
-      )}
-      {requests && (
-        <button
-          type="button"
-          className={`zkm-btn-reset ${styles.contacts}`}
-          onClick={() => navigate("/contacts")}
-        >
-          {copy.seeContacts}
-        </button>
       )}
     </div>
   )
