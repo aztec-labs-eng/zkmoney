@@ -9,6 +9,7 @@ import {
   pinnedHoldings,
   pinnedOxideDeployment,
 } from "@obsidion/core/oxide"
+import { depositRows } from "@obsidion/front-core/headless"
 import { etherplanSource, featureContracts, publishBuild } from "../scripts/lib/etherplan.js"
 import {
   MULTI_STEP_KEY,
@@ -19,12 +20,14 @@ import {
 } from "../scripts/lib/holdingFeatures.js"
 import {
   isSpotRow,
+  isVaultRow,
   parseSandboxHoldings,
   readSandboxHoldings,
 } from "../scripts/lib/sandboxHoldings.js"
 import {
   ABSENT_EXTERNAL,
   MULTI_STEP_EXTERNALS,
+  SKY_DAI_USDS,
   externalVariables,
   mainnetExternals,
   seedExternals,
@@ -43,6 +46,7 @@ import {
   SANDBOX_HOLDING_COPY_PATH,
   SANDBOX_INVEST_COPY_PATH,
   investPathOf as profileInvestPathOf,
+  sandboxPortals,
 } from "../../../backend/config-service/src/generateSandboxProfile.js"
 
 const A = (n: string) => ("0x" + n.repeat(20)) as Address
@@ -59,6 +63,14 @@ describe("holdings.json", () => {
         name: "Steakhouse Prime USDC",
         conversion: "Psm",
         vault: { address: "0xbeef088055857739C12CD3765F20b7679Def0f51" },
+      },
+      {
+        tag: "sasset",
+        name: "Sandbox Asset",
+        kind: "spot",
+        conversion: "DaiUsds",
+        token: "usds",
+        price: { mock: "1.00" },
       },
     ])
   })
@@ -81,11 +93,11 @@ describe("holdings.json", () => {
     tag: "sasset",
     name: "Sandbox Asset",
     kind: "spot",
-    conversion: "None",
-    token: "base",
+    conversion: "DaiUsds",
+    token: "usds",
     price: { mock: "1.37" },
   }
-  it("takes a spot asset of Main's token at a mock price", () => {
+  it("takes a spot asset of Sky's USDS at a mock price", () => {
     expect(parseSandboxHoldings([svdai, sasset], "h").filter(isSpotRow)).toEqual([sasset])
   })
 
@@ -93,7 +105,7 @@ describe("holdings.json", () => {
     ["an unknown kind", { ...sasset, kind: "bond" }, /kind bond/],
     ["a vault's field", { ...sasset, vault: { mock: "s" } }, /unknown fields vault/],
     ["a conversion it cannot deploy", { ...sasset, conversion: "UniswapV3" }, /conversion/],
-    ["a token other than Main's", { ...sasset, token: { address: A("11") } }, /token must be/],
+    ["a token other than USDS", { ...sasset, token: "base" }, /token must be/],
     ["a price that is no number", { ...sasset, price: { mock: "1.3.7" } }, /price must be/],
     ["a price past the feed's decimals", { ...sasset, price: { mock: "1.123456789" } }, /price/],
     ["a zero price", { ...sasset, price: { mock: "0.00" } }, /above zero/],
@@ -114,7 +126,7 @@ describe("holdings.json", () => {
   it("gives every vault it lists words in the sandbox profile, which refuses a holding without", () => {
     const words = JSON.parse(readFileSync(SANDBOX_HOLDING_COPY_PATH, "utf8")) as object
     const missing = readSandboxHoldings()
-      .filter((row) => !isSpotRow(row))
+      .filter(isVaultRow)
       .map(({ tag }) => `fea-${vaultFeatureKey(tag)}`)
       .filter((id) => !(id in words))
     expect(missing).toEqual([])
@@ -137,6 +149,15 @@ describe("the multistep feature's externals", () => {
       usdcCodeHash: keccak256(CODE),
       wethAddress: ABSENT_EXTERNAL,
       wethCodeHash: keccak256(CODE),
+    })
+  })
+
+  it("binds Sky's DaiUsds only where the sandbox has one, which oxide leaves unset otherwise", async () => {
+    const getCode = async () => CODE
+    expect(await externalVariables({ getCode }, {})).not.toHaveProperty(`${SKY_DAI_USDS}Address`)
+    expect(await externalVariables({ getCode }, { [SKY_DAI_USDS]: A("dd") })).toMatchObject({
+      skyDaiUsdsAddress: A("dd"),
+      skyDaiUsdsCodeHash: keccak256(CODE),
     })
   })
 
@@ -295,10 +316,20 @@ describe("a deployment with a vault", () => {
 })
 
 describe("a deployment with a spot asset", () => {
+  const SKY = {
+    project: "sky",
+    bridges: { sUsds: "susds", dai: "dai" },
+    contracts: { skyWithdrawalExecutor: A("5e"), skyEscrowFactory: A("61") },
+  }
   const MULTI_STEP = {
     project: MULTI_STEP_KEY,
     bridges: {},
-    contracts: { multiStepExecutor: A("70"), portalDepositAdapter: A("72") },
+    contracts: {
+      multiStepExecutor: A("70"),
+      erc4626Adapter: A("71"),
+      portalDepositAdapter: A("72"),
+      skyConverterAdapter: A("73"),
+    },
   }
   const bridge = (key: string, n: string) => ({
     key,
@@ -331,47 +362,52 @@ describe("a deployment with a spot asset", () => {
     l2Token: L2("2"),
     l2Broadcaster: L2("b"),
     rollupVersion: "7",
-    bridges: [bridge("sasset", "9")],
-    features: { [MULTI_STEP_KEY]: MULTI_STEP },
-    invest: [{ key: "sasset", conversion: "None", feed: A("f1") }],
+    bridges: [bridge("susds", "5"), bridge("svdai", "8"), bridge("sasset", "9")],
+    features: {
+      sky: SKY,
+      [MULTI_STEP_KEY]: MULTI_STEP,
+      [vaultFeatureKey("svdai")]: vaultFeature({ base: "dai", held: "svdai", conversion: "None" }),
+    },
+    invest: [{ key: "sasset", conversion: "DaiUsds", feed: A("f1") }],
   }
+  const meta = {
+    deployedAtBlock: "7",
+    enclaveUrl: "http://localhost:5071/rpc",
+    pcr0: "0x" + "c".repeat(96),
+    chainId: "31337",
+    entryPoint: L1("9"),
+    ensDomain: "sandbox.oxide",
+    ensNode: "",
+    resolverGatewayUrl: "http://localhost:5070/{sender}/{data}.json",
+    accountServiceUrl: "http://localhost:5060",
+    fpcBeneficiary: L2("d"),
+    fpcBeneficiarySalt: L2("e"),
+  }
+  const doc = sandboxManifestDocument(sandboxManifest(sandboxDeployment(outputs, meta)))
+  const pinned = pinnedOxideDeployment(doc, { portal: A("21") })
+  const invest = sandboxInvestPortals(outputs)
 
   it("names each asset as portals.invest does, bought from the fee token's bridge", () => {
-    expect(sandboxInvestPortals(outputs)).toEqual([
+    expect(invest).toEqual([
       {
         id: investId("sasset", "sandbox"),
         portal: A("91"),
         base: A("21"),
-        conversion: "None",
+        conversion: "DaiUsds",
         price: { kind: "chainlink", feed: A("f1") },
       },
     ])
     expect(() => sandboxInvestPortals({ ...outputs, bridges: [] })).toThrow(/sasset is no bridge/)
   })
 
-  it("reads as a spot asset on the executor, which the Invest catalog lists", () => {
-    const meta = {
-      deployedAtBlock: "7",
-      enclaveUrl: "http://localhost:5071/rpc",
-      pcr0: "0x" + "c".repeat(96),
-      chainId: "31337",
-      entryPoint: L1("9"),
-      ensDomain: "sandbox.oxide",
-      ensNode: "",
-      resolverGatewayUrl: "http://localhost:5070/{sender}/{data}.json",
-      accountServiceUrl: "http://localhost:5060",
-      fpcBeneficiary: L2("d"),
-      fpcBeneficiarySalt: L2("e"),
-    }
-    const doc = sandboxManifestDocument(sandboxManifest(sandboxDeployment(outputs, meta)))
-    const invest = sandboxInvestPortals(outputs)
-    const read = pinnedHoldings(pinnedOxideDeployment(doc, { portal: A("21") }), [], invest)
+  it("reads as a spot asset on the executor, which converts through Sky's DaiUsds", () => {
+    const read = pinnedHoldings(pinned, [], invest)
     expect(read.rejected).toEqual([])
     expect(investCatalog(read, [invest[0]!.id]).holdings).toMatchObject([
       {
         kind: "spot",
         terms: "none",
-        conversion: "None",
+        conversion: "DaiUsds",
         held: { portal: A("91") },
         base: { portal: A("21") },
         spot: { price: { kind: "chainlink", feed: A("f1") }, path: [] },
@@ -380,11 +416,35 @@ describe("a deployment with a spot asset", () => {
     ])
   })
 
+  it("keeps the profile's holdings and Main's deposit rows with the portals the generator writes", () => {
+    const read = pinnedHoldings(pinned, [], invest)
+    const listed = read.holdings.filter((holding) => holding.kind !== "spot")
+    const portals = sandboxPortals(outputs.portal, listed, invest)
+    const withPortals = pinnedHoldings(pinned, portals.savings, portals.invest)
+    const ids = listed.map(({ id }) => id)
+    expect(holdingCatalog(withPortals, ids)).toEqual(holdingCatalog(pinnedHoldings(pinned), ids))
+
+    const rowOf = (portal: string) => {
+      const found = pinned.deployment.bridges.find((b) => b.portal.toLowerCase() === portal)
+      return { bridge: found!, intents: {}, txAmountCap: 0n }
+    }
+    // The forwarding table's rows: DAI's and sUSDS's.
+    const table = { deployment: pinned.deployment, rows: [A("51"), A("21")].map(rowOf) }
+    const assets = pinned.deployment.bridges
+      .filter((b) => !invest.some((entry) => entry.portal === b.portal))
+      .map((b) => b.portal.toLowerCase())
+    const before = depositRows(table).main.filter((row) =>
+      assets.includes(row.bridge.portal.toLowerCase()),
+    )
+    expect(depositRows(table, portals.main).main).toEqual(before)
+    expect(before.map((row) => row.bridge.portal)).toEqual([A("21")])
+  })
+
   it("writes its assets where the profile generator reads them", () => {
     expect(investPathOf(SANDBOX_MANIFEST_PATH)).toBe(profileInvestPathOf(DEFAULT_MANIFEST_PATH))
   })
 
   it("offers no SIPA deposit into an asset's bridge", () => {
-    expect(depositBridges(outputs).map(({ key }) => key)).toEqual(["dai"])
+    expect(depositBridges(outputs).map(({ key }) => key)).toEqual(["susds", "svdai", "dai"])
   })
 })

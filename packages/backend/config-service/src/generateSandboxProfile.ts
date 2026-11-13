@@ -15,12 +15,14 @@ import {
   isSpot,
   oxideManifestGroups,
   pinnedOxideDeployment,
-  type InvestPortal,
+  type Holding,
 } from "@obsidion/core/oxide"
 import {
   type AssetWords,
   type ConfigContractEntry,
+  type ConfigInvestPortal,
   type ConfigProfile,
+  type ConfigVersion,
   type HoldingWords,
   NETWORK_L1_CHAIN_IDS,
   formatProfileIssues,
@@ -107,7 +109,7 @@ export interface SandboxProfileInputs {
    */
   holdingCopy?: Readonly<Record<string, HoldingWords>>
   /** The investing assets the deploy placed; those on the pinned deployment are listed. */
-  invest?: readonly InvestPortal[]
+  invest?: readonly ConfigInvestPortal[]
   /** As `holdingCopy`, for the investing assets. */
   investCopy?: Readonly<Record<string, AssetWords>>
   /** The profile a cutover retired. */
@@ -303,18 +305,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )
   const words = wordsOf(input.holdingCopy, holdings, "holding", SANDBOX_HOLDING_COPY_PATH)
   const investWords = wordsOf(input.investCopy, invest, "investing asset", SANDBOX_INVEST_COPY_PATH)
-  // `portals.invest` needs the rest of `portals`: the bridges assets are bought from as Main, and
-  // every listed holding as savings, so the lists read as they do without it.
-  const portals = invest.length > 0 && {
-    main: [...new Set([portal, ...invest.map((entry) => entry.base)])],
-    savings: holdings.map(({ id, held, base, conversion }) => ({
-      id,
-      portal: held.portal,
-      base: base.portal,
-      conversion,
-    })),
-    invest,
-  }
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   if (input.retired && !input.retiredProfileUrl) {
@@ -359,7 +349,8 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         assets,
         ...(holdings.length > 0 ? { holdings: holdings.map(({ id }) => id) } : {}),
         ...(words ? { holdingCopy: words } : {}),
-        ...(portals ? { portals, invest: invest.map(({ id }) => id) } : {}),
+        portals: sandboxPortals(portal, holdings, invest),
+        ...(invest.length > 0 ? { invest: invest.map(({ id }) => id) } : {}),
         ...(investWords ? { investCopy: investWords } : {}),
         contracts,
         vkeys: envelope.vkeys,
@@ -374,6 +365,28 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
       throw new Error(`generated sandbox profile is invalid:\n${formatProfileIssues(e)}`)
     }
     throw e
+  }
+}
+
+/**
+ * What each portal of the deployment is to the wallet: Main is the fee token's alone, as the
+ * deposit surfaces offer without `portals`, and every listed holding is savings, as `holdings`
+ * requires.
+ */
+export function sandboxPortals(
+  feePortal: string,
+  holdings: readonly Holding[],
+  invest: readonly ConfigInvestPortal[],
+): NonNullable<ConfigVersion["portals"]> {
+  return {
+    main: [feePortal],
+    savings: holdings.map(({ id, held, base, conversion }) => ({
+      id,
+      portal: held.portal,
+      base: base.portal,
+      conversion,
+    })),
+    ...(invest.length > 0 ? { invest: [...invest] } : {}),
   }
 }
 
@@ -464,7 +477,7 @@ async function main() {
       ? {
           invest: (
             readJson(investPathOf(manifestPath), "sandbox investing assets") as {
-              invest: InvestPortal[]
+              invest: ConfigInvestPortal[]
             }
           ).invest,
           investCopy: readJson(SANDBOX_INVEST_COPY_PATH, "sandbox investing asset words") as Record<

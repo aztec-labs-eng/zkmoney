@@ -70,7 +70,7 @@ import {
   type SandboxSpot,
   type SandboxVault,
 } from "./lib/sandboxHoldings.js"
-import { deployMultiStep, mainnetExternals } from "./lib/sandboxMultiStep.js"
+import { SKY_DAI_USDS, deployMultiStep, mainnetExternals } from "./lib/sandboxMultiStep.js"
 import { MULTI_STEP_KEY, vaultFeature, vaultFeatureKey } from "./lib/holdingFeatures.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
@@ -1430,7 +1430,7 @@ export async function deployLocalOxideSandbox(params: {
     })
     const spots = await deploySpots({
       client: extendedClient,
-      asset: token as Address,
+      usds: sky?.usds,
       spots: params.spots,
       deployPortal: holdingPortal,
     })
@@ -1621,7 +1621,10 @@ export async function deployLocalOxideSandbox(params: {
             deployerKey: relayerKey,
             deployer: deployer.address,
             stateRoot: ETHERPLAN_STATE_DIR,
-            externals: forkedSky && mainnetExternals(),
+            externals: {
+              ...(forkedSky && mainnetExternals()),
+              ...(sky && { [SKY_DAI_USDS]: sky.daiUsds }),
+            },
           })
         : undefined
 

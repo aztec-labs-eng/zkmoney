@@ -703,11 +703,14 @@ describe("investing assets", () => {
     expect(version.assets?.map(({ portal }) => portal)).toEqual([PORTAL, SKY_PORTAL])
   })
 
-  it("writes no portals without an asset on the pinned deployment", async () => {
+  it("lists no asset off the pinned deployment, and keeps Main and the savings it lists", async () => {
     const elsewhere = { ...asset, portal: "0x1212121212121212121212121212121212121212" }
     for (const invest of [[], [elsewhere]]) {
       const version = liveVersion(await investBuild({ invest }))
-      expect(version).not.toHaveProperty("portals")
+      expect(version.portals).toEqual({
+        main: [PORTAL],
+        savings: [{ id: "fea-sky-v4", portal: SKY_PORTAL, base: PORTAL, conversion: "DaiUsds" }],
+      })
       expect(version).not.toHaveProperty("invest")
       expect(version).not.toHaveProperty("investCopy")
       expect(version.holdings).toEqual(["fea-sky-v4"])

@@ -9,7 +9,7 @@ import {
   oxideManifestEntries,
   oxideManifestGroups,
 } from "@obsidion/core/oxide"
-import type { InvestPortal } from "@obsidion/core/oxide"
+import type { ConfigInvestPortal } from "@obsidion/config-client"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { investId } from "./lib/holdingFeatures.js"
 import { RELAYER_ENV_PATH } from "./sandboxPaths.js"
@@ -269,7 +269,7 @@ export const depositBridges = (outputs: OxideSandboxOutputs): SandboxBridgeOutpu
 export function sandboxInvestPortals(
   outputs: OxideSandboxOutputs,
   label: string = SANDBOX_LABEL,
-): InvestPortal[] {
+): ConfigInvestPortal[] {
   return (outputs.invest ?? []).map(({ key, conversion, feed }) => {
     const bridge = outputs.bridges?.find((row) => row.key === key)
     if (!bridge) throw new Error(`investing asset ${key} is no bridge of ${label}`)

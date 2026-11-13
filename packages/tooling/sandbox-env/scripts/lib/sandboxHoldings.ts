@@ -2,7 +2,8 @@
  * The sandbox's holdings, from `holdings.json`. A vault is a MockVault the deploy makes over Main's
  * token (`mock`, its share symbol), or one already on L1 (`address`), which the deploy skips where
  * it has no code, as a mainnet vault on a plain sandbox. Each gets a bridge of its shares. A spot
- * row is an investing asset: a bridge of its token, priced by a MockV3Aggregator the deploy makes.
+ * row is an investing asset: a bridge of Sky's USDS, which DaiUsds converts to and from Main's token
+ * 1:1, priced by a MockV3Aggregator the deploy makes.
  */
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
@@ -40,13 +41,13 @@ export interface SandboxVault {
   vault: { mock: string } | { address: Address }
 }
 
-/** An investing asset: Main's token on a bridge of its own, at the mock feed's dollar price. */
+/** An investing asset: Sky's USDS on a bridge of its own, at the mock feed's dollar price. */
 export interface SandboxSpot {
   tag: string
   name: string
   kind: "spot"
   conversion: SpotConversion
-  token: "base"
+  token: "usds"
   price: { mock: string }
 }
 
@@ -109,7 +110,7 @@ function sandboxSpot(row: Record<string, unknown>, fail: (what: string) => never
   if (!SPOT_CONVERSIONS.includes(conversion as SpotConversion)) {
     fail(`conversion ${String(conversion)} is none of ${SPOT_CONVERSIONS.join(", ")}`)
   }
-  if (token !== "base") fail('token must be "base", Main\'s token')
+  if (token !== "usds") fail('token must be "usds", Sky\'s USDS')
   const { mock, ...other } = (price ?? {}) as Record<string, unknown>
   if (Object.keys(other).length || typeof mock !== "string" || !USD.test(mock) || !Number(mock)) {
     fail("price must be { mock: <dollars> }, above zero")
@@ -202,16 +203,24 @@ export interface DeployedSpot {
   feed: Address
 }
 
-/** Each spot asset, with a Portal of its token from `deployPortal` and a mock feed at its price. */
+/**
+ * Each spot asset, with a Portal of its token from `deployPortal` and a mock feed at its price. A
+ * sandbox without Sky has no USDS, and deploys none.
+ */
 export async function deploySpots(params: {
   client: ExtendedViemWalletClient
-  /** Main's token. */
-  asset: Address
+  /** Sky's USDS. */
+  usds: Address | undefined
   spots: readonly SandboxSpot[]
   deployPortal: (underlying: Address) => Promise<{ portal: Address; l2Token: string }>
 }): Promise<DeployedSpot[]> {
+  const { usds } = params
   const deployed: DeployedSpot[] = []
   for (const spot of params.spots) {
+    if (!usds) {
+      console.log(`Skipping spot asset ${spot.tag}: the sandbox deploys no Sky, so has no USDS`)
+      continue
+    }
     console.log(`Deploying the feed and portal of ${spot.name} (${spot.tag})...`)
     const { address } = await deployL1Contract(
       params.client,
@@ -220,11 +229,11 @@ export async function deploySpots(params: {
       [FEED_DECIMALS, parseUnits(spot.price.mock, FEED_DECIMALS)],
     )
     const deployedAtBlock = String(await params.client.getBlockNumber())
-    const { portal, l2Token } = await params.deployPortal(params.asset)
+    const { portal, l2Token } = await params.deployPortal(usds)
     deployed.push({
       tag: spot.tag,
       conversion: spot.conversion,
-      token: params.asset,
+      token: usds,
       portal,
       l2Token,
       deployedAtBlock,

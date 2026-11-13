@@ -11,5 +11,13 @@
     "name": "Steakhouse Prime USDC",
     "conversion": "Psm",
     "vault": { "address": "0xbeef088055857739C12CD3765F20b7679Def0f51" }
+  },
+  {
+    "tag": "sasset",
+    "name": "Sandbox Asset",
+    "kind": "spot",
+    "conversion": "DaiUsds",
+    "token": "usds",
+    "price": { "mock": "1.00" }
   }
 ]
