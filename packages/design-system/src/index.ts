@@ -229,5 +229,11 @@ export {
   type FilterChipOption,
   type FilterChipsProps,
 } from "./components/FilterChips"
+export {
+  ActivityFeedRow,
+  type ActivityFeedRowProps,
+  type ActivityAmountTone,
+  type ActivityTileTone,
+} from "./components/ActivityFeedRow"
 
 // ---- end shell content ----

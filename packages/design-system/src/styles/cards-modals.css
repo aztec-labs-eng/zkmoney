@@ -2729,3 +2729,113 @@
   background: var(--surface-segment-selected);
   color: var(--text-primary);
 }
+
+/* ---- ActivityFeedRow ---- */
+.zkm-feed-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-12);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-12);
+  background: var(--surface-faint);
+}
+.zkm-feed-row__main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  min-width: 0;
+  text-align: start;
+}
+.zkm-feed-row__tile-wrap {
+  position: relative;
+  display: flex;
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.zkm-feed-row__tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-full);
+}
+.zkm-feed-row__tile--out {
+  background: var(--tile-out-bg);
+  color: var(--tile-out);
+}
+.zkm-feed-row__tile--in {
+  background: var(--tile-in-bg);
+  color: var(--tile-in);
+}
+.zkm-feed-row__tile--move {
+  background: var(--tile-move-bg);
+  color: var(--tile-move);
+}
+.zkm-feed-row__badge {
+  position: absolute;
+  right: calc(-1 * var(--space-2));
+  bottom: calc(-1 * var(--space-2));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--badge-ring);
+  border-radius: var(--radius-full);
+  color: var(--on-brand-text-primary);
+}
+.zkm-feed-row__badge--progress {
+  background: var(--badge-progress);
+}
+.zkm-feed-row__badge--failed {
+  background: var(--badge-failed);
+}
+.zkm-feed-row__text {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.zkm-feed-row__title {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zkm-feed-row__subtitle {
+  overflow: hidden;
+  font-family: var(--font-body);
+  font-size: var(--font-size-12);
+  line-height: 1.3;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zkm-feed-row__amount {
+  flex: none;
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.zkm-feed-row__amount--in {
+  color: var(--accent-green);
+}
+.zkm-feed-row__amount--muted,
+.zkm-feed-row__amount--failed {
+  color: var(--text-secondary);
+}
+.zkm-feed-row__amount--failed {
+  text-decoration: line-through;
+}
