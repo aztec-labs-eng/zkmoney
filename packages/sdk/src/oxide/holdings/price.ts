@@ -1,14 +1,21 @@
 // A spot holding's dollar price, from its price source's feed.
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { WalletError } from "@obsidion/core/errors"
 import type { PriceSource } from "@obsidion/core/oxide"
-import { AGGREGATOR_V3_READ_ABI } from "@oxide/oxide-client/eth_usd_price_feed.js"
+import { AGGREGATOR_V3_READ_ABI, readUsdPerEth } from "@oxide/oxide-client/eth_usd_price_feed.js"
+import type { EthUsdPriceFeedClient } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import type { PortalTokenPrice } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
 import { getAddress, parseAbi } from "viem"
 import type { Address, PublicClient } from "viem"
-import { ETH_USD_FEED_DECIMALS, readTokenPrice } from "../tip/tipQuote.js"
+import { ETH_USD_FEED_DECIMALS } from "../tip/tipQuote.js"
 import type { TipTokenPrice } from "../tip/tipQuote.js"
 
 export type PriceClient = Pick<PublicClient, "readContract" | "getBlock">
+
+/** The L1 head a price is aged against. */
+export interface PriceHead {
+  timestamp: bigint
+}
 
 const FEED_DECIMALS_ABI = parseAbi(["function decimals() view returns (uint8)"])
 
@@ -32,17 +39,59 @@ const priceUnread = (source: PriceSource, error: unknown) =>
     { cause: error },
   )
 
+// A feed's decimals never change, so each client reads them once per feed.
+const feedDecimals = new WeakMap<object, Map<Address, Promise<number>>>()
+
+function readFeedDecimals(client: Pick<PublicClient, "readContract">, feed: Address) {
+  const feeds = feedDecimals.get(client) ?? new Map<Address, Promise<number>>()
+  feedDecimals.set(client, feeds)
+  const known = feeds.get(feed)
+  if (known) return known
+  const read = client.readContract({
+    address: feed,
+    abi: FEED_DECIMALS_ABI,
+    functionName: "decimals",
+  })
+  feeds.set(feed, read)
+  read.catch(() => feeds.delete(feed))
+  return read
+}
+
+/** A whole asset's price at a feed `answer`, once the feed is known to answer in 8 decimals. */
+async function usdPerAsset(
+  client: Pick<PublicClient, "readContract">,
+  feed: Address,
+  answer: Promise<bigint>,
+  decimals: number,
+): Promise<PortalTokenPrice> {
+  const [scale, usd] = await Promise.all([readFeedDecimals(client, feed), answer])
+  if (BigInt(scale) !== ETH_USD_FEED_DECIMALS) {
+    throw new Error(`the feed answers with ${scale} decimals`)
+  }
+  return { usdPerToken: usd * 10n ** (18n - ETH_USD_FEED_DECIMALS), decimals }
+}
+
 /**
- * USD per whole asset, 18 decimals. Throws `move.priceUnread` on a stale, non-positive or
- * unreadable answer.
+ * USD per whole asset, 18 decimals, aged against `head` when given, else the latest block. Throws
+ * `move.priceUnread` on a stale, non-positive or unreadable answer.
  */
 export async function readAssetUsd(
   client: PriceClient,
   source: PriceSource,
   decimals: number,
+  head?: PriceHead,
 ): Promise<PortalTokenPrice> {
   try {
-    return await readTokenPrice(client, priceTipToken(source, decimals))
+    const feed = feedOf(source)
+    const aged: EthUsdPriceFeedClient = head
+      ? { readContract: (read) => client.readContract(read), getBlock: async () => head }
+      : client
+    return await usdPerAsset(
+      client,
+      feed,
+      readUsdPerEth(aged, EthAddress.fromString(feed)),
+      decimals,
+    )
   } catch (error) {
     throw priceUnread(source, error)
   }
@@ -59,26 +108,19 @@ export async function readAssetUsdAt(
   blockNumber: bigint,
 ): Promise<PortalTokenPrice> {
   try {
-    const address = feedOf(source)
-    const [feedDecimals, [, answer]] = await Promise.all([
-      client.readContract({
-        address,
-        abi: FEED_DECIMALS_ABI,
-        functionName: "decimals",
-        blockNumber,
-      }),
-      client.readContract({
-        address,
+    const feed = feedOf(source)
+    const answer = client
+      .readContract({
+        address: feed,
         abi: AGGREGATOR_V3_READ_ABI,
         functionName: "latestRoundData",
         blockNumber,
-      }),
-    ])
-    if (BigInt(feedDecimals) !== ETH_USD_FEED_DECIMALS) {
-      throw new Error(`the feed answers with ${feedDecimals} decimals`)
-    }
-    if (answer <= 0n) throw new Error(`the feed answered ${answer}`)
-    return { usdPerToken: answer * 10n ** (18n - ETH_USD_FEED_DECIMALS), decimals }
+      })
+      .then(([, answer]) => {
+        if (answer <= 0n) throw new Error(`the feed answered ${answer}`)
+        return answer
+      })
+    return await usdPerAsset(client, feed, answer, decimals)
   } catch (error) {
     throw priceUnread(source, error)
   }

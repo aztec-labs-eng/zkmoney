@@ -12,13 +12,23 @@ const BTC_USD: PriceSource = {
 // $69,045.37 at the feed's 8 decimals.
 const ANSWER = 6_904_537_000_000n
 
-function feedClient({ answer = ANSWER, updatedAt = NOW, feedDecimals = 8 } = {}): PriceClient {
-  const read = async ({ functionName }: { functionName: string }) =>
-    functionName === "decimals" ? feedDecimals : [1n, answer, 0n, updatedAt, 1n]
+/** A feed, and the requests made of it by name. */
+function feedClient({ answer = ANSWER, updatedAt = NOW, feedDecimals = 8 } = {}): PriceClient & {
+  requests: string[]
+} {
+  const requests: string[] = []
+  const read = async ({ functionName }: { functionName: string }) => {
+    requests.push(functionName)
+    return functionName === "decimals" ? feedDecimals : [1n, answer, 0n, updatedAt, 1n]
+  }
   return {
+    requests,
     readContract: read,
-    getBlock: async () => ({ timestamp: NOW }),
-  } as unknown as PriceClient
+    getBlock: async () => {
+      requests.push("getBlock")
+      return { timestamp: NOW }
+    },
+  } as unknown as PriceClient & { requests: string[] }
 }
 
 describe("readAssetUsd", () => {
@@ -41,6 +51,56 @@ describe("readAssetUsd", () => {
     await expect(readAssetUsd(feedClient(feed), BTC_USD, 8)).rejects.toMatchObject({
       code: "move.priceUnread",
     })
+  })
+})
+
+describe("readAssetUsd's requests", () => {
+  const ETH_USD: PriceSource = {
+    kind: "chainlink",
+    feed: "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+  }
+
+  it("reads a feed's decimals once per client, and only its answer when given the head", async () => {
+    const client = feedClient()
+    const head = { timestamp: NOW }
+    await readAssetUsd(client, BTC_USD, 8, head)
+    await readAssetUsd(client, BTC_USD, 8, head)
+    await readAssetUsd(client, ETH_USD, 18, head)
+    expect(client.requests.sort()).toEqual([
+      "decimals",
+      "decimals",
+      "latestRoundData",
+      "latestRoundData",
+      "latestRoundData",
+    ])
+  })
+
+  it("reads the latest block when not given the head", async () => {
+    const client = feedClient()
+    await readAssetUsd(client, BTC_USD, 8)
+    await readAssetUsd(client, BTC_USD, 8)
+    expect(client.requests.filter((name) => name === "getBlock")).toHaveLength(2)
+  })
+
+  it("ages the answer against the head it is given", async () => {
+    const late = { timestamp: NOW + ETH_USD_MAX_PRICE_AGE_SECONDS + 1n }
+    await expect(readAssetUsd(feedClient(), BTC_USD, 8, late)).rejects.toMatchObject({
+      code: "move.priceUnread",
+    })
+  })
+
+  it("reads the decimals again after a failed read", async () => {
+    const client = feedClient()
+    const { readContract } = client
+    let timeouts = 1
+    client.readContract = (async (read: { functionName: string }) => {
+      if (read.functionName === "decimals" && timeouts-- > 0) throw new Error("timeout")
+      return readContract(read as never)
+    }) as never
+    await expect(readAssetUsd(client, BTC_USD, 8)).rejects.toMatchObject({
+      code: "move.priceUnread",
+    })
+    expect(await readAssetUsd(client, BTC_USD, 8)).toMatchObject({ decimals: 8 })
   })
 })
 
