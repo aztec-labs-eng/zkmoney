@@ -1,6 +1,7 @@
 // @vitest-environment node
-// The sign-up backup is created under the name a Settings add uses, so a new device's chooser finds
-// the account from the backup's user handle the same way.
+// The sign-up backup is created as a Settings add creates one: under the same name, so a new
+// device's chooser finds the account from the backup's user handle, and refused beside the sign-up
+// passkey's manager.
 import { describe, expect, it, vi } from "vitest"
 
 const OWNER = "0x1234567890abcdef1234567890abcdef12345678"
@@ -15,8 +16,8 @@ const { addSignupBackup } = await import("../../../src/features/onboarding/signu
 const { backupUserName } = await import("../../../src/features/backupPasskey/backupPasskeyRuntime")
 
 describe("addSignupBackup", () => {
-  it("creates the backup under the Settings add's name for the account", async () => {
-    const asked: string[] = []
+  it("asks for the Settings add's name, refused beside the sign-up passkey's manager", async () => {
+    const asked: { userName: string; signUpAaguid?: string }[] = []
     const stop = new Error("stop at the prompt")
     const session = {
       device: { get: () => ({ credentialId: "root-id", passkeyMap: null }) },
@@ -24,13 +25,13 @@ describe("addSignupBackup", () => {
         chain: { oxideEnv: { read: async () => ({ env: { factory: OWNER }, publicClient: {} }) } },
       },
       auth: {
-        accountRecord: async () => undefined,
+        accountRecord: async () => ({ prfAaguid: "sign-up-aaguid" }),
         createBackupPasskey: async (
           _run: unknown,
           _ceremony: unknown,
-          opts: { userName: string },
+          opts: { userName: string; signUpAaguid?: string },
         ) => {
-          asked.push(opts.userName)
+          asked.push({ userName: opts.userName, signUpAaguid: opts.signUpAaguid })
           throw stop
         },
       },
@@ -48,7 +49,7 @@ describe("addSignupBackup", () => {
         attempt: 1,
       }),
     ).rejects.toBe(stop)
-    expect(asked).toEqual([backupUserName("priya", OWNER)])
-    expect(asked).toEqual(["priya"])
+    expect(backupUserName("priya", OWNER)).toBe("priya")
+    expect(asked).toEqual([{ userName: "priya", signUpAaguid: "sign-up-aaguid" }])
   })
 })

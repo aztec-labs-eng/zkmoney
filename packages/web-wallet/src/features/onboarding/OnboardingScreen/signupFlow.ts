@@ -22,6 +22,7 @@ import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import {
+  BackupPasskeyRefusedError,
   currentDevicePosture,
   isPasskeyPolicyError,
   passkeysSupported,
@@ -818,7 +819,6 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
         signal: ran.signal,
       })
       if (ran !== op) return
-      if (added.kind === "sameManager") return dispatch({ type: "backupRefused" })
       session = added.session
       const next = await collectOnboardingKeys(session, added.account)
       const address = next.account.getAddress().toString()
@@ -826,6 +826,8 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       dispatch({ type: "backupAdded", passkey: added.passkey })
     } catch (err) {
       if (ran !== op || passkeyDeclined(err)) return
+      if (err instanceof BackupPasskeyRefusedError && err.kind === "same-manager")
+        return dispatch({ type: "backupRefused" })
       io.fire("action_failed", { action: "add_backup_passkey", code: failureCode(err) })
       dispatch({ type: "backupFailed", error: err })
     } finally {

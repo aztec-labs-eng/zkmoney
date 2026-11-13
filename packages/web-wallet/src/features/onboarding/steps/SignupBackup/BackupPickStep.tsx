@@ -52,10 +52,16 @@ export function BackupPickStep({
   const laptop = currentDevicePosture() === "laptop"
   const reachRead = useStore(laptop ? page.phoneReach : UNREAD)
   const reach = reachRead.status === "ready" ? reachRead.value : undefined
-  const place = useMemo(() => (reach ? backupAddSheetOptions({ reach }) : undefined), [reach])
+  const manager = signupPasskeyManager(root)
+  const place = useMemo(
+    () =>
+      reach
+        ? backupAddSheetOptions({ reach, ...(manager && { signUpManager: manager }) })
+        : undefined,
+    [reach, manager],
+  )
   const [picked, setPicked] = useState<BackupAddChoice>()
   const group = useId()
-  const manager = signupPasskeyManager(root)
   const selected = picked ?? place?.selected
   return (
     <OnboardingCard onBack={busy ? undefined : onBack} onClose={onClose}>

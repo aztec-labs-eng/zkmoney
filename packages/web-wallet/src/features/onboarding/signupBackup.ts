@@ -7,7 +7,6 @@ import {
 } from "@obsidion/front-core"
 import {
   runBackupPasskeyCreation,
-  sameBackupManager,
   bytesToBase64Url,
   type BackupAddChoice,
 } from "@obsidion/passkey-web"
@@ -44,10 +43,11 @@ export function signupPasskeyOf(session: Pick<Session, "device">): SignupPasskey
   }
 }
 
-export type SignupBackup =
-  | { kind: "added"; account: ObsidionAccount; session: Session; passkey: SignupPasskey }
-  /** The backup landed in the sign-up passkey's own manager, so it adds no protection. */
-  | { kind: "sameManager" }
+export type SignupBackup = {
+  account: ObsidionAccount
+  session: Session
+  passkey: SignupPasskey
+}
 
 const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 
@@ -83,6 +83,7 @@ export async function addSignupBackup(input: {
       auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
         userName: backupUserName(input.tag, owner),
         observe,
+        ...(rootRecord?.prfAaguid && { signUpAaguid: rootRecord.prfAaguid }),
         ...(choice && { choice }),
         ...(signal && { signal }),
       }),
@@ -92,11 +93,6 @@ export async function addSignupBackup(input: {
   const masterKey = new Uint8Array(keys.secretKey.toBuffer())
   let envelope: Uint8Array
   try {
-    const same = sameBackupManager(rootRecord?.prfAaguid, {
-      aaguid: created.aaguid,
-      securityKey: creation.securityKey,
-    })
-    if (same) return { kind: "sameManager" }
     envelope = await sealMasterKey({
       masterKey,
       prfOutput: creation.prfOutput,
@@ -163,7 +159,6 @@ export async function addSignupBackup(input: {
   if (generation === false || !auth.sessionHeld(generation))
     throw new WalletError("aborted", "the session changed")
   return {
-    kind: "added",
     account,
     session: handOffAccount(session, account),
     passkey: {
