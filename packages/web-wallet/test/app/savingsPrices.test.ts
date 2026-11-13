@@ -2,7 +2,7 @@
 // Each holding's price is read on its own, on any rail: a vault that does not answer costs only
 // its own.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
+import { encodeAbiParameters, pad, toFunctionSelector, toHex } from "viem"
 import { PORTAL } from "../fixtures/sandboxProfile"
 import { createPageChain } from "../../src/app/pageChain"
 import { sandboxConfig } from "../support/seedBootConfig"
@@ -13,6 +13,11 @@ const L1_URL = "http://profile-l1.test"
 const VAULT = `0x${"d2".repeat(20)}`
 const OLD_VAULT = `0x${"d3".repeat(20)}`
 const USDC_VAULT = `0x${"d4".repeat(20)}`
+const ASSET = `0x${"d5".repeat(20)}`
+const ASSET_PORTAL = `0x${"be".repeat(20)}`
+const FEED = `0x${"fe".repeat(20)}`
+const NOW_S = 1_800_000_000n
+const ROUND = toFunctionSelector("latestRoundData()")
 const PRICE = 1_050_000_000_000_000_000n
 const DECIMALS = toFunctionSelector("decimals()")
 const SYMBOL = toFunctionSelector("symbol()")
@@ -68,6 +73,7 @@ const manifest = {
         bridge("susdsold", OLD_VAULT, `0x${"bc".repeat(20)}`, "b3"),
         bridge("vaultusdc", USDC_VAULT, `0x${"bd".repeat(20)}`, "b4"),
         bridge("dai", `0x${"d1".repeat(20)}`, PORTAL, "a1"),
+        bridge("asset", ASSET, ASSET_PORTAL, "b5"),
       ],
     },
   ],
@@ -82,7 +88,21 @@ let down: Set<string>
 
 function answer({ id, method, params }: Call) {
   if (method === "eth_blockNumber") return { jsonrpc: "2.0", id, result: toHex(16n) }
+  if (method === "eth_getBlockByNumber") {
+    const block = {
+      number: toHex(16n),
+      hash: pad(toHex(16n), { size: 32 }),
+      timestamp: toHex(NOW_S),
+    }
+    return { jsonrpc: "2.0", id, result: { ...block, transactions: [], logsBloom: null } }
+  }
   const [{ to, data }] = params
+  if (to.toLowerCase() === FEED && data.startsWith(ROUND)) {
+    const round = [0n, 3000n * 10n ** 8n, 0n, NOW_S - 60n, 0n] as const
+    const types = ["uint80", "int256", "uint256", "uint256", "uint80"].map((type) => ({ type }))
+    return { jsonrpc: "2.0", id, result: encodeAbiParameters(types, round) }
+  }
+  if (to.toLowerCase() === FEED) return { jsonrpc: "2.0", id, result: uint(8) }
   if (down.has(to.toLowerCase()))
     return { jsonrpc: "2.0", id, error: { code: 3, message: "execution reverted", data: "0x" } }
   if (data.startsWith(SYMBOL))
@@ -131,5 +151,30 @@ describe("the Savings prices", () => {
     const [fresh, kept] = await chain.savingsPrices.read()
     expect(fresh).toMatchObject({ sharePrice: PRICE })
     expect(kept).toEqual(old)
+  })
+})
+
+describe("the Invest prices", () => {
+  it("find no asset and price nothing for a profile with no Invest", async () => {
+    const chain = createPageChain(await sandboxConfig(), testChain())
+    expect(await chain.investPrices.read()).toEqual([])
+  })
+
+  it("price a profile's one Invest asset in dollars at its feed", async () => {
+    const config = await sandboxConfig()
+    const entry = {
+      id: "asset",
+      portal: ASSET_PORTAL,
+      base: PORTAL,
+      conversion: "None",
+      price: { kind: "chainlink", feed: FEED },
+    }
+    const chain = createPageChain(
+      { ...config, portals: { main: [], savings: [], invest: [entry] }, invest: ["asset"] },
+      testChain(),
+    )
+    const prices = await chain.investPrices.read()
+    expect(prices.map((p) => p.holding.id)).toEqual(["asset"])
+    expect(prices[0]).toMatchObject({ assetDecimals: 18, usdPerAsset: 3000n * 10n ** 18n })
   })
 })

@@ -134,6 +134,8 @@ export interface PageChain {
    * holding whose read fails keeps its earlier price, or reads `failed`, and the others keep theirs.
    */
   savingsPrices: QueryEntry<readonly SavingsPriceRead[]>
+  /** The price of each spot holding Invest can show, each read as `savingsPrices` reads its own. */
+  investPrices: QueryEntry<readonly SavingsPriceRead[]>
   broadcasterArtifact: ReturnType<typeof webBroadcasterArtifact>
   /** `tag`'s Registry resolution; a read once it settles reads again. */
   tagResolution(tag: string): QueryEntry<RegistryTagResolution>

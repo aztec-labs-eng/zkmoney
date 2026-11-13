@@ -374,8 +374,8 @@ export const moveLines = (savings: SavingsLine, direction: SavingsDirection) =>
   )
 
 /**
- * Whether shares of a line can swap into another vault: of `holdingId`'s line, or of any line.
- * What names a move out "Move funds".
+ * Whether shares of a line can swap into another Savings line: of `holdingId`'s line, or of any
+ * line. What names a move out "Move funds".
  */
 export const selectVaultSwappable = (
   savings: SavingsLine,
@@ -384,7 +384,8 @@ export const selectVaultSwappable = (
 ): boolean =>
   moveLines(savings, "out").some(
     ({ line }) =>
-      (holdingId === undefined || line.id === holdingId) && (targets.get(line.id)?.length ?? 0) > 0,
+      (holdingId === undefined || line.id === holdingId) &&
+      savings.lines.some((to) => targets.get(line.id)?.includes(to.line.id)),
   )
 
 /** The session's Savings, rebuilt as its holdings, prices, shares and moves change. */

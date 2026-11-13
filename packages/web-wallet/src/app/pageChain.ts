@@ -10,6 +10,7 @@ import {
   loadOxideDeployment,
   loadRetiredRollupSources,
   type DeploymentHoldings,
+  type Holding,
   type OxideDeployment,
   type OxideDeploymentTable,
   type PinnedOxideDeployment,
@@ -34,6 +35,7 @@ import {
   fleetSignerConnector,
   HOLDING_PRICE_EVERY_MS,
   holdingPrices,
+  investHoldings,
   keyedService,
   loadOxideManifestTuple,
   rpcOriginChain,
@@ -187,26 +189,31 @@ export function createPageChain(
           }),
   })()
   const holdings = query<[], DeploymentHoldings>("holdings", {
-    load: async (signal) => pinnedHoldings(await deployment.read(signal), config.portals?.savings),
+    load: async (signal) =>
+      pinnedHoldings(
+        await deployment.read(signal),
+        config.portals?.savings,
+        config.portals?.invest,
+      ),
   })()
   const holdingPrice = holdingPrices(query, client, now)
-  const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {
-    load: async (signal) => {
-      const priced = savingsHoldings(await holdings.read(signal), config.holdings)
-      return Promise.all(
-        priced.map(async (holding): Promise<SavingsPriceRead> => {
-          const entry = holdingPrice(holding)
-          const read = await bestEffort("unknown", entry.read(signal))
-          signal.throwIfAborted()
-          const kept = entry.get()
-          const price = read ?? (kept.status === "ready" ? kept.value : undefined)
-          return price ? { ...price, holding } : { holding, failed: true }
-        }),
-      )
-    },
-    poll: HOLDING_PRICE_EVERY_MS,
-    stale: HOLDING_PRICE_EVERY_MS,
-  })()
+  const pricesOf = (name: string, priced: (deployment: DeploymentHoldings) => Holding[]) =>
+    query<[], readonly SavingsPriceRead[]>(name, {
+      load: async (signal) =>
+        Promise.all(
+          priced(await holdings.read(signal)).map(async (holding): Promise<SavingsPriceRead> => {
+            const entry = holdingPrice(holding)
+            const read = await bestEffort("unknown", entry.read(signal))
+            signal.throwIfAborted()
+            const kept = entry.get()
+            const price = read ?? (kept.status === "ready" ? kept.value : undefined)
+            return price ? { ...price, holding } : { holding, failed: true }
+          }),
+        ),
+      poll: HOLDING_PRICE_EVERY_MS,
+      stale: HOLDING_PRICE_EVERY_MS,
+    })()
+  const savingsPrices = pricesOf("savingsPrices", (d) => savingsHoldings(d, config.holdings))
   const tuple = query<[], OxideEnvTuple>("oxideTuple", {
     load: async (signal) =>
       primed
@@ -482,6 +489,7 @@ export function createPageChain(
     holdings,
     holdingPrice,
     savingsPrices,
+    investPrices: pricesOf("investPrices", (d) => investHoldings(d, config.invest)),
     savingsPrice: query<[], SavingsPrice | null>("savingsPrice", {
       load: async (signal) => {
         const holding = savingsHolding(await holdings.read(signal), config.holdings)

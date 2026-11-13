@@ -20,6 +20,7 @@ const FIELDS: Record<Field, true> = {
   holdings: true,
   savingsPrice: true,
   savingsPrices: true,
+  investPrices: true,
 }
 
 /** Members that are no read: a fake for one stands as given. */

@@ -137,6 +137,7 @@ import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
+import { NO_INVEST, investLine } from "../features/invest/investLine"
 import { l2TokenService } from "../features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
@@ -450,6 +451,7 @@ export function sessionTasks(session: Core) {
     const moves = openMoves(movesDeps)
     const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
     const holding = savingsLine(session, account, balanceStore)
+    const invest = investLine(page, account, balanceStore)
     const bound = boundRails(ports)
     const rails = {
       recoverable: derived([bound], recoverableRails),
@@ -598,7 +600,7 @@ export function sessionTasks(session: Core) {
         }),
       )
     }
-    return { scan, ports, rails, moves, settle, holding, paylinks, claim, tasks }
+    return { scan, ports, rails, moves, settle, holding, invest, paylinks, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -941,6 +943,8 @@ export function sessionTasks(session: Core) {
       runnableRails: work?.rails.runnable ?? NO_RAILS,
       /** The Savings line and its figures; a visitor holds none. */
       savingsLine: work?.holding ?? NO_SAVINGS,
+      /** The Invest lines and their figures; a visitor holds none. */
+      investLine: work?.invest ?? NO_INVEST,
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
       upgradePricing: runPricing,
       /** The account's sponsored-transaction allowance; null for a visitor. */
@@ -998,6 +1002,7 @@ declare module "../session/session" {
     recoverableRails: Services["recoverableRails"]
     runnableRails: Services["runnableRails"]
     savingsLine: Services["savingsLine"]
+    investLine: Services["investLine"]
     upgradePricing: Services["upgradePricing"]
     sponsoredAllowance: Services["sponsoredAllowance"]
     paylinkSweep: Services["paylinkSweep"]

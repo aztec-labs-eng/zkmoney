@@ -267,6 +267,7 @@ describe("createPageChain", () => {
       holdingPrice: reads.holdingPrice({ kind: "yield", held: DEMO_OXIDE_DEPLOYMENT.pinned }),
       savingsPrice: reads.savingsPrice,
       savingsPrices: reads.savingsPrices,
+      investPrices: reads.investPrices,
       tagResolution: reads.tagResolution("alice"),
       retiredRollupMajor: reads.retiredRollupMajor(PORTAL),
     } satisfies Record<
