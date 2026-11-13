@@ -32,6 +32,7 @@ import type { EthUsdSource, TipTokenPrice } from "../tip/tipQuote.js"
 import type { ConversionQuote, MoveDirection } from "./conversion.js"
 import type { HoldingDeployment, HoldingRoute } from "./holdingDeployment.js"
 import { MOVE_FEE_POOL_CUT, assertMoveFits, compileMove, moveEnds } from "./moveRoute.js"
+import { readAssetUsd } from "./price.js"
 
 const BPS = 10_000n
 
@@ -164,7 +165,7 @@ export async function quoteMove(
   if (executed <= 0n) throw tipsExceedAmount(args.amount, proverTip)
   assertMoveFits(route, direction, args.recoveryMemo)
   try {
-    const token = direction === "in" ? PAR_TIP_TOKEN : await vaultShareTipPrice(client, route)
+    const token = direction === "in" ? PAR_TIP_TOKEN : await exitTipPrice(client, route)
     // The route's gas does not depend on its amount, so it is measured before the tip is priced, on
     // an amount the route gets at least: the whole of it with the tips on top, else half.
     const probe = tipsOnTop ? executed : executed / 2n
@@ -213,6 +214,25 @@ export async function quoteMove(
     if (error instanceof WalletError) throw error
     throw new WalletError("move.routeUnread", String(error), { cause: error })
   }
+}
+
+/**
+ * What a release out of `route`'s holding tips in, and its price: a spot asset at its price source,
+ * which a relayer valuing every whole token at one USD refuses, else a vault share at its rate.
+ * Throws `move.priceUnread` when the asset's price cannot be read.
+ */
+export async function exitTipPrice(
+  client: Pick<PublicClient, "readContract" | "getBlock">,
+  route: Pick<HoldingRoute, "deployment" | "terms">,
+): Promise<TipTokenPrice> {
+  const { spot, held } = route.deployment
+  if (!spot) return vaultShareTipPrice(client, route)
+  const decimals = await client.readContract({
+    address: held.token,
+    abi: erc20Abi,
+    functionName: "decimals",
+  })
+  return { kind: "fixed", price: await readAssetUsd(client, spot.price, decimals) }
 }
 
 /**

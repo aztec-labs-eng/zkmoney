@@ -1,5 +1,5 @@
 /**
- * Prices a swap as `quoteMove` prices a move: one relayer tip, in the source's shares, and a floor
+ * Prices a swap as `quoteMove` prices a move: one relayer tip, in the source's token, and a floor
  * for each step that returns a token, read down the route from what the tip leaves. The simulated
  * route, held to those floors, is what says the swap runs.
  */
@@ -14,8 +14,8 @@ import {
   bufferedMinOut,
   routeTip,
   simulateExecutorRoute,
+  exitTipPrice,
   tipsExceedAmount,
-  vaultShareTipPrice,
 } from "./moveQuote.js"
 import type { QuoteClient } from "./moveQuote.js"
 import { MOVE_FEE_POOL_CUT } from "./moveRoute.js"
@@ -28,7 +28,7 @@ import {
 import type { VaultSwapFloors } from "./vaultSwapRoute.js"
 
 export interface VaultSwapQuote extends VaultSwapFloors, RelayerTipEstimate {
-  /** The burn, in the source's shares. */
+  /** The burn, in the source's token. */
   amount: bigint
   /** What the route keeps: the amount less the tip. */
   routed: bigint
@@ -40,7 +40,7 @@ export interface VaultSwapQuote extends VaultSwapFloors, RelayerTipEstimate {
   routeGas: bigint
 }
 
-/** The floors for `routed` of the source's shares, and what the destination takes and mints now. */
+/** The floors for `routed` of the source's token, and what the destination takes and mints now. */
 async function readVaultSwapTerms(
   from: HoldingRoute,
   to: HoldingRoute,
@@ -97,7 +97,7 @@ export async function quoteVaultSwap(
     )
   try {
     // The route's gas does not depend on its amount: half of it is an amount the route gets.
-    const tip = await routeTip(client, args.eth, await vaultShareTipPrice(client, from), () =>
+    const tip = await routeTip(client, args.eth, await exitTipPrice(client, from), () =>
       simulate(SIZING_FLOORS, { executed: amount / 2n + 1n, relayerTip: 1n }),
     )
     const { relayerTip } = tip
