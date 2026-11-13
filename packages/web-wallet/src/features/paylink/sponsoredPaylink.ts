@@ -127,7 +127,9 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
+  burnPayout,
   currentDeployment,
+  payoutOptions,
   planSwapLeg,
   sessionSwapRecoverer,
   runBurn,
@@ -1186,7 +1188,7 @@ export async function registrationSlice(
   const proverTip = committedProverTip(terms)
   let withdrawalFee: bigint
   try {
-    withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple)
+    withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple, "stablecoin")
   } catch (err) {
     throw unpriced("withdrawal fee", err)
   }
@@ -1199,7 +1201,7 @@ export async function registrationSlice(
   }
   let withdrawal: WithdrawalOptions
   try {
-    withdrawal = withdrawalOptions(deps.session.page.config, tuple)
+    withdrawal = payoutOptions(deps.session.page.config, tuple)
   } catch (err) {
     throw unpriced("withdrawal state", err)
   }
@@ -1355,7 +1357,7 @@ async function seedRegistrationBurn(
     tokenDecimals: token.decimals,
     phase: "submitting",
     startTime,
-    deployment: await currentDeployment(tuple),
+    deployment: await currentDeployment(tuple, "stablecoin"),
   })
   // The claim's own write sends the operation.
   const submission = trackWithdrawalSubmission(
@@ -1532,11 +1534,6 @@ async function claimLinkToL1Flow(
     "link",
     decimals,
   )
-  const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple)
-  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
-  if (amount <= fee) {
-    throw new Error("This link holds too little to cover the withdrawal fee")
-  }
   // Same commit-point screen as a balance withdrawal: oxide's relayer enforces the policy at
   // batching time, where a blocked recipient means a burned-but-never-finalized withdrawal. A
   // bridge screens on its destination chain.
@@ -1569,9 +1566,15 @@ async function claimLinkToL1Flow(
         proverTip,
       ))
   assertPaylinkSwapSource(swap, tuple)
+  const payout = burnPayout({ swap, escrow: bridgeLeg })
+  const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple, payout)
+  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
+  if (amount <= fee) {
+    throw new Error("This link holds too little to cover the withdrawal fee")
+  }
   const withdrawal = bridgeLeg
     ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
-    : withdrawalOptions(config, tuple, swap)
+    : payoutOptions(config, tuple, swap)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
@@ -1600,7 +1603,7 @@ async function claimLinkToL1Flow(
       tokenDecimals: token.decimals,
       phase: "submitting",
       startTime: Date.now(),
-      deployment: await currentDeployment(tuple),
+      deployment: await currentDeployment(tuple, payout),
       ...(bridgeLeg ? bridgeLeg.record : swapRecordFields(swap, quote)),
     },
     burn: (seeded, onTxHash) => {

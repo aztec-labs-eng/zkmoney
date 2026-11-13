@@ -150,7 +150,7 @@ export async function simulateSwapForTuple(
   const simulator = await page.chain.swapSimulator(tuple).ready()
   const proverTip = args.proverTip ?? 0n
   const daiForGas = args.daiForGas ?? 0n
-  const executor = await withdrawalExecutor(page.chain, tuple)
+  const executor = await withdrawalExecutor(page.chain, tuple, "plain")
   const withdrawalFee = executor.fee
   const fee = (tip: RelayerTipEstimate): WithdrawalFee => routeFee(proverTip, executor, tip)
   // An amount the withdrawal's fee, its tips and the gas swap consume cannot be simulated; price

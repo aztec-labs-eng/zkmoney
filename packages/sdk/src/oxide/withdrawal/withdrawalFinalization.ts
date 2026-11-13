@@ -12,7 +12,15 @@
 //                         never blocks `done` — a missing link is fine, a wrong
 //                         link is not.
 import { OxidePortalAbi } from "@oxide/l1-contracts"
-import { erc20Abi, parseEventLogs, type Address, type Hex, type PublicClient } from "viem"
+import { StablecoinWithdrawalExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
+import {
+  erc20Abi,
+  isAddressEqual,
+  parseEventLogs,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { readBlockTimeMs } from "../../services/sipa/sipaClaim.js"
 
 export interface ResolveL1TxHashOptions {
@@ -38,6 +46,21 @@ export interface WithdrawalFinalizationReader {
   l1TxTimestampMs?(txHash: Hex): Promise<number | undefined>
   /** Tokens `txHash` transferred to `recipient`, raw units. Undefined when unreadable. Never throws. */
   receivedIn?(txHash: Hex, recipient: Address): Promise<bigint | undefined>
+  /**
+   * Who `executor`'s `recover` in release tx `txHash` paid for `withdrawalId`, and how much; undefined when the tx
+   * released it the usual way. Propagates RPC errors: the answer decides the record's phase.
+   */
+  recoveryIn?(
+    txHash: Hex,
+    executor: Address,
+    withdrawalId: Hex,
+  ): Promise<WithdrawalRecovery | undefined>
+}
+
+/** A withdrawal its recovery account released to an address of its own, in the asset as is. */
+export interface WithdrawalRecovery {
+  recipient: Address
+  amount: bigint
 }
 
 export interface WithdrawalFinalizationReaderConfig {
@@ -144,6 +167,21 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
     } catch {
       return undefined
     }
+  }
+
+  async recoveryIn(
+    txHash: Hex,
+    executor: Address,
+    withdrawalId: Hex,
+  ): Promise<WithdrawalRecovery | undefined> {
+    const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
+    const recovered = parseEventLogs({
+      abi: StablecoinWithdrawalExecutorAbi,
+      eventName: "Recovered",
+      logs,
+      args: { withdrawalId },
+    }).find((log) => isAddressEqual(log.address, executor))
+    return recovered && { recipient: recovered.args.recipient, amount: recovered.args.amount }
   }
 
   async receivedIn(txHash: Hex, recipient: Address): Promise<bigint | undefined> {

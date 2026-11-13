@@ -1,9 +1,13 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
-import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
 import { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
+import {
+  buildStablecoinWithdrawal,
+  readStablecoinWithdrawalExecutor,
+} from "@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js"
 import {
   assertSwapEscrowDeployable,
   buildSwapOnWithdraw,
@@ -11,6 +15,11 @@ import {
 import type { FinalizationRequestBroadcastParams } from "@oxide/oxide-client/withdrawal_finalization_request.js"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import {
+  StablecoinWithdrawalRoute,
+  encodeStablecoinWithdrawalPayload,
+} from "@oxide/oxide-lib/stablecoin_withdrawal_executor.js"
 import { decodeMultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
 import {
   BroadcasterContract,
@@ -22,7 +31,7 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { MultiStepExecutor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Address, PublicClient } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type {
   PlainWithdrawalContext,
@@ -38,6 +47,8 @@ export type WithdrawalDeployment = Pick<
   | "token"
   | "l2Token"
   | "plainWithdrawalExecutor"
+  | "stablecoinWithdrawalExecutor"
+  | "stablecoinWithdrawalSubsidy"
   | "l2Broadcaster"
   | "swapEscrowFactoryV2"
 >
@@ -72,13 +83,21 @@ export interface WithdrawalOptions {
    * adapters. Its memo names the move. Nothing rides the burn tx.
    */
   multiStep?: { operation: WithdrawOperation; executor: MultiStepExecutor }
+  /**
+   * A burn to its recipient through the deployment's stablecoin withdrawal executor, whose subsidy relays the
+   * finalization request. Absent, a burn to its recipient pays the plain executor, as a backup funding does.
+   */
+  stablecoin?: StablecoinPayout
 }
+
+/** What a stablecoin payout pays: DAI, the portal's asset as is. */
+export type StablecoinPayout = { route: "DAI" }
 
 /** Where a burn settles and what rides its tx; the burn itself is a direct withdraw or a nested one. */
 export interface PlannedPayout {
   /** The executor the burn pays. */
   executor: EthAddress
-  /** The executor whose plain payload the batch checks, and its fee. */
+  /** The executor whose payload the batch checks, and its fee. */
   plainWithdrawal: PlainWithdrawalContext
   /** The user payload the burn commits to: the recipient it pays and the relayer tip. */
   userPayload: Buffer
@@ -100,6 +119,27 @@ export function plainUserPayload(recipient: EthAddress): Buffer {
   return encodePlainWithdrawalPayload({ recipient, relayerTip: WITHDRAW_RELAYER_TIP })
 }
 
+/**
+ * A DAI payout never fails, so nobody needs its `recover`: its recovery commits to `recipient` under a zero salt,
+ * which shows nothing the payload does not.
+ */
+const DAI_RECOVERY_SALT = Fr.ZERO
+
+/**
+ * The user payload a DAI burn to `recipient` through the stablecoin withdrawal executor commits to; it offers
+ * `WITHDRAW_RELAYER_TIP`.
+ */
+export function stablecoinUserPayload(recipient: EthAddress): Buffer {
+  return encodeStablecoinWithdrawalPayload({
+    route: StablecoinWithdrawalRoute.DAI,
+    recipient,
+    daiForGas: 0n,
+    minOut: 0n,
+    recoveryCommitment: deriveRecoveryCommitment(DAI_RECOVERY_SALT, recipient).toString() as Hex,
+    relayerTip: WITHDRAW_RELAYER_TIP,
+  })
+}
+
 /** What a burn moves: `proverTip` defaults to zero. */
 export interface PlannedBurn {
   from: AztecAddress
@@ -109,10 +149,11 @@ export interface PlannedBurn {
 }
 
 /**
- * Plan a burn of `amount` from `from` to `recipient`. The burn settles into the deployment's plain
- * withdrawal executor, and the same tx broadcasts its finalization request. A swap or escrow
- * withdrawal pays the escrow `recipient` names and broadcasts the escrow's run too. A vault move
- * pays the `MultiStepExecutor` `recipient` names, and is refused beside an escrow or a swap.
+ * Plan a burn of `amount` from `from` to `recipient`, and the finalization request the same tx broadcasts. A
+ * stablecoin payout settles into the deployment's stablecoin withdrawal executor, whose subsidy the request targets.
+ * Any other burn settles into the plain withdrawal executor: a swap or escrow withdrawal pays the escrow `recipient`
+ * names and broadcasts the escrow's run too. A vault move pays the `MultiStepExecutor` `recipient` names, and is
+ * refused beside an escrow or a swap.
  */
 export async function planPayout(
   wallet: ObsidionWallet,
@@ -125,6 +166,7 @@ export async function planPayout(
   if (tuple.l2Token.toLowerCase() !== token.toString().toLowerCase()) {
     throw new Error("The withdrawal token differs from its source deployment")
   }
+  if (options.stablecoin) return planStablecoinPayout(wallet, service, tuple, burn, options)
   if (!tuple.plainWithdrawalExecutor || !tuple.l2Broadcaster) {
     throw new Error("The withdrawal deployment has no plain withdrawal executor or broadcaster")
   }
@@ -232,6 +274,56 @@ export async function planPayout(
       },
     }),
     broadcasts: [built.broadcast],
+  }
+}
+
+/** A burn to its recipient through the deployment's stablecoin withdrawal executor. */
+async function planStablecoinPayout(
+  wallet: ObsidionWallet,
+  service: ContractService,
+  tuple: WithdrawalDeployment,
+  burn: PlannedBurn,
+  options: WithdrawalOptions,
+): Promise<PlannedPayout> {
+  if (options.escrow || options.swap || options.multiStep) {
+    throw new WalletError("invariant", "a stablecoin payout pays its recipient, not an escrow")
+  }
+  const { stablecoinWithdrawalExecutor, stablecoinWithdrawalSubsidy, l2Broadcaster } = tuple
+  if (!stablecoinWithdrawalExecutor || !stablecoinWithdrawalSubsidy || !l2Broadcaster) {
+    throw new Error(
+      "The withdrawal deployment has no stablecoin withdrawal executor, subsidy or broadcaster",
+    )
+  }
+  const [broadcaster, executor] = await Promise.all([
+    registerBroadcaster(wallet, service, l2Broadcaster),
+    readStablecoinWithdrawalExecutor(
+      options.l1,
+      EthAddress.fromString(stablecoinWithdrawalExecutor),
+      EthAddress.fromString(stablecoinWithdrawalSubsidy),
+    ),
+  ])
+  const { operation } = buildStablecoinWithdrawal({
+    from: burn.from,
+    executor,
+    recipient: burn.recipient,
+    relayerTip: WITHDRAW_RELAYER_TIP,
+    amount: burn.amount,
+    proverTip: burn.proverTip ?? 0n,
+    recoveryAccount: burn.recipient,
+    recoverySalt: DAI_RECOVERY_SALT,
+    finalizationRequestBroadcastParams: {
+      broadcaster,
+      portal: EthAddress.fromString(tuple.portal),
+      payoutToken: EthAddress.fromString(tuple.token),
+    },
+  })
+  return {
+    executor: executor.address,
+    plainWithdrawal: { executor: executor.address, fee: executor.fee },
+    userPayload: operation.userPayload,
+    finalizationRequest: operation.finalizationRequestBroadcastParams!,
+    memo: Buffer.alloc(0),
+    broadcasts: [],
   }
 }
 

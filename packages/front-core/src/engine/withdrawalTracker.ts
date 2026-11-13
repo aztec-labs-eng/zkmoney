@@ -4,6 +4,8 @@
  * endpoint), so the client only observes:
  *
  *   submitting → l2_mined → awaiting_proven → finalizing_l1 → done
+ *                                                           → recovered (the stablecoin executor's `Recovered` in the
+ *                                                             release: its recovery account took the withdrawal)
  *
  * A swap-on-withdraw has one more leg: the release funds a counterfactual escrow and a relayer
  * runs the swap. The relayer is headless here too (it drops an operation whose `deployAndExecute` keeps
@@ -58,7 +60,7 @@ import {
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
 import type { BridgeOutProviderId } from "@obsidion/sdk"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import type { BridgeOutTracking } from "../core/services/bridge/bridgeOutProvider"
 import { escrowLeg, escrowRunCall, escrowRunPayee } from "../core/services/bridge/escrowLeg"
 import { withdrawalRecipients } from "../core/services/bridge/withdrawalRecipients"
@@ -389,19 +391,30 @@ export function withdrawalStepper(
           ? reader.resolveL1TxHash(withdrawalId)
           : reader.resolveL1TxHash(withdrawalId, { fromBlock }),
       )
-      const phase = withdrawalRecipients(record).viaEscrow && swapEscrowReader ? "swapping" : "done"
-      const received =
-        phase === "done" && l1TxHash
-          ? await reader.receivedIn?.(l1TxHash, record.recipient)
+      const executor = record.deployment?.executor
+      const recovery =
+        l1TxHash && executor
+          ? await reader.recoveryIn?.(l1TxHash, executor as Address, withdrawalId as Hex)
           : undefined
+      const phase = recovery
+        ? "recovered"
+        : withdrawalRecipients(record).viaEscrow && swapEscrowReader
+        ? "swapping"
+        : "done"
+      const received = recovery
+        ? recovery.amount
+        : phase === "done" && l1TxHash
+        ? await reader.receivedIn?.(l1TxHash, record.recipient)
+        : undefined
       const endTime =
-        phase === "done"
-          ? (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
-          : undefined
+        phase === "swapping"
+          ? undefined
+          : (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
       const released = await patch(l2TxHash, {
         phase,
         phaseEnteredAt: now(),
         l1TxHash,
+        ...(recovery ? { recoveryTxHash: l1TxHash, recoveryTarget: recovery.recipient } : {}),
         ...(endTime === undefined ? {} : { endTime }),
         ...(received === undefined ? {} : { receivedAmount: received.toString() }),
         failure: undefined,

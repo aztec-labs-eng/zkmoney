@@ -160,7 +160,7 @@ export async function quoteBridgeOut(
   const { proverTip } = args
   const route = acrossBridgeRoute(args.token, args.chainId)
   if (!route) throw new WalletError("invariant", "Across has no route there")
-  const { fee: withdrawalFee } = await withdrawalExecutor(chain, tuple)
+  const { fee: withdrawalFee } = await withdrawalExecutor(chain, tuple, "plain")
   const quote = await price(
     l1PublicClient(config),
     {

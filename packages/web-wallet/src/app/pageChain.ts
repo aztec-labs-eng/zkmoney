@@ -334,7 +334,11 @@ export function createPageChain(
         paylinkSource(),
         withdrawalFee(),
       ])
-      return withdrawalExecutor(reads, await paylinkTuple({ config, chain: reads }, token))
+      return withdrawalExecutor(
+        reads,
+        await paylinkTuple({ config, chain: reads }, token),
+        "stablecoin",
+      )
     },
   })
   const retiredMajors = query<[string], string | null>("retiredRollupMajor", {
@@ -456,7 +460,7 @@ export function createPageChain(
     activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
       load: async (signal) => {
         const { withdrawalExecutor } = await withdrawalFee()
-        return withdrawalExecutor(reads, await tuple.read(signal))
+        return withdrawalExecutor(reads, await tuple.read(signal), "stablecoin")
       },
     })(),
     paylinkExecutor: paylinkExecutors,

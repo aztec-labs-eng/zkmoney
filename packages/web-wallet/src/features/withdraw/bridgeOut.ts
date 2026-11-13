@@ -71,7 +71,7 @@ export async function planBridgeLeg(
 ): Promise<BridgeLeg> {
   const l2Broadcaster = requireTupleField(tuple, "l2Broadcaster")
   const [executor, broadcaster, exit] = await Promise.all([
-    withdrawalExecutor(chain, tuple),
+    withdrawalExecutor(chain, tuple, "plain"),
     registerBroadcaster(deps.wallet, deps.contractService, l2Broadcaster),
     readAcrossExit({ config, chain }),
   ])
