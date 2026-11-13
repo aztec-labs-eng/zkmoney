@@ -82,3 +82,62 @@ export function withVersions(...ids: string[]): any {
   doc.current = ids[0]
   return doc
 }
+
+const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+const WBTC = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599"
+
+/** `stagingDoc` whose live version lists a savings vault and two investing assets. */
+export function investDoc(): any {
+  const doc = stagingDoc()
+  const version = doc.versions["0.0.2"]
+  const main = version.oxide.portal
+  const words = (name: string, symbol: string) => ({
+    name,
+    symbol,
+    about: `${name}, held privately`,
+    priceFrom: `Chainlink ${symbol}/USD`,
+    risk: "High",
+    terms: [{ label: "Terms of Use", url: "https://zk.money/terms" }],
+  })
+  version.portals = {
+    main: [main],
+    savings: [
+      {
+        id: "steakusdc",
+        portal: "0x3E6142c98D83c8D14b09668d90583E940A646458",
+        base: main,
+        conversion: "Psm",
+      },
+    ],
+    invest: [
+      {
+        id: "weth",
+        portal: "0x5E6142c98D83c8D14b09668d90583E940A646458",
+        base: main,
+        conversion: "UniswapV3",
+        price: { kind: "chainlink", feed: "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" },
+        path: [{ fee: 500, token: WETH }],
+        maxSlippageBps: 200,
+        pairs: [{ fee: 500, token: WBTC }],
+      },
+      {
+        id: "wbtc",
+        portal: "0x6E6142c98D83c8D14b09668d90583E940A646458",
+        base: main,
+        conversion: "UniswapV3",
+        price: { kind: "chainlink", feed: "0xF4030086522a5bEEa4988F8cA5B36dbC97BeE88c" },
+        path: [
+          { fee: 500, token: WETH },
+          { fee: 3000, token: WBTC },
+        ],
+      },
+    ],
+  }
+  version.holdings = ["steakusdc"]
+  version.invest = ["weth", "wbtc"]
+  version.investCopy = {
+    weth: words("Ethereum", "ETH"),
+    wbtc: { ...words("Bitcoin", "BTC"), provider: "BitGo" },
+  }
+  return doc
+}
