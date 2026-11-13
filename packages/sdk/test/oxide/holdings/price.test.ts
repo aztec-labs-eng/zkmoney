@@ -1,7 +1,7 @@
 import { ETH_USD_MAX_PRICE_AGE_SECONDS } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import type { PriceSource } from "@obsidion/core/oxide"
 import { describe, expect, it } from "vitest"
-import { priceTipToken, readAssetUsd } from "../../../src/oxide/holdings/price.js"
+import { priceTipToken, readAssetUsd, readAssetUsdAt } from "../../../src/oxide/holdings/price.js"
 import type { PriceClient } from "../../../src/oxide/holdings/price.js"
 
 const NOW = 1_800_000_000n
@@ -39,6 +39,39 @@ describe("readAssetUsd", () => {
     { case: "a feed that does not answer in 8 decimals", feed: { feedDecimals: 18 } },
   ])("refuses $case as move.priceUnread", async ({ feed }) => {
     await expect(readAssetUsd(feedClient(feed), BTC_USD, 8)).rejects.toMatchObject({
+      code: "move.priceUnread",
+    })
+  })
+})
+
+describe("readAssetUsdAt", () => {
+  const PAST = 20_000_000n
+  // At `PAST` the feed answers `answer` from a round two days old; at the latest block, `ANSWER`.
+  const atBlock = (answer: bigint) =>
+    ({
+      readContract: async ({
+        functionName,
+        blockNumber,
+      }: {
+        functionName: string
+        blockNumber?: bigint
+      }) => {
+        if (functionName === "decimals") return 8
+        return blockNumber === PAST
+          ? [1n, answer, 0n, NOW - 2n * 86_400n, 1n]
+          : [2n, ANSWER, 0n, NOW, 2n]
+      },
+    } as unknown as PriceClient)
+
+  it("prices a whole asset at the answer the feed gave at that block, however old", async () => {
+    expect(await readAssetUsdAt(atBlock(6_500_000_000_000n), BTC_USD, 8, PAST)).toEqual({
+      usdPerToken: 65_000n * 10n ** 18n,
+      decimals: 8,
+    })
+  })
+
+  it("refuses a non-positive answer at that block as move.priceUnread", async () => {
+    await expect(readAssetUsdAt(atBlock(0n), BTC_USD, 8, PAST)).rejects.toMatchObject({
       code: "move.priceUnread",
     })
   })
