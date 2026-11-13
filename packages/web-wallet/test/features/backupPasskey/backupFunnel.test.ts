@@ -11,7 +11,7 @@ import type { AccountHistory } from "../../../src/features/backupPasskey/account
 import type { OpenEntryBlock } from "../../../src/features/backupPasskey/backupPasskeyEntry"
 import type { BackupAddState } from "../../../src/features/backupPasskey/backupScreen"
 import type { PreviousMoveOutcome } from "../../../src/features/backupPasskey/previousAccountWatcher"
-import { createdRecord } from "../../support/backupAdd"
+import { createdRecord, sent as funding } from "../../support/backupAdd"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
@@ -91,15 +91,35 @@ describe("backupTransitions", () => {
     expect(backupTransitions([at("funded", 5_000)], attention.next).events).toEqual([])
   })
 
-  it("reports a recovered attempt's phase and its recovery", () => {
-    const { events } = backupTransitions([at("recovered", 2_000)], {})
+  it("times the step after an attention from the phase before it", () => {
+    const funded = backupTransitions([at("funded", 3_000)], {}).next
+    const parked = at("attention", 4_000, { attention: "route", suspended: "funded" })
+    const paused = backupTransitions([parked], funded).next
+    const { events } = backupTransitions([at("swept", 10_000)], paused)
     expect(phases(events)).toEqual([
       {
         event: "backup_rotation_phase",
-        phase: "recovered",
-        since_start_ms: 1_000,
-        prev_phase_ms: 1_000,
+        phase: "swept",
+        since_start_ms: 9_000,
+        prev_phase_ms: 7_000,
       },
+    ])
+  })
+
+  it("reports the steps a side path's saved facts show, though no page saw them", () => {
+    const published = backupTransitions([at("published", 2_000)], {}).next
+    const installed = at("installed", 9_000, { ...funding(), installed: { blockHash: "0x" } })
+    expect(phases(backupTransitions([installed], published).events)).toEqual([
+      { event: "backup_rotation_phase", phase: "funded" },
+      { event: "backup_rotation_phase", phase: "installed", since_start_ms: 8_000 },
+    ])
+
+    const recovered = at("recovered", 2_000, { publish: { count: 1, history: [] }, ...funding() })
+    expect(phases(backupTransitions([recovered], {}).events)).toEqual([
+      { event: "backup_rotation_phase", phase: "signed" },
+      { event: "backup_rotation_phase", phase: "published" },
+      { event: "backup_rotation_phase", phase: "funded" },
+      { event: "backup_rotation_phase", phase: "recovered", since_start_ms: 1_000 },
       { event: "backup_recovery", state: "recovered", extra: false },
     ])
   })

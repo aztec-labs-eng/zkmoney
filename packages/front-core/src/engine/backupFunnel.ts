@@ -4,10 +4,10 @@ import { persistentStore } from "./persistentStore"
 /** What the backup passkey funnel already reported of one add attempt. */
 export interface BackupFunnelMark {
   attemptId: string
-  /** The steps reported, each a rotation phase or `attention:<reason>`. */
+  /** The steps reported: rotation phases, `attention:<reason>`, `recovery:<state>`, `delay:<delay>`. */
   reported: string[]
-  /** The record's `updatedAt` when the last step was reported. */
-  at: number
+  /** The last phase reported while the record stood at it, and the record's `updatedAt` then. */
+  timed?: { step: string; at: number }
 }
 
 export type BackupFunnelMarks = Readonly<Record<string, BackupFunnelMark>>

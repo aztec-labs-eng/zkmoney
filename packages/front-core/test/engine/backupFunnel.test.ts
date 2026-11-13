@@ -9,9 +9,12 @@ const open = (entries: Map<string, string>) =>
 
 /** Reports `step` for attempt `a` unless its mark already holds it. */
 const decide = (step: string) => (marks: BackupFunnelMarks) => {
-  const mark = marks.a ?? { attemptId: "a", reported: [], at: 0 }
+  const mark = marks.a ?? { attemptId: "a", reported: [] }
   if (mark.reported.includes(step)) return { next: marks, events: [] }
-  return { next: { a: { ...mark, reported: [...mark.reported, step], at: 1 } }, events: [step] }
+  return {
+    next: { a: { ...mark, reported: [...mark.reported, step], timed: { step, at: 1 } } },
+    events: [step],
+  }
 }
 
 describe("createBackupFunnel", () => {

@@ -260,27 +260,43 @@ export interface BackupFunnelEvent {
   props: AnalyticsProps
 }
 
-/** A funded attempt's path, in order; `installed` stands for funded and swept. */
-const PATH: readonly BackupRotationPhase[] = [
+/** The path's phases, in order; `installed` is the change run without this wallet's funding. */
+const PATH = [
   "signed",
   "published",
   "funded",
   "swept",
+  "installed",
   "rerooted",
   "moved",
   "done",
-]
+] as const satisfies readonly BackupRotationPhase[]
 
-/** The path's phases a record at `phase` went through, `phase` last. */
+/** The path when this wallet's funding runs the change. */
+const FUNDED_PATH: readonly BackupRotationPhase[] = PATH.filter((step) => step !== "installed")
+
+/**
+ * The path's phases a record at `phase` reached, in order, then `phase` when it is a side state:
+ * each one `phase` comes after or the record's saved facts show, whichever writes a page saw.
+ */
 function pathTo(record: BackupRotationRecord, phase: BackupRotationPhase): BackupRotationPhase[] {
-  if (phase === "installed") return ["signed", "published", "installed"]
-  const at = PATH.indexOf(phase)
-  if (at < 0) return [phase]
-  const path = PATH.slice(0, at + 1)
-  if (!record.installed || at < PATH.indexOf("swept")) return path
-  return path.flatMap((p): BackupRotationPhase[] =>
-    p === "funded" ? [] : p === "swept" ? ["installed"] : [p],
-  )
+  const at = FUNDED_PATH.indexOf(phase)
+  const past = (step: BackupRotationPhase) => at >= FUNDED_PATH.indexOf(step)
+  const installed = phase === "installed" || record.installed !== undefined
+  const reached: Record<(typeof PATH)[number], boolean> = {
+    signed: true,
+    published: past("published") || installed || record.publish !== undefined,
+    funded:
+      (past("funded") && !installed) ||
+      record.fundings.some((funding) => funding.txHash !== undefined),
+    swept: (past("swept") && !installed) || record.sweep !== undefined,
+    installed,
+    rerooted: past("rerooted"),
+    moved: past("moved"),
+    done: past("done"),
+  }
+  const path: BackupRotationPhase[] = PATH.filter((step) => reached[step])
+  return phase === "conflict" || phase === "recovered" ? [...path, phase] : path
 }
 
 /** The steps a record reached, in order: a phase or `attention:<why>`; none at `created`. */
@@ -292,12 +308,12 @@ function stepsOf(record: BackupRotationRecord): string[] {
   return [...before, `attention:${record.attention ?? "corrupt"}`]
 }
 
-const NO_MARK = (attemptId: string): BackupFunnelMark => ({ attemptId, reported: [], at: 0 })
+const NO_MARK = (attemptId: string): BackupFunnelMark => ({ attemptId, reported: [] })
 
 /**
  * The events `records` owe against their marks. A step reached while no page watched is reported
- * with the ones before it; only the step the record stands at carries times, and the time since
- * the last step only when that step was the one before it.
+ * with the ones before it; only the step the record stands at carries times, and the time since the
+ * step before it only when that step was reported while the record stood at it.
  */
 export function backupTransitions(
   records: readonly BackupRotationRecord[],
@@ -310,19 +326,25 @@ export function backupTransitions(
     const reported = new Set(mark.reported)
     const steps = stepsOf(record)
     const owed = steps.filter((step) => !reported.has(step))
+    const last = steps.at(-1)
     for (const step of owed) {
       const [phase, attention] = step.split(":")
       const index = steps.indexOf(step)
-      const current = index === steps.length - 1
-      const gapless = index === 0 || reported.has(steps[index - 1]!)
+      const before = index === 0 ? "created" : steps[index - 1]
+      const since =
+        before === "created"
+          ? record.createdAt
+          : mark.timed?.step === before
+          ? mark.timed.at
+          : undefined
       events.push({
         event: "backup_rotation_phase",
         props: {
           phase,
           ...(attention && { attention }),
-          ...(current && { since_start_ms: lap(record.updatedAt - record.createdAt) }),
-          ...(current &&
-            gapless && { prev_phase_ms: lap(record.updatedAt - (mark.at || record.createdAt)) }),
+          ...(step === last && { since_start_ms: lap(record.updatedAt - record.createdAt) }),
+          ...(step === last &&
+            since !== undefined && { prev_phase_ms: lap(record.updatedAt - since) }),
         },
       })
     }
@@ -335,10 +357,15 @@ export function backupTransitions(
         props: { state: recovery, extra: record.suspended === "done" },
       })
     if (owed.length === 0 && !recovering) continue
+    // An attention pauses the path, so the step after it is timed from the phase before it.
+    const timed =
+      last && owed.includes(last) && !last.startsWith("attention:")
+        ? { step: last, at: record.updatedAt }
+        : mark.timed
     next[record.attemptId] = {
       attemptId: record.attemptId,
       reported: [...mark.reported, ...owed, ...(recovering ? [recoveryStep] : [])],
-      at: owed.length > 0 ? record.updatedAt : mark.at,
+      ...(timed && { timed }),
     }
   }
   return { next, events }
