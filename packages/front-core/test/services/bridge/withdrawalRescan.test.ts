@@ -466,12 +466,9 @@ describe("isMoveBurn", () => {
     expect(isMoveBurn(plain, holdings)).toBe(false)
     expect(isMoveBurn({ ...plain, sky: {} as never }, holdings)).toBe(true)
     expect(isMoveBurn({ executor: EXECUTOR.toLowerCase() as Hex }, holdings)).toBe(true)
-    // The executor of a deployment with no vault is no move's.
+    // The executor of a deployment with no vault is no move's, unless an asset uses it.
     expect(isMoveBurn({ executor: EXECUTOR }, holdings.slice(0, 1))).toBe(false)
-  })
-
-  it("names a burn into a spot holding's executor, where no vault shares it", () => {
-    const spot = [{ kind: "spot", rail: "executor", executor: { address: EXECUTOR } }] as Holding[]
-    expect(isMoveBurn({ executor: EXECUTOR }, spot)).toBe(true)
+    const spot = { kind: "spot", rail: "executor", executor: { address: EXECUTOR } } as Holding
+    expect(isMoveBurn({ executor: EXECUTOR }, [...holdings.slice(0, 1), spot])).toBe(true)
   })
 })

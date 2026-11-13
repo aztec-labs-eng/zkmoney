@@ -2,7 +2,7 @@
 import type { SpendShape } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
-import { holdingsOf } from "../../support/holdings"
+import { holdingsOf, spotHolding } from "../../support/holdings"
 
 const DAI = 10n ** 18n
 const MAIN = { l2Token: "0xmain", portal: "0xmainportal" }
@@ -49,9 +49,13 @@ describe("backupMoveTokens", () => {
     expect(await backupMoveTokens(reads)).toEqual(["0xmain"])
   })
 
-  it("moves every holding's shares after Main's, so no vault is left behind", async () => {
-    h.holdings = Promise.resolve(holdingsOf(SAVINGS, { l2Token: "0xvault" }, { l2Token: "0xMAIN" }))
-    expect(await backupMoveTokens(reads)).toEqual(["0xmain", "0xsavings", "0xvault"])
+  it("moves every holding's shares after Main's, so no vault or asset is left behind", async () => {
+    const { holdings } = holdingsOf(SAVINGS, { l2Token: "0xvault" }, { l2Token: "0xMAIN" })
+    h.holdings = Promise.resolve({
+      holdings: [...holdings, spotHolding({ l2Token: "0xasset" })],
+      rejected: [],
+    })
+    expect(await backupMoveTokens(reads)).toEqual(["0xmain", "0xsavings", "0xvault", "0xasset"])
   })
 })
 

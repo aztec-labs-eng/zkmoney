@@ -1,5 +1,5 @@
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { heldBridges, planMove, unreadDeposits } from "@obsidion/front-core"
+import { heldTokens, planMove, unreadDeposits } from "@obsidion/front-core"
 import {
   readSpendShape,
   type ContractService,
@@ -20,10 +20,7 @@ export async function backupMoveTokens(reads: PageChain): Promise<string[]> {
     reads.feeTokenBridgeTuple.read(),
     reads.holdings.read(),
   ])
-  const tokens = [
-    requireTupleField(main, "l2Token"),
-    ...heldBridges(holdings).map((h) => h.l2Token),
-  ]
+  const tokens = [requireTupleField(main, "l2Token"), ...heldTokens(holdings)]
   return tokens.filter((t, i) => tokens.findIndex((o) => o.toLowerCase() === t.toLowerCase()) === i)
 }
 

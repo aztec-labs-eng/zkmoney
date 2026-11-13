@@ -37,7 +37,7 @@ import {
   recoverableRails,
   runnableRails,
   replayMoves,
-  heldBridges,
+  heldTokens,
   holdingUsd,
   settleMoves,
   sponsoredAllowance,
@@ -498,8 +498,8 @@ export function sessionTasks(session: Core) {
         account,
         scan,
         lookup: async (_wallet, account) =>
-          heldBridges(await page.chain.holdings.read()).map((held) => async () => ({
-            tokenService: await l2TokenService(page, account, held.l2Token),
+          heldTokens(await page.chain.holdings.read()).map((token) => async () => ({
+            tokenService: await l2TokenService(page, account, token),
           })),
       }),
       settle,

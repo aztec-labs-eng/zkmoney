@@ -6,7 +6,6 @@ import {
   type Holding,
   type HoldingCatalog,
   type HoldingKind,
-  type OxideBridge,
   type SkyEscrowHolding,
   type SpotHolding,
 } from "@obsidion/core/oxide"
@@ -23,7 +22,7 @@ export type HoldingLine = Holding & {
   holdingIds: readonly string[]
 }
 
-export { isSpot } from "@obsidion/core/oxide"
+export { isSpot }
 
 const tokenKey = (token: string) => token.toLowerCase()
 
@@ -43,9 +42,9 @@ export function heldShares(
 }
 
 /**
- * The holdings the account sees, one line per L2 token: the catalog's in profile order, then, in
- * manifest order, every other deployment holding of `kind` that `scope` holds shares of, as
- * exit-only, so funds the profile stops listing can still leave.
+ * The holdings of `kind` the account sees, one line per L2 token: the catalog's in profile order,
+ * then, in manifest order, every other deployment holding `scope` holds shares of, as exit-only, so
+ * funds the profile stops listing can still leave.
  */
 export function selectHoldings(
   catalog: HoldingCatalog,
@@ -61,7 +60,7 @@ export function selectHoldings(
     const token = tokenKey(holding.l2Token)
     lines.set(token, { ...holding, exitOnly, holdingIds: idsOn(token) })
   }
-  for (const holding of catalog.holdings) add(holding, false)
+  for (const holding of catalog.holdings) if (holding.kind === kind) add(holding, false)
   for (const holding of deployment.holdings) {
     if (holding.kind !== kind || lines.has(tokenKey(holding.l2Token))) continue
     if ((heldShares(balances, scope, holding.l2Token) ?? 0n) > 0n) add(holding, true)
@@ -69,13 +68,9 @@ export function selectHoldings(
   return [...lines.values()]
 }
 
-/**
- * The held bridge of every deployment holding, one per L2 token, whatever its kind or listing:
- * what a reader that must see all of the account's funds covers, such as the balance reads and the
- * backup add.
- */
-export const heldBridges = (deployment: DeploymentHoldings): OxideBridge[] =>
-  onePerToken(deployment.holdings).map((h) => h.held)
+/** Every deployment holding's L2 token, once, of any kind or listing: for readers of all funds. */
+export const heldTokens = (deployment: DeploymentHoldings): string[] =>
+  onePerToken(deployment.holdings).map((h) => h.l2Token)
 
 /** The yield holdings Savings prices, one per share token: the listed ones, then the deployment's. */
 export const savingsHoldings = (
@@ -103,7 +98,6 @@ export const savingsHolding = (
   listed: readonly string[] | undefined,
 ): Holding | undefined => savingsHoldings(deployment, listed)[0]
 
-/** The kinds a holding of each kind swaps into: its own, and across Savings and Invest. */
 const SWAPS_INTO: Readonly<Record<HoldingKind, readonly HoldingKind[]>> = {
   yield: ["yield", "spot"],
   spot: ["spot", "yield"],

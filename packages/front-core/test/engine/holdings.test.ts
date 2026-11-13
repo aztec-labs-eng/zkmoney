@@ -11,7 +11,7 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { BalanceEntry } from "../../src/engine/balances"
 import {
-  heldBridges,
+  heldTokens,
   investHoldings,
   savingsHolding,
   savingsHoldingRef,
@@ -59,10 +59,21 @@ const SKY_OLD = holding("fea-sky-v5", "0x5a")
 const VAULT = holding("fea-vault-v6", "0x7b")
 const SPARK = holding("fea-spark-v6", "0x9c")
 
-const lines = (catalog: Holding[], deployment: Holding[], held: RecordSet<BalanceEntry>) =>
-  selectHoldings({ holdings: catalog }, { holdings: deployment, rejected: [] }, held, SCOPE).map(
-    ({ id, exitOnly, holdingIds }) => ({ id, exitOnly, holdingIds }),
-  )
+const MULTISTEP = { id: "fea-multistep-v6", address: "0xe0", adapters: {} }
+
+const lines = (
+  catalog: Holding[],
+  deployment: Holding[],
+  held: RecordSet<BalanceEntry>,
+  kind?: "spot",
+) =>
+  selectHoldings(
+    { holdings: catalog },
+    { holdings: deployment, rejected: [] },
+    held,
+    SCOPE,
+    kind,
+  ).map(({ id, exitOnly, holdingIds }) => ({ id, exitOnly, holdingIds }))
 
 describe("selectHoldings", () => {
   it("shows every listed holding in profile order, held or not", () => {
@@ -98,11 +109,7 @@ describe("selectHoldings", () => {
 })
 
 describe("savingsHoldings", () => {
-  const EXECUTOR: Holding = {
-    ...VAULT,
-    rail: "executor",
-    executor: { id: "fea-multistep-v6", address: "0xe0", adapters: {} },
-  }
+  const EXECUTOR: Holding = { ...VAULT, rail: "executor", executor: MULTISTEP }
   const priced = (listed: string[] | undefined, deployment: Holding[]) =>
     savingsHoldings({ holdings: deployment, rejected: [] }, listed).map((h) => h.id)
 
@@ -129,7 +136,6 @@ describe("savingsHoldings", () => {
 })
 
 describe("a spot holding", () => {
-  const MULTISTEP = { id: "fea-multistep-v6", address: "0xe0", adapters: {} }
   const spot = (id: string, l2Token: string): Holding => ({
     id,
     kind: "spot",
@@ -147,44 +153,41 @@ describe("a spot holding", () => {
   const deployment = { holdings: [SKY, WETH, VAULT, WBTC], rejected: [] }
   const ids = (holdings: readonly Holding[]) => holdings.map((h) => h.id)
 
-  it("stays out of Savings, which Invest prices, the listed first", () => {
-    expect(ids(savingsHoldings(deployment, [VAULT.id]))).toEqual([VAULT.id, SKY.id])
-    expect(savingsHolding({ holdings: [WETH, SKY], rejected: [] }, undefined)?.id).toBe(SKY.id)
+  it("stays out of Savings, even listed there, and Invest prices it, the listed first", () => {
+    expect(ids(savingsHoldings(deployment, [WETH.id, VAULT.id]))).toEqual([VAULT.id, SKY.id])
     expect(ids(investHoldings(deployment, [WBTC.id]))).toEqual([WBTC.id, WETH.id])
-    expect(investHoldings({ holdings: [SKY, VAULT], rejected: [] }, undefined)).toEqual([])
   })
 
-  it("shows as exit-only only on a line of its own kind", () => {
+  it("shows only on a line of its own kind, listed or exit-only", () => {
     const held = balances([WETH.l2Token, 2n], [VAULT.l2Token, 3n])
     const shown = (catalog: Holding[], kind?: "spot") =>
-      selectHoldings({ holdings: catalog }, deployment, held, SCOPE, kind).map((l) => [
-        l.id,
-        l.exitOnly,
-      ])
-    expect(shown([SKY])).toEqual([
+      lines(catalog, [...deployment.holdings], held, kind).map(({ id, exitOnly }) => [id, exitOnly])
+    expect(shown([WBTC, SKY])).toEqual([
       [SKY.id, false],
       [VAULT.id, true],
     ])
-    expect(shown([WBTC], "spot")).toEqual([
+    expect(shown([SKY, WBTC], "spot")).toEqual([
       [WBTC.id, false],
       [WETH.id, true],
     ])
   })
 
   it("swaps with an asset or a Savings holding, either way", () => {
-    expect(
-      [
-        [WETH, WBTC],
-        [VAULT, SKY],
-        [SKY, WETH],
-        [WBTC, VAULT],
-      ].map(([from, to]) => swapPairAllowed(from!, to!)),
-    ).toEqual([true, true, true, true])
+    const pairs: [Holding, Holding][] = [
+      [WETH, WBTC],
+      [VAULT, SKY],
+      [SKY, WETH],
+      [WBTC, VAULT],
+    ]
+    expect(pairs.map(([from, to]) => swapPairAllowed(from, to))).toEqual([true, true, true, true])
   })
 
   it("is read by every reader that must see all funds, listed or not", () => {
-    const tokens = heldBridges({ holdings: [SKY, WETH, SKY_OLD, WBTC], rejected: [] })
-    expect(tokens.map((b) => b.l2Token)).toEqual([SKY.l2Token, WETH.l2Token, WBTC.l2Token])
+    expect(heldTokens({ holdings: [SKY, WETH, SKY_OLD, WBTC], rejected: [] })).toEqual([
+      SKY.l2Token,
+      WETH.l2Token,
+      WBTC.l2Token,
+    ])
   })
 })
 

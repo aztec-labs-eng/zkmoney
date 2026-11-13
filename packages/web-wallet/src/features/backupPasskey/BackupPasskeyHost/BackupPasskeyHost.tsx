@@ -6,6 +6,7 @@ import {
   cancelRotation,
   dismissRotation,
   fundRotation,
+  heldTokens,
   noteRecovery,
   recordMoved,
   serviceStatus,
@@ -194,9 +195,8 @@ export function BackupPasskeyScreens({
   const moving =
     record?.phase === "rerooted" || record?.phase === "moved" || record?.attention === "move"
   const mainToken = useStore(moving ? chain.feeTokenBridgeTuple : UNREAD, l2Token)
-  const savingsTokens = useStore(moving ? chain.holdings : UNREAD, readHoldings)?.holdings.map(
-    (holding) => holding.held.l2Token,
-  )
+  const holdings = useStore(moving ? chain.holdings : UNREAD, readHoldings)
+  const savingsTokens = holdings && heldTokens(holdings)
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<BackupScreenInput["failure"]>()
