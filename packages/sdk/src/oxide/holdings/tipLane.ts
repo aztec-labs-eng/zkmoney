@@ -29,6 +29,12 @@ export const SIZING_TIP_LANE: TipLane = { amount: 1n, minOut: 1n }
 
 const BPS = 10_000n
 
+/**
+ * What a lane's second slice adds to a straight rescale of the first. A pool rounds its output down
+ * to a stablecoin's last unit and rounds its fee up, so a straight rescale lands just short.
+ */
+const RESCALE_HEADROOM_BPS = 2n
+
 /** Whether a route that burns `route`'s holding, moving `direction`, pays its relayer through a lane. */
 export function needsTipLane(route: HoldingRoute, direction: MoveDirection): boolean {
   return direction === "out" && route.deployment.spot !== undefined
@@ -155,7 +161,7 @@ export async function sizeTipLane(
   const firstPaid = await quoteSteps(client, steps, first)
   if (firstPaid >= target) return { amount: first, minOut }
   if (firstPaid === 0n) throw laneOffPrice(firstPaid, target)
-  const second = ceilDiv(first * target, firstPaid) + 1n
+  const second = ceilDiv(first * target * (BPS + RESCALE_HEADROOM_BPS), firstPaid * BPS) + 1n
   const secondPaid = await quoteSteps(client, steps, second)
   if (secondPaid < target) throw laneOffPrice(secondPaid, target)
   return { amount: second, minOut }

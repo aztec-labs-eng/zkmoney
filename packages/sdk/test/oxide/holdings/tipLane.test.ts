@@ -203,8 +203,18 @@ describe("sizeTipLane", () => {
     const quoted = pool(() => (quoted.asked.length === 1 ? TARGET - 1n : TARGET))
     const lane = await sizeTipLane(quoted.client, weth, 1n)
     const [first, second] = quoted.asked as [bigint, bigint]
-    expect(second).toBe((first * TARGET + TARGET - 2n) / (TARGET - 1n) + 1n)
+    const scaled = first * TARGET * 10_002n
+    expect(second).toBe((scaled + (TARGET - 1n) * 10_000n - 1n) / ((TARGET - 1n) * 10_000n) + 1n)
     expect(lane).toEqual({ amount: second, minOut: TIP_LANE_MIN_OUT })
+  })
+
+  it("clears a pool that rounds its output down to a stablecoin's last unit", async () => {
+    const { weth } = await routes()
+    // A USDC unit in DAI wei, and a tip that is not a whole number of them.
+    const unit = 10n ** 12n
+    const tip = 77_368_065_415_765_000n
+    const { client } = pool((slice) => ((slice * 3_000n * 9_975n) / 10_000n / unit) * unit)
+    await expect(sizeTipLane(client, weth, tip)).resolves.toMatchObject({ minOut: tip })
   })
 
   it("refuses a pool that still pays under the target", async () => {
