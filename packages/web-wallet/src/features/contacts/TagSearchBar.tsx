@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { normalizeTag } from "@obsidion/front-core"
 import { useContactDirectory } from "../../session/contacts"
@@ -9,6 +9,7 @@ import {
   IconCircle,
   ListRow,
   RowChevron,
+  SearchField,
   avatarColors,
 } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../ui/PhoneIcon"
@@ -27,11 +28,14 @@ export function TagSearchBar({
   onDismiss,
   initialQuery = "",
   placeholder = "Search @tag",
+  field = false,
 }: {
   autoFocus?: boolean
   onDismiss?: () => void
   initialQuery?: string
   placeholder?: string
+  /** The side navigation's field: the design system's search field, with no suffix. */
+  field?: boolean
 } = {}) {
   const phone = usePhoneLayout()
   const navigate = useNavigate()
@@ -103,47 +107,54 @@ export function TagSearchBar({
   const panel = inline.panel
   const open = focused && (filtered.length > 0 || panel.kind !== "none")
 
+  const inputProps = {
+    "type": "search",
+    "aria-label": "Search @tag",
+    "aria-controls": open ? resultId : undefined,
+    autoFocus,
+    placeholder,
+    "inputMode": "search",
+    "autoComplete": "off",
+    "autoCorrect": "off",
+    "autoCapitalize": "none",
+    "spellCheck": false,
+    "value": query,
+    "onChange": (e) => {
+      setQuery(e.target.value)
+      setFocused(true)
+    },
+    "onFocus": () => setFocused(true),
+    "onKeyDown": (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation()
+        dismiss()
+        onDismiss?.()
+      }
+    },
+  } satisfies InputHTMLAttributes<HTMLInputElement>
+
   return (
     <div
-      className="ww-search"
+      className={field ? "ww-search-field" : "ww-search"}
       ref={root}
       onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node))
           dismiss()
       }}
     >
-      {phone ? (
-        <PhoneIcon name="search-field" size={18} color="var(--text-primary)" />
+      {field ? (
+        <SearchField ref={input} {...inputProps} />
       ) : (
-        <Icon name="search" size={18} />
+        <>
+          {phone ? (
+            <PhoneIcon name="search-field" size={18} color="var(--text-primary)" />
+          ) : (
+            <Icon name="search" size={18} />
+          )}
+          <input ref={input} {...inputProps} />
+          <span className="ww-search__suffix">.zk.money</span>
+        </>
       )}
-      <input
-        ref={input}
-        type="search"
-        aria-label="Search @tag"
-        aria-controls={open ? resultId : undefined}
-        autoFocus={autoFocus}
-        placeholder={placeholder}
-        inputMode="search"
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value)
-          setFocused(true)
-        }}
-        onFocus={() => setFocused(true)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.stopPropagation()
-            dismiss()
-            onDismiss?.()
-          }
-        }}
-      />
-      <span className="ww-search__suffix">.zk.money</span>
       {open && (
         <div
           className="ww-search__results"
