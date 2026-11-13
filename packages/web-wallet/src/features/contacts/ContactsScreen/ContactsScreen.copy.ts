@@ -6,5 +6,10 @@ export default {
   emptyTitle: "No contacts yet",
   emptyBody: "Add contacts by searching for your friends @tags",
   recent: "Recent contacts",
-  all: "All contacts",
+  friends: "zk.money friends",
+  addFriend: "Add a friend by @tag",
+  addFriendBody: "Instantly on zk.money",
+  wallets: "Wallet addresses",
+  viewAll: "View all",
+  showLess: "Show less",
 } as const

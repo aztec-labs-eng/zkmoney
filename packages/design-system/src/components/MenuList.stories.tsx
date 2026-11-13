@@ -1,5 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { GradientInitialAvatar, MenuList, MenuListRow } from "@obsidion/web-ds"
+import {
+  AvatarStack,
+  CountBadge,
+  GradientInitialAvatar,
+  MenuList,
+  MenuListRow,
+} from "@obsidion/web-ds"
 
 const open = () => {}
 
@@ -103,4 +109,22 @@ export const WithLeading: Story = {
       />
     </MenuList>
   ),
+}
+
+/** A row whose labels wrap rather than end in an ellipsis, as the Contacts requests entry. */
+export const Wrapping: Story = {
+  args: { ariaLabel: "Requests", children: null },
+  render: (args) => (
+    <MenuList {...args}>
+      <MenuListRow
+        leading={<AvatarStack names={["mina", "paul", "jo"]} />}
+        title="Requests from people not in your contacts"
+        subtitle="@mina.zk.money, @paul.zk.money and 1 more requested funds from you."
+        value={<CountBadge count={3} label="3 requests" />}
+        wrap
+        onClick={open}
+      />
+    </MenuList>
+  ),
+  decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
 }

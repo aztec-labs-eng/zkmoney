@@ -7,4 +7,6 @@ A card of destinations: `MenuList` is a `<ul>` on `--surface-faint` with a `--bo
 
 `onClick` makes the row a button with a hover fill and shows the chevron (`chevron` overrides that). `subtitleTone="positive"` colors the subtitle green, for what an account earns. `dimmed` is for a section that is not open yet: its labels drop to 60%, the chevron goes, and the row stops being interactive.
 
-Use it for Portfolio's accounts and Payments' verbs. On a phone the title and subtitle end in an ellipsis rather than wrapping. For a list of holdings with yields use `HoldingRow`.
+`wrap` lets the title and subtitle run onto more lines, for a row whose subtitle is a sentence that must be read whole, as the Contacts entry for requests from people not in your contacts.
+
+Use it for Portfolio's accounts, Payments' verbs and the Contacts lists. Without `wrap`, on a phone the title and subtitle end in an ellipsis rather than wrapping. For a list of holdings with yields use `HoldingRow`.
