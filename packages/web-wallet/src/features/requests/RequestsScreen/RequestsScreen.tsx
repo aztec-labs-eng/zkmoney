@@ -15,7 +15,7 @@ import copy from "./RequestsScreen.copy"
 import { useNonContactRequests } from "../useNonContactRequests"
 import styles from "./RequestsScreen.module.css"
 
-type Box = "sent" | "received"
+type Box = "received" | "sent"
 
 /**
  * Unpaid requests in one place. Sent holds the ones you made; Received holds those made to you,
@@ -32,7 +32,7 @@ export function RequestsScreen() {
 function Requests() {
   const navigate = useNavigate()
   const { feed } = useActivityHost()
-  const [box, setBox] = useState<Box>("sent")
+  const [box, setBox] = useState<Box>("received")
   const others = useNonContactRequests().requests.length
   const { sent, received, receivedCount } = selectRequests(feed, others)
   const visible = box === "received" ? received : sent
@@ -53,13 +53,13 @@ function Requests() {
       <section className={styles.section}>
         <SegmentedControl
           options={[
-            { value: "sent", label: copy.tabs.sent },
             {
               value: "received",
               label: receivedCount
                 ? fmt(copy.tabs.receivedCount, { count: receivedCount })
                 : copy.tabs.received,
             },
+            { value: "sent", label: copy.tabs.sent },
           ]}
           value={box}
           onChange={setBox}
