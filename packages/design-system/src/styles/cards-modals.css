@@ -2248,12 +2248,14 @@
   font-family: var(--font-body);
   font-weight: 500;
   line-height: 1.3;
+  white-space: normal;
 }
 .zkm-menu-list--compact .zkm-menu-row__subtitle {
   font-size: var(--font-size-11);
   line-height: 1.3;
 }
 .zkm-menu-list--compact .zkm-menu-row__value {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   font-family: var(--font-body);
