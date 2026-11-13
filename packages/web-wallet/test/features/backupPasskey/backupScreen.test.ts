@@ -22,6 +22,7 @@ import {
   recoveryKey,
   selectAddBadge,
   selectAddStep,
+  selectHomeNudge,
   selectBackupScreen,
   selectSheetClose,
   type AddStep,
@@ -643,6 +644,19 @@ describe("selectBackupScreen, a parked or ended rotation", () => {
   })
 })
 
+describe("selectHomeNudge", () => {
+  it("shows a saved add's step before a move from the earlier address left unfinished", () => {
+    expect(selectHomeNudge(undefined, false)).toBeUndefined()
+    expect(selectHomeNudge(undefined, true)).toEqual({ kind: "moveFunds" })
+    for (const add of [
+      { kind: "resume" },
+      { kind: "adding", leftMs: MIN },
+      { kind: "finish" },
+    ] as const)
+      expect(selectHomeNudge(add, true)).toEqual(add)
+  })
+})
+
 describe("selectAddStep", () => {
   /** The driver's lane for `record`, as `at` builds it. */
   const drive = (record: BackupRotationRecord, resume: ResumeAnswer = {}) => ({
@@ -956,7 +970,7 @@ describe("selectBackupScreen, the add", () => {
     })
   })
 
-  it("quotes the add's cost and time on A2 at the speed the pay step opens on", () => {
+  it("quotes the add's cost and time on A1 and A2 at the speed the pay step opens on", () => {
     const quote = { total: (6n * DAI) / 10n, fixed: DAI / 2n, network: DAI / 10n }
     const funding = { sent: 2n * DAI, credited: (14n * DAI) / 10n }
     const intro = (over: Partial<BackupScreenInput> = {}, facts: Partial<EntryFacts> = {}) =>
@@ -975,6 +989,11 @@ describe("selectBackupScreen, the add", () => {
       measured: true,
     }
     expect(intro({ release: RELEASE, offer })).toMatchObject({
+      eta: 120 + 180 + TAIL,
+      cost: { ...cost, funding: { ...funding, sent: funding.sent + tip } },
+    })
+    expect(intro({ release: RELEASE, offer, start: undefined })).toMatchObject({
+      id: "keys",
       eta: 120 + 180 + TAIL,
       cost: { ...cost, funding: { ...funding, sent: funding.sent + tip } },
     })

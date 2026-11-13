@@ -1202,3 +1202,90 @@
   position: absolute;
   inset: -8px;
 }
+
+.zkm-protection {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid;
+  border-radius: var(--radius-16);
+  font-family: var(--font-body);
+}
+.zkm-protection--poor {
+  border-color: color-mix(in srgb, var(--accent-pink) 50%, transparent);
+  background: color-mix(in srgb, var(--accent-pink) 10%, transparent);
+}
+.zkm-protection--good {
+  border-color: color-mix(in srgb, var(--accent-gold) 40%, transparent);
+  background: color-mix(in srgb, var(--accent-gold) 8%, transparent);
+}
+.zkm-protection--excellent {
+  border-color: color-mix(in srgb, var(--accent-green) 40%, transparent);
+  background: color-mix(in srgb, var(--accent-green) 8%, transparent);
+}
+.zkm-protection__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 16px;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+.zkm-protection__title {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 700;
+}
+.zkm-protection__head .zkm-protection-level {
+  font-size: 14px;
+  font-weight: 700;
+}
+.zkm-protection__chevron {
+  flex: none;
+  transition: transform 0.2s;
+}
+.zkm-protection__chevron--open {
+  transform: rotate(180deg);
+}
+.zkm-protection__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 16px 16px;
+}
+.zkm-protection__bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.zkm-protection__bar > i {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(var(--ink-rgb), 0.18);
+}
+.zkm-protection--poor .zkm-protection__part--on {
+  background: var(--accent-pink);
+}
+.zkm-protection--good .zkm-protection__part--on {
+  background: var(--accent-gold);
+}
+.zkm-protection--excellent .zkm-protection__part--on {
+  background: var(--accent-green);
+}
+.zkm-protection__text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.zkm-protection-level--poor {
+  color: var(--accent-pink);
+}
+.zkm-protection-level--good {
+  color: var(--accent-gold);
+}
+.zkm-protection-level--excellent {
+  color: var(--accent-green);
+}

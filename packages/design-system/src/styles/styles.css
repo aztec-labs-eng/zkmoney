@@ -192,7 +192,6 @@
     .zkm-activity-action--gradient,
     .zkm-search-row__dot,
     .zkm-next-steps__number,
-    .zkm-alert-badge,
     .zkm-fact-hint__tip,
     .zkm-toast
   ) {
@@ -804,25 +803,6 @@
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   line-height: 20px;
-}
-
-.zkm-alert-badge {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 9999px;
-  background: var(--gradient-brand);
-}
-.zkm-alert-badge::before {
-  content: "!";
-  color: #fff;
-  font-family: var(--font-body);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
 }
 
 /* ============================================================

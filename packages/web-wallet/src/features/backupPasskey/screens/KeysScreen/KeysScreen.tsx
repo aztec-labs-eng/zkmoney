@@ -1,4 +1,15 @@
-import { InfoBox, KeyStatusRow, SheetCard, SheetShell } from "@obsidion/web-ds"
+import {
+  GradientText,
+  Icon,
+  InfoBox,
+  KeyStatusRow,
+  PrimaryGradientButton,
+  SheetCard,
+} from "@obsidion/web-ds"
+import { fmt } from "../../../../lib/fmt"
+import { usdFromCents } from "../../../../ui/format"
+import { AccountProtection } from "../../AccountProtection/AccountProtection"
+import { addCost } from "../../backupCost"
 import { reportAddTapped } from "../../backupFunnel"
 import { panelCopy } from "../../backupPasskeyCopy"
 import type { BackupKey, BackupScreenProps } from "../../backupScreen"
@@ -14,9 +25,9 @@ const keyDetail = (key: BackupKey): string =>
   [key.name, key.provider].filter(Boolean).join(" · ") ||
   (key.signsHere ? copy.current : copy.added)
 
-/** A1: the account's keys, the backup missing among them, and the button that starts the add. */
+/** A1: the account's protection, its keys, and the button that starts the add. */
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
-  const { keys, add, busy } = screen
+  const { keys, add, busy, cost, eta } = screen
   // The modal lists these keys itself.
   if (!keysSheetShows(keys.length))
     return screen.cancelled ? (
@@ -25,22 +36,16 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
       </p>
     ) : null
   return (
-    <SheetShell
-      hero="warning"
-      title={copy.title}
-      lead={copy.lead}
-      {...(add.kind !== "none" && {
-        primary: {
-          label: copy.add,
-          onClick: () => {
-            reportAddTapped(add)
-            actions.start("intro")
-          },
-          loading: add.kind === "checking" || busy,
-          testId: "backup-start",
-        },
-      })}
-    >
+    <div className={styles.screen}>
+      <div className="ww-passkeys__head">
+        <span className="ww-deposit__connect-icon">
+          <Icon name="key" size={24} color="#fff" />
+        </span>
+        <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+          {copy.title}
+        </GradientText>
+      </div>
+      <AccountProtection passkeys={1} />
       {screen.cancelled && <InfoBox title={copy.cancelled}>{panelCopy.leftoverPasskey}</InfoBox>}
       {keys.length === 0 ? (
         // An account not registered yet: its keys aren't on the chain to list.
@@ -55,9 +60,29 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
               status="added"
             />
           ))}
-          <KeyStatusRow name={copy.roles.backup} detail={copy.notAdded} />
         </SheetCard>
       )}
-    </SheetShell>
+      {add.kind !== "none" && (
+        <div className={styles.add}>
+          <PrimaryGradientButton
+            title={copy.add}
+            isLoading={add.kind === "checking" || busy}
+            onClick={() => {
+              reportAddTapped(add)
+              actions.start("intro")
+            }}
+            testId="backup-start"
+          />
+          {cost && eta !== undefined && (
+            <p className={styles.addNote} data-testid="backup-add-note">
+              {fmt(copy.addNote, {
+                minutes: Math.ceil(eta / 60),
+                amount: usdFromCents(addCost(cost.funding).fee),
+              })}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
   )
 }

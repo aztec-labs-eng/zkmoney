@@ -242,6 +242,8 @@ const keyHero = () => container.querySelector(".zkm-sheet-shell__key")
 /** A1's key rows, and those marked added. */
 const rows = () => container.querySelectorAll(".zkm-key-status-row")
 const added = () => container.querySelectorAll(".zkm-key-status-row__added")
+const protection = () =>
+  container.querySelector('[data-testid="account-protection"]')?.getAttribute("data-level")
 
 function listKeys(count: number) {
   h.readAuthKeysCounted.mockResolvedValue(keysOf(count))
@@ -329,12 +331,12 @@ afterEach(async () => {
 })
 
 describe("the Passkeys modal's start screens", () => {
-  it("lists a one-device key with the backup missing, and walks A1, A2 and A3 to the add", async () => {
+  it("lists a one-device key at poor protection, with no empty backup row, and walks A1, A2 and A3 to the add", async () => {
     await recordPasskey(true)
     await mount()
-    expect(text()).toContain(keysCopy.title)
     expect(text()).toContain(keysCopy.current)
-    expect(rows()).toHaveLength(2)
+    expect(protection()).toBe("poor")
+    expect(rows()).toHaveLength(1)
     expect(added()).toHaveLength(1)
     expect(keyHero()).toBeNull()
     expect(rename()).toBeNull()
@@ -350,10 +352,11 @@ describe("the Passkeys modal's start screens", () => {
     expect(h.addInputs).toMatchObject([{ choice: "key" }])
   })
 
-  it("lists a synced key with the backup missing too, and still offers the add", async () => {
+  it("lists a synced key at good protection, and still offers the add", async () => {
     await recordPasskey(false)
     await mount()
-    expect(rows()).toHaveLength(2)
+    expect(protection()).toBe("good")
+    expect(rows()).toHaveLength(1)
     expect(added()).toHaveLength(1)
     expect(keyHero()).toBeNull()
     await walkTo("intro")
@@ -432,7 +435,7 @@ describe("the Passkeys modal's add entry", () => {
     await mount()
     expect(start()).toBeNull()
     expect(rename()).not.toBeNull()
-    expect(text()).not.toContain(keysCopy.title)
+    expect(protection()).toBe("excellent")
   })
 
   it("sends A1's button to what holds the add instead of A2", async () => {
@@ -785,7 +788,7 @@ describe("the Passkeys modal's key read", () => {
   it("marks the backup seen on chain from a landed read, not the last one shown", async () => {
     listKeys(2)
     await mount()
-    const seen = session.page.backupReminder.seenOnChain
+    const seen = session.page.backupOnChain
     expect(seen.get()).toBe(true)
     seen.set(false)
     const land = holdRead()
@@ -799,7 +802,7 @@ describe("the Passkeys modal's key read", () => {
   it("leaves the backup unmarked when the read behind the last one fails", async () => {
     listKeys(2)
     await mount()
-    const seen = session.page.backupReminder.seenOnChain
+    const seen = session.page.backupOnChain
     seen.set(false)
     h.readAuthKeysCounted.mockRejectedValueOnce(new Error("rpc"))
     await reopen()

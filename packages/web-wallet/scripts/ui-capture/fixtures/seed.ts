@@ -96,7 +96,7 @@ export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => 
   }
   if (savings) await seedSavings(session, savings)
   // `?backupFixture=<name>`: the session signs with the demo passkey, whose record Settings reads the
-  // one-device verdict from, and the fixture's keys carry their names and managers on this device.
+  // protection level from, and the fixture's keys carry their names and managers on this device.
   const backup = backupFixture()
   if (backup) {
     const records = new WebPasskeyIdentityMap(seeded.database, config.rpId)

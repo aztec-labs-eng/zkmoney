@@ -227,9 +227,10 @@ export function BackupPasskeyScreens({
   // The question goes once the step no longer offers Cancel, as when a funding lands meanwhile.
   if (asking && !(record && cancellable(record))) setAsking(undefined)
   const funding = useFundingRow(record)
-  const release = useBackupAddRelease(timeShows({ keys, saved, start }), fundingBlock(funding))
-  // The intro's figures are for the speed the pay step opens on, so it reads the same offer.
-  const { offer } = useFasterWithdrawal({ active: !record && start !== undefined })
+  const addable = backupPasskeySettingsEnabled
+  const release = useBackupAddRelease(timeShows({ addable, keys, saved }), fundingBlock(funding))
+  // The add's figures are for the speed the pay step opens on, so they read the same offer.
+  const { offer } = useFasterWithdrawal({ active: entryShows({ addable, keys, saved }) })
   // What the taps found belongs to the attempt they ran on: another attempt, or none, starts clean.
   const attempt = record?.attemptId ?? null
   const [shown, setShown] = useState(attempt)
@@ -372,7 +373,7 @@ export function BackupPasskeyScreens({
     ...(funding && { funding }),
     ...(release && { release }),
     ...(offer && { offer }),
-    addable: backupPasskeySettingsEnabled,
+    addable,
     laptop,
     ...(start && { start }),
     ...(picked && { picked }),

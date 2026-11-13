@@ -16,6 +16,7 @@ import {
 } from "@obsidion/front-core"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import type { AccountKeys, Row } from "../features/backupPasskey/accountKeys"
+import { AccountProtection } from "../features/backupPasskey/AccountProtection/AccountProtection"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import type { SheetFrom } from "../features/backupPasskey/backupFunnel"
 import { panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
@@ -195,7 +196,7 @@ export function PasskeysModal({
       typeof state.value === "object" &&
       state.value.authKeyCount > 1
     )
-      page.backupReminder.seenOnChain.set(true)
+      page.backupOnChain.set(true)
   }, [page, state])
 
   const read: KeysRead =
@@ -253,6 +254,7 @@ export function PasskeysModal({
               </button>
             </p>
           )}
+          {list && <AccountProtection passkeys={typeof keys === "object" ? keys.authKeyCount : 1} />}
           {keys === "unverified" && list && <p className="ww-sheet__note">{copy.unregistered}</p>}
           {typeof keys === "object" && list && (
             <section className="ww-contacts__section">

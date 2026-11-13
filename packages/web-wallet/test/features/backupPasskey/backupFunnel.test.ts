@@ -1,6 +1,5 @@
 /** The backup passkey funnel: each step an attempt reaches is reported once, from its saved record. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   createBackupFunnel,
   memoryBackend,
@@ -200,12 +199,9 @@ describe("reportMoveEnded", () => {
 })
 
 describe("reportNudgeShown", () => {
-  it("counts a card once per tab, with the balance step it showed at", () => {
-    const threshold = 1_000n * 10n ** BigInt(DEFAULT_DECIMALS)
-    reportNudgeShown("home", { kind: "oneKey", threshold })
-    reportNudgeShown("home", { kind: "oneKey", threshold })
-    expect(sent()).toEqual([
-      ["backup_nudge_shown", { surface: "home", kind: "one_key", threshold: "1k" }],
-    ])
+  it("counts a card once per tab", () => {
+    reportNudgeShown({ kind: "moveFunds" })
+    reportNudgeShown({ kind: "moveFunds" })
+    expect(sent()).toEqual([["backup_nudge_shown", { surface: "home", kind: "move_funds" }]])
   })
 })

@@ -69,7 +69,7 @@ interface BackupFixture {
   keys: FixtureKeys
   /** What overrides the host's own input. */
   input: Partial<BackupScreenInput>
-  /** The session passkey lives on one device: Settings shows its card and badge. */
+  /** The session passkey lives on one device: its protection reads Poor. */
   oneDevice?: true
 }
 

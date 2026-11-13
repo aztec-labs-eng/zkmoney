@@ -255,11 +255,14 @@ export type BackupScreen =
    * the key list, which waits on the read.
    */
   | { id: "loading"; rotation: boolean; cancelled?: boolean }
-  /** A1: the key list, the backup missing from it, and its add. */
+  /** A1: the key list and its add, with what the add costs and takes once read. */
   | {
       id: "keys"
       keys: readonly BackupKey[]
       add: BackupAddState
+      cost?: IntroCost
+      /** In seconds, once the release is read. */
+      eta?: number
       place?: BackupAddOptions
       device?: UserAgentInfo
       busy: boolean
@@ -463,7 +466,11 @@ export const keyName = (key?: Pick<BackupKey, "name" | "provider">): string | un
  * Whether a new add can show: the flag is on, the account has one key or is not registered yet,
  * and the saved records read none. The add's own reads run only then.
  */
-export const entryShows = ({ addable, keys, saved }: BackupScreenInput): boolean =>
+export const entryShows = ({
+  addable,
+  keys,
+  saved,
+}: Pick<BackupScreenInput, "addable" | "keys" | "saved">): boolean =>
   addable &&
   (keys === "unverified" || (typeof keys === "object" && keys.count === 1)) &&
   saved === null
@@ -476,14 +483,12 @@ const TIMED: ReadonlySet<BackupRotationPhase> = new Set<BackupRotationPhase>([
   "installed",
 ])
 
-/** Whether the add's time shows: on a start screen, the pay step or the wait after paying. */
-export const timeShows = ({
-  keys,
-  saved,
-  start,
-}: Pick<BackupScreenInput, "keys" | "saved" | "start">): boolean => {
-  const record = pendingRecord(keys, saved)
-  if (!record) return saved === null && start !== undefined
+/** Whether the add's time shows: on the key list's add, a start screen, the pay step or the wait after paying. */
+export const timeShows = (
+  input: Pick<BackupScreenInput, "addable" | "keys" | "saved">,
+): boolean => {
+  const record = pendingRecord(input.keys, input.saved)
+  if (!record) return entryShows(input)
   return record.phase === "attention" ? record.attention === "route" : TIMED.has(record.phase)
 }
 
@@ -530,11 +535,21 @@ function startScreen(
   const add = addState(input, keys)
   const device = input.entry?.device
   const place = placeOf(input)
+  const facts = typeof input.entry?.facts === "object" ? input.entry.facts : undefined
+  const tip = facts ? openingTip(input, facts) : 0n
+  const cost: IntroCost | undefined = facts?.quote && {
+    funding: { sent: facts.fundingAmount + tip, credited: facts.credited },
+    fixed: facts.quote.fixed,
+  }
+  const etas = addEtas(input)
+  const eta = etas && (tip > 0n ? etas.tipped : etas.standard)
   if (input.start === undefined || add.kind === "none" || add.kind === "checking")
     return {
       id: "keys",
       keys: rowsOf(keys),
       add,
+      ...(cost && { cost }),
+      ...(eta !== undefined && { eta }),
       ...(place && { place }),
       ...(device && { device }),
       busy: input.busy,
@@ -549,14 +564,6 @@ function startScreen(
   const opened = input.entry?.place?.selected
   if (input.start === "place" && place && opened)
     return { id: "place", place, opened, ...(device && { device }), busy: input.busy }
-  const facts = typeof input.entry?.facts === "object" ? input.entry.facts : undefined
-  const tip = facts ? openingTip(input, facts) : 0n
-  const cost: IntroCost | undefined = facts?.quote && {
-    funding: { sent: facts.fundingAmount + tip, credited: facts.credited },
-    fixed: facts.quote.fixed,
-  }
-  const etas = addEtas(input)
-  const eta = etas && (tip > 0n ? etas.tipped : etas.standard)
   return {
     id: "intro",
     links: add.links,
@@ -682,6 +689,15 @@ export type AddStep =
   | { kind: "resume" }
   | { kind: "adding"; leftMs?: number; delayed?: true }
   | { kind: "finish" }
+
+/** Home's card: a saved add's step, or a move from the earlier address left unfinished. */
+export type HomeNudge = AddStep | { kind: "moveFunds" }
+
+/** Home's card: a saved add's step before a move left unfinished. */
+export const selectHomeNudge = (
+  add: AddStep | undefined,
+  moveUnfinished: boolean,
+): HomeNudge | undefined => add ?? (moveUnfinished ? { kind: "moveFunds" } : undefined)
 
 /** What a step reads; the time left needs all of it. */
 export interface AddStepInput {
