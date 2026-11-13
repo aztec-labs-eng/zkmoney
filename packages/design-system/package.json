@@ -8,8 +8,9 @@
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && cat src/styles/styles.css src/styles/cards-modals.css > dist/styles.css",
+    "build": "node scripts/check-styles.mjs && rm -rf dist && tsc -p tsconfig.build.json && cat src/styles/styles.css src/styles/cards-modals.css > dist/styles.css",
     "typecheck": "tsc --noEmit",
+    "check:styles": "node scripts/check-styles.mjs",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
     "test": "vitest run"
