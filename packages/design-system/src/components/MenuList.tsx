@@ -6,12 +6,17 @@ import { Shimmer, SkeletonBlock } from "./Effects"
 export interface MenuListProps {
   children: ReactNode
   ariaLabel?: string
+  /** "compact" is the settings list: 64px rows, a 32px disc, a lighter title and a muted value. */
+  density?: "default" | "compact"
 }
 
 /** A card of `MenuListRow`s divided by hairlines. */
-export function MenuList({ children, ariaLabel }: MenuListProps) {
+export function MenuList({ children, ariaLabel, density = "default" }: MenuListProps) {
   return (
-    <ul className="zkm-menu-list" aria-label={ariaLabel}>
+    <ul
+      className={density === "compact" ? "zkm-menu-list zkm-menu-list--compact" : "zkm-menu-list"}
+      aria-label={ariaLabel}
+    >
       {children}
     </ul>
   )
@@ -28,10 +33,16 @@ export interface MenuListRowProps {
   badge?: ReactNode
   /** "positive" colors the subtitle green, for what an account earns. */
   subtitleTone?: "default" | "positive"
+  /** Under the subtitle, such as a "3 pending" capsule. */
+  footer?: ReactNode
   /** At the end, such as a balance. */
   value?: ReactNode
+  /** An interactive control at the end, such as a `GradientToggle`; the row itself stays inert. */
+  control?: ReactNode
   /** Default true when the row has `onClick`. */
   chevron?: boolean
+  /** The row opens a page outside the wallet: an external-link mark replaces the chevron. */
+  external?: boolean
   /** A section not open yet: labels at 60% opacity, no chevron, not interactive. */
   dimmed?: boolean
   /** The title and subtitle wrap onto more lines instead of ending in an ellipsis. */
@@ -58,8 +69,11 @@ export function MenuListRow({
   subtitle,
   badge,
   subtitleTone = "default",
+  footer,
   value,
+  control,
   chevron,
+  external,
   dimmed,
   wrap,
   onClick,
@@ -70,7 +84,7 @@ export function MenuListRow({
   iconTone = "neutral",
   comingSoon,
 }: MenuListRowProps) {
-  const interactive = !!onClick && !dimmed && !comingSoon
+  const interactive = !!onClick && !dimmed && !comingSoon && control === undefined
   const subtitleLine = subtitle !== undefined && (
     <span
       className={
@@ -82,6 +96,11 @@ export function MenuListRow({
       {subtitle}
     </span>
   )
+  const mark = external
+    ? "share-box"
+    : !dimmed && !comingSoon && (chevron ?? interactive)
+      ? "arrow-right-s-line"
+      : undefined
   const body = (
     <>
       {leading ??
@@ -105,6 +124,7 @@ export function MenuListRow({
         ) : (
           subtitleLine
         )}
+        {footer !== undefined && <span className="zkm-menu-row__footer">{footer}</span>}
       </span>
       {value !== undefined ? (
         <span
@@ -124,12 +144,24 @@ export function MenuListRow({
         )
       )}
       {comingSoon && <ComingSoonPill label={comingSoon} tone="neutral" />}
-      {!dimmed && !comingSoon && (chevron ?? interactive) && (
-        <Icon name="arrow-right-s-line" size={20} className="zkm-menu-row__chevron" />
+      {control !== undefined && <span className="zkm-menu-row__control">{control}</span>}
+      {mark && (
+        <Icon
+          name={mark}
+          size={external ? 16 : 20}
+          className={
+            external ? "zkm-menu-row__chevron zkm-menu-row__external" : "zkm-menu-row__chevron"
+          }
+        />
       )}
     </>
   )
-  const className = ["zkm-menu-row", dimmed && "zkm-menu-row--dimmed", wrap && "zkm-menu-row--wrap"]
+  const className = [
+    "zkm-menu-row",
+    dimmed && "zkm-menu-row--dimmed",
+    wrap && "zkm-menu-row--wrap",
+    footer !== undefined && "zkm-menu-row--footer",
+  ]
     .filter(Boolean)
     .join(" ")
   return (

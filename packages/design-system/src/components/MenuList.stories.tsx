@@ -4,8 +4,11 @@ import {
   ComingSoonPill,
   CountBadge,
   GradientInitialAvatar,
+  GradientToggle,
   MenuList,
   MenuListRow,
+  PillButton,
+  SegmentedControl,
 } from "@obsidion/web-ds"
 
 const open = () => {}
@@ -203,4 +206,47 @@ export const Wrapping: Story = {
     </MenuList>
   ),
   decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
+}
+
+/** Settings: the compact density, with a value, a toggle, a segmented control, a described row and external links. */
+export const Settings: Story = {
+  args: { ariaLabel: "General", children: null, density: "compact" },
+  render: (args) => (
+    <MenuList {...args}>
+      <MenuListRow icon="at" title="Tag" value="honktheg00se.zk.money" />
+      <MenuListRow
+        icon="eye-off"
+        title="Hide balance"
+        control={<GradientToggle isOn={false} ariaLabel="Hide balance" />}
+      />
+      <MenuListRow
+        icon="palette-line"
+        title="Appearance"
+        control={
+          <SegmentedControl
+            variant="brand"
+            ariaLabel="Appearance"
+            value="dark"
+            onChange={open}
+            options={[
+              { value: "light", label: "Light", icon: "sun-line" },
+              { value: "dark", label: "Dark", icon: "moon-fill" },
+            ]}
+          />
+        }
+      />
+      <MenuListRow
+        icon="contacts-line"
+        title="Allow requests from people not in your contacts"
+        subtitle="Anyone who knows your tag can ask you for funds. Their requests go to a separate inbox in Contacts, never to Activity or notifications."
+        footer={<PillButton label="3 pending" trailingIcon="arrow-right-s-line" onClick={open} />}
+        wrap
+        control={
+          <GradientToggle isOn ariaLabel="Allow requests from people not in your contacts" />
+        }
+      />
+      <MenuListRow icon="gift" title="Sponsored transactions" value="84 left" onClick={open} />
+      <MenuListRow icon="question-circle" title="FAQs" external onClick={open} />
+    </MenuList>
+  ),
 }
