@@ -17,7 +17,7 @@ import {
   storedRegistrationTerms,
 } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
-import { walletBalance } from "../support/wallet"
+import { walletBalance, homeScreen } from "../support/wallet"
 
 type StoredBurn = { recipient: string; phase: string; l2TxHash?: string; error?: string }
 
@@ -85,7 +85,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
 
     // The reservation is the wizard's last step: "All set!" (transient), then Home, with nothing
     // to review and no deposit asked.
-    await expect(visitor.getByText(/^(Balance|Main account)$/i)).toBeVisible({
+    await expect(homeScreen(visitor)).toBeVisible({
       timeout: 300_000,
     })
     expect(await visitor.getByRole("button", { name: "Claim", exact: true }).count()).toBe(0)

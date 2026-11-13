@@ -12,6 +12,7 @@ import {
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { interceptEvents } from "../support/telemetry"
+import { homeScreen } from "../support/wallet"
 
 // The real-components onboarding flow (test plan §1 exit criterion, first half):
 // passkey (PRF) → MSK → L2 account → NameClaim through account-service → the revealed
@@ -67,7 +68,7 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   // /enter holds at the phone steps once the PXE is up, then fires the prompt itself; the wipe
   // left a clean store behind it, so the recovered account resolves first time. A "Retry" here is a regression, not weather.
   await continueSignIn(page, 180_000)
-  await afterOnePrompt(page, page.getByText(/^(Balance|Main account)$/i), 180_000)
+  await afterOnePrompt(page, homeScreen(page), 180_000)
   // A registered account costs the passkey exactly one signature to sign in.
   expect((await assertionCount(authenticator)) - signedBefore).toBe(1)
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
