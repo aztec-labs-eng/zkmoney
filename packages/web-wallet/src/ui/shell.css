@@ -1610,6 +1610,10 @@ dialog.ww-modal-overlay[data-closing] {
   .ww-shell--tabbar .ww-content {
     padding-bottom: calc(99px + var(--ww-safe-area-bottom));
   }
+  /* Scrolling an element into view stops 28px above the docked bar: its 75px plus that air. */
+  .ww-shell--tabbar .ww-main {
+    scroll-padding-bottom: calc(103px + var(--ww-safe-area-bottom));
+  }
   /* The tab bar is docked to the bottom edge; its background runs into the safe areas and its tabs
      sit inside them. */
   .ww-tabbar {
