@@ -14,41 +14,39 @@ const base = {
   icon: "wallet-line",
   label: "Wallet",
   onSelect: () => {},
-  onToggle: () => {},
   toggleLabel: "Show wallet pages",
 }
 
 export const Expanded: Story = {
   args: {
     ...base,
-    expanded: true,
     children: (
       <>
         <SideNavItem icon="add-large-line" label="Payments" />
-        <SideNavItem icon="arrow-left-right-fill" label="Requests" />
+        <SideNavItem icon="arrow-up-down-line" label="Requests" />
       </>
     ),
   },
 }
 
-export const Collapsed: Story = {
-  args: { ...base, expanded: false, children: null },
-}
-
-/** A sub-page is the current page. */
+/** A sub-page is the current page. Collapse it with the chevron and the header takes the selection. */
 export const SubItemSelected: Story = {
   args: {
     ...base,
-    expanded: true,
+    childSelected: true,
     children: (
       <>
-        <SideNavItem icon="arrow-down-line" label="Payments" selected />
-        <SideNavItem icon="arrow-left-right-fill" label="Requests" />
+        <SideNavItem icon="add-large-line" label="Payments" selected />
+        <SideNavItem icon="arrow-up-down-line" label="Requests" />
       </>
     ),
   },
 }
 
 export const Selected: Story = {
-  args: { ...base, selected: true, expanded: false, children: null },
+  args: {
+    ...base,
+    selected: true,
+    children: <SideNavItem icon="add-large-line" label="Payments" />,
+  },
 }

@@ -97,7 +97,7 @@ const NAV = {
   portfolio: { label: copy.nav.portfolio, icon: "home-3-line", path: PORTFOLIO_PATH },
   wallet: { label: copy.nav.wallet, icon: "wallet-line", path: WALLET_PATH },
   payments: { label: copy.nav.payments, icon: "add-large-line", path: PAYMENTS_PATH },
-  requests: { label: copy.nav.requests, icon: "arrow-left-right-fill", path: REQUESTS_PATH },
+  requests: { label: copy.nav.requests, icon: "arrow-up-down-line", path: REQUESTS_PATH },
   savings: { label: copy.nav.savings, icon: "line-chart-line", path: SAVINGS_PATH },
   invest: { label: copy.nav.invest, icon: "coins-line", path: INVEST_PATH },
   pots: { label: copy.nav.pots, icon: "safe-line", path: POTS_PATH },
@@ -159,7 +159,6 @@ export function SidebarLayout({
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
   const [logoutPrompt, setLogoutPrompt] = useState<LogoutKind | null>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
-  const [walletExpanded, setWalletExpanded] = useState(true)
   const analyticsConsent = useStore(session.device, (s) => s.analyticsConsent)
   const main = useRef<HTMLElement>(null)
   const header = useRef<HTMLDivElement>(null)
@@ -339,7 +338,6 @@ export function SidebarLayout({
     />
   )
 
-  const walletOpen = walletExpanded || WALLET_PAGES.includes(active)
   const navigation = (
     <SideNav
       variant={phone ? "drawer" : "rail"}
@@ -398,9 +396,8 @@ export function SidebarLayout({
         icon={NAV.wallet.icon}
         label={NAV.wallet.label}
         selected={active === WALLET_PATH}
-        expanded={walletOpen}
+        childSelected={active === PAYMENTS_PATH || active === REQUESTS_PATH}
         onSelect={() => go(NAV.wallet)}
-        onToggle={() => setWalletExpanded(!walletOpen)}
         toggleLabel={copy.nav.walletToggle}
       >
         {navItem(NAV.payments)}

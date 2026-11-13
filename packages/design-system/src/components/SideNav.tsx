@@ -1,4 +1,4 @@
-import { forwardRef, useId, type InputHTMLAttributes, type ReactNode } from "react"
+import { forwardRef, useId, useState, type InputHTMLAttributes, type ReactNode } from "react"
 import { Icon } from "./Icon"
 import { ComingSoonPill } from "./Rows"
 
@@ -95,34 +95,45 @@ export function SideNavGroupLabel({ children }: { children: ReactNode }) {
 export interface SideNavExpandableProps {
   icon: string
   label: string
+  /** The header's own page is current. */
   selected?: boolean
-  expanded: boolean
+  /** One of the sub-entries' pages is current. */
+  childSelected?: boolean
   onSelect: () => void
-  onToggle: () => void
   /** Accessible name of the chevron button. */
   toggleLabel: string
   /** SideNavItems shown under the header while expanded. */
   children: ReactNode
 }
 
-/** An entry with sub-entries: the label opens the section, the chevron shows or hides its entries. */
+/**
+ * An entry with sub-entries: the label opens the section, the chevron shows or hides its entries.
+ * It opens whenever its page or a sub-entry's becomes current, and the chevron wins until then.
+ */
 export function SideNavExpandable({
   icon,
   label,
   selected = false,
-  expanded,
+  childSelected = false,
   onSelect,
-  onToggle,
   toggleLabel,
   children,
 }: SideNavExpandableProps) {
   const itemsId = useId()
+  const [expanded, setExpanded] = useState(true)
+  const [current, setCurrent] = useState({ selected, childSelected })
+  if (current.selected !== selected || current.childSelected !== childSelected) {
+    setCurrent({ selected, childSelected })
+    if (selected || childSelected) setExpanded(true)
+  }
+  // Collapsed over a current sub-entry, the header carries the selection so the page stays located.
+  const showSelected = selected || (childSelected && !expanded)
   return (
     <div className="zkm-side-nav-expandable">
       <div
         className={[
           "zkm-side-nav-expandable__header",
-          selected && "zkm-side-nav-expandable__header--selected",
+          showSelected && "zkm-side-nav-expandable__header--selected",
         ]
           .filter(Boolean)
           .join(" ")}
@@ -142,7 +153,7 @@ export function SideNavExpandable({
           aria-expanded={expanded}
           aria-controls={itemsId}
           aria-label={toggleLabel}
-          onClick={onToggle}
+          onClick={() => setExpanded(!expanded)}
         >
           <Icon name={expanded ? "arrow-up-s-line" : "arrow-down-s-line"} size={20} />
         </button>
@@ -160,7 +171,7 @@ export interface SideNavFooterCardProps {
   onClick?: () => void
 }
 
-/** The card at the foot of the side navigation, such as "Give feedback": a brand tile and a label. */
+/** The card at the foot of the side navigation, such as "Give feedback": a brand tile, a label and an outward arrow. */
 export function SideNavFooterCard({ icon, label, onClick }: SideNavFooterCardProps) {
   return (
     <button type="button" className="zkm-btn-reset zkm-side-nav-footer" onClick={onClick}>
@@ -168,6 +179,7 @@ export function SideNavFooterCard({ icon, label, onClick }: SideNavFooterCardPro
         <Icon name={icon} size={20} color="var(--ink)" />
       </span>
       <span className="zkm-side-nav-footer__label">{label}</span>
+      <Icon name="arrow-right-up-line" size={16} className="zkm-side-nav-footer__arrow" />
     </button>
   )
 }
