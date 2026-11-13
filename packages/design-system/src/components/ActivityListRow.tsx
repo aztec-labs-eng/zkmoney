@@ -20,8 +20,8 @@ export interface ActivityListRowProps {
   counterparty: string
   /** Gold badge text next to the name (e.g. "Requested"). */
   counterpartyBadge?: string
-  /** Pre-formatted timestamp line (e.g. "Today, 11:15"). */
-  timestamp: string
+  /** A line under the name, such as a route or a delay. */
+  timestamp?: string
   /** Signed amount string; a "+" prefix renders green. */
   amount: string
   /** Status label under the amount; `STATUS_STYLE` gives its badge. */
@@ -143,7 +143,7 @@ export function ActivityListRow({
             <span className="zkm-activity-row__name-badge">{counterpartyBadge}</span>
           )}
         </div>
-        <span className="zkm-activity-row__time">{timestamp}</span>
+        {timestamp && <span className="zkm-activity-row__time">{timestamp}</span>}
       </div>
       <div className="zkm-activity-row__right">
         <span

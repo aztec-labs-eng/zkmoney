@@ -38,6 +38,7 @@ export function SavingsMoveRow({
   move,
   state,
   perspective,
+  dated = false,
   price,
   eta,
   onOpen,
@@ -45,6 +46,8 @@ export function SavingsMoveRow({
   move: MoveRecord
   state: MoveState
   perspective: SavingsAccount
+  /** Leaves the date and time off. A route or a delay still shows. */
+  dated?: boolean
   /** The move's holding, once priced. */
   price?: HoldingPrice
   /** How long the move still takes, while it is in flight. */
@@ -62,10 +65,11 @@ export function SavingsMoveRow({
     : eta && status?.kind === "moving"
     ? savingsEtaCopy(eta)
     : undefined
+  const line = note ?? copy.route[move.direction]
   return (
     <ActivityListRow
       counterparty={copy.counterparty[perspective][move.direction]}
-      timestamp={`${note ?? copy.route[move.direction]} · ${rowTimestamp(move.startTime)}`}
+      timestamp={dated ? line : `${line} · ${rowTimestamp(move.startTime)}`}
       amount={
         figure === undefined ? copy.noFigure : `${credit ? "+" : "-"}${usdAtomicFloor(figure)}`
       }

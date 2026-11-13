@@ -26,7 +26,7 @@ export function groupByDay(items: readonly FeedItem[]): TransactionGroup[] {
   }
   return [...groups].map(([label, rows]) => ({
     label,
-    rows: rows.map((item) => <ActivityRow key={item.id} item={item} />),
+    rows: rows.map((item) => <ActivityRow key={item.id} item={item} dated />),
   }))
 }
 

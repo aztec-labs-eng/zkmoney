@@ -98,13 +98,13 @@ function Activity({ pages }: { pages: TransferPages }) {
   const list: [string, ReactNode[]][] = savings
     ? groupByDay(selectActivity(feed.savings.items, filter)).map(([label, items]) => [
         label,
-        items.map((item) => <SavingsActivityRow key={item.id} item={item} />),
+        items.map((item) => <SavingsActivityRow key={item.id} item={item} dated />),
       ])
     : groupByDay(selectActivity(items, filter)).map(([label, items]) => [
         label,
         items.map((item) => (
           <Fragment key={item.id}>
-            <ActivityRow item={item} />
+            <ActivityRow item={item} dated />
           </Fragment>
         )),
       ])

@@ -546,7 +546,7 @@ function Home() {
           <HomeTransactions
             items={savingsItems}
             hydrated={savingsHydrated}
-            row={(item) => <SavingsActivityRow item={item} />}
+            row={(item) => <SavingsActivityRow item={item} dated />}
             onViewAll={() => navigate("/activity?account=savings")}
           />
         )
@@ -577,7 +577,7 @@ function Home() {
             <HomeTransactions
               items={feedItems}
               hydrated={hydrated}
-              row={(item) => <ActivityRow item={item} />}
+              row={(item) => <ActivityRow item={item} dated />}
               onViewAll={() => navigate("/activity")}
             />
           )}
