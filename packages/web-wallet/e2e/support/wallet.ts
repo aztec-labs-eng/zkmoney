@@ -36,9 +36,10 @@ export async function navigateTo(page: Page, label: string) {
   }
   const menu = page.getByRole("button", { name: "Open menu", exact: true })
   const phone = await menu.isVisible()
-  // On a desktop, Settings opens from the account pill.
+  // On a desktop, Settings opens from the account pill's menu.
   if (label === "Settings" && !phone) {
-    await page.getByRole("button", { name: /^Account settings/ }).click()
+    await page.getByRole("button", { name: /^Account menu/ }).click()
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).click()
     return
   }
   // Home is the Wallet page now; Portfolio owns `/`.
@@ -50,6 +51,26 @@ export async function navigateTo(page: Page, label: string) {
     .getByRole("dialog", { name: "Wallet menu" })
     .getByRole("button", { name, exact: true })
     .click()
+}
+
+/**
+ * Log out and wait for the /claim page it loads: from the account pill's menu on a desktop, from
+ * the menu on a phone, then through the confirmation.
+ */
+export async function logOut(page: Page) {
+  const menu = page.getByRole("button", { name: "Open menu", exact: true })
+  if (await menu.isVisible()) {
+    await menu.click()
+    await page
+      .getByRole("dialog", { name: "Wallet menu" })
+      .getByRole("button", { name: "Log out", exact: true })
+      .click()
+  } else {
+    await page.getByRole("button", { name: /^Account menu/ }).click()
+    await page.getByRole("menuitem", { name: "Log out", exact: true }).click()
+  }
+  await page.getByRole("button", { name: "Log out" }).last().click()
+  await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
 }
 
 /** Home's landmark: the Wallet page's balance label, or Portfolio's total, which owns `/`. */

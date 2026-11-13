@@ -20,11 +20,7 @@
   align-items: center;
   gap: var(--space-8);
 }
-/* Settings opens from the account pill on desktop, so the backup nudge sits on it. */
-.accountAnchor {
-  position: relative;
-  display: inline-flex;
-}
+/* Settings opens from the account pill's menu on desktop, so the backup nudge sits on the pill. */
 .accountBadge {
   position: absolute;
   top: calc(-1 * var(--space-4));
