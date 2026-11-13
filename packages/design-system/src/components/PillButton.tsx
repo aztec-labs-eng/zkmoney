@@ -1,3 +1,4 @@
+import { CountBadge } from "./CountBadge"
 import { Icon } from "./Icon"
 
 export interface PillButtonProps {
@@ -8,11 +9,19 @@ export interface PillButtonProps {
   /** After the label, such as the "arrow-right-s-line" chevron of "View all". */
   trailingIcon?: string
   ariaLabel?: string
-  /** "md" is the larger capsule a page header's own action uses, as "Add contact +". Default "sm". */
-  size?: "sm" | "md"
+  /**
+   * "md" is the larger capsule a page header's own action uses, as "Add contact +". "control" is
+   * the brighter 32px capsule that opens a panel over the page, as "Filters". Default "sm".
+   */
+  size?: "sm" | "md" | "control"
+  /** A small brand capsule after the label, as the number of filters applied. */
+  count?: number
+  ariaExpanded?: boolean
+  ariaControls?: string
+  ariaHasPopup?: "dialog" | "menu" | "listbox"
 }
 
-/** A small glass capsule button: "View all", "Create link", "New request", "Export CSV". */
+/** A small glass capsule button: "View all", "Create link", "New request", "Export CSV", "Filters". */
 export function PillButton({
   label,
   onClick,
@@ -20,8 +29,12 @@ export function PillButton({
   trailingIcon,
   ariaLabel,
   size = "sm",
+  count,
+  ariaExpanded,
+  ariaControls,
+  ariaHasPopup,
 }: PillButtonProps) {
-  const glyph = size === "md" ? 14 : 12
+  const glyph = { sm: 12, md: 14, control: 16 }[size]
   return (
     <button
       type="button"
@@ -30,15 +43,20 @@ export function PillButton({
         icon && !trailingIcon && "zkm-shell-pill--leading",
         !icon && !trailingIcon && "zkm-shell-pill--plain",
         size === "md" && "zkm-shell-pill--md",
+        size === "control" && "zkm-shell-pill--control",
       ]
         .filter(Boolean)
         .join(" ")}
       aria-label={ariaLabel}
+      aria-expanded={ariaExpanded}
+      aria-controls={ariaControls}
+      aria-haspopup={ariaHasPopup}
       onClick={onClick}
     >
       {icon && <Icon name={icon} size={glyph} />}
       {label}
       {trailingIcon && <Icon name={trailingIcon} size={glyph} />}
+      {count !== undefined && <CountBadge count={count} size="sm" />}
     </button>
   )
 }

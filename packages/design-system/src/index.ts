@@ -262,3 +262,17 @@ export {
   type DateRangeEnd,
   type DateRangeFieldsProps,
 } from "./components/DateRangeFields"
+// ---- Activity filters ----
+export { Popover, type PopoverProps } from "./components/Popover"
+export type {
+  FilterChipsSingleProps,
+  FilterChipsDeselectProps,
+  FilterChipsMultiProps,
+} from "./components/FilterChips"
+export { FilterSection, type FilterSectionProps } from "./components/FilterSection"
+export { FilterPanel, type FilterPanelProps } from "./components/FilterPanel"
+export {
+  ActiveFilters,
+  type ActiveFilter,
+  type ActiveFiltersProps,
+} from "./components/ActiveFilters"

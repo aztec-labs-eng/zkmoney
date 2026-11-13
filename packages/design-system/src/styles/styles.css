@@ -105,6 +105,7 @@
   --border-panel: rgba(var(--ink-rgb), 0.1); /* the side navigation's edge */
   --border-strong: rgba(var(--ink-rgb), 0.2); /* the account pill's outline */
   --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
+  --border-selected: rgba(var(--ink-rgb), 0.3); /* a selected outlined filter chip */
   --border-field: rgba(76, 94, 160, 0.5); /* the side navigation's search field */
   --border-accent: #254a88; /* the side navigation's rule under the search field */
 
@@ -141,9 +142,11 @@
   --radius-full: 9999px;
 
   /* ---- Spacing scale ---- */
+  --space-1: 1px; /* a small count capsule's vertical padding */
   --space-2: 2px;
   --space-4: 4px;
   --space-6: 6px;
+  --space-7: 7px; /* a small count capsule's side padding */
   --space-8: 8px;
   --space-10: 10px;
   --space-12: 12px;
@@ -171,6 +174,7 @@
   --shell-nav-width: clamp(240px, 25vw, 300px); /* the side navigation: 300px from 1200px wide */
   --shell-topbar-height: 72px;
   --shell-content-width: 820px; /* a page's column inside the shell */
+  --popover-width: 340px; /* a panel under its trigger, such as the Activity filters */
   --shell-aside-width: 244px; /* a card beside a page's lead card, such as Invite friends */
   --calendar-day-height: 30px; /* a MonthCalendar day and weekday cell */
 
