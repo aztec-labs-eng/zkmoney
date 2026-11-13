@@ -128,14 +128,23 @@ export function ActivityFeedRow({
 
 /**
  * The feed while it loads: a date label over `rows` placeholders the size of an
- * `ActivityFeedRow`, spaced as loaded rows are, so nothing moves when the feed arrives.
+ * `ActivityFeedRow`, spaced as loaded rows are, so nothing moves when the feed arrives. `label`
+ * false drops the date label, for a short list that is not grouped by day.
  */
-export function ActivityFeedSkeleton({ rows = 5 }: { rows?: number }) {
+export function ActivityFeedSkeleton({
+  rows = 5,
+  label = true,
+}: {
+  rows?: number
+  label?: boolean
+}) {
   return (
     <Shimmer className="zkm-feed-skeleton">
-      <div className="zkm-section-header zkm-section-header--muted">
-        <SkeletonBlock width={48} height={17} />
-      </div>
+      {label && (
+        <div className="zkm-section-header zkm-section-header--muted">
+          <SkeletonBlock width={48} height={17} />
+        </div>
+      )}
       <div className="zkm-feed-skeleton__list">
         {Array.from({ length: rows }, (_, i) => (
           <div key={i} className="zkm-feed-row">

@@ -1,3 +1,4 @@
+import { useMemo } from "react"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { ActivityFeedRow, type ActivityTileTone, type StatusLabel } from "@obsidion/web-ds"
@@ -25,6 +26,9 @@ import {
   type SavingsAccount,
 } from "../../savings/savingsMove"
 import { savingsEtaCopy } from "../../savings/savingsMoveTiming"
+import { selectHoldingRows } from "../../savings/holdingRows"
+import { holdingFace } from "../../savings/HoldingLineRow/HoldingLineRow"
+import { useSavings } from "../../savings/useSavings"
 import moveCopy from "../../savings/savingsMove.copy"
 import moveRowCopy from "../../savings/SavingsMoveRow/SavingsMoveRow.copy"
 import { shortL1Addr, tokenFigure, usdAtomicFloor, usdFigure } from "../../../ui/format"
@@ -50,6 +54,25 @@ import copy from "./ActivityFeedEntry.copy"
 /** A vault as the Activity page names it, by holding id. */
 export type VaultNames = ReadonlyMap<string, string>
 
+/** Savings' vaults, named as the Savings page names them. */
+export function useVaults(): readonly { id: string; name: string }[] {
+  const savings = useSavings()
+  const { holdingCopy } = useSession().page.config
+  return useMemo(
+    () =>
+      selectHoldingRows(savings, holdingCopy).map((row) => ({
+        id: row.id,
+        name: holdingFace(row).title,
+      })),
+    [savings, holdingCopy],
+  )
+}
+
+export function useVaultNames(): VaultNames {
+  const vaults = useVaults()
+  return useMemo(() => new Map(vaults.map((v) => [v.id, v.name])), [vaults])
+}
+
 const TILE: Record<ActivityType, { icon: string; tone: ActivityTileTone }> = {
   sent: { icon: "arrow-right-up-line", tone: "out" },
   received: { icon: "arrow-left-down-line", tone: "in" },
@@ -61,6 +84,8 @@ const TILE: Record<ActivityType, { icon: string; tone: ActivityTileTone }> = {
 /** What an entry says: its title, its state's word, a line that replaces its time, its figure. */
 interface EntryWords {
   title: string
+  /** What kind of entry it is, where the title alone does not say, such as "Registration". */
+  kind?: string
   label?: StatusLabel | string
   note?: string
   amount: string
@@ -154,6 +179,18 @@ function useWords(item: FeedItem, vaults: VaultNames): EntryWords {
             : registrationTag
             ? tag(registrationTag)
             : fmt(copy.title.withdrawalTo, { name: to ?? shortL1Addr(record.recipient) }),
+        kind:
+          intent === "migration"
+            ? record.phase === "done"
+              ? rowCopy.badge.leftOldVersion
+              : undefined
+            : backup
+            ? undefined
+            : registrationTag
+            ? rowCopy.badge.registration
+            : record.source === "paylink"
+            ? rowCopy.badge.paylinkToEthereum
+            : undefined,
         label: backup ? backupFeeStatus(item) : phaseLabel(record.phase),
         note: delayed
           ? rowCopy.stuck
@@ -173,6 +210,7 @@ function useWords(item: FeedItem, vaults: VaultNames): EntryWords {
     case "oldVersionWithdrawal":
       return {
         title: fmt(copy.title.withdrawalTo, { name: shortL1Addr(item.record.to) }),
+        kind: rowCopy.badge.oldVersion,
         label: item.record.phase === "done" ? undefined : rowCopy.status.releasing,
         amount: `-${usdFigure(formatUnits(withdrawalSent(item.record), DEFAULT_DECIMALS))}`,
       }
@@ -201,6 +239,7 @@ function useWords(item: FeedItem, vaults: VaultNames): EntryWords {
             : intent === "backup"
             ? backupFundingTitle(item)
             : fmt(copy.title.depositFrom, { name: from }),
+        kind: intent === "registration" ? rowCopy.badge.registration : undefined,
         label: arriving ? rowCopy.status.pending : depositRowStatusLabel(record),
         note:
           subline === "stuck"
@@ -276,6 +315,11 @@ const ARIA: Record<FeedItem["kind"], string> = {
 
 /** The line under the title: what a running entry is doing, or its time after any state word. */
 function subtitle(words: EntryWords, status: ReturnType<typeof activityStatus>, ts: number) {
+  const line = statusLine(words, status, ts)
+  return words.kind ? fmt(copy.withTime, { status: words.kind, time: line }) : line
+}
+
+function statusLine(words: EntryWords, status: ReturnType<typeof activityStatus>, ts: number) {
   const time = formatTimeLabel(ts)
   if (status === "failed")
     return fmt(copy.withTime, { status: words.label ?? copy.status.failed, time })
