@@ -1,0 +1,54 @@
+import type { Meta, StoryObj } from "@storybook/react-vite"
+import {
+  AccountPill,
+  GradientInitialAvatar,
+  SearchField,
+  TopBar,
+  TopNavIconButton,
+} from "@obsidion/web-ds"
+
+const actions = (
+  <>
+    <TopNavIconButton variant="outline" icon="notification-2-line" ariaLabel="Notifications" />
+    <TopNavIconButton variant="outline" icon="qr-code-line" ariaLabel="Show QR code" />
+    <AccountPill
+      name="brave-otter-42"
+      domain=".zk.money"
+      avatar={<GradientInitialAvatar name="brave-otter-42" size={32} />}
+      ariaLabel="Account"
+    />
+  </>
+)
+
+const meta = {
+  title: "Navigation/TopBar",
+  component: TopBar,
+  parameters: { layout: "fullscreen" },
+} satisfies Meta<typeof TopBar>
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+/** The action bar over the 980px content area. */
+export const Desktop: Story = {
+  args: { children: actions },
+  decorators: [(Story) => <div style={{ width: 980 }}>{Story()}</div>],
+}
+
+/** At phone width the search leads and the account pill shows only its avatar. */
+export const Phone: Story = {
+  args: {
+    leading: <SearchField placeholder="Search @tag" aria-label="Search tag" suffix=".zk.money" />,
+    children: (
+      <>
+        <TopNavIconButton variant="outline" icon="notification-2-line" ariaLabel="Notifications" />
+        <AccountPill
+          name="brave-otter-42"
+          avatar={<GradientInitialAvatar name="brave-otter-42" size={32} />}
+          ariaLabel="Account"
+        />
+      </>
+    ),
+  },
+  decorators: [(Story) => <div style={{ width: 402 }}>{Story()}</div>],
+}
