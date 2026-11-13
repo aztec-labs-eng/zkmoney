@@ -1342,3 +1342,10 @@
 .zkm-protection-level--excellent {
   color: var(--accent-green);
 }
+.zkm-protection-level.zkm-protection-level--pill {
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-size: 13px;
+  font-weight: 700;
+}

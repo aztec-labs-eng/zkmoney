@@ -60,6 +60,7 @@ export function PasskeyReadyStep({
             title={copy.ready.protection}
             levelLabel={protectionCopy.levels[level]}
             defaultOpen={level === "poor"}
+          pill
             testId="signup-protection"
           >
             {protectionSentence({
