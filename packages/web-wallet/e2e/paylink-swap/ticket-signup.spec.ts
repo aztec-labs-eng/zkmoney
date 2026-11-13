@@ -128,7 +128,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
       dispatchEvent(new PopStateEvent("popstate"))
     })
     await expect(
-      visitor.locator(".zkm-activity-row").filter({ hasText: "Registration" }),
+      visitor.locator(".zkm-feed-row").filter({ hasText: "Registration" }),
     ).toContainText(/-\$\d/, { timeout: 120_000 })
 
     // The relayer finalizes the burn and sweeps the address; the registration settles behind the
