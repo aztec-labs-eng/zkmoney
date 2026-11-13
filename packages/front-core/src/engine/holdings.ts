@@ -1,9 +1,13 @@
 import {
   holdingCatalog,
+  investCatalog,
+  isSpot,
   type DeploymentHoldings,
   type Holding,
   type HoldingCatalog,
+  type HoldingKind,
   type SkyEscrowHolding,
+  type SpotHolding,
 } from "@obsidion/core/oxide"
 import type { Address } from "viem"
 import type { SkyHoldingRef } from "../storageMigrations/savingsMoves"
@@ -18,7 +22,14 @@ export type HoldingLine = Holding & {
   holdingIds: readonly string[]
 }
 
+export { isSpot }
+
 const tokenKey = (token: string) => token.toLowerCase()
+
+const onePerToken = <H extends Holding>(holdings: readonly H[]): H[] =>
+  holdings.filter(
+    (h, i) => holdings.findIndex((o) => tokenKey(o.l2Token) === tokenKey(h.l2Token)) === i,
+  )
 
 /** The shares `scope`'s balance reads hold of `token`; undefined until one is read. */
 export function heldShares(
@@ -31,15 +42,16 @@ export function heldShares(
 }
 
 /**
- * The holdings the account sees, one line per L2 token: the catalog's in profile order, then, in
- * manifest order, every other deployment holding `scope` holds shares of, as exit-only, so funds
- * the profile stops listing can still leave.
+ * The holdings of `kind` the account sees, one line per L2 token: the catalog's in profile order,
+ * then, in manifest order, every other deployment holding `scope` holds shares of, as exit-only, so
+ * funds the profile stops listing can still leave.
  */
 export function selectHoldings(
   catalog: HoldingCatalog,
   deployment: DeploymentHoldings,
   balances: RecordSet<BalanceEntry>,
   scope: string,
+  kind: HoldingKind = "yield",
 ): HoldingLine[] {
   const idsOn = (token: string) =>
     deployment.holdings.filter((h) => tokenKey(h.l2Token) === token).map((h) => h.id)
@@ -48,30 +60,52 @@ export function selectHoldings(
     const token = tokenKey(holding.l2Token)
     lines.set(token, { ...holding, exitOnly, holdingIds: idsOn(token) })
   }
-  for (const holding of catalog.holdings) add(holding, false)
+  for (const holding of catalog.holdings) if (holding.kind === kind) add(holding, false)
   for (const holding of deployment.holdings) {
-    if (lines.has(tokenKey(holding.l2Token))) continue
+    if (holding.kind !== kind || lines.has(tokenKey(holding.l2Token))) continue
     if ((heldShares(balances, scope, holding.l2Token) ?? 0n) > 0n) add(holding, true)
   }
   return [...lines.values()]
 }
 
-/** The holdings Savings prices, one per share token: the listed ones, then the deployment's. */
-export function savingsHoldings(
+/** Every deployment holding's L2 token, once, of any kind or listing: for readers of all funds. */
+export const heldTokens = (deployment: DeploymentHoldings): string[] =>
+  onePerToken(deployment.holdings).map((h) => h.l2Token)
+
+/** The yield holdings Savings prices, one per share token: the listed ones, then the deployment's. */
+export const savingsHoldings = (
   deployment: DeploymentHoldings,
   listed: readonly string[] | undefined,
-): Holding[] {
-  const all = [...holdingCatalog(deployment, listed).holdings, ...deployment.holdings]
-  return all.filter(
-    (h, i) => all.findIndex((o) => tokenKey(o.l2Token) === tokenKey(h.l2Token)) === i,
+): Holding[] =>
+  onePerToken(
+    [...holdingCatalog(deployment, listed).holdings, ...deployment.holdings].filter(
+      (h) => h.kind === "yield",
+    ),
   )
-}
+
+/** The spot holdings Invest prices, one per token: the listed ones, then the deployment's. */
+export const investHoldings = (
+  deployment: DeploymentHoldings,
+  listed: readonly string[] | undefined,
+): SpotHolding[] =>
+  onePerToken(
+    [...investCatalog(deployment, listed).holdings, ...deployment.holdings].filter(isSpot),
+  )
 
 /** The first holding Savings prices, for a reader that takes one. */
 export const savingsHolding = (
   deployment: DeploymentHoldings,
   listed: readonly string[] | undefined,
 ): Holding | undefined => savingsHoldings(deployment, listed)[0]
+
+const SWAPS_INTO: Readonly<Record<HoldingKind, readonly HoldingKind[]>> = {
+  yield: ["yield", "spot"],
+  spot: ["spot", "yield"],
+}
+
+/** Whether the wallet offers a swap from `from` into `to`, by their kinds. */
+export const swapPairAllowed = (from: Holding, to: Holding): boolean =>
+  SWAPS_INTO[from.kind].includes(to.kind)
 
 /**
  * The holding an older build's Savings moves count in. Those moves ran through a Sky escrow, so it
