@@ -1,10 +1,10 @@
-// What a holding line's shares are worth and earn: a vault's share price and rate, or a spot
-// asset's dollar price, read on L1, the shares the wallet's sync keeps in the balance store, and the
-// cost of those shares from the moves.
+// What a holding line's shares are worth and earn: the price read on L1 (a vault's share price and
+// rate, or an asset's dollar price), the shares the wallet's sync keeps in the balance store, and
+// the cost of those shares from the moves.
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Holding, PriceSource, SpotHolding } from "@obsidion/core/oxide"
-import { readAssetUsd } from "@obsidion/sdk"
+import { readAssetUsd, type PriceClient } from "@obsidion/sdk"
 import { ContractFunctionZeroDataError, erc20Abi, erc4626Abi } from "viem"
 import type { Address, BaseError, PublicClient } from "viem"
 import type { BalanceEntry } from "../../../engine/balances"
@@ -22,7 +22,7 @@ import type { QueryEntry, QueryFactory, QueryState } from "../../../engine/query
 import { makeLimiter } from "../../../utils/makeLimiter"
 import { rescale } from "../../../utils/rescale"
 
-export type HoldingsL1 = Pick<PublicClient, "readContract" | "getBlockNumber" | "getBlock">
+export type HoldingsL1 = PriceClient & Pick<PublicClient, "getBlockNumber">
 
 /** A rate of `RATE_SCALE` is 100% a year. */
 export const RATE_SCALE = 10n ** 18n
@@ -37,7 +37,10 @@ export interface HoldingPrice {
   assetDecimals: number
   /** The vault asset's symbol, as its token gives it. */
   assetSymbol: string
-  /** The yearly yield in `RATE_SCALE`; absent before the vault is a window old, or when unread. */
+  /**
+   * The yearly yield in `RATE_SCALE`; absent before the vault is a window old, when unread, and for
+   * a spot holding.
+   */
   rate?: bigint
   /** USD per whole asset, 18 decimals. Absent, the asset is worth $1. */
   usdPerAsset?: bigint
@@ -45,6 +48,7 @@ export interface HoldingPrice {
 }
 
 const USD_DECIMALS = 18
+const ONE_USD = 10n ** BigInt(USD_DECIMALS)
 
 /** What a holding's price read takes. */
 export type PricedHolding =
@@ -78,11 +82,8 @@ export const holdingUsd = (shares: bigint, price: HoldingPrice): bigint =>
 /** An amount of the vault's asset in dollars, at `DEFAULT_DECIMALS`. */
 export const assetUsd = (
   assets: bigint,
-  { assetDecimals, usdPerAsset }: Pick<HoldingPrice, "assetDecimals" | "usdPerAsset">,
-): bigint =>
-  usdPerAsset === undefined
-    ? rescale(assets, assetDecimals, DEFAULT_DECIMALS)
-    : rescale(assets * usdPerAsset, assetDecimals + USD_DECIMALS, DEFAULT_DECIMALS)
+  { assetDecimals, usdPerAsset = ONE_USD }: Pick<HoldingPrice, "assetDecimals" | "usdPerAsset">,
+): bigint => rescale(assets * usdPerAsset, assetDecimals + USD_DECIMALS, DEFAULT_DECIMALS)
 
 /** A vault with no code at the block read: it is younger than the window. */
 const unborn = (err: unknown) =>
@@ -94,7 +95,7 @@ const unborn = (err: unknown) =>
  * the latest share price and the price a window before that head, three holdings at a time; the
  * decimals and symbols of the share and of the asset are read once. Only the earlier read is
  * pinned, so a node a block behind still prices the holding. A spot holding reads its token's
- * decimals and symbol once, and its dollar price at its price source each pass; it has no rate.
+ * decimals and symbol once, and its dollar price at its price source each pass.
  */
 export function holdingPrices(
   query: QueryFactory,
@@ -137,15 +138,14 @@ export function holdingPrices(
     [vault: string],
     [shareDecimals: number, shareSymbol: string, assetDecimals: number, assetSymbol: string]
   >("holdingUnits", {
-    load: async (vault) => {
-      const [shareDecimals, shareSymbol, [assetDecimals, assetSymbol]] = await Promise.all([
-        decimalsOf(vault as Address),
-        symbolOf(vault as Address),
+    load: async (vault, signal) => {
+      const [share, asset] = await Promise.all([
+        tokenUnits(vault).read(signal),
         l1()
           .readContract({ address: vault as Address, abi: erc4626Abi, functionName: "asset" })
-          .then((asset) => Promise.all([decimalsOf(asset), symbolOf(asset)])),
+          .then((asset) => tokenUnits(asset).read(signal)),
       ])
-      return [shareDecimals, shareSymbol, assetDecimals, assetSymbol]
+      return [...share, ...asset]
     },
   })
   const price = query<[vault: string], HoldingPrice>("holdingPrice", {

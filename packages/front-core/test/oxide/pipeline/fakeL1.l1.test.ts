@@ -43,6 +43,10 @@ import {
 } from "@oxide/l1-contracts"
 import { MockSUsdsAbi, MockSUsdsBytecode } from "@oxide/l1-contracts/abis/MockSUsds.js"
 import {
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
+} from "@oxide/l1-contracts/abis/MockV3Aggregator.js"
+import {
   readBlessedImplementations,
   readDepositSIPAImplementation,
   readRegistrationSIPAImplementation,
@@ -51,6 +55,7 @@ import {
   readSipaIntent,
   readSipaPortalTerms,
   readSweepEmitters,
+  readAssetUsd,
   readTokenTransfers,
 } from "@obsidion/sdk"
 import { FakeL1 } from "./fakeL1"
@@ -76,6 +81,10 @@ let laterUserOp: Address
 let vault: Address
 /** The vault's blocks before and after its share price rose. */
 let priced: [bigint, bigint]
+/** USD feeds: one answering now, one whose answer is ancient. */
+let feed: Address
+let staleFeed: Address
+const ETH_USD = 1_930_61000000n
 const transfers: `0x${string}`[] = []
 
 const send = async (hash: `0x${string}`) => {
@@ -169,6 +178,24 @@ beforeAll(async () => {
     }),
   )
   priced = [before, await chain.getBlockNumber()]
+  feed = await deployContract(wallet, chain, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
+    8,
+    ETH_USD,
+  ])
+  staleFeed = await deployContract(wallet, chain, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
+    8,
+    ETH_USD,
+  ])
+  await send(
+    await wallet.writeContract({
+      account: deployer,
+      chain: foundry,
+      address: staleFeed,
+      abi: MockV3AggregatorAbi,
+      functionName: "setUpdatedAt",
+      args: [1n],
+    }),
+  )
 
   // The fake, built from the same inputs.
   fake = new FakeL1({ factory, table, portals: [portal] })
@@ -200,6 +227,9 @@ beforeAll(async () => {
     token,
   )
   fake.deployedAt.set(vault.toLowerCase(), priced[0])
+  fake.feed(feed, ETH_USD)
+  fake.feed(staleFeed, ETH_USD)
+  fake.feeds.get(staleFeed.toLowerCase())!.updatedAt = 1n
 }, 180_000)
 
 afterAll(async () => {
@@ -305,6 +335,17 @@ describe("the fake L1 against the L1 sim", () => {
       )
       expect(faked).toBe(real)
     }
+  })
+
+  it("prices at a fresh feed's answer, and refuses a stale one", async () => {
+    const [real, faked] = await both((c) => readAssetUsd(c, { kind: "chainlink", feed }, 18))
+    expect(faked).toEqual(real)
+    const [realStale, fakedStale] = await both((c) =>
+      readAssetUsd(c, { kind: "chainlink", feed: staleFeed }, 18).catch(
+        (e: { code: string }) => e.code,
+      ),
+    )
+    expect([realStale, fakedStale]).toEqual(["move.priceUnread", "move.priceUnread"])
   })
 
   it("finds no sweep emitter in a plain transfer", async () => {

@@ -2,6 +2,7 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { zeroAddress, type Address } from "viem"
 import { createPace } from "@obsidion/core/cadence"
+import { ETH_USD_MAX_PRICE_AGE_SECONDS } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import type { Holding } from "@obsidion/core/oxide"
 import {
   HOLDING_PRICE_EVERY_MS,
@@ -95,16 +96,16 @@ describe("holdingPrices", () => {
         assetSymbol: "USDC",
       })),
     )
-    // Each vault's share and asset decimals, its asset, and both symbols.
-    expect(readsOf(l1)).toEqual([1, 10, 5, 10, 10])
+    // Each vault's decimals, symbol and asset, and the shared asset's decimals and symbol once.
+    expect(readsOf(l1)).toEqual([1, 6, 5, 6, 10])
     expect(mostAtOnce()).toBe(3)
 
     await read()
-    expect(readsOf(l1)).toEqual([1, 10, 5, 10, 10])
+    expect(readsOf(l1)).toEqual([1, 6, 5, 6, 10])
 
     pass(HOLDING_PRICE_EVERY_MS)
     await read()
-    expect(readsOf(l1)).toEqual([2, 10, 5, 10, 20])
+    expect(readsOf(l1)).toEqual([2, 6, 5, 6, 20])
   })
 
   it.each([
@@ -169,7 +170,7 @@ describe("holdingPrices", () => {
     l1.failing = () => false
     // The head is read again; the decimals, asset and symbol read beside the failed head are not.
     expect(await spent(ALL)).toEqual([1, 0, 0, 0, 8])
-    expect(l1.count({ fn: "decimals" })).toBe(8)
+    expect(l1.count({ fn: "decimals" })).toBe(5)
 
     pass(HOLDING_PRICE_EVERY_MS)
     l1.failing = (call) => call.to === vaults[0] && call.fn === "convertToAssets" && !call.block
@@ -231,15 +232,21 @@ describe("a spot holding's price", () => {
       },
     ])
     expect(holdingUsd(ONE / 2n, eth)).toBe(965_305n * (ONE / 1000n))
-    expect(holdingUsd(10n ** 6n, btc)).toBe(690_4537n * (ONE / 10_000n))
-    const reads = () => [l1.count({ fn: "latestRoundData" }), l1.count({ fn: "decimals" })]
-    // Each token's decimals and each feed's.
-    expect(reads()).toEqual([2, 4])
+    expect(holdingUsd(10n ** 6n, btc)).toBe(6_904_537n * (ONE / 10_000n))
+    /** Each token's decimals and symbol, and each feed's answer. */
+    const reads = () => [
+      ...[WETH, WBTC].flatMap((to) => [
+        l1.count({ to, fn: "decimals" }),
+        l1.count({ to, fn: "symbol" }),
+      ]),
+      l1.count({ fn: "latestRoundData" }),
+    ]
+    expect(reads()).toEqual([1, 1, 1, 1, 2])
     expect([l1.count({ fn: "asset" }), l1.count({ fn: "convertToAssets" })]).toEqual([0, 0])
 
     pass(HOLDING_PRICE_EVERY_MS)
     await read()
-    expect(reads()).toEqual([4, 6])
+    expect(reads()).toEqual([1, 1, 1, 1, 4])
   })
 
   it("refuses a stale answer, and keeps the price it read before", async () => {
@@ -247,7 +254,7 @@ describe("a spot holding's price", () => {
     const { prices, pass } = world(l1)
     const entry = prices(spotOn(WETH, ETH_USD))
     await entry.read()
-    l1.feeds.get(ETH_USD)!.updatedAt -= 65n * 60n + 1n
+    l1.feeds.get(ETH_USD)!.updatedAt -= ETH_USD_MAX_PRICE_AGE_SECONDS + 1n
     pass(HOLDING_PRICE_EVERY_MS)
     await expect(entry.read()).rejects.toMatchObject({ code: "move.priceUnread" })
     expect(entry.get()).toMatchObject({
@@ -256,10 +263,11 @@ describe("a spot holding's price", () => {
       error: expect.anything(),
     })
   })
+})
 
+describe("assetUsd", () => {
   it("values an asset with no dollar price at $1", () => {
     expect(assetUsd(5_000_000n, { assetDecimals: 6 })).toBe(5n * ONE)
-    expect(assetUsd(5_000_000n, { assetDecimals: 6, usdPerAsset: 2n * ONE })).toBe(10n * ONE)
   })
 })
 

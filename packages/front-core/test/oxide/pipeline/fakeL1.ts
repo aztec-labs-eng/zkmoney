@@ -29,6 +29,8 @@ import {
   SIPAAbi,
   SIPAFactoryAbi,
 } from "@oxide/l1-contracts"
+import { MockV3AggregatorAbi } from "@oxide/l1-contracts/abis/MockV3Aggregator.js"
+import { ETH_USD_FEED_DECIMALS } from "@oxide/oxide-client/eth_usd_price_feed.js"
 
 export const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11" as Address
 /** The address a sweep's relayer sends from. */
@@ -86,29 +88,6 @@ export class Reverted extends Error {
 }
 
 const lower = (a: string) => a.toLowerCase()
-
-const AGGREGATOR_ABI = [
-  {
-    type: "function",
-    name: "decimals",
-    stateMutability: "view",
-    inputs: [],
-    outputs: [{ type: "uint8" }],
-  },
-  {
-    type: "function",
-    name: "latestRoundData",
-    stateMutability: "view",
-    inputs: [],
-    outputs: [
-      { name: "roundId", type: "uint80" },
-      { name: "answer", type: "int256" },
-      { name: "startedAt", type: "uint256" },
-      { name: "updatedAt", type: "uint256" },
-      { name: "answeredInRound", type: "uint80" },
-    ],
-  },
-] as const satisfies Abi
 const ETH = zeroAddress
 
 export class FakeL1 {
@@ -195,10 +174,10 @@ export class FakeL1 {
     this.vaultAssets.set(lower(address), asset)
   }
 
-  /** A Chainlink USD feed of 8 decimals, last answering `answer` at the head's time. */
+  /** A Chainlink USD feed, last answering `answer` at the head's time. */
   feed(address: Address, answer: bigint): void {
-    this.abis.set(lower(address), AGGREGATOR_ABI)
-    this.decimals.set(lower(address), 8)
+    this.abis.set(lower(address), MockV3AggregatorAbi as Abi)
+    this.decimals.set(lower(address), Number(ETH_USD_FEED_DECIMALS))
     this.feeds.set(lower(address), { answer, updatedAt: this.timeOf(this.head) })
   }
 
