@@ -1,0 +1,92 @@
+import type { ReactNode } from "react"
+import { Icon } from "./Icon"
+
+export interface MenuListProps {
+  children: ReactNode
+  ariaLabel?: string
+}
+
+/** A card of `MenuListRow`s divided by hairlines. */
+export function MenuList({ children, ariaLabel }: MenuListProps) {
+  return (
+    <ul className="zkm-menu-list" aria-label={ariaLabel}>
+      {children}
+    </ul>
+  )
+}
+
+export interface MenuListRowProps {
+  /** Glyph in the 40px disc. */
+  icon: string
+  title: string
+  subtitle?: ReactNode
+  /** "positive" colors the subtitle green, for what an account earns. */
+  subtitleTone?: "default" | "positive"
+  /** At the end, such as a balance. */
+  value?: ReactNode
+  /** Default true when the row has `onClick`. */
+  chevron?: boolean
+  /** A section not open yet: labels at 60% opacity, no chevron, not interactive. */
+  dimmed?: boolean
+  onClick?: () => void
+  ariaLabel?: string
+  testId?: string
+}
+
+/** One destination in a `MenuList`: icon disc, title over subtitle, value and chevron. */
+export function MenuListRow({
+  icon,
+  title,
+  subtitle,
+  subtitleTone = "default",
+  value,
+  chevron,
+  dimmed,
+  onClick,
+  ariaLabel,
+  testId,
+}: MenuListRowProps) {
+  const interactive = !!onClick && !dimmed
+  const body = (
+    <>
+      <span className="zkm-menu-row__icon">
+        <Icon name={icon} size={20} />
+      </span>
+      <span className="zkm-menu-row__labels">
+        <span className="zkm-menu-row__title">{title}</span>
+        {subtitle !== undefined && (
+          <span
+            className={
+              subtitleTone === "positive"
+                ? "zkm-menu-row__subtitle zkm-menu-row__subtitle--positive"
+                : "zkm-menu-row__subtitle"
+            }
+          >
+            {subtitle}
+          </span>
+        )}
+      </span>
+      {value !== undefined && <span className="zkm-menu-row__value">{value}</span>}
+      {!dimmed && (chevron ?? interactive) && (
+        <Icon name="arrow-right-s-line" size={20} className="zkm-menu-row__chevron" />
+      )}
+    </>
+  )
+  const className = dimmed ? "zkm-menu-row zkm-menu-row--dimmed" : "zkm-menu-row"
+  return (
+    <li className="zkm-menu-list__item" data-testid={testId}>
+      {interactive ? (
+        <button
+          type="button"
+          className={`zkm-btn-reset ${className} zkm-menu-row--button`}
+          aria-label={ariaLabel}
+          onClick={onClick}
+        >
+          {body}
+        </button>
+      ) : (
+        <div className={className}>{body}</div>
+      )}
+    </li>
+  )
+}

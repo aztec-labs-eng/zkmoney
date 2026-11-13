@@ -190,13 +190,19 @@ export interface HomeQuickAction {
 
 export interface HomeQuickActionsRowProps {
   actions: HomeQuickAction[]
+  /** "md" (default) shares the row's width; "lg" is a fixed 64px tile in a 70px column. */
+  size?: "md" | "lg"
   className?: string
 }
 
 /** Home-screen quick-action tiles: icon tile + caption below, equal widths. */
-export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowProps) {
+export function HomeQuickActionsRow({ actions, size = "md", className }: HomeQuickActionsRowProps) {
   return (
-    <div className={["zkm-quick-actions", className].filter(Boolean).join(" ")}>
+    <div
+      className={["zkm-quick-actions", size === "lg" && "zkm-quick-actions--lg", className]
+        .filter(Boolean)
+        .join(" ")}
+    >
       {actions.map((a) => (
         <button
           key={a.title}
@@ -211,7 +217,7 @@ export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowP
           <span className="zkm-quick-action__tile">
             <Icon
               name={a.icon}
-              size={26}
+              size={size === "lg" ? 32 : 26}
               color={a.disabled ? "rgba(var(--ink-rgb), 0.35)" : "var(--text-secondary)"}
             />
           </span>
