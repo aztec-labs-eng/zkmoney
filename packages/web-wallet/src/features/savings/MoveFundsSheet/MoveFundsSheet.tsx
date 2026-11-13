@@ -4,7 +4,6 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   assetUsd,
   bestEffort,
-  savingsMoveEta,
   savingsPaybackYears,
   UNREAD,
   useStore,
@@ -53,8 +52,8 @@ import {
 } from "../../limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
 import { moveOperationId } from "../movesSession"
-import { moveInLine, moveOutSource, type SavingsPosition } from "../savingsLine"
-import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
+import { moveInLine, moveLine, type SavingsPosition } from "../savingsLine"
+import { moveNowEta, savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
@@ -80,9 +79,7 @@ const FALLBACK_ESTIMATE = copy.fallbackEstimate
 
 /** The whole journey for a move confirmed now: the estimator's submitting phase, from this moment. */
 function moveEstimate(timing: SavingsMoveTiming | undefined, nowMs: number): string {
-  if (!timing) return FALLBACK_ESTIMATE
-  const burn = { phase: "submitting" as const, startTime: nowMs }
-  const eta = savingsMoveEta({ phase: "burning", startTime: nowMs }, burn, timing, nowMs)
+  const eta = timing && moveNowEta(timing, nowMs)
   return eta ? savingsEtaCopy(eta) : FALLBACK_ESTIMATE
 }
 
@@ -133,10 +130,13 @@ export function sharesFor(
 export function MoveFundsSheet({
   direction: initialDirection,
   initialAmount = "",
+  holdingId,
   onClose,
 }: {
   direction: SavingsDirection
   initialAmount?: string
+  /** The vault the move goes through, picked from its details. */
+  holdingId?: string
   onClose: () => void
 }) {
   const txAmountCap = useTxAmountCap()
@@ -151,10 +151,7 @@ export function MoveFundsSheet({
   const parsed = parseAmount(amount)
   const valueAtomic =
     !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
-  // A move in goes to the first listed line. A move out empties a line the profile no longer lists
-  // first, and takes from the next what that line cannot cover.
-  const picked =
-    direction === "out" ? moveOutSource(savings, valueAtomic) ?? savings.lines[0] : into
+  const picked = moveLine(savings, direction, valueAtomic ?? 0n, holdingId)
   const line = picked?.line
   const position = picked?.position ?? null
   const assetDecimals = position?.assetDecimals ?? picked?.price?.assetDecimals

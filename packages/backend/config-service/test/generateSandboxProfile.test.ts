@@ -532,10 +532,12 @@ describe("assets", () => {
     return { manifest, id: `fea-sky-${deployment!.label}` }
   }
 
+  const FACTS = { yieldFrom: "Yield", moveBack: "Any time", risk: "Low" }
+
   it("names each listed holding with its words, found by its id without the label", async () => {
     const { manifest, id } = skyListed()
-    const words = { rateName: "Sky Savings Rate", new: true }
-    const holdingCopy = { "fea-sky": words, "fea-vault-other": { rateName: "Other" } }
+    const words = { rateName: "Sky Savings Rate", new: true, ...FACTS }
+    const holdingCopy = { "fea-sky": words, "fea-vault-other": { rateName: "Other", ...FACTS } }
     const version = liveVersion(await build({ manifest, readSymbol, holdingCopy }))
     expect(version.holdingCopy).toEqual({ [id]: words })
   })
@@ -543,7 +545,11 @@ describe("assets", () => {
   it("refuses a listed holding without words", async () => {
     const { manifest, id } = skyListed()
     await expect(
-      build({ manifest, readSymbol, holdingCopy: { "fea-vault-other": { rateName: "Other" } } }),
+      build({
+        manifest,
+        readSymbol,
+        holdingCopy: { "fea-vault-other": { rateName: "Other", ...FACTS } },
+      }),
     ).rejects.toThrow(id)
   })
 

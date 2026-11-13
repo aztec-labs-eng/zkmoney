@@ -1,5 +1,5 @@
 import { assetUsd } from "@obsidion/front-core"
-import type { HoldingCopy } from "../../config/env"
+import type { HoldingCopy, HoldingWords } from "../../config/env"
 import type { SavingsLine } from "./savingsLine"
 
 /** One line of "You're earning on". */
@@ -8,11 +8,13 @@ export interface HoldingRowView {
   id: string
   /** The vault asset's symbol; absent until the line is priced. */
   symbol?: string
-  /** The profile's name for the yield; absent without words. */
-  rateName?: string
+  /** What the profile says of it; absent without words. */
+  words?: HoldingWords
   isNew: boolean
   /** The profile no longer lists it: funds can only leave. */
   exitOnly: boolean
+  /** The account holds shares of it. */
+  held: boolean
   /** In dollars at `DEFAULT_DECIMALS`; absent while held shares are unpriced. */
   value?: bigint
   /** The yearly rate at `RATE_SCALE`; absent when unread. */
@@ -28,9 +30,10 @@ export function selectHoldingRows(savings: SavingsLine, words: HoldingCopy): Hol
     return {
       id: line.id,
       ...(price ? { symbol: price.assetSymbol } : {}),
-      ...(own ? { rateName: own.rateName } : {}),
+      ...(own ? { words: own } : {}),
       isNew: !line.exitOnly && own?.new === true,
       exitOnly: line.exitOnly,
+      held: (shares ?? 0n) > 0n,
       ...(position
         ? { value: assetUsd(position.value, position) }
         : shares === 0n

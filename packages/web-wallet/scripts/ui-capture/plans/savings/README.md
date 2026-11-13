@@ -1,6 +1,6 @@
 # Savings plans
 
-`funded.json` opens `/savings` on an account with one funded Sky holding, then the account menu and a move in up to its review. `vaults.json` opens `/savings` on an account that also holds a listed USDC vault, then the account menu. `delayed.json` opens `/activity` on that account with a move the relayer dropped, then its sheet and a vault move's. `list.json` opens the Savings activity list on the `delayed` account, then a claimed move in to the vault. `earning.json` opens `/savings` under each fixture that draws "You're earning on" in another state. Run each at a phone and a desktop size:
+`funded.json` opens `/savings` on an account with one funded Sky holding, then the account menu and a move in up to its review. `vaults.json` opens `/savings` on an account that also holds a listed USDC vault, then the account menu. `delayed.json` opens `/activity` on that account with a move the relayer dropped, then its sheet and a vault move's. `list.json` opens the Savings activity list on the `delayed` account, then a claimed move in to the vault. `earning.json` opens `/savings` under each fixture that draws "You're earning on" in another state. `details.json` opens a vault's details from its row: Sky funded, a new vault with nothing held (`fresh`), and a vault no longer listed. Run each at a phone and a desktop size:
 
 ```sh
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/funded.json --viewport 402x879,1280x832
@@ -8,6 +8,7 @@ pnpm ui:capture --plan scripts/ui-capture/plans/savings/vaults.json --viewport 4
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/delayed.json --viewport 402x879,1280x832
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/list.json --viewport 402x879,1280x832
 pnpm ui:capture --plan scripts/ui-capture/plans/savings/earning.json --viewport 402x879,1280x832
+pnpm ui:capture --plan scripts/ui-capture/plans/savings/details.json --viewport 402x879,1280x832
 ```
 
 `?savingsFixture=<name>` (`fixtures/savings-seed.ts`) needs an active `flowFixture`, and each path a plan loads carries it. `funded` gives the demo what Savings reads:
@@ -25,8 +26,9 @@ pnpm ui:capture --plan scripts/ui-capture/plans/savings/earning.json --viewport 
 
 `delayed` holds the same two lines, with a move in to Sky a day past the relayer's max pending age in place of the one on its way. Its burn's withdrawal record waits on its release, which the real `selectMoveState` reads.
 
-Every fixture's profile names its lines in `holdingCopy`: Sky's rate name, and the vault's with `new`. Five more fixtures draw the list's other states, each over Sky and the USDC vault:
+Every fixture's profile names its lines in `holdingCopy`: each one's rate name and facts, and the vault's with `new`. Six more fixtures draw the list's other states, each over Sky and the USDC vault:
 
+- `fresh` lists both while only Sky's shares are held.
 - `exit` lists Sky alone while the vault's shares stay held, so the vault moves out only.
 - `delisted` lists none while Sky's shares stay held.
 - `loading` writes no shares, so the lines stay unread.
