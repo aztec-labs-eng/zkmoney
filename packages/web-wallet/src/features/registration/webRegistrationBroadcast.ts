@@ -175,6 +175,7 @@ export async function registrationBroadcastCalls(
       domainAuth: payload.domainAuth,
       signedTerms: payload.signedTerms,
       r1Install: payload.r1Install,
+      backups: payload.backups,
     }),
     operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
     chainId: BigInt(config.l1ChainId),

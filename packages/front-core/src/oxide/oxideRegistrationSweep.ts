@@ -36,6 +36,7 @@ export function buildRegistrationSelfSweepCall(
     | "domainAuth"
     | "signedTerms"
     | "r1Install"
+    | "backups"
   >,
   params: { deployed: boolean; relayer: Address; manifest: RegistrationSweepManifest },
 ): SipaSweepCall {
@@ -50,6 +51,7 @@ export function buildRegistrationSelfSweepCall(
     domainAuth: payload.domainAuth,
     signedTerms: payload.signedTerms,
     r1Install: payload.r1Install,
+    backups: payload.backups,
     token: params.manifest.token,
     relayer: params.relayer,
     multicall3: params.manifest.multicall3,

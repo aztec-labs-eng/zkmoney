@@ -505,8 +505,13 @@ describe("buildRegistrationSweepCall", () => {
     token,
     relayer,
   }
+  const backup = {
+    qx: `0x${"b1".repeat(32)}` as Hex,
+    qy: `0x${"b2".repeat(32)}` as Hex,
+    metadata: `0x${"c3".repeat(40)}` as Hex,
+  }
   // The registration intent is the revealed intentData; the consent/domain/terms pack as proofs.
-  const expectedSweep = (): SweepArgs => ({
+  const expectedSweep = (backups: (typeof backup)[]): SweepArgs => ({
     token,
     relayer,
     intentData: registrationData,
@@ -516,14 +521,21 @@ describe("buildRegistrationSweepCall", () => {
       domainAuth,
       signedTerms: EMPTY_SIGNED_TERMS,
       r1Install,
+      backups,
     }),
   })
 
-  it("sweeps a deployed registration SIPA directly, revealing the intent and its proofs", () => {
-    const call = buildRegistrationSweepCall({ deployed: true, ...args })
-    expect(call.to).toBe(SIPA)
-    expect(call.data).toBe(encodeSweep(expectedSweep()))
-  })
+  it.each([
+    ["one key", []],
+    ["a backup key", [backup]],
+  ])(
+    "sweeps a deployed registration SIPA directly, revealing the intent and its proofs with %s",
+    (_, backups) => {
+      const call = buildRegistrationSweepCall({ deployed: true, ...args, backups })
+      expect(call.to).toBe(SIPA)
+      expect(call.data).toBe(encodeSweep(expectedSweep(backups)))
+    },
+  )
 })
 
 describe("fetchSipaEvents", () => {
