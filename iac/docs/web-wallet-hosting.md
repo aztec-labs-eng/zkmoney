@@ -140,6 +140,12 @@ Check it with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/st
 
 Prod's RP is `auth.zk.money`, served by auth-web, so prod's asset links belong in `packages/auth-web/public/.well-known/`.
 
+## iOS web credentials
+
+An iOS app can use the tier's passkeys only when `https://<rpId>/.well-known/apple-app-site-association` lists its app ID (`<team ID>.<bundle ID>`) under `webcredentials`, and the app's entitlement names `webcredentials:<rpId>`. iOS reads the file through Apple's CDN, which caches it for up to a day.
+
+The apex's `ios_apps` lists the apps per tier, and the same viewer-request function answers GET and HEAD `/.well-known/apple-app-site-association`. Prod's is `packages/auth-web/public/.well-known/apple-app-site-association`.
+
 ## PR previews
 
 A labeled pull request publishes its bundle to a per-PR prefix in a staging-account bucket. The build runs PR code with no AWS credentials; a trusted job from `main` publishes it ([Delivery](../../docs/architecture/delivery.md#pr-previews)).

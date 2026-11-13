@@ -47,4 +47,6 @@ module "apex_tier" {
       sha256_cert_fingerprints = ["DB:18:96:84:F2:5A:52:F5:CB:42:C9:E7:9F:01:EB:5D:64:D2:D9:F4:72:66:DC:46:4D:2D:35:B7:7A:EF:C9:51"]
     },
   ] : []
+  # iOS apps that may use staging's passkeys (web credentials on the RP apex): the keyboard prototype.
+  ios_apps = var.environment == "staging" ? ["YL5MS3Z639.keyboard-app.proto.zk.money"] : []
 }
