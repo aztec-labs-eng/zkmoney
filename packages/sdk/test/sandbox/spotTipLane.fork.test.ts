@@ -10,13 +10,8 @@ import { fileURLToPath } from "node:url"
 import { expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
-import {
-  isSpot,
-  oxideManifestEntries,
-  pinnedHoldings,
-  pinnedOxideDeployment,
-  type ExecutorHolding,
-} from "@obsidion/core/oxide"
+import { isSpot, pinnedHoldings, pinnedOxideDeployment } from "@obsidion/core/oxide"
+import type { ExecutorHolding, InvestPortal, SavingsPortal } from "@obsidion/core/oxide"
 import { OperationExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
 import { OxidePortalAbi } from "@oxide/l1-contracts/abis/OxidePortal.js"
 import { adapters } from "@oxide/l1-contracts/multi_step/index.js"
@@ -56,6 +51,7 @@ import {
 } from "../../src/index.js"
 import type { HoldingRoute, MoveArgs, TipLane } from "../../src/index.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
+import { quoteStep } from "../../src/oxide/holdings/conversion.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
 import { fundOxideDeposit } from "../utils/relayer/oxideDeposit.js"
 import {
@@ -90,22 +86,33 @@ async function assertFork(): Promise<void> {
   if (!code || code === "0x") throw new Error("not a fork: the L1 has no Uniswap V3 factory")
 }
 
-/** The sandbox's WETH holding, as core reads it from the manifest it serves. */
+/** The sandbox's WETH holding, as core reads it from the config profile and the manifest it names. */
 async function wethHolding(): Promise<ExecutorHolding> {
-  const url = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`Sandbox manifest ${url}: HTTP ${response.status}`)
-  const manifest: unknown = await response.json()
-  const entries = oxideManifestEntries(manifest) as { portal: string }[]
-  const pinned = pinnedOxideDeployment(manifest, {
-    portal: process.env.OXIDE_PORTAL ?? entries.at(-1)!.portal,
-  })
-  const holding = pinnedHoldings(pinned).holdings.find(
+  const url = process.env.CONFIG_PROFILE_URL ?? "http://localhost:8083/profiles/sandbox.json"
+  const profile = (await fetchJson(url)) as {
+    current: string
+    versions: Record<
+      string,
+      {
+        oxide: { manifestUrl: string; portal: string }
+        portals: { savings?: SavingsPortal[]; invest?: InvestPortal[] }
+      }
+    >
+  }
+  const { oxide, portals } = profile.versions[profile.current]!
+  const pinned = pinnedOxideDeployment(await fetchJson(oxide.manifestUrl), { portal: oxide.portal })
+  const holding = pinnedHoldings(pinned, portals.savings, portals.invest).holdings.find(
     (h): h is ExecutorHolding =>
       h.rail === "executor" && isSpot(h) && isAddressEqual(h.held.underlying as Address, WETH),
   )
   if (!holding) throw new Error("The sandbox lists no WETH holding")
   return holding
+}
+
+async function fetchJson(url: string): Promise<unknown> {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`)
+  return response.json()
 }
 
 // The sdk's Node types predate `node:sqlite`, which Node 24 ships.
@@ -328,7 +335,7 @@ it("releases a WETH sell whose tip a lane pays in DAI, and defers one tipped in 
     const half = weth / 2n
 
     // The sell with its tip lane, quoted by hand: the DAI the relayer's gas costs at DAI's $1, with
-    // the wallet's margin, and the slice of WETH that buys it at the feed less the slippage.
+    // the wallet's margin, and the slice of WETH the pool swaps for that plus the slippage.
     const sellRoute = viaWethAdapter(route, getAddress(wethAdapter))
     const spot = deployment.spot!
     const { usdPerToken } = await readAssetUsd(l1, spot.price, 18)
@@ -353,8 +360,16 @@ it("releases a WETH sell whose tip a lane pays in DAI, and defers one tipped in 
       )
     const tip = await routeTip(l1, eth, PAR_TIP_TOKEN, sizingGas)
     const laneMinOut = tip.relayerTip
-    const laneAmount =
-      (((laneMinOut * ONE) / usdPerToken) * (10_000n + spot.maxSlippageBps)) / 10_000n + 1n
+    // The pool prices the slice, not the feed: at the fork's $1 ether the lane is a fraction of a
+    // cent, where USDC's six decimals and the pools' rounded-up fees cost more than the slippage.
+    const [laneSwap] = route.conversion.steps("out", 0n)
+    const laneTarget = (laneMinOut * (10_000n + spot.maxSlippageBps)) / 10_000n
+    const sliceFor = async (amount: bigint): Promise<bigint> => {
+      const paid = await quoteStep(l1, laneSwap!, amount)
+      if (paid >= laneTarget) return amount
+      return sliceFor(paid === 0n ? amount * 2n : (amount * laneTarget) / paid + 1n)
+    }
+    const laneAmount = await sliceFor((laneTarget * ONE) / usdPerToken + 1n)
     const tipLane = laneFor(laneMinOut, laneAmount)
     const sellQuote = await route.conversion.quote("out", half - laneAmount)
 
@@ -385,7 +400,7 @@ it("releases a WETH sell whose tip a lane pays in DAI, and defers one tipped in 
     // The relayer released it through the OperationExecutor, which passed it the lane's DAI.
     expect(isAddressEqual(receipt.to!, operationExecutor)).toBe(true)
     const { args: executeArgs } = decodeFunctionData({ abi: OperationExecutorAbi, data: tx.input })
-    const [, , payoutToken, minPayout, gasToCover, tokenWeiPerEth] = executeArgs as readonly [
+    const [, , payoutToken, , gasToCover, tokenWeiPerEth] = executeArgs as readonly [
       Address,
       Hex,
       Address,
@@ -425,7 +440,7 @@ it("releases a WETH sell whose tip a lane pays in DAI, and defers one tipped in 
     console.log(
       `tip lane sell of ${half} WETH wei: lane ${laneAmount} WETH wei for at least ${laneMinOut} DAI wei; ` +
         `lane paid ${toExecutor!.args.value} DAI wei; release gas ${receipt.gasUsed}; ` +
-        `relayer payout ${minPayout} DAI wei, cost ${cost} DAI wei (gasToCover ${gasToCover} at ` +
+        `the executor's gas floor ${cost} DAI wei (gasToCover ${gasToCover} at ` +
         `${receipt.effectiveGasPrice} wei, ${tokenWeiPerEth} DAI wei per ETH); ` +
         `released ${releaseMs} ms after the burn; sold for ${sold.args.amount} DAI wei`,
     )
