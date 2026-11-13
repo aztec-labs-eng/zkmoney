@@ -8,12 +8,7 @@ import { readAssetUsd, type PriceClient } from "@obsidion/sdk"
 import { ContractFunctionZeroDataError, erc20Abi, erc4626Abi } from "viem"
 import type { Address, BaseError, PublicClient } from "viem"
 import type { BalanceEntry } from "../../../engine/balances"
-import {
-  holdingEarned,
-  holdingEarnedPending,
-  holdingLedger,
-  lineMoves,
-} from "../../../engine/holdingLedger"
+import { holdingEarned, holdingEarnedPending, lineLedger } from "../../../engine/holdingLedger"
 import type { LedgerBurn, LedgerMove } from "../../../engine/holdingLedger"
 import { heldShares } from "../../../engine/holdings"
 import type { HoldingLine } from "../../../engine/holdings"
@@ -206,8 +201,7 @@ export interface HoldingFigures {
   /** A yield line's `value` less what the shares cost, in the asset; undefined while unknown. */
   earned?: bigint
   /**
-   * What the shares earned, in dollars at `DEFAULT_DECIMALS`; undefined while unknown. A spot line's
-   * is its value less the dollars it cost, which can be negative.
+   * The shares' dollar value less what they cost, at `DEFAULT_DECIMALS`; undefined while unknown.
    */
   earnedUsd?: bigint
   /** The earned figures are unknown only until the burns they wait on are seen mined. */
@@ -228,26 +222,21 @@ export function selectHoldingFigures(
 ): HoldingFigures {
   const shares = heldShares(balances, scope, line.l2Token)
   const read = price.status === "ready" ? price.value : undefined
-  const value = shares !== undefined && read ? holdingValue(shares, read) : undefined
-  const spot = line.kind === "spot"
-  const ledger = holdingLedger(lineMoves(moves, line.holdingIds), burns, spot ? "base" : "asset")
-  /** What the shares earned, with their value counted by `worth`; unknown until both are read. */
-  const earnedAs = (worth: (assets: bigint, read: HoldingPrice) => bigint) =>
-    shares !== undefined && value !== undefined && read
-      ? holdingEarned(ledger, worth(value, read), shares, read.shareDecimals)
-      : undefined
-  const earned = spot ? undefined : earnedAs((assets) => assets)
-  const earnedUsd = spot
-    ? earnedAs(assetUsd)
-    : earned === undefined || !read
-    ? undefined
-    : assetUsd(earned, read)
-  return {
+  const ledger = lineLedger(line, moves, burns)
+  const figures: HoldingFigures = {
     ...(shares === undefined ? {} : { shares }),
     ...(read?.rate === undefined ? {} : { rate: read.rate }),
-    ...(value === undefined ? {} : { value }),
-    ...(earned === undefined ? {} : { earned }),
-    ...(earnedUsd === undefined ? {} : { earnedUsd }),
     earnedPending: holdingEarnedPending(ledger),
   }
+  if (shares === undefined || !read) return figures
+  const value = holdingValue(shares, read)
+  const earned = holdingEarned(
+    ledger,
+    line.kind === "spot" ? assetUsd(value, read) : value,
+    shares,
+    read.shareDecimals,
+  )
+  if (earned === undefined) return { ...figures, value }
+  if (line.kind === "spot") return { ...figures, value, earnedUsd: earned }
+  return { ...figures, value, earned, earnedUsd: assetUsd(earned, read) }
 }

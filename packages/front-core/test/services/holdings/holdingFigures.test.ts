@@ -319,7 +319,7 @@ describe("selectHoldingFigures", () => {
     })
   })
 
-  it("earns a spot line its dollar value less the funds it cost, a loss included", () => {
+  it("earns a spot line its dollars less what they cost, a loss too, once replay has them", () => {
     const eth: QueryState<HoldingPrice> = {
       status: "ready",
       value: {
@@ -344,6 +344,10 @@ describe("selectHoldingFigures", () => {
       earnedUsd: -20n * ONE,
       earnedPending: false,
     })
+    // A fresh device holds shares its replay has not reached yet.
+    expect(selectHoldingFigures(weth, eth, balances(ONE / 5n), SCOPE, [bought], new Map())).toEqual(
+      { shares: ONE / 5n, value: ONE / 5n, earnedPending: false },
+    )
   })
 
   it("keeps a price through a failed re-read, and has no value before the price or the shares", () => {

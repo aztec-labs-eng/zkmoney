@@ -1,3 +1,4 @@
+import type { HoldingKind } from "@obsidion/core/oxide"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import type { MoveDeposit, MoveQuote, MoveRecord } from "./moveTransition"
 
@@ -22,8 +23,8 @@ export type LedgerMove = Pick<
 export type LedgerBurn = Pick<WithdrawalRecord, "phase" | "l2TxHash" | "minedAt" | "startTime">
 
 /**
- * A counted move the ledger cannot price. `noCost`: a move in with nothing to price it, which nothing
- * reads again. `burnUnmined`: a move out whose burn was sent and is not yet seen mined.
+ * A counted move the ledger cannot price. `noCost`: a move in with nothing to price it, which
+ * nothing reads again. `burnUnmined`: a move out whose burn was sent and is not yet seen mined.
  */
 export interface LedgerExclusion {
   moveId: string
@@ -44,9 +45,10 @@ export interface HoldingLedger {
 }
 
 /**
- * What a line's cost is counted in. `asset`: the vault's asset, what it took in. `base`: dollars at
- * `DEFAULT_DECIMALS`, for a spot line, whose asset's price moves: a move in from Main costs the
- * base's token that left Main, fees included, and a swap in what landed, at its deposit's block.
+ * What a line's cost is counted in. `asset`: the vault's asset, what it took in, else its quote's.
+ * `base`: dollars at `DEFAULT_DECIMALS`, for a spot line, whose asset's price moves: a move in from
+ * Main costs the base's token that left Main, fees included, the base being a $1 token at those
+ * decimals; a swap in costs its `usdAt`.
  */
 export type LedgerCost = "asset" | "base"
 
@@ -55,7 +57,7 @@ const UNMINED: ReadonlySet<WithdrawalRecord["phase"]> = new Set(["submitting", "
 
 /**
  * The moves of the holdings `holdingIds`, each as the line sees it: a swap out of one of them is
- * a move out, and a swap into one a move in, at what landed. Earned restarts at a swap.
+ * a move out, and a swap into one a move in. Earned restarts at a swap.
  */
 export function lineMoves<M extends LedgerMove>(
   moves: readonly M[],
@@ -71,14 +73,14 @@ export function lineMoves<M extends LedgerMove>(
 /**
  * The cost of the shares `moves` leave, at average cost, replayed in the order the shares moved: a
  * move in when its deposit landed, a move out when its burn was mined. A claimed move in adds its
- * shares and its cost: in the asset, the vault's own figure, else its quote's. A mined move out
- * takes its shares and their part of the cost. A replayed move out has no burn record: replay finds
- * only mined burns. A dropped move never burned. `burns` holds the moves' burn records by local id.
+ * shares and its cost, in `cost`'s unit. A mined move out takes its shares and their part of the
+ * cost. A replayed move out has no burn record: replay finds only mined burns. A dropped move never
+ * burned. `burns` holds the moves' burn records by local id.
  */
 export function holdingLedger(
   moves: readonly LedgerMove[],
   burns: ReadonlyMap<string, LedgerBurn>,
-  cost: LedgerCost = "asset",
+  cost: LedgerCost,
 ): HoldingLedger {
   const ledger: HoldingLedger = { basis: 0n, counted: 0, shares: 0n, excluded: [] }
   const burnOf = (move: LedgerMove) =>
@@ -120,6 +122,14 @@ export function holdingLedger(
   }
   return ledger
 }
+
+/** The ledger of a line's moves, in the cost unit of the line's kind. */
+export const lineLedger = (
+  line: { holdingIds: readonly string[]; kind: HoldingKind },
+  moves: readonly LedgerMove[],
+  burns: ReadonlyMap<string, LedgerBurn>,
+): HoldingLedger =>
+  holdingLedger(lineMoves(moves, line.holdingIds), burns, line.kind === "spot" ? "base" : "asset")
 
 /**
  * How far the replay may differ from the shares held and still describe them: a millionth of a

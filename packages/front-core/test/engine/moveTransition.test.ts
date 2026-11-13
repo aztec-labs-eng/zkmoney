@@ -132,26 +132,22 @@ describe("moveTransition", () => {
     expect(released?.assets).toBe(97n)
   })
 
-  it("keeps a seen deposit's release tx, or takes the deposit's on the executor rail", () => {
+  it("keeps a seen deposit's usdAt and release tx, or its own tx on the executor rail", () => {
     const deposited = `0x${"d0".repeat(32)}` as Hash
-    const event = { type: "depositSeen", txHash: deposited, deposit: DEPOSIT } as const
+    const event = { type: "depositSeen", txHash: deposited, deposit: DEPOSIT, usdAt: 97n } as const
     const released = moveTransition(record("burned"), EVENTS.released)
     expect(moveTransition(released, event)).toMatchObject({
       deposit: DEPOSIT,
+      usdAt: 97n,
       l1: { releaseTx: TX, depositTx: deposited },
     })
+    expect(moveTransition(released, EVENTS.depositSeen)).not.toHaveProperty("usdAt")
     const executor: MoveRecord = { ...built, rail: "executor", phase: "burned" }
     expect(moveTransition(executor, event)?.l1).toEqual({
       releaseTx: deposited,
       depositTx: deposited,
     })
     expect(moveTransition(record("burned"), event)?.l1).toEqual({ depositTx: deposited })
-  })
-
-  it("keeps what a seen deposit landed at in dollars, and adds none when the event has none", () => {
-    const released = moveTransition(record("burned"), EVENTS.released)
-    expect(moveTransition(released, { ...EVENTS.depositSeen, usdAt: 97n })?.usdAt).toBe(97n)
-    expect(moveTransition(released, EVENTS.depositSeen)).not.toHaveProperty("usdAt")
   })
 
   it("stamps the end of a terminal phase with the event's time", () => {
