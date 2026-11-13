@@ -38,12 +38,16 @@
   --surface-icon: rgba(var(--ink-rgb), 0.1); /* the disc behind a list row's glyph */
   --surface-segment: rgba(var(--ink-rgb), 0.05); /* a segmented control's track, an idle filter chip */
   --surface-segment-selected: rgba(var(--ink-rgb), 0.14); /* the selected segment or filter chip */
+  --surface-disc: rgba(var(--ink-rgb), 0.2); /* the disc behind a settings row's glyph */
+  --surface-menu: #060606; /* a dropdown menu over the page */
 
   /* ---- Shadows ---- */
   --shadow-raised: 0 0 #0000; /* cards and controls lifted off the canvas */
   /* The glow under a large tappable card (zkm-glow), at rest and lifted; its color is --glow-color. */
   --shadow-glow-rest: 0 18px 40px -24px;
   --shadow-glow-lift: 0 24px 48px -20px;
+  --shadow-disc: 0 0 9.5px 2.6px rgba(0, 0, 0, 0.1); /* a settings row's glyph disc */
+  --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.4); /* a dropdown menu */
   /* The one scrollbar (zkm scrollbar, below): a thin rounded thumb on a faint track. */
   --scrollbar-size: 6px;
   --scrollbar-radius: 3px;
@@ -85,6 +89,7 @@
   --border-solid: #303030;
   --border-card: rgba(var(--ink-rgb), 0.07); /* card and list outlines on the shell */
   --border-panel: rgba(var(--ink-rgb), 0.1); /* the side navigation's edge */
+  --border-strong: rgba(var(--ink-rgb), 0.2); /* the account pill's outline */
   --border-field: rgba(76, 94, 160, 0.5); /* the side navigation's search field */
   --border-accent: #254a88; /* the side navigation's rule under the search field */
 
@@ -217,12 +222,15 @@
   --surface-track: #e4e2ee;
   --surface-raised: #ffffff;
   --surface-popover: #ffffff;
+  --surface-menu: #ffffff;
   --glass-tint: rgba(var(--ink-rgb), 0.06);
   --glass-secondary-tint: rgba(var(--ink-rgb), 0.06);
   --brand-disabled-base: #ffffff;
   --brand-disabled-text: rgba(var(--ink-rgb), 0.45);
 
   --shadow-raised: 0 8px 24px -8px rgba(60, 40, 120, 0.12);
+  --shadow-disc: 0 0 9.5px 2.6px rgba(60, 40, 120, 0.06);
+  --shadow-menu: 0 8px 24px -4px rgba(60, 40, 120, 0.18);
 
   --text-primary: #1b1930;
   --text-secondary: #5d5b74;
@@ -656,14 +664,14 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 24px;
+  width: 39px;
   height: 24px;
   border-radius: 9999px;
   background: var(--text-secondary);
   transition: transform 0.18s ease-in-out, background 0.18s ease-in-out;
 }
 .zkm-toggle--on .zkm-toggle__knob {
-  transform: translateX(36px);
+  transform: translateX(21px);
   background: #fff;
 }
 

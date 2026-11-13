@@ -20,3 +20,14 @@ export const Default: Story = { args: base }
 
 /** Opens an account menu. */
 export const WithChevron: Story = { args: { ...base, chevron: true } }
+
+/** The desktop top bar's pill: no avatar, the tag on one line, opening the account menu. */
+export const Plain: Story = {
+  args: {
+    name: "honktheg00se",
+    domain: ".zk.money",
+    chevron: true,
+    ariaLabel: "Account menu",
+    menu: { expanded: false, controls: "account-menu" },
+  },
+}

@@ -14,6 +14,10 @@ A focused row draws `--focus-ring` inside its edges, and the first and last rows
 
 `onClick` makes the row a button with a hover fill and shows the chevron (`chevron` overrides that). `subtitleTone="positive"` colors the subtitle green, for what an account earns. `dimmed` is for a section that is not open yet: its labels drop to 60%, the chevron goes, and the row stops being interactive. `comingSoon` marks such a section with a label instead: a neutral `ComingSoonPill` at the end, no chevron, not interactive, labels at full strength. `iconTone="brand"` puts the glyph on an 8px-radius brand-gradient tile instead of the neutral disc, as Portfolio's accounts do.
 
+`control` puts an interactive control at the end, such as a `GradientToggle` (give it an `ariaLabel`) or a `SegmentedControl`; a row with a control is never a button itself. `footer` goes under the subtitle, such as a "3 pending" `PillButton`. `external` swaps the chevron for an external-link mark, for a row that opens a page outside the wallet.
+
+`density="compact"` on the `MenuList` is the settings list: 64px rows, a 32px disc on `--surface-disc`, a 16px medium title, an 11px subtitle, and a 14px value in the secondary color that ends in an ellipsis when it runs out of room.
+
 `wrap` lets the title and subtitle run onto more lines, for a row whose subtitle is a sentence that must be read whole, as the Contacts entry for requests from people not in your contacts.
 
-Use it for Portfolio's accounts, Payments' verbs and the Contacts lists. Without `wrap`, on a phone the title and subtitle end in an ellipsis rather than wrapping. For a list of holdings with yields use `HoldingRow`.
+Use it for Portfolio's accounts, Payments' verbs, the Contacts lists and the Settings sections. Without `wrap`, on a phone the title and subtitle end in an ellipsis rather than wrapping. For a list of holdings with yields use `HoldingRow`.

@@ -60,14 +60,16 @@ export function TopBar({ leading, children, banner, className }: TopBarProps) {
 
 export interface AccountPillProps {
   name: string
-  /** Muted line under the name, such as ".zk.money". */
+  /** Muted text after the name, such as ".zk.money": under it beside an avatar, on its line without one. */
   domain?: string
-  /** A 32px avatar, such as GradientInitialAvatar size 32. */
-  avatar: ReactNode
+  /** A 32px avatar, such as GradientInitialAvatar size 32. Without one the pill is a plain capsule reading "name.domain". */
+  avatar?: ReactNode
   /** Trailing down chevron, for a pill that opens a menu. */
   chevron?: boolean
   onClick?: () => void
   ariaLabel: string
+  /** The pill opens a menu: whether it is open, and the menu's id. */
+  menu?: { expanded: boolean; controls: string }
 }
 
 /** The signed-in account in the action bar: avatar, name over domain. Avatar only on a phone. */
@@ -78,13 +80,21 @@ export function AccountPill({
   chevron,
   onClick,
   ariaLabel,
+  menu,
 }: AccountPillProps) {
   return (
     <button
       type="button"
-      className="zkm-btn-reset zkm-account-pill"
+      className={
+        avatar
+          ? "zkm-btn-reset zkm-account-pill"
+          : "zkm-btn-reset zkm-account-pill zkm-account-pill--plain"
+      }
       onClick={onClick}
       aria-label={ariaLabel}
+      aria-haspopup={menu ? "menu" : undefined}
+      aria-expanded={menu?.expanded}
+      aria-controls={menu?.expanded ? menu.controls : undefined}
     >
       {avatar}
       <span className="zkm-account-pill__text">
