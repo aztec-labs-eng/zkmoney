@@ -16,7 +16,7 @@ import {
   hasSettledIdentity,
   pendingRegistrationRecord as pendingRecord,
 } from "../support/onboarding"
-import { homeScreen } from "../support/wallet"
+import { homeScreen, shownTag } from "../support/wallet"
 
 /**
  * Checkpoint walk for the deposit-driven registration machine: one registration
@@ -146,5 +146,5 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   }
   await expect(homeScreen(page)).toBeVisible({ timeout: 180_000 })
   expect(await hasSettledIdentity(page, 300_000)).toBe(true)
-  await expect(page.getByText(`@${handle}`).first()).toBeVisible()
+  await expect(shownTag(page, handle)).toBeVisible()
 })

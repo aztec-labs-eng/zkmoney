@@ -5,6 +5,7 @@ import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { fundSipaAddress, signedRegistrationFloor } from "../support/l1"
 import { onboard, storedRegistrationTerms } from "../support/onboarding"
+import { shownTag } from "../support/wallet"
 
 // The sandbox account-service database, on the same defaults as its pool.
 function accountServiceDb(): pg.Client {
@@ -79,6 +80,6 @@ for (const funding of FUNDING) {
       },
     })
     expect(subject).toBeDefined()
-    await expect(page.getByText(`@${handle}`).first()).toBeVisible()
+    await expect(shownTag(page, handle)).toBeVisible()
   })
 }
