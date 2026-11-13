@@ -174,7 +174,7 @@ export class FakeL1 {
     this.vaultAssets.set(lower(address), asset)
   }
 
-  /** A Chainlink USD feed, last answering `answer` at the head's time. */
+  /** A Chainlink USD feed answering `answer` as of the head, which ages as the head moves. */
   feed(address: Address, answer: bigint): void {
     this.abis.set(lower(address), MockV3AggregatorAbi as Abi)
     this.decimals.set(lower(address), Number(ETH_USD_FEED_DECIMALS))
@@ -361,7 +361,7 @@ export class FakeL1 {
         return this.vaultAssets.get(target)
       case "latestRoundData": {
         const { answer, updatedAt } = this.feeds.get(target)!
-        return [1n, answer, updatedAt, updatedAt, 1n]
+        return [0n, answer, 0n, updatedAt, 0n]
       }
       case "convertToAssets": {
         const priceAt = this.sharePrices.get(target)!

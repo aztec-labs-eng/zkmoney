@@ -90,12 +90,12 @@ const unborn = (err: unknown) =>
   !!(err as Partial<BaseError>).walk?.((e) => e instanceof ContractFunctionZeroDataError)
 
 /**
- * Each holding's price, keyed by its vault: read when a view subscribes, every minute while it
- * does, and by a task's `read()` once a minute old. A pass reads the L1 head once, and per holding
- * the latest share price and the price a window before that head, three holdings at a time; the
- * decimals and symbols of the share and of the asset are read once. Only the earlier read is
- * pinned, so a node a block behind still prices the holding. A spot holding reads its token's
- * decimals and symbol once, and its dollar price at its price source each pass.
+ * Each holding's price, keyed by its vault, or by a spot holding's token and price source: read
+ * when a view subscribes, every minute while it does, and by a task's `read()` once a minute old. A
+ * pass reads the L1 head once, and per holding the latest share price and the price a window before
+ * that head, three holdings at a time; the decimals and symbols of the share and of the asset are
+ * read once. Only the earlier read is pinned, so a node a block behind still prices the holding. A
+ * spot holding reads its token's decimals and symbol once, and its dollar price each pass.
  */
 export function holdingPrices(
   query: QueryFactory,
@@ -109,12 +109,14 @@ export function holdingPrices(
     load: () => l1().getBlockNumber({ cacheTime: 0 }),
     stale: HOLDING_PRICE_EVERY_MS / 2,
   })()
-  const decimalsOf = (token: Address) =>
-    l1().readContract({ address: token, abi: erc20Abi, functionName: "decimals" })
-  const symbolOf = (token: Address) =>
-    l1().readContract({ address: token, abi: erc20Abi, functionName: "symbol" })
   const tokenUnits = query<[token: string], [decimals: number, symbol: string]>("tokenUnits", {
-    load: (token) => Promise.all([decimalsOf(token as Address), symbolOf(token as Address)]),
+    load: (token) => {
+      const at = { address: token as Address, abi: erc20Abi } as const
+      return Promise.all([
+        l1().readContract({ ...at, functionName: "decimals" }),
+        l1().readContract({ ...at, functionName: "symbol" }),
+      ])
+    },
   })
   const spotPrice = query<[token: string, source: PriceSource], HoldingPrice>("spotPrice", {
     load: (token, source, signal) =>

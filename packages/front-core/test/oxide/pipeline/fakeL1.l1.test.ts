@@ -47,6 +47,7 @@ import {
   MockV3AggregatorBytecode,
 } from "@oxide/l1-contracts/abis/MockV3Aggregator.js"
 import {
+  readAssetUsd,
   readBlessedImplementations,
   readDepositSIPAImplementation,
   readRegistrationSIPAImplementation,
@@ -55,7 +56,6 @@ import {
   readSipaIntent,
   readSipaPortalTerms,
   readSweepEmitters,
-  readAssetUsd,
   readTokenTransfers,
 } from "@obsidion/sdk"
 import { FakeL1 } from "./fakeL1"
