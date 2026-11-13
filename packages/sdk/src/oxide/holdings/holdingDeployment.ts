@@ -1,6 +1,13 @@
 // A vault's move runs on its deployment's `MultiStepExecutor`: one withdrawal whose user payload
 // routes the funds through the executor's adapters into the other bridge's portal.
-import type { ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
+import { isSpot } from "@obsidion/core/oxide"
+import type {
+  ExecutorHolding,
+  MultiStepExecutor,
+  PriceSource,
+  SpotTerms,
+  SwapHop,
+} from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
 import type { MultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
 import { erc4626Abi, getAddress, isAddressEqual } from "viem"
@@ -18,8 +25,23 @@ export interface HoldingDeployment {
   portalDepositAdapter: Address
   /** The base's portal and its token: where moves come from and go back to. */
   base: { portal: Address; token: Address }
-  /** The vault's portal, its share token, and the vault's asset. */
+  /**
+   * The holding's portal, its token, and what its terms step takes: the vault's asset, or the
+   * token itself when there is no vault step.
+   */
   held: { portal: Address; token: Address; asset: Address }
+  spot?: SpotDeployment
+}
+
+/** A swap hop whose token is checksummed. */
+export type CheckedSwapHop = SwapHop & { token: Address }
+
+/** A spot holding's swap path, price and direct pairs, its addresses checksummed. */
+export interface SpotDeployment {
+  path: CheckedSwapHop[]
+  price: PriceSource
+  maxSlippageBps: bigint
+  pairs?: CheckedSwapHop[]
 }
 
 /** The executor's adapter of `kind`, which the holding's catalog entry guarantees. */
@@ -31,7 +53,7 @@ export function executorAdapter(executor: MultiStepExecutor, kind: string): Addr
   return getAddress(address)
 }
 
-/** `holding`'s deployment on chain `chainId`, whose vault takes and pays `asset`. */
+/** `holding`'s deployment on chain `chainId`, whose terms step takes and pays `asset`. */
 export function holdingDeployment(
   holding: ExecutorHolding,
   chainId: bigint,
@@ -48,21 +70,36 @@ export function holdingDeployment(
       token: getAddress(held.underlying),
       asset: getAddress(asset),
     },
+    ...(isSpot(holding) && { spot: spotDeployment(holding.spot) }),
   }
 }
 
-/** Reads the chain and the vault's asset, the two facts of a deployment the manifest leaves out. */
+const checksummed = (hops: readonly SwapHop[]): CheckedSwapHop[] =>
+  hops.map((hop) => ({ fee: hop.fee, token: getAddress(hop.token) }))
+
+function spotDeployment({ path, price, maxSlippageBps, pairs }: SpotTerms): SpotDeployment {
+  return {
+    path: checksummed(path),
+    price: { ...price, feed: getAddress(price.feed) },
+    maxSlippageBps: BigInt(maxSlippageBps),
+    ...(pairs && { pairs: checksummed(pairs) }),
+  }
+}
+
+/**
+ * Reads the chain and the vault's asset, the two facts of a deployment the manifest leaves out. A
+ * holding with no vault step reads no asset: WETH9 answers `asset()` with empty data.
+ */
 export async function readHoldingDeployment(
   client: Pick<PublicClient, "getChainId" | "readContract">,
   holding: ExecutorHolding,
 ): Promise<HoldingDeployment> {
+  const token = getAddress(holding.held.underlying)
   const [chainId, asset] = await Promise.all([
     client.getChainId(),
-    client.readContract({
-      address: getAddress(holding.held.underlying),
-      abi: erc4626Abi,
-      functionName: "asset",
-    }),
+    holding.terms === "none"
+      ? token
+      : client.readContract({ address: token, abi: erc4626Abi, functionName: "asset" }),
   ])
   return holdingDeployment(holding, BigInt(chainId), asset)
 }

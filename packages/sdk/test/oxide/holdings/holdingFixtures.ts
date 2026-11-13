@@ -1,4 +1,10 @@
-import type { ExecutorHolding, MultiStepExecutor, OxideBridge } from "@obsidion/core/oxide"
+import type {
+  ExecutorHolding,
+  MultiStepExecutor,
+  OxideBridge,
+  SpotHolding,
+  SpotTerms,
+} from "@obsidion/core/oxide"
 import { getAddress } from "viem"
 import type { Address } from "viem"
 import type { HoldingDeployment } from "../../../src/oxide/holdings/holdingDeployment.js"
@@ -10,6 +16,8 @@ export const USDS = address(0x05d5)
 /** Six decimals. */
 export const USDC = address(0x05dc)
 export const VAULT = address(0x7a01)
+export const WETH = address(0x3e7)
+export const ETH_USD_FEED = address(0xfeed)
 export const EXECUTOR = address(0xe1)
 export const ERC4626_ADAPTER = address(0xad1)
 export const PORTAL_DEPOSIT_ADAPTER = address(0xad2)
@@ -47,11 +55,36 @@ export const vaultHolding = (conversion: ExecutorHolding["conversion"]): Executo
   executor: MULTI_STEP,
 })
 
+/** A spot holding on the executor, as the core catalog reads it, its addresses in lower case. */
+export const spotHolding = (
+  conversion: SpotHolding["conversion"],
+  token: Address,
+  spot: SpotTerms,
+): SpotHolding => ({
+  id: "fea-spot-test",
+  kind: "spot",
+  l2Token: "0x02",
+  base: bridge(DAI.toLowerCase() as Address, MAIN_PORTAL),
+  held: bridge(token.toLowerCase() as Address, HELD_PORTAL),
+  terms: "none",
+  spot,
+  conversion,
+  rail: "executor",
+  executor: MULTI_STEP,
+})
+
 const base = {
   chainId: 1n,
   executor: EXECUTOR,
   portalDepositAdapter: PORTAL_DEPOSIT_ADAPTER,
   base: { portal: MAIN_PORTAL, token: DAI },
+}
+
+/** The sandbox's stand-in asset: a second bridge over DAI, with no swap. */
+export const SANDBOX_SPOT: SpotTerms = {
+  price: { kind: "chainlink", feed: ETH_USD_FEED.toLowerCase() },
+  path: [],
+  maxSlippageBps: 200,
 }
 
 const held = (asset: Address) => ({ portal: HELD_PORTAL, token: VAULT, asset })

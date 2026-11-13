@@ -15,12 +15,15 @@ import {
 } from "../../../src/oxide/holdings/moveRoute.js"
 import type { MoveArgs } from "../../../src/oxide/holdings/moveRoute.js"
 import {
+  DAI,
   ERC4626_ADAPTER,
   EXECUTOR,
   MULTI_STEP,
   PORTAL_DEPOSIT_ADAPTER,
+  SANDBOX_SPOT,
   SKY_CONVERTER_ADAPTER,
   fakeChain,
+  spotHolding,
   vaultHolding,
 } from "./holdingFixtures.js"
 
@@ -60,6 +63,20 @@ describe("compileMove", () => {
       { target: PORTAL_DEPOSIT_ADAPTER, call: "portalDeposit" },
     ])
   })
+
+  it.each(["in", "out"] as const)(
+    "only deposits into the other portal for a holding of the base's token, moving %s",
+    async (direction) => {
+      const spot = await readHoldingRoute(
+        fakeChain(),
+        HOLDING_ADAPTERS,
+        spotHolding("None", DAI, SANDBOX_SPOT),
+      )
+      expect(buildMove(spot, move({ direction })).calls).toEqual([
+        { target: PORTAL_DEPOSIT_ADAPTER, call: "portalDeposit" },
+      ])
+    },
+  )
 })
 
 describe("buildMove", () => {
