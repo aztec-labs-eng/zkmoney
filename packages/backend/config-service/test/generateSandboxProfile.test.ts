@@ -624,8 +624,8 @@ describe("investing assets", () => {
     risk: "Test funds only",
   }
 
-  /** Sky's savings, listed, and a bridge of an investing asset beside an executor that can buy it. */
-  const withAsset = () => {
+  /** Sky's savings, listed, and a bridge of an investing asset beside an executor with `adapters`. */
+  const withAsset = (adapters: Record<string, string> = {}) => {
     const { portal, token, l2Token, ...shared } = manifestDoc().deployments[0]
     return {
       schemaVersion: "5",
@@ -647,6 +647,7 @@ describe("investing assets", () => {
               contracts: {
                 multiStepExecutor: "0xdddddddddddddddddddddddddddddddddddddddd",
                 portalDepositAdapter: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                ...adapters,
               },
             },
           },
@@ -723,6 +724,22 @@ describe("investing assets", () => {
     const version = liveVersion(await investBuild({ invest: [unpriced], warn }))
     expect(version).not.toHaveProperty("invest")
     expect(warn.mock.calls.flat().some((m) => m.includes(`${ID} (holding.unsupported`))).toBe(true)
+  })
+
+  it("lists an asset only once the executor has its conversion's adapter", async () => {
+    const usds = { ...asset, conversion: "DaiUsds" }
+    const warn = vi.fn()
+    const without = liveVersion(await investBuild({ invest: [usds], warn }))
+    expect(without).not.toHaveProperty("invest")
+    expect(warn).toHaveBeenCalledWith(
+      `sandbox profile: leaving out the holding ${ID} ` +
+        "(holding.unusableAddress: fea-multistep-v4 skyConverterAdapter)",
+    )
+    const skyConverterAdapter = "0x1313131313131313131313131313131313131313"
+    const manifest = withAsset({ skyConverterAdapter })
+    const listed = liveVersion(await investBuild({ manifest, invest: [usds] }))
+    expect(listed.invest).toEqual([ID])
+    expect(listed.portals?.invest).toEqual([usds])
   })
 
   it("refuses a listed asset without words", async () => {
