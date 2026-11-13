@@ -2233,6 +2233,14 @@
 /* ---- MenuList density="compact": the settings list ---- */
 .zkm-menu-list--compact .zkm-menu-row {
   min-height: 64px;
+  flex-wrap: wrap;
+}
+/* A title keeps its longest word whole: past that, the control drops under it to the right. */
+.zkm-menu-list--compact .zkm-menu-row__labels {
+  min-width: min-content;
+}
+.zkm-menu-list--compact .zkm-menu-row__control {
+  margin-left: auto;
 }
 .zkm-menu-list--compact .zkm-menu-row__icon {
   width: 32px;
