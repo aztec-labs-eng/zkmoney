@@ -12,7 +12,7 @@ import {
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { interceptEvents } from "../support/telemetry"
-import { homeScreen } from "../support/wallet"
+import { homeScreen, shownTag } from "../support/wallet"
 
 // The real-components onboarding flow (test plan §1 exit criterion, first half):
 // passkey (PRF) → MSK → L2 account → NameClaim through account-service → the revealed
@@ -31,7 +31,7 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
 
   await onboard(page, handle, FLOW_TIMEOUT)
   // The nav shows the claimed handle from the persisted identity.
-  await expect(page.getByText(`@${handle}`).first()).toBeVisible()
+  await expect(shownTag(page, handle)).toBeVisible()
 
   // Recovery coda: a browser-data wipe kills the local records but the passkey
   // survives in the authenticator. /enter is passkey-first — one assertion yields the
@@ -71,7 +71,7 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   await afterOnePrompt(page, homeScreen(page), 180_000)
   // A registered account costs the passkey exactly one signature to sign in.
   expect((await assertionCount(authenticator)) - signedBefore).toBe(1)
-  await expect(page.getByText(`@${handle}`).first()).toBeVisible()
+  await expect(shownTag(page, handle)).toBeVisible()
   // The passkey the e2e build made under suppressed steering claims no context, and the sign-in's
   // row says so.
   const signIn = () =>
