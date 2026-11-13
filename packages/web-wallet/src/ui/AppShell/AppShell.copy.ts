@@ -1,13 +1,19 @@
 export default {
   nav: {
-    home: "Home",
-    savings: "Savings",
-    deposit: "Deposit",
-    send: "Send",
+    portfolio: "Portfolio",
+    accounts: "Accounts",
+    wallet: "Wallet",
+    payments: "Payments",
     requests: "Requests",
-    withdraw: "Withdraw",
+    savings: "Savings",
+    invest: "Invest",
+    pots: "Pots",
     activity: "Activity",
+    contacts: "Contacts",
     settings: "Settings",
+    comingSoon: "Coming soon",
+    walletToggle: "Show or hide Wallet's pages",
+    feedback: "Give feedback",
   },
   scanLocked: "Unlock your registered wallet to scan a code.",
   identity: {
@@ -29,5 +35,6 @@ export default {
   accountSettings: "Account settings, {identity}",
   quickNav: "Quick navigation",
   search: "tag",
+  searchNav: "Search",
   openMenu: "Open menu",
 } as const
