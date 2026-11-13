@@ -178,6 +178,8 @@ export async function buildBackupAddDeps(input: {
   session: Session
   owner: Address
   choice?: BackupAddChoice
+  /** The add's try in this sheet, from 1; the add's report carries it. */
+  attempt?: number
 }): Promise<BackupAddDeps> {
   const { auth, identity } = input.session
   const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
@@ -192,7 +194,15 @@ export async function buildBackupAddDeps(input: {
         ...(input.choice ? { choice: input.choice } : {}),
         ...(signal ? { signal } : {}),
       }),
-    track: (run) => trackBackupPasskeyAdd(run, input.session.page.virtualPasskey?.credentials),
+    track: (run) =>
+      trackBackupPasskeyAdd(
+        run,
+        {
+          choice: input.choice ?? "none",
+          attempt: (input.attempt ?? 1) > 1 ? "2+" : "1",
+        },
+        input.session.page.virtualPasskey?.credentials,
+      ),
     store: accountRotations(input.session),
   }
 }
@@ -782,7 +792,7 @@ export async function buildBackupFlowDeps(input: {
           (await oneKeyAccount(source)).getAddress(),
         )
       },
-      // Stored deposits are not enumerated: a balance held in them moves as note-only chunks, then one attempt.
+      // Stored deposits are not enumerated: they ride with the last notes where one transfer carries both.
       deposits: async (_token, shape) => unreadDeposits(shape),
       cap: (token) => moveCap(chain, token),
       // The sponsor refuses a send past the allowance; nothing is read ahead.

@@ -161,6 +161,7 @@ import {
   feedSources,
   mergedRows,
 } from "../ui/activity/feedSources"
+import { backupReports } from "./backupReports"
 import { withdrawReports } from "./withdrawReports"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
@@ -357,6 +358,9 @@ export function sessionTasks(session: Core) {
   const writers = [
     provingMarks(page.prover.progress, session.operations),
     withdrawReports({ withdrawals, funnel: session.withdrawFunnel, claims: session.owedClaims }),
+    ...(session.backupRotations && session.backupFunnel
+      ? [backupReports({ rotations: session.backupRotations, funnel: session.backupFunnel })]
+      : []),
     notificationStamps(sources, page.wallClock, notifications, page.now),
     claimReversalReports(sources, notifications, page.now),
     ...(signedIn && contacts
