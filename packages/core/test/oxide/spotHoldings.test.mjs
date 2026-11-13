@@ -87,6 +87,7 @@ const ETH = {
   price: { kind: "chainlink", feed: ETH_USD },
   path: [{ fee: 500, token: WETH }],
   maxSlippageBps: 150,
+  pairs: [{ fee: 3000, token: WBTC }],
 }
 const BTC = {
   id: "wbtc",
@@ -124,7 +125,7 @@ test("an invest portal is a spot holding on the executor, with no vault feature 
         held: weth,
         terms: "none",
         conversion: "UniswapV3",
-        spot: { price: ETH.price, path: ETH.path, maxSlippageBps: 150 },
+        spot: { price: ETH.price, path: ETH.path, maxSlippageBps: 150, pairs: ETH.pairs },
         rail: "executor",
         executor,
       },
@@ -173,6 +174,11 @@ test("an invest portal it cannot use is rejected with its reason, and never hide
       [{ fee: 500, token: 7 }],
     ].map((path) => [{ ...ETH, path }, "holding.unusableAddress", "path"]),
     [{ ...plain, path: ETH.path }, "holding.unusableAddress", "path"],
+    ...[
+      [{ fee: 3000, token: ZERO }],
+      [{ fee: 3000, token: "0x123" }],
+      [{ fee: 0, token: WBTC }],
+    ].map((pairs) => [{ ...ETH, pairs }, "holding.unusableAddress", "pairs"]),
     ...[0, 10_000, 1.5].map((bps) => [
       { ...ETH, maxSlippageBps: bps },
       "holding.unsupported",

@@ -47,6 +47,8 @@ export interface SpotTerms {
   path: readonly SwapHop[]
   /** The most a swap may pay under the price at quote time. */
   maxSlippageBps: number
+  /** Direct pools from the held token to another token, each one hop. */
+  pairs?: readonly SwapHop[]
 }
 
 export const DEFAULT_SPOT_SLIPPAGE_BPS = 200
@@ -342,6 +344,7 @@ export interface InvestPortal {
   price: { kind: string } & Record<string, unknown>
   path?: readonly SwapHop[]
   maxSlippageBps?: number
+  pairs?: readonly SwapHop[]
 }
 
 /** An invest portal whose bridges the deployment has. */
@@ -372,6 +375,14 @@ function priceSource(price: InvestPortal["price"]): PriceSource | Problem {
   return { kind: price.kind, feed: price.feed }
 }
 
+const wellFormedHops = (hops: readonly SwapHop[]): boolean =>
+  hops.every(
+    ({ fee, token }) => Number.isInteger(fee) && fee > 0 && isWellFormedNonZeroL1Address(token),
+  )
+
+const copyHops = (hops: readonly SwapHop[]): SwapHop[] =>
+  hops.map(({ fee, token }) => ({ fee, token }))
+
 /** The swap path `conversion` takes to `held`: only `UniswapV3` has one, and its last hop pays it. */
 function swapPath(
   conversion: ConversionKind,
@@ -379,16 +390,13 @@ function swapPath(
   held: OxideBridge,
 ): SwapHop[] | Problem {
   const unusable = { code: "holding.unusableAddress", detail: "path" } as const
-  const wellFormed = path.every(
-    ({ fee, token }) => Number.isInteger(fee) && fee > 0 && isWellFormedNonZeroL1Address(token),
-  )
-  if (!wellFormed) return unusable
+  if (!wellFormedHops(path)) return unusable
   const ends =
     conversion === "UniswapV3"
       ? path.at(-1)?.token.toLowerCase() === held.underlying.toLowerCase()
       : path.length === 0
   if (!ends) return unusable
-  return path.map(({ fee, token }) => ({ fee, token }))
+  return copyHops(path)
 }
 
 /** An investing asset: its token on its bridge, bought from and sold to its base on `executor`. */
@@ -406,6 +414,8 @@ function spotHolding(
   if ("code" in price) return price
   const path = swapPath(conversion, entry.path, held)
   if ("code" in path) return path
+  const { pairs } = entry
+  if (pairs && !wellFormedHops(pairs)) return { code: "holding.unusableAddress", detail: "pairs" }
   if (!Number.isInteger(maxSlippageBps) || maxSlippageBps < 1 || maxSlippageBps >= 10_000) {
     return { code: "holding.unsupported", detail: `maxSlippageBps ${maxSlippageBps}` }
   }
@@ -423,7 +433,7 @@ function spotHolding(
     held,
     terms,
     conversion,
-    spot: { price, path, maxSlippageBps },
+    spot: { price, path, maxSlippageBps, ...(pairs ? { pairs: copyHops(pairs) } : {}) },
     rail: "executor",
     executor,
   }
