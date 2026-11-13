@@ -11,5 +11,24 @@
     "l1ChainId": 11155111,
     "xmtpEnv": "dev",
     "rollupVersion": "679261766"
+  },
+  "holdingCopy": {
+    "fea-sky-mig-v6-4": {
+      "rateName": "Sky Savings Rate",
+      "yieldFrom": "Sky Savings Rate, set by Sky governance",
+      "moveBack": "Any time",
+      "risk": "Low · backed 1:1 by dollar assets",
+      "provider": "Sky",
+      "terms": [
+        {
+          "label": "Terms of Use",
+          "url": "https://docs.sky.money/legal/skybase-international/terms-of-use"
+        },
+        {
+          "label": "User Risks",
+          "url": "https://docs.sky.money/legal/skybase-international/user-risks"
+        }
+      ]
+    }
   }
 }
