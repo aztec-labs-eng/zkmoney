@@ -9,7 +9,9 @@ import {
 import { DEFAULT_DECIMALS, Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  STABLECOIN_PAYOUT_DECIMALS,
   SwapTipExceedsInputError,
+  quoteStablecoinPayout,
   type RelayerTipEstimate,
   type SwapEscrowOutput,
   type WithdrawalExecutor,
@@ -17,6 +19,7 @@ import {
 import { formatUnits, type Address } from "viem"
 import { Warning } from "../../ui/Warning"
 import type { PageFacts } from "../../session/pageChain"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { useSession } from "../../session/session"
 import { shortL1Addr, tokenAmount, usdFigure } from "../../ui/format"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
@@ -147,6 +150,10 @@ export async function simulateSwapForTuple(
   tuple: OxideEnvTuple,
   page: PageFacts,
 ): Promise<SwapQuote> {
+  const { output } = args
+  if ((output === "USDC" || output === "USDT") && (args.daiForGas ?? 0n) === 0n) {
+    return quoteStablecoinRoute({ ...args, output }, tuple, page)
+  }
   const simulator = await page.chain.swapSimulator(tuple).ready()
   const proverTip = args.proverTip ?? 0n
   const daiForGas = args.daiForGas ?? 0n
@@ -183,6 +190,36 @@ export async function simulateSwapForTuple(
     if (err instanceof SwapTipExceedsInputError) return { fee: fee(err.tip) }
     throw err
   }
+}
+
+/**
+ * A USDC or USDT payout through the stablecoin withdrawal executor: the fee is its fee and the fixed tips, as on the
+ * direct route, and the estimate is what the executor's swap pays the recipient now.
+ */
+async function quoteStablecoinRoute(
+  args: SwapArgs & { output: "USDC" | "USDT" },
+  tuple: OxideEnvTuple,
+  page: PageFacts,
+): Promise<SwapQuote> {
+  const proverTip = args.proverTip ?? 0n
+  const executor = await withdrawalExecutor(page.chain, tuple, "stablecoin")
+  const fee = routeFee(proverTip, executor)
+  const exact =
+    args.amountAtomic !== undefined && args.amountAtomic > fee.floorAtomic
+      ? args.amountAtomic
+      : undefined
+  if (exact === undefined) return { fee }
+  const amountOut = await quoteStablecoinPayout(l1PublicClient(page.config), {
+    executor: executor.address,
+    portal: requireTupleField(tuple, "portal") as Address,
+    token: requireTupleField(tuple, "token") as Address,
+    output: args.output,
+    amount: exact,
+    proverTip,
+    relayerTip: WITHDRAW_RELAYER_TIP,
+    recipient: args.recipient ?? REFERENCE_RECIPIENT,
+  })
+  return { fee, estimate: { amountOut, decimals: STABLECOIN_PAYOUT_DECIMALS } }
 }
 
 /**

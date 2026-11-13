@@ -116,7 +116,7 @@ function rebuiltRecord(
   deps: WithdrawalRescanDeps,
   startTimeEstimated: boolean,
 ): OnNetwork<WithdrawalRecord> {
-  const { swap, sky, bridge } = event
+  const { swap, sky, bridge, stablecoin } = event
   return {
     localId: newWithdrawalLocalId((deps.now ?? Date.now)()),
     networkId: deps.networkId,
@@ -167,6 +167,15 @@ function rebuiltRecord(
             nonce: bridge.nonce,
             recoveryCommitment: bridge.recoveryCommitment,
             relayerTip: bridge.relayerTip.toString(),
+          },
+        }
+      : {}),
+    ...(stablecoin
+      ? {
+          stablecoinPayout: {
+            output: stablecoin.output,
+            minOut: stablecoin.minOut.toString(),
+            nonce: stablecoin.nonce,
           },
         }
       : {}),

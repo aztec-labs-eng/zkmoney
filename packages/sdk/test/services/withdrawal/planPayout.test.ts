@@ -22,7 +22,12 @@ import {
   type PlannedPayout,
   type WithdrawalOptions,
 } from "../../../src/services/withdrawal/plainWithdrawal.js"
-import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
+import {
+  decodeWithdrawalMemo,
+  encodeWithdrawalMemo,
+} from "../../../src/services/withdrawal/withdrawalMemo.js"
+import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { MAINNET_DAI } from "@oxide/l1-contracts/deposit_tokens.js"
 import {
   EXECUTOR,
   MULTI_STEP,
@@ -295,6 +300,39 @@ describe("planPayout of a stablecoin payout", () => {
     expect(operation.finalizationRequestBroadcastParams?.target).toEqual(
       EthAddress.fromString(SUBSIDY),
     )
+  })
+
+  it("pays USDC out of the executor's swap, with its minimum and a recovery its memo's nonce rebuilds", async () => {
+    const payout = {
+      route: "USDC" as const,
+      minOut: 990_000_000n,
+      recovery,
+      nonce: `0x${"9a".repeat(32)}` as Hex,
+    }
+    // Only an executor paying mainnet DAI swaps.
+    const mainnetL1 = {
+      readContract: async ({ functionName }: { functionName: string }) =>
+        functionName === "FEE" ? FEE : MAINNET_DAI.toString(),
+    } as never
+    const burn = { from, recipient, amount }
+    const planned = await planPayout(
+      wallet,
+      service,
+      token,
+      burn,
+      options({ l1: mainnetL1, stablecoin: payout }),
+    )
+    expect(decodeStablecoinWithdrawalPayload(planned.userPayload)).toMatchObject({
+      route: StablecoinWithdrawalRoute.USDC,
+      recipient,
+      minOut: 990_000_000n,
+      recoveryCommitment: deriveRecoveryCommitment(
+        recovery.salt,
+        EthAddress.fromString(recovery.account),
+      ).toString(),
+    })
+    expect(planned.userPayload).toEqual(stablecoinUserPayload(recipient, payout))
+    expect(decodeWithdrawalMemo(planned.memo)).toEqual({ stablecoin: { nonce: payout.nonce } })
   })
 
   it("refuses a deployment without the executor or its subsidy, and an escrow beside it", async () => {

@@ -14,6 +14,7 @@ import {
 import {
   assertStablecoinWithdrawalTip,
   decodeStablecoinWithdrawalPayload,
+  type StablecoinWithdrawalPayload,
 } from "@oxide/oxide-lib/stablecoin_withdrawal_executor.js"
 
 import type { Operation } from "../token/l2_operations.js"
@@ -31,16 +32,18 @@ export interface PlainWithdrawalContext {
 const STABLECOIN_PAYLOAD_BYTES = 101
 
 /**
- * The recipient and relayer tip of a plain withdrawal's payload, in the layout of the executor that reads it. The
- * length tells the two apart whatever executor address a burn named, so a past executor reads too.
+ * The recipient and relayer tip of a plain withdrawal's payload, in the layout of the executor that reads it, and a
+ * stablecoin payload's route and minimum. The length tells the two apart whatever executor address a burn named, so a
+ * past executor reads too.
  */
 export function decodeWalletWithdrawalPayload(payload: Buffer): {
   recipient: EthAddress
   relayerTip: bigint
+  stablecoin?: Pick<StablecoinWithdrawalPayload, "route" | "minOut">
 } {
-  return payload.length === STABLECOIN_PAYLOAD_BYTES
-    ? decodeStablecoinWithdrawalPayload(payload)
-    : decodePlainWithdrawalPayload(payload)
+  if (payload.length !== STABLECOIN_PAYLOAD_BYTES) return decodePlainWithdrawalPayload(payload)
+  const { recipient, relayerTip, route, minOut } = decodeStablecoinWithdrawalPayload(payload)
+  return { recipient, relayerTip, stablecoin: { route, minOut } }
 }
 
 /** The recovery chunk events `op`'s burn emits. */

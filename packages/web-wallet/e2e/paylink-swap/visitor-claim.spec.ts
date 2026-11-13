@@ -17,7 +17,7 @@ import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox
 
 // One onboarded creator; the visitor is a fresh context with no account, paying with the link's
 // voucher. The running relayer must finalize the burn AND execute the advertised swap.
-test("visitor with no account withdraws a direct paylink as USDC through the relayer", async ({
+test("visitor with no account withdraws a direct paylink as ETH through the relayer", async ({
   browser,
   context,
   page,
@@ -25,7 +25,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
   test.setTimeout(2 * FLOW_TIMEOUT)
   const sandbox = await liveSwapSandbox()
   const payout = privateKeyToAccount(generatePrivateKey()).address
-  const balanceBefore = await sandbox.balance(sandbox.usdc, payout)
+  const balanceBefore = await sandbox.client.getBalance({ address: payout })
   await addVirtualAuthenticator(context, page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
   forwardBrowserProblems(page, "creator")
@@ -58,8 +58,8 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
       .click({ timeout: 120_000 })
     await visitor.getByPlaceholder("Paste an address").fill(payout)
     await visitor.getByRole("button", { name: "Token" }).click()
-    await visitor.getByRole("option", { name: /USDC/ }).click()
-    await expect(visitor.locator('[data-quote-state="ready"]')).toContainText("USDC", {
+    await visitor.getByRole("option", { name: /ETH/ }).click()
+    await expect(visitor.locator('[data-quote-state="ready"]')).toContainText("ETH", {
       timeout: 60_000,
     })
     await visitor.getByRole("button", { name: "Claim", exact: true }).click()
@@ -90,7 +90,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
       throw new Error("Visitor withdrawal was not submitted within 300 seconds")
     }
     const swap = await waitForSubmittedSwap()
-    expect(swap).toMatchObject({ swapOutput: "USDC" })
+    expect(swap).toMatchObject({ swapOutput: "ETH" })
     expect(swap.l2TxHash).toMatch(/^0x/)
     expect(swap.swapEscrow).toMatch(/^0x[0-9a-fA-F]{40}$/)
     const expectedOutput = BigInt(swap.swapEstimatedOut!)
@@ -98,7 +98,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
       .poll(
         async () => {
           await mineBlocks(1)
-          return (await sandbox.balance(sandbox.usdc, payout)) - balanceBefore
+          return (await sandbox.client.getBalance({ address: payout })) - balanceBefore
         },
         { timeout: 240_000, intervals: [10_000] },
       )

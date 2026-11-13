@@ -21,6 +21,7 @@ import {
   encodeStablecoinWithdrawalPayload,
 } from "@oxide/oxide-lib/stablecoin_withdrawal_executor.js"
 import { decodeMultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
+import { MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts/deposit_tokens.js"
 import {
   BroadcasterContract,
   type ContractService,
@@ -37,7 +38,11 @@ import type {
   PlainWithdrawalContext,
   WithdrawOperation,
 } from "../../oxide/withdrawal/plainWithdrawal.js"
-import { swapOutputForRoute, type SwapOnWithdrawPlan } from "../../oxide/escrow/swapOnWithdraw.js"
+import {
+  swapOutputForRoute,
+  type SwapOnWithdrawPlan,
+  type SwapRecovery,
+} from "../../oxide/escrow/swapOnWithdraw.js"
 import { assertRouteOnExecutor } from "../../oxide/holdings/holdingDeployment.js"
 import { encodeWithdrawalMemo, memoDerivesEscrow, type EscrowMemo } from "./withdrawalMemo.js"
 
@@ -90,8 +95,21 @@ export interface WithdrawalOptions {
   stablecoin?: StablecoinPayout
 }
 
-/** What a stablecoin payout pays: DAI, the portal's asset as is. */
-export type StablecoinPayout = { route: "DAI" }
+/** What a stablecoin payout pays the recipient: DAI as is, or USDC or USDT out of the executor's swap at release. */
+export type StablecoinPayout = { route: "DAI" } | SwappedStablecoinPayout
+
+export interface SwappedStablecoinPayout {
+  route: "USDC" | "USDT"
+  /** The least the recipient gets, in the output token's decimals. Less reverts the release, which then waits for
+   *  `recover`. */
+  minOut: bigint
+  /** The account that may sign `recover`, and the salt its commitment hides it under. */
+  recovery: SwapRecovery
+  /** What the salt derives from. The burn's memo carries it, so a rebuilt record can still recover. */
+  nonce: Hex
+}
+
+const OUTPUT_TOKENS = { USDC: MAINNET_USDC, USDT: MAINNET_USDT } as const
 
 /** Where a burn settles and what rides its tx; the burn itself is a direct withdraw or a nested one. */
 export interface PlannedPayout {
@@ -126,16 +144,23 @@ export function plainUserPayload(recipient: EthAddress): Buffer {
 const DAI_RECOVERY_SALT = Fr.ZERO
 
 /**
- * The user payload a DAI burn to `recipient` through the stablecoin withdrawal executor commits to; it offers
- * `WITHDRAW_RELAYER_TIP`.
+ * The user payload a burn to `recipient` through the stablecoin withdrawal executor commits to, DAI when no `payout`
+ * names a swap; it offers `WITHDRAW_RELAYER_TIP`. An email link's proof binds it before the burn is planned.
  */
-export function stablecoinUserPayload(recipient: EthAddress): Buffer {
+export function stablecoinUserPayload(
+  recipient: EthAddress,
+  payout: StablecoinPayout = { route: "DAI" },
+): Buffer {
+  const swapped = payout.route !== "DAI"
+  const recovery = swapped
+    ? deriveRecoveryCommitment(payout.recovery.salt, EthAddress.fromString(payout.recovery.account))
+    : deriveRecoveryCommitment(DAI_RECOVERY_SALT, recipient)
   return encodeStablecoinWithdrawalPayload({
-    route: StablecoinWithdrawalRoute.DAI,
+    route: StablecoinWithdrawalRoute[payout.route],
     recipient,
     daiForGas: 0n,
-    minOut: 0n,
-    recoveryCommitment: deriveRecoveryCommitment(DAI_RECOVERY_SALT, recipient).toString() as Hex,
+    minOut: swapped ? payout.minOut : 0n,
+    recoveryCommitment: recovery.toString() as Hex,
     relayerTip: WITHDRAW_RELAYER_TIP,
   })
 }
@@ -166,7 +191,9 @@ export async function planPayout(
   if (tuple.l2Token.toLowerCase() !== token.toString().toLowerCase()) {
     throw new Error("The withdrawal token differs from its source deployment")
   }
-  if (options.stablecoin) return planStablecoinPayout(wallet, service, tuple, burn, options)
+  if (options.stablecoin) {
+    return planStablecoinPayout(wallet, service, tuple, burn, options, options.stablecoin)
+  }
   if (!tuple.plainWithdrawalExecutor || !tuple.l2Broadcaster) {
     throw new Error("The withdrawal deployment has no plain withdrawal executor or broadcaster")
   }
@@ -284,6 +311,7 @@ async function planStablecoinPayout(
   tuple: WithdrawalDeployment,
   burn: PlannedBurn,
   options: WithdrawalOptions,
+  payout: StablecoinPayout,
 ): Promise<PlannedPayout> {
   if (options.escrow || options.swap || options.multiStep) {
     throw new WalletError("invariant", "a stablecoin payout pays its recipient, not an escrow")
@@ -302,6 +330,16 @@ async function planStablecoinPayout(
       EthAddress.fromString(stablecoinWithdrawalSubsidy),
     ),
   ])
+  const swapped =
+    payout.route === "DAI"
+      ? { recoveryAccount: burn.recipient, recoverySalt: DAI_RECOVERY_SALT }
+      : {
+          outputToken: OUTPUT_TOKENS[payout.route],
+          minOut: payout.minOut,
+          recoveryAccount: EthAddress.fromString(payout.recovery.account),
+          recoverySalt: payout.recovery.salt,
+          recoveryMemo: encodeWithdrawalMemo({ stablecoin: { nonce: payout.nonce } }),
+        }
   const { operation } = buildStablecoinWithdrawal({
     from: burn.from,
     executor,
@@ -309,8 +347,7 @@ async function planStablecoinPayout(
     relayerTip: WITHDRAW_RELAYER_TIP,
     amount: burn.amount,
     proverTip: burn.proverTip ?? 0n,
-    recoveryAccount: burn.recipient,
-    recoverySalt: DAI_RECOVERY_SALT,
+    ...swapped,
     finalizationRequestBroadcastParams: {
       broadcaster,
       portal: EthAddress.fromString(tuple.portal),
@@ -322,7 +359,7 @@ async function planStablecoinPayout(
     plainWithdrawal: { executor: executor.address, fee: executor.fee },
     userPayload: operation.userPayload,
     finalizationRequest: operation.finalizationRequestBroadcastParams!,
-    memo: Buffer.alloc(0),
+    memo: operation.recoveryMemo ?? Buffer.alloc(0),
     broadcasts: [],
   }
 }

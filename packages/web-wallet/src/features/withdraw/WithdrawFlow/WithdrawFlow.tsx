@@ -5,6 +5,7 @@ import { formatUnits, getAddress, isAddress } from "viem"
 import type { Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
+import { stablecoinSwapsOffered } from "@obsidion/sdk"
 import {
   ACROSS_INPUT_DECIMALS,
   NO_SERVICE,
@@ -109,6 +110,7 @@ import {
   WITHDRAWAL_RECEIVE_ASSETS,
   withdrawalReceiveAsset,
 } from "../withdrawAssets"
+import { useOxideTuple } from "../useOxideTuple"
 import type { WithdrawalReceiveAsset } from "../withdrawAssets"
 import { breakdown, FeeInfoButton } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import type { FeeRow } from "../../../ui/FeeBreakdown/FeeBreakdown"
@@ -215,6 +217,8 @@ export function WithdrawFlow({
   const txAmountCap = useTxAmountCap()
   const saved = useSavedL1Wallets(Infinity)
   const swapReady = useFreshAddressAvailable() === true
+  const tuple = useOxideTuple()
+  const stablecoinSwaps = !!tuple && stablecoinSwapsOffered(tuple)
   const identity = useStore(session.identity).value
   const handle = identity?.handle
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -333,9 +337,9 @@ export function WithdrawFlow({
   // Cash credits only its own assets, from its top-up chains.
   const ethCoins: readonly WithdrawalReceiveAsset[] = etherfiCash
     ? ETHERFI_RECEIVE_ASSETS
-    : swapReady
-    ? WITHDRAWAL_RECEIVE_ASSETS.map((a) => a.id)
-    : ["DAI"]
+    : WITHDRAWAL_RECEIVE_ASSETS.map((a) => a.id).filter((id) =>
+        id === "DAI" ? true : id === "ETH" ? swapReady : stablecoinSwaps,
+      )
   const ctx: WithdrawContext = {
     l1ChainId,
     l1Name: chainsCopy.ethereum,

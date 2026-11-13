@@ -18,6 +18,7 @@ import {
   WalletError,
   type MoveRecord,
   type WithdrawalRecord,
+  withdrawalOutput,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -51,7 +52,12 @@ import {
 import type { WalletPromptToken } from "../../session/walletPrompt"
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
-import { executeSwapWithdrawal, recoverSwapWithdrawal, type MoveSendWatch } from "./swapRecovery"
+import {
+  executeSwapWithdrawal,
+  recoverStablecoinPayout,
+  recoverSwapWithdrawal,
+  type MoveSendWatch,
+} from "./swapRecovery"
 import type { SwapExitReason } from "@obsidion/front-core"
 import { escrowHeldSymbol, unswappableCopy } from "./unswappableCopy"
 import { fmt } from "../../lib/fmt"
@@ -168,6 +174,7 @@ export function SwapExitModal({
   }
 
   const send = (next: ExitAction, opts: Parameters<typeof executeSwapWithdrawal>[1]) => {
+    if (swap?.stablecoinPayout) return recoverStablecoinPayout(swap, { ...opts, session })
     if (swap)
       return next === "recover"
         ? recoverSwapWithdrawal(swap, opts)
@@ -295,7 +302,7 @@ export function SwapExitModal({
               {swap ? (
                 <ConfirmationSheetDetailRow
                   label="Recipient"
-                  value={`${swap.swapOutput} to ${
+                  value={`${withdrawalOutput(swap)} to ${
                     swap.recipientAlias ?? truncateMiddle(swap.recipient, 12)
                   }`}
                 />

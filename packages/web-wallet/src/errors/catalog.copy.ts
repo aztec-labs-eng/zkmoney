@@ -161,6 +161,7 @@ export default {
   "bridge.quoteFailed": "Couldn't get a bridge quote. Try again.",
   "withdraw.bridgeBelowFloor": "This amount is too small to bridge.",
   "withdraw.escrowRan": "This escrow has already run. The record will update shortly.",
+  "withdraw.recoveryAccountMismatch": "This wallet can't recover this withdrawal.",
   // Proposed copy for the Savings move refusals, pending review.
   "move.routeMismatch": "Savings changed on the network since this move was set up. Try again.",
   "move.tipsExceedAmount": "This amount does not cover the L1 fees. Try a larger amount.",

@@ -10,16 +10,27 @@
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import { isAddress, type Address, type Hex } from "viem"
 import type { Config } from "wagmi"
-import { decodePaylinkInline, L1SwapEscrowReader } from "@obsidion/sdk"
+import {
+  buildBurnReleaseArgs,
+  decodePaylinkInline,
+  L1SwapEscrowReader,
+  registerEscrow,
+  type WithdrawArgs,
+} from "@obsidion/sdk"
 import {
   createOxideL1Reader,
+  deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   escrowLeg,
+  isEscrowBurn,
+  runStablecoinPayoutRecovery,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
   signAccountDigestWithPasskey,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import { chainOf } from "../../session/session"
+import { historicTeeSigner } from "../migration/historicTokenContext"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
@@ -159,6 +170,85 @@ export async function recoverSwapWithdrawal(
     chainId: config.l1ChainId,
     chainNow: async () => (await l1.getBlock()).timestamp,
   })
+}
+
+/**
+ * Send a delayed USDC or USDT payout's DAI to `opts.destination` (the recipient by default): the stablecoin
+ * withdrawal executor's `recover` releases the withdrawal itself. The account's passkey signs, or with
+ * `opts.linkFragment` the recipient's connected wallet. A link's release data went to its escrow, so a link's payout
+ * needs the link.
+ */
+export async function recoverStablecoinPayout(
+  record: WithdrawalRecord,
+  opts: SwapExitOptions & { session: Session },
+): Promise<Hex> {
+  const target = opts.destination ?? record.recipient
+  if (!isAddress(target)) {
+    throw new Error("Enter the Ethereum address that should receive the recovered funds.")
+  }
+  const nonce = record.stablecoinPayout?.nonce
+  if (!nonce || !record.l2TxHash || !record.deployment?.executor) {
+    throw new Error("This withdrawal's details weren't stored, so this wallet can't act on it.")
+  }
+  if (isEscrowBurn(record) && !opts.linkFragment) {
+    throw new Error("Reopen the payment link to recover this withdrawal.")
+  }
+  const { config } = opts.session.page
+  const l1 = l1PublicClient(config)
+  const { account, secret, signAccount } = opts.linkFragment
+    ? bearerRecoverer(record, opts.linkFragment, config.l1ChainId, opts)
+    : await walletRecoverer(opts.session, l1)
+  const channel = await swapExitChannel(
+    record,
+    { label: "Recovered to", address: target },
+    "Recover your zk.money withdrawal",
+    opts,
+  )
+  return await runStablecoinPayoutRecovery({
+    record,
+    release: () => payoutRelease(record, target, opts),
+    recovery: { account, salt: deriveStablecoinPayoutRecoverySalt(secret, nonce) },
+    signAccount,
+    target,
+    chainId: config.l1ChainId,
+    chainNow: async () => (await l1.getBlock()).timestamp,
+    channel,
+    store: opts.session.withdrawals,
+  })
+}
+
+/** A payout's release arguments, read from its burn's recovery data: the account's, or a link escrow's. */
+async function payoutRelease(
+  record: WithdrawalRecord,
+  tipRecipient: Address,
+  opts: SwapExitOptions & { session: Session },
+): Promise<WithdrawArgs> {
+  const { session, linkFragment } = opts
+  const { portal: portalAddress, executor } = record.deployment as Required<
+    NonNullable<WithdrawalRecord["deployment"]>
+  >
+  const l1 = l1PublicClient(session.page.config)
+  const portal = await session.page.chain.portalDomain(portalAddress).read()
+  const tuple = await session.page.chain.oxideTuple.read()
+  const args = { burnTxHash: record.l2TxHash!, tipRecipient }
+  if (linkFragment) {
+    const chain = await chainOf(session)
+    const { instance } = await registerEscrow(chain, decodePaylinkInline(linkFragment))
+    const signer = await historicTeeSigner(session.page.chain, tuple)
+    return buildBurnReleaseArgs(
+      { node: chain.wallet.node, wallet: chain.wallet, signer, portal, executor, l1 },
+      { ...args, owner: instance.address },
+    )
+  }
+  const [wallet, account, signer] = await Promise.all([
+    session.wallet.ready(),
+    session.account!.ready(),
+    session.teeSigner.ready(),
+  ])
+  return buildBurnReleaseArgs(
+    { node: wallet.node, wallet, signer, portal, executor, l1 },
+    { ...args, owner: account.getAddress() },
+  )
 }
 
 /** What a sheet follows a move's L1 send by: the account it sends from, and the channel's progress. */
