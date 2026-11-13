@@ -2,7 +2,7 @@
   "scenario": "contacts",
   "path": "/contacts",
   "ready": {
-    "selector": ".ww-panel"
+    "selector": "[data-testid=\"contacts\"]"
   },
   "steps": [
     {
@@ -12,7 +12,7 @@
     },
     {
       "action": "goto",
-      "path": "/contacts/mina"
+      "path": "/contacts/newfriend"
     },
     {
       "action": "waitFor",
