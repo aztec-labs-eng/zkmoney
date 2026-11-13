@@ -230,7 +230,9 @@ aws cloudfront-keyvaluestore delete-key --region us-east-1 --kvs-arn "$KVS_ARN" 
 ```
 
 - Even when open, `POST /svc/usage/events` and `/svc/usage/error-reports`, and `GET` of `/link`,
-  `/request`, `/pay/<tag>`, `/og.png` and `/favicon.png`, are always public.
+  `/request`, `/pay/<tag>`, `/og.png`, `/favicon.png` and the Home Screen app's files
+  (`/manifest.webmanifest`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`,
+  `/startup/<width>x<height>.png`), are always public.
 - If the function cannot read the store, it returns 503 (fails closed).
 - `web_wallet_basic_auth_required` in `iac/zkmoney-app/environment.tf` is `false` on every tier, so
   a missing key means open. Set it to `true` for a tier to make a missing key return 503 instead.

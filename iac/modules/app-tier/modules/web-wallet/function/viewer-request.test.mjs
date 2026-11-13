@@ -162,7 +162,7 @@ test("the bucket root is served on the exact wallet alias only", async () => {
   }
 })
 
-test("link previews: GET and HEAD of /og.png, /favicon.png, /link, /request and /pay/<tag> pass without the credential on hosts serving a wallet", async () => {
+test("link previews and Home Screen files: GET and HEAD of /og.png, the icons, the manifest, the startup images, /link, /request and /pay/<tag> pass without the credential on hosts serving a wallet", async () => {
   const PREVIEW = "wallet-pr-12.staging.zk.money"
   const served = [
     ["/og.png", "/og.png"],
@@ -170,6 +170,11 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link, /request and 
     ["/link", "/link.html"],
     ["/request", "/request.html"],
     ["/pay/river", "/pay.html"],
+    ["/manifest.webmanifest", "/manifest.webmanifest"],
+    ["/apple-touch-icon.png", "/apple-touch-icon.png"],
+    ["/icon-192.png", "/icon-192.png"],
+    ["/icon-512.png", "/icon-512.png"],
+    ["/startup/1206x2622.png", "/startup/1206x2622.png"],
   ]
   // Gated, key missing, key unreadable: the exemption never reads
   // the credential, so the preview paths serve while every protected path still fails closed.
@@ -237,6 +242,12 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link, /request and 
     "/assets/og.png",
     "/favicon.png/",
     "/assets/favicon.png",
+    "/manifest.json",
+    "/icon-1024.png",
+    "/assets/icon-512.png",
+    "/startup/",
+    "/startup/x.png",
+    "/startup/1206x2622.png/",
     "/assets/app.js",
     "/bridge.html",
     "/svc/usage",
