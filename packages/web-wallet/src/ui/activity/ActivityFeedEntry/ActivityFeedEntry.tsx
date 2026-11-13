@@ -1,7 +1,13 @@
 import { useMemo } from "react"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { ActivityFeedRow, type ActivityTileTone, type StatusLabel } from "@obsidion/web-ds"
+import {
+  ActivityFeedRow,
+  GradientInitialAvatar,
+  avatarColors,
+  type ActivityTileTone,
+  type StatusLabel,
+} from "@obsidion/web-ds"
 import {
   SIPA_PROCESSING_COPY,
   WITHDRAWAL_FUNDS_UNSENT,
@@ -31,8 +37,14 @@ import { holdingFace } from "../../../features/savings/HoldingLineRow/HoldingLin
 import { useSavings } from "../../../features/savings/useSavings"
 import moveCopy from "../../../features/savings/savingsMove.copy"
 import moveRowCopy from "../../../features/savings/SavingsMoveRow/SavingsMoveRow.copy"
-import { shortL1Addr, tokenFigure, usdAtomicFloor, usdFigure } from "../../format"
-import { BRIDGE_IN_LABEL, phaseLabel, useRowBehavior } from "../ActivityRow/ActivityRow"
+import { rowTimestamp, shortL1Addr, tokenFigure, usdAtomicFloor, usdFigure } from "../../format"
+import {
+  BRIDGE_IN_LABEL,
+  phaseLabel,
+  useRequestRow,
+  useRowBehavior,
+  type Of,
+} from "../ActivityRow/ActivityRow"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import rowCopy from "../ActivityRow.copy"
 import {
@@ -375,4 +387,36 @@ export function ActivityFeedEntry({ item, vaults }: { item: FeedItem; vaults: Va
 export function SavingsFeedEntry({ item, vaults }: { item: MoveItem; vaults: VaultNames }) {
   const host = useActivityHost()
   return <Entry item={item} words={moveWords(item, "savings", vaults, host)} type="moves" />
+}
+
+/** An unpaid request on the Requests page, with its actions under it. */
+export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
+  const { open, actions, link, tag, counterparty, status, amount } = useRequestRow(item)
+  return (
+    <ActivityFeedRow
+      title={counterparty}
+      subtitle={fmt(copy.withTime, {
+        status: link
+          ? status
+          : fmt(copy.withTime, { status: rowCopy.badge.requested, time: status }),
+        time: rowTimestamp(item.ts),
+      })}
+      amount={amount}
+      amountTone={amount.startsWith("+") ? "in" : "out"}
+      icon={link ? "link" : undefined}
+      tone={link ? "move" : "out"}
+      leading={
+        !link && tag ? (
+          <GradientInitialAvatar
+            name={counterparty.replace(/^@/, "")}
+            colors={avatarColors(tag)}
+            size={44}
+          />
+        ) : undefined
+      }
+      actions={actions}
+      onClick={open}
+      ariaLabel={rowCopy.aria.request}
+    />
+  )
 }
