@@ -24,6 +24,9 @@ import type { SkyContracts } from "./sandboxFork.js"
 type Deploy = (abi: Abi, bytecode: Hex, args: readonly unknown[]) => Promise<Address>
 
 export interface SkyBridge {
+  usds: Address
+  /** Converts DAI and USDS 1:1 both ways. */
+  daiUsds: Address
   sUsds: Address
   portal: Address
   l2Token: string
@@ -71,6 +74,8 @@ export async function deploySkyBridge(params: {
     skyWithdrawalExecutor,
   ])
   return {
+    usds,
+    daiUsds,
     sUsds,
     portal: portalAddress,
     l2Token,

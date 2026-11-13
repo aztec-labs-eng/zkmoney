@@ -8,8 +8,9 @@ import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./shar
 import {
   type OxideSandboxOutputs,
   type SandboxBridgeOutputs,
-  deploymentBridges,
+  depositBridges,
   sandboxDeployment,
+  sandboxInvestPortals,
   sandboxManifest,
   sandboxManifestDocument,
   sandboxTuple,
@@ -59,8 +60,17 @@ import {
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { readForkSky, skyVariables, wardDevAccounts } from "./lib/sandboxFork.js"
-import { deployVaults, readSandboxVaults, type SandboxVault } from "./lib/sandboxHoldings.js"
-import { deployMultiStep, mainnetExternals } from "./lib/sandboxMultiStep.js"
+import {
+  deployMockFeed,
+  deploySpots,
+  deployVaults,
+  isSpotRow,
+  isVaultRow,
+  readSandboxHoldings,
+  type SandboxSpot,
+  type SandboxVault,
+} from "./lib/sandboxHoldings.js"
+import { SKY_DAI_USDS, deployMultiStep, mainnetExternals } from "./lib/sandboxMultiStep.js"
 import { MULTI_STEP_KEY, vaultFeature, vaultFeatureKey } from "./lib/holdingFeatures.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
@@ -69,6 +79,7 @@ import {
   RELAYER_ENV_PATH,
   RESOLVER_ENV_PATH,
   SANDBOX_MANIFEST_PATH,
+  investPathOf,
 } from "./sandboxPaths.js"
 export { createAztecDeploymentWallet }
 import {
@@ -84,7 +95,6 @@ import {
   MockUniswapV2PairBytecode,
   MockUniversalRouterAbi,
   MockUniversalRouterBytecode,
-  MockV3AggregatorBytecode,
   MockWETH9Abi,
   MockWETH9Bytecode,
   NamePortalAbi,
@@ -573,15 +583,8 @@ export async function deployPortalWithToken(params: {
 
 // Chainlink-shaped ETH/USD feed stub: 8 decimals, $3,000 fixed answer. The subsidies price via
 // PRICE_FEED.decimals() + latestRoundData(), so these set deterministic sandbox subsidy economics.
-async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<EthAddress> {
-  const { address } = await deployL1Contract(
-    client,
-    MockV3AggregatorAbi,
-    MockV3AggregatorBytecode,
-    [8, 3000_00000000n],
-  )
-  return address
-}
+const deployMockPriceFeed = (client: ExtendedViemWalletClient): Promise<EthAddress> =>
+  deployMockFeed(client, 3000_00000000n)
 
 /** DAI the sandbox deposit subsidy holds to pay the relayer's gas on sweeps that credit its minimum. */
 const SANDBOX_SUBSIDY_FUNDING = 10_000n * 10n ** 18n
@@ -752,13 +755,7 @@ async function deploySwapOnWithdrawStack(
     [],
   )
   const threePool = threePoolAddress.toString() as Address
-  const { address: ethUsdFeedAddress } = await deployL1Contract(
-    client,
-    MockV3AggregatorAbi,
-    MockV3AggregatorBytecode,
-    [8, SWAP_ETH_USD_PRICE],
-  )
-  const ethUsdFeed = ethUsdFeedAddress.toString() as Address
+  const ethUsdFeed = (await deployMockFeed(client, SWAP_ETH_USD_PRICE)).toString() as Address
 
   const waitFor = async (hash: Hex) => {
     const receipt = await publicClient.waitForTransactionReceipt({ hash })
@@ -1201,6 +1198,8 @@ export async function deployLocalOxideSandbox(params: {
   sky: boolean
   /** Vault holdings, each a bridge of its shares; with any, the executor they move through. */
   vaults: readonly SandboxVault[]
+  /** Investing assets, each a bridge of its token and a feed; with any, the executor. */
+  spots: readonly SandboxSpot[]
 }): Promise<OxideSandboxOutputs> {
   console.log(
     params.adoptShared
@@ -1401,18 +1400,25 @@ export async function deployLocalOxideSandbox(params: {
           existing: forkedSky,
         })
       : undefined
+    const holdingPortal = async (underlying: Address) => {
+      const deployed = await deployPortal(underlying)
+      return {
+        portal: deployed.portal.address.toString() as Address,
+        l2Token: deployed.l2Token.toString(),
+      }
+    }
     const vaults = await deployVaults({
       client: extendedClient,
       owner: deployer.address,
       asset: token as Address,
       vaults: params.vaults,
-      deployPortal: async (underlying) => {
-        const deployed = await deployPortal(underlying)
-        return {
-          portal: deployed.portal.address.toString() as Address,
-          l2Token: deployed.l2Token.toString(),
-        }
-      },
+      deployPortal: holdingPortal,
+    })
+    const spots = await deploySpots({
+      client: extendedClient,
+      usds: sky?.usds,
+      spots: params.spots,
+      deployPortal: holdingPortal,
     })
 
     console.log("Deploying the portal's L1 periphery (per-generation)...")
@@ -1550,7 +1556,9 @@ export async function deployLocalOxideSandbox(params: {
               portal: sky.portal,
               l2Token: sky.l2Token,
               deployedAtBlock: sky.deployedAtBlock,
-              depositSubsidy: (await depositSubsidyOf(EthAddress.fromString(sky.portal))).toString(),
+              depositSubsidy: (
+                await depositSubsidyOf(EthAddress.fromString(sky.portal))
+              ).toString(),
               withdrawalSubsidy: sUsdsPlain.withdrawalSubsidy.toString(),
               proverSubsidy: sky.proverSubsidy,
               plainWithdrawalExecutor: sUsdsPlain.executor.toString(),
@@ -1560,11 +1568,11 @@ export async function deployLocalOxideSandbox(params: {
             variables: forkedSky && skyVariables(forkedSky),
           })
         : {}
-    // Each vault's bridge has its own periphery, as every bridge does; its moves run through the
+    // Each holding's bridge has its own periphery, as every bridge does; its moves run through the
     // deployment's executor.
-    const vaultBridges: SandboxBridgeOutputs[] = []
-    for (const vault of vaults) {
-      const portal = EthAddress.fromString(vault.portal)
+    const holdingBridges: SandboxBridgeOutputs[] = []
+    for (const holding of [...vaults, ...spots]) {
+      const portal = EthAddress.fromString(holding.portal)
       const plain = await deployPlainWithdrawalExecutor(
         extendedClient,
         portal,
@@ -1573,12 +1581,12 @@ export async function deployLocalOxideSandbox(params: {
         owner,
         priceFeed,
       )
-      vaultBridges.push({
-        key: vault.tag,
-        token: vault.token,
-        portal: vault.portal,
-        l2Token: vault.l2Token,
-        deployedAtBlock: vault.deployedAtBlock,
+      holdingBridges.push({
+        key: holding.tag,
+        token: holding.token,
+        portal: holding.portal,
+        l2Token: holding.l2Token,
+        deployedAtBlock: holding.deployedAtBlock,
         depositSubsidy: (await depositSubsidyOf(portal)).toString(),
         withdrawalSubsidy: plain.withdrawalSubsidy.toString(),
         proverSubsidy: (await deployProverSubsidy(extendedClient, owner, portal)).toString(),
@@ -1592,18 +1600,22 @@ export async function deployLocalOxideSandbox(params: {
       ]),
     )
     const multiStep =
-      vaults.length > 0
+      vaults.length + spots.length > 0
         ? await deployMultiStep({
             client: publicClient,
             rpcUrl: params.l1RpcUrl,
             deployerKey: relayerKey,
             deployer: deployer.address,
             stateRoot: ETHERPLAN_STATE_DIR,
-            externals: forkedSky && mainnetExternals(),
+            externals: {
+              ...(forkedSky && mainnetExternals()),
+              ...(sky && { [SKY_DAI_USDS]: sky.daiUsds }),
+            },
           })
         : undefined
 
-    const bridges = [...(skyRows.bridges ?? []), ...vaultBridges]
+    const bridges = [...(skyRows.bridges ?? []), ...holdingBridges]
+    const invest = spots.map(({ tag, conversion, feed }) => ({ key: tag, conversion, feed }))
     const features = {
       ...skyRows.features,
       ...(multiStep ? { [MULTI_STEP_KEY]: multiStep } : {}),
@@ -1614,6 +1626,7 @@ export async function deployLocalOxideSandbox(params: {
       bridgeKey: DAI_ROW,
       ...(bridges.length > 0 ? { bridges } : {}),
       ...(Object.keys(features).length > 0 ? { features } : {}),
+      ...(invest.length > 0 ? { invest } : {}),
       token: shared.token,
       registry: shared.registry,
       accountMetadataRegistry,
@@ -1688,10 +1701,10 @@ export function resolverDeploymentEnv(
     OXIDE_RESOLVER_AZTEC_NODE_URL: aztecNodeUrl,
     OXIDE_RESOLVER_OPERATION_EXECUTOR: outputs.operationExecutor,
     OXIDE_RESOLVER_BROADCASTER_ADDRESS: outputs.l2Broadcaster,
-    OXIDE_RESOLVER_DEPOSIT_SUBSIDIES: deploymentBridges(outputs)
+    OXIDE_RESOLVER_DEPOSIT_SUBSIDIES: depositBridges(outputs)
       .map((row) => `${row.token}=${row.depositSubsidy}`)
       .join(","),
-    OXIDE_RESOLVER_DEPOSIT_TOKENS: deploymentBridges(outputs)
+    OXIDE_RESOLVER_DEPOSIT_TOKENS: depositBridges(outputs)
       .map((row) => row.token)
       .join(","),
     // The watcher persists an L1 scan cursor here, and a fresh chain's tip sits behind the old
@@ -1752,6 +1765,10 @@ for the DAI bridge from those supplied addresses.`)
   const deployedAtBlock = deployed
     ? env("OXIDE_SANDBOX_DEPLOYED_AT_BLOCK", "0")
     : String(await anvilPublicClient(l1RpcUrl).getBlockNumber())
+  const holdings =
+    !deployed && env("OXIDE_SANDBOX_VAULTS", adoptShared ? "0" : "1") !== "0"
+      ? readSandboxHoldings()
+      : []
   const outputs = deployed
     ? envOutputs()
     : await deployLocalOxideSandbox({
@@ -1762,8 +1779,8 @@ for the DAI bridge from those supplied addresses.`)
         newNameCore: env("OXIDE_SANDBOX_NEW_NAME_CORE") === "1",
         // Sky makes the DAI mint for its converter, which an adopted DAI's owner may not allow.
         sky: env("OXIDE_SANDBOX_SKY", adoptShared ? "0" : "1") !== "0",
-        vaults:
-          env("OXIDE_SANDBOX_VAULTS", adoptShared ? "0" : "1") !== "0" ? readSandboxVaults() : [],
+        vaults: holdings.filter(isVaultRow),
+        spots: holdings.filter(isSpotRow),
       })
   const resolverGatewayUrl = requireHttpUrl(
     "OXIDE_SANDBOX_RESOLVER_GATEWAY_URL",
@@ -1799,6 +1816,10 @@ for the DAI bridge from those supplied addresses.`)
   const manifest = sandboxManifest(entries)
   for (const entry of entries) sandboxTuple(manifest, entry.portal)
   atomicWrite(manifestPath, `${JSON.stringify(sandboxManifestDocument(manifest), null, 2)}\n`)
+  atomicWrite(
+    investPathOf(manifestPath),
+    `${JSON.stringify(sandboxInvestPortals(outputs), null, 2)}\n`,
+  )
 
   if (values.writeEnv) {
     atomicWrite(

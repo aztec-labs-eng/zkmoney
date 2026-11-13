@@ -1,0 +1,15 @@
+{
+  "invest-sasset": {
+    "name": "Sandbox Asset",
+    "symbol": "SAST",
+    "about": "A test asset on the sandbox, held as USDS",
+    "priceFrom": "A sandbox price feed you can set",
+    "risk": "Test funds only",
+    "terms": [
+      {
+        "label": "Terms of Use",
+        "url": "https://docs.zk.money/terms"
+      }
+    ]
+  }
+}

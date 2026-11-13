@@ -164,6 +164,7 @@ Wait until Home shows the notes, then run this.`)
     adoptShared,
     sky: false,
     vaults: [],
+    spots: [],
   })
 
   const resolverGatewayUrl = str(retiring.resolverGatewayUrl)
