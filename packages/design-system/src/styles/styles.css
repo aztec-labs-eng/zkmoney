@@ -932,6 +932,9 @@
   font-family: var(--font-body);
   font-weight: 500;
 }
+.zkm-settings-row > .zkm-settings-row__label {
+  flex: 1;
+}
 .zkm-settings-row--described {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
