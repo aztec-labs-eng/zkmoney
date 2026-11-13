@@ -46,8 +46,7 @@ oxide_manifest_entries() {
   node "${cli}"
 }
 
-# stdin { manifest, portal, network, portals?, holdings?, invest?, investCopy? }; each reason the
-# pinned deployment cannot carry them on stderr.
+# Each problem with a profile's holdings and investing assets, on stderr; see the CLI.
 profile_holdings_problems() {
   local cli="${DEPLOYCTL}/../../core/dist/oxide/profileHoldingsCli.js"
   [ -f "${cli}" ] || { echo "profile holdings check is not built — run pnpm build:core" >&2; return 1; }

@@ -41,27 +41,25 @@ export function profileHoldingsProblems(
     bridge(`invest portal ${id}'s portal`, portal, id)
     bridge(`invest portal ${id}'s base`, base, id)
   }
-  const portalIds = new Set(assets.map(({ id }) => id))
-  for (const id of invest ?? []) {
-    if (portalIds.has(id)) continue
-    problems.push(`invest lists ${id}, which portals.invest does not name`)
-  }
-  const named = new Set([...(portals?.savings ?? []).map(({ id }) => id), ...(holdings ?? [])])
+  const savingsIds = new Set((portals?.savings ?? []).map(({ id }) => id))
+  const named = new Set([...savingsIds, ...(holdings ?? [])])
+  const assetIds = new Set(assets.map(({ id }) => id))
   const read = deploymentHoldings(deployment, portals?.savings, assets)
   for (const { id, code, detail } of read.rejected) {
-    if (!named.has(id) && !portalIds.has(id)) continue
+    if (!named.has(id) && !assetIds.has(id)) continue
     problems.push(`holding ${id} is refused: ${code} ${detail}`)
     faulted.add(id)
   }
   for (const id of named) {
-    if (faulted.has(id) || read.holdings.some((holding) => holding.id === id)) continue
-    problems.push(`holding ${id} is no holding of ${deployment.label}`)
+    if (assetIds.has(id) && !savingsIds.has(id))
+      problems.push(`holdings lists ${id}, an investing asset`)
+    else if (!faulted.has(id) && !read.holdings.some((holding) => holding.id === id))
+      problems.push(`holding ${id} is no holding of ${deployment.label}`)
   }
-  if (mainnet) {
-    for (const id of invest ?? []) {
-      if (investCopy?.[id]?.terms?.length) continue
+  for (const id of new Set(invest)) {
+    if (!assetIds.has(id)) problems.push(`invest lists ${id}, which portals.invest does not name`)
+    else if (mainnet && !investCopy?.[id]?.terms?.length)
       problems.push(`asset ${id} is listed on mainnet with no terms link in investCopy`)
-    }
   }
   return problems
 }

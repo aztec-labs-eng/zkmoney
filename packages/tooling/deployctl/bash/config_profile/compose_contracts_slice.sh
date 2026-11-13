@@ -87,10 +87,10 @@ fi
 if [ "${holding_keys}" != "{}" ]; then
   problems="$(printf '%s' "${oxide_doc}" |
     jq -c --slurpfile envelope "${SLICE_FILE}" --argjson keys "${holding_keys}" \
-      --arg network "${NETWORK}" '{manifest: ., portal: $envelope[0].oxide.portal, network: $network}
-        + ($keys | {portals, holdings, invest, investCopy})' |
+      --arg network "${NETWORK}" \
+      '{manifest: ., portal: $envelope[0].oxide.portal, network: $network} + $keys' |
     profile_holdings_problems 2>&1)" ||
-    { echo "${TARGET_FILE}'s holdings do not fit the deployment ${OXIDE_MANIFEST} pins:" >&2
+    { echo "${TARGET_FILE}'s holdings fail their check against ${OXIDE_MANIFEST}:" >&2
       echo "${problems}" >&2; exit 1; }
 fi
 
