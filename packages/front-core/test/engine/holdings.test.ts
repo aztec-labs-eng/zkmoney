@@ -11,6 +11,8 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { BalanceEntry } from "../../src/engine/balances"
 import {
+  heldBridges,
+  investHoldings,
   savingsHolding,
   savingsHoldingRef,
   savingsHoldings,
@@ -122,6 +124,55 @@ describe("savingsHoldings", () => {
       savingsHoldingRef({ holdings: deployment, rejected: [] }, listed)?.id
     expect(ref([EXECUTOR.id, SKY.id], [SKY, EXECUTOR])).toBe(SKY.id)
     expect(ref([EXECUTOR.id], [EXECUTOR])).toBeUndefined()
+  })
+})
+
+describe("a spot holding", () => {
+  const MULTISTEP = { id: "fea-multistep-v6", address: "0xe0", adapters: {} }
+  const spot = (id: string, l2Token: string): Holding => ({
+    id,
+    kind: "spot",
+    l2Token,
+    base: bridge("0xda"),
+    held: bridge(l2Token),
+    terms: "none",
+    spot: { price: { kind: "chainlink", feed: "0xfe" }, path: [], maxSlippageBps: 200 },
+    conversion: "None",
+    rail: "executor",
+    executor: MULTISTEP,
+  })
+  const WETH = spot("weth", "0x3e")
+  const WBTC = spot("wbtc", "0x4b")
+  const deployment = { holdings: [SKY, WETH, VAULT, WBTC], rejected: [] }
+  const ids = (holdings: readonly Holding[]) => holdings.map((h) => h.id)
+
+  it("stays out of Savings, which Invest prices, the listed first", () => {
+    expect(ids(savingsHoldings(deployment, [VAULT.id]))).toEqual([VAULT.id, SKY.id])
+    expect(savingsHolding({ holdings: [WETH, SKY], rejected: [] }, undefined)?.id).toBe(SKY.id)
+    expect(ids(investHoldings(deployment, [WBTC.id]))).toEqual([WBTC.id, WETH.id])
+    expect(investHoldings({ holdings: [SKY, VAULT], rejected: [] }, undefined)).toEqual([])
+  })
+
+  it("shows as exit-only only on a line of its own kind", () => {
+    const held = balances([WETH.l2Token, 2n], [VAULT.l2Token, 3n])
+    const shown = (catalog: Holding[], kind?: "spot") =>
+      selectHoldings({ holdings: catalog }, deployment, held, SCOPE, kind).map((l) => [
+        l.id,
+        l.exitOnly,
+      ])
+    expect(shown([SKY])).toEqual([
+      [SKY.id, false],
+      [VAULT.id, true],
+    ])
+    expect(shown([WBTC], "spot")).toEqual([
+      [WBTC.id, false],
+      [WETH.id, true],
+    ])
+  })
+
+  it("is read by every reader that must see all funds, listed or not", () => {
+    const tokens = heldBridges({ holdings: [SKY, WETH, SKY_OLD, WBTC], rejected: [] })
+    expect(tokens.map((b) => b.l2Token)).toEqual([SKY.l2Token, WETH.l2Token, WBTC.l2Token])
   })
 })
 

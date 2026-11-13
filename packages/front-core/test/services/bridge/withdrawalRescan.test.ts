@@ -469,4 +469,9 @@ describe("isMoveBurn", () => {
     // The executor of a deployment with no vault is no move's.
     expect(isMoveBurn({ executor: EXECUTOR }, holdings.slice(0, 1))).toBe(false)
   })
+
+  it("names a burn into a spot holding's executor, where no vault shares it", () => {
+    const spot = [{ kind: "spot", rail: "executor", executor: { address: EXECUTOR } }] as Holding[]
+    expect(isMoveBurn({ executor: EXECUTOR }, spot)).toBe(true)
+  })
 })

@@ -1,9 +1,14 @@
 import {
   holdingCatalog,
+  investCatalog,
+  isSpot,
   type DeploymentHoldings,
   type Holding,
   type HoldingCatalog,
+  type HoldingKind,
+  type OxideBridge,
   type SkyEscrowHolding,
+  type SpotHolding,
 } from "@obsidion/core/oxide"
 import type { Address } from "viem"
 import type { SkyHoldingRef } from "../storageMigrations/savingsMoves"
@@ -18,7 +23,14 @@ export type HoldingLine = Holding & {
   holdingIds: readonly string[]
 }
 
+export { isSpot } from "@obsidion/core/oxide"
+
 const tokenKey = (token: string) => token.toLowerCase()
+
+const onePerToken = <H extends Holding>(holdings: readonly H[]): H[] =>
+  holdings.filter(
+    (h, i) => holdings.findIndex((o) => tokenKey(o.l2Token) === tokenKey(h.l2Token)) === i,
+  )
 
 /** The shares `scope`'s balance reads hold of `token`; undefined until one is read. */
 export function heldShares(
@@ -32,14 +44,15 @@ export function heldShares(
 
 /**
  * The holdings the account sees, one line per L2 token: the catalog's in profile order, then, in
- * manifest order, every other deployment holding `scope` holds shares of, as exit-only, so funds
- * the profile stops listing can still leave.
+ * manifest order, every other deployment holding of `kind` that `scope` holds shares of, as
+ * exit-only, so funds the profile stops listing can still leave.
  */
 export function selectHoldings(
   catalog: HoldingCatalog,
   deployment: DeploymentHoldings,
   balances: RecordSet<BalanceEntry>,
   scope: string,
+  kind: HoldingKind = "yield",
 ): HoldingLine[] {
   const idsOn = (token: string) =>
     deployment.holdings.filter((h) => tokenKey(h.l2Token) === token).map((h) => h.id)
@@ -50,22 +63,39 @@ export function selectHoldings(
   }
   for (const holding of catalog.holdings) add(holding, false)
   for (const holding of deployment.holdings) {
-    if (lines.has(tokenKey(holding.l2Token))) continue
+    if (holding.kind !== kind || lines.has(tokenKey(holding.l2Token))) continue
     if ((heldShares(balances, scope, holding.l2Token) ?? 0n) > 0n) add(holding, true)
   }
   return [...lines.values()]
 }
 
-/** The holdings Savings prices, one per share token: the listed ones, then the deployment's. */
-export function savingsHoldings(
+/**
+ * The held bridge of every deployment holding, one per L2 token, whatever its kind or listing:
+ * what a reader that must see all of the account's funds covers, such as the balance reads and the
+ * backup add.
+ */
+export const heldBridges = (deployment: DeploymentHoldings): OxideBridge[] =>
+  onePerToken(deployment.holdings).map((h) => h.held)
+
+/** The yield holdings Savings prices, one per share token: the listed ones, then the deployment's. */
+export const savingsHoldings = (
   deployment: DeploymentHoldings,
   listed: readonly string[] | undefined,
-): Holding[] {
-  const all = [...holdingCatalog(deployment, listed).holdings, ...deployment.holdings]
-  return all.filter(
-    (h, i) => all.findIndex((o) => tokenKey(o.l2Token) === tokenKey(h.l2Token)) === i,
+): Holding[] =>
+  onePerToken(
+    [...holdingCatalog(deployment, listed).holdings, ...deployment.holdings].filter(
+      (h) => h.kind === "yield",
+    ),
   )
-}
+
+/** The spot holdings Invest prices, one per token: the listed ones, then the deployment's. */
+export const investHoldings = (
+  deployment: DeploymentHoldings,
+  listed: readonly string[] | undefined,
+): SpotHolding[] =>
+  onePerToken(
+    [...investCatalog(deployment, listed).holdings, ...deployment.holdings].filter(isSpot),
+  )
 
 /** The first holding Savings prices, for a reader that takes one. */
 export const savingsHolding = (
