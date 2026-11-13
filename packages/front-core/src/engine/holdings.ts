@@ -93,7 +93,7 @@ export const investHoldings = (
   )
 
 /** The holding a deposit on each L1 token lands in, by the token in lowercase: the first on it. */
-export function depositTokens(holdings: readonly Holding[]): ReadonlyMap<string, string> {
+export function holdingByDepositToken(holdings: readonly Holding[]): ReadonlyMap<string, string> {
   const tokens = new Map<string, string>()
   for (const holding of holdings) {
     const token = tokenKey(holding.held.underlying)

@@ -12,7 +12,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { BalanceEntry } from "../../src/engine/balances"
 import {
   heldTokens,
-  depositTokens,
+  holdingByDepositToken,
   investHoldings,
   savingsHolding,
   savingsHoldingRef,
@@ -186,7 +186,7 @@ describe("a spot holding", () => {
 
   it("names where a deposit on an asset lands, and every spot holding, listed or not", () => {
     const twin = { ...WETH, id: "weth-v2", l2Token: "0x3f" }
-    expect([...depositTokens([WETH, twin, WBTC])]).toEqual([
+    expect([...holdingByDepositToken([WETH, twin, WBTC])]).toEqual([
       [WETH.held.underlying.toLowerCase(), WETH.id],
       [WBTC.held.underlying.toLowerCase(), WBTC.id],
     ])

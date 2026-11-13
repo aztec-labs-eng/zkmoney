@@ -2,8 +2,10 @@
 import { describe, expect, it } from "vitest"
 import type { Hash, Hex } from "viem"
 import type { MoveRecord } from "../../src/engine/moveTransition"
+import { buildSavingsCsvRows } from "../../src/core/services/activity/activityCsv"
 import { findMoveItem } from "../../src/engine/activityFeed"
 import { bridgeDetailTarget, findBridgeItem } from "../../src/engine/feedRules"
+import { DAI } from "../services/activity/csvFixtures"
 import { burn, feedOf, HOUR, kinds, NOW } from "./feedFixtures"
 
 const move = (over: Partial<MoveRecord> = {}): MoveRecord =>
@@ -169,6 +171,13 @@ describe("selectFeed: holding moves", () => {
       list.items.map((item) => [item.id, item.direction])
     const feed = feedOf({ moves }, { spotHoldings: new Set(["weth"]) })
     expect(feed.invest.hydrated).toBe(true)
+    // The detail modal finds any move in savingsCsv; the export drops a spot holding's.
+    const deposit = { inboxIndex: 1n, amount: 100n, at: NOW - HOUR }
+    const claimed = moves.map((m) => ({ ...m, phase: "claimed" as const, deposit }))
+    const withClaims = feedOf({ moves: claimed }, { spotHoldings: new Set(["weth"]) })
+    expect(withClaims.savingsCsv.moves).toEqual(claimed)
+    const exported = buildSavingsCsvRows({ ...withClaims.savingsCsv, walletToken: DAI })
+    expect(exported).toHaveLength(1)
     expect(rows(feed.savings)).toEqual([
       ["move:back", "in"],
       ["move:cross", "out"],

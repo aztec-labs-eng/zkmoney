@@ -4,7 +4,7 @@ import {
   assetUsd,
   balanceScope,
   balanceToMove,
-  depositTokens,
+  holdingByDepositToken,
   derived,
   memoryStore,
   holdingEarned,
@@ -299,7 +299,7 @@ export function selectSavingsTokens(
   listed: readonly string[] | undefined,
 ): ReadonlyMap<string, string> | undefined {
   const deployment = ready(holdings)
-  return deployment && depositTokens(savingsHoldings(deployment, listed))
+  return deployment && holdingByDepositToken(savingsHoldings(deployment, listed))
 }
 
 /**
@@ -312,7 +312,7 @@ export function selectInvestHoldings(
   const deployment = ready(holdings)
   return (
     deployment && {
-      investTokens: depositTokens(investHoldings(deployment, undefined)),
+      investTokens: holdingByDepositToken(investHoldings(deployment, undefined)),
       spotHoldings: spotHoldings(deployment),
     }
   )
