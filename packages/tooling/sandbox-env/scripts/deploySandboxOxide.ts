@@ -1398,6 +1398,8 @@ export async function deployLocalOxideSandbox(params: {
         ...params.vaults.flatMap(({ vault }) => ("address" in vault ? [vault.address] : [])),
       ],
       spots: params.spots.filter(isForkSpot),
+      deployFeed: async (answer, decimals) =>
+        (await deployMockFeed(extendedClient, answer, decimals)).toString() as Address,
     })
     await etchRelayerPriceFeed(publicClient, stubCode)
     const sky: SkyBridge | undefined = params.sky

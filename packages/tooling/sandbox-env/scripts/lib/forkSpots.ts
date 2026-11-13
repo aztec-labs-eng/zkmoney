@@ -15,7 +15,7 @@ import {
   type Address,
   type Hex,
 } from "viem"
-import { FEED_DECIMALS, deployMockFeed, type ForkSpot } from "./sandboxHoldings.js"
+import { FEED_DECIMALS, type ForkSpot } from "./sandboxHoldings.js"
 
 const UNISWAP_V3_FACTORY: Address = "0x1F98431c8aD98523631AE4a59f267346ea31F984"
 const factoryAbi = parseAbi([
@@ -80,6 +80,8 @@ export async function freezeForkSpots(params: {
   /** The tokens the deployment's other bridges hold. */
   bridged: readonly Address[]
   spots: readonly ForkSpot[]
+  /** Deploys a mock feed answering `answer` in `decimals`. */
+  deployFeed: (answer: bigint, decimals: number) => Promise<Address>
 }): Promise<Map<string, Address>> {
   const { client, fork, usdc, stubCode } = params
   const bridged = new Set(params.bridged.map((token) => token.toLowerCase()))
@@ -94,9 +96,9 @@ export async function freezeForkSpots(params: {
       continue
     }
     const { decimals, answer } = read.feed
-    const mock = await deployMockFeed(client, answer, decimals)
+    const mock = await params.deployFeed(answer, decimals)
     console.log(`Froze ${spot.tag}'s feed at ${answer} (${decimals} decimals) into ${mock}`)
-    frozen.set(spot.tag, mock.toString() as Address)
+    frozen.set(spot.tag, mock)
   }
   return frozen
 }
