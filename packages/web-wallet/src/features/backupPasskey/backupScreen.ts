@@ -143,10 +143,10 @@ export type BackupStage =
   | "installing"
   | "moving"
 
-/** Main Account's l2 token, and Savings' where the deployment has Savings. */
+/** Main Account's l2 token, and the share token of each holding the deployment has. */
 export interface MoveTokens {
   main: string
-  savings?: string
+  savings: readonly string[]
 }
 
 /**
@@ -284,7 +284,7 @@ export type BackupScreen =
   /** B1: what holds the add. */
   | { id: "blocked"; blocks: readonly EntryBlock[] }
   /** B1 when a short balance is all that holds the add: the funding it needs, and the balance. */
-  | { id: "lowBalance"; funding: BackupFundingSplit; have: bigint }
+  | { id: "lowBalance"; need: bigint; have: bigint }
   /** B2: entered from A1, or raised over the step a missing route stopped. */
   | { id: "unavailable"; under?: BackupScreen; failure?: BackupFailure }
   /** B3: a read failed. `cancelled` as on the key list, which the read stopped. */
@@ -562,7 +562,7 @@ function blockedScreen(blocks: readonly EntryBlock[]): BackupScreen {
   const open = blocks.filter((block): block is OpenEntryBlock => !block.done)
   const only = open.length === 1 ? open[0] : undefined
   return only?.id === "balance"
-    ? { id: "lowBalance", funding: { sent: only.need, credited: only.hold }, have: only.have }
+    ? { id: "lowBalance", need: only.need, have: only.have }
     : { id: "blocked", blocks }
 }
 
@@ -710,6 +710,12 @@ export function selectAddStep(
     default:
       return undefined
   }
+}
+
+/** Settings' Passkeys badge: the add's tracker, else any saved add but a finished one the user left. */
+export function selectAddBadge(saved: BackupRotationState): "finishSetup" | "pending" | undefined {
+  if (selectAddStep(saved)) return "finishSetup"
+  return typeof saved === "object" && saved !== null && !dismissed(saved) ? "pending" : undefined
 }
 
 /**
@@ -1032,7 +1038,11 @@ function moveRows(
   }
   const is = (token: string, other?: string) => token.toLowerCase() === other?.toLowerCase()
   const kindOf = (token: string) =>
-    is(token, tokens.main) ? "main" : is(token, tokens.savings) ? "savings" : "other"
+    is(token, tokens.main)
+      ? "main"
+      : tokens.savings.some((share) => is(token, share))
+      ? "savings"
+      : "other"
   const next = nextSend(run.chunks)
   const links: BackupMoveRow[] =
     taken.length > 0 ? [{ kind: "links", count: taken.length, state: "done" }] : []

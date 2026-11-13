@@ -10,7 +10,6 @@ import {
   readHoldingRoute,
   readMultiStepRecovery,
   readPortalDeposits,
-  readTermsLimits,
 } from "@obsidion/sdk"
 import type { EthUsdSource, HoldingRoute, VaultMoveBurn } from "@obsidion/sdk"
 import { erc4626Abi, isAddressEqual, zeroHash, type Address } from "viem"
@@ -179,8 +178,6 @@ export function executorRoutes(
       [route.base.portal, route.held.portal].some((portal) =>
         isAddressEqual(portal, burn.destination),
       ),
-
-    limits: (route) => readTermsLimits(route.holding),
 
     assetsOf: (route, amount) => route.holding.terms.reader.convertToAssets(amount),
   }

@@ -115,4 +115,4 @@ Run `pnpm test:scan-qr` for the production Share card corpus through the scanner
 
 The [move sheets plan](./plans/move-sheets.json) captures the amount and review sheets of a deposit, a bridge-in, a withdrawal and a bridge-out from their `/dev/mock/` routes, after their quotes load.
 
-See the [flow capture plans](./plans/flows/README.md) for the flow-specific fixture interface, and the [backup passkey plans](./plans/backup-passkey/README.md) for a capture of each backup passkey screen.
+See the [flow capture plans](./plans/flows/README.md) for the flow-specific fixture interface, the [backup passkey plans](./plans/backup-passkey/README.md) for a capture of each backup passkey screen, and the [savings plans](./plans/savings/README.md) for the Savings account.

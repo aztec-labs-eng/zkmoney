@@ -7,7 +7,6 @@ import type { ReadonlyStore } from "../../../engine/store"
 import type {
   MoveDeposit,
   MoveDirection,
-  MoveLimits,
   MoveQuote,
   MoveRail,
   MoveRailFields,
@@ -168,7 +167,6 @@ export interface MoveRoutes<
    * target, on rails whose route anyone can run. Refuses with `move.escrowRan` once nothing waits.
    */
   run?: (route: R, move: RailMove<H["rail"]>, keys: SwapRecovery) => Promise<L1Call>
-  limits: (route: R) => Promise<MoveLimits>
   /** What `amount` of the held token redeems for now. */
   assetsOf: (route: R, amount: bigint) => Promise<bigint>
   token: (address: Address) => Promise<{ symbol: string; decimals: number }>

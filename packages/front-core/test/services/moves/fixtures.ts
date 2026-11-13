@@ -24,12 +24,7 @@ import {
   zeroHash,
 } from "viem"
 import type { Address, Hash, Hex, PublicClient, StateOverride } from "viem"
-import type {
-  MoveDeposit,
-  MoveDirection,
-  MoveLimits,
-  MoveQuote,
-} from "../../../src/engine/moveTransition"
+import type { MoveDeposit, MoveDirection, MoveQuote } from "../../../src/engine/moveTransition"
 import type {
   BlockRange,
   BuiltBurn,
@@ -79,8 +74,6 @@ export const MULTI_STEP_EXECUTOR = "0x00000000000000000000000000000000000000e6" 
 /** The escrow tip the fake prices each way. */
 export const ESCROW_TIPS: Record<MoveDirection, bigint> = { in: 1n, out: 3n }
 const WAD = 10n ** 18n
-/** The vault's limits every fake L1 starts with. */
-export const LIMITS: MoveLimits = { maxDeposit: 10n ** 24n, maxRedeem: 10n ** 24n }
 const BLOCK_MS = 12_000
 
 /** A stub of `bytes` bytes, distinct per `tag` and `n`. */
@@ -277,7 +270,6 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   }
 
   const l1 = {
-    limits: { ...LIMITS },
     /** What `shares` of the held token redeem for. */
     price: { shares: WAD, assets: (WAD * 105n) / 100n },
     /** What Main's plain executor takes from each burn. */
@@ -531,7 +523,6 @@ interface FakeChain {
 
 /** What a test sets on the fake L1's contracts. */
 interface FakeContracts {
-  limits: MoveLimits
   price: { shares: bigint; assets: bigint }
   withdrawalFee: bigint
   beneficiary: Address
@@ -636,10 +627,6 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
       case "asset":
         if (same(address, VAULT)) return DAI
         if (same(address, SUSDS)) return USDS
-        break
-      case "maxDeposit":
-      case "maxRedeem":
-        if (same(address, VAULT)) return l1.limits[functionName]
         break
       // The vault takes no fee, so a preview is its conversion.
       case "convertToAssets":
@@ -878,7 +865,6 @@ export function fakeEscrowRoutes(
       if (l1.fundsOf(move.escrow.address) === 0n) throw new WalletError("move.escrowRan", move.id)
       return l1.runCall(move.escrow.address)
     },
-    limits: async () => l1.limits,
     assetsOf: async (_route, amount) => (amount * l1.price.assets) / l1.price.shares,
     token: async (address) => {
       const facts = l1.tokens.get(address.toLowerCase())

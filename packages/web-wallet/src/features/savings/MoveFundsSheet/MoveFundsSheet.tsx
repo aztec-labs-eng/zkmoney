@@ -4,7 +4,6 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   assetUsd,
   bestEffort,
-  savingsMoveEta,
   savingsPaybackYears,
   UNREAD,
   useStore,
@@ -40,7 +39,7 @@ import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
-import { SavingsTermsAccept } from "../SavingsTerms"
+import { SavingsTermsAccept } from "../SavingsTerms/SavingsTerms"
 import { failureCodeOf, useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
@@ -53,8 +52,10 @@ import {
 } from "../../limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
 import { moveOperationId } from "../movesSession"
-import { moveOutSource, type SavingsPosition } from "../savingsLine"
-import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
+import { holdingRow } from "../holdingRows"
+import { MoveVault } from "../MoveVault/MoveVault"
+import { moveInLine, moveLine, moveLines, type SavingsPosition } from "../savingsLine"
+import { moveNowEta, savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
@@ -80,9 +81,7 @@ const FALLBACK_ESTIMATE = copy.fallbackEstimate
 
 /** The whole journey for a move confirmed now: the estimator's submitting phase, from this moment. */
 function moveEstimate(timing: SavingsMoveTiming | undefined, nowMs: number): string {
-  if (!timing) return FALLBACK_ESTIMATE
-  const burn = { phase: "submitting" as const, startTime: nowMs }
-  const eta = savingsMoveEta({ phase: "burning", startTime: nowMs }, burn, timing, nowMs)
+  const eta = timing && moveNowEta(timing, nowMs)
   return eta ? savingsEtaCopy(eta) : FALLBACK_ESTIMATE
 }
 
@@ -133,28 +132,37 @@ export function sharesFor(
 export function MoveFundsSheet({
   direction: initialDirection,
   initialAmount = "",
+  holdingId,
   onClose,
 }: {
   direction: SavingsDirection
   initialAmount?: string
+  /** The vault the move goes through, picked from its details. */
+  holdingId?: string
   onClose: () => void
 }) {
   const txAmountCap = useTxAmountCap()
   const session = useSession()
   const savings = useStore(session.savingsLine)
-  const [chosen, setDirection] = useState(initialDirection)
-  // A line the profile no longer lists only lets its shares leave.
-  const direction: SavingsDirection = savings.line?.exitOnly ? "out" : chosen
+  // Lines the profile no longer lists only let their shares leave.
+  const exitOnly = !moveInLine(savings) && savings.lines.length > 0
+  const direction: SavingsDirection = exitOnly ? "out" : initialDirection
+  const [chosen, setChosen] = useState(holdingId)
   const [amount, setAmount] = useState(initialAmount)
   const parsed = parseAmount(amount)
   const valueAtomic =
     !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
-  // A move in goes to the first line. A move out empties a line the profile no longer lists first,
-  // and takes from the next what that line cannot cover.
-  const source = direction === "out" ? moveOutSource(savings, valueAtomic) : undefined
-  const line = source?.line ?? savings.line
-  const position = source?.position ?? savings.position
-  const assetDecimals = position?.assetDecimals ?? savings.price?.assetDecimals
+  const picked = moveLine(savings, direction, chosen)
+  const line = picked?.line
+  // Named without waiting for every line's shares: a move in needs none of them.
+  const { holdingCopy } = session.page.config
+  const row = picked && holdingRow(picked, holdingCopy)
+  const through = moveLines(savings, direction)
+  const choices = through.map((figures) => holdingRow(figures, holdingCopy))
+  // A move in accepts the provider's terms, so a vault without words for them takes none.
+  const unworded = direction === "in" && row !== undefined && row.words === undefined
+  const position = picked?.position ?? null
+  const assetDecimals = position?.assetDecimals ?? picked?.price?.assetDecimals
   // What the shares are worth, in dollars like the typed figure.
   const worth = position ? assetUsd(position.value, position) : undefined
   const savingsCap = useStore(
@@ -163,7 +171,7 @@ export function MoveFundsSheet({
   )
   const wallet = useStore(session.balances.view)
   const [maxed, setMaxed] = useState(false)
-  const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
+  const [phase, setPhase] = useState<"amount" | "vault" | "confirm" | "working">("amount")
   const [priced, setPriced] = useState<{
     key: string
     quote?: SheetQuote
@@ -173,7 +181,9 @@ export function MoveFundsSheet({
   /** Why the review shows figures other than the ones confirmed. */
   const [requoted, setRequoted] = useState<string>()
   // A move in needs the terms accepted here, each time; a move out is the user's own funds coming back.
-  const [accepted, setAccepted] = useState(false)
+  // Kept by line: one provider's terms never stand for another's.
+  const [acceptedFor, setAcceptedFor] = useState<string>()
+  const accepted = line !== undefined && acceptedFor === line.id
   const termsNeeded = direction === "in" && !accepted
   const left = useRef(false)
   /** The move this sheet runs: its operation, and the cancel its build honors. */
@@ -221,6 +231,9 @@ export function MoveFundsSheet({
   // A move in pays its fee on top, so Savings receives what was typed; MAX has nothing on top.
   const feeOnTop = direction === "in" && !maxed
   const overspent = availableKnown && valueAtomic !== undefined && valueAtomic > available
+  // A move out takes one vault's shares; past them, another vault that holds some may cover it.
+  const heldElsewhere =
+    direction === "out" && through.some((figures) => figures.line.id !== line?.id)
   // The limit a withdrawal of this burn meets: Main's on the DAI moving in, the per-burn maximum on
   // the shares moving out.
   const limitProblem =
@@ -242,6 +255,7 @@ export function MoveFundsSheet({
       burnAtomic === undefined ||
       burnAtomic <= 0n ||
       overspent ||
+      unworded ||
       assetDecimals === undefined
     ) {
       setPriced(null)
@@ -306,6 +320,7 @@ export function MoveFundsSheet({
     direction,
     burnAtomic,
     overspent,
+    unworded,
     feeOnTop,
     session,
     line,
@@ -323,24 +338,38 @@ export function MoveFundsSheet({
     feeOnTop && quoted !== undefined
       ? withdrawalLimitProblem(quoted.amount, txAmountCap)
       : undefined
+  const rate = row?.rate
   const payback =
-    direction === "in" && quoted && position?.rate !== undefined
-      ? savingsPaybackYears(quoted.net, quoted.fee, position.rate)
+    direction === "in" && quoted && rate !== undefined
+      ? savingsPaybackYears(quoted.net, quoted.fee, rate)
       : undefined
+  const slowPayback = payback !== undefined && payback > PAYBACK_WARNING_YEARS
   const paybackLine =
-    payback !== undefined &&
-    Number.isFinite(payback) &&
-    position?.rate !== undefined &&
-    quoted &&
-    quoted.fee > 0n
-      ? fmt(copy.payback.line, {
-          apy: apyPercent(position.rate),
+    payback !== undefined && Number.isFinite(payback) && rate !== undefined && quoted?.fee
+      ? fmt(slowPayback ? copy.payback.slow : copy.payback.line, {
+          apy: apyPercent(rate),
+          amount: usdAtomic(quoted.net),
           time: paybackLabel(payback),
           fee: usdAtomic(quoted.fee),
         })
       : undefined
-  const slowPayback = payback !== undefined && payback > PAYBACK_WARNING_YEARS
+  // Names the vault under Savings' side of the review.
+  const vaultLine = [
+    row?.symbol,
+    row?.words?.rateName,
+    rate === undefined ? undefined : fmt(copy.rate, { apy: apyPercent(rate) }),
+  ]
+    .filter((part) => part !== undefined)
+    .join(copy.separator)
+  const savingsFact = (
+    <span className={styles.side}>
+      <b>{copy.savings}</b>
+      {vaultLine && <small>{vaultLine}</small>}
+    </span>
+  )
   const valid =
+    line !== undefined &&
+    !unworded &&
     burnAtomic !== undefined &&
     burnAtomic > 0n &&
     !overspent &&
@@ -349,6 +378,7 @@ export function MoveFundsSheet({
     !grossLimitProblem &&
     quoted !== undefined &&
     !quoting
+  const typedUsd = usdFigure(String(Number.isFinite(parsed) ? parsed : 0))
   const figure = (value: bigint | undefined) =>
     quoting ? "…" : value === undefined ? "$--" : usdAtomicFloor(value)
   const exact = (value: bigint | undefined) =>
@@ -402,7 +432,8 @@ export function MoveFundsSheet({
     outcome.finish()
     onClose()
   }
-  const dismiss = phase === "working" ? undefined : onClose
+  const dismiss =
+    phase === "working" ? undefined : phase === "vault" ? () => setPhase("amount") : onClose
 
   return (
     <Modal
@@ -422,7 +453,7 @@ export function MoveFundsSheet({
             </span>
           )}
           <GradientText size={24} weight={700}>
-            {direction === "in" ? copy.title.in : copy.title.out}
+            {phase === "vault" ? copy.title.vault : copy.title[direction]}
           </GradientText>
         </>
       )}
@@ -430,30 +461,9 @@ export function MoveFundsSheet({
       {phase === "amount" && (
         <>
           <div className="ww-fund__fields">
-            <div className={styles.moveRoute}>
-              <span>
-                <small>{copy.from}</small>
-                <b>{from}</b>
-              </span>
-              <button
-                type="button"
-                className={`zkm-btn-reset ${styles.moveSwap}`}
-                aria-label={copy.swap}
-                disabled={savings.line?.exitOnly}
-                onClick={() => {
-                  setDirection(direction === "in" ? "out" : "in")
-                  setMaxed(false)
-                }}
-              >
-                <Icon name="payments-arrows-horizontal" size={16} />
-              </button>
-              <span>
-                <small>{copy.to}</small>
-                <b>{to}</b>
-              </span>
-            </div>
+            <MoveVault row={row} choices={choices} onChange={() => setPhase("vault")} />
             <span className="ww-fund__label ww-withdraw__amount-label">
-              <span>{copy.amountToMove}</span>
+              <span>{fmt(copy.amountFrom, { account: from })}</span>
               <span>
                 {copy.available} <b>{availableKnown ? usdAtomicFloor(available) : "—"}</b>
               </span>
@@ -461,7 +471,7 @@ export function MoveFundsSheet({
             <label className="ww-deposit__input ww-fund__amount">
               <span>
                 <input
-                  aria-label={copy.amountToMove}
+                  aria-label={fmt(copy.amountFrom, { account: from })}
                   inputMode="decimal"
                   autoFocus
                   data-autofocus
@@ -472,7 +482,11 @@ export function MoveFundsSheet({
                     setAmount(decimalInput(e.target.value))
                   }}
                 />
-                <small>{usdFigure(String(Number.isFinite(parsed) ? parsed : 0))}</small>
+                <small>
+                  {row?.symbol === undefined
+                    ? typedUsd
+                    : fmt(copy.assetUsd, { symbol: row.symbol, usd: typedUsd })}
+                </small>
               </span>
               <span className="ww-withdraw__amount-side">
                 <button
@@ -485,8 +499,18 @@ export function MoveFundsSheet({
                 </button>
               </span>
             </label>
-            {overspent ? (
-              <span className="ww-pay__error">{copy.overspent}</span>
+            {unworded ? (
+              <span className="ww-pay__error" data-testid="move-no-terms">
+                {copy.noTerms}
+              </span>
+            ) : overspent ? (
+              heldElsewhere ? (
+                <span className="ww-pay__error" data-testid="move-other-vault">
+                  {copy.overVault}
+                </span>
+              ) : (
+                <span className="ww-pay__error">{copy.overspent}</span>
+              )
             ) : feeOverspent ? (
               <span className="ww-pay__error">
                 {fmt(copy.feeOverspent, { amount: usdAtomic(quoted!.amount) })}
@@ -503,25 +527,23 @@ export function MoveFundsSheet({
             ) : (
               current?.error && <span className="ww-pay__error">{current.error}</span>
             )}
-            <div className="ww-deposit__input ww-sheet__fact">
-              <span>{copy.l1Fee}</span>
-              <b style={{ fontSize: 14 }}>{figure(quoted?.fee)}</b>
-            </div>
-            <ProtocolFeeNote
-              fee={quoting ? undefined : quoted?.quote.withdrawalFee}
-              beneficiary={quoted?.quote.feeBeneficiary}
-            />
-            <div className="ww-deposit__input ww-sheet__fact">
+            <div className="ww-sheet__facts">
+              <DepositFact label={copy.l1Fee}>
+                <b>{figure(quoted?.fee)}</b>
+              </DepositFact>
+              <ProtocolFeeNote
+                fee={quoting ? undefined : quoted?.quote.withdrawalFee}
+                beneficiary={quoted?.quote.feeBeneficiary}
+              />
+              <hr className="ww-divider" />
               {feeOnTop ? (
-                <>
-                  <span>{fmt(copy.pays, { account: from })}</span>
-                  <b style={{ fontSize: 14 }}>{figure(quoted?.value)}</b>
-                </>
+                <DepositFact label={fmt(copy.pays, { account: from })}>
+                  <b>{figure(quoted?.value)}</b>
+                </DepositFact>
               ) : (
-                <>
-                  <span>{fmt(copy.receives, { account: to })}</span>
-                  <b style={{ fontSize: 14 }}>≈ {figure(quoted?.net)}</b>
-                </>
+                <DepositFact label={fmt(copy.receives, { account: to })}>
+                  <b>≈ {figure(quoted?.net)}</b>
+                </DepositFact>
               )}
             </div>
             {quoting && (
@@ -531,13 +553,6 @@ export function MoveFundsSheet({
                 style={{ display: "flex", alignItems: "center", gap: 6 }}
               >
                 <Spinner size={12} color="currentColor" /> {copy.gettingFee}
-              </p>
-            )}
-            {direction === "in" && (
-              <p className="ww-sheet__note">
-                {position?.rate !== undefined
-                  ? fmt(copy.apy, { apy: apyPercent(position.rate) })
-                  : copy.rateUnavailable}
               </p>
             )}
             {paybackLine &&
@@ -556,15 +571,27 @@ export function MoveFundsSheet({
         </>
       )}
 
+      {phase === "vault" && (
+        <MoveVault
+          row={row}
+          choices={choices}
+          onPick={(id) => {
+            setChosen(id)
+            setMaxed(false)
+            setPhase("amount")
+          }}
+        />
+      )}
+
       {phase === "confirm" && (
         <>
           <div className="ww-fund__fields">
             <div className="ww-sheet__facts">
               <DepositFact label={copy.from}>
-                <b>{from}</b>
+                {direction === "in" ? <b>{from}</b> : savingsFact}
               </DepositFact>
               <DepositFact label={copy.to}>
-                <b>{to}</b>
+                {direction === "in" ? savingsFact : <b>{to}</b>}
               </DepositFact>
               <DepositFact label={copy.amount}>
                 <b>{exact(feeOnTop ? quoted?.net : quoted?.value)}</b>
@@ -594,8 +621,12 @@ export function MoveFundsSheet({
             {current?.error && <span className="ww-pay__error">{current.error}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}
             <p className="ww-sheet__note">{copy.keepOpen}</p>
-            {direction === "in" && (
-              <SavingsTermsAccept accepted={accepted} onChange={setAccepted} />
+            {direction === "in" && row?.words && (
+              <SavingsTermsAccept
+                words={row.words}
+                accepted={accepted}
+                onChange={(on) => setAcceptedFor(on ? line?.id : undefined)}
+              />
             )}
           </div>
           <SponsoredActionNotice reason={unsponsored} />

@@ -8,7 +8,7 @@ import {
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { useL1Links, whenLabel } from "../../ui/detailRows"
-import { shortAddr, usdFigure } from "../../ui/format"
+import { shortAddr, toCents, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { failureLine, type BackupFailure } from "./backupFailure"
@@ -133,10 +133,14 @@ function FundScreen({
         <DepositFact label={fundCopy.takes}>
           <b>{fundCopy.takesValue}</b>
         </DepositFact>
-        <hr className="ww-divider" />
-        <DepositFact label={fundCopy.receive}>
-          <b>{usd(credited)}</b>
-        </DepositFact>
+        {toCents(credited, DEFAULT_DECIMALS, false) > 0n && (
+          <>
+            <hr className="ww-divider" />
+            <DepositFact label={fundCopy.receive}>
+              <b>{usd(credited)}</b>
+            </DepositFact>
+          </>
+        )}
       </div>
       <div className="ww-backup__actions">
         <PrimaryGradientButton
