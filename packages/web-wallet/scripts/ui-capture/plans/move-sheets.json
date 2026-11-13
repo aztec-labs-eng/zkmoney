@@ -7,11 +7,7 @@
   "steps": [
     {
       "action": "waitFor",
-      "selector": "[role=\"dialog\"]"
-    },
-    {
-      "action": "wait",
-      "ms": 8000
+      "selector": "[role=\"dialog\"] button:has-text(\"Review\"):not([disabled])"
     },
     {
       "action": "screenshot",
@@ -24,11 +20,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "[role=\"dialog\"]"
-    },
-    {
-      "action": "wait",
-      "ms": 8000
+      "selector": "[role=\"dialog\"] button:has-text(\"Send USDC\"):not([disabled])"
     },
     {
       "action": "screenshot",
@@ -41,11 +33,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "[role=\"dialog\"]"
-    },
-    {
-      "action": "wait",
-      "ms": 8000
+      "selector": "[data-testid=\"bridge-in-review\"]:not([disabled])"
     },
     {
       "action": "screenshot",
@@ -58,11 +46,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "[role=\"dialog\"]"
-    },
-    {
-      "action": "wait",
-      "ms": 8000
+      "selector": "[data-testid=\"bridge-in-send\"]:not([disabled])"
     },
     {
       "action": "screenshot",
@@ -75,11 +59,13 @@
     },
     {
       "action": "waitFor",
-      "selector": "[role=\"dialog\"]"
+      "selector": "[data-testid=\"withdraw-amount-continue\"]:not([disabled])"
     },
     {
-      "action": "wait",
-      "ms": 8000
+      "action": "waitFor",
+      "text": "Checking…",
+      "first": true,
+      "state": "hidden"
     },
     {
       "action": "screenshot",
@@ -92,11 +78,8 @@
     },
     {
       "action": "waitFor",
-      "selector": "[role=\"dialog\"]"
-    },
-    {
-      "action": "wait",
-      "ms": 8000
+      "text": "· About",
+      "first": true
     },
     {
       "action": "screenshot",
@@ -109,11 +92,13 @@
     },
     {
       "action": "waitFor",
-      "selector": "[role=\"dialog\"]"
+      "selector": "[data-testid=\"withdraw-amount-continue\"]:not([disabled])"
     },
     {
-      "action": "wait",
-      "ms": 8000
+      "action": "waitFor",
+      "text": "Checking…",
+      "first": true,
+      "state": "hidden"
     },
     {
       "action": "screenshot",
@@ -126,11 +111,14 @@
     },
     {
       "action": "waitFor",
-      "selector": "[role=\"dialog\"]"
+      "text": "· About",
+      "first": true
     },
     {
-      "action": "wait",
-      "ms": 8000
+      "action": "waitFor",
+      "text": "$--",
+      "first": true,
+      "state": "hidden"
     },
     {
       "action": "screenshot",
