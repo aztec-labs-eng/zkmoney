@@ -11,13 +11,17 @@ import {
 import { termsAdapters } from "../../../src/oxide/holdings/terms.js"
 import {
   ERC4626_ADAPTER,
+  ETH_USD_FEED,
   EXECUTOR,
+  HELD_PORTAL,
   MULTI_STEP,
   PORTAL_DEPOSIT_ADAPTER,
   USDS,
   USDS_VAULT,
   VAULT,
+  WETH,
   fakeChain,
+  spotHolding,
   vaultHolding,
 } from "./holdingFixtures.js"
 
@@ -33,6 +37,30 @@ describe("readHoldingDeployment", () => {
     expect(await readHoldingDeployment(client as never, vaultHolding("DaiUsds"))).toEqual(
       USDS_VAULT,
     )
+  })
+
+  it("reads no asset of a holding with no vault step, and checksums its path, price and pairs", async () => {
+    const client = {
+      getChainId: async () => 1,
+      readContract: async () => {
+        throw new Error("asset() answers with empty data")
+      },
+    }
+    const holding = spotHolding("UniswapV3", WETH, {
+      price: { kind: "chainlink", feed: ETH_USD_FEED.toLowerCase() },
+      path: [{ fee: 500, token: WETH.toLowerCase() }],
+      maxSlippageBps: 200,
+      pairs: [{ fee: 3000, token: VAULT.toLowerCase() }],
+    })
+    expect(await readHoldingDeployment(client as never, holding)).toMatchObject({
+      held: { portal: HELD_PORTAL, token: WETH, asset: WETH },
+      spot: {
+        path: [{ fee: 500, token: WETH }],
+        price: { kind: "chainlink", feed: ETH_USD_FEED },
+        maxSlippageBps: 200n,
+        pairs: [{ fee: 3000, token: VAULT }],
+      },
+    })
   })
 })
 

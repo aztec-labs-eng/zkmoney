@@ -10,12 +10,14 @@ import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
 import { readHoldingRoute } from "../../../src/oxide/holdings/holdingDeployment.js"
 import { quoteMove } from "../../../src/oxide/holdings/moveQuote.js"
 import { quoteVaultSwap } from "../../../src/oxide/holdings/vaultSwapQuote.js"
-import { DAI, SKY_CONVERTER_ADAPTER, USDS, vaultHolding } from "./holdingFixtures.js"
+import { DAI, SKY_CONVERTER_ADAPTER, USDS, spotHolding, vaultHolding } from "./holdingFixtures.js"
 
 const address = (n: number): Address => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
 const VAULT_A = address(0x7a0a)
 const VAULT_B = address(0x7a0b)
 const FEED = address(0xfeed)
+/** A spot asset's USD feed, answering $2. */
+const SPOT_FEED = address(0x5f0d0)
 const ONE = 10n ** 18n
 const BPS = 10_000n
 /** A's assets per share; B's are one for one. */
@@ -61,9 +63,9 @@ function fakeChain({ assetB = DAI, capacity = undefined as bigint | undefined } 
     const rate = at === VAULT_A ? RATE_A : ONE
     switch (functionName) {
       case "latestRoundData":
-        return [0n, 3000n * 10n ** ETH_USD_FEED_DECIMALS, 0n, 1_800_000_000n, 0n]
+        return [0n, (at === SPOT_FEED ? 2n : 3000n) * 10n ** ETH_USD_FEED_DECIMALS, 0n, 1n, 0n]
       case "decimals":
-        return 18
+        return at === SPOT_FEED ? 8 : 18
       case "asset":
         return at === VAULT_A ? DAI : assetB
       case "balanceOf": {
@@ -142,6 +144,29 @@ describe("quoteVaultSwap", () => {
       minOut: (redeemed * 9_990n) / BPS,
     })
     expect(client.routes.at(-1)).toBe(routed)
+  })
+
+  it("tips in a spot source's token at its price, as a move out of it does", async () => {
+    const client = fakeChain()
+    const from = await readHoldingRoute(
+      client,
+      HOLDING_ADAPTERS,
+      spotHolding("None", DAI, {
+        price: { kind: "chainlink", feed: SPOT_FEED },
+        path: [],
+        maxSlippageBps: 200,
+      }),
+    )
+    const { to } = await routes(client)
+    const args = { amount: AMOUNT, eth: { feed: FEED }, recoveryMemo: MEMO }
+    const [swap, out, vault] = await Promise.all([
+      quoteVaultSwap(client, from, to, args),
+      quoteMove(client, from, { ...args, direction: "out" }),
+      quote(client),
+    ])
+    expect(swap.relayerTip).toBe(out.relayerTip)
+    // A share is worth $1.10 and the asset $2, so the same gas costs fewer of the asset.
+    expect(swap.relayerTip).toBeLessThan(vault.relayerTip)
   })
 
   it("floors both conversions between vaults of different assets", async () => {

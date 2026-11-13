@@ -104,7 +104,9 @@ describe("the Psm conversion", () => {
     expect({
       in: shape(conversion.steps("in", 1n)),
       out: shape(conversion.steps("out", 1n)),
+      leg: conversion.leg,
     }).toEqual({
+      leg: { stable: USDC, path: [], adapter: UNISWAP_V3_ADAPTER },
       in: [[MAKER_PSM_ADAPTER, "psmBuyGem", DAI, USDC]],
       out: [[UNISWAP_V3_ADAPTER, "uniswapV3ExactIn", USDC, DAI]],
     })
