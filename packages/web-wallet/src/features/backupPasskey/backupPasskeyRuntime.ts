@@ -782,7 +782,7 @@ export async function buildBackupFlowDeps(input: {
           (await oneKeyAccount(source)).getAddress(),
         )
       },
-      // Stored deposits are not enumerated: a balance held in them moves as note-only chunks, then one attempt.
+      // Stored deposits are not enumerated: they ride with the last notes where one transfer carries both.
       deposits: async (_token, shape) => unreadDeposits(shape),
       cap: (token) => moveCap(chain, token),
       // The sponsor refuses a send past the allowance; nothing is read ahead.

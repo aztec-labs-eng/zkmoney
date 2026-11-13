@@ -727,6 +727,12 @@ export function promptsLeft({ refunds, moved, out = 0 }: BackupProgress): number
   return moved ? moved.total - moved.included - out : 1
 }
 
+/** Which line counts `left` prompts: `none` once the last one is out. */
+export function promptsLine(left: number | "several"): "none" | "one" | "count" | "several" {
+  if (left === "several") return "several"
+  return left > 1 ? "count" : left === 1 ? "one" : "none"
+}
+
 /** Whether the step offers Close, as what it waits on goes on without the sheet. */
 export function offersClose(screen: BackupScreen): boolean {
   if (screen.id === "adding") return true

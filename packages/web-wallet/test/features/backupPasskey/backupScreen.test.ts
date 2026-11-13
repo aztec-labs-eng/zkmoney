@@ -18,6 +18,7 @@ import type { EntryFacts } from "../../../src/features/backupPasskey/backupPassk
 import type { FasterWithdrawal } from "../../../src/features/withdraw/useFasterWithdrawal"
 import {
   pendingRecord,
+  promptsLine,
   recoveryKey,
   selectAddBadge,
   selectAddStep,
@@ -767,6 +768,17 @@ describe("selectAddBadge", () => {
     ],
   ] as const)("badges Settings' Passkeys row for a saved add %s", (_, saved, badge) => {
     expect(selectAddBadge(saved)).toBe(badge)
+  })
+})
+
+describe("promptsLine", () => {
+  it.each([
+    [3, "count"],
+    [1, "one"],
+    [0, "none"],
+    ["several", "several"],
+  ] as const)("counts %s prompts left with the %s line", (left, line) => {
+    expect(promptsLine(left)).toBe(line)
   })
 })
 
