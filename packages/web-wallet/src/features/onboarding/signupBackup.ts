@@ -15,6 +15,7 @@ import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { passkeySetRecords } from "../../platform/auth/passkeySetRecords"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
+import { backupUserName } from "../backupPasskey/backupPasskeyRuntime"
 import { recordProtection } from "../backupPasskey/protection"
 import type { SignupPasskey } from "./OnboardingScreen/signupTransition"
 import type { OnboardingKeys } from "../../session/account"
@@ -80,7 +81,7 @@ export async function addSignupBackup(input: {
   const creation = await trackBackupPasskeyAdd(
     (ceremony, observe) =>
       auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
-        userName: input.tag,
+        userName: backupUserName(input.tag, owner),
         observe,
         ...(choice && { choice }),
         ...(signal && { signal }),
