@@ -1,0 +1,101 @@
+import type { Meta, StoryObj } from "@storybook/react-vite"
+import { ActivityFeedRow, SectionHeader } from "@obsidion/web-ds"
+
+const meta = {
+  title: "Rows & Lists/ActivityFeedRow",
+  component: ActivityFeedRow,
+} satisfies Meta<typeof ActivityFeedRow>
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+export const Sent: Story = {
+  args: {
+    title: "Sent via paylink",
+    subtitle: "11:58",
+    amount: "-$1,000.02",
+    icon: "arrow-right-up-line",
+  },
+}
+
+export const Sending: Story = {
+  args: {
+    title: "Sent to @cyphergirl",
+    subtitle: "Sending…",
+    amount: "-$45.00",
+    amountTone: "muted",
+    icon: "arrow-right-up-line",
+    badge: "progress",
+    badgeLabel: "In progress",
+  },
+}
+
+export const Received: Story = {
+  args: {
+    title: "Received via paylink",
+    subtitle: "11:20",
+    amount: "+$34.65",
+    amountTone: "in",
+    icon: "arrow-left-down-line",
+    tone: "in",
+  },
+}
+
+export const Move: Story = {
+  args: {
+    title: "To USDS vault",
+    subtitle: "About 25 min left",
+    amount: "-$2,000.00",
+    amountTone: "muted",
+    icon: "arrow-left-right-fill",
+    tone: "move",
+    badge: "progress",
+  },
+}
+
+export const Failed: Story = {
+  args: {
+    title: "Sent to @nightowl",
+    subtitle: "Failed · 09:12",
+    amount: "-$120.00",
+    amountTone: "failed",
+    icon: "arrow-right-up-line",
+    badge: "failed",
+    badgeLabel: "Failed",
+  },
+}
+
+export const WithAction: Story = {
+  args: {
+    title: "Withdrawal to 0xF0de…FD0E1",
+    subtitle: "Taking longer than usual",
+    amount: "-$75.00",
+    amountTone: "muted",
+    icon: "expand-right-line",
+    badge: "progress",
+    actions: [{ title: "Finalize manually", actionStyle: "gradient" }],
+  },
+}
+
+/** Rows grouped under date labels, as the Activity page lists them. */
+export const Grouped: Story = {
+  args: Sent.args as Story["args"],
+  render: () => (
+    <div style={{ display: "flex", flexDirection: "column", gap: 24, maxWidth: 820 }}>
+      <section>
+        <SectionHeader title="Today" tone="muted" as="h3" />
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <ActivityFeedRow {...(Sending.args as Story["args"])} />
+          <ActivityFeedRow {...(Sent.args as Story["args"])} />
+        </div>
+      </section>
+      <section>
+        <SectionHeader title="30 November" tone="muted" as="h3" />
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <ActivityFeedRow {...(Received.args as Story["args"])} />
+          <ActivityFeedRow {...(Failed.args as Story["args"])} />
+        </div>
+      </section>
+    </div>
+  ),
+}
