@@ -15,11 +15,11 @@ import type { BuiltMove, CompiledMove, MoveArgs } from "./moveRoute.js"
 export interface VaultSwapFloors {
   /** The least the source's redeem returns, in its vault's asset. */
   redeemMinOut: bigint
-  /** The least the source's conversion returns, in the base's token; 0 on a direct swap. */
+  /** The least the source's conversion returns, in the base's token; 0 on a direct or joined swap. */
   baseMinOut: bigint
   /**
-   * The least the destination's deposit takes in, in its vault's asset: what its conversion
-   * returns, or on a direct swap what the redeem returns.
+   * The least the destination's deposit takes in, in its vault's asset: what its conversion or the
+   * joined swap returns, or on a direct swap what the redeem returns.
    */
   assetMinOut: bigint
   /** The least the destination's deposit mints, in its shares: the floor of what lands. */
@@ -61,7 +61,7 @@ function withoutCycles(tokenIn: Address, hops: readonly CheckedSwapHop[]): Check
 }
 
 /** The Uniswap V3 adapter a joined swap runs on: either leg's, as both share an executor. */
-export const joinAdapter = (from: HoldingRoute, to: HoldingRoute): Address | undefined =>
+const joinAdapter = (from: HoldingRoute, to: HoldingRoute): Address | undefined =>
   (from.conversion.leg ?? to.conversion.leg)?.adapter
 
 /**
@@ -125,14 +125,7 @@ export function compileVaultSwap(
   const path = direct ? undefined : args.path ?? vaultSwapPaths(from, to)[0]
   const steps = [
     ...from.terms.steps("out", args.redeemMinOut),
-    ...(direct
-      ? []
-      : path
-      ? [joinStep(from, to, path, args.assetMinOut)]
-      : [
-          ...from.conversion.steps("out", args.baseMinOut),
-          ...to.conversion.steps("in", args.assetMinOut),
-        ]),
+    ...conversionSteps(from, to, direct, path, args),
     ...to.terms.steps("in", args.minOut),
   ]
   const { held } = to.deployment
@@ -147,15 +140,28 @@ export function compileVaultSwap(
   return { route, calls }
 }
 
-function joinStep(from: HoldingRoute, to: HoldingRoute, path: UniswapV3Path, minOut: bigint) {
-  const adapter = joinAdapter(from, to)
-  if (!adapter)
+/** The steps between the redeem and the deposit: none, one joined swap, or both conversions. */
+function conversionSteps(
+  from: HoldingRoute,
+  to: HoldingRoute,
+  direct: boolean,
+  path: UniswapV3Path | undefined,
+  args: VaultSwapFloors,
+): Step[] {
+  if (direct) return []
+  if (path) return [joinSwap(from, to).exactIn({ path, minOut: args.assetMinOut })]
+  return [
+    ...from.conversion.steps("out", args.baseMinOut),
+    ...to.conversion.steps("in", args.assetMinOut),
+  ]
+}
+
+/** The Uniswap V3 adapter a joined swap runs on. Throws `move.routeMismatch` when neither has one. */
+export function joinSwap(from: HoldingRoute, to: HoldingRoute) {
+  const address = joinAdapter(from, to)
+  if (!address)
     throw new WalletError("move.routeMismatch", "no Uniswap V3 adapter joins the vaults")
-  const { uniswapV3 } = adapters({
-    chainId: to.deployment.chainId,
-    configs: { uniswapV3: { address: adapter } },
-  })
-  return uniswapV3.exactIn({ path, minOut })
+  return adapters({ chainId: to.deployment.chainId, configs: { uniswapV3: { address } } }).uniswapV3
 }
 
 export type VaultSwapArgs = VaultSwapRouteArgs &

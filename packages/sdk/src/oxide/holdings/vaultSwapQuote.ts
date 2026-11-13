@@ -4,7 +4,6 @@
  * route, held to those floors, is what says the swap runs.
  */
 import { WalletError } from "@obsidion/core/errors"
-import { adapters } from "@oxide/l1-contracts/multi_step/index.js"
 import type { UniswapV3Path } from "@oxide/l1-contracts/multi_step/index.js"
 import { checkedMultiStepRemainder } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
 import type { PortalTokenPrice } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
@@ -31,7 +30,7 @@ import {
   assertVaultSwapFits,
   compileVaultSwap,
   isDirectVaultSwap,
-  joinAdapter,
+  joinSwap,
   vaultSwapPaths,
 } from "./vaultSwapRoute.js"
 import type { VaultSwapFloors } from "./vaultSwapRoute.js"
@@ -78,10 +77,7 @@ async function readJoinedSwap(
   paths: readonly UniswapV3Path[],
   amount: bigint,
 ): Promise<{ path: UniswapV3Path; out: bigint; minOut: bigint }> {
-  const { uniswapV3 } = adapters({
-    chainId: from.deployment.chainId,
-    configs: { uniswapV3: { address: joinAdapter(from, to)! } },
-  })
+  const uniswapV3 = joinSwap(from, to)
   const [quotes, priceIn, priceOut] = await Promise.all([
     Promise.all(
       paths.map((path) => quoteStep(client, uniswapV3.exactIn({ path, minOut: 0n }), amount)),
