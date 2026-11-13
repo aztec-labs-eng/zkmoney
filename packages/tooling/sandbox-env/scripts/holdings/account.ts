@@ -198,17 +198,22 @@ function tokenServices(wallet: ObsidionWalletTest, account: Account) {
   }
 }
 
-/** Mints `amount` of the bridge's L1 token, deposits it to the account and claims the deposit. */
+/**
+ * Mints `amount` of the bridge's L1 token, or deals it where nobody may mint, deposits it to the
+ * account and claims the deposit.
+ */
 export async function fundAccount(
   opened: OpenedAccount,
   bridge: OxideBridge,
   amount: bigint,
+  { deal = false } = {},
 ): Promise<void> {
   const recipient = opened.account.getAddress()
   const deposit = await depositSandboxToken({
     l1RpcUrl: opened.l1RpcUrl,
     node: opened.wallet.node,
     token: bridge.underlying as Address,
+    deal,
     portal: bridge.portal as Address,
     depositorKey: await fundedDepositorKey(opened.l1RpcUrl),
     recipient,

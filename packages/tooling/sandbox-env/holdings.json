@@ -19,5 +19,26 @@
     "conversion": "DaiUsds",
     "token": "usds",
     "price": { "mock": "1.00" }
+  },
+  {
+    "tag": "weth",
+    "name": "Wrapped Ether",
+    "kind": "spot",
+    "conversion": "UniswapV3",
+    "token": { "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" },
+    "price": { "feed": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" },
+    "path": [{ "fee": 500, "token": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" }]
+  },
+  {
+    "tag": "wbtc",
+    "name": "Wrapped Bitcoin",
+    "kind": "spot",
+    "conversion": "UniswapV3",
+    "token": { "address": "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599" },
+    "price": { "feed": "0xF4030086522a5bEEa4988F8cA5B36dbC97BeE88c" },
+    "path": [
+      { "fee": 500, "token": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" },
+      { "fee": 500, "token": "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599" }
+    ]
   }
 ]

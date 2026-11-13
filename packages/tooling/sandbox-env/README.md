@@ -83,7 +83,7 @@ A route that reverts does not revert on L1: the relayer simulates the release fi
 
 ## Investing assets
 
-A `holdings.json` row with `"kind": "spot"` is an investing asset. The sandbox takes one, since the portal factory makes one portal per token: `sasset`, `{ "kind": "spot", "conversion": "DaiUsds", "token": "usds", "price": { "mock": "1.00" } }`. The deploy gives it a bridge of Sky's USDS, with the periphery every bridge has, and a `MockV3Aggregator` answering its price in 8 decimals at the current block's timestamp, so it never goes stale. A move converts DAI and USDS 1:1 through Sky's DaiUsds, whatever the feed says, so only the asset's value moves with the price. A deploy without Sky has no USDS and deploys no asset.
+A `holdings.json` row with `"kind": "spot"` is an investing asset. The sandbox takes one per token, since the portal factory makes one portal per token: `sasset` on any sandbox, and `weth` and `wbtc` on a fork alone ([Mainnet fork](#mainnet-fork)). `sasset` is `{ "kind": "spot", "conversion": "DaiUsds", "token": "usds", "price": { "mock": "1.00" } }`. The deploy gives it a bridge of Sky's USDS, with the periphery every bridge has, and a `MockV3Aggregator` answering its price in 8 decimals at the current block's timestamp, so it never goes stale. A move converts DAI and USDS 1:1 through Sky's DaiUsds, whatever the feed says, so only the asset's value moves with the price. A deploy without Sky has no USDS and deploys no asset.
 
 With Sky, the deploy passes its DaiUsds to the executor as `skyDaiUsds`. The multistep feature at Oxide's pin deploys the `skyConverterAdapter` only on chain 1, so the sandbox executor has none and the profile generator leaves the asset out with a warning. Oxide `d0f2e956` (#1599) deploys the adapter wherever `skyDaiUsds` is set; the sandbox lists the asset once the pin includes it. `OXIDE_SANDBOX_VAULTS=0` deploys no asset either.
 
@@ -102,6 +102,7 @@ What the fork changes:
 - **Minting.** Mainnet DAI and USDS mint only for a ward. The deploy makes each of the ten anvil dev accounts a ward of both, so every funding path (`oxide:sandbox:fund-sipa`, `sandbox:fund-oxide`, `transfer:anvil` and the deploy's own funding) mints real DAI and USDS with the `mint(address,uint256)` call it makes on a plain sandbox. `pnpm holdings account fund` deposits from a new L1 key of its own, which it makes a ward first.
 - **Dev accounts.** On mainnet each anvil dev account delegates (EIP-7702) to a sweeper, so the bring-up clears their code. Their mainnet nonces stay, so contract addresses differ from a plain sandbox's and change with the block.
 - **L2 fees.** The bring-up removes Uniswap's `StateView` (`0x7ffe42c4a5deea5b0fec41c94c136cf115597227`) from the fork. With it on the L1 the Aztec sequencer moves the fee asset's price toward mainnet's pool price by 1% a block, and a transaction whose fee was read a block earlier is refused. Without it the L2 fee holds still, as on a plain sandbox.
+- **Investing assets.** `holdings.json`'s `weth` and `wbtc` rows deploy a bridge of mainnet WETH and WBTC, bought from USDC on Uniswap V3: `weth` through the 0.05% USDC/WETH pool, `wbtc` through that one and the 0.05% WETH/WBTC pool. The deploy checks each pool with `getPool` on the V3 factory (`0x1F98431c8aD98523631AE4a59f267346ea31F984`), and leaves a row out with its reason when one is missing. Their bridges' plain withdrawal executors charge no fee, since the sandbox's fee is in DAI. A plain sandbox leaves both out: its swap router is a placeholder.
 - **Clock.** After forking, the bring-up mines one block at wall-clock time, because the Aztec node refuses an L1 whose newest block is old. sUSDS accrues that gap in one step.
 
 What it needs:
@@ -120,7 +121,7 @@ What does not work on a fork:
 
 - **DAI's `permit` from a wallet.** The chain id stays 31337, so the profile's `sandbox` network and every service work as on a plain anvil. DAI stored its domain separator at deployment, for chain 1, so it verifies a signature made for chain 1 and refuses one a wallet makes for chain 31337. USDS and sUSDS compute theirs from the chain id and accept a 31337 signature.
 - **Minting from another account.** A mint from a browser wallet's own account, which the plain sandbox's DAI allows, reverts.
-- **Mainnet's ETH/USD feed.** The deploy etches its price-feed stub over Chainlink's ETH/USD proxy (`0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`), as on a plain sandbox. `decimals()` and `latestRoundData()` answer with ETH at $1, and the proxy's other calls, such as `latestAnswer()` and `aggregator()`, revert.
+- **Mainnet's ETH/USD feed.** The deploy etches its price-feed stub over Chainlink's ETH/USD proxy (`0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`), as on a plain sandbox. `decimals()` and `latestRoundData()` answer with ETH at $1, and the proxy's other calls, such as `latestAnswer()` and `aggregator()`, revert. [Runbook: WETH and WBTC](#runbook-weth-and-wbtc) has what that means for `weth`.
 - **Uniswap's `StateView`.** The bring-up removes it (see L2 fees), so a call to that lens reverts.
 - **Exact share prices.** sUSDS accrues every second, so a share price read at another block differs from the one a move ran at. `fund-sipa --asset sUSDS --amount 5` delivers about 4.9999999 sUSDS, and `packages/sdk/test/sandbox/skySavings.relayer.test.ts` compares a move's shares with a later `convertToShares`, which a fork does not satisfy.
 - **Tests that read the Sky mocks' own interface.** `packages/front-core/test/e2e/sipaRowSweeps.e2e.ts` and `test/holdings/nodeAccount.sandbox.test.ts` find the vault's asset through the mock's `USDS()`, which mainnet sUSDS does not have, and `test/holdings/moves.sandbox.test.ts` breaks the converter through the mock's `owner()`, which mainnet's lacks. So `pnpm test:sandbox` is for a plain sandbox.
@@ -244,6 +245,58 @@ From a clean checkout to a completed move. The times and balances are one run's,
 
 A move that does not end `done` exits 1; `pnpm holdings moves` shows where it stands, and [Holdings CLI](#holdings-cli) has `recover`.
 
+### Runbook: WETH and WBTC
+
+The fork's investing assets, from a bring-up to funded balances and a relayer that checks profit. The prices are one run's, against the public `https://eth.drpc.org` at block 26406100.
+
+1. Bring the sandbox up on the fork, as steps 1 to 3 of the runbook above do. The deploy log, `/tmp/webwallet-sandbox-logs/oxide-deploy.log`, shows each asset's feed frozen before the etch:
+
+   ```
+   Froze weth's feed at 196125175597 (8 decimals) into 0x9ce79f1fe40ce81535fb0728bb0594a8894bc361
+   Froze wbtc's feed at 6939388000000 (8 decimals) into 0xb0e1884d9d76f8140ec32c635326abe7f698198a
+   ```
+
+   A row it leaves out is logged as `Skipping spot asset <tag>: <reason>`, and a row the wallet cannot use as `sandbox profile: leaving out the holding <id>` in `config-profile.log`. The served profile lists `invest-weth-sandbox` and `invest-wbtc-sandbox` under `portals.invest`, each with its path and its frozen feed. `invest-sasset-sandbox` is left out, as [Investing assets](#investing-assets) says.
+
+2. Read the prices. Each asset's feed is a `MockV3Aggregator` the deploy set to its Chainlink feed's answer, and `--usd` sets another.
+
+   ```shell
+   cd packages/tooling/sandbox-env
+   pnpm sandbox:vault feed --tag weth
+   ```
+
+   ```
+   invest-weth-sandbox feed 0x9ce79f1fe40ce81535fb0728bb0594a8894bc361
+     price  $1961.25175597
+   ```
+
+3. Fund the account with each token (11 s each). Nobody here may mint WETH or WBTC, so `--to` writes the depositor's balance into the token's storage on anvil, then deposits it through the asset's bridge.
+
+   ```shell
+   pnpm holdings account create
+   pnpm holdings account fund --amount 0.5 --to weth
+   pnpm holdings account fund --amount 0.01 --to wbtc
+   ```
+
+   ```
+   funded 0.5 WETH
+   funded 0.01 WBTC
+   ```
+
+4. Run the relayer with its profit check in place of the one `sandbox:up` started. It runs without `--allow-unprofitable`, so it sends an L1 operation only when its tip pays for the gas; its start-up log shows `"allowUnprofitable":false`. It prices that gas from the $1 ETH/USD stub, which lets almost any tip through, so first set the stub to the frozen WETH price. The wallet's tips read the same stub.
+
+   ```shell
+   cast send --rpc-url http://localhost:8545 --private-key <anvil dev key> \
+     0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419 "setAnswer(int256)" <WETH's frozen answer, from step 1>
+   pkill -f oxide-relayer.js
+   pnpm --dir oxide-relayer start:profit
+   ```
+
+Two traps:
+
+- **The $1 ETH/USD proxy.** The bring-up etches its $1 stub over Chainlink's ETH/USD proxy, which is `weth`'s feed. The deploy reads the feed before the etch, so no asset is priced from the stub. A deploy run again over the same anvil finds the stub there and leaves `weth` out: `its feed 0x5f4e… is the bring-up's $1 stub`. Start from `pnpm sandbox:down --wipe`. A later deploy over the same anvil, such as `oxide:sandbox:roll-portal`, also sets the stub back to $1.
+- **Stale feeds.** A fork's Chainlink feeds stop at the fork block, and the bring-up moves the clock to wall-clock time, so a real feed reads stale at once. The frozen mocks answer at the current block's timestamp and never read stale; their price changes only with `sandbox:vault feed --usd`.
+
 ## The Obsidion contracts
 
 `pnpm deploy:contracts [--version <slot>]` runs [`@obsidion/l2-contracts-deployer`](../l2-contracts-deployer/README.md) against the sandbox. The deployer reads its oxide manifest, portal and domain-owner key from env on every network; this command fills them from the files the oxide deploy wrote, with the newest deployment's fee-token bridge as the portal, reads `ADMIN_SECRET_KEY` from this package's `.env` (`sandbox-up` generates it), and has the run write its contracts envelope to the deployer's `.deploy-state/sandbox/manifest-slice.json`, from which `pnpm generate:sandbox` in config-service builds the sandbox profile: an asset for every bridge of that deployment, named by its token's L1 symbol, and the contracts of its features. Other deployer flags pass through.
@@ -259,7 +312,7 @@ For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount
 | Command | What it does |
 | --- | --- |
 | `account create [--replace]` | Makes the account and saves its keys. `--replace` drops a saved one first. |
-| `account fund --amount <n>` | Mints Main's L1 token and deposits it to the account. |
+| `account fund --amount <n> [--to <tag>]` | Mints Main's L1 token and deposits it to the account. `--to` deposits the token of the bridge with that row key, such as a `holdings.json` tag, instead, dealt on anvil ([Runbook: WETH and WBTC](#runbook-weth-and-wbtc)). |
 | `list` | The holdings the account sees: rail, base and held token, and whether moves in are open. |
 | `balance [--holding <id>]` | Main's balance, and each holding's shares with what they redeem for in the vault's asset. |
 | `in --holding <id> --amount <n> [--no-wait]` | Moves `n` of Main's token into the holding. |

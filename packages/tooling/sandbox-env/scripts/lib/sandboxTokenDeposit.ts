@@ -1,5 +1,6 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { findBalanceOfSlot, mappingSlot } from "@obsidion/sdk"
 import { depositThroughPortal, type SandboxDepositParams } from "@obsidion/sdk/test"
 import {
   createPublicClient,
@@ -9,6 +10,7 @@ import {
   parseAbi,
   parseEther,
   publicActions,
+  toHex,
   type Address,
   type Hex,
 } from "viem"
@@ -18,6 +20,27 @@ import { wardOnFork } from "./sandboxFork.js"
 
 const DRIVE_TIMEOUT_MS = 3 * 60 * 1000
 const erc20Abi = parseAbi(["function mint(address to, uint256 amount)"])
+/**
+ * Sets `holder`'s balance of `token` to `amount` by writing anvil storage, for a token nobody here
+ * may mint, as a fork's WETH or WBTC.
+ */
+export async function dealToken(
+  l1RpcUrl: string,
+  token: Address,
+  holder: Address,
+  amount: bigint,
+): Promise<void> {
+  const anvil = createTestClient({
+    mode: "anvil",
+    chain: foundry,
+    transport: http(l1RpcUrl),
+  }).extend(publicActions)
+  const slot = await findBalanceOfSlot(anvil, token).catch((cause: unknown) => {
+    throw new Error(`cannot deal ${token}: found no balance slot`, { cause })
+  })
+  const index = mappingSlot(holder, slot)
+  await anvil.setStorageAt({ address: token, index, value: toHex(amount, { size: 32 }) })
+}
 
 /**
  * A new L1 key holding ETH, which may mint a fork's DAI. A depositor of its own shares a nonce with
@@ -39,10 +62,11 @@ export async function fundedDepositorKey(l1RpcUrl: string): Promise<Hex> {
 export interface SandboxTokenDeposit {
   l1RpcUrl: string
   node: AztecNode
-  /** The portal's own asset, which the depositor mints. */
+  /** The portal's own asset, which the depositor mints, or is dealt where `deal` is set. */
   token: Address
+  deal?: boolean
   portal: Address
-  /** Holds ETH; mints `amount` to itself and deposits it. */
+  /** Holds ETH; mints or is dealt `amount`, and deposits it. */
   depositorKey: Hex
   recipient: AztecAddress
   amount: bigint
@@ -52,7 +76,7 @@ export interface SandboxTokenDeposit {
 }
 
 /**
- * Mints `amount` of the sandbox token to the depositor and bridges it to `recipient` over the
+ * Mints or deals `amount` of the token to the depositor and bridges it to `recipient` over the
  * portal. Resolves to the deposit's store params once its L1→L2 message is consumable.
  */
 export async function depositSandboxToken(
@@ -61,15 +85,19 @@ export async function depositSandboxToken(
   const { l1RpcUrl, token, amount, depositorKey } = opts
   const account = privateKeyToAccount(depositorKey)
   const transport = http(l1RpcUrl)
-  const walletClient = createWalletClient({ account, chain: foundry, transport })
-  await createPublicClient({ chain: foundry, transport }).waitForTransactionReceipt({
-    hash: await walletClient.writeContract({
-      address: token,
-      abi: erc20Abi,
-      functionName: "mint",
-      args: [account.address, amount],
-    }),
-  })
+  if (opts.deal) {
+    await dealToken(l1RpcUrl, token, account.address, amount)
+  } else {
+    const walletClient = createWalletClient({ account, chain: foundry, transport })
+    await createPublicClient({ chain: foundry, transport }).waitForTransactionReceipt({
+      hash: await walletClient.writeContract({
+        address: token,
+        abi: erc20Abi,
+        functionName: "mint",
+        args: [account.address, amount],
+      }),
+    })
+  }
   return depositThroughPortal({
     l1RpcUrl,
     node: opts.node,

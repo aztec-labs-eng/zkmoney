@@ -1,8 +1,9 @@
 import { migrated } from "@obsidion/lint-config"
 
 const VAULTS = [
-  "scripts/lib/{etherplan,holdingFeatures,sandboxHoldings,sandboxMultiStep}.ts",
+  "scripts/lib/{etherplan,forkSpots,holdingFeatures,sandboxHoldings,sandboxMultiStep}.ts",
   "scripts/sandboxVaultKnobs.ts",
+  "test/forkSpots.test.ts",
   "test/sandboxHoldings.test.ts",
 ]
 

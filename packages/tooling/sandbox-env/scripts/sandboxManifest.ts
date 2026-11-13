@@ -8,6 +8,7 @@ import {
   extractPinnedOxideEnvTuple,
   oxideManifestEntries,
   oxideManifestGroups,
+  type SwapHop,
 } from "@obsidion/core/oxide"
 import type { ConfigInvestPortal } from "@obsidion/config-client"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -115,6 +116,8 @@ export type SandboxInvestOutputs = {
   conversion: string
   /** Its USD feed. */
   feed: string
+  /** Its swap path from USDC, for a `UniswapV3` asset. */
+  path?: SwapHop[]
 }
 
 /** Contracts that serve bridges beside their Portals, as oxide's deployment entry lists them. */
@@ -242,7 +245,8 @@ function requireContract(bridge: SandboxBridgeOutputs, key: BridgeContract): str
   return bridge[key]
 }
 
-const bridgeId = (key: string, label: string): string => `brg-${key}-${label}`
+/** A bridge row's id in the manifest. */
+export const bridgeId = (key: string, label: string): string => `brg-${key}-${label}`
 
 const feeTokenBridgeOf = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs => ({
   key: outputs.bridgeKey,
@@ -267,7 +271,7 @@ export const depositBridges = (outputs: OxideSandboxOutputs): SandboxBridgeOutpu
 
 /** The deployment's investing assets, as the profile's `portals.invest` names them. */
 export function sandboxInvestPortals(outputs: OxideSandboxOutputs): ConfigInvestPortal[] {
-  return (outputs.invest ?? []).map(({ key, conversion, feed }) => {
+  return (outputs.invest ?? []).map(({ key, conversion, feed, path }) => {
     const bridge = outputs.bridges?.find((row) => row.key === key)
     if (!bridge) throw new Error(`investing asset ${key} is no bridge of ${SANDBOX_LABEL}`)
     return {
@@ -276,6 +280,7 @@ export function sandboxInvestPortals(outputs: OxideSandboxOutputs): ConfigInvest
       base: outputs.portal,
       conversion,
       price: { kind: "chainlink", feed },
+      path,
     }
   })
 }

@@ -22,6 +22,7 @@
 # Usage:
 #   ./run.sh [--rebuild | --build-only] [--build-test-signer] [extra relayer args…]
 #   OXIDE_RELAYER_DRY=1 ./run.sh   (pnpm start:dry) runs the relayer with submission disabled
+#   OXIDE_RELAYER_ALLOW_UNPROFITABLE=false ./run.sh   (pnpm start:profit) submits only what pays
 #   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts,
 #   which sets OXIDE_RELAYER_MODES=l1-operations — the mode submits broadcast L1
 #   operations such as withdrawal completions and swap-on-withdraw escrow deploys,

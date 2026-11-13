@@ -2,7 +2,7 @@
  * The sandbox's holdings, from `holdings.json`. A vault is a MockVault the deploy makes over Main's
  * token (`mock`, its share symbol), or one already on L1 (`address`), which the deploy skips where
  * it has no code, as a mainnet vault on a plain sandbox. Each gets a bridge of its shares. A spot
- * row is an investing asset.
+ * row is an investing asset: Sky's USDS, or a mainnet token on a fork.
  */
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
@@ -14,6 +14,7 @@ import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
 } from "@oxide/l1-contracts/abis/MockV3Aggregator.js"
+import type { SwapHop } from "@obsidion/core/oxide"
 import { erc4626Abi, isAddress, parseUnits, type Abi, type Address, type Hex } from "viem"
 import {
   SPOT_CONVERSIONS,
@@ -42,12 +43,13 @@ export function feedAnswer(usd: string): bigint | undefined {
 export async function deployMockFeed(
   client: ExtendedViemWalletClient,
   answer: bigint,
+  decimals = FEED_DECIMALS,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(
     client,
     MockV3AggregatorAbi,
     MockV3AggregatorBytecode,
-    [FEED_DECIMALS, answer],
+    [decimals, answer],
   )
   return address
 }
@@ -61,14 +63,32 @@ export interface SandboxVault {
 }
 
 /** An investing asset: Sky's USDS on a bridge of its own, at the mock feed's dollar price. */
-export interface SandboxSpot {
+export interface UsdsSpot {
   tag: string
   name: string
   kind: "spot"
-  conversion: SpotConversion
+  conversion: "DaiUsds"
   token: "usds"
   price: { mock: string }
 }
+
+/**
+ * A mainnet token on a fork, bought from USDC over `path`, priced by its Chainlink feed as the
+ * deploy froze it.
+ */
+export interface ForkSpot {
+  tag: string
+  name: string
+  kind: "spot"
+  conversion: "UniswapV3"
+  token: { address: Address }
+  price: { feed: Address }
+  path: SwapHop[]
+}
+
+export type SandboxSpot = UsdsSpot | ForkSpot
+
+export const isForkSpot = (spot: SandboxSpot): spot is ForkSpot => spot.conversion === "UniswapV3"
 
 export type SandboxHolding = SandboxVault | SandboxSpot
 
@@ -102,14 +122,19 @@ export function parseSandboxHoldings(list: unknown, where: string): SandboxHoldi
   if (new Set(rows.map(({ tag }) => tag)).size !== rows.length) {
     throw new Error(`${where} lists a tag twice`)
   }
-  // The factory deploys one portal per token, and every spot asset holds USDS.
-  if (rows.filter(isSpotRow).length > 1) throw new Error(`${where} lists more than one spot asset`)
+  // The factory deploys one portal per token.
+  const tokens = rows
+    .filter(isSpotRow)
+    .map((spot) => (isForkSpot(spot) ? spot.token.address.toLowerCase() : spot.token))
+  if (new Set(tokens).size !== tokens.length) {
+    throw new Error(`${where} lists two spot assets on one token`)
+  }
   return rows
 }
 
 const FIELDS = {
   vault: ["tag", "name", "conversion", "vault"],
-  spot: ["tag", "name", "kind", "conversion", "token", "price"],
+  spot: ["tag", "name", "kind", "conversion", "token", "price", "path"],
 }
 
 function sandboxHolding(entry: unknown, where: string): SandboxHolding {
@@ -127,16 +152,52 @@ function sandboxHolding(entry: unknown, where: string): SandboxHolding {
 }
 
 function sandboxSpot(row: Record<string, unknown>, fail: (what: string) => never): SandboxSpot {
-  const { conversion, token, price } = row
+  const { conversion } = row
   if (!SPOT_CONVERSIONS.includes(conversion as SpotConversion)) {
     fail(`conversion ${String(conversion)} is none of ${SPOT_CONVERSIONS.join(", ")}`)
   }
+  return conversion === "UniswapV3" ? forkSpot(row, fail) : usdsSpot(row, fail)
+}
+
+function usdsSpot(row: Record<string, unknown>, fail: (what: string) => never): UsdsSpot {
+  const { token, price, path } = row
   if (token !== "usds") fail('token must be "usds", Sky\'s USDS')
+  if (path !== undefined) fail("a DaiUsds asset takes no path")
   const { mock, ...other } = (price ?? {}) as Record<string, unknown>
   if (Object.keys(other).length || typeof mock !== "string" || !feedAnswer(mock)) {
     fail("price must be { mock: <dollars> }, above zero")
   }
-  return row as unknown as SandboxSpot
+  return row as unknown as UsdsSpot
+}
+
+/** Uniswap V3's largest fee, in hundredths of a basis point: 100%. */
+const MAX_POOL_FEE = 1_000_000
+
+/** One key, holding an address. */
+const addressOnly = (value: unknown, key: string): boolean => {
+  const entries = Object.entries((value ?? {}) as Record<string, unknown>)
+  return entries.length === 1 && entries[0][0] === key && isAddress(String(entries[0][1]))
+}
+
+function forkSpot(row: Record<string, unknown>, fail: (what: string) => never): ForkSpot {
+  const { token, price, path } = row
+  if (!addressOnly(token, "address")) fail("token must be { address }")
+  if (!addressOnly(price, "feed")) fail("price must be { feed: <Chainlink USD feed> }")
+  const hops = Array.isArray(path) ? (path as Record<string, unknown>[]) : []
+  const wellFormed = hops.every(
+    (hop) =>
+      Object.keys(hop ?? {}).length === 2 &&
+      Number.isInteger(hop.fee) &&
+      (hop.fee as number) > 0 &&
+      (hop.fee as number) <= MAX_POOL_FEE &&
+      isAddress(String(hop.token)),
+  )
+  if (!hops.length || hops.length > 4 || !wellFormed) {
+    fail("path must be 1 to 4 hops of { fee, token }, from USDC")
+  }
+  const held = (token as { address: string }).address.toLowerCase()
+  if (String(hops.at(-1)!.token).toLowerCase() !== held) fail("path must end at the token")
+  return row as unknown as ForkSpot
 }
 
 function sandboxVault(row: Record<string, unknown>, fail: (what: string) => never): SandboxVault {
@@ -213,7 +274,7 @@ export async function deployVaults(params: {
   return deployed
 }
 
-/** A spot asset the deploy placed: its bridge, and the feed that prices it. */
+/** A spot asset the deploy placed: its bridge, the feed that prices it, and its swap path. */
 export interface DeployedSpot {
   tag: string
   conversion: SpotConversion
@@ -222,38 +283,50 @@ export interface DeployedSpot {
   l2Token: string
   deployedAtBlock: string
   feed: Address
+  path?: SwapHop[]
 }
 
 /**
- * Each spot asset, with a Portal of its token from `deployPortal` and a mock feed at its price. A
- * sandbox without Sky has no USDS, and deploys none.
+ * Each spot asset, with a Portal of its token from `deployPortal`. A USDS asset gets a mock feed at
+ * its price, and a sandbox without Sky has no USDS, so deploys none. A fork asset takes its frozen
+ * feed, and one with none is left out.
  */
 export async function deploySpots(params: {
   client: ExtendedViemWalletClient
   /** Sky's USDS. */
   usds: Address | undefined
+  /** Each fork asset's frozen feed, by tag. */
+  frozen: ReadonlyMap<string, Address>
   spots: readonly SandboxSpot[]
   deployPortal: (underlying: Address) => Promise<{ portal: Address; l2Token: string }>
 }): Promise<DeployedSpot[]> {
-  const { usds } = params
-  const deployed: DeployedSpot[] = []
-  for (const spot of params.spots) {
+  const { client, usds, frozen } = params
+  const held = async (spot: SandboxSpot) => {
+    if (isForkSpot(spot)) {
+      const feed = frozen.get(spot.tag)
+      return feed && { token: spot.token.address, feed, path: spot.path }
+    }
     if (!usds) {
       console.log(`Skipping spot asset ${spot.tag}: the sandbox deploys no Sky, so has no USDS`)
-      continue
+      return undefined
     }
-    console.log(`Deploying the feed and portal of ${spot.name} (${spot.tag})...`)
-    const feed = await deployMockFeed(params.client, feedAnswer(spot.price.mock)!)
-    const deployedAtBlock = String(await params.client.getBlockNumber())
-    const { portal, l2Token } = await params.deployPortal(usds)
+    const feed = await deployMockFeed(client, feedAnswer(spot.price.mock)!)
+    return { token: usds, feed: feed.toString() as Address }
+  }
+  const deployed: DeployedSpot[] = []
+  for (const spot of params.spots) {
+    const asset = await held(spot)
+    if (!asset) continue
+    console.log(`Deploying the portal of ${spot.name} (${spot.tag})...`)
+    const deployedAtBlock = String(await client.getBlockNumber())
+    const { portal, l2Token } = await params.deployPortal(asset.token)
     deployed.push({
       tag: spot.tag,
       conversion: spot.conversion,
-      token: usds,
       portal,
       l2Token,
       deployedAtBlock,
-      feed: feed.toString() as Address,
+      ...asset,
     })
   }
   return deployed

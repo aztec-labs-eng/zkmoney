@@ -10,7 +10,7 @@ export type Command = { alias: string } & (
   | { name: "swap"; from: string; into: string; amount: string; wait: boolean }
   | { name: "recover"; id: string; to?: Address }
   | { name: "account create"; replace: boolean }
-  | { name: "account fund"; amount: string }
+  | { name: "account fund"; amount: string; to?: string }
 )
 
 const refuse = (why: string): never => {
@@ -76,8 +76,11 @@ export function parseCommand(argv: readonly string[]): Command {
     }
     case "account create":
       return { alias, name, replace: values.replace }
-    case "account fund":
-      return { alias, name, amount: amount() }
+    case "account fund": {
+      const { to } = values
+      if (to === "") return refuse("--to names no row")
+      return { alias, name, amount: amount(), to }
+    }
     default:
       return refuse(`unknown command: ${name || "(none)"}`)
   }
