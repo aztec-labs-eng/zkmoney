@@ -1,12 +1,70 @@
 import { toFailure, WalletError } from "@obsidion/core/errors"
-import { derived, service, serviceStatus, type ReadonlyStore } from "@obsidion/front-core"
-import type { EngineMethod, EngineRequests, EngineState } from "../protocol"
+import {
+  createCatchUp,
+  createMilestones,
+  derived,
+  memoryStore,
+  service,
+  serviceStatus,
+  startRuntime,
+  task,
+  valueOf,
+  within,
+  type Backoff,
+  type QueryFactory,
+  type ReadonlyStore,
+  type RuntimeDeps,
+} from "@obsidion/front-core"
+import { PasskeyPolicyError } from "@obsidion/passkey-web"
+import type {
+  EngineFailure,
+  EngineMethod,
+  EngineRequests,
+  EngineState,
+  PasskeyAssertion,
+} from "../protocol"
+
+/** How a pass over an account's deposits ended. */
+export type DepositPass =
+  /** The PXE holds every deposit the chain holds for the account. */
+  | "stored"
+  /** A swept deposit has not reached L2, so a later pass stores it. */
+  | "settling"
+  /** A part of the pass failed or gave up. */
+  | "short"
+
+export interface AccountBalance {
+  atomic: bigint
+  symbol: string
+  decimals: number
+}
+
+/** A signed-in account, registered in the PXE. */
+export interface OpenedAccount {
+  address: string
+  tag?: string
+  /**
+   * Stores in the PXE the deposits the chain holds for the account, which a PXE that never held
+   * them lacks. It awaits `reread` once a deposit is stored, before it records the deposit.
+   */
+  replayDeposits(signal: AbortSignal, reread: () => Promise<void>): Promise<DepositPass>
+  balance(): Promise<AccountBalance>
+}
+
+/** The account a passkey's answer opens, before it joins the PXE. */
+export interface FoundAccount {
+  /** The PXE holds another account's data, which this account must not join. */
+  stale: boolean
+  /** Registers the account in the PXE. */
+  open(): Promise<OpenedAccount>
+}
 
 /** What the engine needs of the wallet once it has booted. */
-export interface BootedWallet {
-  store: "opfs" | "memory"
-  rollupAddress: string
+export interface BootedWallet
+  extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
   blockNumber(): Promise<number>
+  find(assertion: PasskeyAssertion): Promise<FoundAccount>
+  /** Closes the PXE's store. A second call does nothing. */
   stop(): Promise<void>
 }
 
@@ -15,6 +73,12 @@ export interface EngineDeps {
   network: string
   threads: boolean
   boot(): Promise<BootedWallet>
+  query: QueryFactory
+  runtime: Omit<RuntimeDeps, "milestones">
+  /** Deletes what the page keeps on disk. It rejects while a store is open. */
+  removeData(): Promise<void>
+  /** Reloads the page, once the reply to the request in flight is out. */
+  reload(): void
 }
 
 /** The page's wallet, as the app sees it. */
@@ -29,7 +93,14 @@ export interface Engine {
 }
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
-const BOOT_RETRY = { baseMs: 2_000, maxMs: 30_000 }
+const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
+/** A deposit takes minutes to settle on L2, so a pass a minute finds it soon enough. */
+const DEPOSITS_MS = 60_000
+/** While a swept deposit is on its way to L2, which takes a few blocks. */
+const SETTLING_MS = 15_000
+const DEPOSITS_BACKOFF: Backoff = { baseMs: 12_000, maxMs: 300_000 }
+const BALANCE_MS = 15_000
+const BALANCE_RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
 
 type Handlers = {
   [M in EngineMethod]: (params: EngineRequests[M]["params"]) => Promise<EngineRequests[M]["result"]>
@@ -43,15 +114,68 @@ function parse(params: string): unknown {
   }
 }
 
+const failureOf = (e: unknown): EngineFailure => ({
+  ...toFailure(e),
+  ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
+})
+
+// A balance poll republishes an equal value, which the app need not hear again.
+const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
+
 export function createEngine(deps: EngineDeps): Engine {
   const wallet = service<[], BootedWallet>(
     "wallet",
     { from: [], dispose: (booted) => booted.stop(), retry: BOOT_RETRY },
     () => deps.boot(),
   )
+  const opened = memoryStore<OpenedAccount | undefined>(undefined)
+  const account = service(
+    "account",
+    { from: [wallet], when: derived([opened], (held) => held !== undefined), retry: "manual" },
+    async () => {
+      const held = opened.get()
+      if (!held) throw new WalletError("invariant", "no account is signed in")
+      return held
+    },
+  )
+  /** The last pass stored every deposit, and the balance was read since the last one stored. */
+  const replayed = memoryStore(false)
+  const balance = deps.query<[], AccountBalance>("balance", {
+    load: async (signal) => (await account.ready(signal)).balance(),
+    poll: BALANCE_MS,
+    stale: BALANCE_MS,
+    retry: BALANCE_RETRY,
+  })
+  const deposits = task("deposits", {
+    needs: { account },
+    every: DEPOSITS_MS,
+    backoff: DEPOSITS_BACKOFF,
+    async run({ account: held, signal }) {
+      const reread = async () => {
+        // The figure shown predates the deposit just stored, until this read lands.
+        replayed.set(false)
+        balance().refresh()
+        await within(balance().read(signal), "balance", { signal })
+      }
+      let pass: DepositPass = "short"
+      try {
+        pass = await within(held.replayDeposits(signal, reread), "deposits", { signal })
+      } finally {
+        replayed.set(pass === "stored")
+      }
+      if (pass === "short") throw new WalletError("scan.incomplete")
+      if (pass === "settling") return { nextMs: SETTLING_MS }
+    },
+  })
+  const milestones = createMilestones({
+    catchUp: createCatchUp(),
+    sinceLoad: deps.runtime.sinceLoad,
+  })
+  const runtime = startRuntime([deposits], { ...deps.runtime, milestones })
+
   const state = derived(
-    [wallet],
-    (booted): EngineState => ({
+    [wallet, opened, balance(), replayed],
+    (booted, held, read, complete): EngineState => ({
       build: deps.build,
       network: deps.network,
       threads: deps.threads,
@@ -60,11 +184,69 @@ export function createEngine(deps: EngineDeps): Engine {
       ...(booted.status === "ready" && {
         store: booted.value.store,
         rollupAddress: booted.value.rollupAddress,
+        identity: booted.value.identity,
+      }),
+      ...(held && {
+        account: {
+          address: held.address,
+          ...(held.tag && { tag: held.tag }),
+          ...(read.status === "ready" && {
+            balance: {
+              atomic: read.value.atomic.toString(),
+              decimals: read.value.decimals,
+              symbol: read.value.symbol,
+              // A figure whose last read failed may predate a stored deposit.
+              complete: complete && read.error === undefined,
+            },
+          }),
+        },
       }),
     }),
+    sameState,
   )
+  /** Deletes the PXE's data, behind a stopped wallet: an open store holds its files. */
+  const wipe = async () => {
+    await valueOf(wallet)?.stop()
+    await deps.removeData()
+  }
+  /** A page opens one account: a second would share its PXE, and sign-out reloads the page. */
+  let entered = false
   const handlers: Handlers = {
     blockNumber: async () => (await wallet.ready()).blockNumber(),
+    async signIn(assertion) {
+      if (entered) throw new WalletError("invariant", "an account has signed in on this page")
+      entered = true
+      try {
+        let found = await (await wallet.ready()).find(assertion)
+        if (found.stale) {
+          try {
+            await wipe()
+          } finally {
+            // Also after a failed wipe, whose wallet has stopped.
+            wallet.retry()
+          }
+          found = await (await wallet.ready()).find(assertion)
+          if (found.stale)
+            throw new WalletError("invariant", "the emptied PXE still holds another account")
+        }
+        const held = await found.open()
+        opened.set(held)
+        return { address: held.address, ...(held.tag && { tag: held.tag }) }
+      } catch (e) {
+        entered = false
+        throw e
+      }
+    },
+    async signOut() {
+      runtime.stop()
+      try {
+        await wipe()
+      } finally {
+        // Also after a failed wipe: its wallet has stopped, and the reply says the data stayed.
+        deps.reload()
+      }
+      return null
+    },
   }
   return {
     state,
@@ -73,12 +255,17 @@ export function createEngine(deps: EngineDeps): Engine {
         if (!Object.hasOwn(handlers, method)) {
           throw new WalletError("invariant", `no request named ${method}`)
         }
-        const value = await handlers[method as EngineMethod](parse(params) as null)
+        const value = await handlers[method as EngineMethod](parse(params) as never)
         return JSON.stringify({ ok: true, value })
       } catch (e) {
-        return JSON.stringify({ ok: false, failure: toFailure(e) })
+        return JSON.stringify({ ok: false, failure: failureOf(e) })
       }
     },
-    close: () => wallet.close(),
+    close() {
+      runtime.stop()
+      milestones.stop()
+      account.close()
+      wallet.close()
+    },
   }
 }

@@ -1,22 +1,41 @@
+import { createPace } from "@obsidion/core/cadence"
+import { memoryBackend, memoryStore, openDatabase, queries } from "@obsidion/front-core"
 import { bootWallet } from "./app/boot"
 import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
 import { serve } from "./app/serve"
 import { nativeHost } from "./platform/host"
+import { removePxeData } from "./platform/pxeStore"
 
 declare const __PAGE_BUILD__: string
 
-const config = readEngineConfig(import.meta.env)
-const engine = createEngine({
-  build: __PAGE_BUILD__,
-  network: config.network,
-  threads: globalThis.crossOriginIsolated === true,
-  boot: () => bootWallet(config),
-})
-const view = document.getElementById("state")
-const post = nativeHost(window)
-serve(engine, window, (state) => {
-  // For a browser's inspector: in the app the page never shows.
-  if (view) view.textContent = JSON.stringify(state, null, 2)
-  post?.(state)
-})
+// A function, so the page's stores are built here and are not module state.
+function openPage() {
+  const config = readEngineConfig(import.meta.env)
+  const pace = createPace()
+  // The web view sits in the app's window, and iOS suspends it with the app.
+  const visible = memoryStore(true)
+  const now = Date.now
+  // In memory: the chain gives back every record the page keeps.
+  const db = openDatabase(memoryBackend())
+  const query = queries({ pace, visible, now })
+  const engine = createEngine({
+    build: __PAGE_BUILD__,
+    network: config.network,
+    threads: globalThis.crossOriginIsolated === true,
+    boot: () => bootWallet(config, { query, db, now }),
+    query,
+    runtime: { db, visible, pace, now, sinceLoad: () => performance.now() },
+    removeData: removePxeData,
+    reload: () => setTimeout(() => location.reload()),
+  })
+  const view = document.getElementById("state")
+  const post = nativeHost(window)
+  serve(engine, window, (state) => {
+    // For a browser's inspector: in the app the page never shows.
+    if (view) view.textContent = JSON.stringify(state, null, 2)
+    post?.(state)
+  })
+}
+
+openPage()

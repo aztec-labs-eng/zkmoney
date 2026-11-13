@@ -1,29 +1,92 @@
-import { WalletError } from "@obsidion/core/errors"
+import { createPace } from "@obsidion/core/cadence"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { memoryBackend, memoryStore, openDatabase, queries } from "@obsidion/front-core"
+import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createEngine, type BootedWallet, type Engine } from "../src/app/engine"
+import {
+  createEngine,
+  type BootedWallet,
+  type DepositPass,
+  type Engine,
+  type FoundAccount,
+  type OpenedAccount,
+} from "../src/app/engine"
 import { serve, type PageEntry } from "../src/app/serve"
-import type { EngineState } from "../src/protocol"
+import type { EngineState, PasskeyAssertion } from "../src/protocol"
 
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 const BLOCK = 42
+const ADDRESS = `0x${"1f".repeat(32)}`
+/** More base units than a JSON number holds. */
+const ATOMIC = 2n ** 64n + 1n
+const DAI = { atomic: ATOMIC.toString(), decimals: 18, symbol: "DAI" }
+const ASSERTION: PasskeyAssertion = {
+  credentialId: "id",
+  authenticatorData: "00",
+  clientDataJSON: "7b7d",
+  signature: "30",
+}
+const SIGN_IN = JSON.stringify(ASSERTION)
 
-const booted = (): BootedWallet => ({
+const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
+  address: ADDRESS,
+  replayDeposits: () => Promise.resolve("stored"),
+  balance: () => Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 }),
+  ...over,
+})
+
+const found = (held = account(), stale = false): FoundAccount => ({
+  stale,
+  open: () => Promise.resolve(held),
+})
+
+const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   store: "opfs",
   rollupAddress: ROLLUP,
+  identity: "l1",
   blockNumber: () => Promise.resolve(BLOCK),
+  find: () => Promise.resolve(found()),
   stop: () => Promise.resolve(),
+  ...over,
 })
+
+/** A wallet whose sign-in opens `held`. */
+const holding = (held: OpenedAccount) => () =>
+  Promise.resolve(booted({ find: () => Promise.resolve(found(held)) }))
 
 const facts = { build: "2026-11-11T22:00", network: "sandbox", threads: true }
 
 /** The engine with its states as the app hears them. */
-function running(boot: () => Promise<BootedWallet>) {
-  const engine = createEngine({ ...facts, boot })
+function running(
+  boot: () => Promise<BootedWallet>,
+  removeData: () => Promise<void> = () => Promise.resolve(),
+) {
+  const pace = createPace()
+  const visible = memoryStore(true)
+  const now = Date.now
+  let reloads = 0
+  const engine = createEngine({
+    ...facts,
+    boot,
+    query: queries({ pace, visible, now }),
+    runtime: {
+      db: openDatabase(memoryBackend()),
+      visible,
+      pace,
+      now,
+      sinceLoad: () => performance.now(),
+    },
+    removeData,
+    reload: () => void reloads++,
+  })
   const states: EngineState[] = []
   const scope: { zkmEngine?: PageEntry } = {}
   const stop = serve(engine, scope, (state) => states.push(state))
   const settled = () => vi.waitFor(() => expect(states.at(-1)?.wallet).not.toBe("loading"))
-  return { engine, states, scope, stop, settled }
+  const request = async (method: string, params = "null") =>
+    JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
+  const balance = () => states.at(-1)?.account?.balance
+  return { engine, states, stop, settled, request, balance, reloads: () => reloads }
 }
 
 let open: { engine: Engine; stop: () => void } | undefined
@@ -40,7 +103,7 @@ describe("engine state", () => {
     await page.settled()
     expect(page.states).toEqual([
       { ...facts, wallet: "loading" },
-      { ...facts, wallet: "ready", store: "opfs", rollupAddress: ROLLUP },
+      { ...facts, wallet: "ready", store: "opfs", rollupAddress: ROLLUP, identity: "l1" },
     ])
   })
 
@@ -62,6 +125,156 @@ describe("engine state", () => {
   })
 })
 
+describe("engine account", () => {
+  it("shows the account and its balance, complete while the last pass stored every deposit", async () => {
+    vi.useFakeTimers()
+    let endFirst!: (pass: DepositPass) => void
+    const passes: Promise<DepositPass>[] = [
+      new Promise((resolve) => (endFirst = resolve)),
+      Promise.resolve("settling"),
+      Promise.resolve("stored"),
+      Promise.resolve("short"),
+    ]
+    const held = account({
+      tag: "ada",
+      replayDeposits: () => passes.shift() ?? Promise.resolve("stored"),
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await page.request("signIn", SIGN_IN)).toEqual({
+      ok: true,
+      value: { address: ADDRESS, tag: "ada" },
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.account).toEqual({
+      address: ADDRESS,
+      tag: "ada",
+      balance: { ...DAI, complete: false },
+    })
+    // A pass that fell short is tried again, and one that waits on L2 looks again within a minute.
+    endFirst("short")
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(page.balance()).toEqual({ ...DAI, complete: false })
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(page.balance()).toEqual({ ...DAI, complete: true })
+    // The pass a minute later falls short, so a deposit may be missing again.
+    await vi.advanceTimersByTimeAsync(50_000)
+    expect(page.balance()).toEqual({ ...DAI, complete: false })
+  })
+
+  it.each([
+    { name: "on the first pass", storingPass: 1, readFails: false },
+    // The balance stays unread through the pass after it, which finds nothing new to store.
+    { name: "on a later pass, with the balance unread", storingPass: 2, readFails: true },
+  ])(
+    "calls no balance complete over a figure older than a deposit stored $name",
+    async ({ storingPass, readFails }) => {
+      vi.useFakeTimers()
+      let passes = 0
+      let stored = false
+      let failing = false
+      let statesAtStore = Infinity
+      const held = account({
+        async balance() {
+          if (failing) throw new WalletError("balance.unread")
+          return { atomic: stored ? 100n : 0n, symbol: "DAI", decimals: 18 }
+        },
+        async replayDeposits(_signal, reread) {
+          passes++
+          if (passes > storingPass + 1) failing = false
+          if (passes !== storingPass) return "stored"
+          stored = true
+          failing = readFails
+          statesAtStore = page.states.length
+          // As the claim does: a balance it cannot read leaves its pass short.
+          const read = await bestEffort(
+            "balance.unread",
+            reread().then(() => true),
+          )
+          return read ? "stored" : "short"
+        },
+      })
+      const page = running(holding(held))
+      open = page
+      await vi.advanceTimersByTimeAsync(0)
+      await page.request("signIn", SIGN_IN)
+      await vi.advanceTimersByTimeAsync(180_000)
+      expect(page.balance()).toEqual({ ...DAI, atomic: "100", complete: true })
+      const complete = page.states
+        .slice(statesAtStore)
+        .flatMap((s) => (s.account?.balance?.complete ? [s.account.balance.atomic] : []))
+      expect(new Set(complete)).toEqual(new Set(["100"]))
+    },
+  )
+
+  it("lets a refused sign-in try again, and opens one account for the page's life", async () => {
+    const answers = [
+      () => Promise.reject(new NoWalletForPasskeyError()),
+      () => Promise.resolve(found()),
+    ]
+    const page = (open = running(() => Promise.resolve(booted({ find: () => answers.shift()!() }))))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toEqual({
+      ok: false,
+      failure: {
+        code: "unknown",
+        detail: expect.any(String),
+        refusal: { name: "NoWalletForPasskeyError", message: expect.any(String) },
+      },
+    })
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+
+  /** A wallet whose PXE holds another account, then the wallet booted after it. */
+  const staleThenFresh = () => {
+    const boots = [
+      () => Promise.resolve(booted({ find: () => Promise.resolve(found(account(), true)) })),
+      holding(account({ tag: "fresh" })),
+    ]
+    return () => boots.shift()!()
+  }
+  const fresh = { ok: true, value: { address: ADDRESS, tag: "fresh" } }
+
+  it("empties a PXE that holds another account before it opens this one", async () => {
+    let data = "another account's"
+    const page = (open = running(staleThenFresh(), async () => void (data = "none")))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toEqual(fresh)
+    expect(data).toBe("none")
+    expect(page.states.at(-1)).toMatchObject({ wallet: "ready", account: { tag: "fresh" } })
+  })
+
+  it("boots the wallet again when the PXE could not be emptied, so a later sign-in can", async () => {
+    const removals = [() => Promise.reject(new WalletError("unknown")), () => Promise.resolve()]
+    const page = (open = running(staleThenFresh(), () => removals.shift()!()))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({
+      ok: false,
+      failure: { code: "unknown" },
+    })
+    expect(await page.request("signIn", SIGN_IN)).toEqual(fresh)
+  })
+
+  it.each([
+    { name: "answers", removeData: () => Promise.resolve(), reply: { ok: true, value: null } },
+    {
+      name: "says its delete failed",
+      removeData: () => Promise.reject(new WalletError("unknown")),
+      reply: { ok: false, failure: { code: "unknown" } },
+    },
+  ])("a sign-out $name and reloads the page", async ({ removeData, reply }) => {
+    const page = (open = running(() => Promise.resolve(booted()), removeData))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("signOut")).toEqual(reply)
+    expect(page.reloads()).toBe(1)
+  })
+})
+
 describe("engine requests", () => {
   const ready = () => Promise.resolve(booted())
   const unknown = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
@@ -79,7 +292,6 @@ describe("engine requests", () => {
   ])("$method($params) replies $reply.ok over the page's entry", async (request) => {
     const page = (open = running(request.boot))
     await page.settled()
-    const reply = await page.scope.zkmEngine!.request(request.method, request.params)
-    expect(JSON.parse(reply)).toEqual(request.reply)
+    expect(await page.request(request.method, request.params)).toEqual(request.reply)
   })
 })

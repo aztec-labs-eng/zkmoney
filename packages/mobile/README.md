@@ -32,6 +32,8 @@ You need Xcode, CocoaPods (`brew install cocoapods`) and a bootstrapped checkout
 
 After a change to the page, repeat `pnpm build:mobile-engine` and `pnpm engine:sync`, then build the app again. The screen's "Page built" row shows which page the app carries.
 
+The page checks the node against L1 through the profile's L1 RPC, which is the sandbox's anvil at `localhost:8545`. `VITE_L1_RPC_URL` names another one.
+
 To inspect the page, open Safari's Develop menu and pick the simulator. Only a debug build allows it.
 
 ## Working on it

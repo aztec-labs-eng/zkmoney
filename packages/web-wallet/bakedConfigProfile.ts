@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs"
 import type { Plugin } from "vite"
 import {
   ConfigProfileError,
+  assertProfilePolicy,
   fetchConfigProfile,
+  parseNetwork,
   parseServedProfile,
   resolveWalletProfileDocument,
   type ConfigProfile,
 } from "@obsidion/config-client"
-import { assertProfilePolicy, parseNetwork } from "./src/config/profilePolicy.js"
 
 /**
  * Bakes the config profile into the bundle so the wallet can boot when the config service is

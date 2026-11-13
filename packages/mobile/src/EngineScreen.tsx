@@ -111,6 +111,7 @@ export function EngineScreen({ engine }: { engine: EngineClient }) {
           label={copy.rows.rollup}
           value={state?.rollupAddress && shortAddress(state.rollupAddress)}
         />
+        <Row label={copy.rows.identity} value={state?.identity && copy.identity[state.identity]} />
         <Row label={copy.rows.store} value={state?.store && copy.store[state.store]} />
         <Row
           label={copy.rows.proving}

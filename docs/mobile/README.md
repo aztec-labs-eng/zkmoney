@@ -4,24 +4,19 @@ title: The mobile app
 
 # The mobile app
 
-The mobile app is an Expo app for iOS that runs the web wallet's own code. The wallet's logic is a
-web page with no interface: the sdk, front-core and a full PXE, as the browser wallet runs them. The
-app loads that page into a web view that never shows, and draws its screens in React Native from
-what the page reports.
+The mobile app is an Expo app for iOS that runs the web wallet's own code. The wallet's logic is a web page with no interface: the sdk, front-core and a full PXE, as the browser wallet runs them. The app loads that page into a web view that never shows, and draws its screens in React Native from what the page reports.
 
 ## Why the wallet runs in a web view
 
-React Native's JavaScript engine, Hermes, cannot run WebAssembly. The PXE needs WebAssembly to
-simulate circuits, to prove with bb.js and to keep its sqlite store. A web view runs all three
-unchanged, so the app takes a new Aztec version when the web wallet does, with no native port of
-any Aztec package. That keeps the rule against copying `@aztec/*` logic.
+The PXE needs WebAssembly to simulate circuits, to hash, sign and prove with bb.js, and to keep its sqlite store. bb.js ships one WebAssembly build, which needs shared memory and worker threads. A web view runs all of it unchanged, so the app takes a new Aztec version when the web wallet does, with no native port of any Aztec package. That keeps the rule against copying `@aztec/*` logic.
 
-The earlier native app took the other path. It replaced each WebAssembly package with a native
-one, and every Aztec release meant porting them again. It was removed in
-[#1941](https://github.com/aztec-labs-eng/obsidion-wallet/pull/1941).
+React Native's JavaScript engine, Hermes, cannot host the PXE. Its WebAssembly support is [a preview](https://tmikov.blogspot.com/2026/02/webassembly-comes-to-hermes_01829874520.html) that interprets a module and has no shared memory, so bb.js does not load. Hermes also has no worker threads and no store the PXE can open. An iOS app's own process may not compile code at run time, so any JavaScript engine inside it would interpret WebAssembly. A web view's process compiles it.
 
-iOS runs a web view's content in a process of its own, so the PXE's memory does not count against
-the app's.
+Two things would reopen the choice: Hermes shipping WebAssembly with shared memory in a React Native release, or Aztec publishing bb.js and the ACVM for React Native. The app's screens reach the page only through the bridge, so another host would change no screen.
+
+The earlier native app took the other path. It replaced each WebAssembly package with a native one, and every Aztec release meant porting them again. It was removed in [#1941](https://github.com/aztec-labs-eng/obsidion-wallet/pull/1941).
+
+iOS runs a web view's content in a process of its own, so the PXE's memory does not count against the app's.
 
 ## The two packages
 
@@ -30,86 +25,87 @@ the app's.
 | `packages/mobile-engine` | The page. A workspace member, built with Vite against sdk and front-core. `src/app` composes the wallet, `src/platform` holds the web view adapters, and `src/protocol.ts` types the bridge. |
 | `packages/mobile` | The Expo app. It is outside the pnpm workspace, with its own lockfile, so React Native stays out of the monorepo's install. `modules/wallet-engine` is its one native module, in Swift. |
 
-The app takes two things from the page: its built `dist`, which `pnpm engine:sync` copies into the
-native module, and the types in `protocol.ts`, which the app's tsconfig maps by path. It imports no
-workspace package at run time. The app's README has
-[the steps to run it](../../packages/mobile/README.md#run-it-on-a-simulator).
+The app takes two things from the page: its built `dist`, which `pnpm engine:sync` copies into the native module, and the types in `protocol.ts`, which the app's tsconfig maps by path. It imports no workspace package at run time. The app's README has [the steps to run it](../../packages/mobile/README.md#run-it-on-a-simulator).
 
 ## The bridge
 
 The page and the app exchange JSON text, so neither side converts a value on the way.
 
-- **State, from the page.** The page posts its whole `EngineState` each time it changes: whether
-  the wallet is loading, ready or failed, where the PXE keeps its data, and whether the page can
-  prove on several threads. The native module keeps the last state, for an app that starts
-  listening after the page posted it.
-- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result. A
-  request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where
-  `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or
-  iOS ended its process, gives `wallet.notReady`.
+- **State, from the page.** The page posts its whole `EngineState` each time it changes: whether the wallet is loading, ready or failed, which rollup it syncs and whether L1 confirmed it, where the PXE keeps its data, and whether the page can prove on several threads. Once an account signs in, the state adds its address, its name and its balance. The balance is whole base units as decimal text, because the amount can exceed what a JSON number holds. The native module keeps the last state, for an app that starts listening after the page posted it.
+- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn` and `signOut`. A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
 
-A screen turns a failure's code into its own words. A failure's `detail` is debug text, and only
-a development build shows it.
+A screen turns a failure's code into its own words. A passkey refusal is the exception: passkey-web words its refusals itself, so the failure carries the refusal's name and those words, and a screen shows them as they are. A failure's `detail` is debug text, and only a development build shows it.
 
-In the page, `createEngine` builds the wallet as a front-core **Service** and derives the state as
-a **Store**, and `serve` puts both on the bridge. A failed boot retries with a backoff, because a
-phone loses its network often. In the app, `createEngineClient` turns the native module into a
-store that a screen reads with `useSyncExternalStore`.
+In the page, `createEngine` builds the wallet as a front-core **Service** and derives the state as a **Store**, and `serve` puts both on the bridge. A failed boot retries with a backoff, because a phone loses its network often. The signed-in account is a second **Service**, its deposits a **Task** and its balance a **Query**. In the app, `createEngineClient` turns the native module into a store that a screen reads with `useSyncExternalStore`.
 
 ## The web view
 
-`modules/wallet-engine` owns one `WKWebView` for the life of the process. Reloading the app's
-JavaScript makes a new native module, which takes over the same web view: a second page could not
-open the PXE's data while the first holds it.
+`modules/wallet-engine` owns one `WKWebView` for the life of the process. Reloading the app's JavaScript makes a new native module, which takes over the same web view: a second page could not open the PXE's data while the first holds it.
 
-- It serves the page from the app bundle at `zkm-engine://app/`, through a URL scheme handler. A
-  page loaded from a file URL gets no response headers, and the page needs the cross-origin
-  isolation headers to share memory between its proving threads. WebKit treats the scheme as a
-  secure context, so the page has OPFS.
-- It sits in the app's window, one point wide and almost transparent. WebKit suspends a web view
-  that is in no window.
-- It refuses every navigation away from its own origin, and hears messages only from the page's
-  own main frame. WebKit gives a message handler to every frame.
-- It asks for mobile content, so its user agent names an iPhone and bb.js applies its own iPhone
-  memory settings. A desktop user agent gets a Mac's sizes, which exhaust a phone's memory
-  ([why](../conventions/bb-ios-settings.md#why-it-exists)).
-- Safari can inspect it only in a debug build. A debug build also writes the page's uncaught
-  errors to the device log, marked `[wallet page]`, because a hidden web view has no console.
-- When iOS kills the web view's process to free memory, the module tells the app the page has no
-  state, and loads the page again. The PXE opens the data it saved.
+- It serves the page from the app bundle at `zkm-engine://app/`, through a URL scheme handler. A page loaded from a file URL gets no response headers, and the page needs the cross-origin isolation headers to share memory between its proving threads. WebKit treats the scheme as a secure context, so the page has OPFS.
+- It sits in the app's window, one point wide and almost transparent. WebKit suspends a web view that is in no window.
+- It refuses every navigation away from its own origin, and hears messages only from the page's own main frame. WebKit gives a message handler to every frame.
+- It asks for mobile content, so its user agent names an iPhone and bb.js applies its own iPhone memory settings. A desktop user agent gets a Mac's sizes, which exhaust a phone's memory ([why](../conventions/bb-ios-settings.md#why-it-exists)).
+- Safari can inspect it only in a debug build. A debug build also writes the page's uncaught errors to the device log, marked `[wallet page]`, because a hidden web view has no console.
+- When iOS kills the web view's process to free memory, the module tells the app the page has no state, and loads the page again. The PXE opens the data it saved.
 
-The PXE's data is sqlite over OPFS, in the web view's own storage, named by rollup. A web view
-without OPFS keeps it in memory, and the state says so.
+The PXE's data is sqlite over OPFS, in the web view's own storage, named by the rollup the boot checks settle on. A web view without OPFS keeps it in memory, and the state says so.
 
 The app is built for iPhone only. Nobody has run it on an iPad.
 
+## The boot checks
+
+The page runs the web wallet's checks before it opens the PXE's data. The rules are shared code, so one changes in one place. Each front builds its own L1 client and words its own refusals.
+
+- **The profile's policy.** `assertProfilePolicy`, in `@obsidion/config-client`, refuses a profile with no Oxide deployment, a mainnet one that pins no deploy cut, and a dev or sandbox manifest on a durable network.
+- **The rollup's identity.** The page reads the rollup's version and addresses from the profile's portal on L1, and asks the node for the same. `bootIdentity`, in front-core, judges the two reads: the node must agree with L1. When L1 gives no identity at all, the node's own answer stands in, because the node is always the build's own, and the state reports `identity` as `node`. The profile's rollup version must match too.
+- **The pinned wallet.** The PXE's data is named after the rollup the check settled on, and the wallet takes that identity in place of the node's later answers.
+
+A node or an L1 RPC that goes silent holds the boot for about 30 seconds. The node's read has that deadline in front-core, and the page's L1 client tries each of its two requests twice, for 7.5 seconds each. The L1 read has no deadline of its own: an RPC that answers and then stalls, or that asks the page to wait before a retry, holds the boot for longer.
+
+A node, L1 RPC or profile that disagrees with L1 fails the boot with `config.invalid`. The L1 RPC is the profile's, or `VITE_L1_RPC_URL` when the build sets it.
+
+The page leaves out what the web wallet does for cases the app does not have: a node or RPC the user set in Settings, a profile baked into the build for when the config service is down, and the zkJWT key comparison.
+
+## Signing in
+
+`signIn` takes a passkey's answer and opens the account it finds. Whoever asks the passkey picks the challenge and the wallet's two PRF salts, never the page. An account accepts a passkey's signature over a transaction's hash whatever domain it names, so a page that chose the challenge could have the passkey sign a payment.
+
+The page runs the web wallet's rule for a device that has never held the account (`src/app/signIn.ts`). The rules are passkey-web's and front-core's, and the page orders them:
+
+1. Each PRF slot gives a candidate master key, behind passkey-web's gates on the answer.
+2. The signature recovers to two possible public keys. The account a candidate predicts on Ethereum lists the keys installed on it. That list picks the passkey's key and gives the account's whole key set.
+3. The Registry's record must name the address a candidate derives with that set. The account's name is the one the passkey carries, when it hashes to the name that record registered.
+
+Only the passkey an account was created with derives its master key, so a backup passkey finds no account. An account registered only on a retired rollup finds none either. A refusal is passkey-web's own error, such as `NoWalletForPasskeyError`, worded for an iPhone.
+
+The page then registers the account in the PXE, with a signer that always refuses: the app has no screen that signs. A PXE holds one account. When it lists another account, from a sign-in on an earlier launch, the page deletes its data and boots the wallet again before it registers this one. The PXE lists an account once its registration finished. A page killed halfway through one leaves that account's keys unlisted, which this check cannot see: the PXE has no call that lists the keys it holds.
+
+The master key stays in the page's memory, and nothing saves it between launches. A reload therefore signs the account out, though the PXE keeps its data until the same account signs in again or another replaces it. `signOut` stops the PXE, deletes everything the page keeps on disk, every rollup's store included, and reloads the page. It needs no booted wallet. It reloads even when the delete fails, and its reply says which happened.
+
+## The balance
+
+A PXE that never held the account reads a balance of zero until it has three things. The page sets them up after a sign-in (`src/app/account.ts`):
+
+- the token's immutables, read from its L1 portal and checked against the ones its bridge publishes (`portalTokenImmutables`, in front-core);
+- the senders the account's notes are tagged by (`setupSipaDiscovery`);
+- the account's swept deposits, which the PXE stores again from Ethereum. Storing one is a simulation and sends nothing. A deposit is stored on the token of the row it settled on, so a Savings deposit is stored too, though the state reports Main's balance alone.
+
+A **Task** replays the deposits every minute with front-core's `scanSipaDeposits` and `claimSipaDeposits`, and a **Query** reads the balance every 15 seconds. The state's balance says `complete: true` only while the last pass stored every deposit and the last balance read succeeded. It says `false` while a pass fell short, and while a swept deposit has not reached L2, when the next pass comes after 15 seconds. The balance is read again after a deposit is stored and before `complete` turns true, so a complete figure never predates a stored deposit.
+
+The page publishes nothing. A deposit sent to the account's name waits at its address until a wallet publishes that address, which the web wallet does and this page does not. Once it is published and swept, the page's next pass stores it.
+
 ## What the app does
 
-The app boots the PXE against the node its config profile names, shows the page's state, and asks
-the page for the newest block. The page proves with bb.js, as the web wallet does on an iPhone.
+The app boots the PXE against the node its config profile names, shows the page's state, and asks the page for the newest block. The page proves with bb.js, as the web wallet does on an iPhone.
 
-It has no accounts, so it holds no keys and no funds. These are not built:
+The page can sign in and read a balance, but the app has no screen for either and asks no passkey, so it holds no keys and no funds. These are not built:
 
-- **Accounts and passkeys.** The master key comes from a passkey under `auth.zk.money`, so the app
-  needs an `apple-app-site-association` file on that host that names its bundle id. That file gives
-  the app full passkey authority over every account, as the related-origins file does for a web
-  origin.
-- **The web wallet's boot checks.** The page trusts the profile and the node as it finds them. The
-  web wallet also checks the profile against its policy and the node's rollup against L1, and
-  names its stores after the rollup that L1 reports. Those checks live in `web-wallet/src`, and
-  the page needs them before it handles an account.
-- **Sessions.** The web wallet builds its **Page** and **Session** in `web-wallet/src`, which no
-  package may import. The mobile page needs that composition moved down to front-core before it
-  can open a session. Signing out must also end the page: reloading the app's JavaScript leaves
-  the web view, and whatever it holds in memory, in place.
-- **Where keys rest.** The PXE's data sits in the web view's default data store, which iOS
-  includes in device backups. That needs a decision before the PXE holds an account's keys.
-- **Native proving.** A native barretenberg prover replaces only the final Chonk proof, through
-  the PXE's `proverOrOptions`.
-- **Paylink deep links.** A paylink's fragment is a bearer secret, and iOS does not reserve a
-  custom URL scheme for one app. Expo registers the bundle id as such a scheme in every build.
-  Paylinks must open the app through universal links only, and the app must ignore a URL that
-  arrives on a custom scheme.
+- **The passkey prompt.** iOS asks for a passkey only for a domain that names the app. Staging's passkeys live under `staging.zk.money` and production's under `auth.zk.money`, so each host needs an `apple-app-site-association` file that names the app's bundle id. That file gives the app full passkey authority over every account on that host, as the related-origins file does for a web origin.
+- **Sessions.** The web wallet builds its **Page** and **Session** in `web-wallet/src`, which no package may import. Signing in and reading a balance do not need them. Activity, sends and everything else the **Session** owns need that composition moved down to front-core.
+- **Where keys rest.** The PXE's data sits in the web view's default data store, which iOS includes in device backups. Once an account signs in, that data holds its viewing keys until `signOut` or another account's sign-in deletes it. That needs a decision before the app signs in on a network with real funds.
+- **Native proving.** A native barretenberg prover replaces only the final Chonk proof, through the PXE's `proverOrOptions`.
+- **Paylink deep links.** A paylink's fragment is a bearer secret, and iOS does not reserve a custom URL scheme for one app. Expo registers the bundle id as such a scheme in every build. Paylinks must open the app through universal links only, and the app must ignore a URL that arrives on a custom scheme.
 - **Android.**
 
 ## What the page repeats from the web wallet
@@ -118,9 +114,13 @@ The page may not import `web-wallet`, so it repeats three small pieces of it:
 
 - the Vite glue in `vite.config.ts`: the node polyfill resolve fix and the sqlite runtime assets;
 - the two shims in `src/shims`, for a native KZG addon and `node:module`;
-- `src/platform/pxeStore.ts`, which opens the PXE's store as the web wallet's `createPxeStore`
-  does.
+- `src/platform/pxeStore.ts`, which opens the PXE's store as the web wallet's `createPxeStore` does.
 
-A package below both fronts should own them, beside `passkey-web`. The page's bundle is also
-larger than it needs to be, about 80 MB: front-core has one entry point, so importing its
-**Service** and **Store** brings in all of it.
+A package below both fronts should own them, beside `passkey-web`.
+
+It also orders shared rules its own way in two places, where the web wallet's ordering lives in `web-wallet/src`:
+
+- `src/app/signIn.ts` is the fresh-device branch of the web wallet's `enterOnce` (`features/onboarding/oxideOnboarding.ts`), with the catalog's account factories as `features/registration/oxideGenerations.ts` lists them;
+- `src/app/account.ts` reads the deployment's facts as `app/pageChain.ts` does, builds the identity catalog as `oxideGenerations.ts` does, and derives the deposit keys and wires the scan as `features/deposit/sipaRail.ts` and `sipaTasks.ts` do, without the parts that publish or that a screen watches.
+
+A rule that changes in front-core or passkey-web reaches both fronts. A step the web wallet adds to its own ordering does not reach the page. The page's bundle is also larger than it needs to be, about 80 MB: front-core has one entry point, so importing its **Service** and **Store** brings in all of it.

@@ -1,11 +1,12 @@
 import { Network } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
 
 /** The build's settings, under the web wallet's variable names. */
 export interface EngineConfig {
   network: string
   profileUrl?: string
   expectedProfileId?: string
+  /** Read in place of the profile's L1 RPC. */
+  l1RpcUrl?: string
   /** Sent to a node behind a gateway. It ships in the bundle, as the web wallet's does. */
   nodeApiKey?: string
 }
@@ -15,6 +16,7 @@ type Env = Partial<
     | "VITE_NETWORK"
     | "VITE_CONFIG_PROFILE_URL"
     | "VITE_CONFIG_EXPECTED_PROFILE_ID"
+    | "VITE_L1_RPC_URL"
     | "VITE_NODE_API_KEY",
     string
   >
@@ -26,12 +28,7 @@ export function readEngineConfig(env: Env): EngineConfig {
     network: env.VITE_NETWORK || Network.SANDBOX,
     profileUrl: env.VITE_CONFIG_PROFILE_URL || undefined,
     expectedProfileId: env.VITE_CONFIG_EXPECTED_PROFILE_ID || undefined,
+    l1RpcUrl: env.VITE_L1_RPC_URL || undefined,
     nodeApiKey: env.VITE_NODE_API_KEY || undefined,
   }
-}
-
-export function parseNetwork(raw: string): Network {
-  const network = Object.values(Network).find((known) => known === raw)
-  if (!network) throw new WalletError("config.invalid", `unknown VITE_NETWORK "${raw}"`)
-  return network
 }

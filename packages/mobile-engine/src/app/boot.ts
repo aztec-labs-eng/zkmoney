@@ -1,37 +1,121 @@
 import { createLogger } from "@aztec-labs/foundation/log"
-import { resolveWalletProfile } from "@obsidion/config-client"
+import {
+  assertProfilePolicy,
+  createArtifactCatalog,
+  parseNetwork,
+  resolveWalletProfile,
+} from "@obsidion/config-client"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
-import { bestEffort } from "@obsidion/core/errors"
-import { createNode, ObsidionWallet } from "@obsidion/sdk"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { contractServiceFactory, readNodeIdentity } from "@obsidion/front-core"
+import {
+  createClassArtifactResolver,
+  createNode,
+  NodeContractServiceStorage,
+  ObsidionWallet,
+  readPortalChainIdentity,
+} from "@obsidion/sdk"
+import { createPublicClient, http, type Hex, type PublicClient } from "viem"
 import { openPxeStore } from "../platform/pxeStore"
-import { parseNetwork, type EngineConfig } from "./config"
+import { openAccounts, type PageDeps } from "./account"
+import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
+import { checkedIdentity } from "./identity"
 
-/** The wallet's PXE over the node the config profile names, proving with bb.js in the page. */
-export async function bootWallet(config: EngineConfig): Promise<BootedWallet> {
+/**
+ * For reads the boot or a sign-in waits on. The identity read is two requests in a row, each
+ * tried twice: a silent RPC holds the boot for about 30 s, as a silent node does.
+ */
+const L1_REQUEST_TIMEOUT_MS = 7_500
+const L1_RETRIES = 1
+/** For log scans, which a public RPC answers slowly. */
+const L1_SCAN_TIMEOUT_MS = 15_000
+
+/**
+ * The wallet's PXE over the node the config profile names, proving with bb.js in the page. The
+ * profile passes the wallet's policy and the node agrees with L1 before the PXE's data opens.
+ */
+export async function bootWallet(config: EngineConfig, page: PageDeps): Promise<BootedWallet> {
+  const log = createLogger("mobile-engine:boot")
   const network = parseNetwork(config.network)
+  const l1ChainId = l1ChainIdForNetwork(network)
+  const { profileUrl } = config
+  if (!profileUrl) throw new WalletError("config.invalid", "the build names no config profile")
   const profile = await resolveWalletProfile({
-    profileUrl: config.profileUrl,
+    profileUrl,
     expectedProfileId: config.expectedProfileId,
     network,
   })
+  const oxide = assertProfilePolicy(profile, network)
+  const { portal } = oxide
   const node = createNode(profile.nodeUrl, config.nodeApiKey)
-  const rollupAddress = (await node.getNodeInfo()).l1ContractAddresses.rollupAddress.toString()
-  const { store, kind } = await openPxeStore(rollupAddress)
+  const l1RpcUrl = config.l1RpcUrl ?? profile.version.l1RpcUrl
+  const l1 = (options: Parameters<typeof http>[1]) =>
+    createPublicClient({ transport: http(l1RpcUrl, { ...options, batch: true }) }) as PublicClient
+  const quick = l1({ timeout: L1_REQUEST_TIMEOUT_MS, retryCount: L1_RETRIES })
+  const [fromL1, fromNode] = await Promise.allSettled([
+    readPortalChainIdentity(quick, portal as Hex, l1ChainId),
+    readNodeIdentity(node),
+  ])
+  const { identity, unverified } = checkedIdentity(fromL1, fromNode, {
+    l1ChainId,
+    profileRollupVersion: profile.profile.shared.rollupVersion,
+  })
+  if (unverified) log.warn(`no rollup identity from L1 (${unverified.call}): the node's stands in`)
+  const artifacts = createArtifactCatalog({
+    profileUrl,
+    profileId: profile.profile.profileId,
+    versionId: profile.versionId,
+    expectedSha256: profile.version.artifactManifestSha256,
+  })
+  const contractService = contractServiceFactory({
+    network,
+    // An artifact memo for the page's life: every address comes from the profile at each boot.
+    storage: new NodeContractServiceStorage(network),
+    options: {
+      source: "profile",
+      config: profile.snapshot,
+      resolveClassArtifact: createClassArtifactResolver(artifacts.resolvePin),
+      listClassIds: artifacts.classIds,
+      oxideEnvProfile: oxide,
+    },
+  })
+  const { store, kind } = await openPxeStore(identity.rollupAddress)
   try {
     const wallet = await ObsidionWallet.create(
       node,
-      { proverEnabled: true, l1ChainId: l1ChainIdForNetwork(network) },
+      { proverEnabled: true, l1ChainId },
       {
         loggers: { pxe: createLogger("pxe"), prover: createLogger("pxe:prover") },
         store,
       },
+      {
+        chainInfo: { l1ChainId: identity.l1ChainId, rollupVersion: Number(identity.rollupVersion) },
+        networkId: identity.rollupAddress,
+        contractService,
+      },
     )
+    const accounts = openAccounts(
+      {
+        wallet,
+        l1: quick,
+        l1Scans: l1({ timeout: L1_SCAN_TIMEOUT_MS }),
+        network,
+        l1ChainId,
+        rollupVersion: String(identity.rollupVersion),
+        oxide,
+      },
+      page,
+    )
+    // The engine stops a wallet to delete its data, and again when it lets the wallet go.
+    let stopped: Promise<void> | undefined
     return {
       store: kind,
-      rollupAddress,
+      rollupAddress: identity.rollupAddress,
+      identity: unverified ? "node" : "l1",
       blockNumber: () => node.getBlockNumber(),
-      stop: () => wallet.pxe.stop(),
+      find: accounts.find,
+      stop: () => (stopped ??= wallet.pxe.stop()),
     }
   } catch (e) {
     // The store holds its files until it closes, and the next try opens them again.

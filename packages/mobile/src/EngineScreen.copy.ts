@@ -19,11 +19,16 @@ export const copy = {
   rows: {
     network: "Network",
     rollup: "Rollup",
+    identity: "Rollup check",
     store: "Wallet data",
     proving: "Proving",
     build: "Page built",
   },
   network: { sandbox: "Sandbox", testnet: "Testnet", mainnet: "Mainnet" } as Record<string, string>,
+  identity: {
+    l1: "Matches Ethereum",
+    node: "Couldn't check on Ethereum",
+  } satisfies Record<NonNullable<EngineState["identity"]>, string>,
   store: {
     opfs: "Saved on this phone",
     memory: "Not saved on this phone",

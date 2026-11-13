@@ -1,22 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { parseNetwork, readEngineConfig } from "../src/app/config"
+import { readEngineConfig } from "../src/app/config"
 import { nativeHost } from "../src/platform/host"
 import type { EngineState } from "../src/protocol"
 
 describe("engine config", () => {
   it("names the sandbox when the build names no network, and drops empty settings", () => {
-    const empty = { VITE_NETWORK: "", VITE_NODE_API_KEY: "" }
+    const empty = { VITE_NETWORK: "", VITE_L1_RPC_URL: "", VITE_NODE_API_KEY: "" }
     expect(readEngineConfig(empty)).toEqual({ network: "sandbox" })
-  })
-
-  it.each(["sandbox", "testnet", "mainnet"])("accepts the %s network", (network) => {
-    expect(parseNetwork(network)).toBe(network)
-  })
-
-  it("refuses a network it does not know", () => {
-    expect(() => parseNetwork("devnet")).toThrowError(
-      expect.objectContaining({ code: "config.invalid" }),
-    )
   })
 })
 

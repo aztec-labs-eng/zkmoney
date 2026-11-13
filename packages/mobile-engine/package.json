@@ -14,10 +14,14 @@
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/kv-store": "v6.0.0",
     "@aztec-labs/sqlite3mc-wasm": "v6.0.0",
+    "@aztec-labs/stdlib": "v6.0.0",
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
-    "@obsidion/sdk": "workspace:*"
+    "@obsidion/passkey-web": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
+    "@oxide/l1-contracts": "workspace:*",
+    "viem": "2.57.1"
   },
   "devDependencies": {
     "@obsidion/lint-config": "workspace:*",
