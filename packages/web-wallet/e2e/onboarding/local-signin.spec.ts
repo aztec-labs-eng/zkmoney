@@ -11,6 +11,7 @@ import {
   writeWalletKey,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
+import { homeScreen } from "../support/wallet"
 
 /**
  * The local route on a real Chromium ceremony: an account made on a phone, then opened on a laptop
@@ -32,7 +33,7 @@ const DESKTOP_UA =
 /** How many accounts the sign-in screen shows at once; the rest scroll. */
 const VISIBLE_ROWS = 5
 
-const home = (page: Page) => page.getByText(/^(Balance|Main account)$/i)
+const home = (page: Page) => homeScreen(page)
 
 async function logOut(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Log out" }).click()
