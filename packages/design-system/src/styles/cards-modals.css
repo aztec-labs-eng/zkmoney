@@ -1208,3 +1208,20 @@
   position: absolute;
   inset: -8px;
 }
+
+/* ============================================================
+   Shell navigation: SideNav, TopBar and their parts (New UI 3.0)
+   ============================================================ */
+
+/* end of shell navigation */
+
+/* ------------------------------------------------------------
+   (spacer between the navigation and content sections)
+   ------------------------------------------------------------ */
+
+/* ============================================================
+   Shell content: page header, balance hero, menu list, section
+   header, promo carousel, coming-soon card (New UI 3.0)
+   ============================================================ */
+
+/* end of shell content */

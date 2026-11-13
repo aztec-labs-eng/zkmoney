@@ -33,6 +33,8 @@
   --glass-secondary-tint: rgba(36, 36, 36, 0.75); /* the "secondary" capsule's charcoal glass */
   --brand-disabled-base: #1a1a1a; /* under a disabled brand-gradient button's dimmed gradient */
   --brand-disabled-text: rgba(255, 255, 255, 0.5);
+  --surface-chip: rgba(var(--ink-rgb), 0.15); /* the neutral coming-soon pill */
+  --surface-icon: rgba(var(--ink-rgb), 0.1); /* the disc behind a list row's glyph */
 
   /* ---- Shadows ---- */
   --shadow-raised: 0 0 #0000; /* cards and controls lifted off the canvas */
@@ -48,6 +50,7 @@
   --text-secondary: #bfc2d7; /* AppTheme.secondaryText */
   --text-tab-inactive: #c7cdea; /* AppTheme.inactiveTabText */
   --text-muted: #8b8fa8; /* finished and upcoming steps */
+  --text-label: #8b9dbc; /* group labels in the side navigation */
 
   /* ---- Semantic accents; the -rgb channels tint fills with an alpha ---- */
   --accent-gold-rgb: 238, 208, 78;
@@ -67,6 +70,10 @@
   /* ---- Borders ---- */
   --border-hairline: rgba(var(--ink-rgb), 0.08); /* AppTheme.divider */
   --border-solid: #303030;
+  --border-card: rgba(var(--ink-rgb), 0.07); /* card and list outlines on the shell */
+  --border-panel: rgba(var(--ink-rgb), 0.1); /* the side navigation's edge */
+  --border-field: rgba(76, 94, 160, 0.5); /* the side navigation's search field */
+  --border-accent: #254a88; /* the side navigation's rule under the search field */
 
   /* ---- Gradients ---- */
   --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%); /* purpleCyanGradient */
@@ -93,18 +100,46 @@
 
   /* ---- Radii ---- */
   --radius-4: 4px;
+  --radius-8: 8px;
   --radius-12: 12px; /* default card radius (.cardContainer) */
   --radius-16: 16px;
   --radius-32: 32px;
   --radius-full: 9999px;
 
   /* ---- Spacing scale ---- */
+  --space-2: 2px;
   --space-4: 4px;
   --space-8: 8px;
   --space-12: 12px;
   --space-16: 16px;
+  --space-20: 20px;
   --space-24: 24px;
   --space-32: 32px;
+  --space-40: 40px;
+  --space-80: 80px;
+
+  /* ---- Type scale: sizes the type helper classes and components read ---- */
+  --font-size-10: 10px;
+  --font-size-11: 11px;
+  --font-size-13: 13px;
+  --font-size-14: 14px;
+  --font-size-16: 16px;
+  --font-size-17: 17px;
+  --font-size-18: 18px;
+  --font-size-24: 24px;
+  --font-size-26: 26px;
+  --font-size-48: 48px;
+
+  /* ---- Shell layout ---- */
+  --shell-nav-width: 300px; /* the side navigation */
+  --shell-topbar-height: 72px;
+  --shell-content-width: 820px; /* a page's column inside the shell */
+
+  /* ---- Breakpoints, mirrored by BREAKPOINTS in tokens.ts. Custom properties cannot drive a
+     media query, so stylesheets write the pixel value and name the token beside it. ---- */
+  --breakpoint-phone: 640px; /* at or below: the phone layout */
+  --breakpoint-compact: 960px; /* at or below: the narrow side navigation */
+  --breakpoint-wide: 1180px; /* above: room for a side rail beside the content */
 
   /* ---- Type ---- */
   --font-display: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -155,6 +190,10 @@
   --accent-orange: #a3560f;
 
   --border-solid: #e1dfea;
+  --border-field: rgba(76, 94, 160, 0.35);
+  --border-accent: #c9c3e6;
+
+  --text-label: #5f6b85;
 
   --gradient-title: linear-gradient(52deg, #1b1930 30.5%, #2d2a48 69.5%);
   --gradient-icon: linear-gradient(to top, #1b1930 0%, #4a4766 71.2%);
