@@ -11,6 +11,9 @@ export default migrated({
   storageBaseline: ["src/dev/seedDemo.ts"],
   browserStorage: ["src/dev/**/*.ts"],
   react: [
+    "src/features/portfolio/accountTotals.ts",
+    "src/ui/navPaths.ts",
+    "src/ui/AppShell/activePath.ts",
     "src/ui/useDomEffect.ts",
     "src/**/*.copy.ts",
     "src/config/env.ts",
@@ -344,6 +347,12 @@ export default migrated({
     "src/shims/node-module.ts",
   ],
   views: [
+    "src/features/portfolio/PortfolioScreen/PortfolioScreen.tsx",
+    "src/features/payments/PaymentsScreen/PaymentsScreen.tsx",
+    "src/features/invest/InvestScreen/InvestScreen.tsx",
+    "src/features/pots/PotsScreen/PotsScreen.tsx",
+    "src/features/onboarding/LandingNotices/LandingNotices.tsx",
+    "src/features/paylink/ClaimLinkPrompt/ClaimLinkPrompt.tsx",
     "src/features/deposit/DepositReview/DepositReview.tsx",
     "src/features/fees/HighGasNotice/HighGasNotice.tsx",
     "src/ActiveTabGate/ActiveTabGate.tsx",
@@ -446,6 +455,8 @@ export default migrated({
     "src/features/deposit/ChangeWalletPicker/ChangeWalletPicker.tsx",
   ],
   tests: [
+    "test/features/portfolio/accountTotals.test.ts",
+    "test/ui/AppShell/activePath.test.ts",
     "e2e/preflight/page-state.spec.ts",
     "e2e/support/pageState.ts",
     "e2e/support/test.ts",

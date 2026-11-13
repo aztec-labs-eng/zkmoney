@@ -1,6 +1,6 @@
 {
   "scenario": "contact-search",
-  "path": "/",
+  "path": "/wallet",
   "ready": {
     "testId": "wallet-balance"
   },
