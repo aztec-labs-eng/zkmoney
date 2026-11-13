@@ -8,8 +8,8 @@ import {
   extractPinnedOxideEnvTuple,
   oxideManifestEntries,
   oxideManifestGroups,
+  type SwapHop,
 } from "@obsidion/core/oxide"
-import type { SwapHop } from "@obsidion/core/oxide"
 import type { ConfigInvestPortal } from "@obsidion/config-client"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { investId } from "./lib/holdingFeatures.js"
@@ -280,7 +280,7 @@ export function sandboxInvestPortals(outputs: OxideSandboxOutputs): ConfigInvest
       base: outputs.portal,
       conversion,
       price: { kind: "chainlink", feed },
-      ...(path && { path }),
+      path,
     }
   })
 }

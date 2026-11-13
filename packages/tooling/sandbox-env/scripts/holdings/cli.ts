@@ -34,7 +34,7 @@ const USAGE = `holdings <command> [--account <alias>]
   moves                                         every move and where it stands
   recover --id <id> [--to <address>]            send a stalled move's funds back on L1
   account create [--replace]                    make and save the sandbox account
-  account fund --amount <n> [--to <tag>]        deposit Main's L1 token, or a spot asset's`
+  account fund --amount <n> [--to <tag>]        deposit Main's L1 token, or another bridge's`
 
 const out = (line: string) => console.log(line)
 const show = (amount: bigint, token: TokenFacts) =>
@@ -155,8 +155,8 @@ async function run(session: HoldingsSession, command: SessionCommand) {
   }
 }
 
-/** The pinned deployment's bridge of the row tagged `tag`, such as a spot asset's. */
-function spotBridge(served: Served, tag: string): OxideBridge {
+/** The pinned deployment's bridge whose row key is `tag`, such as a `holdings.json` tag. */
+function rowBridge(served: Served, tag: string): OxideBridge {
   const id = bridgeId(tag, served.deployment.label)
   const bridge = served.deployment.bridges.find((row) => row.id === id)
   if (!bridge)
@@ -186,7 +186,7 @@ async function main(argv: readonly string[]) {
   if (command.name === "account fund") {
     const opened = await openAccount(env, command.alias)
     try {
-      const bridge = command.to ? spotBridge(env.served, command.to) : env.served.main
+      const bridge = command.to ? rowBridge(env.served, command.to) : env.served.main
       const token = await (await opened.tokenService(bridge)).fetchTokenInformation()
       await fundAccount(opened, bridge, baseUnits(command.amount, token), { deal: !!command.to })
       return out(`funded ${command.amount} ${token.symbol}`)

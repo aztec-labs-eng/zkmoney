@@ -47,6 +47,7 @@ describe("the holdings command line", () => {
     "recover --id wdraw_1 --to 0x1234",
     "list --verbose",
     "list --account ../other",
+    "account fund --amount 1 --to=",
   ])("refuses `%s`", (line) => {
     expect(() => parseCommand(words(line))).toThrow(
       expect.objectContaining({ code: "config.invalid" }),

@@ -76,8 +76,11 @@ export function parseCommand(argv: readonly string[]): Command {
     }
     case "account create":
       return { alias, name, replace: values.replace }
-    case "account fund":
-      return { alias, name, amount: amount(), ...(values.to !== undefined && { to: values.to }) }
+    case "account fund": {
+      const { to } = values
+      if (to === "") return refuse("--to names no row")
+      return { alias, name, amount: amount(), to }
+    }
     default:
       return refuse(`unknown command: ${name || "(none)"}`)
   }

@@ -18,7 +18,7 @@ import {
   vaultFeature,
   vaultFeatureKey,
 } from "../scripts/lib/holdingFeatures.js"
-import { forkSpotRefusal, pathPools } from "../scripts/lib/forkSpots.js"
+import { forkSpotRefusal, pathPools, type ForkSpotRead } from "../scripts/lib/forkSpots.js"
 import {
   isForkSpot,
   isSpotRow,
@@ -64,7 +64,7 @@ const weth = {
   token: { address: WETH },
   price: { feed: ETH_USD },
   path: [{ fee: 500, token: WETH }],
-}
+} satisfies ForkSpot
 const wbtc = {
   tag: "wbtc",
   name: "Wrapped Bitcoin",
@@ -76,7 +76,7 @@ const wbtc = {
     { fee: 500, token: WETH },
     { fee: 500, token: WBTC },
   ],
-}
+} satisfies ForkSpot
 const L1 = (n: string) => "0x" + n.repeat(40)
 const L2 = (n: string) => "0x" + n.repeat(64)
 
@@ -110,7 +110,7 @@ const meta = {
 }
 
 describe("holdings.json", () => {
-  it("lists two mock vaults, a mainnet USDC vault and two spot assets a fork alone has, and a spot asset", () => {
+  it("lists two mock vaults, sasset, and the USDC vault, weth and wbtc a fork alone has", () => {
     expect(readSandboxHoldings()).toEqual([
       { tag: "svdai", name: "Sandbox Vault", conversion: "None", vault: { mock: "svDAI" } },
       { tag: "svdai2", name: "Sandbox Vault Two", conversion: "None", vault: { mock: "svDAI2" } },
@@ -182,6 +182,7 @@ describe("holdings.json", () => {
     ["no path", { ...weth, path: [] }, /path must be 1 to 4 hops/],
     ["five hops", { ...weth, path: Array(5).fill(weth.path[0]) }, /path must be 1 to 4 hops/],
     ["a hop without a fee", { ...weth, path: [{ token: WETH }] }, /path must be/],
+    ["a fee past 100%", { ...weth, path: [{ fee: 1_000_001, token: WETH }] }, /path must be/],
     ["a path to another token", { ...weth, path: wbtc.path }, /path must end at the token/],
   ])("refuses a spot asset with %s", (_, row, error) => {
     expect(() => parseSandboxHoldings([row], "holdings.json")).toThrow(error)
@@ -213,10 +214,16 @@ describe("holdings.json", () => {
 
 describe("a spot asset on a fork", () => {
   const USDC = mainnetExternals().usdc
-  const fork = { fork: true, stub: false, missing: [] }
+  const fork: ForkSpotRead = {
+    fork: true,
+    bridged: false,
+    stub: false,
+    feed: { decimals: 8, answer: 196125175597n },
+    missing: [],
+  }
 
   it("swaps through each pool of its path, from USDC", () => {
-    expect(pathPools(wbtc as ForkSpot, USDC)).toEqual([
+    expect(pathPools(wbtc, USDC)).toEqual([
       { from: USDC, to: WETH, fee: 500 },
       { from: WETH, to: WBTC, fee: 500 },
     ])
@@ -225,14 +232,30 @@ describe("a spot asset on a fork", () => {
   it.each([
     ["deploys on a fork with each pool", fork, undefined],
     ["is refused off a fork", { ...fork, fork: false }, /needs a mainnet fork/],
+    ["is refused on a token another bridge holds", { ...fork, bridged: true }, /one portal/],
     ["is refused where it names the etched $1 proxy", { ...fork, stub: true }, /\$1 stub/],
+    [
+      "is refused where its feed has no code",
+      { ...fork, feed: undefined },
+      /answers no latestRoundData/,
+    ],
+    [
+      "is refused where its feed is no USD feed",
+      { ...fork, feed: { decimals: 18, answer: 1n } },
+      /in 18 decimals, not 8/,
+    ],
+    [
+      "is refused where its feed answers zero",
+      { ...fork, feed: { decimals: 8, answer: 0n } },
+      /answers 0/,
+    ],
     [
       "is refused without a pool of its path",
       { ...fork, missing: [{ from: WETH, to: WBTC, fee: 500 }] },
       new RegExp(`no pool ${WETH}/${WBTC} at fee 500`),
     ],
   ])("%s", (_, read, refusal) => {
-    const reason = forkSpotRefusal(weth as ForkSpot, read)
+    const reason = forkSpotRefusal(weth, read)
     if (refusal) expect(reason).toMatch(refusal)
     else expect(reason).toBeUndefined()
   })
