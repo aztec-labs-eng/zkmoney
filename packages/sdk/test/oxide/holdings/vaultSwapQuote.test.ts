@@ -10,7 +10,14 @@ import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
 import { readHoldingRoute } from "../../../src/oxide/holdings/holdingDeployment.js"
 import { quoteMove } from "../../../src/oxide/holdings/moveQuote.js"
 import { quoteVaultSwap } from "../../../src/oxide/holdings/vaultSwapQuote.js"
-import { DAI, SKY_CONVERTER_ADAPTER, USDS, spotHolding, vaultHolding } from "./holdingFixtures.js"
+import {
+  DAI,
+  SKY_CONVERTER_ADAPTER,
+  USDS,
+  WETH,
+  spotHolding,
+  vaultHolding,
+} from "./holdingFixtures.js"
 
 const address = (n: number): Address => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
 const VAULT_A = address(0x7a0a)
@@ -62,6 +69,8 @@ function fakeChain({ assetB = DAI, capacity = undefined as bigint | undefined } 
     if (at === SKY_CONVERTER_ADAPTER) return functionName === "DAI" ? DAI : USDS
     const rate = at === VAULT_A ? RATE_A : ONE
     switch (functionName) {
+      case "WETH":
+        return WETH
       case "latestRoundData":
         return [0n, (at === SPOT_FEED ? 2n : 3000n) * 10n ** ETH_USD_FEED_DECIMALS, 0n, 1n, 0n]
       case "decimals":
@@ -146,7 +155,7 @@ describe("quoteVaultSwap", () => {
     expect(client.routes.at(-1)).toBe(routed)
   })
 
-  it("tips in a spot source's token at its price, as a move out of it does", async () => {
+  it("refuses a swap out of a spot holding no lane can tip from, as a move out of it", async () => {
     const client = fakeChain()
     const from = await readHoldingRoute(
       client,
@@ -159,14 +168,11 @@ describe("quoteVaultSwap", () => {
     )
     const { to } = await routes(client)
     const args = { amount: AMOUNT, eth: { feed: FEED }, recoveryMemo: MEMO }
-    const [swap, out, vault] = await Promise.all([
-      quoteVaultSwap(client, from, to, args),
-      quoteMove(client, from, { ...args, direction: "out" }),
-      quote(client),
-    ])
-    expect(swap.relayerTip).toBe(out.relayerTip)
-    // A share is worth $1.10 and the asset $2, so the same gas costs fewer of the asset.
-    expect(swap.relayerTip).toBeLessThan(vault.relayerTip)
+    const noTipRoute = { code: "move.noTipRoute" }
+    await expect(quoteVaultSwap(client, from, to, args)).rejects.toMatchObject(noTipRoute)
+    await expect(quoteMove(client, from, { ...args, direction: "out" })).rejects.toMatchObject(
+      noTipRoute,
+    )
   })
 
   it("floors both conversions between vaults of different assets", async () => {

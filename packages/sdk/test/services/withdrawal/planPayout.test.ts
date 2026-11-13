@@ -23,11 +23,13 @@ import {
 } from "../../../src/services/withdrawal/plainWithdrawal.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import {
+  DAI,
   EXECUTOR,
   MULTI_STEP,
   fakeChain,
   vaultHolding,
 } from "../../oxide/holdings/holdingFixtures.js"
+import { fakeChain as mainnetChain, wethSpot } from "../../oxide/holdings/mainnetChain.js"
 
 const token = AztecAddress.fromBigIntUnsafe(10n)
 const from = AztecAddress.fromBigIntUnsafe(20n)
@@ -222,23 +224,42 @@ describe("planPayout of a vault move", () => {
     expect(operation.recoveryMemo).toEqual(MEMO)
   })
 
-  it("pays the relayer in the withdrawn token, or in the payout token a tip lane names", async () => {
-    const multiStep = await vaultMove()
-    const payoutToken = (over: Partial<NonNullable<WithdrawalOptions["multiStep"]>>) =>
+  /** A WETH sell, whose lane tips the relayer in DAI. */
+  async function wethSell() {
+    const route = await readHoldingRoute(mainnetChain(), HOLDING_ADAPTERS, wethSpot())
+    const built = buildMove(route, {
+      direction: "out",
+      minOut: 1n,
+      conversionMinOut: 1n,
+      recipientCommitment: `0x${"01".repeat(32)}`,
+      from,
+      amount,
+      proverTip: 0n,
+      relayerTip: 0n,
+      recovery,
+      recoveryMemo: MEMO,
+      tipLane: { amount: 5n, minOut: 1n },
+    })
+    return { operation: built.operation, executor: MULTI_STEP, payoutToken: built.payoutToken }
+  }
+
+  it("pays the relayer in the withdrawn token, or in the token a tip lane pays", async () => {
+    const payoutToken = (multiStep: NonNullable<WithdrawalOptions["multiStep"]>) =>
       planPayout(
         wallet,
         service,
         token,
         { from, recipient, amount },
-        {
-          tuple,
-          l1: l1(),
-          multiStep: { ...multiStep, ...over },
-        },
-      ).then(({ finalizationRequest }) => finalizationRequest.payoutToken)
-    const dai = EthAddress.fromNumber(0xda1)
-    expect(await payoutToken({})).toEqual(EthAddress.fromString(tuple.token))
-    expect(await payoutToken({ payoutToken: dai })).toEqual(dai)
+        { tuple, l1: l1(), multiStep },
+      )
+    const [move, sell] = await Promise.all([vaultMove(), wethSell()])
+    const paid = async (multiStep: Parameters<typeof payoutToken>[0]) =>
+      (await payoutToken(multiStep)).finalizationRequest.payoutToken
+    expect(await paid(move)).toEqual(EthAddress.fromString(tuple.token))
+    expect(await paid(sell)).toEqual(EthAddress.fromString(DAI))
+    const invariant = { code: "invariant" }
+    await expect(payoutToken({ ...move, payoutToken: DAI })).rejects.toMatchObject(invariant)
+    await expect(payoutToken({ ...sell, payoutToken: undefined })).rejects.toMatchObject(invariant)
   })
 
   it("refuses a vault move beside an escrow or a swap, or built for another burn", async () => {

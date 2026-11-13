@@ -67,6 +67,8 @@ function fakeChain(poolBps = 9_985n) {
       if (address === PSM)
         return { dai: DAI, gem: USDC, to18ConversionFactor: USDC_SCALE }[functionName]
       switch (functionName) {
+        case "WETH":
+          return WETH
         case "decimals":
           return decimals[address]
         case "latestRoundData":
@@ -181,29 +183,26 @@ describe("the UniswapV3 conversion", () => {
     })
   })
 
-  it.each(["in", "out"] as const)(
-    "builds a move %s along the longest path within the recovery chunk budget",
-    async (direction) => {
-      const longest: SwapHop[] = [
-        { fee: 500, token: WETH },
-        { fee: 3000, token: DAI },
-        { fee: 100, token: USDC },
-        { fee: 500, token: WBTC },
-      ]
-      const built = buildMove(await bind(fakeChain(), longest), {
-        direction,
-        minOut: 1n,
-        conversionMinOut: 1n,
-        recipientCommitment: `0x${"01".repeat(32)}`,
-        from: AztecAddress.fromNumberUnsafe(2),
-        amount: DAI_UNIT,
-        proverTip: 0n,
-        relayerTip: 1n,
-        recovery: { salt: new Fr(3n), account: `0x${"0a".repeat(20)}` },
-        recoveryMemo: encodeWithdrawalMemo({ vaultMove: { nonce: `0x${"aa".repeat(32)}` } }),
-      })
-      expect(built.recoveryChunks).toBeLessThanOrEqual(MOVE_RECOVERY_CHUNKS)
-      expect(built.calls.at(-1)).toEqual({ target: PORTAL_DEPOSIT_ADAPTER, call: "portalDeposit" })
-    },
-  )
+  it("builds a move in along the longest path within the recovery chunk budget", async () => {
+    const longest: SwapHop[] = [
+      { fee: 500, token: WETH },
+      { fee: 3000, token: DAI },
+      { fee: 100, token: USDC },
+      { fee: 500, token: WBTC },
+    ]
+    const built = buildMove(await bind(fakeChain(), longest), {
+      direction: "in",
+      minOut: 1n,
+      conversionMinOut: 1n,
+      recipientCommitment: `0x${"01".repeat(32)}`,
+      from: AztecAddress.fromNumberUnsafe(2),
+      amount: DAI_UNIT,
+      proverTip: 0n,
+      relayerTip: 1n,
+      recovery: { salt: new Fr(3n), account: `0x${"0a".repeat(20)}` },
+      recoveryMemo: encodeWithdrawalMemo({ vaultMove: { nonce: `0x${"aa".repeat(32)}` } }),
+    })
+    expect(built.recoveryChunks).toBeLessThanOrEqual(MOVE_RECOVERY_CHUNKS)
+    expect(built.calls.at(-1)).toEqual({ target: PORTAL_DEPOSIT_ADAPTER, call: "portalDeposit" })
+  })
 })

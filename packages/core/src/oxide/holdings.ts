@@ -84,6 +84,8 @@ export interface MultiStepExecutor {
   address: string
   /** Each usable `<kind>Adapter` contract of the feature, by kind, e.g. `erc4626`. */
   adapters: Readonly<Record<string, string>>
+  /** The deployment's `OperationExecutor`, which a route pays to tip the relayer that releases it. */
+  operationExecutor?: string
 }
 
 /** Moves run through the deployment's `MultiStepExecutor`. */
@@ -241,7 +243,10 @@ function skyHolding(
   }
 }
 
-function multiStepExecutor(feature: OxideFeature): MultiStepExecutor | Problem {
+function multiStepExecutor(
+  feature: OxideFeature,
+  operationExecutor: string | undefined,
+): MultiStepExecutor | Problem {
   const { multiStepExecutor: address } = feature.contracts
   if (!isWellFormedNonZeroL1Address(address)) {
     return { code: "holding.unusableAddress", detail: "multiStepExecutor" }
@@ -251,7 +256,12 @@ function multiStepExecutor(feature: OxideFeature): MultiStepExecutor | Problem {
     const kind = ADAPTER_CONTRACT.exec(name)?.[1]
     if (kind !== undefined && isWellFormedNonZeroL1Address(adapter)) adapters[kind] = adapter
   }
-  return { id: feature.id, address, adapters }
+  return {
+    id: feature.id,
+    address,
+    adapters,
+    ...(isWellFormedNonZeroL1Address(operationExecutor) && { operationExecutor }),
+  }
 }
 
 /**
@@ -259,6 +269,7 @@ function multiStepExecutor(feature: OxideFeature): MultiStepExecutor | Problem {
  * not guess which executor its route runs on.
  */
 function deploymentExecutor(
+  { operationExecutor }: OxideDeployment,
   features: readonly OxideFeature[],
   rejected: RejectedHolding[],
 ): MultiStepExecutor | Problem {
@@ -270,7 +281,7 @@ function deploymentExecutor(
   }
   const [feature] = all
   if (!feature) return { code: "holding.noExecutor", detail: EXECUTOR_PROJECT }
-  const read = multiStepExecutor(feature)
+  const read = multiStepExecutor(feature, operationExecutor)
   if (!("code" in read)) return read
   rejected.push({ id: feature.id, ...read })
   return { code: "holding.noExecutor", detail: feature.id }
@@ -503,7 +514,8 @@ export function deploymentHoldings(
   const holdings: Holding[] = []
   const rejected: RejectedHolding[] = []
   const vaults = features.some((feature) => feature.project === VAULT_PROJECT)
-  const executor = vaults || spots.length > 0 ? deploymentExecutor(features, rejected) : undefined
+  const executor =
+    vaults || spots.length > 0 ? deploymentExecutor(deployment, features, rejected) : undefined
   for (const feature of features) {
     const own = named.includes(feature)
     const entry = own ? undefined : savings.find(({ id }) => id === feature.id)

@@ -42,6 +42,8 @@ export interface OxideDeployment {
   forwardingTable?: string
   /** The token registrations, metadata updates and passkey additions settle in. */
   feeToken?: string
+  /** Pays a relayer what an L1 operation it releases gains it. */
+  operationExecutor?: string
   /** In manifest order. */
   bridges: readonly OxideBridge[]
   /** Contracts that serve the bridges beside their portals, in manifest order. */
@@ -104,6 +106,7 @@ export function deploymentOfTuples(
     rollupVersion: first.rollupVersion,
     ...(first.forwardingTable ? { forwardingTable: first.forwardingTable } : {}),
     ...(first.feeToken ? { feeToken: first.feeToken } : {}),
+    ...(first.operationExecutor ? { operationExecutor: first.operationExecutor } : {}),
     bridges: tuples.map(bridgeOfTuple),
     ...(first.features?.length ? { features: first.features } : {}),
   }

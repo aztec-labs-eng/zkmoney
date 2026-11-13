@@ -26,6 +26,7 @@ import {
   SKY_CONVERTER_ADAPTER,
   USDS,
   VAULT,
+  WETH,
   spotHolding,
   vaultHolding,
 } from "./holdingFixtures.js"
@@ -94,6 +95,8 @@ function fakeChain({
     const [arg] = args as [bigint & Address]
     if (address === SKY_CONVERTER_ADAPTER) return functionName === "DAI" ? DAI : USDS
     switch (functionName) {
+      case "WETH":
+        return WETH
       case "latestRoundData":
         return address === SPOT_FEED
           ? [0n, SPOT_USD, 0n, spotUpdatedAt, 0n]
@@ -321,46 +324,32 @@ describe("quoteMove on a spot holding", () => {
       recoveryMemo: NO_MEMO,
     })
 
-  it.each([
-    { direction: "in" as const, usdPerToken: ONE },
-    { direction: "out" as const, usdPerToken: (SPOT_USD * ONE) / 10n ** ETH_USD_FEED_DECIMALS },
-  ])(
-    "tips moving $direction in the withdrawn token at its price",
-    async ({ direction, usdPerToken }) => {
-      expect((await quoteSpot(fakeChain(), direction)).relayerTip).toBe(releaseTip(usdPerToken))
-    },
-  )
+  it("tips moving in, in DAI at par", async () => {
+    expect((await quoteSpot(fakeChain(), "in")).relayerTip).toBe(releaseTip(ONE))
+  })
 
-  it("refuses a move out while the asset's price is stale", async () => {
-    const stale = fakeChain({ spotUpdatedAt: NOW - 2n * 3_600n })
-    await expect(quoteSpot(stale, "out")).rejects.toMatchObject({ code: "move.priceUnread" })
+  it("refuses a move out that no lane can tip from", async () => {
+    await expect(quoteSpot(fakeChain(), "out")).rejects.toMatchObject({ code: "move.noTipRoute" })
   })
 })
 
 describe("quoteMove on a spot holding of USDS over DaiUsds", () => {
-  it.each(["in", "out"] as const)(
-    "quotes a move %s one for one, whatever the asset's feed says",
-    async (direction) => {
-      const client = fakeChain()
-      // The stand-in's feed is the fake's ETH/USD feed, at $3,000.
-      const spot = spotHolding("DaiUsds", USDS, SANDBOX_SPOT)
-      const quoted = await quoteMove(
-        client,
-        await readHoldingRoute(client, HOLDING_ADAPTERS, spot),
-        {
-          direction,
-          amount: AMOUNT,
-          eth: { feed: FEED },
-          recoveryMemo: NO_MEMO,
-        },
-      )
-      expect(quoted).toMatchObject({
-        conversionOut: quoted.routed,
-        conversionMinOut: quoted.routed,
-        expectedOut: quoted.routed,
-      })
-    },
-  )
+  it("quotes a move in one for one, whatever the asset's feed says", async () => {
+    const client = fakeChain()
+    // The stand-in's feed is the fake's ETH/USD feed, at $3,000.
+    const spot = spotHolding("DaiUsds", USDS, SANDBOX_SPOT)
+    const quoted = await quoteMove(client, await readHoldingRoute(client, HOLDING_ADAPTERS, spot), {
+      direction: "in",
+      amount: AMOUNT,
+      eth: { feed: FEED },
+      recoveryMemo: NO_MEMO,
+    })
+    expect(quoted).toMatchObject({
+      conversionOut: quoted.routed,
+      conversionMinOut: quoted.routed,
+      expectedOut: quoted.routed,
+    })
+  })
 })
 
 describe("the route a quote simulates", () => {

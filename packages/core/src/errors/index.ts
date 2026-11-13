@@ -192,6 +192,8 @@ export type ErrorCode =
    * the least the price allows.
    */
   | "move.poolOffPrice"
+  /** No route can pay the relayer of an exit from a spot holding in the base's token. */
+  | "move.noTipRoute"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

@@ -41,6 +41,8 @@ import {
   UNISWAP_V3_ADAPTER,
   USDC,
   USDS,
+  WETH,
+  WETH_ADAPTER,
   spotHolding,
   vaultHolding,
 } from "./holdingFixtures.js"
@@ -80,6 +82,7 @@ const chain = (a: ConversionKind, b: ConversionKind) => ({
       [`${PSM}.dai`]: DAI,
       [`${PSM}.gem`]: USDC,
       [`${PSM}.to18ConversionFactor`]: 10n ** 12n,
+      [`${WETH_ADAPTER}.WETH`]: WETH,
     }
     const answer = answers[`${read.address}.${read.functionName}`]
     if (answer === undefined) throw new Error(`unexpected ${read.functionName} on ${read.address}`)

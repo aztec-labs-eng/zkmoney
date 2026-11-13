@@ -74,8 +74,8 @@ export interface WithdrawalOptions {
   multiStep?: {
     operation: WithdrawOperation
     executor: MultiStepExecutor
-    /** The token the relayer is paid in, when a tip lane pays it other than the withdrawn token. */
-    payoutToken?: EthAddress
+    /** The built move's `payoutToken`: what its tip lane pays the relayer in. */
+    payoutToken?: Address | undefined
   }
 }
 
@@ -151,7 +151,10 @@ export async function planPayout(
       executor: operation.executor,
       plainWithdrawal,
       userPayload: operation.userPayload,
-      finalizationRequest: { ...finalizationRequest, payoutToken: payoutToken ?? withdrawnToken },
+      finalizationRequest: {
+        ...finalizationRequest,
+        payoutToken: payoutToken ? EthAddress.fromString(payoutToken) : withdrawnToken,
+      },
       memo: operation.recoveryMemo ?? Buffer.alloc(0),
       broadcasts: [],
     }
@@ -284,7 +287,10 @@ export async function planWithdrawal(
   }
 }
 
-/** Throws unless `move` is this burn's, alone, over a route through its executor's adapters. */
+/**
+ * Throws unless `move` is this burn's, alone, over a route through its executor's adapters, and
+ * names a payout token exactly when its route pays the relayer through a tip lane.
+ */
 function assertVaultMove(
   burn: PlannedBurn,
   options: WithdrawalOptions,
@@ -302,13 +308,11 @@ function assertVaultMove(
   ) {
     throw new WalletError("invariant", "the vault move was built for another burn")
   }
-  assertRouteOnExecutor(
-    {
-      executor: operation.executor.toString() as Address,
-      payload: decodeMultiStepPayload(operation.userPayload),
-    },
-    executor,
-  )
+  const payload = decodeMultiStepPayload(operation.userPayload)
+  if (payload.transfers.length > 0 !== (move.payoutToken !== undefined)) {
+    throw new WalletError("invariant", "a vault move's payout token is its tip lane's")
+  }
+  assertRouteOnExecutor({ executor: operation.executor.toString() as Address, payload }, executor)
 }
 
 async function currentDeployment(service: ContractService): Promise<WithdrawalDeployment> {

@@ -15,11 +15,13 @@ import {
   EXECUTOR,
   HELD_PORTAL,
   MULTI_STEP,
+  OPERATION_EXECUTOR,
   PORTAL_DEPOSIT_ADAPTER,
   USDS,
   USDS_VAULT,
   VAULT,
   WETH,
+  WETH_ADAPTER,
   fakeChain,
   spotHolding,
   vaultHolding,
@@ -42,7 +44,8 @@ describe("readHoldingDeployment", () => {
   it("reads no asset of a holding with no vault step, and checksums its path, price and pairs", async () => {
     const client = {
       getChainId: async () => 1,
-      readContract: async () => {
+      readContract: async (read: { address: Address; functionName: string }) => {
+        if (read.address === WETH_ADAPTER && read.functionName === "WETH") return WETH
         throw new Error("asset() answers with empty data")
       },
     }
@@ -54,6 +57,8 @@ describe("readHoldingDeployment", () => {
     })
     expect(await readHoldingDeployment(client as never, holding)).toMatchObject({
       held: { portal: HELD_PORTAL, token: WETH, asset: WETH },
+      operationExecutor: OPERATION_EXECUTOR,
+      wethAdapter: { address: WETH_ADAPTER, token: WETH },
       spot: {
         path: [{ fee: 500, token: WETH }],
         price: { kind: "chainlink", feed: ETH_USD_FEED },

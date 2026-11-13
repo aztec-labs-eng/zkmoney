@@ -1,8 +1,8 @@
 // A swap: one withdrawal that moves a vault's shares into another vault. The source's steps out
 // run first, then the destination's steps in, on the executor both vaults share.
 import { WalletError } from "@obsidion/core/errors"
-import { adapters, withdrawalRoute } from "@oxide/l1-contracts/multi_step/index.js"
-import type { LaneBuilder, Step, UniswapV3Path } from "@oxide/l1-contracts/multi_step/index.js"
+import { adapters } from "@oxide/l1-contracts/multi_step/index.js"
+import type { Step, UniswapV3Path } from "@oxide/l1-contracts/multi_step/index.js"
 import { isAddressEqual } from "viem"
 import type { Address, Hex } from "viem"
 import { hopsBack, uniswapPath } from "./conversion.js"
@@ -10,6 +10,8 @@ import type { ConversionLeg } from "./conversion.js"
 import type { CheckedSwapHop, HoldingRoute } from "./holdingDeployment.js"
 import { SIZING_MOVE, routeWithdrawal } from "./moveRoute.js"
 import type { BuiltMove, CompiledMove, MoveArgs } from "./moveRoute.js"
+import { SIZING_TIP_LANE, laneRoute, needsTipLane } from "./tipLane.js"
+import type { TipLane } from "./tipLane.js"
 
 /** A swap's floors, one per step that returns a token. */
 export interface VaultSwapFloors {
@@ -34,6 +36,8 @@ export interface VaultSwapRouteArgs extends VaultSwapFloors {
    * takes the first.
    */
   path?: UniswapV3Path
+  /** The quote's lane, which a swap out of a spot holding pays its relayer through, and only it. */
+  tipLane?: TipLane
 }
 
 /**
@@ -105,11 +109,12 @@ function assertVaultSwappable(from: HoldingRoute, to: HoldingRoute): void {
 }
 
 /**
- * A swap's route: the source's shares, less the relayer tip, redeemed, converted to the base's
- * token and on to the destination vault's asset, deposited into the destination vault, and its
- * shares deposited into the destination's held portal. Both conversions are skipped when the vaults
- * share an asset, and replaced by one swap on a joined path when `vaultSwapPaths` has one. Throws
- * as oxide's builders do, and `move.routeMismatch` for two vaults no one route joins.
+ * A swap's route: the source's shares, less the relayer tip or the tip lane, redeemed, converted
+ * to the base's token and on to the destination vault's asset, deposited into the destination
+ * vault, and its shares deposited into the destination's held portal. Both conversions are skipped
+ * when the vaults share an asset, and replaced by one swap on a joined path when `vaultSwapPaths`
+ * has one. Throws as `laneRoute` and oxide's builders do, and `move.routeMismatch` for two vaults
+ * no one route joins.
  */
 export function compileVaultSwap(
   from: HoldingRoute,
@@ -133,11 +138,8 @@ export function compileVaultSwap(
     portal: { address: held.portal, asset: held.token },
     recipientCommitment: args.recipientCommitment,
   })
-  const route = withdrawalRoute({ token: from.deployment.held.token }).remainder((lane) =>
-    steps.reduce((built: LaneBuilder, step: Step) => built.step(step), lane).end(end),
-  )
-  const calls = [...steps, end].map((step) => ({ target: step.adapter, call: step.fn }))
-  return { route, calls }
+  const needed = needsTipLane(from, "out")
+  return laneRoute(from, needed, from.deployment.held.token, args.tipLane, steps, end)
 }
 
 /** The steps between the redeem and the deposit: none, one joined swap, or both conversions. */
@@ -188,8 +190,8 @@ export const SIZING_FLOORS: VaultSwapFloors = {
 }
 
 /**
- * Throws as `buildVaultSwap` does when a swap from `from` into `to` with `recoveryMemo` cannot, on
- * any of its joined paths.
+ * Throws as `buildVaultSwap` does when a swap from `from` into `to` with `recoveryMemo`, and its
+ * tip lane when it needs one, cannot, on any of its joined paths.
  */
 export function assertVaultSwapFits(
   from: HoldingRoute,
@@ -197,7 +199,9 @@ export function assertVaultSwapFits(
   recoveryMemo: Buffer,
 ): void {
   const paths = vaultSwapPaths(from, to)
+  const tipLane = needsTipLane(from, "out") ? SIZING_TIP_LANE : undefined
   for (const path of paths.length > 0 ? paths : [undefined]) {
-    buildVaultSwap(from, to, { ...SIZING_MOVE, ...SIZING_FLOORS, path, recoveryMemo })
+    const floors = { ...SIZING_FLOORS, path, ...(tipLane && { tipLane }) }
+    buildVaultSwap(from, to, { ...SIZING_MOVE, ...floors, recoveryMemo })
   }
 }

@@ -51,7 +51,7 @@ const executorFeature = (contracts = {}) => ({
 
 const EXECUTOR_FEATURES = { "fea-multistep-v6": executorFeature() }
 
-const pinnedTo = (features = EXECUTOR_FEATURES) =>
+const pinnedTo = (features = EXECUTOR_FEATURES, entry = {}) =>
   pinnedOxideDeployment(
     {
       schemaVersion: "5",
@@ -72,6 +72,7 @@ const pinnedTo = (features = EXECUTOR_FEATURES) =>
             bridge("steakusdc", SHARE, SHARE_PORTAL, "d4"),
           ],
           features,
+          ...entry,
         },
       ],
     },
@@ -161,6 +162,19 @@ test("an invest portal is a spot holding on the executor, without a vault and wi
     pinnedHoldings(pinnedTo(), undefined, [ETH]).holdings.map((h) => h.id),
     ["weth"],
   )
+})
+
+test("the executor names the deployment's OperationExecutor, when the entry has a usable one", () => {
+  const OPERATION_EXECUTOR = "0x00000000000000000000000000000000000000e8"
+  const executorOf = (entry) =>
+    deploymentHoldings(pinnedTo(EXECUTOR_FEATURES, entry).deployment, [], [ETH]).holdings[0]
+      .executor
+  assert.equal(
+    executorOf({ operationExecutor: OPERATION_EXECUTOR }).operationExecutor,
+    OPERATION_EXECUTOR,
+  )
+  assert.equal("operationExecutor" in executorOf({}), false)
+  assert.equal("operationExecutor" in executorOf({ operationExecutor: ZERO }), false)
 })
 
 test("an invest portal it cannot use is rejected with its reason, and never hides another", () => {

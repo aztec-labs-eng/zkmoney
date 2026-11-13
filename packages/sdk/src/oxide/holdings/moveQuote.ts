@@ -1,7 +1,8 @@
 /**
- * Prices a move: the one relayer tip its release pays, in the withdrawn token, and the `minOut` its
- * terms step is proved with. A release cannot be simulated before its proof lands, so the tip
- * prices a plain release's measured gas plus the route, simulated as the portal calls the executor.
+ * Prices a move: the one relayer tip its release pays, in the withdrawn token or through a tip lane
+ * in the base's, and the `minOut` its terms step is proved with. A release cannot be simulated
+ * before its proof lands, so the tip prices a plain release's measured gas plus the route,
+ * simulated as the portal calls the executor.
  */
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { WalletError } from "@obsidion/core/errors"
@@ -32,7 +33,8 @@ import type { EthUsdSource, TipTokenPrice } from "../tip/tipQuote.js"
 import type { ConversionQuote, MoveDirection } from "./conversion.js"
 import type { HoldingDeployment, HoldingRoute } from "./holdingDeployment.js"
 import { MOVE_FEE_POOL_CUT, assertMoveFits, compileMove, moveEnds } from "./moveRoute.js"
-import { readAssetUsd } from "./price.js"
+import { needsTipLane, sizeTipLane } from "./tipLane.js"
+import type { TipLane } from "./tipLane.js"
 
 const BPS = 10_000n
 
@@ -84,6 +86,8 @@ export interface MoveQuote extends RelayerTipEstimate {
   minOut: bigint
   /** Gas the simulated route used, within `gasUsed`. */
   routeGas: bigint
+  /** Pays the relayer of an exit from a spot holding, whose `relayerTip` is then zero. */
+  tipLane?: TipLane
 }
 
 /** `move.tipsExceedAmount`; its `data.tips` is the tips, in the withdrawn token's base units. */
@@ -137,8 +141,9 @@ export async function routeTip(
 
 /**
  * Quotes a move of `amount`. Throws `move.tipsExceedAmount` when the tips leave nothing,
- * `move.routeTooLong` when the route cannot fit `recoveryMemo`, and `move.routeUnread` when a read
- * fails or the simulated route reverts.
+ * `move.routeTooLong` when the route cannot fit `recoveryMemo`, `move.noTipRoute` when an exit
+ * from a spot holding has no tip lane, `move.poolOffPrice` when its pool cannot pay the lane, and
+ * `move.routeUnread` when a read fails or the simulated route reverts.
  */
 export async function quoteMove(
   client: QuoteClient,
@@ -164,30 +169,24 @@ export async function quoteMove(
   const executed = tipsOnTop ? args.amount : args.amount - proverTip
   if (executed <= 0n) throw tipsExceedAmount(args.amount, proverTip)
   assertMoveFits(route, direction, args.recoveryMemo)
+  const laned = needsTipLane(route, direction)
   try {
-    const token = direction === "in" ? PAR_TIP_TOKEN : await exitTipPrice(client, route)
+    const token =
+      direction === "in" || laned ? PAR_TIP_TOKEN : await vaultShareTipPrice(client, route)
     // The route's gas does not depend on its amount, so it is measured before the tip is priced, on
     // an amount the route gets at least: the whole of it with the tips on top, else half.
     const probe = tipsOnTop ? executed : executed / 2n
     const tip = await routeTip(client, args.eth, token, () =>
-      simulateMove(client, route, direction, {
-        executed: probe + SIMULATION_TIP,
-        relayerTip: SIMULATION_TIP,
-      }),
+      simulateMove(client, route, direction, simulationRun(probe, laned)),
     )
-    const { relayerTip } = tip
+    const tipLane = laned ? await sizeTipLane(client, route, tip.relayerTip) : undefined
+    const relayerTip = tipLane ? 0n : tip.relayerTip
+    const fixed = tipLane ? [tipLane.amount] : []
     const feePoolCut = MOVE_FEE_POOL_CUT.amount
-    const amount = tipsOnTop ? args.amount + proverTip + relayerTip + feePoolCut : args.amount
-    if (amount - proverTip <= relayerTip + feePoolCut) {
-      throw tipsExceedAmount(amount, proverTip + relayerTip + feePoolCut)
-    }
-    const routed = checkedMultiStepRemainder({
-      amount,
-      proverTip,
-      relayerTip,
-      feePoolCut,
-      fixed: [],
-    })
+    const costs = relayerTip + feePoolCut + (tipLane?.amount ?? 0n)
+    const amount = tipsOnTop ? args.amount + proverTip + costs : args.amount
+    if (amount - proverTip <= costs) throw tipsExceedAmount(amount, proverTip + costs)
+    const routed = checkedMultiStepRemainder({ amount, proverTip, relayerTip, feePoolCut, fixed })
     const terms = await readMoveTerms(route, direction, routed, bufferBps)
     if (!tipsOnTop) {
       // The route as the release runs it: what it gets once the tip is paid, held to its floors.
@@ -196,6 +195,7 @@ export async function quoteMove(
         relayerTip,
         minOut: terms.minOut,
         conversionMinOut: terms.conversion.minOut,
+        tipLane,
       })
     }
     return {
@@ -209,30 +209,13 @@ export async function quoteMove(
       expectedOut: terms.expectedOut,
       minOut: terms.minOut,
       ...tip,
+      relayerTip,
+      ...(tipLane && { tipLane }),
     }
   } catch (error) {
     if (error instanceof WalletError) throw error
     throw new WalletError("move.routeUnread", String(error), { cause: error })
   }
-}
-
-/**
- * What a release out of `route`'s holding tips in, and its price: a spot asset at its price source,
- * which a relayer valuing every whole token at one USD refuses, else a vault share at its rate.
- * Throws `move.priceUnread` when the asset's price cannot be read.
- */
-export async function exitTipPrice(
-  client: Pick<PublicClient, "readContract" | "getBlock">,
-  route: Pick<HoldingRoute, "deployment" | "terms">,
-): Promise<TipTokenPrice> {
-  const { spot, held } = route.deployment
-  if (!spot) return vaultShareTipPrice(client, route)
-  const decimals = await client.readContract({
-    address: held.token,
-    abi: erc20Abi,
-    functionName: "decimals",
-  })
-  return { kind: "fixed", price: await readAssetUsd(client, spot.price, decimals) }
 }
 
 /**
@@ -307,12 +290,31 @@ async function readMoveTerms(
   return { expectedOut, minOut, conversion: await conversion.quote("out", minOut) }
 }
 
+/**
+ * A run that measures a route's gas on `probe` of the source: with a relayer tip that writes a
+ * fresh balance, or a lane of a hundredth of it, which pays out through the lane's own swap.
+ */
+export function simulationRun(
+  probe: bigint,
+  laned: boolean,
+): { executed: bigint; relayerTip: bigint; tipLane?: TipLane } {
+  if (!laned) return { executed: probe + SIMULATION_TIP, relayerTip: SIMULATION_TIP }
+  const tipLane = { amount: probe / 100n + 1n, minOut: 1n }
+  return { executed: probe + tipLane.amount, relayerTip: 0n, tipLane }
+}
+
 /** The gas of the move's route alone, as the source portal calls the executor. */
 function simulateMove(
   client: Pick<PublicClient, "simulateBlocks" | "readContract">,
   holding: HoldingRoute,
   direction: MoveDirection,
-  run: { executed: bigint; relayerTip: bigint; minOut?: bigint; conversionMinOut?: bigint },
+  run: {
+    executed: bigint
+    relayerTip: bigint
+    minOut?: bigint
+    conversionMinOut?: bigint
+    tipLane?: TipLane | undefined
+  },
 ): Promise<bigint> {
   const { deployment } = holding
   const { route } = compileMove(holding, {
@@ -320,6 +322,7 @@ function simulateMove(
     minOut: run.minOut ?? 1n,
     conversionMinOut: run.conversionMinOut ?? 1n,
     recipientCommitment: SIMULATION_COMMITMENT,
+    ...(run.tipLane && { tipLane: run.tipLane }),
   })
   const { source } = moveEnds(deployment, direction)
   return simulateExecutorRoute(client, deployment, source, route, run)

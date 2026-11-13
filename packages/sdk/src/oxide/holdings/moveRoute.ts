@@ -2,17 +2,8 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { WalletError } from "@obsidion/core/errors"
-import {
-  adapters,
-  decodeMultiStepPayload,
-  withdrawalRoute,
-} from "@oxide/l1-contracts/multi_step/index.js"
-import type {
-  CompiledRoute,
-  LaneBuilder,
-  MultiStepPayload,
-  Step,
-} from "@oxide/l1-contracts/multi_step/index.js"
+import { adapters, decodeMultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
+import type { CompiledRoute, MultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
 import { buildMultiStepWithdrawal } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
 import type { FeePoolCut } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
@@ -22,6 +13,8 @@ import { MAX_WITHDRAWAL_RECOVERY_CHUNKS } from "../../feePaymentMethod/claimFpc/
 import { withdrawalRecoveryChunks } from "../withdrawal/plainWithdrawal.js"
 import type { MoveDirection } from "./conversion.js"
 import type { HoldingDeployment, HoldingRoute } from "./holdingDeployment.js"
+import { SIZING_TIP_LANE, laneRoute, needsTipLane } from "./tipLane.js"
+import type { TipLane } from "./tipLane.js"
 
 export interface MoveRouteArgs {
   direction: MoveDirection
@@ -31,20 +24,8 @@ export interface MoveRouteArgs {
   conversionMinOut: bigint
   /** Opens to the account that claims the deposit at the destination portal. */
   recipientCommitment: Hex
-  /** Pays the relayer in the base's token, in place of the relayer tip in the source's. */
+  /** The quote's lane, which an exit from a spot holding pays its relayer through, and only it. */
   tipLane?: TipLane
-}
-
-/**
- * A fixed slice of the source, run through `steps` to the base's token and paid to `to`, the
- * deployment's `OperationExecutor`, which hands the relayer what it gains.
- */
-export interface TipLane {
-  /** The slice, in the source token. */
-  amount: bigint
-  /** From the source token to the base's token; the last one bounds what `to` gets. */
-  steps: readonly Step[]
-  to: Address
 }
 
 /** A bridge end of a move: its portal and the token it holds. */
@@ -75,18 +56,17 @@ export interface CompiledMove {
   route: CompiledRoute
   /** Its calls, in order. */
   calls: MoveStep[]
+  /** The token a tip lane pays the relayer in; absent when the relayer tip pays it. */
+  payoutToken?: Address
 }
 
 /**
- * A move's route: everything the executor keeps after the relayer tip and any tip lane, in one
- * lane, converted and run through the terms step into the destination portal. Throws as oxide's
- * builders do, on a step that takes the wrong token, an unbounded terms step, or a tip lane paid at
- * the adapter the move's first step runs on.
+ * A move's route: everything the executor keeps after the relayer tip or the tip lane, converted
+ * and run through the terms step into the destination portal. Throws as `laneRoute` does, and as
+ * oxide's builders do on a step that takes the wrong token or an unbounded terms step.
  */
-export function compileMove(
-  { deployment, conversion, terms }: HoldingRoute,
-  args: MoveRouteArgs,
-): CompiledMove {
+export function compileMove(route: HoldingRoute, args: MoveRouteArgs): CompiledMove {
+  const { deployment, conversion, terms } = route
   const { portalDeposit } = adapters({
     chainId: deployment.chainId,
     configs: { portalDeposit: { address: deployment.portalDepositAdapter } },
@@ -101,21 +81,9 @@ export function compileMove(
     portal: { address: destination.portal, asset: destination.token },
     recipientCommitment,
   })
-  const { tipLane } = args
-  const lanes = withdrawalRoute({ token: source.token })
-  if (tipLane) {
-    lanes.fixed(tipLane.amount, (lane) => stepAll(lane, tipLane.steps).to(tipLane.to))
-  }
-  const route = lanes.remainder((lane) => stepAll(lane, steps).end(end))
-  const calls = [...(tipLane?.steps ?? []), ...steps, end].map((step) => ({
-    target: step.adapter,
-    call: step.fn,
-  }))
-  return { route, calls }
+  const needed = needsTipLane(route, direction)
+  return laneRoute(route, needed, source.token, args.tipLane, steps, end)
 }
-
-const stepAll = (lane: LaneBuilder, steps: readonly Step[]) =>
-  steps.reduce((built: LaneBuilder, step: Step) => built.step(step), lane)
 
 /** The recovery chunks a move's withdrawal may take: what a sponsored `withdraw` is budgeted at. */
 export const MOVE_RECOVERY_CHUNKS = MAX_WITHDRAWAL_RECOVERY_CHUNKS
@@ -142,23 +110,26 @@ export interface BuiltMove {
   calls: MoveStep[]
   /** The recovery chunks the burn emits. */
   recoveryChunks: number
+  /** The token the release pays the relayer in, when a tip lane pays it; the burn's otherwise. */
+  payoutToken?: Address
 }
 
 /**
- * The withdrawal of a move. Throws when the tips leave the route nothing, and `move.routeTooLong`
- * when its recovery data takes more than {@link MOVE_RECOVERY_CHUNKS}.
+ * The withdrawal of a move. Throws when the tips leave the route nothing, `move.routeTooLong` when
+ * its recovery data takes more than {@link MOVE_RECOVERY_CHUNKS}, and as `compileMove` does.
  */
 export function buildMove(route: HoldingRoute, args: MoveArgs): BuiltMove {
   return routeWithdrawal(route.deployment.executor, compileMove(route, args), args)
 }
 
 /**
- * The withdrawal that pays `executor` to run `compiled`. Throws `move.routeTooLong` when its
- * recovery data takes more than {@link MOVE_RECOVERY_CHUNKS}.
+ * The withdrawal that pays `executor` to run `compiled`. A route with a tip lane pays the relayer
+ * through it alone, so its relayer tip is zero whatever `args` says. Throws `move.routeTooLong`
+ * when its recovery data takes more than {@link MOVE_RECOVERY_CHUNKS}.
  */
 export function routeWithdrawal(
   executor: string,
-  { route: compiled, calls }: CompiledMove,
+  { route: compiled, calls, payoutToken }: CompiledMove,
   args: Omit<MoveArgs, keyof MoveRouteArgs>,
 ): BuiltMove {
   const { operation } = buildMultiStepWithdrawal({
@@ -166,7 +137,7 @@ export function routeWithdrawal(
     executor: EthAddress.fromString(executor),
     amount: args.amount,
     proverTip: args.proverTip,
-    relayerTip: args.relayerTip,
+    relayerTip: payoutToken ? 0n : args.relayerTip,
     feePoolCut: MOVE_FEE_POOL_CUT,
     compiledRoute: compiled,
     recoveryAccount: EthAddress.fromString(args.recovery.account),
@@ -181,16 +152,16 @@ export function routeWithdrawal(
     )
   }
   const payload = decodeMultiStepPayload(operation.userPayload)
-  return { operation, payload, calls, recoveryChunks }
+  return { operation, payload, calls, recoveryChunks, ...(payoutToken && { payoutToken }) }
 }
 
 /**
- * Every field of a move without a tip lane is fixed-width, so any amounts and secrets size its
- * recovery data.
+ * Every field of a move is fixed-width, so any amounts and secrets size its recovery data. The
+ * amount leaves a {@link SIZING_TIP_LANE} something.
  */
 export const SIZING_MOVE = {
   from: AztecAddress.ZERO,
-  amount: 1n,
+  amount: 2n,
   proverTip: 0n,
   relayerTip: 0n,
   minOut: 1n,
@@ -199,11 +170,15 @@ export const SIZING_MOVE = {
   recovery: { salt: Fr.ZERO, account: "0x0000000000000000000000000000000000000001" },
 } as const
 
-/** Throws `move.routeTooLong` when a move in `direction` with `recoveryMemo` cannot fit. */
+/**
+ * Throws `move.routeTooLong` when a move in `direction` with `recoveryMemo`, and its tip lane when
+ * it needs one, cannot fit; and as `compileMove` does.
+ */
 export function assertMoveFits(
   route: HoldingRoute,
   direction: MoveDirection,
   recoveryMemo: Buffer,
 ): void {
-  buildMove(route, { ...SIZING_MOVE, direction, recoveryMemo })
+  const tipLane = needsTipLane(route, direction) ? SIZING_TIP_LANE : undefined
+  buildMove(route, { ...SIZING_MOVE, direction, recoveryMemo, ...(tipLane && { tipLane }) })
 }

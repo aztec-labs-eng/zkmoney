@@ -9,6 +9,7 @@ import type {
   SwapHop,
 } from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
+import { WethAdapterAbi } from "@oxide/l1-contracts/artifacts.js"
 import type { MultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
 import { erc4626Abi, getAddress, isAddressEqual } from "viem"
 import type { Address, PublicClient } from "viem"
@@ -31,6 +32,10 @@ export interface HoldingDeployment {
    */
   held: { portal: Address; token: Address; asset: Address }
   spot?: SpotDeployment
+  /** Pays the relayer what a release gains it; a tip lane pays it. */
+  operationExecutor?: Address
+  /** The executor's adapter that unwraps and wraps `token`, read for a spot holding. */
+  wethAdapter?: { address: Address; token: Address }
 }
 
 /** A swap hop whose token is checksummed. */
@@ -58,8 +63,10 @@ export function holdingDeployment(
   holding: ExecutorHolding,
   chainId: bigint,
   asset: Address,
+  wethAdapter?: HoldingDeployment["wethAdapter"],
 ): HoldingDeployment {
   const { executor, base, held } = holding
+  const { operationExecutor } = executor
   return {
     chainId,
     executor: getAddress(executor.address),
@@ -71,6 +78,8 @@ export function holdingDeployment(
       asset: getAddress(asset),
     },
     ...(isSpot(holding) && { spot: spotDeployment(holding.spot) }),
+    ...(operationExecutor && { operationExecutor: getAddress(operationExecutor) }),
+    ...(wethAdapter && { wethAdapter }),
   }
 }
 
@@ -87,21 +96,31 @@ function spotDeployment({ path, price, maxSlippageBps, pairs }: SpotTerms): Spot
 }
 
 /**
- * Reads the chain and the vault's asset, the two facts of a deployment the manifest leaves out. A
- * holding with no vault step reads no asset: WETH9 answers `asset()` with empty data.
+ * Reads the chain, the vault's asset and, for a spot holding, what the executor's WETH adapter
+ * wraps: the facts of a deployment the manifest leaves out. A holding with no vault step reads no
+ * asset: WETH9 answers `asset()` with empty data.
  */
 export async function readHoldingDeployment(
   client: Pick<PublicClient, "getChainId" | "readContract">,
   holding: ExecutorHolding,
 ): Promise<HoldingDeployment> {
   const token = getAddress(holding.held.underlying)
-  const [chainId, asset] = await Promise.all([
+  const weth = holding.executor.adapters.weth
+  const [chainId, asset, wrapped] = await Promise.all([
     client.getChainId(),
     holding.terms === "none"
       ? token
       : client.readContract({ address: token, abi: erc4626Abi, functionName: "asset" }),
+    isSpot(holding) && weth
+      ? client.readContract({
+          address: getAddress(weth),
+          abi: WethAdapterAbi,
+          functionName: "WETH",
+        })
+      : undefined,
   ])
-  return holdingDeployment(holding, BigInt(chainId), asset)
+  const wethAdapter = wrapped && weth ? { address: getAddress(weth), token: wrapped } : undefined
+  return holdingDeployment(holding, BigInt(chainId), asset, wethAdapter)
 }
 
 /**

@@ -24,6 +24,9 @@ export const PORTAL_DEPOSIT_ADAPTER = address(0xad2)
 export const SKY_CONVERTER_ADAPTER = address(0xad3)
 export const MAKER_PSM_ADAPTER = address(0xad4)
 export const UNISWAP_V3_ADAPTER = address(0xad5)
+/** Wraps and unwraps `WETH`. */
+export const WETH_ADAPTER = address(0xad6)
+export const OPERATION_EXECUTOR = address(0xe2)
 export const MAIN_PORTAL = address(0x9001)
 export const HELD_PORTAL = address(0x9002)
 
@@ -36,7 +39,9 @@ export const MULTI_STEP: MultiStepExecutor = {
     skyConverter: SKY_CONVERTER_ADAPTER,
     makerPsm: MAKER_PSM_ADAPTER,
     uniswapV3: UNISWAP_V3_ADAPTER,
+    weth: WETH_ADAPTER,
   },
+  operationExecutor: OPERATION_EXECUTOR,
 }
 
 const bridge = (underlying: Address, portal: Address) =>
@@ -76,6 +81,7 @@ export const spotHolding = (
 const base = {
   chainId: 1n,
   executor: EXECUTOR,
+  operationExecutor: OPERATION_EXECUTOR,
   portalDepositAdapter: PORTAL_DEPOSIT_ADAPTER,
   base: { portal: MAIN_PORTAL, token: DAI },
 }
@@ -112,6 +118,7 @@ export const fakeChain = (asset: Address = USDS, converter = { dai: DAI, usds: U
       [`${VAULT}.asset`]: asset,
       [`${SKY_CONVERTER_ADAPTER}.DAI`]: converter.dai,
       [`${SKY_CONVERTER_ADAPTER}.USDS`]: converter.usds,
+      [`${WETH_ADAPTER}.WETH`]: WETH,
     }
     const answer = answers[`${read.address}.${read.functionName}`]
     if (answer === undefined) throw new Error(`unexpected ${read.functionName} on ${read.address}`)

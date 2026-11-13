@@ -1,7 +1,7 @@
 /**
- * Prices a swap as `quoteMove` prices a move: one relayer tip, in the source's token, and a floor
- * for each step that returns a token, read down the route from what the tip leaves. The simulated
- * route, held to those floors, is what says the swap runs.
+ * Prices a swap as `quoteMove` prices a move: one relayer tip, in the source's token or through a
+ * tip lane in the base's, and a floor for each step that returns a token, read down the route from
+ * what the tip leaves. The simulated route, held to those floors, is what says the swap runs.
  */
 import { WalletError } from "@obsidion/core/errors"
 import type { UniswapV3Path } from "@oxide/l1-contracts/multi_step/index.js"
@@ -16,6 +16,7 @@ import {
   erc20Abi,
 } from "viem"
 import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
+import { PAR_TIP_TOKEN } from "../tip/tipQuote.js"
 import type { EthUsdSource } from "../tip/tipQuote.js"
 import { quoteStep } from "./conversion.js"
 import type { HoldingRoute } from "./holdingDeployment.js"
@@ -23,15 +24,18 @@ import {
   MOVE_BUFFER_BPS,
   SIMULATION_COMMITMENT,
   bufferedMinOut,
-  exitTipPrice,
   priceFloor,
   routeTip,
   simulateExecutorRoute,
+  simulationRun,
   tipsExceedAmount,
+  vaultShareTipPrice,
 } from "./moveQuote.js"
 import type { QuoteClient } from "./moveQuote.js"
 import { MOVE_FEE_POOL_CUT } from "./moveRoute.js"
 import { readAssetUsd } from "./price.js"
+import { needsTipLane, sizeTipLane } from "./tipLane.js"
+import type { TipLane } from "./tipLane.js"
 import {
   SIZING_FLOORS,
   assertVaultSwapFits,
@@ -55,9 +59,11 @@ export interface VaultSwapQuote extends VaultSwapFloors, RelayerTipEstimate {
   routeGas: bigint
   /** The joined path the floors are for, which the build takes; absent when none joins them. */
   path?: UniswapV3Path
+  /** Pays the relayer of a swap out of a spot holding, whose `relayerTip` is then zero. */
+  tipLane?: TipLane
 }
 
-type SwapFloors = VaultSwapFloors & { path?: UniswapV3Path }
+type SwapFloors = VaultSwapFloors & { path?: UniswapV3Path; tipLane?: TipLane | undefined }
 
 /** USD per whole unit of a holding's asset: a spot asset at its price, any other at one. */
 async function assetUsd(
@@ -176,8 +182,9 @@ async function readVaultSwapTerms(
 /**
  * Quotes a swap of `amount` of `from`'s shares into `to`. Throws `move.routeMismatch` for two
  * vaults no route joins, `move.routeTooLong` when the route cannot fit `recoveryMemo`,
- * `move.tipsExceedAmount` when the tip leaves nothing, `move.poolOffPrice` when a joined path
- * already pays under its floor, and `move.routeUnread` when a read fails or the simulated route
+ * `move.tipsExceedAmount` when the tip leaves nothing, `move.noTipRoute` when a swap out of a spot
+ * holding has no tip lane, `move.poolOffPrice` when a joined path already pays under its floor or
+ * the pool cannot pay the lane, and `move.routeUnread` when a read fails or the simulated route
  * reverts.
  */
 export async function quoteVaultSwap(
@@ -195,38 +202,45 @@ export async function quoteVaultSwap(
   if (amount <= 0n) throw tipsExceedAmount(amount, 0n)
   assertVaultSwapFits(from, to, args.recoveryMemo)
   const source = { portal: from.deployment.held.portal, token: from.deployment.held.token }
-  const simulate = (floors: SwapFloors, run: { executed: bigint; relayerTip: bigint }) =>
-    simulateExecutorRoute(
+  const simulate = (floors: SwapFloors, run: { executed: bigint; relayerTip: bigint }) => {
+    const { tipLane, ...rest } = floors
+    const routeArgs = { ...rest, recipientCommitment: SIMULATION_COMMITMENT }
+    return simulateExecutorRoute(
       client,
       from.deployment,
       source,
-      compileVaultSwap(from, to, { ...floors, recipientCommitment: SIMULATION_COMMITMENT }).route,
+      compileVaultSwap(from, to, { ...routeArgs, ...(tipLane && { tipLane }) }).route,
       run,
     )
+  }
+  const laned = needsTipLane(from, "out")
   // The route's gas does not depend on its amount: half of it is an amount the route gets. A swap
   // with joined paths is priced at the most any of those that run takes.
   const sizingGas = async () => {
     const paths = vaultSwapPaths(from, to)
-    const size = (path?: UniswapV3Path) =>
-      simulate({ ...SIZING_FLOORS, path }, { executed: amount / 2n + 1n, relayerTip: 1n })
+    const { tipLane, ...run } = simulationRun(amount / 2n, laned)
+    const size = (path?: UniswapV3Path) => simulate({ ...SIZING_FLOORS, path, tipLane }, run)
     if (!hasJoinedPaths(paths)) return size()
     const gas = await eachPath(paths, size)
     return gas.reduce((most, { value }) => (value > most ? value : most), 0n)
   }
   try {
-    const tip = await routeTip(client, args.eth, await exitTipPrice(client, from), sizingGas)
-    const { relayerTip } = tip
-    if (amount <= relayerTip) throw tipsExceedAmount(amount, relayerTip)
+    const token = laned ? PAR_TIP_TOKEN : await vaultShareTipPrice(client, from)
+    const tip = await routeTip(client, args.eth, token, sizingGas)
+    const tipLane = laned ? await sizeTipLane(client, from, tip.relayerTip) : undefined
+    const relayerTip = tipLane ? 0n : tip.relayerTip
+    const costs = relayerTip + (tipLane?.amount ?? 0n)
+    if (amount <= costs) throw tipsExceedAmount(amount, costs)
     const routed = checkedMultiStepRemainder({
       amount,
       proverTip: 0n,
       relayerTip,
       feePoolCut: MOVE_FEE_POOL_CUT.amount,
-      fixed: [],
+      fixed: tipLane ? [tipLane.amount] : [],
     })
     const { assetOut, expectedOut, ...floors } = await readVaultSwapTerms(client, from, to, routed)
     // The route as the release runs it, held to its floors.
-    await simulate(floors, { executed: amount, relayerTip })
+    await simulate({ ...floors, tipLane }, { executed: amount, relayerTip })
     return {
       ...floors,
       amount,
@@ -234,6 +248,8 @@ export async function quoteVaultSwap(
       assetOut,
       expectedOut,
       ...tip,
+      relayerTip,
+      ...(tipLane && { tipLane }),
     }
   } catch (error) {
     if (error instanceof WalletError) throw error
