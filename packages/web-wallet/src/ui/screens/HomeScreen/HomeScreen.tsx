@@ -7,49 +7,37 @@ import {
   RatePill,
   Spinner,
 } from "@obsidion/web-ds"
-import {
-  earnedInputsNote,
-  moveInLine,
-  peekClaimStash,
-  type SavingsAccount,
-  type SavingsDirection,
-  type SavingsLine,
-  savingsTotal,
-  selectEarnedPending,
-  selectHome,
-  selectHomeMain,
-  selectOfferedRate,
-  selectSavingsRate,
-  selectVaultSwappable,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { type SavingsDirection, selectHome, useStore } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
-import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNotice/HighGasNotice"
 import { PhoneIcon } from "../../PhoneIcon"
 import { usePhoneLayout } from "../../usePhoneLayout"
-import { LostRegistrationNoticeCard } from "../../../features/onboarding/LostRegistrationNoticeCard/LostRegistrationNoticeCard"
-import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
-import { useInvite } from "../../../features/invite/useInvite"
-import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard"
+import { inviteLink, useInvite } from "../../../features/invite/useInvite"
+import { LandingNotices } from "../../../features/onboarding/LandingNotices/LandingNotices"
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
 import { useActionGuard } from "../../../features/actionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
-import { tabStash } from "../../../platform/storage/tabStash"
-import { ClaimLinkSheet } from "../../../features/paylink/ClaimLinkSheet/ClaimLinkSheet"
-import { AccountSwitcher } from "../../../features/savings/AccountSwitcher/AccountSwitcher"
+import { ClaimLinkPrompt } from "../../../features/paylink/ClaimLinkPrompt/ClaimLinkPrompt"
+import {
+  AccountSwitcher,
+  type SavingsAccount,
+} from "../../../features/savings/AccountSwitcher/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
 import { useSavings } from "../../../features/savings/useSavings"
-import type { SavingsEstimate } from "@obsidion/front-core"
-import { ESTIMATE_TITLE, splitTicking } from "@obsidion/wallet-features/savings/tickingFigure"
-import { useSavingsEstimate } from "../../../features/savings/useSavingsEstimate"
+import { useAccountTotals } from "../../../features/portfolio/accountTotals"
+import {
+  ESTIMATE_TITLE,
+  splitTicking,
+  useSavingsEstimate,
+  type SavingsEstimate,
+} from "../../../features/savings/savingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
@@ -80,6 +68,7 @@ import { useFreshAddressAvailable } from "../../../features/withdraw/useSwapAvai
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import { useCopy, useLinkSharing } from "../../hooks"
+import { WALLET_PATH } from "../../navPaths"
 import styles from "./HomeScreen.module.css"
 import copy from "./HomeScreen.copy"
 import { fmt } from "../../../lib/fmt"
@@ -295,7 +284,8 @@ function Home() {
   const { pathname } = useLocation()
   // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
   const account: SavingsAccount = savings.available && pathname === "/savings" ? "savings" : "main"
-  const setAccount = (next: SavingsAccount) => navigate(next === "savings" ? "/savings" : "/")
+  const setAccount = (next: SavingsAccount) =>
+    navigate(next === "savings" ? "/savings" : WALLET_PATH)
   const [sheet, setSheet] = useState<
     | SavingsDirection
     | { amount: string }
@@ -324,16 +314,8 @@ function Home() {
     price: movePrice,
     network: networkId,
   })
-  // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
-  const {
-    shown: mainShown,
-    known: mainKnown,
-    updating: mainUpdating,
-  } = selectHomeMain(balance, {
-    arriving: arriving.main,
-    lock: { checked: lock.checked, held: frozen, main: frozen ? lock.main : undefined },
-    upgradesLoaded,
-  })
+  const totals = useAccountTotals({ arriving, upgradesLoaded })
+  const { shown: mainShown, known: mainKnown, updating: mainUpdating } = totals.main
   const mainText = hideBal
     ? HIDDEN_BALANCE
     : mainShown === undefined
@@ -341,16 +323,8 @@ function Home() {
     : usdAtomicFloor(mainShown)
   // The last read figures; the ticking ones carry them to now in their own components.
   const estimate = useSavingsEstimate(savings, false)
-  const savingsShown = savingsFrozen
-    ? lock.savings
-    : estimate.value === undefined
-    ? undefined
-    : estimate.value + arriving.savings
-  const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
-  const totalValue =
-    savingsShown !== undefined && mainKnown && mainShown !== undefined
-      ? mainShown + savingsShown
-      : undefined
+  const savingsValueText = totals.savings === undefined ? undefined : usdAtomicFloor(totals.savings)
+  const totalValue = totals.total
   const savingsText = hideBal ? HIDDEN_BALANCE : savingsValueText ?? "—"
   // What every line's shares have earned: their value less what they cost.
   const { earned } = estimate
@@ -377,13 +351,7 @@ function Home() {
   const syncing = balanceShown && balance.syncing
   const updating = !onSavings && mainUpdating
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))
-  // An inbound paylink stashed by /link — prompts until claimed or dismissed.
-  const [claimFragment, setClaimFragment] = useState(() => peekClaimStash(tabStash))
-  // An activation surface asked for the claim of a link that funds the pending name: its review
-  // opens whatever the claim's state, as the place that reports it.
-  const { claims, page } = useSession()
-  const requestedClaim = useStore(claims.state, (s) => s.requested)
-  const shownClaim = requestedClaim ?? claimFragment
+  const { page } = useSession()
   const customEndpoints = customEndpointsLabel(page.config.endpoints)
   const { requests: requestItems, feed: feedItems } = selectHome(feed)
 
@@ -595,11 +563,7 @@ function Home() {
 
   return (
     <>
-      <HighL2FeeNotice />
-      <HighGasNotice />
-      <LostRegistrationNoticeCard />
-      {!claimPending && <ActivationHome />}
-      <RegisterNameCard />
+      <LandingNotices />
       <div className={styles.home}>
         {claimPending ? (
           <ActivationHome />
@@ -690,21 +654,7 @@ function Home() {
         )}
       </div>
 
-      {shownClaim && (
-        <ClaimLinkSheet
-          key={shownClaim}
-          fragment={shownClaim}
-          requested={requestedClaim !== null}
-          onDone={() => {
-            claims.request(null)
-            setClaimFragment(null)
-          }}
-          onReviewClosed={() => {
-            setClaimFragment(shownClaim)
-            claims.request(null)
-          }}
-        />
-      )}
+      <ClaimLinkPrompt />
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
       )}

@@ -119,7 +119,7 @@ for (const { width, height, insets } of cases) {
           title: rect(".ww-contacts__head > .zkm-gradient-text"),
           disc: rect(".ww-contacts__back-disc"), search: rect(".ww-contacts__search"),
           input: rect(".ww-contacts__search .ww-search"), scan: rect(".ww-contacts__search-action"),
-          desktopSearch: rect(".ww-topbar .ww-search"), suffix: rect(".ww-search__suffix"),
+          desktopSearch: rect(".ww-sidebar .ww-search-field"), suffix: rect(".ww-search__suffix"),
           directChild: !!document.querySelector(".ww-content > .ww-contacts"),
           searchCount: document.querySelectorAll('input[aria-label="Search @tag"]').length,
           scrollWidth: document.documentElement.scrollWidth,
@@ -161,8 +161,8 @@ for (const { width, height, insets } of cases) {
         assert.equal(g.back, null)
         assert.equal(g.search, null)
         assert.equal(g.scan, null)
-        near(g.desktopSearch.width, 434, "desktop search width")
-        assert.notEqual(g.suffix.display, "none")
+        near(g.desktopSearch.width, 251, "desktop search width")
+        assert.equal(g.suffix, null)
       }
       assert.deepEqual(verificationErrors(report), [])
       report.ok = true

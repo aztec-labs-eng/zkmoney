@@ -52,9 +52,11 @@ vi.mock("../../src/features/registration/openRegistration", async (importOrigina
   useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => state.owed,
 }))
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientInitialAvatar: () => null,
   Icon: () => null,
+  TabBar: () => null,
   Toast: ({ message, onDismiss }: { message: string; onDismiss: () => void }) => (
     <div data-testid="toast">
       {message}

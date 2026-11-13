@@ -14,8 +14,6 @@
   --ww-shadow-consent: 0 24px 80px rgba(0, 0, 0, 0.55); /* the analytics consent card */
 
   /* The wallet's own surfaces. */
-  --ww-surface-nav: rgba(255, 255, 255, 0.05); /* the desktop sidebar */
-  --ww-surface-nav-active: rgba(255, 255, 255, 0.05);
   --ww-surface-menu: #131313; /* the phone menu and the account menu */
   --ww-surface-slide: rgba(255, 255, 255, 0.1); /* home quick-action slides */
   --ww-surface-slide-fresh: linear-gradient(90deg, rgba(156, 4, 255, 0.3), rgba(6, 147, 255, 0.3));
@@ -31,8 +29,6 @@
 :root[data-theme="light"] {
   /* The dialog clips past its 16px padding, and over the pale scrim that clip shows a hard edge. */
   --ww-shadow-consent: 0 4px 12px rgba(60, 40, 120, 0.12);
-  --ww-surface-nav: rgba(255, 255, 255, 0.45);
-  --ww-surface-nav-active: #ffffff;
   --ww-surface-menu: var(--surface-sheet);
   --ww-surface-slide: var(--surface-faint);
   /* Paler, over the slide surface, so the slide's gray body text reads. */
@@ -207,27 +203,13 @@
   color: var(--text-primary);
 }
 
+/* The side navigation's place in the shell: pinned beside the page, a viewport tall. */
 .ww-sidebar {
-  width: 308px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  padding: 40px;
-  background: var(--ww-surface-nav);
-  border-right: 1px solid rgba(var(--ink-rgb), 0.1);
   position: sticky;
   top: 0;
+  flex: none;
   height: 100vh;
   height: 100dvh;
-  box-sizing: border-box;
-  overflow-y: auto;
-}
-.ww-sidebar__menu {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
 }
 .ww-divider {
   width: 100%;
@@ -237,60 +219,18 @@
   background: rgba(var(--ink-rgb), 0.1);
 }
 
-.ww-shell .ww-nav-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 12px 16px;
-  box-sizing: border-box;
-  border-radius: var(--radius-12);
-  cursor: pointer;
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-.ww-shell .ww-nav-item:hover {
-  background: rgba(var(--ink-rgb), 0.03);
-}
-.ww-shell .ww-nav-item--active {
-  background: var(--ww-surface-nav-active);
-  box-shadow: var(--shadow-raised);
-  color: var(--text-primary);
-}
-
-:is(.ww-shell, .ww-invite) .ww-iconbtn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  flex: none;
-  border-radius: 9999px;
-  background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.07), var(--shadow-raised);
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-:is(.ww-shell, .ww-invite) .ww-iconbtn:disabled {
-  cursor: default;
-}
-:is(.ww-shell, .ww-invite) .ww-iconbtn--lg {
-  width: 50px;
-  height: 50px;
-}
-
 /* The header stacks the top bar above any page-owned row; desktop keeps its single top bar. */
 .ww-shell-header {
   display: flex;
   flex-direction: column;
   gap: 16px;
   flex: none;
+}
+/* Desktop: the top bar runs along the top of the content area, 24px above the page. */
+@media (min-width: 641px) {
+  .ww-shell-header {
+    margin: -40px -40px -16px 0;
+  }
 }
 .ww-menu-dialog {
   position: fixed;
@@ -371,6 +311,14 @@
 }
 .ww-shell .ww-search input::-webkit-search-cancel-button {
   display: none;
+}
+/* The side navigation's search: the design system's field, its results under it. */
+.ww-search-field {
+  position: relative;
+}
+.ww-shell .ww-search-field .ww-search__results {
+  right: auto;
+  width: 360px;
 }
 .ww-shell .ww-search__results {
   position: absolute;
@@ -1666,12 +1614,14 @@ dialog.ww-modal-overlay[data-closing] {
 /* Mid-width layouts retain desktop navigation without compressing the content below phone width. */
 @media (min-width: 641px) and (max-width: 960px) {
   .ww-sidebar {
-    width: 200px;
-    padding: 24px 12px;
+    --shell-nav-width: 240px;
   }
   .ww-content {
     padding: 24px 20px 48px;
     gap: 24px;
+  }
+  .ww-shell-header {
+    margin: -24px -20px 0 0;
   }
   .ww-topbar {
     flex-wrap: wrap;
@@ -1703,34 +1653,14 @@ dialog.ww-modal-overlay[data-closing] {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+  /* The drawer pads past the safe areas and paints the menu's own opaque surface. */
   .ww-menu-dialog .ww-sidebar {
     position: static;
-    width: 100%;
     height: 100%;
-    padding: calc(40px + var(--ww-safe-area-top)) calc(40px + var(--ww-safe-area-right))
-      calc(24px + var(--ww-safe-area-bottom)) calc(40px + var(--ww-safe-area-left));
-    border-right: 0;
+    padding: calc(24px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
+      calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
     background: var(--ww-surface-menu);
     overscroll-behavior: contain;
-    gap: 24px;
-  }
-  .ww-menu-dialog .ww-sidebar > * {
-    flex-shrink: 0;
-  }
-  .ww-menu-dialog .ww-divider {
-    overflow: visible;
-    position: relative;
-    height: 0;
-  }
-  .ww-menu-dialog .ww-divider::after {
-    content: "";
-    position: absolute;
-    inset: -1px 0 auto;
-    height: 1px;
-    background: rgba(var(--ink-rgb), 0.1);
-  }
-  .ww-sidebar__menu {
-    flex: none;
   }
   /* The page scrolls here, not the window, so Safari never collapses its toolbar mid-scroll: on a
      short page that runs out of room while the toolbar animates and jolts the pinned header. */
@@ -1745,23 +1675,16 @@ dialog.ww-modal-overlay[data-closing] {
     gap: 24px;
   }
   .ww-shell--tabbar .ww-content {
-    padding-bottom: calc(87px + max(4px, var(--ww-safe-area-bottom)));
+    padding-bottom: calc(91px + var(--ww-safe-area-bottom));
   }
-  /* Home and the four payment actions on the design system's glass pill, floating above the
-     browser bar. Only the pill takes taps. */
+  /* The tab bar floats over the page's foot, above the browser bar. */
   .ww-tabbar {
     position: fixed;
     right: 0;
     bottom: 0;
     left: 0;
     z-index: 20;
-    padding: 0 calc(12px + var(--ww-safe-area-right)) max(4px, var(--ww-safe-area-bottom))
-      calc(12px + var(--ww-safe-area-left));
-    pointer-events: none;
-  }
-  .ww-tabbar > .zkm-tab-bar {
-    width: 100%;
-    pointer-events: auto;
+    padding: 0 var(--ww-safe-area-right) var(--ww-safe-area-bottom) var(--ww-safe-area-left);
   }
   /* Pinned from the first pixel: margins cancel the content's top padding, so the row never moves.
      The glass follows the page sliding under it (SidebarLayout sets --ww-header-glass). */

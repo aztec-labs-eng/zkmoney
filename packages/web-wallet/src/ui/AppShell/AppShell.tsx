@@ -1,10 +1,16 @@
 import {
+  AccountPill,
   GradientInitialAvatar,
-  Icon,
+  SideNav,
+  SideNavExpandable,
+  SideNavFooterCard,
+  SideNavGroupLabel,
+  SideNavItem,
   TabBar,
+  TopBar,
+  TopNavIconButton,
   ZkMoneyRoot,
   type IconName,
-  type TabConfig,
 } from "@obsidion/web-ds"
 import { useCallback, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
@@ -28,15 +34,16 @@ import { useTagPresentationPending } from "../../features/registration/webRegist
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
+import { saveSetting } from "../../platform/storage/deviceKeys"
 import { nextTheme, type Theme } from "../../platform/storage/theme"
 import { ScannerModal } from "../../features/scan/ScannerModal"
 import { scanPayload } from "@obsidion/wallet-features/flows/scan/scanPayload"
 import { useScanNavigation } from "../../features/scan/ScanNavigation"
 import { useScanShare } from "../../features/scan/useScanShare"
 import { BrandLockup } from "../BrandLockup"
+import { FeedbackModal } from "../FeedbackModals"
 import { BootSplash } from "../PxeBoot"
 import { MobileMenu } from "../MobileMenu"
-import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
@@ -46,6 +53,16 @@ import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useSavingsAvailable } from "../../features/savings/useSavings"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
+import {
+  ACTIVITY_PATH,
+  CONTACTS_PATH,
+  INVEST_PATH,
+  PAYMENTS_PATH,
+  PORTFOLIO_PATH,
+  POTS_PATH,
+  SAVINGS_PATH,
+  WALLET_PATH,
+} from "../navPaths"
 import "../shell.css"
 import styles from "./AppShell.module.css"
 import copy from "./AppShell.copy"
@@ -77,52 +94,34 @@ export function ShellRoot({ children }: { children: ReactNode }) {
   )
 }
 
-type NavItem = { label: string; icon: PhoneIconName; path: string }
+type NavItem = { label: string; icon: IconName; path: string }
 
 /** The theme control shows the theme it switches to. */
 const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
 
-const NAV_MAIN: NavItem[] = [
-  { label: copy.nav.home, icon: "home", path: "/" },
-  { label: copy.nav.savings, icon: "earn", path: "/savings" },
-  { label: copy.nav.deposit, icon: "coins", path: "/deposit" },
-  { label: copy.nav.send, icon: "send", path: "/send" },
-  { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
-  { label: copy.nav.withdraw, icon: "tray-withdraw", path: "/withdraw" },
-  { label: copy.nav.activity, icon: "history-clock", path: "/activity" },
-]
-const NAV_PHONE: NavItem[] = [
-  { label: copy.nav.home, icon: "home", path: "/" },
-  { label: copy.nav.savings, icon: "earn", path: "/savings" },
-  { label: copy.nav.deposit, icon: "coins", path: "/deposit" },
-  { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
-  { label: copy.nav.send, icon: "send", path: "/send" },
-  { label: copy.nav.withdraw, icon: "tray-withdraw", path: "/withdraw" },
-  { label: copy.nav.activity, icon: "history-clock", path: "/activity" },
-]
-const NAV_SETTINGS: NavItem = { label: copy.nav.settings, icon: "settings", path: "/settings" }
-/** Phone tab bar: Home and the four payment actions, in the menu's order, each named by its path. */
-const NAV_TABS: TabConfig[] = NAV_PHONE.filter(
-  ({ path }) => path !== "/activity" && path !== "/savings",
-).map(({ label, icon, path }) => ({ name: path, label, icon }))
-/** Savings shows only once its deployment is known. */
-const navItems = (items: NavItem[], savings: boolean) =>
-  items.filter((item) => item.path !== "/savings" || savings)
+const NAV = {
+  portfolio: { label: copy.nav.portfolio, icon: "home-3-line", path: PORTFOLIO_PATH },
+  wallet: { label: copy.nav.wallet, icon: "wallet-line", path: WALLET_PATH },
+  payments: { label: copy.nav.payments, icon: "add-large-line", path: PAYMENTS_PATH },
+  requests: { label: copy.nav.requests, icon: "arrow-left-right-fill", path: REQUESTS_PATH },
+  savings: { label: copy.nav.savings, icon: "line-chart-line", path: SAVINGS_PATH },
+  invest: { label: copy.nav.invest, icon: "coins-line", path: INVEST_PATH },
+  pots: { label: copy.nav.pots, icon: "safe-line", path: POTS_PATH },
+  activity: { label: copy.nav.activity, icon: "history-line", path: ACTIVITY_PATH },
+  contacts: { label: copy.nav.contacts, icon: "contacts-book-line", path: CONTACTS_PATH },
+  settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
+} satisfies Record<string, NavItem>
+/** Phone tab bar: the accounts and the page every payment starts from. */
+const NAV_TABS: NavItem[] = [NAV.portfolio, NAV.wallet, NAV.payments, NAV.savings, NAV.activity]
+/** Wallet's own pages, under it in the navigation. */
+const WALLET_PAGES: readonly string[] = [WALLET_PATH, PAYMENTS_PATH, REQUESTS_PATH]
 /** How far the page slides under the phone header before its glass is whole. */
 const GLASS_RAMP = 24
-/** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
+/** Routes that move funds: with a name still waiting for its deposit they lead to Deposit. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw"])
-/**
- * Nav items that start an action. A press on one never waits in the upgrade sheet: its route, or each
- * way out of the Send picker, waits for the check.
- */
-const NAV_ACTIONS: Record<string, WalletAction> = {
-  "/deposit": "deposit",
-  "/send": "send",
-  [REQUESTS_PATH]: "requests",
-  "/withdraw": "withdraw",
-}
+const ACTIVATION_GATED = new Set([REQUESTS_PATH])
+/** Nav items that start an action. */
+const NAV_ACTIONS: Record<string, WalletAction> = { [REQUESTS_PATH]: "requests" }
 
 type ShellAction = (event?: { currentTarget: HTMLElement }) => void
 type ShellActions = {
@@ -165,6 +164,9 @@ export function SidebarLayout({
   const phone = usePhoneLayout()
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
   const [logoutPrompt, setLogoutPrompt] = useState<LogoutKind | null>(null)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [walletExpanded, setWalletExpanded] = useState(true)
+  const analyticsConsent = useStore(session.device, (s) => s.analyticsConsent)
   const main = useRef<HTMLElement>(null)
   const header = useRef<HTMLDivElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
@@ -285,44 +287,23 @@ export function SidebarLayout({
     }
   }, [phone, pageHeader, notificationsOpen, location.pathname])
 
-  /** False when the tab stays as it is, so the tab bar does not buzz. */
-  const go = (path: string, { replace = false } = {}) => {
+  const go = (item: NavItem) => {
     setOpen(false)
-    if (awaitingActivation && ACTIVATION_GATED.has(path)) {
-      navigate("/deposit", { replace })
-      return active !== "/deposit"
-    }
-    const action = NAV_ACTIONS[path]
-    if (!action || !unlocked) {
-      navigate(path, { replace })
-      return true
-    }
-    let went = false
-    guard(
-      action,
-      () => {
-        went = true
-        navigate(path, { replace })
-      },
-      { hold: false },
-    )
-    return went
+    if (awaitingActivation && ACTIVATION_GATED.has(item.path)) return navigate("/deposit")
+    const action = NAV_ACTIONS[item.path]
+    if (action && unlocked) guard(action, () => navigate(item.path))
+    else navigate(item.path)
   }
 
-  const navButton = (item: NavItem) => (
-    <button
-      key={item.label}
-      type="button"
-      className={["zkm-btn-reset ww-nav-item", active === item.path ? "ww-nav-item--active" : ""]
-        .filter(Boolean)
-        .join(" ")}
-      aria-current={active === item.path ? "page" : undefined}
-      onClick={() => go(item.path)}
-    >
-      {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
-      <span>{item.label}</span>
-      {item === NAV_SETTINGS && <BackupNudgeBadge className={styles.navBadge} />}
-    </button>
+  const navItem = (item: NavItem, extra?: { comingSoon?: string; badge?: ReactNode }) => (
+    <SideNavItem
+      key={item.path}
+      icon={item.icon}
+      label={item.label}
+      selected={active === item.path}
+      onClick={() => go(item)}
+      {...extra}
+    />
   )
 
   const identityLabel = identity
@@ -330,135 +311,126 @@ export function SidebarLayout({
       ? fmt(copy.identity.tag, { handle: identity.handle })
       : fmt(copy.identity.unnamed, { address: identity.address.slice(0, 8) })
     : ""
-  const identityMeta = identity && (
-    <span className={styles.accountMeta}>
-      {identity.handle ? (
-        <>
-          <span>@{identity.handle}</span>
-          <span>{copy.identity.domain}</span>
-        </>
-      ) : (
-        <>
-          <span>{`${identity.address.slice(0, 8)}…`}</span>
-          <span>{copy.identity.noName}</span>
-        </>
-      )}
-    </span>
-  )
+  const accountPill = (onClick: () => void, ariaLabel: string) =>
+    identity && (
+      <AccountPill
+        name={identity.handle ?? `${identity.address.slice(0, 8)}…`}
+        domain={identity.handle ? copy.identity.domain : copy.identity.noName}
+        avatar={<GradientInitialAvatar name={identity.handle ?? identity.address} size={32} />}
+        ariaLabel={ariaLabel}
+        onClick={onClick}
+      />
+    )
 
-  // Phone menu head: the identity pill carries Receive and the one-tap way home.
+  // Phone menu head: Receive and the identity pill, the one-tap way home.
   const drawerAccount = phone && unlocked && identity && !unpicked && (
-    <div className={styles.sidebarAccount}>
-      <button
-        type="button"
-        className={`zkm-btn-reset zkm-pressable ww-iconbtn zkm-on-brand ${styles.iconbtnBrand}`}
-        aria-label={copy.receiveCode}
+    <div className={styles.drawerAccount}>
+      <TopNavIconButton
+        variant="outline"
+        icon="qr-code-line"
+        ariaLabel={copy.receiveCode}
         onClick={openReceive}
-      >
-        <PhoneIcon name="qr-code" color="#fff" />
-      </button>
-      <button
-        type="button"
-        className={`zkm-btn-reset ${styles.sidebarIdentity}`}
-        aria-label={fmt(copy.home, { identity: identityLabel })}
-        onClick={() => go(NAV_PHONE[0].path)}
-      >
-        {identityMeta}
-      </button>
+      />
+      {accountPill(() => go(NAV.portfolio), fmt(copy.home, { identity: identityLabel }))}
     </div>
   )
 
   // The phone keeps it in the menu's head, which leaves the top bar's search its width.
   const themeButton = (
-    <button
-      type="button"
-      className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
-      aria-label={copy.theme[nextTheme(theme)]}
+    <TopNavIconButton
+      variant="outline"
+      icon={THEME_ICONS[nextTheme(theme)]}
+      ariaLabel={copy.theme[nextTheme(theme)]}
       onClick={() => session.page.theme.set(nextTheme(theme))}
-    >
-      <Icon name={THEME_ICONS[nextTheme(theme)]} size={22} />
-    </button>
+    />
   )
 
+  const walletOpen = walletExpanded || WALLET_PAGES.includes(active)
   const navigation = (
-    <nav
+    <SideNav
+      variant={phone ? "drawer" : "rail"}
       className={phone ? "ww-sidebar ww-sidebar--open" : "ww-sidebar"}
-      aria-label={copy.primaryNav}
-    >
-      <div className={styles.sidebarHead}>
-        {drawerAccount || <BrandLockup />}
-        <div className={styles.sidebarHeadActions}>
-          {phone && themeButton}
-          {!drawerAccount && !unpicked && (
-            <button
-              type="button"
-              className={`zkm-btn-reset zkm-pressable ww-iconbtn zkm-on-brand ${styles.iconbtnBrand}`}
-              aria-label={copy.receiveCode}
-              onClick={openReceive}
-            >
-              {phone ? (
-                <PhoneIcon name="qr-code" color="#fff" />
-              ) : (
-                <Icon name="qr-code" size={24} color="#fff" />
-              )}
-            </button>
+      ariaLabel={copy.primaryNav}
+      brand={
+        <div className={styles.sidebarHead}>
+          {drawerAccount || <BrandLockup />}
+          {phone && (
+            <div className={styles.sidebarHeadActions}>
+              {themeButton}
+              <TopNavIconButton
+                variant="outline"
+                icon="x"
+                ariaLabel={copy.closeMenu}
+                onClick={() => setOpen(false)}
+              />
+            </div>
           )}
-          <button
-            type="button"
-            className={
-              phone
-                ? "zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
-                : "zkm-btn-reset zkm-pressable ww-iconbtn"
-            }
-            aria-label={copy.closeMenu}
-            onClick={() => setOpen(false)}
-          >
-            {phone ? (
-              <PhoneIcon name="x" size={32} color="var(--ink)" />
-            ) : (
-              <Icon name="x" size={24} />
-            )}
-          </button>
         </div>
-      </div>
-      <hr className="ww-divider" />
-      <div className="ww-sidebar__menu">
-        {navItems(phone ? NAV_PHONE : NAV_MAIN, savings).map(navButton)}
-        <hr className="ww-divider" />
-        {navButton(NAV_SETTINGS)}
-      </div>
-      <button
-        type="button"
-        className="zkm-btn-reset ww-nav-item"
-        onClick={() => {
-          setOpen(false)
-          setNotificationsOpen(false)
-          setLogoutPrompt(
-            unlocked && isLogoutBlockedByRegistration(session) ? "blocked" : "confirm",
-          )
-        }}
-      >
-        {phone ? <PhoneIcon name="logout" /> : <Icon name="logout" size={24} />}
-        <span>{copy.logOut}</span>
-      </button>
-    </nav>
-  )
-
-  const account = !unpicked && identity && !phone && (
-    <button
-      type="button"
-      className={`zkm-btn-reset ${styles.account}`}
-      aria-label={fmt(copy.accountSettings, { identity: identityLabel })}
-      onClick={() => navigate("/settings")}
+      }
+      search={!phone && <TagSearchBar field placeholder={copy.searchNav} />}
+      bottom={
+        <>
+          {navItem(NAV.activity)}
+          {navItem(NAV.contacts)}
+          {phone &&
+            navItem(NAV.settings, { badge: <BackupNudgeBadge className={styles.navBadge} /> })}
+          <SideNavItem
+            icon="logout"
+            label={copy.logOut}
+            onClick={() => {
+              setOpen(false)
+              setNotificationsOpen(false)
+              setLogoutPrompt(
+                unlocked && isLogoutBlockedByRegistration(session) ? "blocked" : "confirm",
+              )
+            }}
+          />
+        </>
+      }
+      footer={
+        <SideNavFooterCard
+          icon="hearts-fill"
+          label={copy.nav.feedback}
+          onClick={() => {
+            setOpen(false)
+            setFeedbackOpen(true)
+          }}
+        />
+      }
     >
-      <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
-      {identityMeta}
-    </button>
+      {navItem(NAV.portfolio)}
+      <SideNavGroupLabel>{copy.nav.accounts}</SideNavGroupLabel>
+      <SideNavExpandable
+        icon={NAV.wallet.icon}
+        label={NAV.wallet.label}
+        selected={active === WALLET_PATH}
+        expanded={walletOpen}
+        onSelect={() => go(NAV.wallet)}
+        onToggle={() => setWalletExpanded(!walletOpen)}
+        toggleLabel={copy.nav.walletToggle}
+      >
+        {navItem(NAV.payments)}
+        {navItem(NAV.requests)}
+      </SideNavExpandable>
+      {savings && navItem(NAV.savings)}
+      {navItem(NAV.invest, { comingSoon: copy.nav.comingSoon })}
+      {navItem(NAV.pots, { comingSoon: copy.nav.comingSoon })}
+    </SideNav>
   )
 
+  const account =
+    !unpicked &&
+    !phone &&
+    accountPill(() => navigate("/settings"), fmt(copy.accountSettings, { identity: identityLabel }))
+
+  const tabs = NAV_TABS.filter((item) => item !== NAV.savings || savings)
   const tabBar = phone && unlocked && !pageHeader && (
     <nav className="ww-tabbar" aria-label={copy.quickNav}>
-      <TabBar tabs={NAV_TABS} activeTab={active} onTabChange={go} gap={4} />
+      <TabBar
+        tabs={tabs.map((item) => ({ name: item.path, label: item.label, icon: item.icon }))}
+        activeTab={WALLET_PAGES.includes(active) && active !== PAYMENTS_PATH ? WALLET_PATH : active}
+        onTabChange={(path) => go(tabs.find((item) => item.path === path)!)}
+      />
     </nav>
   )
 
@@ -467,7 +439,7 @@ export function SidebarLayout({
       <div
         className={[
           "ww-shell",
-          phone && location.pathname === "/" ? "ww-shell--home" : "",
+          phone && location.pathname === PORTFOLIO_PATH ? "ww-shell--home" : "",
           tabBar ? "ww-shell--tabbar" : "",
         ]
           .filter(Boolean)
@@ -485,40 +457,42 @@ export function SidebarLayout({
           <div className="ww-content">
             {!pageHeader && (
               <div ref={header} className="ww-shell-header">
-                <div className="ww-topbar">
-                  {(!phone || unlocked) && (
-                    <TagSearchBar placeholder={phone ? copy.search : undefined} />
-                  )}
-                  {phone && !unlocked && <BrandLockup />}
-                  <div className={styles.topbarActions}>
-                    {!phone && themeButton}
-                    {unlocked && <NotificationsBell />}
-                    {!phone && !unpicked && (
-                      <button
-                        type="button"
-                        className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
-                        aria-label={copy.receiveCode}
-                        onClick={openReceive}
-                      >
-                        <Icon name="qr-code" size={24} />
-                      </button>
-                    )}
-                    {!phone && account}
-                    {phone && (
-                      <button
-                        type="button"
-                        className={`zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg ${styles.iconbtnMenu}`}
-                        aria-label={copy.openMenu}
-                        aria-haspopup="dialog"
-                        aria-expanded={open}
-                        aria-controls={open ? "wallet-menu" : undefined}
-                        onClick={openMenu}
-                      >
-                        <PhoneIcon name="menu" size={30} color="var(--ink)" />
-                      </button>
-                    )}
+                {phone ? (
+                  <div className="ww-topbar">
+                    {unlocked ? <TagSearchBar placeholder={copy.search} /> : <BrandLockup />}
+                    <div className={styles.topbarActions}>
+                      {unlocked && <NotificationsBell />}
+                      <TopNavIconButton
+                        variant="outline"
+                        icon="menu"
+                        ariaLabel={copy.openMenu}
+                        hasPopup="dialog"
+                        expanded={open}
+                        controls={open ? "wallet-menu" : undefined}
+                        onClick={() => openMenu()}
+                      />
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <TopBar>
+                    {themeButton}
+                    {unlocked && <NotificationsBell />}
+                    {!unpicked && (
+                      <TopNavIconButton
+                        variant="outline"
+                        icon="qr-code-line"
+                        ariaLabel={copy.receiveCode}
+                        onClick={() => openReceive()}
+                      />
+                    )}
+                    {account && (
+                      <span className={styles.accountAnchor}>
+                        {account}
+                        <BackupNudgeBadge className={styles.accountBadge} />
+                      </span>
+                    )}
+                  </TopBar>
+                )}
               </div>
             )}
             <Outlet />
@@ -527,6 +501,15 @@ export function SidebarLayout({
         {tabBar}
         {unlocked && <AnalyticsConsentPrompt />}
         {logoutPrompt && <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />}
+        {feedbackOpen && (
+          <FeedbackModal
+            analyticsConsent={analyticsConsent}
+            onAnalyticsConsent={(granted) =>
+              void saveSetting(session.database, "analyticsConsent", granted)
+            }
+            onClose={() => setFeedbackOpen(false)}
+          />
+        )}
         {scanShare.session?.surface === "scan" && (
           <ScannerModal
             key={scanShare.session.id}

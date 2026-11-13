@@ -56,6 +56,10 @@ import { useSession } from "./session/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell/AppShell"
+import { PortfolioScreen } from "./features/portfolio/PortfolioScreen/PortfolioScreen"
+import { PaymentsScreen } from "./features/payments/PaymentsScreen/PaymentsScreen"
+import { InvestScreen } from "./features/invest/InvestScreen/InvestScreen"
+import { PotsScreen } from "./features/pots/PotsScreen/PotsScreen"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
 import { BootErrorScreen } from "./ui/BootErrorScreen"
 import { PreBootRouterBridge, type PreBoot } from "./session/preBoot"
@@ -424,8 +428,12 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                   }
                                 >
                                   <Route element={<WalletGate />}>
-                                    <Route index element={<HomeScreen />} />
+                                    <Route index element={<PortfolioScreen />} />
+                                    <Route path="wallet" element={<HomeScreen />} />
+                                    <Route path="payments" element={<PaymentsScreen />} />
                                     <Route path="savings" element={<HomeScreen />} />
+                                    <Route path="invest" element={<InvestScreen />} />
+                                    <Route path="pots" element={<PotsScreen />} />
                                     <Route path="settings" element={<SettingsScreen />} />
                                     <Route path="activity" element={<ActivityScreen />} />
                                     <Route element={<ActionGate action="receive" />}>

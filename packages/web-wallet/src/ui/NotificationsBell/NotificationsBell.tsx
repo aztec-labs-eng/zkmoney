@@ -1,4 +1,4 @@
-import { Icon, Toast } from "@obsidion/web-ds"
+import { Toast, TopNavIconButton } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { fmt } from "../../lib/fmt"
 import {
@@ -22,8 +22,6 @@ import { notificationText } from "../notificationText"
 import { useSession } from "../../session/session"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { acrossBridge } from "../../session/walletChains"
-import { PhoneIcon } from "../PhoneIcon"
-import { usePhoneLayout } from "../usePhoneLayout"
 import styles from "./NotificationsBell.module.css"
 
 function BellButton({
@@ -39,19 +37,16 @@ function BellButton({
   unread: boolean
   onClick: () => void
 }) {
-  const phone = usePhoneLayout()
   return (
-    <button
-      type="button"
-      className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
-      aria-label={label}
-      aria-expanded={expanded}
+    <TopNavIconButton
+      variant="outline"
+      icon="notification-2-line"
+      ariaLabel={label}
+      expanded={expanded}
       onClick={onClick}
-    >
-      {ring && <span className={`ww-notifications__bell-ring ${ring}`} />}
-      {phone ? <PhoneIcon name="bell" color="var(--ink)" /> : <Icon name="bell" size={24} />}
-      {unread && <span className={styles.notificationsBellDot} />}
-    </button>
+      overlay={ring && <span className={`ww-notifications__bell-ring ${ring}`} />}
+      badge={unread && <span className={styles.notificationsBellDot} />}
+    />
   )
 }
 
