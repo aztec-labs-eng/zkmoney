@@ -260,6 +260,8 @@
 .ww-main {
   flex: 1;
   min-width: 0;
+  /* The bar's room is kept, so a page that grows past the window does not shift sideways. */
+  scrollbar-gutter: stable;
   height: 100vh;
   height: 100dvh;
   overflow-y: auto;
@@ -1504,8 +1506,6 @@
   width: min(440px, calc(100vw - 32px));
   max-height: 86dvh;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--ink-rgb), 0.18) transparent;
   box-sizing: border-box;
   background: var(--surface-sheet);
   border-radius: var(--radius-32);
@@ -1513,16 +1513,9 @@
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(var(--ink-rgb), 0.06);
   animation: ww-modal-in 0.5s var(--ease-spring);
 }
-/* Safari before 18.2 ignores scrollbar-width/color. */
-.ww-modal::-webkit-scrollbar {
-  width: 6px;
-}
-.ww-modal::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: rgba(var(--ink-rgb), 0.18);
-}
+/* Keep the sheet's scrollbar clear of its rounded corners. */
 .ww-modal::-webkit-scrollbar-track {
-  background: transparent;
+  margin-block: var(--space-24);
 }
 
 .ww-modal:focus {
@@ -2335,18 +2328,6 @@ dialog.ww-modal-overlay[data-closing] {
   padding-right: 8px;
   background: transparent;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--ink-rgb), 0.28) transparent;
-}
-.ww-page-modal__scroll::-webkit-scrollbar {
-  width: 6px;
-}
-.ww-page-modal__scroll::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: rgba(var(--ink-rgb), 0.28);
-}
-.ww-page-modal__scroll::-webkit-scrollbar-track {
-  background: transparent;
 }
 .ww-page-modal__panel {
   min-width: 0;
@@ -4524,10 +4505,6 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-deposit-warning.ww-reqpay {
   gap: 16px;
 }
-/* Keep the sheet's scrollbar clear of its rounded corners. */
-.ww-reqpay::-webkit-scrollbar-track {
-  margin-block: 24px;
-}
 .ww-reqpay .ww-paylink-summary {
   padding: 16px;
 }
@@ -6409,8 +6386,6 @@ details[open] .ww-withdraw__warning-chevron {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--ink-rgb), 0.28) transparent;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: 12px/18px monospace;
@@ -6480,15 +6455,6 @@ details[open] .ww-withdraw__warning-chevron {
   overflow-y: auto;
   padding-right: 8px;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--ink-rgb), 0.28) transparent;
-}
-.ww-config-profile__errors-scroll::-webkit-scrollbar {
-  width: 6px;
-}
-.ww-config-profile__errors-scroll::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: rgba(var(--ink-rgb), 0.28);
 }
 .ww-config-profile__issue-list {
   color: var(--text-secondary);
@@ -7603,8 +7569,6 @@ details[open] .ww-withdraw__warning-chevron {
     margin-right: 12px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(var(--ink-rgb), 0.18) transparent;
   }
 }
 
