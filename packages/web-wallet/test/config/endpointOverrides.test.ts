@@ -284,3 +284,48 @@ describe("the node's API key", () => {
     expect(readEndpointOverrides()).toEqual({})
   })
 })
+
+describe("the listed chains' RPCs", () => {
+  it("are stored trimmed by chain id and read back; an empty value means none", () => {
+    expect(write({ ...NONE, chains: { 8453: "  https://base.example  ", 10: "" } })).toEqual({
+      ok: true,
+    })
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({
+      chains: { "8453": "https://base.example" },
+    })
+    expect(readEndpointOverrides()).toEqual({ chains: { 8453: "https://base.example" } })
+  })
+
+  it("an invalid URL is refused on write and dropped on read, by the L1 RPC's rules", () => {
+    expect(write({ ...NONE, chains: { 8453: "https:base.example" } })).toEqual({
+      ok: false,
+      reason: "invalid",
+      kind: "chain:8453",
+    })
+    expect(localStorage.getItem(KEY)).toBeNull()
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ chains: { "8453": "ftp://x", "10": "https://op.example" } }),
+    )
+    expect(readEndpointOverrides()).toEqual({ chains: { 10: "https://op.example" } })
+  })
+
+  it("a key that is no chain id, or a value that is no string, is dropped on read", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ chains: { base: "https://base.example", "0": "https://x.example", 1: 7 } }),
+    )
+    expect(readEndpointOverrides()).toEqual({})
+  })
+
+  it("a chain another tab changed since the editor opened refuses the save", () => {
+    const chains = { 8453: "https://base.example" }
+    write({ ...NONE, chains })
+    expect(write({ ...NONE, node: "https://n.example" }, {})).toEqual({
+      ok: false,
+      reason: "changed",
+    })
+    expect(write({ ...NONE, node: "https://n.example" }, { chains })).toEqual({ ok: true })
+    expect(readEndpointOverrides()).toEqual({ node: "https://n.example" })
+  })
+})

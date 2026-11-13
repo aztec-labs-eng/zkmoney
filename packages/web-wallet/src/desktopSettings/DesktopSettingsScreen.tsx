@@ -241,7 +241,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
       setResetAsked(false)
       configPosted = true
     }
-    const committed = editor.commit()
+    const committed = await editor.commit()
     if (!committed.ok) {
       const lead = configPosted ? "The configuration was saved, but the endpoints" : "The endpoints"
       if (committed.reason === "changed") {

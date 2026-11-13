@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { privacyLevel, privacyRing } from "../../../src/features/withdraw/privacyRing"
+import { historyLine, privacyLevel, privacyRing } from "../../../src/features/withdraw/privacyRing"
 
 const withdrew = { kind: "withdrew-before" as const }
 const deposited = { kind: "linked-deposit" as const }
@@ -30,5 +30,21 @@ describe("privacyRing", () => {
 
   it("greys out a segment it could not read rather than calling it clear", () => {
     expect(privacyRing({ local: null, activity: undefined, named: false }).activity).toBe("unknown")
+  })
+})
+
+describe("historyLine", () => {
+  const words = { chain: "mock on {chain}", multiple: "mock on several" } as const
+  it.each<[string[], string | undefined]>([
+    [[], undefined],
+    [["Base"], "mock on Base"],
+    [["Ethereum", "Base"], "mock on several"],
+  ])("names %j", (chains, line) => {
+    expect(
+      historyLine(
+        chains.map((name) => ({ name })),
+        words,
+      ),
+    ).toBe(line)
   })
 })

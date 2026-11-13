@@ -29,7 +29,7 @@ import {
 import { allowanceRowValue } from "../../features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
-import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
+import { EndpointsModal, customEndpointsLabelFor } from "../EndpointsModal"
 import { StrandedRecoveryModal } from "../../features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
 import { NON_CONTACT_REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useNonContactRequests } from "../../features/requests/useNonContactRequests"
@@ -331,7 +331,7 @@ export function SettingsScreen() {
             onClick={() => setModal("endpoints")}
             trailing={
               <>
-                <Trailing wrap>{customEndpointsLabel(config.endpoints) ?? "Default"}</Trailing>
+                <Trailing wrap>{customEndpointsLabelFor(config) ?? "Default"}</Trailing>
                 <RowChevron />
               </>
             }

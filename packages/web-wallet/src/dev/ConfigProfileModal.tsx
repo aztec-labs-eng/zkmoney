@@ -14,6 +14,12 @@ import { reloadPage } from "../platform/storage/walletStorage"
 import { Modal, PageModal, PageModalPanel } from "../ui/Modal"
 import { assertProfilePolicy, parseNetwork } from "../config/profilePolicy"
 import { clearConfigDraft, configDraft, saveConfigDraft, type ConfigDocument } from "./configDraft"
+import {
+  assembleFeaturesDocument,
+  routeIssues,
+  splitFeaturesDocument,
+  type SplitFeaturesDocument,
+} from "./featuresSections"
 import { useDomEffect } from "../ui/useDomEffect"
 import { WalletError } from "@obsidion/core/errors"
 import { fmt } from "../lib/fmt"
@@ -40,6 +46,8 @@ interface DocumentSpec {
   /** Throws what is wrong with `text`; returns its summary. */
   validate(text: string): DocumentSummary
   words: typeof copy.profile | typeof copy.features
+  /** Edited by section (see featuresSections) instead of as one JSON text. */
+  sectioned?: boolean
 }
 
 const PROFILE: DocumentSpec = {
@@ -95,6 +103,7 @@ function featuresSummary(document: FeaturesDocument): DocumentSummary {
     ],
     rows: [
       [row.network, document.network],
+      [row.chains, document.chains.map((chain) => chain.name).join(", ") || row.none],
       [row.features, Object.keys(document.features).join(", ") || row.none],
       ...(across
         ? ([
@@ -119,6 +128,15 @@ const FEATURES: DocumentSpec = {
     return featuresSummary(parseFeaturesDocument(data))
   },
   words: copy.features,
+  sectioned: true,
+}
+
+function splitText(text: string): SplitFeaturesDocument {
+  try {
+    return splitFeaturesDocument(JSON.parse(text))
+  } catch {
+    return splitFeaturesDocument(undefined)
+  }
 }
 
 function errorMessages(message: string): string[] {
@@ -151,6 +169,8 @@ export function FeaturesModal({ onClose }: { onClose: () => void }) {
 function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: () => void }) {
   const { words } = spec
   const [text, setText] = useState("")
+  /** The sections the user changed; until then they are read from `text`. */
+  const [edited, setEdited] = useState<SplitFeaturesDocument>()
   const [summaryText, setSummaryText] = useState("")
   const [sourceUrl, setSourceUrl] = useState(spec.url ?? "")
   const [loading, setLoading] = useState(true)
@@ -220,27 +240,65 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     return () => controller.abort()
   }, [spec, words])
 
-  const parsed = useMemo(() => {
-    if (!text) return undefined
+  const split = useMemo(
+    () => (spec.sectioned ? edited ?? splitText(text) : undefined),
+    [spec, edited, text],
+  )
+  const draft = useMemo(() => {
+    if (!edited) return { text }
     try {
-      return { value: spec.validate(text) }
+      return { text: JSON.stringify(assembleFeaturesDocument(edited), null, 2) }
+    } catch (error) {
+      return { text: "", invalid: (error as WalletError).data }
+    }
+  }, [edited, text])
+  const parsed = useMemo(() => {
+    if (!draft.text) return undefined
+    try {
+      return { value: spec.validate(draft.text) }
     } catch (error) {
       // eslint-disable-next-line local/message-in-state -- ZKM-1895
       return { error: (error as Error).message }
     }
-  }, [spec, text])
+  }, [spec, draft.text])
   const summary = parsed?.value
-  const issues = urlError
+  const allIssues = urlError
     ? errorMessages(urlError)
     : parsed?.error
-    ? errorMessages(parsed.error)
+    ? spec.sectioned
+      ? parsed.error.split("\n").filter(Boolean)
+      : errorMessages(parsed.error)
     : []
+  const routed =
+    split && !urlError
+      ? routeIssues(
+          allIssues,
+          split.sections.map((section) => section.key),
+        )
+      : { document: allIssues, sections: {} as Record<string, string[]> }
+  const issues = routed.document
+  const sectionIssues = (key: string) =>
+    draft.invalid?.section === key
+      ? [fmt(copy.features.invalidJson, { reason: draft.invalid.reason ?? "" })]
+      : routed.sections[key] ?? []
+  const editSection = (key: string, value: string) => {
+    if (!split) return
+    selectText()
+    setEdited({
+      ...split,
+      sections: split.sections.map((section) =>
+        section.key === key ? { ...section, text: value } : section,
+      ),
+    })
+    setUrlError(undefined)
+    setSaveError(undefined)
+  }
   const overridden = summary?.overridden ?? []
 
   const save = () => {
     if (!PROFILE_URL || !parsed?.value || losesTransaction || loadingUrl) return
     try {
-      saveConfigDraft(spec.kind, PROFILE_URL, text)
+      saveConfigDraft(spec.kind, PROFILE_URL, draft.text)
       void reloadPage()
     } catch (error) {
       // eslint-disable-next-line local/message-in-state -- ZKM-1895
@@ -262,6 +320,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     urlRequest.current?.abort()
     setLoadingUrl(false)
     setText(summaryText)
+    setEdited(undefined)
     setSourceUrl(spec.url ?? "")
     setUrlError(undefined)
     setSaveError(undefined)
@@ -293,6 +352,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
       if (controller.signal.aborted) return
       selectText()
       setText(candidate)
+      setEdited(undefined)
       setSaveError(undefined)
     } catch (error) {
       // eslint-disable-next-line local/message-in-state -- ZKM-1895
@@ -364,7 +424,13 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
               </div>
             )}
             {editing && (
-              <div className="ww-config-profile__json-panel">
+              <div
+                className={
+                  split
+                    ? "ww-config-profile__json-panel ww-config-profile__json-panel--sections"
+                    : "ww-config-profile__json-panel"
+                }
+              >
                 <label htmlFor="ww-config-profile-url">{words.urlLabel}</label>
                 <form
                   className="ww-config-profile__url-row"
@@ -394,24 +460,56 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
                     {loadingUrl ? copy.loadingJson : copy.loadJson}
                   </button>
                 </form>
-                <label htmlFor="ww-config-profile-json">{words.jsonLabel}</label>
-                <textarea
-                  id="ww-config-profile-json"
-                  value={text}
-                  wrap="soft"
-                  onChange={(event) => {
-                    selectText()
-                    setText(event.target.value)
-                    setUrlError(undefined)
-                    setSaveError(undefined)
-                  }}
-                  spellCheck={false}
-                  disabled={loadingUrl}
-                  aria-invalid={!!parsed?.error}
-                  aria-describedby={
-                    parsed?.error && !urlError ? "ww-config-profile-issues" : undefined
-                  }
-                />
+                {split ? (
+                  split.sections.map(({ key, label, text: sectionText }) => {
+                    const id = `ww-config-profile-${key}`
+                    const errors = sectionIssues(key)
+                    return (
+                      <div key={key} className="ww-config-profile__json-section">
+                        <label htmlFor={id}>{label ?? copy.features.chainsLabel}</label>
+                        <textarea
+                          id={id}
+                          value={sectionText}
+                          wrap="soft"
+                          onChange={(event) => editSection(key, event.target.value)}
+                          spellCheck={false}
+                          disabled={loadingUrl}
+                          aria-invalid={errors.length > 0}
+                          aria-describedby={errors.length ? `${id}-issues` : undefined}
+                        />
+                        {!sectionText.trim() && label && (
+                          <p className="ww-config-profile__note">{copy.features.notSet}</p>
+                        )}
+                        {errors.length > 0 && (
+                          <p id={`${id}-issues`} className="ww-config-profile__error">
+                            {errors.join("\n")}
+                          </p>
+                        )}
+                      </div>
+                    )
+                  })
+                ) : (
+                  <>
+                    <label htmlFor="ww-config-profile-json">{words.jsonLabel}</label>
+                    <textarea
+                      id="ww-config-profile-json"
+                      value={text}
+                      wrap="soft"
+                      onChange={(event) => {
+                        selectText()
+                        setText(event.target.value)
+                        setUrlError(undefined)
+                        setSaveError(undefined)
+                      }}
+                      spellCheck={false}
+                      disabled={loadingUrl}
+                      aria-invalid={!!parsed?.error}
+                      aria-describedby={
+                        parsed?.error && !urlError ? "ww-config-profile-issues" : undefined
+                      }
+                    />
+                  </>
+                )}
               </div>
             )}
             {editing && (

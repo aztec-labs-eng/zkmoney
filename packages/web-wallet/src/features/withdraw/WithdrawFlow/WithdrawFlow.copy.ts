@@ -26,7 +26,12 @@ export default {
     },
     historyChecking: "Checking address history…",
     etherscan: "Want to check address's onchain history?",
-    openEtherscan: "Open Etherscan",
+    /** `explorers`: one link per explorer, apart by `explorerSeparator`. */
+    viewOn: "View on {explorers}",
+    l1Explorer: "Etherscan",
+    /** A chain whose explorer has no name of its own. */
+    chainExplorer: "{chain} explorer",
+    explorerSeparator: " · ",
     or: "or",
     connect: "Connect your wallet",
     connectDetail: "Use MetaMask, Rainbow and more",
@@ -83,6 +88,11 @@ export default {
       activity: { clear: "No transactions", weak: "Has transactions" },
       linked: { clear: "Never used with zk.money", weak: "Used with zk.money before" },
       identity: { clear: "No public name", weak: "Has a public name" },
+    },
+    /** The activity phrase opening a sentence, naming the chains with history. */
+    historyOn: {
+      chain: "Has transactions on {chain}",
+      multiple: "Has transactions on multiple chains",
     },
     /** The answered phrases as one sentence, by how many answered. */
     summary: {

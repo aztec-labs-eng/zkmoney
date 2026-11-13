@@ -51,7 +51,7 @@ import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUn
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { BalanceSkeleton } from "../../Skeletons"
-import { customEndpointsLabel } from "../../EndpointsModal"
+import { customEndpointsLabelFor } from "../../EndpointsModal"
 import { HomeActions, type HomeAction } from "../HomeActions"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import {
@@ -377,7 +377,7 @@ function Home() {
   const { claims, page } = useSession()
   const requestedClaim = useStore(claims.state, (s) => s.requested)
   const shownClaim = requestedClaim ?? claimFragment
-  const customEndpoints = customEndpointsLabel(page.config.endpoints)
+  const customEndpoints = customEndpointsLabelFor(page.config)
   const { requests: requestItems, feed: feedItems } = selectHome(feed)
 
   const receive: HomeAction = {

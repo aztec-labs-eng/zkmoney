@@ -20,6 +20,8 @@ export default {
     withdrewUncounted: "Withdrew to it",
     notUsed: "No",
     transactions: { direct: "Yes", weak: "Yes", clear: "No", unknown: "Unknown" },
+    /** A yes, naming the chains with history. */
+    transactionsOn: { chain: "Yes, on {chain}", multiple: "Yes, on multiple chains" },
     named: "Yes",
     notNamed: "No",
   },
@@ -29,6 +31,10 @@ export default {
     withdrew: "Used {n}× with zk.money",
     withdrewUncounted: "Withdrew to it before",
     transactions: "Has transactions",
+    transactionsOn: {
+      chain: "Has transactions on {chain}",
+      multiple: "Has transactions on multiple chains",
+    },
     named: "Publicly named",
     unknown: "Couldn't check its history",
     clear: "No links found",

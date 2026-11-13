@@ -1,3 +1,4 @@
+import { fmt } from "../../lib/fmt"
 import type { localVerdict } from "./addressFacts"
 
 /** Clear, a weak link, a direct link to the user's deposit, or a read that could not tell. */
@@ -37,6 +38,22 @@ export function privacyLevel(ring: PrivacyRing): PrivacyLevel {
   const tones = [ring.linked, ring.activity, ring.identity]
   if (tones.includes("direct")) return "Low"
   return tones.every((tone) => tone === "clear") ? "High" : "Medium"
+}
+
+/** The words naming where an address has history: one chain, or several. */
+export interface HistoryWords {
+  chain: `${string}{chain}${string}`
+  multiple: string
+}
+
+/** The line naming the chains in `chains`; undefined for none. */
+export function historyLine(
+  chains: readonly { name: string }[],
+  words: HistoryWords,
+): string | undefined {
+  if (chains.length > 1) return words.multiple
+  const [chain] = chains
+  return chain === undefined ? undefined : fmt(words.chain, { chain: chain.name })
 }
 
 /** The one line a ring's popover leads with: its worst finding, and the tone that shows it. */

@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { fullGitSha, isoInstant, nonEmpty, profileId } from "../fields.js"
+import { fullGitSha, httpUrl, isoInstant, nonEmpty, profileId } from "../fields.js"
 import { NETWORK_L1_CHAIN_IDS, PROFILE_NETWORKS, type ProfileNetwork } from "../schema.js"
 import { withoutUnknownKeys } from "../wire.js"
 import type {
@@ -8,6 +8,7 @@ import type {
   FeatureIssue,
   FeatureRegistry,
   FeaturesOf,
+  ListedChain,
   OxideRole,
 } from "./define.js"
 import { FEATURES } from "./registry.js"
@@ -30,6 +31,8 @@ const envelopeFields = {
   expiresAt: isoInstant.optional(),
   /** Commit the document was published from; stamped at publish. */
   gitSha: fullGitSha.optional(),
+  /** Chains other than the L1 that features name by id; parsed on its own. */
+  chains: z.unknown().optional(),
   features: z.record(z.string().regex(FEATURE_ID, "feature id: camelCase"), z.unknown()),
 }
 const strictEnvelope = z.strictObject({
@@ -39,9 +42,15 @@ const strictEnvelope = z.strictObject({
 // Served: unknown envelope keys are dropped, and the marker is read before the shape.
 const servedEnvelope = z.object({ schemaVersion: nonEmpty, ...envelopeFields })
 
-type Envelope = Omit<z.infer<typeof strictEnvelope>, "features">
+const listedChains = z.array(
+  z.strictObject({ chainId: z.int().positive(), name: nonEmpty, rpcUrl: httpUrl }),
+)
+
+type Envelope = Omit<z.infer<typeof strictEnvelope>, "features" | "chains">
 
 export type FeaturesDocument<R extends FeatureRegistry = typeof FEATURES> = Envelope & {
+  /** Empty where the document lists none. */
+  chains: ListedChain[]
   features: FeaturesOf<R>
 }
 
@@ -125,11 +134,35 @@ function parseEntry(
     if (context.network !== "sandbox") issues.push(...insecureUrls(payload.value, []))
   }
   if (issues.length || "error" in oxide || "error" in payload) return { issues }
-  return { entry: { ...(payload.value as object), oxide: oxide.value } }
+  const read: unknown = definition.resolve
+    ? definition.resolve(payload.value, context)
+    : payload.value
+  return { entry: { ...(read as object), oxide: oxide.value } }
 }
 
-function contextFor(network: ProfileNetwork): FeatureContext {
-  return { network, l1ChainId: NETWORK_L1_CHAIN_IDS[network] }
+function parseChains(
+  raw: unknown,
+  network: ProfileNetwork,
+  tolerant: boolean,
+): { chains: ListedChain[] } | { issues: FeatureIssue[] } {
+  if (raw === undefined) return { chains: [] }
+  const parsed = parsePart(listedChains, raw, tolerant)
+  if ("error" in parsed) return { issues: zodIssues(parsed.error, ["chains"]) }
+  const l1ChainId = NETWORK_L1_CHAIN_IDS[network]
+  const issues: FeatureIssue[] = []
+  const seen = new Set<number>()
+  parsed.value.forEach(({ chainId }, index) => {
+    const path = ["chains", index, "chainId"]
+    if (chainId === l1ChainId) issues.push({ message: `lists the L1 chain ${chainId}`, path })
+    if (seen.has(chainId)) issues.push({ message: `lists chain ${chainId} twice`, path })
+    seen.add(chainId)
+  })
+  if (network !== "sandbox") issues.push(...insecureUrls(parsed.value, ["chains"]))
+  return issues.length ? { issues } : { chains: parsed.value }
+}
+
+function contextFor(network: ProfileNetwork, chains: readonly ListedChain[]): FeatureContext {
+  return { network, l1ChainId: NETWORK_L1_CHAIN_IDS[network], chains }
 }
 
 function envelopeIssues(envelope: Envelope): FeatureIssue[] {
@@ -147,10 +180,13 @@ export function parseFeaturesDocument<R extends FeatureRegistry = typeof FEATURE
   const envelope = strictEnvelope.safeParse(data)
   if (!envelope.success)
     throw new FeaturesDocumentError("INVALID_DOCUMENT", formatIssues(zodIssues(envelope.error)))
-  const { features: raw, ...rest } = envelope.data
+  const { features: raw, chains: rawChains, ...rest } = envelope.data
   const issues = envelopeIssues(rest)
+  const listed = parseChains(rawChains, rest.network, false)
+  if ("issues" in listed) issues.push(...listed.issues)
+  const chains = "chains" in listed ? listed.chains : []
   const features: Record<string, unknown> = {}
-  const context = contextFor(rest.network)
+  const context = contextFor(rest.network, chains)
   for (const [id, value] of Object.entries(raw)) {
     const definition = registry.find((d) => d.id === id)
     if (!definition) {
@@ -163,7 +199,7 @@ export function parseFeaturesDocument<R extends FeatureRegistry = typeof FEATURE
     else features[id] = parsed.entry
   }
   if (issues.length) throw new FeaturesDocumentError("INVALID_DOCUMENT", formatIssues(issues))
-  return { ...rest, features: features as FeaturesOf<R> }
+  return { ...rest, chains, features: features as FeaturesOf<R> }
 }
 
 export interface RejectedFeature {
@@ -173,6 +209,10 @@ export interface RejectedFeature {
 
 export interface ServedFeatures<R extends FeatureRegistry = typeof FEATURES> {
   document: Envelope
+  /** Empty where the document lists none or its list was rejected. */
+  chains: ListedChain[]
+  /** Why the document's chain list was rejected; a feature that names a chain then fails too. */
+  chainsRejected?: string
   features: FeaturesOf<R>
   /** Features this build knows whose entries it could not read; each is off. */
   rejected: RejectedFeature[]
@@ -187,8 +227,9 @@ export interface ServedFeaturesOptions<R extends FeatureRegistry> {
 
 /**
  * The client's rulebook, for a fetched or baked document. A feature id this build does not know is
- * skipped, unknown keys are dropped, and an entry that still fails turns only that feature off.
- * Anything wrong with the envelope throws, and the caller runs with every feature off.
+ * skipped, unknown keys are dropped, and an entry that still fails turns only that feature off. A
+ * chain list that still fails is read as empty. Anything else wrong with the envelope throws, and
+ * the caller runs with every feature off.
  */
 export function parseServedFeatures<R extends FeatureRegistry = typeof FEATURES>(
   data: unknown,
@@ -205,7 +246,7 @@ export function parseServedFeatures<R extends FeatureRegistry = typeof FEATURES>
   const envelope = servedEnvelope.safeParse(data)
   if (!envelope.success)
     throw new FeaturesDocumentError("INVALID_DOCUMENT", formatIssues(zodIssues(envelope.error)))
-  const { features: raw, schemaVersion: _, ...rest } = envelope.data
+  const { features: raw, chains: rawChains, schemaVersion: _, ...rest } = envelope.data
   const document: Envelope = { schemaVersion: FEATURES_DOCUMENT_SCHEMA_VERSION, ...rest }
   const invalid = envelopeIssues(document)
   if (invalid.length) throw new FeaturesDocumentError("INVALID_DOCUMENT", formatIssues(invalid))
@@ -219,9 +260,11 @@ export function parseServedFeatures<R extends FeatureRegistry = typeof FEATURES>
   if (document.expiresAt && Date.parse(document.expiresAt) <= now().getTime())
     throw new FeaturesDocumentError("EXPIRED", `features document expired at ${document.expiresAt}`)
 
+  const listed = parseChains(rawChains, document.network, true)
+  const chains = "chains" in listed ? listed.chains : []
   const features: Record<string, unknown> = {}
   const rejected: RejectedFeature[] = []
-  const context = contextFor(document.network)
+  const context = contextFor(document.network, chains)
   for (const [id, value] of Object.entries(raw)) {
     const definition = registry.find((d) => d.id === id)
     if (!definition) continue
@@ -229,5 +272,11 @@ export function parseServedFeatures<R extends FeatureRegistry = typeof FEATURES>
     if ("issues" in parsed) rejected.push({ id, reason: formatIssues(parsed.issues) })
     else features[id] = parsed.entry
   }
-  return { document, features: features as FeaturesOf<R>, rejected }
+  return {
+    document,
+    chains,
+    ...("issues" in listed && { chainsRejected: formatIssues(listed.issues) }),
+    features: features as FeaturesOf<R>,
+    rejected,
+  }
 }

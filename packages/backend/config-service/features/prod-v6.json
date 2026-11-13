@@ -2,6 +2,58 @@
   "schemaVersion": "1",
   "profileId": "prod-v6",
   "network": "mainnet",
+  "chains": [
+    {
+      "chainId": 8453,
+      "name": "Base",
+      "rpcUrl": "https://mainnet.base.org"
+    },
+    {
+      "chainId": 42161,
+      "name": "Arbitrum",
+      "rpcUrl": "https://arb1.arbitrum.io/rpc"
+    },
+    {
+      "chainId": 999,
+      "name": "HyperEVM",
+      "rpcUrl": "https://rpc.hyperliquid.xyz/evm"
+    },
+    {
+      "chainId": 480,
+      "name": "World Chain",
+      "rpcUrl": "https://worldchain-mainnet.g.alchemy.com/public"
+    },
+    {
+      "chainId": 43114,
+      "name": "Avalanche",
+      "rpcUrl": "https://api.avax.network/ext/bc/C/rpc"
+    },
+    {
+      "chainId": 143,
+      "name": "Monad",
+      "rpcUrl": "https://rpc-mainnet.monadinfra.com"
+    },
+    {
+      "chainId": 9745,
+      "name": "Plasma",
+      "rpcUrl": "https://rpc.plasma.to"
+    },
+    {
+      "chainId": 4326,
+      "name": "MegaETH",
+      "rpcUrl": "https://mainnet.megaeth.com/rpc"
+    },
+    {
+      "chainId": 56,
+      "name": "BNB Smart Chain",
+      "rpcUrl": "https://bsc-dataseed1.binance.org"
+    },
+    {
+      "chainId": 5042,
+      "name": "ARC",
+      "rpcUrl": "https://rpc.mainnet.arc.io"
+    }
+  ],
   "features": {
     "across": {
       "apiUrl": "https://app.across.to/api",

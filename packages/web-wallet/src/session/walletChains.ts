@@ -2,7 +2,7 @@
  * The chains a connected L1 wallet may sign on: the active L1, then the Across bridge's chains.
  */
 import { defineChain, http, type Chain } from "viem"
-import type { AcrossChain, AcrossBridge } from "@obsidion/config-client"
+import type { AcrossBridge, ListedChain } from "@obsidion/config-client"
 import { l1ChainFor, type WebWalletConfig } from "../config/env"
 
 /** Chains whose gas token is not ETH; a wallet adding the chain is told its native currency. */
@@ -25,7 +25,7 @@ const NATIVE: Record<number, { name: string; symbol: string }> = {
   5042002: { name: "USDC", symbol: "USDC" },
 }
 
-export function bridgeChainFor(chain: AcrossChain): Chain {
+export function bridgeChainFor(chain: ListedChain): Chain {
   return defineChain({
     id: chain.chainId,
     name: chain.name,
@@ -43,14 +43,15 @@ export function acrossBridge(config: Pick<WebWalletConfig, "features">): AcrossB
 }
 
 /** Every chain a connected wallet may be asked to sign on: the L1, then the bridge's. */
-export function walletChains(config: Pick<WebWalletConfig, "l1ChainId" | "features">): {
+export function walletChains(config: Pick<WebWalletConfig, "l1ChainId" | "features" | "chains">): {
   chains: [Chain, ...Chain[]]
   transports: Record<number, ReturnType<typeof http>>
 } {
-  const bridge = (acrossBridge(config)?.chains ?? []).map((chain) => ({
-    chain: bridgeChainFor(chain),
-    rpc: chain.rpcUrl,
-  }))
+  // Every bridge chain is listed: the features document is refused otherwise.
+  const bridgeIds = new Set((acrossBridge(config)?.chains ?? []).map((c) => c.chainId))
+  const bridge = config.chains
+    .filter((chain) => bridgeIds.has(chain.chainId))
+    .map((chain) => ({ chain: bridgeChainFor(chain), rpc: chain.rpcUrl }))
   return {
     chains: [l1ChainFor(config.l1ChainId), ...bridge.map((b) => b.chain)],
     transports: Object.fromEntries(bridge.map((b) => [b.chain.id, http(b.rpc)])),

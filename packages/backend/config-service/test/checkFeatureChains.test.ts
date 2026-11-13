@@ -36,6 +36,7 @@ describe("checkFeatureChains", () => {
     schemaVersion: "1",
     profileId: "mock-v1",
     network: "testnet",
+    chains: [],
     features: { mockFeature: { label: "mock", oxide: {} } },
   } as FeaturesDocument<typeof REGISTRY>
   const target = { version: { l1RpcUrl: "https://l1.mock.example" } } as ProfileTarget
@@ -56,6 +57,7 @@ describe("checkFeatureChains", () => {
           if (chain.down) throw new Error("fetch failed")
           return chain.chainId ?? MOCK_CHAIN_ID
         },
+        getBlockNumber: async () => 1n,
         getCode: async () => (l1 ? chain.l1Code : chain.code) ?? "0x60",
         readContract: async () => chain.symbol ?? "MOCK",
       }
@@ -84,6 +86,24 @@ describe("checkFeatureChains", () => {
     errors.forEach((e, i) => expect(result.errors[i]).toContain(e))
     expect(result.warnings).toHaveLength(warnings.length)
     warnings.forEach((w, i) => expect(result.warnings[i]).toContain(w))
+  })
+
+  it.each<[string, FeaturesDocument<typeof REGISTRY>["features"], string[]]>([
+    ["alone", {}, ["chains.0.rpcUrl: reports chain 1002"]],
+    [
+      "once when a feature names its RPC too",
+      document.features,
+      ["chains.0.rpcUrl: reports chain 1002"],
+    ],
+  ])("reports a listed chain's RPC on another chain %s", async (_, features, errors) => {
+    const listed = {
+      ...document,
+      chains: [{ chainId: MOCK_CHAIN_ID, name: "Mock chain", rpcUrl: "https://rpc.mock.example" }],
+      features,
+    }
+    const result = await checkFeatureChains(listed, target, readerFor({ chainId: 1002 }), REGISTRY)
+    expect(result.errors).toHaveLength(errors.length)
+    errors.forEach((e, i) => expect(result.errors[i]).toContain(e))
   })
 
   it("reads nothing for a feature the document does not carry", async () => {

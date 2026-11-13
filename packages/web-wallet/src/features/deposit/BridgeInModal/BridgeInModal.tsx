@@ -163,7 +163,7 @@ export function BridgeInModal({
       {
         l1Wallet: page.l1Wallet,
         quote: page.bridgeInQuote,
-        reader: page.chain.bridgeChainClient,
+        reader: page.chain.listedChainClient,
         depositFee: (token) => page.rowDepositFee(token as Address).read(),
         bridgeIns: session.bridgeIns,
         contacts: session.contacts,
@@ -209,7 +209,12 @@ export function BridgeInModal({
   const { verdict, cleared, rescreen } = useScreenedAddress(account, "deposit", {
     chainId: routeChain?.chainId,
   })
-  const originChain = useMemo(() => routeChain && bridgeChainFor(routeChain), [routeChain])
+  // The listed chain, whose RPC carries any Settings override; the route's copy does not.
+  const listedChains = page.config.chains
+  const originChain = useMemo(() => {
+    const listed = routeChain && listedChains.find((c) => c.chainId === routeChain.chainId)
+    return listed && bridgeChainFor(listed)
+  }, [routeChain, listedChains])
   const originAddress = origin && tokenAddress(origin)
   // The origin wallet's balance of the picked token, and its decimals there.
   const native = !!originAddress && isNativeToken(originAddress)

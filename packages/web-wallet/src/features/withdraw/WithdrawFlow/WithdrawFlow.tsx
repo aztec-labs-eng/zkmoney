@@ -29,6 +29,7 @@ import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
 import { l1Links } from "../../../ui/detailRows"
+import { explorerName, originAddressUrl } from "../../../lib/explorer"
 import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
 import type { WithdrawStart } from "./withdrawStart"
 import { Blockie, L1AddressText } from "../../../ui/L1AddressText"
@@ -81,7 +82,7 @@ import { bridgeAsk, GAS_CHIPS, selectWithdrawQuote, withdrawAsks } from "../with
 import type { WithdrawContext, WithdrawStep } from "../withdrawQuoteView"
 import { bridgeOutDecimals } from "../bridgeOutQuote"
 import type { BridgeOutChain } from "../bridgeOutQuote"
-import { useAddressFacts, verdictFromFacts } from "../addressFacts"
+import { useAddressFacts, verdictFromFacts, type HistoryChain } from "../addressFacts"
 import {
   ETHERFI_CONTACT_NAME,
   ETHERFI_RECEIVE_ASSETS,
@@ -95,11 +96,11 @@ import type { EtherfiAddressVerdict } from "../etherfiCheck"
 import { networkHasSwapStack, useFreshAddressAvailable } from "../freshAddressAvailability"
 import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
 import privacyCopy from "../PrivacyBadge/PrivacyBadge.copy"
-import type { PrivacyRing } from "../privacyRing"
+import { historyLine, type PrivacyRing } from "../privacyRing"
 import { FASTER_BLOCKED_COPY, type SpeedChoice, type SpeedOutcome } from "../speedChoice"
 import { useFasterWithdrawal } from "../useFasterWithdrawal"
 import { useWithdrawals } from "../useWithdrawals"
-import { ratePrivacy } from "../useWalletPrivacy"
+import { ratePrivacy, type WalletPrivacy } from "../useWalletPrivacy"
 import { etaLabel } from "../WithdrawalSpeedPicker"
 import { isEtherfiContact, useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
@@ -135,10 +136,12 @@ const dollars = (atomic?: bigint) =>
 const SEGMENTS = ["activity", "linked", "identity"] as const
 
 /** One phrase per segment that answered, as a sentence. */
-function privacySummary(ring: PrivacyRing): string | undefined {
+function privacySummary({ ring, historyOn }: WalletPrivacy): string | undefined {
   const [first, second, third] = SEGMENTS.filter((s) => ring[s] !== "unknown").map((s, i) => {
     const pair = i === 0 ? copy.privacy.lead[s] : copy.privacy[s]
-    return ring[s] === "clear" ? pair.clear : pair.weak
+    if (ring[s] === "clear") return pair.clear
+    const named = s === "activity" && i === 0 && historyLine(historyOn, copy.privacy.historyOn)
+    return named || pair.weak
   })
   const { summary } = copy.privacy
   if (third !== undefined) return fmt(summary.three, { first: first!, second: second!, third })
@@ -293,7 +296,9 @@ export function WithdrawFlow({
     READ_WAIT_MS,
   )
   const etherfiRead = etherfiCheck.kind
-  const privacy = facts && ratePrivacy(facts, etherfiContact)
+  const privacy =
+    facts &&
+    ratePrivacy(facts, etherfiContact, { chainId: config.l1ChainId, name: config.l1Chain.name })
   const etherfiCash = etherfiContact || isEtherfiCash(etherfiRead)
   if (
     step === "address" &&
@@ -573,9 +578,25 @@ export function WithdrawFlow({
     </>
   )
 
+  /**
+   * Where to check the address's history: each chain the rating found it on, else the L1's
+   * explorer. A chain with no listed explorer has no link.
+   */
+  const explorerLinks = (address: Address, historyOn: readonly HistoryChain[]) => {
+    const others = historyOn.filter(({ chainId }) => chainId !== config.l1ChainId)
+    const onL1 = others.length < historyOn.length || historyOn.length === 0
+    return [
+      ...(onL1 ? [{ href: l1AddressUrl(address), label: copy.address.l1Explorer }] : []),
+      ...others.map(({ chainId, name }) => ({
+        href: originAddressUrl(chainId, address),
+        label: explorerName(chainId) ?? fmt(copy.address.chainExplorer, { chain: name }),
+      })),
+    ].flatMap(({ href, label }) => (href ? [{ href, label }] : []))
+  }
+
   const addressStep = () => {
-    const explorer = target ? l1AddressUrl(target) : undefined
-    const summary = privacy && privacySummary(privacy.ring)
+    const explorers = target ? explorerLinks(target, privacy?.historyOn ?? []) : []
+    const summary = privacy && privacySummary(privacy)
     const blocked = screenStatus === "blocked"
     const failed = screenFailed || readFailed
     // Only a high rating tints the field.
@@ -671,12 +692,20 @@ export function WithdrawFlow({
                 </p>
               )}
               {result && summary && <p>{summary}</p>}
-              {result && explorer && (
+              {result && explorers.length > 0 && (
                 <p>
                   {copy.address.etherscan}{" "}
-                  <a href={explorer} target="_blank" rel="noreferrer">
-                    {copy.address.openEtherscan} <Icon name="share-box" size={12} />
-                  </a>
+                  {fmtNodes(copy.address.viewOn, {
+                    explorers: explorers.map(({ href, label }, i) => (
+                      <Fragment key={href}>
+                        {i > 0 && copy.address.explorerSeparator}
+                        <a href={href} target="_blank" rel="noreferrer">
+                          {label}
+                          <Icon name="share-box" size={12} />
+                        </a>
+                      </Fragment>
+                    )),
+                  })}
                 </p>
               )}
             </div>

@@ -263,7 +263,11 @@ export async function seedDemo(
     pace,
     ...(mock && { screens }),
     bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(Date.now),
-    loaders: { bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask), ...mock?.loaders },
+    loaders: {
+      bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask),
+      chainAddressActivity: async () => ({ nonce: 0, balance: 0n }),
+      ...mock?.loaders,
+    },
     l1Wallet: (deps) =>
       fakeL1Wallet(deps, {
         chainId: config.l1ChainId,

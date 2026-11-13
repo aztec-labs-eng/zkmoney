@@ -16,9 +16,17 @@ export interface OxideRole {
 
 export type OxideRoles = Readonly<Record<string, OxideRole>>
 
+/** A chain the features document lists beside its features, other than the L1. */
+export interface ListedChain {
+  chainId: number
+  name: string
+  rpcUrl: string
+}
+
 export interface FeatureContext {
   network: ProfileNetwork
   l1ChainId: number
+  chains: readonly ListedChain[]
 }
 
 export interface FeatureIssue {
@@ -53,6 +61,7 @@ export interface FeatureDefinition<
   Id extends string = string,
   Schema extends z.ZodType = z.ZodType,
   Roles extends OxideRoles = OxideRoles,
+  Payload = z.infer<Schema>,
 > {
   id: Id
   /** The payload without `oxide`. A strict object, so the authoring gate catches a stray key. */
@@ -60,23 +69,28 @@ export interface FeatureDefinition<
   oxide?: Roles
   /** Rules across the parsed payload that the schema cannot state. */
   check?: (payload: z.infer<Schema>, context: FeatureContext) => FeatureIssue[]
+  /** The payload as it is read, filled from the context; runs once `check` passes. */
+  resolve?: (payload: z.infer<Schema>, context: FeatureContext) => Payload
   /** What the payload names on chains; absent for a feature that names none. */
-  onChain?: (payload: z.infer<Schema>) => FeatureChainRefs
+  onChain?: (payload: Payload) => FeatureChainRefs
 }
 
 export function defineFeature<
   const Id extends string,
   Schema extends z.ZodType,
   const Roles extends OxideRoles = Record<never, OxideRole>,
->(definition: FeatureDefinition<Id, Schema, Roles>): FeatureDefinition<Id, Schema, Roles> {
+  Payload = z.infer<Schema>,
+>(
+  definition: FeatureDefinition<Id, Schema, Roles, Payload>,
+): FeatureDefinition<Id, Schema, Roles, Payload> {
   return definition
 }
 
-export type AnyFeatureDefinition = FeatureDefinition<string, z.ZodType, any>
+export type AnyFeatureDefinition = FeatureDefinition<string, z.ZodType, any, any>
 export type FeatureRegistry = readonly AnyFeatureDefinition[]
 
-type RolesOf<D> = D extends FeatureDefinition<string, z.ZodType, infer R> ? R : never
-type PayloadOf<D> = D extends FeatureDefinition<string, infer S, OxideRoles> ? z.infer<S> : never
+type RolesOf<D> = D extends FeatureDefinition<string, z.ZodType, infer R, any> ? R : never
+type PayloadOf<D> = D extends FeatureDefinition<string, z.ZodType, OxideRoles, infer P> ? P : never
 type OptionalRoles<R> = { [K in keyof R]: R[K] extends { optional: true } ? K : never }[keyof R]
 type RequiredRoles<R> = Exclude<keyof R, OptionalRoles<R>>
 

@@ -2,7 +2,7 @@ import { Icon, PrimaryGradientButton, RowChevron } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
-import { privacyHeadline } from "../privacyRing"
+import { historyLine, privacyHeadline } from "../privacyRing"
 import type { PrivacyLevel, PrivacyRing, RingTone } from "../privacyRing"
 import type { WalletPrivacy } from "../useWalletPrivacy"
 import copy from "./PrivacyBadge.copy"
@@ -83,7 +83,7 @@ export function PrivacyPopover({
   onRated: () => void
   onFresh?: () => void
 }) {
-  const { ring, withdrawals } = privacy
+  const { ring, withdrawals, historyOn } = privacy
   const headline = privacyHeadline(ring)
   // A saved recipient withdrawn to elsewhere has no count here.
   const counted = withdrawals > 0
@@ -92,6 +92,8 @@ export function PrivacyPopover({
       ? fmt(copy.headline.withdrew, { n: withdrawals })
       : headline.line === "withdrew"
       ? copy.headline.withdrewUncounted
+      : headline.line === "transactions"
+      ? historyLine(historyOn, copy.headline.transactionsOn) ?? copy.headline.transactions
       : copy.headline[headline.line]
   const rows = [
     ring.linked === "direct"
@@ -101,7 +103,10 @@ export function PrivacyPopover({
         ? fmt(copy.answers.withdrew, { n: withdrawals })
         : copy.answers.withdrewUncounted
       : copy.answers.notUsed,
-    copy.answers.transactions[ring.activity],
+    ring.activity === "direct" || ring.activity === "weak"
+      ? historyLine(historyOn, copy.answers.transactionsOn) ??
+        copy.answers.transactions[ring.activity]
+      : copy.answers.transactions[ring.activity],
     ring.identity === "clear"
       ? copy.answers.notNamed
       : privacy.etherfi

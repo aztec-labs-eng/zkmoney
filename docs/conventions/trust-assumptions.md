@@ -8,7 +8,7 @@ What the wallet assumes rather than defends against. A bug, audit finding or sec
 
 ## TA-1 L1 and L2 endpoints are trusted
 
-The wallet trusts its L1 RPC and L2 RPC endpoints. Each is either the wallet's default or one the user explicitly and knowingly set in place of it. If a default becomes unreachable, the user can always set their own instead. Nothing else can change an endpoint; any way to do so is a security bug.
+The wallet trusts its L1 RPC and L2 RPC endpoints. Each is either the wallet's default or one the user explicitly and knowingly set in place of it. If a default becomes unreachable, the user can always set their own instead. The same holds for the RPC endpoint of each chain the features document names: each is the document's default or one the user set in Settings in its place. Nothing else can change an endpoint; any way to do so is a security bug.
 
 ## TA-2 The operator's build and config profile are trusted
 

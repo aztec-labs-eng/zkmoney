@@ -6468,6 +6468,20 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-config-profile__json-panel textarea:focus {
   outline: none;
 }
+.ww-config-profile__body--editing .ww-config-profile__json-panel--sections {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.ww-config-profile__json-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ww-config-profile__json-section textarea {
+  flex: none;
+  height: 200px;
+}
 .ww-config-profile__error {
   margin: 0;
   color: var(--accent-pink);
@@ -6689,6 +6703,9 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
   font-size: 13px;
   text-decoration: underline;
+}
+.ww-endpoints__toggle {
+  align-self: flex-start;
 }
 .ww-endpoints__error {
   margin: 0;

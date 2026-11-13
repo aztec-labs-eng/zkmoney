@@ -26,7 +26,7 @@ import {
   type BridgeOutChain,
   type BridgeOutPriced,
 } from "../../features/withdraw/bridgeOutQuote"
-import type { L1AddressActivity } from "../../features/withdraw/addressFacts"
+import type { ChainActivity, L1AddressActivity } from "../../features/withdraw/addressFacts"
 import { ETHERFI_CONTACT_NAME } from "../../features/withdraw/etherfi"
 import { ETHERFI_PROVIDER } from "../../session/savedL1Wallets"
 import type { EtherfiAddressVerdict } from "../../features/withdraw/etherfiCheck"
@@ -75,10 +75,15 @@ const USD_PER_ETH = 3_000n
 type Speed = "ready" | "loading" | "none" | "failed"
 type Kind = "direct" | "swap" | "bridge"
 
-/** What the reads say about one address: its L1 activity, ether.fi's answer and the screening. */
+/**
+ * What the reads say about one address: its activity on the L1 and the listed chains, ether.fi's
+ * answer and the screening.
+ */
 interface AddressReads {
   /** Unset, the read never answers. */
   activity?: L1AddressActivity
+  /** Its activity on a listed chain, by chain id; unset, none. */
+  chains?: Record<number, ChainActivity>
   /** What this wallet did with it, seeded as its records. */
   local?: "withdrew-before" | "linked-deposit"
   etherfi: EtherfiAddressVerdict["kind"] | "checking"
@@ -102,6 +107,12 @@ const READS = {
     screening: "compliant",
   },
   ens: { activity: FRESH, etherfi: "rejected", screening: "compliant" },
+  otherChain: {
+    activity: FRESH,
+    chains: { 8453: { nonce: 6, balance: 0n } },
+    etherfi: "rejected",
+    screening: "compliant",
+  },
   screened: { activity: FRESH, etherfi: "rejected", screening: "blocked" },
   screenError: { activity: FRESH, etherfi: "rejected", screening: "error" },
   timeout: { etherfi: "rejected", screening: "compliant" },
@@ -367,6 +378,10 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
   },
   "address-exposed": {
     reads: "exposed",
+    start: address(),
+  },
+  "address-other-chain": {
+    reads: "otherChain",
     start: address(),
   },
   "address-ens": {
@@ -653,6 +668,8 @@ export function withdrawMock(name: string, config: WebWalletConfig): DemoMock | 
       const { activity } = reads(address)
       return activity ? Promise.resolve(activity) : never()
     },
+    chainAddressActivity: async (chainId, address) =>
+      reads(address).chains?.[chainId] ?? { nonce: 0, balance: 0n },
     etherfiVerdict: (address) => {
       const { etherfi } = reads(address)
       return etherfi === "checking" ? never() : Promise.resolve({ kind: etherfi })

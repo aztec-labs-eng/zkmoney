@@ -47,22 +47,26 @@ export function demoProfile(): Record<string, unknown> {
   }
 }
 
+const DEMO_CHAINS = [
+  { chainId: 8453, name: "Base", rpcUrl: "http://demo.invalid/base" },
+  { chainId: 42161, name: "Arbitrum", rpcUrl: "http://demo.invalid/arb" },
+  { chainId: 10, name: "Optimism", rpcUrl: "http://demo.invalid/op" },
+]
+
 /** The features document demo mode boots with: an Across bridge out through the demo's escrow. */
 export function demoFeatures(): Record<string, unknown> {
   return {
     schemaVersion: "1",
     profileId: DEMO_PROFILE_ID,
     network: "sandbox",
+    chains: DEMO_CHAINS,
     features: {
       across: {
         apiUrl: "http://demo.invalid/across",
         oxide: { exit: DEMO_ACROSS_EXIT.id },
-        chains: [
-          { chainId: 8453, name: "Base", etaMinutes: 7, rpcUrl: "http://demo.invalid/base" },
-          { chainId: 42161, name: "Arbitrum", etaMinutes: 7, rpcUrl: "http://demo.invalid/arb" },
-          { chainId: 10, name: "Optimism", etaMinutes: 7, rpcUrl: "http://demo.invalid/op" },
-        ].map((chain) => ({
-          ...chain,
+        chains: DEMO_CHAINS.map(({ chainId }) => ({
+          chainId,
+          etaMinutes: 7,
           in: [
             { symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
             { symbol: "USDT", address: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2" },

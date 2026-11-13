@@ -1,18 +1,22 @@
 /**
- * The fresh-address verdict: what the L1 reads and this wallet's own records say about a
- * destination, and which of them wins when several apply.
+ * The fresh-address verdict and the privacy rating: what the chain reads and this wallet's own
+ * records say about a destination, and which of them wins when several apply.
  */
 import { describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
 import type { Contact, SipaDeposit, WithdrawalRecord } from "@obsidion/front-core"
 import {
   addressFacts,
+  chainAddressActivities,
   l1AddressActivities,
+  listedChainActivity,
   selectDepositFunders,
   verdictFromFacts,
   type AddressFacts,
   type FreshAddressVerdict,
 } from "../../../src/features/withdraw/addressFacts"
+import { ratePrivacy } from "../../../src/features/withdraw/useWalletPrivacy"
+import type { RingTone } from "../../../src/features/withdraw/privacyRing"
 import { testQuery } from "../../support/query"
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
@@ -66,17 +70,19 @@ const readFacts = async (address: Address, { client, w, c, s }: ReturnType<typeo
       ? { records: [], loaded: true, failed: true }
       : { records: s, loaded: true, failed: false },
   )
-  return addressFacts(address, activity, undefined, rows(w), rows(c), funders)
+  return addressFacts(address, activity, [], undefined, rows(w), rows(c), funders)
 }
 
 const FRESH: AddressFacts = {
   code: false,
   nonce: 0,
   balance: 0n,
+  chains: [],
   local: null,
   withdrawals: 0,
   localRead: true,
 }
+const BASE_HISTORY = { chainId: 8453, name: "Base", nonce: 1, balance: 0n }
 
 describe("verdictFromFacts", () => {
   it.each<[string, FreshAddressVerdict, Partial<AddressFacts>]>([
@@ -122,6 +128,18 @@ describe("verdictFromFacts", () => {
     ["nonce read down", "unknown", { nonce: undefined }],
     ["balance read down", "unknown", { balance: undefined }],
     ["a local store down", "unknown", { localRead: false }],
+    ["history on another chain only", "history", { chains: [{ ...BASE_HISTORY }] }],
+    [
+      "history on another chain with the L1 down",
+      "history",
+      { nonce: undefined, balance: undefined, chains: [{ ...BASE_HISTORY }] },
+    ],
+    ["another chain's facts down", "fresh", { chains: [{ chainId: 8453, name: "Base" }] }],
+    [
+      "the L1 down, another chain clean",
+      "unknown",
+      { nonce: undefined, chains: [{ chainId: 8453, name: "Base", nonce: 0, balance: 0n }] },
+    ],
   ])("%s -> %s", (_, verdict, facts) => {
     expect(verdictFromFacts({ ...FRESH, ...facts })).toBe(verdict)
   })
@@ -187,5 +205,50 @@ describe("l1AddressActivities", () => {
     expect(await activity(TARGET).read()).toEqual({ code: false, nonce: 0, balance: 0n })
     client.getTransactionCount.mockResolvedValue(3)
     expect((await activity(TARGET).read()).nonce).toBe(3)
+  })
+})
+
+describe("ratePrivacy", () => {
+  it.each<[string, Partial<AddressFacts>, string[], RingTone]>([
+    ["history on the L1", { nonce: 1 }, ["Ethereum"], "weak"],
+    ["history on another chain", { chains: [{ ...BASE_HISTORY }] }, ["Base"], "weak"],
+    [
+      "history on several chains, the L1 first",
+      {
+        balance: 1n,
+        chains: [{ chainId: 42161, name: "Arbitrum", balance: 2n }, { ...BASE_HISTORY }],
+      },
+      ["Ethereum", "Arbitrum", "Base"],
+      "weak",
+    ],
+    [
+      "the L1 down, history on another chain",
+      { nonce: undefined, chains: [{ ...BASE_HISTORY }] },
+      ["Base"],
+      "weak",
+    ],
+    ["the L1 down, nothing elsewhere", { balance: undefined }, [], "unknown"],
+  ])("names %s", (_, facts, historyOn, activity) => {
+    const rated = ratePrivacy({ ...FRESH, ...facts }, false, { chainId: 1, name: "Ethereum" })
+    const names = rated.historyOn.map((chain) => chain.name)
+    expect([names, rated.ring.activity]).toEqual([historyOn, activity])
+  })
+})
+
+describe("listedChainActivity", () => {
+  it("keeps the chains that answered and leaves out one still reading", async () => {
+    const slow = { getTransactionCount: () => new Promise<number>(() => {}), getBalance: down() }
+    const entry = chainAddressActivities(testQuery(), (chainId) =>
+      chainId === 8453 ? { ...cl(2), getBalance: down() } : slow,
+    )
+    const chains = [
+      { chainId: 8453, name: "Base", rpcUrl: "https://base.example" },
+      { chainId: 42161, name: "Arbitrum", rpcUrl: "https://arb.example" },
+    ]
+    const store = listedChainActivity(chains, entry, TARGET)
+    const stop = store.subscribe(() => {})
+    await entry(8453, TARGET).read()
+    expect(store.get()).toEqual([{ chainId: 8453, name: "Base", nonce: 2, balance: undefined }])
+    stop()
   })
 })

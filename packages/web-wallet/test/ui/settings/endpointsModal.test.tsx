@@ -23,6 +23,8 @@ function config() {
     nodeUrl: stored.node ?? "https://node.default.example/rpc",
     l1RpcUrl: stored.l1Rpc ?? "https://rpc.default.example",
     enclaveUrl: stored.enclave ?? "",
+    chains: [],
+    chainEndpoints: {},
     endpoints: {
       node: provenance(stored.node),
       l1Rpc: provenance(stored.l1Rpc),

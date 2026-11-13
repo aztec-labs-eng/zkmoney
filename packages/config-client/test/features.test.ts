@@ -17,6 +17,7 @@ import {
 
 const MOCK_CONTRACT = `0x${"a1".repeat(20)}`
 const EXPECTED = { profileId: "mock-v1", network: "testnet" } as const
+const MOCK_CHAIN = { chainId: 1001, name: "Mock chain", rpcUrl: "https://rpc.mock.example" }
 
 const mockFeature = defineFeature({
   id: "mockFeature",
@@ -45,6 +46,7 @@ function doc(): Doc {
     schemaVersion: "1",
     profileId: "mock-v1",
     network: "testnet",
+    chains: [{ ...MOCK_CHAIN }],
     features: {
       mockFeature: {
         label: "mock",
@@ -138,6 +140,17 @@ describe("parseFeaturesDocument", () => {
       /expiresAt/,
     ],
     ["another schema", (d) => (d.schemaVersion = "2"), /schemaVersion/],
+    ["a listed chain twice", (d) => d.chains.push({ ...MOCK_CHAIN }), /chain 1001 twice/],
+    [
+      "the L1 as a listed chain",
+      (d) => (d.chains[0].chainId = 11155111),
+      /chains\.0\.chainId: lists the L1 chain/,
+    ],
+    [
+      "a listed chain's http RPC off sandbox",
+      (d) => (d.chains[0].rpcUrl = "http://rpc.mock.example"),
+      /chains\.0\.rpcUrl: must be https/,
+    ],
   ])("refuses %s", (_, edit, message) => {
     expect(() => parse(changed(edit))).toThrow(message)
   })
@@ -163,6 +176,14 @@ describe("parseServedFeatures", () => {
     expect(Object.keys(result.features)).toEqual(["mockFeature"])
     expect(result.features.mockFeature).not.toHaveProperty("mockAddedLater")
     expect(result.rejected).toEqual([])
+    expect(result.chains).toEqual([MOCK_CHAIN])
+  })
+
+  it("reads a chain list that still fails as empty, and keeps the features", () => {
+    const result = served(changed((d) => d.chains.push({ ...MOCK_CHAIN })))
+    expect(result.chains).toEqual([])
+    expect(result.chainsRejected).toMatch(/chain 1001 twice/)
+    expect(Object.keys(result.features)).toEqual(["mockFeature"])
   })
 
   it.each<[string, Doc["features"][string], RegExp]>([
