@@ -4,8 +4,8 @@
 # $OXIDE_MANIFEST_URL plus $OXIDE_PORTAL, asserted against the envelope's own provenance so the
 # recorded portal can only come from the read the deploy bound itself to. Assets: DAI at that
 # deployment, then targets/<tier>.json's other assets, each pinned to its manifest entry's cut.
-# The target's `portals`, `holdings` and `holdingCopy` go in as written, once the same read shows
-# the pinned deployment carries them.
+# The target's `portals`, `holdings`, `holdingCopy`, `invest` and `investCopy` go in as written,
+# once the same read shows the pinned deployment carries them.
 #
 # Usage: compose_contracts_slice.sh <target> <full-sha> [slot]
 
@@ -68,8 +68,8 @@ fi
 
 # The target's other assets and its holdings sit in the same manifest, checked against one read.
 extra_assets="$(jq -c '.assets // []' "${TARGET_FILE}")"
-holding_keys="$(jq -c '{portals, holdings, holdingCopy} | with_entries(select(.value != null))' \
-  "${TARGET_FILE}")"
+holding_keys="$(jq -c '{portals, holdings, holdingCopy, invest, investCopy}
+  | with_entries(select(.value != null))' "${TARGET_FILE}")"
 if [ "${extra_assets}" != "[]" ] || [ "${holding_keys}" != "{}" ]; then
   oxide_doc="$(curl -fsS --max-time 30 "${OXIDE_MANIFEST}")" ||
     { echo "cannot read ${OXIDE_MANIFEST} to pin ${TARGET}'s assets and holdings" >&2; exit 1; }
@@ -87,9 +87,10 @@ fi
 if [ "${holding_keys}" != "{}" ]; then
   problems="$(printf '%s' "${oxide_doc}" |
     jq -c --slurpfile envelope "${SLICE_FILE}" --argjson keys "${holding_keys}" \
-      '{manifest: ., portal: $envelope[0].oxide.portal} + ($keys | {portals, holdings})' |
+      --arg network "${NETWORK}" \
+      '{manifest: ., portal: $envelope[0].oxide.portal, network: $network} + $keys' |
     profile_holdings_problems 2>&1)" ||
-    { echo "${TARGET_FILE}'s holdings do not fit the deployment ${OXIDE_MANIFEST} pins:" >&2
+    { echo "${TARGET_FILE}'s holdings fail their check against ${OXIDE_MANIFEST}:" >&2
       echo "${problems}" >&2; exit 1; }
 fi
 
@@ -110,6 +111,8 @@ doc="$(echo "${doc}" | jq --arg ver "${ver}" --slurpfile envelope "${SLICE_FILE}
   --arg omanifest "${OXIDE_MANIFEST}" --argjson extra "${extra_assets}" \
   --argjson holdingKeys "${holding_keys}" '
   ($envelope[0].oxide | if .gitSha then {expectedGitSha: .gitSha} else {} end) as $pin
+  # The target owns these keys: one it dropped leaves no value from an earlier compose.
+  | .versions[$ver] |= del(.portals, .holdings, .holdingCopy, .invest, .investCopy)
   | .versions[$ver] += ({
     oxide: ({manifestUrl: $omanifest, portal: $envelope[0].oxide.portal} + $pin),
     assets: ([{symbol: "DAI", portal: $envelope[0].oxide.portal} + $pin] + $extra)}

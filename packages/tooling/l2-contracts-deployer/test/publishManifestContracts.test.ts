@@ -3,28 +3,20 @@
  * the boundary between them: a version composed from a stale, foreign, or shapeless envelope is
  * indistinguishable from a good one once it reaches the store.
  */
-import { spawnSync } from "node:child_process"
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
-const PROFILE_SCRIPTS = join(REPO_ROOT, "packages/tooling/deployctl/bash/config_profile")
+import {
+  contractsEnvelope,
+  REPO_ROOT,
+  runProfileScript,
+  scratchDir,
+  SHA,
+  stub,
+} from "./composeHarness.js"
 
 const TARGET = "staging"
 const NETWORK = "testnet"
-const SLOT = "0.0.3"
-const SHA = "a".repeat(40)
 const MANIFEST_URL = "https://env-registry.example/staging.v4.json"
 const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const TIMESTAMP = "2026-08-19T12:00:00Z"
@@ -32,56 +24,25 @@ const PROFILE = `${TARGET}-v5.json`
 const SKY_PORTAL = "0xd4a284652f5bB2D3884cc3dE2fd2D328BcCbaEd0"
 const SKY_SHA = "5".repeat(40)
 
-const envelope = (overrides: Record<string, unknown> = {}) => ({
-  network: NETWORK,
-  slot: SLOT,
-  gitSha: SHA,
-  oxide: { manifestUrl: MANIFEST_URL, portal: PORTAL, timestamp: TIMESTAMP },
-  contracts: {
-    accountFactory: { address: "0x" + "f1".repeat(20) },
-    claimFpc: {
-      address: "0x" + "0c".repeat(32),
-      classId: "0x" + "1c".repeat(32),
-      meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1, entries: [] } },
-    },
-    paylinkDirect: { classId: "0x" + "2c".repeat(32) },
-  },
-  vkeys: { zkJwtVkeyHash: "0x" + "2e".repeat(32) },
-  ...overrides,
-})
+const envelope = (overrides: Record<string, unknown> = {}) =>
+  contractsEnvelope(
+    NETWORK,
+    { manifestUrl: MANIFEST_URL, portal: PORTAL, timestamp: TIMESTAMP },
+    overrides,
+  )
 
 let dir: string
 let outDir: string
 let slicePath: string
 
-const stub = (path: string, body: string) => {
-  writeFileSync(path, `#!/usr/bin/env bash\n${body}\n`)
-  chmodSync(path, 0o755)
-}
-
-const runPublish = (overrides: Record<string, string | undefined> = {}, target = TARGET) => {
-  const merged: Record<string, string | undefined> = {
-    ...process.env,
+const runPublish = (overrides: Record<string, string | undefined> = {}, target = TARGET) =>
+  runProfileScript("compose_contracts_slice.sh", target, dir, {
     MANIFEST_AZTEC_VERSION: "v5",
-    MANIFEST_DIR: outDir,
     MANIFEST_SLICE_PATH: slicePath,
     OXIDE_MANIFEST_URL: MANIFEST_URL,
     OXIDE_PORTAL: PORTAL,
-    READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
-    DEPLOY_TARGETS_DIR: join(dir, "targets"),
-    PATH: `${join(dir, "bin")}:${process.env.PATH}`,
     ...overrides,
-  }
-  const env: Record<string, string> = {}
-  for (const [key, value] of Object.entries(merged)) {
-    if (value !== undefined) env[key] = value
-  }
-  return spawnSync("bash", [join(PROFILE_SCRIPTS, "compose_contracts_slice.sh"), target, SHA], {
-    cwd: REPO_ROOT,
-    env,
-    encoding: "utf8",
   })
-}
 
 const write = (value: unknown) =>
   writeFileSync(slicePath, typeof value === "string" ? value : JSON.stringify(value))
@@ -89,15 +50,9 @@ const write = (value: unknown) =>
 const composed = () => JSON.parse(readFileSync(join(outDir, PROFILE), "utf8"))
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "publish-manifest-"))
+  dir = scratchDir("publish-manifest-")
   outDir = join(dir, "profiles")
   slicePath = join(dir, "run", "contracts.json")
-  mkdirSync(join(dir, "bin"))
-  mkdirSync(dirname(slicePath))
-  // The store facts resolve to NONE, so the compose starts from a skeleton and never touches S3;
-  // any aws call at all would mean the publish reached past the boundary under test.
-  stub(join(dir, "bin", "read-ssm-facts.sh"), "echo NONE\necho NONE")
-  stub(join(dir, "bin", "aws"), 'echo "unexpected aws call: $*" >&2\nexit 1')
   // The publish reads the manifest to pin the target's assets: the DAI entry as the deploy read it,
   // and a Sky entry for a target that lists sUSDS.
   const manifest = join(dir, "staging.v4.json")
@@ -304,191 +259,16 @@ describe("contracts publish: composition", () => {
   })
 })
 
-describe("contracts publish: the target's portals and holdings", () => {
-  // The committed prod target, against a manifest built from the portals it names.
-  const prod = JSON.parse(readFileSync(join(REPO_ROOT, "targets/prod.json"), "utf8"))
-  const PROD_URL = "https://oxide.example/v6/v6-prod/releases.json"
-  const [DAI_PORTAL] = prod.portals.main
-  const SKY = "fea-sky-v6"
-  const savings = (id: string) =>
-    prod.portals.savings.find((entry: { id: string }) => entry.id === id)
-  const vault = savings(prod.holdings.find((id: string) => id !== SKY))
-  const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
-  const OXIDE_SHA = "d".repeat(40)
-  const address = (byte: string) => "0x" + byte.repeat(20)
-  const bridge = (key: string, portal: string, token: string) => ({
-    key,
-    bridgeId: `brg-${key}-v6`,
-    token,
-    underlying: token,
-    portal,
-    l2Token: "0x" + key.length.toString(16).padStart(2, "0").repeat(32),
-  })
-  const BRIDGES = [
-    bridge("dai", DAI_PORTAL, DAI),
-    bridge("susds", savings(SKY).portal, "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"),
-    bridge("steakusdc", vault.portal, "0xbeef088055857739C12CD3765F20b7679Def0f51"),
-  ]
-  const FEATURES = {
-    [SKY]: {
-      project: "sky",
-      bridges: { dai: "brg-dai-v6", sUsds: "brg-susds-v6" },
-      contracts: { skyEscrowFactory: address("fa"), skyWithdrawalExecutor: address("e5") },
-    },
-    "fea-multistep-v6": {
-      project: "multistep",
-      bridges: {},
-      contracts: {
-        multiStepExecutor: address("e7"),
-        erc4626Adapter: address("a1"),
-        portalDepositAdapter: address("a2"),
-        skyConverterAdapter: address("a3"),
-        makerPsmAdapter: address("a4"),
-        uniswapV3Adapter: address("a5"),
-      },
-    },
-  }
-  const serve = ({
-    bridges = BRIDGES,
-    features = FEATURES as Record<string, unknown>,
-    updatedAt = TIMESTAMP,
-  } = {}) => {
-    const manifest = join(dir, "v6-prod.json")
-    writeFileSync(
-      manifest,
-      JSON.stringify({
-        schemaVersion: "5",
-        deployments: [
-          {
-            label: "v6",
-            gitSha: OXIDE_SHA,
-            deployedAt: TIMESTAMP,
-            updatedAt,
-            chainId: "1",
-            rollupVersion: prod.shared.rollupVersion,
-            enclaveUrl: "https://enclave.example/rpc",
-            feeToken: DAI,
-            bridges,
-            features,
-          },
-        ],
-      }),
-    )
-    stub(
-      join(dir, "bin", "curl"),
-      `[ "\${@: -1}" = "${PROD_URL}" ] || { echo "unexpected curl: $*" >&2; exit 1; }\ncat "${manifest}"`,
-    )
-  }
-  const composeProd = () => {
-    write(
-      envelope({
-        network: prod.network,
-        oxide: {
-          manifestUrl: PROD_URL,
-          portal: DAI_PORTAL,
-          timestamp: TIMESTAMP,
-          gitSha: OXIDE_SHA,
-        },
-      }),
-    )
-    return runPublish(
-      { MANIFEST_AZTEC_VERSION: "v6", OXIDE_MANIFEST_URL: PROD_URL, OXIDE_PORTAL: DAI_PORTAL },
-      "prod",
-    )
-  }
-  const prodProfile = () => JSON.parse(readFileSync(join(outDir, "prod-v6.json"), "utf8"))
-  const prodVersion = () => {
-    const profile = prodProfile()
-    return profile.versions[profile.current]
-  }
-
-  it("writes them as the target has them once the pinned deployment carries them", () => {
-    serve()
-    const { status, stderr } = composeProd()
-    expect(status, stderr).toBe(0)
-    const version = prodVersion()
-    expect(version.portals).toEqual(prod.portals)
-    expect(version.holdings).toEqual(prod.holdings)
-    expect(version.holdingCopy).toEqual(prod.holdingCopy)
-  })
-
-  it("composes a version the profile validator accepts", () => {
-    serve()
-    expect(composeProd().status).toBe(0)
-    const profile = prodProfile()
-    profile.versions[profile.current] = {
-      ...prodVersion(),
-      nodeUrl: "https://node.example",
-      l1RpcUrl: prod.l1RpcUrl,
-      accountServiceUrl: "https://account.example",
-      zkmoneyApiUrl: "https://api.example",
-      paylinkDomain: "https://paylink.example",
-    }
-    mkdirSync(join(dir, "full"))
-    const file = join(dir, "full", "prod-v6.json")
-    writeFileSync(file, JSON.stringify(profile))
-    const { status, stdout, stderr } = spawnSync(
-      "pnpm",
-      ["--dir", "packages/backend/config-service", "--silent", "validate", file],
-      { cwd: REPO_ROOT, encoding: "utf8" },
-    )
-    expect(status, stdout + stderr).toBe(0)
-  })
-
-  it("refuses a savings portal the pinned deployment lacks", () => {
-    serve({ bridges: BRIDGES.filter(({ key }) => key !== "steakusdc") })
-    const { status, stderr } = composeProd()
-    expect(status).toBe(1)
-    expect(stderr).toContain("holdings do not fit")
-    expect(stderr).toContain(
-      `savings portal ${vault.id}'s portal ${vault.portal} is no bridge of v6`,
-    )
-  })
-
-  it("refuses a savings portal named for a manifest feature that is no holding", () => {
-    serve({ features: { ...FEATURES, [SKY]: { ...FEATURES[SKY], project: "swap" } } })
-    const { status, stderr } = composeProd()
-    expect(status).toBe(1)
-    expect(stderr).toContain(`holding ${SKY} is refused: holding.unsupported`)
-  })
-
-  it("refuses a manifest republished since the contracts deploy read it", () => {
-    serve({ updatedAt: "2026-08-20T12:00:00Z" })
-    const { status, stderr } = composeProd()
-    expect(status).toBe(1)
-    expect(stderr).toContain("since the contracts deploy read it")
-  })
-})
-
 describe("publish: the store accepts only what the validator accepts", () => {
-  const runProfileScript = (
+  const runStoreScript = (
     script: string,
     overrides: Record<string, string | undefined> = {},
     target = TARGET,
-  ) => {
-    const merged: Record<string, string | undefined> = {
-      ...process.env,
-      MANIFEST_AZTEC_VERSION: "v5",
-      MANIFEST_DIR: outDir,
-      READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
-      DEPLOY_TARGETS_DIR: join(dir, "targets"),
-      PATH: `${join(dir, "bin")}:${process.env.PATH}`,
-      ...overrides,
-    }
-    const env: Record<string, string> = {}
-    for (const [key, value] of Object.entries(merged)) {
-      if (value !== undefined) env[key] = value
-    }
-    return spawnSync("bash", [join(PROFILE_SCRIPTS, script), target, SHA], {
-      cwd: REPO_ROOT,
-      env,
-      encoding: "utf8",
-    })
-  }
+  ) => runProfileScript(script, target, dir, { MANIFEST_AZTEC_VERSION: "v5", ...overrides })
   const runPublishVersion = (overrides?: Record<string, string | undefined>, target?: string) =>
-    runProfileScript("publish_config_profile.sh", overrides, target)
+    runStoreScript("publish_config_profile.sh", overrides, target)
   const runPromote = (overrides?: Record<string, string | undefined>, target?: string) =>
-    runProfileScript("promote_config_profile.sh", overrides, target)
+    runStoreScript("promote_config_profile.sh", overrides, target)
 
   it("refuses a composed document whose only entry is missing a layer's slice", () => {
     write(envelope())
