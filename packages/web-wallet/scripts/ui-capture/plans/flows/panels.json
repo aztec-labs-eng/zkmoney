@@ -101,7 +101,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-settings__user"
+      "selector": "[data-testid=settings]"
     },
     {
       "action": "screenshot",

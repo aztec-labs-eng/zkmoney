@@ -13,7 +13,7 @@ import {
   walletEntries,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { homeScreen } from "../support/wallet"
+import { homeScreen, logOut } from "../support/wallet"
 
 const home = (page: import("@playwright/test").Page) => homeScreen(page)
 // A warm reload must never show a sign-in prompt: the cached key opens the wallet with no ceremony.
@@ -81,9 +81,7 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   // signed out, so the sign-in must replace the page (the marker goes) before reaching Home.
   // This tab holds the virtual authenticator.
   const storageId = await readWalletKey(page, "webwallet.storageId")
-  await page.getByRole("button", { name: "Log out" }).click()
-  await page.getByRole("button", { name: "Log out" }).last().click()
-  await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
+  await logOut(page)
   await page.evaluate(() => Object.assign(window, { signedOutPage: true }))
   await page.getByTestId("have-wallet").click()
   await continueSignIn(page, 120_000)
@@ -103,9 +101,7 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   // Logging out removes the whole session tuple, so nothing is left for another tab to reopen
   // from. A tab already open keeps its key in memory: only one tab runs the wallet, and nothing
   // watches the pointers on behalf of the others — the session is single-tab by design.
-  await other.getByRole("button", { name: "Log out" }).click()
-  await other.getByRole("button", { name: "Log out" }).last().click()
-  await expect(other).toHaveURL(/\/claim$/, { timeout: 60_000 })
+  await logOut(other)
   expect(await Promise.all(SESSION_KEYS.map((key) => readWalletKey(other, key)))).toEqual([
     null,
     null,
@@ -143,9 +139,7 @@ test("a logout clears the session from every other rollup's database", async ({
     { tuple },
   )
 
-  await page.getByRole("button", { name: "Log out" }).click()
-  await page.getByRole("button", { name: "Log out" }).last().click()
-  await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
+  await logOut(page)
   for (const version of ["999998", "999999"]) {
     expect(await other(version)).toEqual({ "obsidion.other-sid.contacts": "[]" })
   }
