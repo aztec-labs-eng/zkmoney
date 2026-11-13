@@ -140,7 +140,7 @@ export interface VaultMoveWithdrawalMemo {
   nonce: Hex
 }
 
-/** A USDC or USDT payout's: its recovery salt derives from `nonce`. */
+/** A swapped stablecoin payout's: its recovery salt derives from `nonce`. */
 export interface StablecoinWithdrawalMemo {
   nonce: Hex
 }

@@ -113,37 +113,47 @@ describe("readRecoveredWithdrawals", () => {
     ])
   })
 
-  it("rebuilds a USDC payout's output, minimum and the nonce its memo names", async () => {
-    const recipient = EthAddress.fromNumber(0xa3)
-    const [burn] = recovered.withdrawals
-    const nonce = `0x${"9b".repeat(32)}` as const
-    const payout = {
-      route: "USDC" as const,
-      minOut: 5_000_000n,
-      recovery: { account: getAddress(recipient.toString()), salt: new Fr(3n) },
-      nonce,
-    }
-    const sent = {
-      withdrawals: [
-        {
-          ...burn!,
-          finalizationData: {
-            ...burn!.finalizationData,
-            userPayload: stablecoinUserPayload(recipient, payout),
+  it.each([
+    { route: "USDC" as const, minOut: 5_000_000n, daiForGas: 0n },
+    { route: "DAI" as const, minOut: 0n, daiForGas: 5n * 10n ** 18n },
+  ])(
+    "rebuilds a $route payout's minimum, gas share and the nonce its memo names",
+    async (terms) => {
+      const recipient = EthAddress.fromNumber(0xa3)
+      const [burn] = recovered.withdrawals
+      const nonce = `0x${"9b".repeat(32)}` as const
+      const payout = {
+        ...terms,
+        recovery: { account: getAddress(recipient.toString()), salt: new Fr(3n) },
+        nonce,
+      }
+      const sent = {
+        withdrawals: [
+          {
+            ...burn!,
+            finalizationData: {
+              ...burn!.finalizationData,
+              userPayload: stablecoinUserPayload(recipient, payout),
+            },
+            memo: encodeWithdrawalMemo({ stablecoin: { nonce } }),
           },
-          memo: encodeWithdrawalMemo({ stablecoin: { nonce } }),
-        },
-      ],
-      failures: [],
-    } as unknown as typeof recovered
-    const executor = { address: EXECUTOR, kind: "plain", portal: PORTAL, fee: 1n } as const
-    const { withdrawals } = await readRecoveredWithdrawals(sent, {
-      node,
-      portal: PORTAL,
-      readExecutor: async () => executor,
-    })
-    expect(withdrawals[0]?.stablecoin).toEqual({ output: "USDC", minOut: 5_000_000n, nonce })
-  })
+        ],
+        failures: [],
+      } as unknown as typeof recovered
+      const executor = { address: EXECUTOR, kind: "plain", portal: PORTAL, fee: 1n } as const
+      const { withdrawals } = await readRecoveredWithdrawals(sent, {
+        node,
+        portal: PORTAL,
+        readExecutor: async () => executor,
+      })
+      expect(withdrawals[0]?.stablecoin).toEqual({
+        output: terms.route,
+        minOut: terms.minOut,
+        daiForGas: terms.daiForGas,
+        nonce,
+      })
+    },
+  )
 
   it("leaves a vault move's burn to the moves engine, without reading its executor", async () => {
     const [burn] = recovered.withdrawals

@@ -171,7 +171,7 @@ export async function recoverSwapWithdrawal(
 }
 
 /**
- * Send a delayed USDC or USDT payout's DAI to `opts.destination` (the recipient by default): the stablecoin
+ * Send a delayed swapped payout's DAI to `opts.destination` (the recipient by default): the stablecoin
  * withdrawal executor's `recover` releases the withdrawal itself. The account's passkey signs, or with
  * `opts.linkFragment` the recipient's connected wallet. A link's release data went to its escrow, so a link's payout
  * needs the link.

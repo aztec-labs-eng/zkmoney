@@ -651,7 +651,6 @@ describe("planSwapLeg", () => {
     const leg = await planSwapLeg(
       reads as never,
       async () => ({ account: RECIPIENT, secret }),
-      "ETH",
       RECIPIENT,
       parseUnits("120", 18),
       SWAP_COMMIT,

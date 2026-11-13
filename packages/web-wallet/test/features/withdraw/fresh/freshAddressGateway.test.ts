@@ -1,6 +1,7 @@
 /**
- * The fresh-address withdrawal: one burn to one swap escrow that lands the funds as the picked asset
- * and swaps the gas share to ETH, its route floor on top of what the recipient should receive.
+ * The fresh-address withdrawal: one burn whose payout lands the funds as the picked asset and the gas
+ * share as ETH, its route floor on top of what the recipient should receive. The stablecoin
+ * withdrawal executor swaps the gas share; the ETH route's escrow takes none.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads } from "../../../support/fakeReads"
@@ -9,6 +10,8 @@ import { openTestSession } from "../../../support/session"
 import type { AccountKit } from "../../../../src/session/session"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { SwapRoute } from "@oxide/l1-contracts"
+import { stablecoinPayoutMinOut } from "@obsidion/sdk"
+import { deriveStablecoinPayoutRecoverySalt } from "@obsidion/front-core"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 
 const BURN_TX = `0x${"0b".repeat(32)}` as Hex
@@ -21,6 +24,9 @@ const SWAP_TUPLE = {
   portal: `0x${"70".repeat(20)}`,
   token: `0x${"da".repeat(20)}`,
   l2Broadcaster: `0x${"1b".repeat(32)}`,
+  plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+  stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
+  l2Token: `0x${"2a".repeat(32)}`,
 }
 
 const QUOTE = {
@@ -88,7 +94,7 @@ const withdrawals = () => openTestSession().withdrawals
 
 type ExitOpts = {
   useRawAmount?: boolean
-  withdrawal: { swap?: { escrowArgs: { route: number; daiForGas: bigint } } }
+  withdrawal: { swap?: { escrowArgs: { route: number; daiForGas: bigint } }; stablecoin?: unknown }
   proverTip?: bigint
 }
 type ExitCall = [{ toString(): string }, string, unknown, ExitOpts]
@@ -131,7 +137,7 @@ beforeEach(async () => {
 })
 
 describe("submitFreshAddressWithdrawal", () => {
-  it("burns once to an escrow that lands the funds and swaps the gas share to ETH", async () => {
+  it("burns once to the address, whose payout swaps the gas share to ETH before its route", async () => {
     const d = deps()
     const onStage = vi.fn()
     const record = await submitFreshAddressWithdrawal(d, INPUT, onStage)
@@ -143,26 +149,36 @@ describe("submitFreshAddressWithdrawal", () => {
       recipient: RECIPIENT,
       recipientAlias: "Fresh",
       rawAmount: BURN.toString(),
-      swapOutput: "USDC",
-      swapEscrowLayout: "v2",
-      swapDaiForGas: GAS.toString(),
-      swapRelayerTip: QUOTE.relayerTip.toString(),
-      swapEstimatedOut: QUOTE.amountOut.toString(),
-      swapEstimatedGasOut: QUOTE.gasOut.toString(),
     })
+    expect(record.swapEscrow).toBeUndefined()
     expect(record.groupId).toBeUndefined()
+    const nonce = record.stablecoinPayout!.nonce
+    expect(record.stablecoinPayout).toEqual({
+      output: "USDC",
+      minOut: stablecoinPayoutMinOut(QUOTE.amountOut).toString(),
+      daiForGas: GAS.toString(),
+      nonce,
+      estimatedOut: QUOTE.amountOut.toString(),
+      estimatedGasOut: QUOTE.gasOut.toString(),
+    })
     const [[to, amount, , opts]] = exitCalls(d)
     expect(exitCalls(d)).toHaveLength(1)
-    expect(to.toString().toLowerCase()).toBe(record.swapEscrow!.toLowerCase())
+    expect(to.toString().toLowerCase()).toBe(RECIPIENT.toLowerCase())
     expect(amount).toBe(BURN.toString())
     expect(opts.useRawAmount).toBe(true)
-    expect(opts.withdrawal.swap!.escrowArgs).toMatchObject({
-      route: SwapRoute.USDC,
+    expect(opts.withdrawal.stablecoin).toEqual({
+      route: "USDC",
+      minOut: stablecoinPayoutMinOut(QUOTE.amountOut),
       daiForGas: GAS,
+      recovery: {
+        account: ACCOUNT,
+        salt: deriveStablecoinPayoutRecoverySalt(MASTER_SECRET, nonce),
+      },
+      nonce,
     })
   })
 
-  it("lands DAI with a gas share through an escrow on the DAI route", async () => {
+  it("lands DAI with a gas share as a payout the wallet can recover, with no minimum", async () => {
     const d = deps()
     const quote = { ...QUOTE, amountOut: parseUnits("120", 18), decimals: 18 }
     const record = await submitFreshAddressWithdrawal(
@@ -170,14 +186,25 @@ describe("submitFreshAddressWithdrawal", () => {
       { ...INPUT, fundsAsset: "DAI", quote },
       vi.fn(),
     )
-    expect(record).toMatchObject({ swapOutput: "DAI", swapDaiForGas: GAS.toString() })
-    expect(exitCalls(d)[0]![3].withdrawal.swap!.escrowArgs).toMatchObject({
-      route: SwapRoute.DAI,
+    const nonce = record.stablecoinPayout!.nonce
+    expect(record.stablecoinPayout).toMatchObject({
+      output: "DAI",
+      minOut: "0",
+      daiForGas: GAS.toString(),
+    })
+    expect(exitCalls(d)[0]![3].withdrawal.stablecoin).toEqual({
+      route: "DAI",
+      minOut: 0n,
       daiForGas: GAS,
+      recovery: {
+        account: ACCOUNT,
+        salt: deriveStablecoinPayoutRecoverySalt(MASTER_SECRET, nonce),
+      },
+      nonce,
     })
   })
 
-  it("adds the gas share to the ETH route, which already pays ETH", async () => {
+  it("takes no gas share on the ETH route, which already pays ETH", async () => {
     const d = deps()
     const quote = { ...QUOTE, amountOut: parseUnits("0.04", 18), decimals: 18, gasOut: undefined }
     const record = await submitFreshAddressWithdrawal(

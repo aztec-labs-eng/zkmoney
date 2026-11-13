@@ -1,5 +1,5 @@
 /**
- * The exit of a USDC or USDT payout whose swap cannot pay: the payout's recovery account signs the stablecoin
+ * The exit of a swapped payout whose swap cannot pay: the payout's recovery account signs the stablecoin
  * withdrawal executor's `recover`, which releases the withdrawal itself and pays its DAI to `target`. Any account can
  * submit it; the connected wallet pays the gas. The signature carries a short deadline, since it is submitted at once.
  */

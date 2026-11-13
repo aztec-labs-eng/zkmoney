@@ -93,7 +93,11 @@ import {
 import etherfiCopy from "../etherfi.copy"
 import { isEtherfiCash, useEtherfiAddressVerdict } from "../etherfiCheck"
 import type { EtherfiAddressVerdict } from "../etherfiCheck"
-import { networkHasSwapStack, useFreshAddressAvailable } from "../freshAddressAvailability"
+import {
+  networkHasSwapStack,
+  useFreshAddressAvailable,
+  useSwapEscrowAvailable,
+} from "../freshAddressAvailability"
 import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
 import privacyCopy from "../PrivacyBadge/PrivacyBadge.copy"
 import type { PrivacyRing } from "../privacyRing"
@@ -213,7 +217,8 @@ export function WithdrawFlow({
   const wallet = useStore(session.balances.view)
   const txAmountCap = useTxAmountCap()
   const saved = useSavedL1Wallets(Infinity)
-  const swapReady = useFreshAddressAvailable() === true
+  const swapReady = useSwapEscrowAvailable() === true
+  const gasReady = useFreshAddressAvailable() === true
   const tuple = useOxideTuple()
   const stablecoinSwaps = !!tuple && stablecoinSwapsOffered(tuple)
   const identity = useStore(session.identity).value
@@ -342,8 +347,8 @@ export function WithdrawFlow({
     l1Name: chainsCopy.ethereum,
     routes: etherfiCash ? etherfiRoutes(routes) : routes,
     ethCoins,
-    // Gas lands as a plain ETH transfer, on Ethereum, through the swap stack.
-    gasOffered: swapReady && !etherfiCash && !contract,
+    // The executor pays the gas share as a plain ETH transfer, which a contract may refuse.
+    gasOffered: gasReady && !etherfiCash && !contract,
     contract,
     hasEth: (privacy?.balance ?? 0n) > 0n,
     fresh: freshRead === "fresh",
@@ -988,10 +993,11 @@ export function WithdrawFlow({
     const noEth = privacy?.balance === 0n
     const { hasEth } = ctx
     const body = hasEth ? copy.gas.hasEthBody : noEth ? copy.gas.noEthBody : copy.gas.other
+    // A gas share through the stablecoin withdrawal executor adds no fee.
     const extraFee =
       v.gasTopUp === undefined ? (
         copy.gas.quoting
-      ) : v.topUpPending ? (
+      ) : v.gasTopUp === 0n ? undefined : v.topUpPending ? (
         <span className={styles.stale}>{fmt(copy.gas.extraFee, { fee: dollars(v.gasTopUp) })}</span>
       ) : (
         fmt(copy.gas.extraFee, { fee: dollars(v.gasTopUp) })
@@ -1050,7 +1056,7 @@ export function WithdrawFlow({
                   ...lands,
                 })}
           </small>
-          <small className={styles.gasNote}>{extraFee}</small>
+          {extraFee && <small className={styles.gasNote}>{extraFee}</small>}
         </div>
         {blockers}
         <PrimaryGradientButton
@@ -1252,6 +1258,20 @@ export function WithdrawFlow({
       p.route.kind === "direct" ? quoted : fmt(sendCopy.arrived.approx, { amount: quoted })
     const gasFigure =
       p.gasAtomic > 0n ? usdFigure(formatUnits(p.gasAtomic, DEFAULT_DECIMALS)) : undefined
+    const delivered = record?.stablecoinPayout?.gasDelivered
+    const doneLine = (amount: string) =>
+      !gasFigure
+        ? fmt(copy.done.body, { amount, name: to, chain })
+        : delivered === undefined
+        ? fmt(copy.done.bodyGas, { amount, name: to, chain, gas: gasFigure })
+        : delivered === "0"
+        ? fmt(copy.done.bodyGasSkipped, { amount, name: to, chain, coin: p.coin })
+        : fmt(copy.done.bodyGasDelivered, {
+            amount,
+            name: to,
+            chain,
+            gas: shownAmount(BigInt(delivered), 18, "ETH"),
+          })
     const blocks: RingStageBlock[] = [
       {
         // The passkey's note turns to the keep-open banner in place.
@@ -1280,9 +1300,7 @@ export function WithdrawFlow({
       {
         key: "done",
         title: fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
-        line: gasFigure
-          ? fmt(copy.done.bodyGas, { amount: exact ?? estimate, name: to, chain, gas: gasFigure })
-          : fmt(copy.done.body, { amount: exact ?? estimate, name: to, chain }),
+        line: doneLine(exact ?? estimate),
         // Linked only while shown; a hidden block only reserves space.
         note: fmtNodes(copy.done.note, {
           activity:

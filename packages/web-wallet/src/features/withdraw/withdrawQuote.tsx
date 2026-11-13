@@ -9,7 +9,7 @@ import {
 import { DEFAULT_DECIMALS, Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  STABLECOIN_PAYOUT_DECIMALS,
+  stablecoinPayoutDecimals,
   SwapTipExceedsInputError,
   quoteStablecoinPayout,
   type RelayerTipEstimate,
@@ -58,7 +58,7 @@ export interface SwapEstimate {
   amountOut: bigint
   /** Decimal exponent for formatting `amountOut`. */
   decimals: number
-  /** ETH the escrow's gas swap pays, wei. Absent without one. */
+  /** ETH the gas share pays, wei. Absent without one. */
   gasOut?: bigint
 }
 
@@ -88,7 +88,7 @@ export type SwapArgs = {
   /** Absent prices against a placeholder recipient. */
   recipient?: Address
   proverTip?: bigint
-  /** DAI the escrow swaps to ETH for the recipient before its route. */
+  /** DAI the stablecoin withdrawal executor swaps to ETH for the recipient before its route. */
   daiForGas?: bigint
   /** The swap runs in a swap escrow, as a signed-in link claim's does, never in the stablecoin withdrawal executor. */
   escrow?: boolean
@@ -153,40 +153,32 @@ export async function simulateSwapForTuple(
   page: PageFacts,
 ): Promise<SwapQuote> {
   const { output } = args
-  if ((output === "USDC" || output === "USDT") && (args.daiForGas ?? 0n) === 0n && !args.escrow) {
+  if (output !== "ETH" && !args.escrow)
     return quoteStablecoinRoute({ ...args, output }, tuple, page)
-  }
   const simulator = await page.chain.swapSimulator(tuple).ready()
   const proverTip = args.proverTip ?? 0n
-  const daiForGas = args.daiForGas ?? 0n
   const executor = await withdrawalExecutor(page.chain, tuple, "plain")
   const withdrawalFee = executor.fee
   const fee = (tip: RelayerTipEstimate): WithdrawalFee => routeFee(proverTip, executor, tip)
-  // An amount the withdrawal's fee, its tips and the gas swap consume cannot be simulated; price
-  // the route instead.
+  // An amount the withdrawal's fee and its tips consume cannot be simulated; price the route instead.
   const exact =
     args.amountAtomic !== undefined &&
-    args.amountAtomic > withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip + daiForGas
+    args.amountAtomic > withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
       ? args.amountAtomic
       : undefined
   try {
     const simulation = await simulator.simulate({
-      output: args.output,
+      output,
       amount: exact ?? REFERENCE_AMOUNT,
       deductions: { withdrawalFee, withdrawalRelayerTip: WITHDRAW_RELAYER_TIP, proverTip },
       recipient: args.recipient ?? REFERENCE_RECIPIENT,
-      daiForGas,
     })
     return {
       fee: fee(simulation),
       estimate:
         exact === undefined
           ? undefined
-          : {
-              amountOut: simulation.amountOut,
-              decimals: simulation.decimals,
-              ...(daiForGas > 0n ? { gasOut: simulation.gasOut } : {}),
-            },
+          : { amountOut: simulation.amountOut, decimals: simulation.decimals },
     }
   } catch (err) {
     if (err instanceof SwapTipExceedsInputError) return { fee: fee(err.tip) }
@@ -195,11 +187,11 @@ export async function simulateSwapForTuple(
 }
 
 /**
- * A USDC or USDT payout through the stablecoin withdrawal executor: the fee is its fee and the fixed tips, as on the
- * direct route, and the estimate is what the executor's swap pays the recipient now.
+ * A swapped payout through the stablecoin withdrawal executor: the fee is its fee and the fixed tips, as on the direct
+ * route, and the estimate is what the executor's swaps pay the recipient now.
  */
 async function quoteStablecoinRoute(
-  args: SwapArgs & { output: "USDC" | "USDT" },
+  args: SwapArgs & { output: "DAI" | "USDC" | "USDT" },
   tuple: OxideEnvTuple,
   page: PageFacts,
 ): Promise<SwapQuote> {
@@ -211,17 +203,26 @@ async function quoteStablecoinRoute(
       ? args.amountAtomic
       : undefined
   if (exact === undefined) return { fee }
-  const amountOut = await quoteStablecoinPayout(l1PublicClient(page.config), {
+  const daiForGas = args.daiForGas ?? 0n
+  const { amountOut, gasOut } = await quoteStablecoinPayout(l1PublicClient(page.config), {
     executor: executor.address,
     portal: requireTupleField(tuple, "portal") as Address,
     token: requireTupleField(tuple, "token") as Address,
     output: args.output,
+    daiForGas,
     amount: exact,
     proverTip,
     relayerTip: WITHDRAW_RELAYER_TIP,
     recipient: args.recipient ?? REFERENCE_RECIPIENT,
   })
-  return { fee, estimate: { amountOut, decimals: STABLECOIN_PAYOUT_DECIMALS } }
+  return {
+    fee,
+    estimate: {
+      amountOut,
+      decimals: stablecoinPayoutDecimals(args.output),
+      ...(daiForGas > 0n ? { gasOut } : {}),
+    },
+  }
 }
 
 /**
@@ -245,7 +246,7 @@ export function directQuote(
 /**
  * Live pricing for one receive asset: the route's fee and, for an amount, its output estimate. The
  * direct route's fee is the executor's fee and the fixed tips, so it reads only the executor's fee.
- * A swap route, and DAI with a gas swap, reads the page's simulation of the inputs the user has held
+ * A swap route, and DAI with a gas share, reads the page's simulation of the inputs the user has held
  * for {@link SWAP_DEBOUNCE_MS}, re-run every {@link SWAP_QUOTE_REFRESH_MS} while shown.
  */
 export function useSwapSimulation({
@@ -271,7 +272,7 @@ export function useSwapSimulation({
   executor?: ReadonlyStore<QueryState<ExecutorTerms>> | null
   /** Offered on the burn; every route's fee includes it. */
   proverTip?: bigint
-  /** DAI the escrow swaps to ETH for the recipient; the route then always rides an escrow. */
+  /** DAI the executor swaps to ETH for the recipient; even DAI is then a swapped payout. */
   daiForGas?: bigint
   /** Price a USDC or USDT route on a swap escrow, as a signed-in link claim pays it. */
   escrow?: boolean

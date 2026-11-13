@@ -12,6 +12,7 @@ import {
   encodeAbiParameters,
   encodeEventTopics,
   numberToHex,
+  parseAbi,
 } from "viem"
 import { describe, expect, it, vi } from "vitest"
 
@@ -217,5 +218,35 @@ describe("recoveryIn", () => {
       getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
     await expect(reader(down).recoveryIn!(TX1, EXECUTOR, WID_A)).rejects.toThrow("rpc down")
+  })
+})
+
+describe("gasShareIn", () => {
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Hex
+  const WITHDRAWAL = parseAbi(["event Withdrawal(address indexed src, uint256 wad)"])
+  const unwrapped = (weth: Hex, src: Hex, wad: bigint) => ({
+    address: weth,
+    topics: encodeEventTopics({ abi: WITHDRAWAL, eventName: "Withdrawal", args: { src } }),
+    data: encodeAbiParameters([{ type: "uint256" }], [wad]),
+    blockNumber: 7n,
+    transactionHash: TX1,
+    logIndex: 0,
+  })
+  const receipt = (logs: ReturnType<typeof unwrapped>[]) =>
+    ({ getTransactionReceipt: vi.fn(async () => ({ logs })) } as unknown as PublicClient)
+
+  it("reads the ETH the executor unwrapped from WETH, and none when it skipped the share", async () => {
+    const paid = receipt([unwrapped(WETH, OTHER_PORTAL, 5n), unwrapped(WETH, EXECUTOR, 7n)])
+    expect(await reader(paid).gasShareIn!(TX1, EXECUTOR)).toBe(7n)
+    expect(await reader(receipt([])).gasShareIn!(TX1, EXECUTOR)).toBe(0n)
+    const forged = receipt([unwrapped(OTHER_PORTAL, EXECUTOR, 7n)])
+    expect(await reader(forged).gasShareIn!(TX1, EXECUTOR)).toBe(0n)
+  })
+
+  it("is undefined when the receipt cannot be read", async () => {
+    const down = {
+      getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
+    } as unknown as PublicClient
+    expect(await reader(down).gasShareIn!(TX1, EXECUTOR)).toBeUndefined()
   })
 })

@@ -1,10 +1,9 @@
 /**
  * The fresh-address withdrawal: one sponsored burn to one pasted L1 address, which lands the funds
  * as the picked asset and a share of ETH for gas, so the address can spend without anyone funding
- * it. The burn pays one swap escrow: on the USDC, USDT and DAI routes the escrow swaps the gas share
- * to ETH (`daiForGas`) before its route, and on the ETH route the gas share is simply more ETH. DAI
- * with no gas share is a direct withdrawal. The burn is one withdrawal under the per-withdrawal
- * limit, gas share included.
+ * it. On the DAI, USDC and USDT routes the stablecoin withdrawal executor swaps the gas share to ETH
+ * (`daiForGas`) before its route; the ETH route has no gas share. DAI with no gas share is a direct
+ * withdrawal. The burn is one withdrawal under the per-withdrawal limit, gas share included.
  */
 import { nextOperationId } from "@obsidion/sdk"
 import type { WithdrawalRecord } from "@obsidion/front-core"
@@ -41,14 +40,14 @@ export interface FreshWithdrawalInput {
   amountAtomic: bigint
   /** The whole burn: From, the gas share and what the gas adds to the fee. */
   burnAtomic: bigint
-  /** The share the escrow lands as ETH. */
+  /** The share the executor swaps to ETH. */
   gasAtomic: bigint
   /** What the funds land as; the gas share always lands as ETH. */
   fundsAsset: WithdrawalReceiveAsset
   quote: FreshQuote
 }
 
-/** The DAI the escrow swaps to ETH for gas. The ETH route already pays ETH, so its gas share rides the route. */
+/** The DAI the executor swaps to ETH for gas. The ETH route already pays ETH, so it takes none. */
 export function freshDaiForGas(fundsAsset: WithdrawalReceiveAsset, gasAtomic: bigint): bigint {
   return fundsAsset === "ETH" ? 0n : gasAtomic
 }

@@ -51,8 +51,8 @@ export interface ScannedWithdrawEvent {
   sky?: SkyWithdrawalMemo
   /** The bridge-out the burn funds, on the same condition. */
   bridge?: BridgeWithdrawalMemo
-  /** A USDC or USDT payout through the stablecoin withdrawal executor, with the nonce its memo names. */
-  stablecoin?: { output: "USDC" | "USDT"; minOut: bigint; nonce: Hex }
+  /** A payout the stablecoin withdrawal executor swaps at release, with the nonce its memo names. */
+  stablecoin?: { output: "DAI" | "USDC" | "USDT"; minOut: bigint; daiForGas: bigint; nonce: Hex }
 }
 
 /**
@@ -99,7 +99,8 @@ export async function unindexedFailures(
   return unread
 }
 
-const SWAPPED_OUTPUTS: Partial<Record<StablecoinWithdrawalRoute, "USDC" | "USDT">> = {
+const PAYOUT_OUTPUTS: Record<StablecoinWithdrawalRoute, "DAI" | "USDC" | "USDT"> = {
+  [StablecoinWithdrawalRoute.DAI]: "DAI",
   [StablecoinWithdrawalRoute.USDC]: "USDC",
   [StablecoinWithdrawalRoute.USDT]: "USDT",
 }
@@ -156,7 +157,7 @@ export async function readRecoveredWithdrawals(
       finalizationData.userPayload,
     )
     const l1Recipient = getAddress(recipient.toString())
-    const output = stablecoin && SWAPPED_OUTPUTS[stablecoin.route]
+    // Only a payout with a swap carries a nonce: a DAI one without a gas share needs no recovery.
     const nonce = decoded.stablecoin?.nonce
     scanned.push({
       txHash: txHash.toString(),
@@ -169,7 +170,16 @@ export async function readRecoveredWithdrawals(
       proverTip: finalizationData.proverTip,
       relayerTip,
       ...memoForEscrow(decoded, l1Recipient),
-      ...(output && nonce ? { stablecoin: { output, minOut: stablecoin.minOut, nonce } } : {}),
+      ...(stablecoin && nonce
+        ? {
+            stablecoin: {
+              output: PAYOUT_OUTPUTS[stablecoin.route],
+              minOut: stablecoin.minOut,
+              daiForGas: stablecoin.daiForGas,
+              nonce,
+            },
+          }
+        : {}),
     })
   }
   for (const txHash of unread) deps.onSighted?.(txHash)

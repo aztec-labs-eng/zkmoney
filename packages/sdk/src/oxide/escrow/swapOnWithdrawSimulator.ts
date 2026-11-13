@@ -34,7 +34,7 @@ import { MULTICALL3_ADDRESS } from "../../services/sipa/sipaClaim.js"
 import { quoteL1OperationTip, type RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import { swapRouteForOutput, type SwapDeductions } from "./swapOnWithdraw.js"
 
-const MULTICALL3_ETH_BALANCE_ABI = [
+export const MULTICALL3_ETH_BALANCE_ABI = [
   {
     type: "function",
     name: "getEthBalance",

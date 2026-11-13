@@ -16,6 +16,7 @@ import { StablecoinWithdrawalExecutorAbi } from "@oxide/l1-contracts/artifacts.j
 import {
   erc20Abi,
   isAddressEqual,
+  parseAbi,
   parseEventLogs,
   type Address,
   type Hex,
@@ -46,6 +47,9 @@ export interface WithdrawalFinalizationReader {
   l1TxTimestampMs?(txHash: Hex): Promise<number | undefined>
   /** Tokens `txHash` transferred to `recipient`, raw units. Undefined when unreadable. Never throws. */
   receivedIn?(txHash: Hex, recipient: Address): Promise<bigint | undefined>
+  /** ETH the stablecoin withdrawal `executor` bought for a gas share in release tx `txHash`, wei: 0 when it skipped the
+   *  share. Undefined when unreadable. Never throws. */
+  gasShareIn?(txHash: Hex, executor: Address): Promise<bigint | undefined>
   /**
    * Who `executor`'s `recover` in release tx `txHash` paid for `withdrawalId`, and how much; undefined when the tx
    * released it the usual way. Propagates RPC errors: the answer decides the record's phase.
@@ -71,6 +75,10 @@ export interface WithdrawalFinalizationReaderConfig {
   /** Per-`getLogs` chunk size, keeping ranges bounded (PAYG RPC). Default 10_000. */
   logRangeBlocks?: bigint
 }
+
+/** The WETH the stablecoin withdrawal executor unwraps a gas share from: it swaps only on mainnet. */
+const MAINNET_WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Address
+const WETH_WITHDRAWAL_ABI = parseAbi(["event Withdrawal(address indexed src, uint256 wad)"])
 
 /** `IExecutor.Flow.Withdrawal`. */
 const WITHDRAWAL_FLOW = 0
@@ -182,6 +190,22 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
       args: { withdrawalId },
     }).find((log) => isAddressEqual(log.address, executor))
     return recovered && { recipient: recovered.args.recipient, amount: recovered.args.amount }
+  }
+
+  async gasShareIn(txHash: Hex, executor: Address): Promise<bigint | undefined> {
+    try {
+      const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
+      return parseEventLogs({
+        abi: WETH_WITHDRAWAL_ABI,
+        eventName: "Withdrawal",
+        logs,
+        args: { src: executor },
+      })
+        .filter((log) => isAddressEqual(log.address, MAINNET_WETH))
+        .reduce((sum, log) => sum + log.args.wad, 0n)
+    } catch {
+      return undefined
+    }
   }
 
   async receivedIn(txHash: Hex, recipient: Address): Promise<bigint | undefined> {

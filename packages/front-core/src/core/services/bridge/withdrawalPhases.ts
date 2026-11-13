@@ -112,7 +112,7 @@ export function canRecoverSwap(record: WithdrawalRecord): boolean {
 }
 
 /**
- * Whether a USDC or USDT payout can be recovered as DAI: proven, unreleased past the delay, with the nonce its recovery
+ * Whether a swapped payout can be recovered as DAI: proven, unreleased past the delay, with the nonce its recovery
  * salt derives from. `recover` releases the withdrawal itself, so a relayer that lands first makes it revert.
  */
 export function canRecoverStablecoinPayout(

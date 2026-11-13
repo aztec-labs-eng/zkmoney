@@ -24,7 +24,6 @@ import {
   stablecoinPayoutMinOut,
   type ObsidionAccount,
   type ObsidionWallet,
-  type SwapEscrowArgs,
   type SwapEscrowOutput,
   type SwapOnWithdrawPlan,
   type SwapSimulation,
@@ -450,28 +449,23 @@ export interface SwapRecoverer {
 }
 
 /**
- * Plan the swap leg of a burn. A non-DAI output, or any output with a gas swap, burns to oxide's
- * counterfactual SwapEscrow instead of the recipient; the sdk pairs the escrow's swap with the
- * release in the Broadcaster call riding the burn tx, so a mined burn implies a mined broadcast. Call it before the record exists, so a
- * bad manifest aborts with nothing persisted and the escrow args land on the record before the
- * burn is sent.
- * Undefined for DAI without a gas swap.
+ * Plan the swap leg of an ETH burn: it burns to oxide's counterfactual SwapEscrow instead of the
+ * recipient, and the sdk pairs the escrow's swap with the release in the Broadcaster call riding the
+ * burn tx, so a mined burn implies a mined broadcast. Call it before the record exists, so a bad
+ * manifest aborts with nothing persisted and the escrow args land on the record before the burn is
+ * sent.
  */
 export async function planSwapLeg(
   reads: Pick<PageChain, "oxideTuple" | "withdrawalExecutorAt">,
   /** Who can take the escrow back on the deployment the leg uses. */
   recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
-  receiveAsset: WithdrawalReceiveAsset,
   recipient: Address,
   amount: bigint,
   commit?: SwapCommit,
   source?: OxideEnvTuple,
   /** Must match the burn's, which the escrow's funding is net of. */
   proverTip = 0n,
-  /** DAI the escrow swaps to ETH for the recipient: with it, even DAI rides an escrow. */
-  daiForGas = 0n,
-): Promise<SwapLeg | undefined> {
-  if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
+): Promise<SwapLeg> {
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
   const tuple = source ?? (await reads.oxideTuple.read())
   requireTupleField(tuple, "l2Broadcaster")
@@ -483,20 +477,19 @@ export async function planSwapLeg(
   ])
   const plan = planSwapOnWithdraw({
     swapEscrowFactoryV2,
-    output: receiveAsset,
+    output: "ETH",
     l1Recipient: recipient,
     amount,
     withdrawalFee,
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     proverTip,
     relayerTip: commit.relayerTip,
-    daiForGas,
     recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
     nonce,
   })
 
   return {
-    output: receiveAsset,
+    output: "ETH",
     source: { portal: tuple.portal, l2Token: tuple.l2Token },
     plan,
     factory: swapEscrowFactoryV2,
@@ -528,26 +521,26 @@ export function payoutOptions(
     : { ...withdrawalOptions(config, tuple), stablecoin: stablecoin?.payout ?? { route: "DAI" } }
 }
 
-/** A USDC or USDT payout's terms, fixed before the burn signs: the record and an email proof take them as planned. */
+/** A swapped payout's terms, fixed before the burn signs: the record and an email proof take them as planned. */
 export interface StablecoinLeg {
   payout: SwappedStablecoinPayout
   /** What the confirmed quote expected the recipient to get, in the output's units. */
   estimatedOut: bigint
+  /** The ETH the confirmed quote expected for gas, wei. */
+  estimatedGasOut?: bigint
 }
 
-/** Whether `asset` comes out of the stablecoin withdrawal executor's swap at release. */
-export const isStablecoinOutput = (asset: WithdrawalReceiveAsset): asset is "USDC" | "USDT" =>
-  asset === "USDC" || asset === "USDT"
-
 /**
- * Plan a USDC or USDT payout off the quote the user confirmed: its `minOut` sits a buffer under the quote's output,
- * and its recovery opens to `recoverer`'s account under a salt from a fresh nonce the burn's memo carries.
+ * Plan a swapped payout off the quote the user confirmed: a USDC or USDT one's `minOut` sits a buffer under the quote's
+ * output, and its recovery opens to `recoverer`'s account under a salt from a fresh nonce the burn's memo carries.
  */
 export async function planStablecoinLeg(
   recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
-  output: "USDC" | "USDT",
+  output: "DAI" | "USDC" | "USDT",
   commit: SwapCommit | undefined,
   tuple: OxideEnvTuple,
+  /** DAI the executor swaps to ETH for the recipient first. */
+  daiForGas = 0n,
 ): Promise<StablecoinLeg> {
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
   const nonce = Fr.random().toString() as Hex
@@ -555,22 +548,24 @@ export async function planStablecoinLeg(
   return {
     payout: {
       route: output,
-      minOut: stablecoinPayoutMinOut(commit.amountOut),
+      minOut: output === "DAI" ? 0n : stablecoinPayoutMinOut(commit.amountOut),
+      ...(daiForGas > 0n ? { daiForGas } : {}),
       recovery: { account, salt: deriveStablecoinPayoutRecoverySalt(secret, nonce) },
       nonce,
     },
     estimatedOut: commit.amountOut,
+    ...(daiForGas > 0n && commit.gasOut !== undefined ? { estimatedGasOut: commit.gasOut } : {}),
   }
 }
 
-/** A burn's leg, planned before an email proof binds it: a swap escrow's, or a USDC or USDT payout's. */
+/** A burn's leg, planned before an email proof binds it: a swap escrow's, or a swapped payout's. */
 export type PlannedLeg = SwapLeg | StablecoinLeg
 
 export const isStablecoinLeg = (leg: PlannedLeg): leg is StablecoinLeg => "payout" in leg
 
 /**
- * Plan a burn's leg: a USDC or USDT payout through the stablecoin withdrawal executor, a swap escrow for ETH or a gas
- * share, and nothing for DAI. Call it before the record exists, as {@link planSwapLeg}.
+ * Plan a burn's leg: a swap escrow for ETH, a swapped payout through the stablecoin withdrawal executor for USDC, USDT
+ * or a gas share, and nothing for DAI. Call it before the record exists, as {@link planSwapLeg}.
  */
 export async function planPayoutLeg(
   reads: Pick<PageChain, "oxideTuple" | "withdrawalExecutorAt">,
@@ -583,23 +578,15 @@ export async function planPayoutLeg(
   proverTip = 0n,
   daiForGas = 0n,
 ): Promise<PlannedLeg | undefined> {
-  if (isStablecoinOutput(receiveAsset) && daiForGas === 0n) {
-    return planStablecoinLeg(
-      recoverer,
-      receiveAsset,
-      commit,
-      source ?? (await reads.oxideTuple.read()),
-    )
+  if (receiveAsset === "ETH") {
+    return planSwapLeg(reads, recoverer, recipient, amount, commit, source, proverTip)
   }
-  return planSwapLeg(
-    reads,
+  if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
+  return planStablecoinLeg(
     recoverer,
     receiveAsset,
-    recipient,
-    amount,
     commit,
-    source,
-    proverTip,
+    source ?? (await reads.oxideTuple.read()),
     daiForGas,
   )
 }
@@ -616,13 +603,17 @@ export function splitLeg(leg: PlannedLeg | undefined): {
 /** What a stablecoin leg writes on the record before its burn is sent. */
 export function stablecoinRecordFields(leg: StablecoinLeg | undefined): Partial<WithdrawalRecord> {
   if (!leg) return {}
-  const { route, minOut, nonce } = leg.payout
+  const { route, minOut, daiForGas, nonce } = leg.payout
   return {
     stablecoinPayout: {
       output: route,
       minOut: minOut.toString(),
+      ...(daiForGas ? { daiForGas: daiForGas.toString() } : {}),
       nonce,
       estimatedOut: leg.estimatedOut.toString(),
+      ...(leg.estimatedGasOut !== undefined
+        ? { estimatedGasOut: leg.estimatedGasOut.toString() }
+        : {}),
     },
   }
 }
@@ -641,17 +632,8 @@ export function swapRecordFields(
     swapRecoveryCommitment: swap.plan.escrowArgs.recoveryCommitment,
     swapNonce: swap.plan.escrowArgs.nonce,
     swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
-    ...gasRecordFields(swap.plan.escrowArgs),
     swapEstimatedOut: quote?.amountOut.toString(),
     swapOutputDecimals: quote?.decimals,
-    ...(quote?.gasOut ? { swapEstimatedGasOut: quote.gasOut.toString() } : {}),
-  }
-}
-
-function gasRecordFields(args: SwapEscrowArgs): Partial<WithdrawalRecord> {
-  return {
-    ...(args.daiForGas > 0n ? { swapDaiForGas: args.daiForGas.toString() } : {}),
-    ...(args.minEthForGas > 0n ? { swapMinEthForGas: args.minEthForGas.toString() } : {}),
   }
 }
 
