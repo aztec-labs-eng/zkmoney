@@ -1,32 +1,18 @@
-@media (max-width: 640px) {
-  :global(.ww-shell) :global(.ww-panel) :global(.ww-noncontacts-entry).contactsRequestsEntry {
-    margin: 24px 16px 0;
-  }
-}
-.contactsBackDesk {
-  position: absolute;
-  top: 36px;
-  left: 40px;
-}
-:global(.ww-shell) .contactsAdd {
-  position: absolute;
-  top: 36px;
-  right: 40px;
+.page {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 9999px;
-  border: 1px solid rgba(var(--ink-rgb), 0.1);
-  background: rgba(var(--ink-rgb), 0.1);
-  font-family: var(--font-display);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
+  flex-direction: column;
+  gap: var(--space-24);
+  width: 100%;
+  max-width: var(--shell-content-width);
 }
-/* Above the empty state, which has no scroll container to inset it. */
-:global(.ww-shell) :global(.ww-noncontacts-entry).contactsRequestsEntry {
-  width: auto;
-  margin: 24px 40px 0;
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  min-width: 0;
+}
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
 }

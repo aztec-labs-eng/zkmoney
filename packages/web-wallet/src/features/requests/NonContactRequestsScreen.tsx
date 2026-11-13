@@ -3,12 +3,18 @@ import { useNavigate } from "react-router-dom"
 import { useActionGuard } from "../actionGate"
 import type { PaymentRequest } from "@obsidion/front-core"
 import {
+  AvatarStack,
+  CountBadge,
   GlassCircleButton,
   GradientInitialAvatar,
   GradientText,
   Icon,
+  MenuList,
+  MenuListRow,
   avatarColors,
 } from "@obsidion/web-ds"
+import { fmt } from "../../lib/fmt"
+import copy from "./NonContactRequestsScreen.copy"
 import { useBack } from "../../ui/hooks"
 import { requestAmountLabel } from "../../ui/format"
 import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
@@ -55,6 +61,30 @@ export function NonContactRequestsEntry({
       <span className="ww-noncontacts-entry__count">{requests.length}</span>
       <Icon name="arrow-right-s-line" size={14} color="var(--text-primary)" />
     </button>
+  )
+}
+
+/** The Contacts card for the same inbox: who asked, how many requests wait, and the way in. */
+export function NonContactRequestsCard() {
+  const navigate = useNavigate()
+  const { requests } = useNonContactRequests()
+  if (requests.length === 0) return null
+  return (
+    <MenuList ariaLabel={copy.cardTitle}>
+      <MenuListRow
+        leading={<AvatarStack names={requests.map((r) => r.contactTag)} />}
+        title={copy.cardTitle}
+        subtitle={requestersSummary(requests)}
+        value={
+          <CountBadge
+            count={requests.length}
+            label={fmt(copy.requestCount, { count: requests.length })}
+          />
+        }
+        wrap
+        onClick={() => navigate(NON_CONTACT_REQUESTS_PATH)}
+      />
+    </MenuList>
   )
 }
 

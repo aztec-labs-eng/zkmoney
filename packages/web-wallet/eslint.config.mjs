@@ -110,6 +110,7 @@ export default migrated({
     "src/ui/screens/DepositDetailModal/DepositDetailModal.tsx",
   ],
   tests: [
+    "test/features/activity/activityView.test.ts",
     "test/features/portfolio/accountTotals.test.ts",
     "test/ui/AppShell/activePath.test.ts",
     "test/features/requests/receivedRequestCount.test.ts",

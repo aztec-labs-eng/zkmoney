@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { Icon } from "./Icon"
+import { PillButton } from "./PillButton"
 
 export interface FeatureCardProps {
   title: string
@@ -23,14 +23,11 @@ export function FeatureCard({ title, body, art, action, onClick, ariaLabel }: Fe
       </span>
       {art !== undefined && <span className="zkm-feature-card__art">{art}</span>}
       {action && (
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable zkm-shell-pill"
+        <PillButton
+          label={action.label}
+          trailingIcon="arrow-right-s-line"
           onClick={action.onClick}
-        >
-          {action.label}
-          <Icon name="arrow-right-s-line" size={12} />
-        </button>
+        />
       )}
     </>
   )

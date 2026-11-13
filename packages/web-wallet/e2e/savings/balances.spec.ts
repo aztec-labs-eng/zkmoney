@@ -85,7 +85,7 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
     ...(await move(page, "out", "2", log)),
   ]
 
-  await page.getByRole("button", { name: "Select account" }).click()
+  await navigateTo(page, "Accounts")
   const before = await watchFigures(page, BEFORE_WIPE_WATCH_MS)
   const mainBefore = last(before, "main")!
   const savingsBefore = last(before, "savings")!
@@ -98,9 +98,8 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   await continueSignIn(page, 180_000)
   await afterOnePrompt(page, homeScreen(page), 180_000)
 
-  // The account menu lists both balances; it stays open until something outside it is pressed.
-  await navigateTo(page, "Home")
-  await page.getByRole("button", { name: "Select account" }).click()
+  // Portfolio lists both accounts' balances.
+  await navigateTo(page, "Accounts")
   const samples = await watchFigures(
     page,
     RECOVERY_WATCH_MS,
@@ -143,8 +142,9 @@ async function move(
   const claimed = async () =>
     (await moves(page)).filter((m) => m.direction === direction && m.phase === "claimed").length
   const claimedBefore = await claimed()
+  await navigateTo(page, "Savings")
   await page
-    .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Main Account" })
+    .getByRole("button", { name: direction === "in" ? "Add funds" : "Move to Wallet" })
     .first()
     .click()
   const sheet = page.getByRole("dialog", { name: "Move funds" })
@@ -166,7 +166,7 @@ async function move(
   }
 
   // The relayer releases the burn and runs the escrow; the settle pass claims the deposit.
-  await page.getByRole("button", { name: "Select account" }).click()
+  await navigateTo(page, "Accounts")
   const mine = pacedMiner()
   const samples = await watchFigures(page, CLAIM_WATCH_MS, async () => {
     await mine()
@@ -187,27 +187,23 @@ async function move(
 const moves = (page: Page): Promise<StoredMove[]> => readAccountRecords<StoredMove>(page, "moves")
 
 /**
- * Runs in the page: Home's figures and whether the balance shows as syncing, at one instant. Read
- * in separate calls, a figure that settles just as the syncing ends reads as changing after it.
+ * Runs in the page: Portfolio's figures and whether its total shows as syncing, at one instant.
+ * Read in separate calls, a figure that settles just as the syncing ends reads as changing after it.
+ * Portfolio lists both accounts' figures but not what Savings has earned.
  */
 function readFigures(): Omit<Sample, "at"> {
   const text = (selector: string) =>
     document.querySelector<HTMLElement>(selector)?.innerText ?? null
-  const option = (name: string) =>
-    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-      .find((node) => node.textContent?.includes(name))
-      ?.querySelector("strong")?.innerText ?? null
-  const menu = document.querySelector('[role="listbox"][aria-label="Accounts"]')
   return {
-    main: menu ? option("Main Account") : text('[data-testid="wallet-balance"]'),
-    savings: menu ? option("Savings") : text('[data-testid="savings-balance"]'),
-    earned: text(".ww-home__earned b"),
-    busy: document.querySelector('.ww-home__balance-value[aria-busy="true"]') !== null,
+    main: text('[data-testid="wallet-balance"]'),
+    savings: text('[data-testid="savings-balance"]'),
+    earned: null,
+    busy: document.querySelector('[data-testid="portfolio-total"][aria-busy="true"]') !== null,
   }
 }
 
 /**
- * What Home shows, every {@link SAMPLE_MS}, for `ms`; with `until`, from now until `ms` after it
+ * What Portfolio shows, every {@link SAMPLE_MS}, for `ms`; with `until`, from now until `ms` after it
  * holds, checked about once a second. A figure not on screen reads null.
  */
 async function watchFigures(

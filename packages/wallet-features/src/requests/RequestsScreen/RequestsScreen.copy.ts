@@ -1,7 +1,5 @@
 export default {
   title: "Requests",
-  getPaid: "Get paid",
-  getPaidBody: "Create a payment code or request link",
   newRequest: "New request",
   tabs: {
     label: "Requests",

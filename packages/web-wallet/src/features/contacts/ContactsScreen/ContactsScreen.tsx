@@ -8,13 +8,16 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
 import {
-  ContactRow,
+  GradientInitialAvatar,
   GradientText,
-  Icon,
-  RowChevron,
+  MenuList,
+  MenuListRow,
+  PageHeader,
+  PillButton,
+  SectionHeader,
   StatusBadge,
-  TopNavIconButton,
   avatarColors,
+  contactRowLabels,
 } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../../ui/PhoneIcon"
 import { useShellActions } from "../../../ui/AppShell/AppShell"
@@ -27,61 +30,53 @@ import { useNotUpgradedTags } from "../useNotUpgradedTags"
 import { useSession } from "../../../session/session"
 import emptyArt from "../../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
-import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"
+import { NonContactRequestsCard } from "../../requests/NonContactRequestsScreen"
 import styles from "./ContactsScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactsScreen/ContactsScreen.copy"
 
 const NO_SOURCES: ContactActivitySources = {}
 
-function ContactGroup({
+function ContactList({
   label,
   contacts,
-  phone,
   notUpgraded,
 }: {
   label: string
   contacts: DirectoryRow[]
-  phone: boolean
   notUpgraded: ReadonlySet<string>
 }) {
   const navigate = useNavigate()
-  const chevron = phone ? (
-    <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
-  ) : (
-    <RowChevron />
-  )
   return (
-    <div className="ww-contacts__section">
-      <span className="ww-contacts__label">{label}</span>
-      <div className="ww-contacts__group">
-        {contacts.map((c) => (
-          <ContactRow
+    <MenuList ariaLabel={label}>
+      {contacts.map((c) => {
+        const { title, subtitle, initialSource } = contactRowLabels({
+          tag: c.tag,
+          name: c.name,
+          isL1: c.addressKind === "ethereum-l1",
+        })
+        return (
+          <MenuListRow
             key={c.id}
-            tag={c.tag}
-            name={c.name}
-            isL1={c.addressKind === "ethereum-l1"}
-            colors={avatarColors(c.tag)}
-            avatarStyle={phone ? { fontSize: 28, fontWeight: 500 } : undefined}
-            trailing={
+            leading={
+              <GradientInitialAvatar name={initialSource} colors={avatarColors(c.tag)} size={40} />
+            }
+            title={title}
+            subtitle={subtitle}
+            value={
               notUpgraded.has(c.tag.toLowerCase()) ? (
-                <span className="ww-contacts__trailing">
-                  <StatusBadge label={recipientNotUpgradedCopy.badge} badgeStyle="pending" />
-                  {chevron}
-                </span>
-              ) : (
-                chevron
-              )
+                <StatusBadge label={recipientNotUpgradedCopy.badge} badgeStyle="pending" />
+              ) : undefined
             }
             onClick={() => navigate(`/contacts/${encodeURIComponent(c.id)}`)}
           />
-        ))}
-      </div>
-    </div>
+        )
+      })}
+    </MenuList>
   )
 }
 
-/** The phone owns its header and shared search; desktop keeps the shell search, and Add contact
- *  sends the cursor there. */
+/** Every contact in one list. The phone owns its header and shared search; desktop keeps the
+ *  shell search, and Add contact sends the cursor there. */
 export function ContactsScreen() {
   const navigate = useNavigate()
   const { contacts } = useContactDirectory()
@@ -98,60 +93,73 @@ export function ContactsScreen() {
       [contacts],
     ),
   )
+  const addContact = () => navigate("/contacts", { replace: true, state: { searchFocus: true } })
 
   return (
-    <div className="ww-panel ww-contacts">
-      <div className="ww-panel__head ww-contacts__head">
-        {phone ? (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-contacts__back"
-            aria-label={copy.back}
-            onClick={back}
-          >
-            <span className="zkm-glass-circle zkm-glass-circle--faint ww-contacts__back-disc">
-              <PhoneIcon name="arrow-left" size={24} color="var(--ink)" />
-            </span>
-          </button>
-        ) : (
-          <span className={styles.contactsBackDesk}>
-            <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={back} />
-          </span>
-        )}
-        <GradientText size={24} weight={700}>
-          {copy.title}
-        </GradientText>
-        {!phone && (
-          <button
-            type="button"
-            className={`zkm-btn-reset zkm-pressable ${styles.contactsAdd}`}
-            onClick={() => navigate("/contacts", { replace: true, state: { searchFocus: true } })}
-          >
-            <Icon name="user-follow" size={16} color="var(--ink)" />
-
-            {copy.add}
-          </button>
-        )}
-      </div>
-      {phone && (
-        <div className="ww-contacts__search">
-          <TagSearchBar />
-          {scannerAvailable && (
+    <div
+      className={phone ? "ww-panel ww-contacts" : `ww-contacts ${styles.page}`}
+      data-testid="contacts"
+    >
+      {phone ? (
+        <>
+          <div className="ww-panel__head ww-contacts__head">
             <button
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-contacts__search-action"
-              aria-label={copy.scan}
-              onClick={openScanner}
+              className="zkm-btn-reset zkm-pressable ww-contacts__back"
+              aria-label={copy.back}
+              onClick={back}
             >
-              <PhoneIcon name="scan" size={20.16} color="var(--ink)" />
+              <span className="zkm-glass-circle zkm-glass-circle--faint ww-contacts__back-disc">
+                <PhoneIcon name="arrow-left" size={24} color="var(--ink)" />
+              </span>
             </button>
-          )}
-        </div>
+            <GradientText size={24} weight={700}>
+              {copy.title}
+            </GradientText>
+          </div>
+          <div className="ww-contacts__search">
+            <TagSearchBar />
+            {scannerAvailable && (
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-contacts__search-action"
+                aria-label={copy.scan}
+                onClick={openScanner}
+              >
+                <PhoneIcon name="scan" size={20.16} color="var(--ink)" />
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <PageHeader
+          title={copy.title}
+          trailing={
+            <PillButton
+              label={copy.add}
+              trailingIcon="add-large-line"
+              size="md"
+              onClick={addContact}
+            />
+          }
+        />
       )}
       <MessagingBanner />
-      {contacts.length === 0 ? (
-        <>
-          <NonContactRequestsEntry className={styles.contactsRequestsEntry} />
+      <div className={styles.body}>
+        <NonContactRequestsCard />
+        {phone && recent.length > 0 && (
+          <section className={styles.section}>
+            <SectionHeader title={copy.recent} tone="muted" />
+            <ContactList label={copy.recent} contacts={recent} notUpgraded={notUpgraded} />
+          </section>
+        )}
+        {contacts.length > 0 && (
+          <section className={styles.section}>
+            <SectionHeader title={copy.all} tone="muted" />
+            <ContactList label={copy.all} contacts={contacts} notUpgraded={notUpgraded} />
+          </section>
+        )}
+        {contacts.length === 0 && (
           <div className="ww-empty">
             <img src={emptyArt} alt="" width={88} height={86} />
             <GradientText size={18} weight={700}>
@@ -159,26 +167,8 @@ export function ContactsScreen() {
             </GradientText>
             <span>{copy.emptyBody}</span>
           </div>
-        </>
-      ) : (
-        <div className="ww-panel__scroll">
-          <NonContactRequestsEntry />
-          {phone && recent.length > 0 && (
-            <ContactGroup
-              label={copy.recent}
-              contacts={recent}
-              phone={phone}
-              notUpgraded={notUpgraded}
-            />
-          )}
-          <ContactGroup
-            label={copy.all}
-            contacts={contacts}
-            phone={phone}
-            notUpgraded={notUpgraded}
-          />
-        </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }
