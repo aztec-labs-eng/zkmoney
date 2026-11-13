@@ -79,6 +79,41 @@ const holdingWords = z.strictObject({
 
 export type HoldingWords = z.infer<typeof holdingWords>
 
+/** What the wallet calls an investing asset. */
+const assetWords = z.strictObject({
+  /** The asset's name, e.g. "Ethereum". */
+  name: words,
+  /** What the wallet calls the token, which may differ from the token's own symbol. */
+  symbol: assetSymbol,
+  about: words,
+  /** Where the dollar price comes from. */
+  priceFrom: words,
+  risk: words,
+  terms: z.array(termsLink).max(4).optional(),
+})
+
+export type AssetWords = z.infer<typeof assetWords>
+
+/**
+ * An investing asset: `portal`'s token, bought from `base`'s. `conversion` and `price.kind` are
+ * open, so a kind a later build adds rejects that asset at resolution, never this parse.
+ */
+const investPortal = z.strictObject({
+  id: featureId,
+  portal: l1Address,
+  base: l1Address,
+  conversion: z.string().min(1),
+  price: z.looseObject({ kind: z.string().min(1) }),
+  path: z
+    .array(z.strictObject({ fee: z.int().min(1).max(1_000_000), token: l1Address }))
+    .min(1)
+    .max(4)
+    .optional(),
+  maxSlippageBps: z.int().min(1).max(1000).optional(),
+})
+
+export type ConfigInvestPortal = z.infer<typeof investPortal>
+
 /**
  * L2 requires `classId` (`address` optional — a class can exist with no instance); L1 is
  * `{address}` alone, a separate shape so an L2 entry cannot omit its class and validate.
@@ -170,16 +205,17 @@ const versionSchema = z.strictObject({
    * The holdings the wallet shows, in order: each names a holding feature of `oxide`'s pinned
    * deployment, or a savings portal of `portals`. One the deployment lacks does not show. Absent:
    * the deployment's Sky savings on the pinned bridge show, unless `portals.savings` leaves them
-   * out. An empty list shows none.
+   * out. An empty list shows none. Never an Invest id: a client that predates `invest` prunes
+   * `portals.invest` and would refuse the whole document.
    */
   holdings: z.array(featureId).optional(),
   /**
    * What each portal of `oxide`'s pinned deployment is to the wallet. `main`: the portals whose
    * tokens the deposit surfaces offer, `oxide.portal` among them. `savings`: each holds `portal`'s
    * token over `base`'s, under an `id` that `holdings` lists it by. A manifest feature of that id
-   * supplies its contracts. A portal in neither shows nowhere, but for the fee token's. Absent:
-   * the manifest's features split the rows, and the deposit surfaces offer only the Main rows
-   * that `assets` names.
+   * supplies its contracts. `invest`: the investing assets, each bought from a Main portal's
+   * token. A portal in none shows nowhere, but for the fee token's. Absent: the manifest's features
+   * split the rows, and the deposit surfaces offer only the Main rows that `assets` names.
    * `conversion` is open, so a kind a later build adds does not fail this one's parse.
    */
   portals: z
@@ -193,13 +229,18 @@ const versionSchema = z.strictObject({
           conversion: z.string().min(1),
         }),
       ),
+      invest: z.array(investPortal).optional(),
     })
     .optional(),
+  /** The investing assets the wallet shows, in order, by their `portals.invest` id. */
+  invest: z.array(featureId).optional(),
   /**
    * What the wallet calls each holding, by its id: a feature's, or a `portals.savings` entry's. A
    * holding without an entry shows its chain figures alone. Present, it names every listed holding.
    */
   holdingCopy: z.record(featureId, holdingWords).optional(),
+  /** What the wallet calls each investing asset, by its id. Present, it names every listed one. */
+  investCopy: z.record(featureId, assetWords).optional(),
   /**
    * Exact bytes at `artifacts/<generation>/<version>.json`; absent on profiles predating catalogs.
    * Pre-field clients prune this as an additive version key in their served-profile wire parser;
@@ -356,13 +397,13 @@ export const configProfileSchema = baseSchema.check((ctx) => {
       })
     }
     if (version.portals) {
-      const { main, savings } = version.portals
-      const refuse = (message: string) =>
+      const { main, savings, invest = [] } = version.portals
+      const refuse = (message: string, at: (string | number)[] = []) =>
         ctx.issues.push({
           code: "custom",
           message: `version "${id}" ${message}`,
           input: version.portals,
-          path: ["versions", id, "portals"],
+          path: ["versions", id, "portals", ...at],
         })
       const own = savings.find((entry) => entry.portal.toLowerCase() === entry.base.toLowerCase())
       if (own) refuse(`names the savings portal ${own.id} over itself`)
@@ -374,9 +415,69 @@ export const configProfileSchema = baseSchema.check((ctx) => {
         refuse("leaves oxide.portal out of portals.main")
       const both = savings.find((entry) => mains.has(entry.portal.toLowerCase()))
       if (both) refuse(`lists the portal ${both.portal} as Main and as savings`)
-      const unnamed = version.holdings?.find((holding) => !ids.includes(holding))
+      const savingsPortals = new Set(savings.map((entry) => entry.portal.toLowerCase()))
+      const investIds = invest.map((entry) => entry.id)
+      invest.forEach((entry, i) => {
+        const at = (field: string) => ["invest", i, field]
+        const portal = entry.portal.toLowerCase()
+        if (investIds.indexOf(entry.id) !== i)
+          refuse(`names two Invest portals ${entry.id}`, at("id"))
+        if (ids.includes(entry.id)) refuse(`names ${entry.id} as savings and as Invest`, at("id"))
+        if (portal === entry.base.toLowerCase())
+          refuse(`names the Invest portal ${entry.id} over itself`, at("base"))
+        if (mains.has(portal))
+          refuse(`lists the portal ${entry.portal} as Main and as Invest`, at("portal"))
+        if (savingsPortals.has(portal))
+          refuse(`lists the portal ${entry.portal} as savings and as Invest`, at("portal"))
+        if (!mains.has(entry.base.toLowerCase()))
+          refuse(
+            `buys ${entry.id} from ${entry.base}, which portals.main does not name`,
+            at("base"),
+          )
+      })
+      const unnamed = version.holdings?.find(
+        (holding) => !ids.includes(holding) && !investIds.includes(holding),
+      )
       if (unnamed !== undefined)
         refuse(`lists the holding ${unnamed}, which portals.savings does not name`)
+      const holdings = version.holdings ?? []
+      const invested = holdings.findIndex((holding) => investIds.includes(holding))
+      if (invested >= 0)
+        ctx.issues.push({
+          code: "custom",
+          message:
+            `version "${id}" lists the Invest asset ${holdings[invested]} as a holding, ` +
+            "which a client that predates Invest refuses",
+          input: holdings,
+          path: ["versions", id, "holdings", invested],
+        })
+    }
+    if (version.invest) {
+      const named = version.portals?.invest?.map((entry) => entry.id)
+      const issue = (message: string, at: (string | number)[]) =>
+        ctx.issues.push({
+          code: "custom",
+          message: `version "${id}" ${message}`,
+          input: version.invest,
+          path: ["versions", id, "invest", ...at],
+        })
+      if (!named) issue("lists invest with no portals.invest", [])
+      else
+        version.invest.forEach((asset, i) => {
+          if (!named.includes(asset))
+            issue(`lists the Invest asset ${asset}, which portals.invest does not name`, [i])
+        })
+      if (version.investCopy) {
+        for (const asset of version.invest) {
+          if (Object.hasOwn(version.investCopy, asset)) continue
+          ctx.issues.push({
+            code: "custom",
+            message: `version "${id}" lists the Invest asset ${asset} with no words in investCopy`,
+            input: version.investCopy,
+            path: ["versions", id, "investCopy"],
+          })
+        }
+      }
     }
     if (version.holdings && version.holdingCopy) {
       for (const holding of version.holdings) {
