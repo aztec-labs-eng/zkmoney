@@ -352,13 +352,21 @@ describe("a vault's line beside Sky's", () => {
       expect(selectSavingsRate(select(held(0n, 100n * WAD), [skyPrice, unrated]))).toBeUndefined()
     })
 
-    it("shows the first listed line's rate while nothing is held", () => {
-      expect(selectSavingsRate(select(held(0n, 0n)))).toBe(rate(4n))
-      const vaultFirst = select(held(0n, 0n), undefined, [VAULT.id, LISTED.id])
-      expect(selectSavingsRate(vaultFirst)).toBe(rate(8n))
+    it("shows no rate while nothing is held or arriving", () => {
+      expect(selectSavingsRate(select(held(0n, 0n)))).toBeUndefined()
+      expect(selectSavingsRate(select(held(undefined, undefined)))).toBeUndefined()
     })
 
-    it("is the line's own rate, to the unit, wherever one line is all there is", () => {
+    it("weighs funds arriving into a vault before its shares are read", () => {
+      // 10 held at 4%, 100 on its way into the vault at 8%.
+      const arriving = new Map([[VAULT.id, 100n * WAD]])
+      const expected = (10n * rate(4n) + 100n * rate(8n)) / 110n
+      expect(selectSavingsRate(select(held(5n * WAD, 0n)), arriving)).toBe(expected)
+      expect(selectSavingsRate(select(held(5n * WAD, undefined)), arriving)).toBe(expected)
+      expect(selectSavingsRate(select(held(0n, 0n)), arriving)).toBe(rate(8n))
+    })
+
+    it("is the funded line's own rate, to the unit, wherever one line is all there is", () => {
       const one = (shares: bigint | undefined, read: SavingsPriceRead = skyPrice) =>
         select(held(shares, undefined), [read], [LISTED.id])
       // A rate no division by a value returns whole.
@@ -369,8 +377,6 @@ describe("a vault's line beside Sky's", () => {
         one(1n, odd),
         // Shares worth nothing.
         one(1n, { ...odd, sharePrice: WAD / 2n }),
-        one(0n, odd),
-        one(undefined, odd),
         one(5n * WAD, unrated),
         one(5n * WAD, { holding: LISTED, failed: true }),
       ]
@@ -378,7 +384,7 @@ describe("a vault's line beside Sky's", () => {
         expect(savings.lines).toHaveLength(1)
         expect(selectSavingsRate(savings)).toBe(savings.lines[0]!.position?.rate)
       }
-      expect(cases.slice(0, 4).map(selectSavingsRate)).toEqual(Array(4).fill(odd.rate))
+      expect(cases.slice(0, 3).map((s) => selectSavingsRate(s))).toEqual(Array(3).fill(odd.rate))
     })
   })
 })
