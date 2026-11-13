@@ -2035,19 +2035,20 @@
   flex: none;
   scroll-snap-align: start;
 }
+/* Reaches out over the track's side padding, so it ends at the edge where the track clips. */
 .zkm-promo-carousel__fade {
   position: absolute;
-  top: 0;
+  top: calc(-1 * var(--space-4));
   bottom: 0;
-  width: var(--space-80);
+  width: calc(var(--space-80) + var(--space-4));
   pointer-events: none;
 }
 .zkm-promo-carousel__fade--next {
-  right: 0;
+  right: calc(-1 * var(--space-4));
   background: linear-gradient(to right, rgba(var(--canvas-rgb), 0), rgb(var(--canvas-rgb)));
 }
 .zkm-promo-carousel__fade--previous {
-  left: 0;
+  left: calc(-1 * var(--space-4));
   background: linear-gradient(to left, rgba(var(--canvas-rgb), 0), rgb(var(--canvas-rgb)));
 }
 .zkm-promo-carousel__nav {
