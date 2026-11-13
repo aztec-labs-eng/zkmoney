@@ -609,3 +609,120 @@ describe("assets", () => {
     )
   })
 })
+
+describe("investing assets", () => {
+  const SKY_PORTAL = "0x7777777777777777777777777777777777777777"
+  const ASSET_PORTAL = "0x8888888888888888888888888888888888888888"
+  const ASSET_TOKEN = "0x9999999999999999999999999999999999999999"
+  const FEED = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  const ID = "invest-sasset-v4"
+  const WORDS = {
+    name: "Sandbox Asset",
+    symbol: "SAST",
+    about: "A test asset",
+    priceFrom: "A sandbox feed",
+    risk: "Test funds only",
+  }
+
+  /** Sky's savings, listed, and a bridge of an investing asset beside an executor that can buy it. */
+  const withAsset = () => {
+    const { portal, token, l2Token, ...shared } = manifestDoc().deployments[0]
+    return {
+      schemaVersion: "5",
+      deployments: [
+        {
+          ...shared,
+          features: {
+            "fea-sky-v4": {
+              project: "sky",
+              bridges: { sUsds: "brg-susds-v4", dai: "brg-dai-v4" },
+              contracts: {
+                skyEscrowFactory: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                skyWithdrawalExecutor: "0xcccccccccccccccccccccccccccccccccccccccc",
+              },
+            },
+            "fea-multistep-v4": {
+              project: "multistep",
+              bridges: {},
+              contracts: {
+                multiStepExecutor: "0xdddddddddddddddddddddddddddddddddddddddd",
+                portalDepositAdapter: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              },
+            },
+          },
+          bridges: [
+            {
+              portal: SKY_PORTAL,
+              token: L2("b").slice(0, 42),
+              l2Token: L2("b"),
+              bridgeId: "brg-susds-v4",
+            },
+            {
+              portal: ASSET_PORTAL,
+              token: ASSET_TOKEN,
+              l2Token: L2("c"),
+              bridgeId: "brg-sasset-v4",
+            },
+            { portal, token, l2Token, bridgeId: "brg-dai-v4" },
+          ],
+        },
+      ],
+    }
+  }
+  const asset = {
+    id: ID,
+    portal: ASSET_PORTAL,
+    base: PORTAL,
+    conversion: "None",
+    price: { kind: "chainlink", feed: FEED },
+  }
+  const readSymbol = async (token: string) => (token === ASSET_TOKEN ? "SAST" : "sUSDS")
+  const investBuild = (overrides: Partial<Parameters<typeof buildSandboxProfile>[0]> = {}) =>
+    build({
+      manifest: withAsset(),
+      readSymbol,
+      invest: [asset],
+      investCopy: { "invest-sasset": WORDS },
+      ...overrides,
+    })
+
+  it("lists each asset under portals.invest, beside Main and the savings it already lists", async () => {
+    const version = liveVersion(await investBuild())
+    expect(version.portals).toEqual({
+      main: [PORTAL],
+      savings: [{ id: "fea-sky-v4", portal: SKY_PORTAL, base: PORTAL, conversion: "DaiUsds" }],
+      invest: [asset],
+    })
+    expect(version.holdings).toEqual(["fea-sky-v4"])
+    expect(version.invest).toEqual([ID])
+    expect(version.investCopy).toEqual({ [ID]: WORDS })
+  })
+
+  it("names no asset for an investing asset's bridge, which may hold Main's token", async () => {
+    const version = liveVersion(await investBuild())
+    expect(version.assets?.map(({ portal }) => portal)).toEqual([PORTAL, SKY_PORTAL])
+  })
+
+  it("writes no portals without an asset on the pinned deployment", async () => {
+    const elsewhere = { ...asset, portal: "0x1212121212121212121212121212121212121212" }
+    for (const invest of [[], [elsewhere]]) {
+      const version = liveVersion(await investBuild({ invest }))
+      expect(version).not.toHaveProperty("portals")
+      expect(version).not.toHaveProperty("invest")
+      expect(version).not.toHaveProperty("investCopy")
+      expect(version.holdings).toEqual(["fea-sky-v4"])
+    }
+  })
+
+  it("leaves out an asset the wallet would refuse, and warns of it", async () => {
+    const warn = vi.fn()
+    const unpriced = { ...asset, price: { kind: "pyth", feed: FEED } }
+    const version = liveVersion(await investBuild({ invest: [unpriced], warn }))
+    expect(version).not.toHaveProperty("invest")
+    expect(warn.mock.calls.flat().some((m) => m.includes(`${ID} (holding.unsupported`))).toBe(true)
+  })
+
+  it("refuses a listed asset without words", async () => {
+    await expect(investBuild({ investCopy: {} })).rejects.toThrow(/invest-sasset.*no words/)
+  })
+})

@@ -9,12 +9,16 @@ import {
   WALLET_TOKEN_SYMBOL,
 } from "@obsidion/core/constants"
 import {
+  bridgeByPortal,
   deploymentHoldings,
   feeTokenBridge,
+  isSpot,
   oxideManifestGroups,
   pinnedOxideDeployment,
+  type InvestPortal,
 } from "@obsidion/core/oxide"
 import {
+  type AssetWords,
   type ConfigContractEntry,
   type ConfigProfile,
   type HoldingWords,
@@ -48,6 +52,11 @@ export const DEFAULT_ACCOUNT_SERVICE_ENV = generatedPath(
 export const DEFAULT_OUTPUT_DIR = generatedPath(join(PACKAGE_ROOT, "generated"))
 /** What the sandbox calls each holding, by its feature id without the deployment's label. */
 export const SANDBOX_HOLDING_COPY_PATH = join(PACKAGE_ROOT, "sandbox-holding-copy.json")
+/** What the sandbox calls each investing asset, by its id without the deployment's label. */
+export const SANDBOX_INVEST_COPY_PATH = join(PACKAGE_ROOT, "sandbox-invest-copy.json")
+/** The investing assets the deploy placed, which it writes beside the manifest. */
+export const investPathOf = (manifestPath: string) =>
+  join(dirname(manifestPath), "sandbox.invest.json")
 
 export const SANDBOX_PROFILE_ID = "sandbox"
 /** A regenerated sandbox always starts over, so its one deployment is always the first. */
@@ -97,6 +106,10 @@ export interface SandboxProfileInputs {
    * keeps them. Absent, the profile carries none; present, every listed holding needs an entry.
    */
   holdingCopy?: Readonly<Record<string, HoldingWords>>
+  /** The investing assets the deploy placed; those on the pinned deployment are listed. */
+  invest?: readonly InvestPortal[]
+  /** As `holdingCopy`, for the investing assets. */
+  investCopy?: Readonly<Record<string, AssetWords>>
   /** The profile a cutover retired. */
   retired?: ConfigProfile
   /** Immutable local snapshot of `retired`. */
@@ -236,7 +249,14 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     const sha = pinOf(entry.gitSha)
     return { portal: entry.portal, ...(sha ? { expectedGitSha: sha } : {}) }
   }
-  const others = deployment.bridges.filter((bridge) => bridge !== pinnedBridge)
+  const placed = (input.invest ?? []).filter(
+    (entry) => bridgeByPortal(deployment, entry.portal) && bridgeByPortal(deployment, entry.base),
+  )
+  // An investing asset's token may be another asset's, so it names no asset.
+  const others = deployment.bridges.filter(
+    (bridge) =>
+      bridge !== pinnedBridge && !placed.some((entry) => samePortal(entry.portal, bridge.portal)),
+  )
   if (others.length > 0 && !input.readSymbol) {
     throw new Error(
       "sandbox profile: the deployment has other bridges and no reader for their symbols",
@@ -252,27 +272,49 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )),
   ]
 
-  const { holdings, rejected } = deploymentHoldings(deployment)
-  for (const { id, code, detail } of rejected) {
+  const read = deploymentHoldings(deployment, [], placed)
+  for (const { id, code, detail } of read.rejected) {
     warn(`sandbox profile: leaving out the holding ${id} (${code}: ${detail})`)
   }
+  const holdings = read.holdings.filter((holding) => !isSpot(holding))
+  const spots = read.holdings.filter(isSpot)
+  const invest = placed.filter((entry) => spots.some(({ id }) => id === entry.id))
 
   const unlabelled = (id: string) =>
     id.endsWith(`-${deployment.label}`) ? id.slice(0, -deployment.label.length - 1) : id
-  const holdingCopy = input.holdingCopy
-  const words =
-    holdingCopy &&
+  const wordsOf = <T>(
+    copy: Readonly<Record<string, T>> | undefined,
+    listed: readonly { id: string }[],
+    what: string,
+    path: string,
+  ) =>
+    copy &&
+    listed.length > 0 &&
     Object.fromEntries(
-      holdings.map(({ id }) => {
-        const entry = holdingCopy[unlabelled(id)]
+      listed.map(({ id }) => {
+        const entry = copy[unlabelled(id)]
         if (!entry)
           throw new Error(
-            `sandbox profile: the holding ${id} has no words; add "${unlabelled(id)}" to ` +
-              relative(process.cwd(), SANDBOX_HOLDING_COPY_PATH),
+            `sandbox profile: the ${what} ${id} has no words; add "${unlabelled(id)}" to ` +
+              relative(process.cwd(), path),
           )
         return [id, entry]
       }),
     )
+  const words = wordsOf(input.holdingCopy, holdings, "holding", SANDBOX_HOLDING_COPY_PATH)
+  const investWords = wordsOf(input.investCopy, invest, "investing asset", SANDBOX_INVEST_COPY_PATH)
+  // `portals.invest` needs the rest of `portals`: the bridges assets are bought from as Main, and
+  // every listed holding as savings, so the lists read as they do without it.
+  const portals = invest.length > 0 && {
+    main: [...new Set([portal, ...invest.map((entry) => entry.base)])],
+    savings: holdings.map(({ id, held, base, conversion }) => ({
+      id,
+      portal: held.portal,
+      base: base.portal,
+      conversion,
+    })),
+    invest,
+  }
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   if (input.retired && !input.retiredProfileUrl) {
@@ -316,7 +358,9 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         },
         assets,
         ...(holdings.length > 0 ? { holdings: holdings.map(({ id }) => id) } : {}),
-        ...(words && holdings.length > 0 ? { holdingCopy: words } : {}),
+        ...(words ? { holdingCopy: words } : {}),
+        ...(portals ? { portals, invest: invest.map(({ id }) => id) } : {}),
+        ...(investWords ? { investCopy: investWords } : {}),
         contracts,
         vkeys: envelope.vkeys,
       },
@@ -416,6 +460,19 @@ async function main() {
       string,
       HoldingWords
     >,
+    ...(existsSync(investPathOf(manifestPath))
+      ? {
+          invest: (
+            readJson(investPathOf(manifestPath), "sandbox investing assets") as {
+              invest: InvestPortal[]
+            }
+          ).invest,
+          investCopy: readJson(SANDBOX_INVEST_COPY_PATH, "sandbox investing asset words") as Record<
+            string,
+            AssetWords
+          >,
+        }
+      : {}),
     ...(retired ? { retired, retiredProfileUrl } : {}),
   })
   writeProfileFile(path, profile)
