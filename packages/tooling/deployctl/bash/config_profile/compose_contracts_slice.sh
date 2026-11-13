@@ -5,7 +5,7 @@
 # recorded portal can only come from the read the deploy bound itself to. Assets: DAI at that
 # deployment, then targets/<tier>.json's other assets, each pinned to its manifest entry's cut.
 # The target's `portals`, `holdings` and `holdingCopy` go in as written, once the same read shows
-# the pinned deployment carries them.
+# the pinned deployment carries them and every holding the wallet lists has words.
 #
 # Usage: compose_contracts_slice.sh <target> <full-sha> [slot]
 
@@ -87,7 +87,7 @@ fi
 if [ "${holding_keys}" != "{}" ]; then
   problems="$(printf '%s' "${oxide_doc}" |
     jq -c --slurpfile envelope "${SLICE_FILE}" --argjson keys "${holding_keys}" \
-      '{manifest: ., portal: $envelope[0].oxide.portal} + ($keys | {portals, holdings})' |
+      '{manifest: ., portal: $envelope[0].oxide.portal} + $keys' |
     profile_holdings_problems 2>&1)" ||
     { echo "${TARGET_FILE}'s holdings do not fit the deployment ${OXIDE_MANIFEST} pins:" >&2
       echo "${problems}" >&2; exit 1; }
