@@ -1,7 +1,9 @@
 import { useMemo } from "react"
 import {
   balanceToMove,
+  investTokens,
   selectFeed,
+  spotHoldings,
   useStore,
   type Feed,
   type FeedSources,
@@ -12,7 +14,7 @@ import {
 } from "@obsidion/front-core"
 import { rotationView } from "../../features/backupPasskey/backupRotations"
 import { selectBackupShares } from "../../features/savings/savingsLine"
-import { useHoldingPrices, useSavingsTokens } from "../../features/savings/useSavings"
+import { NO_HOLDINGS, useHoldingPrices, useSavingsTokens } from "../../features/savings/useSavings"
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
@@ -70,6 +72,16 @@ export function useFeed({
   // Pending until the deployment's holdings are read.
   const savingsTokens = useSavingsTokens()
   const savingsUnknown = savingsTokens === undefined
+  const holdings = useStore(session.moveCommands ? session.page.chain.holdings : NO_HOLDINGS)
+  const invest = useMemo(() => {
+    const deployment = holdings.status === "ready" ? holdings.value : undefined
+    return deployment
+      ? {
+          investTokens: investTokens(deployment, undefined),
+          spotHoldings: spotHoldings(deployment),
+        }
+      : {}
+  }, [holdings])
   const rotations = rotationView(session)
   const moveMain = useStore(rotations, (set) =>
     balanceToMove(set.records, address, mainToken, mainAnchor),
@@ -95,6 +107,7 @@ export function useFeed({
       balanceReadAt: { main: mainReadAt, holdings: sharesReadAt },
       holdingPrices,
       savingsTokens,
+      ...invest,
       savingsUnknown,
       oldVersions: { main: oldMain, savings: oldSavings },
       backupMove: { main: moveMain, shares: moveShares },
@@ -114,6 +127,7 @@ export function useFeed({
     sharesReadAt,
     holdingPrices,
     savingsTokens,
+    invest,
     savingsUnknown,
     oldMain,
     oldSavings,

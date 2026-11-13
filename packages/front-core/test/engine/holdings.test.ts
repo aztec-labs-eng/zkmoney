@@ -13,10 +13,12 @@ import type { BalanceEntry } from "../../src/engine/balances"
 import {
   heldTokens,
   investHoldings,
+  investTokens,
   savingsHolding,
   savingsHoldingRef,
   savingsHoldings,
   selectHoldings,
+  spotHoldings,
   swapPairAllowed,
 } from "../../src/engine/holdings"
 import type { RecordSet } from "../../src/engine/persistentStore"
@@ -180,6 +182,14 @@ describe("a spot holding", () => {
       [WBTC, VAULT],
     ]
     expect(pairs.map(([from, to]) => swapPairAllowed(from, to))).toEqual([true, true, true, true])
+  })
+
+  it("names where a deposit on an asset lands, and every spot holding, listed or not", () => {
+    expect([...investTokens(deployment, [WBTC.id])]).toEqual([
+      [WBTC.held.underlying.toLowerCase(), WBTC.id],
+      [WETH.held.underlying.toLowerCase(), WETH.id],
+    ])
+    expect([...spotHoldings(deployment)]).toEqual([WETH.id, WBTC.id])
   })
 
   it("is read by every reader that must see all funds, listed or not", () => {

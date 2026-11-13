@@ -157,10 +157,14 @@ export interface FeedContext {
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
   /** The holding a deposit swept on an L1 token lands in, by that token in lowercase. */
   savingsTokens?: ReadonlyMap<string, string>
+  /** `savingsTokens` for the spot holdings. */
+  investTokens?: ReadonlyMap<string, string>
+  /** Every spot holding's id: Invest lists their moves, and funds landing in them arrive there. */
+  spotHoldings?: ReadonlySet<string>
   /** The holdings are not known yet, so no swept deposit can be placed. */
   savingsUnknown?: boolean
-  /** What the account holds on old versions. */
-  oldVersions?: ArrivingFunds
+  /** What the account holds on old versions, which held no assets. */
+  oldVersions?: OldVersionFunds
   /** What a backup passkey add has yet to move into the account, as `balanceToMove` reads it. */
   backupMove?: BackupMove
   /**
@@ -301,9 +305,15 @@ export const findMoveItem = (
 export interface ArrivingFunds {
   main: bigint
   savings: bigint
+  invest: bigint
 }
 
-/** `ArrivingFunds`, and the part of `savings` each holding has in a swap out of it. */
+export type OldVersionFunds = Pick<ArrivingFunds, "main" | "savings">
+
+/**
+ * `ArrivingFunds`, and the part of `savings` or `invest` each holding has in a swap out of it into
+ * a holding of its own kind.
+ */
 export interface Arriving extends ArrivingFunds {
   /** In dollars, by the holding the swap leaves. */
   vaultSwapping: ReadonlyMap<string, bigint>
@@ -339,6 +349,8 @@ export interface Feed {
    * moves until the replay ran, so history never shows empty while it rebuilds.
    */
   savings: { items: MoveItem[]; hydrated: boolean }
+  /** `savings` for the spot holdings. A swap between the two kinds lists in both. */
+  invest: { items: MoveItem[]; hydrated: boolean }
   /** The exports' records; the view adds the Main token's metadata once it is read. */
   csv: Omit<ActivityCsvSources, "walletToken">
   savingsCsv: Omit<SavingsCsvSources, "walletToken">
@@ -870,13 +882,14 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
 /**
  * Funds each balance is owed but does not hold yet, at what will land, so a balance never drops
  * when funds arrive. A deposit counts in the balance its row credits once its sweep fixes the net:
- * Savings' for a deposit on a holding's token, at that holding's price. A migration or a holding
- * move counts once its burn has left the source, at its quote, then at its deposit once the route
- * has run, until its destination's balance, a move in's own holding's, is read after the claim. A replayed move never counts: another device may have claimed
- * its deposit into the balance already. An upgrade's own deposits never count: the upgrade lock
- * holds Home's figure until the balance holds them. A backup passkey add's move counts until the
- * balance holds each chunk, each holding's shares at its own price. Shares of a holding with no
- * price yet count as nothing: no other holding's price stands in.
+ * for a deposit on a holding's token, Savings' or Invest's by the holding's kind, at its price. A
+ * migration or a holding move counts once its burn has left the source, at its quote, then at its
+ * deposit once the route has run, until its destination's balance, a move in's own holding's, is
+ * read after the claim. A replayed move never counts: another device may have claimed its deposit
+ * into the balance already. An upgrade's own deposits never count: the upgrade lock holds Home's
+ * figure until the balance holds them. A backup passkey add's move counts until the balance holds
+ * each chunk, each holding's shares at its own price. Shares of a holding with no price yet count
+ * as nothing: no other holding's price stands in.
  */
 export function arrivingFunds(input: {
   deposits: readonly SipaDeposit[]
@@ -884,12 +897,14 @@ export function arrivingFunds(input: {
   moves: readonly MoveRecord[]
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
   savingsTokens?: ReadonlyMap<string, string>
+  investTokens?: ReadonlyMap<string, string>
+  spotHoldings?: ReadonlySet<string>
   /** A deposit is held until its row can be placed: the balance rises late, never drops. */
   savingsUnknown?: boolean
   rows: readonly Transaction[]
   balanceReadAt?: BalanceReadAt
   upgradeRecipients?: ReadonlySet<string>
-  oldVersions?: ArrivingFunds
+  oldVersions?: OldVersionFunds
   backupMove?: BackupMove
   previousAccount?: string
 }): Arriving {
@@ -898,13 +913,20 @@ export function arrivingFunds(input: {
   const upgrades = input.upgradeRecipients ?? new Set<string>()
   let main = (input.oldVersions?.main ?? 0n) + (backupMove?.main ?? 0n)
   let savings = input.oldVersions?.savings ?? 0n
+  let invest = 0n
   const vaultSwapping = new Map<string, bigint>()
+  const spot = (holdingId: string) => input.spotHoldings?.has(holdingId) ?? false
+  const credit = (holdingId: string, usd: bigint) => {
+    if (spot(holdingId)) invest += usd
+    else savings += usd
+  }
   // A holding's shares in dollars; nothing until its price is read.
   const worth = (holdingId: string, shares: bigint) => {
     const price = holdingPrices?.get(holdingId)
     return price ? holdingUsd(shares, price) : 0n
   }
-  for (const [holdingId, shares] of backupMove?.shares ?? []) savings += worth(holdingId, shares)
+  for (const [holdingId, shares] of backupMove?.shares ?? [])
+    credit(holdingId, worth(holdingId, shares))
   // When the balance funds land in was read: a holding's shares, else Main.
   const readAt = (holdingId: string | undefined) =>
     (holdingId === undefined ? balanceReadAt.main : balanceReadAt.holdings?.get(holdingId)) ?? 0
@@ -926,11 +948,12 @@ export function arrivingFunds(input: {
     const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
     if (!swept(record) || spent(record) || upgrade || toPrevious || input.savingsUnknown) continue
     // A swept record reads as its row's token: a holding's shares, else Main's.
-    const holdingId = input.savingsTokens?.get(lower(record.tokenAddress ?? ""))
+    const token = lower(record.tokenAddress ?? "")
+    const holdingId = input.savingsTokens?.get(token) ?? input.investTokens?.get(token)
     if (held(record, holdingId)) continue
     const net = BigInt(record.netAmount!)
     if (holdingId === undefined) main += net
-    else savings += worth(holdingId, net)
+    else credit(holdingId, worth(holdingId, net))
   }
   for (const burn of burns) {
     if (burn.intent !== "migration" || !left(burn)) continue
@@ -946,14 +969,13 @@ export function arrivingFunds(input: {
   for (const move of moves) {
     if (move.replayedFrom !== undefined) continue
     const holding = landsIn(move)
-    const into = holding !== undefined
     const claimedAt = move.phase === "claimed" ? move.endTime : undefined
     const unread = claimedAt !== undefined && readAt(holding) < claimedAt
     if (isMoveSettled(move) && !unread) continue
     const local = move.withdrawalLocalId
     if (local !== undefined && !left(burnById.get(local))) continue
     const landed = move.deposit?.amount
-    if (!into) {
+    if (holding === undefined) {
       main += landed ?? move.quote?.conversionOut ?? 0n
       continue
     }
@@ -964,8 +986,8 @@ export function arrivingFunds(input: {
       landed !== undefined
         ? holdingUsd(landed, price)
         : assetUsd(move.quote?.conversionOut ?? 0n, price)
-    savings += usd
-    if (move.intoHoldingId !== undefined)
+    credit(holding, usd)
+    if (move.intoHoldingId !== undefined && spot(move.holdingId) === spot(holding))
       vaultSwapping.set(move.holdingId, (vaultSwapping.get(move.holdingId) ?? 0n) + usd)
   }
   for (const tx of input.rows) {
@@ -976,7 +998,7 @@ export function arrivingFunds(input: {
     const scale = DEFAULT_DECIMALS - decimals
     main += scale >= 0 ? tx.amountAtomic * 10n ** BigInt(scale) : tx.amountAtomic
   }
-  return { main, savings, vaultSwapping }
+  return { main, savings, invest, vaultSwapping }
 }
 
 const SETTLED_MOVE: ReadonlySet<MoveState["kind"]> = new Set(["done", "failed", "recovered"])
@@ -1107,6 +1129,23 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
 
   const burns = new Map(withdrawals.map((record) => [record.localId, record] as const))
   const movesRead = sources.moves.loaded && !sources.moves.failed
+  const movesHydrated = movesRead && (moves.length > 0 || sources.movesReplayed)
+  const spot = (holdingId: string) => ctx.spotHoldings?.has(holdingId) ?? false
+  const yieldKind = (holdingId: string) => !spot(holdingId)
+  /** Whether a move leaves or lands in a holding of a kind. */
+  const touches = (kind: (holdingId: string) => boolean, move: MoveRecord) =>
+    kind(move.holdingId) || (move.intoHoldingId !== undefined && kind(move.intoHoldingId))
+  /** The moves of a kind's holdings, direction as that kind sees them. */
+  const listOf = (kind: (holdingId: string) => boolean) => ({
+    items: holdingMoves.items
+      .flatMap((item) =>
+        touches(kind, item.move)
+          ? [{ ...item, direction: kind(item.move.holdingId) ? item.move.direction : "in" }]
+          : [],
+      )
+      .sort((a, b) => b.ts - a.ts),
+    hydrated: movesHydrated,
+  })
   return {
     items,
     bridge,
@@ -1136,6 +1175,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       moves,
       holdingPrices: ctx.holdingPrices,
       savingsTokens: ctx.savingsTokens,
+      investTokens: ctx.investTokens,
+      spotHoldings: ctx.spotHoldings,
       savingsUnknown: ctx.savingsUnknown,
       rows,
       balanceReadAt: ctx.balanceReadAt,
@@ -1145,12 +1186,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       previousAccount: ctx.previousAccount,
     }),
     upgradesLoaded: sources.upgrades.loaded,
-    savings: {
-      items: holdingMoves.items
-        .map((item) => ({ ...item, direction: item.move.direction }))
-        .sort((a, b) => b.ts - a.ts),
-      hydrated: movesRead && (moves.length > 0 || sources.movesReplayed),
-    },
+    savings: listOf(yieldKind),
+    invest: listOf(spot),
     csv: {
       transactions: rows,
       links: links.map((link) => ({
@@ -1160,7 +1197,11 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       items: bridge,
       requests: sources.requests,
     },
-    savingsCsv: { moves, burns, prices: ctx.holdingPrices ?? new Map() },
+    savingsCsv: {
+      moves: moves.filter((move) => touches(yieldKind, move)),
+      burns,
+      prices: ctx.holdingPrices ?? new Map(),
+    },
   }
 }
 

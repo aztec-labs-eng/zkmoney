@@ -156,6 +156,41 @@ describe("selectFeed: holding moves", () => {
     expect(feedOf({ moves: [move()], movesReplayed: false }).savings.hydrated).toBe(true)
   })
 
+  it("lists a spot holding's moves in Invest, a swap across kinds in both, as each sees it", () => {
+    const at = (id: string, hours: number, over: Partial<MoveRecord>) =>
+      move({ id, startTime: NOW - hours * HOUR, ...over })
+    const moves = [
+      at("buy", 4, { holdingId: "weth" }),
+      at("save", 3, {}),
+      at("cross", 2, { direction: "out", intoHoldingId: "weth" }),
+      at("back", 1, { direction: "out", holdingId: "weth", intoHoldingId: "fea-sky" }),
+    ]
+    const rows = (list: { items: { id: string; direction: string }[] }) =>
+      list.items.map((item) => [item.id, item.direction])
+    const feed = feedOf({ moves }, { spotHoldings: new Set(["weth"]) })
+    expect(rows(feed.savings)).toEqual([
+      ["move:back", "in"],
+      ["move:cross", "out"],
+      ["move:save", "in"],
+    ])
+    expect(rows(feed.invest)).toEqual([
+      ["move:back", "out"],
+      ["move:cross", "in"],
+      ["move:buy", "in"],
+    ])
+    expect(feed.savingsCsv.moves.map((m) => m.id)).toEqual(["save", "cross", "back"])
+    // With no spot holding, Savings lists every move as its own, and Invest none.
+    const plain = feedOf({ moves })
+    expect(rows(plain.savings)).toEqual([
+      ["move:back", "out"],
+      ["move:cross", "out"],
+      ["move:save", "in"],
+      ["move:buy", "in"],
+    ])
+    expect(plain.invest.items).toEqual([])
+    expect(plain.savingsCsv.moves).toEqual(moves)
+  })
+
   it("opens a move from the notification of its burn", () => {
     const own = burn({ localId: "w-move", skyMove: { direction: "in" } as never })
     const feed = feedOf({ withdrawals: [own], moves: [move()] })

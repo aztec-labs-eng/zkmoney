@@ -29,7 +29,7 @@ export function useSavings(): SavingsLine & { available: boolean } {
   return { available: shown && line.lines.length > 0, ...line }
 }
 
-const NO_HOLDINGS = memoryStore<QueryState<never>>({ status: "pending" }).readonly
+export const NO_HOLDINGS = memoryStore<QueryState<never>>({ status: "pending" }).readonly
 
 /**
  * The holding a deposit swept on each L1 token lands in, once the deployment is read; pending for
