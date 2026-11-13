@@ -136,6 +136,7 @@ function Portfolio() {
                 title={copy.wallet.title}
                 subtitle={copy.wallet.subtitle}
                 value={figure(totals.main.known ? totals.main.shown : undefined)}
+                valueTestId="wallet-balance"
                 onClick={() => navigate(WALLET_PATH)}
               />
               {savings.available && (
@@ -149,6 +150,7 @@ function Portfolio() {
                   }
                   subtitleTone={apy === undefined ? "default" : "positive"}
                   value={figure(totals.savings)}
+                  valueTestId="savings-balance"
                   onClick={() => navigate(SAVINGS_PATH)}
                 />
               )}

@@ -85,7 +85,7 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
     ...(await move(page, "out", "2", log)),
   ]
 
-  await page.getByRole("button", { name: "Select account" }).click()
+  await navigateTo(page, "Portfolio")
   const before = await watchFigures(page, BEFORE_WIPE_WATCH_MS)
   const mainBefore = last(before, "main")!
   const savingsBefore = last(before, "savings")!
@@ -96,10 +96,10 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   await page.addInitScript(recordBootOrder)
   await page.goto("/enter")
   await continueSignIn(page, 180_000)
-  await afterOnePrompt(page, page.getByText(/^(Balance|Main account)$/i), 180_000)
+  await afterOnePrompt(page, page.getByTestId("portfolio-total"), 180_000)
 
-  // The account menu lists both balances; it stays open until something outside it is pressed.
-  await page.getByRole("button", { name: "Select account" }).click()
+  // Portfolio lists both accounts' balances.
+  await navigateTo(page, "Portfolio")
   const samples = await watchFigures(
     page,
     RECOVERY_WATCH_MS,
@@ -142,8 +142,9 @@ async function move(
   const claimed = async () =>
     (await moves(page)).filter((m) => m.direction === direction && m.phase === "claimed").length
   const claimedBefore = await claimed()
+  await navigateTo(page, "Savings")
   await page
-    .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Main Account" })
+    .getByRole("button", { name: direction === "in" ? "Add funds" : "Move to Wallet" })
     .first()
     .click()
   const sheet = page.getByRole("dialog", { name: "Move funds" })
@@ -165,7 +166,7 @@ async function move(
   }
 
   // The relayer releases the burn and runs the escrow; the settle pass claims the deposit.
-  await page.getByRole("button", { name: "Select account" }).click()
+  await navigateTo(page, "Portfolio")
   const mine = pacedMiner()
   const samples = await watchFigures(page, CLAIM_WATCH_MS, async () => {
     await mine()
@@ -191,7 +192,7 @@ const text = async (page: Page, selector: string): Promise<string | null> => {
 }
 
 /**
- * What Home shows, every {@link SAMPLE_MS}, for `ms`; with `until`, from now until `ms` after it
+ * What Portfolio shows, every {@link SAMPLE_MS}, for `ms`; with `until`, from now until `ms` after it
  * holds, checked about once a second. A figure not on screen reads null.
  */
 async function watchFigures(
@@ -205,19 +206,14 @@ async function watchFigures(
   let checked = 0
   while (Date.now() < end) {
     if (Date.now() > start + CLAIM_TIMEOUT_MS) throw new Error("the move was never claimed")
-    const menu = page.getByRole("listbox", { name: "Accounts" })
-    const [main, savings, earned] = (await menu.count())
-      ? await Promise.all([
-          text(page, '[role="option"]:has-text("Main Account") strong'),
-          text(page, '[role="option"]:has-text("Savings") strong'),
-          text(page, ".ww-home__earned b"),
-        ])
-      : await Promise.all([
-          text(page, '[data-testid="wallet-balance"]'),
-          text(page, '[data-testid="savings-balance"]'),
-          text(page, ".ww-home__earned b"),
-        ])
-    const busy = (await page.locator('.ww-home__balance-value[aria-busy="true"]').count()) > 0
+    const [main, savings] = await Promise.all([
+      text(page, '[data-testid="wallet-balance"]'),
+      text(page, '[data-testid="savings-balance"]'),
+    ])
+    // Portfolio lists both accounts' figures but not what Savings has earned.
+    const earned = null
+    const busy =
+      (await page.locator('[data-testid="portfolio-total"][aria-busy="true"]').count()) > 0
     samples.push({ at: Date.now() - start, main, savings, earned, busy })
     if (until && end === Infinity && Date.now() - checked >= UNTIL_CHECK_MS) {
       checked = Date.now()
