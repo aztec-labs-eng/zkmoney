@@ -66,6 +66,13 @@ export const shownTag = (page: Page, handle: string) =>
     .or(page.getByText(handle, { exact: true }))
     .first()
 
+/** Opens the payment link sheet from the Wallet page's quick action, leaving Portfolio first. */
+export async function openCreatePaymentLink(page: Page) {
+  const button = page.getByRole("button", { name: "Create payment link" })
+  if (!(await button.isVisible())) await navigateTo(page, "Home")
+  await button.click()
+}
+
 /** The balance helpers read the Wallet page, so leave Portfolio for it. */
 async function leavePortfolio(page: Page) {
   if ((await page.getByTestId("wallet-balance").count()) > 0) return
