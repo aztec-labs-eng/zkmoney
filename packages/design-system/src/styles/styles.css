@@ -56,6 +56,10 @@
   --badge-failed: #db3838;
   --badge-ring: #111114;
   --badge-waiting: #212121;
+  --surface-bubble-out: rgba(168, 204, 244, 0.12); /* a payment the user sent */
+  --surface-bubble-in: rgba(168, 229, 193, 0.12); /* a payment or request a contact sent */
+  --privacy-weak-rgb: 245, 197, 66; /* a privacy ring's weak tone: at risk, or Sender privacy */
+  --privacy-unknown: #6b6f80; /* a privacy ring segment with no answer */
 
   /* ---- Shadows ---- */
   --shadow-raised: 0 0 #0000; /* cards and controls lifted off the canvas */
@@ -138,6 +142,7 @@
   --radius-8: 8px;
   --radius-12: 12px; /* default card radius (.cardContainer) */
   --radius-16: 16px;
+  --radius-18: 18px; /* a payment bubble */
   --radius-32: 32px;
   --radius-full: 9999px;
 
@@ -148,6 +153,7 @@
   --space-7: 7px; /* a small count capsule's side padding */
   --space-8: 8px;
   --space-12: 12px;
+  --space-14: 14px;
   --space-16: 16px;
   --space-20: 20px;
   --space-24: 24px;
@@ -164,6 +170,7 @@
   --font-size-16: 16px;
   --font-size-17: 17px;
   --font-size-18: 18px;
+  --font-size-22: 22px;
   --font-size-24: 24px;
   --font-size-26: 26px;
   --font-size-48: 48px;
@@ -268,6 +275,9 @@
   --text-muted: #625f7a;
 
   --accent-gold-rgb: 143, 100, 0;
+  --privacy-weak-rgb: var(--accent-gold-rgb);
+  --surface-bubble-out: rgba(46, 109, 254, 0.08);
+  --surface-bubble-in: rgba(6, 112, 66, 0.08);
   --accent-green-rgb: 6, 112, 66;
   --accent-pink-rgb: 184, 36, 74;
   --accent-warning: #805900;

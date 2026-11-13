@@ -15,7 +15,7 @@ import {
   type IconName,
 } from "@obsidion/web-ds"
 import { useCallback, useRef, useState, type ReactNode } from "react"
-import { Outlet, useLocation, useNavigate } from "react-router-dom"
+import { Outlet, matchPath, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "../../features/registration/openRegistration"
 import { useActionGuard, type WalletAction } from "../../features/actionGate"
@@ -46,6 +46,7 @@ import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { NO_SERVICE, serviceStatus, useStore, WalletError } from "@obsidion/front-core"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
+import { NonContactRequestsBadge } from "../../features/requests/NonContactRequestsScreen"
 import { useSavingsAvailable } from "../../features/savings/useSavings"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
@@ -185,7 +186,8 @@ export function SidebarLayout({
   const unlocked =
     useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || isDemoMode()
   const savings = useSavingsAvailable()
-  const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
+  const pageHeader =
+    phone && unlocked && mobilePageHeaderPaths.some((path) => matchPath(path, location.pathname))
   const setNoticeSlot = useContext(NoticeSlot)
   const noticeHost = <div ref={setNoticeSlot} className={styles.noticeHost} />
   const scannerAvailable =
@@ -424,7 +426,7 @@ export function SidebarLayout({
       bottom={
         <>
           {navItem(NAV.activity)}
-          {navItem(NAV.contacts)}
+          {navItem(NAV.contacts, { badge: <NonContactRequestsBadge /> })}
           {phone &&
             navItem(NAV.settings, { badge: <BackupNudgeBadge className={styles.navBadge} /> })}
           {phone && <SideNavItem icon="logout" label={copy.logOut} onClick={logOut} />}

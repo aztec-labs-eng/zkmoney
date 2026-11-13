@@ -5,6 +5,51 @@ export interface DropdownMenuItem {
   icon: string
   label: string
   onSelect: () => void
+  /** "danger" draws the item in the destructive color, as "Delete contact". */
+  tone?: "default" | "danger"
+}
+
+function MenuItems({
+  items,
+  onPick,
+  menu,
+}: {
+  items: readonly DropdownMenuItem[]
+  onPick: () => void
+  menu: boolean
+}) {
+  return items.map((item) => (
+    <button
+      key={item.label}
+      type="button"
+      role={menu ? "menuitem" : undefined}
+      tabIndex={menu ? -1 : undefined}
+      className="zkm-btn-reset zkm-dropdown__item"
+      data-tone={item.tone === "danger" ? "danger" : undefined}
+      onClick={() => {
+        onPick()
+        item.onSelect()
+      }}
+    >
+      <Icon name={item.icon} size={16} />
+      <span className="zkm-dropdown__label">{item.label}</span>
+    </button>
+  ))
+}
+
+export interface DropdownMenuListProps {
+  items: readonly DropdownMenuItem[]
+  /** Runs before the picked item's `onSelect`, as closing the sheet that holds the list. */
+  onPick: () => void
+}
+
+/** The menu's items as a plain list, for a bottom sheet that offers the same choices on a phone. */
+export function DropdownMenuList({ items, onPick }: DropdownMenuListProps) {
+  return (
+    <div className="zkm-dropdown__list">
+      <MenuItems items={items} onPick={onPick} menu={false} />
+    </div>
+  )
 }
 
 export interface DropdownMenuProps {
@@ -75,22 +120,7 @@ export function DropdownMenu({
           }
           onKeyDown={keyDown}
         >
-          {items.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              className="zkm-btn-reset zkm-dropdown__item"
-              onClick={() => {
-                onClose()
-                item.onSelect()
-              }}
-            >
-              <Icon name={item.icon} size={16} />
-              <span className="zkm-dropdown__label">{item.label}</span>
-            </button>
-          ))}
+          <MenuItems items={items} onPick={onClose} menu />
         </div>
       )}
     </span>
