@@ -7,13 +7,18 @@ import type { Address } from "viem"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
-import { memoryStore, WalletError, type MoveQuote } from "@obsidion/front-core"
-import type { SavingsLine, SavingsPosition } from "../../../src/features/savings/savingsLine"
+import { memoryStore, WalletError, type HoldingLine, type MoveQuote } from "@obsidion/front-core"
+import type {
+  SavingsLine,
+  SavingsLineFigures,
+  SavingsPosition,
+} from "../../../src/features/savings/savingsLine"
 import type { Session } from "../../../src/session/session"
 import { usdAtomicFloor } from "../../../src/ui/format"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
+const NO_READS: ReadonlyMap<string, number> = new Map()
 const state = vi.hoisted(() => ({
   quote: vi.fn(),
   move: vi.fn(),
@@ -133,21 +138,26 @@ import {
   sheetQuote,
 } from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
 
-const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as SavingsLine["line"]
+const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
+const LEDGER = { basis: 0n, counted: 0, shares: 0n, excluded: [] }
+const figures = (held: HoldingLine, position: SavingsPosition | null): SavingsLineFigures => ({
+  line: held,
+  ...(position ? { shares: position.shares } : {}),
+  position,
+  ledger: LEDGER,
+})
 const line = memoryStore<SavingsLine>({
-  line: LINE,
-  position: null,
-  others: [],
+  lines: [figures(LINE, null)],
   hydrated: true,
+  sharesReadAt: NO_READS,
 })
 const setPosition = (
   next: Omit<SavingsPosition, "shareDecimals" | "assetDecimals"> & { assetDecimals?: number },
 ) =>
   line.set({
-    line: LINE,
-    position: { assetDecimals: 18, ...next, shareDecimals: 18 },
-    others: [],
+    lines: [figures(LINE, { assetDecimals: 18, ...next, shareDecimals: 18 })],
     hydrated: true,
+    sharesReadAt: NO_READS,
   })
 /** `state.quote`'s figures as the rail's quote: what lands, and the value the burn is worth. */
 const railQuote = (q: {
@@ -368,12 +378,11 @@ describe("MoveFundsSheet", () => {
   })
 
   describe("with shares in a vault the profile no longer lists", () => {
-    const OLD = { ...LINE!, id: "fea-sky-old", exitOnly: true } as NonNullable<SavingsLine["line"]>
+    const OLD: HoldingLine = { ...LINE, id: "fea-sky-old", exitOnly: true }
     beforeEach(() => {
-      const first = line.get().position
-      const position = { ...first!, shares: 20n * ONE, value: 21n * ONE }
-      const ledger = { basis: 0n, counted: 0, shares: 0n, excluded: [] }
-      line.set({ ...line.get(), others: [{ line: OLD, position, ledger }] })
+      const [first] = line.get().lines
+      const position = { ...first!.position!, shares: 20n * ONE, value: 21n * ONE }
+      line.set({ lines: [first!, figures(OLD, position)], hydrated: true, sharesReadAt: NO_READS })
     })
 
     it("moves out of that vault first, up to what it holds", async () => {
@@ -392,7 +401,7 @@ describe("MoveFundsSheet", () => {
       await settle()
       act(() => button("Review").click())
       await act(async () => button("Confirm move").click())
-      expect(movedHoldings).toEqual([LINE!.id])
+      expect(movedHoldings).toEqual([LINE.id])
     })
 
     it("still moves in to the first line, and lets the direction swap", async () => {
@@ -404,13 +413,17 @@ describe("MoveFundsSheet", () => {
       act(() => button("Review").click())
       accept()
       await act(async () => button("Confirm move").click())
-      expect(movedHoldings).toEqual([LINE!.id])
+      expect(movedHoldings).toEqual([LINE.id])
     })
   })
 
   it("only lets an exit-only line's shares leave, however it was opened", async () => {
-    const position = line.get().position
-    line.set({ line: { ...LINE!, exitOnly: true }, position, others: [], hydrated: true })
+    const { position } = line.get().lines[0]!
+    line.set({
+      lines: [figures({ ...LINE, exitOnly: true }, position)],
+      hydrated: true,
+      sharesReadAt: NO_READS,
+    })
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     const swap = host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!
     expect(swap.disabled).toBe(true)

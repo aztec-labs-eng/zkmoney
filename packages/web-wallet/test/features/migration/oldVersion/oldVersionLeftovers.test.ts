@@ -39,6 +39,7 @@ describe("old-version leftovers", () => {
           link("0xold", 4, "claimed"),
           link("0xold", 5, "awaitingClaim", "failed"),
         ],
+        sharePrice: () => undefined,
         network: "0xNEW",
       }),
     ).toEqual({
@@ -47,5 +48,22 @@ describe("old-version leftovers", () => {
       links: 12n * ONE,
       linkCount: 2,
     })
+  })
+
+  it("values each stranded move's shares at its own holding's price", () => {
+    // Shares on their way out, with no quote kept: only the holding's price values them.
+    const out = (id: string, holdingId: string) =>
+      move(id, 1000n, { phase: "migrated", direction: "out", holdingId, quote: undefined })
+    const prices: Record<string, bigint> = { "fea-a": 2n * ONE, "fea-b": 3n * ONE }
+    const left = (moves: MoveRecord[]) =>
+      oldVersionLeftovers({
+        moves,
+        items: [],
+        sharePrice: (holdingId) => prices[holdingId],
+        network: "0xNEW",
+      }).savings
+    expect(left([out("a", "fea-a")])).toBe(20n * ONE)
+    expect(left([out("a", "fea-a"), out("b", "fea-b")])).toBe(50n * ONE)
+    expect(left([out("c", "fea-unpriced")])).toBe(0n)
   })
 })

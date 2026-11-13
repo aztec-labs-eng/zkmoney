@@ -6,13 +6,7 @@ import {
   ProgressSpinner,
   Spinner,
 } from "@obsidion/web-ds"
-import {
-  type SavingsDirection,
-  holdingEarnedPending,
-  selectHome,
-  selectHomeMain,
-  useStore,
-} from "@obsidion/front-core"
+import { type SavingsDirection, selectHome, selectHomeMain, useStore } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNotice/HighGasNotice"
@@ -39,15 +33,17 @@ import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { useSavings } from "../../../features/savings/useSavings"
 import {
+  earnedInputsNote,
   savingsTotal,
-  selectOtherLines,
-  selectSavingsEarned,
-  type SavingsPosition,
+  selectEarnedPending,
+  selectSavingsRate,
+  type SavingsLine,
 } from "../../../features/savings/savingsLine"
 import {
   ESTIMATE_TITLE,
   splitTicking,
   useSavingsEstimate,
+  type SavingsEstimate,
 } from "../../../features/savings/savingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../format"
@@ -119,7 +115,7 @@ function QuickActions() {
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable() === true
   const savings = useSavings()
-  const apy = savings.position?.rate
+  const apy = selectSavingsRate(savings)
   const slides = [
     ...(savings.available
       ? [
@@ -230,19 +226,19 @@ function CustomEndpointsPill({
 }
 
 /**
- * A Savings figure carried to now at its rate, its small digits ticking (more of them on a small
- * balance); the tick re-renders only this. `at` maps the carried value to the figure shown.
+ * A Savings figure carried to now at its lines' rates, its small digits ticking (more of them on a
+ * small balance); the tick re-renders only this. `at` picks the figure from the estimate.
  */
 function TickingUsd({
-  position,
+  savings,
   at,
 }: {
-  position: SavingsPosition | null
-  at: (value: bigint) => bigint
+  savings: SavingsLine
+  at: (estimate: SavingsEstimate) => bigint | undefined
 }) {
-  const estimate = useSavingsEstimate(position, true)
-  if (estimate.value === undefined) return null
-  const value = at(estimate.value)
+  const estimate = useSavingsEstimate(savings, true)
+  const value = at(estimate)
+  if (value === undefined) return null
   if (!estimate.ticking) return <>{usdAtomicFloor(value)}</>
   const { whole, ticking } = splitTicking(value)
   return (
@@ -300,17 +296,16 @@ function Home() {
       setSheet(direction === "in" && amount !== undefined ? { amount } : direction),
     )
   const onSavings = account === "savings"
-  const apy = savings.position?.rate
+  const apy = selectSavingsRate(savings)
   const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
-  const { feed } = useActivityHost()
+  const { feed, moveSharePrice } = useActivityHost()
   const { arriving, upgradesLoaded, hydrated, requestsUnavailable } = feed
   const { items: savingsItems, hydrated: savingsHydrated } = feed.savings
-  const savingsLedger = savings.ledger
   // What old versions still hold that no balance here shows.
   const oldVersionLeft = oldVersionLeftovers({
     moves: savingsItems.map((item) => item.move),
     items: feed.items,
-    sharePrice: savings.position?.sharePrice,
+    sharePrice: moveSharePrice,
     network: networkId,
   })
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
@@ -328,67 +323,33 @@ function Home() {
     : mainShown === undefined
     ? "—"
     : usdAtomicFloor(mainShown)
-  // The last read value; the ticking figures carry it to now in their own components.
-  const estimate = useSavingsEstimate(savings.position, false)
-  // The other Sky lines count flat too, at their last read; unknown while one is unpriced.
-  const others = selectOtherLines(savings)
-  const flat = others && others.value + arriving.savings
+  // The last read figures; the ticking ones carry them to now in their own components.
+  const estimate = useSavingsEstimate(savings, false)
   const savingsShown = savingsFrozen
     ? lock.savings
-    : estimate.value === undefined || flat === undefined
+    : estimate.value === undefined
     ? undefined
-    : estimate.value + flat
+    : estimate.value + arriving.savings
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
   const totalValue =
     savingsShown !== undefined && mainKnown && mainShown !== undefined
       ? mainShown + savingsShown
       : undefined
   const savingsText = hideBal ? HIDDEN_BALANCE : savingsValueText ?? "—"
-  // What every Sky line's shares have earned: their value (the first line's ticking when it ticks)
-  // less what they cost.
-  const earned =
-    estimate.value === undefined ? undefined : selectSavingsEarned(savings, estimate.value)
+  // What every line's shares have earned: their value less what they cost.
+  const { earned } = estimate
   // Figures still being read from the escrow runs: the slot says so instead of going blank.
   const calculating =
-    !!savingsLedger &&
-    estimate.value !== undefined &&
-    earned === undefined &&
-    holdingEarnedPending(savingsLedger)
+    estimate.value !== undefined && earned === undefined && selectEarnedPending(savings)
   // Nothing in the slot: the console says why, with every input, once per change.
-  const hiddenKey =
+  const hidden =
     onSavings && !hideBal && earned === undefined && !calculating
-      ? [
-          savings.hydrated,
-          savings.position?.shares,
-          savings.position?.value,
-          estimate.value,
-          savingsLedger?.counted,
-          savingsLedger?.shares,
-          savingsLedger?.basis,
-          savingsLedger?.excluded.map((e) => `${e.moveId}:${e.reason}`),
-        ].join("|")
+      ? `${earnedInputsNote(savings)}; estimate=${estimate.value ?? "none"}`
       : undefined
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (hiddenKey === undefined) return
-    console.info(
-      `[savings] earnings hidden: hydrated=${savings.hydrated} position=${
-        savings.position
-          ? `${savings.position.shares} shares, value ${savings.position.value}`
-          : "none"
-      } estimate=${estimate.value ?? "none"} ledger=${
-        savingsLedger
-          ? `counted ${savingsLedger.counted}, shares ${savingsLedger.shares}, basis ${
-              savingsLedger.basis
-            }, excluded [${savingsLedger.excluded
-              .map((e) => `${e.moveId} (${e.reason})`)
-              .join(", ")}]`
-          : "not read yet"
-      }`,
-    )
-    // Keyed on what the line would say, so it prints once per change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806
-  }, [hiddenKey])
+    if (hidden !== undefined) console.info(`[savings] earnings hidden: ${hidden}`)
+  }, [hidden])
   const totalText = hideBal
     ? HIDDEN_BALANCE
     : totalValue === undefined
@@ -523,12 +484,11 @@ function Home() {
             data-testid={onSavings ? "savings-balance" : "wallet-balance"}
             aria-busy={syncing || updating}
           >
-            {onSavings &&
-            !hideBal &&
-            savingsValueText !== undefined &&
-            flat !== undefined &&
-            !savingsFrozen ? (
-              <TickingUsd position={savings.position} at={(value) => value + flat} />
+            {onSavings && !hideBal && savingsValueText !== undefined && !savingsFrozen ? (
+              <TickingUsd
+                savings={savings}
+                at={({ value }) => (value === undefined ? undefined : value + arriving.savings)}
+              />
             ) : (
               balanceText
             )}
@@ -548,10 +508,7 @@ function Home() {
                   {earned < 0n ? (
                     usdAtomicFloor(earned)
                   ) : (
-                    <TickingUsd
-                      position={savings.position}
-                      at={(value) => selectSavingsEarned(savings, value) ?? earned}
-                    />
+                    <TickingUsd savings={savings} at={(now) => now.earned ?? earned} />
                   )}{" "}
                   {copy.earned}
                 </b>

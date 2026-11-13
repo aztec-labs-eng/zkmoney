@@ -124,16 +124,46 @@ describe("arrivingFunds", () => {
       netAmount: shares.toString(),
       claimLanded: { inboxIndex: "26", at: 500 },
     })
-    const at = (balanceReadAt: { main?: number; savings?: number }) =>
+    const at = (balanceReadAt: { main?: number; holdings?: ReadonlyMap<string, number> }) =>
       arrivingFunds({
         ...none,
         deposits: [landed],
-        savingsToken: SUSDS,
-        sharePrice: 2n * E18,
+        savingsTokens: new Map([[SUSDS, "fea-sky"]]),
+        holdingPrices: pricedAt({ "fea-sky": 2n * E18 }),
         balanceReadAt,
       })
     expect(at({ main: 500 })).toEqual({ main: 0n, savings: 2n * shares })
-    expect(at({ savings: 500 })).toEqual({ main: 0n, savings: 0n })
+    expect(at({ holdings: new Map([["fea-sky", 500]]) })).toEqual({ main: 0n, savings: 0n })
+  })
+
+  it("matches a share deposit to its holding by its token, whatever the holdings' rails", () => {
+    const OTHER = `0x${"b7".repeat(20)}`
+    const shares = 5n * E18
+    const landed = deposit({
+      phase: "pendingClaim",
+      tokenAddress: OTHER.toUpperCase().replace("0X", "0x"),
+      inboxIndex: "26",
+      netAmount: shares.toString(),
+      claimLanded: { inboxIndex: "26", at: 500 },
+    })
+    const at = (read: Record<string, number>, prices: Record<string, bigint>) =>
+      arrivingFunds({
+        ...none,
+        deposits: [landed],
+        savingsTokens: new Map([
+          [SUSDS, "fea-first"],
+          [OTHER, "fea-second"],
+        ]),
+        holdingPrices: pricedAt(prices),
+        balanceReadAt: { holdings: new Map(Object.entries(read)) },
+      })
+    const prices = { "fea-first": 2n * E18, "fea-second": 3n * E18 }
+    // Its own holding's price values it, and only its own holding's read holds it.
+    expect(at({}, prices)).toEqual({ main: 0n, savings: 3n * shares })
+    expect(at({ "fea-first": 900 }, prices).savings).toBe(3n * shares)
+    expect(at({ "fea-second": 500 }, prices).savings).toBe(0n)
+    // Unknown while its own holding is unpriced: the first holding's price never stands in.
+    expect(at({}, { "fea-first": 2n * E18 })).toEqual({ main: 0n, savings: 0n })
   })
 
   it("counts a migration from its burn, then from its deposit's own net, never both", () => {
@@ -162,8 +192,7 @@ describe("arrivingFunds", () => {
     const elsewhere = pricedAt({ "fea-other": E18 })
     for (const moves of [[move({})], [landed]])
       expect(
-        arrivingFunds({ ...none, burns: mined, moves, holdingPrices: elsewhere, sharePrice: E18 })
-          .savings,
+        arrivingFunds({ ...none, burns: mined, moves, holdingPrices: elsewhere }).savings,
       ).toBe(0n)
   })
 
@@ -216,19 +245,42 @@ describe("arrivingFunds", () => {
       expect(arrivingFunds({ ...none, moves, balanceReadAt: read }).main).toBe(0n)
   })
 
-  it("keeps a claim on its way until its balance is read after it", () => {
+  it("keeps a claim on its way until its own holding's balance is read after it", () => {
     const stored = move({ phase: "claimed", deposit: deposited(10n * E18), endTime: 500 })
-    const at = (savings?: number) =>
+    const at = (read: Record<string, number>) =>
       arrivingFunds({
         ...none,
         burns: mined,
         moves: [stored],
-        holdingPrices: pricedAt({ "fea-sky": E18 }),
-        balanceReadAt: { savings },
+        holdingPrices: pricedAt({ "fea-sky": E18, "fea-other": E18 }),
+        balanceReadAt: { holdings: new Map(Object.entries(read)) },
       }).savings
-    expect(at()).toBe(10n * E18)
-    expect(at(499)).toBe(10n * E18)
-    expect(at(500)).toBe(0n)
+    expect(at({})).toBe(10n * E18)
+    expect(at({ "fea-sky": 499 })).toBe(10n * E18)
+    expect(at({ "fea-sky": 500 })).toBe(0n)
+    // Another holding's read says nothing of this one's shares.
+    expect(at({ "fea-other": 900 })).toBe(10n * E18)
+  })
+
+  it("clears a claimed move into the only holding listed, a vault on the executor", () => {
+    const usdc = 10n * 10n ** 6n
+    const claimed = move({
+      holdingId: "fea-vault",
+      quote: { ...quote(10n * E18), conversionOut: usdc },
+      phase: "claimed",
+      deposit: deposited(10n * E18),
+      endTime: 500,
+    })
+    const at = (holdings: ReadonlyMap<string, number>) =>
+      arrivingFunds({
+        ...none,
+        burns: mined,
+        moves: [claimed],
+        holdingPrices: pricedAt({ "fea-vault": 10n ** 6n }, 6),
+        balanceReadAt: { main: 900, holdings },
+      }).savings
+    expect(at(new Map())).toBe(10n * E18)
+    expect(at(new Map([["fea-vault", 600]]))).toBe(0n)
   })
 
   it("stops counting a move once it is claimed, recovered, or its burn failed", () => {
@@ -292,13 +344,26 @@ describe("arrivingFunds beside an upgrade", () => {
 })
 
 describe("arrivingFunds during a backup passkey add", () => {
-  it("counts what the move still owes, Main as is and Savings' shares at their price", () => {
-    const backupMove = { main: 2n * E18, shares: 4n * E18 }
+  it("counts what the move still owes, Main as is and each holding's shares at its own price", () => {
+    const shares = new Map([
+      ["fea-sky", 4n * E18],
+      ["fea-vault", 10n * E18],
+    ])
+    const backupMove = { main: 2n * E18, shares }
     const oldVersions = { main: E18, savings: 0n }
-    expect(arrivingFunds({ ...none, oldVersions, backupMove, sharePrice: E18 / 2n })).toEqual({
+    const holdingPrices = new Map([
+      ...pricedAt({ "fea-sky": E18 / 2n }),
+      ...pricedAt({ "fea-vault": 1_100_000n }, 6),
+    ])
+    expect(arrivingFunds({ ...none, oldVersions, backupMove, holdingPrices })).toEqual({
       main: 3n * E18,
-      savings: 2n * E18,
+      savings: 2n * E18 + 11n * E18,
     })
+    // A holding's shares count once it is priced.
+    expect(
+      arrivingFunds({ ...none, backupMove, holdingPrices: pricedAt({ "fea-sky": E18 / 2n }) })
+        .savings,
+    ).toBe(2n * E18)
     expect(arrivingFunds({ ...none, backupMove }).savings).toBe(0n)
   })
 })

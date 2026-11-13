@@ -1,8 +1,11 @@
 import { encodeAbiParameters, toFunctionSelector, type Address, type Hex } from "viem"
 import {
   deploymentOfTuples,
+  EXECUTOR_PROJECT,
   SKY_PROJECT,
   SKY_ROLES,
+  VAULT_PROJECT,
+  VAULT_ROLES,
   type PinnedOxideDeployment,
 } from "@obsidion/core/oxide"
 import {
@@ -24,61 +27,128 @@ import { fixtureState } from "./control"
 import { field, TX_HASH } from "./data"
 
 const UNIT = 10n ** 18n
-const HOLDING = "fea-sky-capture"
-const VAULT = "0x5a5d500000000000000000000000000000005a5d"
-const ASSET = "0x05d5000000000000000000000000000000005d50"
-const ASSET_SYMBOL = "USDS"
-const SHARES_TOKEN = `0x${"5d".repeat(32)}`
+const MAIN_BRIDGE = "brg-dai-capture"
 const FACTORY = "0x5e5c000000000000000000000000000000000fac"
-const BRIDGE = { main: "brg-dai-capture", savings: "brg-susds-capture" }
 
-/** What a share redeems for now and a rate window ago: 3.8% a year. */
-const SHARE_PRICE = (11n * UNIT) / 10n
-const SHARE_PRICE_BEFORE = 1_099_211n * 10n ** 12n
-/** Worth $550.00 at `SHARE_PRICE`. */
-const SHARES = 500n * UNIT
-/** What the shares cost: they have earned $10.00. */
-const COST = 540n * UNIT
+/** A vault the fixture holds shares of: its bridge, its price now and a rate window ago. */
+interface FixtureLine {
+  holding: string
+  bridgeId: string
+  portal: Address
+  vault: Address
+  sharesToken: Hex
+  asset: Address
+  assetSymbol: string
+  /** Answered for the asset where the demo's 18 is wrong. */
+  assetDecimals?: number
+  sharePrice: bigint
+  sharePriceBefore: bigint
+  shares: bigint
+  /** What the shares cost, in the asset. */
+  cost: bigint
+}
+
+/** Sky: 500 shares at 1.10, worth $550.00 at 3.8% a year; they cost $540.00. */
+const SKY: FixtureLine = {
+  holding: "fea-sky-capture",
+  bridgeId: "brg-susds-capture",
+  portal: "0xde1100000000000000000000000000000000da02",
+  vault: "0x5a5d500000000000000000000000000000005a5d",
+  sharesToken: `0x${"5d".repeat(32)}`,
+  asset: "0x05d5000000000000000000000000000000005d50",
+  assetSymbol: "USDS",
+  sharePrice: (11n * UNIT) / 10n,
+  sharePriceBefore: 1_099_211n * 10n ** 12n,
+  shares: 500n * UNIT,
+  cost: 540n * UNIT,
+}
+
+/** A USDC vault: 300 shares at 1.05, worth $315.00 at 6.5% a year; they cost $300.00. */
+const USDC_VAULT: FixtureLine = {
+  holding: "fea-vault-capture",
+  bridgeId: "brg-vault-capture",
+  portal: "0xde1100000000000000000000000000000000da03",
+  vault: "0x7a01700000000000000000000000000000007a01",
+  sharesToken: `0x${"7a".repeat(32)}`,
+  asset: "0x05dc000000000000000000000000000000005dc0",
+  assetSymbol: "USDC",
+  assetDecimals: 6,
+  sharePrice: 1_050_000n,
+  sharePriceBefore: 1_048_733n,
+  shares: 300n * UNIT,
+  cost: 300n * 10n ** 6n,
+}
 
 /** Both tips of a move, in DAI; a move in also pays the executor's fee. */
 const TIPS = (56n * UNIT) / 100n
 
-const FIXTURES = ["funded"] as const
-type SavingsFixture = (typeof FIXTURES)[number]
+/** Each fixture's lines, in the order its profile lists them. */
+const FIXTURES = { funded: [SKY], vaults: [SKY, USDC_VAULT] } as const
+type SavingsFixture = keyof typeof FIXTURES
 
 /**
- * `?savingsFixture=funded`: one Sky holding with shares, a price, a settled move and one on its
- * way. It needs an active `flowFixture`, and each path a plan loads carries it.
+ * `?savingsFixture=<name>`: `funded` is one Sky holding with shares, a price, a settled move and
+ * one on its way; `vaults` adds a listed USDC vault the account also holds. It needs an active
+ * `flowFixture`, and each path a plan loads carries it.
  */
 export function savingsFixture(): SavingsFixture | null {
   const name = new URLSearchParams(location.search).get("savingsFixture")
   if (name === null || !fixtureState()) return null
-  if (!FIXTURES.includes(name as SavingsFixture))
+  if (!Object.hasOwn(FIXTURES, name))
     throw new WalletError("invariant", `unknown savings fixture ${name}`)
   return name as SavingsFixture
 }
 
-/** The demo's bridge and a Sky savings bridge, bound by one Sky feature. */
-export function savingsDeployment(): PinnedOxideDeployment {
+/** The holdings `fixture`'s profile lists; undefined where the deployment's default stands. */
+export const savingsListed = (fixture: SavingsFixture): readonly string[] | undefined =>
+  fixture === "funded" ? undefined : FIXTURES[fixture].map((line) => line.holding)
+
+/**
+ * The demo's bridge and each of `fixture`'s vault bridges: Sky's bound by a Sky feature, any other
+ * by a vault feature on the deployment's executor.
+ */
+export function savingsDeployment(fixture: SavingsFixture = "funded"): PinnedOxideDeployment {
+  const lines = FIXTURES[fixture]
   const sky = {
-    id: HOLDING,
+    id: SKY.holding,
     project: SKY_PROJECT,
-    bridges: { [SKY_ROLES.base]: BRIDGE.main, [SKY_ROLES.held]: BRIDGE.savings },
+    bridges: { [SKY_ROLES.base]: MAIN_BRIDGE, [SKY_ROLES.held]: SKY.bridgeId },
     contracts: {
       skyEscrowFactory: FACTORY,
       skyWithdrawalExecutor: "0x5e5c000000000000000000000000000000000e8c",
     },
     variables: {},
   }
-  const deployment = deploymentOfTuples([
-    { ...DEMO_OXIDE_TUPLE, bridgeId: BRIDGE.main, features: [sky] },
-    {
-      ...DEMO_OXIDE_TUPLE,
-      bridgeId: BRIDGE.savings,
-      portal: "0xde1100000000000000000000000000000000da02",
-      underlying: VAULT,
-      l2Token: SHARES_TOKEN,
+  const executor = {
+    id: "fea-multistep-capture",
+    project: EXECUTOR_PROJECT,
+    bridges: {},
+    contracts: {
+      multiStepExecutor: "0xe8ec000000000000000000000000000000000e8e",
+      portalDepositAdapter: "0xe8ec0000000000000000000000000000000000da",
+      erc4626Adapter: "0xe8ec000000000000000000000000000000004626",
     },
+    variables: {},
+  }
+  const vaults = lines
+    .filter((line) => line !== SKY)
+    .map((line) => ({
+      id: line.holding,
+      project: VAULT_PROJECT,
+      bridges: { [VAULT_ROLES.base]: MAIN_BRIDGE, [VAULT_ROLES.held]: line.bridgeId },
+      contracts: {},
+      variables: { conversion: "None" },
+    }))
+  const features = [sky, ...(vaults.length > 0 ? [executor, ...vaults] : [])]
+  const deployment = deploymentOfTuples([
+    { ...DEMO_OXIDE_TUPLE, bridgeId: MAIN_BRIDGE, features },
+    ...lines.map((line) => ({
+      ...DEMO_OXIDE_TUPLE,
+      bridgeId: line.bridgeId,
+      portal: line.portal,
+      underlying: line.vault,
+      l2Token: line.sharesToken,
+    })),
   ])
   return { deployment, pinned: deployment.bridges[0]!, timestampMs: 0 }
 }
@@ -87,39 +157,46 @@ const SELECTOR = {
   convertToAssets: toFunctionSelector("convertToAssets(uint256)"),
   asset: toFunctionSelector("asset()"),
   symbol: toFunctionSelector("symbol()"),
+  decimals: toFunctionSelector("decimals()"),
 }
 const word = (value: bigint): Hex => `0x${value.toString(16).padStart(64, "0")}`
+const LINES = [SKY, USDC_VAULT]
 
 /**
- * Answers the vault's reads, the share price by the block asked, and its asset's symbol; `base`
- * answers the rest.
+ * Answers each vault's reads, the share price by the block asked, and its asset's symbol and
+ * decimals; `base` answers the rest.
  */
 export function savingsRpc(base: RpcHandler): RpcHandler {
   return async (method, params = []) => {
     const [call, block] = params as [{ data?: Hex; to?: string } | undefined, unknown]
     const to = method === "eth_call" ? call?.to?.toLowerCase() : undefined
     const selector = call?.data?.slice(0, 10)
-    if (to === ASSET && selector === SELECTOR.symbol)
-      return encodeAbiParameters([{ type: "string" }], [ASSET_SYMBOL])
-    if (to !== VAULT) return base(method, params)
-    if (selector === SELECTOR.convertToAssets)
-      return word(block === undefined || block === "latest" ? SHARE_PRICE : SHARE_PRICE_BEFORE)
-    if (selector === SELECTOR.asset)
-      return encodeAbiParameters([{ type: "address" }], [ASSET as Address])
+    const asset = LINES.find((line) => line.asset === to)
+    if (asset && selector === SELECTOR.symbol)
+      return encodeAbiParameters([{ type: "string" }], [asset.assetSymbol])
+    if (asset?.assetDecimals !== undefined && selector === SELECTOR.decimals)
+      return word(BigInt(asset.assetDecimals))
+    const line = LINES.find((held) => held.vault === to)
+    if (line && selector === SELECTOR.convertToAssets)
+      return word(
+        block === undefined || block === "latest" ? line.sharePrice : line.sharePriceBefore,
+      )
+    if (line && selector === SELECTOR.asset)
+      return encodeAbiParameters([{ type: "address" }], [line.asset])
     return base(method, params)
   }
 }
 
-/** A move's quote at the fixture's price and fees, without an L1 read. */
+/** A move's quote at Sky's price and the fixture's fees, without an L1 read. */
 export function savingsQuote(direction: MoveDirection, amount: bigint): MoveQuote {
   const fee = direction === "in" ? DEMO_WITHDRAWAL_FEE : 0n
-  const value = direction === "in" ? amount : (amount * SHARE_PRICE) / UNIT
+  const value = direction === "in" ? amount : (amount * SKY.sharePrice) / UNIT
   const conversionOut = value - fee - TIPS
   if (conversionOut <= 0n)
     throw new WalletError("move.tipsExceedAmount", "capture", {
-      data: { tips: String(direction === "in" ? fee + TIPS : (TIPS * UNIT) / SHARE_PRICE) },
+      data: { tips: String(direction === "in" ? fee + TIPS : (TIPS * UNIT) / SKY.sharePrice) },
     })
-  const expectedOut = direction === "in" ? (conversionOut * UNIT) / SHARE_PRICE : value
+  const expectedOut = direction === "in" ? (conversionOut * UNIT) / SKY.sharePrice : value
   return {
     routed: direction === "in" ? conversionOut : amount,
     relayerTip: TIPS / 2n,
@@ -132,8 +209,11 @@ export function savingsQuote(direction: MoveDirection, amount: bigint): MoveQuot
   }
 }
 
-/** The shares under the demo account, the move that bought them, and a move in still on its way. */
-export async function seedSavings(session: Session): Promise<void> {
+/**
+ * Each line's shares under the demo account, the move that bought them, and a move in to Sky still
+ * on its way.
+ */
+export async function seedSavings(session: Session, fixture: SavingsFixture): Promise<void> {
   const { balanceStore, milestones, moves, page } = session
   if (!balanceStore)
     throw new WalletError("wallet.notReady", "the savings fixture seeds an account")
@@ -142,16 +222,14 @@ export async function seedSavings(session: Session): Promise<void> {
     savingsRpc((method, params) => window.ethereum!.request({ method, params })),
   )
   const now = Date.now()
-  await balanceStore.write(
-    balanceScope(page.config.network, DEMO_COMPLETE_ADDRESS),
-    SHARES_TOKEN,
-    SHARES,
-  )
+  const scope = balanceScope(page.config.network, DEMO_COMPLETE_ADDRESS)
+  for (const line of FIXTURES[fixture])
+    await balanceStore.write(scope, line.sharesToken, line.shares)
   // No sync runs here, so the seeded balances are the first: Savings shows after it.
   milestones.mark("firstBalance")
-  const move = (id: string, amount: bigint, startTime: number): BuiltMove => ({
+  const move = (line: FixtureLine, id: string, amount: bigint, startTime: number): BuiltMove => ({
     id,
-    holdingId: HOLDING,
+    holdingId: line.holding,
     direction: "in",
     amount,
     nonce: field("5e") as Hex,
@@ -160,25 +238,38 @@ export async function seedSavings(session: Session): Promise<void> {
     startTime,
     quote: savingsQuote("in", amount),
     withdrawalLocalId: `capture-burn-${id}`,
-    rail: "skyEscrow",
-    escrow: {
-      factory: FACTORY,
-      address: "0x5e5c00000000000000000000000000000000e5c0",
-      tip: TIPS / 2n,
-    },
+    ...(line === SKY
+      ? {
+          rail: "skyEscrow",
+          escrow: {
+            factory: FACTORY,
+            address: "0x5e5c00000000000000000000000000000000e5c0",
+            tip: TIPS / 2n,
+          },
+        }
+      : { rail: "executor", destination: line.portal }),
   })
   const DAY = 86_400_000
-  const bought = move("capture-move-settled", COST + DEMO_WITHDRAWAL_FEE + TIPS, now - 30 * DAY)
-  await moves.apply(bought.id, { type: "built", record: bought })
-  await moves.apply(bought.id, { type: "burnMined" })
-  await moves.apply(bought.id, { type: "released", txHash: TX_HASH as Hex, assets: COST })
-  await moves.apply(bought.id, {
-    type: "depositSeen",
-    txHash: TX_HASH as Hex,
-    deposit: { inboxIndex: 1n, amount: SHARES, at: bought.startTime + 3_600_000 },
-  })
-  await moves.apply(bought.id, { type: "claimed", at: bought.startTime + 3_660_000 })
-  const arriving = move("capture-move-arriving", UNIT + DEMO_WITHDRAWAL_FEE + TIPS, now - 540_000)
+  const fees = DEMO_WITHDRAWAL_FEE + TIPS
+  for (const [index, line] of FIXTURES[fixture].entries()) {
+    const cost = (line.cost * UNIT) / 10n ** BigInt(line.assetDecimals ?? 18)
+    const id = line === SKY ? "capture-move-settled" : `capture-move-${line.holding}`
+    const bought = move(line, id, cost + fees, now - (30 - index) * DAY)
+    await moves.apply(bought.id, { type: "built", record: bought })
+    await moves.apply(bought.id, { type: "burnMined" })
+    await moves.apply(bought.id, { type: "released", txHash: TX_HASH as Hex, assets: line.cost })
+    await moves.apply(bought.id, {
+      type: "depositSeen",
+      txHash: TX_HASH as Hex,
+      deposit: {
+        inboxIndex: BigInt(index + 1),
+        amount: line.shares,
+        at: bought.startTime + 3_600_000,
+      },
+    })
+    await moves.apply(bought.id, { type: "claimed", at: bought.startTime + 3_660_000 })
+  }
+  const arriving = move(SKY, "capture-move-arriving", UNIT + fees, now - 540_000)
   await moves.apply(arriving.id, { type: "built", record: arriving })
   await moves.apply(arriving.id, { type: "burnMined" })
 }
