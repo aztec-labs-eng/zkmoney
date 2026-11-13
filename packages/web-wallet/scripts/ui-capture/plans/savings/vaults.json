@@ -10,17 +10,6 @@
       "action": "screenshot",
       "file": "savings-vaults.png",
       "state": "Savings with Sky and a USDC vault both funded"
-    },
-    {
-      "action": "click",
-      "role": "button",
-      "name": "Select account",
-      "exact": true
-    },
-    {
-      "action": "screenshot",
-      "file": "accounts-vaults.png",
-      "state": "Account menu with both lines in the Savings balance"
     }
   ],
   "finalScreenshot": false
