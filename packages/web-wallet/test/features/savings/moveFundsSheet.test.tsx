@@ -141,6 +141,7 @@ const line = memoryStore<SavingsLine>({
   hydrated: true,
   linesRead: "ready",
   sharesReadAt: NO_READS,
+  sharesAnchor: NO_READS,
 })
 const setPosition = (
   next: Omit<SavingsPosition, "shareDecimals" | "assetDecimals"> & { assetDecimals?: number },
@@ -150,6 +151,7 @@ const setPosition = (
     hydrated: true,
     linesRead: "ready",
     sharesReadAt: NO_READS,
+    sharesAnchor: NO_READS,
   })
 /** `state.quote`'s figures as the rail's quote: what lands, and the value the burn is worth. */
 const railQuote = (q: {
@@ -387,6 +389,7 @@ describe("MoveFundsSheet", () => {
         hydrated: true,
         linesRead: "ready",
         sharesReadAt: NO_READS,
+        sharesAnchor: NO_READS,
       })
     })
 
@@ -434,6 +437,7 @@ describe("MoveFundsSheet", () => {
         hydrated: true,
         linesRead: "ready",
         sharesReadAt: NO_READS,
+        sharesAnchor: NO_READS,
       })
     }
     const hint = () => host.querySelector('[data-testid="move-other-vault"]')
@@ -527,6 +531,7 @@ describe("MoveFundsSheet", () => {
       hydrated: true,
       linesRead: "ready",
       sharesReadAt: NO_READS,
+      sharesAnchor: NO_READS,
     })
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("21")
@@ -615,6 +620,7 @@ describe("MoveFundsSheet, payback", () => {
       hydrated: true,
       linesRead: "ready",
       sharesReadAt: NO_READS,
+      sharesAnchor: NO_READS,
     })
     const warning = () => host.querySelector('.ww-withdraw__warning[data-tone="warning"]')
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))

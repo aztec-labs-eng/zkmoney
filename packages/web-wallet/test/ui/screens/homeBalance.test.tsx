@@ -34,18 +34,21 @@ const savingsOf = (value: bigint): SavingsLine => ({
   hydrated: true,
   linesRead: "ready",
   sharesReadAt: new Map(),
+  sharesAnchor: new Map(),
 })
 const LOADING: SavingsLine = {
   lines: [figures()],
   hydrated: false,
   linesRead: "ready",
   sharesReadAt: new Map(),
+  sharesAnchor: new Map(),
 }
 const FAILED: SavingsLine = {
   lines: [],
   hydrated: false,
   linesRead: "failed",
   sharesReadAt: new Map(),
+  sharesAnchor: new Map(),
 }
 
 let host: HTMLDivElement | undefined

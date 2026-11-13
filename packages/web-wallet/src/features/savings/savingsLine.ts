@@ -85,6 +85,8 @@ export interface SavingsLine {
    * holding without a line keeps its read, so a claim into a line since emptied stays read.
    */
   sharesReadAt: ReadonlyMap<string, number>
+  /** The block the balance store last read each holding's shares at, by holding id. */
+  sharesAnchor: ReadonlyMap<string, number>
 }
 
 /** A visitor's: it holds no Savings. */
@@ -93,6 +95,7 @@ export const NO_SAVINGS: ReadonlyStore<SavingsLine> = memoryStore<SavingsLine>({
   hydrated: false,
   linesRead: "ready",
   sharesReadAt: new Map(),
+  sharesAnchor: new Map(),
 }).readonly
 
 /** What one whole share of the holding held at `portal` redeems for. */
@@ -159,6 +162,14 @@ export function selectSavingsLine(
     const token = holding.l2Token.toLowerCase()
     return balances.records.find((e) => e.scope === scope && e.token.toLowerCase() === token)
   }
+  const byHolding = (pick: (entry: BalanceEntry) => number | undefined) =>
+    new Map(
+      (deployment?.holdings ?? []).flatMap((holding) => {
+        const entry = entryOf(holding)
+        const value = entry && pick(entry)
+        return value === undefined ? [] : [[holding.id, value] as const]
+      }),
+    )
   const lines = held.map((line): SavingsLineFigures => {
     const token = line.l2Token.toLowerCase()
     const read = ready(prices)?.find((p) => p.holding.l2Token.toLowerCase() === token)
@@ -203,12 +214,8 @@ export function selectSavingsLine(
           deployment.holdings.every((holding) => entryOf(holding) !== undefined)
         ? "ready"
         : "pending",
-    sharesReadAt: new Map(
-      (deployment?.holdings ?? []).flatMap((holding) => {
-        const at = entryOf(holding)?.readAt
-        return at === undefined ? [] : [[holding.id, at] as const]
-      }),
-    ),
+    sharesReadAt: byHolding((entry) => entry.readAt),
+    sharesAnchor: byHolding((entry) => entry.anchor),
   }
 }
 

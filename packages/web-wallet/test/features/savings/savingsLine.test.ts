@@ -619,15 +619,20 @@ describe("Savings on Home", () => {
       deposit: { inboxIndex: 1n, amount: 10n * WAD, at: 400 },
       endTime: 500,
     })
-    const total = (main: bigint, held: BalanceEntry, moves: MoveRecord[], mainReadAt = 900) => {
+    const total = (main: bigint, held: BalanceEntry, moves: MoveRecord[], mainAnchor = 90) => {
       const savings = line(ready(deployment), priced, [held, oldShares(0n)], { moves })
       const arriving = arrivingFunds({
         deposits: [],
-        burns: [{ localId: "w1", phase: "done", minedAt: 600 } as WithdrawalRecord],
+        burns: [{ localId: "w1", phase: "done", blockNumber: 60 } as WithdrawalRecord],
         moves,
         rows: [],
         holdingPrices: selectHoldingPrices(ready(deployment), priced),
-        balanceReadAt: { main: mainReadAt, holdings: savings.sharesReadAt },
+        balanceReadAt: {
+          main: 900,
+          holdings: savings.sharesReadAt,
+          mainAnchor,
+          holdingAnchors: savings.sharesAnchor,
+        },
       })
       const view: BalanceView = {
         main: { atomic: main },
@@ -635,9 +640,9 @@ describe("Savings on Home", () => {
         known: true,
         syncing: false,
         progress: null,
-        readAt: mainReadAt,
+        readAt: 900,
         token: "0xmain",
-        anchor: undefined,
+        anchor: mainAnchor,
       }
       const home = selectHomeMain(view, {
         arriving: arriving.main,
@@ -647,8 +652,8 @@ describe("Savings on Home", () => {
       return selectHomeTotal(home, selectHomeSavings(savings, { arriving: arriving.savings })).shown
     }
     expect(total(40n * WAD, shares(0n), [])).toBe(40n * WAD)
-    // The burn has left Main, but Main's figure is from a read before it.
-    expect(total(40n * WAD, shares(0n), [burned], 599)).toBe(40n * WAD)
+    // The burn has left Main, but Main's figure was read at a block before it.
+    expect(total(40n * WAD, shares(0n), [burned], 59)).toBe(40n * WAD)
     // Main is read without the burned funds, and the shares are on their way.
     expect(total(30n * WAD, shares(0n), [burned])).toBe(40n * WAD)
     // Claimed, but the shares were last read before the claim landed.

@@ -230,30 +230,31 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: [migration("submitting")] }).main).toBe(0n)
   })
 
-  it("counts a move only once its source is read after the burn, as that figure still holds it", () => {
-    const burns = [{ ...moveBurn(), minedAt: 2_000 }]
+  it("counts a move only once its source is read at the burn's block, as that figure still holds it", () => {
+    // Read before the wallet saw the burn mined: the read's block decides, not when it resolved.
+    const burns = [{ ...moveBurn(), blockNumber: 20, minedAt: 2_000 }]
     const holdingPrices = pricedAt({ "fea-sky": E18 })
-    const into = (main: number) =>
+    const into = (mainAnchor: number) =>
       arrivingFunds({
         ...none,
         burns,
         moves: [move({ quote: quote(800n * E18) })],
         holdingPrices,
-        balanceReadAt: { main },
+        balanceReadAt: { main: 1_000, mainAnchor },
       }).savings
-    expect(into(1_999)).toBe(0n)
-    expect(into(2_000)).toBe(800n * E18)
+    expect(into(19)).toBe(0n)
+    expect(into(20)).toBe(800n * E18)
     const out = move({ direction: "out", quote: quote(500n * E18) })
     // A move out's source is its holding's shares: Main's read says nothing of them.
-    const back = (shares: number) =>
+    const back = (anchor: number) =>
       arrivingFunds({
         ...none,
         burns,
         moves: [out],
-        balanceReadAt: { main: 9_000, holdings: new Map([["fea-sky", shares]]) },
+        balanceReadAt: { mainAnchor: 90, holdingAnchors: new Map([["fea-sky", anchor]]) },
       }).main
-    expect(back(1_999)).toBe(0n)
-    expect(back(2_000)).toBe(500n * E18)
+    expect(back(19)).toBe(0n)
+    expect(back(20)).toBe(500n * E18)
   })
 
   it("never counts a replayed move, whose deposit another device may have claimed already", () => {
