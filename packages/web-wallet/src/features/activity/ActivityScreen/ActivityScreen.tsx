@@ -52,7 +52,7 @@ import {
 import {
   ActivityFeedEntry,
   SavingsFeedEntry,
-  useVaultNames,
+  useVaultFaces,
   useVaults,
 } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import {
@@ -137,7 +137,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const now = Date.now()
   const today = dayOf(now)
   const vaults = useVaults()
-  const vaultNames = useVaultNames()
+  const vaultNames = useVaultFaces()
   const list = selectActivity(feed, pagedItems(feed.items, page), filters, now)
   const onSavings = list.account === "savings"
   const hydrated = onSavings ? feed.savings.hydrated : feed.hydrated
@@ -198,7 +198,7 @@ function Activity({ pages }: { pages: TransferPages }) {
       case "account":
         return filterWords.account(active.value)
       case "vault":
-        return vaultNames.get(active.value) ?? active.value
+        return vaultNames.get(active.value)?.name ?? active.value
       case "type":
         return filterWords.type(active.value)
       case "status":
