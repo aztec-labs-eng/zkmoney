@@ -165,6 +165,21 @@ export { NudgeCard, type NudgeCardProps } from "./components/NudgeCard"
 export { BREAKPOINTS, atOrBelow, type Breakpoint } from "./tokens"
 
 // ---- Shell navigation (New UI 3.0) ----
+export {
+  SideNav,
+  SideNavItem,
+  SideNavGroupLabel,
+  SideNavExpandable,
+  SideNavFooterCard,
+  SearchField,
+  type SideNavProps,
+  type SideNavItemProps,
+  type SideNavExpandableProps,
+  type SideNavFooterCardProps,
+  type SearchFieldProps,
+} from "./components/SideNav"
+export { TopBar, AccountPill, type TopBarProps, type AccountPillProps } from "./components/TopBar"
+export type { TopNavIconButtonProps } from "./components/NavBars"
 
 // ---- end shell navigation ----
 

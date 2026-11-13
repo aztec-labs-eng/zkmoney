@@ -1,0 +1,8 @@
+---
+category: Navigation
+---
+The shell's side navigation: a `<nav>` named by `ariaLabel` that stacks the `brand` row, the `search` slot (a `SearchField`), a rule, the entries passed as `children`, and then `bottom` and `footer` pushed to the foot of the column. Sections sit 16px apart and entries 12px apart.
+
+Compose the entries from `SideNavItem`, `SideNavGroupLabel` (the muted "Accounts" heading; it has no story of its own and shows in this one) and `SideNavExpandable`. Put Activity and Contacts in `bottom` and a `SideNavFooterCard` in `footer`.
+
+`variant="rail"` (the default) is the `--shell-nav-width` column with a right edge in `--border-panel`; it fills its parent's height and scrolls its own overflow. `variant="drawer"` fills a phone dialog's width and drops the edge.
