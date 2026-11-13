@@ -30,7 +30,49 @@ const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const TIMESTAMP = "2026-08-19T12:00:00Z"
 const PROFILE = `${TARGET}-v5.json`
 const SKY_PORTAL = "0xd4a284652f5bB2D3884cc3dE2fd2D328BcCbaEd0"
-const SKY_SHA = "5".repeat(40)
+const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
+const OXIDE_SHA = "d".repeat(40)
+const STAGING = JSON.parse(readFileSync(join(REPO_ROOT, "targets/staging.json"), "utf8"))
+
+const address = (byte: string) => "0x" + byte.repeat(20)
+const bridge = (key: string, portal: string, token: string) => ({
+  key,
+  bridgeId: `brg-${key}-v6`,
+  token,
+  underlying: token,
+  portal,
+  l2Token: "0x" + key.length.toString(16).padStart(2, "0").repeat(32),
+})
+const SKY_FEATURE = {
+  project: "sky",
+  bridges: { dai: "brg-dai-v6", sUsds: "brg-susds-v6" },
+  contracts: { skyEscrowFactory: address("fa"), skyWithdrawalExecutor: address("e5") },
+}
+/** A manifest of one deployment, as Oxide publishes it, written to `file`. */
+const writeManifest = (
+  file: string,
+  deployment: { label: string; updatedAt: string; rollupVersion: string; chainId: string },
+  bridges: readonly object[],
+  features: Record<string, unknown>,
+) =>
+  writeFileSync(
+    file,
+    JSON.stringify({
+      schemaVersion: "5",
+      deployments: [
+        {
+          ...deployment,
+          gitSha: OXIDE_SHA,
+          deployedAt: TIMESTAMP,
+          enclaveUrl: "https://enclave.example/rpc",
+          feeToken: DAI,
+          bridges,
+          features,
+        },
+      ],
+    }),
+  )
 
 const envelope = (overrides: Record<string, unknown> = {}) => ({
   network: NETWORK,
@@ -98,24 +140,36 @@ beforeEach(() => {
   // any aws call at all would mean the publish reached past the boundary under test.
   stub(join(dir, "bin", "read-ssm-facts.sh"), "echo NONE\necho NONE")
   stub(join(dir, "bin", "aws"), 'echo "unexpected aws call: $*" >&2\nexit 1')
-  // The publish reads the manifest to pin the target's assets: the DAI entry as the deploy read it,
-  // and a Sky entry for a target that lists sUSDS.
-  const manifest = join(dir, "staging.v4.json")
-  writeFileSync(
+  serveStaging()
+})
+
+/**
+ * Serves the staging target's manifest, which the publish reads to check the target's holdings:
+ * the DAI entry as the deploy read it, and Sky's savings under `features`, by default keyed by
+ * the Sky feature the target words.
+ */
+const serveStaging = (
+  features: Record<string, unknown> = Object.fromEntries(
+    Object.keys(STAGING.holdingCopy).map((id) => [id, SKY_FEATURE]),
+  ),
+) => {
+  const manifest = join(dir, "staging.json")
+  writeManifest(
     manifest,
-    JSON.stringify({
-      schemaVersion: "4",
-      deployments: [
-        { label: "v12", portal: PORTAL, updatedAt: TIMESTAMP },
-        { label: "v12-sky", portal: SKY_PORTAL, gitSha: SKY_SHA },
-      ],
-    }),
+    {
+      label: "v12",
+      updatedAt: TIMESTAMP,
+      rollupVersion: STAGING.shared.rollupVersion,
+      chainId: String(STAGING.shared.l1ChainId),
+    },
+    [bridge("dai", PORTAL, DAI), bridge("susds", SKY_PORTAL, SUSDS)],
+    features,
   )
   stub(
     join(dir, "bin", "curl"),
     `[ "\${@: -1}" = "${MANIFEST_URL}" ] || { echo "unexpected curl: $*" >&2; exit 1; }\ncat "${manifest}"`,
   )
-})
+}
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
@@ -255,6 +309,14 @@ describe("contracts publish: composition", () => {
     expect(version.oxide).toEqual({ manifestUrl: MANIFEST_URL, portal: PORTAL })
   })
 
+  it("refuses a target with no words for the Sky holding its manifest lists", () => {
+    serveStaging({ "fea-sky-unworded": SKY_FEATURE })
+    write(envelope())
+    const { status, stderr } = runPublish()
+    expect(status).toBe(1)
+    expect(stderr).toContain("holding fea-sky-unworded has no words in holdingCopy")
+  })
+
   it("pins the entry's commit too when the envelope names one", () => {
     const oxideSha = "b".repeat(40)
     write(
@@ -297,6 +359,7 @@ describe("contracts publish: composition", () => {
       "contracts",
       "deployedAt",
       "gitSha",
+      "holdingCopy",
       "oxide",
       "schemaVersion",
       "vkeys",
@@ -313,28 +376,13 @@ describe("contracts publish: the target's portals and holdings", () => {
   const savings = (id: string) =>
     prod.portals.savings.find((entry: { id: string }) => entry.id === id)
   const vault = savings(prod.holdings.find((id: string) => id !== SKY))
-  const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
-  const OXIDE_SHA = "d".repeat(40)
-  const address = (byte: string) => "0x" + byte.repeat(20)
-  const bridge = (key: string, portal: string, token: string) => ({
-    key,
-    bridgeId: `brg-${key}-v6`,
-    token,
-    underlying: token,
-    portal,
-    l2Token: "0x" + key.length.toString(16).padStart(2, "0").repeat(32),
-  })
   const BRIDGES = [
     bridge("dai", DAI_PORTAL, DAI),
-    bridge("susds", savings(SKY).portal, "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"),
+    bridge("susds", savings(SKY).portal, SUSDS),
     bridge("steakusdc", vault.portal, "0xbeef088055857739C12CD3765F20b7679Def0f51"),
   ]
   const FEATURES = {
-    [SKY]: {
-      project: "sky",
-      bridges: { dai: "brg-dai-v6", sUsds: "brg-susds-v6" },
-      contracts: { skyEscrowFactory: address("fa"), skyWithdrawalExecutor: address("e5") },
-    },
+    [SKY]: SKY_FEATURE,
     "fea-multistep-v6": {
       project: "multistep",
       bridges: {},
@@ -354,25 +402,11 @@ describe("contracts publish: the target's portals and holdings", () => {
     updatedAt = TIMESTAMP,
   } = {}) => {
     const manifest = join(dir, "v6-prod.json")
-    writeFileSync(
+    writeManifest(
       manifest,
-      JSON.stringify({
-        schemaVersion: "5",
-        deployments: [
-          {
-            label: "v6",
-            gitSha: OXIDE_SHA,
-            deployedAt: TIMESTAMP,
-            updatedAt,
-            chainId: "1",
-            rollupVersion: prod.shared.rollupVersion,
-            enclaveUrl: "https://enclave.example/rpc",
-            feeToken: DAI,
-            bridges,
-            features,
-          },
-        ],
-      }),
+      { label: "v6", updatedAt, chainId: "1", rollupVersion: prod.shared.rollupVersion },
+      bridges,
+      features,
     )
     stub(
       join(dir, "bin", "curl"),

@@ -6,6 +6,7 @@ import {
   pinnedHoldings,
   pinnedOxideDeployment,
   profileHoldingsProblems,
+  unwordedHoldings,
 } from "../../dist/oxide/index.js"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
@@ -511,4 +512,17 @@ test("a savings portal that names a feature which is no holding, or a vault with
     }),
     ["holding fea-swap-v6 is refused: holding.unsupported fea-swap-v6"],
   )
+})
+
+test("a holding the wallet lists with no words in holdingCopy is unworded", () => {
+  const read = pinnedTo({ "fea-sky-v6": skyFeature() })
+  const words = { [SKY.id]: {} }
+
+  assert.deepEqual(unwordedHoldings(read, {}), [SKY.id])
+  assert.deepEqual(unwordedHoldings(read, { holdingCopy: { "fea-sky-v6b": {} } }), [SKY.id])
+  assert.deepEqual(unwordedHoldings(read, { holdingCopy: words }), [])
+  assert.deepEqual(unwordedHoldings(read, { holdings: [SKY.id, STEAK.id], holdingCopy: words }), [
+    STEAK.id,
+  ])
+  assert.deepEqual(unwordedHoldings(read, { holdings: [] }), [])
 })
