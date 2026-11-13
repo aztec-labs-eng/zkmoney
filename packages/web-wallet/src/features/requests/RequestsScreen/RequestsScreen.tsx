@@ -1,15 +1,15 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { selectRequests } from "@obsidion/front-core"
-import { PageHeader, PillButton, SegmentedControl } from "@obsidion/web-ds"
+import { ActivityFeedSkeleton, PageHeader, PillButton, SegmentedControl } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
-import { ActivityListSkeleton } from "../../../ui/Skeletons"
-import { NonContactRequestsEntry, useNonContactInbox } from "../NonContactRequestsScreen"
+import { RequestFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
+import { NonContactRequestsEntry } from "../NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../RequestsUnavailableNotice/RequestsUnavailableNotice"
 import copy from "@obsidion/wallet-features/requests/RequestsScreen/RequestsScreen.copy"
 import styles from "./RequestsScreen.module.css"
@@ -67,12 +67,16 @@ function Requests() {
         {box === "received" && hydrated && feed.requestsUnavailable && (
           <RequestsUnavailableNotice />
         )}
-        {!hydrated && <ActivityListSkeleton rows={3} />}
+        {!hydrated && <ActivityFeedSkeleton rows={3} label={false} />}
         {hydrated && (
           <div className={styles.list}>
-            {visible.map((item) => (
-              <ActivityRow key={item.id} item={item} />
-            ))}
+            {visible.map((item) =>
+              item.kind === "request" ? (
+                <RequestFeedEntry key={item.id} item={item} />
+              ) : (
+                <ActivityRow key={item.id} item={item} />
+              ),
+            )}
             {box === "received" && <NonContactRequestsEntry title={copy.notInContacts} />}
             {visible.length === 0 && (box === "sent" || others === 0) && (
               <span className={styles.empty}>

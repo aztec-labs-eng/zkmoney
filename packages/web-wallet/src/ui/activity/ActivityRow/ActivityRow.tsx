@@ -57,7 +57,7 @@ import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../scree
 import { withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 
-type Of<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>
+export type Of<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>
 
 /** Feed-row wording per phase, from the shared copy table; a `done` withdrawal carries no status. */
 export const phaseLabel = (phase: WithdrawalRecord["phase"]) =>
@@ -232,7 +232,7 @@ export function useRowBehavior(item: FeedItem): {
 }
 
 /** Pending request: Decline/Send incoming, Cancel/Remind to a contact, Cancel/Share on a link. */
-function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }) {
+export function useRequestRow(item: Of<"request">) {
   const host = useActivityHost()
   const { request, role, contact } = item
   const link = role === "outgoingLink"
@@ -246,7 +246,7 @@ function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }
         ? { kind: "incomingRequest", id: request.id }
         : { kind: "sentRequest", id: request.id },
     )
-  const actions =
+  const actions: TransactionRowAction[] =
     role === "incoming"
       ? [
           { title: copy.action.decline, onClick: () => host.decline(request.id) },
@@ -273,32 +273,42 @@ function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }
           },
           { title: copy.action.share, actionStyle: gradient, onClick: open },
         ]
-  const status =
-    role === "incoming"
-      ? copy.status.youOwe
-      : role === "outgoingContact"
-      ? copy.status.owesYou
-      : item.detected
-      ? copy.status.paymentDetected
-      : copy.status.unpaid
+  return {
+    open,
+    actions,
+    link,
+    tag,
+    counterparty: link
+      ? copy.counterparty.requestLink
+      : contact
+      ? contactDisplayName(contact)
+      : fmt(copy.counterparty.tag, { tag }),
+    status:
+      role === "incoming"
+        ? copy.status.youOwe
+        : role === "outgoingContact"
+        ? copy.status.owesYou
+        : item.detected
+        ? copy.status.paymentDetected
+        : copy.status.unpaid,
+    amount: requestAmountText(item.amount, role === "incoming" ? "-" : "+", link),
+  }
+}
+
+function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }) {
+  const { open, actions, link, tag, counterparty, status, amount } = useRequestRow(item)
   return (
     <ActivityListRow
-      counterparty={
-        link
-          ? copy.counterparty.requestLink
-          : contact
-          ? contactDisplayName(contact)
-          : fmt(copy.counterparty.tag, { tag })
-      }
+      counterparty={counterparty}
       counterpartyBadge={link ? undefined : copy.badge.requested}
       timestamp={rowTimestamp(item.ts)}
-      amount={requestAmountText(item.amount, role === "incoming" ? "-" : "+", link)}
+      amount={amount}
       statusLabel={status}
       avatarIcon={link ? "link" : undefined}
       avatar={
         tag ? (
           <GradientInitialAvatar
-            name={(contact ? contactDisplayName(contact) : tag).replace(/^@/, "")}
+            name={(item.contact ? contactDisplayName(item.contact) : tag).replace(/^@/, "")}
             colors={avatarColors(tag)}
             size={44}
           />
