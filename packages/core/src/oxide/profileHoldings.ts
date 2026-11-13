@@ -1,10 +1,11 @@
 import { bridgeByPortal, type OxideDeployment } from "./deployment.js"
-import { deploymentHoldings, type SavingsPortal } from "./holdings.js"
+import { deploymentHoldings, pinnedHoldings, type SavingsPortal } from "./holdings.js"
 
 /** What a config profile version says of its pinned deployment's portals and holdings. */
 export interface ProfileHoldings {
   portals?: { main: readonly string[]; savings: readonly SavingsPortal[] }
   holdings?: readonly string[]
+  holdingCopy?: Readonly<Record<string, unknown>>
 }
 
 /**
@@ -40,4 +41,16 @@ export function profileHoldingsProblems(
     problems.push(`holding ${id} is no holding of ${deployment.label}`)
   }
   return problems
+}
+
+/**
+ * The holdings the wallet lists for a profile, by its `holdings` or else the pinned deployment's
+ * default, that have no words in `holdingCopy`. The wallet takes no move into such a holding.
+ */
+export function unwordedHoldings(
+  pinned: Parameters<typeof pinnedHoldings>[0],
+  { portals, holdings, holdingCopy = {} }: ProfileHoldings,
+): string[] {
+  const listed = holdings ?? [pinnedHoldings(pinned, portals?.savings).listedByDefault]
+  return listed.filter((id): id is string => id !== undefined && !Object.hasOwn(holdingCopy, id))
 }
