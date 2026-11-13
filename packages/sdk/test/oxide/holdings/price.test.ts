@@ -1,7 +1,7 @@
 import { ETH_USD_MAX_PRICE_AGE_SECONDS } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import type { PriceSource } from "@obsidion/core/oxide"
 import { describe, expect, it } from "vitest"
-import { priceTipToken, readAssetUsd, readAssetUsdAt } from "../../../src/oxide/holdings/price.js"
+import { readAssetUsd, readAssetUsdAt } from "../../../src/oxide/holdings/price.js"
 import type { PriceClient } from "../../../src/oxide/holdings/price.js"
 
 const NOW = 1_800_000_000n
@@ -133,16 +133,6 @@ describe("readAssetUsdAt", () => {
   it("refuses a non-positive answer at that block as move.priceUnread", async () => {
     await expect(readAssetUsdAt(atBlock(0n), BTC_USD, 8, PAST)).rejects.toMatchObject({
       code: "move.priceUnread",
-    })
-  })
-})
-
-describe("priceTipToken", () => {
-  it("values the tip token at the checksummed feed, in the token's decimals", () => {
-    expect(priceTipToken(BTC_USD, 8)).toEqual({
-      kind: "feed",
-      feed: "0xF4030086522a5bEEa4988F8cA5B36dbC97BeE88c",
-      decimals: 8,
     })
   })
 })

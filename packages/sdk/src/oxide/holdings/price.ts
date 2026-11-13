@@ -8,7 +8,6 @@ import type { PortalTokenPrice } from "@oxide/oxide-client/partial_epoch_proof_p
 import { getAddress, parseAbi } from "viem"
 import type { Address, PublicClient } from "viem"
 import { ETH_USD_FEED_DECIMALS } from "../tip/tipQuote.js"
-import type { TipTokenPrice } from "../tip/tipQuote.js"
 
 export type PriceClient = Pick<PublicClient, "readContract" | "getBlock">
 
@@ -24,11 +23,6 @@ function feedOf(source: PriceSource): Address {
     case "chainlink":
       return getAddress(source.feed)
   }
-}
-
-/** The tip seam's view of a spot price, for a token of `decimals`. */
-export function priceTipToken(source: PriceSource, decimals: number): TipTokenPrice {
-  return { kind: "feed", feed: feedOf(source), decimals }
 }
 
 /** `move.priceUnread`, for `source` failing with `error`. */
