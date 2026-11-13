@@ -816,7 +816,7 @@ describe("the Passkeys sheet's sign-out", () => {
     h.flowDeps = flow
     await mount(
       <MemoryRouter>
-        <PasskeysSheet onClose={onClose} />
+        <PasskeysSheet from="settings_row" onClose={onClose} />
       </MemoryRouter>,
     )
     await flush()
