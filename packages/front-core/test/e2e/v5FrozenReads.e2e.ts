@@ -335,7 +335,7 @@ describe("v5 frozen source reads", () => {
     expect(await bundle.refundedLinks(tuple)).toEqual([refundedLink.row.txHash])
     const left = (await runtime.candidates({ fresh: true })).candidates
     expect(left.map((c) => c.id)).toEqual([escrowNotes[1]!.id])
-    // The snapshot answered every node read.
-    expect(bundle.nodeErrors()).toEqual({})
+    // The snapshot answered every node read but the predicted fees, which fall back to the current fees.
+    expect(Object.keys(bundle.nodeErrors())).toEqual(["aztec_getPredictedMinFees"])
   })
 })
