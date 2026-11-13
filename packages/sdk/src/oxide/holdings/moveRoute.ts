@@ -31,7 +31,7 @@ export interface MoveRouteArgs {
   conversionMinOut: bigint
   /** Opens to the account that claims the deposit at the destination portal. */
   recipientCommitment: Hex
-  /** Pays the relayer in the base's token, beside a zero relayer tip. */
+  /** Pays the relayer in the base's token, in place of the relayer tip in the source's. */
   tipLane?: TipLane
 }
 
@@ -184,7 +184,10 @@ export function routeWithdrawal(
   return { operation, payload, calls, recoveryChunks }
 }
 
-/** Every field of a move is fixed-width, so any amounts and secrets size its recovery data. */
+/**
+ * Every field of a move without a tip lane is fixed-width, so any amounts and secrets size its
+ * recovery data.
+ */
 export const SIZING_MOVE = {
   from: AztecAddress.ZERO,
   amount: 1n,

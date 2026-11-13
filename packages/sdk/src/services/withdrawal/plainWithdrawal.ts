@@ -135,14 +135,14 @@ export async function planPayout(
   }
   if (options.multiStep) assertVaultMove(burn, options, options.multiStep)
   const executor = EthAddress.fromString(options.escrow?.executor ?? tuple.plainWithdrawalExecutor)
-  const dai = EthAddress.fromString(tuple.token)
+  const withdrawnToken = EthAddress.fromString(tuple.token)
   const [broadcaster, fee] = await Promise.all([
     registerBroadcaster(wallet, service, tuple.l2Broadcaster),
     options.escrow?.withdrawalFee ?? readPlainWithdrawalFee(options.l1, executor),
   ])
 
   const portal = EthAddress.fromString(tuple.portal)
-  const finalizationRequest = { broadcaster, portal, payoutToken: dai }
+  const finalizationRequest = { broadcaster, portal, payoutToken: withdrawnToken }
   const plainWithdrawal = { executor, fee }
 
   if (options.multiStep) {
@@ -151,7 +151,7 @@ export async function planPayout(
       executor: operation.executor,
       plainWithdrawal,
       userPayload: operation.userPayload,
-      finalizationRequest: { ...finalizationRequest, payoutToken: payoutToken ?? dai },
+      finalizationRequest: { ...finalizationRequest, payoutToken: payoutToken ?? withdrawnToken },
       memo: operation.recoveryMemo ?? Buffer.alloc(0),
       broadcasts: [],
     }
@@ -197,7 +197,7 @@ export async function planPayout(
   const built = buildSwapOnWithdraw({
     broadcaster,
     swapEscrowFactoryV2: EthAddress.fromString(tuple.swapEscrowFactoryV2),
-    dai,
+    dai: withdrawnToken,
     from: burn.from,
     plainWithdrawalExecutor: { address: executor, fee },
     amount: burn.amount,

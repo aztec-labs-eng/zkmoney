@@ -158,7 +158,7 @@ describe("a move with a tip lane", () => {
     expect(args.at(-1)).toBe(getAddress(OPERATION_EXECUTOR))
   })
 
-  it("leaves the move the amount less the tips and the slice", async () => {
+  it("takes the slice as a fixed transfer, beside a zero relayer tip", async () => {
     const built = buildMove(await route(), withTip())
     expect(built.payload.relayerTip).toBe(0n)
     expect(built.payload.transfers).toEqual([{ amount: SLICE, recipient: UNISWAP_V3_ADAPTER }])

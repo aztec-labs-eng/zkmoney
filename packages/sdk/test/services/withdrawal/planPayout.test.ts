@@ -224,7 +224,7 @@ describe("planPayout of a vault move", () => {
 
   it("pays the relayer in the withdrawn token, or in the payout token a tip lane names", async () => {
     const multiStep = await vaultMove()
-    const payoutToken = (over: object) =>
+    const payoutToken = (over: Partial<NonNullable<WithdrawalOptions["multiStep"]>>) =>
       planPayout(
         wallet,
         service,

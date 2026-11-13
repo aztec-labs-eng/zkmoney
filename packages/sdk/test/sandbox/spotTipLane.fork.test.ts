@@ -72,7 +72,7 @@ const ONE = 10n ** 18n
 /** How long the relayer has to decide on the control sell: several of its 30 s retries. */
 const CONTROL_WAIT_MS = 5 * 60_000
 const RELAYER_STATE_DIR =
-  process.env.OXIDE_RELAYER_STATE_DIR ??
+  process.env.RELAYER_WORKDIR ??
   fileURLToPath(new URL("../../../tooling/sandbox-env/oxide-relayer/runtime/", import.meta.url))
 
 const l1 = createPublicClient({
@@ -364,10 +364,11 @@ it("releases a WETH sell whose tip a lane pays in DAI, and defers one tipped in 
     // cent, where USDC's six decimals and the pools' rounded-up fees cost more than the slippage.
     const [laneSwap] = route.conversion.steps("out", 0n)
     const laneTarget = (laneMinOut * (10_000n + spot.maxSlippageBps)) / 10_000n
-    const sliceFor = async (amount: bigint): Promise<bigint> => {
+    const sliceFor = async (amount: bigint, tries = 8): Promise<bigint> => {
       const paid = await quoteStep(l1, laneSwap!, amount)
       if (paid >= laneTarget) return amount
-      return sliceFor(paid === 0n ? amount * 2n : (amount * laneTarget) / paid + 1n)
+      if (tries === 1) throw new Error(`the pool pays ${paid}, under the lane's ${laneTarget}`)
+      return sliceFor(paid === 0n ? amount * 2n : (amount * laneTarget) / paid + 1n, tries - 1)
     }
     const laneAmount = await sliceFor((laneTarget * ONE) / usdPerToken + 1n)
     const tipLane = laneFor(laneMinOut, laneAmount)
@@ -399,15 +400,9 @@ it("releases a WETH sell whose tip a lane pays in DAI, and defers one tipped in 
 
     // The relayer released it through the OperationExecutor, which passed it the lane's DAI.
     expect(isAddressEqual(receipt.to!, operationExecutor)).toBe(true)
-    const { args: executeArgs } = decodeFunctionData({ abi: OperationExecutorAbi, data: tx.input })
-    const [, , payoutToken, , gasToCover, tokenWeiPerEth] = executeArgs as readonly [
-      Address,
-      Hex,
-      Address,
-      bigint,
-      bigint,
-      bigint,
-    ]
+    const release = decodeFunctionData({ abi: OperationExecutorAbi, data: tx.input })
+    if (release.functionName !== "execute") throw new Error(`released by ${release.functionName}`)
+    const [, , payoutToken, , gasToCover, tokenWeiPerEth] = release.args
     expect(isAddressEqual(payoutToken, dai)).toBe(true)
     const daiTransfers = parseEventLogs({
       abi: erc20Abi,
@@ -445,7 +440,7 @@ it("releases a WETH sell whose tip a lane pays in DAI, and defers one tipped in 
         `released ${releaseMs} ms after the burn; sold for ${sold.args.amount} DAI wei`,
     )
 
-    // The control: the other half, tipped in WETH at the feed price, as I-07 quotes it.
+    // The control: the other half, tipped in WETH at the feed price, as `quoteMove` quotes it.
     const controlQuote = await quoteMove(l1, route, {
       direction: "out",
       amount: weth - half,
