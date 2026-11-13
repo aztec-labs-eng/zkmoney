@@ -2,142 +2,27 @@ import { mkdtempSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describe, expect, it, vi } from "vitest"
-import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
+import { type ConfigProfile, isL2ContractEntry, parseConfigProfile } from "@obsidion/config-client"
+import { SANDBOX_VERSION_ID, sandboxEndpoints } from "../src/generateSandboxProfile.ts"
 import {
-  type ConfigProfile,
-  type ConfigVersion,
-  isL2ContractEntry,
-  isSupportedVersion,
-  parseConfigProfile,
-} from "@obsidion/config-client"
-import {
-  type SandboxEndpoints,
-  SANDBOX_VERSION_ID,
-  buildSandboxProfile,
-  sandboxEndpoints,
-} from "../src/generateSandboxProfile.ts"
-
-function liveVersion(profile: ConfigProfile): ConfigVersion {
-  const entry = profile.versions[SANDBOX_VERSION_ID]
-  if (!entry || !isSupportedVersion(entry)) throw new Error("expected a supported sandbox version")
-  return entry
-}
-
-const L2 = (nibble: string) => `0x${nibble.repeat(64)}`
-const SPONSOR_FPC = L2("1")
-const OIDC_KEY_REGISTRY = L2("3")
-const CLAIM_FPC = L2("4")
-const PASSWORD_FPC = L2("5")
-const L2_TOKEN = L2("6")
-const ADMIN_ACCOUNT = L2("a")
-const ACCOUNT_FACTORY = "0x1111111111111111111111111111111111111111"
-const GIT_SHA = "e".repeat(40)
-const PORTAL = "0x4444444444444444444444444444444444444444"
-const VKEY_HASH = L2("f")
-
-const POLICY_MANIFEST = {
-  version: 2,
-  depth: 6,
-  rails: [
-    {
-      name: "registration-broadcast",
-      gate: "nameClaim",
-      policy: {
-        root: L2("7"),
-        entries: [
-          { kind: 1, target: L2("8"), selector: L2("9").slice(0, 66), maxFee: "10000000000000" },
-        ],
-      },
-    },
-    {
-      name: "registered",
-      gate: "nameClaim",
-      policy: {
-        root: L2("a"),
-        entries: [{ kind: 4, target: L2("0"), selector: L2("0"), maxFee: "20000000000000" }],
-      },
-    },
-  ],
-}
-
-const classIdOf = (name: string) => {
-  const seed = [...name].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 0xffff, 7)
-  return `0x${seed.toString(16).padStart(4, "0").repeat(16)}`
-}
-
-function envelopeDoc(): any {
-  return {
-    network: "sandbox",
-    slot: CONTRACT_SERVICE_VERSION,
-    gitSha: GIT_SHA,
-    oxide: {
-      manifestUrl: "http://localhost:8083/oxide/sandbox.json",
-      portal: PORTAL,
-      timestamp: "2026-08-12T00:00:00.000Z",
-      rollupVersion: "1821665230",
-    },
-    contracts: {
-      adminAccount: { address: ADMIN_ACCOUNT, classId: classIdOf("adminAccount") },
-      sponsorFPC: { address: SPONSOR_FPC, classId: classIdOf("sponsorFPC") },
-      oidcKeyRegistry: { address: OIDC_KEY_REGISTRY, classId: classIdOf("oidcKeyRegistry") },
-      passwordFPC: { address: PASSWORD_FPC, classId: classIdOf("passwordFPC") },
-      claimFpc: {
-        address: CLAIM_FPC,
-        classId: classIdOf("claimFpc"),
-        meta: { configHash: L2("c"), policyManifest: POLICY_MANIFEST },
-      },
-      paylinkDirect: { classId: classIdOf("paylinkDirect") },
-      paylinkEmail: { classId: classIdOf("paylinkEmail") },
-      obsidionAccountAlpha: { classId: classIdOf("obsidionAccountAlpha") },
-    },
-    vkeys: { zkJwtVkeyHash: VKEY_HASH },
-  }
-}
-
-function manifestDoc(): any {
-  return {
-    schemaVersion: "4",
-    deployments: [
-      {
-        schemaVersion: "1",
-        label: "v4",
-        portal: PORTAL,
-        deployedAt: "2026-08-12T00:00:00.000Z",
-        updatedAt: "2026-08-12T00:00:00.000Z",
-        gitSha: "0".repeat(40),
-        rollupVersion: "1821665230",
-        chainId: "31337",
-        token: "0x2222222222222222222222222222222222222222",
-        l2Token: L2_TOKEN,
-        enclaveUrl: "http://localhost:5071/rpc",
-        pool: "0x5555555555555555555555555555555555555555",
-        nameRegistry: "0x3333333333333333333333333333333333333333",
-        accountMetadataRegistry: "0x6666666666666666666666666666666666666666",
-        accountFactory: ACCOUNT_FACTORY,
-      },
-    ],
-  }
-}
-
-const ENDPOINTS: SandboxEndpoints = {
-  nodeUrl: "http://localhost:8080",
-  l1RpcUrl: "http://localhost:8545",
-  accountServiceUrl: "http://localhost:5060",
-  zkmoneyApiUrl: "http://localhost:5090",
-  paylinkDomain: "https://paylink.zk.money",
-  oxideManifestUrl: "http://localhost:8083/oxide/sandbox.json",
-}
-
-function build(overrides: Partial<Parameters<typeof buildSandboxProfile>[0]> = {}) {
-  return buildSandboxProfile({
-    envelope: envelopeDoc(),
-    manifest: manifestDoc(),
-    endpoints: ENDPOINTS,
-    now: () => new Date("2026-08-12T09:00:00.000Z"),
-    warn: () => {},
-    ...overrides,
-  })
-}
+  ADMIN_ACCOUNT,
+  CLAIM_FPC,
+  ENDPOINTS,
+  GIT_SHA,
+  L2,
+  L2_TOKEN,
+  OIDC_KEY_REGISTRY,
+  PASSWORD_FPC,
+  POLICY_MANIFEST,
+  PORTAL,
+  SPONSOR_FPC,
+  VKEY_HASH,
+  build,
+  classIdOf,
+  envelopeDoc,
+  liveVersion,
+  manifestDoc,
+} from "./sandboxProfileFixtures.ts"
 
 describe("sandbox profile document", () => {
   it("validates strictly", async () => {
@@ -607,142 +492,5 @@ describe("assets", () => {
     await expect(build({ envelope, manifest: legacySky(), readSymbol })).rejects.toThrow(
       /not the fee-token bridge/,
     )
-  })
-})
-
-describe("investing assets", () => {
-  const SKY_PORTAL = "0x7777777777777777777777777777777777777777"
-  const ASSET_PORTAL = "0x8888888888888888888888888888888888888888"
-  const ASSET_TOKEN = "0x9999999999999999999999999999999999999999"
-  const FEED = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  const ID = "invest-sasset-v4"
-  const WORDS = {
-    name: "Sandbox Asset",
-    symbol: "SAST",
-    about: "A test asset",
-    priceFrom: "A sandbox feed",
-    risk: "Test funds only",
-  }
-
-  /** Sky's savings, listed, and a bridge of an investing asset beside an executor with `adapters`. */
-  const withAsset = (adapters: Record<string, string> = {}) => {
-    const { portal, token, l2Token, ...shared } = manifestDoc().deployments[0]
-    return {
-      schemaVersion: "5",
-      deployments: [
-        {
-          ...shared,
-          features: {
-            "fea-sky-v4": {
-              project: "sky",
-              bridges: { sUsds: "brg-susds-v4", dai: "brg-dai-v4" },
-              contracts: {
-                skyEscrowFactory: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                skyWithdrawalExecutor: "0xcccccccccccccccccccccccccccccccccccccccc",
-              },
-            },
-            "fea-multistep-v4": {
-              project: "multistep",
-              bridges: {},
-              contracts: {
-                multiStepExecutor: "0xdddddddddddddddddddddddddddddddddddddddd",
-                portalDepositAdapter: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-                ...adapters,
-              },
-            },
-          },
-          bridges: [
-            {
-              portal: SKY_PORTAL,
-              token: L2("b").slice(0, 42),
-              l2Token: L2("b"),
-              bridgeId: "brg-susds-v4",
-            },
-            {
-              portal: ASSET_PORTAL,
-              token: ASSET_TOKEN,
-              l2Token: L2("c"),
-              bridgeId: "brg-sasset-v4",
-            },
-            { portal, token, l2Token, bridgeId: "brg-dai-v4" },
-          ],
-        },
-      ],
-    }
-  }
-  const asset = {
-    id: ID,
-    portal: ASSET_PORTAL,
-    base: PORTAL,
-    conversion: "None",
-    price: { kind: "chainlink", feed: FEED },
-  }
-  const readSymbol = async (token: string) => (token === ASSET_TOKEN ? "SAST" : "sUSDS")
-  const investBuild = (overrides: Partial<Parameters<typeof buildSandboxProfile>[0]> = {}) =>
-    build({
-      manifest: withAsset(),
-      readSymbol,
-      invest: [asset],
-      investCopy: { "invest-sasset": WORDS },
-      ...overrides,
-    })
-
-  it("lists each asset under portals.invest, beside Main and the savings it already lists", async () => {
-    const version = liveVersion(await investBuild())
-    expect(version.portals).toEqual({
-      main: [PORTAL],
-      savings: [{ id: "fea-sky-v4", portal: SKY_PORTAL, base: PORTAL, conversion: "DaiUsds" }],
-      invest: [asset],
-    })
-    expect(version.holdings).toEqual(["fea-sky-v4"])
-    expect(version.invest).toEqual([ID])
-    expect(version.investCopy).toEqual({ [ID]: WORDS })
-  })
-
-  it("names no asset for an investing asset's bridge, which may hold Main's token", async () => {
-    const version = liveVersion(await investBuild())
-    expect(version.assets?.map(({ portal }) => portal)).toEqual([PORTAL, SKY_PORTAL])
-  })
-
-  it("lists no asset off the pinned deployment, and keeps Main and the savings it lists", async () => {
-    const elsewhere = { ...asset, portal: "0x1212121212121212121212121212121212121212" }
-    for (const invest of [[], [elsewhere]]) {
-      const version = liveVersion(await investBuild({ invest }))
-      expect(version.portals).toEqual({
-        main: [PORTAL],
-        savings: [{ id: "fea-sky-v4", portal: SKY_PORTAL, base: PORTAL, conversion: "DaiUsds" }],
-      })
-      expect(version).not.toHaveProperty("invest")
-      expect(version).not.toHaveProperty("investCopy")
-      expect(version.holdings).toEqual(["fea-sky-v4"])
-    }
-  })
-
-  it("leaves out an asset the wallet would refuse, and warns of it", async () => {
-    const warn = vi.fn()
-    const unpriced = { ...asset, price: { kind: "pyth", feed: FEED } }
-    const version = liveVersion(await investBuild({ invest: [unpriced], warn }))
-    expect(version).not.toHaveProperty("invest")
-    expect(warn.mock.calls.flat().some((m) => m.includes(`${ID} (holding.unsupported`))).toBe(true)
-  })
-
-  it("lists an asset only once the executor has its conversion's adapter", async () => {
-    const usds = { ...asset, conversion: "DaiUsds" }
-    const warn = vi.fn()
-    const without = liveVersion(await investBuild({ invest: [usds], warn }))
-    expect(without).not.toHaveProperty("invest")
-    expect(warn).toHaveBeenCalledWith(
-      `sandbox profile: leaving out the holding ${ID} ` +
-        "(holding.unusableAddress: fea-multistep-v4 skyConverterAdapter)",
-    )
-    const skyConverterAdapter = "0x1313131313131313131313131313131313131313"
-    const manifest = withAsset({ skyConverterAdapter })
-    const listed = liveVersion(await investBuild({ manifest, invest: [usds] }))
-    expect(listed.invest).toEqual([ID])
-    expect(listed.portals?.invest).toEqual([usds])
-  })
-
-  it("refuses a listed asset without words", async () => {
-    await expect(investBuild({ investCopy: {} })).rejects.toThrow(/invest-sasset.*no words/)
   })
 })

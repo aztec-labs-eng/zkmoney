@@ -11,7 +11,7 @@
  *   pause | unpause      a paused vault takes and pays out nothing
  *   feed                 a spot asset's dollar price; `--usd` sets it
  */
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import {
   createPublicClient,
@@ -29,14 +29,16 @@ import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { MockV3AggregatorAbi } from "@oxide/l1-contracts/abis/MockV3Aggregator.js"
 import { investId, vaultBridges, vaultFeatureKey } from "./lib/holdingFeatures.js"
+import type { ConfigInvestPortal } from "@obsidion/config-client"
 import {
   FEED_DECIMALS,
+  feedAnswer,
   isSpotRow,
   isVaultRow,
   mockVaultArtifact,
   readSandboxHoldings,
 } from "./lib/sandboxHoldings.js"
-import { sandboxPortal } from "./sandboxManifest.js"
+import { SANDBOX_LABEL, sandboxPortal } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH, investPathOf } from "./sandboxPaths.js"
 
 const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
@@ -48,6 +50,15 @@ const USAGE =
   "       sandbox:vault feed [--tag <tag>] [--usd <n>]"
 
 const mintAbi = parseAbi(["function mint(address to, uint256 amount)"])
+
+const publicClient = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
+const write = async (to: Address, abi: Abi, functionName: string, args: readonly unknown[]) => {
+  const account = privateKeyToAccount(OWNER_KEY)
+  const walletClient = createWalletClient({ account, chain: foundry, transport: http(L1_RPC_URL) })
+  return publicClient.waitForTransactionReceipt({
+    hash: await walletClient.writeContract({ address: to, abi, functionName, args }),
+  })
+}
 
 const amountOf = (arg: string | undefined, decimals: number, max = false): bigint => {
   if (max && arg === "max") return maxUint256
@@ -68,27 +79,21 @@ async function feed(tag: string | undefined, usd: string | undefined): Promise<v
   const spots = readSandboxHoldings().filter(isSpotRow)
   const spot = tag ? spots.find((row) => row.tag === tag) : spots[0]
   if (!spot) throw new Error(`holdings.json lists no spot asset ${tag ?? ""}`)
-  const placed = JSON.parse(readFileSync(investPathOf(SANDBOX_MANIFEST_PATH), "utf8")) as {
-    label: string
-    invest: { id: string; price: { feed?: string } }[]
+  const path = investPathOf(SANDBOX_MANIFEST_PATH)
+  if (!existsSync(path)) {
+    throw new Error(
+      `no ${path}: the sandbox predates spot assets; pnpm sandbox:down --wipe && pnpm sandbox:up`,
+    )
   }
-  const id = investId(spot.tag, placed.label)
-  const address = placed.invest.find((entry) => entry.id === id)?.price.feed as Address | undefined
+  const placed = JSON.parse(readFileSync(path, "utf8")) as ConfigInvestPortal[]
+  const id = investId(spot.tag, SANDBOX_LABEL)
+  const address = placed.find((entry) => entry.id === id)?.price.feed as Address | undefined
   if (!address) throw new Error(`the sandbox deployment has no spot asset ${id}`)
 
-  const account = privateKeyToAccount(OWNER_KEY)
-  const publicClient = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
-  const walletClient = createWalletClient({ account, chain: foundry, transport: http(L1_RPC_URL) })
   if (usd !== undefined) {
-    const answer = amountOf(usd, FEED_DECIMALS)
-    if (answer === 0n) throw new Error(USAGE)
-    const hash = await walletClient.writeContract({
-      address,
-      abi: MockV3AggregatorAbi,
-      functionName: "setAnswer",
-      args: [answer],
-    })
-    await publicClient.waitForTransactionReceipt({ hash })
+    const answer = feedAnswer(usd)
+    if (!answer) throw new Error(USAGE)
+    await write(address, MockV3AggregatorAbi, "setAnswer", [answer])
   }
   const [, answer] = await publicClient.readContract({
     address,
@@ -105,7 +110,11 @@ async function main(): Promise<void> {
     allowPositionals: true,
   })
   const [command = "status", arg, second] = positionals
-  if (command === "feed") return feed(values.tag, values.usd)
+  if (command === "feed") {
+    if (arg !== undefined || values.vault !== undefined) throw new Error(USAGE)
+    return feed(values.tag, values.usd)
+  }
+  if (values.tag !== undefined || values.usd !== undefined) throw new Error(USAGE)
   const mocks = readSandboxHoldings()
     .filter(isVaultRow)
     .filter(({ vault }) => "mock" in vault)
@@ -117,16 +126,9 @@ async function main(): Promise<void> {
   const { id, base, held } = bridges
   const address = held.underlying as Address
 
-  const account = privateKeyToAccount(OWNER_KEY)
-  const publicClient = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
-  const walletClient = createWalletClient({ account, chain: foundry, transport: http(L1_RPC_URL) })
   const { abi } = mockVaultArtifact()
   const read = <T>(functionName: string, args: readonly unknown[] = []) =>
     publicClient.readContract({ address, abi, functionName, args }) as Promise<T>
-  const write = async (to: Address, toAbi: Abi, functionName: string, args: readonly unknown[]) =>
-    publicClient.waitForTransactionReceipt({
-      hash: await walletClient.writeContract({ address: to, abi: toAbi, functionName, args }),
-    })
   const decimals = Number(await read<number>("decimals"))
 
   switch (command) {

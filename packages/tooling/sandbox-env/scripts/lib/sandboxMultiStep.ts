@@ -21,8 +21,8 @@ export const MULTI_STEP_EXTERNALS = [
 export type MultiStepExternal = (typeof MULTI_STEP_EXTERNALS)[number]
 
 /**
- * Sky's DaiUsds, which the project's `skyConverterAdapter` binds. The project leaves it unset where
- * the chain has none, and deploys no adapter then.
+ * Sky's DaiUsds, which the project's `skyConverterAdapter` binds. At oxide's pin the project deploys
+ * that adapter on chain 1 alone; oxide d0f2e956 (#1599) deploys it wherever the variable is set.
  */
 export const SKY_DAI_USDS = "skyDaiUsds" as const
 
@@ -78,8 +78,10 @@ export async function externalVariables(
   externals: Externals,
 ): Promise<Record<string, string>> {
   const variables: Record<string, string> = {}
-  const sky = externals[SKY_DAI_USDS] ? [SKY_DAI_USDS] : ([] as const)
-  for (const name of [...MULTI_STEP_EXTERNALS, ...sky]) {
+  const names = externals[SKY_DAI_USDS]
+    ? [...MULTI_STEP_EXTERNALS, SKY_DAI_USDS]
+    : MULTI_STEP_EXTERNALS
+  for (const name of names) {
     const address = externals[name] ?? ABSENT_EXTERNAL
     const code = await client.getCode({ address })
     if (!code || code === "0x") throw new Error(`multistep external ${name} ${address} has no code`)

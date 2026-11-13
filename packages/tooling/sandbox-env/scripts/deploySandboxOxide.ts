@@ -8,7 +8,6 @@ import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./shar
 import {
   type OxideSandboxOutputs,
   type SandboxBridgeOutputs,
-  SANDBOX_LABEL,
   depositBridges,
   sandboxDeployment,
   sandboxInvestPortals,
@@ -62,6 +61,7 @@ import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { readForkSky, skyVariables, wardDevAccounts } from "./lib/sandboxFork.js"
 import {
+  deployMockFeed,
   deploySpots,
   deployVaults,
   isSpotRow,
@@ -95,7 +95,6 @@ import {
   MockUniswapV2PairBytecode,
   MockUniversalRouterAbi,
   MockUniversalRouterBytecode,
-  MockV3AggregatorBytecode,
   MockWETH9Abi,
   MockWETH9Bytecode,
   NamePortalAbi,
@@ -584,15 +583,8 @@ export async function deployPortalWithToken(params: {
 
 // Chainlink-shaped ETH/USD feed stub: 8 decimals, $3,000 fixed answer. The subsidies price via
 // PRICE_FEED.decimals() + latestRoundData(), so these set deterministic sandbox subsidy economics.
-async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<EthAddress> {
-  const { address } = await deployL1Contract(
-    client,
-    MockV3AggregatorAbi,
-    MockV3AggregatorBytecode,
-    [8, 3000_00000000n],
-  )
-  return address
-}
+const deployMockPriceFeed = (client: ExtendedViemWalletClient): Promise<EthAddress> =>
+  deployMockFeed(client, 3000_00000000n)
 
 /** DAI the sandbox deposit subsidy holds to pay the relayer's gas on sweeps that credit its minimum. */
 const SANDBOX_SUBSIDY_FUNDING = 10_000n * 10n ** 18n
@@ -763,13 +755,7 @@ async function deploySwapOnWithdrawStack(
     [],
   )
   const threePool = threePoolAddress.toString() as Address
-  const { address: ethUsdFeedAddress } = await deployL1Contract(
-    client,
-    MockV3AggregatorAbi,
-    MockV3AggregatorBytecode,
-    [8, SWAP_ETH_USD_PRICE],
-  )
-  const ethUsdFeed = ethUsdFeedAddress.toString() as Address
+  const ethUsdFeed = (await deployMockFeed(client, SWAP_ETH_USD_PRICE)).toString() as Address
 
   const waitFor = async (hash: Hex) => {
     const receipt = await publicClient.waitForTransactionReceipt({ hash })
@@ -1780,7 +1766,9 @@ for the DAI bridge from those supplied addresses.`)
     ? env("OXIDE_SANDBOX_DEPLOYED_AT_BLOCK", "0")
     : String(await anvilPublicClient(l1RpcUrl).getBlockNumber())
   const holdings =
-    env("OXIDE_SANDBOX_VAULTS", adoptShared ? "0" : "1") !== "0" ? readSandboxHoldings() : []
+    !deployed && env("OXIDE_SANDBOX_VAULTS", adoptShared ? "0" : "1") !== "0"
+      ? readSandboxHoldings()
+      : []
   const outputs = deployed
     ? envOutputs()
     : await deployLocalOxideSandbox({
@@ -1830,7 +1818,7 @@ for the DAI bridge from those supplied addresses.`)
   atomicWrite(manifestPath, `${JSON.stringify(sandboxManifestDocument(manifest), null, 2)}\n`)
   atomicWrite(
     investPathOf(manifestPath),
-    `${JSON.stringify({ label: SANDBOX_LABEL, invest: sandboxInvestPortals(outputs) }, null, 2)}\n`,
+    `${JSON.stringify(sandboxInvestPortals(outputs), null, 2)}\n`,
   )
 
   if (values.writeEnv) {

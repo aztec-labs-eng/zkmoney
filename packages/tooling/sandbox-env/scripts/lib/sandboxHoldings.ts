@@ -2,13 +2,13 @@
  * The sandbox's holdings, from `holdings.json`. A vault is a MockVault the deploy makes over Main's
  * token (`mock`, its share symbol), or one already on L1 (`address`), which the deploy skips where
  * it has no code, as a mainnet vault on a plain sandbox. Each gets a bridge of its shares. A spot
- * row is an investing asset: a bridge of Sky's USDS, which DaiUsds converts to and from Main's token
- * 1:1, priced by a MockV3Aggregator the deploy makes.
+ * row is an investing asset.
  */
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
+import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import {
   MockV3AggregatorAbi,
@@ -28,10 +28,29 @@ const ARTIFACT = fileURLToPath(
 )
 const BUILD = fileURLToPath(new URL("../build-contracts.sh", import.meta.url))
 const TAG = /^[a-z0-9]+(-[a-z0-9]+)*$/
-/** A dollar price with at most the feed's decimals. */
-const USD = /^\d+(\.\d{1,8})?$/
 /** The decimals of a Chainlink USD feed, which the mock answers in. */
 export const FEED_DECIMALS = 8
+const USD = new RegExp(`^\\d+(\\.\\d{1,${FEED_DECIMALS}})?$`)
+
+/** The feed's answer for a dollar price, or undefined for one that is malformed or zero. */
+export function feedAnswer(usd: string): bigint | undefined {
+  const answer = USD.test(usd) ? parseUnits(usd, FEED_DECIMALS) : 0n
+  return answer > 0n ? answer : undefined
+}
+
+/** A Chainlink-shaped USD feed that answers `answer` at the current block's timestamp. */
+export async function deployMockFeed(
+  client: ExtendedViemWalletClient,
+  answer: bigint,
+): Promise<EthAddress> {
+  const { address } = await deployL1Contract(
+    client,
+    MockV3AggregatorAbi,
+    MockV3AggregatorBytecode,
+    [FEED_DECIMALS, answer],
+  )
+  return address
+}
 
 export interface SandboxVault {
   /** The vault's bridge row key, and its feature's tag. */
@@ -83,6 +102,8 @@ export function parseSandboxHoldings(list: unknown, where: string): SandboxHoldi
   if (new Set(rows.map(({ tag }) => tag)).size !== rows.length) {
     throw new Error(`${where} lists a tag twice`)
   }
+  // The factory deploys one portal per token, and every spot asset holds USDS.
+  if (rows.filter(isSpotRow).length > 1) throw new Error(`${where} lists more than one spot asset`)
   return rows
 }
 
@@ -112,7 +133,7 @@ function sandboxSpot(row: Record<string, unknown>, fail: (what: string) => never
   }
   if (token !== "usds") fail('token must be "usds", Sky\'s USDS')
   const { mock, ...other } = (price ?? {}) as Record<string, unknown>
-  if (Object.keys(other).length || typeof mock !== "string" || !USD.test(mock) || !Number(mock)) {
+  if (Object.keys(other).length || typeof mock !== "string" || !feedAnswer(mock)) {
     fail("price must be { mock: <dollars> }, above zero")
   }
   return row as unknown as SandboxSpot
@@ -222,12 +243,7 @@ export async function deploySpots(params: {
       continue
     }
     console.log(`Deploying the feed and portal of ${spot.name} (${spot.tag})...`)
-    const { address } = await deployL1Contract(
-      params.client,
-      MockV3AggregatorAbi,
-      MockV3AggregatorBytecode,
-      [FEED_DECIMALS, parseUnits(spot.price.mock, FEED_DECIMALS)],
-    )
+    const feed = await deployMockFeed(params.client, feedAnswer(spot.price.mock)!)
     const deployedAtBlock = String(await params.client.getBlockNumber())
     const { portal, l2Token } = await params.deployPortal(usds)
     deployed.push({
@@ -237,7 +253,7 @@ export async function deploySpots(params: {
       portal,
       l2Token,
       deployedAtBlock,
-      feed: address.toString() as Address,
+      feed: feed.toString() as Address,
     })
   }
   return deployed

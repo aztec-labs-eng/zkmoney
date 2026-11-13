@@ -9,7 +9,6 @@ import {
   WALLET_TOKEN_SYMBOL,
 } from "@obsidion/core/constants"
 import {
-  bridgeByPortal,
   deploymentHoldings,
   feeTokenBridge,
   isSpot,
@@ -251,10 +250,8 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     const sha = pinOf(entry.gitSha)
     return { portal: entry.portal, ...(sha ? { expectedGitSha: sha } : {}) }
   }
-  const placed = (input.invest ?? []).filter(
-    (entry) => bridgeByPortal(deployment, entry.portal) && bridgeByPortal(deployment, entry.base),
-  )
-  // An investing asset's token may be another asset's, so it names no asset.
+  const placed = input.invest ?? []
+  // An investing asset is bought from Main, never deposited, so it is no asset.
   const others = deployment.bridges.filter(
     (bridge) =>
       bridge !== pinnedBridge && !placed.some((entry) => samePortal(entry.portal, bridge.portal)),
@@ -373,7 +370,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
  * deposit surfaces offer without `portals`, and every listed holding is savings, as `holdings`
  * requires.
  */
-export function sandboxPortals(
+function sandboxPortals(
   feePortal: string,
   holdings: readonly Holding[],
   invest: readonly ConfigInvestPortal[],
@@ -475,17 +472,16 @@ async function main() {
     >,
     ...(existsSync(investPathOf(manifestPath))
       ? {
-          invest: (
-            readJson(investPathOf(manifestPath), "sandbox investing assets") as {
-              invest: ConfigInvestPortal[]
-            }
-          ).invest,
-          investCopy: readJson(SANDBOX_INVEST_COPY_PATH, "sandbox investing asset words") as Record<
-            string,
-            AssetWords
-          >,
+          invest: readJson(
+            investPathOf(manifestPath),
+            "sandbox investing assets",
+          ) as ConfigInvestPortal[],
         }
       : {}),
+    investCopy: readJson(SANDBOX_INVEST_COPY_PATH, "sandbox investing asset words") as Record<
+      string,
+      AssetWords
+    >,
     ...(retired ? { retired, retiredProfileUrl } : {}),
   })
   writeProfileFile(path, profile)

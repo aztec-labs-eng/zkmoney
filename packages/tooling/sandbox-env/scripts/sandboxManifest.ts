@@ -266,15 +266,12 @@ export const depositBridges = (outputs: OxideSandboxOutputs): SandboxBridgeOutpu
   deploymentBridges(outputs).filter(({ key }) => !outputs.invest?.some((spot) => spot.key === key))
 
 /** The deployment's investing assets, as the profile's `portals.invest` names them. */
-export function sandboxInvestPortals(
-  outputs: OxideSandboxOutputs,
-  label: string = SANDBOX_LABEL,
-): ConfigInvestPortal[] {
+export function sandboxInvestPortals(outputs: OxideSandboxOutputs): ConfigInvestPortal[] {
   return (outputs.invest ?? []).map(({ key, conversion, feed }) => {
     const bridge = outputs.bridges?.find((row) => row.key === key)
-    if (!bridge) throw new Error(`investing asset ${key} is no bridge of ${label}`)
+    if (!bridge) throw new Error(`investing asset ${key} is no bridge of ${SANDBOX_LABEL}`)
     return {
-      id: investId(key, label),
+      id: investId(key, SANDBOX_LABEL),
       portal: bridge.portal,
       base: outputs.portal,
       conversion,
