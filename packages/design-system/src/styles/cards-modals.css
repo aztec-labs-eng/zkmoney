@@ -2197,6 +2197,10 @@
 .zkm-shell-pill--plain {
   padding-inline: var(--space-10);
 }
+.zkm-shell-pill--icon,
+.zkm-shell-pill--icon.zkm-shell-pill--leading {
+  padding: var(--space-6);
+}
 .zkm-section-header .zkm-shell-pill {
   align-self: center;
 }
@@ -2739,6 +2743,11 @@
   border: 1px solid var(--border-card);
   border-radius: var(--radius-12);
   background: var(--surface-faint);
+}
+.zkm-feed-skeleton__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
 }
 .zkm-feed-row__main {
   display: flex;

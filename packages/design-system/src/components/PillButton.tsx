@@ -19,6 +19,8 @@ export interface PillButtonProps {
   ariaExpanded?: boolean
   ariaControls?: string
   ariaHasPopup?: "dialog" | "menu" | "listbox"
+  /** Shows only `icon`; the label becomes the accessible name. */
+  iconOnly?: boolean
 }
 
 /** A small glass capsule button: "View all", "Create link", "New request", "Export CSV", "Filters". */
@@ -33,6 +35,7 @@ export function PillButton({
   ariaExpanded,
   ariaControls,
   ariaHasPopup,
+  iconOnly = false,
 }: PillButtonProps) {
   const glyph = { sm: 12, md: 14, control: 16 }[size]
   return (
@@ -44,17 +47,18 @@ export function PillButton({
         !icon && !trailingIcon && "zkm-shell-pill--plain",
         size === "md" && "zkm-shell-pill--md",
         size === "control" && "zkm-shell-pill--control",
+        iconOnly && "zkm-shell-pill--icon",
       ]
         .filter(Boolean)
         .join(" ")}
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? (iconOnly ? label : undefined)}
       aria-expanded={ariaExpanded}
       aria-controls={ariaControls}
       aria-haspopup={ariaHasPopup}
       onClick={onClick}
     >
       {icon && <Icon name={icon} size={glyph} />}
-      {label}
+      {!iconOnly && label}
       {trailingIcon && <Icon name={trailingIcon} size={glyph} />}
       {count !== undefined && <CountBadge count={count} size="sm" />}
     </button>

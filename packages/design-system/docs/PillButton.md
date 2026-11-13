@@ -5,4 +5,6 @@ A small glass capsule with a 12px label, as "View all" beside a section title or
 
 `size="control"` is the 32px capsule on the brighter `--surface-segment-selected` fill, with a 14px label and a 16px glyph, for a control that opens a panel over the page, as the Activity "Filters" pill with the `equalizer-line` glyph. `count` adds a small brand capsule (`CountBadge size="sm"`) after the label, as the number of filters applied; set `ariaLabel` to say what it counts, such as "Filters, 3 applied". `ariaExpanded`, `ariaControls` and `ariaHasPopup` pass through to the button for a trigger of a `Popover` or menu.
 
+`iconOnly` shows just `icon` in a round capsule and makes `label` its accessible name, as Export CSV in the phone Activity header, where the title needs the room.
+
 Use it for a light secondary action in a header or card. A screen's main action is `PrimaryGradientButton`.

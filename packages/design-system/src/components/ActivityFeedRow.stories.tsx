@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ActivityFeedRow, SectionHeader } from "@obsidion/web-ds"
+import { ActivityFeedRow, ActivityFeedSkeleton, SectionHeader } from "@obsidion/web-ds"
 
 const meta = {
   title: "Rows & Lists/ActivityFeedRow",
@@ -98,4 +98,9 @@ export const Grouped: Story = {
       </section>
     </div>
   ),
+}
+
+export const Loading: Story = {
+  args: { title: "", subtitle: "", amount: "" },
+  render: () => <ActivityFeedSkeleton rows={4} />,
 }
