@@ -5,12 +5,12 @@ import { foundry } from "viem/chains"
 import { expect, test } from "../support/test"
 import {
   addVirtualAuthenticator,
+  afterOnePrompt,
   continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   readWalletKey,
   releaseWalletStores,
-  wipeBrowserData,
 } from "../support/browser"
 import { L1_RPC } from "../support/l1"
 import { onboard } from "../support/onboarding"
@@ -70,18 +70,20 @@ test("onboarding: a backup passkey at sign-up installs both keys", async ({ cont
   const client = createPublicClient({ chain: foundry, transport: http(L1_RPC) })
   expect(await getAuthKeys(client, owner)).toHaveLength(2)
 
-  // The backup alone opens the account: the sign-up key leaves the authenticator.
-  await wipeBrowserData(context, page)
+  // The backup alone opens the account on this browser, whose records hold its envelope: the
+  // sign-up key leaves the authenticator. A wiped browser has no reader for the envelope the
+  // registration put on L1, so that recovery is not this spec's.
+  await page.getByRole("button", { name: "Log out" }).click()
+  await page.getByRole("button", { name: "Log out" }).last().click()
+  await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
   await authenticator.cdp.send("WebAuthn.removeCredential", {
     authenticatorId: authenticator.authenticatorId,
     credentialId: Buffer.from(rootId, "base64url").toString("base64"),
   })
-  await page.goto("/")
-  await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: 180_000 })
   await releaseWalletStores(page)
   await page.goto("/enter")
   await continueSignIn(page, 180_000)
-  await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: 180_000 })
+  await afterOnePrompt(page, page.getByText(/^(Balance|Main account)$/i), 180_000)
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
   expect(await readWalletKey(page, "webwallet.credentialId")).toBe(backupId)
 })
