@@ -55,7 +55,7 @@ import {
   SavingsFeedEntry,
   useVaultNames,
   useVaults,
-} from "../ActivityFeedEntry/ActivityFeedEntry"
+} from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import {
   ActivityFilters,
   dateLabel,

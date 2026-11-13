@@ -53,7 +53,7 @@ import { ActivityListSkeleton } from "../../../ui/Skeletons"
 import {
   ActivityFeedEntry,
   useVaultNames,
-} from "../../activity/ActivityFeedEntry/ActivityFeedEntry"
+} from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { fmt } from "../../../lib/fmt"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
