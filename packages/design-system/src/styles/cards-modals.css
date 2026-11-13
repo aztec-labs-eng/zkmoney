@@ -2803,6 +2803,11 @@
 .zkm-feed-row__badge--failed {
   background: var(--badge-failed);
 }
+@media (prefers-reduced-motion: reduce) {
+  .zkm-feed-row__badge .zkm-spinner-icon {
+    animation: none;
+  }
+}
 .zkm-feed-row__text {
   display: flex;
   flex: 1 1 0;
