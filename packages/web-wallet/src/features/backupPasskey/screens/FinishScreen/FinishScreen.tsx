@@ -93,6 +93,43 @@ function FinishSteps({
   )
 }
 
+/** B10's rows: the network's confirmation, the links taken back, then the balances moving. */
+function automaticRows({ rows = [] }: Finish["progress"]): MoveStepRow[] {
+  const auto = copy.automatic
+  const links = rows.find((row) => row.kind === "links")
+  const balances = rows.filter((row) => row.kind !== "links")
+  const names = [...new Set(balances.map((row) => (row.kind === "funds" ? "main" : row.kind)))].map(
+    (kind) => auto[kind as "main" | "savings" | "other"],
+  )
+  const named =
+    names.length < 2
+      ? names[0]
+      : fmt(auto.and, { a: names.slice(0, -1).join(", "), b: names.at(-1)! })
+  const moved = balances.length > 0 && balances.every((row) => row.state === "done")
+  const linkRow = (count: number, done: boolean): MoveStepRow =>
+    done
+      ? {
+          label: count === 1 ? auto.link : fmt(auto.links, { count }),
+          detail: auto.linksDetail,
+          state: "done",
+        }
+      : {
+          label: count === 1 ? auto.linksTaking : fmt(auto.linksTakingMany, { count }),
+          state: "current",
+        }
+  return [
+    { label: auto.confirmed, detail: auto.confirmedDetail, state: "done" },
+    ...(links && links.kind === "links" && links.count > 0
+      ? [linkRow(links.count, links.state === "done")]
+      : []),
+    {
+      label: moved ? auto.moved : auto.funds,
+      ...(named && { detail: named }),
+      state: moved ? "done" : links && links.state !== "done" ? "todo" : "current",
+    },
+  ]
+}
+
 /**
  * A6: the last approvals, one per open paylink taken back and per part of the balance moved. C7 is
  * a closed prompt, shown on the step.
@@ -154,6 +191,20 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
     )
   // While an approval is still to come the sheet asks to stay open, and offers no Close.
   const closes = offersClose(screen)
+  if (closes && screen.progress.automatic && !screen.linkExpiring)
+    return (
+      <SheetShell
+        hero="key"
+        title={copy.automatic.title}
+        lead={copy.automatic.lead}
+        primary={closeAction(actions, "plain")}
+      >
+        <MoveSteps caption={copy.step} rows={automaticRows(screen.progress)} />
+        {screen.progress.relanding && (
+          <InfoBox title={relandingCopy.title}>{relandingCopy.line}</InfoBox>
+        )}
+      </SheetShell>
+    )
   return (
     <SheetShell
       hero="key"

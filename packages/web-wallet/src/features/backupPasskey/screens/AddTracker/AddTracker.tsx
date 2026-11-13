@@ -4,7 +4,7 @@ import { usdFromCents } from "../../../../ui/format"
 import { addCost } from "../../backupCost"
 import { failureLine, type BackupFailure } from "../../backupFailure"
 import { relandingCopy } from "../../backupPasskeyCopy"
-import type { BackupActions, BackupSaved, Tracked } from "../../backupScreen"
+import { shownStep, type BackupActions, type BackupSaved, type Tracked } from "../../backupScreen"
 import copy from "./AddTracker.copy"
 import styles from "./AddTracker.module.css"
 
@@ -70,7 +70,7 @@ const savedLine = (saved?: BackupSaved) =>
     : fmt(copy.savedIn, { manager: saved.manager })
 
 /**
- * The add's four steps. The current one shows the attempt's failure, else `prompt`, else the
+ * The add's four steps, the last one automatic where the pay's approval covers the move. The current one shows the attempt's failure, else `prompt`, else the
  * sweep re-landing while it does, else `line`. A failure or prompt keeps the step's line, and the
  * re-landing shows as a note below.
  */
@@ -84,7 +84,7 @@ export function AddTracker({
   /** What the step asks the user to do. */
   prompt?: StepLine
 }) {
-  const { step, stage, relanding } = screen.progress
+  const { step, stage, relanding, automatic } = screen.progress
   const approver = approverOf(screen)
   const kept = screen.failure ? failedLine(screen.failure) : prompt
   const shown = kept ?? (relanding ? RELANDING : line)
@@ -103,12 +103,9 @@ export function AddTracker({
     { label: copy.saved, detail: savedLine(screen.savedIn), state: "done" },
     step > 2
       ? {
-          label: fmt(copy.approved, { approver }),
+          label: copy.approvedAndPaid,
           // What left the balance, as the pay button named it.
-          detail:
-            screen.paid === undefined
-              ? undefined
-              : fmt(copy.paid, { amount: usdFromCents(addCost(screen.paid).total) }),
+          detail: screen.paid === undefined ? undefined : usdFromCents(addCost(screen.paid).total),
           state: "done",
         }
       : // The payment is on this step too, so once approved it names the payment and stays current.
@@ -116,11 +113,17 @@ export function AddTracker({
     step > 3
       ? { label: copy.confirmed, detail: copy.confirmedDetail, state: "done" }
       : { label: step === 3 ? copy.waiting : copy.wait, ...at(3) },
-    { label: copy.finish, ...at(4) },
+    automatic
+      ? { label: copy.move, detail: copy.automatic, ...at(4) }
+      : { label: copy.finish, ...at(4) },
   ]
   return (
     <>
-      <StepTracker label={copy.label} progress={fmt(copy.progress, { step })} steps={steps} />
+      <StepTracker
+        label={copy.label}
+        progress={fmt(copy.progress, { step: shownStep(screen.progress) })}
+        steps={steps}
+      />
       {shown?.tone && shown.tone !== "progress" && (
         <p className={styles.announce} role="alert">
           {shown.say ?? shown.detail}

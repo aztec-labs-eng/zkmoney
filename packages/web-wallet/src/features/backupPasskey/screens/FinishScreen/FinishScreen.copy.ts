@@ -30,6 +30,24 @@ export default {
       several: "Keep this open. A few more approvals to go.",
     },
   },
+  // B10: the move runs on the approval given with the pay.
+  automatic: {
+    title: "Moving your funds",
+    lead: "Your backup is confirmed. Your funds are moving to your protected account, using the approval you already gave. Nothing else to approve.",
+    confirmed: "Network confirmed",
+    confirmedDetail: "Done",
+    link: "Took back 1 payment link",
+    links: "Took back {count} payment links",
+    linksTaking: "Taking back 1 payment link",
+    linksTakingMany: "Taking back {count} payment links",
+    linksDetail: "Shows as Cancelled",
+    funds: "Moving your funds",
+    moved: "Funds moved",
+    main: "Main Account",
+    savings: "Savings",
+    other: "Other balance",
+    and: "{a} and {b}",
+  },
   // Step 4 as the move's rows. Proposed copy, pending review.
   step: "Step 4 of 4",
   rows: {

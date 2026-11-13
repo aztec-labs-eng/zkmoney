@@ -292,6 +292,37 @@ const run = (chunks: Chunk[], resume: ResumeAnswer, over: Partial<Run> = {}) =>
     resume,
     { tokens: TOKENS },
   )
+/** What the pay's approval authorized: the link's refund, then Main Account's and Savings' moves. */
+const PREAUTH: NonNullable<BackupRotationRecord["preauth"]> = {
+  funding: "attempt-1",
+  batches: [{ intents: [word(0x31), word(0x32), word(0x33), word(0x34)], witness: "0x5a" }],
+  sends: [
+    { link: "capture-link", nonce: word(0x40), batch: 0 },
+    { token: MAIN, amount: (60n * DAI).toString(), nonce: word(0x41), batch: 0 },
+    { token: SAVINGS, amount: (60n * DAI).toString(), nonce: word(0x42), batch: 0 },
+  ],
+}
+/** B10: the covered move under way, nothing to approve. */
+const automatic = (chunks: Chunk[]) =>
+  saved(
+    moving({
+      phase: "rerooted",
+      refunds: { links: [{ ...TAKEN.refunds!.links[0]!, preauth: 0 }] },
+      preauth: PREAUTH,
+      move: {
+        runs: [
+          {
+            plannedAt: 1,
+            m: chunks.length,
+            depositBound: false,
+            chunks: chunks.map((c, i) => ({ ...c, preauth: i + 1 })),
+          },
+        ],
+      },
+    }),
+    { wait: "chunk" },
+    { tokens: TOKENS },
+  )
 const parked = (
   attention: BackupRotationRecord["attention"],
   over: Partial<BackupRotationRecord> = {},
@@ -425,6 +456,12 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: saved(signed({ phase: "funded", ...funding() }), {}, LANDED),
   },
+  // B9: paid, the move already approved
+  "adding-automatic": {
+    screen: "adding",
+    keys: [SIGN_UP],
+    input: saved(signed({ phase: "funded", ...funding(), preauth: PREAUTH }), {}, LANDED),
+  },
   "adding-delayed": {
     screen: "adding",
     keys: [SIGN_UP],
@@ -440,6 +477,12 @@ export const BACKUP_FIXTURES = {
     screen: "finish",
     keys: [SIGN_UP],
     input: saved(moving(), { wait: "approval" }),
+  },
+  // B10: the move runs on the approval given with the pay
+  "finish-automatic": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: automatic([chunk(MAIN, "submitted"), chunk(SAVINGS, "planned")]),
   },
   "finish-declined": {
     screen: "finish",

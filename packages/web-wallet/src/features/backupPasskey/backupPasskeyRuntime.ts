@@ -1,4 +1,7 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AuthWitness } from "@aztec-labs/aztec.js/authorization"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
@@ -11,17 +14,22 @@ import {
   loadRecords,
   observeSipas,
   operationIndex,
+  payApprovals,
+  planPreauthorizedMoves,
   pubkeyToR1KeyArg,
   RootPasskeyRequiredError,
   signAccountUserOp,
+  signatureOf,
   stampWithdrawal,
   unreadDeposits,
   withNotes,
   withOperation,
   type BackupRotationRecord,
+  type MovePreauth,
   type OutcomeNode,
   type PaylinkRecord,
   type RotationFlowDeps,
+  type SendAuth,
   type SignInput,
 } from "@obsidion/front-core"
 import {
@@ -33,6 +41,7 @@ import {
   assertBackupSweepProfitable,
   backupSweepRefused,
   buildBackupSweep,
+  chainInfoFields,
   fundingAmount,
   isWithdrawalSpent,
   nextOperationId,
@@ -44,6 +53,7 @@ import {
   readTokenBalanceAt,
   rotationUserOpHash,
   settledBlockNumber,
+  signIntents,
   verifyPersistedRotation,
   type BackupPasskeyAdd,
   type FundingAmount,
@@ -51,6 +61,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type PersistedRotation,
+  type PreauthorizedIntents,
   type RotationIntent,
 } from "@obsidion/sdk"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
@@ -75,6 +86,7 @@ import { tokenMetadata } from "../sipa/loadDepositFacts"
 import {
   creatorLinkFor,
   linkRefundable,
+  recoverLinkIntent,
   recoverSponsoredLink,
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
@@ -98,6 +110,15 @@ import {
 import { accountRotations } from "./backupRotations"
 import { activeNamespace, signedInAccount, type Session } from "../../session/session"
 import { linkFragmentOf } from "../../ui/screens/activityView"
+
+/** What a covered move's send takes in place of a prompt. */
+const covering = (auth: SendAuth) => ({
+  authwitNonce: Fr.fromHexString(auth.nonce),
+  preauthorized: {
+    intents: auth.intents.map((i) => Fr.fromHexString(i)),
+    ...(auth.witness && { witness: AuthWitness.fromString(auth.witness) }),
+  },
+})
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
@@ -459,8 +480,9 @@ export async function buildBackupFlowDeps(input: {
   }
   const fragmentOf = (link: PaylinkRecord) => (link.paylink ? linkFragmentOf(link.paylink) : null)
   /** Paylink calls as the one-key account: only the link's creator can take it back. */
-  const linkDeps = async (): Promise<SponsoredPaylinkDeps> => {
-    const account = await oneKeyAccount((await signedChange()).source)
+  const linkDeps = async (): Promise<SponsoredPaylinkDeps> =>
+    linkDepsOf(await oneKeyAccount((await signedChange()).source))
+  const linkDepsOf = async (account: ObsidionAccount): Promise<SponsoredPaylinkDeps> => {
     const [tokenService, teeSigner] = await Promise.all([
       l2TokenService(session.page, account, l2Token),
       chain.teeSignerOfToken(l2Token),
@@ -473,6 +495,36 @@ export async function buildBackupFlowDeps(input: {
       rollupAddress: wallet.networkId,
       session,
     }
+  }
+  /**
+   * The moves the pay of `amount` leaves to make, each with the nonce and intent it is sent under
+   * through `fpc`: the open links' refunds, then the balances' transfers to `destination`.
+   */
+  const coverableMoves = async (destination: string, amount: bigint, fpc: AztecAddress) => {
+    const user = keys.account.getAddress()
+    const [holdings, { open }] = await Promise.all([
+      readMoveBalances(chain, wallet, contractService, user),
+      linksOf(user.toString()),
+    ])
+    const links = open.flatMap((row) => {
+      const link = fragmentOf(row)
+      return link ? [{ link, token: l2Token, amount: row.amountAtomic }] : []
+    })
+    const sends = planPreauthorizedMoves({ pay: { token: l2Token, amount }, holdings, links })
+    const paylinks = links.length > 0 ? await linkDepsOf(keys.account) : undefined
+    const to = AztecAddress.fromStringUnsafe(destination)
+    return Promise.all(
+      sends.map(async (send) => {
+        const nonce = Fr.random()
+        const intent =
+          "link" in send
+            ? await recoverLinkIntent(paylinks!, send.link, fpc, nonce)
+            : await (
+                await sponsoredTokenService(session.page, keys.account, send.token)
+              ).sponsoredTransferIntent(user, to, send.amount, { fpcAddress: fpc }, nonce)
+        return { send, nonce, intent }
+      }),
+    )
   }
   /** Reads pinned to one block, for the portal's release check at the settled block. */
   const clientAt = (blockNumber: number) =>
@@ -627,6 +679,10 @@ export async function buildBackupFlowDeps(input: {
       ])
       const { rotation } = prepared
       const refunds = links.map((row) => row.amountAtomic)
+      // Main Account's token comes first, and the refunds land in it.
+      const moves = moveCount(
+        balances.map((b, i) => (i === 0 ? { ...b, shape: withNotes(b.shape, refunds) } : b)),
+      )
       return {
         prepared: {
           owner,
@@ -645,12 +701,10 @@ export async function buildBackupFlowDeps(input: {
           fundingAmount: funding.amount.toString(),
           deposited: depositedAmount(funding, funding.amount).toString(),
           credited: funding.credited.toString(),
-          approvals: 1,
+          // The pay's prompt, and one more per further batch of the moves it authorizes.
+          approvals: payApprovals(links.length + moves),
           refunds: links.length,
-          // Main Account's token comes first, and the refunds land in it.
-          moves: moveCount(
-            balances.map((b, i) => (i === 0 ? { ...b, shape: withNotes(b.shape, refunds) } : b)),
-          ),
+          moves,
           takesMs,
         },
         fromBlock: Number(head),
@@ -717,6 +771,50 @@ export async function buildBackupFlowDeps(input: {
         currentDeployment(envTuple),
         withdrawalExecutorFee(chain, envTuple),
       ])
+      // A move that cannot be planned now is left to ask for its own approval later.
+      const moves = await coverableMoves(plan.address, amount, sponsor.fpcAddress).catch(
+        (err: unknown) => {
+          console.warn("backup: the moves could not be authorized with the pay", err)
+          return []
+        },
+      )
+      let preauth: Omit<MovePreauth, "funding"> | undefined
+      const onAuthorized = async (first: PreauthorizedIntents & { witness: AuthWitness }) => {
+        const batches = [first]
+        const user = keys.account.getAddress()
+        const chainInfo = await chainInfoFields(wallet)
+        // Each further signature is one more prompt now; a closed one leaves its moves and the rest to ask later.
+        for (let at = 3; at < moves.length; at += 4) {
+          const intents = moves.slice(at, at + 4).map((m) => m.intent)
+          const witness = await signIntents(
+            keys.account.getAuthProvider(),
+            user,
+            chainInfo,
+            intents,
+          ).catch(() => undefined)
+          if (!witness) break
+          batches.push({ intents, witness })
+        }
+        preauth = {
+          batches: batches.map((b) => ({
+            intents: b.intents.map((i) => i.toString()),
+            witness: b.witness.toString(),
+          })),
+          sends: moves.flatMap(({ send, nonce }, i) =>
+            signatureOf(i) < batches.length
+              ? [
+                  {
+                    ...("link" in send
+                      ? { link: send.link }
+                      : { token: send.token, amount: send.amount.toString() }),
+                    nonce: nonce.toString(),
+                    batch: signatureOf(i),
+                  },
+                ]
+              : [],
+          ),
+        }
+      }
       const { result } = await runOperation(
         session,
         {
@@ -756,7 +854,10 @@ export async function buildBackupFlowDeps(input: {
                   withdrawal: withdrawalOptions(config, envTuple),
                   proverTip,
                   operationId: op.operationId,
-                  onTxHash,
+                  onTxHash: (hash, meta) =>
+                    onTxHash(hash, meta, preauth?.sends.length ? preauth : undefined),
+                  alsoAuthorize: moves.slice(0, 3).map((m) => m.intent),
+                  onAuthorized,
                 },
               ),
             reportContext: "backup:fund",
@@ -793,7 +894,7 @@ export async function buildBackupFlowDeps(input: {
       cap: (token) => moveCap(chain, token),
       // The sponsor refuses a send past the allowance; nothing is read ahead.
       usesLeft: async () => true,
-      send: async (token, amount, onTxHash, signal) => {
+      send: async (token, amount, onTxHash, signal, auth) => {
         sending = signal
         try {
           const { source, destination } = await signedChange()
@@ -806,6 +907,7 @@ export async function buildBackupFlowDeps(input: {
             userAccount: acting,
             useRawAmount: true,
             onTxHash,
+            ...(auth && covering(auth)),
           })
           session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
         } finally {
@@ -833,10 +935,16 @@ export async function buildBackupFlowDeps(input: {
           await creatorLinkFor(session, fragment),
           fragment,
         ),
-      refund: async (fragment, onTxHash, signal) => {
+      refund: async (fragment, onTxHash, signal, auth) => {
         sending = signal
         try {
-          await recoverSponsoredLink(await linkDeps(), fragment, undefined, onTxHash)
+          await recoverSponsoredLink(
+            await linkDeps(),
+            fragment,
+            undefined,
+            onTxHash,
+            auth && covering(auth),
+          )
         } finally {
           sending = undefined
         }

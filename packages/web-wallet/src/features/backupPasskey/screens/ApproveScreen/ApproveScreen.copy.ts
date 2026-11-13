@@ -17,23 +17,4 @@ export default {
     detail: "Getting the payment ready",
     pay: "Pay",
   },
-  pay: {
-    title: "Pay the network fee",
-    lead: "Your backup's approved. Paying adds it to your account, and once paid it can't be cancelled.",
-    detail: "Now pay {amount}",
-    // Proposed: the account the funding leaves, and its balance.
-    from: "Paying from",
-    account: "Main Account",
-    accountBalance: "Main Account · {balance}",
-    // Proposed.
-    fee: "Fee",
-    // Proposed.
-    breakdown: "How the fee adds up",
-    // Proposed.
-    total: "Total",
-    speed: "Speed",
-    time: "Time",
-    timeValue: "About {minutes} min",
-    pay: "Pay {amount}",
-  },
 } as const

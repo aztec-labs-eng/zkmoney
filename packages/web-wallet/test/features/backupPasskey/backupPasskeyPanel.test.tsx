@@ -75,7 +75,7 @@ import {
   recoveryCopy,
 } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
-import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
+import moveCopy from "../../../src/features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
 import type { BackupActions } from "../../../src/features/backupPasskey/backupScreen"
 import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/features/withdraw/speedChoice"
@@ -632,7 +632,7 @@ describe("the pay step's speed", () => {
   const wait = (releaseSeconds: number) => {
     const tail = (2 * 2 + Number(L1_SETTLED_DEPTH)) * RELEASE.l1SlotSeconds
     const minutes = Math.ceil((RELEASE.landingSeconds + releaseSeconds + tail) / 60)
-    return fmt(approveCopy.pay.timeValue, { minutes })
+    return fmt(moveCopy.lead, { minutes })
   }
   const time = {
     standard: wait(RELEASE.standardEtaSeconds),
@@ -668,18 +668,15 @@ describe("the pay step's speed", () => {
   it("opens on Faster, prices the cost and the time with the tip, and sends it inside the funding", async () => {
     const made = await payStep({ faster: OFFER })
     expect(speed()?.textContent).toBe(speedCopy.faster)
-    expect(fact(approveCopy.pay.from)).toBe(
-      fmt(approveCopy.pay.accountBalance, { balance: "$3.00" }),
-    )
-    expect(fact(approveCopy.pay.fee)).toBe(figures.faster.fee)
+    // What Main Account keeps after paying moves to the new account.
+    expect(fact(moveCopy.main)).toBe("$0.60")
+    expect(fact(moveCopy.fee)).toBe(figures.faster.fee)
     expect(breakdown()).toContain(figures.faster.withdrawalFee)
     expect(fact(holdCopy.label)).toBe(fmt(holdCopy.value, { amount: "$1.40" }))
-    expect(fact(approveCopy.pay.total)).toBe(figures.faster.total)
-    expect(fact(approveCopy.pay.time)).toBe(time.faster)
+    expect(fact(moveCopy.total)).toBe(figures.faster.total)
+    expect(container.textContent).toContain(time.faster)
     // The button names what leaves the balance, the hold included.
-    expect(fundButton()!.textContent).toBe(
-      fmt(approveCopy.pay.pay, { amount: figures.faster.total }),
-    )
+    expect(fundButton()!.textContent).toBe(fmt(moveCopy.pay, { amount: figures.faster.total }))
     expect(fundButton()!.disabled).toBe(false)
     const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(TIPPED)
@@ -693,12 +690,10 @@ describe("the pay step's speed", () => {
     const made = await payStep({ faster: OFFER })
     await pickSpeed("standard")
     expect(speed()?.textContent).toBe(speedCopy.standard)
-    expect(fact(approveCopy.pay.fee)).toBe(figures.standard.fee)
-    expect(fact(approveCopy.pay.total)).toBe(figures.standard.total)
-    expect(fundButton()!.textContent).toBe(
-      fmt(approveCopy.pay.pay, { amount: figures.standard.total }),
-    )
-    expect(fact(approveCopy.pay.time)).toBe(time.standard)
+    expect(fact(moveCopy.fee)).toBe(figures.standard.fee)
+    expect(fact(moveCopy.total)).toBe(figures.standard.total)
+    expect(fundButton()!.textContent).toBe(fmt(moveCopy.pay, { amount: figures.standard.total }))
+    expect(container.textContent).toContain(time.standard)
     const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(UNTIPPED)
     expect(stored.proverTip).toBeUndefined()
@@ -710,11 +705,9 @@ describe("the pay step's speed", () => {
     })
     await flush(3)
     await pickSpeed("standard")
-    expect(fact(approveCopy.pay.fee)).toBe(figures.standard.fee)
-    expect(fact(approveCopy.pay.total)).toBe(figures.standard.total)
-    expect(fundButton()!.textContent).toBe(
-      fmt(approveCopy.pay.pay, { amount: figures.standard.total }),
-    )
+    expect(fact(moveCopy.fee)).toBe(figures.standard.fee)
+    expect(fact(moveCopy.total)).toBe(figures.standard.total)
+    expect(fundButton()!.textContent).toBe(fmt(moveCopy.pay, { amount: figures.standard.total }))
     await pay(made)
     expect(sentPlan(made)).toMatchObject(UNTIPPED)
   })
@@ -725,20 +718,18 @@ describe("the pay step's speed", () => {
     })
     await flush(3)
     await pickSpeed("standard")
-    expect(fact(approveCopy.pay.fee)).toBe(figures.standard.total)
+    expect(fact(moveCopy.fee)).toBe(figures.standard.total)
     expect(fact(holdCopy.label)).toBeUndefined()
-    expect(fact(approveCopy.pay.total)).toBeUndefined()
-    expect(fundButton()!.textContent).toBe(
-      fmt(approveCopy.pay.pay, { amount: figures.standard.total }),
-    )
+    expect(fact(moveCopy.total)).toBeUndefined()
+    expect(fundButton()!.textContent).toBe(fmt(moveCopy.pay, { amount: figures.standard.total }))
   })
 
   it("refuses Faster when one transfer cannot carry the funding and the tip, and sends none", async () => {
     // The cap equals the untipped funding, so the tip on top never fits.
     const made = await payStep({ faster: OFFER, cap: 2n * DAI })
     expect(speed()?.textContent).toBe(speedCopy.standard)
-    expect(fact(approveCopy.pay.fee)).toBe(figures.standard.fee)
-    expect(fact(approveCopy.pay.time)).toBe(time.standard)
+    expect(fact(moveCopy.fee)).toBe(figures.standard.fee)
+    expect(container.textContent).toContain(time.standard)
     const [standard, blocked] = await speedOptions()
     expect(standard!.textContent).toContain(etaLabel(OFFER.standardEtaSeconds))
     expect(blocked!.textContent).toContain(BALANCE_TIP_BLOCKED_COPY)
@@ -771,7 +762,7 @@ describe("the pay step's speed", () => {
     await flush(3)
     await pickSpeed("faster")
     expect(speed()?.textContent).toBe(speedCopy.faster)
-    expect(fact(approveCopy.pay.fee)).toBe(figures.faster.fee)
+    expect(fact(moveCopy.fee)).toBe(figures.faster.fee)
     const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(TIPPED)
     expect(stored).toMatchObject(TIPPED)
@@ -781,8 +772,8 @@ describe("the pay step's speed", () => {
     const made = await payStep({ faster: { ...OFFER, worstSpeedupSeconds: 30 } })
     expect(speed()?.textContent).toBe(speedCopy.faster)
     expect(speed()?.disabled).toBe(true)
-    expect(fact(approveCopy.pay.fee)).toBe(figures.standard.fee)
-    expect(fact(approveCopy.pay.time)).toBe(time.standard)
+    expect(fact(moveCopy.fee)).toBe(figures.standard.fee)
+    expect(container.textContent).toContain(time.standard)
     const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(UNTIPPED)
     expect(stored.proverTip).toBeUndefined()
@@ -799,23 +790,23 @@ describe("the pay step's speed", () => {
     await flush(3)
     expect(container.querySelector('[aria-busy="true"]')?.textContent).toContain(speedCopy.checking)
     expect(fundButton()!.disabled).toBe(true)
-    expect(fact(approveCopy.pay.fee)).toBe(figures.standard.fee)
+    expect(fact(moveCopy.fee)).toBe(figures.standard.fee)
     await act(async () => answer())
     await flush()
     expect(fundButton()!.disabled).toBe(false)
     expect(speed()?.textContent).toBe(speedCopy.faster)
-    expect(fact(approveCopy.pay.fee)).toBe(figures.faster.fee)
+    expect(fact(moveCopy.fee)).toBe(figures.faster.fee)
   })
 
   it("drops the tip with the offer once Faster was chosen", async () => {
     const made = await payStep({ faster: OFFER })
-    expect(fact(approveCopy.pay.fee)).toBe(figures.faster.fee)
+    expect(fact(moveCopy.fee)).toBe(figures.faster.fee)
     made.world.faster = undefined
     await act(async () => offerPace.wake())
     await flush()
     expect(speed()).toBeNull()
-    expect(fact(approveCopy.pay.fee)).toBe(figures.standard.fee)
-    expect(fact(approveCopy.pay.time)).toBe(time.standard)
+    expect(fact(moveCopy.fee)).toBe(figures.standard.fee)
+    expect(container.textContent).toContain(time.standard)
     const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(UNTIPPED)
     expect(stored.proverTip).toBeUndefined()
@@ -877,8 +868,8 @@ describe("the pay step's speed", () => {
     expect(fundButton()!.disabled).toBe(true)
     expect(speed()?.textContent).toBe(speedCopy.faster)
     expect(speed()?.disabled).toBe(true)
-    expect(fact(approveCopy.pay.fee)).toBe(figures.faster.fee)
-    expect(fact(approveCopy.pay.time)).toBe(time.faster)
+    expect(fact(moveCopy.fee)).toBe(figures.faster.fee)
+    expect(container.textContent).toContain(time.faster)
     await release()
     await untilPhase(made.store, "funded")
     expect(sentPlan(made)).toMatchObject(TIPPED)
