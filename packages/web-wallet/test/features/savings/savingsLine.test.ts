@@ -61,6 +61,7 @@ const deployment: DeploymentHoldings = { holdings: [LISTED, HELD], rejected: [] 
 const price = (holding: Holding, sharePrice: bigint): SavingsPrice => ({
   sharePrice,
   shareDecimals: 18,
+  shareSymbol: "sUSDS",
   assetDecimals: 18,
   assetSymbol: "USDS",
   readAt: 1,

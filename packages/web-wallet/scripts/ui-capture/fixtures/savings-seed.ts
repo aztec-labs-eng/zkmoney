@@ -1,4 +1,4 @@
-import { encodeAbiParameters, toFunctionSelector, type Address, type Hex } from "viem"
+import { encodeAbiParameters, formatUnits, toFunctionSelector, type Address, type Hex } from "viem"
 import {
   deploymentOfTuples,
   EXECUTOR_PROJECT,
@@ -10,6 +10,7 @@ import {
 } from "@obsidion/core/oxide"
 import {
   balanceScope,
+  RELAYER_MAX_PENDING_AGE_MS,
   WalletError,
   type BuiltMove,
   type MoveDirection,
@@ -24,7 +25,7 @@ import {
 } from "../../../src/dev/fakeL1Rpc"
 import type { Session } from "../../../src/session/session"
 import { fixtureState } from "./control"
-import { field, TX_HASH } from "./data"
+import { field, ROLLUP, TX_HASH } from "./data"
 
 const UNIT = 10n ** 18n
 const MAIN_BRIDGE = "brg-dai-capture"
@@ -37,6 +38,7 @@ interface FixtureLine {
   portal: Address
   vault: Address
   sharesToken: Hex
+  shareSymbol: string
   asset: Address
   assetSymbol: string
   /** Answered for the asset where the demo's 18 is wrong. */
@@ -55,6 +57,7 @@ const SKY: FixtureLine = {
   portal: "0xde1100000000000000000000000000000000da02",
   vault: "0x5a5d500000000000000000000000000000005a5d",
   sharesToken: `0x${"5d".repeat(32)}`,
+  shareSymbol: "sUSDS",
   asset: "0x05d5000000000000000000000000000000005d50",
   assetSymbol: "USDS",
   sharePrice: (11n * UNIT) / 10n,
@@ -70,6 +73,7 @@ const USDC_VAULT: FixtureLine = {
   portal: "0xde1100000000000000000000000000000000da03",
   vault: "0x7a01700000000000000000000000000000007a01",
   sharesToken: `0x${"7a".repeat(32)}`,
+  shareSymbol: "vUSDC",
   asset: "0x05dc000000000000000000000000000000005dc0",
   assetSymbol: "USDC",
   assetDecimals: 6,
@@ -83,12 +87,17 @@ const USDC_VAULT: FixtureLine = {
 const TIPS = (56n * UNIT) / 100n
 
 /** Each fixture's lines, in the order its profile lists them. */
-const FIXTURES = { funded: [SKY], vaults: [SKY, USDC_VAULT] } as const
+const FIXTURES = {
+  funded: [SKY],
+  vaults: [SKY, USDC_VAULT],
+  delayed: [SKY, USDC_VAULT],
+} as const
 type SavingsFixture = keyof typeof FIXTURES
 
 /**
  * `?savingsFixture=<name>`: `funded` is one Sky holding with shares, a price, a settled move and
- * one on its way; `vaults` adds a listed USDC vault the account also holds. It needs an active
+ * one on its way; `vaults` adds a listed USDC vault the account also holds; `delayed` holds both
+ * with a move the relayer dropped in place of the one on its way. It needs an active
  * `flowFixture`, and each path a plan loads carries it.
  */
 export function savingsFixture(): SavingsFixture | null {
@@ -163,8 +172,8 @@ const word = (value: bigint): Hex => `0x${value.toString(16).padStart(64, "0")}`
 const LINES = [SKY, USDC_VAULT]
 
 /**
- * Answers each vault's reads, the share price by the block asked, and its asset's symbol and
- * decimals; `base` answers the rest.
+ * Answers each vault's reads, its symbol and the share price by the block asked, and its asset's
+ * symbol and decimals; `base` answers the rest.
  */
 export function savingsRpc(base: RpcHandler): RpcHandler {
   return async (method, params = []) => {
@@ -181,6 +190,8 @@ export function savingsRpc(base: RpcHandler): RpcHandler {
       return word(
         block === undefined || block === "latest" ? line.sharePrice : line.sharePriceBefore,
       )
+    if (line && selector === SELECTOR.symbol)
+      return encodeAbiParameters([{ type: "string" }], [line.shareSymbol])
     if (line && selector === SELECTOR.asset)
       return encodeAbiParameters([{ type: "address" }], [line.asset])
     return base(method, params)
@@ -209,12 +220,21 @@ export function savingsQuote(direction: MoveDirection, amount: bigint): MoveQuot
   }
 }
 
+const DAY = 86_400_000
+
+/** The `delayed` fixture's move: a move in to Sky the relayer dropped after its max pending age. */
+const DROPPED = {
+  id: "capture-move-dropped",
+  amount: 75n * UNIT,
+  age: RELAYER_MAX_PENDING_AGE_MS + DAY,
+}
+
 /**
  * Each line's shares under the demo account, the move that bought them, and a move in to Sky still
- * on its way.
+ * on its way, or under `delayed` the dropped move.
  */
 export async function seedSavings(session: Session, fixture: SavingsFixture): Promise<void> {
-  const { balanceStore, milestones, moves, page } = session
+  const { balanceStore, milestones, moves, page, withdrawals } = session
   if (!balanceStore)
     throw new WalletError("wallet.notReady", "the savings fixture seeds an account")
   installL1RpcStub(
@@ -249,7 +269,6 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
         }
       : { rail: "executor", destination: line.portal }),
   })
-  const DAY = 86_400_000
   const fees = DEMO_WITHDRAWAL_FEE + TIPS
   for (const [index, line] of FIXTURES[fixture].entries()) {
     const cost = (line.cost * UNIT) / 10n ** BigInt(line.assetDecimals ?? 18)
@@ -269,7 +288,30 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
     })
     await moves.apply(bought.id, { type: "claimed", at: bought.startTime + 3_660_000 })
   }
-  const arriving = move(SKY, "capture-move-arriving", UNIT + fees, now - 540_000)
-  await moves.apply(arriving.id, { type: "built", record: arriving })
-  await moves.apply(arriving.id, { type: "burnMined" })
+  if (fixture !== "delayed") {
+    const arriving = move(SKY, "capture-move-arriving", UNIT + fees, now - 540_000)
+    await moves.apply(arriving.id, { type: "built", record: arriving })
+    await moves.apply(arriving.id, { type: "burnMined" })
+    return
+  }
+  const startTime = now - DROPPED.age
+  const dropped = move(SKY, DROPPED.id, DROPPED.amount, startTime)
+  await moves.apply(dropped.id, { type: "built", record: dropped })
+  await moves.apply(dropped.id, { type: "burnMined" })
+  // The burn, mined and waiting on its release: what the move's wait counts from.
+  await withdrawals.create({
+    localId: dropped.withdrawalLocalId,
+    networkId: ROLLUP,
+    recipient: FACTORY,
+    amount: formatUnits(DROPPED.amount, 18),
+    rawAmount: DROPPED.amount.toString(),
+    tokenSymbol: "DAI",
+    tokenDecimals: 18,
+    recipientProvenance: "saved-recipient",
+    phase: "finalizing_l1",
+    startTime,
+    minedAt: startTime,
+    l2TxHash: TX_HASH as Hex,
+    blockNumber: 4212,
+  })
 }

@@ -73,12 +73,12 @@ import { usePaylinkDeps } from "../../../features/paylink/usePaylinkDeps"
 import { CancelRequestLinkModal } from "../../../features/requests/CancelRequestLinkModal"
 import { IncomingRequestDetailModal } from "../../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
-import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal"
+import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
 import { moveFinalizeDeployment } from "../../../features/savings/movesSession"
 import { ledgerNote } from "../../../features/savings/savingsLine"
 import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
-import { useMoveSharePrice } from "../../../features/savings/useSavings"
+import { useHoldingPrices } from "../../../features/savings/useSavings"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
 import { useWithdrawals } from "../../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitModal"
@@ -263,7 +263,8 @@ export function ActivityDetailHost({
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
   const savingsLine = useStore(session.savingsLine)
-  const moveSharePrice = useMoveSharePrice()
+  const holdingPrices = useHoldingPrices()
+  const moveSharePrice = (holdingId: string) => holdingPrices.get(holdingId)?.sharePrice
   const settleTask = session.tasks.settleMoves
   const recoverable = useStore(session.recoverableRails)
   const runnable = useStore(session.runnableRails)
@@ -665,7 +666,7 @@ export function ActivityDetailHost({
             move={move}
             state={item.state}
             burn={burn}
-            sharePrice={moveSharePrice(move.holdingId)}
+            price={holdingPrices.get(move.holdingId)}
             eta={savingsEta(move, burn)}
             onCheckAgain={settleTask ? () => void session.wake(settleTask) : undefined}
             exit={
