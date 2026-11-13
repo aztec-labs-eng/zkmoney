@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { Icon } from "./Icon"
+import { ComingSoonPill } from "./Rows"
 
 export interface MenuListProps {
   children: ReactNode
@@ -31,6 +32,10 @@ export interface MenuListRowProps {
   onClick?: () => void
   ariaLabel?: string
   testId?: string
+  /** "brand" puts the glyph on the brand gradient tile, as the Portfolio account rows do. */
+  iconTone?: "neutral" | "brand"
+  /** A section not open yet: this label on a neutral pill at the end, no chevron, not interactive. */
+  comingSoon?: string
 }
 
 /** One destination in a `MenuList`: icon disc, title over subtitle, value and chevron. */
@@ -45,13 +50,21 @@ export function MenuListRow({
   onClick,
   ariaLabel,
   testId,
+  iconTone = "neutral",
+  comingSoon,
 }: MenuListRowProps) {
-  const interactive = !!onClick && !dimmed
+  const interactive = !!onClick && !dimmed && !comingSoon
   const body = (
     <>
-      <span className="zkm-menu-row__icon">
-        <Icon name={icon} size={20} />
-      </span>
+      {iconTone === "brand" ? (
+        <span className="zkm-menu-row__icon zkm-menu-row__icon--brand zkm-on-brand">
+          <Icon name={icon} size={20} color="var(--ink)" />
+        </span>
+      ) : (
+        <span className="zkm-menu-row__icon">
+          <Icon name={icon} size={20} />
+        </span>
+      )}
       <span className="zkm-menu-row__labels">
         <span className="zkm-menu-row__title">{title}</span>
         {subtitle !== undefined && (
@@ -67,7 +80,8 @@ export function MenuListRow({
         )}
       </span>
       {value !== undefined && <span className="zkm-menu-row__value">{value}</span>}
-      {!dimmed && (chevron ?? interactive) && (
+      {comingSoon && <ComingSoonPill label={comingSoon} tone="neutral" />}
+      {!dimmed && !comingSoon && (chevron ?? interactive) && (
         <Icon name="arrow-right-s-line" size={20} className="zkm-menu-row__chevron" />
       )}
     </>

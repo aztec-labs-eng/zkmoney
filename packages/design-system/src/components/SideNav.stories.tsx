@@ -25,7 +25,6 @@ const brand = (
 
 function Menu({ variant }: { variant?: "rail" | "drawer" }) {
   const [page, setPage] = useState("portfolio")
-  const [expanded, setExpanded] = useState(true)
   const item = (name: string, icon: string, label: string) => (
     <SideNavItem icon={icon} label={label} selected={page === name} onClick={() => setPage(name)} />
   )
@@ -49,13 +48,12 @@ function Menu({ variant }: { variant?: "rail" | "drawer" }) {
         icon="wallet-line"
         label="Wallet"
         selected={page === "wallet"}
-        expanded={expanded}
+        childSelected={page === "payments" || page === "requests"}
         onSelect={() => setPage("wallet")}
-        onToggle={() => setExpanded(!expanded)}
         toggleLabel="Show wallet pages"
       >
         {item("payments", "add-large-line", "Payments")}
-        {item("requests", "arrow-left-right-fill", "Requests")}
+        {item("requests", "arrow-up-down-line", "Requests")}
       </SideNavExpandable>
       {item("savings", "line-chart-line", "Savings")}
       <SideNavItem icon="coins-line" label="Invest" comingSoon="Coming soon" />

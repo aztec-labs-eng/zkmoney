@@ -2,8 +2,7 @@ export default {
   title: "Portfolio",
   currency: "USD",
   toggleBalance: "Toggle balance visibility",
-  totalCaption: "Across Wallet and Savings",
-  walletCaption: "In your Wallet",
+  totalCaption: "Across all accounts",
   actions: {
     deposit: "Deposit",
     send: "Send",
@@ -19,6 +18,15 @@ export default {
   },
   invest: { title: "Invest", subtitle: "Ether, bitcoin and gold" },
   pots: { title: "Pots", subtitle: "Set funds aside for a goal" },
+  comingSoon: "Coming soon",
+  invite: {
+    title: "Invite friends",
+    body: "Share your link so they can join zk.money.",
+    copy: "Copy link",
+    copied: "Copied!",
+    share: "Share",
+    shared: "Link copied!",
+  },
   explore: "Explore",
   promos: {
     label: "Explore zk.money",
@@ -26,6 +34,6 @@ export default {
     previous: "Show fewer",
     paylink: { title: "Pay anyone via link", body: "Skip asking your friend for their address." },
     apps: { title: "Fund an app, card or exchange" },
-    fresh: { title: "Withdraw to a fresh address" },
+    fresh: { title: "Bridge out" },
   },
 } as const
