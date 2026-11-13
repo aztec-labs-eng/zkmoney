@@ -9,6 +9,7 @@ import {
 } from "@obsidion/web-ds"
 import { useActionGuard, type WalletAction } from "../../actionGate"
 import { useShellActions } from "../../../ui/AppShell/AppShell"
+import { AppMarks } from "../../../ui/AppMarks/AppMarks"
 import copy from "./PaymentsScreen.copy"
 import styles from "./PaymentsScreen.module.css"
 
@@ -25,6 +26,7 @@ export function PaymentsScreen() {
         <FeatureCard
           title={copy.apps.title}
           body={copy.apps.body}
+          art={<AppMarks />}
           onClick={open("withdraw", "/withdraw")}
         />
         <FeatureCard
