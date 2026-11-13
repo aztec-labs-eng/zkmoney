@@ -1,6 +1,8 @@
 ---
 category: Navigation
 ---
-A side-navigation entry with sub-entries, such as Wallet over Payments and Requests: a 46px header with a 20px glyph, a 16px label and a chevron. The label is one button that calls `onSelect`; the chevron is a second button, named by `toggleLabel`, that calls `onToggle` and carries `aria-expanded`. The component holds no state, so the owner decides when it opens.
+A side-navigation entry with sub-entries, such as Wallet over Payments and Requests: a 46px header with a 20px glyph, a 16px label and a chevron. The label is one button that calls `onSelect`; the chevron is a second button, named by `toggleLabel`, that shows or hides the sub-entries and carries `aria-expanded`.
 
-Pass `SideNavItem`s as `children`; while `expanded` they show under the header, indented 24px. `selected` fills the header and marks its label `aria-current="page"`; select a sub-entry instead when one of its pages is current.
+The component holds its own open state. It starts open, and opens again whenever `selected` (the header's page is current) or `childSelected` (a sub-entry's page is current) changes to true, so navigating into the section reveals it. Between those changes the chevron always wins, whichever page is current. Collapsed while `childSelected`, the header takes the selected fill so the current page stays located; `aria-current="page"` stays with `selected` alone.
+
+Pass `SideNavItem`s as `children`, indented 24px under the header; select the sub-entry whose page is current.

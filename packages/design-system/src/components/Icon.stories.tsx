@@ -74,6 +74,7 @@ const SHELL_NAMES = [
   "eye-line",
   "arrow-down-line",
   "arrow-right-up-line",
+  "arrow-up-down-line",
   "arrow-left-down-line",
   "expand-right-line",
   "magnifying-glass",
