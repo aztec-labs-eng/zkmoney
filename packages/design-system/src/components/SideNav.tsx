@@ -36,13 +36,15 @@ export function SideNav({
       <div className="zkm-side-nav__brand">{brand}</div>
       {search}
       <hr className="zkm-side-nav__rule" />
-      <div className="zkm-side-nav__items">{children}</div>
-      {(bottom || footer) && (
-        <div className="zkm-side-nav__bottom">
-          {bottom}
-          {footer}
-        </div>
-      )}
+      <div className="zkm-side-nav__body">
+        <div className="zkm-side-nav__items">{children}</div>
+        {(bottom || footer) && (
+          <div className="zkm-side-nav__bottom">
+            {bottom}
+            {footer}
+          </div>
+        )}
+      </div>
     </nav>
   )
 }
