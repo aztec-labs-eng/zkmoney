@@ -39,7 +39,7 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
     <div className={styles.screen}>
       <div className="ww-passkeys__head">
         <span className="ww-deposit__connect-icon">
-          <Icon name="key" size={24} color="#fff" />
+          <Icon name="passkey" size={24} color="#fff" />
         </span>
         <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
           {copy.title}

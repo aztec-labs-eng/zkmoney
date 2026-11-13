@@ -207,7 +207,7 @@ export function SettingsScreen() {
             }
           />
           <SettingsRow
-            icon="key"
+            icon="passkey"
             label="Passkeys"
             description={synced}
             onClick={() => setModal("passkeys")}

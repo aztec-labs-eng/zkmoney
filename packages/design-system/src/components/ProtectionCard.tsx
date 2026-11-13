@@ -57,7 +57,7 @@ export function ProtectionCard({
         />
       </button>
       {open && (
-        <div className="zkm-protection__body">
+        <>
           <div className="zkm-protection__bar" role="img" aria-label={`${title}: ${levelLabel}`}>
             {[1, 2, 3].map((part) => (
               <i
@@ -67,7 +67,7 @@ export function ProtectionCard({
             ))}
           </div>
           <p className="zkm-protection__text">{children}</p>
-        </div>
+        </>
       )}
     </section>
   )

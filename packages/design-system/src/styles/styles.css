@@ -953,7 +953,8 @@
 .zkm-settings-row__description {
   grid-area: description;
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 13px;
+  line-height: 17px;
   color: var(--text-secondary);
 }
 .zkm-settings-row__trailing {
