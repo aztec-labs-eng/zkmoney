@@ -4,6 +4,7 @@ import type { Hex } from "viem"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { createMoveStore } from "../../src/engine/moves"
+import { encodeRecord } from "../../src/engine/persistentStore"
 import type { BuiltMove } from "../../src/engine/moveTransition"
 
 const built: BuiltMove = {
@@ -40,6 +41,26 @@ describe("createMoveStore: versions", () => {
     const { backend, db } = seeded(saved)
     await expect(createMoveStore(db).ready).rejects.toMatchObject({ code: "invariant" })
     expect(Object.fromEntries(backend.entries)).toEqual(saved)
+  })
+
+  it("loads and settles a move an older build saved with the vault's limits", async () => {
+    const old = {
+      ...built,
+      phase: "burned",
+      observed: { at: 1_500, maxDeposit: 0n, maxRedeem: 0n },
+    }
+    const { db } = seeded({
+      "acct/meta/moves": "1",
+      "acct/moves/wdraw_a": encodeRecord(old),
+    })
+    const moves = createMoveStore(db)
+    expect(await moves.get(built.id)).toMatchObject({ phase: "burned", amount: built.amount })
+    const tx = `0x${"0d".repeat(32)}` as Hex
+    await moves.apply(built.id, { type: "released", txHash: tx })
+    const deposit = { inboxIndex: 3n, amount: 90n, at: 2_000 }
+    await moves.apply(built.id, { type: "depositSeen", txHash: tx, deposit })
+    expect((await moves.apply(built.id, { type: "claimed", at: 3_000 }))?.phase).toBe("claimed")
+    expect(await moves.open()).toEqual([])
   })
 })
 
