@@ -13,6 +13,7 @@ const VAULT = `0x${"d2".repeat(20)}`
 const OLD_VAULT = `0x${"d3".repeat(20)}`
 const PRICE = 1_050_000_000_000_000_000n
 const DECIMALS = toFunctionSelector("decimals()")
+const SYMBOL = toFunctionSelector("symbol()")
 const uint = (value: bigint | number) => encodeAbiParameters([{ type: "uint256" }], [BigInt(value)])
 
 const bridge = (key: string, token: string, portal: string, byte: string) => ({
@@ -66,6 +67,8 @@ function answer({ id, method, params }: Call) {
   const [{ to, data }] = params
   if (down.has(to.toLowerCase()))
     return { jsonrpc: "2.0", id, error: { code: 3, message: "execution reverted", data: "0x" } }
+  if (data.startsWith(SYMBOL))
+    return { jsonrpc: "2.0", id, result: encodeAbiParameters([{ type: "string" }], ["USDS"]) }
   return { jsonrpc: "2.0", id, result: uint(data.startsWith(DECIMALS) ? 18 : PRICE) }
 }
 

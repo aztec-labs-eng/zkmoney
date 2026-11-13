@@ -10,6 +10,7 @@ describe("moveSummary", () => {
     sharePrice,
     shareDecimals: 18,
     assetDecimals,
+    assetSymbol: "USDS",
     readAt: 0,
   })
   const priced = (value: string, to: string) => fmt(copy.priced, { value, to })

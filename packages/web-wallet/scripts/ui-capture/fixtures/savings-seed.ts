@@ -27,6 +27,7 @@ const UNIT = 10n ** 18n
 const HOLDING = "fea-sky-capture"
 const VAULT = "0x5a5d500000000000000000000000000000005a5d"
 const ASSET = "0x05d5000000000000000000000000000000005d50"
+const ASSET_SYMBOL = "USDS"
 const SHARES_TOKEN = `0x${"5d".repeat(32)}`
 const FACTORY = "0x5e5c000000000000000000000000000000000fac"
 const BRIDGE = { main: "brg-dai-capture", savings: "brg-susds-capture" }
@@ -85,15 +86,22 @@ export function savingsDeployment(): PinnedOxideDeployment {
 const SELECTOR = {
   convertToAssets: toFunctionSelector("convertToAssets(uint256)"),
   asset: toFunctionSelector("asset()"),
+  symbol: toFunctionSelector("symbol()"),
 }
 const word = (value: bigint): Hex => `0x${value.toString(16).padStart(64, "0")}`
 
-/** Answers the vault's reads, the share price by the block asked; `base` answers the rest. */
+/**
+ * Answers the vault's reads, the share price by the block asked, and its asset's symbol; `base`
+ * answers the rest.
+ */
 export function savingsRpc(base: RpcHandler): RpcHandler {
   return async (method, params = []) => {
     const [call, block] = params as [{ data?: Hex; to?: string } | undefined, unknown]
-    if (method !== "eth_call" || call?.to?.toLowerCase() !== VAULT) return base(method, params)
-    const selector = call.data?.slice(0, 10)
+    const to = method === "eth_call" ? call?.to?.toLowerCase() : undefined
+    const selector = call?.data?.slice(0, 10)
+    if (to === ASSET && selector === SELECTOR.symbol)
+      return encodeAbiParameters([{ type: "string" }], [ASSET_SYMBOL])
+    if (to !== VAULT) return base(method, params)
     if (selector === SELECTOR.convertToAssets)
       return word(block === undefined || block === "latest" ? SHARE_PRICE : SHARE_PRICE_BEFORE)
     if (selector === SELECTOR.asset)
