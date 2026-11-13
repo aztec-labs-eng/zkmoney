@@ -1,7 +1,12 @@
 import { ETH_USD_MAX_PRICE_AGE_SECONDS } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import type { PriceSource } from "@obsidion/core/oxide"
 import { describe, expect, it } from "vitest"
-import { priceTipToken, readAssetUsd, readAssetUsdAt } from "../../../src/oxide/holdings/price.js"
+import {
+  priceTipToken,
+  readAssetUsd,
+  readAssetUsdAt,
+  readHeldUsdAt,
+} from "../../../src/oxide/holdings/price.js"
 import type { PriceClient } from "../../../src/oxide/holdings/price.js"
 
 const NOW = 1_800_000_000n
@@ -9,6 +14,7 @@ const BTC_USD: PriceSource = {
   kind: "chainlink",
   feed: "0xf4030086522a5beea4988f8ca5b36dbc97bee88c",
 }
+const WBTC = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599"
 // $69,045.37 at the feed's 8 decimals.
 const ANSWER = 6_904_537_000_000n
 
@@ -134,6 +140,18 @@ describe("readAssetUsdAt", () => {
     await expect(readAssetUsdAt(atBlock(0n), BTC_USD, 8, PAST)).rejects.toMatchObject({
       code: "move.priceUnread",
     })
+  })
+
+  it("prices a spot holding's asset at that block in its decimals, and a vault not at all", async () => {
+    // WBTC and its feed both have 8 decimals.
+    const held = { portal: WBTC, token: WBTC, asset: WBTC }
+    const spot = { path: [], price: BTC_USD, maxSlippageBps: 200n }
+    const client = atBlock(6_500_000_000_000n)
+    expect(await readHeldUsdAt(client, { held, spot }, PAST)).toEqual({
+      usdPerToken: 65_000n * 10n ** 18n,
+      decimals: 8,
+    })
+    expect(await readHeldUsdAt(client, { held }, PAST)).toBeUndefined()
   })
 })
 

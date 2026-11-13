@@ -3,7 +3,7 @@
 import type { ExecutorHolding, MultiStepExecutor, TermsKind } from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
 import type { Step } from "@oxide/l1-contracts/multi_step/index.js"
-import type { PublicClient } from "viem"
+import type { Hash, PublicClient } from "viem"
 import type { MoveDirection } from "./conversion.js"
 import type { HoldingDeployment } from "./holdingDeployment.js"
 
@@ -19,11 +19,26 @@ export interface TermsReader {
   convertToAssets(shares: bigint): Promise<bigint>
 }
 
+/** The portal deposit a route's run ends in: the run is in the same tx, before it. */
+export interface RunDeposit {
+  txHash: Hash
+  logIndex: number
+  blockNumber: bigint
+  amount: bigint
+}
+
+export type RunClient = Pick<PublicClient, "getContractEvents">
+
 /** A vault's terms on one deployment's adapters. */
 export interface BoundTerms {
   reader: TermsReader
   /** The step into the share token moving in, out of it moving out; it returns `minOut` or more. */
   steps(direction: MoveDirection, minOut: bigint): Step[]
+  /**
+   * What the step took in, in the asset, in the run that ended in `deposit`; moving out, what it
+   * paid out. Undefined when the run shows none. Throws `move.routeUnread` when it cannot be read.
+   */
+  ran(client: RunClient, direction: MoveDirection, deposit: RunDeposit): Promise<bigint | undefined>
 }
 
 export interface TermsAdapter {

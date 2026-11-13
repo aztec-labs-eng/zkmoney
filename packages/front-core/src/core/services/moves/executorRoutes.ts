@@ -10,15 +10,23 @@ import {
   quoteMove,
   quoteVaultSwap,
   readHoldingRoute,
+  readHeldUsdAt,
   readMultiStepRecovery,
   readPortalDeposits,
 } from "@obsidion/sdk"
-import type { EthUsdSource, HoldingRoute, VaultMoveBurn } from "@obsidion/sdk"
-import { erc4626Abi, isAddressEqual, zeroHash, type Address, type Hex } from "viem"
+import type {
+  BoundTerms,
+  EthUsdSource,
+  HoldingRoute,
+  VaultMoveBurn,
+  VaultSwapQuote,
+} from "@obsidion/sdk"
+import { isAddressEqual, zeroHash, type Address, type Hex } from "viem"
 import type { PublicClient } from "viem"
 import { WalletError } from "../../../engine/errors"
 import { SWAP_ESCROW_RECOVERY_DEADLINE_S } from "../../../oxide/swapEscrowRecovery"
-import type { MoveQuote } from "../../../engine/moveTransition"
+import type { MoveDirection, MoveQuote } from "../../../engine/moveTransition"
+import { assetUsd } from "../holdings/holdingFigures"
 import { l1MoveReads, movePortals } from "./moveReads"
 import type { BlockRange, MoveBurn, MoveOutcome, MoveRoute, MoveRoutes } from "./types"
 
@@ -26,6 +34,11 @@ export interface ExecutorRoute extends MoveRoute {
   /** The holding's deployment, with its terms and conversion bound to the executor's adapters. */
   holding: HoldingRoute
   executor: MultiStepExecutor
+}
+
+/** A quote, and on a swap through a joined path the path its floors are for. */
+export interface ExecutorQuote extends MoveQuote {
+  path?: VaultSwapQuote["path"]
 }
 
 /** The L1 reads the port makes. */
@@ -51,9 +64,9 @@ const SIZING_MEMO = encodeWithdrawalMemo({ vaultMove: { nonce: zeroHash } })
 
 /**
  * What became of a burn's released funds through the executor. The route runs in the release and
- * ends in the deposit into `deposit.portal`, so the deposit shows the run, and what the vault took
- * in or paid out is `vault.token`'s last `vault.event` before the deposit, in the same tx. A recovery
- * spends the same withdrawal and returns `recovered`, so a burn shows one or the other.
+ * ends in the deposit into `deposit.portal`, so the deposit shows the run, and `terms` read what
+ * their step did in it. A recovery spends the same withdrawal and returns `recovered`, so a burn
+ * shows one or the other.
  */
 async function releasedFunds(
   l1: ExecutorL1,
@@ -61,13 +74,13 @@ async function releasedFunds(
     executor,
     withdrawalId,
     deposit,
-    vault,
+    terms,
     recovered,
   }: {
     executor: Address
     withdrawalId: Hex
     deposit: { portal: Address; recipientCommitment: Hex }
-    vault: { token: Address; event: "Deposit" | "Withdraw" }
+    terms: { bound: BoundTerms; direction: MoveDirection }
     recovered: Address
   },
   range: BlockRange,
@@ -88,27 +101,15 @@ async function releasedFunds(
     const { txHash, recipient: to, blockNumber } = recovery
     return { kind: "recovered", txHash, to, token: recovered, blockNumber }
   }
-  const logs = await l1.getContractEvents({
-    address: vault.token,
-    abi: erc4626Abi,
-    eventName: vault.event,
-    fromBlock: found.blockNumber,
-    toBlock: found.blockNumber,
-  })
+  const assets = await terms.bound.ran(l1, terms.direction, found)
   signal?.throwIfAborted()
-  const ran = logs
-    .filter((log) => log.transactionHash === found.txHash && log.logIndex < found.logIndex)
-    .at(-1)
-  if (ran?.args.assets === undefined) {
-    throw new WalletError("move.routeUnread", `no vault event in ${found.txHash}`)
-  }
-  return { kind: "ran", assets: ran.args.assets }
+  return { kind: "ran", ...(assets === undefined ? {} : { assets }) }
 }
 
 /** The executor rail's port over `deps.l1`. */
 export function executorRoutes(
   deps: ExecutorRoutesDeps,
-): MoveRoutes<ExecutorHolding, ExecutorRoute, MoveQuote> {
+): MoveRoutes<ExecutorHolding, ExecutorRoute, ExecutorQuote> {
   const { l1 } = deps
   return {
     ...l1MoveReads(l1),
@@ -198,7 +199,7 @@ export function executorRoutes(
           portal: movePortals(route, move.direction).destination,
           recipientCommitment: move.recipientCommitment,
         },
-        vault: { token: route.held.token, event: into ? "Deposit" : "Withdraw" },
+        terms: { bound: route.holding.terms, direction: move.direction },
         recovered: into ? route.base.token : route.held.token,
       } as const
       return releasedFunds(l1, funds, range, signal)
@@ -226,6 +227,7 @@ export function executorRoutes(
           minOut: quote.minOut,
           withdrawalFee: 0n,
           out: { minOut: quote.redeemMinOut, conversionMinOut: quote.baseMinOut },
+          ...(quote.path && { path: quote.path }),
         }
       },
 
@@ -237,6 +239,7 @@ export function executorRoutes(
           assetMinOut: quote.conversionMinOut,
           minOut: quote.minOut,
           recipientCommitment: args.recipientCommitment,
+          ...(quote.path && { path: quote.path }),
           from: args.from,
           amount: args.amount,
           proverTip: 0n,
@@ -258,7 +261,7 @@ export function executorRoutes(
           executor: from.executor.address as Address,
           withdrawalId: move.withdrawalId,
           deposit: { portal: to.held.portal, recipientCommitment: move.recipientCommitment },
-          vault: { token: to.held.token, event: "Deposit" },
+          terms: { bound: to.holding.terms, direction: "in" },
           recovered: from.held.token,
         } as const
         return releasedFunds(l1, funds, range, signal)
@@ -268,6 +271,14 @@ export function executorRoutes(
         burn.rail === "executor" &&
         !isAddressEqual(from.held.portal, to.held.portal) &&
         isAddressEqual(burn.destination, to.held.portal),
+    },
+
+    heldUsd: async (route, { deposit, blockNumber }) => {
+      const price = await readHeldUsdAt(l1, route.holding.deployment, blockNumber)
+      return (
+        price &&
+        assetUsd(deposit.amount, { assetDecimals: price.decimals, usdPerAsset: price.usdPerToken })
+      )
     },
 
     assetsOf: (route, amount) => route.holding.terms.reader.convertToAssets(amount),

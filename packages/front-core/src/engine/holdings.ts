@@ -118,7 +118,7 @@ const SWAPS_INTO: Readonly<Record<HoldingKind, readonly HoldingKind[]>> = {
 }
 
 /** Whether the wallet offers a swap from `from` into `to`, by their kinds. */
-export const swapPairAllowed = (from: Holding, to: Holding): boolean =>
+export const swapPairAllowed = (from: Pick<Holding, "kind">, to: Pick<Holding, "kind">): boolean =>
   SWAPS_INTO[from.kind].includes(to.kind)
 
 /**

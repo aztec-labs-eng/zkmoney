@@ -135,7 +135,17 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
   const found =
     range && (await routes.findDeposit(lands, direction, move.recipientCommitment, range, signal))
   if (!found) return [...released, ...scanned]
-  return [...released, { type: "depositSeen", txHash: found.txHash, deposit: found.deposit }]
+  // A failed price read leaves the dollar cost unknown, never the claim waiting: a replay may ask
+  // for a block its node no longer holds.
+  const usdAt =
+    direction === "in" && routes.heldUsd
+      ? await bestEffort("move.priceUnread", routes.heldUsd(lands, found))
+      : undefined
+  const { txHash, deposit } = found
+  return [
+    ...released,
+    { type: "depositSeen", txHash, deposit, ...(usdAt === undefined ? {} : { usdAt }) },
+  ]
 }
 
 /** Applies `events` to the move in one transaction, through its transition. */

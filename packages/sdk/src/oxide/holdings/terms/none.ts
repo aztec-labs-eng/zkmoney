@@ -12,5 +12,11 @@ const identity: TermsReader = {
 /** Terms of a holding with no vault step. */
 export const noTerms: TermsAdapter = {
   kind: "none",
-  bind: () => ({ reader: identity, steps: () => [] }),
+  bind: () => ({
+    reader: identity,
+    steps: () => [],
+    // Moving in, the token lands as it is. Moving out, the run pays the token straight into the
+    // conversion, so no step shows a figure.
+    ran: async (_client, direction, deposit) => (direction === "in" ? deposit.amount : undefined),
+  }),
 }

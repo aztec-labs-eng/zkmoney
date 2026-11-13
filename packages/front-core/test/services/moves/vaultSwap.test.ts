@@ -15,8 +15,10 @@ import { RELAYER_MAX_PENDING_AGE_MS } from "../../../src/engine/moveState"
 import { MOVE_SCAN_MARGIN } from "../../../src/engine/moveScanCursor"
 import type { MoveRecord } from "../../../src/engine/moveTransition"
 import type { BoundRail } from "../../../src/core/services/moves/types"
+import type { ExecutorHolding } from "@obsidion/core/oxide"
 import {
   DAI_PORTAL,
+  FEED,
   SKY_HOLDING,
   VAULT_B_HOLDING,
   VAULT_B_PORTAL,
@@ -223,6 +225,23 @@ describe("a swap between two vaults", () => {
     await expect(world.service.vaultSwap(B, A, 1n, "op-2")).rejects.toMatchObject({
       code: "move.exitOnly",
     })
+  })
+
+  it("offers a swap from a vault into a spot holding, and back", async () => {
+    const spot = {
+      ...VAULT_B_HOLDING,
+      kind: "spot",
+      terms: "none",
+      conversion: "UniswapV3",
+      spot: { price: { kind: "chainlink", feed: FEED }, path: [], maxSlippageBps: 200 },
+    } as const satisfies ExecutorHolding
+    const world = await vaultSwapWorld({ vaults: [VAULT_HOLDING, spot], listed: [A, B] })
+    expect(vaultSwapTargets(world.ports.rails.get())).toEqual(
+      new Map([
+        [A, [B]],
+        [B, [A]],
+      ]),
+    )
   })
 
   it("refuses a swap into a holding the wallet does not list, or no rail serves", async () => {

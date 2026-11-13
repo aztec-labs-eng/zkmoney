@@ -5,10 +5,11 @@ import type { PriceSource } from "@obsidion/core/oxide"
 import { AGGREGATOR_V3_READ_ABI, readUsdPerEth } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import type { EthUsdPriceFeedClient } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import type { PortalTokenPrice } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
-import { getAddress, parseAbi } from "viem"
+import { erc20Abi, getAddress, parseAbi } from "viem"
 import type { Address, PublicClient } from "viem"
 import { ETH_USD_FEED_DECIMALS } from "../tip/tipQuote.js"
 import type { TipTokenPrice } from "../tip/tipQuote.js"
+import type { HoldingDeployment } from "./holdingDeployment.js"
 
 export type PriceClient = Pick<PublicClient, "readContract" | "getBlock">
 
@@ -124,4 +125,23 @@ export async function readAssetUsdAt(
   } catch (error) {
     throw priceUnread(source, error)
   }
+}
+
+/**
+ * USD per whole held asset of `deployment` at `blockNumber`, as `readAssetUsdAt` reads it, with the
+ * asset's decimals. Undefined for a holding with no price.
+ */
+export async function readHeldUsdAt(
+  client: Pick<PublicClient, "readContract">,
+  deployment: Pick<HoldingDeployment, "held" | "spot">,
+  blockNumber: bigint,
+): Promise<PortalTokenPrice | undefined> {
+  if (!deployment.spot) return undefined
+  const { held, spot } = deployment
+  const decimals = await client.readContract({
+    address: held.asset,
+    abi: erc20Abi,
+    functionName: "decimals",
+  })
+  return readAssetUsdAt(client, spot.price, decimals, blockNumber)
 }

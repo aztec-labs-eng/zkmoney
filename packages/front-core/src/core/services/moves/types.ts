@@ -1,6 +1,6 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { OxideBridge } from "@obsidion/core/oxide"
+import type { HoldingKind, OxideBridge } from "@obsidion/core/oxide"
 import type { SwapRecovery, WithdrawalOptions, WithdrawArgs } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 import type { ReadonlyStore } from "../../../engine/store"
@@ -16,6 +16,7 @@ import type {
 /** What a port reads a holding's route from. */
 export interface RouteHolding {
   id: string
+  kind: HoldingKind
   rail: MoveRail
   /** The bridge moves go to and from. */
   base: OxideBridge
@@ -73,10 +74,10 @@ export interface FoundDeposit {
 
 /**
  * `ran`: the route paid the destination portal, and the vault took in, moving in, or paid out,
- * moving out, `assets` of its asset. `recovered`: `token` went back to `to`.
+ * moving out, `assets` of its asset, where its terms show it. `recovered`: `token` went back to `to`.
  */
 export type MoveOutcome =
-  | { kind: "ran"; assets: bigint }
+  | { kind: "ran"; assets?: bigint }
   | { kind: "recovered"; txHash: Hash; to: Address; token: Address; blockNumber: bigint }
 
 export interface L1Call {
@@ -149,6 +150,11 @@ export interface MoveRoutes<
     range: BlockRange,
     signal?: AbortSignal,
   ) => Promise<FoundDeposit | undefined>
+  /**
+   * What `deposit`, landed in `route`'s holding, was worth at its block, in dollars at
+   * `DEFAULT_DECIMALS`. Undefined for a holding with no price. Absent on rails with none.
+   */
+  heldUsd?: (route: R, deposit: FoundDeposit) => Promise<bigint | undefined>
   /**
    * Whether `direction`'s source portal spent the withdrawal. The record's `released` phase follows
    * `outcome`, not this read.

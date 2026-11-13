@@ -113,6 +113,7 @@ export type FakeEscrowHolding = RouteHolding & {
 /** Sky savings on the sUSDS bridge, moved to and from DAI through escrows of `SKY_FACTORY`. */
 export const SKY_HOLDING: FakeEscrowHolding = {
   id: "fea-sky-sandbox",
+  kind: "yield",
   rail: "skyEscrow",
   base: bridge(DAI, DAI_PORTAL, "a1", {
     plainWithdrawalExecutor: MAIN_EXECUTOR,

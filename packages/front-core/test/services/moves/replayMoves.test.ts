@@ -63,6 +63,22 @@ describe("replayPass", () => {
     expect((await fresh.replay()).written).toBe(0)
   })
 
+  it("records what a replayed move in landed as", async () => {
+    const first = await moveWorld()
+    const heldUsd = async (_: unknown, found: { deposit: { amount: bigint } }) =>
+      found.deposit.amount * 2n
+    const fresh = await moveWorld({
+      l1: first.l1,
+      account: first.account,
+      routes: (routes) => ({ ...routes, heldUsd }),
+    })
+    const made = await first.service.add(SKY, 100n, "op-1")
+    await runRoute(first, made, { assets: 97n, deposit: 90n })
+    await fresh.replay()
+    const [move] = (await fresh.moves.view.get()).records
+    expect(move).toMatchObject({ phase: "depositSeen", usdAt: 180n })
+  })
+
   it("reads a burn the node had not indexed on a later pass, and keeps a move it omits", async () => {
     const { first, fresh } = await devices()
     const made = await first.service.add(SKY, 100n, "op-1")

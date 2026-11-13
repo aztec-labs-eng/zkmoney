@@ -3,6 +3,7 @@ import { bytesToHex } from "viem"
 import { bestEffort, WalletError } from "../../../engine/errors"
 import { liveStore } from "../../../engine/liveStore"
 import { selectMoveState } from "../../../engine/moveState"
+import { swapPairAllowed } from "../../../engine/holdings"
 import type { MoveDirection, MoveQuote, MoveRail, MoveRecord } from "../../../engine/moveTransition"
 import { service, type Service } from "../../../engine/service"
 import type { ReadonlyStore } from "../../../engine/store"
@@ -47,8 +48,8 @@ export interface Moves<Watch = never> {
   ): Promise<MoveRecord>
   /**
    * Moves `amount` of `fromId`'s token into `toId` in one burn, as `add` does. Refuses with
-   * `move.noVaultSwap` when the two are not on one rail that swaps, and with `move.exitOnly` when
-   * the wallet does not list `toId`.
+   * `move.noVaultSwap` when the two are not on one rail that swaps or not a pair the wallet offers,
+   * and with `move.exitOnly` when the wallet does not list `toId`.
    */
   vaultSwap(
     fromId: string,
@@ -126,8 +127,8 @@ export const runnableRails = (rails: readonly BoundRail[]): ReadonlySet<MoveRail
   )
 
 /**
- * The holdings each holding can swap into: served by its rail, when the rail swaps, listed,
- * and not itself. What `Moves.vaultSwap` accepts.
+ * The holdings each holding can swap into: served by its rail, when the rail swaps, listed, not
+ * itself, and a pair the wallet offers. What `Moves.vaultSwap` accepts.
  */
 export const vaultSwapTargets = (
   rails: readonly BoundRail[],
@@ -138,10 +139,10 @@ export const vaultSwapTargets = (
         const { routes, listed } = rail
         if (routes.vaultSwap === undefined) return []
         const holdings = railHoldings(rail)
-        const into = holdings.filter((h) => listed.has(h.id)).map((h) => h.id)
+        const into = holdings.filter((h) => listed.has(h.id))
         return holdings.map((h): [string, readonly string[]] => [
           h.id,
-          into.filter((id) => id !== h.id),
+          into.filter((to) => to.id !== h.id && swapPairAllowed(h, to)).map((to) => to.id),
         ])
       }),
     ),
@@ -329,6 +330,11 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
         if (!served(ports, id)) throw new WalletError("holding.noRoute", id)
       return withVaultSwap(ports, fromId, toId, ({ routes, listed }, vaultSwaps, from, into) => {
         if (!listed.has(toId)) throw new WalletError("move.exitOnly", toId)
+        if (!swapPairAllowed(from, into))
+          throw new WalletError(
+            "move.noVaultSwap",
+            `${fromId} to ${toId}: ${from.kind} to ${into.kind}`,
+          )
         return move(routes, from, "out", amount, operationId, reviewed, signal, {
           holding: into,
           vaultSwaps,

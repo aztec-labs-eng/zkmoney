@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
 import { settlePass } from "../../../src/core/services/moves/settleMoves"
+import { WalletError } from "../../../src/engine/errors"
 import { MOVE_SCAN_MARGIN, MOVE_SCAN_SPAN } from "../../../src/engine/moveScanCursor"
 import type { MoveStore } from "../../../src/engine/moves"
 import { WITHDRAWAL_SUBMIT_TIMEOUT_MS } from "../../../src/engine/withdrawals"
@@ -198,6 +199,41 @@ describe("settlePass", () => {
     })
     expect((await world.read(waiting.id)).phase).toBe("burned")
     for (const move of ran) expect((await world.read(move.id)).phase).toBe("claimed")
+  })
+})
+
+describe("a deposit's dollar value", () => {
+  /** A world whose port values a deposit into the holding at twice its amount. */
+  const priced = (
+    heldUsd = async (_: unknown, found: { deposit: { amount: bigint } }) =>
+      found.deposit.amount * 2n,
+  ) => moveWorld({ routes: (routes) => ({ ...routes, heldUsd }) })
+
+  it("records what a move in landed as, and nothing for a move out", async () => {
+    const world = await priced()
+    const into = await world.service.add(SKY, 100n, "op-in")
+    await runRoute(world, into, { assets: 97n, deposit: 90n })
+    await world.settle()
+    expect(await world.read(into.id)).toMatchObject({ phase: "claimed", usdAt: 180n })
+
+    const out = await world.service.withdraw(SKY, 90n, "op-out")
+    await runRoute(world, out, { assets: 95n, deposit: 94n })
+    await world.settle()
+    const settled = await world.read(out.id)
+    expect(settled.phase).toBe("claimed")
+    expect(settled).not.toHaveProperty("usdAt")
+  })
+
+  it("claims a deposit whose price does not read, with no dollar value", async () => {
+    const world = await priced(async () => {
+      throw new WalletError("move.priceUnread", "the feed is down")
+    })
+    const into = await world.service.add(SKY, 100n, "op-in")
+    await runRoute(world, into, { assets: 97n, deposit: 90n })
+    await world.settle()
+    const settled = await world.read(into.id)
+    expect(settled.phase).toBe("claimed")
+    expect(settled).not.toHaveProperty("usdAt")
   })
 })
 

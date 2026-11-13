@@ -1,10 +1,20 @@
 // @vitest-environment node
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { ExecutorHolding } from "@obsidion/core/oxide"
+import { noTerms, vaultSwapPaths } from "@obsidion/sdk"
 import type { VaultMoveBurn } from "@obsidion/sdk"
-import { getAddress, type Hex } from "viem"
+import {
+  bytesToHex,
+  encodePacked,
+  getAddress,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { describe, expect, it } from "vitest"
 import { executorMoveBurns, executorRoutes } from "../../../src/core/services/moves/executorRoutes"
+import type { ExecutorRoute } from "../../../src/core/services/moves/executorRoutes"
 import type { MoveDirection } from "../../../src/engine/moveTransition"
 import { DAI, FEED, fakeL1, RECOVERY_KEYS, releaseArgsOf, VAULT, VAULT_HOLDING } from "./fixtures"
 import type { FakeL1 } from "./fixtures"
@@ -111,6 +121,47 @@ describe("executorRoutes", () => {
     },
   )
 
+  /** `route` as a spot holding of DAI priced by the fake's feed: no vault step. */
+  const asSpot = (l1: FakeL1, route: ExecutorRoute): ExecutorRoute => {
+    const price = { kind: "chainlink", feed: FEED } as const
+    const deployment = {
+      ...route.holding.deployment,
+      held: { ...route.holding.deployment.held, asset: DAI },
+      spot: { path: [], price, maxSlippageBps: 200n },
+    }
+    const terms = noTerms.bind(l1.client, deployment, route.executor)
+    return { ...route, holding: { ...route.holding, deployment, terms } }
+  }
+
+  it.each([
+    ["in", 9n],
+    ["out", undefined],
+  ] as const)(
+    "reads a move %s's run with no vault step from its deposit alone",
+    async (direction, assets) => {
+      const { l1, routes, route, move } = await moveOn(direction)
+      const made = await l1.deposit(move.destination, move.recipientCommitment, 9n)
+      const at = { from: made.blockNumber, to: made.blockNumber }
+      const outcome = await routes.outcome(asSpot(l1, route), move, at)
+      expect(outcome).toStrictEqual({ kind: "ran", ...(assets && { assets }) })
+    },
+  )
+
+  it("values a deposit into a spot holding at its block's price, and one into a vault at nothing", async () => {
+    const l1 = fakeL1()
+    l1.tokens.set(FEED.toLowerCase(), { symbol: "ETH / USD", decimals: 8 })
+    const routes = routesOver(l1)
+    const route = await routes.read(VAULT_HOLDING)
+    const found = {
+      deposit: { inboxIndex: 0n, amount: 2n * 10n ** 18n, at: 0 },
+      txHash: `0x${"d0".repeat(32)}` as Hex,
+      blockNumber: 7n,
+    }
+    // The fake's feed answers $3,000.
+    expect(await routes.heldUsd!(asSpot(l1, route), found)).toBe(6_000n * 10n ** 18n)
+    expect(await routes.heldUsd!(route, found)).toBeUndefined()
+  })
+
   it("refuses as unread a deposit to the move's commitment that no vault event precedes", async () => {
     const { l1, routes, route, move } = await moveOn("in")
     const made = await l1.deposit(move.destination, move.recipientCommitment, 9n)
@@ -118,6 +169,95 @@ describe("executorRoutes", () => {
     await expect(routes.outcome(route, move, at)).rejects.toMatchObject({
       code: "move.routeUnread",
     })
+  })
+})
+
+describe("executorRoutes.vaultSwap", () => {
+  const WETH = getAddress(`0x${"e7".repeat(20)}`)
+  const WBTC = getAddress(`0x${"b7".repeat(20)}`)
+  const USDC = getAddress(`0x${"0c".repeat(20)}`)
+  const executor = {
+    ...VAULT_HOLDING.executor,
+    adapters: {
+      ...VAULT_HOLDING.executor.adapters,
+      makerPsm: "0x0000000000000000000000000000000000000ad4",
+      uniswapV3: "0x0000000000000000000000000000000000000ad5",
+    },
+  }
+  const spot = (
+    id: string,
+    token: Address,
+    path: { fee: number; token: string }[],
+    pairs?: { fee: number; token: string }[],
+  ): ExecutorHolding => ({
+    id,
+    kind: "spot",
+    l2Token: `0x${"5b".repeat(32)}`,
+    base: VAULT_HOLDING.base,
+    held: { ...VAULT_HOLDING.held, underlying: token.toLowerCase(), portal: token.toLowerCase() },
+    terms: "none",
+    spot: { price: { kind: "chainlink", feed: FEED }, path, maxSlippageBps: 200, pairs },
+    conversion: "UniswapV3",
+    rail: "executor",
+    executor,
+  })
+  // The reads a spot route binds with: the chain, the PSM's tokens, and the asset's decimals.
+  const PSM = { dai: DAI, gem: USDC, to18ConversionFactor: 10n ** 12n, decimals: 18 }
+  const client = {
+    getChainId: async () => 1,
+    readContract: async ({ functionName }: { functionName: keyof typeof PSM }) => PSM[functionName],
+  } as unknown as PublicClient
+  /** A path as the route's swap step packs it. */
+  const packed = ({
+    tokenIn,
+    hops,
+  }: {
+    tokenIn: Hex
+    hops: readonly { fee: number; tokenOut: Hex }[]
+  }) =>
+    hops
+      .reduce(
+        (path, hop) => encodePacked(["bytes", "uint24", "address"], [path, hop.fee, hop.tokenOut]),
+        tokenIn,
+      )
+      .slice(2)
+      .toLowerCase()
+
+  it("builds a swap on the path its quote was for, here a direct pair over the joined path", async () => {
+    const routes = executorRoutes({ l1: client, eth: { feed: FEED } })
+    const [from, to] = await Promise.all([
+      routes.read(spot("weth", WETH, [{ fee: 500, token: WETH }], [{ fee: 3000, token: WBTC }])),
+      routes.read(spot("wbtc", WBTC, [{ fee: 3000, token: WBTC }])),
+    ])
+    const [joined, pair] = vaultSwapPaths(from.holding, to.holding)
+    if (!joined || !pair) throw new Error("the two spot holdings join and pair")
+    const recipientCommitment = await routes.commitment(
+      new Fr(1n),
+      AztecAddress.fromBigIntUnsafe(1n),
+    )
+    const args = {
+      direction: "out" as const,
+      amount: AMOUNT,
+      from: AztecAddress.fromBigIntUnsafe(1n),
+      nonce: NONCE,
+      recipientCommitment,
+      recovery: RECOVERY_KEYS,
+    }
+    const quote = {
+      routed: AMOUNT - 1n,
+      relayerTip: 1n,
+      conversionOut: 5n,
+      conversionMinOut: 4n,
+      expectedOut: 5n,
+      minOut: 4n,
+      withdrawalFee: 0n,
+      out: { minOut: AMOUNT - 1n, conversionMinOut: 0n },
+      path: pair,
+    }
+    const { withdrawal } = routes.vaultSwap!.build(from, to, args, quote)
+    if (!("multiStep" in withdrawal)) throw new Error("a swap runs on the executor")
+    const route = bytesToHex(withdrawal.multiStep.operation.userPayload)
+    expect([route.includes(packed(pair)), route.includes(packed(joined))]).toEqual([true, false])
   })
 })
 

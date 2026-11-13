@@ -14,4 +14,19 @@ describe("noTerms", () => {
       ]),
     ).toEqual([7n, 8n, 9n])
   })
+
+  it("reads a run's figure from the deposit moving in, and none moving out", async () => {
+    const { ran } = noTerms.bind({} as PublicClient, DAI_VAULT, MULTI_STEP)
+    const deposit = {
+      txHash: `0x${"d0".repeat(32)}`,
+      logIndex: 4,
+      blockNumber: 9n,
+      amount: 7n,
+    } as const
+    const client = {} as PublicClient
+    expect([await ran(client, "in", deposit), await ran(client, "out", deposit)]).toEqual([
+      7n,
+      undefined,
+    ])
+  })
 })
