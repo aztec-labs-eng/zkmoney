@@ -52,7 +52,7 @@ import { ACTIVITY_PATH } from "../../../ui/navPaths"
 import { ActivityListSkeleton } from "../../../ui/Skeletons"
 import {
   ActivityFeedEntry,
-  useVaultNames,
+  useVaultFaces,
 } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { fmt } from "../../../lib/fmt"
 import copy from "./WalletScreen.copy"
@@ -105,7 +105,7 @@ function Wallet() {
   const others = useNonContactRequests().requests.length
   const requests = selectRequests(feed, others)
   const transactions = selectHome(feed).feed
-  const vaultNames = useVaultNames()
+  const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({
     moves: feed.savings.items.map((item) => item.move),
     items: feed.items,
