@@ -326,13 +326,22 @@ export interface RegistrationR1Install {
 }
 
 /**
+/** Whether the controller the registry names installs a backup key beside the sign-up key. */
+export async function registrationInstallsBackup(
+  l1: Pick<RegistrationL1Reads, "readR1InstallGas">,
+  registry: Address,
+): Promise<boolean> {
+  return (await l1.readR1InstallGas(registry)).batchCall !== undefined
+}
+
+/**
  * The passkey install the sweep bundles: an ERC-4337 UserOp calling `addAuthKey(r1Key, credentialId)`
  * on the owner's account, signed by the bootstrap key over the EntryPoint's hash of it. With a
  * backup the op is one batch that installs the backup after the r1 key, with the metadata a backup
- * add installs. A controller that predates backup keys installs the r1 key alone, and `backups`
- * comes back empty. The controller rebuilds this exact op at sweep time, so any deviation fails the
- * sweep. Deterministic in the inputs and the controller — a resumed rebuild re-signs identical
- * bytes — since the op fixes nonce 0 and zero gas fees.
+ * add installs; a backup is offered only where {@link registrationInstallsBackup}, so a controller
+ * that predates backup keys refuses one. The controller rebuilds this exact op at sweep time, so any
+ * deviation fails the sweep. Deterministic in the inputs and the controller — a resumed rebuild
+ * re-signs identical bytes — since the op fixes nonce 0 and zero gas fees.
  */
 export async function buildRegistrationR1Install(
   masterSecret: FieldLike,
@@ -346,7 +355,10 @@ export async function buildRegistrationR1Install(
   const entryPoint = requireEntryPoint(env)
   const metadata = credentialIdToMetadata(credentialId)
   const gas = await l1.readR1InstallGas(env.registry)
-  const entry = backup && gas.batchCall !== undefined ? backupKeyEntry(backup) : undefined
+  if (backup && gas.batchCall === undefined) {
+    throw new WalletError("invariant", "the registration controller predates backup keys")
+  }
+  const entry = backup && backupKeyEntry(backup)
   const backups = entry ? [{ ...entry.key, metadata: entry.metadata }] : []
   const op = buildR1InstallUserOp(owner, 0n, r1Key, metadata, gas, backups)
   const userOpHash = computeUserOpHash(env.l1ChainId, entryPoint, op)
@@ -469,7 +481,7 @@ export interface OxideRegistrationDeps {
   passkey?: AccountPasskey
   /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
   credentialId: string
-  /** A backup passkey the sweep installs beside the r1 key, when the controller can. */
+  /** A backup passkey the sweep installs beside the r1 key; only where the controller can. */
   backup?: BackupPasskeyAdd
   /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
   seedSipaDeposit?: (seed: RegistrationSipaSeed) => Promise<void>
@@ -549,9 +561,6 @@ export type OxideSessionResult =
       payload: RegistrationBroadcastPayload
       /** The caller owes this payload's broadcast; false when a predecessor spent the rail. */
       broadcastOwed: boolean
-      /** The sweep installs the backup passkey too; false without one or on a controller that
-       *  predates backup keys. */
-      installsBackup: boolean
     }
   | { status: "taken"; reason: NameTakenReason }
   /** The account already holds a different name on-chain — the chain wins. `name` is set only when a
@@ -743,7 +752,6 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     terms: claim.terms,
     payload,
     broadcastOwed,
-    installsBackup: r1Install.backups.length > 0,
   }
 }
 

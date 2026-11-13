@@ -24,7 +24,10 @@ import {
 } from "../../src/oxide/oxideRegistrationData"
 import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
 import { AccountServiceError } from "../../src/oxide/accountServiceClient"
-import { startOxideRegistrationSession } from "../../src/oxide/oxideRegistration"
+import {
+  registrationInstallsBackup,
+  startOxideRegistrationSession,
+} from "../../src/oxide/oxideRegistration"
 import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
 import {
   AMR,
@@ -238,17 +241,15 @@ describe("startOxideRegistrationSession", () => {
   })
 
   it.each([
-    ["one key", {}, EARLIER_R1_GAS, false],
-    ["a backup on a controller that installs backups", { backup: BACKUP }, R1_INSTALL_GAS, true],
-    ["a backup on a controller that predates them", { backup: BACKUP }, EARLIER_R1_GAS, false],
-  ])("signs the install the controller rebuilds for %s", async (_, over, gas, installsBackup) => {
+    ["one key", {}, EARLIER_R1_GAS],
+    ["a backup", { backup: BACKUP }, R1_INSTALL_GAS],
+  ])("signs the install the controller rebuilds for %s", async (_, over, gas) => {
     const { deps, l1, at } = sessionDeps(over)
     l1.readR1InstallGas.mockResolvedValue(gas)
     const out = await startOxideRegistrationSession(deps)
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
     expect(l1.readR1InstallGas).toHaveBeenCalledWith(REGISTRY)
-    expect(out.installsBackup).toBe(installsBackup)
-    expect(out.payload.backups).toHaveLength(installsBackup ? 1 : 0)
+    expect(out.payload.backups).toHaveLength("backup" in over ? 1 : 0)
     const metadata = `0x${Buffer.from(CREDENTIAL_ID, "base64url").toString("hex")}` as Hex
     const op = buildR1InstallUserOp(OWNER, 0n, R1KEY, metadata, gas, out.payload.backups)
     expect(
@@ -258,6 +259,20 @@ describe("startOxideRegistrationSession", () => {
       }),
     ).toBe(deriveBootstrapKey(MSK).address)
     expect((await at(SIPA))?.backup).toEqual("backup" in over ? BACKUP : undefined)
+  })
+
+  it.each([
+    ["installs backups", R1_INSTALL_GAS, true],
+    ["predates them", EARLIER_R1_GAS, false],
+  ])("offers a backup only where the controller %s", async (_, gas, installs) => {
+    const { l1 } = sessionDeps()
+    l1.readR1InstallGas.mockResolvedValue(gas)
+    expect(await registrationInstallsBackup(l1, REGISTRY)).toBe(installs)
+  })
+
+  it("refuses a backup the controller cannot install rather than registering one key", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP })
+    await expect(startOxideRegistrationSession(deps)).rejects.toThrow(/predates backup keys/)
   })
 
   it("installs the backup with the envelope a backup opens the wallet with", async () => {
