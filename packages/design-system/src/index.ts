@@ -237,3 +237,28 @@ export {
 } from "./components/ActivityFeedRow"
 
 // ---- end shell content ----
+
+// ---- Activity date range (MonthCalendar, DateRangeFields) ----
+export {
+  addDays,
+  addMonths,
+  addMonthsToDay,
+  clampDay,
+  compareDays,
+  daysInMonth,
+  firstDayOfMonth,
+  isInRange,
+  isoWeekday,
+  monthGrid,
+  monthOfDay,
+  nextRange,
+  type CalendarDay,
+  type CalendarMonth,
+  type DateRange,
+} from "./calendarRange"
+export { MonthCalendar, type MonthCalendarProps } from "./components/MonthCalendar"
+export {
+  DateRangeFields,
+  type DateRangeEnd,
+  type DateRangeFieldsProps,
+} from "./components/DateRangeFields"
