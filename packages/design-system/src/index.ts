@@ -208,5 +208,15 @@ export {
   type FeatureCardRowProps,
 } from "./components/FeatureCard"
 export { ComingSoonCard, type ComingSoonCardProps } from "./components/ComingSoonCard"
+export {
+  SegmentedControl,
+  type SegmentedControlOption,
+  type SegmentedControlProps,
+} from "./components/SegmentedControl"
+export {
+  FilterChips,
+  type FilterChipOption,
+  type FilterChipsProps,
+} from "./components/FilterChips"
 
 // ---- end shell content ----

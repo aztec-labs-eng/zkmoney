@@ -17,7 +17,9 @@ export function MenuList({ children, ariaLabel }: MenuListProps) {
 
 export interface MenuListRowProps {
   /** Glyph in the 40px disc. */
-  icon: string
+  icon?: string
+  /** In place of the icon disc, such as an avatar or a coin. */
+  leading?: ReactNode
   title: string
   subtitle?: ReactNode
   /** "positive" colors the subtitle green, for what an account earns. */
@@ -36,6 +38,7 @@ export interface MenuListRowProps {
 /** One destination in a `MenuList`: icon disc, title over subtitle, value and chevron. */
 export function MenuListRow({
   icon,
+  leading,
   title,
   subtitle,
   subtitleTone = "default",
@@ -49,9 +52,12 @@ export function MenuListRow({
   const interactive = !!onClick && !dimmed
   const body = (
     <>
-      <span className="zkm-menu-row__icon">
-        <Icon name={icon} size={20} />
-      </span>
+      {leading ??
+        (icon !== undefined && (
+          <span className="zkm-menu-row__icon">
+            <Icon name={icon} size={20} />
+          </span>
+        ))}
       <span className="zkm-menu-row__labels">
         <span className="zkm-menu-row__title">{title}</span>
         {subtitle !== undefined && (

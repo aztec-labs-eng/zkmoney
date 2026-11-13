@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { MenuList, MenuListRow } from "@obsidion/web-ds"
+import { GradientInitialAvatar, MenuList, MenuListRow } from "@obsidion/web-ds"
 
 const open = () => {}
 
@@ -81,4 +81,26 @@ export const Verbs: Story = {
 export const Phone: Story = {
   ...Accounts,
   decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
+}
+
+/** Rows that lead with an avatar instead of an icon disc, as Savings' positions and Contacts. */
+export const WithLeading: Story = {
+  args: { ariaLabel: "Your position", children: null },
+  render: (args) => (
+    <MenuList {...args}>
+      <MenuListRow
+        leading={<GradientInitialAvatar name="Sky Savings" size={40} />}
+        title="Sky Savings"
+        subtitle="USDS · 4.5% APY"
+        value="$12,406.80"
+        onClick={open}
+      />
+      <MenuListRow
+        leading={<GradientInitialAvatar name="alex" size={40} />}
+        title="@alex"
+        subtitle="zk.money"
+        onClick={open}
+      />
+    </MenuList>
+  ),
 }
