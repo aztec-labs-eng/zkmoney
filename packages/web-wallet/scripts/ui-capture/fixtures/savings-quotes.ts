@@ -8,7 +8,7 @@ type Key = [holdingId: string, direction: actual.MoveDirection, amount: bigint]
 export const moveQuotes: typeof actual.moveQuotes = (query, ports) =>
   savingsFixture()
     ? query<Key, actual.MoveQuote>("moveQuote", {
-        load: async (_holdingId, direction, amount) => savingsQuote(direction, amount),
+        load: async (holdingId, direction, amount) => savingsQuote(holdingId, direction, amount),
         stale: actual.MOVE_QUOTE_STALE_MS,
       })
     : actual.moveQuotes(query, ports)

@@ -198,16 +198,22 @@ export function savingsRpc(base: RpcHandler): RpcHandler {
   }
 }
 
-/** A move's quote at Sky's price and the fixture's fees, without an L1 read. */
-export function savingsQuote(direction: MoveDirection, amount: bigint): MoveQuote {
+/** A move's quote at its line's price and the fixture's fees, without an L1 read. */
+function lineQuote(line: FixtureLine, direction: MoveDirection, amount: bigint): MoveQuote {
+  const asset = 10n ** BigInt(line.assetDecimals ?? 18)
+  const assets = (dai: bigint) => (dai * asset) / UNIT
   const fee = direction === "in" ? DEMO_WITHDRAWAL_FEE : 0n
-  const value = direction === "in" ? amount : (amount * SKY.sharePrice) / UNIT
-  const conversionOut = value - fee - TIPS
-  if (conversionOut <= 0n)
+  // In DAI: what the burn is worth, and what the fees leave of it.
+  const value = direction === "in" ? amount : (((amount * line.sharePrice) / UNIT) * UNIT) / asset
+  const net = value - fee - TIPS
+  if (net <= 0n)
     throw new WalletError("move.tipsExceedAmount", "capture", {
-      data: { tips: String(direction === "in" ? fee + TIPS : (TIPS * UNIT) / SKY.sharePrice) },
+      data: {
+        tips: String(direction === "in" ? fee + TIPS : (assets(TIPS) * UNIT) / line.sharePrice),
+      },
     })
-  const expectedOut = direction === "in" ? (conversionOut * UNIT) / SKY.sharePrice : value
+  const conversionOut = direction === "in" ? assets(net) : net
+  const expectedOut = direction === "in" ? (conversionOut * UNIT) / line.sharePrice : assets(value)
   return {
     routed: direction === "in" ? conversionOut : amount,
     relayerTip: TIPS / 2n,
@@ -218,6 +224,17 @@ export function savingsQuote(direction: MoveDirection, amount: bigint): MoveQuot
     withdrawalFee: fee,
     ...(direction === "in" ? { feeBeneficiary: DEMO_WITHDRAWAL_FEE_BENEFICIARY } : {}),
   }
+}
+
+/** A move's quote at its holding's own price and asset decimals, as the move sheet reads it. */
+export function savingsQuote(
+  holdingId: string,
+  direction: MoveDirection,
+  amount: bigint,
+): MoveQuote {
+  const line = LINES.find((held) => held.holding === holdingId)
+  if (!line) throw new WalletError("invariant", `no savings fixture line ${holdingId}`)
+  return lineQuote(line, direction, amount)
 }
 
 const DAY = 86_400_000
@@ -256,7 +273,7 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
     recipientCommitment: field("5f") as Hex,
     scanFrom: 0n,
     startTime,
-    quote: savingsQuote("in", amount),
+    quote: lineQuote(line, "in", amount),
     withdrawalLocalId: `capture-burn-${id}`,
     ...(line === SKY
       ? {
