@@ -35,7 +35,7 @@ export const ErrorReportSchema = z.object({
   platform: z.string().max(32).optional(),
   // 64 chars: deployed builds bake the full 40-char commit SHA, not a semver.
   app_version: z.string().max(64).optional(),
-  // Checked on its own: an invalid env is stored as null and never rejects the report.
+  // Checked on its own: an env that fails ReportEnvSchema is stored as null.
   env: z.unknown().optional(),
 })
 
