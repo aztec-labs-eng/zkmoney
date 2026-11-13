@@ -274,6 +274,7 @@ function Wallet() {
             tone="gold"
             title={copy.promos.paylink.title}
             body={copy.promos.paylink.body}
+            ariaLabel={copy.promos.paylink.label}
             onClick={() => guard("link", () => navigate("/links/new"))}
           />
           {savings.available && (

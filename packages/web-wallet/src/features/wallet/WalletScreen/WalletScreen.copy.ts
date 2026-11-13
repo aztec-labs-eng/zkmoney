@@ -30,7 +30,11 @@ export default {
     savings: "Earn on your savings",
     savingsApy: "Earn {apy} APY on your savings",
     savingsBody: "Watch your balance tick up in real time.",
-    paylink: { title: "Pay anyone via link", body: "Skip asking your friend for their address." },
+    paylink: {
+      label: "Create payment link",
+      title: "Pay anyone via link",
+      body: "Skip asking your friend for their address.",
+    },
     apps: { title: "Fund an app, card or exchange" },
     fresh: { title: "Withdraw to a fresh address" },
     shareTag: { title: "Share your @tag", body: "Let your friend find you directly." },
