@@ -6,9 +6,10 @@ import { transformWithEsbuild } from "vite"
 /* Fails on a stylesheet that does not parse cleanly: an unclosed block or comment, any other
    parse warning from esbuild's CSS parser (Vite's own), or a leftover merge conflict marker. */
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const files = process.argv.length > 2
-  ? process.argv.slice(2)
-  : ["src/styles/styles.css", "src/styles/cards-modals.css"].map((file) => path.join(root, file))
+const files =
+  process.argv.length > 2
+    ? process.argv.slice(2)
+    : ["src/styles/styles.css", "src/styles/cards-modals.css"].map((file) => path.join(root, file))
 let failed = false
 for (const file of files) {
   const css = await readFile(file, "utf8")
@@ -19,7 +20,10 @@ for (const file of files) {
     continue
   }
   try {
-    const { warnings } = await transformWithEsbuild(css, file, { loader: "css", logLevel: "silent" })
+    const { warnings } = await transformWithEsbuild(css, file, {
+      loader: "css",
+      logLevel: "silent",
+    })
     for (const warning of warnings) {
       console.error(`${file}:${warning.location?.line ?? "?"}: ${warning.text}`)
       failed = true
