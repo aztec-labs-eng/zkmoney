@@ -9,7 +9,7 @@ import {
 } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
 import { rowTimestamp, shortL1Addr, usdAtomicFloor } from "../../../ui/format"
-import type { SavingsAccount } from "../AccountSwitcher/AccountSwitcher"
+import type { SavingsAccount } from "../savingsMove"
 import shared from "../savingsMove.copy"
 import {
   savingsMoveFigure,

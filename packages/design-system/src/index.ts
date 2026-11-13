@@ -54,6 +54,7 @@ export {
 export {
   SettingsRow,
   ContactRow,
+  contactRowLabels,
   SearchResultRow,
   ListRow,
   ComingSoonPill,
@@ -197,6 +198,9 @@ export {
   type MenuListRowProps,
 } from "./components/MenuList"
 export { SectionHeader, type SectionHeaderProps } from "./components/SectionHeader"
+export { AvatarStack, type AvatarStackProps } from "./components/AvatarStack"
+export { CountBadge, type CountBadgeProps } from "./components/CountBadge"
+export { PillButton, type PillButtonProps } from "./components/PillButton"
 export {
   PromoCarousel,
   PromoCard,
@@ -210,5 +214,15 @@ export {
   type FeatureCardRowProps,
 } from "./components/FeatureCard"
 export { ComingSoonCard, type ComingSoonCardProps } from "./components/ComingSoonCard"
+export {
+  SegmentedControl,
+  type SegmentedControlOption,
+  type SegmentedControlProps,
+} from "./components/SegmentedControl"
+export {
+  FilterChips,
+  type FilterChipOption,
+  type FilterChipsProps,
+} from "./components/FilterChips"
 
 // ---- end shell content ----
