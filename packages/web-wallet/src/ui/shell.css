@@ -1605,6 +1605,10 @@ dialog.ww-modal-overlay[data-closing] {
   .ww-shell--tabbar .ww-content {
     padding-bottom: calc(91px + var(--ww-safe-area-bottom));
   }
+  /* Scrolling an element into view stops above the tab bar, not behind it. */
+  .ww-shell--tabbar .ww-main {
+    scroll-padding-bottom: calc(91px + var(--ww-safe-area-bottom));
+  }
   /* The tab bar floats over the page's foot, above the browser bar. */
   .ww-tabbar {
     position: fixed;
