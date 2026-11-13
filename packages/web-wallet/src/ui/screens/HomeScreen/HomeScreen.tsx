@@ -29,11 +29,14 @@ import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { ClaimLinkSheet } from "../../../features/paylink/ClaimLinkSheet/ClaimLinkSheet"
-import { AccountSwitcher, type SavingsAccount } from "../../../features/savings/AccountSwitcher"
+import {
+  AccountSwitcher,
+  type SavingsAccount,
+} from "../../../features/savings/AccountSwitcher/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
-import { SavingsCards } from "../../../features/savings/SavingsCards"
+import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { useSavings } from "../../../features/savings/useSavings"
 import {
   savingsTotal,
