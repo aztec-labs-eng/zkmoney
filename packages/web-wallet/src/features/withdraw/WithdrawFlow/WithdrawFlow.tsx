@@ -97,8 +97,8 @@ import {
   useFreshAddressAvailable,
   useSwapEscrowAvailable,
 } from "../freshAddressAvailability"
-import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
-import privacyCopy from "../PrivacyBadge/PrivacyBadge.copy"
+import { PrivacyRingIcon } from "../../../ui/PrivacyBadge/PrivacyBadge"
+import privacyCopy from "../../../ui/PrivacyBadge/PrivacyBadge.copy"
 import type { PrivacyRing } from "../../../session/privacyRing"
 import { FASTER_BLOCKED_COPY, type SpeedChoice, type SpeedOutcome } from "../speedChoice"
 import { useFasterWithdrawal } from "../useFasterWithdrawal"
