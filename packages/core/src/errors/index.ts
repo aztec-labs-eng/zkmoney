@@ -182,6 +182,10 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
+  /** A spot holding's price source is stale or unreadable. */
+  | "move.priceUnread"
+  /** The pool pays less than the price bound allows. `data` carries `{ quoted, bound }`. */
+  | "move.poolOffPrice"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
