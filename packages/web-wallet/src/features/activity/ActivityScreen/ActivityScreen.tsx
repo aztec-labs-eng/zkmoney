@@ -244,6 +244,7 @@ function Activity({ pages }: { pages: TransferPages }) {
               <PillButton
                 label={copy.export}
                 icon="download"
+                size="control"
                 iconOnly={phone}
                 onClick={exportCsv}
               />
