@@ -256,6 +256,20 @@ export async function vaultShareTipPrice(
   }
 }
 
+/**
+ * `atPrice` less `maxSlippageBps`: the least a swap may pay. Throws `move.poolOffPrice` when the
+ * pool's `quoted` is already under it, before anything is burned.
+ */
+export function priceFloor(quoted: bigint, atPrice: bigint, maxSlippageBps: bigint): bigint {
+  const floor = bufferedMinOut(atPrice, maxSlippageBps)
+  if (quoted < floor) {
+    throw new WalletError("move.poolOffPrice", `the pool pays ${quoted}, under ${floor}`, {
+      data: { quoted: quoted.toString(), bound: floor.toString() },
+    })
+  }
+  return floor
+}
+
 /** `expectedOut` less `bufferBps`, rounded down. */
 export function bufferedMinOut(expectedOut: bigint, bufferBps: bigint): bigint {
   if (bufferBps < 0n || bufferBps >= BPS) throw new RangeError(`buffer ${bufferBps} bps`)
