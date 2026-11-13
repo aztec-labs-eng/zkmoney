@@ -53,3 +53,24 @@ export const Phone: Story = {
   ...Payments,
   decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
 }
+
+/** Settings' two lead cards: a brand tile, a gradient title and a chevron, in one row. */
+export const WithIcon: Story = {
+  args: { title: "" },
+  render: () => (
+    <FeatureCardRow>
+      <FeatureCard
+        icon="hearts-fill"
+        title="Help us improve zk.money"
+        body="How do you find the wallet?"
+        onClick={() => {}}
+      />
+      <FeatureCard
+        icon="bug"
+        title="Report a bug"
+        body="Have you experienced an issue?"
+        onClick={() => {}}
+      />
+    </FeatureCardRow>
+  ),
+}

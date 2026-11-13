@@ -180,12 +180,6 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   .ww-shell .ww-panel .ww-noncontacts__decline-all {
     padding: 8px 16px;
   }
-  /* The description also uses the toggle's column; otherwise the label column is a few words wide. */
-  .ww-settings__described.zkm-settings-row--described {
-    grid-template-areas:
-      "leading label trailing"
-      "leading description description";
-  }
   .ww-panel .ww-bubble {
     min-width: 0;
     max-width: min(240px, calc(100% - 36px));

@@ -3,22 +3,25 @@ import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   ComingSoonPill,
-  GradientInitialAvatar,
-  GradientText,
+  FeatureCard,
+  FeatureCardRow,
   GradientToggle,
-  Icon,
-  IconCircle,
-  RowChevron,
-  SettingsRow,
+  MenuList,
+  MenuListRow,
+  PageHeader,
+  PillButton,
+  SectionHeader,
+  SegmentedControl,
   StatusBadge,
-  type IconName,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
+import type { Theme } from "../../platform/storage/theme"
 import { backupPasskeySettingsEnabled } from "../../config/features"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
+import { fmt } from "../../lib/fmt"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
 import { PasskeysSheet } from "../PasskeysSheet/PasskeysSheet"
@@ -47,8 +50,11 @@ import { askRules } from "../../app/askRules"
 import { selectHistoryRow } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
 import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
 import historyCopy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
+import { shortAddr } from "../format"
+import { usePhoneLayout } from "../usePhoneLayout"
 import usageDataCopy from "../usageData.copy"
 import copy from "./SettingsScreen.copy"
+import styles from "./SettingsScreen.module.css"
 
 // ponytail: hoist to config once a FAQ page exists.
 /** The chosen-name claim under this build's asks. */
@@ -57,36 +63,40 @@ const claimName = claimChosenName(askRules)
 const FAQ_URL = "https://docs.zk.money/docs/faq"
 const X_URL = "https://x.com/zk_money"
 
-function Trailing({ children, wrap = false }: { children: string; wrap?: boolean }) {
-  const className = wrap
-    ? "ww-settings__trailing ww-settings__trailing--wrap"
-    : "ww-settings__trailing"
-  return <span className={className}>{children}</span>
-}
+const openExternal = (href: string) => () => window.open(href, "_blank", "noopener")
 
-function ExternalLink({ icon, label, href }: { icon: IconName; label: string; href: string }) {
+const THEMES = [
+  { value: "light", label: copy.light, icon: "sun-line" },
+  { value: "dark", label: copy.dark, icon: "moon", selectedIcon: "moon-fill" },
+] as const satisfies readonly { value: Theme; label: string; icon: string; selectedIcon?: string }[]
+
+function Section({
+  title,
+  badge,
+  children,
+}: {
+  title: string
+  badge?: string
+  children: ReactNode
+}) {
   return (
-    <SettingsRow
-      icon={icon}
-      label={label}
-      onClick={() => window.open(href, "_blank", "noopener")}
-      trailing={<Icon name="share-box" size={16} color="var(--text-primary)" />}
-    />
+    <section className={styles.section}>
+      <SectionHeader
+        title={title}
+        tone="muted"
+        accessory={badge && <ComingSoonPill label={badge} />}
+      />
+      <MenuList ariaLabel={title} density="compact">
+        {children}
+      </MenuList>
+    </section>
   )
 }
 
-function Section({ label, children }: { label: ReactNode; children: ReactNode }) {
-  return (
-    <div className="ww-contacts__section">
-      <span className="ww-contacts__label">{label}</span>
-      <div className="ww-contacts__group">{children}</div>
-    </div>
-  )
-}
-
-/** Settings card: identity, feedback banner, general/others/socials groups, version. */
+/** Settings: the feedback cards, then General, Security, Payment requests, Others, Socials and Advanced. */
 export function SettingsScreen() {
   const navigate = useNavigate()
+  const phone = usePhoneLayout()
   const { database, device, identity: entered, page } = useSession()
   const { config } = page
   const hideBal = useStore(device, (s) => s.hideBalances)
@@ -115,249 +125,199 @@ export function SettingsScreen() {
   const tagChangeable = useRegistrationTagChangeable(session)
   const allowance = useSponsoredAllowance(session)
   const historyRow = useStore(session.accountHistory, selectHistoryRow)
+  const configEditor = import.meta.env.VITE_CONFIG_EDITOR === "true"
 
   return (
-    <div className="ww-panel ww-panel--settings">
-      <div className="ww-panel__head">
-        <GradientText size={24} weight={700}>
-          Settings
-        </GradientText>
-      </div>
-      <div className="ww-panel__scroll">
-        <div className="ww-settings__user">
-          <GradientInitialAvatar name={identity?.handle ?? "?"} size={80} />
-          <GradientText gradient="title" size={24} weight={600}>
-            @{identity?.handle ?? "unknown"}
-          </GradientText>
-          <span className="ww-settings__domain">.zk.money</span>
-        </div>
+    <div className={styles.page} data-testid="settings">
+      <PageHeader title={copy.title} />
+      <FeatureCardRow>
+        <FeatureCard
+          icon="hearts-fill"
+          title={copy.feedback.title}
+          body={copy.feedback.body}
+          ariaLabel={copy.feedback.title}
+          onClick={() => setModal("feedback")}
+        />
+        <FeatureCard
+          icon="bug"
+          title={copy.bug.title}
+          body={copy.bug.body}
+          ariaLabel={copy.bug.title}
+          onClick={() => setModal("bug")}
+        />
+      </FeatureCardRow>
 
-        <SettingsBackupNudge onAdd={() => setModal("backup")} />
+      <SettingsBackupNudge onAdd={() => setModal("backup")} />
 
-        <div className="ww-settings__banners">
-          <button
-            type="button"
-            className="zkm-btn-reset ww-settings__banner"
-            onClick={() => setModal("bug")}
-          >
-            <IconCircle name="bug" glyphSize={24} />
-            <span className="ww-settings__banner-text">
-              <span>Report a bug</span>
-            </span>
-            <Icon name="chevron-right" size={16} color="#fff" />
-          </button>
-
-          <button
-            type="button"
-            className="zkm-btn-reset ww-settings__banner"
-            onClick={() => setModal("feedback")}
-          >
-            <IconCircle name="megaphone" glyphSize={24} />
-            <span className="ww-settings__banner-text">
-              <span>Provide feedback to improve zk.money</span>
-            </span>
-            <Icon name="chevron-right" size={16} color="#fff" />
-          </button>
-        </div>
-
-        <Section label="General">
-          <SettingsRow
-            icon="eye-off"
-            label="Hide balance"
-            trailing={
-              <GradientToggle
-                isOn={hideBal}
-                onChange={(on) => savePrefs(database, { hideBalances: String(on) })}
-              />
-            }
-          />
-          <SettingsRow
-            icon="database"
-            label={usageDataCopy.label}
-            trailing={<GradientToggle isOn={consent} onChange={setConsent} />}
-          />
-          <SettingsRow
-            icon="sun"
-            label={copy.lightMode}
-            trailing={
-              <GradientToggle
-                isOn={theme === "light"}
-                onChange={(on) => page.theme.set(on ? "light" : "dark")}
-              />
-            }
-          />
-          <SettingsRow
-            icon="at"
-            label="Tag"
-            trailing={
-              <>
-                <Trailing>{identity ? `@${identity.handle}` : "—"}</Trailing>
-                {tagChangeable ? (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-deposit__link"
-                    onClick={() => setModal("name")}
-                  >
-                    Change
-                  </button>
-                ) : (
-                  <Icon name="lock" size={16} color="var(--text-secondary)" />
-                )}
-              </>
-            }
-          />
-          <SettingsRow
-            icon="key"
-            label="Passkeys"
-            onClick={() => setModal("passkeys")}
-            trailing={
-              <>
-                <BackupAddBadge />
-                <BackupNudgeBadge />
-                <RowChevron />
-              </>
-            }
-          />
-          {/* Only adding a backup passkey makes an entry. */}
-          {(backupPasskeySettingsEnabled || historyRow !== "none") && (
-            <SettingsRow
-              icon="history-clock"
-              label={historyCopy.title}
-              onClick={() => setModal("history")}
-              trailing={
-                <>
-                  {historyRow === "found" ? (
-                    <StatusBadge label={historyCopy.row.found} badgeStyle="paid" />
-                  ) : (
-                    <Trailing>{historyCopy.row[historyRow]}</Trailing>
-                  )}
-                  <RowChevron />
-                </>
-              }
-            />
-          )}
-          <SettingsRow
-            icon="link"
-            label="Network"
-            trailing={<Trailing>{config.network}</Trailing>}
-          />
-          <SettingsRow
-            icon="gift"
-            label="Sponsored transactions"
-            onClick={() => setModal("allowance")}
-            trailing={
-              <>
-                <Trailing>{allowanceRowValue(allowance.snapshot)}</Trailing>
-                <RowChevron />
-              </>
-            }
-          />
-          <SettingsRow
-            icon="shield-check"
-            label="Limits"
-            onClick={() => setModal("limits")}
-            trailing={<RowChevron />}
-          />
-        </Section>
-
-        <Section
-          label={
-            <span className="ww-settings__label">
-              Payment requests
-              <ComingSoonPill label="New" />
-            </span>
+      <Section title={copy.general}>
+        <MenuListRow
+          icon="at"
+          title={copy.tag}
+          value={identity?.handle ? fmt(copy.tagValue, { handle: identity.handle }) : copy.noTag}
+          control={
+            tagChangeable && (
+              <PillButton label={copy.changeTag} onClick={() => setModal("name")} />
+            )
           }
-        >
-          <SettingsRow
-            icon="contacts-line"
-            label="Allow requests from people not in your contacts"
-            className="ww-settings__described"
-            description={
-              <>
-                <span>
-                  Anyone who knows your tag can ask you for funds. Their requests go to a separate
-                  inbox in Contacts, never to Activity or notifications. Turn this off to block
-                  them.
-                </span>
-                {nonContact.requests.length > 0 && (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset zkm-pressable ww-settings__pending"
-                    onClick={() => navigate(NON_CONTACT_REQUESTS_PATH)}
-                  >
-                    {nonContact.requests.length} pending
-                    <Icon name="arrow-right-s-line" size={11} />
-                  </button>
-                )}
-              </>
+        />
+        <MenuListRow
+          icon="eye-off"
+          title={copy.hideBalance}
+          control={
+            <GradientToggle
+              isOn={hideBal}
+              ariaLabel={copy.hideBalance}
+              onChange={(on) => savePrefs(database, { hideBalances: String(on) })}
+            />
+          }
+        />
+        <MenuListRow
+          icon="database"
+          title={usageDataCopy.label}
+          control={
+            <GradientToggle isOn={consent} ariaLabel={usageDataCopy.label} onChange={setConsent} />
+          }
+        />
+        <MenuListRow
+          icon="palette-line"
+          title={copy.appearance}
+          control={
+            <SegmentedControl
+              variant="brand"
+              ariaLabel={copy.appearance}
+              options={THEMES}
+              value={theme}
+              onChange={(next) => page.theme.set(next)}
+            />
+          }
+        />
+      </Section>
+
+      <Section title={copy.security}>
+        <MenuListRow
+          icon="key"
+          title={copy.passkeys}
+          onClick={() => setModal("passkeys")}
+          value={
+            <>
+              <BackupAddBadge />
+              <BackupNudgeBadge />
+            </>
+          }
+        />
+        {/* Only adding a backup passkey makes an entry. */}
+        {(backupPasskeySettingsEnabled || historyRow !== "none") && (
+          <MenuListRow
+            icon="history-clock"
+            title={historyCopy.title}
+            onClick={() => setModal("history")}
+            value={
+              historyRow === "found" ? (
+                <StatusBadge label={historyCopy.row.found} badgeStyle="paid" />
+              ) : (
+                historyCopy.row[historyRow]
+              )
             }
-            trailing={
-              <GradientToggle
-                isOn={nonContact.allowed}
-                onChange={(on) => void saveSetting(database, "allowNonContactRequests", on)}
+          />
+        )}
+      </Section>
+
+      <Section title={copy.paymentRequests} badge={copy.newBadge}>
+        <MenuListRow
+          icon="contacts-line"
+          title={copy.nonContact.title}
+          subtitle={copy.nonContact.body}
+          wrap
+          footer={
+            nonContact.requests.length > 0 && (
+              <PillButton
+                label={fmt(copy.nonContact.pending, { count: nonContact.requests.length })}
+                trailingIcon="arrow-right-s-line"
+                onClick={() => navigate(NON_CONTACT_REQUESTS_PATH)}
               />
-            }
-          />
-        </Section>
-
-        <Section label="Others">
-          <ExternalLink icon="info-circle" label="FAQs" href={FAQ_URL} />
-        </Section>
-
-        <Section label="Socials">
-          <ExternalLink icon="share" label="Follow us on X" href={X_URL} />
-        </Section>
-
-        <Section label="Advanced">
-          {import.meta.env.VITE_CONFIG_EDITOR === "true" && (
-            <SettingsRow
-              icon="pencil"
-              label="Config profile"
-              onClick={() => setModal("config")}
-              trailing={<RowChevron />}
+            )
+          }
+          control={
+            <GradientToggle
+              isOn={nonContact.allowed}
+              ariaLabel={copy.nonContact.title}
+              onChange={(on) => void saveSetting(database, "allowNonContactRequests", on)}
             />
-          )}
-          {import.meta.env.VITE_CONFIG_EDITOR === "true" && (
-            <SettingsRow
-              icon="pencil"
-              label={featuresEditorLabel}
-              onClick={() => setModal("features")}
-              trailing={<RowChevron />}
-            />
-          )}
-          <SettingsRow
-            icon="file-copy"
-            label="Contract addresses"
-            onClick={() => setModal("contracts")}
-            trailing={<RowChevron />}
-          />
-          <SettingsRow
-            icon="link"
-            label="Endpoints"
-            onClick={() => setModal("endpoints")}
-            trailing={
-              <>
-                <Trailing wrap>{customEndpointsLabel(config.endpoints) ?? "Default"}</Trailing>
-                <RowChevron />
-              </>
-            }
-          />
-          <SettingsRow
-            icon="tray-withdraw"
-            label="Recover a Deposit"
-            onClick={() => setModal("recover")}
-            trailing={<RowChevron />}
-          />
-          <SettingsRow
-            icon="trash"
-            label="Clear local data"
-            onClick={() => void leavePage(RESET_PATH, true)}
-            trailing={<RowChevron />}
-          />
-        </Section>
+          }
+        />
+      </Section>
 
-        <span className="ww-settings__version">V {appVersion}</span>
-      </div>
+      <Section title={copy.others}>
+        <MenuListRow
+          icon="question-circle"
+          title={copy.faqs}
+          external
+          onClick={openExternal(FAQ_URL)}
+        />
+        <MenuListRow
+          icon="gift"
+          title={copy.sponsored}
+          value={allowanceRowValue(allowance.snapshot)}
+          onClick={() => setModal("allowance")}
+        />
+        <MenuListRow
+          icon="shield-check"
+          title={copy.limits}
+          onClick={() => setModal("limits")}
+        />
+      </Section>
+
+      <Section title={copy.socials}>
+        <MenuListRow icon="x-logo" title={copy.followX} external onClick={openExternal(X_URL)} />
+      </Section>
+
+      <Section title={copy.advanced}>
+        <MenuListRow icon="eth-line" title={copy.network} value={config.network} />
+        {identity && (
+          <MenuListRow
+            icon="wallet-line"
+            title={copy.l2Address}
+            value={phone ? shortAddr(identity.address) : identity.address}
+          />
+        )}
+        {configEditor && (
+          <MenuListRow
+            icon="pencil"
+            title={copy.configProfile}
+            onClick={() => setModal("config")}
+          />
+        )}
+        {configEditor && (
+          <MenuListRow
+            icon="pencil"
+            title={featuresEditorLabel}
+            onClick={() => setModal("features")}
+          />
+        )}
+        <MenuListRow
+          icon="file-copy"
+          title={copy.contracts}
+          onClick={() => setModal("contracts")}
+        />
+        <MenuListRow
+          icon="link"
+          title={copy.endpoints}
+          value={customEndpointsLabel(config.endpoints) ?? copy.defaultEndpoints}
+          onClick={() => setModal("endpoints")}
+        />
+        <MenuListRow
+          icon="inbox-unarchive-line"
+          title={copy.recover}
+          onClick={() => setModal("recover")}
+        />
+        <MenuListRow
+          icon="trash"
+          title={copy.clearData}
+          onClick={() => void leavePage(RESET_PATH, true)}
+        />
+      </Section>
+
+      <span className={styles.version}>{fmt(copy.version, { version: appVersion })}</span>
 
       {modal === "feedback" && (
         <FeedbackModal
@@ -394,10 +354,10 @@ export function SettingsScreen() {
       {modal === "endpoints" && (
         <EndpointsModal session={session} config={config} onClose={() => setModal(undefined)} />
       )}
-      {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
+      {configEditor && modal === "config" && (
         <ConfigProfileModal onClose={() => setModal(undefined)} />
       )}
-      {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "features" && (
+      {configEditor && modal === "features" && (
         <FeaturesModal onClose={() => setModal(undefined)} />
       )}
       {modal === "recover" && <StrandedRecoveryModal onClose={() => setModal(undefined)} />}

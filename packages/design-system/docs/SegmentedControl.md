@@ -3,4 +3,8 @@ category: Navigation
 ---
 A capsule of two or three segments that switches the list under it, as Received and Sent beside the Requests heading. The selected segment sits on a lighter capsule; the others read in the secondary color. It renders as a `tablist`, so each segment is a `tab` with `aria-selected`. Only the selected segment is in the Tab order; the Left and Right arrow keys move to the previous or next segment and select it, and Home and End select the first and last.
 
-Use it to switch between views of one list. To filter a long list by several categories, use `FilterChips`.
+An option can lead with an `icon`, and `selectedIcon` swaps it while the option is selected (an outline sun, a filled moon).
+
+`variant="brand"` is the larger control a setting uses, as Appearance's Light and Dark: a 2px-padded track, 14px labels, and the selected segment on the brand gradient.
+
+Use it to switch between views of one list, or between a setting's two or three values. To filter a long list by several categories, use `FilterChips`.

@@ -69,7 +69,6 @@
     .ww-phone-steps__badge,
     .ww-activity__chip[data-active],
     .ww-send-option__icon,
-    .ww-settings__banner,
     .ww-feedback__rate-btn[data-active],
     .ww-scan__continue,
     .ww-cutover__avatar,
@@ -5887,111 +5886,6 @@ details[open] .ww-withdraw__warning-chevron {
    `font: inherit` would otherwise restore the inherited fractional line height. */
 .zkm-btn-reset.ww-txd__all {
   line-height: 20px;
-}
-/* Settings: same 560 panel as contacts; head carries a hairline under the title. */
-.ww-panel--settings .ww-panel__head {
-  padding: 24px 40px;
-  border-bottom: 1px solid rgba(var(--ink-rgb), 0.1);
-}
-.ww-panel--settings .ww-panel__scroll {
-  gap: 32px;
-  padding: 24px 40px 12px;
-  align-items: center;
-}
-.ww-panel--settings .ww-contacts__section {
-  width: 100%;
-}
-.ww-settings__user {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-.ww-settings__user > :last-child {
-  margin-top: -8px;
-}
-.ww-settings__domain,
-.ww-settings__trailing,
-.ww-settings__version {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-.ww-settings__trailing {
-  white-space: nowrap;
-}
-/* A value that can outgrow a phone row wraps beside its label rather than push the chevron out. */
-.ww-settings__trailing--wrap {
-  min-width: 0;
-  white-space: normal;
-  text-align: right;
-}
-/* A row value never squeezes the chevron beside it, and a status badge keeps to one line. */
-.ww-panel--settings .zkm-settings-row > svg,
-.ww-panel--settings .zkm-settings-row > .zkm-status-badge {
-  flex: none;
-}
-.ww-panel--settings .zkm-settings-row > .zkm-status-badge {
-  white-space: nowrap;
-}
-.ww-settings__domain {
-  font-size: 16px;
-  font-weight: 500;
-}
-/* .ww-shell scope outranks .zkm-btn-reset's background: none. */
-.ww-shell .ww-settings__banner {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 12px;
-  border-radius: 12px;
-  background: linear-gradient(90deg, #9c04ff, #0693ff);
-  text-align: left;
-}
-/* The two banners are one block: the panel's 32px section gap between them would read as two
-   unrelated things. */
-.ww-settings__banners {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-}
-.ww-settings__banner-text {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--text-primary);
-  font-size: 16px;
-  font-weight: 500;
-}
-/* Only a banner that has a subtitle gets one: alone, a line is the banner's title. */
-.ww-settings__banner-text > :last-child:not(:first-child) {
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 400;
-}
-.ww-settings__label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ww-settings__described .zkm-settings-row__description {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-}
-.ww-shell .ww-settings__pending {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 9999px;
-  background: rgba(var(--ink-rgb), 0.1);
-  color: var(--text-primary);
-  font-size: 11px;
-  font-weight: 500;
 }
 /* The bell while a transaction is in progress: gold while the tab must stay open, green after. */
 :is(.ww-shell, .ww-invite) .ww-notifications__bell-ring {
