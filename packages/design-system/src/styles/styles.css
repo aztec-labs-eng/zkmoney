@@ -36,6 +36,8 @@
   --brand-disabled-text: rgba(255, 255, 255, 0.5);
   --surface-chip: rgba(var(--ink-rgb), 0.15); /* the neutral coming-soon pill */
   --surface-icon: rgba(var(--ink-rgb), 0.1); /* the disc behind a list row's glyph */
+  --surface-segment: rgba(var(--ink-rgb), 0.05); /* a segmented control's track, an idle filter chip */
+  --surface-segment-selected: rgba(var(--ink-rgb), 0.14); /* the selected segment or filter chip */
 
   /* ---- Shadows ---- */
   --shadow-raised: 0 0 #0000; /* cards and controls lifted off the canvas */
