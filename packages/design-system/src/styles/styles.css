@@ -36,7 +36,10 @@
   --brand-disabled-text: rgba(255, 255, 255, 0.5);
   --surface-chip: rgba(var(--ink-rgb), 0.15); /* the neutral coming-soon pill */
   --surface-icon: rgba(var(--ink-rgb), 0.1); /* the disc behind a list row's glyph */
-  --surface-segment: rgba(var(--ink-rgb), 0.05); /* a segmented control's track, an idle filter chip */
+  --surface-segment: rgba(
+    var(--ink-rgb),
+    0.05
+  ); /* a segmented control's track, an idle filter chip */
   --surface-segment-selected: rgba(var(--ink-rgb), 0.14); /* the selected segment or filter chip */
   --surface-disc: rgba(var(--ink-rgb), 0.2); /* the disc behind a settings row's glyph */
   --surface-menu: #060606; /* a dropdown menu over the page */
@@ -152,7 +155,7 @@
   --font-size-48: 48px;
 
   /* ---- Shell layout ---- */
-  --shell-nav-width: 300px; /* the side navigation */
+  --shell-nav-width: clamp(240px, 25vw, 300px); /* the side navigation: 300px from 1200px wide */
   --shell-topbar-height: 72px;
   --shell-content-width: 820px; /* a page's column inside the shell */
   --shell-aside-width: 244px; /* a card beside a page's lead card, such as Invite friends */
@@ -1350,6 +1353,8 @@
 
 /* Bar + indicator are live glass (@samasante/liquid-glass supplies frost/refraction); the tints here sit under it. */
 .zkm-tab-bar {
+  /* 16px from a 402px screen; narrower, the gap gives way so five labels keep air between them. */
+  --zkm-tab-gap: clamp(4px, calc((100vw - 322px) / 5), 16px);
   position: relative;
   display: flex;
   align-items: center;
@@ -1406,7 +1411,7 @@
 }
 .zkm-tab-bar__label {
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: clamp(11px, calc(7px + 1.25vw), 12px);
   font-weight: 500;
   white-space: nowrap;
 }

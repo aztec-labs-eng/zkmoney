@@ -18,7 +18,7 @@ export interface TabBarProps {
    * instead, so the bar does not buzz.
    */
   onTabChange?: (name: string, change: { replace: boolean }) => boolean | void
-  /** Space between tabs, px. */
+  /** Space between tabs, px. Without it, 16px from a 402px screen, less below so the labels keep air between them. */
   gap?: number
   /**
    * A flat bar across the full width, for docking to the bottom edge: no glass and no lens, the
@@ -69,12 +69,13 @@ export function TabBar({
   tabs,
   activeTab,
   onTabChange,
-  gap = 16,
+  gap,
   docked = false,
   className,
 }: TabBarProps) {
   const Bar = docked ? "div" : Glass
   const n = tabs.length
+  const space = gap === undefined ? "var(--zkm-tab-gap)" : `${gap}px`
   const activeIndex = tabs.findIndex((t) => t.name === activeTab)
   /** Last tab the pressed primary pointer was on (-1 if it pressed between tabs); null when not pressed. */
   const pressed = useRef<number | null>(null)
@@ -146,7 +147,7 @@ export function TabBar({
       className={["zkm-tab-bar", docked && "zkm-tab-bar--docked", className]
         .filter(Boolean)
         .join(" ")}
-      style={{ display: "flex", gap }}
+      style={{ display: "flex", gap: space }}
       onPointerDown={(e) => {
         touched.current = e.pointerType === "touch"
         if (!e.isPrimary) return
@@ -190,10 +191,14 @@ export function TabBar({
             // Glass only honors position from the style prop (it pins relative inline otherwise).
             position: "absolute",
             left: `${BAR_SIDE_PAD - LENS_OVERHANG}px`,
-            width: `calc((100% - ${2 * BAR_SIDE_PAD}px - ${gap * (n - 1)}px) / ${n} + ${2 * LENS_OVERHANG}px)`,
+            width: `calc((100% - ${2 * BAR_SIDE_PAD}px - ${n - 1} * ${space}) / ${n} + ${
+              2 * LENS_OVERHANG
+            }px)`,
             // translateX % is relative to the lens's own (overhung) width, so the
             // per-tab step trims the overhang back out: lensW + (gap - 2*overhang) = tabW + gap.
-            transform: `translateX(calc(${activeIndex} * (100% + ${gap - 2 * LENS_OVERHANG}px)))`,
+            transform: `translateX(calc(${activeIndex} * (100% + ${space} - ${
+              2 * LENS_OVERHANG
+            }px)))`,
           }}
         />
       )}

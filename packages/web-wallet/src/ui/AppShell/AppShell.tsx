@@ -265,12 +265,13 @@ export function SidebarLayout({
     [openMenu, openReceive, openScanner, scannerAvailable],
   )
 
-  // A new route, a layout change or the notifications panel closes the menu.
+  // A new route, a layout change or the notifications panel closes the menus.
   const shellKey = `${location.key}:${phone}`
   const [menuKey, setMenuKey] = useState(shellKey)
   if (menuKey !== shellKey) {
     setMenuKey(shellKey)
     setOpen(false)
+    setAccountMenuOpen(false)
   }
   if (open && notificationsOpen) setOpen(false)
   // The phone header's glass shows as much as the page has slid under it, so a page that scrolls a
