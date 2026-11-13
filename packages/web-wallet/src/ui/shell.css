@@ -2730,6 +2730,11 @@ dialog.ww-modal-overlay[data-closing] {
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.07), var(--shadow-raised);
 }
+/* A narrow form on its own page (Send, New request) sits in the middle of the content column; list
+   pages keep the left edge their page title shares. */
+.ww-panel.ww-panel--form {
+  align-self: center;
+}
 /* A page that is one panel ends at the viewport, so only the panel's list scrolls. The panel's
    max-height guesses the header's height; this sizes it from the content box instead. Phones
    scroll the page under a sticky header, so this stays desktop only. */

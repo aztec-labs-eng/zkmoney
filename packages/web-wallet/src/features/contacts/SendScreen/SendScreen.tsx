@@ -52,7 +52,7 @@ export function SendScreen() {
   }, [deps])
 
   return (
-    <div className={`ww-panel ${styles.panelEntry}`}>
+    <div className={`ww-panel ww-panel--form ${styles.panelEntry}`}>
       <div className="ww-panel__head">
         <GradientText size={24} weight={700}>
           {copy.title}
