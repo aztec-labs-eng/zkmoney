@@ -5,4 +5,4 @@ The shell's side navigation: a `<nav>` named by `ariaLabel` that stacks the `bra
 
 Compose the entries from `SideNavItem`, `SideNavGroupLabel` (the muted "Accounts" heading; it has no story of its own and shows in this one) and `SideNavExpandable`. Put Activity and Contacts in `bottom` and a `SideNavFooterCard` in `footer`.
 
-`variant="rail"` (the default) is the `--shell-nav-width` column with a right edge in `--border-panel`; it fills its parent's height and scrolls its own overflow. `variant="drawer"` fills a phone dialog's width and drops the edge.
+`variant="rail"` (the default) is the `--shell-nav-width` column with a right edge in `--border-panel`; it fills its parent's height, and on a short window the entries and the bottom group scroll together as one column under the brand and search, so the entries keep their full height and the bottom group gives way first. `variant="drawer"` fills a phone dialog's width and drops the edge.
