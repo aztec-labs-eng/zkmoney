@@ -58,9 +58,10 @@ function world(l1: FakeL1) {
   let t = 1_000
   const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => t })
   return {
+    // A new client each call, as the page's factory gives.
     prices: holdingPrices(
       query,
-      () => l1.client,
+      () => ({ ...l1.client }),
       () => t,
     ),
     pass: (ms: number) => (t += ms),
@@ -233,21 +234,22 @@ describe("a spot holding's price", () => {
     ])
     expect(holdingUsd(ONE / 2n, eth)).toBe(965_305n * (ONE / 1000n))
     expect(holdingUsd(10n ** 6n, btc)).toBe(6_904_537n * (ONE / 10_000n))
-    /** Each token's decimals and symbol, the heads, and the feeds' answers. */
+    /** Each token's and feed's decimals, each token's symbol, the heads, and the feeds' answers. */
     const reads = () => [
       ...[WETH, WBTC].flatMap((to) => [
         l1.count({ to, fn: "decimals" }),
         l1.count({ to, fn: "symbol" }),
       ]),
+      ...[ETH_USD, BTC_USD].map((to) => l1.count({ to, fn: "decimals" })),
       l1.count({ method: "eth_getBlockByNumber" }),
       l1.count({ fn: "latestRoundData" }),
     ]
-    expect(reads()).toEqual([1, 1, 1, 1, 1, 2])
+    expect(reads()).toEqual([1, 1, 1, 1, 1, 1, 1, 2])
     expect([l1.count({ fn: "asset" }), l1.count({ fn: "convertToAssets" })]).toEqual([0, 0])
 
     pass(HOLDING_PRICE_EVERY_MS)
     await read()
-    expect(reads()).toEqual([1, 1, 1, 1, 2, 4])
+    expect(reads()).toEqual([1, 1, 1, 1, 1, 1, 2, 4])
   })
 
   it("refuses a stale answer, and keeps the price it read before", async () => {

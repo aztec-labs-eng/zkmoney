@@ -4,9 +4,9 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Holding, PriceSource, SpotHolding } from "@obsidion/core/oxide"
-import { readAssetUsd, type PriceClient } from "@obsidion/sdk"
+import { readAssetUsd, type PriceClient, type PriceHead } from "@obsidion/sdk"
 import { ContractFunctionZeroDataError, erc20Abi, erc4626Abi } from "viem"
-import type { Address, BaseError, PublicClient } from "viem"
+import type { Address, BaseError } from "viem"
 import type { BalanceEntry } from "../../../engine/balances"
 import {
   holdingEarned,
@@ -22,7 +22,7 @@ import type { QueryEntry, QueryFactory, QueryState } from "../../../engine/query
 import { makeLimiter } from "../../../utils/makeLimiter"
 import { rescale } from "../../../utils/rescale"
 
-export type HoldingsL1 = PriceClient & Pick<PublicClient, "getBlockNumber">
+export type HoldingsL1 = PriceClient
 
 /** A rate of `RATE_SCALE` is 100% a year. */
 export const RATE_SCALE = 10n ** 18n
@@ -100,13 +100,15 @@ const unborn = (err: unknown) =>
  */
 export function holdingPrices(
   query: QueryFactory,
-  /** Opened on the first read, so building the reads opens no client. */
-  l1: () => HoldingsL1,
+  /** Opened once, on the first read, so building the reads opens no client. */
+  open: () => HoldingsL1,
   now: () => number,
 ): (holding: PricedHolding) => QueryEntry<HoldingPrice> {
+  let client: HoldingsL1 | undefined
+  const l1 = () => (client ??= open())
   const limit = makeLimiter(HOLDINGS_AT_ONCE)
   // Half the price's period, so every price of one pass shares a head and the next pass reads anew.
-  const head = query<[], { number: bigint; timestamp: bigint }>("holdingsHead", {
+  const head = query<[], PriceHead & { number: bigint }>("holdingsHead", {
     load: async () => {
       const { number, timestamp } = await l1().getBlock()
       return { number, timestamp }
@@ -125,11 +127,11 @@ export function holdingPrices(
   const spotPrice = query<[token: string, source: PriceSource], HoldingPrice>("spotPrice", {
     load: (token, source, signal) =>
       limit(async () => {
-        const [[decimals, symbol], { timestamp }] = await Promise.all([
+        const [[decimals, symbol], at] = await Promise.all([
           tokenUnits(token).read(signal),
           head.read(signal),
         ])
-        const { usdPerToken } = await readAssetUsd(l1(), source, decimals, { timestamp })
+        const { usdPerToken } = await readAssetUsd(l1(), source, decimals, at)
         return {
           sharePrice: 10n ** BigInt(decimals),
           shareDecimals: decimals,
