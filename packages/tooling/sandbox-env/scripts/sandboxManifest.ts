@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "fs"
 import { resolve } from "path"
 import dotenv from "dotenv"
 import {
+  SKY_PROJECT,
+  SKY_ROLES,
   bridgeUnderlying,
   extractPinnedOxideEnvTuple,
   oxideManifestEntries,
@@ -112,6 +114,32 @@ export type SandboxFeature = {
   contracts: Record<string, string>
   /** Values the feature's contracts were deployed with, such as a migration's `sourcePortal`. */
   variables?: Record<string, string>
+}
+
+/** The sUSDS bridge and the Sky feature of a deployment's outputs, as core's holdings reader takes them. */
+export function skyOutputs(sky: {
+  /** The fee token's row key. */
+  daiRow: string
+  /** The sUSDS bridge. */
+  bridge: SandboxBridgeOutputs
+  skyWithdrawalExecutor: string
+  skyEscrowFactory: string
+  variables?: Record<string, string>
+}): { bridges: SandboxBridgeOutputs[]; features: Record<string, SandboxFeature> } {
+  return {
+    bridges: [sky.bridge],
+    features: {
+      sky: {
+        project: SKY_PROJECT,
+        bridges: { [SKY_ROLES.held]: sky.bridge.key, [SKY_ROLES.base]: sky.daiRow },
+        contracts: {
+          skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
+          skyEscrowFactory: sky.skyEscrowFactory,
+        },
+        variables: sky.variables,
+      },
+    },
+  }
 }
 
 /** A deployment's contracts. The top-level bridge fields are the fee token's bridge. */

@@ -6,7 +6,6 @@ cycle features/backupPasskey -> features/identity  # ZKM-1881
 cycle features/backupPasskey -> features/migration  # ZKM-1881
 cycle features/backupPasskey -> features/operations  # ZKM-1881
 cycle features/backupPasskey -> features/paylink  # ZKM-1881
-cycle features/backupPasskey -> features/savings  # ZKM-1710
 cycle features/backupPasskey -> features/withdraw  # ZKM-1881
 cycle features/broadcasts -> features/deposit  # ZKM-1881
 cycle features/contacts -> features/allowance  # ZKM-1881
@@ -143,7 +142,7 @@ rank features/paylink/NewLinkScreen/NewLinkScreen.tsx -> features/contacts/SendS
 rank features/paylink/PaylinkOnboardingScreen.tsx -> features/onboarding/OnboardingScreen/OnboardingScreen.tsx  # ZKM-1881
 rank features/paylink/PaylinkVisitorScreen.tsx -> features/onboarding/InvitationChrome.tsx  # ZKM-1881
 rank features/paylink/sponsoredPaylink.ts -> features/contacts/registryResolution.ts  # ZKM-1881
-rank features/savings/SavingsMoveDetailModal.tsx -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.tsx -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/migrationDialog.ts  # ZKM-1881
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank features/withdraw/oldVersionSelfRefund.ts -> features/migration/oldVersionWithdraw.ts  # ZKM-1881

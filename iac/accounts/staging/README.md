@@ -18,13 +18,22 @@ Account-level setup for the staging AWS account: the `staging.zk.money` and `pre
 | --- | --- | --- | --- |
 | `github-actions-admin-staging` | AdministratorAccess, 2 h sessions | `environment:staging` | Secret `AWS_DEPLOY_ROLE_STAGING` in env `staging` |
 | `github-actions-plan-staging` | Read-only plan of `iac/zkmoney-app` as staging (`infra_plan_role.tf`) | `pull_request` | Repository secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
+| `github-actions-preview-staging` | Publish and clean up `previews/*` in the two wallet buckets and staging apex, read nine hosting facts, invalidate staging distributions | `environment:preview-deployments` | `AWS_PREVIEW_ROLE_ARN` variable in `preview-deployments` |
+| `github-actions-marketing-web-staging` | Publish the canonical staging apex site, read two hosting facts, invalidate staging distributions | `environment:marketing-staging` | `AWS_MARKETING_ROLE_ARN` variable in `marketing-staging` |
+| `github-actions-maintenance-staging` | Swap wallet pages, read two hosting facts, invalidate staging distributions | `environment:maintenance-staging` | `AWS_MAINTENANCE_ROLE_ARN` variable in `maintenance-staging` |
 | `github-actions-feature-config-staging` | Publish `features/v6/current.json`, read two config-store facts, invalidate staging distributions | `environment:cdn-staging` | `AWS_ROLE_ARN` secret in `cdn-staging` |
 
-The plan role can be assumed by any pull request, so it is read-only. It still needs write access to its own state lock file (`terraform.tfstate.tflock`). It carries no environment: an `environment:` claim would replace the `pull_request` subject and break the trust.
+The plan role can be assumed by any pull request, so it is read-only. Its plan runs without the state lock, and it reads only the `facts/` parameters; explicit denies block secret reads and state writes. It carries no environment: an `environment:` claim would replace the `pull_request` subject and break the trust.
 
 ## Apply
 
+Follow the [maintenance role cutover](../../docs/operations.md#maintenance-role-cutover) before merging the workflow change. Preserve existing environment protections; this migration adds none.
+
 Before applying the feature-config publisher role, restrict the `cdn-staging` GitHub environment to `main`.
+
+Before applying the preview role, restrict the `preview-deployments` GitHub environment to `main`.
+
+Before applying the marketing role, restrict the `marketing-staging` GitHub environment to `main`. Follow the [staging marketing cutover](../../apex/README.md#staging-marketing-cutover): finish review and required CI, then provision the role and environment variable before merging the workflow change, which triggers staging publication.
 
 ```sh
 cd iac/accounts/staging
@@ -43,6 +52,9 @@ AWS_PROFILE=zkmoney-staging terraform apply
 | --- | --- |
 | `deploy_role_arn` | Set secret `AWS_DEPLOY_ROLE_STAGING` (env `staging`) |
 | `plan_role_arn` | Set repository secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
+| `preview_role_arn` | Set variable `AWS_PREVIEW_ROLE_ARN` in GitHub environment `preview-deployments` |
+| `marketing_role_arn` | Set variable `AWS_MARKETING_ROLE_ARN` in GitHub environment `marketing-staging` |
+| `maintenance_role_arn` | Set variable `AWS_MAINTENANCE_ROLE_ARN` in GitHub environment `maintenance-staging` |
 | `feature_config_publish_role_arn` | Set secret `AWS_ROLE_ARN` in GitHub environment `cdn-staging` |
 | `preview_zone_name_servers` | Must match the `preview` NS record in `iac/accounts/prod/dns.tf`. Update and apply prod before applying `iac/zkmoney-app` as staging (its preview certificate validates in this zone) |
 | `ens_anchor_zone_ds_record` | The DS record for `staging.zk.money`. It is hard-coded in `iac/accounts/prod/dns.tf`; if it changes, edit it there and apply prod. Publish it only while prod serves this zone's NS delegation |

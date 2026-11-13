@@ -44,7 +44,7 @@ Every path ends in [`packages/tooling/deployctl/bash/web/publish_wallet_bundle.s
 
 | From | Command |
 | --- | --- |
-| CI, manual staging publish | Dispatch `Deploy zkMoney` with only `web_wallet` |
+| CI, staging | A merge to `main` (`Deploy Staging Wallet`), or dispatch `Deploy zkMoney` with only `web_wallet` |
 | CI, any tier | `Deploy zkMoney` with `web_wallet` ticked (prod: the release, or a code-only dispatch from `main`) |
 | Workstation, after building the bundle | `pnpm deployctl web deploy --target <env>` |
 
@@ -154,6 +154,16 @@ A labeled pull request publishes its bundle to a per-PR prefix in a staging-acco
 - Staging previews share the canonical wallet's basic-auth key.
 - A PR whose base is older than the link pages must merge `main` before its preview publishes.
 
+### Shared preview role cutover
+
+Wallet and marketing preview publication and cleanup use `github-actions-preview-staging`, defined in `iac/accounts/staging`. Credentialed jobs run in the main-only `preview-deployments` environment and read its `AWS_PREVIEW_ROLE_ARN` variable. The build environments `Preview` and `preview-prod` hold configuration, not AWS roles.
+
+1. Create `preview-deployments` with a deployment branch policy allowing only `main`.
+2. Review and apply the staging account plan, then set `preview-deployments`'s `AWS_PREVIEW_ROLE_ARN` variable from the `preview_role_arn` output.
+3. Merge the workflow switch and verify publication and cleanup for both wallet preview kinds and marketing previews. Let jobs using the old role or environment finish.
+4. Remove the legacy `github-actions-web-wallet-prod-preview-staging` role and its `web_wallet_prod_preview_publish_role_arn` output from `iac/zkmoney-app`. Review a staging app plan that deletes only the obsolete role and policy before applying it.
+5. After checking workflow and live-job references and preserving any needed environment values, delete `web-wallet-preview-prod`. Keep `Preview` and `preview-prod`.
+
 ## Prod-backed preview host
 
 `preview-prod` builds the wallet PR against **prod**: mainnet, prod contracts and `account.zk.money`. Users and funds are real. It is hosted in the staging account under its own passkey RP, `preview.zk.money`, so no prod passkey is ever reachable from PR code. A tester onboards one preview account (a real, paid name) and reuses it on every prod-backed preview.
@@ -165,14 +175,14 @@ A labeled pull request publishes its bundle to a per-PR prefix in a staging-acco
 | WAF | `obsidion-staging-web-wallet-prod-previews`: per-IP rate rule on `/svc/*`; geo counts only; the 8 KiB body-size rule exempts only `POST /svc/usage/error-reports` on wallet preview hosts (the API caps reports at 16 KiB) |
 | Gate | Optional KVS key `preview-basic-auth` in `obsidion-staging-web-wallet-prod-previews-auth`. Absent means public |
 | Wallet `/svc/*` | Staging's proxy and staging's routes: analytics and screening use staging credentials |
-| Publish role | `github-actions-web-wallet-prod-preview-staging`, only `previews/*` |
+| Publish role | Shared `github-actions-preview-staging`, only `previews/*` |
 
 ### Bring up the host
 
-1. **Zone.** Apply `iac/accounts/staging`. Note `terraform output preview_zone_name_servers`.
+1. **Account.** Follow the first two [shared-role cutover steps](#shared-preview-role-cutover). Note `terraform output preview_zone_name_servers`.
 2. **Delegation.** Make the `preview` NS record in `iac/accounts/prod/dns.tf` match, apply prod, and wait until `dig NS preview.zk.money +short` answers. The certificate validates in this zone.
-3. **Host.** Apply `iac/zkmoney-app` as staging. It creates the certificate, record, bucket, distribution, KeyValueStore, WAF, publish role and the `web-wallet/prod-preview/*` facts. Note the outputs `web_wallet_prod_preview_publish_role_arn` and `web_wallet_prod_preview_auth_kvs_arn`.
-4. **GitHub.** Environment `web-wallet-preview-prod`: branch policy `main` only, variable `AWS_PREVIEW_ROLE_ARN` = the publish role. Environment `preview-prod`: same branch policy as `Preview`, variables only, copied from `production` with `WEB_WALLET_PREVIEW_*` names, plus `WEB_WALLET_PREVIEW_HOST_ZONE` = `preview.zk.money`. `WEB_WALLET_PREVIEW_BACKUP_PASSKEY_SETTINGS` = `true` turns on backup passkeys in prod-backed previews (adding one from settings, plus Windows Hello and Proton Pass at sign-up). It is set on its own, not copied from `production`'s `WEB_WALLET_BACKUP_PASSKEY_SETTINGS`, which stays unset. Set it on `preview-prod` only (a repository or organization variable of that name would reach these builds too), and only once mainnet's Oxide deployment lists the add-passkey route, the prod profile pins that deployment, and adding a backup passkey takes turns with the upgrade's record update ([metadata migration](../../docs/state-migration/metadata-migration.md)).
+3. **Host.** Apply `iac/zkmoney-app` as staging. It creates the certificate, record, bucket, distribution, KeyValueStore, WAF and the `web-wallet/prod-preview/*` facts. Note the output `web_wallet_prod_preview_auth_kvs_arn`.
+4. **GitHub.** Environment `preview-prod`: same branch policy as `Preview`, variables only, copied from `production` with `WEB_WALLET_PREVIEW_*` names, plus `WEB_WALLET_PREVIEW_HOST_ZONE` = `preview.zk.money`. `WEB_WALLET_PREVIEW_BACKUP_PASSKEY_SETTINGS` = `true` turns on backup passkeys in prod-backed previews (adding one from settings, plus Windows Hello and Proton Pass at sign-up). It is set on its own, not copied from `production`'s `WEB_WALLET_BACKUP_PASSKEY_SETTINGS`, which stays unset. Set it on `preview-prod` only (a repository or organization variable of that name would reach these builds too), and only once mainnet's Oxide deployment lists the add-passkey route, the prod profile pins that deployment, and adding a backup passkey takes turns with the upgrade's record update ([metadata migration](../../docs/state-migration/metadata-migration.md)).
 5. **Google sign-in (optional).** Keep one PR open forever with `preview-prod` and `preview-keep`, and register `https://wallet-pr-<n>.preview.zk.money` and its `/auth/google/callback` on the prod Google client. Other prod-backed previews are passkey-only.
 
 Before the first preview, confirm prod's node gateway, L1 RPC keys and Oxide enclave accept the `*.preview.zk.money` origin.
@@ -192,7 +202,7 @@ Entry pages are `no-store`, so the hosts go dark at once. Then remove the PR's `
 
 The campaign preview relay is removed from the configuration. Completing its retirement in a deployed environment requires these operator steps:
 
-1. Review and apply the staging app plan. It must remove the campaign origin, `/api/*` and `/invite/*` behaviors and campaign publish permissions, and replace the global WAF body-size exception with the wallet-report exception, while retaining the wallet preview distribution, bucket, DNS, certificate, auth store and publish role.
+1. Review and apply the staging app plan. It must remove the campaign origin, `/api/*` and `/invite/*` behaviors and campaign publish permissions, and replace the global WAF body-size exception with the wallet-report exception, while retaining the wallet preview distribution, bucket, DNS, certificate and auth store.
 2. Wait for the CloudFront deployment to finish. Confirm unauthenticated GETs to `https://launch-pr-1.preview.zk.money/`, `/og.png`, `/api/admission/verify`, `/api/registration/claimed`, `/api/og-images/test.png`, `/api/reminders/unsubscribe` and `/invite/test` return 404. Check an existing wallet preview still serves its bundle, link cards and `/svc/*` under the configured auth policy.
 3. Delete the `origin-secret` key from `obsidion-staging-web-wallet-prod-previews-auth` using the current KeyValueStore ETag. Preserve `preview-basic-auth`; Terraform does not manage either key's contents. Retire the corresponding `CAMPAIGN_PREVIEW_ORIGIN_SECRET` wherever campaign secrets remain, and never reuse it.
 4. Delete only `campaign/previews/` objects from `obsidion-staging-web-wallet-prod-previews` and invalidate `/*` on that distribution. Preserve `previews/` wallet bundles.

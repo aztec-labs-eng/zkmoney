@@ -10,7 +10,7 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 
 | Tier | What deploys it | Gate |
 | --- | --- | --- |
-| staging | Dispatch `Deploy zkMoney` or a layer-specific workflow. | `staging` GitHub environment branch policy |
+| staging | A merge to `main` publishes the wallet. Other layers deploy on dispatch of `Deploy zkMoney` or a layer-specific workflow. | `staging` GitHub environment branch policy |
 | dev | Dispatch `Deploy zkMoney` from a branch | `dev` environment branch policy |
 | prod | A `v<semver>` or `v<semver>-bootstrap` tag created by `Release Prod`, or a code-only `Deploy zkMoney` dispatch from `main` | `release-production` reviewers for tags; `production` environment |
 
@@ -18,6 +18,7 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 flowchart LR
   pr["Pull request"] --> ci["CI checks<br/>ci3.yml"]
   ci --> merge["Merge to main"]
+  merge --> stg["Deploy Staging Wallet<br/>deploy-web-wallet.yml"]
   branch["Deployment branch"] -.->|"dispatch"| stgfull["Deploy zkMoney<br/>target staging"]
   branch -.->|"dispatch"| dev["Deploy zkMoney<br/>target dev"]
   merge --> rel["Release Prod<br/>dispatch on main"]
@@ -39,7 +40,7 @@ Prod is never planned on a pull request. Its only PR coverage is CI3's `tf-check
 
 ## Staging deployments
 
-AWS staging deployments are manual. Dispatch `Deploy zkMoney` and tick the layers to ship: only `backend` builds and rolls the backend images (optionally only the `services` named), only `web_wallet` builds and publishes the wallet. AWS staging workflows require a source ref allowed by the `staging` GitHub environment.
+A merge to `main` that changes the wallet's sources or the svc proxy Lambda code runs `Deploy Staging Wallet`, which calls `Deploy zkMoney` with only `web_wallet`. Every other staging deployment is manual. Dispatch `Deploy zkMoney` and tick the layers to ship: only `backend` builds and rolls the backend images (optionally only the `services` named), only `web_wallet` builds and publishes the wallet. AWS staging workflows require a source ref allowed by the `staging` GitHub environment.
 
 | Workflow | Name | Dispatch selection | Does |
 | --- | --- | --- | --- |
@@ -163,8 +164,11 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 | `github-actions-admin-staging` | staging | Administrator | `environment:staging` | secret `AWS_DEPLOY_ROLE_STAGING` |
 | `github-actions-admin-prod` | prod | Administrator | `environment:production` | secret `AWS_DEPLOY_ROLE_PROD` |
 | `github-actions-plan-staging` | staging | Read-only, for the app plan | `pull_request` | repo secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
-| `github-actions-web-wallet-prod-preview-staging` | staging | Publish prod-backed wallet previews only (`previews/*`) | `environment:web-wallet-preview-prod` | var `AWS_PREVIEW_ROLE_ARN` in `web-wallet-preview-prod` |
+| `github-actions-preview-staging` | staging | Publish and clean up wallet and marketing previews (`previews/*`), read hosting facts, invalidate staging distributions | `environment:preview-deployments` | var `AWS_PREVIEW_ROLE_ARN` in `preview-deployments` |
+| `github-actions-marketing-web-staging` | staging | Publish the canonical apex site, read two apex facts, invalidate staging distributions (defined in `iac/accounts/staging`) | `environment:marketing-staging` | var `AWS_MARKETING_ROLE_ARN` in `marketing-staging` |
 | `github-actions-marketing-web-prod` | prod | Publish the apex site, invalidate prod distributions, read apex facts (defined in `iac/accounts/prod`) | `environment:marketing-production` | var `AWS_MARKETING_ROLE_ARN` in `marketing-production` |
+| `github-actions-maintenance-staging` | staging | Swap wallet pages, read two hosting facts, invalidate staging distributions | `environment:maintenance-staging` | var `AWS_MAINTENANCE_ROLE_ARN` in `maintenance-staging` |
+| `github-actions-maintenance-prod` | prod | Swap wallet pages, read two hosting facts, invalidate prod distributions | `environment:maintenance-production` | var `AWS_MAINTENANCE_ROLE_ARN` in `maintenance-production` |
 | `github-actions-feature-config-dev` | dev | Publish v6 feature config, read two store facts, invalidate dev distributions | `environment:cdn-dev` | secret `AWS_ROLE_ARN` in `cdn-dev` |
 | `github-actions-feature-config-staging` | staging | Publish v6 feature config, read two store facts, invalidate staging distributions | `environment:cdn-staging` | secret `AWS_ROLE_ARN` in `cdn-staging` |
 | `github-actions-feature-config-prod` | prod | Publish v6 feature config, read two store facts, invalidate prod distributions | `environment:cdn-production` | secret `AWS_ROLE_ARN` in `cdn-production` |
@@ -172,9 +176,13 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 Rules that keep this safe:
 
 - A pull request can assume only the read-only plan role.
-- The admin, plan, feature-config and prod marketing roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
+- The admin, plan, preview, feature-config, marketing and maintenance roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
+- Canonical marketing publication uses `marketing-staging` or `marketing-production`, each with its own `AWS_MARKETING_ROLE_ARN` variable. Both environments allow only `main`; production also requires reviewers.
+- Wallet maintenance uses `maintenance-staging` or `maintenance-production` and its environment variable `AWS_MAINTENANCE_ROLE_ARN`. The workflow requires `main` before obtaining credentials. Existing environment protections are preserved; this migration adds none. Its roles are provisioned through the [maintenance role cutover](../../iac/docs/operations.md#maintenance-role-cutover).
 - Preview builds run without credentials. The publish job runs the `main` copy of the workflow.
-- Prod-backed previews publish with a narrow role. Staging wallet previews publish with the staging admin role (`AWS_DEPLOY_ROLE_STAGING`), so their safety rests on the build and publish split alone.
+- Wallet and marketing preview publication and cleanup share the narrow staging preview role through the main-only `preview-deployments` environment. Build configuration stays in `Preview` and `preview-prod`.
+
+Preview-role provisioning and legacy-role retirement follow the [shared preview role cutover](../../iac/docs/web-wallet-hosting.md#shared-preview-role-cutover).
 
 ## Manual workflows
 
@@ -183,6 +191,7 @@ Rules that keep this safe:
 | Deploy zkMoney | `target`, layer toggles, `services`, `bootstrap_*` | Deploy dev or staging end to end or one layer at a time, or production code layers from `main` |
 | CD — App Tier IAC | `staging_app`, `plan_only` | Re-run or preview the staging app apply |
 | Release Prod | `version`, `commit`, `bootstrap` | Cut a production release or bootstrap a profile generation |
+| Web Wallet Maintenance | `target`, `mode`, `page`, `until` | Show a static notice or restore the wallet; shares the target wallet deploy lock |
 | Cleanup Expired Previews | none | Run the preview sweep now |
 
 ## Known gaps

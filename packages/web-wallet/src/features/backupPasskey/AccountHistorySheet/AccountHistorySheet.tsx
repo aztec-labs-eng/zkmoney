@@ -224,7 +224,7 @@ function Status({
           <div className={`ww-contacts__group ${styles.rows}`}>
             {status.held.map((holding) => (
               <ConfirmationSheetDetailRow
-                key={holding.kind}
+                key={holding.token}
                 label={holding.kind === "main" ? copy.main : copy.savings}
                 value={
                   holding.kind === "main"
