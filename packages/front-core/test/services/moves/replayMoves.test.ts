@@ -112,7 +112,7 @@ describe("replayPass", () => {
     await fresh.settle()
     const claimed = await fresh.read(move?.id ?? "")
     expect(claimed.phase).toBe("claimed")
-    const ledger = holdingLedger([claimed], new Map())
+    const ledger = holdingLedger([claimed], new Map(), "asset")
     expect(ledger).toMatchObject({ basis: 97n, shares: 90n, excluded: [] })
     expect(holdingEarned(ledger, 99n, 90n, 18)).toBe(2n)
   })

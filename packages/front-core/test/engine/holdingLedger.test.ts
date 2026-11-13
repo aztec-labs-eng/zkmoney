@@ -5,6 +5,7 @@ import {
   holdingEarned,
   holdingEarnedPending,
   holdingLedger,
+  lineLedger,
   lineMoves,
   shareDust,
 } from "../../src/engine/holdingLedger"
@@ -91,7 +92,7 @@ const ledgerMove = (step: Step, i: number): LedgerMove => ({
 
 /** The ledger and earned figure for `steps`. */
 function figuresOf(steps: readonly Step[], value: bigint, held: bigint) {
-  const holding = holdingLedger(steps.map(ledgerMove), burnsOf(steps))
+  const holding = holdingLedger(steps.map(ledgerMove), burnsOf(steps), "asset")
   return {
     basis: holding.basis,
     shares: holding.shares,
@@ -186,7 +187,7 @@ describe("holdingLedger", () => {
       startTime: 2,
     }
     const burns = new Map([["w", { phase: "submitting", l2TxHash: "0x5e", startTime: 2 } as const]])
-    const ledger = holdingLedger([replayedIn, sent], burns)
+    const ledger = holdingLedger([replayedIn, sent], burns, "asset")
     expect(ledger.excluded).toEqual([
       { moveId: "r", reason: "noCost" },
       { moveId: "o", reason: "burnUnmined" },
@@ -207,6 +208,7 @@ describe("holdingLedger", () => {
     const ledger = holdingLedger(
       [out, { ...replayedIn, quote: { conversionOut: 250n * ONE } }],
       new Map(),
+      "asset",
     )
     expect(ledger).toMatchObject({ counted: 2, shares: 180n * ONE, basis: (250n * ONE * 3n) / 4n })
     expect(holdingEarned(ledger, 200n * ONE, 180n * ONE, 18)).toBe(200n * ONE - (750n * ONE) / 4n)
@@ -236,7 +238,8 @@ describe("holdingLedger", () => {
       deposit: { amount: 125n * ONE, at: 3 },
     }
     const burns = new Map([["w", { phase: "done", minedAt: 2, startTime: 2 } as const]])
-    const line = (moves: LedgerMove[], ids: string[]) => holdingLedger(lineMoves(moves, ids), burns)
+    const line = (moves: LedgerMove[], ids: string[]) =>
+      holdingLedger(lineMoves(moves, ids), burns, "asset")
 
     expect(line([moveIn, sent], ["a"])).toMatchObject({ shares: 120n * ONE, basis: 130n * ONE })
     expect(line([moveIn, sent], ["b"])).toMatchObject({ counted: 0, shares: 0n, basis: 0n })
@@ -260,7 +263,7 @@ describe("holdingLedger", () => {
       startTime: 2,
     }
     const priced = { ...replayedIn, assets: 245n * ONE, quote: { conversionOut: 250n * ONE } }
-    const ledger = holdingLedger([priced, dropped], new Map())
+    const ledger = holdingLedger([priced, dropped], new Map(), "asset")
     expect(ledger).toMatchObject({ counted: 1, shares: 240n * ONE, basis: 245n * ONE })
   })
 
@@ -286,7 +289,7 @@ describe("holdingLedger", () => {
       phase: "burned",
       startTime: 2,
     }
-    const ledger = holdingLedger([psmIn, half], new Map())
+    const ledger = holdingLedger([psmIn, half], new Map(), "asset")
     expect(ledger).toMatchObject({ counted: 2, shares: 380n * ONE, basis: usdc(79_937n) / 2n })
     // The 380 shares left redeem 402.80 USDC.
     expect(holdingEarned(ledger, usdc(40_280n), 380n * ONE, 18)).toBe(
@@ -297,5 +300,70 @@ describe("holdingLedger", () => {
   it("takes a millionth of a share as dust, whatever the share's decimals", () => {
     expect(shareDust(18)).toBe(10n ** 12n)
     expect(shareDust(6)).toBe(1n)
+  })
+})
+
+describe("holdingLedger: a spot line's cost in dollars", () => {
+  const ETH = ONE
+  /** A claimed move in: `dai` left Main and `eth` landed. */
+  const buy = (id: string, dai: bigint, eth: bigint, at: number): LedgerMove => ({
+    id,
+    holdingId: "weth",
+    direction: "in",
+    amount: dai,
+    phase: "claimed",
+    quote: { conversionOut: eth },
+    deposit: { amount: eth, at },
+    startTime: at,
+  })
+  const sell = (id: string, eth: bigint, at: number): LedgerMove => ({
+    id,
+    holdingId: "weth",
+    direction: "out",
+    amount: eth,
+    phase: "burned",
+    startTime: at,
+  })
+  /** A swap from `from` into `into`, claimed, with what landed. */
+  const swap = (from: string, into: string, landed: bigint, over: Partial<LedgerMove> = {}) =>
+    ({
+      id: `${from}>${into}`,
+      holdingId: from,
+      intoHoldingId: into,
+      direction: "out",
+      amount: ETH / 10n,
+      phase: "claimed",
+      deposit: { amount: landed, at: 5 },
+      startTime: 5,
+      ...over,
+    } satisfies LedgerMove)
+  const spotLine = (moves: LedgerMove[]) =>
+    lineLedger({ holdingIds: ["weth"], kind: "spot" }, moves, new Map())
+
+  it("costs a buy the funds that left Main, and a sell its share at average cost", () => {
+    const ledger = spotLine([
+      buy("a", 100n * ONE, ETH / 20n, 1),
+      buy("b", 60n * ONE, ETH / 50n, 2),
+      sell("c", (7n * ETH) / 200n, 3),
+    ])
+    // 0.07 ETH for 160 DAI; half of it sold leaves 0.035 ETH that cost 80 DAI.
+    expect(ledger).toMatchObject({ counted: 3, shares: (7n * ETH) / 200n, basis: 80n * ONE })
+  })
+
+  it("restarts at what a swap in landed, and excludes one whose dollars were not read", () => {
+    const into = spotLine([swap("wbtc", "weth", ETH / 20n, { usdAt: 97n * ONE })])
+    expect(into).toMatchObject({ counted: 1, shares: ETH / 20n, basis: 97n * ONE })
+    const unread = spotLine([swap("wbtc", "weth", ETH / 20n)])
+    expect(unread.excluded).toEqual([{ moveId: "wbtc>weth", reason: "noCost" }])
+  })
+
+  it("keeps a vault's cost at what the vault took, when an asset swaps into it", () => {
+    const took = 190n * 10n ** 6n // USDC
+    const out = swap("weth", "vault", 180n * ONE, { assets: took, usdAt: 1n })
+    const vault = lineLedger({ holdingIds: ["vault"], kind: "yield" }, [out], new Map())
+    expect(vault).toMatchObject({ counted: 1, shares: 180n * ONE, basis: took })
+    // The asset's line gives up the sold part of its dollar basis.
+    const source = spotLine([buy("a", 400n * ONE, ETH / 5n, 1), out])
+    expect(source).toMatchObject({ shares: ETH / 10n, basis: 200n * ONE })
   })
 })

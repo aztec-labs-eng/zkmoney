@@ -12,11 +12,13 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { BalanceEntry } from "../../src/engine/balances"
 import {
   heldTokens,
+  holdingByDepositToken,
   investHoldings,
   savingsHolding,
   savingsHoldingRef,
   savingsHoldings,
   selectHoldings,
+  spotHoldings,
   swapPairAllowed,
 } from "../../src/engine/holdings"
 import type { RecordSet } from "../../src/engine/persistentStore"
@@ -180,6 +182,15 @@ describe("a spot holding", () => {
       [WBTC, VAULT],
     ]
     expect(pairs.map(([from, to]) => swapPairAllowed(from, to))).toEqual([true, true, true, true])
+  })
+
+  it("names where a deposit on an asset lands, and every spot holding, listed or not", () => {
+    const twin = { ...WETH, id: "weth-v2", l2Token: "0x3f" }
+    expect([...holdingByDepositToken([WETH, twin, WBTC])]).toEqual([
+      [WETH.held.underlying.toLowerCase(), WETH.id],
+      [WBTC.held.underlying.toLowerCase(), WBTC.id],
+    ])
+    expect([...spotHoldings(deployment)]).toEqual([WETH.id, WBTC.id])
   })
 
   it("is read by every reader that must see all funds, listed or not", () => {

@@ -504,7 +504,11 @@ describe("a move the base build rebuilt from its burn", () => {
     const burns = Object.entries(entries)
       .filter(([key]) => /^acct\/withdrawals\/[^/]+$/.test(key))
       .map(([, raw]) => decodeRecord(raw) as WithdrawalRecord)
-    const ledger = holdingLedger([...byId.values()], new Map(burns.map((w) => [w.localId, w])))
+    const ledger = holdingLedger(
+      [...byId.values()],
+      new Map(burns.map((w) => [w.localId, w])),
+      "asset",
+    )
     const was = base.base.restored
     expect(ledger).toMatchObject({
       basis: BigInt(was.ledger.basis),
@@ -582,7 +586,7 @@ describe("an upgraded device shows what the base build showed", () => {
         holdings: new Map(moves.map((move) => [move.holdingId, readAt.savings])),
       },
     })
-    const ledger = holdingLedger(moves, new Map(withdrawals.map((w) => [w.localId, w])))
+    const ledger = holdingLedger(moves, new Map(withdrawals.map((w) => [w.localId, w])), "asset")
     return { feed, ledger, sharePrice }
   }
   const rows = (items: readonly FeedItem[]) =>
@@ -613,6 +617,7 @@ describe("an upgraded device shows what the base build showed", () => {
     expect(feed.arriving).toEqual({
       main: BigInt(base.base.arriving.main),
       savings: BigInt(base.base.arriving.savings),
+      invest: 0n,
       vaultSwapping: new Map(),
     })
   })

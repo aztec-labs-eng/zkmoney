@@ -58,12 +58,21 @@ const move = (patch: Partial<MoveRecord>): MoveRecord =>
     ...patch,
   } as MoveRecord)
 
-/** Each holding's price by its id, for 18-decimal shares of an asset of `assetDecimals`. */
-const pricedAt = (prices: Record<string, bigint>, assetDecimals = 18) =>
+/**
+ * Each holding's price by its id, for 18-decimal shares of an asset of `assetDecimals` worth
+ * `usdPerAsset`, else $1.
+ */
+const pricedAt = (prices: Record<string, bigint>, assetDecimals = 18, usdPerAsset?: bigint) =>
   new Map<string, HoldingPrice>(
     Object.entries(prices).map(([id, sharePrice]) => [
       id,
-      { sharePrice, shareDecimals: 18, assetDecimals, readAt: 0 },
+      {
+        sharePrice,
+        shareDecimals: 18,
+        assetDecimals,
+        ...(usdPerAsset === undefined ? {} : { usdPerAsset }),
+        readAt: 0,
+      },
     ]),
   )
 
@@ -132,10 +141,16 @@ describe("arrivingFunds", () => {
         holdingPrices: pricedAt({ "fea-sky": 2n * E18 }),
         balanceReadAt,
       })
-    expect(at({ main: 500 })).toEqual({ main: 0n, savings: 2n * shares, vaultSwapping: new Map() })
+    expect(at({ main: 500 })).toEqual({
+      main: 0n,
+      savings: 2n * shares,
+      invest: 0n,
+      vaultSwapping: new Map(),
+    })
     expect(at({ holdings: new Map([["fea-sky", 500]]) })).toEqual({
       main: 0n,
       savings: 0n,
+      invest: 0n,
       vaultSwapping: new Map(),
     })
   })
@@ -163,13 +178,19 @@ describe("arrivingFunds", () => {
       })
     const prices = { "fea-first": 2n * E18, "fea-second": 3n * E18 }
     // Its own holding's price values it, and only its own holding's read holds it.
-    expect(at({}, prices)).toEqual({ main: 0n, savings: 3n * shares, vaultSwapping: new Map() })
+    expect(at({}, prices)).toEqual({
+      main: 0n,
+      savings: 3n * shares,
+      invest: 0n,
+      vaultSwapping: new Map(),
+    })
     expect(at({ "fea-first": 900 }, prices).savings).toBe(3n * shares)
     expect(at({ "fea-second": 500 }, prices).savings).toBe(0n)
     // Unknown while its own holding is unpriced: the first holding's price never stands in.
     expect(at({}, { "fea-first": 2n * E18 })).toEqual({
       main: 0n,
       savings: 0n,
+      invest: 0n,
       vaultSwapping: new Map(),
     })
   })
@@ -191,6 +212,7 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: mined, moves: [move({})], holdingPrices })).toEqual({
       main: 0n,
       savings: quoted,
+      invest: 0n,
       vaultSwapping: new Map(),
     })
     const landed = move({ phase: "depositSeen", deposit: deposited(760n * E18) })
@@ -217,16 +239,18 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: mined, moves: [vaultSwapped], holdingPrices })).toEqual({
       main: 0n,
       savings: quoted,
+      invest: 0n,
       vaultSwapping: new Map([["fea-a", quoted]]),
     })
     expect(arrivingFunds({ ...none, burns: mined, moves: [landed], holdingPrices })).toMatchObject({
       savings: 798n * E18,
+      invest: 0n,
       vaultSwapping: new Map([["fea-a", 798n * E18]]),
     })
     const source = pricedAt({ "fea-a": E18 })
     expect(
       arrivingFunds({ ...none, burns: mined, moves: [vaultSwapped], holdingPrices: source }),
-    ).toEqual({ main: 0n, savings: 0n, vaultSwapping: new Map(), vaultSwapping: new Map() })
+    ).toEqual({ main: 0n, savings: 0n, invest: 0n, vaultSwapping: new Map() })
   })
 
   it("counts a move into a vault of a 6-decimal asset at dollars, at DEFAULT_DECIMALS", () => {
@@ -251,6 +275,7 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: mined, moves: [out] })).toEqual({
       main: 500n * E18,
       savings: 0n,
+      invest: 0n,
       vaultSwapping: new Map(),
     })
     const landed = { ...out, phase: "depositSeen" as const, deposit: deposited(499n * E18) }
@@ -373,7 +398,7 @@ describe("arrivingFunds beside an upgrade", () => {
         deposits: [swept({})],
         oldVersions: { main: 59n * E18, savings: 40n * E18 },
       }),
-    ).toEqual({ main: NET + 59n * E18, savings: 40n * E18, vaultSwapping: new Map() })
+    ).toEqual({ main: NET + 59n * E18, savings: 40n * E18, invest: 0n, vaultSwapping: new Map() })
   })
 })
 
@@ -392,6 +417,7 @@ describe("arrivingFunds during a backup passkey add", () => {
     expect(arrivingFunds({ ...none, oldVersions, backupMove, holdingPrices })).toEqual({
       main: 3n * E18,
       savings: 2n * E18 + 11n * E18,
+      invest: 0n,
       vaultSwapping: new Map(),
     })
     // A holding's shares count once it is priced.
@@ -448,5 +474,69 @@ describe("arrivingFunds beside a previous account", () => {
 
   it("counts every deposit in Main while no previous account is known", () => {
     expect(arrivingFunds({ ...none, deposits: [swept(PREVIOUS, "d1")] }).main).toBe(NET)
+  })
+})
+
+describe("arrivingFunds with spot holdings", () => {
+  const WETH = `0x${"e7".repeat(20)}`
+  const spotHoldings = new Set(["weth", "wbtc"])
+  // 0.1 ETH at $2,000 lands as $200.
+  const ETH = E18 / 10n
+  const holdingPrices = new Map<string, HoldingPrice>([
+    ...pricedAt({ "fea-a": E18 }),
+    ...pricedAt({ weth: E18 }, 18, 2_000n * E18),
+  ])
+  const landing = (patch: Partial<MoveRecord>) =>
+    move({ phase: "depositSeen", deposit: deposited(ETH), ...patch })
+  const at = (moves: MoveRecord[]) =>
+    arrivingFunds({ ...none, burns: mined, moves, holdingPrices, spotHoldings })
+
+  it("counts what lands in a spot holding in Invest, and a swap's source within one kind", () => {
+    expect(at([landing({ holdingId: "weth" })])).toEqual({
+      main: 0n,
+      savings: 0n,
+      invest: 200n * E18,
+      vaultSwapping: new Map(),
+    })
+    // Across kinds, the source's line drops as its kind's total does.
+    const cross = landing({ direction: "out", holdingId: "fea-a", intoHoldingId: "weth" })
+    expect(at([cross])).toEqual({
+      main: 0n,
+      savings: 0n,
+      invest: 200n * E18,
+      vaultSwapping: new Map(),
+    })
+    const back = landing({
+      direction: "out",
+      holdingId: "weth",
+      intoHoldingId: "fea-a",
+      deposit: deposited(300n * E18),
+    })
+    expect(at([back])).toMatchObject({ savings: 300n * E18, invest: 0n, vaultSwapping: new Map() })
+    const within = landing({ direction: "out", holdingId: "wbtc", intoHoldingId: "weth" })
+    expect(at([within])).toMatchObject({
+      invest: 200n * E18,
+      vaultSwapping: new Map([["wbtc", 200n * E18]]),
+    })
+  })
+
+  it("counts a deposit on an asset's token, and a backup add's asset shares, in Invest", () => {
+    const swept = deposit({
+      phase: "pendingClaim",
+      tokenAddress: WETH,
+      inboxIndex: "26",
+      netAmount: ETH.toString(),
+    })
+    expect(
+      arrivingFunds({
+        ...none,
+        deposits: [swept],
+        savingsTokens: new Map([[SUSDS, "fea-a"]]),
+        investTokens: new Map([[WETH, "weth"]]),
+        holdingPrices,
+        spotHoldings,
+        backupMove: { main: 0n, shares: new Map([["weth", ETH]]) },
+      }),
+    ).toMatchObject({ main: 0n, savings: 0n, invest: 400n * E18 })
   })
 })
