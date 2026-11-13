@@ -22,6 +22,12 @@ export const CONFIG_SERVICE_DIR = resolve(BACKEND_DIR, "config-service")
 export const SANDBOX_MANIFEST_PATH = generatedPath(
   resolve(CONFIG_SERVICE_DIR, "generated/oxide/sandbox.json"),
 )
+/**
+ * The investing assets a deploy placed, as the profile's `portals.invest` names them: beside the
+ * manifest it wrote, where the profile generator reads them.
+ */
+export const investPathOf = (manifestPath: string) =>
+  resolve(dirname(manifestPath), "sandbox.invest.json")
 export const SANDBOX_HISTORIC_MANIFEST_PATH = generatedPath(
   resolve(CONFIG_SERVICE_DIR, "generated/oxide/sandbox.historic.json"),
 )

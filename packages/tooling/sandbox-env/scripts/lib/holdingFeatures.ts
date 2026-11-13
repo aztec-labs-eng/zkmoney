@@ -36,6 +36,13 @@ export const multiStepFeature = (
 export const VAULT_CONVERSIONS = ["None", "Psm"] as const satisfies readonly ConversionKind[]
 export type VaultConversion = (typeof VAULT_CONVERSIONS)[number]
 
+/** The conversions the sandbox deploys a spot asset with: `None` for an asset of Main's token. */
+export const SPOT_CONVERSIONS = ["None"] as const satisfies readonly ConversionKind[]
+export type SpotConversion = (typeof SPOT_CONVERSIONS)[number]
+
+/** The profile's id of the spot asset tagged `tag` on the deployment labelled `label`. */
+export const investId = (tag: string, label: string): string => `invest-${tag}-${label}`
+
 /** The feature key of the vault holding tagged `tag`: the feature is `fea-vault-<tag>-<label>`. */
 export const vaultFeatureKey = (tag: string): string => `vault-${tag}`
 

@@ -73,6 +73,12 @@ Each vault gets a bridge of its shares, with a Portal from the deployment's fact
 
 `pnpm test:native` runs the mock's forge tests.
 
+### Investing assets
+
+A `holdings.json` row with `"kind": "spot"` is an investing asset: `{ "tag", "name", "kind": "spot", "conversion": "None", "token": "base", "price": { "mock": "<dollars>" } }`. The deploy gives it a bridge of Main's token, with the periphery every bridge has, and a `MockV3Aggregator` answering its price in 8 decimals at the current block's timestamp, so it never goes stale. It has no manifest feature: the deploy writes the profile's `portals.invest` entries, `invest-<tag>-<label>`, to `sandbox.invest.json` beside the manifest, and the profile generator lists those on the pinned deployment under `portals.invest` and `invest`, with words from `config-service/sandbox-invest-copy.json`. With any, the profile also carries `portals.main` and `portals.savings`, filled from the holdings it lists. An asset's bridge names no `assets` entry and takes no SIPA deposit.
+
+`pnpm sandbox:vault feed [--tag <tag>] [--usd <n>]` reads a spot asset's price, and with `--usd` sets it. `--tag` defaults to the first spot asset.
+
 `holdings.json` also lists Steakhouse Prime USDC (`steakusdc`), a mainnet MetaMorpho vault over USDC with conversion `Psm`: a move in sells DAI to Maker's LitePSM for USDC, and a move out swaps the USDC back to DAI on Uniswap V3. Only a mainnet fork has the vault, so only a fork deploys its bridge and feature. On a fork of block 26335681, 10 DAI moved in landed 9.6215 steakUSDC, worth 9.9999 USDC, and moving those shares out landed 9.9980 DAI, each move in about 27 seconds. The vault accrues every block, so its figures change between reads.
 
 ### Moving a vault
