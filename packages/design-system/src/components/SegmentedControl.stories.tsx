@@ -22,3 +22,21 @@ export const ReceivedSent: Story = {
     return <SegmentedControl {...args} value={value} onChange={setValue} />
   },
 }
+
+/** The Appearance setting: icons, and the selected segment on the brand gradient. */
+export const Appearance: Story = {
+  args: {
+    options: [
+      { value: "light", label: "Light", icon: "sun-line" },
+      { value: "dark", label: "Dark", icon: "moon-fill" },
+    ],
+    value: "dark",
+    onChange: () => {},
+    ariaLabel: "Appearance",
+    variant: "brand",
+  },
+  render: (args) => {
+    const [value, setValue] = useState(args.value)
+    return <SegmentedControl {...args} value={value} onChange={setValue} />
+  },
+}
