@@ -16,39 +16,39 @@ import {
 } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { upgradeRunTitle } from "../../migration/upgradeCopy"
-import { upgradeRunAccount } from "../../migration/upgradeRunAccount"
-import { bridgeInPaid } from "../../deposit/bridgeInView"
-import { withdrawalSent } from "../../withdraw/oldVersionWithdrawals"
+import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
+import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
+import { bridgeInPaid } from "../../../features/deposit/bridgeInView"
+import { withdrawalSent } from "../../../features/withdraw/oldVersionWithdrawals"
 import {
   savingsMoveFigure,
   savingsMoveStatus,
   type SavingsAccount,
-} from "../../savings/savingsMove"
-import { savingsEtaCopy } from "../../savings/savingsMoveTiming"
-import { selectHoldingRows } from "../../savings/holdingRows"
-import { holdingFace } from "../../savings/HoldingLineRow/HoldingLineRow"
-import { useSavings } from "../../savings/useSavings"
-import moveCopy from "../../savings/savingsMove.copy"
-import moveRowCopy from "../../savings/SavingsMoveRow/SavingsMoveRow.copy"
-import { shortL1Addr, tokenFigure, usdAtomicFloor, usdFigure } from "../../../ui/format"
-import {
-  BRIDGE_IN_LABEL,
-  phaseLabel,
-  useRowBehavior,
-} from "../../../ui/activity/ActivityRow/ActivityRow"
-import { useActivityHost } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import rowCopy from "../../../ui/activity/ActivityRow.copy"
+} from "../../../features/savings/savingsMove"
+import { savingsEtaCopy } from "../../../features/savings/savingsMoveTiming"
+import { selectHoldingRows } from "../../../features/savings/holdingRows"
+import { holdingFace } from "../../../features/savings/HoldingLineRow/HoldingLineRow"
+import { useSavings } from "../../../features/savings/useSavings"
+import moveCopy from "../../../features/savings/savingsMove.copy"
+import moveRowCopy from "../../../features/savings/SavingsMoveRow/SavingsMoveRow.copy"
+import { shortL1Addr, tokenFigure, usdAtomicFloor, usdFigure } from "../../format"
+import { BRIDGE_IN_LABEL, phaseLabel, useRowBehavior } from "../ActivityRow/ActivityRow"
+import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
+import rowCopy from "../ActivityRow.copy"
 import {
   depositRowAmount,
   depositRowStatusLabel,
   requestAmountText,
   rowView,
   upgradeRowStatusLabel,
-} from "../../../ui/screens/activityView"
-import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../../ui/screens/backupFee"
-import { withdrawalHeroAmount } from "../../../ui/screens/WithdrawalDetailModal"
-import { activityStatus, activityType, type ActivityType } from "../activityView"
+} from "../../screens/activityView"
+import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../screens/backupFee"
+import { withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
+import {
+  activityStatus,
+  activityType,
+  type ActivityType,
+} from "../../../features/activity/activityView"
 import copy from "./ActivityFeedEntry.copy"
 
 /** A vault as the Activity page names it, by holding id. */
