@@ -3,7 +3,16 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { UniswapV3AdapterAbi } from "@oxide/l1-contracts/artifacts.js"
 import type { ExecutorHolding, SpotHolding, SwapHop } from "@obsidion/core/oxide"
-import { decodeFunctionData, getAddress, parseGwei, sliceHex, hexToNumber, size } from "viem"
+import {
+  concatHex,
+  numberToHex,
+  decodeFunctionData,
+  getAddress,
+  parseGwei,
+  sliceHex,
+  hexToNumber,
+  size,
+} from "viem"
 import type { Address, Hex, PublicClient, StateOverride } from "viem"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
 import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
@@ -100,7 +109,10 @@ function unpack(path: Hex) {
  * pay the feeds' cross price less each pool's fee, times `poolBps`. The executor's gas grows with
  * the route's calldata.
  */
-function fakeChain(poolBps = 10_000n) {
+function fakeChain(poolBps = 10_000n, { revertsOn = [] as Hex[] } = {}) {
+  const reverts = (data: Hex) =>
+    revertsOn.some((path) => data.toLowerCase().includes(path.slice(2).toLowerCase()))
+  const failure = { status: "failure", error: new Error("UniswapV3Adapter__SwapFailed") }
   const routes: Hex[] = []
   const readContract = async ({
     address: at,
@@ -157,10 +169,12 @@ function fakeChain(poolBps = 10_000n) {
     }
     const amount = BigInt(stateOverrides[0].stateDiff[0].value)
     if (calls.length === 1) {
+      if (reverts(calls[0]!.data!)) return [{ calls: [failure] }]
       routes.push(calls[0]!.data!)
       return [{ calls: [{ status: "success", gasUsed: 200_000n + BigInt(size(calls[0]!.data!)) }] }]
     }
     const { args } = decodeFunctionData({ abi: UniswapV3AdapterAbi, data: calls[1]!.data! })
+    if (reverts(calls[1]!.data!)) return [{ calls: [{ status: "success", result: 0n }, failure] }]
     const out = swap(args[0] as Hex, amount)
     return [
       {
@@ -193,6 +207,9 @@ const pair = async (from: ExecutorHolding, to: ExecutorHolding, client = fakeCha
 })
 
 const hop = (fee: number, tokenOut: Address) => ({ fee, tokenOut })
+
+const packed = (...parts: (Address | number)[]) =>
+  concatHex(parts.map((part) => (typeof part === "number" ? numberToHex(part, { size: 3 }) : part)))
 
 const SWAP_ARGS = {
   redeemMinOut: 1n,
@@ -380,6 +397,26 @@ describe("quoteVaultSwap on a joined path", () => {
     const joinedOnly = await quote(usdcVault(), wbtcSpot(), { amount })
     expect(withPair.path?.hops).toEqual([hop(100, WBTC)])
     expect(withPair.relayerTip).toBe(joinedOnly.relayerTip)
+  })
+
+  it.each([
+    { case: "the pair reverts", reverting: [WETH, 3000, WBTC], path: [hop(500, WBTC)] },
+    { case: "the joined pool reverts", reverting: [WETH, 500, WBTC], path: [hop(3000, WBTC)] },
+  ])("quotes on the candidate that runs when $case", async ({ reverting, path }) => {
+    const client = fakeChain(10_000n, { revertsOn: [packed(...reverting)] })
+    const quoted = await quote(wethSpot({ pairs: [{ fee: 3000, token: WBTC }] }), wbtcSpot(), {
+      client,
+    })
+    expect(quoted.path).toEqual({ tokenIn: WETH, hops: path })
+  })
+
+  it("refuses a swap none of whose candidates runs", async () => {
+    const client = fakeChain(10_000n, {
+      revertsOn: [packed(WETH, 500, WBTC), packed(WETH, 3000, WBTC)],
+    })
+    await expect(
+      quote(wethSpot({ pairs: [{ fee: 3000, token: WBTC }] }), wbtcSpot(), { client }),
+    ).rejects.toMatchObject({ code: "move.routeUnread" })
   })
 
   it("refuses a pool already under the cross price before any burn", async () => {

@@ -66,8 +66,21 @@ async function assetUsd(
   return spot ? readAssetUsd(client, spot.price, decimals) : { usdPerToken: 10n ** 18n, decimals }
 }
 
+/** `read` on each of `paths`, keeping those that answer. Throws the first failure when none does. */
+async function eachPath<T>(
+  paths: readonly UniswapV3Path[],
+  read: (path: UniswapV3Path) => Promise<T>,
+): Promise<{ path: UniswapV3Path; value: T }[]> {
+  const settled = await Promise.allSettled(paths.map(read))
+  const kept = settled.flatMap((result, i) =>
+    result.status === "fulfilled" ? [{ path: paths[i]!, value: result.value }] : [],
+  )
+  if (kept.length === 0) throw (settled[0] as PromiseRejectedResult).reason
+  return kept
+}
+
 /**
- * The best of `paths` for `amount` of `from`'s asset, floored at the two assets' cross price less
+ * The best of `paths` that quote for `amount` of `from`'s asset, floored at the two assets' cross price less
  * the larger slippage of their spot sides. Throws `move.poolOffPrice` when the best pays under it.
  */
 async function readJoinedSwap(
@@ -79,21 +92,20 @@ async function readJoinedSwap(
 ): Promise<{ path: UniswapV3Path; out: bigint; minOut: bigint }> {
   const uniswapV3 = joinSwap(from, to)
   const [quotes, priceIn, priceOut] = await Promise.all([
-    Promise.all(
-      paths.map((path) => quoteStep(client, uniswapV3.exactIn({ path, minOut: 0n }), amount)),
-    ),
+    eachPath(paths, (path) => quoteStep(client, uniswapV3.exactIn({ path, minOut: 0n }), amount)),
     assetUsd(client, from),
     assetUsd(client, to),
   ])
-  const best = quotes.reduce((most, out, i) => (out > quotes[most]! ? i : most), 0)
+  const { path, value: out } = quotes.reduce((most, quote) =>
+    quote.value > most.value ? quote : most,
+  )
   const atPrice =
     (amount * priceIn.usdPerToken * 10n ** BigInt(priceOut.decimals)) /
     (10n ** BigInt(priceIn.decimals) * priceOut.usdPerToken)
   const slippage = [from, to]
     .map(({ deployment }) => deployment.spot?.maxSlippageBps ?? 0n)
     .reduce((most, bps) => (bps > most ? bps : most))
-  const out = quotes[best]!
-  return { path: paths[best]!, out, minOut: priceFloor(out, atPrice, slippage) }
+  return { path, out, minOut: priceFloor(out, atPrice, slippage) }
 }
 
 /** The floors for `routed` of the source's token, and what the destination takes and mints now. */
@@ -159,15 +171,14 @@ export async function quoteVaultSwap(
       run,
     )
   // The route's gas does not depend on its amount: half of it is an amount the route gets. A swap
-  // with joined paths is priced at the most any of them takes.
+  // with joined paths is priced at the most any of those that run takes.
   const sizingGas = async () => {
     const paths = vaultSwapPaths(from, to)
-    const gas = await Promise.all(
-      (paths.length > 0 ? paths : [undefined]).map((path) =>
-        simulate({ ...SIZING_FLOORS, path }, { executed: amount / 2n + 1n, relayerTip: 1n }),
-      ),
-    )
-    return gas.reduce((most, used) => (used > most ? used : most))
+    const size = (path?: UniswapV3Path) =>
+      simulate({ ...SIZING_FLOORS, path }, { executed: amount / 2n + 1n, relayerTip: 1n })
+    if (paths.length === 0) return size()
+    const gas = await eachPath(paths, size)
+    return gas.reduce((most, { value }) => (value > most ? value : most), 0n)
   }
   try {
     const tip = await routeTip(client, args.eth, await exitTipPrice(client, from), sizingGas)
