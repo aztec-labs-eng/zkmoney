@@ -40,13 +40,12 @@ export interface SwapHop {
 
 export interface SpotTerms {
   price: PriceSource
-  /**
-   * Hops from the conversion's stable leg (USDC for `UniswapV3`) to the held token; the last pays
-   * it. Empty for `None`.
-   */
+  /** For `UniswapV3`, hops from USDC to the held token, the last paying it; empty otherwise. */
   path: readonly SwapHop[]
   /** The most a swap may pay under the price at quote time. */
   maxSlippageBps: number
+  /** Direct pools from the held token to another token, each one hop. */
+  pairs?: readonly SwapHop[]
 }
 
 export const DEFAULT_SPOT_SLIPPAGE_BPS = 200
@@ -100,7 +99,7 @@ export type Holding = SkyEscrowHolding | ExecutorHolding
 
 export const isSpot = (h: Holding): h is SpotHolding => h.kind === "spot"
 
-/** A feature left out, and why. */
+/** A feature or profile entry left out, and why. */
 export interface RejectedHolding extends Failure {
   /** The feature's id, or the profile's for a portal it names. */
   id: string
@@ -137,7 +136,7 @@ export const VAULT_ROLES = { base: "main", held: "position" } as const
 /** The manifest project of the deployment's `MultiStepExecutor` and its adapters. */
 export const EXECUTOR_PROJECT = "multistep"
 
-/** The executor adapters a vault's moves run through, beside its terms' and its conversion's. */
+/** The executor adapters every executor move runs through, beside its terms' and conversion's. */
 const MOVE_ADAPTERS = ["portalDeposit"] as const
 
 const TERMS_ADAPTERS: Readonly<Record<TermsKind, readonly string[]>> = {
@@ -152,6 +151,12 @@ export const CONVERSION_ADAPTERS: Readonly<Record<ConversionKind, readonly strin
   Psm: ["makerPsm", "uniswapV3"],
   UniswapV3: ["makerPsm", "uniswapV3"],
 }
+
+/** The conversions a vault moves through. A swap path is a spot holding's alone. */
+const VAULT_CONVERSIONS = ["None", "DaiUsds", "Psm"] as const satisfies readonly ConversionKind[]
+
+/** A Uniswap V3 pool's fee, in hundredths of a bip, is under this. */
+const POOL_FEE_LIMIT = 1_000_000
 
 const VAULT_ID = /^fea-vault-./
 const ADAPTER_CONTRACT = /^(.+)Adapter$/
@@ -185,6 +190,17 @@ function missingAdapter(
   return needs.find((kind) => executor.adapters[kind] === undefined)
 }
 
+/** `executor`, when it has every adapter a holding of `terms` and `conversion` steps through. */
+function executorFor(
+  executor: MultiStepExecutor | Problem,
+  needs: { terms: TermsKind; conversion: ConversionKind },
+): MultiStepExecutor | Problem {
+  if ("code" in executor) return executor
+  const missing = missingAdapter(executor, needs)
+  if (missing === undefined) return executor
+  return { code: "holding.unusableAddress", detail: `${executor.id} ${missing}Adapter` }
+}
+
 /**
  * Sky's savings: sUSDS on its bridge, moved to and from DAI through the factory's escrows, and on
  * `executor` when it can run their steps.
@@ -214,13 +230,14 @@ function skyHolding(
     terms: "erc4626",
     conversion: "DaiUsds",
   } as const
-  const viewed =
-    executor !== undefined && !("code" in executor) && !missingAdapter(executor, common)
+  const view = executor && executorFor(executor, common)
   return {
     ...common,
     rail: "skyEscrow",
     escrow: { factory, withdrawalExecutor },
-    ...(viewed ? { executorView: { ...common, rail: "executor", executor } } : {}),
+    ...(view && !("code" in view)
+      ? { executorView: { ...common, rail: "executor", executor: view } }
+      : {}),
   }
 }
 
@@ -274,15 +291,12 @@ function vaultHolding(
   const held = roleBridge(deployment, feature, VAULT_ROLES.held)
   if ("code" in held) return held
   const { conversion } = feature.variables
-  if (!isMember(CONVERSION_KINDS, conversion)) {
+  if (!isMember(VAULT_CONVERSIONS, conversion)) {
     return { code: "holding.unsupported", detail: `conversion ${String(conversion)}` }
   }
-  if ("code" in executor) return executor
   const terms = "erc4626"
-  const missing = missingAdapter(executor, { terms, conversion })
-  if (missing !== undefined) {
-    return { code: "holding.unusableAddress", detail: `${executor.id} ${missing}Adapter` }
-  }
+  const runs = executorFor(executor, { terms, conversion })
+  if ("code" in runs) return runs
   return {
     id: feature.id,
     kind: "yield",
@@ -292,7 +306,7 @@ function vaultHolding(
     terms,
     conversion,
     rail: "executor",
-    executor,
+    executor: runs,
   }
 }
 
@@ -305,7 +319,7 @@ export interface SavingsPortal {
   id: string
   portal: string
   base: string
-  /** A {@link ConversionKind}; another value is rejected as unsupported. */
+  /** One of {@link VAULT_CONVERSIONS}; another value is rejected as unsupported. */
   conversion: string
 }
 
@@ -342,9 +356,10 @@ export interface InvestPortal {
   price: { kind: string } & Record<string, unknown>
   path?: readonly SwapHop[]
   maxSlippageBps?: number
+  pairs?: readonly SwapHop[]
 }
 
-/** An invest portal whose bridges the deployment has. */
+/** An invest portal whose bridges the deployment has. An entry without string ids names none. */
 interface InvestEntry {
   entry: InvestPortal
   base: OxideBridge
@@ -356,65 +371,104 @@ function investEntries(
   invest: readonly InvestPortal[],
 ): InvestEntry[] {
   return invest.flatMap((entry) => {
+    const ids = [entry?.id, entry?.portal, entry?.base]
+    if (!ids.every((id) => typeof id === "string")) return []
     const held = bridgeByPortal(deployment, entry.portal)
     const base = bridgeByPortal(deployment, entry.base)
     return held && base ? [{ entry, base, held }] : []
   })
 }
 
-function priceSource(price: InvestPortal["price"]): PriceSource | Problem {
-  if (!isMember(PRICE_KINDS, price.kind)) {
-    return { code: "holding.unsupported", detail: `price ${String(price.kind)}` }
+/** The L2 token of each Sky or vault feature, usable or not. */
+function savingsTokens(
+  deployment: OxideDeployment,
+  features: readonly OxideFeature[],
+): Set<string> {
+  const roles: Readonly<Record<string, string>> = {
+    [SKY_PROJECT]: SKY_ROLES.held,
+    [VAULT_PROJECT]: VAULT_ROLES.held,
   }
-  if (!isWellFormedNonZeroL1Address(price.feed)) {
+  const tokens = features.flatMap((feature) => {
+    const role = roles[feature.project]
+    const held = role === undefined ? undefined : featureBridge(deployment, feature, role)
+    return held ? [held.l2Token.toLowerCase()] : []
+  })
+  return new Set(tokens)
+}
+
+function priceSource(price: InvestPortal["price"] | undefined): PriceSource | Problem {
+  const kind = price?.kind
+  if (!isMember(PRICE_KINDS, kind)) {
+    return { code: "holding.unsupported", detail: `price ${String(kind)}` }
+  }
+  const feed = price?.feed
+  if (!isWellFormedNonZeroL1Address(feed)) {
     return { code: "holding.unusableAddress", detail: "price" }
   }
-  return { kind: price.kind, feed: price.feed }
+  return { kind, feed }
 }
 
-/** The swap path `conversion` takes to `held`: only `UniswapV3` has one, and its last hop pays it. */
+function isHop(hop: unknown): hop is SwapHop {
+  if (typeof hop !== "object" || hop === null) return false
+  const { fee, token } = hop as Record<string, unknown>
+  return (
+    typeof fee === "number" &&
+    Number.isInteger(fee) &&
+    fee > 0 &&
+    fee < POOL_FEE_LIMIT &&
+    isWellFormedNonZeroL1Address(token)
+  )
+}
+
+/** `hops` with only their fee and token, or undefined when any is malformed. */
+function swapHops(hops: unknown): SwapHop[] | undefined {
+  if (!Array.isArray(hops) || !hops.every(isHop)) return undefined
+  return hops.map(({ fee, token }) => ({ fee, token }))
+}
+
 function swapPath(
   conversion: ConversionKind,
-  path: readonly SwapHop[] = [],
   held: OxideBridge,
+  path: unknown = [],
 ): SwapHop[] | Problem {
-  const unusable = { code: "holding.unusableAddress", detail: "path" } as const
-  const wellFormed = path.every(
-    ({ fee, token }) => Number.isInteger(fee) && fee > 0 && isWellFormedNonZeroL1Address(token),
-  )
-  if (!wellFormed) return unusable
+  const hops = swapHops(path)
   const ends =
     conversion === "UniswapV3"
-      ? path.at(-1)?.token.toLowerCase() === held.underlying.toLowerCase()
-      : path.length === 0
-  if (!ends) return unusable
-  return path.map(({ fee, token }) => ({ fee, token }))
+      ? hops?.at(-1)?.token.toLowerCase() === held.underlying.toLowerCase()
+      : hops?.length === 0
+  return hops && ends ? hops : { code: "holding.unusableAddress", detail: "path" }
 }
 
-/** An investing asset: its token on its bridge, bought from and sold to its base on `executor`. */
+/**
+ * An investing asset: its token on its bridge, bought from and sold to its base on `executor`. Its
+ * id may name no other holding, and its token no Savings feature's.
+ */
 function spotHolding(
   { entry, base, held }: InvestEntry,
   executor: MultiStepExecutor | Problem,
-  taken: ReadonlySet<string>,
+  taken: { ids: ReadonlySet<string>; savingsTokens: ReadonlySet<string> },
 ): SpotHolding | Problem {
-  if (taken.has(entry.id)) return { code: "holding.unsupported", detail: entry.id }
+  if (taken.ids.has(entry.id)) return { code: "holding.unsupported", detail: entry.id }
+  if (taken.savingsTokens.has(held.l2Token.toLowerCase())) {
+    return { code: "holding.unsupported", detail: `portal ${entry.portal}` }
+  }
   const { conversion, maxSlippageBps = DEFAULT_SPOT_SLIPPAGE_BPS } = entry
   if (!isMember(CONVERSION_KINDS, conversion)) {
     return { code: "holding.unsupported", detail: `conversion ${String(conversion)}` }
   }
   const price = priceSource(entry.price)
   if ("code" in price) return price
-  const path = swapPath(conversion, entry.path, held)
+  const path = swapPath(conversion, held, entry.path)
   if ("code" in path) return path
+  const listed = entry.pairs !== undefined
+  const pairs = listed ? swapHops(entry.pairs) : undefined
+  if (listed && !pairs) return { code: "holding.unusableAddress", detail: "pairs" }
   if (!Number.isInteger(maxSlippageBps) || maxSlippageBps < 1 || maxSlippageBps >= 10_000) {
     return { code: "holding.unsupported", detail: `maxSlippageBps ${maxSlippageBps}` }
   }
-  if ("code" in executor) return executor
   const terms = "none"
-  const missing = missingAdapter(executor, { terms, conversion })
-  if (missing !== undefined) {
-    return { code: "holding.unusableAddress", detail: `${executor.id} ${missing}Adapter` }
-  }
+  const runs = executorFor(executor, { terms, conversion })
+  if ("code" in runs) return runs
   return {
     id: entry.id,
     kind: "spot",
@@ -423,9 +477,9 @@ function spotHolding(
     held,
     terms,
     conversion,
-    spot: { price, path, maxSlippageBps },
+    spot: { price, path, maxSlippageBps, ...(pairs ? { pairs } : {}) },
     rail: "executor",
-    executor,
+    executor: runs,
   }
 }
 
@@ -478,13 +532,15 @@ export function deploymentHoldings(
       }
     }
   }
-  const taken = new Set([...features.map(({ id }) => id), ...savings.map(({ id }) => id)])
-  for (const spot of spots) {
-    const read = executor && spotHolding(spot, executor, taken)
-    if (!read) continue
-    if ("code" in read) rejected.push({ id: spot.entry.id, ...read })
-    else holdings.push(read)
-    taken.add(spot.entry.id)
+  if (executor) {
+    const ids = new Set([...(deployment.features ?? []), ...savings].map(({ id }) => id))
+    const taken = { ids, savingsTokens: savingsTokens(deployment, features) }
+    for (const spot of spots) {
+      const read = spotHolding(spot, executor, taken)
+      if ("code" in read) rejected.push({ id: spot.entry.id, ...read })
+      else holdings.push(read)
+      ids.add(spot.entry.id)
+    }
   }
   return { holdings, rejected }
 }
@@ -511,8 +567,25 @@ export function pinnedHoldings(
 
 const RAIL_RANK = { executor: 0, skyEscrow: 1 } as const
 
+/** The holdings of `ids` that `keep` takes, one per L2 token, executor over escrow. */
+function catalog(
+  deployment: DeploymentHoldings,
+  ids: readonly string[],
+  keep: (holding: Holding) => boolean,
+): HoldingCatalog {
+  const lines = new Map<string, Holding>()
+  for (const id of ids) {
+    const holding = deployment.holdings.find((h) => h.id === id)
+    if (!holding || !keep(holding)) continue
+    const token = holding.l2Token.toLowerCase()
+    const prior = lines.get(token)
+    if (!prior || RAIL_RANK[holding.rail] < RAIL_RANK[prior.rail]) lines.set(token, holding)
+  }
+  return { holdings: [...lines.values()] }
+}
+
 /**
- * The holdings the wallet lists, one per L2 token: those the profile's `listed` ids name, in its
+ * The savings the wallet lists, one per L2 token: those the profile's `listed` ids name, in its
  * order, where an empty list names none. A profile without a list takes the deployment's default.
  * An executor holding takes the line from an escrow one, else the first listed keeps it.
  */
@@ -522,27 +595,13 @@ export function holdingCatalog(
 ): HoldingCatalog {
   const { listedByDefault } = deployment
   const ids = listed ?? (listedByDefault === undefined ? [] : [listedByDefault])
-  const lines = new Map<string, Holding>()
-  for (const id of ids) {
-    const holding = deployment.holdings.find((h) => h.id === id)
-    if (!holding) continue
-    const token = holding.l2Token.toLowerCase()
-    const prior = lines.get(token)
-    if (!prior || RAIL_RANK[holding.rail] < RAIL_RANK[prior.rail]) lines.set(token, holding)
-  }
-  return { holdings: [...lines.values()] }
+  return catalog(deployment, ids, (holding) => !isSpot(holding))
 }
 
-/** The spot holdings `listed` names, in its order, the first listed per token; none without a list. */
+/** The spot holdings `listed` names, in its order, the first per token; none without a list. */
 export function investCatalog(
   deployment: DeploymentHoldings,
   listed: readonly string[] | undefined,
 ): HoldingCatalog {
-  const lines = new Map<string, Holding>()
-  for (const id of listed ?? []) {
-    const holding = deployment.holdings.find((h) => h.id === id)
-    const token = holding?.l2Token.toLowerCase()
-    if (holding && isSpot(holding) && token && !lines.has(token)) lines.set(token, holding)
-  }
-  return { holdings: [...lines.values()] }
+  return catalog(deployment, listed ?? [], isSpot)
 }
