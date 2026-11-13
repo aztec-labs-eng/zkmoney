@@ -1232,8 +1232,14 @@
   border-right: 1px solid var(--border-panel);
   font-family: var(--font-body);
 }
-/* The rail scrolls its entries only, so a popover from the search field can leave the column. */
-.zkm-side-nav--rail .zkm-side-nav__items {
+.zkm-side-nav__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+/* On a short window the rail scrolls the entries and the bottom group as one column, so the bottom
+   gives way first. Brand and search stay outside it, so the search popover can leave the column. */
+.zkm-side-nav--rail .zkm-side-nav__body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -1262,6 +1268,7 @@
 .zkm-side-nav__items,
 .zkm-side-nav__bottom {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: var(--space-12);
 }
