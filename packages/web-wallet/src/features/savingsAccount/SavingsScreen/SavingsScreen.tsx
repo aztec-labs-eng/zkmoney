@@ -215,16 +215,18 @@ function Savings() {
               <MenuList ariaLabel={copy.position}>
                 {rows.map((row) => {
                   const face = holdingFace(row)
-                  const rate =
-                    row.rate === undefined
-                      ? undefined
-                      : fmt(copy.rate, { apy: apyPercent(row.rate) })
-                  const subtitle = [face.subtitle, rate].filter(Boolean).join(copy.separator)
+                  const rateName = row.words?.rateName
+                  const subtitle = [
+                    row.exitOnly ? face.subtitle : rateName && row.symbol,
+                    face.rate,
+                  ]
+                    .filter(Boolean)
+                    .join(copy.separator)
                   return (
                     <MenuListRow
                       key={row.id}
                       leading={<CoinIcon token={{ icon: face.icon }} size={COIN} />}
-                      title={face.title}
+                      title={rateName ?? face.title}
                       subtitle={
                         row.isNew ? (
                           <>

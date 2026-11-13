@@ -15,7 +15,6 @@ export default {
   },
   position: "Your position",
   new: "New",
-  rate: "{apy} APY",
   unvalued: "Not priced yet",
   calculator: { title: "Earnings calculator", subtitle: "See what your Savings could earn" },
   activity: "Savings activity",

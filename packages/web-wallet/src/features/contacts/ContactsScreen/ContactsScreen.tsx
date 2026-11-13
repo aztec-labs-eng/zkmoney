@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react"
+import { useMemo } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   recentContacts,
@@ -35,8 +35,6 @@ import styles from "./ContactsScreen.module.css"
 import copy from "./ContactsScreen.copy"
 
 const NO_SOURCES: ContactActivitySources = {}
-/** A section lists this many before "View all" shows the rest. */
-const PREVIEW = 5
 
 function ContactList({
   label,
@@ -77,48 +75,8 @@ function ContactList({
   )
 }
 
-/** A section of contacts that shows the first few until "View all" opens the rest in place. */
-function ContactSection({
-  label,
-  contacts,
-  notUpgraded,
-  children,
-}: {
-  label: string
-  contacts: DirectoryRow[]
-  notUpgraded: ReadonlySet<string>
-  children?: ReactNode
-}) {
-  const [expanded, setExpanded] = useState(false)
-  const long = contacts.length > PREVIEW
-  return (
-    <section className={styles.section}>
-      <SectionHeader
-        title={label}
-        tone="muted"
-        action={
-          long
-            ? {
-                label: expanded ? copy.showLess : copy.viewAll,
-                onClick: () => setExpanded(!expanded),
-              }
-            : undefined
-        }
-      />
-      {children}
-      {contacts.length > 0 && (
-        <ContactList
-          label={label}
-          contacts={expanded ? contacts : contacts.slice(0, PREVIEW)}
-          notUpgraded={notUpgraded}
-        />
-      )}
-    </section>
-  )
-}
-
-/** zk.money friends over wallet addresses. The phone owns its header and shared search; desktop
- *  keeps the shell search, and Add contact sends the cursor there. */
+/** Every contact in one list. The phone owns its header and shared search; desktop keeps the
+ *  shell search, and Add contact sends the cursor there. */
 export function ContactsScreen() {
   const navigate = useNavigate()
   const { contacts } = useContactDirectory()
@@ -129,8 +87,6 @@ export function ContactsScreen() {
   // Only the phone layout lists recent contacts.
   const sources = phone ? all : NO_SOURCES
   const recent = useMemo(() => recentContacts(contacts, sources), [contacts, sources])
-  const friends = useMemo(() => contacts.filter((c) => c.addressKind !== "ethereum-l1"), [contacts])
-  const wallets = useMemo(() => contacts.filter((c) => c.addressKind === "ethereum-l1"), [contacts])
   const notUpgraded = useNotUpgradedTags(
     useMemo(
       () => contacts.filter((c) => c.addressKind === "aztec-l2").map((c) => c.tag),
@@ -197,18 +153,11 @@ export function ContactsScreen() {
             <ContactList label={copy.recent} contacts={recent} notUpgraded={notUpgraded} />
           </section>
         )}
-        <ContactSection label={copy.friends} contacts={friends} notUpgraded={notUpgraded}>
-          <MenuList ariaLabel={copy.addFriend}>
-            <MenuListRow
-              icon="at"
-              title={copy.addFriend}
-              subtitle={copy.addFriendBody}
-              onClick={addContact}
-            />
-          </MenuList>
-        </ContactSection>
-        {wallets.length > 0 && (
-          <ContactSection label={copy.wallets} contacts={wallets} notUpgraded={notUpgraded} />
+        {contacts.length > 0 && (
+          <section className={styles.section}>
+            <SectionHeader title={copy.all} tone="muted" />
+            <ContactList label={copy.all} contacts={contacts} notUpgraded={notUpgraded} />
+          </section>
         )}
         {contacts.length === 0 && (
           <div className="ww-empty">

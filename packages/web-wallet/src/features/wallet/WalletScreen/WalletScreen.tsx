@@ -2,12 +2,11 @@ import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   BalanceHeroCard,
+  InviteLinkRow,
   LiquidGlassPill,
   PageHeader,
   PrimaryGradientButton,
   ProgressSpinner,
-  PromoCard,
-  PromoCarousel,
   SectionHeader,
   SegmentedControl,
   Spinner,
@@ -33,14 +32,10 @@ import { useNameClaimPending } from "../../registration/openRegistration"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { useNonContactRequests } from "../../requests/useNonContactRequests"
 import { REQUESTS_PATH } from "../../requests/nonContactView"
-import { apyPercent } from "../../savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
-import { selectSavingsRate } from "../../savings/savingsLine"
 import { useSavings } from "../../savings/useSavings"
-import { useFreshAddressAvailable } from "../../withdraw/freshAddressAvailability"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
-import type { WithdrawLocationState } from "../../../session/routeStates"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -50,7 +45,7 @@ import { DepositArt } from "../../../ui/DepositArt"
 import { customEndpointsLabel } from "../../../ui/EndpointsModal"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
 import { useLinkSharing } from "../../../ui/hooks"
-import { ACTIVITY_PATH, SAVINGS_PATH } from "../../../ui/navPaths"
+import { ACTIVITY_PATH } from "../../../ui/navPaths"
 import { ActivityListSkeleton } from "../../../ui/Skeletons"
 import { fmt } from "../../../lib/fmt"
 import copy from "./WalletScreen.copy"
@@ -67,7 +62,7 @@ const splitCents = (text: string) => {
 
 type RequestBox = "received" | "sent"
 
-/** The spending account: its balance and actions, recent transactions, promotions and requests. */
+/** The spending account: its balance and actions, the invite link, recent transactions and requests. */
 export function WalletScreen() {
   return (
     <ActivityDetailHost>
@@ -87,16 +82,16 @@ function Wallet() {
   const lock = useUpgradeLock(useStore(identity, (s) => s.value?.address))
   const oldHoldings = useOldVersionHoldings()
   const savings = useSavings()
-  const fresh = useFreshAddressAvailable() === true
   const claimPending = useNameClaimPending()
   const [moving, setMoving] = useState(false)
   const [box, setBox] = useState<RequestBox>("received")
   const { code: inviteCode } = useInvite()
   const inviteUrl = inviteCode && `https://${inviteLink(inviteCode)}`
-  const { copied: inviteShared, share: shareInvite } = useLinkSharing(
-    inviteUrl,
-    copy.promos.invite.title,
-  )
+  const {
+    copied: inviteCopied,
+    copy: copyInvite,
+    share: shareInvite,
+  } = useLinkSharing(inviteUrl, copy.invite.title)
   const { feed, movePrice } = useActivityHost()
   const { hydrated, requestsUnavailable } = feed
   const totals = useAccountTotals(feed)
@@ -109,7 +104,6 @@ function Wallet() {
     price: movePrice,
     network: networkId,
   })
-  const apy = selectSavingsRate(savings)
   const customEndpoints = customEndpointsLabel(page.config.endpoints)
 
   const { shown, known, updating } = totals.main
@@ -235,6 +229,19 @@ function Wallet() {
           {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
           <MovedAccountLine />
         </BalanceHeroCard>
+        {inviteCode && (
+          <InviteLinkRow
+            title={copy.invite.title}
+            body={copy.invite.body}
+            link={inviteLink(inviteCode)}
+            pendingLabel={copy.invite.pending}
+            copyLabel={copy.invite.copy}
+            copied={inviteCopied}
+            onCopy={() => void copyInvite()}
+            shareLabel={copy.invite.share}
+            onShare={() => void shareInvite()}
+          />
+        )}
         {hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
         {/* Until the account is upgraded, the upgrade still moves these funds. */}
         {hydrated && lock.state === "released" && (
@@ -265,64 +272,6 @@ function Wallet() {
             </div>
           )}
         </section>
-        <PromoCarousel
-          ariaLabel={copy.promos.label}
-          nextLabel={copy.promos.next}
-          previousLabel={copy.promos.previous}
-        >
-          <PromoCard
-            tone="gold"
-            title={copy.promos.paylink.title}
-            body={copy.promos.paylink.body}
-            ariaLabel={copy.promos.paylink.label}
-            onClick={() => guard("link", () => navigate("/links/new"))}
-          />
-          {savings.available && (
-            <PromoCard
-              tone="green"
-              title={
-                apy === undefined
-                  ? copy.promos.savings
-                  : fmt(copy.promos.savingsApy, { apy: apyPercent(apy) })
-              }
-              body={copy.promos.savingsBody}
-              onClick={() => navigate(SAVINGS_PATH)}
-            />
-          )}
-          <PromoCard
-            tone="violet"
-            title={copy.promos.apps.title}
-            onClick={() => guard("withdraw", () => navigate("/withdraw"))}
-          />
-          {fresh && (
-            <PromoCard
-              tone="green"
-              title={copy.promos.fresh.title}
-              onClick={() =>
-                guard("withdraw", () =>
-                  navigate("/withdraw", {
-                    state: { withdraw: {} } satisfies WithdrawLocationState,
-                  }),
-                )
-              }
-            />
-          )}
-          <PromoCard
-            tone="violet"
-            title={copy.promos.shareTag.title}
-            body={copy.promos.shareTag.body}
-            onClick={() => guard("receive", () => navigate("/receive"))}
-          />
-          {inviteCode && (
-            <PromoCard
-              tone="gold"
-              title={copy.promos.invite.title}
-              body={inviteShared ? copy.promos.invite.copied : inviteLink(inviteCode)}
-              onClick={() => void shareInvite()}
-            />
-          )}
-          <PromoCard tone="violet" title={copy.promos.ios.title} body={copy.promos.ios.body} />
-        </PromoCarousel>
         <section className={styles.section}>
           <SectionHeader
             title={copy.requests.title}

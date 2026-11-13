@@ -115,8 +115,6 @@ for (const { width, height, insets } of cases) {
           hasFlowHeaderRule: selectors.includes(".ww-panel .ww-panel__head"),
         }
       })
-      // The long tag is past the friends section's preview, so open it after the header is measured.
-      await page.getByRole("button", { name: "View all" }).first().click()
       const longRow = page.locator(".zkm-menu-row", { hasText: LONG_STALE_TAG }).first()
       await longRow.locator(".zkm-menu-row__value .zkm-status-badge").waitFor({ state: "visible" })
       report.longTag = await longRow.evaluate((row) => {

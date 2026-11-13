@@ -199,6 +199,7 @@ export { SectionHeader, type SectionHeaderProps } from "./components/SectionHead
 export { AvatarStack, type AvatarStackProps } from "./components/AvatarStack"
 export { CountBadge, type CountBadgeProps } from "./components/CountBadge"
 export { PillButton, type PillButtonProps } from "./components/PillButton"
+export { InviteLinkRow, type InviteLinkRowProps } from "./components/InviteLinkRow"
 export {
   PromoCarousel,
   PromoCard,

@@ -23,22 +23,11 @@ export default {
     emptyReceived: "No one has requested funds from you",
     emptySent: "You have no open requests",
   },
-  promos: {
-    label: "Explore zk.money",
-    next: "Show more",
-    previous: "Show fewer",
-    savings: "Earn on your savings",
-    savingsApy: "Earn {apy} APY on your savings",
-    savingsBody: "Watch your balance tick up in real time.",
-    paylink: {
-      label: "Create payment link",
-      title: "Pay anyone via link",
-      body: "Skip asking your friend for their address.",
-    },
-    apps: { title: "Fund an app, card or exchange" },
-    fresh: { title: "Withdraw to a fresh address" },
-    shareTag: { title: "Share your @tag", body: "Let your friend find you directly." },
-    invite: { title: "Invite friends", copied: "Link copied!" },
-    ios: { title: "iOS app release", body: "Coming out soon." },
+  invite: {
+    title: "Invite friends",
+    body: "Share your link so they can join zk.money.",
+    pending: "Creating your link…",
+    copy: "Copy invite link",
+    share: "Share",
   },
 } as const
