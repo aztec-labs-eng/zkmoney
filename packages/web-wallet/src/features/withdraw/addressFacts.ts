@@ -3,7 +3,9 @@
  * rating both derive from it.
  */
 import type { Address, PublicClient } from "viem"
+import { useMemo } from "react"
 import {
+  derived,
   memoryStore,
   useLookup,
   useStore,
@@ -12,7 +14,13 @@ import {
   type ReadonlyStore,
   type RecordSet,
 } from "@obsidion/front-core"
-import type { Contact, SipaDeposit, WithdrawalRecord } from "@obsidion/front-core"
+import type {
+  BridgeInRecord,
+  Contact,
+  Loaded,
+  SipaDeposit,
+  WithdrawalRecord,
+} from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 
 /** Each chain fact is undefined when its read did not answer. */
@@ -69,18 +77,25 @@ export interface DepositFunders {
   addresses: readonly string[]
 }
 
-/** A bridge fill's sender is its relayer, not the user. */
-export const selectDepositFunders = ({
-  records,
-  loaded,
-  failed,
-}: RecordSet<SipaDeposit>): DepositFunders => ({
-  read: loaded && !failed,
+/**
+ * A bridge fill's sender is its relayer, not the user: the bridge-in that paid this wallet names
+ * who sent it.
+ */
+export const selectDepositFunders = (
+  { records, loaded, failed }: RecordSet<SipaDeposit>,
+  bridgeIns: Loaded<BridgeInRecord>,
+): DepositFunders => ({
+  read: loaded && !failed && bridgeIns.hydrated,
   addresses: [
     ...new Set(
-      records.flatMap((d) =>
-        d.funding !== "bridge" && d.fundingFromAddress ? [d.fundingFromAddress.toLowerCase()] : [],
-      ),
+      [
+        ...records.flatMap((d) =>
+          d.funding !== "bridge" && d.fundingFromAddress ? [d.fundingFromAddress] : [],
+        ),
+        ...bridgeIns.records.flatMap((r) =>
+          !r.pays && (r.status === "pending" || r.status === "filled") ? [r.depositor] : [],
+        ),
+      ].map((address) => address.toLowerCase()),
     ),
   ].sort(),
 })
@@ -89,6 +104,16 @@ export const sameFunders = (a: DepositFunders, b: DepositFunders): boolean =>
   a.read === b.read &&
   a.addresses.length === b.addresses.length &&
   a.addresses.every((address, i) => address === b.addresses[i])
+
+/** Who funded the session's deposits, from its deposits and bridge-ins. */
+export function useDepositFunders(): DepositFunders {
+  const { sipaDeposits, bridgeIns } = useSession()
+  const funders = useMemo(
+    () => derived([sipaDeposits.view, bridgeIns.list], selectDepositFunders),
+    [sipaDeposits, bridgeIns],
+  )
+  return useStore(funders, (value) => value, sameFunders)
+}
 
 /** What this wallet already did with the address; the deposit link outranks a prior withdrawal. */
 export function localVerdict(
@@ -202,7 +227,7 @@ export function useAddressFacts(
   const name = useStore(address ? page.chain.ensName(address) : NO_NAME)
   const withdrawals = useStore(session.withdrawals.list)
   const contacts = useStore(session.contacts?.view ?? NO_CONTACTS)
-  const funders = useStore(session.sipaDeposits.view, selectDepositFunders, sameFunders)
+  const funders = useDepositFunders()
   const { retry } = lookup
   if (lookup.status === "idle" || !address) return { kind: "idle", retry }
   const named = name.status !== "pending"

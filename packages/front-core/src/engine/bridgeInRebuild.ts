@@ -160,12 +160,17 @@ function dueDeposits(
 }
 
 /**
- * Every 30 s while some deposit is due, reads up to {@link FUNDING_READS_PER_PASS} of them, newest
- * first and one at a time: a public RPC rate-limits a burst of receipt reads. A pass where every
- * read failed backs off; one left only waiting on a bridge runs again after
+ * Every 30 s while some deposit is due, reads up to {@link FUNDING_READS_PER_PASS} of them, one at
+ * a time: a public RPC rate-limits a burst of receipt reads. Those not read yet go first, newest
+ * first, then the longest unread, so one that keeps failing or waiting holds no other back. A pass
+ * where every read failed backs off; one left only waiting on a bridge runs again after
  * {@link FILL_LOOKUP_WAIT_MS}. A lookup past its deadline ends unasked.
  */
 export function bridgeInRebuild(deps: BridgeInRebuildDeps): Task {
+  /** The turn each deposit address was last read on. */
+  const readOn = new Map<string, number>()
+  let turn = 0
+  const lastRead = (d: SipaDeposit) => readOn.get(d.sipaAddress) ?? 0
   const due = derived(
     [deps.deposits.view, deps.bridgeIns.list],
     (deposits, bridged) =>
@@ -183,7 +188,7 @@ export function bridgeInRebuild(deps: BridgeInRebuildDeps): Task {
       if (!loaded) return
       const bridged = await within(deps.bridgeIns.all(), "bridge-ins", { signal })
       const pending = dueDeposits(records, bridged, !!deps.fills).sort(
-        (a, b) => b.startTime - a.startTime,
+        (a, b) => lastRead(a) - lastRead(b) || b.startTime - a.startTime,
       )
       let answered = 0
       let waiting = 0
@@ -194,7 +199,9 @@ export function bridgeInRebuild(deps: BridgeInRebuildDeps): Task {
         const expired = (deposit.fundingLookupUntil ?? Infinity) <= deps.now()
         const stamped = !deposit.funding && filledBy(bridged, deposit)
         // A stamp off a record this device holds reads nothing, so it is never held back.
-        if (!stamped && !expired && reads++ >= FUNDING_READS_PER_PASS) continue
+        const reading = !stamped && !expired
+        if (reading && reads++ >= FUNDING_READS_PER_PASS) continue
+        if (reading) readOn.set(address, ++turn)
         const work: Promise<unknown> = stamped
           ? deps.deposits.apply(address, { type: "fundingRead", funding: "bridge" })
           : expired

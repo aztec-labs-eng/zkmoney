@@ -149,8 +149,8 @@ export interface BridgeIns {
   /** Saves the hash the wallet returned; the record when it changed. */
   markSent(id: string, originTxHash: Hex): Promise<BridgeInRecord | undefined>
   /**
-   * Saves a bridge-in rebuilt from the chain over the record of its fill or sent as its hash, if
-   * any; undefined when a filled one is already saved.
+   * Saves a bridge-in rebuilt from the chain over the record its fill paid or sent as its hash,
+   * if any; undefined when a filled one is already saved.
    */
   rebuild(record: Omit<BridgeInRecord, "id">, w?: Write): Promise<BridgeInRecord | undefined>
   /** Applies `events` in order in one write; the record when it changed. */
@@ -217,7 +217,11 @@ export function createBridgeIns({
         const saved = (await loadRecords(store.view)).find(
           (r) =>
             bridgeInSentAs(r, hash) ||
-            (!!fill && !!r.fillTxHash && lower(r.fillTxHash) === lower(fill)),
+            // One transaction can fill several deposits: the recipient tells them apart.
+            (!!fill &&
+              !!r.fillTxHash &&
+              lower(r.fillTxHash) === lower(fill) &&
+              lower(r.recipient) === lower(rebuilt.recipient)),
         )
         const id = saved?.id ?? `bridge-in:${newId()}`
         const record = { ...rebuilt, id }

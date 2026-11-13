@@ -267,4 +267,21 @@ describe("createBridgeIns", () => {
       code: "invariant",
     })
   })
+
+  it("rebuilds one record for each deposit a single transaction filled", async () => {
+    const ids = ["a", "b"]
+    const store = createBridgeIns({ db: openDatabase(memoryBackend()), newId: () => ids.shift()! })
+    const { id: _, ...rebuilt } = bridged({
+      originTxHash: undefined,
+      fillTxHash: TX_1,
+      replayed: true,
+    })
+    const other = `0x${"9b".repeat(20)}` as const
+    await store.rebuild(rebuilt)
+    expect(await store.rebuild({ ...rebuilt, recipient: other })).toMatchObject({
+      id: "bridge-in:b",
+      recipient: other,
+    })
+    expect(await store.all()).toHaveLength(2)
+  })
 })

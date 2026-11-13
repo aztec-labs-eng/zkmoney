@@ -125,7 +125,9 @@ function harness(deposits: SipaDeposit[] = [funded()], bridge = true) {
     db,
     deposits: sipaDeposits,
     bridgeIns: createBridgeIns({ db, newId: () => "r1" }),
-    fills: { fill: vi.fn(async () => FILL as BridgeFill | undefined) },
+    fills: {
+      fill: vi.fn(async (_hash: Hex, _recipient: Address) => FILL as BridgeFill | undefined),
+    },
     provider: (id: BridgeFill["provider"]) => (bridge && id === "across" ? across : undefined),
     origin: { token: vi.fn(async () => ({ symbol: "USDbC", decimals: 6 })) },
     listsChain: (chainId: number) => chainId === 8453,
@@ -418,6 +420,25 @@ describe("bridgeInRebuild task", () => {
     await wake()
     expect(h.deps.fills.fill).toHaveBeenCalledTimes(FUNDING_READS_PER_PASS + 2)
     expect(h.store.get().records.every((d) => d.funding === "plain")).toBe(true)
+  })
+
+  it("gives older deposits a turn while the newest keep failing", async () => {
+    const address = (i: number) => `0x${i.toString(16).padStart(40, "0")}` as Address
+    const many = Array.from({ length: FUNDING_READS_PER_PASS + 2 }, (_, i) =>
+      funded({ sipaAddress: address(i + 1), startTime: i }),
+    )
+    const h = harness(many)
+    const old = [address(1), address(2)]
+    h.deps.fills.fill.mockImplementation(async (_hash, recipient) => {
+      if (!old.includes(recipient)) throw new Error("rpc down")
+      return undefined
+    })
+    const wake = run(h)
+    await wake()
+    expect(h.store.get().records.some((d) => d.funding)).toBe(false)
+    await wake()
+    const read = h.store.get().records.filter((d) => d.funding === "plain")
+    expect(read.map((d) => d.sipaAddress)).toEqual(old)
   })
 
   it("leaves alone unfunded deposits, ones not plain, and transfers", async () => {
