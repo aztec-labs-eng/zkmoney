@@ -310,6 +310,11 @@ describe("a vault's line beside Sky's", () => {
     expect(selectVaultSwappable(savings, new Map([[LISTED.id, []]]))).toBe(false)
   })
 
+  it("names no swap from a line whose only targets are Invest assets, which Savings has no line for", () => {
+    const savings = select(held(5n * WAD, 0n))
+    expect(selectVaultSwappable(savings, new Map([[LISTED.id, ["weth"]]]))).toBe(false)
+  })
+
   it("earns in dollars on the vault's line: its value less what its shares cost", () => {
     const put = moveRecord({
       holdingId: VAULT.id,

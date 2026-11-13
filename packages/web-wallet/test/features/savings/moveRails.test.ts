@@ -19,9 +19,14 @@ import {
   type RecordSet,
 } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
+import { spotHolding } from "../../support/holdings"
 import prod from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import staging from "../../../../front-core/test/fixtures/oxideReleases.v6-staging.json"
-import { liveMoveRails, moveRails } from "../../../src/features/savings/movesSession"
+import {
+  listedHoldings,
+  liveMoveRails,
+  moveRails,
+} from "../../../src/features/savings/movesSession"
 
 type Routes = Parameters<typeof moveRails>[2]
 
@@ -49,11 +54,11 @@ const shown = (rails: readonly BoundRail[]) =>
     })),
   )
 
-/** The rails `listed` binds over `deployment` for an account that holds no vault. */
-const bind = (deployment: DeploymentHoldings, listed: readonly string[] | undefined) => {
+/** The rails a profile listing `holdings` and no Invest binds, for an account that holds nothing. */
+const bind = (deployment: DeploymentHoldings, holdings: readonly string[] | undefined) => {
   const { routes, built } = countingRoutes()
-  const { holdings } = holdingCatalog(deployment, listed)
-  const rails = shown(moveRails(deployment.holdings, holdings, routes, false)).map(
+  const listed = listedHoldings(deployment, { holdings, invest: undefined })
+  const rails = shown(moveRails(deployment.holdings, listed, routes, false)).map(
     ({ rail, holdings }) => ({ rail, holdings }),
   )
   return { rails, executorPorts: built.executorPorts }
@@ -118,6 +123,12 @@ function withVault(skyConverter = false, named = false): DeploymentHoldings {
   )
 }
 
+/** Staging's second deployment with an Invest asset `asset` on the executor. */
+const withAsset = (): DeploymentHoldings => {
+  const sky = pinned(staging, staging.deployments[1]!.bridges[1]!.portal)
+  return { ...sky, holdings: [...sky.holdings, spotHolding({ l2Token: `0x${"5b".repeat(32)}` })] }
+}
+
 describe("moveRails", () => {
   const committed = [staging, prod].flatMap((manifest) =>
     manifest.deployments.map((entry) => pinned(manifest, entry.bridges[0]!.portal)),
@@ -178,6 +189,43 @@ describe("moveRails", () => {
       expect(targets.get("fea-sky-v6b")).toEqual([vault])
       expect(targets.get(vault)).toEqual(["fea-sky-v6b"])
     }
+  })
+})
+
+describe("Invest on the rails", () => {
+  const deployment = withAsset()
+  const SKY = "fea-sky-v6b"
+
+  it("lists a profile's Invest asset on the executor rail, so a move into it is taken", () => {
+    const { routes } = countingRoutes()
+    const listed = listedHoldings(deployment, { holdings: [SKY], invest: ["asset"] })
+    expect(shown(moveRails(deployment.holdings, listed, routes, false))).toEqual([
+      { rail: "skyEscrow", holdings: [SKY], listed: [SKY] },
+      { rail: "executor", holdings: ["asset"], listed: ["asset"] },
+    ])
+  })
+
+  it("binds an unlisted asset's rail, exit-only, while the account holds it", () => {
+    const { routes } = countingRoutes()
+    const token = deployment.holdings.find((h) => h.id === "asset")!.l2Token
+    const entry = { scope: "sandbox:0xacc", token, atomic: 5n, updatedAt: 1 } as BalanceEntry
+    const records = { records: [entry], loaded: true, failed: false }
+    const none = { records: [], loaded: true, failed: false }
+    const rails = liveMoveRails(
+      deployment.holdings,
+      listedHoldings(deployment, { holdings: [SKY], invest: undefined }),
+      routes,
+      {
+        moves: memoryStore<RecordSet<MoveRecord>>(none).readonly,
+        balances: memoryStore<RecordSet<BalanceEntry>>(records).readonly,
+        sighted: memoryStore(false).readonly,
+        scope: "sandbox:0xacc",
+      },
+    )
+    expect(shown(rails.get())).toEqual([
+      { rail: "skyEscrow", holdings: [SKY], listed: [SKY] },
+      { rail: "executor", holdings: ["asset"], listed: [] },
+    ])
   })
 })
 
