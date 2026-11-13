@@ -3,7 +3,7 @@
 // L1 once per page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/front-core"
-import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
+import { encodeAbiParameters, pad, toFunctionSelector, toHex } from "viem"
 import { PORTAL } from "../../fixtures/sandboxProfile"
 import { createPageChain } from "../../../src/app/pageChain"
 import { landingRate } from "../../../src/features/savings/landingRate"
@@ -81,9 +81,13 @@ let l1Asked: number
  * and share price.
  */
 function answer({ id, method, params }: Call) {
-  const result = (value: string) => ({ jsonrpc: "2.0", id, result: value })
+  const result = (value: unknown) => ({ jsonrpc: "2.0", id, result: value })
   calls.push(method)
   if (method === "eth_blockNumber") return result(toHex(HEAD))
+  if (method === "eth_getBlockByNumber") {
+    const block = { number: toHex(HEAD), hash: pad(toHex(HEAD), { size: 32 }), timestamp: "0x0" }
+    return result({ ...block, transactions: [], logsBloom: null })
+  }
   if (method !== "eth_call") throw new Error(`unexpected L1 method: ${method}`)
   const [{ data }, block] = params
   if (data.startsWith(DECIMALS)) return result(uint(18))
