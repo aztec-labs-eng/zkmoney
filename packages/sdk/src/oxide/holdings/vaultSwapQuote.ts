@@ -7,7 +7,14 @@ import { WalletError } from "@obsidion/core/errors"
 import type { UniswapV3Path } from "@oxide/l1-contracts/multi_step/index.js"
 import { checkedMultiStepRemainder } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
 import type { PortalTokenPrice } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
-import { erc20Abi } from "viem"
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  ExecutionRevertedError,
+  RawContractError,
+  erc20Abi,
+} from "viem"
 import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import type { EthUsdSource } from "../tip/tipQuote.js"
 import { quoteStep } from "./conversion.js"
@@ -66,28 +73,54 @@ async function assetUsd(
   return spot ? readAssetUsd(client, spot.price, decimals) : { usdPerToken: 10n ** 18n, decimals }
 }
 
-/** `read` on each of `paths`, keeping those that answer. Throws the first failure when none does. */
+type JoinedPaths = readonly [UniswapV3Path, ...UniswapV3Path[]]
+
+const hasJoinedPaths = (paths: readonly UniswapV3Path[]): paths is JoinedPaths => paths.length > 0
+
+/** Whether `error` is a call the chain ran and reverted, rather than a failure to read the chain. */
+function isRevert(error: unknown): boolean {
+  const cause = error instanceof WalletError ? error.cause : error
+  return (
+    cause instanceof BaseError &&
+    cause.walk(
+      (e) =>
+        e instanceof ContractFunctionRevertedError ||
+        e instanceof ContractFunctionZeroDataError ||
+        e instanceof ExecutionRevertedError ||
+        e instanceof RawContractError,
+    ) !== null
+  )
+}
+
+/**
+ * `read` on each of `paths`, skipping those that revert. Throws any other failure, and the first
+ * revert when every path reverts.
+ */
 async function eachPath<T>(
-  paths: readonly UniswapV3Path[],
+  paths: JoinedPaths,
   read: (path: UniswapV3Path) => Promise<T>,
 ): Promise<{ path: UniswapV3Path; value: T }[]> {
   const settled = await Promise.allSettled(paths.map(read))
-  const kept = settled.flatMap((result, i) =>
-    result.status === "fulfilled" ? [{ path: paths[i]!, value: result.value }] : [],
-  )
-  if (kept.length === 0) throw (settled[0] as PromiseRejectedResult).reason
+  const kept: { path: UniswapV3Path; value: T }[] = []
+  const reverts: unknown[] = []
+  settled.forEach((result, i) => {
+    if (result.status === "fulfilled") kept.push({ path: paths[i]!, value: result.value })
+    else if (isRevert(result.reason)) reverts.push(result.reason)
+    else throw result.reason
+  })
+  if (kept.length === 0) throw reverts[0]
   return kept
 }
 
 /**
- * The best of `paths` that quote for `amount` of `from`'s asset, floored at the two assets' cross price less
- * the larger slippage of their spot sides. Throws `move.poolOffPrice` when the best pays under it.
+ * The best of `paths` that quote for `amount` of `from`'s asset, floored at the two assets' cross
+ * price less the larger slippage of their spot sides. Throws `move.poolOffPrice` when the best pays under it.
  */
 async function readJoinedSwap(
   client: QuoteClient,
   from: HoldingRoute,
   to: HoldingRoute,
-  paths: readonly UniswapV3Path[],
+  paths: JoinedPaths,
   amount: bigint,
 ): Promise<{ path: UniswapV3Path; out: bigint; minOut: bigint }> {
   const uniswapV3 = joinSwap(from, to)
@@ -128,7 +161,7 @@ async function readVaultSwapTerms(
     return { redeemMinOut, baseMinOut: 0n, ...(await deposit(redeemOut, redeemMinOut)) }
   }
   const paths = vaultSwapPaths(from, to)
-  if (paths.length > 0) {
+  if (hasJoinedPaths(paths)) {
     const { path, out, minOut } = await readJoinedSwap(client, from, to, paths, redeemMinOut)
     return { redeemMinOut, baseMinOut: 0n, path, ...(await deposit(out, minOut)) }
   }
@@ -176,7 +209,7 @@ export async function quoteVaultSwap(
     const paths = vaultSwapPaths(from, to)
     const size = (path?: UniswapV3Path) =>
       simulate({ ...SIZING_FLOORS, path }, { executed: amount / 2n + 1n, relayerTip: 1n })
-    if (paths.length === 0) return size()
+    if (!hasJoinedPaths(paths)) return size()
     const gas = await eachPath(paths, size)
     return gas.reduce((most, { value }) => (value > most ? value : most), 0n)
   }

@@ -4,14 +4,16 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { UniswapV3AdapterAbi } from "@oxide/l1-contracts/artifacts.js"
 import type { ExecutorHolding, SpotHolding, SwapHop } from "@obsidion/core/oxide"
 import {
+  HttpRequestError,
+  RawContractError,
   concatHex,
-  numberToHex,
   decodeFunctionData,
   getAddress,
-  parseGwei,
-  sliceHex,
   hexToNumber,
+  numberToHex,
+  parseGwei,
   size,
+  sliceHex,
 } from "viem"
 import type { Address, Hex, PublicClient, StateOverride } from "viem"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
@@ -109,10 +111,15 @@ function unpack(path: Hex) {
  * pay the feeds' cross price less each pool's fee, times `poolBps`. The executor's gas grows with
  * the route's calldata.
  */
-function fakeChain(poolBps = 10_000n, { revertsOn = [] as Hex[] } = {}) {
-  const reverts = (data: Hex) =>
-    revertsOn.some((path) => data.toLowerCase().includes(path.slice(2).toLowerCase()))
-  const failure = { status: "failure", error: new Error("UniswapV3Adapter__SwapFailed") }
+function fakeChain(
+  poolBps = 10_000n,
+  { revertsOn = [] as Hex[], unreachableOn = [] as Hex[] } = {},
+) {
+  const runs = (on: Hex[]) => (data: Hex) =>
+    on.some((path) => data.toLowerCase().includes(path.slice(2).toLowerCase()))
+  const [reverts, unreachable] = [runs(revertsOn), runs(unreachableOn)]
+  // As viem reports a call the node ran and that reverted.
+  const failure = { status: "failure", error: new RawContractError({ data: "0xdeadbeef" }) }
   const routes: Hex[] = []
   const readContract = async ({
     address: at,
@@ -168,6 +175,9 @@ function fakeChain(poolBps = 10_000n, { revertsOn = [] as Hex[] } = {}) {
       stateOverrides: [{ stateDiff: [{ value: Hex }] }]
     }
     const amount = BigInt(stateOverrides[0].stateDiff[0].value)
+    if (calls.some(({ data }) => data && unreachable(data))) {
+      throw new HttpRequestError({ url: "https://rpc.invalid", status: 429 })
+    }
     if (calls.length === 1) {
       if (reverts(calls[0]!.data!)) return [{ calls: [failure] }]
       routes.push(calls[0]!.data!)
@@ -408,6 +418,16 @@ describe("quoteVaultSwap on a joined path", () => {
       client,
     })
     expect(quoted.path).toEqual({ tokenIn: WETH, hops: path })
+  })
+
+  it.each([
+    { case: "the pair", unreachable: [WETH, 3000, WBTC] },
+    { case: "the joined pool", unreachable: [WETH, 500, WBTC] },
+  ])("fails the whole quote when $case cannot be read", async ({ unreachable }) => {
+    const client = fakeChain(10_000n, { unreachableOn: [packed(...unreachable)] })
+    await expect(
+      quote(wethSpot({ pairs: [{ fee: 3000, token: WBTC }] }), wbtcSpot(), { client }),
+    ).rejects.toMatchObject({ code: "move.routeUnread", cause: expect.any(HttpRequestError) })
   })
 
   it("refuses a swap none of whose candidates runs", async () => {
