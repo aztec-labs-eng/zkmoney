@@ -22,6 +22,7 @@ import {
   PORTAL_DEPOSIT_ADAPTER,
   SANDBOX_SPOT,
   SKY_CONVERTER_ADAPTER,
+  USDS,
   fakeChain,
   spotHolding,
   vaultHolding,
@@ -73,6 +74,26 @@ describe("compileMove", () => {
         spotHolding("None", DAI, SANDBOX_SPOT),
       )
       expect(buildMove(spot, move({ direction })).calls).toEqual([
+        { target: PORTAL_DEPOSIT_ADAPTER, call: "portalDeposit" },
+      ])
+    },
+  )
+})
+
+describe("a spot holding of USDS over DaiUsds", () => {
+  it.each([
+    { direction: "in" as const, call: "daiToUsds" },
+    { direction: "out" as const, call: "usdsToDai" },
+  ])(
+    "converts at Sky's converter and swaps nothing, moving $direction",
+    async ({ direction, call }) => {
+      const spot = await readHoldingRoute(
+        fakeChain(),
+        HOLDING_ADAPTERS,
+        spotHolding("DaiUsds", USDS, SANDBOX_SPOT),
+      )
+      expect(buildMove(spot, move({ direction })).calls).toEqual([
+        { target: SKY_CONVERTER_ADAPTER, call },
         { target: PORTAL_DEPOSIT_ADAPTER, call: "portalDeposit" },
       ])
     },
