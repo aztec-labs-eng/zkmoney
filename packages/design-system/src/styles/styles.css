@@ -401,9 +401,11 @@
     box-shadow: var(--glow-base, 0 0 #0000), var(--glow-lift);
   }
 }
-/* Same geometry, transparent, so the glow fades in on hover rather than popping. */
+/* Same geometry, transparent, so the glow fades in on hover rather than popping; softer when lifted. */
 .zkm-glow.zkm-glow--hover {
   --glow-rest: var(--shadow-glow-rest) transparent;
+  --glow-lift: var(--shadow-glow-lift)
+    color-mix(in srgb, var(--glow-color, var(--purple-500)) 40%, transparent);
 }
 .zkm-glow.zkm-pressable:active:where(:not(:disabled, [aria-disabled="true"])) {
   transform: scale(0.97);
