@@ -2,7 +2,7 @@
 // `conversions/`, and the caller's map is the one registry.
 import type { ConversionKind, ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
-import type { Step } from "@oxide/l1-contracts/multi_step/index.js"
+import type { Step, UniswapV3Hop, UniswapV3Path } from "@oxide/l1-contracts/multi_step/index.js"
 import { BaseError, erc20Abi, keccak256, numberToHex, slice } from "viem"
 import type { Address, PublicClient } from "viem"
 import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
@@ -26,6 +26,22 @@ export interface ConversionLeg {
   stable: Address
   /** From `stable` to the holding's asset; empty when they are one. */
   path: readonly CheckedSwapHop[]
+  /** The executor's Uniswap V3 adapter, which the leg's swaps run on. */
+  adapter: Address
+}
+
+/** A leg's hops run backwards: from the holding's asset to `leg.stable`. */
+export const hopsBack = ({ stable, path }: Pick<ConversionLeg, "stable" | "path">) =>
+  path
+    .map((hop, i): CheckedSwapHop => ({ fee: hop.fee, token: path[i - 1]?.token ?? stable }))
+    .reverse()
+
+/** `hops` from `tokenIn`, as a Uniswap V3 step takes them. Throws `invariant` on no hops. */
+export function uniswapPath(tokenIn: Address, hops: readonly CheckedSwapHop[]): UniswapV3Path {
+  const toHop = (hop: CheckedSwapHop): UniswapV3Hop => ({ fee: hop.fee, tokenOut: hop.token })
+  const last = hops.at(-1)
+  if (!last) throw new WalletError("invariant", `a swap from ${tokenIn} has no hops`)
+  return { tokenIn, hops: [...hops.slice(0, -1).map(toHop), toHop(last)] }
 }
 
 /** A conversion on one deployment's adapters. */

@@ -1,12 +1,10 @@
 import { WalletError } from "@obsidion/core/errors"
 import { UNBOUNDED, adapters } from "@oxide/l1-contracts/multi_step/index.js"
-import type { UniswapV3Hop, UniswapV3Path } from "@oxide/l1-contracts/multi_step/index.js"
 import { erc20Abi, isAddressEqual } from "viem"
-import type { Address } from "viem"
-import { quoteStep } from "../conversion.js"
+import { hopsBack, quoteStep, uniswapPath } from "../conversion.js"
 import type { ConversionAdapter, ConversionQuote } from "../conversion.js"
 import { executorAdapter } from "../holdingDeployment.js"
-import { bufferedMinOut } from "../moveQuote.js"
+import { priceFloor } from "../moveQuote.js"
 import { readAssetUsd } from "../price.js"
 import { PSM_MAINNET, readLitePsm } from "./psm.js"
 
@@ -40,17 +38,12 @@ export const uniswapV3Conversion: ConversionAdapter = {
         uniswapV3: { address: executorAdapter(executor, "uniswapV3") },
       },
     })
-    const hop = (fee: number, tokenOut: Address): UniswapV3Hop => ({ fee, tokenOut })
-    const buy: UniswapV3Path = {
-      tokenIn: psm.gem,
-      hops: [...spot.path.slice(0, -1).map((h) => hop(h.fee, h.token)), hop(last.fee, last.token)],
-    }
-    // Moving out, each pool pays the token before it on the path.
-    const back = spot.path.map((h, i) => hop(h.fee, i === 0 ? psm.gem : spot.path[i - 1]!.token))
-    const sell: UniswapV3Path = {
-      tokenIn: held.token,
-      hops: [...back.reverse(), hop(PSM_MAINNET.exitPoolFee, psm.stable)],
-    }
+    const leg = { stable: psm.gem, path: spot.path, adapter: uniswapV3.address }
+    const buy = uniswapPath(psm.gem, spot.path)
+    const sell = uniswapPath(held.token, [
+      ...hopsBack(leg),
+      { fee: PSM_MAINNET.exitPoolFee, token: psm.stable },
+    ])
     // The swap's bound protects the route, and the PSM pays exactly what it is quoted.
     const legs = {
       in: (minOut: bigint) => [
@@ -61,8 +54,8 @@ export const uniswapV3Conversion: ConversionAdapter = {
     }
     const usdPerAsset = async () => (await readAssetUsd(client, spot.price, decimals)).usdPerToken
     const unit = 10n ** BigInt(decimals)
-    const bound = (quoted: bigint, atPrice: bigint) =>
-      boundedQuote(quoted, atPrice, spot.maxSlippageBps)
+    const floor = (quoted: bigint, atPrice: bigint) =>
+      priceFloor(quoted, atPrice, spot.maxSlippageBps)
     const quotes = {
       async in(amount: bigint): Promise<ConversionQuote> {
         const [gem, price] = await Promise.all([
@@ -70,7 +63,7 @@ export const uniswapV3Conversion: ConversionAdapter = {
           usdPerAsset(),
         ])
         const out = await quoteStep(client, uniswapV3.exactIn({ path: buy, minOut: 0n }), gem)
-        const minOut = bound(out, (amount * unit) / price)
+        const minOut = floor(out, (amount * unit) / price)
         return { out, fee: shortfall(amount, (out * price) / unit), minOut }
       },
       async out(amount: bigint): Promise<ConversionQuote> {
@@ -78,12 +71,12 @@ export const uniswapV3Conversion: ConversionAdapter = {
           quoteStep(client, uniswapV3.exactIn({ path: sell, minOut: 0n }), amount),
           usdPerAsset(),
         ])
-        const minOut = bound(out, (amount * price) / unit)
+        const minOut = floor(out, (amount * price) / unit)
         return { out, fee: shortfall(amount, (out * unit) / price), minOut }
       },
     }
     return {
-      leg: { stable: psm.gem, path: spot.path },
+      leg,
       steps: (direction, minOut) => legs[direction](minOut),
       quote: (direction, amount) => quotes[direction](amount),
     }
@@ -91,17 +84,3 @@ export const uniswapV3Conversion: ConversionAdapter = {
 }
 
 const shortfall = (amount: bigint, worth: bigint) => (amount > worth ? amount - worth : 0n)
-
-/**
- * `atPrice` less `maxSlippageBps`: the least a swap may pay. Throws `move.poolOffPrice` when the
- * pool's `quoted` is already under it, before anything is burned.
- */
-function boundedQuote(quoted: bigint, atPrice: bigint, maxSlippageBps: bigint): bigint {
-  const bound = bufferedMinOut(atPrice, maxSlippageBps)
-  if (quoted < bound) {
-    throw new WalletError("move.poolOffPrice", `the pool pays ${quoted}, under ${bound}`, {
-      data: { quoted: quoted.toString(), bound: bound.toString() },
-    })
-  }
-  return bound
-}
