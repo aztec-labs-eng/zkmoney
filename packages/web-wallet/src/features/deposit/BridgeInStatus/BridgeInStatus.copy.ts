@@ -5,7 +5,7 @@ export default {
     line: "{amount} from {chain} to your private balance.",
   },
   arriving: {
-    line: "Your {amount} is confirmed and arriving as ≈ {landing}.",
+    line: "Your {amount} is confirmed and arriving as {landing}.",
   },
   paying: {
     title: "Paying @{payee}",
