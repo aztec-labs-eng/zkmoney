@@ -96,7 +96,7 @@ const assetWords = z.strictObject({
 export type AssetWords = z.infer<typeof assetWords>
 
 /** One pool of a swap path: its fee tier and the token it pays. */
-const swapHop = z.strictObject({ fee: z.int().min(1).max(1_000_000), token: l1Address })
+const swapHop = z.strictObject({ fee: z.int().min(1).max(999_999), token: l1Address })
 
 /**
  * An investing asset: `portal`'s token, bought from `base`'s. `conversion` and `price.kind` are

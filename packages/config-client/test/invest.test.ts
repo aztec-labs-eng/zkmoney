@@ -123,6 +123,11 @@ describe("invest", () => {
       at("portals", "invest", 0, "path", 0, "fee"),
     ],
     [
+      "a fee tier of 100%",
+      (v: any) => (v.portals.invest[0].pairs[0].fee = 1_000_000),
+      at("portals", "invest", 0, "pairs", 0, "fee"),
+    ],
+    [
       "a slippage above 10%",
       (v: any) => (v.portals.invest[0].maxSlippageBps = 1001),
       at("portals", "invest", 0, "maxSlippageBps"),
