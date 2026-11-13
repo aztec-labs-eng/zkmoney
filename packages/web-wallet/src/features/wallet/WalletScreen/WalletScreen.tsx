@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
+  ActivityFeedSkeleton,
   BalanceHeroCard,
   InviteCard,
   LiquidGlassPill,
@@ -49,6 +50,10 @@ import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
 import { useLinkSharing } from "../../../ui/hooks"
 import { ACTIVITY_PATH } from "../../../ui/navPaths"
 import { ActivityListSkeleton } from "../../../ui/Skeletons"
+import {
+  ActivityFeedEntry,
+  useVaultNames,
+} from "../../activity/ActivityFeedEntry/ActivityFeedEntry"
 import { fmt } from "../../../lib/fmt"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
@@ -100,6 +105,7 @@ function Wallet() {
   const others = useNonContactRequests().requests.length
   const requests = selectRequests(feed, others)
   const transactions = selectHome(feed).feed
+  const vaultNames = useVaultNames()
   const oldVersionLeft = oldVersionLeftovers({
     moves: feed.savings.items.map((item) => item.move),
     items: feed.items,
@@ -256,7 +262,7 @@ function Wallet() {
             }
           />
           {!hydrated ? (
-            <ActivityListSkeleton rows={PREVIEW_ROWS} />
+            <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
           ) : empty ? (
             <div className={styles.cta}>
               <DepositArt />
@@ -265,7 +271,7 @@ function Wallet() {
           ) : (
             <div className={styles.rows}>
               {transactions.slice(0, PREVIEW_ROWS).map((item) => (
-                <ActivityRow key={item.id} item={item} />
+                <ActivityFeedEntry key={item.id} item={item} vaults={vaultNames} />
               ))}
               {transactions.length === 0 && (
                 <span className={styles.empty}>{copy.noTransactions}</span>
