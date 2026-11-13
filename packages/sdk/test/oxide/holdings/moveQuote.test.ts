@@ -25,10 +25,15 @@ import {
   SKY_CONVERTER_ADAPTER,
   USDS,
   VAULT,
+  spotHolding,
   vaultHolding,
 } from "./holdingFixtures.js"
 
 const FEED = "0x000000000000000000000000000000000000feed" as Address
+/** The stand-in asset's USD feed, at `SPOT_USD`. */
+const SPOT_FEED = "0x000000000000000000000000000000000005f0d0" as Address
+const SPOT_USD = 137n * 10n ** (ETH_USD_FEED_DECIMALS - 2n)
+const isSpotFeed = (address: Address) => address.toLowerCase() === SPOT_FEED
 const NOW = 1_800_000_000n
 const BASE_FEE = parseGwei("10")
 const PRIORITY_FEE = parseGwei("1")
@@ -68,6 +73,7 @@ function fakeChain({
   depositFeeBps = 0n,
   redeemFeeBps = 0n,
   capacity = undefined as bigint | undefined,
+  spotUpdatedAt = NOW,
 } = {}) {
   /** The amount each simulated route got. */
   const routes: bigint[] = []
@@ -87,9 +93,11 @@ function fakeChain({
     if (address === SKY_CONVERTER_ADAPTER) return functionName === "DAI" ? DAI : USDS
     switch (functionName) {
       case "latestRoundData":
-        return [0n, ETH_USD, 0n, NOW, 0n]
+        return address === SPOT_FEED
+          ? [0n, SPOT_USD, 0n, spotUpdatedAt, 0n]
+          : [0n, ETH_USD, 0n, NOW, 0n]
       case "decimals":
-        return 18
+        return isSpotFeed(address) ? 8 : 18
       case "asset":
         return USDS
       case "balanceOf": {
@@ -289,6 +297,41 @@ describe("quoteMove", () => {
     await expect(
       quote(fakeChain(), "in", { recoveryMemo: Buffer.alloc(2_000) }),
     ).rejects.toMatchObject({ code: "move.routeTooLong" })
+  })
+})
+
+describe("quoteMove on a spot holding", () => {
+  const spot = (client: PublicClient) =>
+    readHoldingRoute(
+      client,
+      HOLDING_ADAPTERS,
+      spotHolding("None", DAI, {
+        price: { kind: "chainlink", feed: SPOT_FEED },
+        path: [],
+        maxSlippageBps: 200,
+      }),
+    )
+  const quoteSpot = async (client: PublicClient, direction: "in" | "out") =>
+    quoteMove(client, await spot(client), {
+      direction,
+      amount: AMOUNT,
+      eth: { feed: FEED },
+      recoveryMemo: NO_MEMO,
+    })
+
+  it.each([
+    { direction: "in" as const, usdPerToken: ONE },
+    { direction: "out" as const, usdPerToken: (SPOT_USD * ONE) / 10n ** ETH_USD_FEED_DECIMALS },
+  ])(
+    "tips moving $direction in the withdrawn token at its price",
+    async ({ direction, usdPerToken }) => {
+      expect((await quoteSpot(fakeChain(), direction)).relayerTip).toBe(releaseTip(usdPerToken))
+    },
+  )
+
+  it("refuses a move out while the asset's price is stale", async () => {
+    const stale = fakeChain({ spotUpdatedAt: NOW - 2n * 3_600n })
+    await expect(quoteSpot(stale, "out")).rejects.toMatchObject({ code: "move.priceUnread" })
   })
 })
 
