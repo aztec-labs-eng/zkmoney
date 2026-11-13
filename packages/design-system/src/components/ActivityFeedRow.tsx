@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { Shimmer, SkeletonBlock } from "./Effects"
 import { Icon } from "./Icon"
 import type { TransactionRowAction } from "./ActivityListRow"
 
@@ -122,5 +123,33 @@ export function ActivityFeedRow({
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * The feed while it loads: a date label over `rows` placeholders the size of an
+ * `ActivityFeedRow`, spaced as loaded rows are, so nothing moves when the feed arrives.
+ */
+export function ActivityFeedSkeleton({ rows = 5 }: { rows?: number }) {
+  return (
+    <Shimmer className="zkm-feed-skeleton">
+      <div className="zkm-section-header zkm-section-header--muted">
+        <SkeletonBlock width={48} height={17} />
+      </div>
+      <div className="zkm-feed-skeleton__list">
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="zkm-feed-row">
+            <div className="zkm-feed-row__main">
+              <SkeletonBlock width={44} height={44} radius={22} />
+              <span className="zkm-feed-row__text">
+                <SkeletonBlock width={140} height={14} />
+                <SkeletonBlock width={80} height={11} />
+              </span>
+              <SkeletonBlock width={64} height={14} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </Shimmer>
   )
 }

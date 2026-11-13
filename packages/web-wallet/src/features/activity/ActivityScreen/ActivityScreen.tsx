@@ -14,6 +14,7 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import {
   ActiveFilters,
+  ActivityFeedSkeleton,
   CountBadge,
   MenuList,
   MenuListRow,
@@ -39,7 +40,6 @@ import {
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { PageEnd, pagedItems } from "../../../ui/activity/pagedRows/pagedRows"
 import { mergedRows } from "@obsidion/front-core"
-import { ActivityListSkeleton } from "../../../ui/Skeletons"
 import { Modal } from "../../../ui/Modal"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import {
@@ -242,7 +242,12 @@ function Activity({ pages }: { pages: TransferPages }) {
         trailing={
           <div className={styles.actions}>
             {hydrated && total > 0 && walletToken && (
-              <PillButton label={copy.export} icon="download" onClick={exportCsv} />
+              <PillButton
+                label={copy.export}
+                icon="download"
+                iconOnly={phone}
+                onClick={exportCsv}
+              />
             )}
             {phone ? (
               filtersButton
@@ -294,7 +299,7 @@ function Activity({ pages }: { pages: TransferPages }) {
           ariaLabel={copy.applied}
         />
       )}
-      {!hydrated && <ActivityListSkeleton rows={5} />}
+      {!hydrated && <ActivityFeedSkeleton />}
       {hydrated &&
         days.map(({ day, rows }) => (
           <section key={day} className={styles.day}>
