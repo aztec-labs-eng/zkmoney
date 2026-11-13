@@ -104,6 +104,7 @@
   --border-card: rgba(var(--ink-rgb), 0.07); /* card and list outlines on the shell */
   --border-panel: rgba(var(--ink-rgb), 0.1); /* the side navigation's edge */
   --border-strong: rgba(var(--ink-rgb), 0.2); /* the account pill's outline */
+  --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
   --border-field: rgba(76, 94, 160, 0.5); /* the side navigation's search field */
   --border-accent: #254a88; /* the side navigation's rule under the search field */
 
@@ -171,6 +172,7 @@
   --shell-topbar-height: 72px;
   --shell-content-width: 820px; /* a page's column inside the shell */
   --shell-aside-width: 244px; /* a card beside a page's lead card, such as Invite friends */
+  --calendar-day-height: 30px; /* a MonthCalendar day and weekday cell */
 
   /* ---- Breakpoints, mirrored by BREAKPOINTS in tokens.ts. Custom properties cannot drive a
      media query, so stylesheets write the pixel value and name the token beside it. ---- */
