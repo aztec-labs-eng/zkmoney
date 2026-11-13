@@ -164,6 +164,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "sdk-stablecoin-withdrawal",
+    "runner": "vitest",
+    "path": "test/sandbox/stablecoinWithdrawal.relayer.test.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "payments-paylink",
     "runner": "playwright",
     "path": "payments/paylink.spec.ts",
