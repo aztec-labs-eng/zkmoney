@@ -35,7 +35,10 @@
   --brand-disabled-text: rgba(255, 255, 255, 0.5);
   --surface-chip: rgba(var(--ink-rgb), 0.15); /* the neutral coming-soon pill */
   --surface-icon: rgba(var(--ink-rgb), 0.1); /* the disc behind a list row's glyph */
-  --surface-segment: rgba(var(--ink-rgb), 0.05); /* a segmented control's track, an idle filter chip */
+  --surface-segment: rgba(
+    var(--ink-rgb),
+    0.05
+  ); /* a segmented control's track, an idle filter chip */
   --surface-segment-selected: rgba(var(--ink-rgb), 0.14); /* the selected segment or filter chip */
   --surface-disc: rgba(var(--ink-rgb), 0.2); /* the disc behind a settings row's glyph */
   --surface-menu: #060606; /* a dropdown menu over the page */
@@ -1305,10 +1308,12 @@
 
 /* Bar + indicator are live glass (@samasante/liquid-glass supplies frost/refraction); the tints here sit under it. */
 .zkm-tab-bar {
+  /* 16px from a 402px screen; narrower, the gap gives way so five labels keep air between them. */
+  --zkm-tab-gap: clamp(4px, calc((100vw - 322px) / 5), 16px);
   position: relative;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--zkm-tab-gap);
   /* border-box so the 63px capsule = 4px padding + 55px indicator/tabs + 4px.
      Side padding is 4px + the lens overhang (TabBar.tsx LENS_OVERHANG) so an
      edge-tab lens still clears the bar's rounded end by 4px. */
@@ -1352,7 +1357,7 @@
 }
 .zkm-tab-bar__label {
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: clamp(11px, calc(7px + 1.25vw), 12px);
   font-weight: 500;
   white-space: nowrap;
 }

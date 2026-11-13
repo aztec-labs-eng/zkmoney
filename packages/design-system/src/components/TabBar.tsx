@@ -47,10 +47,14 @@ export function TabBar({ tabs, activeTab, onTabChange, className }: TabBarProps)
           // Glass only honors position from the style prop (it pins relative inline otherwise).
           position: "absolute",
           left: `${BAR_SIDE_PAD - LENS_OVERHANG}px`,
-          width: `calc((100% - ${2 * BAR_SIDE_PAD}px - ${16 * (n - 1)}px) / ${n} + ${2 * LENS_OVERHANG}px)`,
+          width: `calc((100% - ${2 * BAR_SIDE_PAD}px - ${n - 1} * var(--zkm-tab-gap)) / ${n} + ${
+            2 * LENS_OVERHANG
+          }px)`,
           // translateX % is relative to the lens's own (overhung) width, so the
           // per-tab step trims the overhang back out: lensW + (gap - 2*overhang) = tabW + gap.
-          transform: `translateX(calc(${activeIndex} * (100% + ${16 - 2 * LENS_OVERHANG}px)))`,
+          transform: `translateX(calc(${activeIndex} * (100% + var(--zkm-tab-gap) - ${
+            2 * LENS_OVERHANG
+          }px)))`,
         }}
       />
       {tabs.map((t) => {
