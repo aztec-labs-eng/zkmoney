@@ -1,0 +1,194 @@
+import { forwardRef, useId, type InputHTMLAttributes, type ReactNode } from "react"
+import { Icon } from "./Icon"
+import { ComingSoonPill } from "./Rows"
+
+export interface SideNavProps {
+  brand: ReactNode
+  search?: ReactNode
+  /** The top entries: SideNavItem, SideNavGroupLabel, SideNavExpandable. */
+  children: ReactNode
+  /** Entries pinned to the bottom, such as Activity and Contacts. */
+  bottom?: ReactNode
+  /** Last in the column, under `bottom`: a SideNavFooterCard. */
+  footer?: ReactNode
+  ariaLabel: string
+  /** "rail" is the 300px column beside the content; "drawer" fills a phone dialog. */
+  variant?: "rail" | "drawer"
+  className?: string
+}
+
+/** The shell's side navigation: brand, search, a rule, the entries, then pinned bottom entries. */
+export function SideNav({
+  brand,
+  search,
+  children,
+  bottom,
+  footer,
+  ariaLabel,
+  variant = "rail",
+  className,
+}: SideNavProps) {
+  return (
+    <nav
+      aria-label={ariaLabel}
+      className={["zkm-side-nav", `zkm-side-nav--${variant}`, className].filter(Boolean).join(" ")}
+    >
+      <div className="zkm-side-nav__brand">{brand}</div>
+      {search}
+      <hr className="zkm-side-nav__rule" />
+      <div className="zkm-side-nav__items">{children}</div>
+      {(bottom || footer) && (
+        <div className="zkm-side-nav__bottom">
+          {bottom}
+          {footer}
+        </div>
+      )}
+    </nav>
+  )
+}
+
+export interface SideNavItemProps {
+  icon: string
+  label: string
+  selected?: boolean
+  /** Label of a neutral ComingSoonPill at the trailing edge. */
+  comingSoon?: string
+  /** Trailing node, such as an AlertBadge. */
+  badge?: ReactNode
+  onClick?: () => void
+  testId?: string
+}
+
+/** One navigation entry: a 16px glyph and a label; the selected entry is the current page. */
+export function SideNavItem({
+  icon,
+  label,
+  selected = false,
+  comingSoon,
+  badge,
+  onClick,
+  testId,
+}: SideNavItemProps) {
+  return (
+    <button
+      type="button"
+      className={["zkm-btn-reset zkm-side-nav-item", selected && "zkm-side-nav-item--selected"]
+        .filter(Boolean)
+        .join(" ")}
+      aria-current={selected ? "page" : undefined}
+      onClick={onClick}
+      data-testid={testId}
+    >
+      <Icon name={icon} size={16} />
+      <span className="zkm-side-nav-item__label">{label}</span>
+      {comingSoon && <ComingSoonPill tone="neutral" label={comingSoon} />}
+      {badge}
+    </button>
+  )
+}
+
+/** A muted heading over a group of entries, such as "Accounts". */
+export function SideNavGroupLabel({ children }: { children: ReactNode }) {
+  return <div className="zkm-side-nav-label">{children}</div>
+}
+
+export interface SideNavExpandableProps {
+  icon: string
+  label: string
+  selected?: boolean
+  expanded: boolean
+  onSelect: () => void
+  onToggle: () => void
+  /** Accessible name of the chevron button. */
+  toggleLabel: string
+  /** SideNavItems shown under the header while expanded. */
+  children: ReactNode
+}
+
+/** An entry with sub-entries: the label opens the section, the chevron shows or hides its entries. */
+export function SideNavExpandable({
+  icon,
+  label,
+  selected = false,
+  expanded,
+  onSelect,
+  onToggle,
+  toggleLabel,
+  children,
+}: SideNavExpandableProps) {
+  const itemsId = useId()
+  return (
+    <div className="zkm-side-nav-expandable">
+      <div
+        className={[
+          "zkm-side-nav-expandable__header",
+          selected && "zkm-side-nav-expandable__header--selected",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-side-nav-expandable__select"
+          aria-current={selected ? "page" : undefined}
+          onClick={onSelect}
+        >
+          <Icon name={icon} size={20} />
+          <span className="zkm-side-nav-expandable__label">{label}</span>
+        </button>
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-side-nav-expandable__toggle"
+          aria-expanded={expanded}
+          aria-controls={itemsId}
+          aria-label={toggleLabel}
+          onClick={onToggle}
+        >
+          <Icon name={expanded ? "arrow-up-s-line" : "arrow-down-s-line"} size={20} />
+        </button>
+      </div>
+      <div id={itemsId} className="zkm-side-nav-expandable__items" hidden={!expanded}>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+export interface SideNavFooterCardProps {
+  icon: string
+  label: string
+  onClick?: () => void
+}
+
+/** The card at the foot of the side navigation, such as "Give feedback": a brand tile and a label. */
+export function SideNavFooterCard({ icon, label, onClick }: SideNavFooterCardProps) {
+  return (
+    <button type="button" className="zkm-btn-reset zkm-side-nav-footer" onClick={onClick}>
+      <span className="zkm-side-nav-footer__tile zkm-on-brand">
+        <Icon name={icon} size={20} color="var(--ink)" />
+      </span>
+      <span className="zkm-side-nav-footer__label">{label}</span>
+    </button>
+  )
+}
+
+export type SearchFieldProps = InputHTMLAttributes<HTMLInputElement> & {
+  /** Muted text after the input, such as ".zk.money". */
+  suffix?: ReactNode
+  /** Applies to the field's frame; the other props reach the input. */
+  className?: string
+}
+
+/** A search input with a leading magnifying glass and an optional trailing suffix. */
+export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function SearchField(
+  { suffix, className, ...inputProps },
+  ref,
+) {
+  return (
+    <label className={["zkm-search-field", className].filter(Boolean).join(" ")}>
+      <Icon name="magnifying-glass" size={18} className="zkm-search-field__glyph" />
+      <input ref={ref} className="zkm-search-field__input" {...inputProps} />
+      {suffix && <span className="zkm-search-field__suffix">{suffix}</span>}
+    </label>
+  )
+})

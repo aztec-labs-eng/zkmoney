@@ -219,12 +219,23 @@ export function ListRow({
 export function ComingSoonPill({
   label = "Coming soon",
   size = "md",
+  tone = "brand",
 }: {
   label?: string
+  /** Brand tone only; the neutral pill has one size. */
   size?: "md" | "sm"
+  /** "neutral" is the gray pill on a side-navigation entry. */
+  tone?: "brand" | "neutral"
 }) {
   return (
-    <span className={size === "sm" ? "zkm-coming-soon zkm-coming-soon--sm" : "zkm-coming-soon"}>
+    <span
+      className={[
+        "zkm-coming-soon",
+        tone === "neutral" ? "zkm-coming-soon--neutral" : size === "sm" && "zkm-coming-soon--sm",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       {label}
     </span>
   )
