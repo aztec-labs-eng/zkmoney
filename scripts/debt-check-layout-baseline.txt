@@ -110,7 +110,6 @@ platform platform/xmtp/xmtpLifecycle.ts -> errors/catalog.copy.ts  # ZKM-1881
 rank features/allowance/readAllowanceUsage.ts -> features/broadcasts/slotExecutor.ts  # ZKM-1881
 rank features/contacts/ContactPayScreen/ContactPayScreen.tsx -> features/requests/requestOpened.ts  # ZKM-1881
 rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/NonContactRequestsScreen.tsx  # ZKM-1881
-rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/nonContactView.ts  # ZKM-1881
 rank features/deposit/DepositAddressSheet/DepositAddressSheet.tsx -> features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx  # ZKM-1881
 rank features/deposit/DepositScreen/DepositScreen.tsx -> features/requests/eip681.ts  # ZKM-1881
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationDialog.ts  # ZKM-1881

@@ -272,8 +272,9 @@ export const Settings: Story = {
 
 /** A request from someone not in the contacts: a chip beside the tag, the amount and two pills. */
 export const RequestRows: Story = {
-  render: () => (
-    <MenuList ariaLabel="Requests">
+  args: { ariaLabel: "Requests", children: null },
+  render: (args) => (
+    <MenuList {...args}>
       {[
         ["mina", "$42.00", "Dinner split · 2h ago"],
         ["paul_c", "$1,250.00", "Invoice #204 · Yesterday"],
