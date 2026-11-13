@@ -66,6 +66,12 @@ export const shownTag = (page: Page, handle: string) =>
     .or(page.getByText(handle, { exact: true }))
     .first()
 
+/** Opens the payment link sheet from the Payments page's "Pay anyone via link" card. */
+export async function openCreatePaymentLink(page: Page) {
+  await navigateTo(page, "Payments")
+  await page.getByTestId("payments").getByRole("button", { name: "Create link" }).click()
+}
+
 /** The balance helpers read the Wallet page, so leave Portfolio for it. */
 async function leavePortfolio(page: Page) {
   if ((await page.getByTestId("wallet-balance").count()) > 0) return
@@ -205,12 +211,6 @@ export async function continueToReview(
   }
   await expect(confirm).toBeVisible({ timeout })
   return confirm
-}
-
-/** Opens the payment link form from the Wallet page's promo. */
-export async function openPaymentLink(page: Page) {
-  await navigateTo(page, "Wallet")
-  await page.getByRole("button", { name: "Create payment link" }).click()
 }
 
 /** The home screen's balance, in whole dollars. Home is where it renders, so go there first. */

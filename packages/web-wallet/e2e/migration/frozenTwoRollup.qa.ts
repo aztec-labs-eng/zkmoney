@@ -47,7 +47,7 @@ import {
   recoverFromSettings,
   waitForDepositAddress,
   walletBalance,
-  openPaymentLink,
+  openCreatePaymentLink,
 } from "../support/wallet"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
@@ -791,7 +791,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
 
 /** Creates a payment link for `amount` dollars from Home and waits for it to land on chain. */
 async function createPaylink(page: Page, amount: string): Promise<void> {
-  await openPaymentLink(page)
+  await openCreatePaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill(amount)
   await page.getByRole("button", { name: "Next" }).click()
   await page.getByRole("button", { name: "Confirm" }).click()

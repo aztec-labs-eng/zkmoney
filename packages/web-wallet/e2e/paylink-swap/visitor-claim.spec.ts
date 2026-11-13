@@ -13,8 +13,8 @@ import {
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
-import { openPaymentLink } from "../support/wallet"
 import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
+import { openCreatePaymentLink } from "../support/wallet"
 
 // One onboarded creator; the visitor is a fresh context with no account, paying with the link's
 // voucher. The running relayer must finalize the burn AND execute the advertised swap.
@@ -33,7 +33,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
   const handle = suiteHandle("pv")
   const creatorAddress = await onboard(page, handle, FLOW_TIMEOUT)
   await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
-  await openPaymentLink(page)
+  await openCreatePaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill("20")
   await page.getByLabel("Add note (optional)").fill("for the tickets")
   await page.getByRole("button", { name: "Next" }).click()

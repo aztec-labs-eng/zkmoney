@@ -35,7 +35,7 @@ import {
   pollBalance,
   waitForDepositAddress,
   waitForDepositPool,
-  openPaymentLink,
+  openCreatePaymentLink,
 } from "../support/wallet"
 
 // Same-rollup portal migration, end to end in the browser against REAL rolls of the sandbox
@@ -105,7 +105,7 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     // link create follows.
     await fundWalletBalance(page, address, FUND_AMOUNT)
 
-    await openPaymentLink(page)
+    await openCreatePaymentLink(page)
     await page.getByLabel("Amount", { exact: true }).fill("5")
     await page.getByRole("button", { name: "Next" }).click()
     await page.getByRole("button", { name: "Confirm" }).click()
