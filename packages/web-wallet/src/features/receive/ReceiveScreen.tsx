@@ -310,7 +310,7 @@ export function ReceiveScreen() {
   )
 
   return (
-    <div className="ww-panel ww-receive">
+    <div className="ww-panel ww-panel--form ww-receive">
       <div className="ww-panel__head ww-modal__head">
         <span className="ww-modal__head-slot">
           <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={back} />
