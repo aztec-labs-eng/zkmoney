@@ -96,7 +96,7 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   await page.addInitScript(recordBootOrder)
   await page.goto("/enter")
   await continueSignIn(page, 180_000)
-  await afterOnePrompt(page, page.getByText(/^(Balance|Main account)$/i), 180_000)
+  await afterOnePrompt(page, page.getByText(/^(Balance|Account)$/i), 180_000)
 
   // The account menu lists both balances; it stays open until something outside it is pressed.
   await page.getByRole("button", { name: "Select account" }).click()

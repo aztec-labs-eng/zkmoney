@@ -22,6 +22,7 @@ import {
   type QueryState,
   type ReadonlyStore,
   type RecordSet,
+  type HomeSavings,
   type SavingsDirection,
   type Service,
   type WithdrawalRecord,
@@ -74,6 +75,11 @@ export interface SavingsLine {
   /** Every line's shares are read and the first price read has answered, with a price or not. */
   hydrated: boolean
   /**
+   * Whether `lines` is complete: `pending` until the deployment's holdings and the account are
+   * read, `failed` while the holdings' read has failed.
+   */
+  linesRead: "pending" | "failed" | "ready"
+  /**
    * When the balance store last read each of the deployment's holdings' shares, by holding id. A
    * holding without a line keeps its read, so a claim into a line since emptied stays read.
    */
@@ -84,6 +90,7 @@ export interface SavingsLine {
 export const NO_SAVINGS: ReadonlyStore<SavingsLine> = memoryStore<SavingsLine>({
   lines: [],
   hydrated: false,
+  linesRead: "ready",
   sharesReadAt: new Map(),
 }).readonly
 
@@ -187,6 +194,12 @@ export function selectSavingsLine(
     lines,
     hydrated:
       prices.status !== "pending" && lines.length > 0 && lines.every((l) => l.shares !== undefined),
+    linesRead:
+      holdings.status === "failed"
+        ? "failed"
+        : deployment && scope !== undefined
+        ? "ready"
+        : "pending",
     sharesReadAt: new Map(
       (deployment?.holdings ?? []).flatMap((holding) => {
         const at = entryOf(holding)?.readAt
@@ -211,6 +224,25 @@ export function savingsTotal(savings: SavingsLine, usdOf = usdAsRead): bigint | 
     else if (shares !== 0n) return undefined
   }
   return total
+}
+
+/**
+ * Savings for Home's headline: the upgrade lock's figure while it holds one, else `savingsTotal`
+ * with the funds on their way into Savings. Loading until every line is read and priced, failed
+ * when a line with shares has no price once the read answered.
+ */
+export function selectHomeSavings(
+  savings: SavingsLine,
+  { arriving, held }: { arriving: bigint; held?: bigint },
+): HomeSavings {
+  if (held !== undefined) return { status: "read", atomic: held }
+  const total = savingsTotal(savings)
+  if (total !== undefined) return { status: "read", atomic: total + arriving }
+  if (savings.linesRead === "failed") return { status: "failed" }
+  if (savings.linesRead === "pending") return { status: "loading" }
+  if (savings.lines.length === 0)
+    return arriving > 0n ? { status: "read", atomic: arriving } : { status: "none" }
+  return { status: savings.hydrated ? "failed" : "loading" }
 }
 
 /**

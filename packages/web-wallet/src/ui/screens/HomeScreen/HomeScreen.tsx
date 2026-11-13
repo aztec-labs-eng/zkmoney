@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react"
+import { useEffect, useId, useState, useRef } from "react"
 import {
   Icon,
   LiquidGlassPill,
@@ -7,7 +7,13 @@ import {
   RatePill,
   Spinner,
 } from "@obsidion/web-ds"
-import { type SavingsDirection, selectHome, selectHomeMain, useStore } from "@obsidion/front-core"
+import {
+  type SavingsDirection,
+  selectHome,
+  selectHomeMain,
+  selectHomeTotal,
+  useStore,
+} from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNotice/HighGasNotice"
@@ -38,6 +44,7 @@ import {
   earnedInputsNote,
   savingsTotal,
   selectEarnedPending,
+  selectHomeSavings,
   selectSavingsRate,
   type SavingsLine,
 } from "../../../features/savings/savingsLine"
@@ -334,16 +341,14 @@ function Home() {
     : usdAtomicFloor(mainShown)
   // The last read figures; the ticking ones carry them to now in their own components.
   const estimate = useSavingsEstimate(savings, false)
-  const savingsShown = savingsFrozen
-    ? lock.savings
-    : estimate.value === undefined
-    ? undefined
-    : estimate.value + arriving.savings
+  const savingsFigure = selectHomeSavings(savings, {
+    arriving: arriving.savings,
+    held: savingsFrozen ? lock.savings : undefined,
+  })
+  const savingsShown = savingsFigure.status === "read" ? savingsFigure.atomic : undefined
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
-  const totalValue =
-    savingsShown !== undefined && mainKnown && mainShown !== undefined
-      ? mainShown + savingsShown
-      : undefined
+  // Home shows the whole account: Main's figure alone, marked, until Savings is read.
+  const total = selectHomeTotal({ shown: mainShown, known: mainKnown }, savingsFigure)
   const savingsText = hideBal ? HIDDEN_BALANCE : savingsValueText ?? "—"
   // What every line's shares have earned: their value less what they cost.
   const { earned } = estimate
@@ -361,14 +366,22 @@ function Home() {
   }, [hidden])
   const totalText = hideBal
     ? HIDDEN_BALANCE
-    : totalValue === undefined
+    : total.shown === undefined || total.missing
     ? "—"
-    : usdAtomicFloor(totalValue)
-  const balanceText = onSavings ? savingsText : mainText
+    : usdAtomicFloor(total.shown)
+  const homeText = hideBal
+    ? HIDDEN_BALANCE
+    : total.shown === undefined
+    ? "—"
+    : usdAtomicFloor(total.shown)
+  const balanceText = onSavings ? savingsText : homeText
   const balanceShown = onSavings ? savingsFrozen || savings.hydrated : mainKnown
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
   const syncing = balanceShown && balance.syncing
-  const updating = !onSavings && mainUpdating
+  // Savings still loading: Home's figure can only rise.
+  const updating = !onSavings && (mainUpdating || total.missing === "loading")
+  const savingsMissing = !onSavings && total.missing === "failed"
+  const savingsMissingId = useId()
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(() => peekClaimStash(tabStash))
@@ -433,7 +446,7 @@ function Home() {
         <div className={styles.homeBalanceLabel}>
           {savings.available ? (
             <AccountSwitcher
-              selected={account}
+              selected={onSavings ? "savings" : undefined}
               onSelect={setAccount}
               mainBalance={mainKnown ? mainText : "—"}
               savingsBalance={savingsText}
@@ -492,6 +505,7 @@ function Home() {
             }${syncing || updating ? " ww-home__balance-value--syncing" : ""}`}
             data-testid={onSavings ? "savings-balance" : "wallet-balance"}
             aria-busy={syncing || updating}
+            aria-describedby={savingsMissing ? savingsMissingId : undefined}
           >
             {onSavings && !hideBal && savingsValueText !== undefined && !savingsFrozen ? (
               <TickingUsd
@@ -501,6 +515,11 @@ function Home() {
             ) : (
               balanceText
             )}
+          </span>
+        )}
+        {savingsMissing && (
+          <span id={savingsMissingId} className={styles.homeBalanceNote}>
+            {copy.savingsMissing}
           </span>
         )}
         {onSavings && (apyLabel || (!hideBal && (earned !== undefined || calculating))) && (

@@ -21,6 +21,7 @@ export default {
     },
   },
   balance: "Balance",
+  savingsMissing: "Savings couldn't load and isn't included",
   toggleBalance: "Toggle balance visibility",
   syncing: "Syncing deposits",
   syncingProgress: "Syncing deposits - {percent}%",

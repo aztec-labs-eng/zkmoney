@@ -12,6 +12,7 @@ import {
   selectBalanceView,
   selectEntry,
   selectHomeMain,
+  selectHomeTotal,
   type BalanceEntry,
   type BalanceView,
   type WalletTokens,
@@ -181,6 +182,34 @@ describe("selectHomeMain", () => {
       shown: 13n,
       known: true,
       updating: false,
+    })
+  })
+})
+
+describe("selectHomeTotal", () => {
+  const main = { shown: 30n, known: true }
+
+  it("adds Savings to Main, so a balance all in Savings shows whole", () => {
+    expect(selectHomeTotal(main, { status: "read", atomic: 10n })).toEqual({ shown: 40n })
+    expect(selectHomeTotal({ shown: 0n, known: true }, { status: "read", atomic: 50n })).toEqual({
+      shown: 50n,
+    })
+  })
+
+  it("is Main's alone with no Savings", () => {
+    expect(selectHomeTotal(main, { status: "none" })).toEqual({ shown: 30n })
+  })
+
+  it.each(["loading", "failed"] as const)(
+    "is Main's alone, marked, while Savings is %s",
+    (status) => {
+      expect(selectHomeTotal(main, { status })).toEqual({ shown: 30n, missing: status })
+    },
+  )
+
+  it("waits for Main, whatever Savings holds", () => {
+    expect(selectHomeTotal({ shown: 30n, known: false }, { status: "read", atomic: 10n })).toEqual({
+      shown: undefined,
     })
   })
 })

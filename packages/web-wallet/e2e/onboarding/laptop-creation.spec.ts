@@ -30,7 +30,7 @@ type IdentityMap = {
   entries: Record<string, { prfSlot?: string; isMskRoot?: boolean; authenticatorType?: string }>
 }
 
-const home = (page: Page) => page.getByText(/^(Balance|Main account)$/i)
+const home = (page: Page) => page.getByText(/^(Balance|Account)$/i)
 
 /** This browser's record of the active passkey. */
 async function activeRecord(page: Page) {

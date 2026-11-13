@@ -552,6 +552,7 @@ export default migrated({
     "test/features/backupPasskey/fundFitFlow.test.ts",
     "test/ui/moveSteps.test.tsx",
     "test/ui/screens/settingsLightMode.test.tsx",
+    "test/ui/screens/homeBalance.test.tsx",
     "test/ui/feedbackModals.test.tsx",
     "test/dev/captureSavings.test.ts",
     "test/features/savings/holdingRows.test.ts",

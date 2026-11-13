@@ -85,7 +85,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
 
     // The reservation is the wizard's last step: "All set!" (transient), then Home, with nothing
     // to review and no deposit asked.
-    await expect(visitor.getByText(/^(Balance|Main account)$/i)).toBeVisible({
+    await expect(visitor.getByText(/^(Balance|Account)$/i)).toBeVisible({
       timeout: 300_000,
     })
     expect(await visitor.getByRole("button", { name: "Claim", exact: true }).count()).toBe(0)

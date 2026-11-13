@@ -139,6 +139,7 @@ const figures = (held: HoldingLine, position: SavingsPosition | null): SavingsLi
 const line = memoryStore<SavingsLine>({
   lines: [figures(LINE, null)],
   hydrated: true,
+  linesRead: "ready",
   sharesReadAt: NO_READS,
 })
 const setPosition = (
@@ -147,6 +148,7 @@ const setPosition = (
   line.set({
     lines: [figures(LINE, { assetDecimals: 18, ...next, shareDecimals: 18 })],
     hydrated: true,
+    linesRead: "ready",
     sharesReadAt: NO_READS,
   })
 /** `state.quote`'s figures as the rail's quote: what lands, and the value the burn is worth. */
@@ -380,7 +382,12 @@ describe("MoveFundsSheet", () => {
     beforeEach(() => {
       const [first] = line.get().lines
       const position = { ...first!.position!, shares: 20n * ONE, value: 21n * ONE }
-      line.set({ lines: [first!, figures(OLD, position)], hydrated: true, sharesReadAt: NO_READS })
+      line.set({
+        lines: [first!, figures(OLD, position)],
+        hydrated: true,
+        linesRead: "ready",
+        sharesReadAt: NO_READS,
+      })
     })
 
     it("moves out of that vault first, up to what it holds", async () => {
@@ -425,6 +432,7 @@ describe("MoveFundsSheet", () => {
       line.set({
         lines: [first!, figures(VAULT, position)],
         hydrated: true,
+        linesRead: "ready",
         sharesReadAt: NO_READS,
       })
     }
@@ -517,6 +525,7 @@ describe("MoveFundsSheet", () => {
     line.set({
       lines: [figures({ ...LINE, exitOnly: true }, position)],
       hydrated: true,
+      linesRead: "ready",
       sharesReadAt: NO_READS,
     })
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
@@ -604,6 +613,7 @@ describe("MoveFundsSheet, payback", () => {
     line.set({
       lines: [{ ...figures(LINE, null), price: price as SavingsLineFigures["price"] }],
       hydrated: true,
+      linesRead: "ready",
       sharesReadAt: NO_READS,
     })
     const warning = () => host.querySelector('.ww-withdraw__warning[data-tone="warning"]')
