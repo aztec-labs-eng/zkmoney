@@ -22,6 +22,7 @@ import {
 import {
   DAI,
   EXECUTOR,
+  SANDBOX_SPOT,
   SKY_CONVERTER_ADAPTER,
   USDS,
   VAULT,
@@ -333,6 +334,32 @@ describe("quoteMove on a spot holding", () => {
     const stale = fakeChain({ spotUpdatedAt: NOW - 2n * 3_600n })
     await expect(quoteSpot(stale, "out")).rejects.toMatchObject({ code: "move.priceUnread" })
   })
+})
+
+describe("quoteMove on a spot holding of USDS over DaiUsds", () => {
+  it.each(["in", "out"] as const)(
+    "quotes a move %s one for one, whatever the asset's feed says",
+    async (direction) => {
+      const client = fakeChain()
+      // The stand-in's feed is the fake's ETH/USD feed, at $3,000.
+      const spot = spotHolding("DaiUsds", USDS, SANDBOX_SPOT)
+      const quoted = await quoteMove(
+        client,
+        await readHoldingRoute(client, HOLDING_ADAPTERS, spot),
+        {
+          direction,
+          amount: AMOUNT,
+          eth: { feed: FEED },
+          recoveryMemo: NO_MEMO,
+        },
+      )
+      expect(quoted).toMatchObject({
+        conversionOut: quoted.routed,
+        conversionMinOut: quoted.routed,
+        expectedOut: quoted.routed,
+      })
+    },
+  )
 })
 
 describe("the route a quote simulates", () => {
