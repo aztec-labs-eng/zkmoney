@@ -426,6 +426,30 @@
     transform: translateX(200%);
   }
 }
+/* A figure still being read: its glyphs, muted, with a light sweeping through them. Static and
+   muted under reduced motion. --glyph-shimmer-base sets the muted color. */
+.zkm-glyph-shimmer {
+  --glyph-shimmer-base: rgba(var(--ink-rgb), 0.55);
+  width: fit-content;
+  color: transparent;
+  background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--text-primary) 50%,
+      transparent 100%
+    ),
+    linear-gradient(var(--glyph-shimmer-base), var(--glyph-shimmer-base));
+  background-size: 55% 100%, 100% 100%;
+  background-position: -123% 0, 0 0;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .zkm-glyph-shimmer {
+    animation: zkm-shimmer-sweep 1.4s linear infinite;
+  }
+}
 /* The glyph-clipped shimmer can only move its background: a 55% band maps position % to the
    remaining 45%, so -123% parks it fully off-left, 223% fully off-right. */
 @keyframes zkm-shimmer-sweep {
@@ -1716,8 +1740,12 @@
   font-weight: 600;
   transition: opacity 0.2s ease;
 }
-.zkm-balance-hero__amount--busy {
-  opacity: 0.5;
+.zkm-balance-hero__amount.zkm-glyph-shimmer > * {
+  color: transparent;
+}
+.zkm-balance-hero__placeholder {
+  width: 220px;
+  height: calc(var(--font-size-48) * 1.2);
 }
 .zkm-balance-hero__whole {
   font-size: var(--font-size-48);
@@ -1917,6 +1945,13 @@
   color: var(--text-primary);
 }
 .zkm-menu-row--dimmed .zkm-menu-row__labels,
+.zkm-menu-row__value.zkm-glyph-shimmer {
+  color: transparent;
+}
+.zkm-menu-row__placeholder {
+  flex: none;
+  width: 72px;
+}
 .zkm-menu-row--dimmed .zkm-menu-row__value {
   opacity: 0.6;
 }
