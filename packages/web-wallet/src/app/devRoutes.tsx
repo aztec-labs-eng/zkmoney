@@ -233,11 +233,6 @@ export function devMockRoute(
   return { area: match[1] as MockArea, name: match[2]!, query: new URLSearchParams(search) }
 }
 
-/** Whether a move from pathname `from` to `to` opens another mock, which needs its own page. */
-export function opensMock(from: string, to: string): boolean {
-  return to !== from && devMockRoute(to, "") !== undefined
-}
-
 /** Builds the boot of the mock the location now names; a demo page's boot provides it. */
 export const MockFollow = createContext<(() => void) | undefined>(undefined)
 

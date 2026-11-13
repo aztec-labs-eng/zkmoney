@@ -5,9 +5,8 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import type { PageBoot } from "../../src/app/sessionDeps"
-import { opensMock } from "../../src/app/devRoutes"
-import { mockBoots } from "../../src/app/mockBoots"
-import { answered } from "../support/query"
+import { mockBoots, opensMock } from "../../src/dev/mockBoots"
+import { answered, testQuery } from "../support/query"
 
 afterEach(() => history.replaceState(null, "", "/"))
 
@@ -36,6 +35,30 @@ describe("mockBoots", () => {
     history.pushState(null, "", "/dev/mock/deposit/address")
     boots.follow()
     expect(boots.current.get().boot).toBe(next)
+    expect(leaving.get()).toBe(true)
+  })
+
+  it("lets the next boot seed only once a loading one lands, and marks the page it built", async () => {
+    history.replaceState(null, "", "/dev/mock/withdraw/withdraw-journey")
+    const leaving = memoryStore(false)
+    let land = (_: PageBoot) => {}
+    const loading = testQuery()<[], PageBoot>("loading", {
+      load: () => new Promise<PageBoot>((resolve) => (land = resolve)),
+    })()
+    void loading.read()
+    let after = Promise.resolve()
+    const boots = mockBoots(loading, (settled) => {
+      after = settled
+      return answered({} as PageBoot)
+    })
+    history.pushState(null, "", "/dev/mock/withdraw/landing")
+    boots.follow()
+    let settled = false
+    void after.then(() => (settled = true))
+    await Promise.resolve()
+    expect(settled).toBe(false)
+    land({ page: { leaving } } as unknown as PageBoot)
+    await after
     expect(leaving.get()).toBe(true)
   })
 
