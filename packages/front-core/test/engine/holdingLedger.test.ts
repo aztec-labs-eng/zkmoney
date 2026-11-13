@@ -299,3 +299,72 @@ describe("holdingLedger", () => {
     expect(shareDust(6)).toBe(1n)
   })
 })
+
+describe("holdingLedger: a spot line's cost in dollars", () => {
+  const ETH = ONE
+  /** A claimed move in: `dai` left Main and `eth` landed. */
+  const buy = (id: string, dai: bigint, eth: bigint, at: number): LedgerMove => ({
+    id,
+    holdingId: "weth",
+    direction: "in",
+    amount: dai,
+    phase: "claimed",
+    quote: { conversionOut: eth },
+    deposit: { amount: eth, at },
+    startTime: at,
+  })
+  const sell = (id: string, eth: bigint, at: number): LedgerMove => ({
+    id,
+    holdingId: "weth",
+    direction: "out",
+    amount: eth,
+    phase: "burned",
+    startTime: at,
+  })
+  /** A swap from `from` into `into`, claimed, with what landed. */
+  const swap = (from: string, into: string, landed: bigint, over: Partial<LedgerMove> = {}) =>
+    ({
+      id: `${from}>${into}`,
+      holdingId: from,
+      intoHoldingId: into,
+      direction: "out",
+      amount: ETH / 10n,
+      phase: "claimed",
+      deposit: { amount: landed, at: 5 },
+      startTime: 5,
+      ...over,
+    } satisfies LedgerMove)
+  const spotLine = (moves: LedgerMove[], ids = ["weth"]) =>
+    holdingLedger(lineMoves(moves, ids), new Map(), "base")
+
+  it("costs a buy the funds that left Main, and a sell its share at average cost", () => {
+    const ledger = spotLine([
+      buy("a", 100n * ONE, ETH / 20n, 1),
+      buy("b", 60n * ONE, ETH / 50n, 2),
+      sell("c", (7n * ETH) / 200n, 3),
+    ])
+    // 0.07 ETH for 160 DAI; half of it sold leaves 0.035 ETH that cost 80 DAI.
+    expect(ledger).toMatchObject({ counted: 3, shares: (7n * ETH) / 200n, basis: 80n * ONE })
+    // At $2,000 an ETH the 0.035 left is worth $70: a $10 loss.
+    expect(holdingEarned(ledger, 70n * ONE, (7n * ETH) / 200n, 18)).toBe(-10n * ONE)
+  })
+
+  it("restarts at what a swap in landed, and leaves the return unknown where it was not read", () => {
+    const into = spotLine([swap("wbtc", "weth", ETH / 20n, { usdAt: 97n * ONE })])
+    expect(into).toMatchObject({ counted: 1, shares: ETH / 20n, basis: 97n * ONE })
+    expect(holdingEarned(into, 97n * ONE, ETH / 20n, 18)).toBe(0n)
+    const unread = spotLine([swap("wbtc", "weth", ETH / 20n)])
+    expect(unread.excluded).toEqual([{ moveId: "wbtc>weth", reason: "noCost" }])
+    expect(holdingEarned(unread, 97n * ONE, ETH / 20n, 18)).toBeUndefined()
+  })
+
+  it("keeps a vault's cost at what the vault took, when an asset swaps into it", () => {
+    const usdc = (dollars: bigint) => dollars * 10n ** 6n
+    const out = swap("weth", "vault", 180n * ONE, { assets: usdc(190n), usdAt: 1n })
+    const vault = holdingLedger(lineMoves([out], ["vault"]), new Map())
+    expect(vault).toMatchObject({ counted: 1, shares: 180n * ONE, basis: usdc(190n) })
+    // The asset's line gives up the sold part of its dollar basis.
+    const source = spotLine([buy("a", 400n * ONE, ETH / 5n, 1), out])
+    expect(source).toMatchObject({ shares: ETH / 10n, basis: 200n * ONE })
+  })
+})

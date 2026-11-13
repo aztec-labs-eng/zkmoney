@@ -148,6 +148,12 @@ describe("moveTransition", () => {
     expect(moveTransition(record("burned"), event)?.l1).toEqual({ depositTx: deposited })
   })
 
+  it("keeps what a seen deposit landed at in dollars, and adds none when the event has none", () => {
+    const released = moveTransition(record("burned"), EVENTS.released)
+    expect(moveTransition(released, { ...EVENTS.depositSeen, usdAt: 97n })?.usdAt).toBe(97n)
+    expect(moveTransition(released, EVENTS.depositSeen)).not.toHaveProperty("usdAt")
+  })
+
   it("stamps the end of a terminal phase with the event's time", () => {
     const seen = moveTransition(record("released"), EVENTS.depositSeen)
     expect(moveTransition(seen, EVENTS.claimed)?.endTime).toBe(NOW)

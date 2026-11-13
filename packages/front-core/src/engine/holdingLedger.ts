@@ -13,6 +13,7 @@ export type LedgerMove = Pick<
   | "assets"
   | "withdrawalLocalId"
   | "startTime"
+  | "usdAt"
 > & {
   quote?: Pick<MoveQuote, "conversionOut">
   deposit?: Pick<MoveDeposit, "amount" | "at">
@@ -21,9 +22,8 @@ export type LedgerMove = Pick<
 export type LedgerBurn = Pick<WithdrawalRecord, "phase" | "l2TxHash" | "minedAt" | "startTime">
 
 /**
- * A counted move the ledger cannot price. `noCost`: a move in with neither the vault's figure nor a
- * quote, which nothing reads again. `burnUnmined`: a move out whose burn was sent and is not yet
- * seen mined.
+ * A counted move the ledger cannot price. `noCost`: a move in with nothing to price it, which nothing
+ * reads again. `burnUnmined`: a move out whose burn was sent and is not yet seen mined.
  */
 export interface LedgerExclusion {
   moveId: string
@@ -32,7 +32,8 @@ export interface LedgerExclusion {
 
 export interface HoldingLedger {
   /**
-   * What the shares the replay leaves cost, in the asset: what went in, less each move out's part.
+   * What the shares the replay leaves cost, in the ledger's cost unit: what went in, less each move
+   * out's part.
    */
   basis: bigint
   /** Moves that count: claimed in, or out with its burn mined or sent. */
@@ -42,13 +43,19 @@ export interface HoldingLedger {
   excluded: LedgerExclusion[]
 }
 
+/**
+ * What a line's cost is counted in. `asset`: the vault's asset, what it took in. `base`: dollars at
+ * `DEFAULT_DECIMALS`, for a spot line, whose asset's price moves: a move in from Main costs the
+ * base's token that left Main, fees included, and a swap in what landed, at its deposit's block.
+ */
+export type LedgerCost = "asset" | "base"
+
 /** The burn's phases before its shares have left the holding. */
 const UNMINED: ReadonlySet<WithdrawalRecord["phase"]> = new Set(["submitting", "failed"])
 
 /**
  * The moves of the holdings `holdingIds`, each as the line sees it: a swap out of one of them is
- * a move out, and a swap into one a move in, at what the destination's vault took in. Earned
- * restarts at a swap.
+ * a move out, and a swap into one a move in, at what landed. Earned restarts at a swap.
  */
 export function lineMoves<M extends LedgerMove>(
   moves: readonly M[],
@@ -64,13 +71,14 @@ export function lineMoves<M extends LedgerMove>(
 /**
  * The cost of the shares `moves` leave, at average cost, replayed in the order the shares moved: a
  * move in when its deposit landed, a move out when its burn was mined. A claimed move in adds its
- * shares and the asset it put in: the vault's own figure, else its quote's. A mined move out takes
- * its shares and their part of the cost. A replayed move out has no burn record: replay finds only
- * mined burns. A dropped move never burned. `burns` holds the moves' burn records by local id.
+ * shares and its cost: in the asset, the vault's own figure, else its quote's. A mined move out
+ * takes its shares and their part of the cost. A replayed move out has no burn record: replay finds
+ * only mined burns. A dropped move never burned. `burns` holds the moves' burn records by local id.
  */
 export function holdingLedger(
   moves: readonly LedgerMove[],
   burns: ReadonlyMap<string, LedgerBurn>,
+  cost: LedgerCost = "asset",
 ): HoldingLedger {
   const ledger: HoldingLedger = { basis: 0n, counted: 0, shares: 0n, excluded: [] }
   const burnOf = (move: LedgerMove) =>
@@ -80,14 +88,18 @@ export function holdingLedger(
     const burn = burnOf(move)
     return burn?.minedAt ?? burn?.startTime ?? move.startTime
   }
+  const costOf = (move: LedgerMove) => {
+    if (cost === "asset") return move.assets ?? move.quote?.conversionOut
+    return move.intoHoldingId === undefined ? move.amount : move.usdAt
+  }
   const counted = moves.filter((move) => move.phase !== "dropped")
   for (const move of counted.sort((a, b) => movedAt(a) - movedAt(b))) {
     if (move.direction === "in") {
       if (move.phase !== "claimed" || !move.deposit) continue
       ledger.counted += 1
       ledger.shares += move.deposit.amount
-      const cost = move.assets ?? move.quote?.conversionOut
-      if (cost !== undefined) ledger.basis += cost
+      const paid = costOf(move)
+      if (paid !== undefined) ledger.basis += paid
       else ledger.excluded.push({ moveId: move.id, reason: "noCost" })
       continue
     }
