@@ -84,7 +84,8 @@ vi.mock("../../../src/features/requests/ExternalWalletPayModal", () => ({
     </button>
   ),
 }))
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   AuroraBackground: () => null,
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
