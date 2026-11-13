@@ -291,6 +291,7 @@ test("a vault feature it cannot use is rejected with its reason", () => {
       "position brg-gone-v6",
     ],
     [executor, vaultFeature("Curve"), "holding.unsupported", "conversion Curve"],
+    [executor, vaultFeature("UniswapV3"), "holding.unsupported", "conversion UniswapV3"],
     [{}, vaultFeature(), "holding.noExecutor", "multistep"],
     ...["erc4626", "portalDeposit", "makerPsm", "uniswapV3"].map((adapter) => [
       without(adapter),
