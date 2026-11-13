@@ -75,7 +75,7 @@ export async function openCreatePaymentLink(page: Page) {
 
 /** The balance helpers read the Wallet page, so leave Portfolio for it. */
 async function leavePortfolio(page: Page) {
-  if ((await page.getByTestId("wallet-balance").count()) > 0) return
+  // Portfolio's Wallet row carries wallet-balance too, so test for Portfolio first.
   if ((await page.getByTestId("portfolio").count()) > 0) await navigateTo(page, "Home")
 }
 

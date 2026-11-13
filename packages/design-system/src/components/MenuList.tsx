@@ -32,6 +32,10 @@ export interface MenuListRowProps {
   onClick?: () => void
   ariaLabel?: string
   testId?: string
+  /** On the `value`, for a test that reads the figure alone. */
+  valueTestId?: string
+  /** Marks the `value` busy, as a balance that is still syncing. */
+  valueBusy?: boolean
   /** "brand" puts the glyph on the brand gradient tile, as the Portfolio account rows do. */
   iconTone?: "neutral" | "brand"
   /** A section not open yet: this label on a neutral pill at the end, no chevron, not interactive. */
@@ -50,6 +54,8 @@ export function MenuListRow({
   onClick,
   ariaLabel,
   testId,
+  valueTestId,
+  valueBusy,
   iconTone = "neutral",
   comingSoon,
 }: MenuListRowProps) {
@@ -79,7 +85,15 @@ export function MenuListRow({
           </span>
         )}
       </span>
-      {value !== undefined && <span className="zkm-menu-row__value">{value}</span>}
+      {value !== undefined && (
+        <span
+          className="zkm-menu-row__value"
+          data-testid={valueTestId}
+          aria-busy={valueBusy || undefined}
+        >
+          {value}
+        </span>
+      )}
       {comingSoon && <ComingSoonPill label={comingSoon} tone="neutral" />}
       {!dimmed && !comingSoon && (chevron ?? interactive) && (
         <Icon name="arrow-right-s-line" size={20} className="zkm-menu-row__chevron" />
