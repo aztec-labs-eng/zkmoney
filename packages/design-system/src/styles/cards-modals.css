@@ -1267,9 +1267,12 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  /* Room for the entries' focus rings inside the scroller. */
+  /* Room for the entries' focus rings inside the scroller, and a gutter for the bar out in the
+     rail's padding, so the entries keep their width whether or not it shows. */
   margin: calc(-1 * var(--space-4));
+  margin-right: calc(-1 * (var(--space-4) + var(--scrollbar-size)));
   padding: var(--space-4);
+  scrollbar-gutter: stable;
 }
 .zkm-side-nav--drawer {
   width: 100%;

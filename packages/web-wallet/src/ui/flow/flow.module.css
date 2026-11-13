@@ -351,6 +351,4 @@
   box-sizing: border-box;
   padding: 20px 20px 12px;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--ink-rgb), 0.18) transparent;
 }
