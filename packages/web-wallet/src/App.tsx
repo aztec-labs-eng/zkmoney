@@ -96,7 +96,7 @@ const ProfilePanel =
 const DevMock = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
   : null
-import { ActivityScreen } from "./ui/screens/ActivityScreen/ActivityScreen"
+import { ActivityScreen } from "./features/activity/ActivityScreen/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"

@@ -195,6 +195,7 @@ export {
   type MenuListRowProps,
 } from "./components/MenuList"
 export { SectionHeader, type SectionHeaderProps } from "./components/SectionHeader"
+export { PillButton, type PillButtonProps } from "./components/PillButton"
 export {
   PromoCarousel,
   PromoCard,
