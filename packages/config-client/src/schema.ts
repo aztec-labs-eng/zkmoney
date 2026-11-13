@@ -81,7 +81,6 @@ export type HoldingWords = z.infer<typeof holdingWords>
 
 /** What the wallet calls an investing asset. */
 const assetWords = z.strictObject({
-  /** The asset's name, e.g. "Ethereum". */
   name: words,
   /** What the wallet calls the token, which may differ from the token's own symbol. */
   symbol: assetSymbol,
@@ -91,17 +90,19 @@ const assetWords = z.strictObject({
   risk: words,
   /** Who issues the token, named in its terms. */
   provider: words.optional(),
-  terms: z.array(termsLink).max(4).optional(),
+  terms: z.array(termsLink).min(1).max(4).optional(),
 })
 
 export type AssetWords = z.infer<typeof assetWords>
 
-/**
- * An investing asset: `portal`'s token, bought from `base`'s. `conversion` and `price.kind` are
- * open, so a kind a later build adds rejects that asset at resolution, never this parse.
- */
+/** One pool of a swap path: its fee tier and the token it pays. */
 const swapHop = z.strictObject({ fee: z.int().min(1).max(1_000_000), token: l1Address })
 
+/**
+ * An investing asset: `portal`'s token, bought from `base`'s. `conversion` and `price.kind` are
+ * open, so a kind a later build adds does not fail this parse. The bounds on `path`, `pairs` and
+ * `maxSlippageBps` hold for every kind: a kind that needs others carries them under a new key.
+ */
 const investPortal = z.strictObject({
   id: featureId,
   portal: l1Address,
@@ -398,15 +399,18 @@ export const configProfileSchema = baseSchema.check((ctx) => {
         path: ["versions", id, "oxide", "expectedGitSha"],
       })
     }
+    const flag = (message: string, input: unknown, ...path: (string | number)[]) =>
+      ctx.issues.push({
+        code: "custom",
+        message: `version "${id}" ${message}`,
+        input,
+        path: ["versions", id, ...path],
+      })
+    const investIds = version.portals?.invest?.map((entry) => entry.id)
     if (version.portals) {
       const { main, savings, invest = [] } = version.portals
-      const refuse = (message: string, at: (string | number)[] = []) =>
-        ctx.issues.push({
-          code: "custom",
-          message: `version "${id}" ${message}`,
-          input: version.portals,
-          path: ["versions", id, "portals", ...at],
-        })
+      const refuse = (message: string, ...path: (string | number)[]) =>
+        flag(message, version.portals, "portals", ...path)
       const own = savings.find((entry) => entry.portal.toLowerCase() === entry.base.toLowerCase())
       if (own) refuse(`names the savings portal ${own.id} over itself`)
       const ids = savings.map((entry) => entry.id)
@@ -418,67 +422,64 @@ export const configProfileSchema = baseSchema.check((ctx) => {
       const both = savings.find((entry) => mains.has(entry.portal.toLowerCase()))
       if (both) refuse(`lists the portal ${both.portal} as Main and as savings`)
       const savingsPortals = new Set(savings.map((entry) => entry.portal.toLowerCase()))
-      const investIds = invest.map((entry) => entry.id)
       invest.forEach((entry, i) => {
-        const at = (field: string) => ["invest", i, field]
         const portal = entry.portal.toLowerCase()
-        if (investIds.indexOf(entry.id) !== i)
-          refuse(`names two Invest portals ${entry.id}`, at("id"))
-        if (ids.includes(entry.id)) refuse(`names ${entry.id} as savings and as Invest`, at("id"))
-        if (portal === entry.base.toLowerCase())
-          refuse(`names the Invest portal ${entry.id} over itself`, at("base"))
+        const base = entry.base.toLowerCase()
+        if (invest.findIndex((other) => other.id === entry.id) !== i)
+          refuse(`names two Invest portals ${entry.id}`, "invest", i, "id")
+        if (ids.includes(entry.id))
+          refuse(`names ${entry.id} as savings and as Invest`, "invest", i, "id")
+        if (portal === base)
+          refuse(`names the Invest portal ${entry.id} over itself`, "invest", i, "base")
         if (mains.has(portal))
-          refuse(`lists the portal ${entry.portal} as Main and as Invest`, at("portal"))
+          refuse(`lists the portal ${entry.portal} as Main and as Invest`, "invest", i, "portal")
         if (savingsPortals.has(portal))
-          refuse(`lists the portal ${entry.portal} as savings and as Invest`, at("portal"))
-        if (!mains.has(entry.base.toLowerCase()))
+          refuse(`lists the portal ${entry.portal} as savings and as Invest`, "invest", i, "portal")
+        if (!mains.has(base))
           refuse(
             `buys ${entry.id} from ${entry.base}, which portals.main does not name`,
-            at("base"),
+            "invest",
+            i,
+            "base",
           )
       })
-      const unnamed = version.holdings?.find(
-        (holding) => !ids.includes(holding) && !investIds.includes(holding),
-      )
-      if (unnamed !== undefined)
-        refuse(`lists the holding ${unnamed}, which portals.savings does not name`)
       const holdings = version.holdings ?? []
-      const invested = holdings.findIndex((holding) => investIds.includes(holding))
-      if (invested >= 0)
-        ctx.issues.push({
-          code: "custom",
-          message:
-            `version "${id}" lists the Invest asset ${holdings[invested]} as a holding, ` +
+      const unnamed = holdings.findIndex((holding) => !ids.includes(holding))
+      const holding = holdings[unnamed]
+      if (holding !== undefined && investIds?.includes(holding))
+        flag(
+          `lists the Invest asset ${holding} as a holding, ` +
             "which a client that predates Invest refuses",
-          input: holdings,
-          path: ["versions", id, "holdings", invested],
-        })
+          holdings,
+          "holdings",
+          unnamed,
+        )
+      else if (holding !== undefined)
+        refuse(`lists the holding ${holding}, which portals.savings does not name`)
     }
     if (version.invest) {
-      const named = version.portals?.invest?.map((entry) => entry.id)
-      const issue = (message: string, at: (string | number)[]) =>
-        ctx.issues.push({
-          code: "custom",
-          message: `version "${id}" ${message}`,
-          input: version.invest,
-          path: ["versions", id, "invest", ...at],
-        })
-      if (!named) issue("lists invest with no portals.invest", [])
+      if (!investIds) flag("lists invest with no portals.invest", version.invest, "invest")
       else
-        version.invest.forEach((asset, i) => {
-          if (!named.includes(asset))
-            issue(`lists the Invest asset ${asset}, which portals.invest does not name`, [i])
+        version.invest.forEach((asset, i, listed) => {
+          if (listed.indexOf(asset) !== i)
+            flag(`lists the Invest asset ${asset} twice`, version.invest, "invest", i)
+          if (!investIds.includes(asset))
+            flag(
+              `lists the Invest asset ${asset}, which portals.invest does not name`,
+              version.invest,
+              "invest",
+              i,
+            )
         })
-      if (version.investCopy) {
-        for (const asset of version.invest) {
-          if (Object.hasOwn(version.investCopy, asset)) continue
-          ctx.issues.push({
-            code: "custom",
-            message: `version "${id}" lists the Invest asset ${asset} with no words in investCopy`,
-            input: version.investCopy,
-            path: ["versions", id, "investCopy"],
-          })
-        }
+    }
+    if (version.invest && version.investCopy) {
+      for (const asset of new Set(version.invest)) {
+        if (Object.hasOwn(version.investCopy, asset)) continue
+        flag(
+          `lists the Invest asset ${asset} with no words in investCopy`,
+          version.investCopy,
+          "investCopy",
+        )
       }
     }
     if (version.holdings && version.holdingCopy) {
