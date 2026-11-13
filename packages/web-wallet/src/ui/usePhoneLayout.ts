@@ -1,3 +1,4 @@
+import { atOrBelow } from "@obsidion/web-ds"
 import { useCallback, useMemo, useSyncExternalStore } from "react"
 
 /** Whether the CSS media `query` matches, following its changes. */
@@ -26,5 +27,5 @@ export function useMediaQuery(query: string): boolean {
 
 /** Matches the phone media queries in shell.css. */
 export function usePhoneLayout(): boolean {
-  return useMediaQuery("(max-width: 640px)")
+  return useMediaQuery(atOrBelow("phone"))
 }
