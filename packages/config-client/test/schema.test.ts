@@ -505,6 +505,21 @@ describe("versions", () => {
         at("portals", "invest", 0, "maxSlippageBps"),
       ],
       [
+        "five direct pairs",
+        (v: any) => (v.portals.invest[0].pairs = Array(5).fill(v.portals.invest[0].pairs[0])),
+        at("portals", "invest", 0, "pairs"),
+      ],
+      [
+        "a direct pair that is no address",
+        (v: any) => (v.portals.invest[0].pairs[0].token = "wbtc"),
+        at("portals", "invest", 0, "pairs", 0, "token"),
+      ],
+      [
+        "an empty provider",
+        (v: any) => (v.investCopy.wbtc.provider = ""),
+        at("investCopy", "wbtc", "provider"),
+      ],
+      [
         "a price without a kind",
         (v: any) => (v.portals.invest[0].price = { feed: "0x01" }),
         at("portals", "invest", 0, "price", "kind"),

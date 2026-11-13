@@ -89,6 +89,8 @@ const assetWords = z.strictObject({
   /** Where the dollar price comes from. */
   priceFrom: words,
   risk: words,
+  /** Who issues the token, named in its terms. */
+  provider: words.optional(),
   terms: z.array(termsLink).max(4).optional(),
 })
 
@@ -98,18 +100,18 @@ export type AssetWords = z.infer<typeof assetWords>
  * An investing asset: `portal`'s token, bought from `base`'s. `conversion` and `price.kind` are
  * open, so a kind a later build adds rejects that asset at resolution, never this parse.
  */
+const swapHop = z.strictObject({ fee: z.int().min(1).max(1_000_000), token: l1Address })
+
 const investPortal = z.strictObject({
   id: featureId,
   portal: l1Address,
   base: l1Address,
   conversion: z.string().min(1),
   price: z.looseObject({ kind: z.string().min(1) }),
-  path: z
-    .array(z.strictObject({ fee: z.int().min(1).max(1_000_000), token: l1Address }))
-    .min(1)
-    .max(4)
-    .optional(),
+  path: z.array(swapHop).min(1).max(4).optional(),
   maxSlippageBps: z.int().min(1).max(1000).optional(),
+  /** Direct pools from the held token to another token, each one hop. */
+  pairs: z.array(swapHop).max(4).optional(),
 })
 
 export type ConfigInvestPortal = z.infer<typeof investPortal>

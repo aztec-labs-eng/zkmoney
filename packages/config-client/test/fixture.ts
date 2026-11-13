@@ -118,6 +118,7 @@ export function investDoc(): any {
         price: { kind: "chainlink", feed: "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" },
         path: [{ fee: 500, token: WETH }],
         maxSlippageBps: 200,
+        pairs: [{ fee: 500, token: WBTC }],
       },
       {
         id: "wbtc",
@@ -134,6 +135,9 @@ export function investDoc(): any {
   }
   version.holdings = ["steakusdc"]
   version.invest = ["weth", "wbtc"]
-  version.investCopy = { weth: words("Ethereum", "ETH"), wbtc: words("Bitcoin", "BTC") }
+  version.investCopy = {
+    weth: words("Ethereum", "ETH"),
+    wbtc: { ...words("Bitcoin", "BTC"), provider: "BitGo" },
+  }
   return doc
 }
