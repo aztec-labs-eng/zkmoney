@@ -36,6 +36,22 @@ export const multiStepFeature = (
 export const VAULT_CONVERSIONS = ["None", "Psm"] as const satisfies readonly ConversionKind[]
 export type VaultConversion = (typeof VAULT_CONVERSIONS)[number]
 
+/**
+ * The conversions the sandbox deploys a spot asset with: `DaiUsds` for Sky's USDS, `UniswapV3` for
+ * a mainnet token on a fork.
+ */
+export const SPOT_CONVERSIONS = [
+  "DaiUsds",
+  "UniswapV3",
+] as const satisfies readonly ConversionKind[]
+export type SpotConversion = (typeof SPOT_CONVERSIONS)[number]
+
+/** The key of the spot asset tagged `tag` in the sandbox profile's words, which hold on any label. */
+export const investWordsKey = (tag: string): string => `invest-${tag}`
+
+/** The profile's id of the spot asset tagged `tag` on the deployment labeled `label`. */
+export const investId = (tag: string, label: string): string => `${investWordsKey(tag)}-${label}`
+
 /** The feature key of the vault holding tagged `tag`: the feature is `fea-vault-<tag>-<label>`. */
 export const vaultFeatureKey = (tag: string): string => `vault-${tag}`
 

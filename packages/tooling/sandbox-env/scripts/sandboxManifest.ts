@@ -9,10 +9,13 @@ import {
   oxideManifestEntries,
   oxideManifestGroups,
 } from "@obsidion/core/oxide"
+import type { SwapHop } from "@obsidion/core/oxide"
+import type { ConfigInvestPortal } from "@obsidion/config-client"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { investId } from "./lib/holdingFeatures.js"
 import { RELAYER_ENV_PATH } from "./sandboxPaths.js"
 
-const SANDBOX_LABEL = "sandbox"
+export const SANDBOX_LABEL = "sandbox"
 const ZERO_L1 = "0x" + "0".repeat(40)
 const FULL_SHA = /^[0-9a-f]{40}$/
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -106,6 +109,17 @@ export type SandboxBridgeOutputs = {
   plainWithdrawalExecutor: string
 }
 
+/** An investing asset on one of the deployment's bridges, bought from the fee token's. */
+export type SandboxInvestOutputs = {
+  /** Its bridge's row key. */
+  key: string
+  conversion: string
+  /** Its USD feed. */
+  feed: string
+  /** Its swap path from USDC, for a `UniswapV3` asset. */
+  path?: SwapHop[]
+}
+
 /** Contracts that serve bridges beside their Portals, as oxide's deployment entry lists them. */
 export type SandboxFeature = {
   project: string
@@ -183,6 +197,7 @@ export type OxideSandboxOutputs = {
   bridges?: SandboxBridgeOutputs[]
   /** By feature key: the feature is `fea-<key>-<label>`. */
   features?: Record<string, SandboxFeature>
+  invest?: SandboxInvestOutputs[]
 }
 
 interface SandboxDeploymentMeta {
@@ -248,6 +263,26 @@ export const deploymentBridges = (outputs: OxideSandboxOutputs): SandboxBridgeOu
   ...(outputs.bridges ?? []),
   feeTokenBridgeOf(outputs),
 ]
+
+/** The bridges a SIPA deposit may fund: every one but the investing assets'. */
+export const depositBridges = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs[] =>
+  deploymentBridges(outputs).filter(({ key }) => !outputs.invest?.some((spot) => spot.key === key))
+
+/** The deployment's investing assets, as the profile's `portals.invest` names them. */
+export function sandboxInvestPortals(outputs: OxideSandboxOutputs): ConfigInvestPortal[] {
+  return (outputs.invest ?? []).map(({ key, conversion, feed, path }) => {
+    const bridge = outputs.bridges?.find((row) => row.key === key)
+    if (!bridge) throw new Error(`investing asset ${key} is no bridge of ${SANDBOX_LABEL}`)
+    return {
+      id: investId(key, SANDBOX_LABEL),
+      portal: bridge.portal,
+      base: outputs.portal,
+      conversion,
+      price: { kind: "chainlink", feed },
+      ...(path && { path }),
+    }
+  })
+}
 
 /**
  * The deployment's entries, one per bridge. The fee token's bridge is last, so a reader that takes the newest entry

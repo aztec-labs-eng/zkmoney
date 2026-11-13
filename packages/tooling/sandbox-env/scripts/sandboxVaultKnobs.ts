@@ -1,15 +1,17 @@
 /**
- * Turns a sandbox mock vault's knobs on the running sandbox.
+ * Turns a sandbox mock vault's or spot asset's knobs on the running sandbox.
  *
  * Usage: pnpm --filter @obsidion/sandbox-env sandbox:vault [--vault <tag>] <command>
+ *        pnpm --filter @obsidion/sandbox-env sandbox:vault feed [--tag <tag>] [--usd <n>]
  *   status               liquidity, assets, share price and whether it is paused
  *   liquidity <n|max>    what can leave now; a withdrawal past it reverts with NotEnoughLiquidity()
  *   cap <n|max>          the most assets it holds; a deposit past it reverts with AllCapsReached()
  *   yield <n>            mints Main's token to the vault, which raises the share price
  *   fees <in> <out>      deposit and redeem fees, in basis points, paid to the owner
  *   pause | unpause      a paused vault takes and pays out nothing
+ *   feed                 a spot asset's dollar price; `--usd` sets it
  */
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import {
   createPublicClient,
@@ -25,19 +27,38 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { vaultBridges, vaultFeatureKey } from "./lib/holdingFeatures.js"
-import { mockVaultArtifact, readSandboxVaults } from "./lib/sandboxHoldings.js"
-import { sandboxPortal } from "./sandboxManifest.js"
-import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
+import { MockV3AggregatorAbi } from "@oxide/l1-contracts/abis/MockV3Aggregator.js"
+import { investId, vaultBridges, vaultFeatureKey } from "./lib/holdingFeatures.js"
+import type { ConfigInvestPortal } from "@obsidion/config-client"
+import {
+  FEED_DECIMALS,
+  feedAnswer,
+  isSpotRow,
+  isVaultRow,
+  mockVaultArtifact,
+  readSandboxHoldings,
+} from "./lib/sandboxHoldings.js"
+import { SANDBOX_LABEL, sandboxPortal } from "./sandboxManifest.js"
+import { SANDBOX_MANIFEST_PATH, investPathOf } from "./sandboxPaths.js"
 
 const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
 /** The deployer, which owns the mock vaults and Main's token. */
 const OWNER_KEY = (process.env.L1_PRIVATE_KEY ||
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80") as Hex
 const USAGE =
-  "usage: sandbox:vault [--vault <tag>] status | liquidity <n|max> | cap <n|max> | yield <n> | fees <in> <out> | pause | unpause"
+  "usage: sandbox:vault [--vault <tag>] status | liquidity <n|max> | cap <n|max> | yield <n> | fees <in> <out> | pause | unpause\n" +
+  "       sandbox:vault feed [--tag <tag>] [--usd <n>]"
 
 const mintAbi = parseAbi(["function mint(address to, uint256 amount)"])
+
+const publicClient = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
+const write = async (to: Address, abi: Abi, functionName: string, args: readonly unknown[]) => {
+  const account = privateKeyToAccount(OWNER_KEY)
+  const walletClient = createWalletClient({ account, chain: foundry, transport: http(L1_RPC_URL) })
+  return publicClient.waitForTransactionReceipt({
+    hash: await walletClient.writeContract({ address: to, abi, functionName, args }),
+  })
+}
 
 const amountOf = (arg: string | undefined, decimals: number, max = false): bigint => {
   if (max && arg === "max") return maxUint256
@@ -53,13 +74,50 @@ const bpsOf = (arg: string | undefined): bigint => {
 const shown = (value: bigint, decimals: number): string =>
   value === maxUint256 ? "max" : formatUnits(value, decimals)
 
+/** Reads, and with `usd` sets, the mock feed of the spot asset tagged `tag`, or of the first. */
+async function feed(tag: string | undefined, usd: string | undefined): Promise<void> {
+  const spots = readSandboxHoldings().filter(isSpotRow)
+  const spot = tag ? spots.find((row) => row.tag === tag) : spots[0]
+  if (!spot) throw new Error(`holdings.json lists no spot asset ${tag ?? ""}`)
+  const path = investPathOf(SANDBOX_MANIFEST_PATH)
+  if (!existsSync(path)) {
+    throw new Error(
+      `no ${path}: the sandbox predates spot assets; pnpm sandbox:down --wipe && pnpm sandbox:up`,
+    )
+  }
+  const placed = JSON.parse(readFileSync(path, "utf8")) as ConfigInvestPortal[]
+  const id = investId(spot.tag, SANDBOX_LABEL)
+  const address = placed.find((entry) => entry.id === id)?.price.feed as Address | undefined
+  if (!address) throw new Error(`the sandbox deployment has no spot asset ${id}`)
+
+  if (usd !== undefined) {
+    const answer = feedAnswer(usd)
+    if (!answer) throw new Error(USAGE)
+    await write(address, MockV3AggregatorAbi, "setAnswer", [answer])
+  }
+  const [, answer] = await publicClient.readContract({
+    address,
+    abi: MockV3AggregatorAbi,
+    functionName: "latestRoundData",
+  })
+  console.log(`${id} feed ${address}`)
+  console.log(`  price  $${formatUnits(answer, FEED_DECIMALS)}`)
+}
+
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
-    options: { vault: { type: "string" } },
+    options: { vault: { type: "string" }, tag: { type: "string" }, usd: { type: "string" } },
     allowPositionals: true,
   })
   const [command = "status", arg, second] = positionals
-  const mocks = readSandboxVaults().filter(({ vault }) => "mock" in vault)
+  if (command === "feed") {
+    if (arg !== undefined || values.vault !== undefined) throw new Error(USAGE)
+    return feed(values.tag, values.usd)
+  }
+  if (values.tag !== undefined || values.usd !== undefined) throw new Error(USAGE)
+  const mocks = readSandboxHoldings()
+    .filter(isVaultRow)
+    .filter(({ vault }) => "mock" in vault)
   const vault = values.vault ? mocks.find(({ tag }) => tag === values.vault) : mocks[0]
   if (!vault) throw new Error(`holdings.json lists no mock vault ${values.vault ?? ""}`)
   const manifest: unknown = JSON.parse(readFileSync(SANDBOX_MANIFEST_PATH, "utf8"))
@@ -68,16 +126,9 @@ async function main(): Promise<void> {
   const { id, base, held } = bridges
   const address = held.underlying as Address
 
-  const account = privateKeyToAccount(OWNER_KEY)
-  const publicClient = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
-  const walletClient = createWalletClient({ account, chain: foundry, transport: http(L1_RPC_URL) })
   const { abi } = mockVaultArtifact()
   const read = <T>(functionName: string, args: readonly unknown[] = []) =>
     publicClient.readContract({ address, abi, functionName, args }) as Promise<T>
-  const write = async (to: Address, toAbi: Abi, functionName: string, args: readonly unknown[]) =>
-    publicClient.waitForTransactionReceipt({
-      hash: await walletClient.writeContract({ address: to, abi: toAbi, functionName, args }),
-    })
   const decimals = Number(await read<number>("decimals"))
 
   switch (command) {

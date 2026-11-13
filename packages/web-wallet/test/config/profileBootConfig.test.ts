@@ -163,6 +163,36 @@ describe("profile mode", () => {
     expect((await listing(["fea-sky-v6"])).config.holdings).toEqual(["fea-sky-v6"])
   })
 
+  it("carries the version's investing assets and their words, and none where it lists none", async () => {
+    const bare = (await boot(PROFILE_ENV, serve(sandboxProfile()))).config
+    expect([bare.invest, bare.investCopy]).toEqual([undefined, {}])
+    const profile = sandboxProfile()
+    const weth = {
+      id: "weth",
+      portal: "0x5e6142c98d83c8d14b09668d90583e940a646458",
+      base: PORTAL,
+      conversion: "UniswapV3",
+      price: { kind: "chainlink", feed: "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" },
+      path: [{ fee: 500, token: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" }],
+    }
+    const words = {
+      name: "Ethereum",
+      symbol: "ETH",
+      about: "Ether",
+      priceFrom: "Chainlink",
+      risk: "High",
+    }
+    Object.assign(profile.versions["0.0.1"], {
+      portals: { main: [PORTAL], savings: [], invest: [weth] },
+      invest: ["weth"],
+      investCopy: { weth: words },
+    })
+    const { config } = await boot(PROFILE_ENV, serve(profile))
+    expect(config.portals?.invest).toEqual([weth])
+    expect(config.invest).toEqual(["weth"])
+    expect(config.investCopy).toEqual({ weth: words })
+  })
+
   it("exposes the version's assets, and none where the document lists none", async () => {
     expect((await boot(PROFILE_ENV, serve(sandboxProfile()))).config.assets).toEqual([])
     const profile = sandboxProfile()

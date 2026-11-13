@@ -28,6 +28,10 @@ describe("the holdings command line", () => {
     ["account create", { alias: "default", name: "account create", replace: false }],
     ["account create --replace", { alias: "default", name: "account create", replace: true }],
     ["account fund --amount 100", { alias: "default", name: "account fund", amount: "100" }],
+    [
+      "account fund --amount 0.5 --to weth",
+      { alias: "default", name: "account fund", amount: "0.5", to: "weth" },
+    ],
   ])("parses `%s`", (line, command) => {
     expect(parseCommand(words(line))).toEqual(command)
   })

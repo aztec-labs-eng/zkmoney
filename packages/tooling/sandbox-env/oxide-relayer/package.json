@@ -7,6 +7,7 @@
     "build": "./run.sh --build-only",
     "build:test": "./run.sh --build-only --build-test-signer",
     "start": "./run.sh",
-    "start:dry": "OXIDE_RELAYER_DRY=1 ./run.sh"
+    "start:dry": "OXIDE_RELAYER_DRY=1 ./run.sh",
+    "start:profit": "OXIDE_RELAYER_ALLOW_UNPROFITABLE=false ./run.sh"
   }
 }

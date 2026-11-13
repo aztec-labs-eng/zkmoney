@@ -24,6 +24,7 @@
     "scripts/freezeSandboxPortal.ts",
     "scripts/holdings/*.ts",
     "scripts/lib/etherplan.ts",
+    "scripts/lib/forkSpots.ts",
     "scripts/lib/holdingFeatures.ts",
     "scripts/lib/sandboxFork.ts",
     "scripts/lib/sandboxHoldings.ts",

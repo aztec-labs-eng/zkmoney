@@ -20,6 +20,14 @@ export const MULTI_STEP_EXTERNALS = [
 ] as const
 export type MultiStepExternal = (typeof MULTI_STEP_EXTERNALS)[number]
 
+/**
+ * Sky's DaiUsds, which the project's `skyConverterAdapter` binds. At oxide's pin the project deploys
+ * that adapter on chain 1 alone; oxide d0f2e956 (#1599) deploys it wherever the variable is set.
+ */
+export const SKY_DAI_USDS = "skyDaiUsds" as const
+
+type Externals = Partial<Record<MultiStepExternal | typeof SKY_DAI_USDS, Address>>
+
 /** Oxide's seed of its mainnet `multistep` feature. */
 export const MAINNET_MULTI_STEP_SEED = resolve(
   REPO_ROOT,
@@ -67,10 +75,13 @@ async function ensureCreate2Factory(
 /** Each external's address and code hash, as the project's variables name them. */
 export async function externalVariables(
   client: Pick<PublicClient, "getCode">,
-  externals: Partial<Record<MultiStepExternal, Address>>,
+  externals: Externals,
 ): Promise<Record<string, string>> {
   const variables: Record<string, string> = {}
-  for (const name of MULTI_STEP_EXTERNALS) {
+  const names = externals[SKY_DAI_USDS]
+    ? [...MULTI_STEP_EXTERNALS, SKY_DAI_USDS]
+    : MULTI_STEP_EXTERNALS
+  for (const name of names) {
     const address = externals[name] ?? ABSENT_EXTERNAL
     const code = await client.getCode({ address })
     if (!code || code === "0x") throw new Error(`multistep external ${name} ${address} has no code`)
@@ -87,7 +98,7 @@ export async function deployMultiStep(params: {
   deployer: Address
   /** Etherplan's state for this sandbox; each chain keeps its own below it. */
   stateRoot: string
-  externals?: Partial<Record<MultiStepExternal, Address>>
+  externals?: Externals
 }): Promise<SandboxFeature> {
   await ensureCreate2Factory(params.client)
   const [chainId, genesis, externals] = await Promise.all([
