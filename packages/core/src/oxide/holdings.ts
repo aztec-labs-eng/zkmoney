@@ -345,7 +345,10 @@ function namedVaults(
   })
 }
 
-/** An investing asset the profile names: `portal`'s token, bought from `base`'s. */
+/**
+ * An investing asset the profile names: `portal`'s token, bought from `base`'s. The profile is
+ * outside data, so {@link deploymentHoldings} reads each entry as unchecked.
+ */
 export interface InvestPortal {
   id: string
   portal: string
@@ -359,20 +362,33 @@ export interface InvestPortal {
   pairs?: readonly SwapHop[]
 }
 
-/** An invest portal whose bridges the deployment has. An entry without string ids names none. */
+/** An invest entry as read: its id and portals are strings, the rest is unchecked. */
+type UncheckedInvestPortal = Pick<InvestPortal, "id" | "portal" | "base"> & {
+  [K in Exclude<keyof InvestPortal, "id" | "portal" | "base">]?: unknown
+}
+
+function uncheckedInvestPortal(entry: unknown): UncheckedInvestPortal | undefined {
+  if (typeof entry !== "object" || entry === null) return undefined
+  const read = entry as Record<string, unknown>
+  const { id, portal, base } = read
+  if (typeof id !== "string" || typeof portal !== "string" || typeof base !== "string") {
+    return undefined
+  }
+  return { ...read, id, portal, base }
+}
+
+/** An invest portal whose bridges the deployment has. */
 interface InvestEntry {
-  entry: InvestPortal
+  entry: UncheckedInvestPortal
   base: OxideBridge
   held: OxideBridge
 }
 
-function investEntries(
-  deployment: OxideDeployment,
-  invest: readonly InvestPortal[],
-): InvestEntry[] {
-  return invest.flatMap((entry) => {
-    const ids = [entry?.id, entry?.portal, entry?.base]
-    if (!ids.every((id) => typeof id === "string")) return []
+/** The entries of `invest` whose bridges the deployment has. One without string ids names none. */
+function investEntries(deployment: OxideDeployment, invest: readonly unknown[]): InvestEntry[] {
+  return invest.flatMap((raw) => {
+    const entry = uncheckedInvestPortal(raw)
+    if (!entry) return []
     const held = bridgeByPortal(deployment, entry.portal)
     const base = bridgeByPortal(deployment, entry.base)
     return held && base ? [{ entry, base, held }] : []
@@ -396,12 +412,12 @@ function savingsTokens(
   return new Set(tokens)
 }
 
-function priceSource(price: InvestPortal["price"] | undefined): PriceSource | Problem {
-  const kind = price?.kind
+function priceSource(price: unknown): PriceSource | Problem {
+  const { kind, feed } =
+    typeof price === "object" && price !== null ? (price as Record<string, unknown>) : {}
   if (!isMember(PRICE_KINDS, kind)) {
     return { code: "holding.unsupported", detail: `price ${String(kind)}` }
   }
-  const feed = price?.feed
   if (!isWellFormedNonZeroL1Address(feed)) {
     return { code: "holding.unusableAddress", detail: "price" }
   }
@@ -452,7 +468,7 @@ function spotHolding(
   if (taken.savingsTokens.has(held.l2Token.toLowerCase())) {
     return { code: "holding.unsupported", detail: `portal ${entry.portal}` }
   }
-  const { conversion, maxSlippageBps = DEFAULT_SPOT_SLIPPAGE_BPS } = entry
+  const { conversion, maxSlippageBps: bps = DEFAULT_SPOT_SLIPPAGE_BPS } = entry
   if (!isMember(CONVERSION_KINDS, conversion)) {
     return { code: "holding.unsupported", detail: `conversion ${String(conversion)}` }
   }
@@ -463,8 +479,8 @@ function spotHolding(
   const listed = entry.pairs !== undefined
   const pairs = listed ? swapHops(entry.pairs) : undefined
   if (listed && !pairs) return { code: "holding.unusableAddress", detail: "pairs" }
-  if (!Number.isInteger(maxSlippageBps) || maxSlippageBps < 1 || maxSlippageBps >= 10_000) {
-    return { code: "holding.unsupported", detail: `maxSlippageBps ${maxSlippageBps}` }
+  if (typeof bps !== "number" || !Number.isInteger(bps) || bps < 1 || bps >= 10_000) {
+    return { code: "holding.unsupported", detail: `maxSlippageBps ${String(bps)}` }
   }
   const terms = "none"
   const runs = executorFor(executor, { terms, conversion })
@@ -477,7 +493,7 @@ function spotHolding(
     held,
     terms,
     conversion,
-    spot: { price, path, maxSlippageBps, ...(pairs ? { pairs } : {}) },
+    spot: { price, path, maxSlippageBps: bps, ...(pairs ? { pairs } : {}) },
     rail: "executor",
     executor: runs,
   }

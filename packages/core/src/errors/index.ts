@@ -142,8 +142,8 @@ export type ErrorCode =
   /** A contract, feed or swap path a holding needs is missing or malformed; `detail` names it. */
   | "holding.unusableAddress"
   /**
-   * The wallet reads no holding of the feature's or entry's kind, conversion or value, or its id or
-   * token is another holding's; `detail` names which.
+   * The wallet reads no holding of the feature's or entry's kind, conversion or value, or the
+   * entry's id is another holding's or its token a Savings feature's; `detail` names which.
    */
   | "holding.unsupported"
   /** An executor holding's deployment has no one usable executor feature; `detail` names why. */

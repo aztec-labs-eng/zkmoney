@@ -174,6 +174,7 @@ test("an invest portal it cannot use is rejected with its reason, and never hide
     [{ ...ETH, portal: SHARE_PORTAL }, "holding.unsupported", `portal ${SHARE_PORTAL}`],
     [{ ...ETH, price: { kind: "pyth", feed: ETH_USD } }, "holding.unsupported", "price pyth"],
     [{ ...ETH, price: undefined }, "holding.unsupported", "price undefined"],
+    [{ ...ETH, price: "chainlink" }, "holding.unsupported", "price undefined"],
     ...[undefined, ZERO, "0x123", 7].map((feed) => [
       { ...ETH, price: { kind: "chainlink", feed } },
       "holding.unusableAddress",
@@ -198,7 +199,7 @@ test("an invest portal it cannot use is rejected with its reason, and never hide
       [{ fee: 3000, token: "0x123" }],
       [{ fee: 0, token: WBTC }],
     ].map((pairs) => [{ ...ETH, pairs }, "holding.unusableAddress", "pairs"]),
-    ...[0, 10_000, 1.5].map((bps) => [
+    ...[0, 10_000, 1.5, "150"].map((bps) => [
       { ...ETH, maxSlippageBps: bps },
       "holding.unsupported",
       `maxSlippageBps ${bps}`,
