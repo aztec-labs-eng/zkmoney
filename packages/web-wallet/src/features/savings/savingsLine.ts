@@ -8,9 +8,8 @@ import {
   memoryStore,
   holdingEarned,
   holdingEarnedPending,
-  holdingLedger,
+  lineLedger,
   holdingValue,
-  lineMoves,
   savingsHoldings,
   selectHoldings,
   type BackupRotationRecord,
@@ -172,7 +171,7 @@ export function selectSavingsLine(
             sharesToken: entry.token,
           }
         : null
-    const ledger = holdingLedger(lineMoves(moves, line.holdingIds), byId)
+    const ledger = lineLedger(line, moves, byId)
     return {
       line,
       ...(price ? { price } : {}),

@@ -276,10 +276,13 @@ describe("assetUsd", () => {
 
 describe("selectHoldingFigures", () => {
   const SCOPE = "s"
-  const line = { l2Token: "0xAB", holdingIds: ["fea-sky-v5", "fea-sky-v6"] }
+  const line = { l2Token: "0xAB", holdingIds: ["fea-sky-v5", "fea-sky-v6"], kind: "yield" as const }
   const price: HoldingPrice = {
     sharePrice: (107n * ONE) / 100n,
     shareDecimals: 18,
+    shareSymbol: "sUSDS",
+    assetDecimals: 18,
+    assetSymbol: "USDS",
     rate: RATE_SCALE / 20n,
     readAt: 1,
   }
@@ -314,8 +317,40 @@ describe("selectHoldingFigures", () => {
       rate: RATE_SCALE / 20n,
       value: (11235n * ONE) / 100n,
       earned: (11235n * ONE) / 100n - 107n * ONE,
+      earnedUsd: (11235n * ONE) / 100n - 107n * ONE,
       earnedPending: false,
     })
+  })
+
+  it("earns a spot line its dollars less what they cost, a loss too, once replay has them", () => {
+    const eth: QueryState<HoldingPrice> = {
+      status: "ready",
+      value: {
+        sharePrice: ONE,
+        shareDecimals: 18,
+        shareSymbol: "WETH",
+        assetDecimals: 18,
+        assetSymbol: "WETH",
+        usdPerAsset: 1_800n * ONE,
+        readAt: 1,
+      },
+      refreshing: false,
+    }
+    const weth = { l2Token: "0xAB", holdingIds: ["weth"], kind: "spot" as const }
+    // 0.1 ETH bought for 200 DAI, now worth $180.
+    const bought = { ...moveIn("weth", 200n * ONE, ONE / 10n), quote: { conversionOut: ONE / 10n } }
+    expect(
+      selectHoldingFigures(weth, eth, balances(ONE / 10n), SCOPE, [bought], new Map()),
+    ).toEqual({
+      shares: ONE / 10n,
+      value: ONE / 10n,
+      earnedUsd: -20n * ONE,
+      earnedPending: false,
+    })
+    // A fresh device holds shares its replay has not reached yet.
+    expect(selectHoldingFigures(weth, eth, balances(ONE / 5n), SCOPE, [bought], new Map())).toEqual(
+      { shares: ONE / 5n, value: ONE / 5n, earnedPending: false },
+    )
   })
 
   it("keeps a price through a failed re-read, and has no value before the price or the shares", () => {
