@@ -1,4 +1,4 @@
-import { investCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
+import { investCatalog, isSpot, type DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   balanceScope,
   derived,
@@ -32,7 +32,10 @@ export interface InvestLineFigures {
 export interface InvestLine {
   /** The profile's assets in its order, then each unlisted one the account holds, exit-only. */
   lines: readonly InvestLineFigures[]
-  /** The holdings and every line's units are read, and the prices have answered: no lines is none. */
+  /**
+   * The holdings and every asset's units are read, listed or not, and the prices have answered: no
+   * lines is none.
+   */
   hydrated: boolean
 }
 
@@ -69,7 +72,11 @@ export function selectInvestLine(
   })
   return {
     lines,
-    hydrated: prices.status !== "pending" && lines.every((l) => l.units !== undefined),
+    hydrated:
+      prices.status !== "pending" &&
+      deployment.holdings
+        .filter(isSpot)
+        .every((h) => heldShares(balances, scope, h.l2Token) !== undefined),
   }
 }
 

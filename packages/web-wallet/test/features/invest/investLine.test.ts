@@ -51,9 +51,16 @@ describe("selectInvestLine", () => {
 
   it("reads no Invest for a profile with none, but unknown while the holdings are unread", () => {
     const balances = holding(SKY.l2Token, WAD)
-    const none = selectInvestLine(undefined, ready(deployment), ready([]), balances, SCOPE)
+    const skyOnly = ready({ holdings: [SKY], rejected: [] })
+    const none = selectInvestLine(undefined, skyOnly, ready([]), balances, SCOPE)
     expect(none).toEqual({ lines: [], hydrated: true })
     const failed = { status: "failed", error: new Error("down") } as const
     expect(selectInvestLine(["asset"], failed, ready([]), balances, SCOPE).hydrated).toBe(false)
+  })
+
+  it("is unknown while an unlisted asset's units are unread, as the account may hold it", () => {
+    const balances = holding(SKY.l2Token, WAD)
+    const line = selectInvestLine(undefined, ready(deployment), ready([]), balances, SCOPE)
+    expect(line).toEqual({ lines: [], hydrated: false })
   })
 })
