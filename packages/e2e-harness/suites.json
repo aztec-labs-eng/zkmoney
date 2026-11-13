@@ -13,6 +13,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "onboarding-backup-recovery",
+    "runner": "playwright",
+    "path": "onboarding/backup-recovery.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-recovery",
     "runner": "playwright",
     "path": "onboarding/recovery.spec.ts",
