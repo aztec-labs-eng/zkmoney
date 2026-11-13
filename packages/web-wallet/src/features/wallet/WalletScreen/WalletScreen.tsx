@@ -52,6 +52,7 @@ import { ACTIVITY_PATH } from "../../../ui/navPaths"
 import { ActivityListSkeleton } from "../../../ui/Skeletons"
 import {
   ActivityFeedEntry,
+  RequestFeedEntry,
   useVaultFaces,
 } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { fmt } from "../../../lib/fmt"
@@ -299,9 +300,13 @@ function Wallet() {
             <ActivityListSkeleton rows={2} />
           ) : (
             <div className={styles.rows}>
-              {visibleRequests.map((item) => (
-                <ActivityRow key={item.id} item={item} />
-              ))}
+              {visibleRequests.map((item) =>
+                item.kind === "request" ? (
+                  <RequestFeedEntry key={item.id} item={item} />
+                ) : (
+                  <ActivityRow key={item.id} item={item} />
+                ),
+              )}
               {visibleRequests.length === 0 && (
                 <span className={styles.empty}>
                   {box === "received" ? copy.requests.emptyReceived : copy.requests.emptySent}
