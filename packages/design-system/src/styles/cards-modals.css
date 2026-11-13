@@ -2900,6 +2900,134 @@
   text-decoration: line-through;
   height: var(--calendar-day-height);
   border-radius: var(--radius-full);
+/* ---- Popover, FilterChips outline, FilterSection, FilterPanel, ActiveFilters, PillButton control + count ---- */
+.zkm-popover {
+  position: relative;
+  display: inline-flex;
+}
+.zkm-popover__panel {
+  position: absolute;
+  top: calc(100% + var(--space-8));
+  right: 0;
+  z-index: 40;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--popover-width), calc(100vw - var(--space-32)));
+  max-height: calc(100dvh - var(--zkm-popover-top) - var(--space-16));
+  overflow-y: auto;
+  padding: var(--space-20);
+  border: 1px solid var(--border-solid);
+  border-radius: var(--radius-16);
+  background: var(--surface-menu);
+  box-shadow: var(--shadow-menu);
+}
+
+.zkm-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+.zkm-filter-chips--outline .zkm-filter-chip {
+  padding: var(--space-6) var(--space-14);
+  line-height: 1.3;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.zkm-filter-chips--outline .zkm-filter-chip[aria-pressed="true"] {
+  border-color: var(--border-selected);
+}
+.zkm-filter-chip__icon {
+  color: var(--text-secondary);
+}
+
+.zkm-filter-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+.zkm-filter-section__label {
+  font-family: var(--font-body);
+  font-size: var(--font-size-12);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.zkm-filter-section--nested {
+  gap: var(--space-8);
+  padding-left: var(--space-12);
+  border-left: 2px solid var(--border-panel);
+}
+.zkm-filter-section--nested .zkm-filter-section__label {
+  font-weight: 400;
+}
+
+.zkm-filter-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-20);
+  min-height: 0;
+}
+.zkm-filter-panel__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+}
+.zkm-filter-panel__back {
+  display: inline-flex;
+  margin-left: calc(-1 * var(--space-4));
+  border-radius: var(--radius-full);
+  color: var(--text-primary);
+}
+.zkm-filter-panel__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.zkm-filter-panel__action {
+  border-radius: var(--radius-4);
+  font-family: var(--font-body);
+  font-size: var(--font-size-12);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+/* Padded so focus rings at the edges survive the scroll clip. */
+.zkm-filter-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-20);
+  min-height: 0;
+  margin: calc(-1 * var(--space-4));
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+.zkm-filter-panel__footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
+.zkm-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+.zkm-active-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-10) var(--space-6) var(--space-14);
+  border-radius: var(--radius-full);
+  background: var(--surface-icon);
+  font-family: var(--font-body);
   font-size: var(--font-size-13);
   font-weight: 500;
   line-height: 1.3;
@@ -2962,4 +3090,41 @@
   color: var(--text-primary);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.zkm-active-filter__icon {
+  color: var(--text-secondary);
+}
+.zkm-active-filters__clear {
+  border-radius: var(--radius-4);
+  font-family: var(--font-body);
+  font-size: var(--font-size-13);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+
+.zkm-shell-pill--control,
+.zkm-shell-pill--control.zkm-shell-pill--leading {
+  padding: var(--space-6) var(--space-14) var(--space-6) var(--space-12);
+  background: var(--surface-segment-selected);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  line-height: 1.3;
+}
+.zkm-shell-pill--control.zkm-shell-pill--plain {
+  padding-inline: var(--space-14);
+}
+.zkm-count-badge--sm {
+  padding: var(--space-1) var(--space-7);
+  font-size: var(--font-size-11);
+  line-height: 1.3;
+}
+
+.zkm-filter-chip:focus-visible,
+.zkm-filter-panel__back:focus-visible,
+.zkm-filter-panel__action:focus-visible,
+.zkm-active-filter:focus-visible,
+.zkm-active-filters__clear:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
 }

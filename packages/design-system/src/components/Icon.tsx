@@ -142,6 +142,9 @@ export type IconName =
   | "inbox-unarchive-line"
   | "sun-line"
   | "moon-fill"
+  | "equalizer-line"
+  | "edit-line"
+  | "close-line"
 
 /** SF Symbol → canonical name aliases. */
 const SF_ALIASES: Record<string, IconName> = {
@@ -1105,6 +1108,29 @@ const ICONS: Record<IconName, IconDef> = {
     content: (
       <path d="M6.6387 1.17767C5.78413 1.97615 5.24996 3.1132 5.24996 4.375C5.24996 6.79123 7.20873 8.75001 9.62496 8.75001C10.8868 8.75001 12.0238 8.21585 12.8223 7.36126C12.6357 10.4147 10.1003 12.8333 6.99996 12.8333C3.7783 12.8333 1.16663 10.2216 1.16663 7.00001C1.16663 3.89967 3.5853 1.36424 6.6387 1.17767Z" />
     ),
+  },
+  "equalizer-line": {
+    viewBox: "0 0 16 16",
+    stroke: true,
+    content: (
+      <g strokeWidth={1.33}>
+        <path d="M2.667 4.667h6.666M12 4.667h1.333M2.667 11.333H4M6.667 11.333h6.666" />
+        <circle cx="10.667" cy="4.667" r="1.467" />
+        <circle cx="5.333" cy="11.333" r="1.467" />
+      </g>
+    ),
+  },
+  "edit-line": {
+    viewBox: "0 0 13 13",
+    stroke: true,
+    content: (
+      <path strokeWidth={1.33} d="M2.167 10.833h2.166l5.959-5.958-2.167-2.167-5.958 5.959v2.166z" />
+    ),
+  },
+  "close-line": {
+    viewBox: "0 0 12 12",
+    stroke: true,
+    content: <path strokeWidth={1.2} d="M3 3l6 6M9 3L3 9" />,
   },
 }
 
