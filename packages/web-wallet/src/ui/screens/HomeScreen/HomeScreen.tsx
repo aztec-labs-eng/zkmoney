@@ -36,6 +36,7 @@ import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetail
 import { useSavings } from "../../../features/savings/useSavings"
 import {
   earnedInputsNote,
+  moveInLine,
   savingsTotal,
   selectEarnedPending,
   selectSavingsRate,
@@ -118,7 +119,8 @@ function QuickActions() {
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable() === true
   const savings = useSavings()
-  const apy = selectSavingsRate(savings)
+  const { feed } = useActivityHost()
+  const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
   const slides = [
     ...(savings.available
       ? [
@@ -309,9 +311,9 @@ function Home() {
   const openVaultMove = (move: SavingsDirection, holdingId: string) =>
     guard("savings", () => setSheet({ move, holdingId }))
   const onSavings = account === "savings"
-  const apy = selectSavingsRate(savings)
-  const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
   const { feed, movePrice } = useActivityHost()
+  const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
+  const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
   const { arriving, upgradesLoaded, hydrated, requestsUnavailable } = feed
   const { items: savingsItems, hydrated: savingsHydrated } = feed.savings
   // What old versions still hold that no balance here shows.
@@ -729,7 +731,8 @@ function Home() {
       )}
       {sheet === "calculator" && (
         <EarningsCalculatorSheet
-          apy={apy}
+          // Unfunded, it assumes the rate of the vault its move goes to.
+          apy={apy ?? moveInLine(savings)?.price?.rate}
           balances={{
             savings: savingsTotal(savings),
             main: balance.known ? balance.main?.atomic ?? 0n : undefined,

@@ -307,6 +307,8 @@ export interface ArrivingFunds {
 export interface Arriving extends ArrivingFunds {
   /** In dollars, by the holding the swap leaves. */
   vaultSwapping: ReadonlyMap<string, bigint>
+  /** `savings` by the holding the funds land in. Older versions' funds name no holding. */
+  savingsInto: ReadonlyMap<string, bigint>
 }
 
 /** Main's atomic units, and each holding's shares by holding id. */
@@ -899,12 +901,19 @@ export function arrivingFunds(input: {
   let main = (input.oldVersions?.main ?? 0n) + (backupMove?.main ?? 0n)
   let savings = input.oldVersions?.savings ?? 0n
   const vaultSwapping = new Map<string, bigint>()
+  const savingsInto = new Map<string, bigint>()
+  const into = (holdingId: string, usd: bigint) => {
+    if (usd === 0n) return
+    savings += usd
+    savingsInto.set(holdingId, (savingsInto.get(holdingId) ?? 0n) + usd)
+  }
   // A holding's shares in dollars; nothing until its price is read.
   const worth = (holdingId: string, shares: bigint) => {
     const price = holdingPrices?.get(holdingId)
     return price ? holdingUsd(shares, price) : 0n
   }
-  for (const [holdingId, shares] of backupMove?.shares ?? []) savings += worth(holdingId, shares)
+  for (const [holdingId, shares] of backupMove?.shares ?? [])
+    into(holdingId, worth(holdingId, shares))
   // When the balance funds land in was read: a holding's shares, else Main.
   const readAt = (holdingId: string | undefined) =>
     (holdingId === undefined ? balanceReadAt.main : balanceReadAt.holdings?.get(holdingId)) ?? 0
@@ -930,7 +939,7 @@ export function arrivingFunds(input: {
     if (held(record, holdingId)) continue
     const net = BigInt(record.netAmount!)
     if (holdingId === undefined) main += net
-    else savings += worth(holdingId, net)
+    else into(holdingId, worth(holdingId, net))
   }
   for (const burn of burns) {
     if (burn.intent !== "migration" || !left(burn)) continue
@@ -946,14 +955,13 @@ export function arrivingFunds(input: {
   for (const move of moves) {
     if (move.replayedFrom !== undefined) continue
     const holding = landsIn(move)
-    const into = holding !== undefined
     const claimedAt = move.phase === "claimed" ? move.endTime : undefined
     const unread = claimedAt !== undefined && readAt(holding) < claimedAt
     if (isMoveSettled(move) && !unread) continue
     const local = move.withdrawalLocalId
     if (local !== undefined && !left(burnById.get(local))) continue
     const landed = move.deposit?.amount
-    if (!into) {
+    if (holding === undefined) {
       main += landed ?? move.quote?.conversionOut ?? 0n
       continue
     }
@@ -964,7 +972,7 @@ export function arrivingFunds(input: {
       landed !== undefined
         ? holdingUsd(landed, price)
         : assetUsd(move.quote?.conversionOut ?? 0n, price)
-    savings += usd
+    into(holding, usd)
     if (move.intoHoldingId !== undefined)
       vaultSwapping.set(move.holdingId, (vaultSwapping.get(move.holdingId) ?? 0n) + usd)
   }
@@ -976,7 +984,7 @@ export function arrivingFunds(input: {
     const scale = DEFAULT_DECIMALS - decimals
     main += scale >= 0 ? tx.amountAtomic * 10n ** BigInt(scale) : tx.amountAtomic
   }
-  return { main, savings, vaultSwapping }
+  return { main, savings, vaultSwapping, savingsInto }
 }
 
 const SETTLED_MOVE: ReadonlySet<MoveState["kind"]> = new Set(["done", "failed", "recovered"])

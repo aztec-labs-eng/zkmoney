@@ -3,7 +3,6 @@ export default {
   main: "Main Account",
   savings: "Savings",
   subtitle: "{from} → {to} · {when}",
-  vaultName: "{symbol} vault",
   recoveredShares: "Your {vault} shares went back to {address}.",
   status: {
     stranded: "Didn't finish",
