@@ -141,6 +141,7 @@ function Portfolio() {
                 subtitle={copy.wallet.subtitle}
                 value={figure(totals.main.known ? totals.main.shown : undefined)}
                 valueTestId="wallet-balance"
+                valueBusy={syncing || totals.main.updating}
                 onClick={() => navigate(WALLET_PATH)}
               />
               {savings.available && (

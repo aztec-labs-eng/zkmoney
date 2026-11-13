@@ -35,6 +35,8 @@ export interface MenuListRowProps {
   testId?: string
   /** On the `value`, for a test that reads the figure alone. */
   valueTestId?: string
+  /** Marks the `value` busy, as a balance that is still syncing. */
+  valueBusy?: boolean
 }
 
 /** One destination in a `MenuList`: icon disc, title over subtitle, value and chevron. */
@@ -51,6 +53,7 @@ export function MenuListRow({
   ariaLabel,
   testId,
   valueTestId,
+  valueBusy,
 }: MenuListRowProps) {
   const interactive = !!onClick && !dimmed
   const body = (
@@ -76,7 +79,11 @@ export function MenuListRow({
         )}
       </span>
       {value !== undefined && (
-        <span className="zkm-menu-row__value" data-testid={valueTestId}>
+        <span
+          className="zkm-menu-row__value"
+          data-testid={valueTestId}
+          aria-busy={valueBusy || undefined}
+        >
           {value}
         </span>
       )}
