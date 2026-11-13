@@ -33,6 +33,8 @@ export interface MenuListRowProps {
   onClick?: () => void
   ariaLabel?: string
   testId?: string
+  /** On the `value`, for a test that reads the figure alone. */
+  valueTestId?: string
 }
 
 /** One destination in a `MenuList`: icon disc, title over subtitle, value and chevron. */
@@ -48,6 +50,7 @@ export function MenuListRow({
   onClick,
   ariaLabel,
   testId,
+  valueTestId,
 }: MenuListRowProps) {
   const interactive = !!onClick && !dimmed
   const body = (
@@ -72,7 +75,11 @@ export function MenuListRow({
           </span>
         )}
       </span>
-      {value !== undefined && <span className="zkm-menu-row__value">{value}</span>}
+      {value !== undefined && (
+        <span className="zkm-menu-row__value" data-testid={valueTestId}>
+          {value}
+        </span>
+      )}
       {!dimmed && (chevron ?? interactive) && (
         <Icon name="arrow-right-s-line" size={20} className="zkm-menu-row__chevron" />
       )}

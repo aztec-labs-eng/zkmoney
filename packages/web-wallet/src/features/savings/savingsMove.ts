@@ -6,7 +6,9 @@ import {
   type MoveRecord,
   type MoveState,
 } from "@obsidion/front-core"
-import type { SavingsAccount } from "./AccountSwitcher/AccountSwitcher"
+
+/** Main or Savings: the two accounts a move runs between. */
+export type SavingsAccount = "main" | "savings"
 
 /** The account a move's deposit lands in. */
 export const savingsMoveDestination = (move: Pick<MoveRecord, "direction">): SavingsAccount =>

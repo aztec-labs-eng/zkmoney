@@ -1648,7 +1648,7 @@
 }
 .zkm-quick-actions--lg .zkm-quick-action {
   flex: none;
-  width: 70px;
+  min-width: 70px;
 }
 .zkm-quick-actions--lg .zkm-quick-action__tile {
   width: 64px;
@@ -1659,6 +1659,7 @@
 }
 .zkm-quick-actions--lg .zkm-quick-action__caption {
   line-height: 1.4;
+  white-space: nowrap;
 }
 
 /* ---- BalanceHeroCard ---- */
@@ -1712,6 +1713,9 @@
   line-height: 1.2;
   color: var(--text-secondary);
 }
+.zkm-balance-hero__caption--positive {
+  color: var(--accent-green);
+}
 /* 640px: --breakpoint-phone, measured on the card itself. */
 @container (max-width: 640px) {
   .zkm-balance-hero__row {
@@ -1721,6 +1725,20 @@
   .zkm-balance-hero__actions {
     justify-content: space-between;
     gap: var(--space-8);
+  }
+  /* Five tiles share the card: each shrinks to its share, the tile stays square. */
+  .zkm-balance-hero__actions .zkm-quick-action {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .zkm-balance-hero__actions .zkm-quick-action__tile {
+    width: 100%;
+    max-width: 64px;
+    height: auto;
+    aspect-ratio: 1;
+  }
+  .zkm-balance-hero__actions .zkm-quick-action__caption {
+    font-size: var(--font-size-12);
   }
 }
 
@@ -1818,6 +1836,12 @@
   justify-content: space-between;
   gap: var(--space-12);
   margin-bottom: var(--space-12);
+}
+.zkm-section-header__lead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
 }
 .zkm-section-header__title {
   margin: 0;

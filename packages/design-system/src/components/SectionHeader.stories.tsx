@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { SectionHeader } from "@obsidion/web-ds"
+import { SectionHeader, SegmentedControl } from "@obsidion/web-ds"
 
 const meta = {
   title: "Rows & Lists/SectionHeader",
@@ -14,4 +14,22 @@ export const Plain: Story = { args: { title: "Accounts" } }
 
 export const WithViewAll: Story = {
   args: { title: "Transactions", action: { label: "View all", onClick: () => {} } },
+}
+
+export const WithAccessory: Story = {
+  args: {
+    title: "Requests",
+    accessory: (
+      <SegmentedControl
+        ariaLabel="Requests"
+        options={[
+          { value: "received", label: "Received" },
+          { value: "sent", label: "Sent" },
+        ]}
+        value="received"
+        onChange={() => {}}
+      />
+    ),
+    action: { label: "View all", onClick: () => {} },
+  },
 }

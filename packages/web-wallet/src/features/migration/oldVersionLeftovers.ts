@@ -10,7 +10,7 @@ import {
   type MoveRecord,
 } from "@obsidion/front-core"
 import { isStrandedMove, savingsMoveDestination, savingsMoveFigure } from "../savings/savingsMove"
-import type { SavingsAccount } from "../savings/AccountSwitcher/AccountSwitcher"
+import type { SavingsAccount } from "../savings/savingsMove"
 
 export interface OldVersionLeftovers {
   /** What stranded Savings moves left there, in 18-decimal USD. */
