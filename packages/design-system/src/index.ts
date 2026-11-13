@@ -186,5 +186,27 @@ export type { TopNavIconButtonProps } from "./components/NavBars"
 // (spacer between the navigation and content exports)
 
 // ---- Shell content (New UI 3.0) ----
+export { PageHeader, type PageHeaderProps } from "./components/PageHeader"
+export { BalanceHeroCard, type BalanceHeroCardProps } from "./components/BalanceHeroCard"
+export {
+  MenuList,
+  MenuListRow,
+  type MenuListProps,
+  type MenuListRowProps,
+} from "./components/MenuList"
+export { SectionHeader, type SectionHeaderProps } from "./components/SectionHeader"
+export {
+  PromoCarousel,
+  PromoCard,
+  type PromoCarouselProps,
+  type PromoCardProps,
+} from "./components/PromoCarousel"
+export {
+  FeatureCard,
+  FeatureCardRow,
+  type FeatureCardProps,
+  type FeatureCardRowProps,
+} from "./components/FeatureCard"
+export { ComingSoonCard, type ComingSoonCardProps } from "./components/ComingSoonCard"
 
 // ---- end shell content ----

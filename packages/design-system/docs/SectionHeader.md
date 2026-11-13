@@ -1,0 +1,6 @@
+---
+category: Rows & Lists
+---
+A section's 18px heading (`h2` by default, `as="h3"` when nested), 12px above its content, as "Accounts", "Explore" or "Move funds". `action` adds a small capsule at the end, as the "View all" that opens the full list.
+
+Put it directly above the `MenuList`, `PromoCarousel` or list it names. The page's own title is `PageHeader`.
