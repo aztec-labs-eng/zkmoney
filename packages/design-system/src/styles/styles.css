@@ -41,6 +41,12 @@
   /* The glow under a large tappable card (zkm-glow), at rest and lifted; its color is --glow-color. */
   --shadow-glow-rest: 0 18px 40px -24px;
   --shadow-glow-lift: 0 24px 48px -20px;
+  /* The one scrollbar (zkm scrollbar, below): a thin rounded thumb on a faint track. */
+  --scrollbar-size: 6px;
+  --scrollbar-radius: 3px;
+  --scrollbar-thumb: rgba(var(--ink-rgb), 0.35);
+  --scrollbar-thumb-hover: rgba(var(--ink-rgb), 0.5);
+  --scrollbar-track: rgba(var(--ink-rgb), 0.06);
 
   /* ---- On-brand foreground: the same in every theme (see zkm-on-brand) ---- */
   --on-brand-ink-rgb: 255, 255, 255;
@@ -148,6 +154,38 @@
   /* ---- Type ---- */
   --font-display: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-body: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* The scrollbar every scroll container gets, with a mouse or trackpad; touch keeps its native
+   overlay bars. Chromium drops the ::-webkit-scrollbar rules wherever scrollbar-width or
+   scrollbar-color is set, so those standard properties are for Firefox only, which has no
+   pseudo-elements and draws its own thin width. A container that hides its bar by design sets
+   scrollbar-width: none and display: none on its ::-webkit-scrollbar. */
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: var(--scrollbar-size);
+    height: var(--scrollbar-size);
+  }
+  ::-webkit-scrollbar-track {
+    border-radius: var(--scrollbar-radius);
+    background: var(--scrollbar-track);
+  }
+  ::-webkit-scrollbar-thumb {
+    border-radius: var(--scrollbar-radius);
+    background: var(--scrollbar-thumb);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+  }
 }
 
 /* The light theme: the same color tokens over a pale canvas. */
