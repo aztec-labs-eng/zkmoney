@@ -28,3 +28,8 @@ export const OnPaymentMethodRow: Story = {
 export const CustomLabel: Story = {
   args: { label: "Soon" },
 }
+
+/** The gray pill on a side-navigation entry. */
+export const Neutral: Story = {
+  args: { tone: "neutral" },
+}

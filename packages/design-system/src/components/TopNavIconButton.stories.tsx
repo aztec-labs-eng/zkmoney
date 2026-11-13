@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { TopNavIconButton } from "@obsidion/web-ds"
+import { AlertBadge, TopNavIconButton } from "@obsidion/web-ds"
 
 const meta = {
   title: "Buttons/TopNavIconButton",
@@ -15,6 +15,20 @@ export const Search: Story = {
 
 export const Filter: Story = {
   args: { icon: "filter", ariaLabel: "Filter" },
+}
+
+/** The shell's action-bar circle. */
+export const Outline: Story = {
+  args: { icon: "notification-2-line", ariaLabel: "Notifications", variant: "outline" },
+}
+
+export const WithBadge: Story = {
+  args: {
+    icon: "notification-2-line",
+    ariaLabel: "Notifications",
+    variant: "outline",
+    badge: <AlertBadge label="New notifications" />,
+  },
 }
 
 export const TrailingCluster: Story = {
