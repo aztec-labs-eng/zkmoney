@@ -79,10 +79,9 @@ dev features/receive/useReceiveCode.ts -> dev/demoReceiveCode.ts  # ZKM-1881
 dev features/withdraw/selfFinalize.ts -> dev/demoFinalization.ts  # ZKM-1881
 dev ui/BootErrorScreen.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
 dev ui/screens/SettingsScreen.tsx -> dev/ConfigProfileModal.tsx  # ZKM-1881
+dev walletBoot.tsx -> dev/DemoBoot.tsx  # ZKM-1881
 dev walletBoot.tsx -> dev/configDraft.ts  # ZKM-1881
-dev walletBoot.tsx -> dev/demoProfile.ts  # ZKM-1881
 dev walletBoot.tsx -> dev/mockOnboarding.ts  # ZKM-1881
-dev walletBoot.tsx -> dev/seedDemo.ts  # ZKM-1881
 engine features/identity/UnlockGate/UnlockGate.tsx  # ZKM-1881
 engine features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.tsx  # ZKM-1881
 engine ui/PxeBoot.tsx  # ZKM-1881
