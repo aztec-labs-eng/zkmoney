@@ -16,6 +16,7 @@ import {
   hasSettledIdentity,
   pendingRegistrationRecord as pendingRecord,
 } from "../support/onboarding"
+import { homeScreen } from "../support/wallet"
 
 /**
  * Checkpoint walk for the deposit-driven registration machine: one registration
@@ -131,7 +132,7 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   // lands home LOCKED (the settled tag already in the nav; the passkey opens the wallet); a
   // session that held keys lands home open, and a fail-closed close routes to /enter. All three
   // lanes end at home with the settled tag.
-  const home = page.getByText(/^(Balance|Main account)$/i)
+  const home = homeScreen(page)
   // The confirm step's field: the sign-in screen that precedes the prompt has one by the same name.
   const accountFound = page.getByTestId("confirm-tag").getByRole("textbox", { name: "Your tag" })
   // The locked pane and the /enter lane both hold at a sign-in prompt; pressing on drives them on.
@@ -143,7 +144,7 @@ test("registration checkpoints: a fault at every phase boundary still converges"
     await accountFound.fill(handle)
     await page.getByRole("button", { name: "Login" }).click()
   }
-  await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: 180_000 })
+  await expect(homeScreen(page)).toBeVisible({ timeout: 180_000 })
   expect(await hasSettledIdentity(page, 300_000)).toBe(true)
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
 })
