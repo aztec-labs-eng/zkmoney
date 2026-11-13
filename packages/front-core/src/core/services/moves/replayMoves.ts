@@ -2,7 +2,8 @@
 // balance until each is claimed. The burns' recovery events carry each move's nonce, which derives
 // the deposit's claim secret.
 import type { OxideBridge } from "@obsidion/core/oxide"
-import { WalletError } from "../../../engine/errors"
+import { isRouteRefused } from "@obsidion/sdk"
+import { toFailure, WalletError, type Failure } from "../../../engine/errors"
 import type { Milestones } from "../../../engine/milestones"
 import type {
   MoveDirection,
@@ -96,11 +97,13 @@ function ownerOf<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuot
 /**
  * What a replay pass wrote, whether a burn it needs was not yet indexed, and how many burns it
  * skipped: no holding's route owns them, or their deposit does not open to this account's secret.
+ * `setAside`: the holdings whose route the client refuses, so their moves wait for a later pass.
  */
 export interface ReplayResult {
   written: number
   unread: boolean
   skipped: number
+  setAside: { holdingId: string; failure: Failure }[]
 }
 
 function skip(result: ReplayResult, burn: MoveBurn, why: string) {
@@ -118,19 +121,29 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
   signal: AbortSignal,
 ): Promise<ReplayResult> {
   const { routes, holdings } = rail
+  const result: ReplayResult = { written: 0, unread: false, skipped: 0, setAside: [] }
   const vaultSwapped: { holding: H; route: R }[] = []
-  for (const holding of railHoldings(rail))
-    vaultSwapped.push({ holding, route: await routes.read(holding) })
+  for (const holding of railHoldings(rail)) {
+    try {
+      vaultSwapped.push({ holding, route: await routes.read(holding) })
+    } catch (error) {
+      // A holding the client refuses leaves the others their replay; a chain read fails the pass.
+      if (!isRouteRefused(error)) throw error
+      const failure = toFailure(error, "move.routeUnread")
+      result.setAside.push({ holdingId: holding.id, failure })
+      logger.warn(`[replayMoves] set aside ${holding.id}: ${failure.code} ${failure.detail ?? ""}`)
+    }
+  }
   const routed = vaultSwapped.filter(({ holding }) => holdings.includes(holding))
+  const read = new Set(vaultSwapped.map(({ holding }) => holding.id))
   // A holding the rail only swaps burns on its held bridge alone.
   const sources = [
-    ...holdings.flatMap((h) => [h.base, h.held]),
-    ...(rail.vaultSwapOnly ?? []).map((h) => h.held),
+    ...holdings.filter((h) => read.has(h.id)).flatMap((h) => [h.base, h.held]),
+    ...(rail.vaultSwapOnly ?? []).filter((h) => read.has(h.id)).map((h) => h.held),
   ]
   const bridges = sources.filter(
     (b, i) => sources.findIndex((o) => lower(o.portal) === lower(b.portal)) === i,
   )
-  const result: ReplayResult = { written: 0, unread: false, skipped: 0 }
   for (const bridge of bridges) {
     const { burns, unread } = await account.moveBurns(bridge, routes.rail)
     result.unread ||= unread
@@ -190,13 +203,14 @@ export async function replayPass(
   await deps.moves.ready
   const known = new Set((await loadRecords(deps.moves.view)).map((r) => lower(r.nonce)))
   let read: Promise<bigint> | undefined
-  const result: ReplayResult = { written: 0, unread: false, skipped: 0 }
+  const result: ReplayResult = { written: 0, unread: false, skipped: 0, setAside: [] }
   for (const bound of ports.rails.get()) {
     const head = () => (read ??= bound(({ routes }) => routes.head()))
     const rail = await bound((r) => replayRail(deps, ports.account, r, known, head, signal))
     result.written += rail.written
     result.unread ||= rail.unread
     result.skipped += rail.skipped
+    result.setAside.push(...rail.setAside)
   }
   return result
 }
@@ -205,8 +219,8 @@ export async function replayPass(
  * Rebuilds the account's moves once per session, after the first balance and the deposits' replay.
  * It then wakes `settle` and waits for its run, which claims the replayed deposits, so the boot sync
  * ends with them in, and marks `movesReplayed`. A failed pass backs off, as does one that met a burn
- * the node has not indexed, until a pass reads every burn; the milestone's own bound stops the boot
- * waiting on it. A rail bound later, such as a vault the account is found to hold, replays again.
+ * the node has not indexed or set a holding aside, until a pass reads every burn; the milestone's
+ * own bound stops the boot waiting on it. A rail bound later, such as a vault the account is found to hold, replays again.
  */
 export function replayMoves(
   deps: MovesDeps & {
@@ -222,11 +236,13 @@ export function replayMoves(
     every: "once",
     backoff: REPLAY_BACKOFF,
     async run({ ports, signal, wake }) {
-      const { unread } = await replayPass(deps, ports, signal)
+      const { unread, setAside } = await replayPass(deps, ports, signal)
       await within(wake(deps.settle), "replayMoves", { signal })
       if (signal.aborted) return
       deps.milestones.mark("movesReplayed")
       if (unread) throw new WalletError("scan.incomplete", "a move's burn is not indexed yet")
+      const [first] = setAside
+      if (first) throw new WalletError(first.failure.code, setAside.map((s) => s.holdingId).join())
     },
   })
 }

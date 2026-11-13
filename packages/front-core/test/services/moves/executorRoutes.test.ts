@@ -4,14 +4,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ExecutorHolding } from "@obsidion/core/oxide"
 import { noTerms, vaultSwapPaths } from "@obsidion/sdk"
 import type { VaultMoveBurn } from "@obsidion/sdk"
-import {
-  bytesToHex,
-  encodePacked,
-  getAddress,
-  type Address,
-  type Hex,
-  type PublicClient,
-} from "viem"
+import { bytesToHex, getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { describe, expect, it } from "vitest"
 import { executorMoveBurns, executorRoutes } from "../../../src/core/services/moves/executorRoutes"
 import type { ExecutorRoute } from "../../../src/core/services/moves/executorRoutes"
@@ -207,22 +200,6 @@ describe("executorRoutes.vaultSwap", () => {
     getChainId: async () => 1,
     readContract: async ({ functionName }: { functionName: keyof typeof PSM }) => PSM[functionName],
   } as unknown as PublicClient
-  /** A path as the route's swap step packs it. */
-  const packed = ({
-    tokenIn,
-    hops,
-  }: {
-    tokenIn: Hex
-    hops: readonly { fee: number; tokenOut: Hex }[]
-  }) =>
-    hops
-      .reduce(
-        (path, hop) => encodePacked(["bytes", "uint24", "address"], [path, hop.fee, hop.tokenOut]),
-        tokenIn,
-      )
-      .slice(2)
-      .toLowerCase()
-
   it("builds a swap on the path its quote was for, here a direct pair over the joined path", async () => {
     const routes = executorRoutes({ l1: client, eth: { feed: FEED } })
     const [from, to] = await Promise.all([
@@ -252,12 +229,14 @@ describe("executorRoutes.vaultSwap", () => {
       minOut: 4n,
       withdrawalFee: 0n,
       out: { minOut: AMOUNT - 1n, conversionMinOut: 0n },
-      path: pair,
     }
-    const { withdrawal } = routes.vaultSwap!.build(from, to, args, quote)
-    if (!("multiStep" in withdrawal)) throw new Error("a swap runs on the executor")
-    const route = bytesToHex(withdrawal.multiStep.operation.userPayload)
-    expect([route.includes(packed(pair)), route.includes(packed(joined))]).toEqual([true, false])
+    // Without the quote's path, the build takes the first candidate: the joined one.
+    const payload = (path: typeof pair) => {
+      const { withdrawal } = routes.vaultSwap!.build(from, to, args, { ...quote, path })
+      if (!("multiStep" in withdrawal)) throw new Error("a swap runs on the executor")
+      return bytesToHex(withdrawal.multiStep.operation.userPayload)
+    }
+    expect(payload(pair)).not.toBe(payload(joined))
   })
 })
 

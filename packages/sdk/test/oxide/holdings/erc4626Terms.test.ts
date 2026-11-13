@@ -24,6 +24,31 @@ describe("erc4626Terms", () => {
       out: [[ERC4626_ADAPTER, "erc4626Redeem", VAULT, USDS, 8n]],
     })
   })
+
+  it("reads a run's figure from the vault's last event before the deposit, in its tx only", async () => {
+    const TX = `0x${"a1".repeat(32)}` as const
+    const deposit = { txHash: TX, logIndex: 5, blockNumber: 9n, amount: 1n }
+    const log = (transactionHash: string, logIndex: number, assets: bigint) => ({
+      transactionHash,
+      logIndex,
+      args: { assets },
+    })
+    const runs = (logs: ReturnType<typeof log>[]) =>
+      ({ getContractEvents: async () => logs } as unknown as PublicClient)
+    const { ran } = erc4626Terms.bind(
+      client(() => undefined),
+      USDS_VAULT,
+      MULTI_STEP,
+    )
+    const logs = [
+      log(TX, 2, 3n),
+      log(TX, 4, 7n),
+      log(TX, 6, 11n),
+      log(`0x${"b2".repeat(32)}`, 1, 13n),
+    ]
+    expect(await ran(runs(logs), "in", deposit)).toBe(7n)
+    await expect(ran(runs([]), "out", deposit)).rejects.toMatchObject({ code: "move.routeUnread" })
+  })
 })
 
 describe("erc4626Reader", () => {

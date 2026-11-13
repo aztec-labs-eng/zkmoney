@@ -75,12 +75,14 @@ async function releasedFunds(
     withdrawalId,
     deposit,
     terms,
+    direction,
     recovered,
   }: {
     executor: Address
     withdrawalId: Hex
     deposit: { portal: Address; recipientCommitment: Hex }
-    terms: { bound: BoundTerms; direction: MoveDirection }
+    terms: BoundTerms
+    direction: MoveDirection
     recovered: Address
   },
   range: BlockRange,
@@ -101,7 +103,7 @@ async function releasedFunds(
     const { txHash, recipient: to, blockNumber } = recovery
     return { kind: "recovered", txHash, to, token: recovered, blockNumber }
   }
-  const assets = await terms.bound.ran(l1, terms.direction, found)
+  const assets = await terms.ran(l1, direction, found)
   signal?.throwIfAborted()
   return { kind: "ran", ...(assets === undefined ? {} : { assets }) }
 }
@@ -199,7 +201,8 @@ export function executorRoutes(
           portal: movePortals(route, move.direction).destination,
           recipientCommitment: move.recipientCommitment,
         },
-        terms: { bound: route.holding.terms, direction: move.direction },
+        terms: route.holding.terms,
+        direction: move.direction,
         recovered: into ? route.base.token : route.held.token,
       } as const
       return releasedFunds(l1, funds, range, signal)
@@ -261,7 +264,8 @@ export function executorRoutes(
           executor: from.executor.address as Address,
           withdrawalId: move.withdrawalId,
           deposit: { portal: to.held.portal, recipientCommitment: move.recipientCommitment },
-          terms: { bound: to.holding.terms, direction: "in" },
+          terms: to.holding.terms,
+          direction: "in",
           recovered: from.held.token,
         } as const
         return releasedFunds(l1, funds, range, signal)

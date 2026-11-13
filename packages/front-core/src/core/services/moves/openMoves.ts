@@ -157,7 +157,7 @@ export const selectMoveRecoverable = (
 /**
  * Runs `use` with the rail that swaps `fromId` into `toId`, and both holdings in its port's
  * types: the rail that serves both, whichever rail moves each in and out. Refuses with
- * `move.noVaultSwap` when no rail does.
+ * `move.noVaultSwap` when no rail does, or the wallet does not offer the pair.
  */
 export async function withVaultSwap<T>(
   ports: Pick<MovePorts, "rails">,
@@ -176,7 +176,8 @@ export async function withVaultSwap<T>(
       const from = holdings.find((h) => h.id === fromId)
       const into = holdings.find((h) => h.id === toId)
       const vaultSwaps = rail.routes.vaultSwap
-      if (!from || !into || !vaultSwaps || toId === fromId) return undefined
+      if (!from || !into || !vaultSwaps || toId === fromId || !swapPairAllowed(from, into))
+        return undefined
       return () => use(rail, vaultSwaps, from, into)
     })
     if (run) return run()
@@ -330,11 +331,6 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
         if (!served(ports, id)) throw new WalletError("holding.noRoute", id)
       return withVaultSwap(ports, fromId, toId, ({ routes, listed }, vaultSwaps, from, into) => {
         if (!listed.has(toId)) throw new WalletError("move.exitOnly", toId)
-        if (!swapPairAllowed(from, into))
-          throw new WalletError(
-            "move.noVaultSwap",
-            `${fromId} to ${toId}: ${from.kind} to ${into.kind}`,
-          )
         return move(routes, from, "out", amount, operationId, reviewed, signal, {
           holding: into,
           vaultSwaps,

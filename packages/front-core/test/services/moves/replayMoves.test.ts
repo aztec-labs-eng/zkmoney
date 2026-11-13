@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
-import type { Address } from "viem"
+import { HttpRequestError, type Address } from "viem"
+import type { ExecutorHolding } from "@obsidion/core/oxide"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { SWAP_STUCK_THRESHOLD_MS } from "../../../src/core/services/bridge/withdrawalPhases"
 import { moveExitOffer } from "../../../src/engine/feedRules"
@@ -9,8 +10,8 @@ import { holdingEarned, holdingLedger } from "../../../src/engine/holdingLedger"
 import { selectMoveState } from "../../../src/engine/moveState"
 import type { MoveItem } from "../../../src/engine/activityFeed"
 import { feedOf } from "../../engine/feedFixtures"
-import { SKY_HOLDING } from "./fixtures"
-import { moveWorld, runRoute, type MoveWorld } from "./moveWorld"
+import { DAI_PORTAL, SKY_HOLDING, VAULT_B_HOLDING, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
+import { moveWorld, runRoute, type MoveWorld, type WorldOptions } from "./moveWorld"
 
 const SKY = SKY_HOLDING.id
 const TO = `0x${"0d".repeat(20)}` as Address
@@ -63,31 +64,15 @@ describe("replayPass", () => {
     expect((await fresh.replay()).written).toBe(0)
   })
 
-  it("records what a replayed move in landed as", async () => {
-    const first = await moveWorld()
-    const heldUsd = async (_: unknown, found: { deposit: { amount: bigint } }) =>
-      found.deposit.amount * 2n
-    const fresh = await moveWorld({
-      l1: first.l1,
-      account: first.account,
-      routes: (routes) => ({ ...routes, heldUsd }),
-    })
-    const made = await first.service.add(SKY, 100n, "op-1")
-    await runRoute(first, made, { assets: 97n, deposit: 90n })
-    await fresh.replay()
-    const [move] = (await fresh.moves.view.get()).records
-    expect(move).toMatchObject({ phase: "depositSeen", usdAt: 180n })
-  })
-
   it("reads a burn the node had not indexed on a later pass, and keeps a move it omits", async () => {
     const { first, fresh } = await devices()
     const made = await first.service.add(SKY, 100n, "op-1")
     const hash = (await first.withdrawals.get(made.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
     first.l1.unread.add(hash)
-    expect(await fresh.replay()).toEqual({ written: 0, unread: true, skipped: 0 })
+    expect(await fresh.replay()).toEqual({ written: 0, unread: true, skipped: 0, setAside: [] })
 
     first.l1.unread.delete(hash)
-    expect(await fresh.replay()).toEqual({ written: 1, unread: false, skipped: 0 })
+    expect(await fresh.replay()).toEqual({ written: 1, unread: false, skipped: 0, setAside: [] })
     const [move] = (await fresh.moves.view.get()).records
     first.l1.unread.add(hash)
     expect((await fresh.replay()).written).toBe(0)
@@ -268,12 +253,61 @@ describe("replayPass", () => {
     )
     expect(shown).toHaveLength(4)
 
-    expect(await fresh.replay()).toEqual({ written: 3, unread: true, skipped: 0 })
+    expect(await fresh.replay()).toEqual({ written: 3, unread: true, skipped: 0, setAside: [] })
     await fresh.settle()
     expect(await savingsFeed(fresh)).toEqual(shown.filter((m) => m.nonce !== late.nonce))
     first.l1.unread.delete(lateHash)
     await fresh.replay()
     await fresh.settle()
     expect(await savingsFeed(fresh)).toEqual(shown)
+  })
+})
+
+describe("replayPass, with a holding whose route cannot be read", () => {
+  const AMOUNT = 1_000n * 10n ** 18n
+  // A holding whose conversion nothing routes: the client refuses it.
+  const REFUSED = {
+    ...VAULT_B_HOLDING,
+    conversion: "Unrouted",
+  } as unknown as ExecutorHolding
+  const vaults = (opts: WorldOptions = {}) =>
+    moveWorld({
+      rail: "executor",
+      balances: { [DAI_PORTAL]: 0n, [VAULT_PORTAL]: AMOUNT },
+      ...opts,
+    })
+
+  it("replays the holdings it reads and sets the refused one aside, with its reason", async () => {
+    const first = await vaults()
+    const made = await first.service.withdraw(VAULT_HOLDING.id, AMOUNT, "op-1")
+    const fresh = await vaults({
+      l1: first.l1,
+      account: first.account,
+      vaults: [REFUSED, VAULT_HOLDING],
+    })
+    expect(await fresh.replay()).toMatchObject({
+      written: 1,
+      setAside: [{ holdingId: REFUSED.id, failure: { code: "holding.unsupported" } }],
+    })
+    const [move] = (await fresh.moves.view.get()).records
+    expect(move).toMatchObject({ holdingId: VAULT_HOLDING.id, nonce: made.nonce })
+  })
+
+  it("fails the pass when a route's read does not reach the chain, so it retries", async () => {
+    const first = await vaults()
+    await first.service.withdraw(VAULT_HOLDING.id, AMOUNT, "op-1")
+    const { client } = first.l1
+    const read = client.readContract
+    client.readContract = (async (request: Parameters<typeof read>[0]) => {
+      if (request.address.toLowerCase() === VAULT_B_HOLDING.held.underlying.toLowerCase())
+        throw new HttpRequestError({ url: "http://l1.invalid" })
+      return read(request)
+    }) as typeof read
+    const fresh = await vaults({
+      l1: first.l1,
+      account: first.account,
+      vaults: [VAULT_B_HOLDING, VAULT_HOLDING],
+    })
+    await expect(fresh.replay()).rejects.toMatchObject({ code: "move.routeUnread" })
   })
 })

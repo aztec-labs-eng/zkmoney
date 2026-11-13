@@ -3,7 +3,8 @@
 import type { ExecutorHolding, MultiStepExecutor, TermsKind } from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
 import type { Step } from "@oxide/l1-contracts/multi_step/index.js"
-import type { Hash, PublicClient } from "viem"
+import type { PublicClient } from "viem"
+import type { PortalDeposit } from "../../services/sipa/sipaChain.js"
 import type { MoveDirection } from "./conversion.js"
 import type { HoldingDeployment } from "./holdingDeployment.js"
 
@@ -20,12 +21,7 @@ export interface TermsReader {
 }
 
 /** The portal deposit a route's run ends in: the run is in the same tx, before it. */
-export interface RunDeposit {
-  txHash: Hash
-  logIndex: number
-  blockNumber: bigint
-  amount: bigint
-}
+export type RunDeposit = Pick<PortalDeposit, "txHash" | "logIndex" | "blockNumber" | "amount">
 
 export type RunClient = Pick<PublicClient, "getContractEvents">
 

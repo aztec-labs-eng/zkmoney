@@ -7,18 +7,12 @@ import { WalletError } from "@obsidion/core/errors"
 import type { UniswapV3Path } from "@oxide/l1-contracts/multi_step/index.js"
 import { checkedMultiStepRemainder } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
 import type { PortalTokenPrice } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
-import {
-  BaseError,
-  ContractFunctionRevertedError,
-  ContractFunctionZeroDataError,
-  ExecutionRevertedError,
-  RawContractError,
-  erc20Abi,
-} from "viem"
+import { erc20Abi } from "viem"
 import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import type { EthUsdSource } from "../tip/tipQuote.js"
 import { quoteStep } from "./conversion.js"
 import type { HoldingRoute } from "./holdingDeployment.js"
+import { isRevert } from "./routeErrors.js"
 import {
   MOVE_BUFFER_BPS,
   SIMULATION_COMMITMENT,
@@ -76,21 +70,6 @@ async function assetUsd(
 type JoinedPaths = readonly [UniswapV3Path, ...UniswapV3Path[]]
 
 const hasJoinedPaths = (paths: readonly UniswapV3Path[]): paths is JoinedPaths => paths.length > 0
-
-/** Whether `error` is a call the chain ran and reverted, rather than a failure to read the chain. */
-function isRevert(error: unknown): boolean {
-  const cause = error instanceof WalletError ? error.cause : error
-  return (
-    cause instanceof BaseError &&
-    cause.walk(
-      (e) =>
-        e instanceof ContractFunctionRevertedError ||
-        e instanceof ContractFunctionZeroDataError ||
-        e instanceof ExecutionRevertedError ||
-        e instanceof RawContractError,
-    ) !== null
-  )
-}
 
 /**
  * `read` on each of `paths`, skipping those that revert. Throws any other failure, and the first

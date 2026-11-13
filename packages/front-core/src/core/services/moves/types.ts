@@ -74,7 +74,8 @@ export interface FoundDeposit {
 
 /**
  * `ran`: the route paid the destination portal, and the vault took in, moving in, or paid out,
- * moving out, `assets` of its asset, where its terms show it. `recovered`: `token` went back to `to`.
+ * moving out, `assets` of its asset, where its terms show it. `recovered`: `token` went back to
+ * `to`.
  */
 export type MoveOutcome =
   | { kind: "ran"; assets?: bigint }
@@ -152,7 +153,8 @@ export interface MoveRoutes<
   ) => Promise<FoundDeposit | undefined>
   /**
    * What `deposit`, landed in `route`'s holding, was worth at its block, in dollars at
-   * `DEFAULT_DECIMALS`. Undefined for a holding with no price. Absent on rails with none.
+   * `DEFAULT_DECIMALS`. Undefined for a holding with no price. Absent on a rail with no priced
+   * holding.
    */
   heldUsd?: (route: R, deposit: FoundDeposit) => Promise<bigint | undefined>
   /**

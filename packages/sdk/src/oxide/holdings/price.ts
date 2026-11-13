@@ -138,10 +138,10 @@ export async function readHeldUsdAt(
 ): Promise<PortalTokenPrice | undefined> {
   if (!deployment.spot) return undefined
   const { held, spot } = deployment
-  const decimals = await client.readContract({
-    address: held.asset,
-    abi: erc20Abi,
-    functionName: "decimals",
-  })
+  const decimals = await client
+    .readContract({ address: held.asset, abi: erc20Abi, functionName: "decimals" })
+    .catch((error: unknown) => {
+      throw priceUnread(spot.price, error)
+    })
   return readAssetUsdAt(client, spot.price, decimals, blockNumber)
 }

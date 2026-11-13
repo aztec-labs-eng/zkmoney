@@ -143,13 +143,17 @@ describe("readAssetUsdAt", () => {
   })
 
   it("prices a spot holding's asset at that block in its decimals, and a vault not at all", async () => {
-    // WBTC and its feed both have 8 decimals.
     const held = { portal: WBTC, token: WBTC, asset: WBTC }
     const spot = { path: [], price: BTC_USD, maxSlippageBps: 200n }
-    const client = atBlock(6_500_000_000_000n)
+    const feed = atBlock(6_500_000_000_000n)
+    // The asset answers 6 decimals; its feed, 8.
+    const client = {
+      readContract: (read: { address: string; functionName: string; blockNumber?: bigint }) =>
+        read.address === WBTC ? Promise.resolve(6) : feed.readContract(read as never),
+    } as unknown as PriceClient
     expect(await readHeldUsdAt(client, { held, spot }, PAST)).toEqual({
       usdPerToken: 65_000n * 10n ** 18n,
-      decimals: 8,
+      decimals: 6,
     })
     expect(await readHeldUsdAt(client, { held }, PAST)).toBeUndefined()
   })
