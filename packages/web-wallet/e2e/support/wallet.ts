@@ -207,6 +207,12 @@ export async function continueToReview(
   return confirm
 }
 
+/** Opens the payment link form from the Wallet page's promo. */
+export async function openPaymentLink(page: Page) {
+  await leavePortfolio(page)
+  await page.getByRole("button", { name: "Create payment link" }).click()
+}
+
 /** The home screen's balance, in whole dollars. Home is where it renders, so go there first. */
 export async function walletBalance(page: Page): Promise<number> {
   await leavePortfolio(page)

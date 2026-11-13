@@ -8,6 +8,7 @@ import {
   raceErrorModal,
 } from "../support/browser"
 import { fundWalletBalance } from "../support/l1"
+import { openPaymentLink } from "../support/wallet"
 import { hasCachedNameClaim, onboard } from "../support/onboarding"
 
 // The paylink rail on the REAL (oxide/asserted) token, end to end, between two onboarded
@@ -56,7 +57,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // passkey signature covers the escrow's funding pull; the proof runs
   // in-browser). First batch on the sponsored rail, so it carries that rail's
   // subscribe and the account setup beside the deposit.
-  await page.getByRole("button", { name: "Create payment link" }).click()
+  await openPaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
   await page.getByRole("button", { name: "Confirm" }).click()
@@ -101,7 +102,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // ── A second direct link, this time claimed by someone else. /link hands every signed-in
   // browser to Home's claim modal, the creator included: both see a countdown during grace and
   // Accept once the chain clock crosses `from_claimable`.
-  await page.getByRole("button", { name: "Create payment link" }).click()
+  await openPaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
   await page.getByRole("button", { name: "Confirm" }).click()
@@ -149,7 +150,7 @@ function claimModal(page: Page) {
 /** In-app return to Home (no reload — in-app routing keeps the PXE warm). */
 async function goHome(page: Page) {
   await page.evaluate(() => {
-    history.pushState(null, "", "/")
+    history.pushState(null, "", "/wallet")
     dispatchEvent(new PopStateEvent("popstate"))
   })
   await expect(page.getByRole("button", { name: "Create payment link" })).toBeVisible({

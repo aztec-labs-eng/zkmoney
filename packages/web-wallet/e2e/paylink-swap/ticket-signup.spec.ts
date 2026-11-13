@@ -17,7 +17,7 @@ import {
   storedRegistrationTerms,
 } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
-import { walletBalance, homeScreen } from "../support/wallet"
+import { walletBalance, homeScreen, openPaymentLink } from "../support/wallet"
 
 type StoredBurn = { recipient: string; phase: string; l2TxHash?: string; error?: string }
 
@@ -36,7 +36,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
   forwardBrowserProblems(page, "creator")
   const creatorAddress = await onboard(page, suiteHandle("gtc"), FLOW_TIMEOUT)
   await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
-  await page.getByRole("button", { name: "Create payment link" }).click()
+  await openPaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill("20")
   await page.getByLabel("Add note (optional)").fill("golden ticket")
   await page.getByRole("button", { name: "Next" }).click()

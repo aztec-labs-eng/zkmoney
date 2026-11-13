@@ -13,6 +13,7 @@ import {
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
+import { openPaymentLink } from "../support/wallet"
 import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
 
 // Two real, onboarded browser accounts. The running relayer must finalize the burn AND execute
@@ -38,7 +39,7 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
     forwardBrowserProblems(recipient, "recipient")
     await onboard(recipient, `${handle}r`, FLOW_TIMEOUT)
     await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
-    await page.getByRole("button", { name: "Create payment link" }).click()
+    await openPaymentLink(page)
     await page.getByLabel("Amount", { exact: true }).fill("20")
     await page.getByRole("button", { name: "Next" }).click()
     await page.getByRole("button", { name: "Confirm", exact: true }).click()
