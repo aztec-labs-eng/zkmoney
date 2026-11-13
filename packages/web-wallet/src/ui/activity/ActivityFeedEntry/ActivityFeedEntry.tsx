@@ -61,13 +61,21 @@ import {
   activityType,
   type ActivityType,
 } from "../../../features/activity/activityView"
+import { CoinIcon } from "../../CoinIcon/CoinIcon"
+import { ICONS } from "../../CoinIcon/coinIcons"
 import copy from "./ActivityFeedEntry.copy"
 
-/** A vault as the Activity page names it, by holding id. */
-export type VaultNames = ReadonlyMap<string, string>
+/** A vault as the Activity page names and draws it: its name, and its coin when its symbol is known. */
+export interface VaultFace {
+  name: string
+  coin?: string
+}
+
+/** Each vault's face, by holding id. */
+export type VaultFaces = ReadonlyMap<string, VaultFace>
 
 /** Savings' vaults, named as the Savings page names them. */
-export function useVaults(): readonly { id: string; name: string }[] {
+export function useVaults(): readonly ({ id: string } & VaultFace)[] {
   const savings = useSavings()
   const { holdingCopy } = useSession().page.config
   return useMemo(
@@ -75,14 +83,15 @@ export function useVaults(): readonly { id: string; name: string }[] {
       selectHoldingRows(savings, holdingCopy).map((row) => ({
         id: row.id,
         name: holdingFace(row).title,
+        coin: row.symbol === undefined ? undefined : ICONS[row.symbol],
       })),
     [savings, holdingCopy],
   )
 }
 
-export function useVaultNames(): VaultNames {
+export function useVaultFaces(): VaultFaces {
   const vaults = useVaults()
-  return useMemo(() => new Map(vaults.map((v) => [v.id, v.name])), [vaults])
+  return useMemo(() => new Map(vaults.map((v) => [v.id, v])), [vaults])
 }
 
 const TILE: Record<ActivityType, { icon: string; tone: ActivityTileTone }> = {
@@ -96,6 +105,8 @@ const TILE: Record<ActivityType, { icon: string; tone: ActivityTileTone }> = {
 /** What an entry says: its title, its state's word, a line that replaces its time, its figure. */
 interface EntryWords {
   title: string
+  /** A coin that fills the tile in place of the glyph, such as a vault's. */
+  coin?: string
   /** What kind of entry it is, where the title alone does not say, such as "Registration". */
   kind?: string
   label?: StatusLabel | string
@@ -106,7 +117,7 @@ interface EntryWords {
 function moveWords(
   item: MoveItem,
   perspective: SavingsAccount,
-  vaults: VaultNames,
+  vaults: VaultFaces,
   host: ReturnType<typeof useActivityHost>,
 ): EntryWords {
   const { move, state } = item
@@ -116,8 +127,9 @@ function moveWords(
   const figure = savingsMoveFigure(move, perspective, host.movePrice(move.holdingId))
   const eta = host.savingsEta(move, item.burn)
   return {
+    coin: vault?.coin,
     title: vault
-      ? fmt(into ? copy.title.toVault : copy.title.fromVault, { vault })
+      ? fmt(into ? copy.title.toVault : copy.title.fromVault, { vault: vault.name })
       : into
       ? copy.title.toSavings
       : copy.title.fromSavings,
@@ -141,7 +153,7 @@ function moveWords(
   }
 }
 
-function useWords(item: FeedItem, vaults: VaultNames): EntryWords {
+function useWords(item: FeedItem, vaults: VaultFaces): EntryWords {
   const host = useActivityHost()
   const { page } = useSession()
   const recipient = item.kind === "withdrawal" ? item.record.recipient : undefined
@@ -362,6 +374,7 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
       }
       icon={tile.icon}
       tone={tile.tone}
+      leading={words.coin ? <CoinIcon token={{ icon: words.coin }} size={44} /> : undefined}
       badge={status === "failed" ? "failed" : status === "inProgress" ? "progress" : undefined}
       badgeLabel={
         status === "failed"
@@ -378,13 +391,13 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
 }
 
 /** One entry of Main's feed, in the Activity page's row. */
-export function ActivityFeedEntry({ item, vaults }: { item: FeedItem; vaults: VaultNames }) {
+export function ActivityFeedEntry({ item, vaults }: { item: FeedItem; vaults: VaultFaces }) {
   const words = useWords(item, vaults)
   return <Entry item={item} words={words} type={activityType(item) ?? "received"} />
 }
 
 /** One Savings move, as the Savings account sees it. */
-export function SavingsFeedEntry({ item, vaults }: { item: MoveItem; vaults: VaultNames }) {
+export function SavingsFeedEntry({ item, vaults }: { item: MoveItem; vaults: VaultFaces }) {
   const host = useActivityHost()
   return <Entry item={item} words={moveWords(item, "savings", vaults, host)} type="moves" />
 }
