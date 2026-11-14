@@ -48,8 +48,10 @@ const isOpaque = ({ colorType, chunks }: ReturnType<typeof png>) =>
 
 describe("Home Screen manifest and icons", () => {
   it("links the manifest and an opaque 180×180 touch icon from index.html", () => {
-    expect(INDEX_HTML).toContain('<link rel="manifest" href="/manifest.webmanifest" />')
-    expect(INDEX_HTML).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png" />')
+    const href = (rel: string) =>
+      INDEX_HTML.match(new RegExp(`<link rel="${rel}" href="([^"]+)"`))?.[1]
+    expect(href("manifest")).toBe("/manifest.webmanifest")
+    expect(href("apple-touch-icon")).toBe("/apple-touch-icon.png")
     const icon = png(publicFile("apple-touch-icon.png"))
     expect([icon.width, icon.height, isOpaque(icon)]).toEqual([180, 180, true])
   })
