@@ -3,7 +3,7 @@ export default {
     title: "Your passkey is ready",
     protection: "Protection",
     addBackup: "Add a backup passkey",
-    toWallet: "Go to your wallet",
+    fundAccount: "Fund account",
     withoutBackup: "Continue without a backup",
   },
   passkey: {
@@ -42,6 +42,5 @@ export default {
     onAccount: "On this account",
     signup: "Sign-up passkey",
     backup: "Backup passkey",
-    toWallet: "Go to your wallet",
   },
 } as const

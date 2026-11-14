@@ -1,4 +1,4 @@
-// The passkey-ready card's ways on: a synced passkey goes to the wallet, one on a single device
+// The passkey-ready card's ways on: a synced passkey goes on to funding, one on a single device
 // leads with the backup, and no backup is offered where the registration can't install one.
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -24,8 +24,8 @@ const text = (id: string) => host.querySelector(`[data-testid="${id}"]`)?.textCo
 
 describe("PasskeyReadyStep", () => {
   it.each([
-    ["synced, offered", SYNCED, true, "good", "Go to your wallet", "Add a backup passkey", null],
-    ["synced, not offered", SYNCED, false, "good", "Go to your wallet", null, null],
+    ["synced, offered", SYNCED, true, "good", "Fund account", "Add a backup passkey", null],
+    ["synced, not offered", SYNCED, false, "good", "Fund account", null, null],
     [
       "on a key, offered",
       ON_KEY,
@@ -35,7 +35,7 @@ describe("PasskeyReadyStep", () => {
       null,
       "Continue without a backup",
     ],
-    ["on a key, not offered", ON_KEY, false, "poor", "Go to your wallet", null, null],
+    ["on a key, not offered", ON_KEY, false, "poor", "Fund account", null, null],
   ])("%s", (_, passkey, offered, level, primary, addRow, secondary) => {
     const onAdd = vi.fn()
     const onContinue = vi.fn()
@@ -45,6 +45,7 @@ describe("PasskeyReadyStep", () => {
           passkey={passkey}
           offered={offered}
           busy={false}
+          continueLabel="Fund account"
           onAdd={onAdd}
           onContinue={onContinue}
         />,

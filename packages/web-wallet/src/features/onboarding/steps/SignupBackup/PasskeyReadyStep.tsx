@@ -16,6 +16,7 @@ export function PasskeyReadyStep({
   passkey,
   offered,
   busy,
+  continueLabel,
   onAdd,
   onContinue,
   onClose,
@@ -24,6 +25,8 @@ export function PasskeyReadyStep({
   /** The registration installs a backup beside the sign-up passkey. */
   offered: boolean
   busy: boolean
+  /** The main path's label: funding the account, or a ticket's claim. */
+  continueLabel: string
   onAdd: () => void
   onContinue: () => void
   onClose?: () => void
@@ -31,7 +34,7 @@ export function PasskeyReadyStep({
   const level = protectionLevel({ passkeys: 1, deviceBound: passkey.deviceBound })
   const leadsWithBackup = offered && level === "poor"
   const row = signupPasskeyRow(passkey)
-  const toWallet = { label: copy.ready.toWallet, onClick: onContinue, loading: busy }
+  const next = { label: continueLabel, onClick: onContinue, loading: busy }
   return (
     <OnboardingCard onClose={onClose}>
       <SheetShell
@@ -40,7 +43,7 @@ export function PasskeyReadyStep({
         primary={
           leadsWithBackup
             ? { label: copy.ready.addBackup, onClick: onAdd, testId: "signup-ready-backup" }
-            : { ...toWallet, testId: "signup-ready-continue" }
+            : { ...next, testId: "signup-ready-continue" }
         }
         {...(leadsWithBackup && {
           secondary: {

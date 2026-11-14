@@ -90,7 +90,7 @@ test("golden ticket: a backup passkey at sign-up rides the ticket's registration
     await shot(visitor, "c5-a3-backup")
     await visitor.getByTestId("signup-backup-add").click()
     const done = visitor.getByTestId("signup-account-ready-continue")
-    await expect(done).toBeVisible({ timeout: 180_000 })
+    await expect(done).toHaveText("Claim your payment", { timeout: 180_000 })
     await shot(visitor, "c6-a4-account-ready")
     await done.click()
     await expect(visitor.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: 300_000 })

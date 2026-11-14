@@ -9,12 +9,15 @@ export function AccountReadyStep({
   root,
   backup,
   busy,
+  continueLabel,
   onContinue,
   onClose,
 }: {
   root: SignupPasskey
   backup: SignupPasskey
   busy: boolean
+  /** The main path's label: funding the account, or a ticket's claim. */
+  continueLabel: string
   onContinue: () => void
   onClose?: () => void
 }) {
@@ -25,7 +28,7 @@ export function AccountReadyStep({
         title={copy.accountReady.title}
         lead={copy.accountReady.lead}
         primary={{
-          label: copy.accountReady.toWallet,
+          label: continueLabel,
           onClick: onContinue,
           loading: busy,
           testId: "signup-account-ready-continue",

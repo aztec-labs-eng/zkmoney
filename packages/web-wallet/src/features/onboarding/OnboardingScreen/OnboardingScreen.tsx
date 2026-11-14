@@ -95,6 +95,7 @@ import { pendingEntry } from "../../registration/registrationTasks"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./OnboardingScreen.copy"
+import signupCopy from "../steps/SignupBackup/SignupBackup.copy"
 import styles from "./OnboardingScreen.module.css"
 import { retryChoiceFor } from "./createFailure"
 import { openSignupFlow, type SignupInputs } from "./signupFlow"
@@ -818,6 +819,7 @@ export function OnboardingScreen({
       : undefined
   // A ticket signup holds its link's binding, so its backup sheets close only through their buttons.
   const backupClose = fromPaylink || s.backupBusy ? undefined : flow.closeToInvite
+  const signupContinueLabel = fromPaylink ? copy.claimPayment : signupCopy.ready.fundAccount
   const modals = step !== "invite" && (
     <ModalFrame label={copy.sheetLabel} onClose={sheetClose}>
       {/* One frame from the terms through the ceremony + claim: the same sheet the address
@@ -900,6 +902,7 @@ export function OnboardingScreen({
           passkey={s.rootPasskey}
           offered={s.backupOffered === true}
           busy={s.modalBusy}
+          continueLabel={signupContinueLabel}
           onAdd={flow.pickBackup}
           onContinue={flow.readyContinue}
           onClose={backupClose}
@@ -921,6 +924,7 @@ export function OnboardingScreen({
           root={s.rootPasskey}
           backup={s.backupPasskey}
           busy={s.modalBusy}
+          continueLabel={signupContinueLabel}
           onContinue={flow.readyContinue}
           onClose={backupClose}
         />
