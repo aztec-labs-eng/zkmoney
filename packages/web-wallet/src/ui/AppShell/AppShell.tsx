@@ -1,4 +1,11 @@
-import { GradientInitialAvatar, Icon, ZkMoneyRoot, type IconName } from "@obsidion/web-ds"
+import {
+  GradientInitialAvatar,
+  Icon,
+  TabBar,
+  ZkMoneyRoot,
+  type IconName,
+  type TabConfig,
+} from "@obsidion/web-ds"
 import { useCallback, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
@@ -88,10 +95,10 @@ const NAV_PHONE: NavItem[] = [
   { label: copy.nav.activity, icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: copy.nav.settings, icon: "settings", path: "/settings" }
-/** Phone tab bar: Home and the four payment actions, in the menu's order. */
-const NAV_TABS: NavItem[] = NAV_PHONE.filter(
+/** Phone tab bar: Home and the four payment actions, in the menu's order, each named by its path. */
+const NAV_TABS: TabConfig[] = NAV_PHONE.filter(
   ({ path }) => path !== "/activity" && path !== "/savings",
-)
+).map(({ label, icon, path }) => ({ name: path, label, icon }))
 /** Savings shows only once its deployment is known. */
 const navItems = (items: NavItem[], savings: boolean) =>
   items.filter((item) => item.path !== "/savings" || savings)
@@ -255,12 +262,12 @@ export function SidebarLayout({
     return () => scroller.removeEventListener("scroll", update)
   }, [phone])
 
-  const go = (item: NavItem) => {
+  const go = (path: string) => {
     setOpen(false)
-    if (awaitingActivation && ACTIVATION_GATED.has(item.path)) return navigate("/deposit")
-    const action = NAV_ACTIONS[item.path]
-    if (action && unlocked) guard(action, () => navigate(item.path))
-    else navigate(item.path)
+    if (awaitingActivation && ACTIVATION_GATED.has(path)) return navigate("/deposit")
+    const action = NAV_ACTIONS[path]
+    if (action && unlocked) guard(action, () => navigate(path))
+    else navigate(path)
   }
 
   const navButton = (item: NavItem) => (
@@ -271,7 +278,7 @@ export function SidebarLayout({
         .filter(Boolean)
         .join(" ")}
       aria-current={active === item.path ? "page" : undefined}
-      onClick={() => go(item)}
+      onClick={() => go(item.path)}
     >
       {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
       <span>{item.label}</span>
@@ -315,7 +322,7 @@ export function SidebarLayout({
         type="button"
         className={`zkm-btn-reset ${styles.sidebarIdentity}`}
         aria-label={fmt(copy.home, { identity: identityLabel })}
-        onClick={() => go(NAV_PHONE[0])}
+        onClick={() => go(NAV_PHONE[0].path)}
       >
         {identityMeta}
       </button>
@@ -412,23 +419,7 @@ export function SidebarLayout({
 
   const tabBar = phone && unlocked && !pageHeader && (
     <nav className="ww-tabbar" aria-label={copy.quickNav}>
-      {NAV_TABS.map((item) => (
-        <button
-          key={item.label}
-          type="button"
-          className={[
-            `zkm-btn-reset ${styles.tabbarItem}`,
-            active === item.path ? styles.tabbarItemActive : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          aria-current={active === item.path ? "page" : undefined}
-          onClick={() => go(item)}
-        >
-          <PhoneIcon name={item.icon} />
-          <span>{item.label}</span>
-        </button>
-      ))}
+      <TabBar tabs={NAV_TABS} activeTab={active} onTabChange={go} gap={4} />
     </nav>
   )
 

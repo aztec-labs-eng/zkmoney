@@ -46,6 +46,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   Spinner: () => null,
+  TabBar: () => null,
   TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
     <button aria-label={ariaLabel} onClick={onClick} />
   ),

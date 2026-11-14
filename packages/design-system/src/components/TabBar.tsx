@@ -12,6 +12,8 @@ export interface TabBarProps {
   tabs: TabConfig[]
   activeTab: string
   onTabChange?: (name: string) => void
+  /** Space between tabs, px. */
+  gap?: number
   className?: string
 }
 
@@ -28,31 +30,30 @@ const BAR_SIDE_PAD = 4 + LENS_OVERHANG
  * chrome; both the bar and the indicator are live glass (@samasante/liquid-glass):
  * Chrome/Edge bend the backdrop, Safari/Firefox get frost + tint + edge light.
  */
-export function TabBar({ tabs, activeTab, onTabChange, className }: TabBarProps) {
+export function TabBar({ tabs, activeTab, onTabChange, gap = 16, className }: TabBarProps) {
   const n = tabs.length
-  const activeIndex = Math.max(
-    0,
-    tabs.findIndex((t) => t.name === activeTab),
-  )
+  const activeIndex = tabs.findIndex((t) => t.name === activeTab)
   // Glass pins display:inline-block inline, so the flex layout must come through the style prop.
   return (
     <Glass
       className={["zkm-tab-bar", className].filter(Boolean).join(" ")}
-      style={{ display: "flex" }}
+      style={{ display: "flex", gap }}
     >
-      <Glass
-        className="zkm-tab-bar__indicator"
-        optics={INDICATOR_OPTICS}
-        style={{
-          // Glass only honors position from the style prop (it pins relative inline otherwise).
-          position: "absolute",
-          left: `${BAR_SIDE_PAD - LENS_OVERHANG}px`,
-          width: `calc((100% - ${2 * BAR_SIDE_PAD}px - ${16 * (n - 1)}px) / ${n} + ${2 * LENS_OVERHANG}px)`,
-          // translateX % is relative to the lens's own (overhung) width, so the
-          // per-tab step trims the overhang back out: lensW + (gap - 2*overhang) = tabW + gap.
-          transform: `translateX(calc(${activeIndex} * (100% + ${16 - 2 * LENS_OVERHANG}px)))`,
-        }}
-      />
+      {activeIndex >= 0 && (
+        <Glass
+          className="zkm-tab-bar__indicator"
+          optics={INDICATOR_OPTICS}
+          style={{
+            // Glass only honors position from the style prop (it pins relative inline otherwise).
+            position: "absolute",
+            left: `${BAR_SIDE_PAD - LENS_OVERHANG}px`,
+            width: `calc((100% - ${2 * BAR_SIDE_PAD}px - ${gap * (n - 1)}px) / ${n} + ${2 * LENS_OVERHANG}px)`,
+            // translateX % is relative to the lens's own (overhung) width, so the
+            // per-tab step trims the overhang back out: lensW + (gap - 2*overhang) = tabW + gap.
+            transform: `translateX(calc(${activeIndex} * (100% + ${gap - 2 * LENS_OVERHANG}px)))`,
+          }}
+        />
+      )}
       {tabs.map((t) => {
         const active = t.name === activeTab
         return (
@@ -61,7 +62,7 @@ export function TabBar({ tabs, activeTab, onTabChange, className }: TabBarProps)
             type="button"
             className={`zkm-btn-reset zkm-tab-bar__tab${active ? " zkm-tab-bar__tab--active" : ""}`}
             onClick={() => onTabChange?.(t.name)}
-            aria-current={active || undefined}
+            aria-current={active ? "page" : undefined}
           >
             <span className="zkm-tab-bar__icon">
               <Icon name={t.icon} size={t.icon === "person" ? 21 : 20} />
@@ -75,11 +76,11 @@ export function TabBar({ tabs, activeTab, onTabChange, className }: TabBarProps)
 }
 
 /** Positions a TabBar at the bottom of a screen with the dark halo glow behind it. */
-export function TabBarShell({ tabs, activeTab, onTabChange, className }: TabBarProps) {
+export function TabBarShell({ tabs, activeTab, onTabChange, gap, className }: TabBarProps) {
   return (
     <div className={["zkm-tab-shell", className].filter(Boolean).join(" ")}>
       <div className="zkm-tab-shell__halo" />
-      <TabBar tabs={tabs} activeTab={activeTab} onTabChange={onTabChange} />
+      <TabBar tabs={tabs} activeTab={activeTab} onTabChange={onTabChange} gap={gap} />
     </div>
   )
 }
