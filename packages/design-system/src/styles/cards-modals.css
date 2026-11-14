@@ -969,6 +969,13 @@
   margin: 2px 0;
   color: var(--text-secondary);
 }
+.zkm-info-box--alert {
+  border-color: color-mix(in srgb, var(--accent-pink) 35%, transparent);
+  background: color-mix(in srgb, var(--accent-pink) 8%, transparent);
+}
+.zkm-info-box--alert .zkm-info-box__icon {
+  color: var(--accent-pink);
+}
 .zkm-info-box__text {
   display: flex;
   flex: 1;

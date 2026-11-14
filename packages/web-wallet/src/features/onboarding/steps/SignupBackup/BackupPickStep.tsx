@@ -84,6 +84,7 @@ export function BackupPickStep({
       >
         {refused ? (
           <InfoBox
+            tone="alert"
             title={
               manager ? fmt(copy.backup.refusedTitle, { manager }) : copy.backup.refusedTitleUnnamed
             }
