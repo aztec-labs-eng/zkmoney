@@ -223,6 +223,38 @@ export async function bestEffort<T>(code: ErrorCode, work: Promise<T>): Promise<
   }
 }
 
+/** No rule's work grows past this much text, and nothing beyond it helps triage. */
+const SCRUB_LIMIT = 4_096
+
+const SCRUBS: readonly (readonly [RegExp, string])[] = [
+  [/\bMozilla\/\d[^\n]*/g, "[user-agent]"],
+  [/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "[url]"],
+  // No part crosses an `@`, so a run of them cannot make the match backtrack for seconds.
+  [/[^\s@]+@[^\s@]+/g, "[email]"],
+  [/@[\w.-]+/g, "[tag]"],
+  // Shortened around an ellipsis, as the wallet shows an address, or longer than a selector.
+  [/\b0x(?:[0-9a-f]+(?:…|\.{2,})[0-9a-f]+|[0-9a-f]{9,})/gi, "[hex]"],
+  // A key, hash, id or encoded secret: a long run that holds a digit, which a long name does not.
+  [/(?=[\w+/=-]*\d)[\w+/=-]{32,}/g, "[token]"],
+  // An amount: grouped or decimal digits, or six and more. Never the digits inside a word.
+  [/\b(?:\d+(?:[.,]\d+)+|\d{6,})/g, "[number]"],
+]
+
+/**
+ * Error text fit to leave for a third party: user agents, URLs, emails, tags, addresses, hashes,
+ * keys and amounts become labels. A 4-byte selector and a short code stay, and a label survives a
+ * second scrub. Text past `SCRUB_LIMIT` characters is dropped.
+ */
+export function scrubErrorText(text: string): string {
+  let kept = text
+  if (text.length > SCRUB_LIMIT) {
+    // A cut can split a secret into a shape no rule knows, so the cut-off word goes with it.
+    kept = text.slice(0, Math.max(0, text.slice(0, SCRUB_LIMIT + 1).search(/\s\S*$/)))
+    if (!kept.trim()) kept = "[token]"
+  }
+  return SCRUBS.reduce((scrubbed, [pattern, label]) => scrubbed.replace(pattern, label), kept)
+}
+
 /** `bestEffort` for synchronous work: a throw is logged and `fallback` returned. */
 export function bestEffortSync<T>(fn: () => T, fallback: T): T {
   try {

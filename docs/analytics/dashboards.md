@@ -653,13 +653,46 @@ Earlier API builds advanced the cursor before PostHog confirmed anything and dro
 
 ## Error reports (ULT-827)
 
-Each environment's analytics Postgres database stores error reports. The cloud console that staff read them in is deprecated. The wallet error modal's Report action and the campaign's "Report this issue" link submit the original diagnostics to `POST /v1/usage/error-reports`. Each accepted submission creates one `error_reports` row with its metadata and the `report_environment` that the server selects from its deployment tier. A report can carry an `env` device description: device class, OS and browser families and majors, and the passkey provider, in the `passkey_ceremony` vocabulary. When that provider is `other` and the page saw its passkey on this visit, `env` also carries the passkey's `aaguid`, so triage can tell which authenticator it was. Ingest stores a valid `env` in the `env` column and stores NULL for an invalid one; an invalid `env` never rejects the report. zkmoney-api does not export reports to PostHog, including when the environment's capture key is configured. Usage forwarding and the delayed paylink export use that key and are not affected.
+Each environment's analytics Postgres database stores error reports. The cloud console that staff read them in is deprecated. The wallet error modal's Report action and the campaign's "Report this issue" link submit to `POST /v1/usage/error-reports`. The wallet scrubs its report first; see [What a wallet report holds](#what-a-wallet-report-holds). In a tier with no `SENTRY_DSN`, each accepted submission creates one `error_reports` row with its metadata and the `report_environment` that the server selects from its deployment tier. A report can carry an `env` device description: device class, OS and browser families and majors, and the passkey provider, in the `passkey_ceremony` vocabulary. When that provider is `other` and the page saw its passkey on this visit, `env` also carries the passkey's `aaguid`, so triage can tell which authenticator it was. Ingest stores a valid `env` in the `env` column and stores NULL for an invalid one; an invalid `env` never rejects the report. zkmoney-api does not export reports to PostHog, including when the environment's capture key is configured. Usage forwarding and the delayed paylink export use that key and are not affected.
 
-The Report click is the submission consent, so it works with analytics consent enabled or disabled. The wallet sends a report-scoped identifier that differs from its analytics identifier, and it sends no reports in demo mode. Campaign reports use `platform=campaign-web`. The campaign cannot read the response, so confirm campaign reports in Postgres, not by their dispatch. Mobile opens the native share sheet, and `/feedback` sends email only; neither creates a report row.
+The Report click is the submission consent, so it works with analytics consent enabled or disabled. The wallet sends a report-scoped identifier that differs from its analytics identifier, and it sends no reports in demo mode. Campaign reports use `platform=campaign-web`. The campaign cannot read the response, so confirm campaign reports where the tier keeps them, in Postgres or in Sentry, not by their dispatch. Mobile opens the native share sheet, and `/feedback` sends email only; neither creates a report row.
+
+### What a wallet report holds
+
+The wallet sends no raw error text and no raw stack.
+
+- **Message.** For a `WalletError`, its code and its scrubbed detail. For any other error, its scrubbed message. The title is scrubbed the same way.
+- **Stack.** The browser parses the stack into frames when the user clicks Report; the parser is Sentry's, loaded on that click, and nothing else of Sentry's runs in the wallet. A frame of one of the wallet's own scripts keeps its path, scrubbed function, line and column. Any other frame, such as an extension's or an inline script's, is sent as `[external]`.
+- **The rest.** The error's scrubbed class name, the flow's context tag, the report-scoped identifier, the build version and the `env` device description.
+
+A stored row keeps the class name and the frames as text in `detail`.
+
+`scrubErrorText` in `@obsidion/core/errors` does the scrubbing. It replaces each of these with a label such as `[url]`: user agents, URLs, emails, `@` tags, `0x` values longer than a 4-byte selector or shortened around an ellipsis, long keys, ids and encoded tokens, and amounts, which are grouped or decimal digits or a number of six or more digits. It drops text past 4,096 characters. It matches patterns, so it has two kinds of misses:
+
+- **What passes through.** A bare name with no `@`, a whole number under six digits, digits that end a word such as `id1234567`, and a host and path with no scheme.
+- **What it takes that is not a secret.** A long identifier that holds a digit becomes `[token]`, and a version such as `2.21.0` becomes `[number]`.
+
+The in-app browser notice's report has the user agent as its message, so a scrubbed report holds `[user-agent]` there. A stored row still has the request's user agent in its `user_agent` column. A report in Sentry has only the `env` description.
+
+### Sentry
+
+With `SENTRY_DSN` set in a tier's zkmoney-api, an accepted report goes to that Sentry project and no `error_reports` row is written. If Sentry refuses the report or does not answer within 5 seconds, the route answers 502 and the wallet's Report button reads Failed. The DSN must be a US-region one, `https://<key>@o<org>.ingest.us.sentry.io/<project>`; the service refuses to start with a DSN for any other host. The browser never contacts Sentry.
+
+zkmoney-api builds the Sentry event itself (`src/sentry.ts`), so nothing reaches Sentry that this list does not name:
+
+- the message and the title, each scrubbed again;
+- the frames, with each function scrubbed again and each path that is not a script path replaced by `[external]`;
+- the class name, and the context and the client platform as tags, each only when it is a short name that the scrub would not change;
+- the `env` values as `env.*` tags;
+- the report-scoped identifier as the user id, only when it is UUID-shaped;
+- the build version as the release, only when it is `dev`, a commit SHA or a semver;
+- the tier's environment.
+
+It sends no IP address, user agent, URL, cookie or `detail` text, and it tells Sentry not to record the address the event came from. So a report that arrives with `detail`, as the campaign's does, reaches Sentry without it. Source maps are not uploaded yet, so frames show the built bundle's names and positions.
 
 ### Reading reports
 
-The deprecated cloud console reads the `cloud_console_error_reports` view in each database through a separate restricted reader login. The [read contract](../cloud-console-read-contract.md) defines the view columns, the visibility policy and the reader privileges. The view does not include `env`. Staff sign in with a verified `aztec-labs.com` Google Workspace account and select staging or production explicitly. The console shows the original diagnostics as inert text. Counts are submissions, not distinct bugs or users. Missing metadata appears as Unknown, and reports have no stored severity.
+The deprecated cloud console reads the `cloud_console_error_reports` view in each database through a separate restricted reader login. The [read contract](../cloud-console-read-contract.md) defines the view columns, the visibility policy and the reader privileges. The view does not include `env`. Staff sign in with a verified `aztec-labs.com` Google Workspace account and select staging or production explicitly. The console shows each row's diagnostics as inert text. Counts are submissions, not distinct bugs or users. Missing metadata appears as Unknown, and reports have no stored severity.
 
 Monitor reports with console and source checks: sign-in, availability of the selected environment, list, detail and summary responses, query latency, the last refresh time, and the visibility of a new report after refresh. An unavailable environment stays visibly unavailable and never shows another environment's rows. Keep the ingestion health checks, and confirm one stored row per accepted Report action.
 
