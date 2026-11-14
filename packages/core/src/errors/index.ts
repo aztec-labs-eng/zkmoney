@@ -62,6 +62,8 @@ export type ErrorCode =
   | "withdraw.escrowRan"
   /** This wallet's account does not open a payout's recovery commitment, so its `recover` would revert. */
   | "withdraw.recoveryAccountMismatch"
+  /** A gas share would go to an address with code, which the stablecoin withdrawal subsidy refuses to pay for. */
+  | "withdraw.gasShareToContract"
   | "deposit.overCap"
   | "deposit.fundingReverted"
   | "deposit.fundingFailed"

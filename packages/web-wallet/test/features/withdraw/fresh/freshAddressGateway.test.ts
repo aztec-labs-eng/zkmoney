@@ -63,9 +63,10 @@ vi.mock("../../../../src/config/env", async (importOriginal) => ({
 const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
   functionName === "predictAccountAddress" ? ACCOUNT : undefined,
 )
+const getCode = vi.fn(async (): Promise<Hex | undefined> => undefined)
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
-  l1PublicClient: () => ({ readContract }),
+  l1PublicClient: () => ({ readContract, getCode }),
 }))
 const claimSponsorContext = vi.fn(async () => ({ fpcAddress: {}, policy: {} }))
 vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
@@ -79,7 +80,9 @@ const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 const { submitFreshAddressWithdrawal } = await import(
   "../../../../src/features/withdraw/freshAddressGateway"
 )
-const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../../src/session/session"
+)
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(() => {
   const page = testPage(fakeAuth())
@@ -245,6 +248,16 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(to.toString().toLowerCase()).toBe(RECIPIENT.toLowerCase())
     expect(amount).toBe((parseUnits("120", 18) + quote.floorAtomic).toString())
     expect(opts.withdrawal.swap).toBeUndefined()
+  })
+
+  it("refuses a gas share to an address with code, which the subsidy will not pay, before signing", async () => {
+    getCode.mockResolvedValueOnce("0x6080")
+    const d = deps()
+    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toMatchObject({
+      code: "withdraw.gasShareToContract",
+    })
+    expect(exitCalls(d)).toHaveLength(0)
+    expect(withdrawals().list.get().records).toHaveLength(0)
   })
 
   const blocked = async () => ({ compliant: false, reason: { message: "Sanctioned address" } })

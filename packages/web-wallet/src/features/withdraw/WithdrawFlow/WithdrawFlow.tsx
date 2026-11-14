@@ -347,8 +347,8 @@ export function WithdrawFlow({
     l1Name: chainsCopy.ethereum,
     routes: etherfiCash ? etherfiRoutes(routes) : routes,
     ethCoins,
-    // The executor pays the gas share as a plain ETH transfer, which a contract may refuse.
-    gasOffered: gasReady && !etherfiCash && !contract,
+    // The subsidy pays no gas share to an address with code, so a failed code read offers none.
+    gasOffered: gasReady && !etherfiCash && facts?.code === false,
     contract,
     hasEth: (privacy?.balance ?? 0n) > 0n,
     fresh: freshRead === "fresh",

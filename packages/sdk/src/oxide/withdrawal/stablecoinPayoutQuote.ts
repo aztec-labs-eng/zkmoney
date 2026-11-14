@@ -99,20 +99,37 @@ export interface StablecoinPayoutQuote {
 }
 
 /**
- * What the recipient would get were the release run now. Throws when the release reverts: the PSM is halted or short
- * of USDC, a pool cannot fill, or the price feed is stale.
+ * What the recipient would get were the release run now. A gas share the pool skips now is priced as paid, so a
+ * `minOut` off the quote holds whether the release buys the ETH or not. Throws when the release reverts: the PSM is
+ * halted or short of USDC, a pool cannot fill, or the price feed is stale.
  */
 export async function quoteStablecoinPayout(
   client: Pick<PublicClient, "simulateBlocks" | "readContract">,
   args: StablecoinPayoutQuoteArgs,
 ): Promise<StablecoinPayoutQuote> {
+  const balanceOfSlot = await findBalanceOfSlot(client, args.token)
+  const daiForGas = args.daiForGas ?? 0n
+  const executed = args.amount - args.proverTip
+  const quote = await simulateRelease(client, args, balanceOfSlot, executed, daiForGas)
+  if (daiForGas === 0n || quote.gasOut > 0n) return quote
+  const route = await simulateRelease(client, args, balanceOfSlot, executed - daiForGas, 0n)
+  return { amountOut: route.amountOut, gasOut: 0n }
+}
+
+/** The recipient's gains when the executor, holding `executed`, runs the release. */
+async function simulateRelease(
+  client: Pick<PublicClient, "simulateBlocks">,
+  args: StablecoinPayoutQuoteArgs,
+  balanceOfSlot: bigint,
+  executed: bigint,
+  daiForGas: bigint,
+): Promise<StablecoinPayoutQuote> {
   const output =
     args.output === "DAI" ? args.token : (OUTPUT_TOKENS[args.output].toString() as Address)
-  const executed = args.amount - args.proverTip
   const userPayload = encodeStablecoinWithdrawalPayload({
     route: StablecoinWithdrawalRoute[args.output],
     recipient: EthAddress.fromString(args.recipient),
-    daiForGas: args.daiForGas ?? 0n,
+    daiForGas,
     minOut: args.output === "DAI" ? 0n : 1n,
     recoveryCommitment: SIMULATION_COMMITMENT,
     relayerTip: args.relayerTip,
@@ -132,7 +149,6 @@ export async function quoteStablecoinPayout(
       args: [args.recipient],
     }),
   }
-  const balanceOfSlot = await findBalanceOfSlot(client, args.token)
   const [block] = await client.simulateBlocks({
     blocks: [
       {

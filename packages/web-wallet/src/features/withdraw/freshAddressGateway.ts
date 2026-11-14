@@ -5,11 +5,13 @@
  * (`daiForGas`) before its route; the ETH route has no gas share. DAI with no gas share is a direct
  * withdrawal. The burn is one withdrawal under the per-withdrawal limit, gas share included.
  */
+import { WalletError } from "@obsidion/core/errors"
 import { nextOperationId } from "@obsidion/sdk"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import { runOperation } from "../operations/operations"
 import { usdBalance } from "../../ui/format"
@@ -68,6 +70,11 @@ export async function submitFreshAddressWithdrawal(
   const { record } = await runOperation(deps.session, operation, async (op) => {
     onStage("building")
     assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
+    // The subsidy pays no release whose gas share goes to an address with code.
+    if (daiForGas > 0n) {
+      const code = await l1PublicClient(deps.session.page.config).getCode({ address: recipient })
+      if (code && code !== "0x") throw new WalletError("withdraw.gasShareToContract", recipient)
+    }
     const ctx = await burnContext(kit, recipient)
     const { proverTip = 0n } = quote
     const recoverer = await sessionSwapRecoverer(deps.session, ctx.tuple)
