@@ -8,4 +8,6 @@ pnpm --filter @obsidion/mobile-prover test:parity v6              # prove on thi
 pnpm --filter @obsidion/mobile-prover test:parity v6 --simulator  # the built framework, in the booted iOS simulator
 ```
 
+With several simulators booted, `SIMULATOR=<name or UDID>` picks the one the parity test uses.
+
 [The native Chonk prover for mobile](../../docs/mobile/native-prover.md) gives the pin and its reason, what the build needs, the test's measurements, and the steps to move to a new Aztec version.
