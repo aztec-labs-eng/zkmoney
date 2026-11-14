@@ -95,7 +95,7 @@ const CHANGED = "Another tab changed the endpoints. Close this and open it again
 
 type Values = Record<EndpointKind, string> & {
   nodeApiKey: string
-  /** By chain id, one per chain the host listed. */
+  /** By chain id: each listed chain, plus stored ones it does not list, kept as they are. */
   chains: Record<number, string>
 }
 
@@ -150,7 +150,10 @@ const valuesOf = (stored: EndpointOverrides, chains: readonly EditorChain[]): Va
   l1Rpc: stored.l1Rpc ?? "",
   enclave: stored.enclave ?? "",
   nodeApiKey: stored.nodeApiKey ?? "",
-  chains: Object.fromEntries(chains.map((c) => [c.chainId, stored.chains?.[c.chainId] ?? ""])),
+  chains: {
+    ...stored.chains,
+    ...Object.fromEntries(chains.map((c) => [c.chainId, stored.chains?.[c.chainId] ?? ""])),
+  },
 })
 
 export type EndpointCommit =

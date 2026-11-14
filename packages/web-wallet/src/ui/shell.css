@@ -6390,8 +6390,25 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-config-profile__row span:first-child {
   color: var(--text-secondary);
 }
-.ww-config-profile__row span:last-child {
+.ww-config-profile__row > span:last-child {
   overflow-wrap: anywhere;
+}
+.ww-config-profile__summary + .ww-config-profile__summary {
+  margin-top: 12px;
+}
+.ww-config-profile__label,
+.ww-config-profile__table-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.zkm-btn-reset.ww-config-profile__edit {
+  display: inline-flex;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.zkm-btn-reset.ww-config-profile__edit:hover {
+  color: var(--text-primary);
 }
 .ww-config-profile__view {
   align-self: flex-end;
@@ -6468,19 +6485,12 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-config-profile__json-panel textarea:focus {
   outline: none;
 }
-.ww-config-profile__body--editing .ww-config-profile__json-panel--sections {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
 .ww-config-profile__json-section {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-.ww-config-profile__json-section textarea {
-  flex: none;
-  height: 200px;
+  flex: 1;
+  min-height: 0;
 }
 .ww-config-profile__error {
   margin: 0;
