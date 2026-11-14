@@ -100,7 +100,7 @@ The test needs no phone. It links the wrapper for macOS as the build links a sli
 - The same `bb` rejects the proof with one bit flipped.
 - `proof.compressed` equals what that `bb` compresses the proof to.
 
-`--simulator` runs the same checks with the simulator framework that the build wrote, inside the booted iOS simulator. It measures nothing.
+`--simulator` runs the same checks with the simulator framework that the build wrote, inside the booted iOS simulator. It measures nothing. When several simulators are booted, the `SIMULATOR` environment variable picks one by name or UDID.
 
 These results are from one run on an Apple M5 Pro (15 cores, 64 GB) with macOS 27.2, on 2026-11-12. The footprint is the number iOS limits an app by. It leaves out the files that low memory mode maps, which the resident size counts. Each run also writes its results to `build/v6/parity/<slice>/parity.json`.
 
@@ -118,7 +118,7 @@ These results are from one run on an Apple M5 Pro (15 cores, 64 GB) with macOS 2
 | `ecdsar1+transfer_1_recursions+sponsored_fpc` | to rollup | 1.1 s | 463 MB | 473 MB | 1.5 s | 47 MB | 245 MB |
 | `schnorr+deploy_tokenContract_with_registration+sponsored_fpc` | to public | 1.2 s | 479 MB | 488 MB | 1.6 s | 48 MB | 253 MB |
 
-A Mac with free memory never has to write the mapped files back, so low memory mode costs it little time. A phone will pay more. No device was measured, and the device slice has not run. Each proof ran in its own process, after an unmeasured run of the same proof that filled the CRS folder. The simulator run, on iOS 27.0, verified all 22 proofs.
+A Mac with free memory never has to write the mapped files back, so low memory mode costs it little time. A phone will pay more. No device was measured, and the device slice has not run. Each proof ran in its own process, after an unmeasured run of the same proof that filled the CRS folder. The simulator runs, on iOS 27.0 and on iOS 26.0, each verified all 22 proofs.
 
 The inputs are upstream's benchmark transactions. Their hiding kernels are the published v6.0.0 ones, but they use upstream's test accounts, not the wallet's passkey account. A transaction captured from the mobile app's web view would test the wallet's own circuits.
 
@@ -145,6 +145,6 @@ A patch release of the same major replaces the pin's values in place.
 ## What is missing
 
 - No CI job builds or tests the library. Both need a macOS runner.
-- No system older than iOS 27 has loaded the library. The build's check of a slice's imports covers the libc++ features that Apple dates, up to the libc++ of the pinned Zig, and no other symbol. `test:parity v6 --simulator` in an iOS 18.4 simulator would test the minimum itself.
+- No system older than iOS 26.0 has loaded the library. The build's check of a slice's imports covers the libc++ features that Apple dates, up to the libc++ of the pinned Zig, and no other symbol. `test:parity v6 --simulator` in an iOS 18.4 simulator would test the minimum itself. That runtime has to be installed by hand: `xcodebuild -downloadPlatform` of Xcode 27.2 offers none older than iOS 26.0.
 - The XCFramework is published nowhere. The app's build runs `build:xcframework`.
 - There is no Android build. Barretenberg has `arm64-android` and `x86_64-android` presets.

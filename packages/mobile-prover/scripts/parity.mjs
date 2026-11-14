@@ -4,9 +4,11 @@
 // proof with the `bb` that the Aztec release ships. Prints time and peak memory per proof.
 //
 // Usage: pnpm test:parity <pin> [--simulator] [flow...]     (no flow: every pinned transaction)
-//   --simulator  prove with the simulator framework that build.mjs made, in the booted iOS
-//                simulator. Nothing is measured there.
-// Env:   CRS_PATH  CRS folder (default: one in the build cache, filled on first use)
+//   --simulator  prove with the simulator framework that build.mjs made, in an iOS simulator.
+//                Nothing is measured there.
+// Env:   CRS_PATH   CRS folder (default: one in the build cache, filled on first use)
+//        SIMULATOR  the simulator's name or UDID, to pick one of several booted ones
+//                   (default: the booted one)
 import { spawnSync } from "node:child_process"
 import {
   cpSync,
@@ -131,7 +133,9 @@ xcode(slice, minOs, "clang", [
   "-o",
   driver,
 ])
-const launch = simulator ? ["xcrun", "simctl", "spawn", "booted"] : ["/usr/bin/time", "-l"]
+const launch = simulator
+  ? ["xcrun", "simctl", "spawn", process.env.SIMULATOR || "booted"]
+  : ["/usr/bin/time", "-l"]
 const prove = (steps, dir, low) => {
   const proved = spawnSync(launch[0], [...launch.slice(1), driver, steps, dir, crs, low], {
     encoding: "utf8",
