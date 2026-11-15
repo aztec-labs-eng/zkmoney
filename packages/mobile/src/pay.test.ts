@@ -3,6 +3,7 @@ import { test } from "node:test"
 import {
   afterFindTag,
   afterPay,
+  amountProblem,
   amountText,
   checkAmount,
   EMPTY_FORM,
@@ -38,6 +39,36 @@ test("an amount is dollars and cents above zero, at most the balance it leaves",
   for (const [text, balance, check] of cases) {
     assert.equal(checkAmount(text, balance), check, `"${text}"`)
   }
+})
+
+test("an amount the page cannot take says why, except a zero", () => {
+  const cases: [string, ReturnType<typeof amountProblem>][] = [
+    ["", undefined],
+    ["12.50", undefined],
+    ["0", undefined],
+    ["0.00", undefined],
+    ["5.", undefined],
+    ["1,", undefined],
+    ["1.234", "places"],
+    ["1,234", "places"],
+    ["five", "number"],
+    ["-1", "number"],
+    [".", "number"],
+    ["1.2.3", "number"],
+  ]
+  for (const [text, problem] of cases) {
+    assert.equal(amountProblem(text), problem, `"${text}"`)
+  }
+})
+
+test("a request for zero asks for any amount, as the web wallet's does", () => {
+  for (const amount of ["0", "0.00"]) {
+    assert.deepEqual(payRequest("request", form({ amount }), IDLE), {
+      method: "createRequestLink",
+      params: { amount: "" },
+    })
+  }
+  assert.equal(payRequest("request", form({ amount: "1.234" }), IDLE), undefined)
 })
 
 test("shows a typed amount as dollars, and keeps only what an amount is written with", () => {

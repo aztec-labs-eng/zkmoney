@@ -4,7 +4,7 @@ import type {
   EngineReply,
   EngineRequests,
 } from "@obsidion/mobile-engine/protocol"
-import { dollars } from "./amount.ts"
+import { decimalText, dollars } from "./amount.ts"
 
 /** Sending funds, or asking for them. */
 export type PayMode = "send" | "request"
@@ -23,13 +23,13 @@ export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "
 
 type Balance = Pick<EngineBalance, "atomic" | "decimals">
 
-/** Dollars and cents: a phone's decimal pad types a comma in some regions. */
-const AMOUNT = /^(\d+)(?:[.,](\d{0,2}))?$/
+/** A decimal number: a phone's decimal pad types a comma in some regions. */
+const AMOUNT = /^(\d+)(?:[.,](\d*))?$/
 
-/** The typed amount in cents, when it is one above zero. */
+/** The typed amount in cents, when it is dollars and cents above zero. */
 function cents(text: string): bigint | undefined {
   const typed = AMOUNT.exec(text.trim())
-  if (!typed) return undefined
+  if (!typed || (typed[2] ?? "").length > 2) return undefined
   const value = BigInt(typed[1]!) * 100n + BigInt((typed[2] ?? "").padEnd(2, "0"))
   return value > 0n ? value : undefined
 }
@@ -37,11 +37,17 @@ function cents(text: string): bigint | undefined {
 /** What a typed amount keeps: a keyboard other than the decimal pad types anything. */
 export const amountText = (typed: string) => typed.replace(/[^\d.,]/g, "")
 
-/** The amount as the page takes it: decimal text in whole tokens. */
-const decimalText = (value: bigint) => `${value / 100n}.${String(value % 100n).padStart(2, "0")}`
-
 /** The amount as the screens show it. */
 export const shownAmount = (text: string) => dollars(String(cents(text) ?? 0n), 2)
+
+/** Why an amount the page cannot take shows words: none for a zero, which only disables. */
+export function amountProblem(text: string): "number" | "places" | undefined {
+  const typed = text.trim()
+  if (!typed) return undefined
+  const parts = AMOUNT.exec(typed)
+  if (!parts) return "number"
+  return (parts[2] ?? "").length > 2 ? "places" : undefined
+}
 
 export type AmountCheck = "blank" | "invalid" | "over" | "ok"
 
@@ -90,11 +96,9 @@ export function payRequest(
   const note = form.note.trim()
   const payment = { amount: value === undefined ? "" : decimalText(value), ...(note && { note }) }
   if (mode === "request") {
-    // A request leaves the balance alone, and may ask for any amount.
-    const asks = checkAmount(form.amount)
-    return asks === "ok" || asks === "blank"
-      ? { method: "createRequestLink", params: payment }
-      : undefined
+    // A request leaves the balance alone, and asks for any amount when blank or zero, as the web
+    // wallet's does.
+    return amountProblem(form.amount) ? undefined : { method: "createRequestLink", params: payment }
   }
   // A payment waits for the balance it leaves to be read.
   if (!balance || checkAmount(form.amount, balance) !== "ok") return undefined
