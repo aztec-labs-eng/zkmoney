@@ -22,8 +22,13 @@ export function dayLabel(ms: number, now: number): string {
   return date.getFullYear() === today.getFullYear() ? day : `${day} ${date.getFullYear()}`
 }
 
+/** `09:05`: the 24-hour time, as a chat bubble shows it. */
+export function clock(ms: number): string {
+  const date = new Date(ms)
+  return `${two(date.getHours())}:${two(date.getMinutes())}`
+}
+
 /** `Today, 09:05`: a row's date and its 24-hour time. */
 export function rowTime(ms: number, now: number): string {
-  const date = new Date(ms)
-  return `${dayLabel(ms, now)}, ${two(date.getHours())}:${two(date.getMinutes())}`
+  return `${dayLabel(ms, now)}, ${clock(ms)}`
 }

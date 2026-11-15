@@ -6,7 +6,16 @@ import { ListRow } from "./ListRow"
 import { SearchField } from "./SearchField"
 import { size, space } from "./tokens"
 
-function Search({ focused: startFocused, found }: { focused: boolean; found: boolean }) {
+function Search({
+  focused: startFocused,
+  found,
+  alone = false,
+}: {
+  focused: boolean
+  found: boolean
+  /** As Contacts shows it: no button beside it, and no suffix. */
+  alone?: boolean
+}) {
   const [query, setQuery] = useState(found ? "alice" : "")
   const [focused, setFocused] = useState(startFocused)
   return (
@@ -17,8 +26,9 @@ function Search({ focused: startFocused, found }: { focused: boolean; found: boo
         focused={focused}
         onFocusChange={setFocused}
         label="Search"
-        placeholder="tag"
-        suffix=".zk.money"
+        placeholder={alone ? "Search @tag" : "tag"}
+        suffix={alone ? undefined : ".zk.money"}
+        alone={alone}
         results={
           found && (
             <ListRow
@@ -31,7 +41,7 @@ function Search({ focused: startFocused, found }: { focused: boolean; found: boo
           )
         }
       />
-      <View style={styles.button} />
+      {!alone && <View style={styles.button} />}
     </View>
   )
 }
@@ -50,6 +60,8 @@ export const Empty: Story = {}
 export const Focused: Story = { args: { focused: true } }
 
 export const Found: Story = { args: { focused: true, found: true } }
+
+export const OnContacts: Story = { args: { focused: true, found: true, alone: true } }
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: space[20], minHeight: 200, alignItems: "flex-start" },

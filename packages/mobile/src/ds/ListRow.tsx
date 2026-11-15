@@ -15,6 +15,8 @@ export interface ListRowProps {
   size?: "regular" | "large"
   /** VoiceOver reads the title out as it appears, such as a search result's. */
   announce?: boolean
+  /** Before the chevron: what the row's person is to the user, such as Not a contact. */
+  aside?: string
   /** Shows a chevron and makes the row a button. */
   onPress?(): void
   accessibilityLabel?: string
@@ -30,6 +32,7 @@ export function ListRow({
   subtitle,
   size: rowSize = "regular",
   announce,
+  aside,
   onPress,
   accessibilityLabel,
   accessibilityHint,
@@ -54,6 +57,11 @@ export function ListRow({
             </Text>
           )}
         </View>
+      )}
+      {aside && (
+        <Text variant="caption" tone="secondary">
+          {aside}
+        </Text>
       )}
       {onPress && <Icon name="chevron-right" size={16} color={color.textSecondary} />}
     </>

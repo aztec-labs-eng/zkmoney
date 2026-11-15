@@ -1,21 +1,25 @@
 import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useRef, useState, type ReactNode } from "react"
-import { Alert, Keyboard, Pressable, ScrollView, StyleSheet, View } from "react-native"
-import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { useRef, useState, type ReactNode } from "react"
 import {
-  Announced,
+  Alert,
+  Keyboard,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewInstance,
+} from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
+import type { Person } from "./contacts"
+import {
   Backdrop,
   color,
-  Disc,
   Divider,
-  GradientSpinner,
   IdentityChip,
   layer,
   layout,
-  ListRow,
   MenuItem,
   RoundButton,
-  SearchField,
   size,
   space,
   TabBar,
@@ -24,15 +28,15 @@ import {
   type TabBarItem,
 } from "./ds"
 import type { EngineClient } from "./engineClient"
-import { failureWords } from "./failure"
-import { copy as failureCopy } from "./failure.copy"
 import { FailureMessage } from "./FailureMessage"
 import { fill } from "./fill"
-import { afterFindTag, type TagCheck } from "./pay"
 import { copy } from "./Shell.copy"
+import { TagSearch } from "./TagSearch"
 
-/** The pages the menu reaches. */
-export type Tab = "home" | "request" | "send" | "activity"
+/** The pages the app shows. Contacts is Send's, as on the web, so it marks Send in the tab bar. */
+export type Tab = "home" | "request" | "send" | "activity" | "contacts"
+
+const marked = (tab: Tab): Tab => (tab === "contacts" ? "send" : tab)
 
 /** The tab bar: every page but Activity, which Home's card and the menu open. */
 const TABS: readonly TabBarItem<Tab>[] = [
@@ -46,17 +50,15 @@ const MENU: readonly TabBarItem<Tab>[] = [
   { key: "activity", icon: "history-clock", label: copy.nav.activity },
 ]
 
-/** A tag is looked up once the user stops typing. */
-const LOOKUP_AFTER_MS = 400
-const CHECKING: TagCheck = { status: "checking" }
-
 interface Props {
   engine: EngineClient
   account: EngineAccount
   tab: Tab
   onTab(tab: Tab): void
-  /** A payable tag the search found and the user picked. */
-  onPick(tag: string): void
+  /** Opens someone the top bar's search found. */
+  onOpen(person: Person): void
+  /** Opens Contacts. */
+  onContacts(): void
   signingOut: boolean
   /** Why the page could not be asked to sign out. */
   signOutFailure?: EngineFailure
@@ -66,6 +68,10 @@ interface Props {
   sheet?: ReactNode
   /** Called once per page length as the page nears its end, so a long list can show more. */
   onEnd?(): void
+  /** The page has its own head, as Contacts does, so the top bar and the tab bar step aside. */
+  bare?: boolean
+  /** The page keeps its end in view as it grows, as a chat does. */
+  toEnd?: boolean
 }
 
 /** The web wallet's phone shell: the top bar, the page, and the tab bar. */
@@ -74,16 +80,20 @@ export function Shell({
   account,
   tab,
   onTab,
-  onPick,
+  onOpen,
+  onContacts,
   signingOut,
   signOutFailure,
   onSignOut,
   children,
   sheet,
   onEnd,
+  bare,
+  toEnd,
 }: Props) {
   const insets = useSafeAreaInsets()
   const endedAt = useRef(0)
+  const scroll = useRef<ScrollViewInstance>(null)
   const [searching, setSearching] = useState(false)
   const [menu, setMenu] = useState(false)
   const [scrolled, setScrolled] = useState(false)
@@ -120,6 +130,7 @@ export function Shell({
     <View style={styles.screen}>
       <Backdrop kind="shell" />
       <ScrollView
+        ref={scroll}
         style={styles.page}
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
@@ -128,6 +139,7 @@ export function Shell({
         onContentSizeChange={(_, height) => {
           // A shorter page, such as another tab or filter, starts the paging over.
           if (height < endedAt.current) endedAt.current = 0
+          if (toEnd) scroll.current?.scrollToEnd({ animated: false })
         }}
         onScroll={(e) => {
           const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
@@ -140,10 +152,12 @@ export function Shell({
         }}
         contentContainerStyle={[
           styles.pageBody,
-          {
-            paddingTop: insets.top + layout.pageInset,
-            paddingBottom: tabBarHeight + space[24],
-          },
+          bare
+            ? { paddingTop: insets.top + space[16], paddingBottom: insets.bottom + space[24] }
+            : {
+                paddingTop: insets.top + layout.pageInset,
+                paddingBottom: tabBarHeight + space[24],
+              },
         ]}
       >
         {children}
@@ -156,17 +170,28 @@ export function Shell({
           onPress={() => Keyboard.dismiss()}
         />
       )}
-      <TopBar scrolled={scrolled}>
-        <TagSearch engine={engine} onOpen={setSearching} onPick={onPick} />
-        <RoundButton
-          big
-          icon="menu"
-          iconSize={size.menuIcon}
-          label={copy.openMenu}
-          onPress={openMenu}
-        />
-      </TopBar>
-      <TabBar items={TABS} selected={tab} onSelect={go} label={copy.quickNav} />
+      {!bare && (
+        <>
+          <TopBar scrolled={scrolled}>
+            <TagSearch
+              engine={engine}
+              contacts={account.contacts?.all ?? []}
+              ownTag={account.tag}
+              onOpen={onOpen}
+              onAll={onContacts}
+              onFocusChange={setSearching}
+            />
+            <RoundButton
+              big
+              icon="menu"
+              iconSize={size.menuIcon}
+              label={copy.openMenu}
+              onPress={openMenu}
+            />
+          </TopBar>
+          <TabBar items={TABS} selected={marked(tab)} onSelect={go} label={copy.quickNav} />
+        </>
+      )}
       {sheet}
       {menu && (
         <Menu
@@ -182,100 +207,6 @@ export function Shell({
       )}
     </View>
   )
-}
-
-/** The top bar's @tag search, with what it found in a panel under it. */
-function TagSearch({
-  engine,
-  onOpen,
-  onPick,
-}: {
-  engine: EngineClient
-  onOpen(open: boolean): void
-  onPick(tag: string): void
-}) {
-  const [query, setQuery] = useState("")
-  const [focused, setFocused] = useState(false)
-  const [looked, setLooked] = useState(CHECKING)
-  const typed = query.trim()
-  const open = focused && !!typed
-
-  useEffect(() => onOpen(focused), [focused, onOpen])
-
-  useEffect(() => {
-    if (!typed) return
-    setLooked(CHECKING)
-    let current = true
-    const timer = setTimeout(() => {
-      void engine.request("findTag", { tag: typed }).then((reply) => {
-        if (current) setLooked(afterFindTag(reply, typed))
-      })
-    }, LOOKUP_AFTER_MS)
-    return () => {
-      current = false
-      clearTimeout(timer)
-    }
-  }, [engine, typed])
-
-  const pick = (tag: string) => {
-    setQuery("")
-    Keyboard.dismiss()
-    onPick(tag)
-  }
-
-  return (
-    <SearchField
-      value={query}
-      onChangeText={setQuery}
-      focused={focused}
-      onFocusChange={setFocused}
-      label={copy.search.label}
-      placeholder={copy.search.placeholder}
-      suffix={copy.search.domain}
-      results={open && <SearchResult looked={looked} onPick={pick} />}
-    />
-  )
-}
-
-function SearchResult({ looked, onPick }: { looked: TagCheck; onPick(tag: string): void }) {
-  switch (looked.status) {
-    case "payable": {
-      const { tag } = looked
-      return (
-        <ListRow
-          size="large"
-          leading={<Disc letter={tag[0]} size={size.avatar} tone="avatar" />}
-          title={`@${tag}`}
-          subtitle={copy.found.subtitle}
-          announce
-          accessibilityLabel={fill(copy.found.open, { tag })}
-          onPress={() => onPick(tag)}
-        />
-      )
-    }
-    case "failed":
-      return (
-        <ListRow size="large">
-          <Announced tone="bad" style={styles.resultFailure}>
-            {failureWords(looked.failure, failureCopy)}
-          </Announced>
-        </ListRow>
-      )
-    case "unknown":
-    case "invalid":
-      return (
-        <ListRow size="large" title={copy.notFound.title} subtitle={copy.notFound.lead} announce />
-      )
-    default:
-      return (
-        <ListRow
-          size="large"
-          leading={<GradientSpinner size={size.avatar} />}
-          title={copy.lookingUp}
-          accessibilityLabel={copy.lookingUp}
-        />
-      )
-  }
 }
 
 /** The phone menu: who is signed in, the pages, and log out. */
@@ -307,10 +238,10 @@ function Menu({
       <View style={styles.menuHead}>
         <IdentityChip
           name={name}
-          domain={account.tag ? copy.search.domain : copy.noName}
+          domain={account.tag ? copy.domain : copy.noName}
           codeLabel={copy.receiveCode}
           nameLabel={fill(copy.home, {
-            identity: account.tag ? `${name}${copy.search.domain}` : `${name} ${copy.noName}`,
+            identity: account.tag ? `${name}${copy.domain}` : `${name} ${copy.noName}`,
           })}
           disabled={signingOut}
           onCode={() => onTab("request")}
@@ -331,7 +262,7 @@ function Menu({
           key={item.key}
           icon={item.icon}
           label={item.label}
-          active={item.key === tab}
+          active={item.key === marked(tab)}
           disabled={signingOut}
           onPress={() => onTab(item.key)}
         />
@@ -347,7 +278,6 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   page: { flex: 1 },
   pageBody: { flexGrow: 1, paddingHorizontal: space[24], gap: space[24] },
-  resultFailure: { flex: 1 },
   menu: {
     ...StyleSheet.absoluteFill,
     zIndex: layer.overlay,

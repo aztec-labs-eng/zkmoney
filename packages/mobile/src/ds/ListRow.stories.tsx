@@ -33,6 +33,17 @@ export const Found: Story = {
   },
 }
 
+export const NotAContact: Story = {
+  args: {
+    size: "large",
+    leading: <Disc icon="user-follow" tone="glass" size={size.avatar} />,
+    title: "@ada",
+    subtitle: "zk.money",
+    aside: "Not a contact",
+    onPress: action("press"),
+  },
+}
+
 export const NotFound: Story = {
   args: { size: "large", title: "User not found", subtitle: "To find a user type full @tag" },
 }

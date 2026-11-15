@@ -38,6 +38,7 @@ import {
   transferScan,
   type BalanceStore,
   type Contacts,
+  createContactsByL2,
   type Loaded,
   type NotificationSources,
   type OldVersionWithdrawal,
@@ -147,7 +148,6 @@ import {
   type RescanDeps,
 } from "../features/withdraw/withdrawGateway"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
-import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
 import { profileBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"

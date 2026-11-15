@@ -5,6 +5,7 @@ import {
   checkSpentViaPaylinkService,
   createCatchUp,
   createClock,
+  createContactsByL2,
   createPaylinks,
   createTagForwardResolver,
   createTransferEventSource,
@@ -18,14 +19,13 @@ import {
   l2ExplorerTxEffectsBase,
   memoryStore,
   normalizeTag,
-  persistentStore,
   rebuildPaylinks,
+  selectContactDirectory,
   selectFeed,
   sweepLinks,
   TransferEventScanner,
   validateAddress,
-  type ContactRow,
-  type ContactsByL2,
+  type Contacts,
   type Database,
   type FeedItem,
   type FeedSources,
@@ -35,6 +35,7 @@ import {
   type RegistryTagResolution,
   type SipaDeposits,
   type TokenTransaction,
+  type Transaction,
   type TransferScanPass,
 } from "@obsidion/front-core"
 import {
@@ -83,6 +84,8 @@ export interface ActivityDeps {
   nodeUrl: string
   /** A fresh registry read of a name, for the names a transfer carries. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
+  /** The account's contact book, which names a transfer's other side and files a new sender. */
+  contacts: Contacts
   linkFor(params: RecoveredPaylinkParams): string
 }
 
@@ -92,43 +95,8 @@ export interface AccountActivity {
   /** Rebuilds the links the account made and settles the claimed ones. False when a link waits. */
   links(signal: AbortSignal): Promise<boolean>
   list: ReadonlyStore<EngineActivity>
-}
-
-/**
- * The page has no contact book. The names a scan verified against the registry stand in for it,
- * so a transfer reads as the name it carried. They are saved: a scan verifies a transfer's name
- * only once, when it first stores the transfer.
- */
-export function verifiedNames(db: Database): {
-  contacts: ContactsByL2
-  rows: ReadonlyStore<RecordSet<ContactRow>>
-} {
-  const names = persistentStore<ContactRow>(db, {
-    prefix: "acct/names",
-    version: 1,
-    id: (row) => row.address,
-    load: "all",
-  })
-  return {
-    contacts: {
-      async findByL2Address(address) {
-        const row = await names.get(address.toLowerCase())
-        return row ? { tag: row.tag } : null
-      },
-      async registerL2({ tag, l2Address }) {
-        const address = l2Address.toLowerCase()
-        await names.put({
-          id: tag,
-          name: tag,
-          tag,
-          address,
-          addressKind: "aztec-l2",
-          autoAdded: true,
-        })
-      },
-    },
-    rows: names.view,
-  }
+  /** The account's transfers, newest first. */
+  transactions: ReadonlyStore<RecordSet<Transaction>>
 }
 
 export function openActivity(deps: ActivityDeps): AccountActivity {
@@ -137,7 +105,6 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const transfers = createTransfers({ db: deps.db, now: deps.now })
   const links = createPaylinks({ db: deps.db, transfers })
   const catchUp = createCatchUp()
-  const names = verifiedNames(deps.db)
   const source = createTransferEventSource({
     wallet,
     tokenAddress: info.address,
@@ -149,7 +116,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     db: deps.db,
     transactionStore: transfers,
     tags: createTagForwardResolver(deps.resolveTag),
-    contacts: names.contacts,
+    contacts: createContactsByL2(deps.contacts),
     token: info,
     catchUp,
   })
@@ -160,9 +127,10 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     view: memoryStore<RecordSet<OperationRecord>>(empty.operations).readonly,
   }
 
+  const transactions = transfers.where("time", { reverse: true })
   const sources = derived(
     [
-      transfers.where("time", { reverse: true }),
+      transactions,
       links.view,
       deps.deposits.view,
       catchUp.status,
@@ -178,10 +146,11 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     }),
   )
   const list = derived(
-    [sources, names.rows] as const,
-    (sources, contacts): EngineActivity => {
+    [sources, deps.contacts.view] as const,
+    (sources, book): EngineActivity => {
+      const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
-        contacts: { rows: contacts.records, hydrated: contacts.loaded, failed: contacts.failed },
+        contacts: { rows: contacts, hydrated, failed },
         registrations: { records: [], ...(deps.tag && { handle: deps.tag }) },
         account: accountAddress,
         activeNetworkId: wallet.networkId,
@@ -233,6 +202,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       return complete
     },
     list,
+    transactions,
   }
 }
 

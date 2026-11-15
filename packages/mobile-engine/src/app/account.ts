@@ -7,6 +7,7 @@ import { loadOxideDeployment, type PinnedOxideDeployment } from "@obsidion/core/
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
   claimSipaDeposits,
+  createContacts,
   createOxideL1Reader,
   createOxideTeeSignerSource,
   createSipaDeposits,
@@ -45,6 +46,7 @@ import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
+import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
@@ -234,15 +236,16 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       async () =>
         new PaylinkService(wallet, account, main, contracts, undefined, await connected()),
     )
-    const resolveTag = (tag: string) =>
-      resolveTagViaRegistry(tag, {
-        publicClient: l1,
-        manifestUrl: ctx.oxide.manifestUrl,
-        portal: ctx.oxide.portal,
-        network,
-        ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
-        tuple,
-      })
+    const registry = {
+      publicClient: l1,
+      manifestUrl: ctx.oxide.manifestUrl,
+      portal: ctx.oxide.portal,
+      network,
+      ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
+    }
+    const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
+    const accountDb = page.db.scoped(`activity/${recipient.toString()}/`)
+    const book = createContacts({ db: accountDb, now: page.now })
     const payments = openPayments({
       node: wallet.node,
       account,
@@ -252,6 +255,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       paylinks: () => paylinks().ready(),
       pace: wallet.pace,
       resolveTag,
+      contacts: book,
       msk: found.msk,
       ...(found.tag && { tag: found.tag }),
       network,
@@ -261,7 +265,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     })
 
     const activity = openActivity({
-      db: page.db.scoped(`activity/${recipient.toString()}/`),
+      db: accountDb,
       now: page.now,
       wallet,
       account,
@@ -274,12 +278,20 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       network,
       nodeUrl: ctx.nodeUrl,
       resolveTag,
+      contacts: book,
       linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
+    })
+    const contacts = openContacts({
+      book,
+      transactions: activity.transactions,
+      // A save commits to what a fresh manifest names, as the web wallet's does.
+      resolveFresh: (tag) => resolveTagViaRegistry(tag, registry),
     })
 
     return {
       ...payments,
       activity,
+      contacts,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),
       async replayDeposits(signal, reread) {

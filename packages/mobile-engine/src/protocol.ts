@@ -109,6 +109,28 @@ export interface EngineActivity {
   complete: boolean
 }
 
+/** Someone in the account's contact book. */
+export interface EngineContact {
+  /** Their registered name, without the @. Every request names them by it. */
+  tag: string
+  /** What the user calls them: their tag until the user renames them. */
+  name: string
+  /** Their L2 address. */
+  address: string
+  /** The wallet filed them from a transfer, and the user has not added them. */
+  autoAdded?: true
+}
+
+/** The account's contact book. */
+export interface EngineContacts {
+  /** In the order they joined the book. */
+  all: EngineContact[]
+  /** The tags of the contacts the account last paid or was paid by, newest first. */
+  recent: string[]
+  /** False until the page has read the book and the transfers, so an empty list may not be empty yet. */
+  complete: boolean
+}
+
 export interface EngineAccount {
   address: string
   /** Its name, when the passkey carries the one the account registered. */
@@ -117,6 +139,8 @@ export interface EngineAccount {
   balance?: EngineBalance
   /** Absent until the page lists it. */
   activity?: EngineActivity
+  /** Absent until the page lists it. */
+  contacts?: EngineContacts
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */
@@ -151,6 +175,19 @@ export interface FoundTag {
   tag: string
   /** Whether it names an account on this rollup that a payment can go to. */
   payable: boolean
+  /** The account it names, when it is payable. */
+  address?: string
+}
+
+/** Someone a search found, as the app showed them. */
+export interface FoundContact {
+  tag: string
+  address: string
+}
+
+/** A contact's new name. A blank one names them by their tag again. */
+export interface ContactName extends TagQuery {
+  name: string
 }
 
 export interface Payment {
@@ -175,7 +212,18 @@ export interface EngineRequests {
   signOut: { params: null; result: null }
   /** Reads the account a name is registered to. It sends nothing. */
   findTag: { params: TagQuery; result: FoundTag }
-  /** Sends the amount to the account `tag` names. It asks the app for one signature. */
+  /**
+   * Adds someone to the contact book, while the registry still names the address the app showed.
+   * "changed" when it names another now.
+   */
+  addContact: { params: FoundContact; result: "added" | "changed" }
+  renameContact: { params: ContactName; result: null }
+  /** Takes a contact out of the book. Their transfers stay in the activity. */
+  removeContact: { params: TagQuery; result: null }
+  /**
+   * Sends the amount to the account `tag` names, and adds them to the contact book. It asks the
+   * app for one signature.
+   */
   send: { params: Payment & TagQuery; result: Sent }
   /** Puts the amount in a link that whoever holds it can claim. It asks for one signature. */
   createPaylink: { params: Payment; result: Sent & { url: string } }

@@ -66,14 +66,17 @@ export function checkAmount(text: string, balance?: Balance): AmountCheck {
 /** What the app knows of the typed tag. */
 export type TagCheck =
   | { status: "idle" | "checking" | "invalid" }
-  /** `tag` is the tag in its registered form, and `typed` the text it was looked up from. */
-  | { status: "payable" | "unknown"; tag: string; typed: string }
+  /**
+   * `tag` is the tag in its registered form, `typed` the text it was looked up from, and
+   * `address` the account a payable tag names.
+   */
+  | { status: "payable" | "unknown"; tag: string; typed: string; address?: string }
   | { status: "failed"; failure: EngineFailure }
 
 export function afterFindTag(reply: EngineReply<"findTag">, typed: string): TagCheck {
   if (reply.ok) {
-    const { payable, tag } = reply.value
-    return { status: payable ? "payable" : "unknown", tag, typed }
+    const { payable, tag, address } = reply.value
+    return { status: payable ? "payable" : "unknown", tag, typed, ...(address && { address }) }
   }
   return reply.failure.code === "name.invalid"
     ? { status: "invalid" }
