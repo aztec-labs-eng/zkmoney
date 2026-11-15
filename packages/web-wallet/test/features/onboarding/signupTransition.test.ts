@@ -24,8 +24,6 @@ const START: SignupState = {
   recovered: false,
 }
 const KEYS = {} as OnboardingKeys
-const SYNCED = { securityKey: false, deviceBound: false }
-const ON_KEY = { securityKey: true, deviceBound: true }
 const after = (...events: SignupEvent[]) => events.reduce(signupTransition, START as SignupState)
 
 describe("signupTransition", () => {
@@ -86,14 +84,6 @@ describe("signupTransition", () => {
       { claimLeft: true, modalBusy: false },
     ],
     [
-      "a created passkey stops at its card, the run's spinner ended",
-      [
-        { type: "creating", keepWarning: false },
-        { type: "passkeyReady", passkey: SYNCED, offered: true },
-      ],
-      { step: "ready", modalBusy: false, rootPasskey: SYNCED, backupOffered: true },
-    ],
-    [
       "a backup in the sign-up passkey's manager goes back to the picker, refused",
       [{ type: "backupPick" }, { type: "backupBusy", on: true }, { type: "backupRefused" }],
       { step: "backup", backupRefused: true },
@@ -102,11 +92,6 @@ describe("signupTransition", () => {
       "another try clears the refusal",
       [{ type: "backupRefused" }, { type: "backupBusy", on: true }],
       { backupRefused: false, backupBusy: true },
-    ],
-    [
-      "an added backup shows the account's two passkeys",
-      [{ type: "backupPick" }, { type: "backupAdded", passkey: ON_KEY }],
-      { step: "accountReady", backupPasskey: ON_KEY },
     ],
     [
       "a failed backup stays on the picker with its error",

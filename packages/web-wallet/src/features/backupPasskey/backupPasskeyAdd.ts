@@ -5,13 +5,13 @@ import {
   type BackupRotations,
 } from "@obsidion/front-core"
 import {
-  bytesToBase64Url,
   isPasskeyCancelled,
   type CeremonyObserver,
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import type { BackupAddTracker, BackupCreation } from "../../platform/auth/backupCreation"
+import { sealBackup } from "../identity/backupPasskeyCreation"
 
 /** What creating the backup passkey and saving the attempt needs. The rotation itself runs on the flow's deps. */
 export interface BackupAddDeps {
@@ -32,8 +32,6 @@ export interface BackupAddDeps {
   now?: () => number
   attemptId?: () => string
 }
-
-const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 
 /**
  * The store already holds an attempt for the account, or an upgrade run has yet to finish. The
@@ -94,37 +92,17 @@ async function saveCreated(
   creation: BackupCreation,
   signal?: AbortSignal,
 ): Promise<BackupRotationRecord> {
-  const { created } = creation
-  let masterKey: Uint8Array | undefined
-  let envelope: Uint8Array
-  try {
-    masterKey = deps.masterKey()
-    envelope = await (deps.seal ?? sealMasterKey)({
-      masterKey,
-      prfOutput: creation.prfOutput,
-      slot: creation.slot,
-      account: deps.owner,
-      credentialId: created.credentialId,
-    })
-  } finally {
-    creation.prfOutput.fill(0)
-    masterKey?.fill(0)
-  }
+  const backup = await sealBackup(creation, {
+    owner: deps.owner,
+    masterKey: deps.masterKey,
+    ...(deps.seal && { seal: deps.seal }),
+  })
   const at = deps.now?.() ?? Date.now()
   const record: BackupRotationRecord = {
     owner: deps.owner,
     attemptId: deps.attemptId?.() ?? crypto.randomUUID(),
     phase: "created",
-    backup: {
-      credentialId: created.credentialId,
-      pubkeyHex: toHex(created.pubkey),
-      envelopeHex: toHex(envelope),
-      userHandle: bytesToBase64Url(created.userHandle),
-      prfSlot: creation.slot,
-      prfAaguid: created.aaguid,
-      securityKey: creation.securityKey,
-      transports: created.transports,
-    },
+    backup,
     fundings: [],
     createdAt: at,
     updatedAt: at,

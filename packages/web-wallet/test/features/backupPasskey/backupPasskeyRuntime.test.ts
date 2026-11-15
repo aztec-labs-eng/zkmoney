@@ -9,11 +9,7 @@ import {
   RootPasskeyRequiredError,
 } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
-import {
-  encodeUserHandle,
-  runBackupPasskeyCreation,
-  type PasskeyCeremony,
-} from "@obsidion/passkey-web"
+import { runBackupPasskeyCreation, type PasskeyCeremony } from "@obsidion/passkey-web"
 import { RevertingSweepError } from "@obsidion/sdk"
 import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"
 import { TransactionReceiptNotFoundError } from "viem"
@@ -145,14 +141,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     floor: fakes.sweepFloor,
   }),
 }))
-const {
-  backupUserName,
-  buildBackupAddDeps,
-  buildBackupFlowDeps,
-  depositedAmount,
-  signedChangeFor,
-  sweepFunding,
-} = await import("../../../src/features/backupPasskey/backupPasskeyRuntime")
+const { buildBackupAddDeps, buildBackupFlowDeps, depositedAmount, signedChangeFor, sweepFunding } =
+  await import("../../../src/features/backupPasskey/backupPasskeyRuntime")
 
 const OWNER = `0x${"ab".repeat(20)}` as Address
 
@@ -272,21 +262,6 @@ describe("buildBackupAddDeps", () => {
       userName: "0xabab…abab",
       observe,
     })
-  })
-})
-
-describe("backupUserName", () => {
-  it("uses the tag when the identity has one", () => {
-    expect(backupUserName("brave-otter-42", OWNER)).toBe("brave-otter-42")
-  })
-
-  it("falls back to a short owner the user handle accepts", () => {
-    for (const handle of [undefined, ""]) {
-      const name = backupUserName(handle, OWNER)
-      expect(name).toBe("0xabab…abab")
-      expect(() => encodeUserHandle(name)).not.toThrow()
-    }
-    expect(() => encodeUserHandle(OWNER)).toThrow()
   })
 })
 

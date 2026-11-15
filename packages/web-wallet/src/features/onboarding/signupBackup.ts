@@ -2,20 +2,13 @@ import {
   createOxideL1Reader,
   deriveBootstrapKey,
   registrationInstallsBackup,
-  sealMasterKey,
   WalletError,
 } from "@obsidion/front-core"
-import {
-  runBackupPasskeyCreation,
-  bytesToBase64Url,
-  recordProtection,
-  type BackupAddChoice,
-} from "@obsidion/passkey-web"
+import { recordProtection, type BackupAddChoice } from "@obsidion/passkey-web"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { passkeySetRecords } from "../../platform/auth/passkeySetRecords"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { backupUserName } from "../backupPasskey/backupPasskeyRuntime"
+import { backupAddTracker, backupCreator, sealBackup } from "../identity/backupPasskeyCreation"
 import type { SignupPasskey } from "./OnboardingScreen/signupTransition"
 import type { OnboardingKeys } from "../../session/account"
 import {
@@ -49,8 +42,6 @@ export type SignupBackup = {
   passkey: SignupPasskey
 }
 
-const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
-
 /**
  * Creates a backup passkey for a signup's one-key account, before its claim, and makes the account
  * the two-key one: the master key is sealed under the backup for the L1 account the registration
@@ -78,35 +69,24 @@ export async function addSignupBackup(input: {
     env.factory,
     deriveBootstrapKey(keys.secretKey).address,
   )
-  const creation = await trackBackupPasskeyAdd(
-    (ceremony, observe) =>
-      auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
-        userName: backupUserName(input.tag, owner),
-        observe,
-        ...(rootRecord?.prfAaguid && { signUpAaguid: rootRecord.prfAaguid }),
-        ...(choice && { choice }),
-        ...(signal && { signal }),
-      }),
-    { choice: choice ?? "none", attempt: input.attempt > 1 ? "2+" : "1" },
-  )
+  const create = backupCreator(auth, {
+    handle: input.tag,
+    owner,
+    ...(choice && { choice }),
+    ...(rootRecord?.prfAaguid && { signUpAaguid: rootRecord.prfAaguid }),
+  })
+  const creation = await backupAddTracker(
+    choice,
+    input.attempt,
+  )((ceremony, observe) => create(ceremony, observe, signal))
   const { created } = creation
-  const masterKey = new Uint8Array(keys.secretKey.toBuffer())
-  let envelope: Uint8Array
-  try {
-    envelope = await sealMasterKey({
-      masterKey,
-      prfOutput: creation.prfOutput,
-      slot: creation.slot,
-      account: owner,
-      credentialId: created.credentialId,
-    })
-  } finally {
-    creation.prfOutput.fill(0)
-    masterKey.fill(0)
-  }
+  const backup = await sealBackup(creation, {
+    owner,
+    masterKey: () => new Uint8Array(keys.secretKey.toBuffer()),
+  })
 
   const root = { credentialId, pubkeyHex: rootRecord?.pubkey ?? keys.pubkeyHex.replace(/^0x/, "") }
-  const set = [root.pubkeyHex, toHex(created.pubkey)]
+  const set = [root.pubkeyHex, backup.pubkeyHex]
   const address = (await wallet.deriveAccountAddress(keys.secretKey, set)).toString()
   const authProvider = auth.providerFor({ ...root, passkeys: set })
   const account = await wallet.createObsidionAccount(keys.secretKey, authProvider)
@@ -115,16 +95,7 @@ export async function addSignupBackup(input: {
   const records = passkeySetRecords({
     root,
     rootRecord,
-    backup: {
-      credentialId: created.credentialId,
-      pubkeyHex: set[1]!,
-      envelopeHex: toHex(envelope),
-      userHandle: bytesToBase64Url(created.userHandle),
-      prfSlot: creation.slot,
-      prfAaguid: created.aaguid,
-      securityKey: creation.securityKey,
-      transports: created.transports,
-    },
+    backup,
     owner,
     address,
     set,

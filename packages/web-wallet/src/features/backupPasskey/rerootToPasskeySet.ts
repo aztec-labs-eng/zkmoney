@@ -59,8 +59,7 @@ export async function rerootToPasskeySet(
   checkpoint: (fields: RerootCheckpoints) => Promise<void>,
 ): Promise<RerootCheckpoints> {
   const { plan, backup } = record
-  const { envelopeHex } = backup
-  if (!plan || !envelopeHex) throw new Error("nothing signed to install")
+  if (!plan || !backup.envelopeHex) throw new Error("nothing signed to install")
   // A backup-passkey session would pair the backup with itself and derive the wrong address.
   const signed = record.rotation?.expectedKeys[0]?.key
   if (signed && !sameHex(`${signed.qx.slice(2)}${signed.qy.slice(2)}`, deps.root.pubkeyHex)) {
@@ -76,7 +75,7 @@ export async function rerootToPasskeySet(
   const records = passkeySetRecords({
     root: deps.root,
     rootRecord: await deps.rootRecord(),
-    backup: { ...backup, envelopeHex },
+    backup: { ...backup, envelopeHex: backup.envelopeHex },
     owner: record.owner,
     address,
     set,

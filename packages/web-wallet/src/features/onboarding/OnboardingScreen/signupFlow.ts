@@ -24,6 +24,7 @@ import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import {
   BackupPasskeyRefusedError,
   currentDevicePosture,
+  isPasskeyCancelled,
   isPasskeyPolicyError,
   passkeysSupported,
   type PasskeyAttemptContext,
@@ -61,7 +62,6 @@ import { PasskeyMismatchError, reusePasskeyAccount } from "../../identity/passke
 import { signOut } from "../../identity/signOut"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { markNewAccountHere } from "../../migration/upgradeLock"
-import { passkeyDeclined } from "../../backupPasskey/backupPasskeyAdd"
 import { addSignupBackup, signupOffersBackup, signupPasskeyOf } from "../signupBackup"
 import {
   clearClaimStash,
@@ -825,7 +825,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       dispatch({ type: "keys", keys: next, address, created: address, recovered: s().recovered })
       dispatch({ type: "backupAdded", passkey: added.passkey })
     } catch (err) {
-      if (ran !== op || passkeyDeclined(err)) return
+      if (ran !== op || isPasskeyCancelled(err)) return
       if (err instanceof BackupPasskeyRefusedError && err.kind === "same-manager")
         return dispatch({ type: "backupRefused" })
       io.fire("action_failed", { action: "add_backup_passkey", code: failureCode(err) })

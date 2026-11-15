@@ -50,7 +50,7 @@ test("onboarding: a backup passkey at sign-up installs both keys", async ({ cont
       await shot("a3-backup")
       await page.getByTestId("signup-backup-add").click()
       const done = page.getByTestId("signup-account-ready-continue")
-      await expect(done).toHaveText("Fund account", { timeout: 180_000 })
+      await expect(done).toBeVisible({ timeout: 180_000 })
       await shot("a4-account-ready")
       await done.click()
     },

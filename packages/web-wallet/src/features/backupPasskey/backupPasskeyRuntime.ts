@@ -32,11 +32,7 @@ import {
   type SendAuth,
   type SignInput,
 } from "@obsidion/front-core"
-import {
-  base64UrlToBytes,
-  runBackupPasskeyCreation,
-  type BackupAddChoice,
-} from "@obsidion/passkey-web"
+import { base64UrlToBytes, type BackupAddChoice } from "@obsidion/passkey-web"
 import {
   assertBackupSweepProfitable,
   backupSweepRefused,
@@ -70,13 +66,13 @@ import type { Address, Hex, PublicClient } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
-import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { withTimeout } from "../../lib/withTimeout"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { saveIdentity, type OnboardingKeys } from "../../session/account"
+import { backupAddTracker, backupCreator } from "../identity/backupPasskeyCreation"
 import { upgradeRunUnfinished, upgradeStatus } from "../migration/migrationDialog"
 import { markCreatedHere, markRotatedHere, upgradeLockNow } from "../migration/upgradeLock"
 import { claimSponsorContext } from "../registration/claimSponsorship"
@@ -124,14 +120,6 @@ const covering = (auth: SendAuth) => ({
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
-
-/**
- * The name the backup passkey is created under: the account's tag, or a short form of the owner
- * for an identity without one. Either fits the user handle's name budget.
- */
-export function backupUserName(handle: string | undefined, owner: Address): string {
-  return handle || `${owner.slice(0, 6)}…${owner.slice(-4)}`
-}
 
 /** What the deposit address holds once a withdrawal of `withdrawn` is released, after its charges. */
 export function depositedAmount(live: FundingAmount, withdrawn: bigint): bigint {
@@ -206,25 +194,18 @@ export async function buildBackupAddDeps(input: {
 }): Promise<BackupAddDeps> {
   const { auth, identity } = input.session
   const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
-  const userName = backupUserName(identity.get().value?.handle, input.owner)
   const { passkeyMap, credentialId } = input.session.device.get()
   const signUpAaguid = credentialId && backupRecordFor(passkeyMap, credentialId)?.prfAaguid
   return {
     owner: input.owner,
     masterKey: () => new Uint8Array(keys.secretKey.toBuffer()),
-    create: (ceremony, observe, signal) =>
-      auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
-        userName,
-        observe,
-        ...(input.choice ? { choice: input.choice } : {}),
-        ...(signUpAaguid ? { signUpAaguid } : {}),
-        ...(signal ? { signal } : {}),
-      }),
-    track: (run) =>
-      trackBackupPasskeyAdd(run, {
-        choice: input.choice ?? "none",
-        attempt: (input.attempt ?? 1) > 1 ? "2+" : "1",
-      }),
+    create: backupCreator(auth, {
+      handle: identity.get().value?.handle,
+      owner: input.owner,
+      ...(input.choice && { choice: input.choice }),
+      ...(signUpAaguid && { signUpAaguid }),
+    }),
+    track: backupAddTracker(input.choice, input.attempt ?? 1),
     store: accountRotations(input.session),
     upgradeUnfinished: () => {
       const account = identity.get().value?.address
