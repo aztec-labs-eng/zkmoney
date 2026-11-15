@@ -165,11 +165,13 @@ export function ContactScreen({
         </>
       ) : (
         <View style={styles.form}>
+          <Text variant="bodyBold">{copy.rename}</Text>
           <Field
             label={copy.renameForm.name}
             placeholder={copy.renameForm.placeholder}
             value={draft}
             onChangeText={setDraft}
+            onSubmitEditing={() => void rename()}
             autoFocus
             error={typeof problem === "string" ? problem : undefined}
           />
@@ -212,7 +214,7 @@ function ProblemLine({ problem }: { problem: Problem }) {
 }
 
 const styles = StyleSheet.create({
-  chat: { gap: space[24] },
+  chat: { flexGrow: 1, gap: space[24] },
   form: { gap: space[12] },
   buttons: { flexDirection: "row", gap: space[12] },
   button: { flex: 1 },
