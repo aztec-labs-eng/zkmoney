@@ -1,6 +1,12 @@
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { memoryBackend, memoryStore, openDatabase, queries } from "@obsidion/front-core"
+import {
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  queries,
+  type ReadonlyStore,
+} from "@obsidion/front-core"
 import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
@@ -12,7 +18,8 @@ import {
   type OpenedAccount,
 } from "../src/app/engine"
 import { serve, type PageEntry } from "../src/app/serve"
-import type { EngineState, PasskeyAssertion } from "../src/protocol"
+import type { AccountActivity } from "../src/app/activity"
+import type { ActivityItem, EngineActivity, EngineState, PasskeyAssertion } from "../src/protocol"
 
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 const BLOCK = 42
@@ -32,8 +39,17 @@ const SENT = { txHash: "0x01" }
 const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
 const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
 
+const NOTHING_YET: EngineActivity = { items: [], complete: true }
+
+const activity = (list: ReadonlyStore<EngineActivity>, scan = () => {}): AccountActivity => ({
+  scan: () => Promise.resolve((scan(), true)),
+  links: () => Promise.resolve(true),
+  list,
+})
+
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
+  activity: activity(memoryStore(NOTHING_YET).readonly),
   replayDeposits: () => Promise.resolve("stored"),
   balance: () => Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 }),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
@@ -163,6 +179,7 @@ describe("engine account", () => {
       address: ADDRESS,
       tag: "ada",
       balance: { ...DAI, complete: false },
+      activity: NOTHING_YET,
     })
     // A pass that fell short is tried again, and one that waits on L2 looks again within a minute.
     endFirst("short")
@@ -364,6 +381,37 @@ describe("engine payments", () => {
     include()
     await vi.advanceTimersByTimeAsync(0)
     expect(page.balance()?.atomic).toBe("7")
+  })
+
+  it("lists the transfer a payment made once it is in a block, ahead of the scan's cadence", async () => {
+    vi.useFakeTimers()
+    let include!: () => void
+    const included = new Promise<void>((resolve) => (include = resolve))
+    const list = memoryStore<EngineActivity>({ items: [], complete: false })
+    const sent: ActivityItem = {
+      id: SENT.txHash,
+      ts: 1,
+      direction: "out",
+      pending: false,
+      kind: "transfer",
+      state: "success",
+      counterparty: { tag: "bob" },
+    }
+    let chain: ActivityItem[] = []
+    const held = account({
+      send: () => Promise.resolve({ ...SENT, included }),
+      activity: activity(list.readonly, () => list.set({ items: chain, complete: true })),
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.account?.activity).toEqual({ items: [], complete: true })
+    await page.request("send", PAYMENT)
+    chain = [sent]
+    include()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.account?.activity).toEqual({ items: [sent], complete: true })
   })
 })
 

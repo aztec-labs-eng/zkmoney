@@ -1,5 +1,10 @@
-import type { EngineAccount, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  EngineAccount,
+  PasskeyAssertion,
+} from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { ActivityScreen, ROWS_PER_PAGE } from "./ActivityScreen"
 import { BootScreen } from "./BootScreen"
 import type { EngineClient } from "./engineClient"
 import { HomeScreen } from "./HomeScreen"
@@ -13,6 +18,7 @@ import { Shell, type Tab } from "./Shell"
 import { afterSignIn, IDLE } from "./signIn"
 import { SignInScreen } from "./SignInScreen"
 import { afterSignOut, SIGNED_IN } from "./signOut"
+import { TxDetailSheet } from "./TxDetailSheet"
 
 interface Props {
   engine: EngineClient
@@ -27,9 +33,13 @@ export function Root({ engine, testPasskey }: Props) {
   const [signIn, setSignIn] = useState(IDLE)
   const [signOut, setSignOut] = useState(SIGNED_IN)
   const [tab, setTab] = useState<Tab>("home")
+  /** How many rows Activity shows: a page more each time it nears its end. */
+  const [shown, setShown] = useState(ROWS_PER_PAGE)
   /** The pay sheet, with the account it opened on: it outlives a page that loses the account. */
   const [paying, setPaying] = useState<{ to: PayTo; account: EngineAccount }>()
   const [explaining, setExplaining] = useState(false)
+  /** The activity item whose detail is open. */
+  const [detail, setDetail] = useState<ActivityItem>()
   const screen = screenFor(state, signIn.busy)
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
 
@@ -42,6 +52,7 @@ export function Root({ engine, testPasskey }: Props) {
     setSignIn({ busy: true })
     setTab("home")
     setExplaining(false)
+    setDetail(undefined)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
     const reply =
@@ -59,18 +70,26 @@ export function Root({ engine, testPasskey }: Props) {
   }
 
   const closePay = useCallback(() => setPaying(undefined), [])
+  const closeDetail = useCallback(() => setDetail(undefined), [])
+  const open = (next: Tab) => {
+    setTab(next)
+    setShown(ROWS_PER_PAGE)
+  }
 
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
   if (account) {
     const pay = (to: PayTo) => setPaying({ to, account })
+    // The sheet follows its item as the page updates it.
+    const opened = detail && (account.activity?.items.find(({ id }) => id === detail.id) ?? detail)
     return (
       <Shell
         engine={engine}
         account={account}
         tab={tab}
-        onTab={setTab}
+        onTab={open}
+        onEnd={tab === "activity" ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined}
         onPick={(tag) => pay({ kind: "tag", tag })}
         signingOut={!!signOut.leaving}
         signOutFailure={signOut.failure}
@@ -84,17 +103,24 @@ export function Root({ engine, testPasskey }: Props) {
               signedOut={!state?.account}
               onClose={closePay}
             />
+          ) : explaining ? (
+            <PaylinkInfoSheet onClose={() => setExplaining(false)} />
           ) : (
-            explaining && <PaylinkInfoSheet onClose={() => setExplaining(false)} />
+            opened && <TxDetailSheet item={opened} onClose={closeDetail} />
           )
         }
       >
         {tab === "home" && (
           <HomeScreen
             account={account}
-            onReceive={() => setTab("request")}
-            onSend={() => setTab("send")}
+            onReceive={() => open("request")}
+            onSend={() => open("send")}
+            onOpen={setDetail}
+            onViewAll={() => open("activity")}
           />
+        )}
+        {tab === "activity" && (
+          <ActivityScreen activity={account.activity} limit={shown} onOpen={setDetail} />
         )}
         {tab === "send" && (
           <SendScreen
@@ -103,7 +129,7 @@ export function Root({ engine, testPasskey }: Props) {
           />
         )}
         {tab === "request" && (
-          <RequestScreen engine={engine} account={account} onBack={() => setTab("home")} />
+          <RequestScreen engine={engine} account={account} onBack={() => open("home")} />
         )}
       </Shell>
     )

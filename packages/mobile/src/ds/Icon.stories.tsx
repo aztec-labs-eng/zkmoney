@@ -22,6 +22,11 @@ const NAMES: IconName[] = [
   "copy",
   "link",
   "check",
+  "clock",
+  "clock-outline",
+  "arrow-down-circle",
+  "history-clock",
+  "share-box",
 ]
 
 const meta = {

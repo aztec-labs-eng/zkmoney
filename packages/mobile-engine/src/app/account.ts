@@ -44,7 +44,8 @@ import { defineChain, erc20Abi, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
-import { openPayments } from "./payments"
+import { openActivity } from "./activity"
+import { openPayments, paylinkUrl } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 
@@ -56,6 +57,7 @@ export interface WalletContext {
   /** For log scans, which a public RPC answers slowly. */
   l1Scans: PublicClient
   l1RpcUrl: string
+  nodeUrl: string
   network: Network
   l1ChainId: number
   /** The rollup version the boot checks settled on. */
@@ -179,7 +181,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...(sponsorFpc && { sponsorFpc }),
     })
     const main = await TokenService.create(wallet, account)
-    const { symbol, decimals } = await main.fetchTokenInformation()
+    const { address: mainAddress, symbol, decimals } = await main.fetchTokenInformation()
     // A sweep is stored on the token of the row it settled on, which can be another than Main's.
     const others = keyedService<[string], TokenService>(
       "tokenService",
@@ -232,6 +234,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       async () =>
         new PaylinkService(wallet, account, main, contracts, undefined, await connected()),
     )
+    const resolveTag = (tag: string) =>
+      resolveTagViaRegistry(tag, {
+        publicClient: l1,
+        manifestUrl: ctx.oxide.manifestUrl,
+        portal: ctx.oxide.portal,
+        network,
+        ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
+        tuple,
+      })
     const payments = openPayments({
       node: wallet.node,
       account,
@@ -240,15 +251,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       sponsor: () => sponsor().ready(),
       paylinks: () => paylinks().ready(),
       pace: wallet.pace,
-      resolveTag: (tag) =>
-        resolveTagViaRegistry(tag, {
-          publicClient: l1,
-          manifestUrl: ctx.oxide.manifestUrl,
-          portal: ctx.oxide.portal,
-          network,
-          ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
-          tuple,
-        }),
+      resolveTag,
       msk: found.msk,
       ...(found.tag && { tag: found.tag }),
       network,
@@ -257,8 +260,26 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       now: page.now,
     })
 
+    const activity = openActivity({
+      db: page.db.scoped(`activity/${recipient.toString()}/`),
+      now: page.now,
+      wallet,
+      account,
+      token: main,
+      info: { address: mainAddress, symbol, decimals },
+      contracts,
+      deposits: store,
+      masterSecret: found.msk,
+      ...(found.tag && { tag: found.tag }),
+      network,
+      nodeUrl: ctx.nodeUrl,
+      resolveTag,
+      linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
+    })
+
     return {
       ...payments,
+      activity,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),
       async replayDeposits(signal, reread) {

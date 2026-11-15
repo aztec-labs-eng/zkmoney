@@ -1,17 +1,20 @@
-import type { EngineAccount } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineAccount } from "@obsidion/mobile-engine/protocol"
 import { ActivityIndicator, StyleSheet, View } from "react-native"
 import { dollars } from "./amount"
 import { color, QuickAction, space, Text, type } from "./ds"
 import { copy } from "./HomeScreen.copy"
+import { HomeTransactions } from "./HomeTransactions"
 
 interface Props {
   account: EngineAccount
   onReceive(): void
   onSend(): void
+  onOpen(item: ActivityItem): void
+  onViewAll(): void
 }
 
-/** The home page: the balance, and the quick actions the app has. */
-export function HomeScreen({ account, onReceive, onSend }: Props) {
+/** The home page: the balance, the quick actions the app has, and the newest activity. */
+export function HomeScreen({ account, onReceive, onSend, onOpen, onViewAll }: Props) {
   const { balance } = account
   const figure = balance && dollars(balance.atomic, balance.decimals)
   const incomplete = balance && !balance.complete
@@ -55,6 +58,7 @@ export function HomeScreen({ account, onReceive, onSend }: Props) {
         <QuickAction icon="arrow-down" label={copy.receive} onPress={onReceive} />
         <QuickAction icon="send" label={copy.send} onPress={onSend} />
       </View>
+      <HomeTransactions activity={account.activity} onOpen={onOpen} onViewAll={onViewAll} />
     </>
   )
 }

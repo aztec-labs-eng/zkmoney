@@ -5,7 +5,7 @@ export const color = {
   sheet: "#212121",
   /** The phone menu's fill. */
   menu: "#131313",
-  /** Glass: a panel's, a tile's and a round button's fill. */
+  /** Glass: a panel's, a tile's, a round button's and an idle filter chip's fill. */
   glass: "rgba(255, 255, 255, 0.03)",
   glassRim: "rgba(255, 255, 255, 0.07)",
   /** The rim of a card, a quick action tile and the search results. */
@@ -15,6 +15,7 @@ export const color = {
   fieldFocus: "rgb(173, 51, 255)",
   /** The search field's rim while it has focus. */
   focusRim: "rgba(255, 255, 255, 0.3)",
+  /** The web's card surface: an activity row, Home's transactions card, an on menu item. */
   group: "rgba(255, 255, 255, 0.05)",
   pill: "rgba(255, 255, 255, 0.1)",
   /** A small label capsule's fill, such as the currency beside an amount. */
@@ -36,6 +37,12 @@ export const color = {
   textOff: "rgba(255, 255, 255, 0.5)",
   bad: "rgb(254, 112, 139)",
   warn: "rgb(245, 213, 71)",
+  /** A credit's amount and a paid badge. */
+  good: "rgb(86, 231, 157)",
+  /** A pending badge. */
+  pending: "#ee9b4e",
+  /** An awaiting-claim or request badge. */
+  awaiting: "rgb(238, 208, 78)",
   qrDark: "#141413",
   white: "#ffffff",
 } as const
@@ -45,6 +52,28 @@ export const gradient = {
   /** The brand gradient at the opacity a disabled primary button shows it. */
   brandOff: "linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%)",
   avatar: "linear-gradient(135deg, #fe708b 0%, #a000ff 100%)",
+} as const
+
+/** The pairs a person's avatar gradient takes, from start to end; `avatarColors` picks one by name. */
+export const avatarPairs = [
+  ["#A000FF", "#FE708B"],
+  ["#A000FF", "#0099FF"],
+  ["#0099FF", "#56E79D"],
+  ["#FF7A00", "#FE708B"],
+  ["#EED04E", "#FF7A00"],
+  ["#56E79D", "#0099FF"],
+  ["#FE708B", "#A000FF"],
+  ["#9907FF", "#2E6DFE"],
+] as const
+
+/** A status badge's text and its faint fill, the text color at 3%, by tone. */
+export const badge = {
+  pending: { text: color.pending, fill: "rgba(238, 155, 78, 0.03)" },
+  awaitingClaim: { text: color.awaiting, fill: "rgba(238, 208, 78, 0.03)" },
+  request: { text: color.awaiting, fill: "rgba(238, 208, 78, 0.03)" },
+  failed: { text: color.bad, fill: "rgba(254, 112, 139, 0.03)" },
+  cancelled: { text: color.textSecondary, fill: "rgba(191, 194, 215, 0.03)" },
+  paid: { text: color.good, fill: "rgba(86, 231, 157, 0.03)" },
 } as const
 
 /** Gradients drawn in SVG, as their stops from start to end. */
@@ -57,9 +86,27 @@ export const shadow = {
   tabBar: "0 -4px 7.5px 6px rgba(0, 0, 0, 0.5)",
   /** The glow around the search field while it has focus. */
   focus: "0 0 8px 2px rgba(255, 255, 255, 0.15)",
+  /** The inner rim of an activity row and of its neutral action. */
+  rowRim: "inset 0 0 0 1px rgba(255, 255, 255, 0.1)",
+  /** The haze around a status badge. */
+  badge: "0 0 5px rgba(0, 0, 0, 0.1)",
+  /** The haze around a filter chip. */
+  chip: "0 0 10.9px 3px rgba(0, 0, 0, 0.1)",
 } as const
 
-export const space = { 2: 2, 4: 4, 8: 8, 12: 12, 16: 16, 20: 20, 24: 24, 32: 32, 40: 40 } as const
+export const space = {
+  2: 2,
+  4: 4,
+  6: 6,
+  8: 8,
+  10: 10,
+  12: 12,
+  16: 16,
+  20: 20,
+  24: 24,
+  32: 32,
+  40: 40,
+} as const
 
 export const radius = { 8: 8, 12: 12, 16: 16, 22: 22, 32: 32, full: 9999 } as const
 
@@ -96,6 +143,20 @@ export const size = {
   menuIcon: 30,
   /** The icon in the menu's close button. */
   menuCloseIcon: 32,
+  /** An activity row's action button. */
+  rowAction: 38,
+  /** The icon leading an activity row's action. */
+  rowActionIcon: 16,
+  /** The icon on an activity row's gradient disc. */
+  rowGlyph: 20,
+  /** The clock on a status badge. */
+  badgeIcon: 12,
+  /** The explorer icon after a transaction hash. */
+  hashIcon: 14,
+  /** The counterparty's avatar over a transaction detail sheet's title. */
+  sheetAvatar: 52,
+  /** The plain icon in the avatar's place on a detail sheet, such as a deposit's. */
+  sheetGlyph: 28,
 } as const
 
 /**
@@ -114,6 +175,13 @@ export const layout = {
 /** Illustrations, at the size they show. */
 export const art = {
   envelope: { width: 120, height: 102 },
+} as const
+
+/** A loading activity row's blocks, at the size of what they stand in for. */
+export const skeleton = {
+  title: { width: 130, height: 14 },
+  time: { width: 90, height: 11 },
+  amount: { width: 72, height: 14 },
 } as const
 
 /** Sen, as four static instances of the web wallet's variable font. */
@@ -137,6 +205,8 @@ export const type = {
   cta: { fontFamily: font.semiBold, fontSize: 18, lineHeight: 26 },
   heading: { fontFamily: font.bold, fontSize: 17, lineHeight: 25 },
   lead: { fontFamily: font.regular, fontSize: 16, lineHeight: 24 },
+  /** A filter chip's label; the chip that is on sets it bold. */
+  chip: { fontFamily: font.regular, fontSize: 16, lineHeight: 21 },
   label: { fontFamily: font.medium, fontSize: 16, lineHeight: 23 },
   input: { fontFamily: font.regular, fontSize: 15 },
   stage: { fontFamily: font.medium, fontSize: 15, lineHeight: 22 },

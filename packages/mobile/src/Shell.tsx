@@ -31,13 +31,19 @@ import { fill } from "./fill"
 import { afterFindTag, type TagCheck } from "./pay"
 import { copy } from "./Shell.copy"
 
-/** The pages the tab bar and the menu reach. */
-export type Tab = "home" | "request" | "send"
+/** The pages the menu reaches. */
+export type Tab = "home" | "request" | "send" | "activity"
 
+/** The tab bar: every page but Activity, which Home's card and the menu open. */
 const TABS: readonly TabBarItem<Tab>[] = [
   { key: "home", icon: "home", label: copy.nav.home },
   { key: "request", icon: "payments-arrows", label: copy.nav.request },
   { key: "send", icon: "send", label: copy.nav.send },
+]
+
+const MENU: readonly TabBarItem<Tab>[] = [
+  ...TABS,
+  { key: "activity", icon: "history-clock", label: copy.nav.activity },
 ]
 
 /** A tag is looked up once the user stops typing. */
@@ -58,6 +64,8 @@ interface Props {
   children: ReactNode
   /** A sheet over the page. */
   sheet?: ReactNode
+  /** Called once per page length as the page nears its end, so a long list can show more. */
+  onEnd?(): void
 }
 
 /** The web wallet's phone shell: the top bar, the page, and the tab bar. */
@@ -72,8 +80,10 @@ export function Shell({
   onSignOut,
   children,
   sheet,
+  onEnd,
 }: Props) {
   const insets = useSafeAreaInsets()
+  const endedAt = useRef(0)
   const [searching, setSearching] = useState(false)
   const [menu, setMenu] = useState(false)
   const [scrolled, setScrolled] = useState(false)
@@ -115,7 +125,19 @@ export function Shell({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         scrollEventThrottle={16}
-        onScroll={(e) => setScrolled(e.nativeEvent.contentOffset.y > 8)}
+        onContentSizeChange={(_, height) => {
+          // A shorter page, such as another tab or filter, starts the paging over.
+          if (height < endedAt.current) endedAt.current = 0
+        }}
+        onScroll={(e) => {
+          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+          setScrolled(contentOffset.y > 8)
+          // Within a screen of the end, once per length: the rows it adds move the end away.
+          const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
+          if (!onEnd || !near || endedAt.current === contentSize.height) return
+          endedAt.current = contentSize.height
+          onEnd()
+        }}
         contentContainerStyle={[
           styles.pageBody,
           {
@@ -304,7 +326,7 @@ function Menu({
         />
       </View>
       <Divider />
-      {TABS.map((item) => (
+      {MENU.map((item) => (
         <MenuItem
           key={item.key}
           icon={item.icon}

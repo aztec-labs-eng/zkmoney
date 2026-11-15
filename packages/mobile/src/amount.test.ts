@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { dollars, maxAmount } from "./amount.ts"
+import { dollars, exactDollars, maxAmount } from "./amount.ts"
 
 const cases: [what: string, atomic: string, decimals: number, shown: string][] = [
   ["a balance in an 18-decimal token", "25750000000000000000", 18, "$25.75"],
@@ -34,4 +34,17 @@ test("MAX types the balance floored to the cent, with no sign or separators", ()
   assert.equal(maxAmount("1234567899999999999999", 18), "1234.56")
   assert.equal(maxAmount("9999999999999999", 18), "0.00")
   assert.equal(maxAmount("7", 0), "7.00")
+})
+
+test("an activity figure rounds half up to the cent and groups no thousands, as the web's rows", () => {
+  const cases: [atomic: string, decimals: number, shown: string][] = [
+    ["1994999999999999999", 18, "$1.99"],
+    ["1995000000000000000", 18, "$2.00"],
+    ["1234567890000000000000", 18, "$1234.57"],
+    ["125", 1, "$12.50"],
+    ["7", 0, "$7.00"],
+  ]
+  for (const [atomic, decimals, shown] of cases) {
+    assert.equal(exactDollars(atomic, decimals), shown, atomic)
+  }
 })

@@ -3,11 +3,13 @@ import {
   createCatchUp,
   createMilestones,
   derived,
+  liveStore,
   memoryStore,
   service,
   serviceStatus,
   startRuntime,
   task,
+  transferScanTask,
   valueOf,
   within,
   type Backoff,
@@ -17,12 +19,14 @@ import {
 } from "@obsidion/front-core"
 import { PasskeyPolicyError } from "@obsidion/passkey-web"
 import type {
+  EngineActivity,
   EngineFailure,
   EngineMethod,
   EngineRequests,
   EngineState,
   PasskeyAssertion,
 } from "../protocol"
+import type { AccountActivity } from "./activity"
 import type { Paid, Payments } from "./payments"
 
 /** How a pass over an account's deposits ended. */
@@ -50,6 +54,7 @@ export interface OpenedAccount extends Payments {
    */
   replayDeposits(signal: AbortSignal, reread: () => Promise<void>): Promise<DepositPass>
   balance(): Promise<AccountBalance>
+  activity: AccountActivity
 }
 
 /** The account a passkey's answer opens, before it joins the PXE. */
@@ -103,6 +108,9 @@ const SETTLING_MS = 15_000
 const DEPOSITS_BACKOFF: Backoff = { baseMs: 12_000, maxMs: 300_000 }
 const BALANCE_MS = 15_000
 const BALANCE_RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
+/** A link's claim is someone else's transaction, which only a pass over the links finds. */
+const LINKS_MS = 60_000
+const LINKS_BACKOFF: Backoff = { baseMs: 15_000, maxMs: 300_000 }
 
 type Handlers = {
   [M in EngineMethod]: (params: EngineRequests[M]["params"]) => Promise<EngineRequests[M]["result"]>
@@ -165,15 +173,45 @@ export function createEngine(deps: EngineDeps): Engine {
       if (pass === "settling") return { nextMs: SETTLING_MS }
     },
   })
+  const transfers = transferScanTask({ account }, (pass, { account: held }) =>
+    held.activity.scan(pass),
+  )
+  const links = task("paylinks", {
+    needs: { account },
+    every: LINKS_MS,
+    backoff: LINKS_BACKOFF,
+    async run({ account: held, signal }) {
+      await within(held.activity.links(signal), "paylinks", { signal })
+    },
+  })
   const milestones = createMilestones({
     catchUp: createCatchUp(),
     sinceLoad: deps.runtime.sinceLoad,
   })
-  const runtime = startRuntime([deposits], { ...deps.runtime, milestones })
+  const runtime = startRuntime([deposits, transfers, links], { ...deps.runtime, milestones })
+
+  /** The signed-in account's activity, from its sign-in on. */
+  const activity = liveStore<EngineActivity | undefined>(undefined, {
+    whileSubscribed(set) {
+      let follows = () => {}
+      const follow = () => {
+        follows()
+        const list = opened.get()?.activity.list
+        follows = list?.subscribe(() => set(list.get())) ?? (() => {})
+        set(list?.get())
+      }
+      const stop = opened.subscribe(follow)
+      follow()
+      return () => {
+        stop()
+        follows()
+      }
+    },
+  })
 
   const state = derived(
-    [wallet, opened, balance(), replayed],
-    (booted, held, read, complete): EngineState => ({
+    [wallet, opened, balance(), replayed, activity],
+    (booted, held, read, complete, list): EngineState => ({
       build: deps.build,
       network: deps.network,
       threads: deps.threads,
@@ -198,6 +236,7 @@ export function createEngine(deps: EngineDeps): Engine {
               complete: complete && read.error === undefined,
             },
           }),
+          ...(list && { activity: list }),
         },
       }),
     }),
@@ -230,8 +269,10 @@ export function createEngine(deps: EngineDeps): Engine {
       const { included, ...made } = await run(held)
       void included.finally(() => {
         paying = false
-        // The figure moves only now.
+        // The figure and the activity move only now.
         balance().refresh()
+        void runtime.wake(transfers)
+        void runtime.wake(links)
       })
       return made as unknown as T
     } catch (e) {

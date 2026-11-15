@@ -109,6 +109,7 @@ export async function bootWallet(
         l1: quick,
         l1Scans: l1({ timeout: L1_SCAN_TIMEOUT_MS }),
         l1RpcUrl,
+        nodeUrl: profile.nodeUrl,
         network,
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),

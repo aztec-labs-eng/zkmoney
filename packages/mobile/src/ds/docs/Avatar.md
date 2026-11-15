@@ -1,0 +1,6 @@
+---
+category: Avatars
+---
+A person's disc: the first letter of their name, after a leading @, uppercased on a 135° gradient. The web design system's `GradientInitialAvatar` without its ring. `size` defaults to a list row's 44 points, and the letter takes 42% of it.
+
+`avatarColors(name)` picks the gradient from `avatarPairs` with the web's hash, so a name wears the same colors on the web and in the app.
