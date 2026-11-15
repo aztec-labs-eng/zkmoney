@@ -297,7 +297,7 @@ function Menu({
         <RoundButton
           big
           icon="x"
-          iconSize={size.closeIcon}
+          iconSize={size.menuCloseIcon}
           label={copy.closeMenu}
           disabled={signingOut}
           onPress={onClose}

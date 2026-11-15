@@ -4,6 +4,7 @@ import { Announced } from "./Announced"
 import { Disc } from "./Disc"
 import { ListRow } from "./ListRow"
 import { GradientSpinner } from "./Spinner"
+import { size } from "./tokens"
 
 const meta = {
   title: "Rows & Lists/ListRow",
@@ -15,7 +16,7 @@ type Story = StoryObj<typeof meta>
 
 export const Option: Story = {
   args: {
-    leading: <Disc icon="link" size={48} />,
+    leading: <Disc icon="link" size={size.optionMark} />,
     title: "Send via paylink",
     subtitle: "Pay anyone via paylink. They'll need a zk.money account to claim.",
     onPress: action("press"),
@@ -25,7 +26,7 @@ export const Option: Story = {
 export const Found: Story = {
   args: {
     size: "large",
-    leading: <Disc letter="a" size={44} tone="avatar" />,
+    leading: <Disc letter="a" size={size.avatar} tone="avatar" />,
     title: "@alice",
     subtitle: "zk.money",
     onPress: action("press"),
@@ -37,7 +38,7 @@ export const NotFound: Story = {
 }
 
 export const LookingUp: Story = {
-  args: { size: "large", leading: <GradientSpinner size={44} />, title: "Looking up…" },
+  args: { size: "large", leading: <GradientSpinner size={size.avatar} />, title: "Looking up…" },
 }
 
 export const Failed: Story = {

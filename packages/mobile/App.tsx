@@ -23,8 +23,8 @@ function App() {
   )
 }
 
-// `pnpm storybook` shows the design system's stories in place of the wallet. The flag is inlined,
-// so a release build drops this require.
+// `pnpm storybook` shows the design system's stories in place of the wallet. A release build
+// inlines the flag and drops this require.
 export default process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === "true"
-  ? require("./.rnstorybook").default
+  ? (require("./.rnstorybook") as typeof import("./.rnstorybook")).default
   : App

@@ -92,8 +92,10 @@ export const size = {
   resultMark: 64,
   /** The spinner on the signing-in card. */
   cardSpinner: 40,
+  /** The icon in the menu button. */
   menuIcon: 30,
-  closeIcon: 32,
+  /** The icon in the menu's close button. */
+  menuCloseIcon: 32,
 } as const
 
 /**

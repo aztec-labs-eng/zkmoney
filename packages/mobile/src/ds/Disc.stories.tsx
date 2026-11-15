@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { Disc } from "./Disc"
+import { size } from "./tokens"
 
 const meta = {
   title: "Avatars/Disc",
@@ -11,6 +12,6 @@ type Story = StoryObj<typeof meta>
 
 export const Mark: Story = { args: { icon: "link" } }
 
-export const Avatar: Story = { args: { letter: "a", tone: "avatar", size: 44 } }
+export const Avatar: Story = { args: { letter: "a", tone: "avatar", size: size.avatar } }
 
-export const Done: Story = { args: { icon: "check", size: 64 } }
+export const Done: Story = { args: { icon: "check", size: size.resultMark } }

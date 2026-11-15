@@ -23,7 +23,7 @@ function Search({ focused: startFocused, found }: { focused: boolean; found: boo
           found && (
             <ListRow
               size="large"
-              leading={<Disc letter="a" size={44} tone="avatar" />}
+              leading={<Disc letter="a" size={size.avatar} tone="avatar" />}
               title="@alice"
               subtitle="zk.money"
               onPress={() => setQuery("")}
