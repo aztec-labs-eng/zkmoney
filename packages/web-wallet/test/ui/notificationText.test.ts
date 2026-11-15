@@ -11,6 +11,10 @@ import { describe, expect, it } from "vitest"
 import { operationIdOf, operationText } from "../../src/features/operations/operationEntries"
 import { fmt } from "../../src/lib/fmt"
 import copy from "../../src/ui/notifications.copy"
+import {
+  rowLabels,
+  stepCounter,
+} from "../../src/features/backupPasskey/screens/AddTracker/trackerSteps"
 import { notificationText } from "../../src/ui/notificationText"
 
 const ZERO = "0x" + "0".repeat(40)
@@ -105,5 +109,44 @@ describe("operationIdOf", () => {
   it("reads the operation an operation entry stands for, and none for any other entry", () => {
     expect(operationIdOf("operation:op1")).toBe("op1")
     expect(operationIdOf("receive:0xaa")).toBeUndefined()
+  })
+})
+
+describe("a backup add", () => {
+  type About = Extract<Parameters<typeof notificationText>[0]["about"], { kind: "backupAdd" }>
+  const text = (about: Partial<Omit<About, "kind">>) =>
+    notificationText({ about: { kind: "backupAdd", step: 2, ...about } })
+
+  it.each([2, 3, 4] as const)("names step %s's counter and row as the tracker does", (step) => {
+    const { description } = text({ step })
+    expect(description).toContain(stepCounter({ step }))
+    expect(description).toContain(rowLabels({ step })[step - 1])
+  })
+
+  it("keeps one title while it runs, and titles each ending apart", () => {
+    const running = ([2, 3, 4] as const).map((step) => text({ step }).title)
+    expect(new Set(running).size).toBe(1)
+    const outcomes = ["protected", "stopped", "attention"] as const
+    const titles = [running[0], ...outcomes.map((outcome) => text({ step: 4, outcome }).title)]
+    expect(new Set(titles).size).toBe(4)
+  })
+
+  it("asks the user to finish while it waits on them, and names a late network on its line", () => {
+    expect(text({ waiting: "you" }).title).not.toBe(text({}).title)
+    expect(text({ waiting: "you" }).description).toBe(text({}).description)
+    expect(text({ step: 3, waiting: "delayed" }).title).toBe(text({ step: 3 }).title)
+    expect(text({ step: 3, waiting: "delayed" }).description).not.toBe(
+      text({ step: 3 }).description,
+    )
+  })
+})
+
+describe("the earlier address's move", () => {
+  it("words moving, funds left and moved apart", () => {
+    const texts = (["moving", "left", "moved"] as const).map((state) =>
+      notificationText({ about: { kind: "previousMove", state } }),
+    )
+    expect(new Set(texts.map((t) => t.title)).size).toBe(3)
+    expect(new Set(texts.map((t) => t.description)).size).toBe(3)
   })
 })

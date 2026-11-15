@@ -14,6 +14,13 @@ import {
 import { sipaReasonShown, type SipaProcessingKind } from "../core/services/deposits/sipaProcessing"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import type { BridgeInRecord } from "../core/services/crossChain/types"
+import { backupAddTiming } from "./backupAddQuote"
+import {
+  fundingLanding,
+  rotationAsks,
+  rotationStep,
+  type BackupRotationRecord,
+} from "./backupRotations"
 import { isBridgeInPending } from "./bridgeIns"
 import type { Loaded } from "./recordSource"
 import type { PaylinkRecord } from "./paylinkTransition"
@@ -53,6 +60,8 @@ export type NotificationTarget =
   | { type: "withdraw.oldVersion"; id: string }
   | { type: "request.share"; requestId: string }
   | { type: "bridgeIn.detail"; id: string }
+  | { type: "backup.add" }
+  | { type: "previous.move" }
 
 export type RegistrationLiveStage = Exclude<RegistrationStage, "reserved" | "registered" | "failed">
 
@@ -75,6 +84,16 @@ export type NotificationAbout =
   | { kind: "bridgeInEnded"; record: BridgeInRecord }
   /** A bridge-in that pays someone else's deposit address filled, or came back. */
   | { kind: "paymentBridgeEnded"; record: BridgeInRecord }
+  /** A backup add: its tracker step while it runs, then how it ended. */
+  | {
+      kind: "backupAdd"
+      step: 2 | 3 | 4
+      outcome?: "protected" | "stopped" | "attention"
+      /** While it runs: it waits on the user's approval or payment, or on a network past its time. */
+      waiting?: "you" | "delayed"
+    }
+  /** Funds at the account's earlier address: moving, left to move, or moved. */
+  | { kind: "previousMove"; state: PreviousMove["state"] }
   /** `link`: the link a reclaim notice names. */
   | { kind: "event"; event: NotificationEvent; link?: PaylinkRecord }
 
@@ -97,6 +116,10 @@ export interface NotificationSources extends BridgeSources {
   /** The links the bell reads: the open ones and those claimed lately. */
   links: readonly PaylinkRecord[]
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
+  /** This device's backup adds. */
+  rotations?: readonly BackupRotationRecord[]
+  /** The move of funds left at the account's earlier address, as the wallet's watcher reads it. */
+  previousMove?: PreviousMove
   registrations: readonly PendingRegistrationRecord[]
   bridgeIns: Loaded<BridgeInRecord>
   /** The active wallet's L2 address: its registration is the one reported. */
@@ -111,6 +134,15 @@ export interface NotificationSources extends BridgeSources {
    * is in, so an entry listed later is new.
    */
   loaded: boolean
+}
+
+/**
+ * Funds at the account's earlier address, after a backup add moved the account: a move running,
+ * holdings worth moving left that this session can move, or the last move done.
+ */
+export interface PreviousMove {
+  address: string
+  state: "moving" | "left" | "moved"
 }
 
 /** An entry before the join; `timestampMs` unset takes its first sighting. */
@@ -181,6 +213,81 @@ function registrationEntries(sources: NotificationSources, now: number): Derived
       icon: "arrow.down.left",
       pending: true,
       target: claim,
+    },
+  ]
+}
+
+/**
+ * One entry per backup add: live on the tracker's step while it runs, then protected, stopped, or
+ * held for the user. Each ending is an id of its own, so it rings once.
+ */
+function backupAddEntries(sources: NotificationSources, now: number): DerivedNotification[] {
+  return (sources.rotations ?? []).map((record) => {
+    const id = `backup-add:${record.attemptId}`
+    const step = rotationStep(record, record.phase)
+    const target = { type: "backup.add" } as const
+    const ended = (
+      outcome: "protected" | "stopped" | "attention",
+      suffix: string,
+    ): DerivedNotification => ({
+      id: `${id}${suffix}`,
+      about: { kind: "backupAdd", step, outcome },
+      timestampMs: record.updatedAt,
+      severity: outcome === "protected" ? "success" : "error",
+      icon: outcome === "protected" ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+      pending: false,
+      target,
+      settledAt: record.updatedAt,
+    })
+    switch (record.phase) {
+      case "done":
+        return ended("protected", "")
+      case "conflict":
+      case "recovered":
+        return ended("stopped", "")
+      case "attention":
+        // A sweep route not paying is a delay the add waits out, as the sheet shows it.
+        if (record.attention === "route") break
+        return ended("attention", `:attention:${record.updatedAt}`)
+    }
+    const you =
+      record.phase === "created" ||
+      (record.phase === "published" && !record.fundings.some(fundingLanding)) ||
+      (step === 4 && rotationAsks(record) > 0)
+    const waiting = you ? "you" : backupAddTiming(record, now)?.delayed ? "delayed" : undefined
+    return {
+      id: `${id}:live`,
+      about: { kind: "backupAdd", step, ...(waiting && { waiting }) },
+      timestampMs: record.createdAt,
+      severity: "info",
+      icon: "key",
+      pending: true,
+      target,
+    }
+  })
+}
+
+/**
+ * The earlier address's move: live while it runs or while funds are left to move, then moved. The
+ * ending is an id of its own, so it rings once.
+ */
+function previousMoveEntries({ previousMove: move }: NotificationSources): DerivedNotification[] {
+  if (!move) return []
+  const id = `previous-move:${move.address.toLowerCase()}`
+  const about = { kind: "previousMove", state: move.state } as const
+  const target = { type: "previous.move" } as const
+  if (move.state === "moved")
+    return [
+      { id, about, severity: "success", icon: "checkmark.circle.fill", pending: false, target },
+    ]
+  return [
+    {
+      id: `${id}:${move.state}`,
+      about,
+      severity: "info",
+      icon: "arrow.up.right",
+      pending: true,
+      target,
     },
   ]
 }
@@ -349,6 +456,8 @@ export function deriveNotifications(
   const all: (DerivedNotification | BridgeEntry)[] = [
     ...bridgeEntries(sources, now),
     ...registrationEntries(sources, now),
+    ...backupAddEntries(sources, now),
+    ...previousMoveEntries(sources),
     ...oldVersionWithdrawalEntries(sources),
     ...bridgeInEntries(sources),
     ...rowEntries(sources, reversed),

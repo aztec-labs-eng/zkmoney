@@ -1,6 +1,6 @@
 import { leavePage } from "../../platform/storage/walletStorage"
 import { useState, type ReactNode } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import {
   ComingSoonPill,
   GradientInitialAvatar,
@@ -105,6 +105,14 @@ export function SettingsScreen() {
     | "passkeys"
     | "history"
   >()
+  // The bell's move entry lands here with the sheet to open, once per navigation.
+  const location = useLocation()
+  const routed = (location.state as { openAccountHistory?: string } | null)?.openAccountHistory
+  const [openedFor, setOpenedFor] = useState<string>()
+  if (routed && openedFor !== location.key) {
+    setOpenedFor(location.key)
+    setModal("history")
+  }
   const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
   const historyRow = useStore(useSession().accountHistory, selectHistoryRow)

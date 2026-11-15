@@ -27,6 +27,7 @@ import {
 } from "@obsidion/front-core"
 import { mergedRows } from "../../ui/activity/feedSources"
 import type { FeedBase } from "../../ui/activity/feedSources"
+import { previousMoveOf, type AccountHistory } from "../backupPasskey/accountHistory"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
 
@@ -132,6 +133,7 @@ export function notificationSources(
   registrationRecords: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
   operations: Pick<Operations, "ended" | "running">,
   previousAccount: ReadonlyStore<string | undefined>,
+  history: ReadonlyStore<AccountHistory>,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
@@ -143,11 +145,14 @@ export function notificationSources(
       operations.running,
       waitsOver(milestones, BELL_AFTER),
       previousAccount,
+      history,
     ] as const,
-    (feed, rows, registrations, identity, ended, running, started, previousAccount) => ({
+    (feed, rows, registrations, identity, ended, running, started, previousAccount, history) => ({
       rows: rows.records,
       links: rows.links,
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
+      rotations: feed.rotations === "unread" ? [] : feed.rotations,
+      previousMove: previousMoveOf(history),
       deposits: feed.deposits,
       withdrawals: feed.withdrawals,
       bridgeIns: feed.bridgeIns,

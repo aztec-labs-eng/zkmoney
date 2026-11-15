@@ -250,6 +250,8 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     session.page.wallClock,
   )
   const rows = bellRows(transfers, paylinks, notifications, reads.open)
+  // Settings and the bell read it.
+  const history = accountHistory(session)
   const sources = notificationSources(
     base,
     rows,
@@ -258,10 +260,10 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     session.registrations.view,
     session.operations,
     session.savedPreviousAccount.address,
+    history,
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
-  let history: ReadonlyStore<AccountHistory> | undefined
   return {
     requests,
     reads,
@@ -271,10 +273,7 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     contactActivity: contactActivity(transfers, reads, requests, withdrawals, sipaDeposits),
     bell: bell(sources, pricing, notifications, session.page.wallClock),
     sources,
-    /** Only Settings reads it, so it is built on first read. */
-    get accountHistory() {
-      return (history ??= accountHistory(session))
-    },
+    accountHistory: history,
   }
 }
 

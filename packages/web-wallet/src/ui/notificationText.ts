@@ -23,6 +23,7 @@ import {
   bridgeInReturned,
 } from "@obsidion/front-core"
 import type { AcrossBridge } from "@obsidion/config-client"
+import { rowLabels, stepCounter } from "../features/backupPasskey/screens/AddTracker/trackerSteps"
 import { itemNote } from "../features/migration/residualNotes"
 import { operationText } from "../features/operations/operationEntries"
 import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
@@ -361,6 +362,23 @@ export function notificationText(
     }
     case "registrationLive":
       return registrationLive(about)
+    case "previousMove":
+      return {
+        title: copy.previousMove[about.state],
+        description: copy.previousMove[`${about.state}Description`],
+      }
+    case "backupAdd": {
+      const words = copy.backupAdd
+      if (!about.outcome)
+        return {
+          title: about.waiting === "you" ? words.you : words.live,
+          description: fmt(words.step, {
+            counter: stepCounter(about),
+            row: about.waiting === "delayed" ? words.delayed : rowLabels(about)[about.step - 1]!,
+          }),
+        }
+      return { title: words[about.outcome], description: words[`${about.outcome}Description`] }
+    }
     case "bridgeInEnded":
     case "paymentBridgeEnded":
       return bridgeInEnded(about, bridge)

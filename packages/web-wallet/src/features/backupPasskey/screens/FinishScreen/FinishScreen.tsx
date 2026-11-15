@@ -16,9 +16,9 @@ import {
   closeAction,
   failedLine,
   retryAction,
-  stepCounter,
   type StepLine,
 } from "../AddTracker/AddTracker"
+import { stepCounter } from "../AddTracker/trackerSteps"
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
 import copy from "./FinishScreen.copy"
 

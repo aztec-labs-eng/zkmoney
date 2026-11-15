@@ -1,4 +1,4 @@
-import { isDust, type BackupRotationRecord } from "@obsidion/front-core"
+import { isDust, type BackupRotationRecord, type PreviousMove } from "@obsidion/front-core"
 import type { SavedRotations } from "./backupRotations"
 import type {
   MoveForecast,
@@ -160,6 +160,16 @@ function checkStatus(
   if (last?.kind === "refused" && last.reason === "spend") return found("refused", "retry")
   if (last?.kind === "refused" || last?.kind === "failed") return found("failed", "retry")
   return found(undefined, state.run && movedSome(state.run) ? "continue" : "move")
+}
+
+/** The bell's view of the earlier address's move; none while nothing is left to move or moving. */
+export function previousMoveOf(history: AccountHistory): PreviousMove | undefined {
+  if (history.kind !== "rotation") return undefined
+  const { status, earlier: address } = history
+  if (status.kind === "moving") return { address, state: "moving" }
+  if (status.kind === "found" && status.action) return { address, state: "left" }
+  if (status.kind === "moved") return { address, state: "moved" }
+  return undefined
 }
 
 /** What the Settings row shows: no event, one, or one whose check found funds. */

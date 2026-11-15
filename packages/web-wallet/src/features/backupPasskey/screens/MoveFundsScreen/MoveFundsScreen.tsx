@@ -23,7 +23,8 @@ import { addCost, feeSplit } from "../../backupCost"
 import { reportPaySubmitted } from "../../backupFunnel"
 import { costCopy, holdCopy } from "../../backupPasskeyCopy"
 import type { BackupPayFacts, BackupScreenProps } from "../../backupScreen"
-import { minutes, stepCounter } from "../AddTracker/AddTracker"
+import { minutes } from "../AddTracker/AddTracker"
+import { stepCounter } from "../AddTracker/trackerSteps"
 import copy from "./MoveFundsScreen.copy"
 
 /** Main Account's balance once the session knows it. */

@@ -31,6 +31,7 @@ export function flowFixturePlugin(walletDir) {
     ["features/invite/useInvite.ts", "invite.ts"],
     ["features/backupPasskey/backupScreen.ts", "backup-screen.ts"],
     ["features/backupPasskey/accountKeys.ts", "account-keys.ts"],
+    ["features/backupPasskey/accountHistory.ts", "account-history.ts"],
     ["features/registration/oxideGenerations.ts", "oxide-generations.ts"],
     ["config/features.ts", "features.ts"],
     ["features/savings/savingsLine.ts", "savings.ts"],
@@ -49,6 +50,7 @@ export function flowFixturePlugin(walletDir) {
   ].map((file) => path.join(walletDir, "src", file)))
   const rotationReaders = new Set([
     "ui/PasskeysModal.tsx",
+    "app/sessionTasks.ts",
   ].map((file) => path.join(walletDir, "src", file)))
   return {
     name: "wallet-ui-flow-fixtures",
