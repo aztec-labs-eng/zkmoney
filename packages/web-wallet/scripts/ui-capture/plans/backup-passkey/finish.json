@@ -273,6 +273,29 @@
       "action": "screenshot",
       "file": "finish-relanding-approve.png",
       "state": "A6: the move waits for approval while the network confirms the backup again"
+    },
+    {
+      "action": "goto",
+      "path": "/settings?flowFixture=success&backupFixture=finish-automatic"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-settings__user"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Passkeys",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "html[data-backup-screen=finish]"
+    },
+    {
+      "action": "screenshot",
+      "file": "b10-finish-automatic.png",
+      "state": "B10: the funds move on the approval given with the pay"
     }
   ],
   "finalScreenshot": false

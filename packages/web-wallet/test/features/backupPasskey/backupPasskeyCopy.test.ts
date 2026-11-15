@@ -32,14 +32,14 @@ describe("stepIndex", () => {
 })
 
 describe("stepDetail", () => {
-  it("has no line before the signature, or for a payment nothing has reached yet", () => {
-    expect(stepDetail(at("sign"))).toBeUndefined()
-    expect(stepDetail(at("pay"))).toBeUndefined()
+  it("has no line before the signature, while the address publishes, or for a payment nothing has reached yet", () => {
+    for (const stage of ["sign", "publish", "pay"] as const)
+      expect(stepDetail(at(stage))).toBeUndefined()
   })
 
-  it("gives the publish, landing, funded and final stages lines of their own, none naming a wait", () => {
-    const lines = [at("publish"), at("landing"), at("funded"), at("final")].map(stepDetail)
-    expect(new Set(lines).size).toBe(4)
+  it("gives the landing, funded and final stages lines of their own, none naming a wait", () => {
+    const lines = [at("landing"), at("funded"), at("final")].map(stepDetail)
+    expect(new Set(lines).size).toBe(3)
     for (const line of lines) expect(line).not.toMatch(/minute|finaliz/i)
   })
 

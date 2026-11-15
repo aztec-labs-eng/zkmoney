@@ -434,10 +434,22 @@ describe("createBackupRotations", () => {
     expect(kept?.phase).toBe("signed")
   })
 
-  it("refuses to save a record the next load could not read", async () => {
+  const covered = (send: object) => ({
+    funding: "attempt-1",
+    batches: [{ intents: [`0x${"31".repeat(32)}`], witness: "0x5a" }],
+    sends: [{ nonce: `0x${"41".repeat(32)}`, ...send }],
+  })
+  it.each([
+    ["a bigint timestamp", { createdAt: 1n }],
+    ["a covered send under no saved signature", { preauth: covered({ link: "l", batch: 1 }) }],
+    [
+      "a covered send that is both a refund and a transfer",
+      { preauth: covered({ link: "l", token: "tok", amount: "1", batch: 0 }) },
+    ],
+  ])("refuses to save a record the next load could not read: %s", async (_, over) => {
     const { entries, store } = rotationsOver()
     await store.put(record())
-    const bad = { ...record({ phase: "signed" }), createdAt: 1n } as unknown as BackupRotationRecord
+    const bad = { ...record({ phase: "signed" }), ...over } as unknown as BackupRotationRecord
     await expect(store.put(bad)).rejects.toBeInstanceOf(WalletError)
     await expect(store.update(OWNER, () => bad)).rejects.toBeInstanceOf(WalletError)
     expect((await rotationsOver(entries).store.get(OWNER))?.phase).toBe("created")

@@ -1,5 +1,4 @@
 export default {
-  step: "Step {step} of 4",
   title: "Approve adding your backup {kind}",
   lead: "Your account only accepts a new passkey when your current one approves it.",
   kind: { key: "security key", passkey: "passkey" },
@@ -17,30 +16,6 @@ export default {
   closed: "The window closed before you approved.",
   confirm: "Approve adding {kind}",
   cancel: "Cancel",
-  // Step 2, between the approval's prompt and the payment's.
-  ready: {
-    title: "Getting ready to pay",
-    lead: "Your backup's approved. Next, you pay for it with {approver}. You can close the tab meanwhile.",
-    detail: "Getting the payment ready",
-    pay: "Pay",
-  },
-  pay: {
-    title: "Pay the network fee",
-    lead: "Your backup's approved. Paying adds it to your account, and once paid it can't be cancelled.",
-    detail: "Now pay {amount}",
-    // Proposed: the account the funding leaves, and its balance.
-    from: "Paying from",
-    account: "Main Account",
-    accountBalance: "Main Account · {balance}",
-    // Proposed.
-    fee: "Fee",
-    // Proposed.
-    breakdown: "How the fee adds up",
-    // Proposed.
-    total: "Total",
-    speed: "Speed",
-    time: "Time",
-    timeValue: "About {minutes} min",
-    pay: "Pay {amount}",
-  },
+  // B8's button before the payment is priced.
+  pay: "Approve and pay",
 } as const

@@ -16,6 +16,7 @@ import {
   closeAction,
   failedLine,
   retryAction,
+  stepCounter,
   type StepLine,
 } from "../AddTracker/AddTracker"
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
@@ -84,13 +85,33 @@ function FinishSteps({
   return (
     <>
       <MoveSteps
-        caption={copy.step}
+        caption={stepCounter(screen.progress)}
         rows={moveRows(screen, rows, warning !== undefined)}
         {...(warning && { warning })}
       />
       {relanding && <InfoBox title={relandingCopy.title}>{relandingCopy.line}</InfoBox>}
     </>
   )
+}
+
+/** B10's line under Moving your funds: the balances it moves, then the paylinks taken back. */
+function movingLine({ rows = [] }: Finish["progress"]): StepLine | undefined {
+  const auto = copy.automatic
+  const names = [
+    ...new Set(
+      rows.flatMap((row) =>
+        row.kind === "links" ? [] : [row.kind === "funds" ? "main" : row.kind],
+      ),
+    ),
+  ].map((kind) => auto[kind])
+  const funds =
+    names.length < 2
+      ? names[0]
+      : fmt(auto.and, { a: names.slice(0, -1).join(", "), b: names.at(-1)! })
+  const count = rows.find((row) => row.kind === "links")?.count ?? 0
+  const links = count === 0 ? undefined : count === 1 ? auto.link : fmt(auto.links, { count })
+  const detail = [funds, links].filter(Boolean).join(" · ")
+  return detail ? { detail } : undefined
 }
 
 /**
@@ -154,6 +175,17 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
     )
   // While an approval is still to come the sheet asks to stay open, and offers no Close.
   const closes = offersClose(screen)
+  if (closes && screen.progress.automatic && !screen.linkExpiring)
+    return (
+      <SheetShell
+        hero="key"
+        title={copy.automatic.title}
+        lead={copy.automatic.lead}
+        primary={closeAction(actions, "plain")}
+      >
+        <AddTracker screen={screen} line={movingLine(screen.progress)} />
+      </SheetShell>
+    )
   return (
     <SheetShell
       hero="key"

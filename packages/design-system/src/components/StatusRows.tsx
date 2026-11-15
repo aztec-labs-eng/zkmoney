@@ -51,7 +51,7 @@ export interface KeyStatusRowProps {
   /** e.g. "Sign-up passkey". */
   name: string
   /** e.g. "This Mac · iCloud Keychain" or "Not added". */
-  detail: string
+  detail?: string
   /** No mark when left out, e.g. for a missing key the sheet already warns about. */
   status?: "added" | "missing"
   /** Defaults to the passkey's key. */
@@ -67,7 +67,7 @@ export function KeyStatusRow({ name, detail, status, icon = "passkey" }: KeyStat
       </span>
       <span className="zkm-key-status-row__text">
         <span className="zkm-key-status-row__name">{name}</span>
-        <span className="zkm-key-status-row__detail">{detail}</span>
+        {detail && <span className="zkm-key-status-row__detail">{detail}</span>}
       </span>
       {status === "added" && (
         <span className="zkm-key-status-row__added">
