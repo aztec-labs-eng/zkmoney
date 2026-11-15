@@ -23,6 +23,7 @@ import {
   type CatchUpDeps,
 } from "../../src/app/movedAccountCatchUp"
 import { isGateCancelled } from "../../src/features/identity/ceremonyGate"
+import { markNewAccountHere, retiredSourceSettled } from "../../src/features/migration/upgradeLock"
 import { isCommittedFailure } from "../../src/features/identity/passkeyAccount"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
 import type { OnboardingKeys } from "../../src/session/account"
@@ -285,6 +286,16 @@ describe("catchUpMovedAccount", () => {
     )
     expect(stash.get(MARK)).toBe(NEW)
     expect(h.reload).toHaveBeenCalledWith(expect.anything(), NEW)
+  })
+
+  it("leaves the old networks settled for the two-key account when the one-key one was made here", async () => {
+    const { config } = session.page
+    const source = `0x${"05".repeat(20)}`
+    markNewAccountHere(config, OLD)
+
+    await run()
+
+    expect(retiredSourceSettled(config, NEW, source)).toBe(true)
   })
 
   it("an identity write that failed is finished by a later run, with no second commit", async () => {

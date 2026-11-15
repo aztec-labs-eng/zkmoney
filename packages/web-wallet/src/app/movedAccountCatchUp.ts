@@ -35,6 +35,7 @@ import {
   recoveryRecord,
 } from "../features/identity/passkeyAccount"
 import { generationAddresses } from "../features/registration/generationAddresses"
+import { markRotatedHere } from "../features/migration/upgradeLock"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
 import { unlockedSessionKeys } from "../features/registration/registrationResume"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
@@ -250,6 +251,7 @@ async function moveIdentity(
   const identity = session.identity.get().value
   if (!identity || sameAddress(identity.address, address)) return
   await deps.saveIdentity(session.page, { ...identity, address }, stillOwns)
+  markRotatedHere(session.page.config, identity.address, address)
 }
 
 /**

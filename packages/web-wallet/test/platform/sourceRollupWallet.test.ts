@@ -8,6 +8,8 @@ import { sandboxConfig } from "../support/seedBootConfig"
 
 const h = vi.hoisted(() => ({
   sessionKeys: vi.fn(),
+  accountRecord: vi.fn(),
+  providerFor: vi.fn(),
   create: vi.fn(),
   createObsidionAccount: vi.fn(),
 }))
@@ -26,15 +28,30 @@ vi.mock("../../src/platform/storage/createPxeStore", () => ({
 const config = await sandboxConfig()
 const { openSourceRollupWallet } = await import("../../src/platform/sourceRollupWallet")
 const { SessionChangedError } = await import("../../src/platform/auth/sessionErrors")
+const { WebAuthnAlphaAuthProvider } = await import("@obsidion/sdk")
+type WebAuthnAlphaAuthProvider = InstanceType<typeof WebAuthnAlphaAuthProvider>
 
-const session = () => ({ secretKey: {}, authProvider: {} })
-const accountOn = (authProvider: unknown) => ({ getAuthProvider: () => authProvider } as never)
-const auth = { sessionKeys: h.sessionKeys }
+const A = "a1".repeat(64)
+const B = "b2".repeat(64)
+const signerOf = (key: string) => ({
+  getPubkeys: async () => [Buffer.from(key.slice(0, 64), "hex"), Buffer.from(key.slice(64), "hex")],
+})
+const session = (key = A) => ({ secretKey: {}, authProvider: signerOf(key) })
+const accountOn = (authProvider: unknown) =>
+  ({ getAuthProvider: () => authProvider, getAddress: () => "0xtwokey" } as never)
+const auth = {
+  sessionKeys: h.sessionKeys,
+  accountRecord: h.accountRecord,
+  providerFor: h.providerFor,
+} as never
 const open = (node: string, account: never) =>
   openSourceRollupWallet(config, node, { account } as never, auth)
 
 let nodes = 0
 function setup(keys: ReturnType<typeof session>) {
+  h.accountRecord.mockReset()
+  h.accountRecord.mockResolvedValue(undefined)
+  h.providerFor.mockReset()
   h.sessionKeys.mockReset()
   h.sessionKeys.mockResolvedValue(keys)
   h.createObsidionAccount.mockReset()
@@ -67,9 +84,44 @@ describe("the source rollup wallet", () => {
     const node = setup(alice)
     const first = await open(node, accountOn(alice.authProvider))
     h.sessionKeys.mockResolvedValueOnce(undefined)
-    await expect(open(node, accountOn({}))).rejects.toThrow(/Unlock/)
+    await expect(open(node, accountOn({}))).rejects.toMatchObject({ code: "account.locked" })
     expect(await open(node, accountOn(alice.authProvider))).toBe(first)
     expect(h.createObsidionAccount).toHaveBeenCalledTimes(1)
+  })
+
+  it("reads a rotated wallet at its one-key account, under either passkey", async () => {
+    const rootSession = session(A)
+    const node = setup(rootSession)
+    const rootOnly = signerOf(A)
+    h.providerFor.mockReturnValue(rootOnly)
+    const set = { l2Address: "0xtwokey", passkeySet: [A, B] }
+    h.accountRecord.mockResolvedValue({
+      ...set,
+      credentialId: "root-credential",
+      pubkey: A,
+      isMskRoot: true,
+    })
+    await open(node, accountOn(rootSession.authProvider))
+    expect(h.providerFor).toHaveBeenCalledWith({
+      credentialId: "root-credential",
+      pubkeyHex: A,
+      passkeys: [A],
+    })
+    expect(h.createObsidionAccount).toHaveBeenLastCalledWith(rootSession.secretKey, rootOnly)
+
+    const backupSession = session(B)
+    h.sessionKeys.mockResolvedValue(backupSession)
+    h.accountRecord.mockResolvedValue({
+      ...set,
+      credentialId: "backup-credential",
+      pubkey: B,
+      isMskRoot: false,
+    })
+    const { account } = await open(node, accountOn(backupSession.authProvider))
+    const provider = account.getAuthProvider() as WebAuthnAlphaAuthProvider
+    const [x, y] = await provider.getPubkeys()
+    expect(Buffer.concat([x, y]).toString("hex")).toBe(A)
+    await expect(provider.signChallenge(Buffer.alloc(32))).rejects.toThrow(/first passkey/)
   })
 
   it("opens nothing for an account that is not the session's", async () => {

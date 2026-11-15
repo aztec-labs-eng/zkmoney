@@ -6,6 +6,7 @@ import { memoryStore } from "@obsidion/front-core"
 import { useSyncExternalStore } from "react"
 import type { MetadataMigrationPhase } from "@obsidion/front-core"
 import type { WalletAction } from "../actionGate"
+import type { UpgradeLock } from "./upgradeLock"
 
 /**
  * - `checking`: what the account holds on old versions, or whether it must upgrade, is not known yet.
@@ -70,6 +71,10 @@ export function setUpgradeStatus(next: UpgradeStatus): void {
     status.set(next)
   }
 }
+
+/** A run of the account's upgrade has yet to finish: it is going, waits for the user, or holds the lock. */
+export const upgradeRunUnfinished = (state: UpgradeState, lock: UpgradeLock["state"]): boolean =>
+  state === "running" || state === "stopped" || lock === "held"
 
 export const upgradeStatus = (): UpgradeStatus => status.get()
 export const upgradeStatusStore = status.readonly

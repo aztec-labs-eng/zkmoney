@@ -6,6 +6,7 @@ import {
   checkUpgradeLock,
   markCreatedHere,
   markNewAccountHere,
+  markRotatedHere,
   recordRetiredSourceRead,
   releaseUpgradeLock,
   retiredSourceCandidate,
@@ -167,6 +168,36 @@ describe("a source on another rollup", () => {
     markCreatedHere(config, ACCOUNT)
 
     expect(retiredSourceSettled(config, ACCOUNT, SOURCE)).toBe(false)
+  })
+
+  it("is settled for the account a backup add moved a new account made here to", () => {
+    markNewAccountHere(config, ACCOUNT)
+    markRotatedHere(config, ACCOUNT, "0xdef")
+
+    expect(upgradeLock(config, "0xdef")).toEqual({ state: "released" })
+    expect(retiredSourceSettled(config, "0xdef", SOURCE)).toBe(true)
+  })
+
+  it("keeps what the account a backup add moved had settled, and reads the rest", async () => {
+    await releaseUpgradeLock(config, ACCOUNT)
+    recordRetiredSourceRead(config, ACCOUNT, SOURCE, empty(100n, false))
+    recordRetiredSourceRead(config, ACCOUNT, SOURCE, empty(200n, true))
+    const other = "0x" + "06".repeat(20)
+    recordRetiredSourceRead(config, ACCOUNT, other, empty(100n, false))
+
+    markRotatedHere(config, ACCOUNT, "0xDEF")
+
+    expect(upgradeLock(config, "0xdef")).toEqual({ state: "released" })
+    expect(retiredSourceSettled(config, "0xdef", SOURCE)).toBe(true)
+    expect(retiredSourceSettled(config, "0xdef", other)).toBe(false)
+  })
+
+  it("leaves the account a backup add moved an account not yet current here to unread", async () => {
+    await acquireUpgradeLock(config, ACCOUNT, 7n)
+
+    markRotatedHere(config, ACCOUNT, "0xdef")
+
+    expect(upgradeLock(config, "0xdef")).toEqual({ state: "pending" })
   })
 
   it("is not settled for an account that upgraded here, before any read", async () => {

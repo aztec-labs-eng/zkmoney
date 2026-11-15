@@ -44,6 +44,16 @@ describe("starting a backup add", () => {
     expect(kept?.backup.credentialId).toBe(first.backup.credentialId)
   })
 
+  it("refuses to start while an upgrade run has yet to finish, before any prompt", async () => {
+    const { deps, store, outcomes } = makeBackupAddDeps({ upgradeUnfinished: true })
+    await expect(startBackupAdd(deps)).rejects.toMatchObject({
+      name: "BackupStepError",
+      code: "upgrade",
+    })
+    expect(outcomes).toEqual([])
+    expect(await store.get(OWNER)).toBeNull()
+  })
+
   it("an add ended while the store was being read saves nothing", async () => {
     const abort = new AbortController()
     const { deps, store, backend } = makeBackupAddDeps()

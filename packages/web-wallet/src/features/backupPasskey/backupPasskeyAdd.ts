@@ -26,6 +26,8 @@ export interface BackupAddDeps {
   ): Promise<BackupCreation>
   track: BackupAddTracker
   store: BackupRotations
+  /** An upgrade run has yet to finish: the add would move the account out from under it. */
+  upgradeUnfinished(): boolean
   seal?: typeof sealMasterKey
   now?: () => number
   attemptId?: () => string
@@ -33,9 +35,12 @@ export interface BackupAddDeps {
 
 const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 
-/** The store already holds an attempt for the account. The console shows the code, never the message. */
+/**
+ * The store already holds an attempt for the account, or an upgrade run has yet to finish. The
+ * console shows the code, never the message.
+ */
 export class BackupStepError extends Error {
-  constructor(readonly code: "pending", message: string) {
+  constructor(readonly code: "pending" | "upgrade", message: string) {
     super(`backup add: ${message}`)
     this.name = "BackupStepError"
   }
@@ -64,13 +69,16 @@ export function passkeyDeclined(error: unknown): boolean {
 
 /**
  * Create the backup passkey, seal the master key under its PRF and save the attempt. One attempt
- * per account: a record already saved refuses the new one. The tracker's row settles on the saved
- * record: a refusal, a seal error, an abort or a failed write ends the attempt with nothing kept.
+ * per account: a record already saved refuses the new one, and so does an upgrade run that has yet
+ * to finish, before any prompt. The tracker's row settles on the saved record: a refusal, a seal
+ * error, an abort or a failed write ends the attempt with nothing kept.
  */
 export function startBackupAdd(
   deps: BackupAddDeps,
   signal?: AbortSignal,
 ): Promise<BackupRotationRecord> {
+  if (deps.upgradeUnfinished())
+    return Promise.reject(new BackupStepError("upgrade", "an upgrade run has yet to finish"))
   return deps.track(async (ceremony, observe) => {
     const creation = await deps.create(ceremony, observe, signal)
     try {

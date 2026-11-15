@@ -49,6 +49,7 @@ export const ENTRY_READY: EntryConditions = {
   savingsMoving: false,
   withdrawalInFlight: false,
   historicBalance: false,
+  upgradeUnfinished: false,
   balance: 10n * DAI,
   fundingAmount: 2n * DAI,
   credited: (14n * DAI) / 10n,
@@ -89,6 +90,7 @@ export function makeBackupAddDeps(
     seal?: BackupAddDeps["seal"]
     backend?: MemoryBackend
     store?: BackupRotations
+    upgradeUnfinished?: boolean
   } = {},
 ) {
   const backend = opts.backend ?? memoryBackend()
@@ -122,6 +124,7 @@ export function makeBackupAddDeps(
       }
     },
     store,
+    upgradeUnfinished: () => opts.upgradeUnfinished ?? false,
     ...(opts.seal ? { seal: opts.seal } : {}),
     now: () => ++now,
     attemptId: () => "attempt-1",

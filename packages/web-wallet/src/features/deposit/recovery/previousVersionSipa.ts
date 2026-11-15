@@ -20,6 +20,7 @@ import type { Session } from "../../../session/session"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import type { SourceRollupWallet } from "../../../platform/sourceRollupWallet"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
+import type { RootSignerAuth } from "../../../platform/rootSigner"
 import { sourceChain } from "../../migration/historicTokenContext"
 import { readSourceHistory } from "../../migration/sourceHistoryReplay"
 import { sourceResolverKeys } from "../../migration/sourceSipaSources"
@@ -46,7 +47,7 @@ async function fromSourceGeneration(
   { config, chain: pageChain }: PageFacts,
   sipa: Address,
   active: SourceRollupWallet,
-  auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">,
+  auth: Pick<WebAlphaAuthService, "getSecretKey"> & RootSignerAuth,
   handle: string | undefined,
 ): Promise<SipaDepositFields | null> {
   const masterSecret = await auth.getSecretKey()

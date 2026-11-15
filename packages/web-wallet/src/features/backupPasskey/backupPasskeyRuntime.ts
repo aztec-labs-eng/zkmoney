@@ -77,7 +77,8 @@ import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { saveIdentity, type OnboardingKeys } from "../../session/account"
-import { markCreatedHere } from "../migration/upgradeLock"
+import { upgradeRunUnfinished, upgradeStatus } from "../migration/migrationDialog"
+import { markCreatedHere, markRotatedHere, upgradeLockNow } from "../migration/upgradeLock"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { RAIL_REGISTERED } from "../registration/rails"
@@ -225,6 +226,11 @@ export async function buildBackupAddDeps(input: {
         attempt: (input.attempt ?? 1) > 1 ? "2+" : "1",
       }),
     store: accountRotations(input.session),
+    upgradeUnfinished: () => {
+      const account = identity.get().value?.address
+      const lock = upgradeLockNow(input.session.page.config, account).state
+      return upgradeRunUnfinished(upgradeStatus().state, lock)
+    },
   }
 }
 
@@ -325,7 +331,8 @@ export function rerootDeps(input: {
       const address = account.getAddress().toString()
       const identity = session.identity.get().value
       if (identity) await saveIdentity(session.page, { ...identity, address })
-      // New on this version: nothing older to upgrade.
+      // New on this version: nothing older to upgrade, and what the old address settled stays.
+      if (identity) markRotatedHere(session.page.config, identity.address, address)
       markCreatedHere(session.page.config, address)
     },
     switchAccount,

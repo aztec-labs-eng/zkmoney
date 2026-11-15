@@ -65,6 +65,7 @@ const FACTS: EntryFacts = {
   withdrawalInFlight: false,
   links: 1,
   historicBalance: false,
+  upgradeUnfinished: false,
 }
 const DEVICE: UserAgentInfo = {
   osFamily: "macos",

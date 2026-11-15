@@ -18,7 +18,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { portalContract } from "../token/oxideToken"
 import { openSourceRollupWallet, type SourceRollupWallet } from "../../platform/sourceRollupWallet"
 import { isOtherGeneration, openSourceGenerationSession } from "../../platform/sourceGeneration"
-import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
+import type { RootSignerAuth } from "../../platform/rootSigner"
 
 /** The retired deployment whose l2Token is `tokenAddress`, or null when none in the manifest has it. */
 export async function findHistoricTuple(config: WebWalletConfig, tokenAddress: string) {
@@ -45,7 +45,7 @@ export async function sourceChain(
   active: SourceRollupWallet,
   current: OxideEnvTuple,
   historic: OxideEnvTuple,
-  auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">,
+  auth: RootSignerAuth,
 ): Promise<SourceChain> {
   if (historic.rollupVersion === current.rollupVersion) return { kind: "pxe", ...active }
   const nodeUrl = config.sourceRollupNodes?.get(historic.portal.toLowerCase())

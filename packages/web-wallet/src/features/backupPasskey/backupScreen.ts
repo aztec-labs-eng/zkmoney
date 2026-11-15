@@ -446,6 +446,7 @@ const UNREGISTERED_FACTS: EntryFacts = {
   withdrawalInFlight: false,
   links: 0,
   historicBalance: false,
+  upgradeUnfinished: false,
 }
 
 const TRACKED = [

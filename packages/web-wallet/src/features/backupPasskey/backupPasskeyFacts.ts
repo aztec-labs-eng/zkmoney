@@ -35,6 +35,7 @@ import type { Address } from "viem"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { useSession, type Session } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
+import { upgradeRunUnfinished, useUpgradeStatus } from "../migration/migrationDialog"
 import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { gatedLinks } from "./backupEntryGate"
@@ -206,6 +207,7 @@ export type EntryFacts = ChainFacts & {
   linkHold?: BackupLinkHold
   /** Money on an old version still to move, or an upgrade not yet finished here. */
   historicBalance: boolean
+  upgradeUnfinished: boolean
 }
 
 /** A fresh device has a Savings move it has no record of only once the replay rebuilds its burn. */
@@ -233,6 +235,7 @@ export function useBackupEntryFacts(active: boolean): {
   const built = wallet === "ready" && contracts === "ready"
   const identity = useStore(useSession().identity, (s) => s.value?.address)
   const upgrade = useUpgradeLock(identity).state
+  const upgradeState = useUpgradeStatus().state
   const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
   const synced = useAfter(useSession().milestones, READ_AFTER)
   const moves = useStore(useSession().moves.view)
@@ -279,6 +282,7 @@ export function useBackupEntryFacts(active: boolean): {
       savingsMoving: savingsMoving(moves.records, withdrawals.records),
       withdrawalInFlight: withdrawalInFlight(withdrawals.records),
       historicBalance: holdings.total > 0n || upgrade === "held",
+      upgradeUnfinished: upgradeRunUnfinished(upgradeState, upgrade),
     },
     refresh,
   }

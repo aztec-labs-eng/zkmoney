@@ -36,6 +36,7 @@ import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
 import { SourceBusyError } from "./migrationErrors"
 import { sharePriceAt } from "../savings/savingsLine"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
+import type { RootSignerAuth } from "../../platform/rootSigner"
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
@@ -70,7 +71,7 @@ export async function createWebMetadataMigration(params: {
   account: ObsidionAccount
   /** The session's deposit records: the rail claims the migration's direct deposits. */
   deposits: Pick<SipaDeposits, "get">
-  auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys" | "signMetadataChallenge">
+  auth: Pick<WebAlphaAuthService, "getSecretKey" | "signMetadataChallenge"> & RootSignerAuth
   /** The session the run is for; the run records old-version holdings in its balance store. */
   own: Session
   /** The account's name: its registration addresses are found from it. */
