@@ -1,10 +1,10 @@
 import type { EngineFailure, EngineState } from "@obsidion/mobile-engine/protocol"
 import { useState, useSyncExternalStore } from "react"
-import { StyleSheet, Text, View } from "react-native"
+import { StyleSheet, View } from "react-native"
 import { copy } from "./BootScreen.copy"
+import { color, RingSpinner, space, Text } from "./ds"
 import type { EngineClient } from "./engineClient"
-import { color, space, type } from "./theme"
-import { Debug, Failure, RingSpinner } from "./ui"
+import { Debug, FailureMessage } from "./FailureMessage"
 
 /** The last boot failure, kept while the page tries again, so the screen does not flicker. */
 function useLastFailure(state: EngineState | undefined): EngineFailure | undefined {
@@ -27,19 +27,25 @@ export function BootScreen({ engine, notHosted }: { engine: EngineClient; notHos
       {!notHosted && (
         <>
           <RingSpinner />
-          <Text style={styles.label}>{copy.loading}</Text>
+          <Text tone="secondary" align="center">
+            {copy.loading}
+          </Text>
         </>
       )}
       {notHosted ? (
         <View style={styles.problem}>
-          <Text style={styles.failure}>{copy.notHosted}</Text>
+          <Text tone="bad" align="center">
+            {copy.notHosted}
+          </Text>
           <Debug text={notHosted} />
         </View>
       ) : (
         failure && (
           <View style={styles.problem}>
-            <Failure failure={failure} />
-            <Text style={styles.label}>{copy.retrying}</Text>
+            <FailureMessage failure={failure} />
+            <Text tone="secondary" align="center">
+              {copy.retrying}
+            </Text>
           </View>
         )
       )}
@@ -56,7 +62,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[24],
     backgroundColor: color.canvas,
   },
-  label: { ...type.body, color: color.textSecondary, textAlign: "center" },
   problem: { gap: space[8], alignItems: "center" },
-  failure: { ...type.body, color: color.bad, textAlign: "center" },
 })

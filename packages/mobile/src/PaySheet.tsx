@@ -1,9 +1,24 @@
 import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useState } from "react"
-import { AccessibilityInfo, Alert, Pressable, Share, StyleSheet, Text, View } from "react-native"
+import { AccessibilityInfo, Alert, Share, StyleSheet, View } from "react-native"
 import { dollars, maxAmount } from "./amount"
+import {
+  Announced,
+  Button,
+  DetailRows,
+  Disc,
+  Field,
+  GradientSpinner,
+  Sheet,
+  SheetHead,
+  size,
+  space,
+  Text,
+  TextButton,
+} from "./ds"
 import type { EngineClient } from "./engineClient"
+import { FailureMessage } from "./FailureMessage"
 import { fill } from "./fill"
 import {
   afterPay,
@@ -16,19 +31,6 @@ import {
   type TagCheck,
 } from "./pay"
 import { copy } from "./PaySheet.copy"
-import { color, space, type } from "./theme"
-import {
-  Announced,
-  Button,
-  DetailRows,
-  Disc,
-  Failure,
-  Field,
-  GradientSpinner,
-  pressable,
-  Sheet,
-  SheetHead,
-} from "./ui"
 
 /** Where a payment goes: the account of a tag the search found, or a paylink. */
 export type PayTo = { kind: "tag"; tag: string } | { kind: "link" }
@@ -109,10 +111,14 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
             " ",
           )}
         >
-          <GradientSpinner size={32} />
-          <Text style={styles.stage}>{copy.working.stage}</Text>
-          <Text style={styles.hint}>{copy.working.hint}</Text>
-          <Text style={styles.warn}>{copy.working.warn.join("\n")}</Text>
+          <GradientSpinner />
+          <Text>{copy.working.stage}</Text>
+          <Text variant="caption" tone="secondary" align="center">
+            {copy.working.hint}
+          </Text>
+          <Text variant="fine" tone="warn" align="center" style={styles.warn}>
+            {copy.working.warn.join("\n")}
+          </Text>
         </View>
       </Sheet>
     )
@@ -147,8 +153,12 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
           onClose={onClose}
         />
         <DetailRows rows={rows} />
-        {over && <Announced style={styles.over}>{copy.overspent}</Announced>}
-        {failure && <Failure failure={failure} />}
+        {over && (
+          <Announced variant="caption" tone="bad">
+            {copy.overspent}
+          </Announced>
+        )}
+        {failure && <FailureMessage failure={failure} />}
         <Button label={words.confirm} disabled={!request} onPress={() => void onConfirm()} />
       </Sheet>
     )
@@ -165,9 +175,9 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
       <Field
         label={copy.amount}
         aside={
-          <Text style={styles.available}>
+          <Text variant="caption" tone="secondary">
             {copy.available}{" "}
-            <Text style={styles.availableFigure}>
+            <Text variant="captionBold">
               {balance ? dollars(balance.atomic, balance.decimals) : "…"}
             </Text>
           </Text>
@@ -180,14 +190,10 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
         error={error}
         trailing={
           balance && (
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={space[8]}
+            <TextButton
+              label={copy.max}
               onPress={() => setAmount(maxAmount(balance.atomic, balance.decimals))}
-              style={({ pressed }) => pressed && pressable.pressed}
-            >
-              <Text style={styles.max}>{copy.max}</Text>
-            </Pressable>
+            />
           )
         }
       />
@@ -218,12 +224,14 @@ function Sent({ amount, tag, onClose }: { amount: string; tag: string; onClose()
   return (
     <Sheet onClose={onClose}>
       <View style={styles.result}>
-        <Disc icon="check" size={64} />
-        <Text style={styles.resultTitle} accessibilityRole="header">
+        <Disc icon="check" size={size.resultMark} />
+        <Text variant="title" style={styles.resultTitle} accessibilityRole="header">
           {copy.sent.title}
         </Text>
-        <Text style={styles.hero}>{amount}</Text>
-        <Text style={styles.caption}>{lead}</Text>
+        <Text variant="amount">{amount}</Text>
+        <Text tone="secondary" align="center">
+          {lead}
+        </Text>
       </View>
       <Button label={copy.done} onPress={onClose} />
     </Sheet>
@@ -265,13 +273,15 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
     <Sheet onClose={onLeave}>
       <SheetHead
         title={copy.ready.title}
-        mark={<Disc icon="check" size={64} />}
+        mark={<Disc icon="check" size={size.resultMark} />}
         onClose={onLeave}
       />
       <View style={styles.result}>
-        <Text style={styles.hero}>{amount}</Text>
-        <Text style={styles.caption}>{copy.ready.keep}</Text>
-        <Text style={styles.url} selectable numberOfLines={2}>
+        <Text variant="amount">{amount}</Text>
+        <Text tone="secondary" align="center">
+          {copy.ready.keep}
+        </Text>
+        <Text variant="caption" tone="muted" align="center" selectable numberOfLines={2}>
           {url}
         </Text>
       </View>
@@ -297,24 +307,10 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
 }
 
 const styles = StyleSheet.create({
-  available: { ...type.caption, color: color.textSecondary },
-  availableFigure: { fontFamily: type.bodyBold.fontFamily, color: color.textPrimary },
-  max: { ...type.body, letterSpacing: 0.56, color: color.textPrimary },
   working: { alignItems: "center", gap: space[16], paddingBottom: space[8] },
-  stage: { ...type.body, color: color.textPrimary },
-  hint: { ...type.caption, color: color.textSecondary, textAlign: "center" },
-  warn: { ...type.fine, color: color.warn, textAlign: "center", marginTop: space[40] },
-  over: { ...type.caption, color: color.bad },
+  warn: { marginTop: space[40] },
   result: { alignItems: "center", gap: space[8] },
-  resultTitle: { ...type.title, color: color.textPrimary, marginTop: space[8] },
-  hero: {
-    fontFamily: type.title.fontFamily,
-    fontSize: 50,
-    lineHeight: 60,
-    color: color.textPrimary,
-  },
-  caption: { ...type.body, color: color.textSecondary, textAlign: "center" },
-  url: { ...type.caption, color: color.textMuted, textAlign: "center" },
+  resultTitle: { marginTop: space[8] },
   buttons: { flexDirection: "row", gap: space[12] },
   half: { flex: 1 },
 })

@@ -1,10 +1,11 @@
 import { useMemo } from "react"
-import { StyleSheet, Text, View } from "react-native"
+import { StyleSheet, View } from "react-native"
 import Svg, { Image, Path, Rect } from "react-native-svg"
 import { encode } from "uqr"
 import { copy } from "./Qr.copy"
-import { color, space, type } from "./theme"
-import { GradientSpinner } from "./ui"
+import { GradientSpinner } from "./Spinner"
+import { Text } from "./Text"
+import { color, space } from "./tokens"
 
 const FINDER = 7
 /** The logo's clear zone as a share of the code's width; ECC level H forgives up to 30% of the area. */
@@ -60,7 +61,9 @@ export function Qr({
   if (!art) {
     return (
       <View style={[styles.tooLong, { width: size, height: size }]} accessible>
-        <Text style={styles.tooLongText}>{copy.tooLong}</Text>
+        <Text variant="caption" tone="dark" align="center">
+          {copy.tooLong}
+        </Text>
       </View>
     )
   }
@@ -80,7 +83,7 @@ export function Qr({
         <Rect x={start} y={start} width={logo} height={logo} rx={logo / 2} fill={color.white} />
         {!busy && (
           <Image
-            href={require("../assets/coin.webp")}
+            href={require("../../assets/coin.webp")}
             x={start + 0.5}
             y={start + 0.5}
             width={logo - 1}
@@ -110,5 +113,4 @@ function Finder({ x, y }: { x: number; y: number }) {
 const styles = StyleSheet.create({
   busy: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   tooLong: { alignItems: "center", justifyContent: "center", padding: space[12] },
-  tooLongText: { ...type.caption, color: color.qrDark, textAlign: "center" },
 })

@@ -14,7 +14,7 @@ const recorded = __DEV__ ? process.env.EXPO_PUBLIC_TEST_PASSKEY : undefined
 const testPasskey = recordedPasskey(recorded)
 if (recorded && !testPasskey) console.warn("EXPO_PUBLIC_TEST_PASSKEY is not a passkey's answer")
 
-export default function App() {
+function App() {
   return (
     <SafeAreaProvider>
       <Root engine={engine} testPasskey={testPasskey} />
@@ -22,3 +22,9 @@ export default function App() {
     </SafeAreaProvider>
   )
 }
+
+// `pnpm storybook` shows the design system's stories in place of the wallet. A release build
+// inlines the flag and drops this require.
+export default process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === "true"
+  ? (require("./.rnstorybook") as typeof import("./.rnstorybook")).default
+  : App
