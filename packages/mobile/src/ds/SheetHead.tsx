@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native"
 import { RoundButton } from "./RoundButton"
 import { copy } from "./SheetHead.copy"
 import { Text } from "./Text"
-import { space } from "./tokens"
+import { layer, space } from "./tokens"
 
 export interface SheetHeadProps {
   title: string
@@ -44,7 +44,7 @@ const styles = StyleSheet.create({
     right: -6,
     flexDirection: "row",
     justifyContent: "space-between",
-    zIndex: 1,
+    zIndex: layer.raised,
   },
   title: { marginTop: space[16] },
 })

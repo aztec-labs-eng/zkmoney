@@ -11,7 +11,7 @@ export function SendScreen({ onPaylink, onExplain }: { onPaylink(): void; onExpl
       </Text>
       <View style={styles.paylink}>
         <ListRow
-          leading={<Disc icon="link" size={48} />}
+          leading={<Disc icon="link" size={size.optionMark} />}
           title={copy.paylink}
           subtitle={copy.paylinkLine}
           accessibilityLabel={copy.paylink}

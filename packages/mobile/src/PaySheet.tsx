@@ -12,6 +12,7 @@ import {
   GradientSpinner,
   Sheet,
   SheetHead,
+  size,
   space,
   Text,
   TextButton,
@@ -110,7 +111,7 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
             " ",
           )}
         >
-          <GradientSpinner size={32} />
+          <GradientSpinner />
           <Text>{copy.working.stage}</Text>
           <Text variant="caption" tone="secondary" align="center">
             {copy.working.hint}
@@ -223,7 +224,7 @@ function Sent({ amount, tag, onClose }: { amount: string; tag: string; onClose()
   return (
     <Sheet onClose={onClose}>
       <View style={styles.result}>
-        <Disc icon="check" size={64} />
+        <Disc icon="check" size={size.resultMark} />
         <Text variant="title" style={styles.resultTitle} accessibilityRole="header">
           {copy.sent.title}
         </Text>
@@ -272,7 +273,7 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
     <Sheet onClose={onLeave}>
       <SheetHead
         title={copy.ready.title}
-        mark={<Disc icon="check" size={64} />}
+        mark={<Disc icon="check" size={size.resultMark} />}
         onClose={onLeave}
       />
       <View style={styles.result}>

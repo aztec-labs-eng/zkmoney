@@ -1,8 +1,4 @@
-/**
- * The mobile design system's tokens. They started as the web wallet's dark phone theme
- * (packages/design-system/src/styles/styles.css and packages/web-wallet/src/ui/shell.css) and now
- * belong to the app: change them here, with no need to follow the web.
- */
+/** The mobile design system's tokens. */
 export const color = {
   canvas: "#070707",
   /** A sheet's, the tab bar's and the search results' fill. */
@@ -88,7 +84,23 @@ export const size = {
   /** A button that fits its label, such as a sheet's "Got it". */
   compactButton: 168,
   qr: 156,
+  /** A person's disc in a list row, and the spinner that holds its place. */
+  avatar: 44,
+  /** The mark leading an option, such as Send via paylink. */
+  optionMark: 48,
+  /** The check on a finished payment's sheet. */
+  resultMark: 64,
+  /** The spinner on the signing-in card. */
+  cardSpinner: 40,
+  menuIcon: 30,
+  closeIcon: 32,
 } as const
+
+/**
+ * Stacking order: a sheet's corner buttons over its head, the top bar over the page, and the menu
+ * and sheets over both.
+ */
+export const layer = { raised: 1, topBar: 2, overlay: 3 } as const
 
 export const layout = {
   /** From the safe area's top to the top bar. */

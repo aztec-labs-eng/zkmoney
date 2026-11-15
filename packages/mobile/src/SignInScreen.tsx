@@ -9,6 +9,7 @@ import {
   Card,
   color,
   GradientSpinner,
+  size,
   space,
   Text,
 } from "./ds"
@@ -40,7 +41,7 @@ export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Pro
         </View>
         <View style={styles.center}>
           <Card tone="sheet" style={styles.card} accessible accessibilityLabel={copy.signingIn}>
-            <GradientSpinner size={40} />
+            <GradientSpinner size={size.cardSpinner} />
             <Text variant="stage">{copy.signingIn}</Text>
           </Card>
         </View>

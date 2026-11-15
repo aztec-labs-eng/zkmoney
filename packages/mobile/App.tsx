@@ -1,5 +1,4 @@
 import { StatusBar } from "expo-status-bar"
-import StorybookUI from "./.rnstorybook"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 import WalletEngine from "./modules/wallet-engine"
 import { createEngineClient } from "./src/engineClient"
@@ -24,5 +23,8 @@ function App() {
   )
 }
 
-// `pnpm storybook` shows the design system's stories in place of the wallet.
-export default process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === "true" ? StorybookUI : App
+// `pnpm storybook` shows the design system's stories in place of the wallet. The flag is inlined,
+// so a release build drops this require.
+export default process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === "true"
+  ? require("./.rnstorybook").default
+  : App

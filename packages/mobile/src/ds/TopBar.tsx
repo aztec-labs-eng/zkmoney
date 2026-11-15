@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react"
 import { Animated, StyleSheet, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { color, layout, size, space } from "./tokens"
+import { color, layer, layout, size, space } from "./tokens"
 
 /**
  * The phone shell's top bar, floating over the page: the search and the menu button. It fills in
@@ -35,7 +35,7 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    zIndex: 2,
+    zIndex: layer.topBar,
     backgroundColor: color.topBarFill,
   },
   bar: {
@@ -46,6 +46,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: space[20],
-    zIndex: 2,
+    zIndex: layer.topBar,
   },
 })

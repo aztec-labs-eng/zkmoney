@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Animated, Easing, Keyboard, Pressable, ScrollView, StyleSheet, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { color, radius, space } from "./tokens"
+import { color, layer, radius, space } from "./tokens"
 
 /** A modal sheet over the screen: the web wallet's `Modal`, at the foot of a phone. */
 export function Sheet({ children, onClose }: { children: ReactNode; onClose?(): void }) {
@@ -72,7 +72,7 @@ function useKeyboardHeight() {
 
 const styles = StyleSheet.create({
   /** Over the shell's top bar, which floats over its page. */
-  modal: { zIndex: 3 },
+  modal: { zIndex: layer.overlay },
   overlay: { backgroundColor: color.overlay },
   holder: { flex: 1, justifyContent: "flex-end" },
   sheet: {

@@ -13,7 +13,6 @@
     "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {
-    "@gorhom/bottom-sheet": "^5.2.14",
     "expo": "~58.0.24",
     "expo-build-properties": "~58.0.12",
     "expo-clipboard": "~58.0.4",
@@ -29,6 +28,7 @@
     "uqr": "0.1.3"
   },
   "devDependencies": {
+    "@gorhom/bottom-sheet": "^5.2.14",
     "@storybook/addon-ondevice-actions": "^10.7.1",
     "@storybook/addon-ondevice-backgrounds": "^10.7.1",
     "@storybook/react-native": "^10.7.1",

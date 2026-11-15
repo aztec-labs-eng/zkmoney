@@ -10,11 +10,13 @@ import {
   Divider,
   GradientSpinner,
   IdentityChip,
+  layer,
   layout,
   ListRow,
   MenuItem,
   RoundButton,
   SearchField,
+  size,
   space,
   TabBar,
   TopBar,
@@ -58,7 +60,7 @@ interface Props {
   sheet?: ReactNode
 }
 
-/** The web wallet's phone shell: the search and menu header, the page, and the tab bar. */
+/** The web wallet's phone shell: the top bar, the page, and the tab bar. */
 export function Shell({
   engine,
   account,
@@ -134,7 +136,13 @@ export function Shell({
       )}
       <TopBar scrolled={scrolled}>
         <TagSearch engine={engine} onOpen={setSearching} onPick={onPick} />
-        <RoundButton big icon="menu" iconSize={30} label={copy.openMenu} onPress={openMenu} />
+        <RoundButton
+          big
+          icon="menu"
+          iconSize={size.menuIcon}
+          label={copy.openMenu}
+          onPress={openMenu}
+        />
       </TopBar>
       <TabBar items={TABS} selected={tab} onSelect={go} label={copy.quickNav} />
       {sheet}
@@ -214,7 +222,7 @@ function SearchResult({ looked, onPick }: { looked: TagCheck; onPick(tag: string
       return (
         <ListRow
           size="large"
-          leading={<Disc letter={tag[0]} size={44} tone="avatar" />}
+          leading={<Disc letter={tag[0]} size={size.avatar} tone="avatar" />}
           title={`@${tag}`}
           subtitle={copy.found.subtitle}
           announce
@@ -240,7 +248,7 @@ function SearchResult({ looked, onPick }: { looked: TagCheck; onPick(tag: string
       return (
         <ListRow
           size="large"
-          leading={<GradientSpinner size={44} />}
+          leading={<GradientSpinner size={size.avatar} />}
           title={copy.lookingUp}
           accessibilityLabel={copy.lookingUp}
         />
@@ -289,7 +297,7 @@ function Menu({
         <RoundButton
           big
           icon="x"
-          iconSize={32}
+          iconSize={size.closeIcon}
           label={copy.closeMenu}
           disabled={signingOut}
           onPress={onClose}
@@ -320,7 +328,7 @@ const styles = StyleSheet.create({
   resultFailure: { flex: 1 },
   menu: {
     ...StyleSheet.absoluteFill,
-    zIndex: 3,
+    zIndex: layer.overlay,
     paddingHorizontal: space[40],
     gap: space[16],
     backgroundColor: color.menu,
