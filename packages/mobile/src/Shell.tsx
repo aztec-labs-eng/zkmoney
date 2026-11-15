@@ -125,6 +125,10 @@ export function Shell({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         scrollEventThrottle={16}
+        onContentSizeChange={(_, height) => {
+          // A shorter page, such as another tab or filter, starts the paging over.
+          if (height < endedAt.current) endedAt.current = 0
+        }}
         onScroll={(e) => {
           const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
           setScrolled(contentOffset.y > 8)
