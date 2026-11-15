@@ -12,7 +12,6 @@ import {
   type OldVersionWithdrawal,
   type UpgradeActivity,
   createAccountRecord,
-  createBackupNudges,
   createBackupRotations,
   createBalanceStore,
   createContacts,
@@ -83,7 +82,6 @@ import type {
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
 import { l1PublicClient } from "../config/oxideTuple"
-import { backupPasskeySettingsEnabled } from "../config/features"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../platform/storage/deviceKeys"
@@ -311,7 +309,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const backupRotations = signIn
     ? createBackupRotations({ db, onUnreadable: signIn.backupRotationUnreadable })
     : null
-  const backupNudges = signIn && backupPasskeySettingsEnabled ? createBackupNudges({ db }) : null
   const backupFunnel = signIn ? createBackupFunnel({ db }) : null
   const moves = createMoveStore(db, {
     withdrawals: withdrawals.ready,
@@ -376,7 +373,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     accountRecord,
     contacts,
     backupRotations,
-    backupNudges,
     backupFunnel,
     moves,
     receiveCodes,
@@ -521,8 +517,6 @@ export function openSession(deps: SessionDeps): Session {
     contacts: core.contacts,
     /** The account's pending backup passkey rotations; a visitor has none. */
     backupRotations: core.backupRotations,
-    /** When the account's nudges to add a backup passkey were put off; none without the add. */
-    backupNudges: core.backupNudges,
     /** The backup passkey funnel steps already reported; a visitor has none. */
     backupFunnel: core.backupFunnel,
     /** The account's holding moves; a visitor's stays empty. */

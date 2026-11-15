@@ -16,6 +16,7 @@ import {
 } from "@obsidion/front-core"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import type { AccountKeys, Row } from "../features/backupPasskey/accountKeys"
+import { AccountProtection } from "../features/backupPasskey/AccountProtection/AccountProtection"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import type { SheetFrom } from "../features/backupPasskey/backupFunnel"
 import { panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
@@ -29,7 +30,6 @@ import {
 } from "../features/backupPasskey/backupScreen"
 import { useRotationDrive } from "../features/backupPasskey/rotationDrive"
 import { LeaveSheet } from "../features/backupPasskey/screens/LeaveSheet/LeaveSheet"
-import { hostSheetShows } from "../features/backupPasskey/screens/KeysScreen/keysSheet"
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import copy from "./PasskeysModal.copy"
@@ -195,7 +195,7 @@ export function PasskeysModal({
       typeof state.value === "object" &&
       state.value.authKeyCount > 1
     )
-      page.backupReminder.seenOnChain.set(true)
+      page.backupOnChain.set(true)
   }, [page, state])
 
   const read: KeysRead =
@@ -206,9 +206,8 @@ export function PasskeysModal({
         }
       : keys
   const record = pendingRecord(read, saved)
-  const list =
-    (keys === "unverified" || typeof keys === "object") &&
-    !hostSheetShows(keys === "unverified" ? 0 : keys.rows.length, record)
+  // With the redesign on, the backup's own sheet lists the keys.
+  const list = (keys === "unverified" || typeof keys === "object") && !backupPasskeySettingsEnabled
   // The modal's title stays over its own list and its key-read lines. With the flag on, the
   // backup's own sheet says the keys did not read.
   const unreadLine = keys === "unreadable" && !backupPasskeySettingsEnabled
@@ -230,7 +229,7 @@ export function PasskeysModal({
         {own && (
           <div className="ww-passkeys__head">
             <span className="ww-deposit__connect-icon">
-              <Icon name="key" size={24} color="#fff" />
+              <Icon name="passkey" size={24} color="#fff" />
             </span>
             <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
               {copy.title}
@@ -253,6 +252,7 @@ export function PasskeysModal({
               </button>
             </p>
           )}
+          {list && <AccountProtection passkeys={typeof keys === "object" ? keys.authKeyCount : 1} />}
           {keys === "unverified" && list && <p className="ww-sheet__note">{copy.unregistered}</p>}
           {typeof keys === "object" && list && (
             <section className="ww-contacts__section">

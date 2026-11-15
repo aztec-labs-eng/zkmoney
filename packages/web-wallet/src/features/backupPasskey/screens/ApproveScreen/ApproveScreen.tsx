@@ -4,6 +4,7 @@ import {
   untippedFunding,
   useStore,
   type BackupFundingQuote,
+  type BalanceView,
 } from "@obsidion/front-core"
 import { FactBox, KeyStatusRow, SheetCard, SheetShell, type SheetAction } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
@@ -23,9 +24,11 @@ import { addCost, feeSplit } from "../../backupCost"
 import { reportPaySubmitted } from "../../backupFunnel"
 import { costCopy, holdCopy } from "../../backupPasskeyCopy"
 import type { BackupPayFacts, BackupScreenProps } from "../../backupScreen"
-import { mainBalance } from "../../useBackupNudge"
 import { AddTracker, approverOf, minutes, retryAction } from "../AddTracker/AddTracker"
 import copy from "./ApproveScreen.copy"
+
+/** Main Account's balance once the session knows it. */
+const mainBalance = ({ known, main }: BalanceView) => (known ? main?.atomic ?? 0n : undefined)
 
 /** The charges the fee, in cents, is made of, as the funding's Activity sheet names them. */
 function feeRows({ fees }: BackupFundingQuote, fee: bigint) {

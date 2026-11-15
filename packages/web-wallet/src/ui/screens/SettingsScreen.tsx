@@ -8,6 +8,7 @@ import {
   GradientToggle,
   Icon,
   IconCircle,
+  ProtectionLevelText,
   RowChevron,
   SettingsRow,
   StatusBadge,
@@ -21,11 +22,11 @@ import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
 import { PasskeysSheet } from "../PasskeysSheet/PasskeysSheet"
-import {
-  BackupAddBadge,
-  BackupNudgeBadge,
-  SettingsBackupNudge,
-} from "../../features/backupPasskey/BackupNudge/BackupNudge"
+import protectionCopy from "../../features/backupPasskey/AccountProtection/AccountProtection.copy"
+import { useBackupRotation } from "../../features/backupPasskey/backupRotations"
+import { selectAddBadge } from "../../features/backupPasskey/backupScreen"
+import { useProtection } from "../../features/backupPasskey/useProtection"
+import { fmt } from "../../lib/fmt"
 import { allowanceRowValue } from "../../features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
@@ -102,13 +103,19 @@ export function SettingsScreen() {
     | "features"
     | "name"
     | "passkeys"
-    // The Passkeys sheet, opened from the backup card.
-    | "backup"
     | "history"
   >()
   const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
   const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
+  const addBadge = selectAddBadge(useBackupRotation())
+  const protection = useProtection()
+  const level = protection && protectionCopy.levels[protection.level]
+  // A synced passkey names its manager under the label; any other level trails the row.
+  const synced =
+    !addBadge && level && protection.level === "good" && protection.manager
+      ? fmt(copy.passkeysSynced, { manager: protection.manager, level })
+      : undefined
 
   return (
     <div className="ww-panel ww-panel--settings">
@@ -125,8 +132,6 @@ export function SettingsScreen() {
           </GradientText>
           <span className="ww-settings__domain">.zk.money</span>
         </div>
-
-        <SettingsBackupNudge onAdd={() => setModal("backup")} />
 
         <div className="ww-settings__banners">
           <button
@@ -201,13 +206,22 @@ export function SettingsScreen() {
             }
           />
           <SettingsRow
-            icon="key"
+            icon="passkey"
             label="Passkeys"
+            description={synced}
             onClick={() => setModal("passkeys")}
             trailing={
               <>
-                <BackupAddBadge />
-                <BackupNudgeBadge />
+                {addBadge ? (
+                  <StatusBadge label={copy.addBadge[addBadge]} badgeStyle="pending" />
+                ) : (
+                  level &&
+                  !synced && (
+                    <ProtectionLevelText level={protection.level}>
+                      {fmt(copy.passkeysProtection, { level })}
+                    </ProtectionLevelText>
+                  )
+                )}
                 <RowChevron />
               </>
             }
@@ -368,11 +382,8 @@ export function SettingsScreen() {
         />
       )}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
-      {(modal === "passkeys" || modal === "backup") && (
-        <PasskeysSheet
-          from={modal === "backup" ? "settings_card" : "settings_row"}
-          onClose={() => setModal(undefined)}
-        />
+      {modal === "passkeys" && (
+        <PasskeysSheet from="settings_row" onClose={() => setModal(undefined)} />
       )}
       {modal === "history" && <AccountHistorySheet onClose={() => setModal(undefined)} />}
       {modal === "allowance" && (

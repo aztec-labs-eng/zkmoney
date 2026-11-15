@@ -7,10 +7,6 @@
   display: none;
   gap: 20px;
 }
-/* Trails the nav item's label at its far end. */
-.navBadge {
-  margin-left: auto;
-}
 :is(:global(.ww-shell), :global(.ww-invite)) .iconbtnBrand {
   background: var(--gradient-brand);
 }

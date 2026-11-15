@@ -6,7 +6,6 @@
  * An add spans page loads and its sheet can close, so the steps an attempt reaches are reported from
  * its saved record, each once, marked in the account's backup funnel.
  */
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   bestEffort,
   recoveryState,
@@ -23,13 +22,11 @@ import {
   type AnalyticsEvent,
   type AnalyticsProps,
 } from "../../lib/analytics"
-import { firstInTab } from "../../lib/trafficSource"
 import { lap } from "../registration/registrationFunnel"
 import type { WithdrawalSpeed } from "../withdraw/WithdrawalSpeedPicker"
 import type { AccountHistory } from "./accountHistory"
 import { charged, type BackupFailure } from "./backupFailure"
 import type { EntryAction, EntryCondition } from "./backupPasskeyEntry"
-import type { HomeNudge } from "./backupReminder"
 import {
   blockedScreen,
   type BackupAddState,
@@ -45,52 +42,10 @@ const upTo = (n: number, top: number) => (n >= top ? `${top}+` : String(n))
 
 const approvalsBucket = (n: number) => (n <= 1 ? "1" : n <= 3 ? "2-3" : "4+")
 
-// ── Cards ──
-
-export type NudgeSurface = "home" | "settings"
-
-const NUDGE_KINDS: Record<HomeNudge["kind"], string> = {
-  oneKey: "one_key",
-  oneDevice: "one_device",
-  resume: "resume",
-  adding: "adding",
-  finish: "finish",
-  moveFunds: "move_funds",
-}
-
-const DOLLAR = 10n ** BigInt(DEFAULT_DECIMALS)
-
-function thresholdBucket(threshold: bigint): string {
-  if (threshold >= 100_000n * DOLLAR) return "100k+"
-  if (threshold >= 10_000n * DOLLAR) return "10k"
-  if (threshold >= 1_000n * DOLLAR) return "1k"
-  return "100"
-}
-
-const nudgeProps = (surface: NudgeSurface, nudge: HomeNudge): AnalyticsProps => ({
-  surface,
-  kind: NUDGE_KINDS[nudge.kind],
-  ...(nudge.kind === "oneKey" && { threshold: thresholdBucket(nudge.threshold) }),
-})
-
-/** A card showed: once per tab per surface and kind. */
-export function reportNudgeShown(surface: NudgeSurface, nudge: HomeNudge): void {
-  if (firstInTab(`backup_nudge_shown:${surface}:${nudge.kind}`))
-    fireEvent("backup_nudge_shown", nudgeProps(surface, nudge))
-}
-
-export function reportNudgeExit(
-  surface: NudgeSurface,
-  nudge: HomeNudge,
-  control: "open" | "not_now",
-): void {
-  fireEvent("backup_nudge_exit", { ...nudgeProps(surface, nudge), control })
-}
-
 // ── The sheet ──
 
 /** What opened the Passkeys sheet. */
-export type SheetFrom = "home_card" | "settings_card" | "settings_row" | "activity"
+export type SheetFrom = "home_card" | "settings_row" | "activity"
 
 const SCREENS: Partial<Record<BackupScreenId, string>> = {
   keys: "keys",

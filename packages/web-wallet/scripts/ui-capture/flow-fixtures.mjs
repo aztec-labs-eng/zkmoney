@@ -49,7 +49,6 @@ export function flowFixturePlugin(walletDir) {
   ].map((file) => path.join(walletDir, "src", file)))
   const rotationReaders = new Set([
     "ui/PasskeysModal.tsx",
-    "features/backupPasskey/useBackupNudge.ts",
   ].map((file) => path.join(walletDir, "src", file)))
   return {
     name: "wallet-ui-flow-fixtures",
