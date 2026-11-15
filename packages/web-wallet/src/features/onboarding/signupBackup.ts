@@ -5,7 +5,7 @@ import {
   WalletError,
 } from "@obsidion/front-core"
 import { recordProtection, type BackupAddChoice } from "@obsidion/passkey-web"
-import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import type { ObsidionWallet } from "@obsidion/sdk"
 import { passkeySetRecords } from "../../platform/auth/passkeySetRecords"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { backupAddTracker, backupCreator, sealBackup } from "../identity/backupPasskeyCreation"
@@ -36,18 +36,7 @@ export function signupPasskeyOf(session: Pick<Session, "device">): SignupPasskey
   }
 }
 
-export type SignupBackup = {
-  account: ObsidionAccount
-  session: Session
-  passkey: SignupPasskey
-}
-
-/**
- * Creates a backup passkey for a signup's one-key account, before its claim, and makes the account
- * the two-key one: the master key is sealed under the backup for the L1 account the registration
- * deploys, then the identity records, the saved account and a ticket signup's binding move to the
- * set's address in one write, and the session signs over the set.
- */
+/** Backs up a signup's one-key account before its claim, and moves it to the two-key address. */
 export async function addSignupBackup(input: {
   session: Session
   wallet: ObsidionWallet
@@ -58,7 +47,7 @@ export async function addSignupBackup(input: {
   /** The payment link a ticket signup is bound to. */
   ticketId?: string
   signal?: AbortSignal
-}): Promise<SignupBackup> {
+}) {
   const { session, wallet, keys, choice, signal } = input
   const { auth, device } = session
   const credentialId = device.get().credentialId
@@ -75,10 +64,7 @@ export async function addSignupBackup(input: {
     ...(choice && { choice }),
     ...(rootRecord?.prfAaguid && { signUpAaguid: rootRecord.prfAaguid }),
   })
-  const creation = await backupAddTracker(
-    choice,
-    input.attempt,
-  )((ceremony, observe) => create(ceremony, observe, signal))
+  const creation = await backupAddTracker(choice, input.attempt)((c, o) => create(c, o, signal))
   const { created } = creation
   const backup = await sealBackup(creation, {
     owner,
@@ -92,14 +78,7 @@ export async function addSignupBackup(input: {
   const account = await wallet.createObsidionAccount(keys.secretKey, authProvider)
   if (account.getAddress().toString() !== address)
     throw new WalletError("invariant", "the two-key account is not at the set's address")
-  const records = passkeySetRecords({
-    root,
-    rootRecord,
-    backup,
-    owner,
-    address,
-    set,
-  })
+  const records = passkeySetRecords({ root, rootRecord, backup, owner, address, set })
   const accounts = signedInAccount(session)
   await accounts.ready
   const { prefix } = activeNamespace(device)

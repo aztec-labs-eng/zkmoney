@@ -129,20 +129,11 @@ export function recordAddress(
   return (entry?.rpId === rpId && entry.l2Address) || undefined
 }
 
-/** A backup passkey's record: its envelope opens the wallet. */
-export type BackupPasskeyRecord = StoredRecoveryMetadata & {
-  backup: NonNullable<StoredRecoveryMetadata["backup"]>
-}
-
 /** Sync probe: this device's backup record for `l2Address` under `rpId`, if it holds one. */
-export function accountBackupFor(
-  map: string | null,
-  rpId: string,
-  l2Address: string,
-): BackupPasskeyRecord | undefined {
+export function accountBackupFor(map: string | null, rpId: string, l2Address: string) {
   const wanted = l2Address.toLowerCase()
   return Object.values(entriesOf(map)).find(
-    (e): e is StoredEntry & BackupPasskeyRecord =>
+    (e): e is StoredEntry & { backup: NonNullable<StoredEntry["backup"]> } =>
       e?.rpId === rpId && e.backup !== undefined && e.l2Address.toLowerCase() === wanted,
   )
 }
