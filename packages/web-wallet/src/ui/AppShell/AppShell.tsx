@@ -262,12 +262,12 @@ export function SidebarLayout({
     return () => scroller.removeEventListener("scroll", update)
   }, [phone])
 
-  const go = (path: string) => {
+  const go = (path: string, { replace = false } = {}) => {
     setOpen(false)
-    if (awaitingActivation && ACTIVATION_GATED.has(path)) return navigate("/deposit")
+    if (awaitingActivation && ACTIVATION_GATED.has(path)) return navigate("/deposit", { replace })
     const action = NAV_ACTIONS[path]
-    if (action && unlocked) guard(action, () => navigate(path))
-    else navigate(path)
+    if (action && unlocked) guard(action, () => navigate(path, { replace }))
+    else navigate(path, { replace })
   }
 
   const navButton = (item: NavItem) => (
