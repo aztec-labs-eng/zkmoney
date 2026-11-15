@@ -1,17 +1,18 @@
 import type { EngineAccount, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { BootScreen } from "./BootScreen"
 import type { EngineClient } from "./engineClient"
-import { copy as engineCopy } from "./EngineScreen.copy"
-import { EngineScreen } from "./EngineScreen"
 import { HomeScreen } from "./HomeScreen"
 import { signInRoute } from "./passkey"
-import type { PayMode } from "./pay"
-import { PayScreen } from "./PayScreen"
+import { PaylinkInfoSheet } from "./PaylinkInfoSheet"
+import { PaySheet, type PayTo } from "./PaySheet"
+import { RequestScreen } from "./RequestScreen"
 import { screenFor } from "./screen"
+import { SendScreen } from "./SendScreen"
+import { Shell, type Tab } from "./Shell"
 import { afterSignIn, IDLE } from "./signIn"
 import { SignInScreen } from "./SignInScreen"
 import { afterSignOut, SIGNED_IN } from "./signOut"
-import { TextButton } from "./ui"
 
 interface Props {
   engine: EngineClient
@@ -25,9 +26,10 @@ export function Root({ engine, testPasskey }: Props) {
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
   const [signOut, setSignOut] = useState(SIGNED_IN)
-  const [engineOpen, setEngineOpen] = useState(false)
-  /** The pay screen, with the account it opened on: it outlives a page that loses the account. */
-  const [paying, setPaying] = useState<{ mode: PayMode; account: EngineAccount }>()
+  const [tab, setTab] = useState<Tab>("home")
+  /** The pay sheet, with the account it opened on: it outlives a page that loses the account. */
+  const [paying, setPaying] = useState<{ to: PayTo; account: EngineAccount }>()
+  const [explaining, setExplaining] = useState(false)
   const screen = screenFor(state, signIn.busy)
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
 
@@ -38,6 +40,8 @@ export function Root({ engine, testPasskey }: Props) {
   const onSignIn = async () => {
     if (!route) return
     setSignIn({ busy: true })
+    setTab("home")
+    setExplaining(false)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
     const reply =
@@ -56,47 +60,55 @@ export function Root({ engine, testPasskey }: Props) {
 
   const closePay = useCallback(() => setPaying(undefined), [])
 
-  // Only a development build can reach the engine's status once the wallet is ready.
-  const footer = __DEV__ && (
-    <TextButton label={engineCopy.subtitle} onPress={() => setEngineOpen(true)} />
-  )
-
-  // Ahead of every other screen: a paylink's link is on the pay screen alone, and must outlive a
-  // page that iOS ended.
-  if (paying) {
+  // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
+  // iOS ended.
+  const account = screen.name === "home" ? screen.account : paying?.account
+  if (account) {
+    const pay = (to: PayTo) => setPaying({ to, account })
     return (
-      <PayScreen
+      <Shell
         engine={engine}
-        mode={paying.mode}
-        account={state?.account ?? paying.account}
-        signedOut={!state?.account}
-        onClose={closePay}
-      />
-    )
-  }
-  if (engineOpen || screen.name === "engine") {
-    return (
-      <EngineScreen
-        engine={engine}
-        notHosted={notHosted}
-        onClose={engineOpen ? () => setEngineOpen(false) : undefined}
-      />
-    )
-  }
-  if (screen.name === "home") {
-    const { account } = screen
-    return (
-      <HomeScreen
-        account={screen.account}
-        signingOut={signOut.leaving}
-        failure={signOut.failure}
-        onSend={() => setPaying({ mode: "send", account })}
-        onRequest={() => setPaying({ mode: "request", account })}
+        account={account}
+        tab={tab}
+        onTab={setTab}
+        onPick={(tag) => pay({ kind: "tag", tag })}
+        signingOut={!!signOut.leaving}
+        signOutFailure={signOut.failure}
         onSignOut={() => void onSignOut()}
-        footer={footer}
-      />
+        sheet={
+          paying ? (
+            <PaySheet
+              engine={engine}
+              to={paying.to}
+              account={state?.account ?? paying.account}
+              signedOut={!state?.account}
+              onClose={closePay}
+            />
+          ) : (
+            explaining && <PaylinkInfoSheet onClose={() => setExplaining(false)} />
+          )
+        }
+      >
+        {tab === "home" && (
+          <HomeScreen
+            account={account}
+            onReceive={() => setTab("request")}
+            onSend={() => setTab("send")}
+          />
+        )}
+        {tab === "send" && (
+          <SendScreen
+            onPaylink={() => pay({ kind: "link" })}
+            onExplain={() => setExplaining(true)}
+          />
+        )}
+        {tab === "request" && (
+          <RequestScreen engine={engine} account={account} onBack={() => setTab("home")} />
+        )}
+      </Shell>
     )
   }
+  if (screen.name === "engine") return <BootScreen engine={engine} notHosted={notHosted} />
   return (
     <SignInScreen
       route={route?.kind}
@@ -104,7 +116,6 @@ export function Root({ engine, testPasskey }: Props) {
       failure={signIn.failure}
       dataStayed={signOut.dataStayed}
       onSignIn={() => void onSignIn()}
-      footer={footer}
     />
   )
 }

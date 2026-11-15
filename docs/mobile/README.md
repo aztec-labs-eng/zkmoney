@@ -127,7 +127,7 @@ An account verifies a passkey's signature over a transaction's hash. So a paymen
 - **Only the passkey that signed in signs.** Swift keeps that passkey's id from the sign-in and asks iOS for it alone. The page never names a passkey. Swift forgets the id whenever a page loads, which a sign-out and a page whose process ended both lead to.
 - **The page checks the answer** before it proves anything (`src/app/signer.ts`): the signature is the account's key's, by passkey-web's `signatureMatchesKey`, and it is over the hash the page asked for.
 - **Swift cannot read what the hash pays.** The page builds it, so the passkey sheet approves whatever the bundled page built for the request the user confirmed.
-- **A closed sheet sends nothing.** The request ends as `aborted`, and the screen returns to its form with no message.
+- **A closed sheet sends nothing.** The request ends as `aborted`, and the pay sheet returns to its review with no message.
 - **A sandbox build cannot pay.** It signs in with a recorded answer, and a recorded answer cannot sign a new hash.
 
 ## Proving
@@ -151,13 +151,19 @@ No transaction of the wallet's own has gone through the native prover: a simulat
 
 ## What the app does
 
-The app boots the PXE against the node its config profile names and shows one of three screens, which the page's state picks (`src/screen.ts`):
+The app boots the PXE against the node its config profile names. Its screens copy the web wallet's phone layout, with its font, colors, icons and words, and show only what the page can do. Deposits, withdrawals, activity, notifications and contacts have no place on screen. The page's state picks the screen (`src/screen.ts`):
 
-- **The status screen**, while the wallet starts or after it failed to: the page's state. A development build can also open it from the other two, where it shows the newest block too.
-- **The sign-in screen**, once the wallet is ready. Its button asks iOS for a passkey and signs in the account the page finds. Dismissing the sheet returns to the screen with no message. The button is disabled in a build that cannot sign in.
-- **The home screen**, once an account is signed in: its name, its address and its balance. The balance is in dollars, floored to the cent, as the web wallet shows it. The screen says so while a deposit may be missing from the figure. Send and Request open the pay screen. Its last button signs the account out. The page's last state shows the account until its reload, so the screen waits for that. When the delete failed, the sign-in screen says the data stayed.
+- **The boot screen**, while the wallet starts or after it failed to: the web wallet's spinner and "Loading zk.money…", with the failure's words while the page tries again.
+- **The landing**, once the wallet is ready: the web wallet's landing, with Log in in place of Create Account. Log in asks iOS for a passkey and signs in the account the page finds. Dismissing the sheet returns to the landing with no message. The button is disabled in a build that cannot sign in.
+- **The shell**, once an account is signed in: the web wallet's phone header, page and tab bar (`src/Shell.tsx`). The header's search looks a name up as the user types, and a name that can be paid opens the pay sheet. The menu holds the pages and Log out, which asks first, as the web wallet does, and keeps the menu up until the page has signed out. The page's last state shows the account until its reload, so the shell waits for that. When the delete failed, the landing says the data stayed.
 
-The pay screen (`src/PayScreen.tsx`) takes the home screen's place until the user closes it. Send takes an amount in dollars, a name or the choice of a paylink, and a note. It looks the name up as the user types, and enables its button once the name can be paid and the amount is within the balance. Request takes an amount, or none for any amount, and a note. An account whose passkey carries no name cannot open it. A send ends on a line that says what was sent. A link ends on the link, with a button for the system's share sheet. Leaving a paylink that was never shared asks first, because the app shows it nowhere else.
+The shell has the three pages of the web wallet's tab bar that the app can fill:
+
+- **Home**: the balance, with Receive and Send. The balance is in dollars, floored to the cent, as the web wallet shows it. The page says so while a deposit may be missing from the figure.
+- **Requests**: the web wallet's New request page. It makes a request link for the amount, or none for any amount, and the note as the user types, and shows it as the web wallet's code with Share link. An account whose passkey carries no name cannot ask.
+- **Send**: Send via paylink, the web wallet's "What is a paylink?" explainer, and its empty Recent list, which points to the search. The app keeps no contacts.
+
+A send to a name and a paylink open the web wallet's pay sheet (`src/PaySheet.tsx`): an amount within the balance and a note, a review, then the passkey while the page proves. A send ends on what was sent. A paylink ends on the link, with Share and Copy paylink. Leaving a paylink that was never shared or copied asks first, because the app shows it nowhere else.
 
 A sandbox build cannot ask for a passkey, so a development build of one signs in with a test passkey's recorded answer, which it reads from `EXPO_PUBLIC_TEST_PASSKEY` ([how to set it](../../packages/mobile/README.md#sign-in-on-a-sandbox-build)). The page takes a recorded answer as it takes a fresh one, because it never picks the challenge. The answer holds the PRF outputs that derive the account's master key, so it must come from an account to throw away. The app uses it only when iOS cannot be asked (`src/passkey.ts`). A release build never reads the variable, so a release build of a sandbox page cannot sign in. No build signs in on mainnet, because of where keys rest (below).
 

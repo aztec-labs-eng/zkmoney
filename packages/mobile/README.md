@@ -36,7 +36,9 @@ You need Xcode, CocoaPods (`brew install cocoapods`) and a bootstrapped checkout
 
    Metro serves this machine only, which a simulator reaches and an iPhone does not.
 
-After a change to the page, repeat `pnpm build:mobile-engine` and `pnpm engine:sync`, then build the app again. The screen's "Page built" row shows which page the app carries.
+After a change to the page, repeat `pnpm build:mobile-engine` and `pnpm engine:sync`, then build the app again.
+
+After a change to `app.json` or the app's native dependencies, such as its fonts, run `pnpm exec expo prebuild --platform ios --clean` before you build. Without that, an `ios/` folder from before the change may not load the fonts.
 
 The page checks the node against L1 through the profile's L1 RPC, which is the sandbox's anvil at `localhost:8545`. `VITE_L1_RPC_URL` names another one.
 
@@ -60,7 +62,7 @@ The app makes a transaction's proof natively when its build holds the native pro
    cd ios && pod install
    ```
 
-3. Build the app again. The status screen's "Proving" row then reads "Native".
+3. Build the app again. The page's state then reports `prover: "native"`.
 
 The phone's memory picks the proving mode. A debug build takes a launch argument instead, to try a mode on a simulator. The app must start anew, because it picks the mode once:
 
@@ -119,7 +121,7 @@ A simulator holds none of your passkeys, so signing in to an account of yours ta
 
 ## Send and request
 
-Send and Request on the home screen open the pay screen ([what it does](../../docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone ([why](../../docs/mobile/README.md#signing-a-payment)). A sandbox build can look a name up and make a request link.
+Send and Receive on the home page open the Send and Requests pages ([what they do](../../docs/mobile/README.md#what-the-app-does), [what the page does](../../docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone ([why](../../docs/mobile/README.md#signing-a-payment)). A sandbox build can look a name up and make a request link.
 
 A link opens in the network's web wallet. For a sandbox build, name a local one when building the page:
 
@@ -138,7 +140,7 @@ iOS cannot ask for a passkey under the sandbox's `localhost`. A development buil
    EXPO_PUBLIC_TEST_PASSKEY='{"credentialId":"…","userHandle":"…","authenticatorData":"…","clientDataJSON":"…","signature":"…","prfFirst":"…","prfSecond":"…"}'
    ```
 
-   Without `userHandle` the home screen cannot show the account's name.
+   Without `userHandle` the app cannot show the account's name.
 
 3. Start Metro again (`pnpm start`) and reload the app. Metro serves this machine only because a development bundle carries the answer.
 
