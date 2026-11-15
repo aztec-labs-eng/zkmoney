@@ -126,7 +126,12 @@ test("the Activity page groups items under their day, in the order it was given 
     ts,
   })
   const groups = groupByDay(
-    [at("a", now - 1000), at("b", now - 2 * 3_600_000), at("c", new Date(2026, 2, 3, 9).getTime())],
+    [
+      at("a", now - 1000),
+      at("b", now - 2 * 3_600_000),
+      at("c", new Date(2026, 2, 3, 9).getTime()),
+      at("d", new Date(2025, 2, 3, 9).getTime()),
+    ],
     now,
   )
   assert.deepEqual(
@@ -134,6 +139,7 @@ test("the Activity page groups items under their day, in the order it was given 
     [
       [days.today, ["a", "b"]],
       [`03 ${days.months[2]}`, ["c"]],
+      [`03 ${days.months[2]} 2025`, ["d"]],
     ],
   )
 })

@@ -1,12 +1,23 @@
-import type { FeedItem, PaylinkRecord, SipaDeposit, TokenTransaction } from "@obsidion/front-core"
+import {
+  DEPOSIT_PHASE_COPY,
+  loadRecords,
+  memoryBackend,
+  openDatabase,
+  type FeedItem,
+  type PaylinkRecord,
+  type SipaDeposit,
+  type TokenTransaction,
+} from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
-import { activityItems } from "../src/app/activity"
+import { activityItems, verifiedNames } from "../src/app/activity"
 
 const ME = `0x${"1f".repeat(32)}`
 const BOB = `0x${"2e".repeat(32)}`
 const ZERO = `0x${"00".repeat(32)}`
 const DAI = 10n ** 18n
 const url = (hash: string) => `https://explorer.test/tx-effects/${hash}`
+/** The title front-core's row view gives a link this account made. */
+const SENT_LINK = "Sent via paylink"
 
 const transfer = (direction: "in" | "out", tx: Partial<TokenTransaction>, over = {}): FeedItem => ({
   id: tx.txHash!,
@@ -55,7 +66,7 @@ const link = (canShare: boolean): FeedItem => ({
   funding: "settled",
   amount: { atomic: 3n * DAI, decimals: 18 },
   view: {
-    title: "Sent via paylink",
+    title: SENT_LINK,
     statusLabel: canShare ? "Unclaimed" : "Claimed",
     canShare,
     recovery: null,
@@ -125,7 +136,7 @@ describe("activityItems", () => {
       kind: "paylink",
       state: "success",
       created: true,
-      title: "Sent via paylink",
+      title: SENT_LINK,
       label: "Unclaimed",
       url: "https://wallet.test/link#s",
       claimableUntil: 1_900_000_000,
@@ -153,9 +164,48 @@ describe("activityItems", () => {
     })
     expect(failed).toMatchObject({
       amount: { atomic: (10n * DAI).toString(), decimals: 18 },
-      label: "Deposit failed",
+      label: DEPOSIT_PHASE_COPY.failed.pill,
       gross: true,
     })
     expect(unread).not.toHaveProperty("amount")
+  })
+
+  it("reads a deposit's amounts in its own token's units", () => {
+    const usd = 10n ** 6n
+    const [swapped, ownToken] = activityItems(
+      [
+        deposit({
+          phase: "claimed",
+          netAmount: (9n * DAI).toString(),
+          fee: DAI.toString(),
+          rowToken: "0xdai",
+          tokenDecimals: 6,
+        }),
+        deposit({
+          phase: "claimed",
+          netAmount: (9n * usd).toString(),
+          fee: usd.toString(),
+          tokenDecimals: 6,
+        }),
+      ],
+      url,
+    )
+    expect(swapped).toMatchObject({ amount: { atomic: (9n * DAI).toString(), decimals: 18 } })
+    expect(ownToken).toMatchObject({ amount: { atomic: (9n * usd).toString(), decimals: 6 } })
+  })
+})
+
+describe("verifiedNames", () => {
+  it("keeps the names a scan verified when the page opens again", async () => {
+    const saved = new Map<string, string>()
+    await verifiedNames(openDatabase(memoryBackend(saved))).contacts.registerL2?.({
+      tag: "bob",
+      l2Address: BOB.toUpperCase().replace("0X", "0x"),
+    })
+    const reopened = verifiedNames(openDatabase(memoryBackend(saved)))
+    expect(await reopened.contacts.findByL2Address(BOB)).toEqual({ tag: "bob" })
+    expect(await loadRecords(reopened.rows)).toEqual([
+      expect.objectContaining({ tag: "bob", address: BOB, autoAdded: true }),
+    ])
   })
 })

@@ -11,4 +11,6 @@ test("a row's date is today, yesterday, else its day and month, by the phone's c
   assert.equal(dayLabel(new Date(2026, 10, 14, 23, 59).getTime(), NOW), copy.yesterday)
   assert.equal(dayLabel(new Date(2026, 10, 13, 23, 59).getTime(), NOW), `13 ${copy.months[10]}`)
   assert.equal(rowTime(new Date(2026, 2, 5, 17, 30).getTime(), NOW), `05 ${copy.months[2]}, 17:30`)
+  // A day of another year names it, so it is never taken for this year's.
+  assert.equal(dayLabel(new Date(2025, 2, 5, 17, 30).getTime(), NOW), `05 ${copy.months[2]} 2025`)
 })

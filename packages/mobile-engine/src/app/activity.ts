@@ -1,6 +1,6 @@
 // The account's activity: the transfers and links the chain gives back and the deposits the page
 // replays, merged by the web wallet's feed and put in the words the app lists.
-import type { Network } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, type Network } from "@obsidion/core/constants"
 import {
   checkSpentViaPaylinkService,
   createCatchUp,
@@ -18,6 +18,7 @@ import {
   l2ExplorerTxEffectsBase,
   memoryStore,
   normalizeTag,
+  persistentStore,
   rebuildPaylinks,
   selectFeed,
   sweepLinks,
@@ -51,7 +52,7 @@ import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
 const CLOCK_MS = 60_000
 
 /** The sources the page has none of: it keeps no operations, requests, withdrawals or moves. */
-const NONE: Omit<FeedSources, "rows" | "links" | "deposits" | "catchingUp" | "now"> = {
+const none = (): Omit<FeedSources, "rows" | "links" | "deposits" | "catchingUp" | "now"> => ({
   operations: { records: [], loaded: true, failed: false },
   requests: [],
   requestsLoaded: true,
@@ -62,11 +63,7 @@ const NONE: Omit<FeedSources, "rows" | "links" | "deposits" | "catchingUp" | "no
   oldVersionWithdrawals: [],
   processing: new Map(),
   rotations: [],
-}
-
-const NO_OPERATIONS = {
-  view: memoryStore<RecordSet<OperationRecord>>(NONE.operations).readonly,
-}
+})
 
 export interface ActivityDeps {
   /** The account's own part of the page's database. */
@@ -99,26 +96,38 @@ export interface AccountActivity {
 
 /**
  * The page has no contact book. The names a scan verified against the registry stand in for it,
- * so a transfer reads as the name it carried. They last as long as the page.
+ * so a transfer reads as the name it carried. They are saved: a scan verifies a transfer's name
+ * only once, when it first stores the transfer.
  */
-function verifiedNames(): { contacts: ContactsByL2; rows: ReadonlyStore<readonly ContactRow[]> } {
-  const names = memoryStore<readonly ContactRow[]>([])
+export function verifiedNames(db: Database): {
+  contacts: ContactsByL2
+  rows: ReadonlyStore<RecordSet<ContactRow>>
+} {
+  const names = persistentStore<ContactRow>(db, {
+    prefix: "acct/names",
+    version: 1,
+    id: (row) => row.address,
+    load: "all",
+  })
   return {
     contacts: {
       async findByL2Address(address) {
-        const needle = address.toLowerCase()
-        const row = names.get().find((name) => name.address === needle)
+        const row = await names.get(address.toLowerCase())
         return row ? { tag: row.tag } : null
       },
       async registerL2({ tag, l2Address }) {
         const address = l2Address.toLowerCase()
-        names.update((rows) => [
-          ...rows.filter((row) => row.address !== address),
-          { id: tag, name: tag, tag, address, addressKind: "aztec-l2", autoAdded: true },
-        ])
+        await names.put({
+          id: tag,
+          name: tag,
+          tag,
+          address,
+          addressKind: "aztec-l2",
+          autoAdded: true,
+        })
       },
     },
-    rows: names.readonly,
+    rows: names.view,
   }
 }
 
@@ -128,7 +137,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const transfers = createTransfers({ db: deps.db, now: deps.now })
   const links = createPaylinks({ db: deps.db, transfers })
   const catchUp = createCatchUp()
-  const names = verifiedNames()
+  const names = verifiedNames(deps.db)
   const source = createTransferEventSource({
     wallet,
     tokenAddress: info.address,
@@ -146,6 +155,10 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   })
   const paylinks = new PaylinkService(wallet, account, token, contracts)
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
+  const empty = none()
+  const noOperations = {
+    view: memoryStore<RecordSet<OperationRecord>>(empty.operations).readonly,
+  }
 
   const sources = derived(
     [
@@ -156,7 +169,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       createClock(CLOCK_MS, deps.now),
     ] as const,
     (rows, links, deposits, catchingUp, now): FeedSources => ({
-      ...NONE,
+      ...empty,
       rows,
       links,
       deposits,
@@ -168,7 +181,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     [sources, names.rows] as const,
     (sources, contacts): EngineActivity => {
       const feed = selectFeed(sources, {
-        contacts: { rows: contacts, hydrated: true, failed: false },
+        contacts: { rows: contacts.records, hydrated: contacts.loaded, failed: contacts.failed },
         registrations: { records: [], ...(deps.tag && { handle: deps.tag }) },
         account: accountAddress,
         activeNetworkId: wallet.networkId,
@@ -211,7 +224,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         {
           checkSpent: checkSpentViaPaylinkService(paylinks),
           links,
-          operations: NO_OPERATIONS,
+          operations: noOperations,
           transfers,
         },
         wallet.networkId,
@@ -296,15 +309,19 @@ export function activityItems(
       case "deposit": {
         const { record } = item
         const label = depositPhaseCopy(record).pill
-        const { grossAtomic, netAtomic, feeKnown } = depositAmounts(record)
+        // A record that swaps into its row token holds that token's amounts; a past payment its own.
+        const decimals = record.rowToken
+          ? DEFAULT_DECIMALS
+          : record.tokenDecimals ?? DEFAULT_DECIMALS
+        const { grossAtomic, netAtomic, feeKnown } = depositAmounts(record, decimals)
         // Only a net that the balance gains credits it; else the row shows what reached the address.
         const credited = (feeKnown || record.netAmount != null) && netAtomic > 0n
         const figure = isNativeEth(record.tokenAddress)
           ? {}
           : credited
-          ? amount(netAtomic, 18)
+          ? amount(netAtomic, decimals)
           : grossAtomic > 0n
-          ? amount(grossAtomic, 18)
+          ? amount(grossAtomic, decimals)
           : {}
         return [
           {

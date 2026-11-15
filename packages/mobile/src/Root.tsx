@@ -4,7 +4,7 @@ import type {
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
-import { ActivityScreen } from "./ActivityScreen"
+import { ActivityScreen, ROWS_PER_PAGE } from "./ActivityScreen"
 import { BootScreen } from "./BootScreen"
 import type { EngineClient } from "./engineClient"
 import { HomeScreen } from "./HomeScreen"
@@ -33,6 +33,8 @@ export function Root({ engine, testPasskey }: Props) {
   const [signIn, setSignIn] = useState(IDLE)
   const [signOut, setSignOut] = useState(SIGNED_IN)
   const [tab, setTab] = useState<Tab>("home")
+  /** How many rows Activity shows: a page more each time it nears its end. */
+  const [shown, setShown] = useState(ROWS_PER_PAGE)
   /** The pay sheet, with the account it opened on: it outlives a page that loses the account. */
   const [paying, setPaying] = useState<{ to: PayTo; account: EngineAccount }>()
   const [explaining, setExplaining] = useState(false)
@@ -69,6 +71,10 @@ export function Root({ engine, testPasskey }: Props) {
 
   const closePay = useCallback(() => setPaying(undefined), [])
   const closeDetail = useCallback(() => setDetail(undefined), [])
+  const open = (next: Tab) => {
+    setTab(next)
+    setShown(ROWS_PER_PAGE)
+  }
 
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
@@ -82,7 +88,8 @@ export function Root({ engine, testPasskey }: Props) {
         engine={engine}
         account={account}
         tab={tab}
-        onTab={setTab}
+        onTab={open}
+        onEnd={tab === "activity" ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined}
         onPick={(tag) => pay({ kind: "tag", tag })}
         signingOut={!!signOut.leaving}
         signOutFailure={signOut.failure}
@@ -106,13 +113,15 @@ export function Root({ engine, testPasskey }: Props) {
         {tab === "home" && (
           <HomeScreen
             account={account}
-            onReceive={() => setTab("request")}
-            onSend={() => setTab("send")}
+            onReceive={() => open("request")}
+            onSend={() => open("send")}
             onOpen={setDetail}
-            onViewAll={() => setTab("activity")}
+            onViewAll={() => open("activity")}
           />
         )}
-        {tab === "activity" && <ActivityScreen activity={account.activity} onOpen={setDetail} />}
+        {tab === "activity" && (
+          <ActivityScreen activity={account.activity} limit={shown} onOpen={setDetail} />
+        )}
         {tab === "send" && (
           <SendScreen
             onPaylink={() => pay({ kind: "link" })}
@@ -120,7 +129,7 @@ export function Root({ engine, testPasskey }: Props) {
           />
         )}
         {tab === "request" && (
-          <RequestScreen engine={engine} account={account} onBack={() => setTab("home")} />
+          <RequestScreen engine={engine} account={account} onBack={() => open("home")} />
         )}
       </Shell>
     )

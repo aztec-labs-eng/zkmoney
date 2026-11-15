@@ -9,12 +9,17 @@ const sameDay = (a: Date, b: Date) =>
 
 const two = (n: number) => String(n).padStart(2, "0")
 
-/** `Today`, `Yesterday`, else `05 March`, in the phone's time zone, as the web wallet dates a row. */
+/**
+ * `Today`, `Yesterday`, else `05 March`, in the phone's time zone, as the web wallet dates a row.
+ * A day from another year carries it, so no two days share a label.
+ */
 export function dayLabel(ms: number, now: number): string {
   const date = new Date(ms)
-  if (sameDay(date, new Date(now))) return copy.today
+  const today = new Date(now)
+  if (sameDay(date, today)) return copy.today
   if (sameDay(date, new Date(now - DAY_MS))) return copy.yesterday
-  return `${two(date.getDate())} ${copy.months[date.getMonth()]}`
+  const day = `${two(date.getDate())} ${copy.months[date.getMonth()]}`
+  return date.getFullYear() === today.getFullYear() ? day : `${day} ${date.getFullYear()}`
 }
 
 /** `Today, 09:05`: a row's date and its 24-hour time. */
