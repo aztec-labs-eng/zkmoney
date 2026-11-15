@@ -35,26 +35,37 @@ const C = SIGN_UP_SHEET_COPY
 const B = BACKUP_ADD_SHEET_COPY
 
 describe("backupAddOptionsFor", () => {
-  it("offers the phone, the key and this computer last, and opens on the recommended phone", () => {
+  it("offers the phone, the key and another password manager last, and opens on the recommended phone", () => {
     const s = sheet()
     expect(ids(s)).toEqual(["phone", "key", "computer"])
     expect(s.selected).toBe("phone")
-    expect(s.options.filter((o) => o.badge === "recommended").map((o) => o.id)).toEqual(["phone"])
+    expect(s.options.filter((o) => o.badge).map((o) => o.id)).toEqual(["phone"])
+    expect(option(s, "phone").description).toBe(B.phone.description)
+    expect(option(s, "key").description).toBe(B.key.description)
     expect(option(s, "computer")).toMatchObject({
-      label: C.computer.macLabel,
-      description: B.computer.macDescription,
+      label: B.manager.label,
+      description: B.manager.unnamed,
       advice: [],
     })
-    expect(option(sheet({ os: "windows" }), "computer")).toMatchObject({
-      label: C.computer.label,
-      description: B.computer.description,
-    })
+    expect(s.lead).toBe(B.pickerLead.unnamed)
   })
 
-  it("offers the managers detected before this computer, still opening on the phone", () => {
-    expect(ids(sheet({ protonKept: true }))).toEqual(["phone", "key", "proton", "computer"])
+  it("names the sign-up passkey's manager in the lead and the password manager option", () => {
+    const s = sheet({ signUpManager: "iCloud Keychain" })
+    expect(s.lead).toBe(B.pickerLead.named.replace("{manager}", "iCloud Keychain"))
+    expect(option(s, "computer").description).toBe(
+      B.manager.named.replace("{manager}", "iCloud Keychain"),
+    )
+    expect(option(sheet({ signUpManager: "1Password" }), "computer").description).toBe(
+      B.manager.notNamed.replace("{manager}", "1Password"),
+    )
+  })
+
+  it("lets 1Password's extension answer the password manager option, and lists Proton Pass after it", () => {
+    expect(ids(sheet({ protonKept: true }))).toEqual(["phone", "key", "computer", "proton"])
     const s = sheet({ extension: "1password", protonKept: true })
-    expect(ids(s)).toEqual(["phone", "key", "1password", "proton", "computer"])
+    expect(ids(s)).toEqual(["phone", "key", "1password", "proton"])
+    expect(option(s, "1password").label).toBe(B.manager.label)
     expect(s.selected).toBe("phone")
   })
 
@@ -89,14 +100,7 @@ describe("backupAddOptionsFor", () => {
     const linked = (s: BackupAddOptions) => s.options.filter((o) => o.managersLink).map((o) => o.id)
     expect(linked(sheet({ extension: "1password", protonKept: true }))).toEqual(["phone"])
     expect(linked(sheet({ ignoresHints: true }))).toEqual(["phone-or-key"])
-    expect(linked(sheet({ reach: "no-hybrid", extension: "1password" }))).toEqual(["computer"])
-  })
-
-  it("marks only this computer not recommended", () => {
-    const s = sheet({ extension: "1password", protonKept: true })
-    const discouraged = s.options.filter((o) => o.badge === "notRecommended").map((o) => o.id)
-    expect(discouraged).toEqual(["computer"])
-    expect(option(sheet({ reach: "no-hybrid" }), "computer").badge).toBe("notRecommended")
+    expect(linked(sheet({ reach: "no-hybrid", extension: "1password" }))).toEqual(["1password"])
   })
 
   it("warns about a pop-up where a script the page cannot use answers it", () => {

@@ -20,6 +20,7 @@ const PLACE: BackupAddOptions = {
     { id: "key", label: "key", description: "", advice: [] },
   ],
   selected: "key",
+  lead: "",
 }
 const OVER_PLACE: BackupScreen = { id: "place", place: PLACE, opened: "key", busy: false }
 
@@ -44,6 +45,15 @@ describe("failedSheet", () => {
     expect(sheet(key, { under: onPhone }).primary).toBe("retry")
     const unverified = backupFailure(new BackupPasskeyRefusedError("unverified"), "add")
     expect(sheet(unverified, { under: OVER_PLACE }).primary).toBe("retry")
+  })
+
+  it("returns a backup beside the sign-up passkey to the picker, with no retry", () => {
+    const same = backupFailure(new BackupPasskeyRefusedError("same-manager"), "add")
+    expect(sheet(same, { under: OVER_PLACE })).toEqual({
+      kind: "refused",
+      primary: "back",
+      secondary: "close",
+    })
   })
 
   it("offers no retry for a credential id the account cannot store, only dropping the attempt", () => {

@@ -295,11 +295,12 @@ describe("the tracker screens", () => {
     expect(container.textContent).toContain(relandingCopy.line)
   })
 
-  it("labels step 2 for the approval, then for the payment while it stays current, then as approved", () => {
+  it("names step 2 above the approval, labels it for the payment while it stays current, then as approved", () => {
     const step2 = () => labels()[1]
     const approver = trackerCopy.yourPasskey
     render({ id: "approve", ...at(2, "sign") })
-    expect(step2()).toBe(fmt(trackerCopy.approve, { approver }))
+    expect(labels()).toEqual([])
+    expect(texts(".zkm-sheet-shell__eyebrow")).toEqual([fmt(approveCopy.step, { step: 2 })])
     for (const stage of ["publish", "pay"] as const) {
       render({ id: "approve", ...at(2, stage), ...(stage === "pay" && { pay: PAY }) })
       expect(texts('[aria-current="step"] .zkm-step-tracker__step-label')).toEqual([
@@ -308,6 +309,14 @@ describe("the tracker screens", () => {
     }
     render({ id: "adding", ...at(3, "funded") })
     expect(step2()).toBe(fmt(trackerCopy.approved, { approver }))
+  })
+
+  it("names the approving passkey by its manager, which the browser's prompt shows", () => {
+    const approver = "This Mac"
+    const approverManager = "iCloud Keychain"
+    render({ id: "approve", ...at(2, "sign"), approver, approverManager })
+    expect(container.textContent).toContain(approverManager)
+    expect(container.textContent).not.toContain(approver)
   })
 
   it("opens each of step 2's sheets at the top of the card, and keeps the scroll within one", () => {

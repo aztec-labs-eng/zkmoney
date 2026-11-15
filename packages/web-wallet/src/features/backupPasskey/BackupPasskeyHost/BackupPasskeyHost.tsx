@@ -67,6 +67,7 @@ import {
   type KeysRead,
 } from "../backupScreen"
 import { getRotationDriver, useRotationDrive } from "../rotationDrive"
+import { useProtection } from "../useProtection"
 import { AddingScreen } from "../screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../screens/ApproveScreen/ApproveScreen"
 import { BlockedScreen } from "../screens/BlockedScreen/BlockedScreen"
@@ -117,10 +118,14 @@ function EntryReads({
   const device = useStore(page.userAgent)
   const reachRead = useStore(laptop ? page.phoneReach : UNREAD)
   const reach = reachRead.status === "ready" ? reachRead.value : undefined
+  const signUpManager = useProtection()?.manager
   // The page's own reads are taken once, when the probe settles.
   const place = useMemo(
-    () => (laptop && reach ? backupAddSheetOptions({ reach }) : undefined),
-    [laptop, reach],
+    () =>
+      laptop && reach
+        ? backupAddSheetOptions({ reach, ...(signUpManager && { signUpManager }) })
+        : undefined,
+    [laptop, reach, signUpManager],
   )
   const entry: EntryInput = {
     allowance: allowance.snapshot,

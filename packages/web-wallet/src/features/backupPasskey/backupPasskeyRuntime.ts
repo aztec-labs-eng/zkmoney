@@ -62,6 +62,7 @@ import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { withTimeout } from "../../lib/withTimeout"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
+import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { saveIdentity, type OnboardingKeys } from "../../session/account"
@@ -184,6 +185,8 @@ export async function buildBackupAddDeps(input: {
   const { auth, identity } = input.session
   const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
   const userName = backupUserName(identity.get().value?.handle, input.owner)
+  const { passkeyMap, credentialId } = input.session.device.get()
+  const signUpAaguid = credentialId && backupRecordFor(passkeyMap, credentialId)?.prfAaguid
   return {
     owner: input.owner,
     masterKey: () => new Uint8Array(keys.secretKey.toBuffer()),
@@ -192,6 +195,7 @@ export async function buildBackupAddDeps(input: {
         userName,
         observe,
         ...(input.choice ? { choice: input.choice } : {}),
+        ...(signUpAaguid ? { signUpAaguid } : {}),
         ...(signal ? { signal } : {}),
       }),
     track: (run) =>

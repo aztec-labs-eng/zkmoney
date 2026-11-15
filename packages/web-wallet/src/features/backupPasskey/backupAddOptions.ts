@@ -9,7 +9,10 @@ import {
 } from "@obsidion/passkey-web"
 
 /** The Passkeys sheet's backup options for what the probe said, with this page's own reads taken now. */
-export function backupAddSheetOptions(input: { reach: PhoneReach }): BackupAddOptions {
+export function backupAddSheetOptions(input: {
+  reach: PhoneReach
+  signUpManager?: string
+}): BackupAddOptions {
   const ua = currentUserAgentInfoSync()
   return backupAddOptionsFor({
     reach: input.reach,
@@ -17,5 +20,6 @@ export function backupAddSheetOptions(input: { reach: PhoneReach }): BackupAddOp
     protonKept: keptPasskeyApiFor("create") !== undefined,
     ignoresHints: ignoresHintsFor(ua),
     os: ua.osFamily,
+    ...(input.signUpManager && { signUpManager: input.signUpManager }),
   })
 }

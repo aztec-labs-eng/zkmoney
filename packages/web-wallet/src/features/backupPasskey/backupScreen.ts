@@ -237,6 +237,8 @@ export interface Tracked {
   progress: BackupProgress
   /** The approving passkey's name, where it has one. */
   approver?: string
+  /** The approving passkey's manager, where this browser recorded one. */
+  approverManager?: string
   savedIn?: BackupSaved
   /** What the add charged, once a funding went out. */
   paid?: BackupFundingSplit
@@ -645,7 +647,7 @@ function placeOf({ entry, picked }: BackupScreenInput): BackupAddOptions | undef
   const sheet = entry?.place
   const option =
     sheet && (sheet.options.find((o) => o.id === (picked ?? sheet.selected)) ?? sheet.options[0])
-  return sheet && option && { options: sheet.options, selected: option.id }
+  return sheet && option && { ...sheet, selected: option.id }
 }
 
 type Context = Pick<Tracked, "busy" | "checking" | "canCancel">
@@ -839,7 +841,9 @@ function recordScreen(
 ): RotationScreen {
   const recovery = recoveryState(record)
   if (recovery) return recoveryScreen(record, recovery, input)
-  const approver = keyName(rowsOf(input.keys).find((key) => key.signsHere))
+  const signer = rowsOf(input.keys).find((key) => key.signsHere)
+  const approver = keyName(signer)
+  const approverManager = signer?.provider
   const savedIn = savedOf(record)
   const amount = record.fundings.some(
     (f) => sent(f) && (fundingLanding(f) || f.outcome === "swept"),
@@ -850,6 +854,7 @@ function recordScreen(
   const at = (phase: TrackedPhase): Tracked => ({
     progress: progressAt(record, phase, input.tokens),
     ...(approver && { approver }),
+    ...(approverManager && { approverManager }),
     ...(savedIn && { savedIn }),
     ...paid,
     // The clock is floored to its tick, so a check within the tick reads as now.

@@ -56,6 +56,7 @@ export type IconName =
   | "info-circle"
   | "key"
   | "passkey"
+  | "security-key"
   | "link"
   | "link-unlink"
   | "lock"
@@ -610,6 +611,15 @@ const ICONS: Record<IconName, IconDef> = {
       <>
         <circle cx="15" cy="9" r="5" />
         <path d="M11.5 12.5L4 20M6.5 17.5l2 2" />
+      </>
+    ),
+  },
+  "security-key": {
+    stroke: true,
+    content: (
+      <>
+        <rect x="7" y="9" width="10" height="13" rx="2" />
+        <path d="M9 9V3h6v6" />
       </>
     ),
   },

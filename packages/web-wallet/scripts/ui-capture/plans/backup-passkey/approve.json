@@ -23,6 +23,29 @@
     },
     {
       "action": "goto",
+      "path": "/settings?flowFixture=success&backupFixture=approve-key"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-settings__user"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Passkeys",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "html[data-backup-screen=approve]"
+    },
+    {
+      "action": "screenshot",
+      "file": "b6-approve-key.png",
+      "state": "B6: approve adding a backup security key"
+    },
+    {
+      "action": "goto",
       "path": "/settings?flowFixture=success&backupFixture=approve-publish"
     },
     {

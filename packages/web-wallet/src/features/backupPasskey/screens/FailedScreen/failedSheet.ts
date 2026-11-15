@@ -6,9 +6,17 @@ import type { BackupScreen } from "../../backupScreen"
 /**
  * What a sheet's button does: `retry` runs the step again, `phone` adds on the phone, `back` returns
  * to the screen under the sheet, `cancel` drops the saved attempt, `keys` drops it where it can and
- * reads the account's keys again, `check` asks the chain again, `report` sends a bug report.
+ * reads the account's keys again, `check` asks the chain again, `report` sends a bug report, `close` closes the sheet.
  */
-export type SheetMove = "retry" | "phone" | "back" | "cancel" | "keys" | "check" | "report"
+export type SheetMove =
+  | "retry"
+  | "phone"
+  | "back"
+  | "cancel"
+  | "keys"
+  | "check"
+  | "report"
+  | "close"
 
 /**
  * C1 closed, C2 refused, C4 changed, C5 failed, C8 fees, a damaged record, and a session key this
@@ -49,6 +57,13 @@ export function failedSheet({
     case "declined":
       return { kind: "closed", primary: retry, secondary: back }
     case "refused": {
+      // No retry moves the backup out of the sign-up passkey's manager: the picker does.
+      if (error instanceof BackupPasskeyRefusedError && error.kind === "same-manager")
+        return {
+          kind: "refused",
+          primary: back,
+          secondary: step === "add" ? "close" : back && "cancel",
+        }
       const place = placeUnder(under)
       // The phone is the security key's fix, where the picker offers it.
       const phone =

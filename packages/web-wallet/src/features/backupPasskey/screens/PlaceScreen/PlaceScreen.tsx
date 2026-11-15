@@ -42,7 +42,7 @@ export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
     <SheetShell
       hero="key"
       title={picker.pickerLabel}
-      lead={device?.osFamily === "macos" ? picker.pickerLead.mac : picker.pickerLead.computer}
+      lead={place.lead}
       primary={{
         label: copy.add,
         onClick: () => {

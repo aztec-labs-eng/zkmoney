@@ -1269,6 +1269,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
     opts: {
       userName: string
       choice?: BackupAddChoice
+      /** The sign-up passkey's id, which the driver refuses a backup beside. */
+      signUpAaguid?: string
       observe?: CeremonyObserver
       signal?: AbortSignal
     },
@@ -1284,6 +1286,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       extraProviders: this.extraProviders,
       challengeForChained: () => new Uint8Array(randomChallenge()),
       ...(opts.choice ? { choice: opts.choice } : {}),
+      ...(opts.signUpAaguid ? { signUpAaguid: opts.signUpAaguid } : {}),
       ...(opts.observe ? { observe: opts.observe } : {}),
       ...(opts.signal ? { signal: opts.signal } : {}),
     })
