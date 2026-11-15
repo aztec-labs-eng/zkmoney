@@ -75,24 +75,36 @@ export interface OutcomeNode {
   finalizedTimestampMs(): Promise<number>
 }
 
+/** How long a sent transaction may go unknown to the node before it counts as never sent. */
+export const UNHEARD_MS = 10 * 60_000
+
 /**
  * `included` at a reorgable tier, with the block kept for re-reading and whether an L1 checkpoint
  * holds it; `mined` once final; `reverted`
  * only when final; a transaction the node does not hold is `pending` until both the wallet's clock
  * and the finalized tip are past its expiry (for good, with no expiry known), and `dead` once a
  * read taken after that still misses it. The expiry is capped by the wallet's clock, so a chain
- * whose clock runs ahead of the wallet's cannot kill a transaction it has yet to receive. A read
- * that fails answers `unknown` and moves nothing.
+ * whose clock runs ahead of the wallet's cannot kill a transaction it has yet to receive. One the
+ * node still has no record of `UNHEARD_MS` after `submittedAtMs` never reached it, since only this
+ * wallet holds it: `dead` too. A read that fails answers `unknown` and moves nothing.
  */
 export async function txOutcome(
   node: OutcomeNode,
   txHash: string,
   expiresAtMs: number | undefined,
   nowMs: number = Date.now(),
+  submittedAtMs?: number,
 ): Promise<TxOutcome> {
   try {
-    const seen = held(await node.getTxReceipt(txHash))
+    const receipt = await node.getTxReceipt(txHash)
+    const seen = held(receipt)
     if (seen) return seen
+    if (
+      receipt.status === TxStatus.DROPPED &&
+      submittedAtMs !== undefined &&
+      nowMs - submittedAtMs > UNHEARD_MS
+    )
+      return held(await node.getTxReceipt(txHash)) ?? { kind: "dead" }
     if (expiresAtMs === undefined || nowMs <= expiresAtMs) return { kind: "pending" }
     if ((await node.finalizedTimestampMs()) <= expiresAtMs) return { kind: "pending" }
     return held(await node.getTxReceipt(txHash)) ?? { kind: "dead" }
@@ -791,24 +803,16 @@ export async function rerootRotation(
   )
 }
 
-/**
- * The one-key account's balance in each move token `known` lacks; a token whose read fails is left
- * out.
- */
-async function readOneKeyBalances(
-  move: MoveDeps,
-  known: readonly TokenAmount[] = [],
-): Promise<TokenAmount[]> {
+/** The one-key account's balance in each move token; a token whose read fails is left out. */
+async function readOneKeyBalances(move: MoveDeps): Promise<TokenAmount[]> {
   const tokens = (await bestEffort("unknown", move.tokens())) ?? []
   const read = await Promise.all(
-    tokens
-      .filter((token) => !known.some((b) => b.token === token))
-      .map((token) =>
-        bestEffort(
-          "unknown",
-          move.shape(token).then(({ balance }) => ({ token, amount: `${balance}` })),
-        ),
+    tokens.map((token) =>
+      bestEffort(
+        "unknown",
+        move.shape(token).then(({ balance }) => ({ token, amount: `${balance}` })),
       ),
+    ),
   )
   return read.filter((balance) => balance !== undefined)
 }
@@ -824,13 +828,19 @@ const withBalances = (c: BackupRotationRecord, read: readonly TokenAmount[]) => 
   },
 })
 
-/** The tokens the re-root's read missed, saved while a paylink refund holds the first run. */
-async function fillOneKeyBalances(
+/**
+ * The one-key balances read again while a paylink refund holds the first run, since a refund that
+ * lands pays the one-key account and Home counts it only here. A token whose read fails keeps its
+ * earlier figure.
+ */
+async function rereadOneKeyBalances(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
 ): Promise<BackupRotationRecord> {
-  const read = await readOneKeyBalances(deps.move, record.reroot?.oneKeyBalances)
-  if (read.length === 0) return record
+  const read = await readOneKeyBalances(deps.move)
+  const next = withBalances(record, read)
+  if (JSON.stringify(next.reroot.oneKeyBalances) === JSON.stringify(record.reroot?.oneKeyBalances))
+    return record
   return save(deps, record, (c) =>
     c.phase === record.phase && !c.move?.runs.length ? withBalances(c, read) : null,
   )
@@ -861,7 +871,8 @@ const runsWith = (
  * The sends after their transactions are read again; nothing is read for a send with no hash, and
  * one saved with no expiry ends by receipt alone. A send is `mined` once an L1 checkpoint holds it;
  * one that reverted there is planned again by `replan`. A claim from another life of the wallet has
- * no send behind it and is planned again.
+ * no send behind it and is planned again. A send saved before `submittedAt` was kept is timed from
+ * its first read.
  */
 async function readSends<T extends MoveSend<string>>(
   deps: RotationFlowDeps,
@@ -874,7 +885,14 @@ async function readSends<T extends MoveSend<string>>(
         return send.claim?.session === deps.session ? send : replan(send)
       }
       if (!send.txHash || send.state === "mined") return send
-      const outcome = await txOutcome(deps.node, send.txHash, send.expiresAtMs, deps.now())
+      send = { ...send, submittedAt: send.submittedAt ?? deps.now() }
+      const outcome = await txOutcome(
+        deps.node,
+        send.txHash!,
+        send.expiresAtMs,
+        deps.now(),
+        send.submittedAt,
+      )
       switch (outcome.kind) {
         case "included": {
           const inclusion = { blockNumber: outcome.blockNumber, blockHash: outcome.blockHash }
@@ -1137,7 +1155,13 @@ async function sendNextChunk(
         : null,
     )
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
-    await patchHeld({ state: "submitted", claim: undefined, txHash: txHash as Hex, expiresAtMs })
+    await patchHeld({
+      state: "submitted",
+      claim: undefined,
+      txHash: txHash as Hex,
+      expiresAtMs,
+      submittedAt: deps.now(),
+    })
   }
   let withdrawn = false
   try {
@@ -1234,7 +1258,7 @@ async function takeBackLinks(
   )
   if (links.every((l) => l.state === "mined" || l.state === "skipped")) return { settled: current }
   // A refund still to land holds the first run, whose own read would otherwise name the balance.
-  current = await fillOneKeyBalances(deps, current)
+  current = await rereadOneKeyBalances(deps, current)
   if (links.some(sendOpen)) return { stop: { record: current, wait: "chunk" } }
   if (left) return { stop: await sendNextRefund(deps, current, options) }
   return { stop: { record: current, wait: "chunk" } }
@@ -1283,7 +1307,13 @@ async function sendNextRefund(
       c.refunds?.links[at]?.claim?.id === claim.id ? refundsWith(c, at, fields, extra) : null,
     )
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
-    await patchHeld({ state: "submitted", claim: undefined, txHash: txHash as Hex, expiresAtMs })
+    await patchHeld({
+      state: "submitted",
+      claim: undefined,
+      txHash: txHash as Hex,
+      expiresAtMs,
+      submittedAt: deps.now(),
+    })
   }
   let withdrawn = false
   let later = false
