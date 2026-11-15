@@ -1000,7 +1000,7 @@ export function selectContactDirectory(book: RecordSet<Contact>): ContactDirecto
  * `autoAdded`: a transfer does not make the sender a contact who may send requests.
  */
 export function createContactsByL2(
-  contacts: Pick<Contacts, "all" | "addOrMergeContact">,
+  contacts: { all(): Promise<readonly Contact[]> } & Pick<Contacts, "addOrMergeContact">,
 ): ContactsByL2 {
   return {
     async findByL2Address(addr: string): Promise<{ tag: string } | null> {
