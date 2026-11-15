@@ -103,6 +103,9 @@ const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222
 const PAYLINK_AMOUNT = 10n ** 18n
 const BOOTSTRAP_PK = "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("voucher")))
+// The creator's open-rail uses: a vouchered create spends two, the create and the use it gifts.
+const VOUCHERED_CREATES = 7
+const CREATOR_RAIL_USES = 1 + 2 * VOUCHERED_CREATES + 1 + 1 // + subscribe, plain create, exit
 
 describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2e)", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
@@ -138,12 +141,11 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     const accountWitness = await classWitnessFor(await user.getContractInstance())
 
     // Both rails use the shipped BY_ANY policy, which includes gift_voucher.
-    // Allowance covers the direct and email creation/claim cases below.
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
       sandbox.sponsoredFeePaymentMethod,
-      await makeTestClaimFpcConfig([openRailSpec({ maxTx: 16 }), voucherRailSpec()]),
+      await makeTestClaimFpcConfig([openRailSpec({ maxTx: CREATOR_RAIL_USES }), voucherRailSpec()]),
     )
     openRail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     voucherRail = fixtureRail(fpc, TEST_RAIL_VOUCHER)
