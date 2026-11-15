@@ -1,9 +1,9 @@
-import { LogBox } from "react-native"
+import { configureReanimatedLogger, ReanimatedLogLevel } from "react-native-reanimated"
 import { view } from "./storybook.requires"
 
-// @gorhom/bottom-sheet, under Storybook's navigator, passes Reanimated hooks dependencies that
-// Reanimated 4 ignores on native and warns about.
-LogBox.ignoreLogs(["Dependencies should only be used on the web"])
+// Storybook's navigator sheet (@gorhom/bottom-sheet) passes Reanimated hooks dependencies, which
+// Reanimated 4 warns about on native. The wallet itself runs no Reanimated.
+configureReanimatedLogger({ level: ReanimatedLogLevel.error })
 
 const StorybookUIRoot = view.getStorybookUI({ shouldPersistSelection: false })
 
