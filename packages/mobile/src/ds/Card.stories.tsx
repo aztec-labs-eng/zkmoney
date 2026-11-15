@@ -24,6 +24,20 @@ type Story = StoryObj<typeof meta>
 
 export const Glass: Story = {}
 
+export const Surface: Story = {
+  args: {
+    tone: "surface",
+    children: [
+      <Text key="title" variant="label">
+        Transactions
+      </Text>,
+      <Text key="line" variant="caption" tone="secondary">
+        Home's card of recent rows.
+      </Text>,
+    ],
+  },
+}
+
 export const Sheet: Story = {
   args: {
     tone: "sheet",

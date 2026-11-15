@@ -1,0 +1,14 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { copy } from "./time.copy.ts"
+import { dayLabel, rowTime } from "./time.ts"
+
+/** 15 November 2026, 09:05, in the phone's time zone. */
+const NOW = new Date(2026, 10, 15, 9, 5).getTime()
+
+test("a row's date is today, yesterday, else its day and month, by the phone's calendar", () => {
+  assert.equal(rowTime(new Date(2026, 10, 15, 0, 1).getTime(), NOW), `${copy.today}, 00:01`)
+  assert.equal(dayLabel(new Date(2026, 10, 14, 23, 59).getTime(), NOW), copy.yesterday)
+  assert.equal(dayLabel(new Date(2026, 10, 13, 23, 59).getTime(), NOW), `13 ${copy.months[10]}`)
+  assert.equal(rowTime(new Date(2026, 2, 5, 17, 30).getTime(), NOW), `05 ${copy.months[2]}, 17:30`)
+})

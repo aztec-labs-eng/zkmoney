@@ -1,5 +1,5 @@
 export const copy = {
-  nav: { home: "Home", request: "Requests", send: "Send" },
+  nav: { home: "Home", request: "Requests", send: "Send", activity: "Activity" },
   quickNav: "Quick navigation",
   search: { placeholder: "tag", label: "Search @tag", domain: ".zk.money" },
   lookingUp: "Looking up…",

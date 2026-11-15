@@ -80,7 +80,7 @@ export interface Payments {
 }
 
 /** A link's address: the short form when the create announced it, else the whole link. */
-const paylinkUrl = (origin: string, link: PaylinkParams) =>
+export const paylinkUrl = (origin: string, link: PaylinkParams) =>
   `${origin}/link#${
     link.seed ? encodeLinkFragment(LinkKind.Paylink, link.seed) : encodePaylinkInline(link)
   }`

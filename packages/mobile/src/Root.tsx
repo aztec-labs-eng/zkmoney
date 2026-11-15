@@ -1,5 +1,10 @@
-import type { EngineAccount, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  EngineAccount,
+  PasskeyAssertion,
+} from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { ActivityScreen } from "./ActivityScreen"
 import { BootScreen } from "./BootScreen"
 import type { EngineClient } from "./engineClient"
 import { HomeScreen } from "./HomeScreen"
@@ -13,6 +18,7 @@ import { Shell, type Tab } from "./Shell"
 import { afterSignIn, IDLE } from "./signIn"
 import { SignInScreen } from "./SignInScreen"
 import { afterSignOut, SIGNED_IN } from "./signOut"
+import { TxDetailSheet } from "./TxDetailSheet"
 
 interface Props {
   engine: EngineClient
@@ -30,6 +36,8 @@ export function Root({ engine, testPasskey }: Props) {
   /** The pay sheet, with the account it opened on: it outlives a page that loses the account. */
   const [paying, setPaying] = useState<{ to: PayTo; account: EngineAccount }>()
   const [explaining, setExplaining] = useState(false)
+  /** The activity item whose detail is open. */
+  const [detail, setDetail] = useState<ActivityItem>()
   const screen = screenFor(state, signIn.busy)
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
 
@@ -42,6 +50,7 @@ export function Root({ engine, testPasskey }: Props) {
     setSignIn({ busy: true })
     setTab("home")
     setExplaining(false)
+    setDetail(undefined)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
     const reply =
@@ -59,12 +68,15 @@ export function Root({ engine, testPasskey }: Props) {
   }
 
   const closePay = useCallback(() => setPaying(undefined), [])
+  const closeDetail = useCallback(() => setDetail(undefined), [])
 
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
   if (account) {
     const pay = (to: PayTo) => setPaying({ to, account })
+    // The sheet follows its item as the page updates it.
+    const opened = detail && (account.activity?.items.find(({ id }) => id === detail.id) ?? detail)
     return (
       <Shell
         engine={engine}
@@ -84,8 +96,10 @@ export function Root({ engine, testPasskey }: Props) {
               signedOut={!state?.account}
               onClose={closePay}
             />
+          ) : explaining ? (
+            <PaylinkInfoSheet onClose={() => setExplaining(false)} />
           ) : (
-            explaining && <PaylinkInfoSheet onClose={() => setExplaining(false)} />
+            opened && <TxDetailSheet item={opened} onClose={closeDetail} />
           )
         }
       >
@@ -94,8 +108,11 @@ export function Root({ engine, testPasskey }: Props) {
             account={account}
             onReceive={() => setTab("request")}
             onSend={() => setTab("send")}
+            onOpen={setDetail}
+            onViewAll={() => setTab("activity")}
           />
         )}
+        {tab === "activity" && <ActivityScreen activity={account.activity} onOpen={setDetail} />}
         {tab === "send" && (
           <SendScreen
             onPaylink={() => pay({ kind: "link" })}

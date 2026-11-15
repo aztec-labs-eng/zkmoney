@@ -31,13 +31,19 @@ import { fill } from "./fill"
 import { afterFindTag, type TagCheck } from "./pay"
 import { copy } from "./Shell.copy"
 
-/** The pages the tab bar and the menu reach. */
-export type Tab = "home" | "request" | "send"
+/** The pages the menu reaches. */
+export type Tab = "home" | "request" | "send" | "activity"
 
+/** The tab bar: every page but Activity, which Home's card and the menu open. */
 const TABS: readonly TabBarItem<Tab>[] = [
   { key: "home", icon: "home", label: copy.nav.home },
   { key: "request", icon: "payments-arrows", label: copy.nav.request },
   { key: "send", icon: "send", label: copy.nav.send },
+]
+
+const MENU: readonly TabBarItem<Tab>[] = [
+  ...TABS,
+  { key: "activity", icon: "history-clock", label: copy.nav.activity },
 ]
 
 /** A tag is looked up once the user stops typing. */
@@ -304,7 +310,7 @@ function Menu({
         />
       </View>
       <Divider />
-      {TABS.map((item) => (
+      {MENU.map((item) => (
         <MenuItem
           key={item.key}
           icon={item.icon}

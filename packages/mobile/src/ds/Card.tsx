@@ -2,15 +2,29 @@ import { StyleSheet, View, type ViewProps } from "react-native"
 import { color, radius } from "./tokens"
 
 /**
- * A rimmed surface that lifts content off the page. `glass` is a page's panel; `sheet` is the
- * opaque card a waiting state sits in.
+ * A surface that lifts content off the page. `glass` is a page's rimmed panel; `sheet` is the
+ * opaque card a waiting state sits in; `surface` is the rimless card of Home's transactions.
  */
-export function Card({ tone = "glass", style, ...view }: ViewProps & { tone?: "glass" | "sheet" }) {
-  return <View {...view} style={[styles.card, styles[tone], style]} />
+export function Card({
+  tone = "glass",
+  style,
+  ...view
+}: ViewProps & { tone?: "glass" | "sheet" | "surface" }) {
+  return <View {...view} style={[styles[tone], style]} />
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: 1 },
-  glass: { borderRadius: radius[16], borderColor: color.glassRim, backgroundColor: color.glass },
-  sheet: { borderRadius: radius[32], borderColor: color.cardRim, backgroundColor: color.sheet },
+  glass: {
+    borderWidth: 1,
+    borderRadius: radius[16],
+    borderColor: color.glassRim,
+    backgroundColor: color.glass,
+  },
+  sheet: {
+    borderWidth: 1,
+    borderRadius: radius[32],
+    borderColor: color.cardRim,
+    backgroundColor: color.sheet,
+  },
+  surface: { borderRadius: radius[12], backgroundColor: color.group },
 })

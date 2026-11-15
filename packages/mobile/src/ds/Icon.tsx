@@ -5,12 +5,17 @@ interface Glyph {
   paths: readonly string[]
   /** Drawn as a 2-point line rather than filled. */
   stroke?: boolean
+  /** Filled by the even-odd rule, so an inner shape cuts a hole. */
+  evenodd?: boolean
   transform?: string
 }
 
+const disc = "M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20z"
+
 /**
  * The web wallet's icons: its phone set (packages/web-wallet/src/assets/phone) and the design
- * system's `Icon` glyphs (`link`, `check`, `chevron-left`, `close`), by the same names.
+ * system's `Icon` glyphs (`link`, `check`, `chevron-left`, `close`, `clock`, `clock-outline`,
+ * `arrow-down-circle`, `history-clock`, `share-box`), by the same names.
  */
 const glyphs = {
   "arrow-down": {
@@ -101,6 +106,38 @@ const glyphs = {
       "M12.6568 5.58579L14.0711 7L7 14.071L5.58578 12.6568L12.6568 5.58579Z",
     ],
   },
+  "clock": {
+    viewBox: "0 0 21 21",
+    evenodd: true,
+    paths: [
+      "M10.5 0C16.299 0 21 4.701 21 10.5C21 16.299 16.299 21 10.5 21C4.701 21 0 16.299 0 10.5C0 4.701 4.701 0 10.5 0ZM10.5 3C9.879 3 9.375 3.504 9.375 4.125L9.375 10.5C9.375 11.121 9.879 11.625 10.5 11.625L15.375 11.625C15.996 11.625 16.5 11.121 16.5 10.5C16.5 9.879 15.996 9.375 15.375 9.375L11.625 9.375L11.625 4.125C11.625 3.504 11.121 3 10.5 3Z",
+    ],
+  },
+  "clock-outline": {
+    viewBox: "0 0 10 10",
+    paths: [
+      "M5 10C2.23857 10 0 7.7614 0 5C0 2.23857 2.23857 0 5 0C7.7614 0 10 2.23857 10 5C10 7.7614 7.7614 10 5 10ZM5 9C7.20915 9 9 7.20915 9 5C9 2.79086 7.20915 1 5 1C2.79086 1 1 2.79086 1 5C1 7.20915 2.79086 9 5 9ZM5.5 5H7.5V6H4.5V2.5H5.5V5Z",
+    ],
+  },
+  "arrow-down-circle": {
+    viewBox: "0 0 24 24",
+    evenodd: true,
+    paths: [`${disc}M11 7h2v5.2l2.2-2.2 1.4 1.4L12 16l-4.6-4.6 1.4-1.4L11 12.2z`],
+  },
+  "history-clock": {
+    viewBox: "0 0 20 20",
+    paths: [
+      "M10 0C15.5228 0 20 4.47715 20 10C20 15.5228 15.5228 20 10 20C4.47715 20 0 15.5228 0 10L2 10C2 14.4183 5.58172 18 10 18C14.4183 18 18 14.4183 18 10C18 5.58172 14.4183 2 10 2C7.25022 2 4.82447 3.38734 3.38451 5.50024L6 5.5L6 7.5L0 7.5L0 1.5L2 1.5L1.99989 3.99918C3.82434 1.57075 6.72873 0 10 0Z",
+      "M11 5L10.9998 9.585L14.2426 12.8284L12.8284 14.2426L8.9998 10.413L9 5L11 5Z",
+    ],
+  },
+  "share-box": {
+    viewBox: "0 0 16 16",
+    paths: [
+      "M6.66667 2L6.66667 3.33333L3.33333 3.33333L3.33333 12.6667L12.6667 12.6667L12.6667 9.33333L14 9.33333L14 13.3333C14 13.7015 13.7015 14 13.3333 14L2.66667 14C2.29848 14 2 13.7015 2 13.3333L2 2.66667C2 2.29848 2.29848 2 2.66667 2L6.66667 2Z",
+      "M11.7239 3.33333L8.66667 3.33333L8.66667 2L14 2L14 7.33333L12.6667 7.33333L12.6667 4.27614L8 8.9428L7.0572 8L11.7239 3.33333Z",
+    ],
+  },
   "check": { viewBox: "0 0 24 24", stroke: true, paths: ["M20 6L9 17l-5-5"] },
   "chevron-left": { viewBox: "0 0 24 24", stroke: true, paths: ["M15 18l-6-6 6-6"] },
   "close": { viewBox: "0 0 24 24", stroke: true, paths: ["M18 6L6 18M6 6l12 12"] },
@@ -118,7 +155,7 @@ export function Icon({ name, size, color }: { name: IconName; size: number; colo
         strokeLinecap: "round" as const,
         strokeLinejoin: "round" as const,
       }
-    : { fill: color }
+    : { fill: color, fillRule: glyph.evenodd ? ("evenodd" as const) : undefined }
   return (
     <Svg width={size} height={size} viewBox={glyph.viewBox}>
       <G transform={glyph.transform}>
