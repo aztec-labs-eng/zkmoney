@@ -16,7 +16,7 @@ import {
 } from "@obsidion/front-core"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import type { AccountKeys, Row } from "../features/backupPasskey/accountKeys"
-import { AccountProtection } from "../features/backupPasskey/AccountProtection/AccountProtection"
+import { AccountProtection } from "../features/identity/AccountProtection/AccountProtection"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import type { SheetFrom } from "../features/backupPasskey/backupFunnel"
 import { panelCopy } from "../features/backupPasskey/backupPasskeyCopy"

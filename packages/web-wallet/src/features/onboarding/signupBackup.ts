@@ -8,6 +8,7 @@ import {
 import {
   runBackupPasskeyCreation,
   bytesToBase64Url,
+  recordProtection,
   type BackupAddChoice,
 } from "@obsidion/passkey-web"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
@@ -15,7 +16,6 @@ import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { passkeySetRecords } from "../../platform/auth/passkeySetRecords"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { backupUserName } from "../backupPasskey/backupPasskeyRuntime"
-import { recordProtection } from "../backupPasskey/protection"
 import type { SignupPasskey } from "./OnboardingScreen/signupTransition"
 import type { OnboardingKeys } from "../../session/account"
 import {

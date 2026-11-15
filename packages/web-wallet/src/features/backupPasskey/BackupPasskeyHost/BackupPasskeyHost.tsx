@@ -30,7 +30,7 @@ import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
 } from "../../registration/sponsoredRailReadiness"
-import { backupAddSheetOptions } from "../backupAddOptions"
+import { backupAddSheetOptions } from "../../identity/backupAddOptions"
 import { fundingBlock, useBackupAddRelease, useFundingRow } from "../backupAddTime"
 import { backupFailure, warnFailure, type BackupStep } from "../backupFailure"
 import {
@@ -67,7 +67,7 @@ import {
   type KeysRead,
 } from "../backupScreen"
 import { getRotationDriver, useRotationDrive } from "../rotationDrive"
-import { useProtection } from "../useProtection"
+import { useProtection } from "../../identity/useProtection"
 import { AddingScreen } from "../screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../screens/ApproveScreen/ApproveScreen"
 import { BlockedScreen } from "../screens/BlockedScreen/BlockedScreen"

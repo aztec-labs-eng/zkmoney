@@ -8,7 +8,7 @@ import {
 import { ChoiceCard, Icon, InfoBox, SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
-import { backupAddSheetOptions } from "../../../backupPasskey/backupAddOptions"
+import { backupAddSheetOptions } from "../../../identity/backupAddOptions"
 import { OnboardingCard } from "../../OnboardingCard"
 import type { SignupPasskey } from "../../OnboardingScreen/signupTransition"
 import copy from "./SignupBackup.copy"

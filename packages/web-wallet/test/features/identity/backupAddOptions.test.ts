@@ -2,7 +2,7 @@
 /** The Passkeys sheet's backup options, from the page's own reads of its browser. */
 import { BACKUP_ADD_SHEET_COPY, KEPT_PASSKEY_API_KEY } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { backupAddSheetOptions } from "../../../src/features/backupPasskey/backupAddOptions"
+import { backupAddSheetOptions } from "../../../src/features/identity/backupAddOptions"
 import { nativeCreate, onePasswordCreate } from "../../support/passkeyExtensionStubs"
 
 const MAC_CHROME_UA =
