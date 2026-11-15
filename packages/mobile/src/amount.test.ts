@@ -1,0 +1,31 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { dollars } from "./amount.ts"
+
+const cases: [what: string, atomic: string, decimals: number, shown: string][] = [
+  ["a balance in an 18-decimal token", "25750000000000000000", 18, "$25.75"],
+  ["nothing", "0", 18, "$0.00"],
+  ["less than a cent", "9999999999999999", 18, "$0.00"],
+  [
+    "a figure just under the next cent, which is not rounded up",
+    "1999999999999999999",
+    18,
+    "$1.99",
+  ],
+  ["thousands", "1234567890000000000000000", 18, "$1,234,567.89"],
+  [
+    "more dollars than a number holds exactly",
+    `9007199254740993${"0".repeat(18)}`,
+    18,
+    "$9,007,199,254,740,993.00",
+  ],
+  ["a 6-decimal token", "1500000", 6, "$1.50"],
+  ["a token with fewer decimals than cents", "125", 1, "$12.50"],
+  ["a token with no decimals", "7", 0, "$7.00"],
+]
+
+for (const [what, atomic, decimals, shown] of cases) {
+  test(`shows ${what} as ${shown}`, () => {
+    assert.equal(dollars(atomic, decimals), shown)
+  })
+}

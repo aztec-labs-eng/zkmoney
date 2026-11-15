@@ -11,6 +11,14 @@ declare class WalletEngineModule extends NativeModule<Events> {
   start(): Promise<string | null>
   /** The page's reply to `method`. Rejects when the page cannot answer. */
   request(method: string, params: string): Promise<string>
+  /** The domain iOS can be asked passkeys for. Null before iOS 18, or when the page names none. */
+  passkeyDomain(): string | null
+  /**
+   * Asks iOS for a passkey and hands its answer to the page's `signIn`. Resolves with the page's
+   * reply, or null when the user dismissed the sheet. Rejects when iOS could not ask, or the
+   * page could not take the answer.
+   */
+  signInWithPasskey(): Promise<string | null>
 }
 
 export default requireNativeModule<WalletEngineModule>("WalletEngine")

@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
-import { defaultClientConditions, defineConfig, type Plugin } from "vite"
+import { selectWebPasskeyRpId, type WebPasskeyEnv } from "@obsidion/passkey-web"
+import { defaultClientConditions, defineConfig, loadEnv, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
+import { passkeyRequest } from "./src/app/passkeyRequest"
 
 const require = createRequire(import.meta.url)
 
@@ -42,7 +44,24 @@ const sqliteRuntimeAssets: Plugin = {
   },
 }
 
-export default defineConfig(({ command }) => ({
+// The app reads this file from its bundle to ask a passkey (docs/mobile/README.md#signing-in).
+function passkeyRequestAsset(env: WebPasskeyEnv): Plugin {
+  // Read here, so a mistyped environment fails before the build starts.
+  const rpId = selectWebPasskeyRpId(env)
+  return {
+    name: "passkey-request-asset",
+    apply: "build",
+    async generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "passkey.json",
+        source: JSON.stringify(await passkeyRequest(rpId)),
+      })
+    },
+  }
+}
+
+export default defineConfig(({ command, mode }) => ({
   define: {
     // Aztec reads the log level when its modules load.
     "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
@@ -54,6 +73,7 @@ export default defineConfig(({ command }) => ({
     nodePolyfills({ include: ["buffer", "assert", "util", "path"] }),
     shimResolveFix,
     sqliteRuntimeAssets,
+    passkeyRequestAsset(loadEnv(mode, import.meta.dirname, "VITE_")),
   ],
   server: { headers: crossOriginIsolation },
   preview: { headers: crossOriginIsolation },

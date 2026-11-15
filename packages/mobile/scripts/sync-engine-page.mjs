@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Copies the built wallet page into the native module, where the app's build bundles it.
-import { cpSync, existsSync, rmSync } from "node:fs"
+import { cpSync, existsSync, readFileSync, rmSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -8,9 +8,22 @@ const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const built = resolve(app, "../mobile-engine/dist")
 const target = resolve(app, "modules/wallet-engine/ios/engine-page")
 
-if (!existsSync(resolve(built, "index.html"))) {
+const request = resolve(built, "passkey.json")
+
+if (!existsSync(resolve(built, "index.html")) || !existsSync(request)) {
   console.error(
     `No built page at ${built}.\nFrom the repository root, run: pnpm build:mobile-engine`,
+  )
+  process.exit(1)
+}
+// iOS asks for a passkey only under a domain the app names, so no other page could sign in.
+const { rpId } = JSON.parse(readFileSync(request, "utf8"))
+const { associatedDomains = [] } = JSON.parse(readFileSync(resolve(app, "app.json"), "utf8")).expo
+  .ios
+if (rpId !== "localhost" && !associatedDomains.includes(`webcredentials:${rpId}`)) {
+  console.error(
+    `The page was built for the passkey domain ${rpId}, which app.json does not name.\n` +
+      `Add "webcredentials:${rpId}" to ios.associatedDomains, or build the page for another domain.`,
   )
   process.exit(1)
 }

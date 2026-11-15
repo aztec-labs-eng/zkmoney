@@ -8,12 +8,6 @@ export const copy = {
     ready: "Ready",
     failed: "Couldn't start",
   } satisfies Record<EngineState["wallet"], string>,
-  /** By `WalletError` code. */
-  failures: {
-    "config.invalid": "The app's settings are wrong.",
-    "wallet.notReady": "The wallet is still starting. Try again in a moment.",
-  } as Record<string, string>,
-  failureFallback: "Something went wrong.",
   retrying: "Trying again automatically.",
   notHosted: "The app can't run the wallet",
   rows: {
@@ -36,6 +30,7 @@ export const copy = {
   threads: { on: "Multi-threaded", off: "Single-threaded" },
   block: "Latest block",
   refresh: "Refresh",
+  done: "Done",
   none: "—",
   /** What a screen reader says for `none`. */
   noneSpoken: "Not available",

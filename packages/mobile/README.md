@@ -24,17 +24,85 @@ You need Xcode, CocoaPods (`brew install cocoapods`) and a bootstrapped checkout
    pnpm engine:sync
    ```
 
-3. Build and start the app:
+3. Start Metro, then build and start the app from a second terminal:
+
+   ```sh
+   pnpm start
+   ```
 
    ```sh
    pnpm ios
    ```
+
+   Metro serves this machine only, which a simulator reaches and an iPhone does not.
 
 After a change to the page, repeat `pnpm build:mobile-engine` and `pnpm engine:sync`, then build the app again. The screen's "Page built" row shows which page the app carries.
 
 The page checks the node against L1 through the profile's L1 RPC, which is the sandbox's anvil at `localhost:8545`. `VITE_L1_RPC_URL` names another one.
 
 To inspect the page, open Safari's Develop menu and pick the simulator. Only a debug build allows it.
+
+## Sign in with a passkey
+
+Staging's passkey domain, `staging.zk.money`, names the app, so a page built for it asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
+
+1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`), and the node's key is the `Preview` environment's `WEB_WALLET_PREVIEW_NODE_API_KEY` variable:
+
+   ```sh
+   VITE_NETWORK=testnet
+   VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/v6/current.json
+   VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v6
+   VITE_PASSKEY_ENVIRONMENT=staging
+   VITE_NODE_API_KEY=…
+   ```
+
+   Git ignores the file. `VITE_PASSKEY_ENVIRONMENT` picks the passkey domain, which the build writes to `passkey.json` beside the page, where the app reads it.
+
+2. Build the page in that mode, once its dependencies are built (`pnpm build:mobile-engine`):
+
+   ```sh
+   cd packages/mobile-engine && pnpm build --mode staging
+   ```
+
+3. Copy the page into the app and build the app again, as above.
+
+iOS shows the passkey sheet only when two things name each other:
+
+- **The domain names the app.** `https://<domain>/.well-known/apple-app-site-association` lists the app's ID, `YL5MS3Z639.money.zk.mobile-proto` (the Apple team, then the bundle ID), under `webcredentials`. [The hosting doc](../../iac/docs/web-wallet-hosting.md) says how each domain serves that file.
+- **The app names the domain.** `ios.associatedDomains` in `app.json` lists `webcredentials:<domain>`.
+
+The sheet needs iOS 18. The app creates no passkey: one must already exist for the domain, on the phone or in its password manager.
+
+## Run it on an iPhone
+
+A simulator holds none of your passkeys, so signing in to an account of yours takes a phone.
+
+1. Sign Xcode in to the Apple team that `app.json` names (Settings, then Accounts). Xcode creates the app's ID and its provisioning profile on that team, with the Associated Domains capability the passkey sheet needs.
+2. Build the page for staging and copy it into the app, as [Sign in with a passkey](#sign-in-with-a-passkey) says.
+3. Connect and unlock the phone, then build a release version onto it:
+
+   ```sh
+   pnpm exec expo run:ios --configuration Release --device
+   ```
+
+   A release build carries its own JavaScript, so it needs no Metro. On a checkout without `ios/`, the command generates it from `app.json` first.
+
+## Sign in on a sandbox build
+
+iOS cannot ask for a passkey under the sandbox's `localhost`. A development build of a sandbox page signs in with a test passkey's recorded answer instead.
+
+1. Record the answer of the passkey that owns a sandbox account. It is a `PasskeyAssertion` (`packages/mobile-engine/src/protocol.ts`) as JSON: what `navigator.credentials.get` returns on a `localhost` page when asked with the wallet's two PRF salts. Its bytes are hex, and its credential id is base64url. A Playwright run with Chrome's virtual authenticator can sign up in the web wallet and record the answer in the same tab.
+2. Put it in `packages/mobile/.env.development.local`. Git ignores the file, and Expo reads it only for a development bundle:
+
+   ```sh
+   EXPO_PUBLIC_TEST_PASSKEY='{"credentialId":"…","userHandle":"…","authenticatorData":"…","clientDataJSON":"…","signature":"…","prfFirst":"…","prfSecond":"…"}'
+   ```
+
+   Without `userHandle` the home screen cannot show the account's name.
+
+3. Start Metro again (`pnpm start`) and reload the app. Metro serves this machine only because a development bundle carries the answer.
+
+The answer holds the keys to its account. Record it from a sandbox account you can throw away. The app uses it only when iOS cannot be asked for a passkey, and a release build never reads it.
 
 ## Working on it
 

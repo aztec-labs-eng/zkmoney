@@ -9,6 +9,8 @@ import type {
 export interface EngineNative {
   start(): Promise<string | null>
   request(method: string, params: string): Promise<string>
+  passkeyDomain(): string | null
+  signInWithPasskey(): Promise<string | null>
   addListener(
     event: "onState",
     listener: (event: { state: string | null }) => void,
@@ -30,6 +32,10 @@ export interface EngineClient {
     method: M,
     params: EngineRequests[M]["params"],
   ): Promise<EngineReply<M>>
+  /** Undefined when iOS cannot be asked for a passkey. */
+  passkeyDomain: string | undefined
+  /** Never rejects. Undefined when the user dismissed the passkey sheet. */
+  signInWithPasskey(): Promise<EngineReply<"signIn"> | undefined>
 }
 
 export function createEngineClient(native: EngineNative): EngineClient {
@@ -57,6 +63,18 @@ export function createEngineClient(native: EngineNative): EngineClient {
       } catch (e) {
         // The page could not answer: it has not loaded, or iOS ended its process mid-request.
         return { ok: false, failure: { code: "wallet.notReady", detail: String(e) } }
+      }
+    },
+    passkeyDomain: native.passkeyDomain() ?? undefined,
+    async signInWithPasskey() {
+      try {
+        const reply = await native.signInWithPasskey()
+        return reply === null ? undefined : JSON.parse(reply)
+      } catch (e) {
+        // With no state the page is gone, and could not take the answer. Otherwise iOS could
+        // not ask.
+        const code = state ? "account.unlockFailed" : "wallet.notReady"
+        return { ok: false, failure: { code, detail: String(e) } }
       }
     },
   }

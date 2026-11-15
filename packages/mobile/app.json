@@ -9,7 +9,9 @@
     "platforms": ["ios"],
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "money.zk.wallet"
+      "bundleIdentifier": "money.zk.mobile-proto",
+      "appleTeamId": "YL5MS3Z639",
+      "associatedDomains": ["webcredentials:staging.zk.money"]
     }
   }
 }

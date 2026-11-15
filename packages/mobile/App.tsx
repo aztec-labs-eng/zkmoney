@@ -2,15 +2,22 @@ import { StatusBar } from "expo-status-bar"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 import WalletEngine from "./modules/wallet-engine"
 import { createEngineClient } from "./src/engineClient"
-import { EngineScreen } from "./src/EngineScreen"
+import { recordedPasskey } from "./src/passkey"
+import { Root } from "./src/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
 const engine = createEngineClient(WalletEngine)
 
+// The recorded answer holds its account's keys. Reading it inside this `__DEV__` test is what
+// keeps its text out of a release bundle.
+const recorded = __DEV__ ? process.env.EXPO_PUBLIC_TEST_PASSKEY : undefined
+const testPasskey = recordedPasskey(recorded)
+if (recorded && !testPasskey) console.warn("EXPO_PUBLIC_TEST_PASSKEY is not a passkey's answer")
+
 export default function App() {
   return (
     <SafeAreaProvider>
-      <EngineScreen engine={engine} />
+      <Root engine={engine} testPasskey={testPasskey} />
       <StatusBar style="light" />
     </SafeAreaProvider>
   )

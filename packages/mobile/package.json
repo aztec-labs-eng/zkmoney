@@ -4,8 +4,8 @@
   "private": true,
   "main": "index.ts",
   "scripts": {
-    "start": "expo start",
-    "ios": "expo run:ios",
+    "start": "expo start --localhost",
+    "ios": "expo run:ios --no-bundler",
     "engine:sync": "node scripts/sync-engine-page.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "node --test \"src/**/*.test.ts\""

@@ -5,12 +5,15 @@ import { createEngineClient, type EngineNative } from "./engineClient.ts"
 const LOADING = { build: "b", network: "sandbox", wallet: "loading", threads: true }
 const READY = { ...LOADING, wallet: "ready", store: "opfs" }
 
-/** The native module, with the page's posts driven by the test. */
-function fakeNative(last: object | null, reply: string | Error) {
+/** The native module, with the page's posts driven by the test. `reply` answers every call. */
+function fakeNative(last: object | null, reply: string | null | Error) {
   let post: (event: { state: string | null }) => void = () => {}
+  const answer = () => (reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply))
   const native: EngineNative = {
     start: () => Promise.resolve(last && JSON.stringify(last)),
-    request: () => (reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply)),
+    request: () => answer().then((text) => text ?? "null"),
+    passkeyDomain: () => null,
+    signInWithPasskey: answer,
     addListener(_event, listener) {
       post = listener
       return { remove() {} }
@@ -53,4 +56,25 @@ test("a request returns the page's reply, and a page that cannot answer is not r
   const silent = createEngineClient(fakeNative(null, new Error("no page")).native)
   const reply = await silent.request("blockNumber", null)
   assert.equal(!reply.ok && reply.failure.code, "wallet.notReady")
+})
+
+test("a passkey sign-in gives the page's reply, and nothing for a dismissed sheet", async () => {
+  const signedIn = createEngineClient(
+    fakeNative(null, '{"ok":true,"value":{"address":"0x1"}}').native,
+  )
+  assert.deepEqual(await signedIn.signInWithPasskey(), { ok: true, value: { address: "0x1" } })
+
+  const dismissed = createEngineClient(fakeNative(null, null).native)
+  assert.equal(await dismissed.signInWithPasskey(), undefined)
+})
+
+test("a failed passkey sign-in blames the passkey while the page runs, and the page once it is gone", async () => {
+  const { native, post } = fakeNative(null, new Error("not associated"))
+  const client = createEngineClient(native)
+  post(READY)
+  const refused = await client.signInWithPasskey()
+  assert.equal(refused && !refused.ok && refused.failure.code, "account.unlockFailed")
+  post(null)
+  const gone = await client.signInWithPasskey()
+  assert.equal(gone && !gone.ok && gone.failure.code, "wallet.notReady")
 })

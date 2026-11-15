@@ -22,12 +22,49 @@ public final class WalletEngineModule: Module {
 
     AsyncFunction("request") {
       @MainActor (method: String, params: String) async throws -> String in
-      guard let host = Self.host else {
+      // A release build signs in through `signInWithPasskey` alone, so its JavaScript never
+      // holds a passkey's answer.
+      #if !DEBUG
+      if method == "signIn" {
         throw Exception(
-          name: "WalletEngineNotStarted", description: "The wallet page has not started.")
+          name: "WalletEngineRefused", description: "Only a passkey sheet's answer signs in.")
       }
-      return try await host.request(method: method, params: params)
+      #endif
+      return try await Self.started().request(method: method, params: params)
     }
+
+    /// Nil when iOS cannot be asked: it is older than 18, or the bundled page names no domain.
+    Function("passkeyDomain") { () -> String? in
+      guard #available(iOS 18.0, *) else { return nil }
+      return PasskeyRequest.bundled?.rpId
+    }
+
+    /// The answer goes from iOS to the page here, so the PRF outputs never reach the app's
+    /// JavaScript.
+    AsyncFunction("signInWithPasskey") { @MainActor () async throws -> String? in
+      let host = try Self.started()
+      guard #available(iOS 18.0, *), let request = PasskeyRequest.bundled else {
+        throw Exception(
+          name: "WalletEnginePasskeyUnavailable",
+          description: "This build cannot ask iOS for a passkey.")
+      }
+      guard let window = Self.keyWindow() else {
+        throw Exception(
+          name: "WalletEngineNoWindow",
+          description: "The app has no window to show the passkey sheet in.")
+      }
+      guard let answer = try await PasskeyPrompt(window: window).ask(request) else { return nil }
+      return try await host.request(method: "signIn", params: answer)
+    }
+  }
+
+  @MainActor
+  private static func started() throws -> EngineHost {
+    guard let host else {
+      throw Exception(
+        name: "WalletEngineNotStarted", description: "The wallet page has not started.")
+    }
+    return host
   }
 
   @MainActor

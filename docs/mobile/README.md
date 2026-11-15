@@ -71,6 +71,12 @@ The page leaves out what the web wallet does for cases the app does not have: a 
 
 `signIn` takes a passkey's answer and opens the account it finds. Whoever asks the passkey picks the challenge and the wallet's two PRF salts, never the page. An account accepts a passkey's signature over a transaction's hash whatever domain it names, so a page that chose the challenge could have the passkey sign a payment.
 
+The app asks in Swift (`modules/wallet-engine/ios/PasskeyPrompt.swift`). It picks a random challenge, asks iOS for a passkey of the build's domain with both salts, and hands the answer to the page's `signIn` itself, so the PRF outputs never enter the app's JavaScript. A release build refuses a `signIn` request that comes from that JavaScript.
+
+The domain and the salts come from `passkey.json`, which the page's build writes beside the page: the domain from the web wallet's `VITE_PASSKEY_ENVIRONMENT`, and the salts from passkey-web's `prfSalts`. The app reads the file from its bundle, so Swift holds no copy of a salt. `pnpm engine:sync` refuses a page built for a domain that `app.json` does not name.
+
+iOS shows its passkey sheet only for a domain whose `apple-app-site-association` file lists the app's ID under `webcredentials`, and that the app's entitlement names. That file gives the app full passkey authority over every account on the domain, as the related-origins file does for a web origin. Staging's domain, `staging.zk.money`, lists the app, and `app.json` names the domain. Production's, `auth.zk.money`, lists no app. The sandbox's passkeys live under `localhost`, which no app can be associated with. The sheet also needs iOS 18, the first version that gives an app a passkey's PRF outputs.
+
 The page runs the web wallet's rule for a device that has never held the account (`src/app/signIn.ts`). The rules are passkey-web's and front-core's, and the page orders them:
 
 1. Each PRF slot gives a candidate master key, behind passkey-web's gates on the answer.
@@ -97,13 +103,21 @@ The page publishes nothing. A deposit sent to the account's name waits at its ad
 
 ## What the app does
 
-The app boots the PXE against the node its config profile names, shows the page's state, and asks the page for the newest block. The page proves with bb.js, as the web wallet does on an iPhone.
+The app boots the PXE against the node its config profile names and shows one of three screens, which the page's state picks (`src/screen.ts`):
 
-The page can sign in and read a balance, but the app has no screen for either and asks no passkey, so it holds no keys and no funds. These are not built:
+- **The status screen**, while the wallet starts or after it failed to: the page's state. A development build can also open it from the other two, where it shows the newest block too.
+- **The sign-in screen**, once the wallet is ready. Its button asks iOS for a passkey and signs in the account the page finds. Dismissing the sheet returns to the screen with no message. The button is disabled in a build that cannot sign in.
+- **The home screen**, once an account is signed in: its name, its address and its balance. The balance is in dollars, floored to the cent, as the web wallet shows it. The screen says so while a deposit may be missing from the figure. Its button signs the account out. The page's last state shows the account until its reload, so the screen waits for that. When the delete failed, the sign-in screen says the data stayed.
 
-- **The passkey prompt.** iOS asks for a passkey only for a domain that names the app. Staging's passkeys live under `staging.zk.money` and production's under `auth.zk.money`, so each host needs an `apple-app-site-association` file that names the app's bundle id. That file gives the app full passkey authority over every account on that host, as the related-origins file does for a web origin.
+The page proves with bb.js, as the web wallet does on an iPhone.
+
+A sandbox build cannot ask for a passkey, so a development build of one signs in with a test passkey's recorded answer, which it reads from `EXPO_PUBLIC_TEST_PASSKEY` ([how to set it](../../packages/mobile/README.md#sign-in-on-a-sandbox-build)). The page takes a recorded answer as it takes a fresh one, because it never picks the challenge. The answer holds the PRF outputs that derive the account's master key, so it must come from an account to throw away. The app uses it only when iOS cannot be asked (`src/passkey.ts`). A release build never reads the variable, so a release build of a sandbox page cannot sign in. No build signs in on mainnet, because of where keys rest (below).
+
+These are not built:
+
+- **Creating an account.** The app signs in with a passkey the web wallet created. It creates none.
 - **Sessions.** The web wallet builds its **Page** and **Session** in `web-wallet/src`, which no package may import. Signing in and reading a balance do not need them. Activity, sends and everything else the **Session** owns need that composition moved down to front-core.
-- **Where keys rest.** The PXE's data sits in the web view's default data store, which iOS includes in device backups. Once an account signs in, that data holds its viewing keys until `signOut` or another account's sign-in deletes it. That needs a decision before the app signs in on a network with real funds.
+- **Where keys rest.** The PXE's data sits in the web view's default data store, which iOS includes in device backups. Once an account signs in, that data holds its viewing keys until `signOut` or another account's sign-in deletes it. That needs a decision before the app signs in on a network with real funds, so the app refuses to sign in on mainnet.
 - **Native proving.** A native barretenberg prover replaces only the final Chonk proof, through the PXE's `proverOrOptions`.
 - **Paylink deep links.** A paylink's fragment is a bearer secret, and iOS does not reserve a custom URL scheme for one app. Expo registers the bundle id as such a scheme in every build. Paylinks must open the app through universal links only, and the app must ignore a URL that arrives on a custom scheme.
 - **Android.**
