@@ -23,6 +23,7 @@ import type {
   EngineState,
   PasskeyAssertion,
 } from "../protocol"
+import type { Paid, Payments } from "./payments"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -40,7 +41,7 @@ export interface AccountBalance {
 }
 
 /** A signed-in account, registered in the PXE. */
-export interface OpenedAccount {
+export interface OpenedAccount extends Payments {
   address: string
   tag?: string
   /**
@@ -133,11 +134,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const account = service(
     "account",
     { from: [wallet], when: derived([opened], (held) => held !== undefined), retry: "manual" },
-    async () => {
-      const held = opened.get()
-      if (!held) throw new WalletError("invariant", "no account is signed in")
-      return held
-    },
+    async () => signedIn(),
   )
   /** The last pass stored every deposit, and the balance was read since the last one stored. */
   const replayed = memoryStore(false)
@@ -213,6 +210,35 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   /** A page opens one account: a second would share its PXE, and sign-out reloads the page. */
   let entered = false
+  /** Fails at once with no account, where `account.ready()` would wait for a sign-in. */
+  const signedIn = (): OpenedAccount => {
+    const held = opened.get()
+    if (!held) throw new WalletError("invariant", "no account is signed in")
+    return held
+  }
+  /**
+   * From a payment's request until its transaction is in a block. The sdk holds a send until
+   * the one before it is, and the app allows a signature for two minutes from the tap
+   * (docs/mobile/README.md, "Signing a payment"), so a payment that waited would outlast it.
+   */
+  let paying = false
+  const pay = async <T>(run: (held: OpenedAccount) => Promise<Paid<T>>): Promise<T> => {
+    const held = signedIn()
+    if (paying) throw new WalletError("operation.running")
+    paying = true
+    try {
+      const { included, ...made } = await run(held)
+      void included.finally(() => {
+        paying = false
+        // The figure moves only now.
+        balance().refresh()
+      })
+      return made as unknown as T
+    } catch (e) {
+      paying = false
+      throw e
+    }
+  }
   const handlers: Handlers = {
     blockNumber: async () => (await wallet.ready()).blockNumber(),
     async signIn(assertion) {
@@ -249,6 +275,10 @@ export function createEngine(deps: EngineDeps): Engine {
       }
       return null
     },
+    findTag: async (query) => signedIn().findTag(query),
+    send: (payment) => pay((held) => held.send(payment)),
+    createPaylink: (payment) => pay((held) => held.createPaylink(payment)),
+    createRequestLink: async (request) => signedIn().createRequestLink(request),
   }
   return {
     state,

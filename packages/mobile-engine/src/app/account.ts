@@ -1,5 +1,5 @@
 // Accounts over the booted wallet: what sign-in reads the chain through, the account in the PXE,
-// its token, and the deposits it replays. It sends no transaction.
+// its token, the deposits it replays and what it pays.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
@@ -8,22 +8,28 @@ import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
   claimSipaDeposits,
   createOxideL1Reader,
+  createOxideTeeSignerSource,
   createSipaDeposits,
   deploymentScanRange,
   deploymentScans,
   deriveBootstrapKey,
   deriveStealthKey,
   keyedService,
+  memoryStore,
+  openTeeSigner,
   portalTokenImmutables,
+  resolveTagViaRegistry,
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
+  within,
   type Database,
   type QueryFactory,
   type SipaRow,
 } from "@obsidion/front-core"
 import {
   DEFAULT_CONTRACTS,
+  PaylinkService,
   TokenService,
   WebAuthnAlphaAuthProvider,
   predictAccountAddressLocally,
@@ -34,10 +40,13 @@ import {
   type OxideTokenImmutables,
 } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
-import { erc20Abi, type Address, type PublicClient } from "viem"
+import { defineChain, erc20Abi, type Address, type PublicClient } from "viem"
+import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
+import { openPayments } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
+import { passkeySigner } from "./signer"
 
 /** The booted wallet and what named its chain. */
 export interface WalletContext {
@@ -46,11 +55,14 @@ export interface WalletContext {
   l1: PublicClient
   /** For log scans, which a public RPC answers slowly. */
   l1Scans: PublicClient
+  l1RpcUrl: string
   network: Network
   l1ChainId: number
   /** The rollup version the boot checks settled on. */
   rollupVersion: string
   oxide: OxideEnvProfile
+  /** The web wallet a link the account makes opens in. */
+  linkOrigin: string
 }
 
 /** The page's own primitives, which every reader and store here is built over. */
@@ -58,9 +70,13 @@ export interface PageDeps {
   query: QueryFactory
   db: Database
   now: () => number
+  sign?: NativeSign
 }
 
 type PortalClient = ConstructorParameters<typeof OxidePortalContract>[0]
+
+/** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
+const TEE_READY_MS = 90_000
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -140,8 +156,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const provider = new WebAuthnAlphaAuthProvider(
       key.subarray(0, 32),
       key.subarray(32),
-      // The app has no screen that asks the passkey to sign, so the account signs nothing.
-      () => Promise.reject(new WalletError("invariant", "this app signs no transaction")),
+      passkeySigner(page.sign, key),
       found.passkeys,
     )
     const account = await wallet.createObsidionAccount(found.msk, provider)
@@ -183,7 +198,67 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       deriveBootstrapKey(found.msk).address,
     )
 
+    // A sign-in and a balance need none of these, so each exists once a payment asks for it.
+    const teeWanted = memoryStore(false)
+    const teeSigner = openTeeSigner(
+      createOxideTeeSignerSource({
+        l1RpcUrl: ctx.l1RpcUrl,
+        l1Chain: defineChain({
+          id: l1ChainId,
+          name: "L1",
+          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+          rpcUrls: { default: { http: [ctx.l1RpcUrl] } },
+        }),
+        getTuple: () => tuple,
+        oxideClient: () => contracts.getOxideClient(),
+      }),
+      teeWanted,
+    )
+    const connected = async () => {
+      teeWanted.set(true)
+      // A payment connects now, where the service would wait out its backoff after a failure.
+      if (teeSigner.get().status === "failed") teeSigner.retry()
+      return within(teeSigner.ready(), "TEE signer", { ms: TEE_READY_MS })
+    }
+    const sponsor = keyedService<[], AztecAddress>("sponsorFpc", { retry: "manual" }, async () => {
+      await contracts.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
+      const address = await contracts.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+      if (!address) throw new WalletError("config.invalid", "the profile names no SponsorFPC")
+      return address
+    })
+    const paylinks = keyedService<[], PaylinkService>(
+      "paylinks",
+      { retry: "manual" },
+      async () =>
+        new PaylinkService(wallet, account, main, contracts, undefined, await connected()),
+    )
+    const payments = openPayments({
+      node: wallet.node,
+      account,
+      token: main,
+      prepare: async () => main.setTeeSigner(await connected()),
+      sponsor: () => sponsor().ready(),
+      paylinks: () => paylinks().ready(),
+      pace: wallet.pace,
+      resolveTag: (tag) =>
+        resolveTagViaRegistry(tag, {
+          publicClient: l1,
+          manifestUrl: ctx.oxide.manifestUrl,
+          portal: ctx.oxide.portal,
+          network,
+          ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
+          tuple,
+        }),
+      msk: found.msk,
+      ...(found.tag && { tag: found.tag }),
+      network,
+      networkId: wallet.networkId,
+      linkOrigin: ctx.linkOrigin,
+      now: page.now,
+    })
+
     return {
+      ...payments,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),
       async replayDeposits(signal, reread) {

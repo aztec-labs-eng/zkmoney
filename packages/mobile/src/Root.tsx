@@ -1,10 +1,12 @@
-import type { PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import type { EngineAccount, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import type { EngineClient } from "./engineClient"
 import { copy as engineCopy } from "./EngineScreen.copy"
 import { EngineScreen } from "./EngineScreen"
 import { HomeScreen } from "./HomeScreen"
 import { signInRoute } from "./passkey"
+import type { PayMode } from "./pay"
+import { PayScreen } from "./PayScreen"
 import { screenFor } from "./screen"
 import { afterSignIn, IDLE } from "./signIn"
 import { SignInScreen } from "./SignInScreen"
@@ -24,6 +26,8 @@ export function Root({ engine, testPasskey }: Props) {
   const [signIn, setSignIn] = useState(IDLE)
   const [signOut, setSignOut] = useState(SIGNED_IN)
   const [engineOpen, setEngineOpen] = useState(false)
+  /** The pay screen, with the account it opened on: it outlives a page that loses the account. */
+  const [paying, setPaying] = useState<{ mode: PayMode; account: EngineAccount }>()
   const screen = screenFor(state, signIn.busy)
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
 
@@ -50,11 +54,26 @@ export function Root({ engine, testPasskey }: Props) {
     setSignOut(afterSignOut(await engine.request("signOut", null)))
   }
 
+  const closePay = useCallback(() => setPaying(undefined), [])
+
   // Only a development build can reach the engine's status once the wallet is ready.
   const footer = __DEV__ && (
     <TextButton label={engineCopy.subtitle} onPress={() => setEngineOpen(true)} />
   )
 
+  // Ahead of every other screen: a paylink's link is on the pay screen alone, and must outlive a
+  // page that iOS ended.
+  if (paying) {
+    return (
+      <PayScreen
+        engine={engine}
+        mode={paying.mode}
+        account={state?.account ?? paying.account}
+        signedOut={!state?.account}
+        onClose={closePay}
+      />
+    )
+  }
   if (engineOpen || screen.name === "engine") {
     return (
       <EngineScreen
@@ -65,11 +84,14 @@ export function Root({ engine, testPasskey }: Props) {
     )
   }
   if (screen.name === "home") {
+    const { account } = screen
     return (
       <HomeScreen
         account={screen.account}
         signingOut={signOut.leaving}
         failure={signOut.failure}
+        onSend={() => setPaying({ mode: "send", account })}
+        onRequest={() => setPaying({ mode: "request", account })}
         onSignOut={() => void onSignOut()}
         footer={footer}
       />

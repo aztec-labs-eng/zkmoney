@@ -7,7 +7,7 @@ import {
 } from "@obsidion/config-client"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { contractServiceFactory, readNodeIdentity } from "@obsidion/front-core"
+import { contractServiceFactory, readNodeIdentity, walletBaseUrl } from "@obsidion/front-core"
 import {
   createClassArtifactResolver,
   createNode,
@@ -108,10 +108,12 @@ export async function bootWallet(
         wallet,
         l1: quick,
         l1Scans: l1({ timeout: L1_SCAN_TIMEOUT_MS }),
+        l1RpcUrl,
         network,
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
         oxide,
+        linkOrigin: (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, ""),
       },
       page,
     )

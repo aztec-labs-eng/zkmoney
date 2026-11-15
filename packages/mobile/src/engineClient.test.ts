@@ -11,7 +11,10 @@ function fakeNative(last: object | null, reply: string | null | Error) {
   const answer = () => (reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply))
   const native: EngineNative = {
     start: () => Promise.resolve(last && JSON.stringify(last)),
-    request: () => answer().then((text) => text ?? "null"),
+    // Each echoes which native call ran, so a request sent the wrong way shows.
+    request: (method) => answer().then((text) => text ?? `{"ok":true,"value":"plain ${method}"}`),
+    requestSigned: (method) =>
+      answer().then((text) => text ?? `{"ok":true,"value":"signed ${method}"}`),
     passkeyDomain: () => null,
     signInWithPasskey: answer,
     addListener(_event, listener) {
@@ -55,6 +58,20 @@ test("a request returns the page's reply, and a page that cannot answer is not r
 
   const silent = createEngineClient(fakeNative(null, new Error("no page")).native)
   const reply = await silent.request("blockNumber", null)
+  assert.equal(!reply.ok && reply.failure.code, "wallet.notReady")
+})
+
+test("only a confirmed payment goes the way that lets the passkey sign", async () => {
+  const client = createEngineClient(fakeNative(null, null).native)
+  const payment = { amount: "5.00", tag: "bob" }
+  assert.deepEqual(await client.requestSigned("send", payment), { ok: true, value: "signed send" })
+  assert.deepEqual(await client.request("findTag", { tag: "bob" }), {
+    ok: true,
+    value: "plain findTag",
+  })
+
+  const silent = createEngineClient(fakeNative(null, new Error("no page")).native)
+  const reply = await silent.requestSigned("send", payment)
   assert.equal(!reply.ok && reply.failure.code, "wallet.notReady")
 })
 

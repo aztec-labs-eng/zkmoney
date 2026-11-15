@@ -1,5 +1,5 @@
 import { bestEffort } from "@obsidion/core/errors"
-import type { EngineState } from "../protocol"
+import type { EngineState, PasskeySignature } from "../protocol"
 
 /** The handlers the app's web view installs for the page. */
 export interface WebKitScope {
@@ -25,4 +25,19 @@ export function nativeHost(scope: WebKitScope): ((state: EngineState) => void) |
   if (!handler) return undefined
   return (state) =>
     void bestEffort("unknown", handler.postMessage({ kind: "state", body: JSON.stringify(state) }))
+}
+
+/** The signed-in passkey's signature over `hash`, or nothing when the user closed its sheet. */
+export type NativeSign = (hash: Uint8Array) => Promise<PasskeySignature | undefined>
+
+/** The app's signer (docs/mobile/README.md, "Signing a payment"). A plain browser has none. */
+export function nativeSign(scope: WebKitScope): NativeSign | undefined {
+  const handler = scope.webkit?.messageHandlers?.zkmEngine
+  if (!handler) return undefined
+  return async (hash) => {
+    const body = Buffer.from(hash).toString("hex")
+    const reply = await handler.postMessage({ kind: "sign", body })
+    // The app replies with JSON text, as it takes the page's: `null` for a closed sheet.
+    return (JSON.parse(String(reply)) as PasskeySignature | null) ?? undefined
+  }
 }

@@ -11,12 +11,25 @@ interface Props {
   signingOut: boolean
   /** Why the page could not be asked to sign out. */
   failure?: EngineFailure
+  onSend(): void
+  onRequest(): void
   onSignOut(): void
   footer?: ReactNode
 }
 
+/** The font scale past which two buttons no longer fit side by side. */
+const LARGE_TEXT = 1.3
+
 /** The signed-in account and its balance. */
-export function HomeScreen({ account, signingOut, failure, onSignOut, footer }: Props) {
+export function HomeScreen({
+  account,
+  signingOut,
+  failure,
+  onSend,
+  onRequest,
+  onSignOut,
+  footer,
+}: Props) {
   const { fontScale } = useWindowDimensions()
   const { balance } = account
   const figure = balance && dollars(balance.atomic, balance.decimals)
@@ -61,6 +74,22 @@ export function HomeScreen({ account, signingOut, failure, onSignOut, footer }: 
             </View>
           )}
         </View>
+
+        {/* Side by side until the text is too large for half the width. */}
+        <View style={fontScale > LARGE_TEXT ? styles.payStacked : styles.pay}>
+          <View style={fontScale > LARGE_TEXT ? undefined : styles.payButton}>
+            <Cta kind="gradient" label={copy.send} disabled={signingOut} onPress={onSend} />
+          </View>
+          <View style={fontScale > LARGE_TEXT ? undefined : styles.payButton}>
+            <Cta
+              kind="plain"
+              label={copy.request}
+              disabled={signingOut || !account.tag}
+              onPress={onRequest}
+            />
+          </View>
+        </View>
+        {!account.tag && <Text style={styles.noTag}>{copy.noTag}</Text>}
       </View>
 
       <View style={styles.actions}>
@@ -93,5 +122,9 @@ const styles = StyleSheet.create({
   figureLoading: { alignSelf: "flex-start" },
   incomplete: { flexDirection: "row", alignItems: "center", gap: space[8] },
   incompleteLabel: { ...typography.body, color: color.textSecondary, flexShrink: 1 },
+  pay: { flexDirection: "row", gap: space[12] },
+  payStacked: { gap: space[12] },
+  payButton: { flex: 1 },
+  noTag: { ...typography.body, color: color.textSecondary, paddingHorizontal: space[4] },
   actions: { gap: space[12] },
 })

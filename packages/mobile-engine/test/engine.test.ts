@@ -28,10 +28,18 @@ const ASSERTION: PasskeyAssertion = {
 }
 const SIGN_IN = JSON.stringify(ASSERTION)
 
+const SENT = { txHash: "0x01" }
+const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
+const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
+
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
   replayDeposits: () => Promise.resolve("stored"),
   balance: () => Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 }),
+  findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
+  send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
+  createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
+  createRequestLink: () => Promise.resolve(REQUEST_LINK),
   ...over,
 })
 
@@ -277,6 +285,85 @@ describe("engine account", () => {
     await page.request("signIn", SIGN_IN)
     expect(await page.request("signOut")).toEqual(reply)
     expect(page.reloads()).toBe(1)
+  })
+})
+
+describe("engine payments", () => {
+  const PAYMENT = JSON.stringify({ amount: "5", tag: "bob" })
+  const IN_FLIGHT = { ok: false, failure: { code: "operation.running" } }
+
+  it.each([
+    { method: "findTag", params: '{"tag":"bob"}', value: { tag: "bob", payable: true } },
+    { method: "send", params: PAYMENT, value: SENT },
+    { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
+    { method: "createRequestLink", params: '{"amount":""}', value: REQUEST_LINK },
+  ])("$method replies with what the signed-in account made", async ({ method, params, value }) => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    // No account yet: the request fails at once, where the account's own wait would hold it.
+    expect(await page.request(method, params)).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request(method, params)).toEqual({ ok: true, value })
+  })
+
+  it("refuses a second payment until the first one's transaction is in a block", async () => {
+    let include!: () => void
+    const included = new Promise<void>((resolve) => (include = resolve))
+    const sends = [
+      { ...SENT, included },
+      { ...SENT, included: Promise.resolve() },
+    ]
+    const page = (open = running(holding(account({ send: () => Promise.resolve(sends.shift()!) }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    // The node has the first payment, and no block does yet.
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+    expect(await page.request("createPaylink", '{"amount":"5"}')).toEqual(IN_FLIGHT)
+    expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
+    include()
+    await vi.waitFor(async () =>
+      expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT }),
+    )
+  })
+
+  it("takes the next payment after one the page refused", async () => {
+    const sends = [
+      () => Promise.reject(new WalletError("tx.failed")),
+      () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
+    ]
+    const page = (open = running(holding(account({ send: () => sends.shift()!() }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("send", PAYMENT)).toEqual({
+      ok: false,
+      failure: { code: "tx.failed" },
+    })
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+  })
+
+  it("reads the balance again once a payment's transaction is in a block, ahead of its poll", async () => {
+    vi.useFakeTimers()
+    let include!: () => void
+    const included = new Promise<void>((resolve) => (include = resolve))
+    const figures = [ATOMIC, 7n]
+    const held = account({
+      send: () => Promise.resolve({ ...SENT, included }),
+      balance: () =>
+        Promise.resolve({ atomic: figures.shift() ?? 7n, symbol: "DAI", decimals: 18 }),
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("send", PAYMENT)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.balance()?.atomic).toBe(ATOMIC.toString())
+    include()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.balance()?.atomic).toBe("7")
   })
 })
 

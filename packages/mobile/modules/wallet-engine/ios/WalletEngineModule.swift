@@ -33,6 +33,20 @@ public final class WalletEngineModule: Module {
       return try await Self.started().request(method: method, params: params)
     }
 
+    /// A payment the user has just confirmed: the page may ask the signed-in passkey for one
+    /// signature while the request runs.
+    AsyncFunction("requestSigned") {
+      @MainActor (method: String, params: String) async throws -> String in
+      let host = try Self.started()
+      guard Self.signed.contains(method) else {
+        throw Exception(
+          name: "WalletEngineRefused", description: "\(method) takes no signature.")
+      }
+      return try await host.signer.approving {
+        try await host.request(method: method, params: params)
+      }
+    }
+
     /// The bundled page's passkey domain, nil when it names none.
     Function("passkeyDomain") { () -> String? in
       PasskeyRequest.bundled?.rpId
@@ -52,9 +66,22 @@ public final class WalletEngineModule: Module {
           name: "WalletEngineNoWindow",
           description: "The app has no window to show the passkey sheet in.")
       }
-      guard let answer = try await PasskeyPrompt(window: window).ask(request) else { return nil }
-      return try await host.request(method: "signIn", params: answer)
+      guard let asked = try await PasskeyPrompt(window: window).ask(request) else { return nil }
+      let reply = try await host.request(method: "signIn", params: asked.answer)
+      // The passkey of the account the page holds signs its payments. A sign-in the page
+      // refused leaves the account it held, and its passkey, as they were.
+      if Self.accepted(reply) { host.signer.credential = asked.credential }
+      return reply
     }
+  }
+
+  /// The page's requests that send a transaction (`SignedMethod` in its protocol).
+  private static let signed: Set<String> = ["send", "createPaylink"]
+
+  /// Whether the page's reply, an `EngineReply`, says the request went through.
+  private static func accepted(_ reply: String) -> Bool {
+    let fields = try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any]
+    return fields?["ok"] as? Bool == true
   }
 
   @MainActor

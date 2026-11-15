@@ -4,7 +4,7 @@ import { bootWallet } from "./app/boot"
 import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
 import { serve } from "./app/serve"
-import { nativeHost } from "./platform/host"
+import { nativeHost, nativeSign } from "./platform/host"
 import { nativeProve } from "./platform/nativeProver"
 import { removePxeData } from "./platform/pxeStore"
 
@@ -27,7 +27,7 @@ function openPage() {
     network: config.network,
     threads: globalThis.crossOriginIsolated === true,
     prover: prove ? "native" : "wasm",
-    boot: () => bootWallet(config, { query, db, now }, prove),
+    boot: () => bootWallet(config, { query, db, now, sign: nativeSign(window) }, prove),
     query,
     runtime: { db, visible, pace, now, sinceLoad: () => performance.now() },
     removeData: removePxeData,

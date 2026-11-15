@@ -5,4 +5,5 @@ interface ImportMetaEnv {
   readonly VITE_CONFIG_EXPECTED_PROFILE_ID?: string
   readonly VITE_L1_RPC_URL?: string
   readonly VITE_NODE_API_KEY?: string
+  readonly VITE_LINK_ORIGIN?: string
 }

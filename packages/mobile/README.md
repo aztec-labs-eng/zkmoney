@@ -117,6 +117,16 @@ A simulator holds none of your passkeys, so signing in to an account of yours ta
 
    A release build carries its own JavaScript, so it needs no Metro. On a checkout without `ios/`, the command generates it from `app.json` first.
 
+## Send and request
+
+Send and Request on the home screen open the pay screen ([what it does](../../docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone ([why](../../docs/mobile/README.md#signing-a-payment)). A sandbox build can look a name up and make a request link.
+
+A link opens in the network's web wallet. For a sandbox build, name a local one when building the page:
+
+```sh
+VITE_LINK_ORIGIN=http://localhost:5173 pnpm build
+```
+
 ## Sign in on a sandbox build
 
 iOS cannot ask for a passkey under the sandbox's `localhost`. A development build of a sandbox page signs in with a test passkey's recorded answer instead.

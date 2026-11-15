@@ -28,6 +28,14 @@ export interface PasskeyAssertion {
   attachment?: "platform" | "cross-platform"
 }
 
+/** A passkey's signature over a transaction's hash, as iOS returns it. Bytes are hex. */
+export interface PasskeySignature {
+  authenticatorData: string
+  clientDataJSON: string
+  /** ASN.1 DER. */
+  signature: string
+}
+
 export interface EngineBalance {
   /** Whole base units as decimal text: the amount can exceed what a JSON number holds. */
   atomic: string
@@ -67,6 +75,30 @@ export interface EngineState {
   account?: EngineAccount
 }
 
+/** A name as the user typed it, with or without its @. */
+export interface TagQuery {
+  tag: string
+}
+
+export interface FoundTag {
+  /** The name in its registered form, without the @. */
+  tag: string
+  /** Whether it names an account on this rollup that a payment can go to. */
+  payable: boolean
+}
+
+export interface Payment {
+  /** Decimal text in whole tokens, such as "12.50". A request link may leave it blank. */
+  amount: string
+  /** Travels with the payment, for whoever receives it. */
+  note?: string
+}
+
+/** A transaction the node has taken. It is not in a block yet. */
+export interface Sent {
+  txHash: string
+}
+
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
 export interface EngineRequests {
   /** The newest block the node reports. */
@@ -75,9 +107,20 @@ export interface EngineRequests {
   signIn: { params: PasskeyAssertion; result: Pick<EngineAccount, "address" | "tag"> }
   /** Deletes the PXE's data and reloads the page. A failed delete still reloads it. */
   signOut: { params: null; result: null }
+  /** Reads the account a name is registered to. It sends nothing. */
+  findTag: { params: TagQuery; result: FoundTag }
+  /** Sends the amount to the account `tag` names. It asks the app for one signature. */
+  send: { params: Payment & TagQuery; result: Sent }
+  /** Puts the amount in a link that whoever holds it can claim. It asks for one signature. */
+  createPaylink: { params: Payment; result: Sent & { url: string } }
+  /** A link that asks for the amount, or for any amount when it is blank. It sends nothing. */
+  createRequestLink: { params: Payment; result: { url: string } }
 }
 
 export type EngineMethod = keyof EngineRequests
+
+/** The requests that ask the app for a passkey's signature. */
+export type SignedMethod = "send" | "createPaylink"
 
 export type EngineReply<M extends EngineMethod> =
   | { ok: true; value: EngineRequests[M]["result"] }

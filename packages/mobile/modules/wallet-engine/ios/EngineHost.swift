@@ -13,6 +13,8 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   var onState: (String?) -> Void = { _ in }
   /// The last state the page posted, for an app that starts listening after it.
   private(set) var state: String?
+  /// Signs the payments the page sends.
+  let signer = PaymentSigner()
   private let web: WKWebView
 
   /// Loads the page. WebKit suspends a web view outside a window, so it sits in `window`.
@@ -104,6 +106,14 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       state = json
       onState(json)
       replyHandler(nil, nil)
+    case ("sign", let hash?):
+      Task {
+        do {
+          replyHandler(try await signer.sign(hash, in: web.window), nil)
+        } catch {
+          replyHandler(nil, error.localizedDescription)
+        }
+      }
     #if DEBUG
     case ("log", let text?):
       NSLog("[wallet page] %@", text)
@@ -126,6 +136,12 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     if !own { NSLog("[wallet page] refused navigation to %@", url?.absoluteString ?? "nil") }
     #endif
     decisionHandler(own ? .allow : .cancel)
+  }
+
+  /// A page that loads holds no account: after a sign-out, or after iOS ended the last one's
+  /// process.
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    signer.credential = nil
   }
 
   /// iOS kills a web view's process under memory pressure; the page boots again on its saved data.

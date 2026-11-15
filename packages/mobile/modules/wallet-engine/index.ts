@@ -11,6 +11,11 @@ declare class WalletEngineModule extends NativeModule<Events> {
   start(): Promise<string | null>
   /** The page's reply to `method`. Rejects when the page cannot answer. */
   request(method: string, params: string): Promise<string>
+  /**
+   * The page's reply to a payment the user has just confirmed. The page may ask the passkey that
+   * signed in for one signature while the request runs. Rejects for a method that sends nothing.
+   */
+  requestSigned(method: string, params: string): Promise<string>
   /** The bundled page's passkey domain, null when it names none. */
   passkeyDomain(): string | null
   /**

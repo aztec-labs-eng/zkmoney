@@ -3,12 +3,14 @@ import type {
   EngineReply,
   EngineRequests,
   EngineState,
+  SignedMethod,
 } from "@obsidion/mobile-engine/protocol"
 
 /** What the client needs of the native module, so a test can stand in for it. */
 export interface EngineNative {
   start(): Promise<string | null>
   request(method: string, params: string): Promise<string>
+  requestSigned(method: string, params: string): Promise<string>
   passkeyDomain(): string | null
   signInWithPasskey(): Promise<string | null>
   addListener(
@@ -32,6 +34,14 @@ export interface EngineClient {
     method: M,
     params: EngineRequests[M]["params"],
   ): Promise<EngineReply<M>>
+  /**
+   * A payment, made from the tap that confirms it: the page may ask the passkey for one
+   * signature. Never rejects.
+   */
+  requestSigned<M extends SignedMethod>(
+    method: M,
+    params: EngineRequests[M]["params"],
+  ): Promise<EngineReply<M>>
   /** The bundled page's passkey domain. */
   passkeyDomain: string | undefined
   /** Never rejects. Undefined when the user dismissed the passkey sheet. */
@@ -46,6 +56,14 @@ export function createEngineClient(native: EngineNative): EngineClient {
     for (const listener of listeners) listener()
   }
   native.addListener("onState", (event) => take(event.state))
+  const ask = async (via: "request" | "requestSigned", method: string, params: unknown) => {
+    try {
+      return JSON.parse(await native[via](method, JSON.stringify(params)))
+    } catch (e) {
+      // The page could not answer: it has not loaded, or iOS ended its process mid-request.
+      return { ok: false, failure: { code: "wallet.notReady", detail: String(e) } }
+    }
+  }
   return {
     getState: () => state,
     subscribe(listener) {
@@ -57,14 +75,8 @@ export function createEngineClient(native: EngineNative): EngineClient {
       // Reloading the app's JavaScript leaves the page running, so its last state arrives here.
       if (last && !state) take(last)
     },
-    async request(method, params) {
-      try {
-        return JSON.parse(await native.request(method, JSON.stringify(params)))
-      } catch (e) {
-        // The page could not answer: it has not loaded, or iOS ended its process mid-request.
-        return { ok: false, failure: { code: "wallet.notReady", detail: String(e) } }
-      }
-    },
+    request: (method, params) => ask("request", method, params),
+    requestSigned: (method, params) => ask("requestSigned", method, params),
     passkeyDomain: native.passkeyDomain() ?? undefined,
     async signInWithPasskey() {
       try {

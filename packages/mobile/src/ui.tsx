@@ -7,7 +7,10 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
+  type StyleProp,
+  type TextInputProps,
   type TextStyle,
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -23,6 +26,11 @@ export function Screen({ children, spread }: { children: ReactNode; spread?: boo
   return (
     <ScrollView
       style={styles.screen}
+      // A field under the keyboard scrolls into view, and a tap on a button reaches it.
+      automaticallyAdjustKeyboardInsets
+      keyboardShouldPersistTaps="handled"
+      // A decimal pad has no return key, so a drag closes it.
+      keyboardDismissMode="on-drag"
       contentContainerStyle={[
         {
           paddingTop: insets.top + space[24],
@@ -58,7 +66,6 @@ interface CtaProps {
    */
   kind: "gradient" | "plain"
   busy?: boolean
-  /** Only a `gradient` capsule has a disabled look. */
   disabled?: boolean
   onPress(): void
 }
@@ -79,13 +86,7 @@ export function Cta({ label, kind, busy, disabled, onPress }: CtaProps) {
         pressed && pressable.pressed,
       ]}
     >
-      <Text
-        style={[
-          styles.ctaLabel,
-          disabled && kind === "gradient" && styles.gradientOffLabel,
-          busy && pressable.hidden,
-        ]}
-      >
+      <Text style={[styles.ctaLabel, disabled && styles.ctaLabelOff, busy && pressable.hidden]}>
         {label}
       </Text>
       {busy && <ActivityIndicator style={StyleSheet.absoluteFill} color={color.textPrimary} />}
@@ -107,8 +108,112 @@ export function TextButton({ label, onPress }: { label: string; onPress(): void 
   )
 }
 
+/** What the app knows of a field's text. */
+export interface Hint {
+  text: string
+  tone: "good" | "bad" | "plain"
+}
+
+interface FieldProps
+  extends Pick<
+    TextInputProps,
+    | "value"
+    | "onChangeText"
+    | "placeholder"
+    | "keyboardType"
+    | "autoCapitalize"
+    | "autoCorrect"
+    | "editable"
+  > {
+  label: string
+  /** Shown before the text, such as a currency sign. */
+  prefix?: string
+  hint?: Hint
+}
+
+/** A labeled line of text the user types. */
+export function Field({ label, prefix, hint, autoCorrect = false, ...input }: FieldProps) {
+  return (
+    <View style={styles.field}>
+      {/* VoiceOver reads the label once, as the input's own. */}
+      <Text style={styles.fieldLabel} accessibilityElementsHidden importantForAccessibility="no">
+        {label}
+      </Text>
+      <View style={styles.fieldBox}>
+        {prefix && (
+          <Text style={styles.fieldText} accessibilityElementsHidden importantForAccessibility="no">
+            {prefix}
+          </Text>
+        )}
+        <TextInput
+          {...input}
+          accessibilityLabel={label}
+          autoCorrect={autoCorrect}
+          returnKeyType="done"
+          placeholderTextColor={color.textMuted}
+          selectionColor={color.textPrimary}
+          style={[styles.fieldText, styles.fieldInput]}
+        />
+      </View>
+      {hint &&
+        (hint.tone === "plain" ? (
+          <Text style={[styles.fieldHint, hintTone.plain]}>{hint.text}</Text>
+        ) : (
+          // A verdict on what was typed arrives while VoiceOver's focus is in the field.
+          <Announced style={[styles.fieldHint, hintTone[hint.tone]]}>{hint.text}</Announced>
+        ))}
+    </View>
+  )
+}
+
+interface ChoiceProps<T extends string> {
+  label: string
+  options: readonly { value: T; label: string }[]
+  value: T
+  disabled?: boolean
+  onChange(value: T): void
+}
+
+/** One of a few options, side by side. */
+export function Choice<T extends string>({
+  label,
+  options,
+  value,
+  disabled,
+  onChange,
+}: ChoiceProps<T>) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <View style={styles.choices} accessibilityRole="radiogroup" accessibilityLabel={label}>
+        {options.map((option) => {
+          const selected = option.value === value
+          return (
+            <Pressable
+              key={option.value}
+              accessibilityRole="radio"
+              accessibilityState={{ selected, disabled }}
+              disabled={disabled}
+              onPress={() => onChange(option.value)}
+              style={({ pressed }) => [
+                styles.choice,
+                selected && styles.choiceOn,
+                pressed && pressable.pressed,
+              ]}
+            >
+              <Text style={[styles.choiceLabel, selected && styles.choiceLabelOn]}>
+                {option.label}
+              </Text>
+            </Pressable>
+          )
+        })}
+      </View>
+    </View>
+  )
+}
+
 /** Text that appears after an action. VoiceOver reads it out, since its focus is elsewhere. */
-function Announced({ style, children }: { style: TextStyle; children: string }) {
+function Announced({ style, children }: { style: StyleProp<TextStyle>; children: string }) {
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(children)
   }, [children])
@@ -171,7 +276,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.brandDisabledBase,
     backgroundImage: gradient.brandDisabled,
   },
-  gradientOffLabel: { color: color.brandDisabledText },
+  ctaLabelOff: { color: color.brandDisabledText },
   plain: {
     backgroundColor: color.surfacePlain,
     borderWidth: 1,
@@ -184,4 +289,40 @@ const styles = StyleSheet.create({
   failure: { ...typography.body, color: color.accentPink },
   notice: { ...typography.body, color: color.accentOrange },
   debug: { ...typography.caption, color: color.textMuted },
+  field: { gap: space[8] },
+  fieldLabel: { ...typography.body, color: color.textSecondary, paddingHorizontal: space[4] },
+  fieldBox: {
+    ...card,
+    minHeight: size.cta,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[4],
+  },
+  // No line height: iOS sets a typed line low in a box sized for one.
+  fieldText: {
+    fontSize: typography.section.fontSize,
+    fontWeight: typography.section.fontWeight,
+    color: color.textPrimary,
+  },
+  fieldInput: { flex: 1, paddingVertical: space[12] },
+  fieldHint: { ...typography.body, paddingHorizontal: space[4] },
+  choices: { flexDirection: "row", gap: space[8] },
+  choice: {
+    flex: 1,
+    minHeight: size.cta,
+    paddingHorizontal: space[12],
+    borderRadius: radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.surfaceCard,
+  },
+  choiceOn: { backgroundColor: color.surfaceStrong },
+  choiceLabel: { ...typography.cardTitleMed, color: color.textSecondary },
+  choiceLabelOn: { color: color.textPrimary },
+})
+
+const hintTone = StyleSheet.create({
+  good: { color: color.accentGreen },
+  bad: { color: color.accentPink },
+  plain: { color: color.textSecondary },
 })
