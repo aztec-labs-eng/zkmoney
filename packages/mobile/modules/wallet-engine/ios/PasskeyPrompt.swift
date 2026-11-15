@@ -5,7 +5,6 @@ import UIKit
 
 /// Asks iOS for a passkey of the build's domain, and gives the passkey's answer as the page's
 /// `PasskeyAssertion`, in JSON.
-@available(iOS 18.0, *)
 @MainActor
 final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
   ASAuthorizationControllerPresentationContextProviding

@@ -7,11 +7,13 @@
     "start": "expo start --localhost",
     "ios": "expo run:ios --no-bundler",
     "engine:sync": "node scripts/sync-engine-page.mjs",
+    "prover:sync": "node scripts/sync-prover.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "expo": "~58.0.24",
+    "expo-build-properties": "~58.0.12",
     "expo-status-bar": "~58.0.5",
     "react": "19.3.0",
     "react-native": "0.88.1",

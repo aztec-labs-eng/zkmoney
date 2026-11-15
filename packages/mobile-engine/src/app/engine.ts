@@ -72,6 +72,7 @@ export interface EngineDeps {
   build: string
   network: string
   threads: boolean
+  prover: EngineState["prover"]
   boot(): Promise<BootedWallet>
   query: QueryFactory
   runtime: Omit<RuntimeDeps, "milestones">
@@ -179,6 +180,7 @@ export function createEngine(deps: EngineDeps): Engine {
       build: deps.build,
       network: deps.network,
       threads: deps.threads,
+      prover: deps.prover,
       wallet: serviceStatus(booted),
       ...(booted.status === "failed" && { failure: toFailure(booted.error) }),
       ...(booted.status === "ready" && {

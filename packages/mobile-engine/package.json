@@ -11,8 +11,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@aztec-labs/bb-prover": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/kv-store": "v6.0.0",
+    "@aztec-labs/simulator": "v6.0.0",
     "@aztec-labs/sqlite3mc-wasm": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
     "@obsidion/config-client": "workspace:*",

@@ -28,6 +28,7 @@ export const copy = {
     memory: "Not saved on this phone",
   } satisfies Record<NonNullable<EngineState["store"]>, string>,
   threads: { on: "Multi-threaded", off: "Single-threaded" },
+  nativeProver: "Native",
   block: "Latest block",
   refresh: "Refresh",
   done: "Done",

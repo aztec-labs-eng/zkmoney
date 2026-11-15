@@ -54,7 +54,12 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
 const holding = (held: OpenedAccount) => () =>
   Promise.resolve(booted({ find: () => Promise.resolve(found(held)) }))
 
-const facts = { build: "2026-11-11T22:00", network: "sandbox", threads: true }
+const facts = {
+  build: "2026-11-11T22:00",
+  network: "sandbox",
+  threads: true,
+  prover: "wasm",
+} as const
 
 /** The engine with its states as the app hears them. */
 function running(

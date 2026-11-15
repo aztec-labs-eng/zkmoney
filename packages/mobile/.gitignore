@@ -17,3 +17,6 @@ expo-env.d.ts
 
 # The wallet page, copied in by `pnpm engine:sync`
 /modules/wallet-engine/ios/engine-page
+
+# The native prover, copied in by `pnpm prover:sync`
+/modules/wallet-engine/ios/ZkmProverV*.xcframework

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
+import { getPackageVersion } from "@aztec-labs/stdlib/update-checker"
 import { selectWebPasskeyRpId, type WebPasskeyEnv } from "@obsidion/passkey-web"
 import { defaultClientConditions, defineConfig, loadEnv, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
@@ -68,6 +69,8 @@ export default defineConfig(({ command, mode }) => ({
     // The kv-store patch's test switch (docs/conventions/dependency-patches.md), off in this bundle.
     "globalThis.__KV_SKIP_VALUE_HASH": "false",
     "__PAGE_BUILD__": JSON.stringify(`${new Date().toISOString().slice(0, 16)}Z`),
+    // The page asks the app for the native prover of its own Aztec version.
+    "__AZTEC_MAJOR__": JSON.stringify(getPackageVersion().split(".")[0]),
   },
   plugins: [
     nodePolyfills({ include: ["buffer", "assert", "util", "path"] }),

@@ -1,8 +1,15 @@
 import { bestEffort } from "@obsidion/core/errors"
 import type { EngineState } from "../protocol"
 
-interface WebKitScope {
-  webkit?: { messageHandlers?: { zkmEngine?: { postMessage(message: unknown): Promise<unknown> } } }
+/** The handlers the app's web view installs for the page. */
+export interface WebKitScope {
+  webkit?: {
+    messageHandlers?: {
+      zkmEngine?: { postMessage(message: unknown): Promise<unknown> }
+      /** One for each native prover the app was built with, named by its Aztec major. */
+      [prover: `zkmProverV${string}`]: { postMessage(steps: string): Promise<unknown> } | undefined
+    }
+  }
 }
 
 declare global {

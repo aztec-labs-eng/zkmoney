@@ -138,7 +138,8 @@ A new version is a new pin, built beside the old one.
 
 6. Check `tools.zig` against `zig_version` in `build-images/src/Dockerfile` at that commit. A newer Zig has newer libc++ headers: add the features that `availability.h` dates after the old Zig's libc++ release to `LIBCXX_SINCE` in `scripts/lib.mjs`.
 7. Run `build:xcframework v7` and `test:parity v7`. A changed barretenberg API fails where the wrapper compiles. Fix the wrapper there. If the two versions then need different wrappers, give each pin its own source file.
-8. Keep `pins/v6.json` while a deployment still verifies v6 proofs, then delete it.
+8. Give the app the new framework and its handler ([Proving](./README.md#proving)).
+9. Keep `pins/v6.json` while a deployment still verifies v6 proofs, then delete it.
 
 A patch release of the same major replaces the pin's values in place.
 
@@ -146,5 +147,5 @@ A patch release of the same major replaces the pin's values in place.
 
 - No CI job builds or tests the library. Both need a macOS runner.
 - No system older than iOS 26.0 has loaded the library. The build's check of a slice's imports covers the libc++ features that Apple dates, up to the libc++ of the pinned Zig, and no other symbol. `test:parity v6 --simulator` in an iOS 18.4 simulator would test the minimum itself. That runtime has to be installed by hand: `xcodebuild -downloadPlatform` of Xcode 27.2 offers none older than iOS 26.0.
-- The XCFramework is published nowhere. The app's build runs `build:xcframework`.
+- The XCFramework is published nowhere. A developer builds it and copies it into the app with `pnpm prover:sync` ([how](../../packages/mobile/README.md#prove-natively)).
 - There is no Android build. Barretenberg has `arm64-android` and `x86_64-android` presets.

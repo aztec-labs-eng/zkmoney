@@ -21,7 +21,13 @@ describe("native host", () => {
       postMessage: (message: unknown) =>
         Promise.resolve(posted.push(message as (typeof posted)[0])),
     }
-    const state: EngineState = { build: "b", network: "sandbox", wallet: "loading", threads: false }
+    const state: EngineState = {
+      build: "b",
+      network: "sandbox",
+      wallet: "loading",
+      threads: false,
+      prover: "wasm",
+    }
     nativeHost({ webkit: { messageHandlers: { zkmEngine } } })!(state)
     expect(posted.map(({ kind, body }) => ({ kind, state: JSON.parse(body) }))).toEqual([
       { kind: "state", state },

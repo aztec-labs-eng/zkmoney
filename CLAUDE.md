@@ -296,7 +296,7 @@ reaches every front that composes it, the funded wallet among them.
 
 ### Where the mobile packages sit
 
-`@obsidion/mobile-engine` is a second front at the top of the stack, beside `web-wallet`: a page that composes sdk and front-core, with no UI, and nothing imports it. It must not import `web-wallet`; code both fronts need moves down to the layer that owns it. `packages/mobile`, the Expo app, is outside the workspace. It takes the page's built `dist` and the types of its bridge (`mobile-engine/src/protocol.ts`), and imports no workspace package at run time, so no Aztec code runs in React Native. See [the mobile app](./docs/mobile/README.md).
+`@obsidion/mobile-engine` is a second front at the top of the stack, beside `web-wallet`: a page that composes sdk and front-core, with no UI, and nothing imports it. It must not import `web-wallet`; code both fronts need moves down to the layer that owns it. `packages/mobile`, the Expo app, is outside the workspace. It takes the page's built `dist`, the types of its bridge (`mobile-engine/src/protocol.ts`) and `mobile-prover`'s built framework, and imports no workspace package at run time, so no Aztec code runs in React Native. See [the mobile app](./docs/mobile/README.md).
 
 ### Decision tree
 

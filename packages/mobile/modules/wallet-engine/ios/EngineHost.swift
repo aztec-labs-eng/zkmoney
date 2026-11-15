@@ -31,6 +31,9 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     web = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: config)
     super.init()
     content.addScriptMessageHandler(self, contentWorld: .page, name: Self.bridge)
+    #if canImport(ZkmProverV6)
+    installProver(in: content)
+    #endif
     #if DEBUG
     web.isInspectable = true
     #endif
@@ -89,6 +92,12 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       replyHandler(nil, "unknown sender")
       return
     }
+    #if canImport(ZkmProverV6)
+    if message.name == Self.prover {
+      prove(message.body, replyHandler)
+      return
+    }
+    #endif
     let body = message.body as? [String: Any]
     switch (body?["kind"] as? String, body?["body"] as? String) {
     case ("state", let json?):

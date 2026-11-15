@@ -16,6 +16,7 @@ import {
   readPortalChainIdentity,
 } from "@obsidion/sdk"
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
+import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
 import { openPxeStore } from "../platform/pxeStore"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
@@ -32,10 +33,15 @@ const L1_RETRIES = 1
 const L1_SCAN_TIMEOUT_MS = 15_000
 
 /**
- * The wallet's PXE over the node the config profile names, proving with bb.js in the page. The
- * profile passes the wallet's policy and the node agrees with L1 before the PXE's data opens.
+ * The wallet's PXE over the node the config profile names. It proves with `prove`, the app's
+ * native prover, or with bb.js in the page when the app has none. The profile passes the wallet's
+ * policy and the node agrees with L1 before the PXE's data opens.
  */
-export async function bootWallet(config: EngineConfig, page: PageDeps): Promise<BootedWallet> {
+export async function bootWallet(
+  config: EngineConfig,
+  page: PageDeps,
+  prove?: NativeProve,
+): Promise<BootedWallet> {
   const log = createLogger("mobile-engine:boot")
   const network = parseNetwork(config.network)
   const l1ChainId = l1ChainIdForNetwork(network)
@@ -81,13 +87,15 @@ export async function bootWallet(config: EngineConfig, page: PageDeps): Promise<
     },
   })
   const { store, kind } = await openPxeStore(identity.rollupAddress)
+  const proverLog = createLogger("pxe:prover")
   try {
     const wallet = await ObsidionWallet.create(
       node,
       { proverEnabled: true, l1ChainId },
       {
-        loggers: { pxe: createLogger("pxe"), prover: createLogger("pxe:prover") },
+        loggers: { pxe: createLogger("pxe"), prover: proverLog },
         store,
+        ...(prove && { proverOrOptions: new NativeChonkProver(prove, proverLog) }),
       },
       {
         chainInfo: { l1ChainId: identity.l1ChainId, rollupVersion: Number(identity.rollupVersion) },

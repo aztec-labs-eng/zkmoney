@@ -3,7 +3,7 @@ import { test } from "node:test"
 import type { EngineState } from "@obsidion/mobile-engine/protocol"
 import { screenFor, type AppScreen } from "./screen.ts"
 
-const page = { build: "b", network: "sandbox", threads: true }
+const page = { build: "b", network: "sandbox", threads: true, prover: "wasm" } as const
 const LOADING: EngineState = { ...page, wallet: "loading" }
 const READY: EngineState = { ...page, wallet: "ready" }
 const FAILED: EngineState = { ...page, wallet: "failed", failure: { code: "config.invalid" } }

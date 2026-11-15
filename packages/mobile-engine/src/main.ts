@@ -5,9 +5,11 @@ import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
 import { serve } from "./app/serve"
 import { nativeHost } from "./platform/host"
+import { nativeProve } from "./platform/nativeProver"
 import { removePxeData } from "./platform/pxeStore"
 
 declare const __PAGE_BUILD__: string
+declare const __AZTEC_MAJOR__: string
 
 // A function, so the page's stores are built here and are not module state.
 function openPage() {
@@ -19,11 +21,13 @@ function openPage() {
   // In memory: the chain gives back every record the page keeps.
   const db = openDatabase(memoryBackend())
   const query = queries({ pace, visible, now })
+  const prove = nativeProve(window, __AZTEC_MAJOR__)
   const engine = createEngine({
     build: __PAGE_BUILD__,
     network: config.network,
     threads: globalThis.crossOriginIsolated === true,
-    boot: () => bootWallet(config, { query, db, now }),
+    prover: prove ? "native" : "wasm",
+    boot: () => bootWallet(config, { query, db, now }, prove),
     query,
     runtime: { db, visible, pace, now, sinceLoad: () => performance.now() },
     removeData: removePxeData,

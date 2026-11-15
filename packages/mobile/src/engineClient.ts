@@ -32,7 +32,7 @@ export interface EngineClient {
     method: M,
     params: EngineRequests[M]["params"],
   ): Promise<EngineReply<M>>
-  /** Undefined when iOS cannot be asked for a passkey. */
+  /** The bundled page's passkey domain. */
   passkeyDomain: string | undefined
   /** Never rejects. Undefined when the user dismissed the passkey sheet. */
   signInWithPasskey(): Promise<EngineReply<"signIn"> | undefined>

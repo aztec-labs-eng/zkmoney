@@ -42,6 +42,36 @@ The page checks the node against L1 through the profile's L1 RPC, which is the s
 
 To inspect the page, open Safari's Develop menu and pick the simulator. Only a debug build allows it.
 
+## Prove natively
+
+The app makes a transaction's proof natively when its build holds the native prover's framework, and the page makes it with bb.js when it does not. [The mobile app](../../docs/mobile/README.md#proving) explains how.
+
+1. Build the framework, from the repository root. It needs an Apple silicon Mac, and a first build takes about four minutes:
+
+   ```sh
+   pnpm --filter @obsidion/mobile-prover build:xcframework v6
+   ```
+
+2. Copy it into the app's native module, and have CocoaPods link it:
+
+   ```sh
+   cd packages/mobile
+   pnpm prover:sync
+   cd ios && pod install
+   ```
+
+3. Build the app again. The status screen's "Proving" row then reads "Native".
+
+The phone's memory picks the proving mode. A debug build takes a launch argument instead, to try a mode on a simulator. The app must start anew, because it picks the mode once:
+
+```sh
+xcrun simctl launch --terminate-running-process booted money.zk.mobile-proto -ZKMProverLowMemory YES
+```
+
+A release build, such as the one [Run it on an iPhone](#run-it-on-an-iphone) installs, ignores the argument and proves in the mode the phone's memory picks.
+
+The framework sets the app's minimum iOS, which `app.json` (`ios.deploymentTarget`) and the module's podspec name ([why](../../docs/mobile/README.md#proving)).
+
 ## Sign in with a passkey
 
 Staging's passkey domain, `staging.zk.money`, names the app, so a page built for it asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
@@ -71,7 +101,7 @@ iOS shows the passkey sheet only when two things name each other:
 - **The domain names the app.** `https://<domain>/.well-known/apple-app-site-association` lists the app's ID, `YL5MS3Z639.money.zk.mobile-proto` (the Apple team, then the bundle ID), under `webcredentials`. [The hosting doc](../../iac/docs/web-wallet-hosting.md) says how each domain serves that file.
 - **The app names the domain.** `ios.associatedDomains` in `app.json` lists `webcredentials:<domain>`.
 
-The sheet needs iOS 18. The app creates no passkey: one must already exist for the domain, on the phone or in its password manager.
+The app creates no passkey: one must already exist for the domain, on the phone or in its password manager.
 
 ## Run it on an iPhone
 

@@ -33,17 +33,16 @@ public final class WalletEngineModule: Module {
       return try await Self.started().request(method: method, params: params)
     }
 
-    /// Nil when iOS cannot be asked: it is older than 18, or the bundled page names no domain.
+    /// The bundled page's passkey domain, nil when it names none.
     Function("passkeyDomain") { () -> String? in
-      guard #available(iOS 18.0, *) else { return nil }
-      return PasskeyRequest.bundled?.rpId
+      PasskeyRequest.bundled?.rpId
     }
 
-    /// The answer goes from iOS to the page here, so the PRF outputs never reach the app's
-    /// JavaScript.
+    /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user
+    /// dismissed the sheet.
     AsyncFunction("signInWithPasskey") { @MainActor () async throws -> String? in
       let host = try Self.started()
-      guard #available(iOS 18.0, *), let request = PasskeyRequest.bundled else {
+      guard let request = PasskeyRequest.bundled else {
         throw Exception(
           name: "WalletEnginePasskeyUnavailable",
           description: "This build cannot ask iOS for a passkey.")

@@ -18,6 +18,12 @@ const STATUS_COLOR: Record<EngineState["wallet"], string> = {
   failed: color.accentPink,
 }
 
+/** The native prover leaves bb.js no proof to make, so the page's threads say nothing then. */
+function proving({ prover, threads }: EngineState): string {
+  if (prover === "native") return copy.nativeProver
+  return threads ? copy.threads.on : copy.threads.off
+}
+
 /** The last boot failure, kept while the page tries again, so the status does not flicker. */
 function useLastFailure(state: EngineState | undefined): EngineFailure | undefined {
   const [last, setLast] = useState<EngineFailure>()
@@ -95,10 +101,7 @@ export function EngineScreen({ engine, notHosted, onClose }: Props) {
         />
         <Row label={copy.rows.identity} value={state?.identity && copy.identity[state.identity]} />
         <Row label={copy.rows.store} value={state?.store && copy.store[state.store]} />
-        <Row
-          label={copy.rows.proving}
-          value={state && (state.threads ? copy.threads.on : copy.threads.off)}
-        />
+        <Row label={copy.rows.proving} value={state && proving(state)} />
         <Row label={copy.rows.build} value={state?.build} last />
       </View>
 
