@@ -1,7 +1,9 @@
 import type { EngineAccount, EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useRef, useState } from "react"
-import { Share, StyleSheet, Text, View } from "react-native"
+import { Share } from "react-native"
+import { Button, Field, Pill, QrCard, ScreenHeader, Text } from "./ds"
 import type { EngineClient } from "./engineClient"
+import { FailureMessage } from "./FailureMessage"
 import { fill } from "./fill"
 import {
   amountProblem,
@@ -11,15 +13,11 @@ import {
   shownAmount,
   type TagCheck,
 } from "./pay"
-import { Qr } from "./Qr"
 import { copy } from "./RequestScreen.copy"
-import { color, radius, space, type } from "./theme"
-import { Button, Failure, Field, RoundButton } from "./ui"
 
 /** The first link is made at once, and again once the user stops typing. It sends nothing. */
 const MINT_AFTER_MS = 800
 const IDLE: TagCheck = { status: "idle" }
-const QR_SIZE = 156
 
 interface Props {
   engine: EngineClient
@@ -77,15 +75,9 @@ export function RequestScreen({ engine, account, onBack }: Props) {
 
   return (
     <>
-      <View style={styles.head}>
-        <RoundButton icon="arrow-left" iconSize={18} label={copy.back} onPress={onBack} />
-        <Text style={styles.title} accessibilityRole="header">
-          {copy.title}
-        </Text>
-        <View style={styles.headSpacer} />
-      </View>
+      <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       {!named ? (
-        <Text style={styles.lead}>{copy.noTag}</Text>
+        <Text tone="secondary">{copy.noTag}</Text>
       ) : (
         <>
           <Field
@@ -97,30 +89,28 @@ export function RequestScreen({ engine, account, onBack }: Props) {
             placeholder="0.00"
             keyboardType="decimal-pad"
             error={problem && copy.amountProblem[problem]}
-            trailing={<Text style={styles.unit}>{copy.currency}</Text>}
+            trailing={<Pill label={copy.currency} />}
           />
           <Field
             label={copy.note}
-            aside={<Text style={styles.optional}>{copy.optional}</Text>}
+            aside={
+              <Text variant="field" tone="secondary">
+                {copy.optional}
+              </Text>
+            }
             value={note}
             onChangeText={setNote}
             placeholder={copy.notePlaceholder}
             autoCorrect
           />
-          <View style={styles.code}>
-            <View style={styles.qr}>
-              {link ? (
-                <Qr value={link.url} size={QR_SIZE} busy={!current} label={copy.code} />
-              ) : (
-                <View style={styles.qrEmpty} />
-              )}
-            </View>
-            <View style={styles.codeText}>
-              <Text style={styles.codeTitle}>{copy.scan}</Text>
-              <Text style={styles.lead}>{copy.payFrom}</Text>
-            </View>
-          </View>
-          {failure && <Failure failure={failure} />}
+          <QrCard
+            value={link?.url}
+            busy={!current}
+            label={copy.code}
+            title={copy.scan}
+            lead={copy.payFrom}
+          />
+          {failure && <FailureMessage failure={failure} />}
           <Button
             icon="share-forward"
             label={copy.share}
@@ -132,35 +122,3 @@ export function RequestScreen({ engine, account, onBack }: Props) {
     </>
   )
 }
-
-const styles = StyleSheet.create({
-  head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  headSpacer: { width: 40 },
-  title: { ...type.title, color: color.textPrimary },
-  lead: { ...type.body, color: color.textSecondary },
-  unit: {
-    ...type.field,
-    fontFamily: type.bodyBold.fontFamily,
-    color: color.textSecondary,
-    paddingHorizontal: 10,
-    paddingVertical: space[4],
-    borderRadius: radius.full,
-    overflow: "hidden",
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
-  },
-  optional: { ...type.field, color: color.textSecondary },
-  code: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space[16],
-    padding: 14,
-    borderRadius: radius[22],
-    borderWidth: 1,
-    borderColor: color.pill,
-    backgroundColor: color.group,
-  },
-  qr: { padding: 10, borderRadius: 14, backgroundColor: color.white },
-  qrEmpty: { width: QR_SIZE, height: QR_SIZE },
-  codeText: { flex: 1, gap: space[8] },
-  codeTitle: { ...type.heading, color: color.textPrimary },
-})

@@ -44,6 +44,10 @@ The page checks the node against L1 through the profile's L1 RPC, which is the s
 
 To inspect the page, open Safari's Develop menu and pick the simulator. Only a debug build allows it.
 
+## Browse the design system
+
+The screens are built from the app's own design system in `src/ds`. [Its README](src/ds/README.md) has the rules. To see every component in Storybook, start Metro with `pnpm storybook` in place of `pnpm start`, then open the app.
+
 ## Prove natively
 
 The app makes a transaction's proof natively when its build holds the native prover's framework, and the page makes it with bb.js when it does not. [The mobile app](../../docs/mobile/README.md#proving) explains how.
