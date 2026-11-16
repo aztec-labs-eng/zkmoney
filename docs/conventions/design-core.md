@@ -1,6 +1,6 @@
 # The shared design source
 
-`@obsidion/design-core` (`packages/design-core`) is the one place the zk.money design is written down. The web design system `@obsidion/web-ds` draws from it, and so can any other front. It holds the design as data. Each platform keeps its own components.
+`@obsidion/design-core` (`packages/design-core`) is the one place the zk.money design is written down. The web design system `@obsidion/web-ds` and the mobile app's design system (`packages/mobile/src/ds`) draw from it. It holds the design as data. Each platform keeps its own components.
 
 | Subpath | What it holds |
 | --- | --- |
@@ -16,6 +16,7 @@ The package has no dependencies. Its modules import one another's types only, so
 
 1. Edit `packages/design-core/src`.
 2. Run `pnpm --filter @obsidion/web-ds tokens:write`. It rewrites the `:root` rule, the light theme's rule and the `.zkm-type-*` classes in `packages/design-system/src/styles/styles.css`. Commit that file with the change.
+3. Run `pnpm design:sync` in `packages/mobile`. The app is outside the workspace, so it cannot depend on the package. The command copies design-core's modules into `src/ds/core` and the static Sen fonts into `assets/fonts`, and the app commits the copies. Its `tokens.ts` gives the design's values the names its screens use, and its `Icon` draws design-core's glyphs.
 
 A new component goes into the inventory first. A platform that exports a component the inventory does not name fails its tests.
 
@@ -29,4 +30,9 @@ A new component goes into the inventory first. A platform that exports a compone
 - `packages/design-system/test/componentContracts.ts` fails web-ds's typecheck when a web component stops taking its contract's props.
 - `packages/web-wallet/test/ui/brandFont.test.ts` fails when the font the wallet serves from `public/fonts` differs from design-core's.
 - `packages/web-wallet/test/ui/phoneIcons.test.ts` fails when an SVG in `src/assets/phone` draws a glyph different from the phone set, or when either one has a glyph the other lacks.
+- `packages/mobile/src/ds/design.test.ts` fails in any of these cases:
+  - A copy in `src/ds/core` differs from design-core's source.
+  - A font in `assets/fonts` differs from design-core's.
+  - `src/ds/index.ts` exports a component that the inventory does not give the app, or misses one that it does.
+- `packages/mobile/src/ds/contracts.ts` fails the app's typecheck when an app component stops taking its contract's props.
 - design-core's own tests fail on a reference to no token, a reference cycle, a duplicate name, or an alias that names no glyph.
