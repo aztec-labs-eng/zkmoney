@@ -22,8 +22,7 @@ then every slot stays blank and testnet/sandbox behavior is byte-for-byte unchan
 ## 1. Coordination with oxide
 
 Most questions resolved 2026-07-13. Oxide's mainnet document is `prod.v4.json` (one entry per
-portal). **Precondition:** its prod entry is not populated yet (factory + values); until oxide
-publishes it, there is no mainnet entry to pin and every value-fetch below waits.
+portal). Oxide has published populated mainnet entries, `accountFactory` included, so the value-fetches below have an entry to read.
 
 **Resolved — no further oxide ask:**
 
@@ -50,20 +49,13 @@ publishes it, there is no mainnet entry to pin and every value-fetch below waits
 **Still open — operator deploys + value fills:**
 
 - **Mainnet manifest pointer** — `https://d9eqr2iob6msp.cloudfront.net/prod.v4.json` plus the
-  prod deployment's `portal` (`OXIDE_PORTAL` for the deploy, `oxide.portal` in the profile), filled only once oxide has
-  published the populated prod entry. The wallet refuses any other document shape at boot.
-- **`prod.v4.json` entry coverage** — once published, the pinned entry must carry a **numeric `rollupVersion`**, an http(s) `resolverGatewayUrl`, and **non-zero** `registry`, `plainWithdrawalExecutor`, `l2Broadcaster`, and `token`/`portal`/`l2Token` (`assertProdOxideTuple`), so a broken/partial manifest fails closed at boot rather than mid-flow. `swapEscrowFactory` is optional, but a published one must be non-zero. `entryPoint`/`ensDomain` are zero/empty **by design**: the app hardcodes `entryPoint` (the canonical ERC-4337 singleton) + `ensDomain` (`zk.money`), and `accountFactory` is a zero placeholder until oxide's ERC-4337 stack lands on mainnet — the gate does not check them, while every factory consumer demands the field non-zero and fails loudly meanwhile. Other entries on the pinned rollup count as migration sources only when they carry a `plainWithdrawalExecutor`. `resolverProofVerifier` is parsed but has no live consumer. The deposit fee is NOT a manifest field: it is an immutable on the intent implementation the `sipaFactory` serves, and the live `prod.json` publishes no `sipaFactory` — a mainnet manifest without one has no priceable SIPA rail, which the deposit reads report where they run rather than at the gate.
-- **OxideAccountFactory** — ONE gate: **oxide ships the manifest `accountFactory`** (their ERC-4337
-  stack on mainnet, PRs #526/#550/#551). Oxide owns the factory on every network; the deploy and
-  the wallets read it off the manifest tuple, and every consumer refuses the placeholder until it
-  turns real (sponsorship + bundling are Pimlico-hosted — no OxidePaymaster on mainnet). Unblock
-  day, three named items:
+  prod deployment's `portal` (`OXIDE_PORTAL` for the deploy, `oxide.portal` in the profile). The wallet refuses any other document shape at boot.
+- **`prod.v4.json` entry coverage** — once published, the pinned entry must carry a **numeric `rollupVersion`**, an http(s) `resolverGatewayUrl`, and **non-zero** `registry`, `plainWithdrawalExecutor`, `l2Broadcaster`, and `token`/`portal`/`l2Token` (`assertProdOxideTuple`), so a broken/partial manifest fails closed at boot rather than mid-flow. `swapEscrowFactory` is optional, but a published one must be non-zero. `entryPoint`/`ensDomain` are zero/empty **by design**: the app hardcodes `entryPoint` (the canonical ERC-4337 singleton) + `ensDomain` (`zk.money`); the gate does not check them. It does not check `accountFactory` either, but every factory consumer demands it well-formed and non-zero and fails loudly otherwise. Other entries on the pinned rollup count as migration sources only when they carry a `plainWithdrawalExecutor`. `resolverProofVerifier` is parsed but has no live consumer. The deposit fee is NOT a manifest field: it is an immutable on the intent implementation the `sipaFactory` serves, and the live `prod.json` publishes no `sipaFactory` — a mainnet manifest without one has no priceable SIPA rail, which the deposit reads report where they run rather than at the gate.
+- **OxideAccountFactory** — oxide owns the factory on every network and ships it in the manifest: prod v6's `dep-v6` entry and the `v6` and `v6-sky` entries of `prod.v4.json` carry `0x187d19eccbf2909ad3d71b798a8704d950b9c3ee`. The deploy and the wallets read it off the manifest tuple, and every consumer refuses an absent, zero or malformed value (sponsorship + bundling are Pimlico-hosted — no OxidePaymaster on mainnet). Before cutover, three named items:
   1. **Verify the hardcoded `MAINNET_ENTRY_POINT` / `MAINNET_ENS_DOMAIN` overlay constants against
      oxide's shipped stack** — the factory implies which EntryPoint their ERC-4337 stack targets,
      and a torn factory/entryPoint pair fails signups with no loud gate.
-  2. **If any ClaimFPC is already configured against an obsidion-provisioned factory**, a
-     coordinated ClaimFPC redeploy (new salt from oxide + FPCFunderDAI redeploy) must precede the
-     manifest value going live — ClaimFPC binds the factory immutably at `configure`.
+  2. **If any ClaimFPC is already configured against a factory other than the manifest's**, the deploy fails on the divergence; the fix is a coordinated ClaimFPC redeploy (new salt from oxide + FPCFunderDAI redeploy), because ClaimFPC binds the factory immutably at `configure`.
   3. **Standing watch-item:** an oxide factory roll between obsidion deploys silently breaks
      sponsored onboarding until the next deploy run fails loudly on the divergence.
 - **Mainnet resolver preferred owner (optional)** — the first mainnet build ships with **none** and
@@ -112,8 +104,7 @@ These mainnet L2 contract slots come only from the mainnet L2 deployment, all em
 | `adminAccount`    | mainnet L2 contract deployment (oxide/deploy) |
 
 `initFPC()` skips `sponsorFPC` with a warning when it is absent, so its absence does not block
-boot. (The manifest `accountFactory` is a separate onboarding blocker — oxide must ship it in
-their mainnet manifest, or onboarding fails closed; see the §1 gate.)
+boot. (Onboarding separately needs the manifest `accountFactory`, which oxide's mainnet manifests carry; without it onboarding fails closed — see §1.)
 
 - **Oxide-hosted mainnet relayer live + funded** — owner: **oxide**. Cutover check only; no
   wallet-side arm.

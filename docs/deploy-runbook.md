@@ -9,10 +9,7 @@ One deploy job for the **mainnet** (chain 1) bring-up, plus one external depende
 1. **L2 Obsidion contracts** — the full Obsidion contract graph (the fee-payment contracts, the
    OIDC key registry, and ClaimFPC), via the unified
    deployer (`pnpm run:deploy:mainnet`). Run locally by a funded operator EOA.
-2. **L1 `OxideAccountFactory`** — NOT a deploy job: oxide owns the factory on every network and
-   publishes it in their env-registry manifest. The deploy reads it from there and refuses while
-   mainnet's manifest still carries the zero placeholder; see
-   [Part 2](#part-2--l1-oxideaccountfactory-oxide-owned).
+2. **L1 `OxideAccountFactory`** — NOT a deploy job: oxide owns the factory on every network and publishes it in their env-registry manifest. The deploy reads it from there and refuses a manifest entry whose `accountFactory` is absent, zero or malformed; see [Part 2](#part-2--l1-oxideaccountfactory-oxide-owned).
 
 Part 1's addresses are deterministic and printed per step in the run log. Hand them back — we
 publish them through the profile pipeline and roll the services.
@@ -151,7 +148,7 @@ those endpoints.
 > **Fail-loud:** neither the Aztec node URL nor the L1 RPC URL has a mainnet default, so the run
 > refuses to start without `--nodeUrl` (or `NODE_URL_MAINNET`) and without `--l1RpcUrl` (or
 > `L1_RPC_URL_MAINNET`). Mainnet also bakes no oxide profile, so `OXIDE_MANIFEST_URL` +
-> `OXIDE_PORTAL` are required. Pass oxide's mainnet node and your mainnet L1 RPC.
+> `OXIDE_PORTAL` are required. Pass the Aztec node for the generation you deploy (prod v5 and v6 run on different nodes) and your mainnet L1 RPC.
 
 ---
 
@@ -165,12 +162,7 @@ so no obsidion-owned L1 contract exists on mainnet at all — the self-mode `Oxi
 
 Two failure modes stop a deploy by design:
 
-- **Manifest gate.** Oxide's mainnet manifest ships a ZERO `accountFactory` placeholder until
-  their ERC-4337 stack lands there (their PRs #526/#550/#551). Until they ship the field, every
-  consumer fails loudly: `packages/tooling/deployctl/bash/contracts/check_manifest_factory.sh` refuses the deploy at the
-  earliest gate (run by `deployctl deploy`'s gates before terraform, and by
-  `run_contract_deployer.sh --preflight`), and wallet/CLI consumers reject
-  absent/zero/malformed values. A refused mainnet deploy is the gate working — wait for oxide.
+- **Manifest gate.** The deploy refuses a pinned manifest entry whose `accountFactory` is absent, zero or malformed. `packages/tooling/deployctl/bash/contracts/check_manifest_factory.sh` refuses at the earliest gate (run by `deployctl deploy`'s gates before terraform, and by `run_contract_deployer.sh --preflight`), the deployer checks again before ClaimFPC binds the value, and wallet/CLI consumers reject the same values. Oxide's mainnet manifests carry the factory, so a refused mainnet deploy is not something to wait out: check `OXIDE_MANIFEST_URL` and `OXIDE_PORTAL` first.
 - **Divergence.** The deploy validates the manifest factory on-chain before ClaimFPC's one-shot
   `configure` bakes it in (`packages/tooling/l2-contracts-deployer/src/accountFactory.ts`: chain id, code at the factory
   and its implementation, derivation check). If a configured ClaimFPC's bound factory differs from
