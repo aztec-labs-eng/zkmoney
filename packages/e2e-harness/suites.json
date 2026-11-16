@@ -158,6 +158,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "sdk-vault-moves",
+    "runner": "vitest",
+    "path": "test/sandbox/vaultMoves.relayer.test.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "payments-paylink",
     "runner": "playwright",
     "path": "payments/paylink.spec.ts",
@@ -184,6 +190,13 @@
     "path": "paylink-swap/ticket-signup.spec.ts",
     "phase": "expiry",
     "order": 4
+  },
+  {
+    "id": "sdk-vault-swap",
+    "runner": "vitest",
+    "path": "test/sandbox/vaultSwap.relayer.test.ts",
+    "phase": "expiry",
+    "order": 5
   },
   {
     "id": "migration",

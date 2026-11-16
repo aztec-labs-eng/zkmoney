@@ -61,7 +61,7 @@ import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
-import { liveSavingsApy, type LandingRate } from "../features/savings/savingsGateway"
+import { landingRate, type LandingRate } from "../features/savings/landingRate"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
@@ -227,7 +227,6 @@ export interface Page extends PageSessions, PageWallet, PageReads {
   noirWasm: NoirWasm
   /** A ticket signup's witness, read in the visitor's session and redeemed in the account's. */
   preparedTicket: PreparedTicket
-  /** The claim server's ticket offer, which the pre-boot visitor page reads early. */
   ticketOffer: PageTicketOffer
   theme: PageTheme
 }
@@ -277,7 +276,7 @@ export function openPage(
   const query = queries({ pace, visible: documentVisible, now })
   const chain = createPageChain(
     config,
-    { query, database },
+    { query, database, now },
     contractServiceOptions.resolveClassArtifact,
     primed,
   )
@@ -330,7 +329,7 @@ export function openPage(
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(auth),
-    landingRate: liveSavingsApy(query, { config, chain }),
+    landingRate: landingRate(query, { config, chain }),
     preBoot: createPreBoot(),
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),

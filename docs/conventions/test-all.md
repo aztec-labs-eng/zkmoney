@@ -172,6 +172,7 @@ with GNU parallel, slowest kinds first, and writes each command's output and exi
 | An SDK `*.sandbox.test.ts`, a deployer FPC suite or a front-core `test/e2e/*.e2e.ts` suite | Its own light node and L1, in the test process. |
 | A front-core `*.l1.test.ts` | Its own [L1 sim](../../packages/tooling/l1-sim). |
 | A web wallet E2E test | Its own E2E world in the Playwright worker, in a container with only loopback (CI3's `ISOLATE=1`), so a Docker network appearing on the host cannot make its browser drop requests. |
+| A sandbox-env `*.sandbox.test.ts` | Its own E2E world in the test process, which also mines its L2 blocks on a timer. |
 | A package typecheck, a repository check | As the package defines it. |
 | A Postgres suite (`test:pg`, the web wallet's `test:reports`) | A disposable Postgres 16 beside it, as a CI3 compose project (`scripts/postgres-suite.sh`), on the host's network: a project network's interface would make the E2E tests' browsers drop requests. The suite reads `TEST_DATABASE_URL` and runs no docker. |
 | The reader provisioner's suites (`zkmoney-api`'s `test:provisioner`, `ci-full` only) | Postgres 16's server and `psql`, fetched without root into a temporary directory of a container of its own (CI3's `ISOLATE=1`). |
@@ -196,10 +197,12 @@ would rewrite.
   the next mine as anvil does, and answers anvil's cheat codes.
 - **The E2E world** (`packages/tooling/sandbox-env/scripts/e2e-world`) is the sandbox's services
   (enclave, config service, account service on PGlite, resolver, relayer, fixture coordinator)
-  around a light node, all in the Playwright worker at placeholder origins (`*.e2e.invalid`).
+  around a light node, all in the test's process at placeholder origins (`*.e2e.invalid`): a
+  Playwright worker, or the Vitest worker of a sandbox-env sandbox suite.
   The `e2e-world` target generates its snapshot once (its deploys write their files under a
   directory of their own, `SANDBOX_STATE_ROOT`, never over a local sandbox's); each test restores
-  it. The worker also serves the wallet `wallet-dist` built, from `dist/`, on a port of its own.
+  it. A Playwright worker also serves the wallet `wallet-dist` built, from `dist/`, on a port of
+  its own.
 
 The PXE and kv-store patches these rely on change nothing unless a test sets their switches; see
 [Local patches to dependencies](./dependency-patches.md).
@@ -223,4 +226,5 @@ After `./bootstrap.sh` (or the one `make` target a test needs):
 scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts
 scripts/run_test.sh packages/front-core test/oxide/sipaRecovery.l1.test.ts
 scripts/run_test.sh packages/web-wallet e2e/payments/send.spec.ts:64 --headed
+scripts/run_test.sh packages/tooling/sandbox-env test/holdings/moves.sandbox.test.ts
 ```

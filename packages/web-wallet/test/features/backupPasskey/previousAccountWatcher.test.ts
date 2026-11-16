@@ -9,12 +9,9 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import {
   createSavedPreviousAccount,
-  fixed,
   memoryBackend,
   openDatabase,
-  type Service,
   type SavedPreviousAccount,
-  type SavingsSource,
 } from "@obsidion/front-core"
 import {
   ObsidionAccount,
@@ -44,7 +41,8 @@ const h = vi.hoisted(() => {
     savingsTuple: undefined as Record<string, string> | undefined,
     savingsBalance: 0n,
     savingsService: {} as Record<string, ReturnType<typeof vi.fn>>,
-    savingsSource: undefined as { quote: ReturnType<typeof vi.fn> } | undefined,
+    /** What the session prices Savings' shares at; unpriced when unset. */
+    savingsValue: undefined as ((shares: bigint) => Promise<bigint | undefined>) | undefined,
     caps: {} as Record<string, bigint>,
     wallet: undefined as unknown,
   }
@@ -107,7 +105,7 @@ const DUST = 10n ** 16n
 const MAIN_L2 = `0x${"01".repeat(32)}`
 const SAVINGS_L2 = `0x${"02".repeat(32)}`
 const SAVINGS_PORTAL = "0x00000000000000000000000000000000000000b0"
-const main = (amount: bigint) => ({ kind: "main", amount, dust: DUST })
+const main = (amount: bigint) => ({ kind: "main", token: MAIN_L2, amount, dust: DUST })
 const IDLE: PreviousAccountState = { signs: false, moving: false, checking: false, refusals: 0 }
 
 const keyProvider = (key: string) =>
@@ -198,12 +196,8 @@ function fakeWallet() {
 
 let saved: SavedPreviousAccount
 let offSaved: () => void
-/** The session's Savings, as `h.savingsSource` stands when the watcher reads it. */
-const savings: Service<SavingsSource | null> = {
-  ...fixed<SavingsSource | null>("savings", null),
-  get: () => ({ status: "ready", value: (h.savingsSource ?? null) as SavingsSource | null }),
-  ready: async () => (h.savingsSource ?? null) as SavingsSource | null,
-}
+/** Savings' shares priced as `h.savingsValue` stands when the watcher reads them. */
+const savingsValue = async (_token: string, shares: bigint) => h.savingsValue?.(shares)
 /** Waits for the session's saved copy of the previous account to read `address`. */
 const savedReads = (address: string | undefined) =>
   vi.waitFor(() => expect(saved.address.get()).toBe(address))
@@ -234,7 +228,7 @@ beforeEach(() => {
   }
   h.savingsTuple = undefined
   h.savingsBalance = 0n
-  h.savingsSource = undefined
+  h.savingsValue = undefined
   h.caps = {}
   h.auth = {
     sessionKeys: async () =>
@@ -257,7 +251,7 @@ beforeEach(() => {
     feeTokenBridgeTuple: async () => h.feeTuple,
     teeSignerOfToken: async () => ({ signer: true }),
   })
-  getPreviousAccountWatcher().serve({ session, saved, pipeline: h.pipeline, savings })
+  getPreviousAccountWatcher().serve({ session, saved, pipeline: h.pipeline, savingsValue })
   h.tokenService = {
     getBalance: vi.fn(async () => h.balance),
     fetchTokenInformation: vi.fn(async () => ({ decimals: 18 })),
@@ -296,9 +290,8 @@ beforeEach(() => {
   }
   h.l2TokenService
     .mockReset()
-    .mockImplementation(
-      async (_page: unknown, _account: unknown, token: string) =>
-        token === SAVINGS_L2 ? h.savingsService : h.tokenService,
+    .mockImplementation(async (_page: unknown, _account: unknown, token: string) =>
+      token === SAVINGS_L2 ? h.savingsService : h.tokenService,
     )
   h.sponsor.mockReset().mockResolvedValue({ fpcAddress: "fpc", fpcArtifact: { artifact: true } })
   h.identity.mockReset().mockResolvedValue({ kind: "verified", identity: {} })
@@ -550,10 +543,10 @@ describe("the check", () => {
       h.savingsTuple = { portal: SAVINGS_PORTAL, l2Token: SAVINGS_L2 }
     })
 
-    it("reads Savings' shares beside Main's token, priced through the session's Savings", async () => {
+    it("reads Savings' shares beside Main's token, priced by the session", async () => {
       h.balance = ONE
       h.savingsBalance = 3n * ONE
-      h.savingsSource = { quote: vi.fn(async () => ({ value: 4n * ONE })) }
+      h.savingsValue = async () => 4n * ONE
       const pxe = fakeWallet()
       signIn(ROOT)
       const watcher = getPreviousAccountWatcher()
@@ -561,26 +554,24 @@ describe("the check", () => {
       await watcher.check(pxe.wallet)
       expect(watcher.state.get().holdings).toEqual([
         main(ONE),
-        { kind: "savings", amount: 3n * ONE, dust: DUST, value: 4n * ONE },
+        { kind: "savings", token: SAVINGS_L2, amount: 3n * ONE, dust: DUST, value: 4n * ONE },
       ])
     })
 
-    it("leaves the shares unpriced while the session has no Savings or its quote fails", async () => {
+    it("leaves the shares unpriced while the session fails to read their price", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {})
       h.savingsBalance = 3n * ONE
+      h.savingsValue = async () => Promise.reject(new Error("no price"))
       const pxe = fakeWallet()
       signIn(ROOT)
       const watcher = getPreviousAccountWatcher()
       await watcher.check(pxe.wallet)
       expect(watcher.state.get().holdings?.[1]).toEqual({
         kind: "savings",
+        token: SAVINGS_L2,
         amount: 3n * ONE,
         dust: DUST,
       })
-
-      h.savingsSource = { quote: vi.fn(async () => Promise.reject(new Error("no price"))) }
-      await watcher.check(pxe.wallet)
-      expect(watcher.state.get().holdings?.[1]?.value).toBeUndefined()
     })
   })
 })
@@ -754,7 +745,7 @@ describe("moving", () => {
         const moving = watcher.move()
         await vi.waitFor(() => expect(pxe.receipts).toHaveBeenCalled())
         expect(run()).toEqual({
-          rows: [{ kind: "main", moved: 0, phase: "confirming" }],
+          rows: [{ kind: "main", token: MAIN_L2, moved: 0, phase: "confirming" }],
           approvals: 1,
         })
 
@@ -764,7 +755,7 @@ describe("moving", () => {
         await vi.advanceTimersByTimeAsync(15_000)
         await vi.waitFor(() =>
           expect(run()).toEqual({
-            rows: [{ kind: "main", moved: 1, phase: "preparing" }],
+            rows: [{ kind: "main", token: MAIN_L2, moved: 1, phase: "preparing" }],
             approvals: 2,
           }),
         )
@@ -796,7 +787,12 @@ describe("moving", () => {
       let sends = 0
       const second = deferred()
       h.tokenService.sendTokenSponsored!.mockImplementation(
-        async (_to: unknown, _amount: string, _sponsor: unknown, opts: { onTxHash: TxHashCallback }) => {
+        async (
+          _to: unknown,
+          _amount: string,
+          _sponsor: unknown,
+          opts: { onTxHash: TxHashCallback },
+        ) => {
           if (++sends === 2) await second.promise
           await opts.onTxHash(`0x${String(sends).padStart(64, "0")}`, {
             expiresAtMs: Date.now() + 60_000,
@@ -813,7 +809,7 @@ describe("moving", () => {
       const moving = watcher.move()
       await vi.waitFor(() =>
         expect(run()).toEqual({
-          rows: [{ kind: "main", moved: 0, phase: "preparing" }],
+          rows: [{ kind: "main", token: MAIN_L2, moved: 0, phase: "preparing" }],
           approvals: 2,
         }),
       )
@@ -846,8 +842,8 @@ describe("moving", () => {
         lastResult: { kind: "stopped" },
         run: {
           rows: [
-            { kind: "main", moved: 1, done: true },
-            { kind: "savings", moved: 0 },
+            { kind: "main", token: MAIN_L2, moved: 1, done: true },
+            { kind: "savings", token: SAVINGS_L2, moved: 0 },
           ],
           approvals: 1,
         },
@@ -883,8 +879,8 @@ describe("moving", () => {
         expect(await moving).toEqual({ kind: "stopped" })
         expect(run()).toEqual({
           rows: [
-            { kind: "main", moved: 1, done: true },
-            { kind: "savings", moved: 0 },
+            { kind: "main", token: MAIN_L2, moved: 1, done: true },
+            { kind: "savings", token: SAVINGS_L2, moved: 0 },
           ],
           approvals: 1,
         })
@@ -912,7 +908,7 @@ describe("moving", () => {
       sponsor.resolve({ fpcAddress: "fpc", fpcArtifact: {} })
 
       expect(await moving).toEqual({ kind: "stopped" })
-      expect(run()).toEqual({ rows: [{ kind: "main", moved: 1 }], approvals: 1 })
+      expect(run()).toEqual({ rows: [{ kind: "main", token: MAIN_L2, moved: 1 }], approvals: 1 })
     })
 
     it("shows a transfer an earlier run left in flight on no row, and counts no approval for it", async () => {
@@ -931,7 +927,11 @@ describe("moving", () => {
       try {
         const moving = watcher.move()
         await vi.waitFor(() =>
-          expect(run()).toEqual({ rows: [{ kind: "main", moved: 0 }], approvals: 0, earlier: true }),
+          expect(run()).toEqual({
+            rows: [{ kind: "main", token: MAIN_L2, moved: 0 }],
+            approvals: 0,
+            earlier: true,
+          }),
         )
 
         h.txStatus = TxStatus.FINALIZED
@@ -999,7 +999,9 @@ describe("moving", () => {
 
       await getPreviousAccountWatcher().check(pxe.wallet)
       await vi.waitFor(() => expect(forecast()).toEqual({ approvals: 1, upper: false }))
-      const shapesRead = h.shape.mock.calls.map(([, token]) => (token as { l2Token: string }).l2Token)
+      const shapesRead = h.shape.mock.calls.map(
+        ([, token]) => (token as { l2Token: string }).l2Token,
+      )
       expect(shapesRead).toEqual([MAIN_L2])
     })
 
@@ -1102,7 +1104,7 @@ describe("moving", () => {
     expect(watcher.state.get()).toMatchObject({
       moving: false,
       moved: false,
-      run: { rows: [{ kind: "main", moved: 0 }], approvals: 0 },
+      run: { rows: [{ kind: "main", token: MAIN_L2, moved: 0 }], approvals: 0 },
     })
   })
 
@@ -1252,6 +1254,7 @@ describe("moving", () => {
     h.caps = { [SAVINGS_PORTAL]: 2n * ONE }
     h.balance = ONE
     h.savingsBalance = 3n * ONE
+    h.savingsValue = async (shares) => shares
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
@@ -1270,7 +1273,7 @@ describe("moving", () => {
     await vi.waitFor(() =>
       expect(watcher.state.get().holdings).toEqual([
         main(0n),
-        { kind: "savings", amount: 0n, dust: DUST, value: 0n },
+        { kind: "savings", token: SAVINGS_L2, amount: 0n, dust: DUST, value: 0n },
       ]),
     )
   })

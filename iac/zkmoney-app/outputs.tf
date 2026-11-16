@@ -1,7 +1,6 @@
 # Re-exports from module.app_tier — names kept stable for CI and the runbooks'
 # `terraform output` steps. Union of both tiers: outputs for services an environment
-# doesn't run are null there. (The prod deploy role's oidc_role_arn lives in
-# iac/accounts/prod/deploy-role.tf.)
+# doesn't run are null there. Prod's deploy_role_arn belongs to iac/accounts/prod.
 
 output "deploy_state_bucket" {
   description = "Private bucket holding the contracts deploy's bridge-claim resume state."

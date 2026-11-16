@@ -19,6 +19,8 @@ export interface EntryConditions {
   historicBalance: boolean
   balance: bigint
   fundingAmount: bigint
+  /** The part of the funding that comes back once the backup is active. */
+  credited: bigint
   chunk: ChunkFit
   /** A move plan exists over the live balances. */
   plan: boolean

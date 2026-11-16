@@ -90,7 +90,7 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
 
   // ---- config-service: the snapshot's manifest, and a profile minted now (profiles expire) ----
   const manifestPath = join(snapshotDir, "oxide-sandbox.json")
-  const { buildSandboxProfile, writeProfileFile } = await import(
+  const { buildSandboxProfile, writeProfileFile, SANDBOX_HOLDING_COPY_PATH } = await import(
     "../../../../backend/config-service/src/generateSandboxProfile.js"
   )
   const { createPublicClient, createWalletClient, erc20Abi, http, parseAbi } = await import("viem")
@@ -108,6 +108,7 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
     },
     readSymbol: (token: string) =>
       l1.readContract({ address: token as `0x${string}`, abi: erc20Abi, functionName: "symbol" }),
+    holdingCopy: JSON.parse(readFileSync(SANDBOX_HOLDING_COPY_PATH, "utf8")),
   })
   mkdirSync(join(dir, "profiles"))
   writeProfileFile(join(dir, "profiles", "sandbox.json"), profile)

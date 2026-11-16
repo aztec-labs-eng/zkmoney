@@ -119,6 +119,7 @@ module "app_tier" {
   enable_web_wallet_previews         = var.environment == "staging"
   enable_tag_redirect_distribution   = var.environment == "prod"
   web_wallet_prod_preview_zone       = var.environment == "staging" ? "preview.zk.money" : null
+  web_wallet_prod_preview_ios_apps   = var.environment == "staging" ? ["YL5MS3Z639.keyboard-app.proto.zk.money"] : []
   web_wallet_waf_count_mode          = var.web_wallet_waf_count_mode
   web_wallet_waf_rate_limit_per_5min = var.web_wallet_waf_rate_limit_per_5min
   web_wallet_geo_enforce             = var.environment == "prod"

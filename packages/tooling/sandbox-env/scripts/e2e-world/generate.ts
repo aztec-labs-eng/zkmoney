@@ -88,6 +88,8 @@ const env = {
   L1_RPC_URL: http.l1Url,
   AZTEC_NODE_URL: http.nodeUrl,
   CI: "true",
+  // The world deploys no vault holding, nor the executor they move through.
+  OXIDE_SANDBOX_VAULTS: "0",
   OXIDE_SANDBOX_RESOLVER_GATEWAY_URL: `${PLACEHOLDERS.resolver}/{sender}/{data}.json`,
   OXIDE_SANDBOX_ENCLAVE_URL: `${PLACEHOLDERS.enclave}/rpc`,
   OXIDE_SANDBOX_ACCOUNT_SERVICE_URL: PLACEHOLDERS.account,
@@ -121,6 +123,8 @@ try {
       ...env,
       OXIDE_MANIFEST_URL: manifestPath,
       MANIFEST_SLICE_PATH: join(out, "obsidion-envelope.json"),
+      // No E2E test uses the live Google/Apple keys, so the world build does not fetch them.
+      SKIP_OIDC_JWKS_ON_SANDBOX: "true",
     },
   )
   // The mock enclave, with the seeded keys every world's enclave boots with, registered on the portal's TeeRegistry.
@@ -151,7 +155,7 @@ try {
   }
   // The profile the wallet build bakes as its fallback: every endpoint a placeholder, so one build serves every world.
   // The world and the build are cached by content hash, so the profile never expires.
-  const { buildSandboxProfile } = await import(
+  const { buildSandboxProfile, SANDBOX_HOLDING_COPY_PATH } = await import(
     "../../../../backend/config-service/src/generateSandboxProfile.js"
   )
   const { createPublicClient, erc20Abi, http: viemHttp } = await import("viem")
@@ -169,6 +173,7 @@ try {
     },
     readSymbol: (token: string) =>
       l1.readContract({ address: token as `0x${string}`, abi: erc20Abi, functionName: "symbol" }),
+    holdingCopy: JSON.parse(readFileSync(SANDBOX_HOLDING_COPY_PATH, "utf8")),
     expires: false,
   })
   writeFileSync(join(out, "profile-placeholder.json"), JSON.stringify(placeholderProfile, null, 2))

@@ -32,3 +32,9 @@ variable "android_apps" {
   }))
   default = []
 }
+
+variable "ios_apps" {
+  description = "iOS app IDs (<team ID>.<bundle ID>) whose web credentials association the apex serves."
+  type        = list(string)
+  default     = []
+}

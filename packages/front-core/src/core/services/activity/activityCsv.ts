@@ -8,7 +8,7 @@
  * phase, intent or feed item kind fails the build until someone decides how it is reported.
  */
 import { formatUnits } from "viem"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum, displayTokenSymbol } from "@obsidion/core/constants"
 import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import type { Transaction, TransactionStatus } from "../../../types/transactions"
 import type { PaylinkRecord } from "../../../engine/paylinkTransition"
@@ -17,10 +17,11 @@ import type { PaymentRequest } from "../../../engine/requests"
 import type { ActivityItem } from "../../../engine/feedRules"
 import type { WithdrawalRecord } from "../bridge/types"
 import { withdrawalAmounts } from "../bridge/withdrawalAmounts"
+import type { HoldingPrice } from "../holdings/holdingFigures"
 import type { SipaDeposit, SIPASweep } from "../../../engine/sipaDeposits"
-import { savingsMoveBasis } from "../savings/savingsBasis"
-import type { SavingsMoveRecord } from "../savings/types"
+import type { MoveRecord } from "../../../engine/moveTransition"
 import type { UpgradeBatchItem } from "../../migration/upgradeActivity"
+import { rescale } from "../../../utils/rescale"
 
 export const ACTIVITY_CSV_COLUMNS = [
   "Date",
@@ -96,9 +97,11 @@ export interface ActivityCsvSources {
 
 export interface SavingsCsvSources {
   walletToken: ActivityCsvToken
-  moves: readonly SavingsMoveRecord[]
+  moves: readonly MoveRecord[]
   /** The moves' burns by local id. */
   burns: ReadonlyMap<string, WithdrawalRecord>
+  /** Each priced holding's asset decimals, by holding id: a vault's figures are in its asset. */
+  prices: ReadonlyMap<string, Pick<HoldingPrice, "assetDecimals">>
 }
 
 /** Only settled transactions moved funds; pending ones may still fail. */
@@ -297,29 +300,36 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
 /**
  * The Savings account's rows: each move as that side sees it, in the wallet token, once its deposit
  * is claimed where the funds land. In: what the vault took, the figure the earnings basis counts,
- * or the burn's gross when nothing was read. Out: what landed on Main, with the rest of what the
- * vault paid as the fee.
+ * else its quote's, else what the move burned. Out: what landed on Main, with the rest of what the
+ * vault paid as the fee. A vault's figures are unknown while its holding is unpriced.
  */
 export function buildSavingsCsvRows({
   walletToken: { symbol, decimals },
   moves,
   burns,
+  prices,
 }: SavingsCsvSources): ActivityCsvRow[] {
   return moves
     .flatMap((move): ActivityCsvRow[] => {
-      if (!move.deposit?.claimed) return []
-      const burn = burns.get(move.withdrawalLocalId)
-      const landed = BigInt(move.deposit.amount)
-      const paid = move.vault ? BigInt(move.vault.assets) : undefined
+      // A swap's funds stay in Savings.
+      if (move.phase !== "claimed" || !move.deposit || move.intoHoldingId !== undefined) return []
+      const burn =
+        move.withdrawalLocalId === undefined ? undefined : burns.get(move.withdrawalLocalId)
+      const landed = move.deposit.amount
+      const price = prices.get(move.holdingId)
+      /** An amount of the vault's asset, in the wallet token's units. */
+      const assets = (amount: bigint | undefined) =>
+        amount === undefined || !price ? undefined : rescale(amount, price.assetDecimals, decimals)
+      const paid = assets(move.assets)
       const hashes = {
-        aztecTxHash: burn?.l2TxHash,
-        ethereumTxHash: move.vault?.txHash ?? move.deposit.txHash,
+        aztecTxHash: burn?.l2TxHash ?? move.replayedFrom,
+        ethereumTxHash: move.l1?.depositTx ?? move.l1?.releaseTx,
       }
       if (move.direction === "in") {
-        const took = savingsMoveBasis(move, burn) ?? BigInt(move.amount)
+        const took = paid ?? assets(move.quote?.conversionOut) ?? move.amount
         return [
           {
-            timestampMs: move.deposit.at ?? move.endTime ?? move.startTime,
+            timestampMs: move.deposit.at,
             type: "Savings deposit",
             received: money(took, decimals, symbol),
             ...hashes,
@@ -403,7 +413,7 @@ function txMoney(tx: Transaction, walletToken: ActivityCsvToken): Money | undefi
     amount: atomic
       ? formatUnits(BigInt(atomic), tx.token.decimals)
       : tx.token.amount.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 18 }),
-    currency: tx.token.symbol || walletToken.symbol,
+    currency: displayTokenSymbol(tx.token.symbol || walletToken.symbol),
   }
 }
 
@@ -417,10 +427,6 @@ function aztecCounterparty(nameOrAddress?: string, address?: string): Counterpar
   return { name, address: resolved, network: "Aztec" }
 }
 
-function rescale(amount: bigint, from: number, to: number): bigint {
-  return to >= from ? amount * 10n ** BigInt(to - from) : amount / 10n ** BigInt(from - to)
-}
-
 /** Undefined for a non-positive amount: a fee the chain shows as none is left blank, not 0. */
 function money(atomic: bigint, decimals: number, currency: string): Money | undefined {
   return atomic > 0n ? { amount: formatUnits(atomic, decimals), currency } : undefined
@@ -428,7 +434,8 @@ function money(atomic: bigint, decimals: number, currency: string): Money | unde
 
 function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   const gross = withdrawalAmounts(record).grossAtomic
-  const { tokenSymbol: currency, tokenDecimals: decimals } = record
+  const currency = displayTokenSymbol(record.tokenSymbol)
+  const decimals = record.tokenDecimals
   const paidTo = (record.phase === "recovered" && record.recoveryTarget) || record.recipient
   // Only a direct withdrawal arrives in the burned token, so only its difference is a fee.
   const received =

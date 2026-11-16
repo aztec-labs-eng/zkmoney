@@ -6,6 +6,7 @@
  * `fetch` reaches the placeholders); every browser context's requests to them are answered from here. Without the
  * snapshot env this is Playwright's own `test`. In both, a failed test prints what each page it opened displayed.
  */
+import { setFlagsFromString } from "node:v8"
 import {
   test as base,
   type Browser,
@@ -23,6 +24,9 @@ export { devices, expect } from "@playwright/test"
 export type { ConsoleMessage, Page } from "@playwright/test"
 
 const SNAPSHOT = process.env.E2E_WORLD_SNAPSHOT
+// Node 24's V8 can free a wasm import wrapper twice when a world's wasm dies while another thread runs wasm, which
+// aborts the worker (nodejs/node#66366). With no wasm code GC nothing frees one. Node 25 and later need no flag.
+if (SNAPSHOT) setFlagsFromString("--no-wasm-code-gc")
 /** Where this worker serves the built wallet from disk, once its server is up. */
 let walletOrigin: string | undefined
 const PLACEHOLDER_ORIGIN = /^http:\/\/[a-z0-9-]+\.e2e\.invalid(?=\/|$)/

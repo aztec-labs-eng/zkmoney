@@ -8,6 +8,11 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./headless": {
+      "source": "./src/headless.ts",
+      "types": "./dist/headless.d.ts",
+      "default": "./dist/headless.js"
+    },
     "./kvBackend": {
       "source": "./src/engine/kvBackend.ts",
       "types": "./dist/engine/kvBackend.d.ts",

@@ -4,8 +4,19 @@ variable "bucket_name" {
 }
 
 variable "wildcard_alias" {
-  description = "Wildcard CNAME on the distribution (e.g. \"*.preview.zk.money\"). The viewer-request function maps wallet-pr-<n>.<zone> to previews/wallet-pr-<n>/ and 404s every other host."
+  description = "Wildcard CNAME on the distribution (e.g. \"*.preview.zk.money\"). The viewer-request function maps wallet-pr-<n>.<zone> to previews/wallet-pr-<n>/ and 404s every other host but rp_host."
   type        = string
+}
+
+variable "rp_host" {
+  description = "The previews' passkey RP, the zone apex (e.g. \"preview.zk.money\"). It answers only its well-known documents."
+  type        = string
+}
+
+variable "ios_apps" {
+  description = "iOS app IDs (<team ID>.<bundle ID>) whose web credentials association rp_host serves."
+  type        = list(string)
+  default     = []
 }
 
 variable "basic_auth_required" {
@@ -16,7 +27,7 @@ variable "basic_auth_required" {
 }
 
 variable "acm_certificate_arn" {
-  description = "us-east-1 ACM cert ARN covering wildcard_alias."
+  description = "us-east-1 ACM cert ARN covering wildcard_alias and rp_host."
   type        = string
 }
 
