@@ -3,7 +3,7 @@
  * The deposit screen's hand-out over a fake address source that refuses a pool read on an empty
  * pool and derives on an answer the case holds. Its refusals run against the real source too.
  */
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -14,19 +14,14 @@ import {
   openDatabase,
   service,
   type SipaDeposit,
-} from "@obsidion/front-core"
+} from "../../src/engine"
 import type { Address } from "viem"
-import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
-import { AddressesPublishingError } from "../../../src/features/deposit/addressesPublishing"
-import { openDepositHandOutFlow } from "../../../src/features/deposit/depositHandOutFlow"
-import {
-  createSipaAddresses,
-  type SipaAddresses,
-} from "../../../src/features/deposit/sipaAddresses"
-import type { SipaKeys } from "../../../src/features/deposit/sipaRail"
-import type { DepositAddress } from "../../../src/features/sipa/depositTarget"
-import { defaultConfig } from "../../support/page"
-import { answered } from "../../support/query"
+import { AddressesPublishingError } from "../../src/oxide/addressesPublishing"
+import { openDepositHandOutFlow, type HandOutReports } from "../../src/oxide/depositHandOutFlow"
+import { createSipaAddresses, type SipaAddresses } from "../../src/oxide/sipaAddresses"
+import type { SipaKeys } from "../../src/oxide/sipaRail"
+import type { DepositAddress } from "../../src/oxide/depositTarget"
+import { answered, RAIL_CONFIG, registrationPending } from "./sipaRailFakes"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
 const ADDRESS = "0x00000000000000000000000000000000000000c1" as Address
@@ -53,15 +48,20 @@ function fakeSource() {
   return { source, pending }
 }
 
-let modals: ErrorModalPayload[] = []
-let unsubscribe = () => {}
-beforeAll(() => {
-  unsubscribe = subscribeErrorModal((p) => modals.push(p))
-  return () => unsubscribe()
-})
+/** The failed derivations the page was told of: the screen reports each one. */
+let failures: unknown[] = []
 afterEach(() => {
-  modals = []
+  failures = []
 })
+const reports: HandOutReports = {
+  lap: () => () => 0,
+  resolveStarted: () => {},
+  resolveSucceeded: () => {},
+  resolveFailed: (e) => void failures.push(e),
+  stage: () => {},
+  published: () => {},
+  publishFailed: () => {},
+}
 
 /** A shown address whose broadcast has not landed: the publishing limit counts it. */
 const publishing = (n: number, state: "queued" | "landed" = "queued") =>
@@ -73,7 +73,7 @@ const publishing = (n: number, state: "queued" | "landed" = "queued") =>
 function open(source: Source, held: SipaDeposit[] = [], sheetOpen = false) {
   const records = memoryStore({ records: held })
   const live = () => ({ handle: "alice", account: ACCOUNT, addresses: source, sheetOpen })
-  const flow = openDepositHandOutFlow(live, records.readonly, String)
+  const flow = openDepositHandOutFlow(live, records.readonly, reports)
   const screen = new AbortController()
   flow.start(screen.signal)
   return { flow, screen, records }
@@ -106,7 +106,7 @@ describe("depositHandOutFlow", () => {
     pending[0]!.reject(new WalletError("unknown"))
     expect(await first).toBe(false)
     expect(flow.state.get().failed).toBe(true)
-    expect(modals).toHaveLength(1)
+    expect(failures).toHaveLength(1)
 
     const second = flow.handOut()
     expect(flow.state.get().failed).toBe(false)
@@ -126,7 +126,7 @@ describe("depositHandOutFlow", () => {
     const { flow, records } = open(source, [publishing(1), publishing(2)], true)
     expect(await flow.handOut()).toBe(false)
     expect(flow.state.get().capped).toBe(true)
-    expect(modals).toEqual([])
+    expect(failures).toEqual([])
 
     // Activity that frees nothing keeps it capped.
     records.set({ records: [publishing(1), publishing(2), publishing(3, "landed")] })
@@ -187,7 +187,7 @@ describe("depositHandOutFlow", () => {
     })
     expect(await flow.handOut(0)).toBe(false)
     expect(flow.state.get()).toMatchObject({ failed: false, capped: false })
-    expect(modals).toEqual([])
+    expect(failures).toEqual([])
   })
 
   it("starts no derivation once the screen has gone", async () => {
@@ -205,7 +205,7 @@ describe("depositHandOutFlow", () => {
     screen.abort()
     expect(await ask).toBe(false)
     expect(flow.state.get()).toMatchObject({ failed: false, capped: false, running: undefined })
-    expect(modals).toEqual([])
+    expect(failures).toEqual([])
   })
 })
 
@@ -218,7 +218,7 @@ describe("the fake address source", () => {
       () => new Promise<never>(() => {}),
     )
     return createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
+      page: { config: RAIL_CONFIG, chain: { oxideTuple: answered(TUPLE) } } as never,
       store: createSipaDeposits({
         db: openDatabase(memoryBackend()),
         account: true,
@@ -232,7 +232,7 @@ describe("the fake address source", () => {
         loaded: true,
         failed: false,
       }).readonly,
-      railPending: memoryStore({ status: "pending" } as const).readonly,
+      registrationPending,
       wakeBroadcasts: () => {},
       wake: async () => {},
     })

@@ -99,9 +99,7 @@ const { backToMethod, openDepositSheet, toDepositCoinStep } = await import(
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { seedRegistration } = await import("../../support/registrationFixtures")
-const { AddressesPublishingError } = await import(
-  "../../../src/features/deposit/addressesPublishing"
-)
+const { AddressesPublishingError } = await import("@obsidion/front-core")
 const { defaultConfig } = await import("../../support/page")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 import { PAID_ASK, RANDOM, usd } from "../../support/registrationPrices"
