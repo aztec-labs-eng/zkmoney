@@ -71,7 +71,7 @@ export interface BootedWallet
   extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
   blockNumber(): Promise<number>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
-  /** Closes the PXE's store. A second call does nothing. */
+  /** Closes the PXE's store and the contact book's. A second call does nothing. */
   stop(): Promise<void>
 }
 
@@ -248,7 +248,7 @@ export function createEngine(deps: EngineDeps): Engine {
     }),
     sameState,
   )
-  /** Deletes the PXE's data, behind a stopped wallet: an open store holds its files. */
+  /** Deletes the page's data, behind a stopped wallet: an open store holds its files. */
   const wipe = async () => {
     await valueOf(wallet)?.stop()
     await deps.removeData()

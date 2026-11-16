@@ -7,7 +7,12 @@ import {
 } from "@obsidion/config-client"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { contractServiceFactory, readNodeIdentity, walletBaseUrl } from "@obsidion/front-core"
+import {
+  contractServiceFactory,
+  openDatabase,
+  readNodeIdentity,
+  walletBaseUrl,
+} from "@obsidion/front-core"
 import {
   createClassArtifactResolver,
   createNode,
@@ -17,6 +22,7 @@ import {
 } from "@obsidion/sdk"
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
+import { openContactsStore } from "../platform/contactsStore"
 import { openPxeStore } from "../platform/pxeStore"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
@@ -87,6 +93,10 @@ export async function bootWallet(
     },
   })
   const { store, kind } = await openPxeStore(identity.rollupAddress)
+  const book = await openContactsStore(identity.rollupAddress).catch(async (e: unknown) => {
+    await bestEffort("unknown", store.close())
+    throw e
+  })
   const proverLog = createLogger("pxe:prover")
   try {
     const wallet = await ObsidionWallet.create(
@@ -115,6 +125,7 @@ export async function bootWallet(
         rollupVersion: String(identity.rollupVersion),
         oxide,
         linkOrigin: (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, ""),
+        contacts: openDatabase(book.backend),
       },
       page,
     )
@@ -126,11 +137,12 @@ export async function bootWallet(
       identity: unverified ? "node" : "l1",
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
-      stop: () => (stopped ??= wallet.pxe.stop()),
+      stop: () => (stopped ??= wallet.pxe.stop().finally(() => book.close())),
     }
   } catch (e) {
-    // The store holds its files until it closes, and the next try opens them again.
+    // A store holds its files until it closes, and the next try opens them again.
     await bestEffort("unknown", store.close())
+    await bestEffort("unknown", book.close())
     throw e
   }
 }

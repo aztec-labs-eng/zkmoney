@@ -8,6 +8,11 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./kvBackend": {
+      "source": "./src/engine/kvBackend.ts",
+      "types": "./dist/engine/kvBackend.d.ts",
+      "default": "./dist/engine/kvBackend.js"
+    },
     "./dist/*": "./dist/*"
   },
   "private": true,
