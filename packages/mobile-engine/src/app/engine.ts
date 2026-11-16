@@ -1,7 +1,5 @@
 import { toFailure, WalletError } from "@obsidion/core/errors"
 import {
-  createCatchUp,
-  createMilestones,
   derived,
   liveStore,
   memoryStore,
@@ -17,10 +15,12 @@ import {
   valueOf,
   within,
   type Backoff,
+  type Milestones,
   type Operations,
   type Prover,
   type QueryFactory,
   type ReadonlyStore,
+  type Runtime,
   type RuntimeDeps,
 } from "@obsidion/front-core"
 import { PasskeyPolicyError } from "@obsidion/passkey-web"
@@ -66,6 +66,7 @@ export interface OpenedAccount extends Payments {
   contacts: AccountContacts
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
+  milestones: Milestones
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -164,7 +165,12 @@ export function createEngine(deps: EngineDeps): Engine {
   /** The last pass stored every deposit, and the balance was read since the last one stored. */
   const replayed = memoryStore(false)
   const balance = deps.query<[], AccountBalance>("balance", {
-    load: async (signal) => (await account.ready(signal)).balance(),
+    load: async (signal) => {
+      const held = await account.ready(signal)
+      const read = await held.balance()
+      held.milestones.mark("firstBalance")
+      return read
+    },
     poll: BALANCE_MS,
     stale: BALANCE_MS,
     retry: BALANCE_RETRY,
@@ -187,6 +193,7 @@ export function createEngine(deps: EngineDeps): Engine {
         replayed.set(pass === "stored")
       }
       if (pass === "short") throw new WalletError("scan.incomplete")
+      held.milestones.mark("depositsReplayed")
       if (pass === "settling") return { nextMs: SETTLING_MS }
     },
   })
@@ -215,14 +222,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const marks = provingMarks(deps.gate.progress, {
     apply: async (operationId, event) => opened.get()?.operations.apply(operationId, event),
   })
-  const milestones = createMilestones({
-    catchUp: createCatchUp(),
-    sinceLoad: deps.runtime.sinceLoad,
-  })
-  const runtime = startRuntime([deposits, transfers, links, settle, sweep, marks], {
-    ...deps.runtime,
-    milestones,
-  })
+  /** Starts at sign-in, over the account's Milestones. */
+  let runtime: Runtime | undefined
 
   /** A list of the signed-in account's, from its sign-in on. */
   const listOf = <T>(pick: (held: OpenedAccount) => ReadonlyStore<T>) =>
@@ -326,10 +327,10 @@ export function createEngine(deps: EngineDeps): Engine {
     )
     void included.finally(() => {
       // The operation, the figure and the activity move only now.
-      void runtime.wake(settle)
+      void runtime?.wake(settle)
       balance().refresh()
-      void runtime.wake(transfers)
-      void runtime.wake(links)
+      void runtime?.wake(transfers)
+      void runtime?.wake(links)
     })
     return made as unknown as T
   }
@@ -353,6 +354,10 @@ export function createEngine(deps: EngineDeps): Engine {
         }
         const held = await found.open()
         opened.set(held)
+        runtime = startRuntime([deposits, transfers, links, settle, sweep, marks], {
+          ...deps.runtime,
+          milestones: held.milestones,
+        })
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
       } catch (e) {
         entered = false
@@ -360,7 +365,7 @@ export function createEngine(deps: EngineDeps): Engine {
       }
     },
     async signOut() {
-      runtime.stop()
+      runtime?.stop()
       try {
         await wipe()
       } finally {
@@ -397,8 +402,8 @@ export function createEngine(deps: EngineDeps): Engine {
       }
     },
     close() {
-      runtime.stop()
-      milestones.stop()
+      runtime?.stop()
+      opened.get()?.milestones.stop()
       account.close()
       wallet.close()
     },

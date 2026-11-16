@@ -1,6 +1,8 @@
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  createCatchUp,
+  createMilestones,
   createOperations,
   createProver,
   memoryBackend,
@@ -64,6 +66,7 @@ const inBlock = { getTxReceipt: () => Promise.resolve({ blockNumber: BLOCK }) } 
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
   operations: operations(),
+  milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
   node: inBlock,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   contacts: {
@@ -216,6 +219,22 @@ describe("engine account", () => {
     // The pass a minute later falls short, so a deposit may be missing again.
     await vi.advanceTimersByTimeAsync(50_000)
     expect(page.balance()).toEqual({ ...DAI, complete: false })
+  })
+
+  it("marks the first balance once it is read, and the deposits replayed once a pass completes", async () => {
+    vi.useFakeTimers()
+    const passes: DepositPass[] = ["short", "settling"]
+    const held = account({ replayDeposits: () => Promise.resolve(passes.shift() ?? "stored") })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(held.milestones.reached("firstBalance")).toBe(false)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(held.milestones.reached("firstBalance")).toBe(true)
+    expect(held.milestones.reached("depositsReplayed")).toBe(false)
+    // A pass that waits on L2 has stored every deposit the chain holds so far.
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(held.milestones.reached("depositsReplayed")).toBe(true)
   })
 
   it.each([
