@@ -29,6 +29,19 @@
       }
     ]
   },
+  "fea-vault-svdai2": {
+    "rateName": "Sandbox Vault Two Rate",
+    "yieldFrom": "A second test vault on the sandbox",
+    "moveBack": "Any time",
+    "risk": "Test funds only",
+    "provider": "the second sandbox vault",
+    "terms": [
+      {
+        "label": "Terms of Use",
+        "url": "https://docs.zk.money/terms"
+      }
+    ]
+  },
   "fea-vault-steakusdc": {
     "rateName": "Steakhouse Prime on Morpho",
     "new": true,

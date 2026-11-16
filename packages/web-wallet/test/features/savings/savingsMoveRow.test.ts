@@ -6,7 +6,11 @@ import {
   type MoveQuote,
   type MoveState,
 } from "@obsidion/front-core"
-import { savingsMoveFigure, savingsMoveStatus } from "../../../src/features/savings/savingsMove"
+import {
+  savingsMoveFigure,
+  savingsMoveStatus,
+  vaultSwapFigures,
+} from "../../../src/features/savings/savingsMove"
 import { savingsEtaCopy } from "../../../src/features/savings/savingsMoveTiming"
 import { moveRecord as move } from "../../support/moves"
 
@@ -109,6 +113,45 @@ describe("savingsMoveFigure", () => {
     expect(savingsMoveFigure(out, "savings")).toBeUndefined()
     expect(savingsMoveFigure({ ...out, assets: 11n * ONE }, "savings")).toBeUndefined()
     expect(savingsMoveFigure(out, "main")).toBe(9n * ONE)
+  })
+})
+
+describe("vaultSwapFigures", () => {
+  it("values what left at the source's price, and what landed at the destination's", () => {
+    // 100 shares at 1.07 USDS swap into a USDC vault at 1.05, quoted to take in 106 USDC.
+    const vaultSwapped = move({
+      direction: "out",
+      intoHoldingId: "fea-b",
+      amount: 100n * ONE,
+      quote: { ...quote(0n, 106n * USDC), routed: 99n * ONE },
+    })
+    expect(vaultSwapFigures(vaultSwapped, PRICE, USDC_VAULT)).toEqual({
+      left: 107n * ONE,
+      fee: (106n * ONE) / 99n,
+      net: 106n * ONE,
+    })
+    // The route ran: what the vault took in, then the shares it landed.
+    const ran = { ...vaultSwapped, assets: 105n * USDC }
+    expect(vaultSwapFigures(ran, PRICE, USDC_VAULT).landed).toBe(105n * ONE)
+    const landed = { ...ran, deposit: deposit(100n * ONE) }
+    expect(vaultSwapFigures(landed, PRICE, USDC_VAULT).landed).toBe(105n * ONE)
+    expect(vaultSwapFigures(landed, undefined, USDC_VAULT)).not.toHaveProperty("left")
+    expect(vaultSwapFigures(landed, PRICE)).toEqual({ left: 107n * ONE })
+  })
+
+  it("fixes a swap's fee at its quote, however the source's price grows", () => {
+    const vaultSwapped = move({
+      direction: "out",
+      intoHoldingId: "fea-b",
+      amount: 100n * ONE,
+      quote: { ...quote(0n, 106n * USDC), routed: 99n * ONE },
+    })
+    const grown = { ...PRICE, sharePrice: 2n * ONE }
+    expect(vaultSwapFigures(vaultSwapped, grown, USDC_VAULT)).toMatchObject({
+      left: 200n * ONE,
+      fee: (106n * ONE) / 99n,
+      net: 106n * ONE,
+    })
   })
 })
 
