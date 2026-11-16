@@ -9,7 +9,7 @@ import {
 } from "../../../src/ui/activity/ActivityFeedEntry/entryWords"
 import { fmt } from "../../../src/lib/fmt"
 import { activityStatus } from "../../../src/features/activity/activityView"
-import { shortL1Addr } from "../../../src/ui/format"
+import { shortAddr, shortL1Addr } from "../../../src/ui/format"
 import copy from "../../../src/ui/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
 
 const at = (hour: number, minute: number) => new Date(2026, 10, 30, hour, minute).getTime()
@@ -81,7 +81,7 @@ describe("entryWords", () => {
       },
       delayed: false,
     })
-    expect(row(withdrawal)).toEqual(["Rainbow", `${shortL1Addr(RAINBOW)} · 16:05`, "-$300"])
+    expect(row(withdrawal)).toEqual(["Rainbow", `${shortL1Addr(RAINBOW)} · 16:05`, "-$300.00"])
     const plain = item({
       kind: "withdrawal",
       ts: at(16, 5),
@@ -89,6 +89,29 @@ describe("entryWords", () => {
       delayed: false,
     })
     expect(row(plain)[0]).toBe("Ethereum")
+  })
+
+  it("shows every figure with cents and a thousands separator", () => {
+    const withdrawal = item({
+      kind: "withdrawal",
+      record: { phase: "done", recipient: RAINBOW, amount: "1000.02", tokenDecimals: 18 },
+      delayed: false,
+    })
+    expect(row(withdrawal)[2]).toBe("-$1,000.02")
+    const recovery = item({
+      kind: "deposit",
+      direction: "in",
+      intent: "deposit",
+      record: { phase: "claimed", walletAddress: WALLET, amount: "8400", tokenSymbol: "USDC" },
+      offer: { action: "recover" },
+    })
+    expect(row(recovery)[2]).toBe("$8,400.00")
+  })
+
+  it("titles a send to a bare address by the short address", () => {
+    expect(row(tx("success", { tx: { action: "send", status: "success", to: WALLET } }))[0]).toBe(
+      shortAddr(WALLET),
+    )
   })
 
   it("titles a deposit by its source, and a deposit that waits on a sweep says so", () => {
@@ -138,7 +161,7 @@ describe("entryWords", () => {
 
   it("titles a tag purchase by the tag and names the kind in the line", () => {
     const purchase = item({ kind: "tagPurchase", tag: "nightowl", price: 5n * DOLLAR })
-    expect(row(purchase)).toEqual(["@nightowl", "Tag purchase · 09:12", "-$5"])
+    expect(row(purchase)).toEqual(["@nightowl", "Tag purchase · 09:12", "-$5.00"])
   })
 
   it("titles a vault switch by the vault it lands in, unsigned on either account", () => {
