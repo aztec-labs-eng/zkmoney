@@ -12,10 +12,7 @@ export function errorMessage(e: unknown): string {
   return errorCopy(e) ?? (isPasskeyPolicyError(e) ? e.message : copy.unknown)
 }
 
-/**
- * The words of the first `WalletError` in `e`'s causes, its data filled in; undefined when there is
- * none or its code has none.
- */
+/** The copy for the first `WalletError` in `e`'s causes, if its code has any. */
 export function errorCopy(e: unknown): string | undefined {
   const found = walletErrorIn(e)
   if (!found) return undefined

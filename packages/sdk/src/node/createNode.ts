@@ -63,10 +63,7 @@ function withNodeMemo(node: AztecNode): AztecNode {
 }
 
 export interface CreateNodeOptions {
-  /**
-   * The fetch every JSON-RPC request goes through, for example the wallet's OHTTP fetch. Each
-   * request is sent once, with no retry.
-   */
+  /** The fetch every JSON-RPC request goes through. Each request is sent once, with no retry. */
   fetchImpl?: typeof fetch
   /** The most calls the client puts in one JSON-RPC batch. */
   maxBatchSize?: number
@@ -100,10 +97,8 @@ export function createNode(
 }
 
 /**
- * stdlib's `defaultFetch` over `fetchImpl`: `defaultFetch` calls the global fetch and has no seam.
- * A recorded exception to the no-copy rule (`docs/conventions/node-fetch-seam.md`), held to
- * `defaultFetch` by a parity test. A throw from `fetchImpl` passes through unwrapped, so its
- * wallet error code survives.
+ * stdlib's `defaultFetch` over `fetchImpl`, held to it by a parity test. A throw from `fetchImpl`
+ * passes through unwrapped, so its wallet error code survives.
  */
 function jsonRpcFetch(fetchImpl: typeof fetch, keyHeader: Record<string, string>): JsonRpcFetch {
   return async (host, body, extraHeaders = {}, noRetry = false) => {

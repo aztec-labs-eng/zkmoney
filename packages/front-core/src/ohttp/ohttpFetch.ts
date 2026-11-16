@@ -15,40 +15,25 @@ import {
 } from "@obsidion/ohttp"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 
-/**
- * Four of the largest padding buckets, sealed: far above the largest measured node response (about
- * 400 KB). It bounds memory, not traffic.
- */
+/** Bounds memory, not traffic: four of the largest padding buckets, sealed. */
 export const DEFAULT_MAX_RESPONSE_BYTES =
   4 * DEFAULT_PADDING_BUCKETS[DEFAULT_PADDING_BUCKETS.length - 1]! + ENCAPSULATED_RESPONSE_OVERHEAD
 
 export interface OhttpFetchOptions {
-  /** The relay resource that the client posts each encapsulated request to. */
   relayUrl: string
   /** The gateway's origin. The relay must be another origin (RFC 9458 §6). */
   gatewayOrigin: string
   /** The gateway's `application/ohttp-keys` list. The first P-256/AES-128-GCM key is used. */
   keyConfigs: Uint8Array
-  /** The fetch that reaches the relay. */
   fetchImpl?: typeof fetch
-  /** The largest encapsulated response the client reads, in bytes. */
+  /** Cap on the encapsulated response, in bytes. */
   maxResponseBytes?: number
 }
 
 /** A status whose response must not have a body (Fetch standard, "null body status"). */
 const isNullBodyStatus = (status: number) => status === 204 || status === 205 || status === 304
 
-/**
- * A `fetch` that sends each request through an Oblivious HTTP relay (RFC 9458) to the gateway,
- * which makes the request to its target. It holds no state between requests and never retries:
- * the Runtime's backoff owns retries.
- *
- * Failures are `WalletError`s: `ohttp.relayUnreachable` for a network error, a redirect or a relay
- * 5xx, `ohttp.rejected` for a relay or gateway 4xx, and `ohttp.invalidResponse` for a response that
- * is not `message/ohttp-res`, is over the cap, or does not open or decode. A relative request URL,
- * or a request that cannot be sealed, is an `invariant`. An abort rejects with the signal's reason,
- * as `fetch` does. A target's own status comes back as the returned `Response`'s status.
- */
+/** A `fetch` through the OHTTP relay. Never retries; failures are `ohttp.*` WalletErrors. */
 export function createOhttpFetch(options: OhttpFetchOptions): typeof fetch {
   const relay = absoluteUrl(options.relayUrl, "relayUrl")
   const gateway = absoluteUrl(options.gatewayOrigin, "gatewayOrigin")
@@ -137,7 +122,7 @@ async function discard(response: Response): Promise<void> {
   if (response.body) await bestEffort("unknown", response.body.cancel())
 }
 
-/** A request that cannot be sealed, for example without WebCrypto in an insecure context. */
+/** Sealing fails without WebCrypto, as in an insecure context. */
 async function seal(keyConfig: KeyConfig, request: Uint8Array) {
   try {
     return await encapsulateRequest(keyConfig, request)
@@ -166,10 +151,7 @@ function selectKey(keyConfigs: Uint8Array): KeyConfig {
   }
 }
 
-/**
- * Fields a binary HTTP request must not carry (RFC 9113 §8.2.2, RFC 9458 §5.1). The URL names the
- * host and the framing carries the length, so dropping them changes nothing the target sees.
- */
+/** Fields binary HTTP forbids (RFC 9113 §8.2.2, RFC 9458 §5.1); the URL and framing carry them. */
 const HOP_FIELDS: readonly string[] = [
   "host",
   "connection",
@@ -183,9 +165,8 @@ const HOP_FIELDS: readonly string[] = [
 ]
 
 /**
- * The target comes from the request's parsed absolute URL; the fragment never leaves the client.
- * URL parsing leaves a backslash raw in a query, which the codec refuses, so it is percent-encoded.
- * The codec refuses a path that starts with "//", as another host could be read from it.
+ * The fragment never leaves the client. URL parsing leaves a backslash raw in a query, which the
+ * codec refuses, so it is percent-encoded.
  */
 async function toBhttpRequest(request: Request): Promise<BhttpRequest> {
   const url = new URL(request.url)

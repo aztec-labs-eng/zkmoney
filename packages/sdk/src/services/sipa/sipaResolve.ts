@@ -63,12 +63,9 @@ export async function resolveSipaAddress(
 }
 
 /**
- * A client's `ccipRead` option that sends the CCIP-read (EIP-3668) gateway request through
- * `fetchImpl`, because viem's own request calls the global fetch. It follows viem's `ccipRequest`:
- * each URL in order, a refusal as an `HttpRequestError` with its status (so
- * {@link resolveSipaAddress} still sees a 409), and a body that is not hex data moves on to the
- * next URL. Unlike viem, an unreadable error body keeps the status, and a throw from `fetchImpl`
- * ends the lookup as itself, so a wallet error code stays in the cause chain.
+ * A `ccipRead` option that sends the CCIP-read (EIP-3668) gateway request through `fetchImpl`;
+ * viem's own request calls the global fetch. A throw from `fetchImpl` ends the lookup as itself,
+ * so a wallet error code stays in the cause chain.
  */
 export function ccipReadOver(fetchImpl: typeof fetch): {
   request: (parameters: CcipRequestParameters) => Promise<Hex>

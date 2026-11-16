@@ -169,10 +169,7 @@ export type WebWalletConfig = {
   portals: { main: readonly string[]; savings: readonly SavingsPortal[] } | undefined
   /** Empty where the profile carries none. */
   holdingCopy: HoldingCopy
-  /**
-   * The build's OHTTP relay and gateway. Absent means every request goes direct, as on the sandbox
-   * and on any tier without a gateway.
-   */
+  /** The build's OHTTP relay and gateway. Absent, every request goes direct. */
   ohttp?: OhttpConfig
   /** The page's one OHTTP fetch, which boot builds from `ohttp`. Read it through `ohttpFetchOf`. */
   ohttpFetch?: typeof fetch
@@ -700,10 +697,7 @@ export function ohttpFetchOf(config: WebWalletConfig): typeof fetch | undefined 
   return config.ohttpFetch
 }
 
-/**
- * The fetch for the endpoint of `kind`: the OHTTP fetch when the build or profile chose the URL,
- * else undefined (the global fetch). A URL the user set in Settings goes direct.
- */
+/** The OHTTP fetch for an endpoint the build or profile chose. A URL the user set goes direct. */
 export function endpointFetch(
   config: WebWalletConfig,
   kind: EndpointKind,
@@ -712,15 +706,13 @@ export function endpointFetch(
   return fetchImpl && config.endpoints[kind].isDefault ? fetchImpl : undefined
 }
 
-/** `createNode`'s options for the page's node. */
 export function nodeOptions(config: WebWalletConfig): CreateNodeOptions {
   return { fetchImpl: endpointFetch(config, "node") }
 }
 
 /**
- * The page's address screener. Over OHTTP the gateway reaches Predicate, so a same-origin proxy
- * base gives way to the service's absolute default, and the key that proxy injected must come from
- * the gateway.
+ * The page's address screener. Over OHTTP the gateway reaches Predicate and adds its key, so a
+ * same-origin proxy base is dropped for the service's absolute default.
  */
 export function addressScreener(config: WebWalletConfig): AddressScreener {
   if (!config.predicate) return passThroughScreener

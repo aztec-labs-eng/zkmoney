@@ -1,7 +1,6 @@
 /**
- * createNode's `fetchImpl` adapter re-expresses stdlib's `defaultFetch`, a recorded exception
- * (docs/conventions/node-fetch-seam.md). Each case drives both through the node client over the same
- * answer and fails when they send different requests or reach the caller differently.
+ * createNode's `fetchImpl` adapter copies stdlib's `defaultFetch`. Each case drives both and fails
+ * when they send different requests or reach the caller differently.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"

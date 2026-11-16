@@ -193,9 +193,9 @@ export type ErrorCode =
   | "move.signerUnreachable"
   /** The OHTTP relay could not be reached, it redirected, or it answered 5xx. */
   | "ohttp.relayUnreachable"
-  /** The OHTTP relay or gateway refused the request with a 4xx, for example an unknown key id. */
+  /** The OHTTP relay or gateway refused the request with a 4xx. */
   | "ohttp.rejected"
-  /** The OHTTP response could not be read: wrong media type, over the cap, or it did not open. */
+  /** The OHTTP response could not be read. */
   | "ohttp.invalidResponse"
   | "timeout"
   | "aborted"
@@ -223,10 +223,7 @@ export class WalletError extends Error {
   }
 }
 
-/**
- * The first `WalletError` in `e`'s cause chain, `e` itself included. Clients wrap what their fetch
- * throws: viem as a `cause`, stdlib's JSON-RPC client as a `cause` object's `data`.
- */
+/** The first `WalletError` in `e`'s cause chain, `e` included: clients wrap what fetch throws. */
 export function walletErrorIn(e: unknown): WalletError | undefined {
   const seen = new Set<unknown>()
   for (let at = e; typeof at === "object" && at !== null && !seen.has(at); ) {

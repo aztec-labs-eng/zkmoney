@@ -1,5 +1,3 @@
-// A wallet error a client wrapped still names the failure; the real wrappers are tested where the
-// clients live (front-core's and sdk's OHTTP tests).
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { WalletError, toFailure } from "../../dist/errors/index.js"
