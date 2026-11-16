@@ -223,33 +223,32 @@ Apply the prod account root's Sentinel subscription removal before applying the 
 
 ## ohttp-gateway
 
-The wallet's Oblivious HTTP gateway. The relay posts each sealed request to `/gateway` (or `/.well-known/ohttp-gateway`); the gateway opens it, sends it to an allow-listed target with the API keys the bundle does not carry, and seals the answer. Code and the `TARGETS` format: [`packages/backend/ohttp-gateway`](../../packages/backend/ohttp-gateway/README.md). No tier enables it yet (`enable_ohttp_gateway`).
+The wallet's Oblivious HTTP gateway (RFC 9458). A relay posts each sealed request to `/gateway` or `/.well-known/ohttp-gateway`. The gateway opens it, sends it to an allow-listed target with the API keys the bundle does not carry, and seals the answer. No tier enables it yet (`enable_ohttp_gateway`).
 
-### Secrets
+### Configuration
 
-| Key | Notes |
-| --- | --- |
-| `KEY_SEED` | Current key. Generated; never `--rotate` it, builds pin its key. See [OHTTP gateway keys](#ohttp-gateway-keys) |
-| `KEY_SEED_NEXT` | Set only during a rotation (`openssl rand -hex 32`) |
-| `TARGETS` | The allow-list: per target its origin, routes, passed and injected fields, caps, timeout, concurrency and rate. Start from [`targets.example.json`](../../packages/backend/ohttp-gateway/targets.example.json) and set the tier's origins. Secrets appear as `{ "env": "NAME" }`. A standard SSM parameter holds 4 KB |
-| `AZTEC_NODE_API_KEY`, `L1_RPC_URL` | Mirrors of `deploy/AZTEC_NODE_API_KEY` and `common/L1_RPC_URL` |
-| `PREDICATE_API_KEY` | Its own value, so it outlives `web-wallet/PREDICATE_API_KEY` |
+| Variable | Source | Notes |
+| --- | --- | --- |
+| `KEY_SEED` | SSM, generated | 32 bytes of hex. Builds pin its key, so never `--rotate` it; see [OHTTP gateway keys](#ohttp-gateway-keys) |
+| `KEY_SEED_NEXT` | SSM | Set only during a rotation (`openssl rand -hex 32`) |
+| `TARGETS` | SSM | The JSON allow-list. Start from [`targets.example.json`](../../packages/backend/ohttp-gateway/targets.example.json) and set the tier's origins. A secret is a `{ "env": "NAME" }` reference to a variable below. A standard SSM parameter holds 4 KB |
+| `AZTEC_NODE_API_KEY`, `L1_RPC_URL` | SSM | Mirrors of `deploy/AZTEC_NODE_API_KEY` and `common/L1_RPC_URL` |
+| `PREDICATE_API_KEY` | SSM | Its own value, not a mirror of `web-wallet/PREDICATE_API_KEY` |
+| `MEMORY_BUDGET_BYTES` | Terraform | Half of `ohttp_gateway_memory`. Default 256 MiB |
+| `MAX_IN_FLIGHT`, `MAX_CONNECTIONS` | Defaults | 256 requests in flight, 1024 open connections |
+| `PORT` | Terraform | 5080 |
 
-A key id is derived from its seed, so promoting `KEY_SEED_NEXT` keeps its id: to finish a rotation, put the next seed's value in `KEY_SEED`, delete `KEY_SEED_NEXT`, and re-roll. The gateway refuses to boot when the two seeds give the same id; generate another next seed.
+The comments on `targetSchema` in [`src/config.ts`](../../packages/backend/ohttp-gateway/src/config.ts) say what each `TARGETS` field means. Keep the account-service POSTs `"enabled": false`: they are not idempotent and the gateway keeps no replay cache, so a relay could replay a claim.
 
-Every request comes from the relay, so the gateway's WAF counts all callers together (`ohttp_gateway_rate_limit_per_5min`), not per IP, and blocks every path but the four routes. Keep the rate rules in count mode (`ohttp_gateway_waf_count_mode`) until `ohttp_gateway_relay_egress_cidrs` holds the vendor's egress ranges: in block mode, one direct caller could fill the shared limit and shut out every user. Targets are inside the ciphertext, so per-target limits are `concurrency` and `ratePerMinute` in `TARGETS`. While the independent relay is down, users move to a stand-in relay ([below](#ohttp-gateway-keys)); the gateway is unchanged.
+The gateway refuses to boot unless every target's `concurrency` × padded `maxResponseBytes` × 4 fits in `MEMORY_BUDGET_BYTES`. Raising a cap or a concurrency may need more `ohttp_gateway_memory`.
 
-Until the account-service POSTs are idempotent, `TARGETS` keeps them `"enabled": false`: the gateway keeps no replay cache, so a relay could replay a claim. Enable none of them before that lands.
-
-The task holds requests and responses whole. The gateway refuses to boot unless every target's `concurrency` × padded `maxResponseBytes` × 4 fits in `MEMORY_BUDGET_BYTES` (half of `ohttp_gateway_memory`) with room for one largest request; a raise in a target's caps or concurrency may need more memory. Past the budget, or `MAX_IN_FLIGHT`, it answers 503 before reading the body.
+Every request comes from a relay, so the WAF limits all callers together, not per IP. Keep its rate rules in count mode (`ohttp_gateway_waf_count_mode`) until `ohttp_gateway_relay_egress_cidrs` holds the relay's egress ranges: in block mode, one direct caller could use up the shared limit.
 
 ### Logs and alarms
 
-No line per request. Each minute, one JSON line per target that had traffic (`event: ohttp.minute`), written at a random time within the next minute: `target` (a `TARGETS` name, or `none`), `requests`, `status2xx`/`status4xx`/`status5xx`, a count per outcome (`ok`, `notAllowed`, `timeout`, `keyRejected`, `undecryptable`, …), byte totals rounded up to a power of two, and `latencyP50Ms`/`latencyP95Ms` as histogram bucket bounds. Never a body, path, method, JSON-RPC id, origin, error message, or one request's time, size or latency. The tier alarms on each target's 4xx, 5xx and p95 latency and on refused key ids and undecryptable requests, from these lines; a target's own 4xx counts too.
+The gateway logs no single request. Each minute it writes one JSON line per target that had traffic (`event: ohttp.minute`): counts per status class and per outcome, rounded byte totals, and p50 and p95 latency. The tier alarms on each target's 4xx, 5xx and p95 latency, and on refused key ids and undecryptable requests.
 
-A gateway that answers `ohttp.rejected` to every wallet usually holds a key the build does not pin: compare `GET https://gateway.$ZONE/ohttp-keys` (base64) with the pin.
-
-Off-chain ENS gateways outside our `ensDomain` are not targets, so resolving such a name fails under OHTTP.
+When every wallet gets `ohttp.rejected`, the gateway usually lacks the key the build pins. Compare `GET https://gateway.$ZONE/ohttp-keys` with the pin.
 
 ## OHTTP gateway keys
 
@@ -259,9 +258,9 @@ The live profile can only pick one of the build's stand-ins by name. To pick one
 
 A build uses the first usable key in its pin and never refetches keys. A gateway without that key answers 4xx, which the wallet shows as `ohttp.rejected` until the user updates. To rotate:
 
-1. Give the gateway the next key beside the current one, and check that `GET /ohttp-keys` serves both.
+1. Set `KEY_SEED_NEXT`, re-roll, and check that `GET /ohttp-keys` serves both keys.
 2. Put the new key first in the pin and release.
-3. Remove the old key from the gateway once the oldest supported Desktop build that pins it is retired.
+3. Once the oldest supported Desktop build that pins the old key is retired, copy `KEY_SEED_NEXT` into `KEY_SEED`, delete `KEY_SEED_NEXT`, and re-roll. A key id is derived from its seed, so the promoted key keeps its id.
 
 A relay or gateway URL moves the same way: change the pin, release, and keep the old URL serving until the builds that pin it are retired.
 

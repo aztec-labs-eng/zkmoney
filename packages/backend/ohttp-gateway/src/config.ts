@@ -21,7 +21,7 @@ const routeSchema = z
     method: z.string().regex(METHOD),
     /** A regular expression the whole path, with its query, must match. */
     path: z.string().min(1),
-    /** False keeps the route listed but refused, until it is safe to replay (plan D5). */
+    /** False keeps the route listed but refused. */
     enabled: z.boolean().default(true),
   })
   .strict()
