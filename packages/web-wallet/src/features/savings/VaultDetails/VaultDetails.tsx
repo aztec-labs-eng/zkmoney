@@ -3,8 +3,10 @@ import { useStore } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
+import { useActivityHost } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
 import { selectHoldingRows, type HoldingRowView } from "../holdingRows"
+import { selectVaultSwappable } from "../savingsLine"
 import { etaPhrase, moveNowEta, useSavingsMoveTiming } from "../savingsMoveTiming"
 import copy from "./VaultDetails.copy"
 import styles from "./VaultDetails.module.css"
@@ -33,12 +35,18 @@ export function VaultDetails({
   onMoveOut: () => void
   onClose: () => void
 }) {
-  const { savingsLine, device, page } = useSession()
+  const { savingsLine, device, page, vaultSwapTargets } = useSession()
   const savings = useStore(savingsLine)
   const hidden = useStore(device, (s) => s.hideBalances)
   const now = useStore(page.wallClock)
   const timing = useSavingsMoveTiming()
-  const row = selectHoldingRows(savings, page.config.holdingCopy).find((r) => r.id === holdingId)
+  const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
+    selectVaultSwappable(savings, targets, holdingId),
+  )
+  const { arriving } = useActivityHost().feed
+  const row = selectHoldingRows(savings, page.config.holdingCopy, arriving.vaultSwapping).find(
+    (r) => r.id === holdingId,
+  )
   if (!row) return null
   const eta = timing && moveNowEta(timing, now)
   const line = <HoldingLineRow row={row} hidden={hidden} />
@@ -71,7 +79,7 @@ export function VaultDetails({
           <PrimaryGradientButton title={copy.add} testId="vault-details-add" onClick={onAdd} />
         )}
         <PrimaryGradientButton
-          title={copy.out}
+          title={vaultSwappable ? copy.move : copy.out}
           buttonStyle="secondary"
           testId="vault-details-out"
           isDisabled={!row.held}

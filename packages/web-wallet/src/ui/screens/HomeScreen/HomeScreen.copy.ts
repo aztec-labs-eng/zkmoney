@@ -36,6 +36,7 @@ export default {
     withdraw: "Withdraw",
     addToSavings: "Add to Savings",
     moveToMain: "Move to Main Account",
+    moveFunds: "Move funds",
   },
   depositFunds: "Deposit funds",
   shareTag: {
