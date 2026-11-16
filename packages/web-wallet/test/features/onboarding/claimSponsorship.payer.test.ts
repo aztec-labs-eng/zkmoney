@@ -5,16 +5,14 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-const { loadClaimFpcPolicy, registerSponsorFpc, hasClaimFpcSubscription } = vi.hoisted(() => ({
-  loadClaimFpcPolicy: vi.fn(),
-  registerSponsorFpc: vi.fn(),
+const { claimSponsorRail, hasClaimFpcSubscription } = vi.hoisted(() => ({
+  claimSponsorRail: vi.fn(),
   hasClaimFpcSubscription: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   claimFpcPolicySponsorsAnyCall: () => true,
-  loadClaimFpcPolicy,
-  registerSponsorFpc,
+  claimSponsorRail,
   hasClaimFpcSubscription,
 }))
 const { collectOnboardingKeys, buildClaimSubscribeWitness } = vi.hoisted(() => ({
@@ -29,10 +27,10 @@ vi.mock("../../../src/features/registration/registrationDeps", () => ({
   buildClaimSubscribeWitness,
 }))
 
+import type { SponsorAccounts } from "@obsidion/front-core"
 import {
   claimSponsorContext,
   noteSubscribed,
-  type SponsorAccounts,
 } from "../../../src/features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
 import { closeSession } from "../../../src/session/session"
@@ -50,8 +48,16 @@ let fpcSerial = 0
 async function setup(subscribed: string[], accounts: SponsorAccounts) {
   vi.clearAllMocks()
   const fpc = `0x${(0x1000 + ++fpcSerial).toString(16).padStart(64, "0")}`
-  loadClaimFpcPolicy.mockResolvedValue({ rail: RAIL, fpcAddress: address(fpc) })
-  registerSponsorFpc.mockResolvedValue(REGISTERED)
+  claimSponsorRail.mockResolvedValue({
+    sponsor: {
+      fpcAddress: address(fpc),
+      fpcArtifact: REGISTERED,
+      railId: RAIL.railId,
+      gate: RAIL.gate,
+      policy: RAIL.policy,
+    },
+    rail: RAIL,
+  })
   hasClaimFpcSubscription.mockImplementation(async (_w, _f, _a, user: { toString(): string }) =>
     subscribed.includes(user.toString()),
   )
