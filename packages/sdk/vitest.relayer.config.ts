@@ -12,6 +12,7 @@ export default defineConfig({
       "test/sandbox/skySavings.relayer.test.ts",
       "test/sandbox/forwardingTable.relayer.test.ts",
       "test/sandbox/vaultMoves.relayer.test.ts",
+      "test/sandbox/vaultSwap.relayer.test.ts",
       "test/sandbox/stablecoinWithdrawal.relayer.test.ts",
     ],
     exclude: [],
