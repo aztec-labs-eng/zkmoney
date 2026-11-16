@@ -199,14 +199,17 @@ describe("withdrawals", () => {
     expect(only({ items: [withdrawal(extra)] })?.type).toBe(type)
   })
 
-  it("sends what arrived, with the rest of the gross burned as the fee", () => {
-    expect(only({ items: [withdrawal()] })).toMatchObject({
-      sent: { amount: "9.5", currency: "DAI" },
-      fee: { amount: "0.5", currency: "DAI" },
-      aztecTxHash: "0xl2",
-      ethereumTxHash: "0xl1",
-    })
-  })
+  it.each(["DAI", "OXDAI"])(
+    "sends what arrived, with the rest of the gross burned as the fee, in DAI for a %s record",
+    (tokenSymbol) => {
+      expect(only({ items: [withdrawal({ tokenSymbol })] })).toMatchObject({
+        sent: { amount: "9.5", currency: "DAI" },
+        fee: { amount: "0.5", currency: "DAI" },
+        aztecTxHash: "0xl2",
+        ethereumTxHash: "0xl1",
+      })
+    },
+  )
 })
 
 describe("upgrade batches", () => {
