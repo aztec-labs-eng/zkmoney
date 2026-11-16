@@ -65,6 +65,7 @@ import { acrossBridge } from "../../../session/walletChains"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
+import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import {
   useRegistrationDepositEntry,
   type RegistrationDepositEntry,
@@ -199,7 +200,7 @@ export interface ActivityHost {
   copiedLinkId: string | null
   registration?: RegistrationDepositEntry
   /** The price of the holding a move is in, once read. */
-  movePrice(holdingId: string): HoldingPrice | undefined
+  movePrice(holdingId: string | undefined): HoldingPrice | undefined
   /** What values an upgrade run in its credited asset. */
   upgradePricing: UpgradePricing
   /** The decimals of the row a deposit of `token` settles on. */
@@ -265,7 +266,8 @@ export function ActivityDetailHost({
   const { checkAgain } = useWithdrawals()
   const savingsLine = useStore(session.savingsLine)
   const holdingPrices = useHoldingPrices()
-  const movePrice = (holdingId: string) => holdingPrices.get(holdingId)
+  const movePrice = (holdingId: string | undefined) =>
+    holdingId === undefined ? undefined : holdingPrices.get(holdingId)
   const settleTask = session.tasks.settleMoves
   const recoverable = useStore(session.recoverableRails)
   const runnable = useStore(session.runnableRails)
@@ -617,6 +619,7 @@ export function ActivityDetailHost({
           savedWallets.find((w) => w.address.toLowerCase() === bridgeIn.depositor.toLowerCase())
         return (
           <DepositDetailModal
+            readsFills={readsBridgeFills(session.page.config)}
             record={record}
             bridgeIn={
               bridgeIn && {
@@ -670,6 +673,7 @@ export function ActivityDetailHost({
             state={item.state}
             burn={burn}
             price={holdingPrices.get(move.holdingId)}
+            into={movePrice(move.intoHoldingId)}
             eta={savingsEta(move, burn)}
             onCheckAgain={settleTask ? () => void session.wake(settleTask) : undefined}
             exit={

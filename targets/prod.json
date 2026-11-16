@@ -11,5 +11,36 @@
     "l1ChainId": 1,
     "xmtpEnv": "production",
     "rollupVersion": "2070860440"
+  },
+  "portals": {
+    "main": ["0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042"],
+    "savings": [
+      {
+        "id": "fea-sky-v6",
+        "portal": "0x2EbFEE284bABf94869FAC44BC85eDb3C34e536D8",
+        "base": "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042",
+        "conversion": "DaiUsds"
+      }
+    ]
+  },
+  "holdings": ["fea-sky-v6"],
+  "holdingCopy": {
+    "fea-sky-v6": {
+      "rateName": "Sky Savings Rate",
+      "yieldFrom": "Sky Savings Rate, set by Sky governance",
+      "moveBack": "Any time",
+      "risk": "Low · backed 1:1 by dollar assets",
+      "provider": "Sky",
+      "terms": [
+        {
+          "label": "Terms of Use",
+          "url": "https://docs.sky.money/legal/skybase-international/terms-of-use"
+        },
+        {
+          "label": "User Risks",
+          "url": "https://docs.sky.money/legal/skybase-international/user-risks"
+        }
+      ]
+    }
   }
 }
