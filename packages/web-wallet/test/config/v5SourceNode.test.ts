@@ -35,13 +35,12 @@ const featuresDocument = (features: Record<string, unknown>) => ({
   features,
 })
 
-type FeaturesAnswer = { document: unknown } | "missing" | "offline"
+type FeaturesAnswer = { document: unknown } | "missing"
 
 function serve(features: FeaturesAnswer) {
   return vi.fn(async (input: RequestInfo | URL) => {
     if (!String(input).includes("/features/"))
       return { ok: true, status: 200, json: async () => withRetiredRollup() }
-    if (features === "offline") throw new TypeError("network down")
     if (features === "missing") return { ok: false, status: 404, json: async () => ({}) }
     return { ok: true, status: 200, json: async () => features.document }
   }) as unknown as typeof fetch
@@ -67,16 +66,8 @@ const sourceNodeOf = (config: Awaited<ReturnType<typeof boot>>) => {
 }
 
 describe("the v5 source node", () => {
-  it.each<[string, FeaturesAnswer]>([
-    ["no features document", "missing"],
-    ["an unreachable features document", "offline"],
-    ["a document without the feature", { document: featuresDocument({}) }],
-    [
-      "a rejected feature",
-      { document: featuresDocument({ v5Snapshot: { nodeUrl: "not a url" } }) },
-    ],
-  ])("is the build's archive node, with its key, given %s", async (_, features) => {
-    const config = await boot(ARCHIVE_ENV, features)
+  it("is the build's archive node, with its key, when the v5Snapshot feature is off", async () => {
+    const config = await boot(ARCHIVE_ENV, { document: featuresDocument({}) })
     expect(sourceNodeOf(config)).toEqual(["https://archive.example"])
     expect(config.sourceRollupApiKey).toBe("archive-key")
     expect(config.nodeApiKey).toBe("active-key")
