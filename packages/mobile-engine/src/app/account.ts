@@ -66,6 +66,7 @@ import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
+import { ownNoteOnly } from "./rotatedAccount"
 import { passkeySigner } from "./signer"
 
 /** The booted wallet and what named its chain. */
@@ -212,8 +213,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     }
   }
 
-  /** The ClaimFPC a batch of the account's rides on the registered rail, as the web wallet's does. */
-  const registeredSponsor = async (rail: RegisteredRailDeps) => {
+  /**
+   * The ClaimFPC a batch of the account's rides on the registered rail, as the web wallet's does. A
+   * rotated account rides only a note it holds itself.
+   */
+  const registeredSponsor = async (rail: RegisteredRailDeps, passkeys: readonly string[]) => {
     const loaded = await claimSponsorRail(wallet, contracts, RAIL_REGISTERED)
     if (loaded.rail.gate !== "registration") {
       throw new WalletError(
@@ -221,11 +225,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         `the ${RAIL_REGISTERED} rail gates on ${loaded.rail.gate}, which this page cannot satisfy`,
       )
     }
-    return registeredRailSponsor(rail, {
+    const picked = registeredRailSponsor(rail, {
       ...loaded,
       railName: RAIL_REGISTERED,
       accounts: await rail.accounts(loaded.sponsor),
     })
+    return passkeys.length > 1 ? ownNoteOnly(picked) : picked
   }
 
   /**
@@ -323,7 +328,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       account,
       token: main,
       prepare: async () => main.setTeeSigner(await connected()),
-      sponsor: () => registeredSponsor(rail),
+      sponsor: () => registeredSponsor(rail, found.passkeys),
       subscribed: (paid: ClaimSponsorContext) =>
         subscriptions.landed(subscriptionKey(account, paid.fpcAddress, paid.railId)),
       paylinks: () => paylinks().ready(),

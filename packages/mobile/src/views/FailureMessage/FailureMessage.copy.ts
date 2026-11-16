@@ -20,6 +20,8 @@ export const copy: FailureCopy = {
     "sponsorship.registrationPending":
       "Your account is still being set up on the network. Try again in a few minutes.",
     "account.outdated": "This account changed on another device. Sign out and sign in again.",
+    "account.rotated":
+      "Payments from an account with a backup passkey aren't in the app yet. Nothing was sent. Send from the zk.money web wallet.",
   },
   fallback: "Something went wrong.",
 }
