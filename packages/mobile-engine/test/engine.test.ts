@@ -98,6 +98,8 @@ const facts = {
   threads: true,
   prover: "wasm",
 } as const
+/** The facts as the page posts them. */
+const posted = { protocol: 1, ...facts } as const
 
 /** The engine with its states as the app hears them. */
 function running(
@@ -145,8 +147,8 @@ describe("engine state", () => {
     const page = (open = running(() => Promise.resolve(booted())))
     await page.settled()
     expect(page.states).toEqual([
-      { ...facts, wallet: "loading" },
-      { ...facts, wallet: "ready", store: "opfs", rollupAddress: ROLLUP, identity: "l1" },
+      { ...posted, wallet: "loading" },
+      { ...posted, wallet: "ready", store: "opfs", rollupAddress: ROLLUP, identity: "l1" },
     ])
   })
 
@@ -159,7 +161,7 @@ describe("engine state", () => {
     const page = (open = running(() => boots.shift()!()))
     await vi.advanceTimersByTimeAsync(0)
     expect(page.states.at(-1)).toEqual({
-      ...facts,
+      ...posted,
       wallet: "failed",
       failure: { code: "config.invalid" },
     })

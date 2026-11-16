@@ -24,6 +24,7 @@ import type {
   EngineRequests,
   EngineState,
   PasskeyAssertion,
+  ProtocolVersion,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
@@ -99,6 +100,8 @@ export interface Engine {
   request(method: string, params: string): Promise<string>
   close(): void
 }
+
+const PROTOCOL: ProtocolVersion = 1
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -217,6 +220,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const state = derived(
     [wallet, opened, balance(), replayed, activity, contacts],
     (booted, held, read, complete, list, people): EngineState => ({
+      protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
       threads: deps.threads,
