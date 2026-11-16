@@ -32,9 +32,6 @@ export const APPLE_OIDC_ISSUER = "https://appleid.apple.com"
 export const SUPPORTED_OIDC_ISSUERS = [GOOGLE_OIDC_ISSUER, APPLE_OIDC_ISSUER] as const
 
 export class PublicKeyRegistry {
-  /** `fetchImpl` carries the OIDC discovery and JWKS reads; the global fetch when absent. */
-  constructor(private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init)) {}
-
   /**
    * Compute correct Barrett reduction parameter for 2048-bit RSA (35 limbs of 120 bits)
    * Matches the updated noir_rsa v0.10.0 implementation
@@ -105,15 +102,13 @@ export class PublicKeyRegistry {
 
   /** OIDC discovery: resolve the issuer's `.well-known/openid-configuration` to its current `jwks_uri`. */
   public async getPublicKeysByIssuer(issuer: string): Promise<PublicKey[]> {
-    const response = await this.fetchImpl(
-      `${issuer.replace(/\/$/, "")}/.well-known/openid-configuration`,
-    )
+    const response = await fetch(`${issuer.replace(/\/$/, "")}/.well-known/openid-configuration`)
     const { jwks_uri } = z.object({ jwks_uri: z.string().url() }).parse(await response.json())
     return this.getPublicKeysByUrl(jwks_uri)
   }
 
   private async getPublicKeysByUrl(url: string): Promise<PublicKey[]> {
-    const response = await this.fetchImpl(url)
+    const response = await fetch(url)
     const data = await response.json()
     const res = z
       .object({

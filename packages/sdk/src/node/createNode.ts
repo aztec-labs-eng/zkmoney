@@ -65,8 +65,6 @@ function withNodeMemo(node: AztecNode): AztecNode {
 export interface CreateNodeOptions {
   /** The fetch every JSON-RPC request goes through. Each request is sent once, with no retry. */
   fetchImpl?: typeof fetch
-  /** The most calls the client puts in one JSON-RPC batch. */
-  maxBatchSize?: number
 }
 
 /**
@@ -83,7 +81,7 @@ export function createNode(
   url: string,
   apiKey?: string,
   batchWindowMS?: number,
-  { fetchImpl, maxBatchSize }: CreateNodeOptions = {},
+  { fetchImpl }: CreateNodeOptions = {},
 ): AztecNode {
   const keyHeader: Record<string, string> = apiKey ? { [AZTEC_API_KEY_HEADER]: apiKey } : {}
   const fetch: JsonRpcFetch | undefined = fetchImpl
@@ -93,7 +91,7 @@ export function createNode(
         defaultFetch(host, body, { ...extraHeaders, ...keyHeader }, noRetry)
     : undefined
 
-  return withNodeMemo(createAztecNodeClient(url, { fetch, batchWindowMS, maxBatchSize }))
+  return withNodeMemo(createAztecNodeClient(url, { fetch, batchWindowMS }))
 }
 
 /**

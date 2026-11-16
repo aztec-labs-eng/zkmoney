@@ -120,8 +120,6 @@ export class TokenService extends ServiceContractBase {
     wallet: ObsidionWallet,
     public account: Account,
     teeSigner?: RegisteredTeeSigner,
-    /** Carries the `/relayer-address` read; the global fetch when absent. */
-    private readonly relayerFetch: typeof fetch = (input, init) => fetch(input, init),
   ) {
     // Single-asset by construction: the contract binding is always the
     // consolidated oxideToken — callers don't (and can't) pick a token.
@@ -135,7 +133,6 @@ export class TokenService extends ServiceContractBase {
     teeSigner?: RegisteredTeeSigner,
     relayerUrl?: string,
     relayerHeaders?: Record<string, string>,
-    relayerFetch?: typeof fetch,
   ): Promise<TokenService> {
     const holderAccount = (await wallet.getAccounts()).some((acc) =>
       acc.item.equals(account.getAddress()),
@@ -145,7 +142,7 @@ export class TokenService extends ServiceContractBase {
       throw new Error("Account not found in wallet")
     }
 
-    const service = new TokenService(wallet, account, teeSigner, relayerFetch)
+    const service = new TokenService(wallet, account, teeSigner)
     await service.ensureContractsRegistered()
 
     if (contractAddress) {
@@ -197,10 +194,7 @@ export class TokenService extends ServiceContractBase {
     if (!url) return
 
     try {
-      const res = await this.relayerFetch(
-        `${url}/relayer-address`,
-        headers ? { headers } : undefined,
-      )
+      const res = await fetch(`${url}/relayer-address`, headers ? { headers } : undefined)
       if (!res.ok) {
         console.warn(
           `[TokenService] relayer-address fetch failed (${res.status}); claim notes may stay invisible`,
