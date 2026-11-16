@@ -9,8 +9,8 @@ The Withdraw screen offers two destinations, and lists the wallets you saved:
 - **To an Ethereum address.** Any Ethereum address you control. The funds can arrive as DAI, or be
   swapped on the way out to USDC, USDT or ETH. This is also where you withdraw to a fresh address:
   a new address with no history, which zk.money can fund with a little ETH for gas at the same
-  time, so nothing on the public chain connects it back to you. See
-  [Withdrawing to a fresh address](#fresh-address).
+  time, so you never send it gas from an address of yours. The withdrawal itself is public: its
+  amount, time and recipient show on Ethereum. See [Withdrawing to a fresh address](#fresh-address).
 - **To your app, card or wallet.** An address on another chain, where the funds arrive as USDC or
   USDT. See [Withdrawing to another chain](#other-chain).
 
@@ -108,6 +108,10 @@ What to watch for:
 3. **Pick a speed and confirm with your passkey.** The withdrawal leaves your balance as DAI and is
    released on Ethereum as usual. A relayer then swaps the DAI to USDC or USDT through Curve, and
    Across delivers it to your address on the chain you chose.
+
+A withdrawal to another chain is public, like one to Ethereum: the amount, the time and the
+recipient show onchain on Ethereum and on the chain you chose, and Across sees them. Your balance
+and your payments inside zk.money stay on the Aztec Network.
 
 ## What it costs
 

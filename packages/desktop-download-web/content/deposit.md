@@ -86,6 +86,11 @@ What to watch for:
 - **The $5,000 cap counts what leaves your wallet,** at the price of the bridge quote.
 - **If the bridge does not deliver in time,** Across returns the funds to your wallet on the chain
   you sent from, sometimes as a different token. The sheet tells you which, and you can try again.
+- **The bridge is public.** The amount, the time and your wallet's address show onchain on the chain
+  you send from. Across's delivery to your deposit address shows on Ethereum and names that wallet
+  as the depositor, and Across sees both legs. What stays private is the same as for any deposit:
+  once the funds arrive, your balance and your payments are on the Aztec Network, and no amount or
+  name from them reaches a public chain. See [Privacy](/docs/privacy).
 
 ## Troubleshooting failed deposits
 
