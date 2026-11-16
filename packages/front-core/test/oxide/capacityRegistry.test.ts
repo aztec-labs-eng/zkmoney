@@ -65,7 +65,12 @@ const page = {
     oxideTuple: {
       read: async () => {
         if (tuple.fail) throw fetchFailed
-        return { chainId: tuple.chainId, portal: PORTAL, token: TOKEN, underlying: tuple.underlying }
+        return {
+          chainId: tuple.chainId,
+          portal: PORTAL,
+          token: TOKEN,
+          underlying: tuple.underlying,
+        }
       },
     },
     oxideDeployment: {
