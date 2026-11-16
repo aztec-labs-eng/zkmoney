@@ -449,23 +449,25 @@ export interface SwapRecoverer {
 }
 
 /**
- * Plan the swap leg of an ETH burn: it burns to oxide's counterfactual SwapEscrow instead of the
- * recipient, and the sdk pairs the escrow's swap with the release in the Broadcaster call riding the
- * burn tx, so a mined burn implies a mined broadcast. Call it before the record exists, so a bad
- * manifest aborts with nothing persisted and the escrow args land on the record before the burn is
- * sent.
+ * Plan the swap leg of a burn that pays a swap escrow: an ETH one, or a signed-in link claim's. It
+ * burns to oxide's counterfactual SwapEscrow instead of the recipient, and the sdk pairs the
+ * escrow's swap with the release in the Broadcaster call riding the burn tx, so a mined burn implies
+ * a mined broadcast. Call it before the record exists, so a bad manifest aborts with nothing
+ * persisted and the escrow args land on the record before the burn is sent. Undefined for DAI.
  */
 export async function planSwapLeg(
   reads: Pick<PageChain, "oxideTuple" | "withdrawalExecutorAt">,
   /** Who can take the escrow back on the deployment the leg uses. */
   recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
+  receiveAsset: WithdrawalReceiveAsset,
   recipient: Address,
   amount: bigint,
   commit?: SwapCommit,
   source?: OxideEnvTuple,
   /** Must match the burn's, which the escrow's funding is net of. */
   proverTip = 0n,
-): Promise<SwapLeg> {
+): Promise<SwapLeg | undefined> {
+  if (receiveAsset === "DAI") return undefined
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
   const tuple = source ?? (await reads.oxideTuple.read())
   requireTupleField(tuple, "l2Broadcaster")
@@ -477,7 +479,7 @@ export async function planSwapLeg(
   ])
   const plan = planSwapOnWithdraw({
     swapEscrowFactoryV2,
-    output: "ETH",
+    output: receiveAsset,
     l1Recipient: recipient,
     amount,
     withdrawalFee,
@@ -489,7 +491,7 @@ export async function planSwapLeg(
   })
 
   return {
-    output: "ETH",
+    output: receiveAsset,
     source: { portal: tuple.portal, l2Token: tuple.l2Token },
     plan,
     factory: swapEscrowFactoryV2,
@@ -579,7 +581,7 @@ export async function planPayoutLeg(
   daiForGas = 0n,
 ): Promise<PlannedLeg | undefined> {
   if (receiveAsset === "ETH") {
-    return planSwapLeg(reads, recoverer, recipient, amount, commit, source, proverTip)
+    return planSwapLeg(reads, recoverer, "ETH", recipient, amount, commit, source, proverTip)
   }
   if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
   return planStablecoinLeg(

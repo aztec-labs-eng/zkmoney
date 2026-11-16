@@ -139,7 +139,7 @@ A payout that waits can be taken back as DAI. Its payload commits to a recovery 
 
 ## Swap-on-withdraw
 
-A withdrawal that receives ETH names a counterfactual `SwapEscrow` as the user payload's recipient instead of the user's address, so the executor pays the escrow.
+A withdrawal that receives ETH, and a signed-in link claim that receives USDC or USDT, names a counterfactual `SwapEscrow` as the user payload's recipient instead of the user's address, so the executor pays the escrow.
 The same L2 transaction broadcasts the finalization request and a `SwapEscrowFactory.deployAndExecute(args)` L1 operation under a `Balance` condition, which waits for the escrow's DAI. oxide-client's `buildSwapOnWithdraw` builds the escrow's operation; the wallet supplies the escrow nonce.
 Once the executor pays the escrow, `deployAndExecute` swaps and pays `relayerTip` to whoever called and sends funds to the recipient.
 
