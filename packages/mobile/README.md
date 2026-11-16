@@ -171,6 +171,12 @@ A debug build takes the proving mode from its launch intent. The app must start 
 adb shell am start -S -n money.zk.mobile/.MainActivity --ez ZKMProverLowMemory true
 ```
 
+The native module's JVM unit tests, such as the signing policy's, need no phone. Run them from `android/`:
+
+```sh
+./gradlew :wallet-engine:testDebugUnitTest
+```
+
 ## Send and request
 
 Send and Receive on the home page open the Send and Requests pages ([what they do](../../docs/mobile/README.md#what-the-app-does), [what the page does](../../docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone ([why](../../docs/mobile/README.md#signing-a-payment)). A sandbox build can look a name up and make a request link.
