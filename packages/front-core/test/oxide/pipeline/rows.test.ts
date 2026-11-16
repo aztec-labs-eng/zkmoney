@@ -373,12 +373,18 @@ describe("a recovered wallet's arriving deposits", () => {
     await w.scan()
 
     const unknown = await figures(w, true)
-    expect(unknown.arriving).toEqual({ main: 0n, savings: 0n, vaultSwapping: new Map() })
+    expect(unknown.arriving).toEqual({
+      main: 0n,
+      savings: 0n,
+      vaultSwapping: new Map(),
+      savingsInto: new Map(),
+    })
     const known = await figures(w)
     expect(known.arriving).toEqual({
       main: 0n,
       savings: savingsValue(shares, PRICE),
       vaultSwapping: new Map(),
+      savingsInto: new Map([["fea-sky", savingsValue(shares, PRICE)]]),
     })
     expect(known.main).toBe(unknown.main)
 
@@ -406,6 +412,7 @@ describe("a recovered wallet's arriving deposits", () => {
       main: ONE - FEE,
       savings: savingsValue(shares, PRICE),
       vaultSwapping: new Map(),
+      savingsInto: new Map([["fea-sky", savingsValue(shares, PRICE)]]),
     })
 
     for (const r of await w.records())
@@ -413,7 +420,12 @@ describe("a recovered wallet's arriving deposits", () => {
     expect(await w.claim()).toMatchObject({ claimed: 2, failed: 0 })
 
     const after = await figures(w)
-    expect(after.arriving).toEqual({ main: 0n, savings: 0n, vaultSwapping: new Map() })
+    expect(after.arriving).toEqual({
+      main: 0n,
+      savings: 0n,
+      vaultSwapping: new Map(),
+      savingsInto: new Map(),
+    })
     expect({ main: after.main, savings: after.savings }).toEqual({
       main: before.main,
       savings: before.savings,

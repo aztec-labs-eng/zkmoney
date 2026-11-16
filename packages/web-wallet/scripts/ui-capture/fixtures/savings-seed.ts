@@ -1,7 +1,17 @@
-import { encodeAbiParameters, formatUnits, toFunctionSelector, type Address, type Hex } from "viem"
+import {
+  createPublicClient,
+  custom,
+  encodeAbiParameters,
+  formatUnits,
+  toFunctionSelector,
+  type Address,
+  type Hex,
+} from "viem"
 import {
   deploymentOfTuples,
   EXECUTOR_PROJECT,
+  holdingCatalog,
+  pinnedHoldings,
   SKY_PROJECT,
   SKY_ROLES,
   VAULT_PROJECT,
@@ -10,7 +20,10 @@ import {
 } from "@obsidion/core/oxide"
 import {
   balanceScope,
+  executorRoutes,
   RELAYER_MAX_PENDING_AGE_MS,
+  skyEscrowRoutes,
+  vaultSwapTargets,
   WalletError,
   type BuiltMove,
   type MoveDirection,
@@ -23,6 +36,7 @@ import {
   installL1RpcStub,
   type RpcHandler,
 } from "../../../src/dev/fakeL1Rpc"
+import { moveRails } from "../../../src/features/savings/movesSession"
 import type { Session } from "../../../src/session/session"
 import { fixtureState } from "./control"
 import { field, ROLLUP, TX_HASH } from "./data"
@@ -130,6 +144,8 @@ interface FixtureSpec {
   vault?: "unrated" | "unpriced"
   /** The profile has no words for its lines. */
   unworded?: true
+  /** The executor has the Sky converter adapter, so Sky swaps with its vaults. */
+  skyConverter?: true
 }
 
 const BOTH = { held: [SKY, USDC_VAULT], listed: [SKY, USDC_VAULT] } as const
@@ -153,6 +169,7 @@ const FIXTURES = {
   switch: SWITCH,
   switched: SWITCH,
   switchUnworded: { ...SWITCH, unworded: true },
+  skySwitch: { ...BOTH, skyConverter: true },
 } as const satisfies Record<string, FixtureSpec>
 type SavingsFixture = keyof typeof FIXTURES
 const spec = (fixture: SavingsFixture): FixtureSpec => FIXTURES[fixture]
@@ -214,8 +231,9 @@ const WORDS = {
  * vault, and `unpriced` no price. `unworded` is `funded` under a profile with no words. `switch`
  * holds a USDC and a USDT vault and lists a DAI one too, all on the executor, so each swaps into
  * the others; `switched` adds a swap pending, done, delayed and recovered; `switchUnworded` is
- * `switch` under a profile with no words. It needs an active `flowFixture`, and each path a plan
- * loads carries it.
+ * `switch` under a profile with no words. `skySwitch` holds Sky and the USDC vault on an executor
+ * with the Sky converter adapter, so each swaps into the other. It needs an active `flowFixture`,
+ * and each path a plan loads carries it.
  */
 export function savingsFixture(): SavingsFixture | null {
   const name = new URLSearchParams(location.search).get("savingsFixture")
@@ -237,7 +255,8 @@ export const savingsWords = (fixture: SavingsFixture) => (spec(fixture).unworded
  * by a vault feature on the deployment's executor.
  */
 export function savingsDeployment(fixture: SavingsFixture = "funded"): PinnedOxideDeployment {
-  const lines = deployed(spec(fixture))
+  const fixtureSpec = spec(fixture)
+  const lines = deployed(fixtureSpec)
   const sky = {
     id: SKY.holding,
     project: SKY_PROJECT,
@@ -256,6 +275,9 @@ export function savingsDeployment(fixture: SavingsFixture = "funded"): PinnedOxi
       multiStepExecutor: "0xe8ec000000000000000000000000000000000e8e",
       portalDepositAdapter: "0xe8ec0000000000000000000000000000000000da",
       erc4626Adapter: "0xe8ec000000000000000000000000000000004626",
+      ...(fixtureSpec.skyConverter
+        ? { skyConverterAdapter: "0xe8ec0000000000000000000000000000000005c0" }
+        : {}),
     },
     variables: {},
   }
@@ -363,17 +385,33 @@ export function savingsQuote(
   return lineQuote(line, direction, amount)
 }
 
-/** Each vault a fixture's vault can swap into: the other executor vaults its profile lists. */
-export function savingsVaultSwapTargets(fixture: SavingsFixture): ReadonlyMap<string, string[]> {
-  const listed = (spec(fixture).listed ?? []).filter((line) => line !== SKY)
-  return new Map(
-    deployed(spec(fixture))
-      .filter((line) => line !== SKY)
-      .map((line) => [
-        line.holding,
-        listed.filter((into) => into !== line).map((into) => into.holding),
-      ]),
-  )
+/** An L1 the capture's routes never read: they are built only for the rails they bind. */
+const NO_L1 = createPublicClient({
+  transport: custom({
+    request: () => Promise.reject(new WalletError("invariant", "the capture reads no rail's L1")),
+  }),
+})
+
+/**
+ * What the engine offers each of `fixture`'s lines to swap into, over the rails the session binds
+ * for its holdings: the demo builds no account, so its own rails are never bound.
+ */
+export function savingsVaultSwapTargets(
+  fixture: SavingsFixture,
+): ReadonlyMap<string, readonly string[]> {
+  const deployment = pinnedHoldings(savingsDeployment(fixture))
+  const { holdings: listed } = holdingCatalog(deployment, savingsListed(fixture))
+  const routes = {
+    sky: () =>
+      skyEscrowRoutes({
+        l1: NO_L1,
+        broadcaster: () =>
+          Promise.reject(new WalletError("invariant", "the capture binds no broadcaster")),
+      }),
+    executor: () => executorRoutes({ l1: NO_L1, eth: { chainId: 31337n } }),
+  }
+  const holdsVault = spec(fixture).held.some((line) => line !== SKY)
+  return vaultSwapTargets(moveRails(deployment.holdings, listed, routes, holdsVault))
 }
 
 const lineOf = (holdingId: string) => {

@@ -2,6 +2,7 @@ import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
 import {
   savingsMoveLabel,
   type HoldingPrice,
+  type MoveDirection,
   type MoveRecord,
   type MoveState,
   type SavingsMoveEta,
@@ -19,6 +20,22 @@ import {
 import { savingsEtaCopy } from "../savingsMoveTiming"
 import copy from "./SavingsMoveRow.copy"
 import styles from "./SavingsMoveRow.module.css"
+
+/** The vault a priced move names; absent until its asset symbol is read. */
+function vaultName(price: HoldingPrice | undefined): string | undefined {
+  return price && fmt(shared.vaultName, { symbol: price.assetSymbol })
+}
+
+/** Names the vault once its symbol is read, else the account the move went between. */
+function moveCounterparty(
+  perspective: SavingsAccount,
+  direction: MoveDirection,
+  vault: string | undefined,
+): string {
+  if (!vault) return copy.counterparty[perspective][direction]
+  if (perspective === "savings") return direction === "in" ? vault : copy.counterparty.savings.out
+  return fmt(direction === "in" ? copy.toVault : copy.fromVault, { vault })
+}
 
 function statusLabel(status: SavingsMoveStatus, move: MoveRecord): StatusLabel {
   switch (status.kind) {
@@ -65,12 +82,13 @@ export function SavingsMoveRow({
   const figure = vaultSwapped
     ? vaultSwapFigures(move, price, into).left
     : savingsMoveFigure(move, perspective, price)
+  const vault = vaultName(price)
   const route = vaultSwapped
     ? fmt(copy.switchRoute, {
         from: price?.assetSymbol ?? copy.noFigure,
         to: into?.assetSymbol ?? copy.noFigure,
       })
-    : copy.route[move.direction]
+    : fmt(copy.route[move.direction], { vault: vault ?? copy.savings })
   const status = savingsMoveStatus(move, state)
   // The pill names the route or the delay, so the subline carries the time left or the cause.
   const note = move.recoveredTo
@@ -82,7 +100,9 @@ export function SavingsMoveRow({
     : undefined
   return (
     <ActivityListRow
-      counterparty={vaultSwapped ? copy.switched : copy.counterparty[perspective][move.direction]}
+      counterparty={
+        vaultSwapped ? copy.switched : moveCounterparty(perspective, move.direction, vault)
+      }
       timestamp={`${note ?? route} · ${rowTimestamp(move.startTime)}`}
       amount={
         figure === undefined

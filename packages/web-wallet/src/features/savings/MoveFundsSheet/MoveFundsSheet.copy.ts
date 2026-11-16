@@ -22,7 +22,6 @@ export default {
     out: "Move to Main Account",
     vault: "Choose a vault",
     route: "Move funds",
-    to: "Move to",
   },
   from: "From",
   to: "To",

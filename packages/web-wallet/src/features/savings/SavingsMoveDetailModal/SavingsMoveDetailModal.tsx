@@ -6,7 +6,6 @@ import {
   type HoldingPrice,
   type MoveRecord,
   type MoveState,
-  type SavingsDirection,
   type SavingsMoveEta,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -68,15 +67,12 @@ function moveStatus(
 
 /**
  * Why a failed burn failed, for the sheet's status: a reorg that took it back or a burn that never
- * got sent (no L2 hash), both leaving the funds in `direction`'s source, else
- * the error's first line, or a plain drop by the network when it recorded none.
+ * got sent (no L2 hash), both leaving the funds in `keptIn`, else the error's first line, or a
+ * plain drop by the network when it recorded none.
  */
-function burnFailureReason(
-  burn: WithdrawalRecord,
-  direction: SavingsDirection,
-): string | undefined {
+function burnFailureReason(burn: WithdrawalRecord, keptIn: string): string | undefined {
   if (burn.phase !== "failed") return undefined
-  const kept = fmt(copy.kept, { account: direction === "in" ? copy.main : copy.savings })
+  const kept = fmt(copy.kept, { account: keptIn })
   if (burn.droppedBurn) return `${REORGED_ERROR} ${kept}`
   const code = burn.failure?.code
   const dropped =
@@ -113,7 +109,7 @@ export function SavingsMoveDetailModal({
   state: MoveState
   /** The burn's withdrawal record, for its leg and its transactions. */
   burn?: WithdrawalRecord
-  /** The move's holding, once priced: values the shares a move into Savings lands and names them. */
+  /** The move's holding, once priced. It values the move and names its vault. */
   price?: HoldingPrice
   /** A swap's destination, once priced. */
   into?: HoldingPrice
@@ -131,9 +127,10 @@ export function SavingsMoveDetailModal({
   const vaultSwapped = move.intoHoldingId !== undefined
   const into = move.direction === "in"
   const vault = (held?: HoldingPrice) =>
-    held ? fmt(copy.vaultName, { symbol: held.assetSymbol }) : copy.savings
-  const from = vaultSwapped ? vault(price) : into ? copy.main : copy.savings
-  const to = vaultSwapped ? vault(intoPrice) : into ? copy.savings : copy.main
+    held ? fmt(shared.vaultName, { symbol: held.assetSymbol }) : copy.savings
+  const held = vault(price)
+  const from = vaultSwapped || !into ? held : copy.main
+  const to = vaultSwapped ? vault(intoPrice) : into ? held : copy.main
   const { reason: delay, ...status } = moveStatus(move, state)
   const vaultSwapFigure = vaultSwapped ? vaultSwapFigures(move, price, intoPrice) : undefined
   const quoted = vaultSwapFigure ? vaultSwapFigure.left : move.quote && moveValue(move, price)
@@ -198,9 +195,7 @@ export function SavingsMoveDetailModal({
         <DepositFact label={copy.fact.status}>
           <DepositStatusValue
             {...status}
-            reason={
-              burn && status.badge === "failed" ? burnFailureReason(burn, move.direction) : delay
-            }
+            reason={burn && status.badge === "failed" ? burnFailureReason(burn, from) : delay}
           />
         </DepositFact>
         {eta && status.badge === "pending" && !delay && (
