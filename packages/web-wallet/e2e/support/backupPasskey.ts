@@ -3,9 +3,10 @@
  * the rotation record as it moves, the account's master key from its sign-up passkey, and a Node
  * PXE that reads both accounts' notes the way the wallet does.
  */
+import { execFileSync } from "node:child_process"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { isAbsolute, join, relative, resolve } from "node:path"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import {
@@ -13,6 +14,7 @@ import {
   resolveVersion,
   toContractServiceConfig,
 } from "@obsidion/config-client"
+import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
 import { DEFAULT_CONTRACTS, Network } from "@obsidion/core/constants"
 import { loadOxideDeployment } from "@obsidion/core/oxide"
 import type { BackupRotationRecord } from "@obsidion/front-core/headless"
@@ -41,7 +43,9 @@ import { mineBlocks } from "./chain"
 import { L1_RPC } from "./l1"
 import { navigateTo } from "./wallet"
 
-const PROFILE_URL = "http://localhost:8083/profiles/sandbox.json"
+/** The profile the e2e build's page runs on. */
+const profileUrl = () => process.env.E2E_PROFILE_URL ?? e2eBuildEnv.VITE_CONFIG_PROFILE_URL
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"])
 /** The ClaimFPC rail the wallet's sponsored sends ride (web-wallet `RAIL_REGISTERED`). */
 const RAIL_REGISTERED = "registered"
 
@@ -89,6 +93,42 @@ export async function addBackup(page: Page, tick: () => Promise<void>): Promise<
   await expect(sheet.getByText("Backup passkey", { exact: true })).toBeVisible()
   await sheet.getByRole("button", { name: "Close" }).click()
   await expect(sheet).toBeHidden()
+}
+
+/**
+ * Refuses any stack but the local sandbox: the flow derives the account's master key and may write
+ * it out, which on a shared network would be a real key.
+ */
+export async function assertLocalSandbox(baseURL: string | undefined): Promise<void> {
+  const profile = await fetchConfigProfile(profileUrl())
+  const l1ChainId = await createPublicClient({ transport: http(L1_RPC) }).getChainId()
+  const pageHost = baseURL ? new URL(baseURL).hostname : undefined
+  if (
+    profile.network !== "sandbox" ||
+    profile.shared.l1ChainId !== foundry.id ||
+    l1ChainId !== foundry.id ||
+    !pageHost ||
+    !LOOPBACK.has(pageHost)
+  )
+    throw new Error(
+      `the backup add QA flow runs only on the local sandbox, not network ${profile.network}, L1 chain ${l1ChainId}, page ${baseURL}`,
+    )
+}
+
+/** Where the rotated-account file may go: outside the repository, or a path git ignores. */
+export function rotatedAccountPath(out: string): string {
+  const path = resolve(out)
+  const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim()
+  const inRepo = relative(root, path)
+  if (inRepo.startsWith("..") || isAbsolute(inRepo)) return path
+  try {
+    execFileSync("git", ["check-ignore", "-q", path], { cwd: root })
+  } catch {
+    throw new Error(
+      `${path} is in the repository and not git-ignored; write the rotated account outside it`,
+    )
+  }
+  return path
 }
 
 /** The rotation records in any account namespace: the re-root moves the session to a new one. */
@@ -220,7 +260,7 @@ export async function openRotatedAccounts(
   signUp: string,
   set: readonly string[],
 ) {
-  const profile = await fetchConfigProfile(PROFILE_URL)
+  const profile = await fetchConfigProfile(profileUrl())
   const { version } = resolveVersion(profile)
   const { pinned } = await loadOxideDeployment({
     manifestUrl: version.oxide.manifestUrl,

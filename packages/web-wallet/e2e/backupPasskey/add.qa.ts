@@ -26,8 +26,10 @@ import {
 } from "../support/browser"
 import {
   addBackup,
+  assertLocalSandbox,
   openRotatedAccounts,
   phaseWatch,
+  rotatedAccountPath,
   signUpMasterKey,
 } from "../support/backupPasskey"
 import { L1_RPC } from "../support/l1"
@@ -44,8 +46,14 @@ type MapEntry = {
 
 const OUT = process.env.E2E_ROTATED_ACCOUNT_OUT
 
-test("a backup passkey added in Settings leaves a rotated account", async ({ context, page }) => {
+test("a backup passkey added in Settings leaves a rotated account", async ({
+  baseURL,
+  context,
+  page,
+}) => {
   test.setTimeout(FLOW_TIMEOUT * 3)
+  const out = OUT && rotatedAccountPath(OUT)
+  await assertLocalSandbox(baseURL)
   const handle = suiteHandle("bka")
   const authenticator = await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
@@ -118,9 +126,9 @@ test("a backup passkey added in Settings leaves a rotated account", async ({ con
     await accounts.close()
   }
 
-  if (OUT)
+  if (out)
     writeFileSync(
-      OUT,
+      out,
       `${JSON.stringify(
         {
           rpId: signUp.rpId,
