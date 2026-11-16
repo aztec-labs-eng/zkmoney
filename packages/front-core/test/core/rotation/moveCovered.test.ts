@@ -192,6 +192,19 @@ describe("a move the pay's approval covers", () => {
     expect((await resumeRotation(run.deps, refused.record)).wait).toBe("approval")
   })
 
+  it("knows a refusal as the node's JSON-RPC client throws it, with the error body as its cause", async () => {
+    const run = spending()
+    await run.store.put(confirmed({ preauth: preauth([transfer(2n * DAI, 0x41)]) }))
+    const message = "Invalid tx: Existing nullifier"
+    run.deps.move.send = vi.fn(async (_t: string, _a: bigint, onTxHash: TxHashCallback) => {
+      await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
+      throw new Error(message, { cause: { code: -32702, message } })
+    })
+    const refused = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
+    expect(refused.record.move?.runs[0]?.chunks[0]).toMatchObject({ state: "planned" })
+    expect(refused.record.move?.runs[0]?.chunks[0]?.txHash).toBeUndefined()
+  })
+
   it("takes a link the node refused back again at once, asking for an approval", async () => {
     const run = harness({ links: ["link-1"] })
     await run.store.put(
