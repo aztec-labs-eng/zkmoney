@@ -1,8 +1,14 @@
 import { Modal } from "../../../ui/Modal"
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { exceedsBalance, parseEscrowAmount, TxInFlightError, useStore } from "@obsidion/front-core"
+import {
+  exceedsBalance,
+  parseEscrowAmount,
+  TxInFlightError,
+  UNREAD,
+  useStore,
+} from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -20,7 +26,6 @@ import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
   hasPendingDeposits,
-  voucherAvailable,
 } from "../sponsoredPaylink"
 import { usePaylinkDeps } from "../usePaylinkDeps"
 import { useGoldenTicketOffer } from "../goldenTicketOffer"
@@ -85,14 +90,12 @@ export function NewLinkScreen() {
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
-  const { identity, paylinkSweep } = useSession()
+  const { identity, paylinkSweep, newLinkVoucher } = useSession()
   const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
   const [stage, setStage] = useState<CreateStage>("building")
   const [failedOnce, setFailedOnce] = useState(false)
-  // Whether the link will carry a cash-out voucher; undefined while the allowance read is in flight.
-  const [voucher, setVoucher] = useState<boolean>()
   // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
   const cancelled = useRef(false)
   const left = useRef(false)
@@ -134,17 +137,11 @@ export function NewLinkScreen() {
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
-  // Resolved on the review sheet, so the row promises exactly what the create will do.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (phase !== "confirm" || !deps) return
-    let stale = false
-    setVoucher(undefined)
-    void voucherAvailable(deps).then((ok) => !stale && setVoucher(ok))
-    return () => {
-      stale = true
-    }
-  }, [phase, deps])
+  // Whether the link will carry a cash-out voucher. On the review sheet, undefined until the read
+  // it starts lands, so the row promises exactly what the create will do.
+  const voucherRead = useStore(deps && newLinkVoucher ? newLinkVoucher : UNREAD)
+  const voucher =
+    voucherRead.status === "ready" && !voucherRead.refreshing ? voucherRead.value : undefined
   const voucherKnown = voucher !== undefined
   // The visitor page reads the same offer and amount: a link at the threshold, carrying a voucher,
   // pays a new user's tag.
@@ -156,10 +153,15 @@ export function NewLinkScreen() {
   // The voucher is read on the review sheet: only there can the link itself be promised.
   const grantsTicket = linkTicketEligibility(offer, amountUnits, voucher === true) === "eligible"
 
+  const review = () => {
+    if (deps) newLinkVoucher?.refresh()
+    setPhase("confirm")
+  }
+
   // Input complete (amount + options), review sheet next — email_locked is decided by here.
   const toConfirm = () => {
     fireEvent("paylink_create_amount_confirmed", { email_locked: emailLocked })
-    setPhase("confirm")
+    review()
   }
 
   const create = async () => {
@@ -197,7 +199,7 @@ export function NewLinkScreen() {
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {
         outcome.cancel()
-        setPhase("confirm")
+        review()
         return
       }
       // Reached the node: the chain settles the operation. A failure here would put a retry under a
@@ -212,7 +214,7 @@ export function NewLinkScreen() {
       if (left.current) return
       showReportableError(e, "paylink:create")
       setFailedOnce(true)
-      setPhase("confirm")
+      review()
     }
   }
 

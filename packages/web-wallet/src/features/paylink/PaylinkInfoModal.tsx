@@ -16,25 +16,20 @@ const RECEIVE = [
   "Free and instant to zk.money, or to any Ethereum address for a fee.",
 ]
 
-/** Which variant to show: none while the sponsorship read is in flight. */
-export function shownVariant(voucher: boolean | undefined): number | undefined {
-  return voucher === undefined ? undefined : Number(voucher)
-}
-
-const steps = (voucher: boolean | undefined) =>
+const steps = (voucher: boolean) =>
   [
     [
       "Set an amount, share the link",
       "Message, email or QR code. The funds wait in the link, privately.",
     ],
-    ["They choose how to receive", <StableCopy variants={RECEIVE} shown={shownVariant(voucher)} />],
+    ["They choose how to receive", <StableCopy variants={RECEIVE} shown={Number(voucher)} />],
     ["Not claimed? Take it back", "Only you can reclaim the funds while the link is unclaimed."],
   ] as const
 
 /**
  * Explains paylinks. `offerHide` adds "Don't show this again", saved on "Got it!" only. Without
  * `voucher` (a sponsored cash-out to Ethereum), the claimer needs a zk.money account. Lines that depend on
- * `voucher` keep the height of their tallest wording and stay blank until it is known.
+ * `voucher` keep the height of their tallest wording.
  */
 export function PaylinkInfoModal({
   offerHide,
@@ -43,7 +38,7 @@ export function PaylinkInfoModal({
   onGotIt,
 }: {
   offerHide: boolean
-  voucher: boolean | undefined
+  voucher: boolean
   onClose: () => void
   onGotIt: () => void
 }) {
@@ -65,7 +60,7 @@ export function PaylinkInfoModal({
               Send funds via paylink
             </h2>
             <p className="ww-paylink-info__lead">
-              <StableCopy variants={LEAD} shown={shownVariant(voucher)} />
+              <StableCopy variants={LEAD} shown={Number(voucher)} />
             </p>
           </div>
           {steps(voucher).map(([title, body], i) => (

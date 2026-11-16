@@ -81,7 +81,8 @@ describe("NewLinkScreen", () => {
     voucherAvailable.mockResolvedValue(true)
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     openTestSession({
-      mainToken: memoryStore({ address: "0xd4", name: "DAI", symbol: "DAI", decimals: 18 }).readonly,
+      mainToken: memoryStore({ address: "0xd4", name: "DAI", symbol: "DAI", decimals: 18 })
+        .readonly,
       balances: balancesOf({ main: 100n * 10n ** 18n, readThisSession: true, known: true }),
     })
     container = document.createElement("div")
@@ -147,5 +148,19 @@ describe("NewLinkScreen", () => {
       expect(createSponsoredLink).toHaveBeenCalledOnce()
       expect(sentTag()).toBeUndefined()
     })
+  })
+
+  it("creates on the voucher read the review sheet starts, not on an earlier one", async () => {
+    let answer = (_ok: boolean) => {}
+    voucherAvailable.mockReturnValueOnce(new Promise<boolean>((resolve) => (answer = resolve)))
+    const create = () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="paylink-create"]')
+    await act(async () => setInput("25"))
+    await act(async () => button("Next")?.click())
+    await act(async () => button("Confirm")?.click())
+    expect(create()?.disabled).toBe(true)
+    await act(async () => answer(false))
+    await act(async () => create()?.click())
+    expect(createSponsoredLink.mock.lastCall?.[3].voucher).toBe(false)
   })
 })

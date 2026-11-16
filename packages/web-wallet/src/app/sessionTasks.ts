@@ -114,6 +114,7 @@ import {
 import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
+import { newLinkVoucher } from "../features/paylink/newLinkVoucher"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
@@ -951,6 +952,8 @@ export function sessionTasks(session: Core) {
       upgradePricing: runPricing,
       /** The account's sponsored-transaction allowance; null for a visitor. */
       sponsoredAllowance: allowance,
+      /** Whether a new link can carry a voucher; null for a visitor. */
+      newLinkVoucher: account && newLinkVoucher(page.query, session),
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
     },
@@ -1006,6 +1009,7 @@ declare module "../session/session" {
     savingsLine: Services["savingsLine"]
     upgradePricing: Services["upgradePricing"]
     sponsoredAllowance: Services["sponsoredAllowance"]
+    newLinkVoucher: Services["newLinkVoucher"]
     paylinkSweep: Services["paylinkSweep"]
   }
 }
