@@ -10,7 +10,9 @@ const target = resolve(app, "modules/wallet-engine/ios/engine-page")
 
 const request = resolve(built, "passkey.json")
 
-if (!existsSync(resolve(built, "index.html")) || !existsSync(request)) {
+if (
+  !["index.html", "passkey.json", "signing.json"].every((file) => existsSync(resolve(built, file)))
+) {
   console.error(
     `No built page at ${built}.\nFrom the repository root, run: pnpm build:mobile-engine`,
   )
