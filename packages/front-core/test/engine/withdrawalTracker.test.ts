@@ -313,7 +313,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect((await store.get("w1"))?.receivedAmount).toBe("925000")
     })
 
-    it("settles a stablecoin withdrawal its recovery account took as recovered, to the address it chose", async () => {
+    it("settles a stablecoin withdrawal its recovery account took as recovered, after a failed release lookup", async () => {
       const executor = ("0x" + "5c".repeat(20)) as Hex
       const target = ("0x" + "c3".repeat(20)) as Address
       const store = await seedStore()
@@ -324,7 +324,10 @@ describe("withdrawal tracker (chain-watching)", () => {
       await store.apply("w1", { type: "mined", l2TxHash: L2TX_1, blockNumber: 100 })
       const reader = makeReader({
         isSpent: vi.fn(async () => true),
-        resolveL1TxHash: vi.fn(async () => L1TX),
+        resolveL1TxHash: vi
+          .fn<WithdrawalFinalizationReader["resolveL1TxHash"]>()
+          .mockRejectedValueOnce(new Error("rpc down"))
+          .mockResolvedValue(L1TX),
         receivedIn: vi.fn(async () => 0n),
         recoveryIn: vi.fn(async () => ({ recipient: target, amount: 900n })),
       })
@@ -334,6 +337,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         finalizationReader: reader,
       })
       await tracker.syncOnce()
+      expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
       await tracker.syncOnce()
 
       expect(reader.recoveryIn).toHaveBeenCalledWith(L1TX, executor, WID_1)
