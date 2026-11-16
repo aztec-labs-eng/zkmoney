@@ -21,7 +21,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `current` | [`architecture/README.md`](architecture/README.md) | System overview: components, third parties, environments, and how services find their configuration. Start here. |
-| `current` | [`architecture/edge-and-network.md`](architecture/edge-and-network.md) | Every public hostname, the request path through CloudFront, WAF and the ALB, the svc proxy, the wallet's OHTTP path (relay, gateway, key pinning, emergency path) and what a pinned wallet still sends outside it, edge security layers, and the VPC. |
+| `current` | [`architecture/edge-and-network.md`](architecture/edge-and-network.md) | Every public hostname, the request path through CloudFront, WAF and the ALB, the svc proxy, the wallet's OHTTP path and what a pinned wallet still sends outside it, edge security layers, and the VPC. |
 | `current` | [`architecture/runtime-flows.md`](architecture/runtime-flows.md) | Sequence diagrams for wallet boot, name claims, campaign checks, metrics, screening, deposits, withdrawals, retired JWK task status and tag links. |
 | `current` | [`architecture/delivery.md`](architecture/delivery.md) | CI checks, staging CD, `Deploy zkMoney`, backend rolls, production releases, PR previews, and CI identities. |
 
@@ -86,7 +86,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `ops` | [`cloud-console-maintenance.md`](cloud-console-maintenance.md) | Manual error-report purge and legacy classification: read visibility versus physical deletion and backups, preview and execute commands, Fargate one-off runs, evidence gates, retries and owners. |
 | `ops` | [`cloud-console-cutover.md`](cloud-console-cutover.md) | Deprecated. Per-environment removal of the error-report PostHog export after console readiness: release gates, deployment and worker shutdown check, zero-export checks, rollback, PostHog report object retirement and the historical event decision. |
 | `ops` | [`limits-validation.md`](limits-validation.md) | Validation of the wallet limits: per-operation limit, shared deposit capacity, pending-deposit reasons and recovery, sponsorship allowance and limits help, with evidence kinds, commands, results, known failures and external gates. |
-| `current` | [`web-wallet/custom-endpoints.md`](web-wallet/custom-endpoints.md) | Node, L1 RPC and enclave URLs: their three sources (editor, build, config profile) and why each exists, what a node can and cannot do to the wallet, the L1 boot check and its refusals, where every L1 RPC is checked for `eth_simulateV1`, per-node stores and scan cursors, which endpoints a build that pins OHTTP sends through the private relay, and the desktop launcher's role. |
+| `current` | [`web-wallet/custom-endpoints.md`](web-wallet/custom-endpoints.md) | Node, L1 RPC and enclave URLs: their three sources (editor, build, config profile) and why each exists, what a node can and cannot do to the wallet, the L1 boot check and its refusals, where every L1 RPC is checked for `eth_simulateV1`, per-node stores and scan cursors, which endpoints a pinned build sends through the OHTTP relay, and the desktop launcher's role. |
 | `current` | [`web-wallet/preview-config-editor.md`](web-wallet/preview-config-editor.md) | Preview-only Settings editor, complete profile field map, adjacent build and browser inputs, draft behavior, recovery, and local setup. |
 
 ## Conventions

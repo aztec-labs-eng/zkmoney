@@ -321,8 +321,6 @@ The node's L1 deploy gives anvil a block timestamp interval of one Ethereum slot
 
 ## Mock OHTTP relay
 
-`mock-ohttp-relay/` stands in for the third-party OHTTP relay and our gateway, so a wallet build that pins OHTTP can run against sandbox services. `sandboxGateway` is `@obsidion/ohttp-gateway`'s own gateway with a public sandbox key (`SANDBOX_KEY_SEED`) and every path of each target open, with no API key injected. `relayHandler` passes each `message/ohttp-req` body to it unchanged, with the CORS answers a vendor relay gives. Neither is ever deployed.
+`mock-ohttp-relay/` stands in for the third-party relay and our gateway, so a wallet build that pins OHTTP runs in the E2E world, at `https://relay.e2e.invalid`. `pnpm sandbox:up` does not start it: a pin's relay URL must be https.
 
-The E2E world routes the relay at `https://relay.e2e.invalid` in front of its node, L1, account service and resolver. `pins/sandbox.json` is the pin for that relay. The wallet build reads it when `OHTTP_SANDBOX_PIN_DIR` names its directory, which only a build of the `sandbox` profile may set (`bootstrap.sh`'s `wallet-dist-ohttp`). After a change to the key or the relay URL, regenerate it with `pnpm exec tsx mock-ohttp-relay/writePin.ts mock-ohttp-relay/pins https://relay.e2e.invalid/`; `test/mockOhttpRelay.test.ts` fails until you do. The same test fails if a release pin in `@obsidion/config-client`'s `ohttp/` carries the sandbox key. The world records which targets its gateway reached (`relayedOrigins`), which the privacy spec checks.
-
-`pnpm sandbox:up` does not start it. A pin's relay URL must be https, and a browser on the local sandbox reaches an https relay only with a certificate it trusts.
+`pins/sandbox.json` is that relay's pin, and `bootstrap.sh`'s `wallet-dist-ohttp` builds the wallet with it. After a change to the sandbox key or the relay URL, regenerate it with `pnpm exec tsx mock-ohttp-relay/writePin.ts mock-ohttp-relay/pins https://relay.e2e.invalid/`; `test/mockOhttpRelay.test.ts` fails until you do.

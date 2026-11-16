@@ -223,7 +223,7 @@ Apply the prod account root's Sentinel subscription removal before applying the 
 
 ## ohttp-gateway
 
-The wallet's Oblivious HTTP gateway. The relay posts each sealed request to `/gateway` (or `/.well-known/ohttp-gateway`); the gateway opens it, sends it to an allow-listed target with the API keys the bundle does not carry, and seals the answer. Code and the `TARGETS` format: [`packages/backend/ohttp-gateway`](../../packages/backend/ohttp-gateway/README.md). The request path, and what a pinned wallet still sends outside it: [edge and network](../../docs/architecture/edge-and-network.md#a-pinned-wallet-request-ohttp). No tier enables it yet (`enable_ohttp_gateway`).
+The wallet's Oblivious HTTP gateway (RFC 9458). A relay posts each sealed request to `/gateway` or `/.well-known/ohttp-gateway`. The gateway opens it, sends it to an allow-listed target with the API keys the bundle does not carry, and seals the answer. The whole request path is in [edge and network](../../docs/architecture/edge-and-network.md#a-pinned-wallet-request-ohttp). No tier enables it yet (`enable_ohttp_gateway`).
 
 ### Configuration
 

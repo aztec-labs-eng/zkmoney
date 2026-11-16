@@ -38,9 +38,9 @@ A saved URL must be an absolute http(s) URL, scheme and `//` included, without e
 
 ## The private relay
 
-On a build that pins OHTTP ([edge and network](../architecture/edge-and-network.md#a-pinned-wallet-request-ohttp)), the default node and the default Ethereum RPC are reached through the private relay, so neither operator sees the user's IP address, except for the Oxide client's and TEE co-signer's L1 reads, which go directly to the same RPC provider. A node or Ethereum RPC saved in the editor is reached directly, outside the relay, and its operator does see it; the editor says so under those two fields, on the web and on Desktop's settings page. Routing and that note read one list, `RELAYED_KINDS` in `packages/web-wallet/src/config/endpointOverrides.ts`. The old-network node and the enclave are always dialed directly, pinned or not.
+On a build that pins OHTTP ([edge and network](../architecture/edge-and-network.md#a-pinned-wallet-request-ohttp)), the default node and the default Ethereum RPC are reached through the relay. A node or Ethereum RPC saved in the editor is reached directly, so its operator sees the user's IP address; the editor says so under those two fields. Routing and that note read one list, `RELAYED_KINDS` in `packages/web-wallet/src/config/endpointOverrides.ts`. The old-network node and the enclave are always dialed directly.
 
-A pinned build changes the sources above in two ways. Its default node and Ethereum RPC come from the profile the build baked, not the live one, so a profile served to one user cannot tag their requests; a build variable must be unset or equal to the baked profile's URL, and the bake refuses any other. And it carries no key for the default node, since the gateway injects one; a key saved beside a custom node still goes to that node. Settings → Advanced shows a read-only "Private relay" row naming the relay, or "Degraded" when the profile has picked a stand-in relay zk.money runs.
+A pinned build takes its default node and Ethereum RPC from the profile it baked, not the live one, and carries no key for the default node, since the gateway injects one. Settings → Advanced shows a read-only "Private relay" row that names the relay, or "Degraded" on a stand-in.
 
 ## Boot refusals and the way back
 
