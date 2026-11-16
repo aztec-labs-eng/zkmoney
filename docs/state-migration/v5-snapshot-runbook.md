@@ -276,7 +276,7 @@ A snapshot also cannot accept transactions or run simulations, and it reports a 
 
 ## Hosting proposal
 
-**Oxide hosts the service. Oxide PR [#1630](https://github.com/aztec-labs-eng/oxide/pull/1630) drafts this setup, and nobody has applied it yet.**
+**Oxide hosts the service. Oxide PR [#1630](https://github.com/aztec-labs-eng/oxide/pull/1630) drafts this setup, and nobody has applied it yet.** Its archive holds the snapshot directory after `verify`, `world_state/` included, so a new host serves within minutes and does not rebuild the trees.
 
 - **Process.** Run the service's own image, one container for each v5 rollup: `docker run -d --restart unless-stopped -p 8080:8080 -v <snapshot dir>:/data snapshot-service:v5-<oxide sha> serve`. The image listens on `0.0.0.0:8080` and reads `/data`. Keep the snapshot on a persistent local disk, because the stores are LMDB files and the first serve writes `world_state/` beside them. Run the first serve before the host takes traffic, because on mainnet it took 2 hours 6 minutes, or copy a directory that already holds `world_state/`.
 - **Image.** No workflow publishes the image. Push the image built in [Prerequisites](#prerequisites) to a private registry under an immutable tag that names the Oxide commit.
@@ -293,6 +293,6 @@ Fill this table in during each production capture. The mainnet chain still produ
 
 | Tier | Rollup version | Pinned block | Pinned archive root | Capture duration | Verify duration | First-serve duration | Directory size |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `prod` rehearsal, 2026-11-13 | `4248422647` | 160,735 (checkpoint 139,329) | not recorded: `verify` stopped on the false failure that #1621 fixes | about 25 minutes of run time | 95 minutes for the world-state replay, 20 seconds for the log read-back | 2 hours 6 minutes, 1 second on restart | 1.9 GB, 4.6 GB with `world_state/` |
+| `prod` rehearsal, 2026-11-13 | `4248422647` | 160,735 (checkpoint 139,329) | not recorded: `verify` stopped on the false failure that #1621 fixes | about 25 minutes of run time | 95 minutes for the world-state replay, 20 seconds for the log read-back | 2 hours 6 minutes, 1 second on restart | 1.9 GB, 4.6 GB with `world_state/` (the hosting archive's contents) |
 | `staging` | unmeasured | unmeasured | unmeasured | unmeasured | unmeasured | unmeasured | unmeasured |
 | `prod` | unmeasured | unmeasured | unmeasured | unmeasured | unmeasured | unmeasured | unmeasured |
