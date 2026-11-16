@@ -1,0 +1,52 @@
+import { createPace } from "@obsidion/core/cadence"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { createLifecycle } from "../src/app/lifecycle"
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe("app lifecycle", () => {
+  it("wakes every poll when the app returns from the background, and not before", async () => {
+    vi.useFakeTimers()
+    const pace = createPace()
+    const lifecycle = createLifecycle(pace)
+    let polls = 0
+    const stop = pace.every(60_000, () => polls++)
+    lifecycle.hear("foreground")
+    await vi.advanceTimersByTimeAsync(0)
+    expect(polls).toBe(0)
+    lifecycle.hear("background")
+    expect(lifecycle.visible.get()).toBe(false)
+    lifecycle.hear("foreground")
+    await vi.advanceTimersByTimeAsync(0)
+    expect(polls).toBe(1)
+    stop()
+  })
+
+  it("holds background time once for work that overlaps, and marks only what ran when it expired", async () => {
+    const holds: boolean[] = []
+    const lifecycle = createLifecycle(createPace(), (held) => holds.push(held))
+    let endSend!: () => void
+    let sendExpired!: AbortSignal
+    const send = lifecycle.backgroundWork("send", (expired) => {
+      sendExpired = expired
+      return new Promise<void>((resolve) => (endSend = resolve))
+    })
+    lifecycle.hear("expired")
+    let endLink!: () => void
+    const link = lifecycle.backgroundWork(
+      "createPaylink",
+      () => new Promise<void>((resolve) => (endLink = resolve)),
+    )
+    expect(sendExpired.aborted).toBe(true)
+    expect(lifecycle.busy.get()).toEqual({ work: ["send", "createPaylink"], interrupted: true })
+    endSend()
+    await send
+    expect(lifecycle.busy.get()).toEqual({ work: ["createPaylink"] })
+    endLink()
+    await link
+    expect(lifecycle.busy.get()).toBeUndefined()
+    expect(holds).toEqual([true, false])
+  })
+})
