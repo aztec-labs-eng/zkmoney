@@ -1,7 +1,7 @@
 /** A burn writes its withdrawal to the session it was handed, whichever session is current. */
 import { afterEach, expect, it } from "vitest"
 import type { WithdrawalRecord } from "@obsidion/front-core"
-import { runOperation } from "../../../src/features/operations/operations"
+import { runOperation } from "@obsidion/front-core"
 import { runBurn } from "../../../src/features/withdraw/withdrawGateway"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession, handOffAccount } from "../../../src/session/session"

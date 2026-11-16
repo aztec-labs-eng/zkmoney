@@ -24,6 +24,7 @@ import {
   type RotationFlowDeps,
   type SignInput,
   oxideAccountPasskey,
+  runOperation,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -70,7 +71,6 @@ import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
-import { runOperation } from "../operations/operations"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import {
   creatorLinkFor,
