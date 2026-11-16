@@ -8,6 +8,7 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { nextOperationId } from "@obsidion/sdk"
+import { displayTokenSymbol } from "@obsidion/core/constants"
 import {
   RequestBroadcaster,
   trackSubmission,
@@ -245,6 +246,7 @@ export async function requestFromContact(
     requestId,
     requesterTag: args.requesterTag,
     amountAtomic,
+    // Raw L2 symbol on the wire: receivers compare it and must wrap it in displayTokenSymbol to show it.
     token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
     // The wire value a receiver compares: another network's packet is dropped.
     networkId: wallet.networkId,
@@ -259,7 +261,7 @@ export async function requestFromContact(
     id: requestId,
     contactTag: args.tag,
     amount: Number(args.amountDisplay),
-    asset: token.symbol,
+    asset: displayTokenSymbol(token.symbol),
     direction: "outgoing",
     status: "pending",
     note: args.note,

@@ -183,6 +183,21 @@ describe("contact pay note", () => {
     expect(h.requestAdd.mock.calls[0][0]).toMatchObject({ note: "dinner" })
   })
 
+  it("stores a request's asset as DAI, and keeps the L2 symbol on the wire", async () => {
+    vi.spyOn(token, "fetchTokenInformation").mockResolvedValue({
+      address: "0xtoken",
+      name: "Oxide DAI",
+      symbol: "OXDAI",
+      decimals: 18,
+    })
+    await runContactPay(
+      { mode: "request", session, tag: "alice", senderTag: "bob", amountDisplay: "5" },
+      () => {},
+    )
+    expect(h.announce.mock.lastCall?.[0]).toMatchObject({ token: { symbol: "OXDAI" } })
+    expect(h.requestAdd.mock.calls[0][0]).toMatchObject({ asset: "DAI" })
+  })
+
   it("persists a send note in the same write as the transaction row", async () => {
     vi.clearAllMocks()
     let atProof: ReturnType<typeof sendOp>
