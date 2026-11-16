@@ -30,6 +30,8 @@ import {
   isMoveBurn,
   keyedService,
   moveQuotes,
+  vaultSwapQuotes,
+  vaultSwapTargets,
   openMoves,
   boundRails,
   recoverableRails,
@@ -184,6 +186,10 @@ const NO_HISTORY: ReadonlyStore<AccountHistory> = memoryStore<AccountHistory>({
 const NO_RAILS: ReadonlyStore<ReadonlySet<MoveRail>> = memoryStore<ReadonlySet<MoveRail>>(
   new Set(),
 ).readonly
+
+const NO_VAULT_SWAPS: ReadonlyStore<ReadonlyMap<string, readonly string[]>> = memoryStore<
+  ReadonlyMap<string, readonly string[]>
+>(new Map()).readonly
 
 /** Whether the boot sync's move replay is in, or its wait ran out. */
 const movesReplayed = (milestones: Milestones): ReadonlyStore<boolean> =>
@@ -451,6 +457,7 @@ export function sessionTasks(session: Core) {
     const rails = {
       recoverable: derived([bound], recoverableRails),
       runnable: derived([bound], runnableRails),
+      vaultSwaps: derived([bound], vaultSwapTargets),
     }
     const paylinks = paylinkSweep(
       { wallet, account, token, contractService },
@@ -496,11 +503,9 @@ export function sessionTasks(session: Core) {
         lookup: async (_wallet, account) => {
           const { holdings } = await page.chain.holdings.read()
           const tokens = new Map(holdings.map((h) => [h.held.l2Token.toLowerCase(), h.held]))
-          return Promise.all(
-            [...tokens.values()].map(async (held) => ({
-              tokenService: await l2TokenService(page, account, held.l2Token),
-            })),
-          )
+          return [...tokens.values()].map((held) => async () => ({
+            tokenService: await l2TokenService(page, account, held.l2Token),
+          }))
         },
       }),
       settle,
@@ -932,6 +937,10 @@ export function sessionTasks(session: Core) {
       moveCommands: work?.moves ?? null,
       /** What a move costs and lands; null for a visitor. */
       moveQuote: work ? moveQuotes(page.query, work.ports) : null,
+      /** What a swap between two holdings costs and lands; null for a visitor. */
+      vaultSwapQuote: work ? vaultSwapQuotes(page.query, work.ports) : null,
+      /** The holdings each holding can swap into. */
+      vaultSwapTargets: work?.rails.vaultSwaps ?? NO_VAULT_SWAPS,
       /** The rails whose moves the account can recover itself. */
       recoverableRails: work?.rails.recoverable ?? NO_RAILS,
       /** The rails whose stalled moves the account can run itself. */
@@ -990,6 +999,8 @@ declare module "../session/session" {
     backupAddRelease: Services["backupAddRelease"]
     moveCommands: Services["moveCommands"]
     moveQuote: Services["moveQuote"]
+    vaultSwapQuote: Services["vaultSwapQuote"]
+    vaultSwapTargets: Services["vaultSwapTargets"]
     recoverableRails: Services["recoverableRails"]
     runnableRails: Services["runnableRails"]
     savingsLine: Services["savingsLine"]

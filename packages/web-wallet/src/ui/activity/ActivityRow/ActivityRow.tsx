@@ -557,6 +557,7 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
           state={item.state}
           perspective="main"
           price={host.movePrice(item.move.holdingId)}
+          into={host.movePrice(item.move.intoHoldingId)}
           eta={host.savingsEta(item.move, item.burn)}
           onOpen={() => host.open({ kind: "savings", id: item.id })}
         />
@@ -606,6 +607,7 @@ export function SavingsActivityRow({ item }: { item: MoveItem }) {
       state={item.state}
       perspective="savings"
       price={host.movePrice(item.move.holdingId)}
+      into={host.movePrice(item.move.intoHoldingId)}
       eta={host.savingsEta(item.move, item.burn)}
       onOpen={() => host.open({ kind: "savings", id: item.id })}
     />
