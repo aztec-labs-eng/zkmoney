@@ -7,8 +7,9 @@
     "dev": "vite",
     "build": "rm -rf dist && NODE_OPTIONS=--max-old-space-size=8192 vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit && eslint --max-warnings 0",
-    "test": "vitest run"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.e2e.json --noEmit && eslint --max-warnings 0",
+    "test": "vitest run",
+    "test:page": "playwright test"
   },
   "dependencies": {
     "@aztec-labs/bb-prover": "v6.0.0",
@@ -26,7 +27,10 @@
     "viem": "2.57.1"
   },
   "devDependencies": {
+    "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/lint-config": "workspace:*",
+    "@obsidion/web-wallet": "workspace:*",
+    "@playwright/test": "1.63.0",
     "@types/node": "^22.19.6",
     "buffer": "^6.0.3",
     "eslint": "^9.36.0",
