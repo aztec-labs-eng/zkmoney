@@ -1,11 +1,14 @@
 // @vitest-environment node
 // The secure-name notice's read of the open registration's deposit on the rail.
 import { describe, expect, it } from "vitest"
-import { STUCK_SWEEP_MS, type SipaDeposit, type SipaProcessingState } from "@obsidion/front-core"
-import { railStage } from "../../../../src/features/onboarding/SecureNameNoticeCard/railStage"
-import { pendingRecord, SIPA } from "../../../support/registrationFixtures"
+import { railStage } from "../../src/core/registration/railStage"
+import type { SipaProcessingState } from "../../src/core/services/deposits/sipaProcessing"
+import { STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
+import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import { pendingRegistration, REG } from "../__test-helpers__/registrationFixtures"
 
-const record = pendingRecord()
+const SIPA = REG.sipaAddress
+const record = pendingRegistration()
 const NOW = 1_800_000_000_000
 const deposit = (over: Partial<SipaDeposit> = {}) =>
   ({ sipaAddress: SIPA, phase: "funded", startTime: NOW, ...over } as SipaDeposit)

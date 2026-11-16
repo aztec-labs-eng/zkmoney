@@ -1,7 +1,7 @@
 import { Modal } from "../../../ui/Modal"
 import { useEffect, useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
-import { useDepositAdmission, useDepositShown } from "../../registration/admission"
+import { useDepositAdmission, useDepositShown } from "../../registration/useDepositAdmission"
 import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
@@ -9,6 +9,7 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   fundsIn,
   isTerminalRegistrationPhase,
+  registrationDepositState,
   sipaSweepAllowed,
   truncateMiddle,
   useScreener,
@@ -53,7 +54,6 @@ import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
-import { registrationDepositState } from "./registrationDepositState"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import type { RegistrationTerms } from "@obsidion/front-core"
 import { reservedUntil } from "../../registration/registrationTerms"

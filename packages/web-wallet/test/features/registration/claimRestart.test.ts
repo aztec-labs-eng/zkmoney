@@ -5,11 +5,12 @@ import {
   broadcastJob,
   canManualRegistrationSweep,
   composeWireNameHash,
+  hasDepositAdmission,
   loadRecords,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
+import { registrationAsks } from "../../../src/config/registrationAsks"
 import { claimWith, type ClaimRequest } from "../../../src/features/onboarding/oxideOnboarding"
-import { hasDepositAdmission } from "../../../src/features/registration/admission"
 import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import { registrationRecordForSipa } from "../../../src/features/registration/webRegistration"
 import { setIdentity } from "../../support/identity"
@@ -40,6 +41,9 @@ import {
 
 /** The old paid registration's deposit, refunded before the restart. */
 const REFUND = PAID_ASK
+/** Whether the session's deposits admit the record at this build's asks. */
+const admitted = (record: PendingRegistrationRecord) =>
+  hasDepositAdmission(openTestSession().sipaDeposits, record, registrationAsks)
 const old: PendingRegistrationRecord = {
   account: OWNER,
   tag: "demo",
@@ -119,7 +123,7 @@ describe("a restart from a refund", () => {
       refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(REFUND) },
       replaced: { sipaAddress: OLD, refunded: true, broadcastSpent: true },
     })
-    expect(hasDepositAdmission(openTestSession().sipaDeposits, replacement)).toBe(false)
+    expect(admitted(replacement)).toBe(false)
     // A manual sweep needs the claim cached; the spent rail leaves no payload to send.
     expect((await session.nameClaims.get(L2))?.terms?.fee).toBe(String(RANDOM.fee))
     expect(harness.payloads.has(NEW.toLowerCase())).toBe(false)
@@ -204,7 +208,7 @@ describe("a restart from a refund", () => {
     })
     harness.h.derive.mockResolvedValue({ ...DERIVATION, sipaAddress: OLD })
     await holdAtSipa(OLD, 5n * DAI)
-    expect(hasDepositAdmission(openTestSession().sipaDeposits, current())).toBe(true)
+    expect(admitted(current())).toBe(true)
     await pending(restart())
     expect(current()).toMatchObject({
       sipaAddress: OLD,
@@ -224,7 +228,7 @@ describe("a restart from a refund", () => {
     expect(viewedSipaDeposit(OLD)?.recoveryTxHash).toBeUndefined()
     // Once the rail reads it empty, the resumed registration asks again.
     await holdAtSipa(OLD, 0n)
-    expect(hasDepositAdmission(openTestSession().sipaDeposits, current())).toBe(false)
+    expect(admitted(current())).toBe(false)
   })
 
   it("leaves the broadcast to the relayer rail when the refunded address never used it", async () => {

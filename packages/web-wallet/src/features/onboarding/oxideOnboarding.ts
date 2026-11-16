@@ -12,7 +12,6 @@
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
 import type { PageFacts } from "../../session/pageChain"
-import { refundedEntry } from "../registration/admission"
 import { assertEarnedQuote } from "../registration/earnedQuote"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Hex } from "viem"
@@ -38,6 +37,9 @@ import {
   type OxideRegistrationSessionDeps,
   type OxideRegistrationStage,
   goldenTicketCoverage,
+  refundedEntry,
+  wireTermsFundLink,
+  wireTermsFundTicket,
   type NameClaims,
   type RegistrationRecovery,
   type RegistrationRoute,
@@ -47,11 +49,7 @@ import {
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
-import {
-  receivedClaimTerms,
-  wireTermsFundLink,
-  wireTermsFundTicket,
-} from "../registration/registrationTerms"
+import { receivedClaimTerms } from "../registration/registrationTerms"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
@@ -60,6 +58,7 @@ import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
+import { registrationAsks } from "../../config/registrationAsks"
 import {
   AmbiguousPasskeyError,
   type PasskeyRequestScope,
@@ -637,7 +636,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
       throw new WalletError("registration.restartWrongWallet")
     }
     const refund = await deps.recovery.assertRefunded(refundedRecord)
-    entry = refundedEntry(refundedRecord, refund)
+    entry = refundedEntry(refundedRecord, refund, registrationAsks)
   }
   const session = await deps.sessionDeps(onStage)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot

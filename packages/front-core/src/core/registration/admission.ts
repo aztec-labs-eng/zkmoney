@@ -3,26 +3,22 @@
 // address ends it, and a sign-out does not.
 
 import { registrationFloor } from "@obsidion/core/constants"
-import {
-  selectSipaDeposit,
-  useStore,
-  type PendingRegistrationRecord,
-  type RecordSet,
-  type SIPASweep,
-  type SipaDeposit,
-  type SipaDeposits,
-} from "@obsidion/front-core"
 import { formatUnits, parseUnits, type Hex } from "viem"
-import { useSession } from "../../session/session"
-import { askedTotal, signedSchedule } from "./registrationAsk"
+import type { RecordSet } from "../../engine/persistentStore"
+import type { PendingRegistrationRecord } from "../../engine/registrationRecord"
+import type { SIPASweep, SipaDeposit, SipaDeposits } from "../../engine/sipaDeposits"
+import { signedSchedule, type RegistrationAsks } from "./registrationAsk"
 
 /**
  * What a deposit must reach to buy entry to the wallet: the lower of this registration's own
  * signed floor and what an earned tag is asked to deposit. A deposit the sweep would take admits,
  * and so does one at the figure the campaign asked for, whatever the signed schedule prices.
  */
-export function admissionFloor(record: Pick<PendingRegistrationRecord, "terms">): bigint {
-  const ask = askedTotal("earned_tag")
+export function admissionFloor(
+  record: Pick<PendingRegistrationRecord, "terms">,
+  asks: RegistrationAsks,
+): bigint {
+  const ask = asks.earned_tag
   const signed = signedSchedule(record.terms)
   // Without a usable signed schedule the ask stands.
   if (signed === undefined) return ask
@@ -64,40 +60,35 @@ export function expectsEarned(record: Pick<PendingRegistrationRecord, "terms" | 
 export function depositAdmitted(
   record: Pick<PendingRegistrationRecord, "terms" | "route">,
   deposit: SipaDeposit | undefined,
+  asks: RegistrationAsks,
 ): boolean {
   return (
     deposit !== undefined &&
     expectsEarned(record) &&
-    depositShown(deposit) >= admissionFloor(record)
+    depositShown(deposit) >= admissionFloor(record, asks)
   )
 }
 
 /** False until the session's deposits load, so a loaded view never takes an entry back. */
-function admittedIn(
+export function selectDepositAdmission(
   view: RecordSet<SipaDeposit>,
   record: PendingRegistrationRecord | null,
+  asks: RegistrationAsks,
 ): boolean {
   if (!record || !view.loaded) return false
   const key = record.sipaAddress.toLowerCase()
   return depositAdmitted(
     record,
     view.records.find((r) => r.sipaAddress.toLowerCase() === key),
+    asks,
   )
 }
-
-export const useDepositAdmission = (record: PendingRegistrationRecord | null): boolean =>
-  useStore(useSession().sipaDeposits.view, (view) => admittedIn(view, record))
-
-/** What the record's address showed, as the session's deposits hold it. */
-export const useDepositShown = (record: Pick<PendingRegistrationRecord, "sipaAddress"> | null) =>
-  useStore(useSession().sipaDeposits.view, (view) =>
-    depositShown(record ? selectSipaDeposit(view, record.sipaAddress) : undefined),
-  )
 
 export const hasDepositAdmission = (
   deposits: Pick<SipaDeposits, "view">,
   record: PendingRegistrationRecord,
-): boolean => admittedIn(deposits.view.get(), record)
+  asks: RegistrationAsks,
+): boolean => selectDepositAdmission(deposits.view.get(), record, asks)
 
 /**
  * The entry a verified refund carries onto the replacement record, where it outlives sign-outs.
@@ -107,8 +98,9 @@ export const hasDepositAdmission = (
 export function refundedEntry(
   record: Pick<PendingRegistrationRecord, "terms" | "sipaAddress">,
   refund: { amount: bigint; txHash: Hex },
+  asks: RegistrationAsks,
 ): PendingRegistrationRecord["refundedEntry"] {
-  if (refund.amount < admissionFloor(record)) return undefined
+  if (refund.amount < admissionFloor(record, asks)) return undefined
   return {
     sipaAddress: record.sipaAddress,
     recoveryTxHash: refund.txHash,

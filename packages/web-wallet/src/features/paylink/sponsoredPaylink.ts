@@ -86,6 +86,8 @@ import {
   goldenTicketCoverage,
   allowanceCovers,
   deriveAllowanceState,
+  registrationOffer,
+  signedSchedule,
   type OperationKind,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -93,8 +95,6 @@ import {
   committedProverTip,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   quoteExpired,
-  registrationOffer,
-  signedSchedule,
 } from "../registration/registrationTerms"
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
