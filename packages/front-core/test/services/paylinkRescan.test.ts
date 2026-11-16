@@ -11,6 +11,7 @@ import { isOld, NOTIFICATION_WINDOW_MS } from "../../src/engine/notifications"
 import { createOperations } from "../../src/engine/operations"
 import { linkedActivity } from "../../src/engine/paylinks"
 import { loadRecords } from "../../src/engine/persistentStore"
+import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
 import type { PaylinkTransaction, Transaction } from "../../src/types/transactions"
 import { seededActivity } from "../utils/transferFixture"
 
@@ -601,6 +602,50 @@ describe("paylink rescan ownership", () => {
     expect(await filed(store)).toEqual([
       expect.objectContaining({ txHash: "0x1", isClaimed: true, claimedBy: "chain" }),
     ])
+  })
+
+  it.each<[string, Partial<PaylinkRecord>, string?]>([
+    ["a payout of another amount", {}, "1"],
+    ["a link already refunded", { isRefunded: true }],
+    ["a link it claimed itself", { claimedBy: "self" }],
+    ["a migrated link", { isMigrated: true }],
+    ["a zk link", { flavor: "zk" }],
+    ["a link made on another network", { networkId: "network-B" }],
+  ])("never derives an escrow for %s", async (_, patch, amount) => {
+    const chain = [event({})]
+    const { deps, store, paylinkService } = makeDeps(chain, {
+      paylinkClaimBlock: vi.fn(async () => 150),
+    })
+    deps.source.headBlock.mockResolvedValue(200)
+    parsedLinks()
+    await rebuildPaylinks(deps)
+    // A link is filed once, so the variant is filed on a fresh store, its scan past the funding.
+    const cursor = `acct/paylinkRescanCursor/network-A/${ME}`
+    const fresh = seededActivity([], { backend: memoryBackend(new Map([[cursor, "200"]])) })
+    await fresh.paylinks.put({ ...(await store.paylinks.byHash("0x1"))!, ...patch })
+    const before = await fresh.paylinks.byHash("0x1")
+    chain.push(
+      event({
+        txHash: "0x2",
+        from: "0xescrow",
+        to: ME,
+        blockNumber: 150,
+        paylinkCreated: undefined,
+        memo: undefined,
+        ...(amount ? { amount } : {}),
+      }),
+    )
+
+    const pass = await rebuildPaylinks({
+      ...deps,
+      store: fresh,
+      links: fresh.paylinks,
+      db: fresh.db,
+    })
+    expect(pass.complete).toBe(true)
+    expect(deps.source.listIncoming).toHaveBeenLastCalledWith(200 - 64, 201)
+    expect(paylinkService.getContractAddress).not.toHaveBeenCalled()
+    expect(await fresh.paylinks.byHash("0x1")).toEqual(before)
   })
 
   it("persists the source network", async () => {
