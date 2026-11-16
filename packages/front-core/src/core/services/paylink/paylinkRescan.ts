@@ -6,7 +6,8 @@
  * row the transfer scan filed, or one this pass files. A spent escrow's link reads refunded or
  * claimed off its payout to this account (see `spentOutcome`), and that payout's plain receive
  * becomes the matching refund or claim row. A payout that turns up after its link was filed, or was
- * refunded on another device, settles that link on a later pass. A link whose note cannot be read
+ * refunded on another device, settles that link on a later pass, matched by the link's escrow
+ * when its funding transfer is behind the cursor. A link whose note cannot be read
  * yet is retried on the next pass. Each pass resumes from a persisted block cursor, a reorg margin
  * behind (the stores' dedup absorbs the overlap), and the cursor never passes a deferred link or
  * PXE's synced block. A pass saves its records and its cursor in one transaction. Pure over
@@ -19,17 +20,21 @@ import {
   PaylinkActionEnum,
   TokenActionEnum,
 } from "@obsidion/core/constants"
-import type {
-  PaylinkService,
-  RecoveredPaylinkParams,
-  ScannedTransferEvent,
-  TransferEventSource,
+import {
+  LINK_CLASS_REFUSAL,
+  type PaylinkService,
+  type RecoveredPaylinkParams,
+  type ScannedTransferEvent,
+  type TransferEventSource,
 } from "@obsidion/sdk"
 import type { OnNetwork, PaylinkTransaction } from "../../../types"
 import type { Transfers } from "../../../engine/transfers"
 import type { Database, Write } from "../../../engine/database"
 import { fundingOf, linkIdFor, recordOf, type Paylinks } from "../../../engine/paylinks"
 import type { PaylinkRecord } from "../../../engine/paylinkTransition"
+import { loadRecords } from "../../../engine/persistentStore"
+import { stampedOn } from "../../../types/networkStamp"
+import { refundParamsFromRow } from "./refundParamsFromRow"
 import {
   buildTokenInTxService,
   payoutRow,
@@ -61,12 +66,12 @@ export interface PaylinkRescanDeps {
   signal?: AbortSignal
   paylinkService: Pick<
     PaylinkService,
-    "recoverPaylinkFromTransfer" | "paylinkClaimBlock" | "sync_note"
+    "recoverPaylinkFromTransfer" | "paylinkClaimBlock" | "sync_note" | "getContractAddress"
   >
   /** The share URL the platform writes on a created link, so a rebuilt one opens the same way. */
   linkFor: (params: RecoveredPaylinkParams) => string | Promise<string>
   store: Pick<Transfers, "record">
-  links: Pick<Paylinks, "byHash" | "get" | "put" | "apply">
+  links: Pick<Paylinks, "view" | "byHash" | "get" | "put" | "apply">
   token: { address: string; symbol: string; decimals: number }
   /** First block to scan when no cursor is stored. Default 1, the lowest PXE accepts. */
   fromBlock?: number
@@ -121,7 +126,8 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
     const payout = payouts.get(event.to.toLowerCase())
     if (await deps.links.byHash(event.txHash)) {
       // A link from an earlier pass or made here: its payout may be newer than the link.
-      if (payout && !deps.signal?.aborted) writes.push(await settlePayout(deps, event, payout))
+      if (payout && !deps.signal?.aborted)
+        writes.push(await settlePayout(deps, funded(event), payout))
       continue
     }
     if (deps.signal?.aborted) break
@@ -143,7 +149,7 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
       }
       if (deps.signal?.aborted) break
     }
-    const outcome = spent ? spentOutcome(event, payout) : undefined
+    const outcome = spent ? spentOutcome(funded(event), payout) : undefined
     const timestamp = await blockTime(deps, event.blockNumber)
     const claimedAt = outcome === "claimed" ? await blockTime(deps, claimBlock!) : undefined
     const refundKind =
@@ -194,8 +200,24 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
       await deps.store.record(fundingOf(row), {}, w)
     })
     if (payout && !deps.signal?.aborted) {
-      writes.push(await writePayout(deps, event, payout, outcome!))
+      writes.push(await writePayout(deps, funded(event), payout, outcome!))
     }
+  }
+  const escrows = new Set(
+    events
+      .filter((e) => e.paylinkCreated && e.from.toLowerCase() === me)
+      .map((e) => e.to.toLowerCase()),
+  )
+  const strays = [...payouts.values()].filter((p) => !escrows.has(p.from.toLowerCase()))
+  const { fundings, unread } = strays.length
+    ? await escrowFundings(deps, strays)
+    : { fundings: new Map<string, Funding>(), unread: new Set<bigint>() }
+  for (const payout of strays) {
+    if (deps.signal?.aborted) break
+    const funding = fundings.get(payout.from.toLowerCase())
+    if (funding) writes.push(await settlePayout(deps, funding, payout))
+    else if (unread.has(BigInt(payout.amount)))
+      heldAt = Math.min(heldAt ?? payout.blockNumber, payout.blockNumber)
   }
   // An aborted pass saves nothing: its mount is gone.
   if (deps.signal?.aborted) return partial
@@ -209,6 +231,53 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
 
 /** One write of the pass's transaction. */
 type Filing = (w: Write) => Promise<void>
+
+/** What settling a link's payout reads of its funding transfer. */
+type Funding = Pick<ScannedTransferEvent, "txHash" | "memo" | "senderTag"> &
+  Pick<NonNullable<ScannedTransferEvent["paylinkCreated"]>, "flavor">
+
+const funded = (event: ScannedTransferEvent): Funding => ({
+  txHash: event.txHash,
+  memo: event.memo,
+  senderTag: event.senderTag,
+  flavor: event.paylinkCreated!.flavor,
+})
+
+/**
+ * The filed links `payouts` may settle, by escrow, for payouts whose funding transfer this pass did
+ * not read: not refunded, migrated or claimed here, and of a payout's amount, as a refund pays the
+ * whole note. Each escrow derives once from the link's URL. `unread`: the amounts of links whose
+ * escrow could not be derived for now. The record keeps no sender tag.
+ */
+async function escrowFundings(
+  deps: PaylinkRescanDeps,
+  payouts: readonly ScannedTransferEvent[],
+): Promise<{ fundings: Map<string, Funding>; unread: Set<bigint> }> {
+  const amounts = new Set(payouts.map((p) => BigInt(p.amount)))
+  const fundings = new Map<string, Funding>()
+  const unread = new Set<bigint>()
+  for (const link of await loadRecords(deps.links.view)) {
+    if (link.isRefunded || link.isMigrated || link.claimedBy === "self") continue
+    if (!link.txHash || link.flavor === "zk" || !amounts.has(link.amountAtomic)) continue
+    if (!stampedOn(link, deps.networkId)) continue
+    try {
+      const params = await refundParamsFromRow(link)
+      if (!params) continue
+      const escrow = await deps.paylinkService.getContractAddress(params)
+      fundings.set(escrow.toString().toLowerCase(), {
+        txHash: link.txHash,
+        memo: link.memo,
+        flavor: link.flavor,
+      })
+    } catch (err) {
+      logger.warn(`[paylinkRescan] escrow of ${link.txHash} unreadable:`, err)
+      // A class this deployment never reviewed stays refused: holding for it would stall the scan.
+      if (!(err instanceof Error && err.message === LINK_CLASS_REFUSAL))
+        unread.add(link.amountAtomic)
+    }
+  }
+  return { fundings, unread }
+}
 
 /** A created link's row rebuilt from its funding transfer. */
 function payRow(
@@ -236,7 +305,7 @@ function payRow(
  * tag, while a refund's meta is empty, so a payout carrying either of those is a claim too.
  */
 function spentOutcome(
-  funding: ScannedTransferEvent,
+  funding: Funding,
   payout: ScannedTransferEvent | undefined,
 ): "claimed" | "refunded" {
   if (!payout) return "claimed"
@@ -255,7 +324,7 @@ function spentOutcome(
  */
 async function settlePayout(
   deps: PaylinkRescanDeps,
-  funding: ScannedTransferEvent,
+  funding: Funding,
   payout: ScannedTransferEvent,
 ): Promise<Filing> {
   const outcome = spentOutcome(funding, payout)
@@ -309,7 +378,7 @@ function refundKindOf(
 
 async function writePayout(
   deps: PaylinkRescanDeps,
-  funding: ScannedTransferEvent,
+  funding: Funding,
   payout: ScannedTransferEvent,
   outcome: "claimed" | "refunded",
 ): Promise<Filing> {
@@ -318,7 +387,7 @@ async function writePayout(
     action: outcome === "refunded" ? PaylinkActionEnum.CLAIM_BACK : PaylinkActionEnum.CLAIM,
     networkId: deps.networkId,
     txHash: payout.txHash,
-    flavor: funding.paylinkCreated!.flavor,
+    flavor: funding.flavor,
     token: usdToken(deps, payout.amount),
     amountAtomic: BigInt(payout.amount),
     timestamp,
