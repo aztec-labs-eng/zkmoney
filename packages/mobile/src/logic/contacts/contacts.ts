@@ -4,11 +4,11 @@ import type {
   EngineContacts,
   EngineFailure,
 } from "@obsidion/mobile-engine/protocol"
-import { rowView } from "./activity.ts"
+import { rowView } from "../activity/activity.ts"
+import { fill } from "../fill/fill.ts"
+import type { TagCheck } from "../pay/pay.ts"
+import { clock, dayLabel } from "../time/time.ts"
 import { copy } from "./contacts.copy.ts"
-import { fill } from "./fill.ts"
-import type { TagCheck } from "./pay.ts"
-import { clock, dayLabel } from "./time.ts"
 
 /** Someone a contact page shows: a contact, or a tag a search found that the book lacks. */
 export interface Person {

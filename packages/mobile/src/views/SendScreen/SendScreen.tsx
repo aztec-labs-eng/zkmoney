@@ -1,7 +1,7 @@
 import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
 import { StyleSheet, View } from "react-native"
 import { Card, Disc, Divider, HintRow, ListRow, size, space, Text, TextButton } from "../../ds"
-import { recentOf } from "../../logic/contacts"
+import { recentOf } from "../../logic/contacts/contacts"
 import { ContactItem } from "../ContactItem/ContactItem"
 import { copy } from "./SendScreen.copy"
 

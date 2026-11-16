@@ -2,8 +2,8 @@ import type { EngineAccount, EngineFailure, Payment } from "@obsidion/mobile-eng
 import { useEffect, useRef, useState } from "react"
 import { Share } from "react-native"
 import { Button, Field, Pill, QrCard, ScreenHeader, Text } from "../../ds"
-import type { EngineClient } from "../../logic/engineClient"
-import { fill } from "../../logic/fill"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { fill } from "../../logic/fill/fill"
 import {
   amountProblem,
   amountText,
@@ -11,7 +11,7 @@ import {
   payRequest,
   shownAmount,
   type TagCheck,
-} from "../../logic/pay"
+} from "../../logic/pay/pay"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./RequestScreen.copy"
 

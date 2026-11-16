@@ -13,8 +13,8 @@ import {
   space,
   Text,
 } from "../../ds"
-import { debugText } from "../../logic/failure"
-import type { SignInRoute } from "../../logic/passkey"
+import { debugText } from "../../logic/failure/failure"
+import type { SignInRoute } from "../../logic/passkey/passkey"
 import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./SignInScreen.copy"
 

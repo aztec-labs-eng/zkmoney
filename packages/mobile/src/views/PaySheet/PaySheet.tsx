@@ -16,9 +16,9 @@ import {
   Text,
   TextButton,
 } from "../../ds"
-import { dollars, maxAmount } from "../../logic/amount"
-import type { EngineClient } from "../../logic/engineClient"
-import { fill } from "../../logic/fill"
+import { dollars, maxAmount } from "../../logic/amount/amount"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { fill } from "../../logic/fill/fill"
 import {
   afterPay,
   amountProblem,
@@ -28,7 +28,7 @@ import {
   shownAmount,
   type PayOutcome,
   type TagCheck,
-} from "../../logic/pay"
+} from "../../logic/pay/pay"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./PaySheet.copy"
 

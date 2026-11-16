@@ -1,4 +1,4 @@
-import type { FailureCopy } from "../../logic/failure"
+import type { FailureCopy } from "../../logic/failure/failure"
 
 export const copy: FailureCopy = {
   byCode: {

@@ -23,9 +23,9 @@ import {
   sheetHead,
   sheetStatus,
   truncateMiddle,
-} from "../../logic/activity"
-import { fill } from "../../logic/fill"
-import { rowTime } from "../../logic/time"
+} from "../../logic/activity/activity"
+import { fill } from "../../logic/fill/fill"
+import { rowTime } from "../../logic/time/time"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
 import { copy } from "./TxDetailSheet.copy"
 

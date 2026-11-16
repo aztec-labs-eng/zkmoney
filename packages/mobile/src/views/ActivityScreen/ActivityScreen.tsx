@@ -13,9 +13,9 @@ import {
   space,
   Text,
 } from "../../ds"
-import { FILTERS, groupByDay, matches, type ActivityFilter } from "../../logic/activity"
-import { copy as filters } from "../../logic/activity.copy"
-import { fill } from "../../logic/fill"
+import { FILTERS, groupByDay, matches, type ActivityFilter } from "../../logic/activity/activity"
+import { copy as filters } from "../../logic/activity/activity.copy"
+import { fill } from "../../logic/fill/fill"
 import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
 import { copy } from "./ActivityScreen.copy"
 

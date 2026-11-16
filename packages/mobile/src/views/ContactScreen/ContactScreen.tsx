@@ -12,10 +12,10 @@ import {
   space,
   Text,
 } from "../../ds"
-import { chatOf, givenName, headWords, personOf, type Person } from "../../logic/contacts"
-import { copy as contactsCopy } from "../../logic/contacts.copy"
-import type { EngineClient } from "../../logic/engineClient"
-import { fill } from "../../logic/fill"
+import { chatOf, givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
+import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { fill } from "../../logic/fill/fill"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./ContactScreen.copy"
 

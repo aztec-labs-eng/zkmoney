@@ -1,9 +1,9 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import { Share } from "react-native"
 import { ActivityRow } from "../../ds"
-import { figure, rowView } from "../../logic/activity"
-import { fill } from "../../logic/fill"
-import { rowTime } from "../../logic/time"
+import { figure, rowView } from "../../logic/activity/activity"
+import { fill } from "../../logic/fill/fill"
+import { rowTime } from "../../logic/time/time"
 import { copy } from "./ActivityItemRow.copy"
 
 /** Opens the phone's share sheet on a paylink the account made. */

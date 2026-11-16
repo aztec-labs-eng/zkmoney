@@ -8,11 +8,11 @@ import {
   lookupOf,
   type Lookup,
   type Person,
-} from "../../logic/contacts"
-import type { EngineClient } from "../../logic/engineClient"
-import { failureWords } from "../../logic/failure"
-import { fill } from "../../logic/fill"
-import { afterFindTag, type TagCheck } from "../../logic/pay"
+} from "../../logic/contacts/contacts"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { failureWords } from "../../logic/failure/failure"
+import { fill } from "../../logic/fill/fill"
+import { afterFindTag, type TagCheck } from "../../logic/pay/pay"
 import { ContactItem } from "../ContactItem/ContactItem"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { copy } from "./TagSearch.copy"

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
+import { fill } from "../fill/fill.ts"
+import { copy as days } from "../time/time.copy.ts"
 import { copy } from "./activity.copy.ts"
 import { expiryLabel, groupByDay, matches, rowView, sheetHead, sheetStatus } from "./activity.ts"
-import { fill } from "./fill.ts"
-import { copy as days } from "./time.copy.ts"
 
 const BOB = `0x${"2e".repeat(32)}`
 const FIVE = { atomic: "5000000000000000000", decimals: 18 }

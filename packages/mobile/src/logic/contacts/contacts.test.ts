@@ -1,6 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { ActivityItem, EngineContact } from "@obsidion/mobile-engine/protocol"
+import { fill } from "../fill/fill.ts"
+import type { TagCheck } from "../pay/pay.ts"
+import { copy as days } from "../time/time.copy.ts"
+import { copy } from "./contacts.copy.ts"
 import {
   chatOf,
   counterpartyOf,
@@ -12,10 +16,6 @@ import {
   rowWords,
   type Person,
 } from "./contacts.ts"
-import { copy } from "./contacts.copy.ts"
-import { fill } from "./fill.ts"
-import type { TagCheck } from "./pay.ts"
-import { copy as days } from "./time.copy.ts"
 
 const ADA = `0x${"ad".repeat(32)}`
 const BOB = `0x${"b0".repeat(32)}`

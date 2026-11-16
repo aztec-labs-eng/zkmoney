@@ -1,9 +1,9 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import type { BadgeTone, IconName } from "../ds"
+import type { BadgeTone, IconName } from "../../ds"
+import { exactDollars } from "../amount/amount.ts"
+import { fill } from "../fill/fill.ts"
+import { dayLabel } from "../time/time.ts"
 import { copy } from "./activity.copy.ts"
-import { exactDollars } from "./amount.ts"
-import { fill } from "./fill.ts"
-import { dayLabel } from "./time.ts"
 
 type Of<K extends ActivityItem["kind"]> = Extract<ActivityItem, { kind: K }>
 

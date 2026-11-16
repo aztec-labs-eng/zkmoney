@@ -4,7 +4,7 @@ import type {
   EngineReply,
   EngineRequests,
 } from "@obsidion/mobile-engine/protocol"
-import { decimalText, dollars } from "./amount.ts"
+import { decimalText, dollars } from "../amount/amount.ts"
 
 /** Sending funds, or asking for them. */
 export type PayMode = "send" | "request"

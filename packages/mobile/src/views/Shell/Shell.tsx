@@ -26,9 +26,9 @@ import {
   useTabBarHeight,
   type TabBarItem,
 } from "../../ds"
-import type { Person } from "../../logic/contacts"
-import type { EngineClient } from "../../logic/engineClient"
-import { fill } from "../../logic/fill"
+import type { Person } from "../../logic/contacts/contacts"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { fill } from "../../logic/fill/fill"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { TagSearch } from "../TagSearch/TagSearch"
 import { copy } from "./Shell.copy"

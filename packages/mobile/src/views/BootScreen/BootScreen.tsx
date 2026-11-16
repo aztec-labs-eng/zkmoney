@@ -2,7 +2,7 @@ import type { EngineFailure, EngineState } from "@obsidion/mobile-engine/protoco
 import { useState, useSyncExternalStore } from "react"
 import { StyleSheet, View } from "react-native"
 import { color, RingSpinner, space, Text } from "../../ds"
-import type { EngineClient } from "../../logic/engineClient"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./BootScreen.copy"
 
