@@ -118,7 +118,6 @@ export default migrated({
     "src/session/pageChain.ts",
     "src/platform/wallet.ts",
     "src/platform/pagePace.ts",
-    "src/platform/storage/mapRange.ts",
     "src/platform/storage/storageMigrations/**/*.ts",
     "src/ui/activity/feedSources.ts",
     "src/ui/flow/**/*.ts",

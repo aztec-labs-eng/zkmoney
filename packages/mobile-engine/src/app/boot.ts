@@ -7,7 +7,12 @@ import {
 } from "@obsidion/config-client"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { contractServiceFactory, readNodeIdentity, walletBaseUrl } from "@obsidion/front-core"
+import {
+  contractServiceFactory,
+  openDatabase,
+  readNodeIdentity,
+  walletBaseUrl,
+} from "@obsidion/front-core"
 import {
   createClassArtifactResolver,
   createNode,
@@ -18,6 +23,7 @@ import {
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
 import { openPxeStore } from "../platform/pxeStore"
+import { openWalletStore } from "../platform/walletStore"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
@@ -87,6 +93,10 @@ export async function bootWallet(
     },
   })
   const { store, kind } = await openPxeStore(identity.rollupAddress)
+  const saved = await openWalletStore(identity.rollupAddress).catch(async (e: unknown) => {
+    await bestEffort("unknown", store.close())
+    throw e
+  })
   const proverLog = createLogger("pxe:prover")
   try {
     const wallet = await ObsidionWallet.create(
@@ -115,6 +125,7 @@ export async function bootWallet(
         rollupVersion: String(identity.rollupVersion),
         oxide,
         linkOrigin: (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, ""),
+        saved: openDatabase(saved.backend),
       },
       page,
     )
@@ -126,11 +137,12 @@ export async function bootWallet(
       identity: unverified ? "node" : "l1",
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
-      stop: () => (stopped ??= wallet.pxe.stop()),
+      stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {
-    // The store holds its files until it closes, and the next try opens them again.
+    // A store holds its files until it closes, and the next try opens them again.
     await bestEffort("unknown", store.close())
+    await bestEffort("unknown", saved.close())
     throw e
   }
 }

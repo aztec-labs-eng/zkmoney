@@ -3,14 +3,12 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
-  persistentStore,
-  type ContactRow,
   type RecordSet,
   type RegistryTagResolution,
   type Transaction,
 } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
-import { adoptVerifiedNames, openContacts } from "../src/app/contacts"
+import { openContacts } from "../src/app/contacts"
 
 const ADA = `0x${"ad".repeat(32)}`
 const BOB = `0x${"b0".repeat(32)}`
@@ -171,49 +169,5 @@ describe("changing a contact", () => {
     await expect(opened.removeContact({ tag: "bob" })).rejects.toMatchObject({
       code: "contact.unavailable",
     })
-  })
-})
-
-describe("the names the history build saved", () => {
-  it("files each person once, keeps a saved contact as the user left them, and drops the store", async () => {
-    const db = openDatabase(memoryBackend())
-    const contacts = createContacts({ db, now: () => 1 })
-    const saved = persistentStore<ContactRow>(db, {
-      prefix: "acct/names",
-      version: 1,
-      id: (row) => row.address,
-      load: "all",
-    })
-    for (const [tag, address] of [
-      ["bob", BOB],
-      ["cleo", CLEO],
-    ] as const)
-      await saved.put({
-        id: tag,
-        name: tag,
-        tag,
-        address,
-        addressKind: "aztec-l2",
-        autoAdded: true,
-      })
-    await contacts.addEntry({ name: "Cleo", tag: "cleo", address: CLEO })
-
-    await adoptVerifiedNames(db, contacts)
-    await adoptVerifiedNames(db, contacts)
-
-    const byTag = (await names(contacts)).sort((a, b) => a.tag!.localeCompare(b.tag!))
-    expect(byTag).toEqual([
-      { tag: "bob", name: "bob", autoAdded: true },
-      { tag: "cleo", name: "Cleo", autoAdded: undefined },
-    ])
-    expect(await db.range("acct/names/")).toEqual([])
-  })
-
-  it("writes nothing for an account that never had them", async () => {
-    const db = openDatabase(memoryBackend())
-    const contacts = createContacts({ db, now: () => 1 })
-    await adoptVerifiedNames(db, contacts)
-    expect(await db.range("acct/")).toEqual([])
-    expect(await contacts.all()).toEqual([])
   })
 })

@@ -6,7 +6,7 @@ import { createEngine } from "./app/engine"
 import { serve } from "./app/serve"
 import { nativeHost, nativeSign } from "./platform/host"
 import { nativeProve } from "./platform/nativeProver"
-import { removePxeData } from "./platform/pxeStore"
+import { removePageData } from "./platform/pxeStore"
 
 declare const __PAGE_BUILD__: string
 declare const __AZTEC_MAJOR__: string
@@ -18,7 +18,7 @@ function openPage() {
   // The web view sits in the app's window, and iOS suspends it with the app.
   const visible = memoryStore(true)
   const now = Date.now
-  // In memory: the chain gives back every record the page keeps.
+  // In memory: the runtime's backoffs. What the web wallet keeps on disk opens with the PXE's data.
   const db = openDatabase(memoryBackend())
   const query = queries({ pace, visible, now })
   const prove = nativeProve(window, __AZTEC_MAJOR__)
@@ -27,10 +27,10 @@ function openPage() {
     network: config.network,
     threads: globalThis.crossOriginIsolated === true,
     prover: prove ? "native" : "wasm",
-    boot: () => bootWallet(config, { query, db, now, sign: nativeSign(window) }, prove),
+    boot: () => bootWallet(config, { query, now, sign: nativeSign(window) }, prove),
     query,
     runtime: { db, visible, pace, now, sinceLoad: () => performance.now() },
-    removeData: removePxeData,
+    removeData: removePageData,
     reload: () => setTimeout(() => location.reload()),
   })
   const view = document.getElementById("state")
