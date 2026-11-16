@@ -7,12 +7,14 @@
 import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol/account"
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
+import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
 import type { EngineSignup, SignupRequests } from "./protocol/signup"
 
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
+export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/signup"
 
@@ -69,6 +71,7 @@ export interface EngineRequests
   extends AccountRequests,
     PaymentRequests,
     ContactRequests,
+    PasskeyCreationRequests,
     SignupRequests {}
 
 export type EngineMethod = keyof EngineRequests
@@ -88,6 +91,9 @@ export type SignedMethod = keyof SignedRequests
 export type SignedParams<M extends SignedMethod> = SignedRequests[M] extends string
   ? Extract<EngineRequests[M]["params"], { action: SignedRequests[M] }>
   : EngineRequests[M]["params"]
+
+/** The requests that ask the app to create a passkey. */
+export type CreatingMethod = "createPasskey"
 
 export type EngineReply<M extends EngineMethod> =
   | { ok: true; value: EngineRequests[M]["result"] }
