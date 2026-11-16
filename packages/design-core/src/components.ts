@@ -1,4 +1,3 @@
-import type { IconName } from "./icons"
 import type { TokenName } from "./tokens"
 
 /**
@@ -151,6 +150,7 @@ export type StatusTone = keyof typeof statusTones
 export interface ComponentContracts {
   Avatar: { name: string; size?: number }
   GradientSpinner: { size?: number }
-  Icon: { name: IconName; size?: number; color?: string }
+  /** Each platform names its own glyphs: the app draws the phone set's under the names it shares. */
+  Icon: { size: number; color: string }
   StatusBadge: { label: string }
 }
