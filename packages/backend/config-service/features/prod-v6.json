@@ -21,7 +21,7 @@
     {
       "chainId": 480,
       "name": "World Chain",
-      "rpcUrl": "https://worldchain-mainnet.g.alchemy.com/public"
+      "rpcUrl": "https://worldchain-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX"
     },
     {
       "chainId": 43114,
@@ -172,7 +172,7 @@
           "chainId": 480,
           "name": "World Chain",
           "etaMinutes": 7,
-          "rpcUrl": "https://worldchain-mainnet.g.alchemy.com/public",
+          "rpcUrl": "https://worldchain-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX",
           "in": [
             {
               "symbol": "USDC",
