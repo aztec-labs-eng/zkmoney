@@ -145,6 +145,8 @@ cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x879,1
 cd packages/tooling/l2-contracts-deployer && pnpm test:fpc   # FPC deploy-helper integration tests (needs a running sandbox)
 pnpm --filter @obsidion/mobile-prover build:xcframework v6   # The mobile app's native prover, as dist/ZkmProverV6.xcframework (Apple silicon Mac with Xcode; no pnpm install needed)
 pnpm --filter @obsidion/mobile-prover test:parity v6         # Parity test: prove on this Mac, verify with bb 6.0.0
+pnpm --filter @obsidion/mobile-prover build:android v6       # The native prover for Android, as dist/android/<abi>/libzkm_prover_v6.so (Linux x86_64; no pnpm install needed)
+pnpm --filter @obsidion/mobile-prover test:parity v6 --android  # Parity test on Linux, and checks of the built Android libraries
 ```
 
 > **NOTE**: Always use the root `pnpm build:<target>` commands from a clean checkout (not raw `tsc` or `npx tsc`). Package-local `build`, `test`, and `typecheck` scripts are deliberately atomic so pnpm and CI can schedule/cache them. `build` assumes declared dependency outputs already exist. `typecheck`, `test` and the dev server read workspace libraries from source through the `source` export condition, so they need no dependency build except `@obsidion/contracts`, which exports only `dist` ([source resolution](./docs/conventions/package-graph.md#source-resolution)).
@@ -192,7 +194,7 @@ packages/
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
-  mobile-prover/     — The mobile app's native Chonk prover: barretenberg at a pinned commit behind one C function, built as one XCFramework per Aztec major version (@obsidion/mobile-prover; docs/mobile/native-prover.md)
+  mobile-prover/     — The mobile app's native Chonk prover: barretenberg at a pinned commit behind one C function, built as one XCFramework and one Android library per ABI per Aztec major version (@obsidion/mobile-prover; docs/mobile/native-prover.md)
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipe (Dockerfile.service, images.json)
     account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
