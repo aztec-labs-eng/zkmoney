@@ -31,11 +31,7 @@ import {
 } from "./withdrawGateway"
 import { burnContext, runSponsoredBurn, type WithdrawStage } from "@obsidion/front-core"
 import { withdrawalExecutor } from "@obsidion/front-core"
-import {
-  readAcrossExit,
-  requireAcrossEscrowFactory,
-  type BridgeOutPriced,
-} from "./bridgeOutQuote"
+import { readAcrossExit, requireAcrossEscrowFactory, type BridgeOutPriced } from "./bridgeOutQuote"
 import { accountKitOf, type Chain } from "../../session/session"
 
 /** What a bridge-out pays and lands, chosen and priced before the burn. */

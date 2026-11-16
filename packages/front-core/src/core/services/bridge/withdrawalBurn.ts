@@ -26,7 +26,10 @@ import type { Operations } from "../../../engine/operations"
 import type { Prover } from "../../../engine/prover"
 import type { Task } from "../../../engine/runtime"
 import type { Service } from "../../../engine/service"
-import { revivePendingWithdrawal, trackWithdrawalSubmission } from "../../../engine/withdrawalTracker"
+import {
+  revivePendingWithdrawal,
+  trackWithdrawalSubmission,
+} from "../../../engine/withdrawalTracker"
 import { withdrawalFailure } from "../../../engine/withdrawalTransition"
 import { newWithdrawalLocalId, type Withdrawals } from "../../../engine/withdrawals"
 import type { ChainFacts } from "../../../oxide/chainFacts"

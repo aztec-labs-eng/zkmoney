@@ -67,7 +67,9 @@ const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 const { submitFreshAddressWithdrawal } = await import(
   "../../../../src/features/withdraw/freshAddressGateway"
 )
-const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../../src/session/session"
+)
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(() => {
   const page = testPage(fakeAuth())
@@ -75,7 +77,11 @@ beforeEach(() => {
     oxideTuple: async () => ({ ...SWAP_TUPLE }),
     currentTxAmountCap: async () => TX_AMOUNT_CAP,
     // The executor's withdrawal fee is priced in its own suites; here it costs nothing.
-    withdrawalExecutorAt: async (address: string) => ({ address, portal: SWAP_TUPLE.portal, fee: 0n }),
+    withdrawalExecutorAt: async (address: string) => ({
+      address,
+      portal: SWAP_TUPLE.portal,
+      fee: 0n,
+    }),
   })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
