@@ -525,7 +525,7 @@ describe("withdrawal tracker (chain-watching)", () => {
   })
 
   describe("delayed presentation (derived, non-terminal)", () => {
-    it("offers a delayed USDC payout's recovery, not its finalize, and a link's only on its link", () => {
+    it("offers a delayed USDC payout's recovery, not its finalize", () => {
       const now = 10_000_000_000
       const payout = {
         ...submittingRecord("w1"),
@@ -536,7 +536,6 @@ describe("withdrawal tracker (chain-watching)", () => {
       }
       expect(withdrawalExit(payout, now)).toEqual({ kind: "swap", reason: "unswappable" })
       expect(withdrawalExit({ ...payout, phaseEnteredAt: now }, now)).toBeUndefined()
-      expect(withdrawalExit({ ...payout, source: "paylink" }, now)).toBeUndefined()
     })
 
     it("flags a post-mine record past the threshold in any post-mine phase, never pre-mine/terminal", () => {

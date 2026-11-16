@@ -131,14 +131,11 @@ import {
   currentDeployment,
   payoutOptions,
   planSwapLeg,
-  splitLeg,
-  stablecoinRecordFields,
   sessionSwapRecoverer,
   runBurn,
   swapRecordFields,
   withdrawalOptions,
   type SwapCommit,
-  type PlannedLeg,
   type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
@@ -1449,7 +1446,7 @@ export function claimLinkToL1(
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
   /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
-  swap?: PlannedLeg,
+  swap?: SwapLeg,
   /** Paid to the first prover of the burn's checkpoint; a planned leg's must match. */
   proverTip = 0n,
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
@@ -1475,11 +1472,7 @@ export function claimLinkToL1(
   )
 }
 
-/**
- * The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). It pays a swap escrow,
- * which Activity recovers: a USDC or USDT payout's recovery would need the link escrow's release data, which this
- * wallet does not keep.
- */
+/** The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). */
 export async function planLinkClaimSwap(
   session: ChainSession & Pick<Session, "auth" | "page">,
   fragment: string,
@@ -1515,7 +1508,7 @@ async function claimLinkToL1Flow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
-  planned?: PlannedLeg,
+  planned?: SwapLeg,
   proverTip = 0n,
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
@@ -1560,20 +1553,18 @@ async function claimLinkToL1Flow(
       proverTip,
       recoverer: await sessionSwapRecoverer(deps.session, tuple),
     }))
-  const { swap, stablecoin } = splitLeg(
-    bridgeLeg
-      ? undefined
-      : planned ??
-          (await planLinkClaimSwap(
-            deps.session,
-            fragment,
-            amount,
-            recipient,
-            receiveAsset,
-            quote,
-            proverTip,
-          )),
-  )
+  const swap = bridgeLeg
+    ? undefined
+    : planned ??
+      (await planLinkClaimSwap(
+        deps.session,
+        fragment,
+        amount,
+        recipient,
+        receiveAsset,
+        quote,
+        proverTip,
+      ))
   assertPaylinkSwapSource(swap, tuple)
   const payout = burnPayout({ swap, escrow: bridgeLeg })
   const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple, payout)
@@ -1581,7 +1572,7 @@ async function claimLinkToL1Flow(
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const withdrawal = bridgeLeg
     ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
-    : payoutOptions(config, tuple, swap, stablecoin)
+    : payoutOptions(config, tuple, swap)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
@@ -1611,9 +1602,7 @@ async function claimLinkToL1Flow(
       phase: "submitting",
       startTime: Date.now(),
       deployment: await currentDeployment(tuple, payout),
-      ...(bridgeLeg
-        ? bridgeLeg.record
-        : { ...swapRecordFields(swap, quote), ...stablecoinRecordFields(stablecoin) }),
+      ...(bridgeLeg ? bridgeLeg.record : swapRecordFields(swap, quote)),
     },
     burn: (seeded, onTxHash) => {
       onStage("proving")

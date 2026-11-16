@@ -148,7 +148,6 @@ describe("email external-wallet claim modal", () => {
       { stablecoinWithdrawalExecutor: m.executor },
       address,
       "stablecoin",
-      undefined,
     )
     expect(m.verify.mock.calls[0]![0]).toEqual({ bound: address })
     expect(m.confirm).not.toHaveBeenCalled()

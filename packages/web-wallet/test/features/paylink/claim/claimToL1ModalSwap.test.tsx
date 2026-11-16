@@ -158,8 +158,8 @@ describe("ClaimToL1Modal email swap", () => {
     planSwap.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)) as never)
     await renderSheet("25", "email")
     await fillAddress()
-    await pickAsset("ETH")
-    await pickAsset("DAI", "ETH")
+    await pickAsset("USDC")
+    await pickAsset("DAI", "USDC")
     await act(async () => finish(leg))
     await click("Claim")
     await click("Verify email with Google")
@@ -169,7 +169,7 @@ describe("ClaimToL1Modal email swap", () => {
   })
 
   it("keeps the displayed and submitted quote tied to the verified plan", async () => {
-    await confirmSheet("25", "email", "ETH")
+    await confirmSheet("25", "email", "USDC")
     await click("Verify email with Google")
     const feeText = () =>
       [...container.querySelectorAll("span")].find(
@@ -196,35 +196,30 @@ describe("ClaimToL1Modal email swap", () => {
   })
 
   it("plans the leg before the popup and binds the proof to its escrow", async () => {
-    await confirmSheet("25", "email", "ETH")
+    await confirmSheet("25", "email", "USDC")
     expect(planSwap).toHaveBeenCalledWith(
       recipient,
-      "ETH",
+      "USDC",
       { relayerTip: 5n, amountOut: 123n, decimals: 6 },
       25_000_000_000_000_000_000n,
       0n,
     )
     await click("Verify email with Google")
     expect(verify.mock.calls[0]![0]).toBe(escrow)
-    expect(caller).toHaveBeenCalledWith(
-      { plainWithdrawalExecutor: EXECUTOR },
-      escrow,
-      "plain",
-      undefined,
-    )
+    expect(caller).toHaveBeenCalledWith({ plainWithdrawalExecutor: EXECUTOR }, escrow, "plain")
     await click("Confirm and claim")
     expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({ receiveAsset: "ETH", zkProof: proof, swap: leg }),
+      expect.objectContaining({ receiveAsset: "USDC", zkProof: proof, swap: leg }),
       expect.any(Function),
     )
   })
 
   it("drops a proof bound to the escrow when the asset changes back to DAI", async () => {
-    await confirmSheet("25", "email", "ETH")
+    await confirmSheet("25", "email", "USDC")
     await click("Verify email with Google")
     // The asset lives on the form: back out of the review to change it.
     await click("Cancel")
-    await pickAsset("DAI", "ETH")
+    await pickAsset("DAI", "USDC")
     await click("Claim")
     await click("Verify email with Google")
     expect(verify.mock.calls[1]![0]).toBe(recipient)
@@ -261,7 +256,7 @@ describe("ClaimToL1Modal email swap speed", () => {
   })
 
   it("burns the tip its leg was planned with when the offer re-quotes", async () => {
-    await confirmSheet("25", "email", "ETH")
+    await confirmSheet("25", "email", "USDC")
     planSwap.mockResolvedValueOnce(tippedLeg as never)
     await chooseSpeed("Fast")
     faster.offer = { ...faster.offer!, proverTip: TIP * 2n }

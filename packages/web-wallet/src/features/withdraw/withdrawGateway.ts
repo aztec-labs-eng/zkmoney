@@ -528,7 +528,7 @@ export function payoutOptions(
     : { ...withdrawalOptions(config, tuple), stablecoin: stablecoin?.payout ?? { route: "DAI" } }
 }
 
-/** A USDC or USDT payout's terms, fixed before the burn signs: the record and an email proof take them as planned. */
+/** A USDC or USDT payout's terms, fixed before the burn signs. */
 export interface StablecoinLeg {
   payout: SwappedStablecoinPayout
   /** What the confirmed quote expected the recipient to get, in the output's units. */
@@ -563,10 +563,10 @@ export async function planStablecoinLeg(
   }
 }
 
-/** A burn's leg, planned before an email proof binds it: a swap escrow's, or a USDC or USDT payout's. */
+/** A burn's leg: a swap escrow's, or a USDC or USDT payout's. */
 export type PlannedLeg = SwapLeg | StablecoinLeg
 
-export const isStablecoinLeg = (leg: PlannedLeg): leg is StablecoinLeg => "payout" in leg
+const isStablecoinLeg = (leg: PlannedLeg): leg is StablecoinLeg => "payout" in leg
 
 /**
  * Plan a burn's leg: a USDC or USDT payout through the stablecoin withdrawal executor, a swap escrow for ETH or a gas
