@@ -9,8 +9,8 @@ export interface WalletStore {
 }
 
 /**
- * What the web wallet keeps on disk of each account: its activity, how far its scans got, and its
- * contact book. It is sqlite over OPFS beside the PXE's data, named by rollup as the PXE's is, and
+ * What the web wallet keeps on disk of each account: its activity and deposits, how far their scans
+ * got, and its contact book. It is sqlite over OPFS beside the PXE's data, named by rollup as the PXE's is, and
  * in memory only where the web view has no OPFS.
  */
 export async function openWalletStore(rollupAddress: string): Promise<WalletStore> {

@@ -67,7 +67,7 @@ const none = (): Omit<FeedSources, "rows" | "links" | "deposits" | "catchingUp" 
 })
 
 export interface ActivityDeps {
-  /** The account's own part of the page's database. */
+  /** The account's own part of the wallet store. */
   db: Database
   now: () => number
   wallet: ObsidionWallet

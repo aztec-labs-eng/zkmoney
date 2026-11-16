@@ -2,7 +2,7 @@
 // its token, the deposits it replays and what it pays.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Network } from "@obsidion/core/constants"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@obsidion/core/errors"
 import { loadOxideDeployment, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -46,7 +46,7 @@ import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
-import { adoptVerifiedNames, openContacts } from "./contacts"
+import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
@@ -67,14 +67,13 @@ export interface WalletContext {
   oxide: OxideEnvProfile
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
-  /** Each account's activity and contact book, which the web wallet keeps on disk too. */
+  /** Each account's records and the L1 scans, which the web wallet keeps on disk too. */
   saved: Database
 }
 
 /** The page's own primitives, which every reader and store here is built over. */
 export interface PageDeps {
   query: QueryFactory
-  db: Database
   now: () => number
   sign?: NativeSign
 }
@@ -178,7 +177,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     await setupSipaDiscovery({
       pxe: wallet.pxe as never,
       node: wallet.node as never,
-      scans: deploymentScans(page.query, () => l1Scans, page.db),
+      scans: deploymentScans(page.query, () => l1Scans, ctx.saved),
       publicClient: l1Scans,
       tuple,
       network,
@@ -195,7 +194,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const tokenFor = (l2Token: string) =>
       same(l2Token, mainToken) ? Promise.resolve(main) : others(l2Token).ready()
 
-    const db = page.db.scoped(`deposits/${recipient.toString()}/`)
+    const db = ctx.saved.scoped(`deposits/${recipient.toString()}/`)
     const store = createSipaDeposits({ db, account: true, now: page.now })
     const masterNullifierHidingKey = await sipaNullifierHidingKey(account)
     const stealthPublicKey = deriveStealthKey(found.msk).publicKey
@@ -248,7 +247,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
     const accountDb = ctx.saved.scoped(`activity/${recipient.toString()}/`)
     const book = createContacts({ db: accountDb, now: page.now })
-    await bestEffort("unknown", adoptVerifiedNames(accountDb, book))
     const payments = openPayments({
       node: wallet.node,
       account,
