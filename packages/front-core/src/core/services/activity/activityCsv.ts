@@ -8,7 +8,7 @@
  * phase, intent or feed item kind fails the build until someone decides how it is reported.
  */
 import { formatUnits } from "viem"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum, displayTokenSymbol } from "@obsidion/core/constants"
 import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import type { Transaction, TransactionStatus } from "../../../types/transactions"
 import type { PaylinkRecord } from "../../../engine/paylinkTransition"
@@ -326,7 +326,8 @@ export function buildSavingsCsvRows({
 }: SavingsCsvSources): ActivityCsvRow[] {
   return moves
     .flatMap((move): ActivityCsvRow[] => {
-      if (move.phase !== "claimed" || !move.deposit) return []
+      // A swap's funds stay in Savings.
+      if (move.phase !== "claimed" || !move.deposit || move.intoHoldingId !== undefined) return []
       const burn =
         move.withdrawalLocalId === undefined ? undefined : burns.get(move.withdrawalLocalId)
       const landed = move.deposit.amount
@@ -427,7 +428,7 @@ function txMoney(tx: Transaction, walletToken: ActivityCsvToken): Money | undefi
     amount: atomic
       ? formatUnits(BigInt(atomic), tx.token.decimals)
       : tx.token.amount.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 18 }),
-    currency: tx.token.symbol || walletToken.symbol,
+    currency: displayTokenSymbol(tx.token.symbol || walletToken.symbol),
   }
 }
 
@@ -448,7 +449,8 @@ function money(atomic: bigint, decimals: number, currency: string): Money | unde
 
 function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   const gross = withdrawalAmounts(record).grossAtomic
-  const { tokenSymbol: currency, tokenDecimals: decimals } = record
+  const currency = displayTokenSymbol(record.tokenSymbol)
+  const decimals = record.tokenDecimals
   // A recovery pays out of the escrow on Ethereum; a bridge-out lands on its own chain.
   const recovered = record.phase === "recovered" && record.recoveryTarget
   const paidTo = recovered || record.recipient

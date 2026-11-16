@@ -21,10 +21,14 @@ export interface HoldingRowView {
   rate?: bigint
 }
 
-/** A Savings line as a row, named by the profile's words. */
+/**
+ * A Savings line as a row, named by the profile's words. `vaultSwapping`, in dollars, is what a swap
+ * out of it carries until the vault it lands in holds it.
+ */
 export function holdingRow(
   { line, price, shares, position }: SavingsLineFigures,
   words: HoldingCopy,
+  vaultSwapping = 0n,
 ): HoldingRowView {
   const own = Object.hasOwn(words, line.id) ? words[line.id] : undefined
   const rate = position?.rate ?? price?.rate
@@ -36,15 +40,21 @@ export function holdingRow(
     exitOnly: line.exitOnly,
     held: (shares ?? 0n) > 0n,
     ...(position
-      ? { value: assetUsd(position.value, position) }
+      ? { value: assetUsd(position.value, position) + vaultSwapping }
       : shares === 0n
-      ? { value: 0n }
+      ? { value: vaultSwapping }
       : {}),
     ...(rate === undefined ? {} : { rate }),
   }
 }
 
 /** Savings' rows in line order; empty until every line is read. */
-export function selectHoldingRows(savings: SavingsLine, words: HoldingCopy): HoldingRowView[] {
-  return savings.hydrated ? savings.lines.map((figures) => holdingRow(figures, words)) : []
+export function selectHoldingRows(
+  savings: SavingsLine,
+  words: HoldingCopy,
+  vaultSwapping: ReadonlyMap<string, bigint> = new Map(),
+): HoldingRowView[] {
+  return savings.hydrated
+    ? savings.lines.map((figures) => holdingRow(figures, words, vaultSwapping.get(figures.line.id)))
+    : []
 }
