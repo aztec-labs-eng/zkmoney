@@ -92,7 +92,7 @@ Full serving rules: [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#se
 
 ## A pinned wallet request (OHTTP)
 
-A build that pins OHTTP ([pins and keys](../../iac/docs/services.md#ohttp-gateway-keys)) sends these as RFC 9458 Oblivious HTTP requests: the default node, the default L1 RPC, the account service, Predicate, and the SIPA and ENS CCIP-reads. The relay is a third party's: it sees the client's IP address and only ciphertext. The gateway is ours: it sees the plaintext and only the relay's address. The wallet trusts that the two do not collude ([TA-4](../conventions/trust-assumptions.md#ta-4-the-ohttp-relay-and-gateway-do-not-collude)). A build with no pin sends every request direct. No tier pins one yet.
+A build that pins OHTTP ([pins and keys](../../iac/docs/services.md#ohttp-gateway-keys)) sends these as RFC 9458 Oblivious HTTP requests: the default node, the default L1 RPC, the account service, Predicate, the SIPA and ENS CCIP-reads, and the ether.fi check's Optimism read. The relay is a third party's: it sees the client's IP address and only ciphertext. The gateway is ours: it sees the plaintext and only the relay's address. The wallet trusts that the two do not collude ([TA-4](../conventions/trust-assumptions.md#ta-4-the-ohttp-relay-and-gateway-do-not-collude)). A build with no pin sends every request direct. No tier pins one yet.
 
 ```mermaid
 sequenceDiagram
@@ -126,7 +126,7 @@ What a pinned wallet still sends outside the relay, and who sees its IP address.
 | The Oxide enclave | Oxide | `oxide-client` calls the global fetch |
 | The CRS download before a first proof (`crs.aztec-cdn.foundation`, `crs.aztec-labs.com`) | Aztec | bb.js calls the global fetch |
 | The v5 archive node and the profile's retired rollup nodes, and v5's L1 reads | Their operator, and the profile's L1 RPC provider | Dialed directly, with the archive node's own key |
-| The ether.fi check's public RPCs (`ethereum-rpc.publicnode.com`, `optimism-rpc.publicnode.com`) | PublicNode | Not routed |
+| The ether.fi check's mainnet read on a testnet build (`ethereum-rpc.publicnode.com`) | PublicNode | A testnet gateway has no mainnet target |
 | The domain eligibility leaves (`/domain/eligibility/leaves`, about 11 MB) | Us, at the account service | Above the gateway's response cap |
 | XMTP and its message history server, Google sign-in for email paylinks, swap quote APIs, and the wallet-connection libraries (RainbowKit, WalletConnect's AppKit and telemetry, and their ENS lookups) | Each provider | Accepted |
 | Usage events and error reports, `/svc/usage` | Us | Usage events need consent |

@@ -4,7 +4,7 @@
  * composes them, with every request they send recorded. The Playwright spec covers whole flows.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createPublicClient } from "viem"
+import { createPublicClient, pad } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import {
   MEDIA_TYPE_REQUEST,
@@ -30,6 +30,12 @@ import {
   boundNameGrantOwner,
   reservedNameHashes,
 } from "../../src/features/onboarding/recoveryProbes"
+import {
+  ETHERFI_FACTORY,
+  ETHERFI_FACTORY_ABI,
+  PUBLIC_OPTIMISM_RPC_URL as OPTIMISM,
+  etherfiOptimismClient,
+} from "../../src/features/withdraw/etherfiCheck"
 import { setBakedOhttpPin } from "../fixtures/bakedConfigProfile"
 import { serve, testnetProfile } from "../fixtures/sandboxProfile"
 
@@ -49,7 +55,8 @@ async function target(request: Request): Promise<Response> {
   if (url.origin === PREDICATE) return Response.json({ is_compliant: true })
   if (url.origin === RESOLVER) return Response.json({ data: "0x2a" })
   const body = (await request.json()) as { id: number } | { id: number }[]
-  const result = request.url.startsWith("https://l1.") || url.href === CUSTOM_L1 ? "0x2a" : 42
+  const hex = request.url.startsWith("https://l1.") || url.href === CUSTOM_L1
+  const result = url.origin === OPTIMISM ? pad("0x1") : hex ? "0x2a" : 42
   const reply = (call: { id: number }) => ({ jsonrpc: "2.0", id: call.id, result })
   return Response.json(Array.isArray(body) ? body.map(reply) : reply(body))
 }
@@ -136,6 +143,12 @@ async function useEveryClient(config: WebWalletConfig) {
     sender: "0x0000000000000000000000000000000000000001",
     urls: [`${RESOLVER}/{sender}/{data}.json`],
   })
+  await etherfiOptimismClient(config).readContract({
+    address: ETHERFI_FACTORY,
+    abi: ETHERFI_FACTORY_ABI,
+    functionName: "isEtherFiSafe",
+    args: ["0x00000000000000000000000000000000000000aa"],
+  })
 }
 
 const origins = (urls: string[]) => [...new Set(urls.map((url) => new URL(url).origin))].sort()
@@ -157,7 +170,14 @@ describe("a wallet on a build that pins OHTTP", () => {
 
     expect(net.wire.filter((r) => r.url !== RELAY || r.type !== MEDIA_TYPE_REQUEST)).toEqual([])
     expect(origins(net.relayed)).toEqual(
-      origins([config.nodeUrl, config.l1RpcUrl, config.accountServiceUrl, PREDICATE, RESOLVER]),
+      origins([
+        config.nodeUrl,
+        config.l1RpcUrl,
+        config.accountServiceUrl,
+        PREDICATE,
+        RESOLVER,
+        OPTIMISM,
+      ]),
     )
   })
 
@@ -169,6 +189,8 @@ describe("a wallet on a build that pins OHTTP", () => {
     expect(origins(net.wire.filter((r) => r.url !== RELAY).map((r) => r.url))).toEqual(
       origins([CUSTOM_NODE, CUSTOM_L1]),
     )
-    expect(origins(net.relayed)).toEqual(origins([config.accountServiceUrl, PREDICATE, RESOLVER]))
+    expect(origins(net.relayed)).toEqual(
+      origins([config.accountServiceUrl, PREDICATE, RESOLVER, OPTIMISM]),
+    )
   })
 })
