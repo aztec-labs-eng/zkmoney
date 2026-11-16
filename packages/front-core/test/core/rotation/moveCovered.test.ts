@@ -5,6 +5,7 @@
  * whatever the approval does not cover falls back to asking.
  */
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import type { TxHashCallback } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   fundRotation,
@@ -174,6 +175,37 @@ describe("a move the pay's approval covers", () => {
     expect(sends(run.deps.move.send)).toEqual([
       { amount: 2n * DAI, auth: { nonce: word(0x41), intents: INTENTS } },
     ])
+  })
+
+  it("plans a chunk the node refused again at once, asking for an approval", async () => {
+    const run = spending()
+    await run.store.put(confirmed({ preauth: preauth([transfer(2n * DAI, 0x41)]) }))
+    run.deps.move.send = vi.fn(async (_t: string, _a: bigint, onTxHash: TxHashCallback) => {
+      await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
+      throw new Error("Invalid tx: Existing nullifier")
+    })
+    const refused = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
+    const chunk = refused.record.move?.runs[0]?.chunks[0]
+    expect(chunk).toMatchObject({ state: "planned" })
+    expect(chunk?.txHash).toBeUndefined()
+    expect(chunk?.preauth).toBeUndefined()
+    expect((await resumeRotation(run.deps, refused.record)).wait).toBe("approval")
+  })
+
+  it("takes a link the node refused back again at once, asking for an approval", async () => {
+    const run = harness({ links: ["link-1"] })
+    await run.store.put(
+      confirmed({ preauth: preauth([{ link: "link-1", nonce: word(0x40), batch: 0 }]) }),
+    )
+    run.deps.move.refund = vi.fn(async (_l: string, onTxHash: TxHashCallback) => {
+      await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
+      throw new Error("Invalid tx: Existing nullifier")
+    })
+    const refused = await resumeRotation(run.deps, (await run.store.get(OWNER))!)
+    const link = refused.record.refunds?.links[0]
+    expect(link).toMatchObject({ state: "planned" })
+    expect(link?.txHash).toBeUndefined()
+    expect((await resumeRotation(run.deps, refused.record)).wait).toBe("approval")
   })
 
   it("takes a covered link back with no prompt", async () => {

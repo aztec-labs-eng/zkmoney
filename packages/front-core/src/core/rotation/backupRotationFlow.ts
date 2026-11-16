@@ -988,6 +988,12 @@ async function sendAuth(
   }
 }
 
+/** The node refused the transaction outright: it never entered the mempool, and never will. */
+function nodeRejected(err: unknown): boolean {
+  for (let e = err; e instanceof Error; e = e.cause) if (/Invalid tx:/.test(e.message)) return true
+  return false
+}
+
 /** The covered transfers of `token` no chunk rides yet, in plan order. */
 function unusedTransfers(record: BackupRotationRecord, token: string) {
   const used = new Set(coveredSends(record).map((s) => s.preauth))
@@ -1154,6 +1160,7 @@ async function sendNextChunk(
         ? runsWith(c, at, fields, runFields)
         : null,
     )
+  let sent: Hex | undefined
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
     await patchHeld({
       state: "submitted",
@@ -1162,8 +1169,10 @@ async function sendNextChunk(
       expiresAtMs,
       submittedAt: deps.now(),
     })
+    sent = txHash as Hex
   }
   let withdrawn = false
+  let rejected = false
   try {
     if (auth) await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash, undefined, auth)
     else await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash, signal)
@@ -1171,16 +1180,30 @@ async function sendNextChunk(
     // The screen the tap came from closed before the passkey answered: the chunk waits for the next tap.
     withdrawn = !auth && !!signal?.aborted && err === signal.reason
     const declined = !auth && !withdrawn && deps.move.declined(err)
-    // A chunk that got its hash is past the claim; the write over it declines. A covered send that
-    // failed asks for an approval from then on.
+    rejected = sent !== undefined && nodeRejected(err)
+    // A chunk that got its hash is past the claim; the write over it declines, unless the node
+    // refused that hash. A covered send that failed asks for an approval from then on.
+    const replanned = { state: "planned" as const, ...(auth && { preauth: undefined }) }
     await patchHeld(
-      { state: "planned", claim: undefined, ...(auth && { preauth: undefined }) },
+      { ...replanned, claim: undefined },
       declined ? { declined: true } : undefined,
     ).catch(() => undefined)
+    if (rejected) {
+      await save(deps, record, (c) =>
+        c.move?.runs.at(-1)?.chunks[at]?.txHash === sent
+          ? runsWith(c, at, {
+              ...replanned,
+              txHash: undefined,
+              expiresAtMs: undefined,
+              submittedAt: undefined,
+            })
+          : null,
+      ).catch(() => undefined)
+    }
     if (isSpendEnvelopeRefusal(err)) {
       return { record: await save(deps, record, (c) => attention(c, "move")) }
     }
-    if (!declined && !withdrawn && !auth) throw err
+    if (!declined && !withdrawn && !auth && !rejected) throw err
   }
   await readSentChunk(deps, record, at)
   const after = await deps.store.get(record.owner)
@@ -1306,6 +1329,7 @@ async function sendNextRefund(
     save(deps, claimed, (c) =>
       c.refunds?.links[at]?.claim?.id === claim.id ? refundsWith(c, at, fields, extra) : null,
     )
+  let sent: Hex | undefined
   const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
     await patchHeld({
       state: "submitted",
@@ -1314,6 +1338,7 @@ async function sendNextRefund(
       expiresAtMs,
       submittedAt: deps.now(),
     })
+    sent = txHash as Hex
   }
   let withdrawn = false
   let later = false
@@ -1323,19 +1348,33 @@ async function sendNextRefund(
   } catch (err) {
     withdrawn = !auth && !!signal?.aborted && err === signal.reason
     const declined = !auth && !withdrawn && deps.move.declined(err)
+    const rejected = sent !== undefined && nodeRejected(err)
     const refundable =
       withdrawn || declined ? "now" : await deps.move.refundable(link).catch(() => "now" as const)
     later = refundable === "later"
-    await patchHeld(
+    const next =
       refundable === "spent"
-        ? { link, state: "skipped", claim: undefined }
-        : { state: "planned", claim: undefined, ...(auth && { preauth: undefined }) },
-      declined ? { declined: true } : undefined,
-    ).catch(() => undefined)
+        ? { link, state: "skipped" as const }
+        : { state: "planned" as const, ...(auth && { preauth: undefined }) }
+    await patchHeld({ ...next, claim: undefined }, declined ? { declined: true } : undefined).catch(
+      () => undefined,
+    )
+    if (rejected) {
+      await save(deps, current, (c) =>
+        c.refunds?.links[at]?.txHash === sent
+          ? refundsWith(c, at, {
+              ...next,
+              txHash: undefined,
+              expiresAtMs: undefined,
+              submittedAt: undefined,
+            })
+          : null,
+      ).catch(() => undefined)
+    }
     if (isSpendEnvelopeRefusal(err)) {
       return { record: await save(deps, current, (c) => attention(c, "move")) }
     }
-    if (!declined && !withdrawn && !auth && refundable === "now") throw err
+    if (!declined && !withdrawn && !auth && !rejected && refundable === "now") throw err
   }
   const after = await deps.store.get(record.owner)
   if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
