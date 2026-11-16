@@ -46,6 +46,11 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
   const doing = fmt(copy.doing, { live, summary }).trim()
   const ask = phone ? copy.phone : fmt(copy.desktop, { place })
   const at = slot ? ` ${styles.inline}` : ""
+  // The hint's first clause is the instruction, so it never truncates; the rest may.
+  const hint = keep ? ask : summary
+  const cut = hint.indexOf(", ")
+  const lead = cut < 0 ? hint : hint.slice(0, cut + 1)
+  const rest = cut < 0 ? "" : hint.slice(cut + 2)
   const body =
     notice &&
     (phone ? (
@@ -87,13 +92,18 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
         data-testid="keep-open-notice"
         data-line={notice.line}
         data-title={keep ? doing : copy.sent}
+        data-min={`${keep ? doing : copy.sent} ${lead}`}
         style={shown}
         aria-hidden
       >
         <span className={styles.buddy} />
         <span className={styles.text}>
           <strong>{keep ? doing : copy.sent}</strong>
-          <span className={styles.ask}>{keep ? ask : summary}</span>
+          <span className={styles.ask}>
+            <span className={styles.lead}>{lead}</span>
+            {rest && " "}
+            {rest && <span className={styles.rest}>{rest}</span>}
+          </span>
         </span>
         {keep && <span className={styles.progress} />}
       </div>
