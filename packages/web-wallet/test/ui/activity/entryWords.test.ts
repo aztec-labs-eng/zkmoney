@@ -7,8 +7,10 @@ import {
   moveWords,
   type WordsContext,
 } from "../../../src/ui/activity/ActivityFeedEntry/entryWords"
+import { fmt } from "../../../src/lib/fmt"
 import { activityStatus } from "../../../src/features/activity/activityView"
 import { shortL1Addr } from "../../../src/ui/format"
+import copy from "../../../src/ui/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
 
 const at = (hour: number, minute: number) => new Date(2026, 10, 30, hour, minute).getTime()
 const DOLLAR = 10n ** 18n
@@ -115,13 +117,15 @@ describe("entryWords", () => {
       "Moved from Wallet · 09:12",
       "$2,000.00",
     ])
-    expect(row(move("out", "done"))[1]).toBe("Moved to Wallet · 14:20")
+    expect(row(move("out", "done"))[1]).toBe(
+      fmt(copy.withTime, { status: copy.move.movedToWallet, time: "14:20" }),
+    )
     expect(row(move("in", "pending"), ctx({ remaining: true, seconds: 25 * 60 }))).toEqual([
       "USDS vault",
       "Moving from Wallet · About 25 min left",
       "$2,000.00",
     ])
-    expect(row(move("in", "pending"))[1]).toBe("Moving from Wallet")
+    expect(row(move("in", "pending"))[1]).toBe(copy.move.movingFromWallet)
     expect(entryWords(move("in", "done"), ctx())).toMatchObject({ coin: "usds.svg", neutral: true })
     expect(row(move("in", "done", "unknown"))[0]).toBe("Savings")
   })
@@ -172,7 +176,9 @@ describe("entryWords", () => {
       }) as MoveItem
     const done = entryWords(swap("done"), switchCtx("done"))
     expect(done).toMatchObject({ title: "Steakhouse vault", coin: "steak.svg", neutral: true })
-    expect(entryLine(done, "completed", at(9, 12))).toBe("Switched from USDS vault · 09:12")
+    expect(entryLine(done, "completed", at(9, 12))).toBe(
+      `${fmt(copy.move.switchedFrom, { vault: "USDS vault" })} · 09:12`,
+    )
     const moving = entryWords(swap("pending"), switchCtx("pending"))
     expect(entryLine(moving, "inProgress", at(9, 12))).toBe(
       "Switching from USDS vault · About 25 min left",
