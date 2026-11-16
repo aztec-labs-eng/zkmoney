@@ -13,9 +13,11 @@ export interface SearchFieldProps {
   label: string
   placeholder: string
   /** After the text: the domain a tag sits under, such as `.zk.money`. */
-  suffix: string
+  suffix?: string
   /** A panel under the field, reaching under the top bar's button beside it. */
   results?: ReactNode
+  /** No button sits beside the field, so its panel spans the field alone. */
+  alone?: boolean
 }
 
 /** The top bar's search pill, with what it found in a panel under it. */
@@ -28,6 +30,7 @@ export function SearchField({
   placeholder,
   suffix,
   results,
+  alone,
 }: SearchFieldProps) {
   return (
     <View style={[styles.search, focused && styles.focused]}>
@@ -48,10 +51,12 @@ export function SearchField({
         returnKeyType="search"
         style={styles.input}
       />
-      <Text variant="bodyMed" tone="secondary" maxFontSizeMultiplier={1.3}>
-        {suffix}
-      </Text>
-      {results && <View style={styles.results}>{results}</View>}
+      {suffix && (
+        <Text variant="bodyMed" tone="secondary" maxFontSizeMultiplier={1.3}>
+          {suffix}
+        </Text>
+      )}
+      {results && <View style={[styles.results, alone && styles.alone]}>{results}</View>}
     </View>
   )
 }
@@ -89,4 +94,5 @@ const styles = StyleSheet.create({
     borderColor: color.cardRim,
     backgroundColor: color.sheet,
   },
+  alone: { right: 0 },
 })

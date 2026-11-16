@@ -1,15 +1,12 @@
 import {
   DEPOSIT_PHASE_COPY,
-  loadRecords,
-  memoryBackend,
-  openDatabase,
   type FeedItem,
   type PaylinkRecord,
   type SipaDeposit,
   type TokenTransaction,
 } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
-import { activityItems, verifiedNames } from "../src/app/activity"
+import { activityItems } from "../src/app/activity"
 
 const ME = `0x${"1f".repeat(32)}`
 const BOB = `0x${"2e".repeat(32)}`
@@ -192,20 +189,5 @@ describe("activityItems", () => {
     )
     expect(swapped).toMatchObject({ amount: { atomic: (9n * DAI).toString(), decimals: 18 } })
     expect(ownToken).toMatchObject({ amount: { atomic: (9n * usd).toString(), decimals: 6 } })
-  })
-})
-
-describe("verifiedNames", () => {
-  it("keeps the names a scan verified when the page opens again", async () => {
-    const saved = new Map<string, string>()
-    await verifiedNames(openDatabase(memoryBackend(saved))).contacts.registerL2?.({
-      tag: "bob",
-      l2Address: BOB.toUpperCase().replace("0X", "0x"),
-    })
-    const reopened = verifiedNames(openDatabase(memoryBackend(saved)))
-    expect(await reopened.contacts.findByL2Address(BOB)).toEqual({ tag: "bob" })
-    expect(await loadRecords(reopened.rows)).toEqual([
-      expect.objectContaining({ tag: "bob", address: BOB, autoAdded: true }),
-    ])
   })
 })

@@ -6,6 +6,9 @@ import type {
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { ActivityScreen, ROWS_PER_PAGE } from "./ActivityScreen"
 import { BootScreen } from "./BootScreen"
+import { counterpartyOf, type Person } from "./contacts"
+import { ContactScreen } from "./ContactScreen"
+import { ContactsScreen } from "./ContactsScreen"
 import type { EngineClient } from "./engineClient"
 import { HomeScreen } from "./HomeScreen"
 import { signInRoute } from "./passkey"
@@ -33,6 +36,10 @@ export function Root({ engine, testPasskey }: Props) {
   const [signIn, setSignIn] = useState(IDLE)
   const [signOut, setSignOut] = useState(SIGNED_IN)
   const [tab, setTab] = useState<Tab>("home")
+  /** The contact page open over the tab, if any. */
+  const [person, setPerson] = useState<Person>()
+  /** Where Contacts' back goes: the page it was opened from. */
+  const [contactsFrom, setContactsFrom] = useState<Tab>("send")
   /** How many rows Activity shows: a page more each time it nears its end. */
   const [shown, setShown] = useState(ROWS_PER_PAGE)
   /** The pay sheet, with the account it opened on: it outlives a page that loses the account. */
@@ -51,6 +58,7 @@ export function Root({ engine, testPasskey }: Props) {
     if (!route) return
     setSignIn({ busy: true })
     setTab("home")
+    setPerson(undefined)
     setExplaining(false)
     setDetail(undefined)
     // The notice that the last sign-out left data behind stays until an account signs in.
@@ -73,7 +81,12 @@ export function Root({ engine, testPasskey }: Props) {
   const closeDetail = useCallback(() => setDetail(undefined), [])
   const open = (next: Tab) => {
     setTab(next)
+    setPerson(undefined)
     setShown(ROWS_PER_PAGE)
+  }
+  const openContacts = () => {
+    if (tab !== "contacts") setContactsFrom(tab)
+    open("contacts")
   }
 
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
@@ -83,14 +96,31 @@ export function Root({ engine, testPasskey }: Props) {
     const pay = (to: PayTo) => setPaying({ to, account })
     // The sheet follows its item as the page updates it.
     const opened = detail && (account.activity?.items.find(({ id }) => id === detail.id) ?? detail)
+    // Its avatar opens whoever the funds moved with, unless their page is already open.
+    const them = opened && counterpartyOf(opened)
+    const theirPage =
+      them && them.tag !== person?.tag
+        ? {
+            tag: them.tag,
+            open: () => {
+              setDetail(undefined)
+              setPerson(them)
+            },
+          }
+        : undefined
     return (
       <Shell
         engine={engine}
         account={account}
         tab={tab}
         onTab={open}
-        onEnd={tab === "activity" ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined}
-        onPick={(tag) => pay({ kind: "tag", tag })}
+        onEnd={
+          tab === "activity" && !person ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
+        }
+        onOpen={setPerson}
+        onContacts={openContacts}
+        bare={tab === "contacts" && !person}
+        toEnd={!!person}
         signingOut={!!signOut.leaving}
         signOutFailure={signOut.failure}
         onSignOut={() => void onSignOut()}
@@ -106,30 +136,56 @@ export function Root({ engine, testPasskey }: Props) {
           ) : explaining ? (
             <PaylinkInfoSheet onClose={() => setExplaining(false)} />
           ) : (
-            opened && <TxDetailSheet item={opened} onClose={closeDetail} />
+            opened && <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
           )
         }
       >
-        {tab === "home" && (
-          <HomeScreen
+        {person ? (
+          <ContactScreen
+            key={person.tag}
+            engine={engine}
             account={account}
-            onReceive={() => open("request")}
-            onSend={() => open("send")}
+            person={person}
+            onBack={() => setPerson(undefined)}
+            onRemoved={openContacts}
+            onSend={(tag) => pay({ kind: "tag", tag })}
             onOpen={setDetail}
-            onViewAll={() => open("activity")}
           />
-        )}
-        {tab === "activity" && (
-          <ActivityScreen activity={account.activity} limit={shown} onOpen={setDetail} />
-        )}
-        {tab === "send" && (
-          <SendScreen
-            onPaylink={() => pay({ kind: "link" })}
-            onExplain={() => setExplaining(true)}
-          />
-        )}
-        {tab === "request" && (
-          <RequestScreen engine={engine} account={account} onBack={() => open("home")} />
+        ) : (
+          <>
+            {tab === "home" && (
+              <HomeScreen
+                account={account}
+                onReceive={() => open("request")}
+                onSend={() => open("send")}
+                onOpen={setDetail}
+                onViewAll={() => open("activity")}
+              />
+            )}
+            {tab === "activity" && (
+              <ActivityScreen activity={account.activity} limit={shown} onOpen={setDetail} />
+            )}
+            {tab === "send" && (
+              <SendScreen
+                contacts={account.contacts}
+                onPaylink={() => pay({ kind: "link" })}
+                onExplain={() => setExplaining(true)}
+                onPick={(tag) => pay({ kind: "tag", tag })}
+                onAll={openContacts}
+              />
+            )}
+            {tab === "request" && (
+              <RequestScreen engine={engine} account={account} onBack={() => open("home")} />
+            )}
+            {tab === "contacts" && (
+              <ContactsScreen
+                engine={engine}
+                account={account}
+                onBack={() => open(contactsFrom)}
+                onOpen={setPerson}
+              />
+            )}
+          </>
         )}
       </Shell>
     )

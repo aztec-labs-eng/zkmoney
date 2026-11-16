@@ -4,7 +4,13 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Gas, GasFees } from "@aztec-labs/stdlib/gas"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { Network, PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
-import { decodeRequestInline, type RegistryTagResolution } from "@obsidion/front-core"
+import {
+  createContacts,
+  decodeRequestInline,
+  memoryBackend,
+  openDatabase,
+  type RegistryTagResolution,
+} from "@obsidion/front-core"
 import {
   DEFAULT_CONTRACTS,
   decodeLinkFragment,
@@ -89,6 +95,7 @@ function payments({
       }),
     getTxReceipt: () => Promise.resolve(receipt(receipts())),
   } as unknown as AztecNode
+  const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => clock })
   const made = openPayments({
     node,
     account: {
@@ -114,6 +121,7 @@ function payments({
     resolveTag: (tag) =>
       Promise.resolve(tag === "bob" ? resolved(BOB) : ({ status: "notFound" } as const)),
     pace: { wait: (ms) => Promise.resolve(void (clock += ms)) },
+    contacts,
     msk: new Fr(99n),
     tag: "ada",
     network: Network.SANDBOX,
@@ -122,24 +130,33 @@ function payments({
     now: () => clock,
     ...over,
   })
-  return { made, sendToken, createPaylinkContract, waited: () => clock - NOW }
+  return { made, sendToken, createPaylinkContract, contacts, waited: () => clock - NOW }
 }
 
 describe("finding a name", () => {
   const stale = () => Promise.resolve({ status: "staleRollup" } as const)
 
   it.each([
-    { name: "a registered name, as typed", tag: " @Bob ", over: {}, found: "bob", payable: true },
-    { name: "a name nobody registered", tag: "carol", over: {}, found: "carol", payable: false },
+    {
+      name: "a registered name, as typed",
+      tag: " @Bob ",
+      over: {},
+      found: { tag: "bob", payable: true, address: BOB },
+    },
+    {
+      name: "a name nobody registered",
+      tag: "carol",
+      over: {},
+      found: { tag: "carol", payable: false },
+    },
     {
       name: "a name on another rollup",
       tag: "bob",
       over: { resolveTag: stale },
-      found: "bob",
-      payable: false,
+      found: { tag: "bob", payable: false },
     },
-  ])("says whether $name can be paid", async ({ tag, over, found, payable }) => {
-    expect(await payments(over).made.findTag({ tag })).toEqual({ tag: found, payable })
+  ])("says whether $name can be paid, and which account it names", async ({ tag, over, found }) => {
+    expect(await payments(over).made.findTag({ tag })).toEqual(found)
   })
 
   it("refuses text that is no name", async () => {
@@ -161,6 +178,24 @@ describe("sending to a name", () => {
     expect(options?.sendOptions?.from).toEqual(SENDER)
     const fee = await options!.sendOptions!.fee!.paymentMethod!.getExecutionPayload()
     expect(fee.feePayer).toEqual(SPONSOR)
+  })
+
+  it.each([
+    { name: "makes the payee a contact", saved: undefined, book: [{ tag: "bob", name: "bob" }] },
+    {
+      name: "keeps a contact's own name for them",
+      saved: "Bobby",
+      book: [{ tag: "bob", name: "Bobby" }],
+    },
+  ])("$name", async ({ saved, book }) => {
+    const { made, contacts } = payments()
+    if (saved) await contacts.addEntry({ name: saved, tag: "bob", address: BOB })
+    await made.send({ amount: "5", tag: "bob" })
+    await vi.waitFor(async () =>
+      expect(
+        (await contacts.all()).map(({ tag, name, autoAdded }) => ({ tag, name, autoAdded })),
+      ).toEqual(book.map((row) => ({ ...row, autoAdded: undefined }))),
+    )
   })
 
   it("sends whole units of a token with no decimals, which the app still writes with cents", async () => {

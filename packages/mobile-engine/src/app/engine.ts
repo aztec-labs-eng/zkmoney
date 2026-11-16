@@ -19,7 +19,6 @@ import {
 } from "@obsidion/front-core"
 import { PasskeyPolicyError } from "@obsidion/passkey-web"
 import type {
-  EngineActivity,
   EngineFailure,
   EngineMethod,
   EngineRequests,
@@ -27,6 +26,7 @@ import type {
   PasskeyAssertion,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
+import type { AccountContacts } from "./contacts"
 import type { Paid, Payments } from "./payments"
 
 /** How a pass over an account's deposits ended. */
@@ -55,6 +55,7 @@ export interface OpenedAccount extends Payments {
   replayDeposits(signal: AbortSignal, reread: () => Promise<void>): Promise<DepositPass>
   balance(): Promise<AccountBalance>
   activity: AccountActivity
+  contacts: AccountContacts
 }
 
 /** The account a passkey's answer opens, before it joins the PXE. */
@@ -190,28 +191,32 @@ export function createEngine(deps: EngineDeps): Engine {
   })
   const runtime = startRuntime([deposits, transfers, links], { ...deps.runtime, milestones })
 
-  /** The signed-in account's activity, from its sign-in on. */
-  const activity = liveStore<EngineActivity | undefined>(undefined, {
-    whileSubscribed(set) {
-      let follows = () => {}
-      const follow = () => {
-        follows()
-        const list = opened.get()?.activity.list
-        follows = list?.subscribe(() => set(list.get())) ?? (() => {})
-        set(list?.get())
-      }
-      const stop = opened.subscribe(follow)
-      follow()
-      return () => {
-        stop()
-        follows()
-      }
-    },
-  })
+  /** A list of the signed-in account's, from its sign-in on. */
+  const listOf = <T>(pick: (held: OpenedAccount) => ReadonlyStore<T>) =>
+    liveStore<T | undefined>(undefined, {
+      whileSubscribed(set) {
+        let follows = () => {}
+        const follow = () => {
+          follows()
+          const held = opened.get()
+          const list = held && pick(held)
+          follows = list?.subscribe(() => set(list.get())) ?? (() => {})
+          set(list?.get())
+        }
+        const stop = opened.subscribe(follow)
+        follow()
+        return () => {
+          stop()
+          follows()
+        }
+      },
+    })
+  const activity = listOf((held) => held.activity.list)
+  const contacts = listOf((held) => held.contacts.list)
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity],
-    (booted, held, read, complete, list): EngineState => ({
+    [wallet, opened, balance(), replayed, activity, contacts],
+    (booted, held, read, complete, list, people): EngineState => ({
       build: deps.build,
       network: deps.network,
       threads: deps.threads,
@@ -237,6 +242,7 @@ export function createEngine(deps: EngineDeps): Engine {
             },
           }),
           ...(list && { activity: list }),
+          ...(people && { contacts: people }),
         },
       }),
     }),
@@ -317,6 +323,9 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     findTag: async (query) => signedIn().findTag(query),
+    addContact: async (contact) => signedIn().contacts.addContact(contact),
+    renameContact: async (name) => signedIn().contacts.renameContact(name),
+    removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) => pay((held) => held.send(payment)),
     createPaylink: (payment) => pay((held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),

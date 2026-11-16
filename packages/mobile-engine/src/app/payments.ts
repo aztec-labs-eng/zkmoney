@@ -14,6 +14,7 @@ import {
   paylinkWindows,
   randomCodeRequestId,
   RequestLinkMintError,
+  type Contacts,
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 import {
@@ -53,6 +54,8 @@ export interface PaymentsDeps {
   paylinks(): Promise<Pick<PaylinkService, "createPaylinkContract" | "computeCommitmentHash">>
   /** Reads the account a name in its registered form is registered to. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
+  /** The account's contact book, which a payment adds its payee to. */
+  contacts: Pick<Contacts, "all" | "addOrMergeContact" | "addEntry">
   /** What the page's polls wait on. */
   pace: Pick<Pace, "wait">
   msk: Fr
@@ -140,10 +143,25 @@ export function openPayments(deps: PaymentsDeps): Payments {
     return units
   }
 
+  /**
+   * Paying someone makes them a contact, as the web wallet's send does. Someone not yet one is
+   * filed before the send, so its row shows their name, and added once the node takes it.
+   */
+  const filePayee = async (tag: string, address: string) => {
+    if ((await deps.contacts.all()).some((e) => e.tag === tag && !e.autoAdded)) return undefined
+    const contact = { name: tag, tag, address, verified: true }
+    await deps.contacts.addOrMergeContact({ ...contact, autoAdded: true })
+    return () => deps.contacts.addEntry(contact)
+  }
+
   return {
     async findTag({ tag }) {
       const found = await lookUp(tag)
-      return { tag: found.tag, payable: found.address !== undefined }
+      return {
+        tag: found.tag,
+        payable: found.address !== undefined,
+        ...(found.address && { address: found.address }),
+      }
     },
 
     async send({ amount, tag, note }) {
@@ -157,6 +175,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
       ])
       if (!payee.address)
         throw new WalletError("contact.unregistered", `${payee.tag} names no account here`)
+      const addPayee = await bestEffort("unknown", filePayee(payee.tag, payee.address))
       const sent = await token.sendToken(
         AztecAddress.fromStringUnsafe(payee.address),
         units.toString(),
@@ -173,6 +192,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
       // `included` reports the block; this promise only needs its rejection heard.
       void bestEffort("tx.failed", sent.txPromise)
       const txHash = await sent.txHash
+      if (addPayee) void bestEffort("unknown", addPayee())
       return { txHash, included: included(txHash) }
     },
 

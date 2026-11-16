@@ -24,3 +24,12 @@ export const ToTag: Story = {
     mark: <Disc letter="a" tone="avatar" />,
   },
 }
+
+export const MarkOpens: Story = {
+  args: {
+    title: "Received",
+    subtitle: "@alice",
+    mark: <Disc letter="a" tone="avatar" />,
+    markAction: { label: "Open @alice", onPress: action("open contact") },
+  },
+}

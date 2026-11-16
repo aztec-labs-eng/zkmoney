@@ -1,10 +1,7 @@
 export const copy = {
   nav: { home: "Home", request: "Requests", send: "Send", activity: "Activity" },
   quickNav: "Quick navigation",
-  search: { placeholder: "tag", label: "Search @tag", domain: ".zk.money" },
-  lookingUp: "Looking up…",
-  found: { subtitle: "zk.money", open: "Send to @{tag}" },
-  notFound: { title: "User not found", lead: "To find a user type full @tag" },
+  domain: ".zk.money",
   openMenu: "Open menu",
   closeMenu: "Close menu",
   logOut: "Log out",

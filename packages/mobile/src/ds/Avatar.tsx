@@ -15,8 +15,17 @@ export function avatarColors(key: string): readonly [string, string] {
 }
 
 /** The web design system's `GradientInitialAvatar`, without its ring. */
-export function Avatar({ name, size: diameter = size.avatar }: { name: string; size?: number }) {
-  const [from, to] = avatarColors(name)
+export function Avatar({
+  name,
+  colorKey = name,
+  size: diameter = size.avatar,
+}: {
+  name: string
+  /** What picks the gradient, when it is not the name: a contact's tag, whatever they are called. */
+  colorKey?: string
+  size?: number
+}) {
+  const [from, to] = avatarColors(colorKey)
   const initial = (name.trim().replace(/^@/, "")[0] ?? "?").toUpperCase()
   return (
     <View

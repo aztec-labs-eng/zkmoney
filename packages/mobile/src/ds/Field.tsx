@@ -7,7 +7,7 @@ import { color, radius, size, space, type } from "./tokens"
 export interface FieldProps
   extends Pick<
     TextInputProps,
-    "value" | "onChangeText" | "placeholder" | "keyboardType" | "autoFocus"
+    "value" | "onChangeText" | "onSubmitEditing" | "placeholder" | "keyboardType" | "autoFocus"
   > {
   label: string
   /** Beside the label, at the other end: "Available: $12.00", "Optional". */

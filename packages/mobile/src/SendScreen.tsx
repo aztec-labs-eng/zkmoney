@@ -1,9 +1,31 @@
+import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
 import { StyleSheet, View } from "react-native"
-import { Card, Disc, Divider, HintRow, ListRow, size, space, Text } from "./ds"
+import { ContactItem } from "./ContactItem"
+import { recentOf } from "./contacts"
+import { Card, Disc, Divider, HintRow, ListRow, size, space, Text, TextButton } from "./ds"
 import { copy } from "./SendScreen.copy"
 
-/** The Send page: a paylink, or someone the top bar's search finds. */
-export function SendScreen({ onPaylink, onExplain }: { onPaylink(): void; onExplain(): void }) {
+/** How many people Send offers, as the web's. */
+const RECENT = 4
+
+/** The Send page: a paylink, or someone recent, the top bar's search, or Contacts finds. */
+export function SendScreen({
+  contacts,
+  onPaylink,
+  onExplain,
+  onPick,
+  onAll,
+}: {
+  contacts?: EngineContacts
+  onPaylink(): void
+  onExplain(): void
+  /** Pays a recent contact. */
+  onPick(tag: string): void
+  onAll(): void
+}) {
+  const recent = recentOf(contacts, RECENT)
+  // The list and View all show once the page has read the book, so neither moves under a finger.
+  const ready = !!contacts?.complete
   return (
     <Card style={styles.panel}>
       <Text variant="title" align="center" accessibilityRole="header">
@@ -25,11 +47,30 @@ export function SendScreen({ onPaylink, onExplain }: { onPaylink(): void; onExpl
         <Text variant="captionMed" tone="secondary">
           {copy.recent}
         </Text>
-        <View style={styles.empty}>
-          <Text variant="captionMed" tone="secondary">
-            {copy.empty}
-          </Text>
-        </View>
+        {recent.length > 0 ? (
+          <Card tone="surface" style={styles.group}>
+            {recent.map((contact) => (
+              <ContactItem
+                key={contact.tag}
+                contact={contact}
+                onPress={() => onPick(contact.tag)}
+              />
+            ))}
+          </Card>
+        ) : (
+          <View style={styles.empty}>
+            {ready && (
+              <Text variant="captionMed" tone="secondary">
+                {copy.empty}
+              </Text>
+            )}
+          </View>
+        )}
+        {ready && (
+          <View style={styles.all}>
+            <TextButton label={copy.viewAll} onPress={onAll} />
+          </View>
+        )}
       </View>
     </Card>
   )
@@ -45,5 +86,7 @@ const styles = StyleSheet.create({
   },
   paylink: { gap: space[12] },
   recent: { gap: space[8] },
+  group: { gap: space[16], padding: space[12] },
   empty: { minHeight: size.emptyList, justifyContent: "center" },
+  all: { alignItems: "center", paddingTop: space[8] },
 })

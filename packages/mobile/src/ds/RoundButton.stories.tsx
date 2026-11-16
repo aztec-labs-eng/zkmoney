@@ -16,3 +16,7 @@ export const Glass: Story = {}
 export const Big: Story = { args: { big: true, icon: "menu", iconSize: 30, label: "Open menu" } }
 
 export const Off: Story = { args: { disabled: true } }
+
+export const Small: Story = {
+  args: { small: true, icon: "pencil", iconSize: 14, label: "Rename contact" },
+}

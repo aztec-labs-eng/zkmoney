@@ -19,7 +19,13 @@ import {
 } from "../src/app/engine"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
-import type { ActivityItem, EngineActivity, EngineState, PasskeyAssertion } from "../src/protocol"
+import type {
+  ActivityItem,
+  EngineActivity,
+  EngineContacts,
+  EngineState,
+  PasskeyAssertion,
+} from "../src/protocol"
 
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 const BLOCK = 42
@@ -40,16 +46,24 @@ const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
 const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
 
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
+const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
 
 const activity = (list: ReadonlyStore<EngineActivity>, scan = () => {}): AccountActivity => ({
   scan: () => Promise.resolve((scan(), true)),
   links: () => Promise.resolve(true),
   list,
+  transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
 })
 
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
   activity: activity(memoryStore(NOTHING_YET).readonly),
+  contacts: {
+    list: memoryStore(NOBODY).readonly,
+    addContact: () => Promise.resolve("added"),
+    renameContact: () => Promise.resolve(null),
+    removeContact: () => Promise.resolve(null),
+  },
   replayDeposits: () => Promise.resolve("stored"),
   balance: () => Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 }),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
@@ -180,6 +194,7 @@ describe("engine account", () => {
       tag: "ada",
       balance: { ...DAI, complete: false },
       activity: NOTHING_YET,
+      contacts: NOBODY,
     })
     // A pass that fell short is tried again, and one that waits on L2 looks again within a minute.
     endFirst("short")

@@ -6,6 +6,6 @@ export const copy = {
   open: "Open",
   or: "or pick someone",
   recent: "Recent",
-  /** The app keeps no contacts, so nobody is recent. */
   empty: "No one yet. Search a @tag above, or use a paylink.",
+  viewAll: "View all contacts",
 }

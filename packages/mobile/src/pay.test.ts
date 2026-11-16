@@ -76,9 +76,13 @@ test("shows a typed amount as dollars, and keeps only what an amount is written 
   assert.equal(amountText("5@bob.5 "), "5.5")
 })
 
-test("a lookup's reply says whether the tag can be paid", () => {
+test("a lookup's reply says whether the tag can be paid, and which account it names", () => {
   const replies: [Parameters<typeof afterFindTag>[0], TagCheck][] = [
     [{ ok: true, value: { tag: "bob", payable: true } }, BOB],
+    [
+      { ok: true, value: { tag: "bob", payable: true, address: "0xb0" } },
+      { ...BOB, address: "0xb0" },
+    ],
     [
       { ok: true, value: { tag: "bob", payable: false } },
       { status: "unknown", tag: "bob", typed: "bob" },
@@ -117,8 +121,19 @@ test("the form asks the page for a send, a paylink or a request link", () => {
 
 test("a form that cannot be sent asks for nothing", () => {
   const cases: [string, Parameters<typeof payRequest>][] = [
-    ["a tag still being looked up", ["send", form({ amount: "5", tag: "bob" }), { status: "checking" }, BALANCE]],
-    ["a tag nobody registered", ["send", form({ amount: "5", tag: "bob" }), { status: "unknown", tag: "bob", typed: "bob" }, BALANCE]],
+    [
+      "a tag still being looked up",
+      ["send", form({ amount: "5", tag: "bob" }), { status: "checking" }, BALANCE],
+    ],
+    [
+      "a tag nobody registered",
+      [
+        "send",
+        form({ amount: "5", tag: "bob" }),
+        { status: "unknown", tag: "bob", typed: "bob" },
+        BALANCE,
+      ],
+    ],
     // Never a paylink in its place.
     ["a tag edited since its lookup", ["send", form({ amount: "5", tag: "bobby" }), BOB, BALANCE]],
     ["more than the balance", ["send", form({ amount: "13", tag: "bob" }), BOB, BALANCE]],

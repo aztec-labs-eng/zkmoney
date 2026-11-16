@@ -18,11 +18,21 @@ import {
   StatusBadge,
   type DetailRow,
 } from "./ds"
+import { fill } from "./fill"
 import { rowTime } from "./time"
 import { copy } from "./TxDetailSheet.copy"
 
 /** A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status. */
-export function TxDetailSheet({ item, onClose }: { item: ActivityItem; onClose(): void }) {
+export function TxDetailSheet({
+  item,
+  onClose,
+  contact,
+}: {
+  item: ActivityItem
+  onClose(): void
+  /** The counterparty's contact page, which their avatar opens; absent when there is none to open. */
+  contact?: { tag: string; open(): void }
+}) {
   const now = Date.now()
   const head = sheetHead(item)
   const status = sheetStatus(item)
@@ -67,6 +77,11 @@ export function TxDetailSheet({ item, onClose }: { item: ActivityItem; onClose()
         title={head.title}
         subtitle={head.subtitle}
         mark={<Mark item={item} />}
+        markAction={
+          contact && "name" in rowView(item).avatar
+            ? { label: fill(copy.openContact, { tag: contact.tag }), onPress: contact.open }
+            : undefined
+        }
         onClose={onClose}
       />
       <DetailRows rows={rows} />

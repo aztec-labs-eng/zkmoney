@@ -157,6 +157,18 @@ export const size = {
   sheetAvatar: 52,
   /** The plain icon in the avatar's place on a detail sheet, such as a deposit's. */
   sheetGlyph: 28,
+  /** A chat's avatars, beside a bubble and in its head. */
+  chatAvatar: 40,
+  /** A contact page's rename and delete buttons. */
+  chatAction: 32,
+  chatActionIcon: 14,
+  /** A chat bubble's narrowest and widest. */
+  bubbleMin: 150,
+  bubbleMax: 240,
+  /** The line under an empty state's title. */
+  emptyCopy: 222,
+  /** A row's button, such as Add contact. */
+  rowButton: 32,
 } as const
 
 /**
@@ -175,6 +187,10 @@ export const layout = {
 /** Illustrations, at the size they show. */
 export const art = {
   envelope: { width: 120, height: 102 },
+  /** Contacts' empty state. */
+  contacts: { width: 88, height: 86 },
+  /** A contact page with no transfers yet. */
+  chat: { width: 118, height: 121 },
 } as const
 
 /** A loading activity row's blocks, at the size of what they stand in for. */
@@ -200,6 +216,8 @@ export const type = {
   amount: { fontFamily: font.bold, fontSize: 50, lineHeight: 60 },
   landing: { fontFamily: font.bold, fontSize: 34, lineHeight: 38, letterSpacing: -0.34 },
   title: { fontFamily: font.bold, fontSize: 24, lineHeight: 35 },
+  /** A chat bubble's amount. */
+  bubble: { fontFamily: font.medium, fontSize: 24, lineHeight: 36 },
   wordmark: { fontFamily: font.regular, fontSize: 24, lineHeight: 35, letterSpacing: -0.6 },
   nav: { fontFamily: font.semiBold, fontSize: 20, lineHeight: 28 },
   cta: { fontFamily: font.semiBold, fontSize: 18, lineHeight: 26 },
