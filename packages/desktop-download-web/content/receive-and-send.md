@@ -63,9 +63,11 @@ Send a payment link. Whoever opens the link can claim the funds it holds.
 1. **Choose the amount and a claim window** of 1, 7 or 30 days, 30 by default.
 2. **Confirm with your passkey.** The funds move into an escrow on Aztec, and zk.money shows you
    the link once the transaction lands.
-3. **Send the link.** The other person opens it and claims. They do not need a zk.money account:
-   they can claim into a zk.money balance, or straight out to an Ethereum address. A claim to an
-   Ethereum address can pay a small tip to arrive sooner; see
+3. **Send the link.** The other person opens it and claims. While your sponsored-transaction
+   allowance covers the claim, the link carries a voucher and they need no zk.money account: they
+   can claim into a zk.money balance, or straight out to an Ethereum address. Otherwise they need a
+   zk.money account to claim. The Send screen and the link's review say which applies before you
+   create the link. A claim to an Ethereum address can pay a small tip to arrive sooner; see
    [Fast withdrawals](/docs/withdraw#faster-withdrawals).
 
 Creating a link and claiming one each need a proof of about one minute.

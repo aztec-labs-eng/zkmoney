@@ -57,7 +57,7 @@
     "id": "what-is-a-payment-link",
     "status": "published",
     "question": "What is a payment link?",
-    "answer": "A [payment link](/docs/glossary#payment-link) holds funds: you lock an amount, share the link, and whoever you send it to claims it with their passkey. They do not need a zk.money account beforehand.\n\nEach link has a claim window you choose (1, 7 or 30 days) and a refund window that opens the moment you create it. If it is not claimed, you can take the funds back at any time. While a direct link is claimable, anyone who has it can claim it, so treat it like cash. A link can never be both claimed and refunded.\n\nA request link is the reverse: it asks someone to pay you and gives them a deposit address, so it holds no funds until they send."
+    "answer": "A [payment link](/docs/glossary#payment-link) holds funds: you lock an amount, share the link, and whoever you send it to claims it with their passkey. While your sponsored-transaction allowance covers the claim, the link carries a voucher and they need no zk.money account beforehand; otherwise they need a zk.money account to claim. The Send screen and the link's review say which applies before you create it.\n\nEach link has a claim window you choose (1, 7 or 30 days) and a refund window that opens the moment you create it. If it is not claimed, you can take the funds back at any time. While a direct link is claimable, anyone who has it can claim it, so treat it like cash. A link can never be both claimed and refunded.\n\nA request link is the reverse: it asks someone to pay you and gives them a deposit address, so it holds no funds until they send."
   },
   {
     "id": "receive-from-non-users",
