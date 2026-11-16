@@ -449,7 +449,7 @@ export interface SwapRecoverer {
 }
 
 /**
- * Plan the swap leg of a burn that pays a swap escrow: an ETH one, or a signed-in link claim's. It
+ * Plan the swap leg of a burn that pays a swap escrow: an ETH one, or a link claim's. It
  * burns to oxide's counterfactual SwapEscrow instead of the recipient, and the sdk pairs the
  * escrow's swap with the release in the Broadcaster call riding the burn tx, so a mined burn implies
  * a mined broadcast. Call it before the record exists, so a bad manifest aborts with nothing
