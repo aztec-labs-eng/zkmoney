@@ -107,7 +107,7 @@ sequenceDiagram
   R->>CF: POST /gateway from the relay egress
   Note over CF: WAF obsidion-env-ohttp-gateway admits relay egress ranges and four routes, one rate for every caller
   CF->>G: ALB host rule gateway.zone, x-origin-verify
-  G->>G: Open, check the origin, method and path against TARGETS
+  G->>G: Open, check the origin, method, path and JSON-RPC calls against TARGETS
   G->>T: Plaintext request through the NAT, with the injected API key
   T-->>G: Answer
   G-->>B: Sealed and padded message/ohttp-res, back through CloudFront and the relay
