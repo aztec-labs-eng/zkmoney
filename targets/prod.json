@@ -52,8 +52,8 @@
       "rateName": "Steakhouse Prime on Morpho",
       "new": true,
       "yieldFrom": "Interest from USDC loans on Morpho",
-      "moveBack": "When the vault has funds free",
-      "risk": "Medium · lent to borrowers, curated by Steakhouse",
+      "moveBack": "Any time",
+      "risk": "Medium · lent against BTC and ETH collateral, curated by Steakhouse",
       "provider": "Morpho",
       "terms": [
         {
