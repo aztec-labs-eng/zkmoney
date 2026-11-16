@@ -131,6 +131,7 @@ export function Root({ engine, testPasskey }: Props) {
               to={paying.to}
               account={state?.account ?? paying.account}
               signedOut={!state?.account}
+              feesAboveCap={state?.feesAboveCap === true}
               onClose={closePay}
             />
           ) : explaining ? (
@@ -156,6 +157,7 @@ export function Root({ engine, testPasskey }: Props) {
             {tab === "home" && (
               <HomeScreen
                 account={account}
+                feesAboveCap={state?.feesAboveCap === true}
                 onReceive={() => open("request")}
                 onSend={() => open("send")}
                 onOpen={setDetail}

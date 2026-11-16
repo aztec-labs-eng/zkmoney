@@ -44,13 +44,15 @@ interface Props {
   account: EngineAccount
   /** The page holds no account any more: iOS ended its process. */
   signedOut: boolean
+  /** Network fees are above what the ClaimFPC sponsors, so it would refuse the payment. */
+  feesAboveCap: boolean
   onClose(): void
 }
 
 const IDLE: TagCheck = { status: "idle" }
 
 /** The web wallet's pay sheet: amount, review, the passkey, and what the payment made. */
-export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
+export function PaySheet({ engine, to, account, signedOut, feesAboveCap, onClose }: Props) {
   const [step, setStep] = useState<Step>("amount")
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
@@ -72,6 +74,7 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
     { amount, note, target: to.kind, tag: toTag ? to.tag : "" },
     tag,
     balance,
+    feesAboveCap,
   )
   const figure = shownAmount(amount)
 
@@ -158,6 +161,11 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
             {copy.overspent}
           </Announced>
         )}
+        {feesAboveCap && (
+          <Announced variant="caption" tone="bad">
+            {copy.feesAboveCap}
+          </Announced>
+        )}
         {failure && <FailureMessage failure={failure} />}
         <Button label={words.confirm} disabled={!request} onPress={() => void onConfirm()} />
       </Sheet>
@@ -205,6 +213,11 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
         autoCorrect
       />
       {!toTag && <DetailRows rows={[[copy.rows.fee, copy.free]]} />}
+      {feesAboveCap && (
+        <Announced variant="caption" tone="bad">
+          {copy.feesAboveCap}
+        </Announced>
+      )}
       <Button
         label={balance ? words.submit : copy.checking}
         disabled={!request}

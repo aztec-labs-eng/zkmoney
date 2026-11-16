@@ -70,6 +70,8 @@ export interface FoundAccount {
 export interface BootedWallet
   extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
   blockNumber(): Promise<number>
+  /** Whether network fees are above what the ClaimFPC sponsors, which then refuses every payment. */
+  feesAboveCap(): Promise<boolean>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
   stop(): Promise<void>
@@ -112,6 +114,8 @@ const BALANCE_RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
 /** A link's claim is someone else's transaction, which only a pass over the links finds. */
 const LINKS_MS = 60_000
 const LINKS_BACKOFF: Backoff = { baseMs: 15_000, maxMs: 300_000 }
+/** As often as the web wallet reads it. */
+const FEE_CAP_MS = 60_000
 
 type Handlers = {
   [M in EngineMethod]: (params: EngineRequests[M]["params"]) => Promise<EngineRequests[M]["result"]>
@@ -152,6 +156,14 @@ export function createEngine(deps: EngineDeps): Engine {
     poll: BALANCE_MS,
     stale: BALANCE_MS,
     retry: BALANCE_RETRY,
+  })
+  /** Read only while an account is signed in: only its payments meet the cap. */
+  const feeCap = deps.query<[], boolean>("sponsoredFeeCap", {
+    load: async (signal) => {
+      await account.ready(signal)
+      return (await wallet.ready(signal)).feesAboveCap()
+    },
+    poll: FEE_CAP_MS,
   })
   const deposits = task("deposits", {
     needs: { account },
@@ -215,8 +227,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const contacts = listOf((held) => held.contacts.list)
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts],
-    (booted, held, read, complete, list, people): EngineState => ({
+    [wallet, opened, balance(), replayed, activity, contacts, feeCap()],
+    (booted, held, read, complete, list, people, cap): EngineState => ({
       build: deps.build,
       network: deps.network,
       threads: deps.threads,
@@ -228,6 +240,7 @@ export function createEngine(deps: EngineDeps): Engine {
         rollupAddress: booted.value.rollupAddress,
         identity: booted.value.identity,
       }),
+      ...(held && cap.status === "ready" && { feesAboveCap: cap.value }),
       ...(held && {
         account: {
           address: held.address,

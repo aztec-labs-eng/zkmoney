@@ -14,6 +14,8 @@ export const copy = {
   note: "Add note (optional)",
   notePlaceholder: "e.g. dinner",
   overspent: "Balance not enough",
+  /** While network fees are above what the ClaimFPC sponsors. */
+  feesAboveCap: "Network fees are too high to send right now. Your funds are safe.",
   amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
   rows: {
     type: "Type",

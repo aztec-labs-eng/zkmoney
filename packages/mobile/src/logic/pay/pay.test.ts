@@ -117,6 +117,11 @@ test("the form asks the page for a send, a paylink or a request link", () => {
     method: "createRequestLink",
     params: { amount: "5000.00" },
   })
+  // A request sends nothing, so fees above the ClaimFPC's cap leave it alone.
+  assert.deepEqual(payRequest("request", form({ amount: "5" }), IDLE, BALANCE, true), {
+    method: "createRequestLink",
+    params: { amount: "5.00" },
+  })
 })
 
 test("a form that cannot be sent asks for nothing", () => {
@@ -141,6 +146,14 @@ test("a form that cannot be sent asks for nothing", () => {
     ["a balance not read yet", ["send", form({ amount: "5", tag: "bob" }), BOB, undefined]],
     ["a paylink over the balance", ["send", form({ amount: "13", target: "link" }), IDLE, BALANCE]],
     ["a request for text that is no amount", ["request", form({ amount: "x" }), IDLE, BALANCE]],
+    [
+      "a send while network fees are above the ClaimFPC's cap",
+      ["send", form({ amount: "5", tag: "bob" }), BOB, BALANCE, true],
+    ],
+    [
+      "a paylink while network fees are above the ClaimFPC's cap",
+      ["send", form({ amount: "5", target: "link" }), IDLE, BALANCE, true],
+    ],
   ]
   for (const [name, args] of cases) assert.equal(payRequest(...args), undefined, name)
 })

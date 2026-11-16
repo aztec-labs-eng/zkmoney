@@ -83,6 +83,7 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   rollupAddress: ROLLUP,
   identity: "l1",
   blockNumber: () => Promise.resolve(BLOCK),
+  feesAboveCap: () => Promise.resolve(false),
   find: () => Promise.resolve(found()),
   stop: () => Promise.resolve(),
   ...over,
@@ -165,6 +166,20 @@ describe("engine state", () => {
     })
     await vi.advanceTimersByTimeAsync(2_000)
     expect(page.states.at(-1)?.wallet).toBe("ready")
+  })
+
+  it("says whether network fees are above the ClaimFPC's cap once an account signs in, a minute apart", async () => {
+    vi.useFakeTimers()
+    const reads = [false, true]
+    const wallet = booted({ feesAboveCap: () => Promise.resolve(reads.shift() ?? true) })
+    const page = (open = running(() => Promise.resolve(wallet)))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)).not.toHaveProperty("feesAboveCap")
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.feesAboveCap).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(page.states.at(-1)?.feesAboveCap).toBe(true)
   })
 })
 

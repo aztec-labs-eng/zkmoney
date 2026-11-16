@@ -88,12 +88,17 @@ type Asked<M extends keyof EngineRequests> = { method: M; params: EngineRequests
 /** The request a form makes of the page. All but a request link ask the passkey. */
 export type PayRequest = Asked<"send"> | Asked<"createPaylink"> | Asked<"createRequestLink">
 
-/** The request the form makes as it stands, or nothing while it cannot be sent. */
+/**
+ * The request the form makes as it stands, or nothing while it cannot be sent. No payment is made
+ * while network fees are above what the ClaimFPC sponsors: it would refuse it after the passkey
+ * signed.
+ */
 export function payRequest(
   mode: PayMode,
   form: PayForm,
   tag: TagCheck,
   balance?: Balance,
+  feesAboveCap = false,
 ): PayRequest | undefined {
   const value = cents(form.amount)
   const note = form.note.trim()
@@ -103,6 +108,7 @@ export function payRequest(
     // wallet's does.
     return amountProblem(form.amount) ? undefined : { method: "createRequestLink", params: payment }
   }
+  if (feesAboveCap) return undefined
   // A payment waits for the balance it leaves to be read.
   if (!balance || checkAmount(form.amount, balance) !== "ok") return undefined
   if (form.target === "link") return { method: "createPaylink", params: payment }
