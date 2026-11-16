@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  createOhttpFetch,
   memoryStore,
   startRuntime,
   TxInFlightError,
@@ -15,7 +16,8 @@ import {
   type RegistrationTerms,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
+import { createNode, decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
+import { deriveGatewayKey, serializeKeyConfigs } from "@obsidion/ohttp"
 import { runOperation } from "../../../../src/features/operations/operations"
 import { createClaims } from "../../../../src/features/paylink/claims"
 import { claimNote } from "../../../../src/features/paylink/sponsoredPaylink"
@@ -475,13 +477,24 @@ it("hands a link whose window closed to the review's tap", async () => {
   expect(h.calls.claims).toBe(0)
 })
 
+/** What the node client throws for a call the OHTTP relay could not carry. */
+async function relayDownNodeError(): Promise<unknown> {
+  const key = await deriveGatewayKey(1, new Uint8Array(32))
+  const fetchImpl = createOhttpFetch({
+    relayUrl: "https://relay.example/",
+    gatewayOrigin: "https://gateway.example",
+    keyConfigs: serializeKeyConfigs([key.config]),
+    fetchImpl: async () => new Response("down", { status: 503 }),
+  })
+  const node = createNode("https://node.example/", undefined, undefined, { fetchImpl })
+  return node.getBlockNumber().catch((e: unknown) => e)
+}
+
 it.each([
-  ["a read that timed out", new Error("voucher read", { cause: new TimeoutError(1) })],
-  [
-    "a relay that could not be reached",
-    new Error("claim", { cause: new WalletError("ohttp.relayUnreachable") }),
-  ],
-])("backs off after %s, kept across a restart, and tries again", async (_, error) => {
+  ["a read that timed out", async () => new Error("voucher read", { cause: new TimeoutError(1) })],
+  ["a node call the relay could not carry", relayDownNodeError],
+])("backs off after %s, kept across a restart, and tries again", async (_, failure) => {
+  const error = await failure()
   vi.useFakeTimers()
   const h = await harness()
   h.fail(error)

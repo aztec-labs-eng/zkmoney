@@ -16,6 +16,7 @@ import {
   type RecordSet,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { walletErrorIn } from "@obsidion/core/errors"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { useState } from "react"
 import { openedSession, useSession, type Session } from "../../session/session"
@@ -40,10 +41,12 @@ export function isFlowCancelled(err: unknown): boolean {
   return isPasskeyCancelled(err) || (err instanceof Error && err.message === "Cancelled")
 }
 
-/** The `WalletError` code an error carries, its own or its cause's: a deadline wraps its timeout. */
+/**
+ * The code of the first `WalletError` in an error's causes: a deadline wraps its timeout, and the
+ * node client a relay failure.
+ */
 export function failureCodeOf(e: unknown): ErrorCode {
-  if (e instanceof WalletError) return e.code
-  return e instanceof Error && e.cause !== undefined ? failureCodeOf(e.cause) : "unknown"
+  return walletErrorIn(e)?.code ?? "unknown"
 }
 
 /**
