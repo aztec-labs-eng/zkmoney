@@ -11,8 +11,8 @@ import {
   MEDIA_TYPE_RESPONSE,
   decapsulateRequest,
   decodeRequest,
+  deriveGatewayKey,
   encodeResponse,
-  generateGatewayKey,
   serializeKeyConfigs,
   type GatewayKey,
 } from "@obsidion/ohttp"
@@ -157,7 +157,7 @@ describe("a wallet on a build that pins OHTTP", () => {
   let key: GatewayKey
   let net: ReturnType<typeof network>
   beforeEach(async () => {
-    key = await generateGatewayKey(1)
+    key = await deriveGatewayKey(1, crypto.getRandomValues(new Uint8Array(32)))
     net = network(key)
     vi.stubGlobal("fetch", net.fetchImpl)
   })
