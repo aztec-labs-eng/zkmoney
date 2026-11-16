@@ -9,6 +9,7 @@ import {
   savingsCsv,
   selectRequests,
   type ActivityCsvToken,
+  type FeedItem,
   type TransferPages,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -53,7 +54,6 @@ import {
 } from "../activityView"
 import {
   ActivityFeedEntry,
-  SavingsFeedEntry,
   useVaultFaces,
   useVaults,
 } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
@@ -148,20 +148,11 @@ function Activity({ pages }: { pages: TransferPages }) {
   const open = requests.sent.length + requests.receivedCount
   const unclaimed = feed.items.filter(isUnclaimedLink).length
   const applied = activeFilters(filters)
-  const days =
-    list.account === "savings"
-      ? groupByDay(list.items).map(({ day, items }) => ({
-          day,
-          rows: items.map((item) => (
-            <SavingsFeedEntry key={item.id} item={item} vaults={vaultNames} />
-          )),
-        }))
-      : groupByDay(list.items).map(({ day, items }) => ({
-          day,
-          rows: items.map((item) => (
-            <ActivityFeedEntry key={item.id} item={item} vaults={vaultNames} />
-          )),
-        }))
+  // A move under the Savings filter reads as on the Wallet: unsigned, its direction in its line.
+  const days = groupByDay<FeedItem>(list.items).map(({ day, items }) => ({
+    day,
+    rows: items.map((item) => <ActivityFeedEntry key={item.id} item={item} vaults={vaultNames} />),
+  }))
 
   const apply = (next: Filters) => {
     setFilters(next)
