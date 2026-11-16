@@ -12,9 +12,9 @@ import {
   type ReadonlyStore,
   RegistrationPendingError,
   type RegistrationPending,
+  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import { claimSponsorContext } from "./claimSponsorship"
-import { RAIL_REGISTERED } from "./rails"
 import { useSession } from "../../session/session"
 
 /**

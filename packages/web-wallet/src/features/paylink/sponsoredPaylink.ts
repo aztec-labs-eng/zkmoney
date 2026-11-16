@@ -30,6 +30,8 @@ import {
   paylinkIdentity,
   type PaylinkRecord,
   type Write,
+  RAIL_REGISTERED,
+  RAIL_VOUCHER,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
@@ -122,7 +124,6 @@ import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { runLinkBurn } from "./linkBurn"
-import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"

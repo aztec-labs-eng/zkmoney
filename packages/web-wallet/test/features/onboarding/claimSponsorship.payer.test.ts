@@ -32,7 +32,7 @@ import {
   claimSponsorContext,
   noteSubscribed,
 } from "../../../src/features/registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
+import { RAIL_REGISTERED } from "@obsidion/front-core"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
