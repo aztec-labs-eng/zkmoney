@@ -145,8 +145,9 @@ describe("an account holder claims a direct paylink to L1 through the running re
       )
       .toBe(expected)
 
-  it("as USDC, which its escrow swaps", async () => {
-    const { tuple, token, client, factory, usdc, balance } = live
+  it("as ETH, which its escrow swaps", async () => {
+    const { tuple, token, client, factory, balance } = live
+    const ethBalance = (address: Address) => client.getBalance({ address })
     const broadcasterAddress = AztecAddress.fromStringUnsafe(tuple.l2Broadcaster!)
     const l1Recipient =
       (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
@@ -165,13 +166,13 @@ describe("an account holder claims a direct paylink to L1 through the running re
         operationExecutor: tuple.operationExecutor as `0x${string}`,
         token,
       }),
-      { output: "USDC", amount: 20n * 10n ** 18n, recipient: l1Recipient, deductions },
+      { output: "ETH", amount: 20n * 10n ** 18n, recipient: l1Recipient, deductions },
     )
     const link = await fundedLink(amount)
     const recipient = await createAccount()
     const plan = planSwapOnWithdraw({
       swapEscrowFactoryV2: factory,
-      output: "USDC",
+      output: "ETH",
       l1Recipient,
       recovery: { account: l1Recipient, salt: Fr.random() },
       nonce: Fr.random().toString() as `0x${string}`,
@@ -180,7 +181,7 @@ describe("an account holder claims a direct paylink to L1 through the running re
       relayerTip: quote.relayerTip,
     })
     expect(quote.amountOut).toBeGreaterThan(0n)
-    const before = await balance(usdc, l1Recipient)
+    const before = await ethBalance(l1Recipient)
     const sent = await recipient.paylink.claimSponsoredPaylinkToL1(
       link,
       EthAddress.fromString(plan.escrow),
@@ -197,7 +198,7 @@ describe("an account holder claims a direct paylink to L1 through the running re
     expect(
       effect!.data.publicLogs.some((log) => log.contractAddress.equals(broadcasterAddress)),
     ).toBe(true)
-    await relayerPays(async () => (await balance(usdc, l1Recipient)) - before, quote.amountOut)
+    await relayerPays(async () => (await ethBalance(l1Recipient)) - before, quote.amountOut)
     expect(await balance(token, plan.escrow)).toBe(0n)
     expect(await recipient.paylink.isPaylinkClaimed(link)).toBe(true)
   }, 600_000)
