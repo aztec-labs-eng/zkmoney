@@ -237,16 +237,8 @@ function Savings() {
                       key={row.id}
                       leading={<CoinIcon token={{ icon: face.icon }} size={COIN} />}
                       title={rateName ?? face.title}
-                      subtitle={
-                        row.isNew ? (
-                          <>
-                            <ComingSoonPill size="sm" label={copy.new} />
-                            {subtitle}
-                          </>
-                        ) : (
-                          subtitle || undefined
-                        )
-                      }
+                      badge={row.isNew ? <ComingSoonPill size="sm" label={copy.new} /> : undefined}
+                      subtitle={subtitle || undefined}
                       value={
                         hidden
                           ? HIDDEN_BALANCE
