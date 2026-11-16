@@ -13,7 +13,7 @@ import {
   type RegistrationTerms,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
-import errorWords from "../../errors/catalog.copy"
+import { errorWords } from "@obsidion/front-core"
 
 /** Where a record's terms change. */
 type TermsWriter = Pick<RegistrationStore, "apply">

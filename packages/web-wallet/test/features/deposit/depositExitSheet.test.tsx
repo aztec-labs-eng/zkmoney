@@ -13,7 +13,7 @@ import type { Address, Hex } from "viem"
 import { sepolia } from "viem/chains"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import * as copy from "../../../src/features/limits/limitsCopy"
-import errorWords from "../../../src/errors/catalog.copy"
+import { errorWords } from "@obsidion/front-core"
 import { testScreenings } from "../../support/page"
 
 const EXPLORER = "https://sepolia.etherscan.io"
