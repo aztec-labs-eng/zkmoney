@@ -99,7 +99,7 @@ import {
   registrationOffer,
   signedSchedule,
 } from "../registration/registrationTerms"
-import { recordBurnDuration } from "../withdraw/burnTiming"
+import { recordBurnDuration } from "@obsidion/front-core"
 import { chainOf } from "../../session/session"
 import type { Chain, ChainSession, Session, SessionDeps } from "../../session/session"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"

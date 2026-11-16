@@ -4,16 +4,14 @@
  */
 import { useState } from "react"
 import {
-  fasterIsWorthIt,
-  useFasterWithdrawal,
+  openingSpeed,
+  speedTerms,
   type FasterWithdrawal,
   type WithdrawalEta,
-} from "./useFasterWithdrawal"
-import {
-  WithdrawalSpeedChecking,
-  WithdrawalSpeedPicker,
   type WithdrawalSpeed,
-} from "./WithdrawalSpeedPicker"
+} from "@obsidion/front-core"
+import { useFasterWithdrawal } from "./useFasterWithdrawal"
+import { WithdrawalSpeedChecking, WithdrawalSpeedPicker } from "./WithdrawalSpeedPicker"
 import { formatPublicLimit } from "../limits/publicLimit"
 
 export const FASTER_BLOCKED_COPY = "The amount can't cover the tip"
@@ -37,17 +35,6 @@ export interface SpeedChoice {
   pricedTip: bigint
 }
 
-/** The most a tip may cost for Faster to be the opening choice: 2 DAI. */
-export const FASTER_DEFAULT_MAX_TIP = 2n * 10n ** 18n
-/** Faster opens only when the tip is at most this share of the amount, in percent. */
-export const FASTER_DEFAULT_MAX_TIP_PERCENT = 10n
-
-/** Whether a choice nobody has made yet opens on Faster: a proven-useful tip that is cheap in absolute and relative terms. */
-export const opensOnFaster = (offer: FasterWithdrawal, amount: bigint) =>
-  offer.measured &&
-  offer.proverTip <= FASTER_DEFAULT_MAX_TIP &&
-  offer.proverTip * 100n <= amount * FASTER_DEFAULT_MAX_TIP_PERCENT
-
 export function useSpeedChoice({
   active,
   amount,
@@ -58,7 +45,7 @@ export function useSpeedChoice({
   active: boolean
   /** What the burn moves, in the tip's token; the opening choice weighs the tip against it. */
   amount?: bigint
-  /** Overrides the opening choice, which is otherwise decided once by {@link opensOnFaster}. */
+  /** Overrides the opening choice, which is otherwise decided once by {@link openingSpeed}. */
   initialSpeed?: WithdrawalSpeed
   answerWithinMs?: number
   held?: FasterWithdrawal
@@ -66,17 +53,12 @@ export function useSpeedChoice({
   const [chosen, setSpeed] = useState<WithdrawalSpeed | undefined>(initialSpeed)
   const live = useFasterWithdrawal({ active, answerWithinMs })
   const offer = held ?? live.offer
-  // Fixed by the first settled offer, so re-quotes around the limit never flip it; reopened with
-  // the flow.
   const [opening, setOpening] = useState<WithdrawalSpeed>()
   const settledOffer = held ?? (live.current ? live.offer : undefined)
-  if (!active && opening !== undefined) setOpening(undefined)
-  if (active && opening === undefined && settledOffer && amount !== undefined) {
-    setOpening(opensOnFaster(settledOffer, amount) ? "faster" : "standard")
-  }
+  const next = openingSpeed(opening, { active, offer: settledOffer, amount })
+  if (next !== opening) setOpening(next)
   const speed = chosen ?? opening ?? "standard"
-  const settled = !held && !!offer && !fasterIsWorthIt(offer)
-  const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
+  const { settled, pricedTip } = speedTerms({ speed, offer, held: !!held })
   return {
     offer,
     eta: live.eta,
@@ -105,16 +87,16 @@ export function useSpeedOutcome(
   covers: boolean | undefined,
   blockedCopy = FASTER_BLOCKED_COPY,
 ): SpeedOutcome {
-  const { offer, settled, held, speed, setSpeed } = choice
-  const blocked = offer && !settled && !held && covers === false ? blockedCopy : undefined
+  const { offer, held, speed, setSpeed } = choice
+  const terms = speedTerms({ speed, offer, held, covers })
+  const blocked = terms.blocked ? blockedCopy : undefined
   // Each block falls back to Standard, and that counts as the choice.
   const [seenBlock, setSeenBlock] = useState<string>()
   if (seenBlock !== blocked) {
     setSeenBlock(blocked)
     if (blocked) setSpeed("standard")
   }
-  const proverTip = speed === "faster" && offer && !settled && !blocked ? offer.proverTip : 0n
-  return { blocked, proverTip }
+  return { blocked, proverTip: terms.proverTip }
 }
 
 /** The Speed row: checking while the first quote is out, then the choice; nothing without an offer. */

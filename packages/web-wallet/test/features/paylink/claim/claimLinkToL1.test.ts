@@ -97,10 +97,12 @@ vi.mock("../../../../src/lib/analytics", () => ({
   paylinkPh: async () => "ph",
   paylinkAmountBucket: (amount: bigint | undefined) => (amount === undefined ? "unknown" : "<500"),
 }))
+const recordBurnDuration = vi.hoisted(() => vi.fn(async (_durations: unknown, _ms: number) => {}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   upsertSavedL1WalletContact: vi.fn(),
   readPaylinkNote: async () => ({ amount: escrowAmount }),
+  recordBurnDuration,
 }))
 
 // The burn is the sdk's; here it only reports a mined tx. planSwapOnWithdraw stays real.
@@ -126,16 +128,12 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   }),
 }))
 
-const recordBurnDuration = vi.hoisted(() => vi.fn(async (_durations: unknown, _ms: number) => {}))
-vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/withdraw/burnTiming")>()),
-  recordBurnDuration,
-}))
-
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
   await import("../../../../src/features/paylink/sponsoredPaylink")
 const { TxInFlightError, fixed } = await import("@obsidion/front-core")
-const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../../src/session/session"
+)
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(() => {

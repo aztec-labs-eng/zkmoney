@@ -1,5 +1,5 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Query, QueryFactory, QueryState } from "@obsidion/front-core"
+import type { Query, QueryFactory, QueryState } from "./query"
 import type { SwapArgs, SwapQuote, WithdrawalQuoteState } from "./withdrawQuote"
 
 /** How often a priced route is re-simulated: the relayer's own re-quote cadence. */
