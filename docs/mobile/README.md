@@ -76,9 +76,9 @@ The page leaves out what the web wallet does for cases the app does not have: a 
 
 The app asks in Swift (`modules/wallet-engine/ios/PasskeyPrompt.swift`). It picks a random challenge, asks iOS for a passkey of the build's domain with both salts, and hands the answer to the page's `signIn` itself, so the PRF outputs never enter the app's JavaScript. A release build refuses a `signIn` request that comes from that JavaScript.
 
-The domain and the salts come from `passkey.json`, which the page's build writes beside the page: the domain from the web wallet's `VITE_PASSKEY_ENVIRONMENT`, and the salts from passkey-web's `prfSalts`. The app reads the file from its bundle, so Swift holds no copy of a salt. `pnpm engine:sync` refuses a page built for a domain that `app.json` does not name.
+The domain and the salts come from `passkey.json`, which the page's build writes beside the page: the domain from the web wallet's `VITE_PASSKEY_ENVIRONMENT`, and the salts from passkey-web's `prfSalts`. The app reads the file from its bundle, so Swift holds no copy of a salt. `pnpm engine:sync` refuses a page built for a domain that `app.config.ts` does not name.
 
-iOS shows its passkey sheet only for a domain whose `apple-app-site-association` file lists the app's ID under `webcredentials`, and that the app's entitlement names. That file gives the app full passkey authority over every account on the domain, as the related-origins file does for a web origin. Staging's domain, `staging.zk.money`, lists the app, and `app.json` names the domain. Production's, `auth.zk.money`, lists no app. The sandbox's passkeys live under `localhost`, which no app can be associated with.
+iOS shows its passkey sheet only for a domain whose `apple-app-site-association` file lists the app's ID under `webcredentials`, and that the app's entitlement names. That file gives the app full passkey authority over every account on the domain, as the related-origins file does for a web origin. Staging's domain, `staging.zk.money`, lists the app, and `app.config.ts` names the domain. Production's, `auth.zk.money`, lists no app. The sandbox's passkeys live under `localhost`, which no app can be associated with.
 
 The page runs the web wallet's rule for a device that has never held the account (`src/app/signIn.ts`). The rules are passkey-web's and front-core's, and the page orders them:
 
@@ -145,9 +145,24 @@ In the app, `ChonkProver.swift` writes the steps to a file and calls the framewo
 - **The framework is built from code upstream has not approved.** [Its pin](./native-prover.md#the-pin) is ahead of the v6 release for low memory mode alone. So every native proof runs that code over the transaction's private inputs, and a phone in normal mode does so for a benefit it does not take.
 - **A proof pauses when the app leaves the foreground.** iOS suspends the app, and nothing asks it for time to finish the proof. The proof is lost if iOS ends the app before it returns.
 - **The app carries one Aztec version's prover.** `scripts/sync-prover.mjs`, the module's podspec, `ChonkProver.swift` and `EngineHost.swift` name version 6. An app that carries a second version, as during a migration, needs each of them once more.
-- **The app's minimum is iOS 18.4.** The app links the framework, which loads on no earlier iOS. Signing in also needs iOS 18.0, the first iOS that gives an app a passkey's PRF outputs. `app.json` and the module's podspec set it, and `pnpm prover:sync` refuses a framework that needs a later iOS than either.
+- **The app's minimum is iOS 18.4.** The app links the framework, which loads on no earlier iOS. Signing in also needs iOS 18.0, the first iOS that gives an app a passkey's PRF outputs. `app.config.ts` and the module's podspec set it, and `pnpm prover:sync` refuses a framework that needs a later iOS than either.
 
 No transaction of the wallet's own has gone through the native prover: a simulator holds no passkey that could sign one. No phone has run it either.
+
+## The store build's settings
+
+`packages/mobile/app.config.ts` holds what App Store Connect checks on each upload. `ios/` is generated from it, so `expo prebuild` runs again after any change.
+
+- **Version and build number.** `version` is the version the store shows: 1.0.0 for the first release, raised by hand for each one after. `ios.buildNumber` is the minute, in UTC, of the `expo prebuild` that wrote `ios/`, as `YYYYMMDDHHMM`. App Store Connect refuses a build number it already has for a version, so each upload comes from its own `expo prebuild --clean`, and two prebuilds a minute or more apart never collide.
+- **No custom URL scheme.** Expo adds the bundle ID as one to every build. `ios.infoPlist` sets `CFBundleURLTypes` to an empty list, which keeps Expo's out of the Info.plist: a paylink's fragment is a bearer secret, and any app can claim a custom scheme ([What the app does](#what-the-app-does)).
+- **Export compliance.** `ios.config.usesNonExemptEncryption` writes `ITSAppUsesNonExemptEncryption` as true, so an upload does not ask the encryption questions each time. The page encrypts and decrypts notes with AES-128 in barretenberg's WebAssembly (`Aes128` in `@aztec/foundation`, and the Oxide token's note delivery), which is encryption beyond the operating system's. The export classification that follows (an exemption, or a self-classification report) is a legal call that nobody has made yet.
+- **Launch screen.** iOS shows `assets/LaunchScreen.storyboard` until the app draws its first frame: the canvas color, `#070707`, and nothing else. A config plugin in `app.config.ts` copies it over the storyboard of Expo's template, which points at an image the app does not have.
+- **Privacy manifests.** Apple asks each binary that calls a required-reason API to say why ([Describing use of required reason API](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)).
+  - The app's manifest, from `ios.privacyManifests`, declares disk space for `E174.1`: `ChonkProver.swift` reads the free space before a low memory proof and refuses one under 1 GiB. When `pod install` runs, React Native adds its own entries and those of each pod that ships a manifest in its `resource_bundles`.
+  - The `WalletEngine` pod ships the same declaration, in `modules/wallet-engine/ios/PrivacyInfo.xcprivacy`.
+  - The prover framework carries `packages/mobile-prover/src/PrivacyInfo.xcprivacy`, which declares file timestamps for `C617.1`: barretenberg calls `stat` and `fstat` on the cached CRS files in the app's caches folder (`get_bn254_crs.cpp`). Its build refuses a slice that imports a required-reason C function whose category the manifest does not declare, and `pnpm prover:sync` refuses a framework without a manifest ([the native prover](./native-prover.md#build)).
+  - Each manifest says the app tracks nobody and collects no data type. Whether the page's requests to the node, the L1 RPC and the account service count as collected data is a legal call that nobody has made yet, and the App Store's privacy answers must agree with it.
+  - Xcode's privacy report on an archive, and the email Apple sends after an upload, are the checks that these declarations are complete. Neither has run.
 
 ## What the app does
 
@@ -176,7 +191,7 @@ These are not built:
 - **Vouchers and short request links.** The web wallet's paylinks carry a voucher, with which someone who has no account can claim. A paylink from the app carries none. A request link from the app is the whole code, where the web wallet can announce a short one.
 - **Mainnet fees.** Mainnet's SponsorFPC holds no funds. The web wallet pays through the ClaimFPC's rails, and the code that picks a rail lives in `web-wallet/src`.
 - **Where keys rest.** The PXE's data sits in the web view's default data store, which iOS includes in device backups. Once an account signs in, that data holds its viewing keys until `signOut` or another account's sign-in deletes it. The wallet database beside it holds the secret of each link the account made, which can claim the link, in the same backups. That needs a decision before the app signs in on a network with real funds, so the app refuses to sign in on mainnet.
-- **Paylink deep links.** A paylink's fragment is a bearer secret, and iOS does not reserve a custom URL scheme for one app. Expo registers the bundle id as such a scheme in every build. Paylinks must open the app through universal links only, and the app must ignore a URL that arrives on a custom scheme.
+- **Paylink deep links.** A paylink's fragment is a bearer secret, and iOS does not reserve a custom URL scheme for one app. Expo registers the bundle id as such a scheme in every build, so the app's config drops it ([The store build's settings](#the-store-builds-settings)). Paylinks must open the app through universal links only, and the app must ignore a URL that arrives on a custom scheme.
 - **Android.**
 
 ## What the page repeats from the web wallet
