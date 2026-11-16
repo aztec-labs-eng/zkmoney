@@ -2,20 +2,17 @@
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import type { BackupRotationRecord, BackupRotations } from "@obsidion/front-core"
+import { memoryStore, type BackupRotationRecord, type BackupRotations } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
 import { signedRecord, storedRotation, testRotations, TWO_KEY, word } from "../../support/backupAdd"
 
 const ONE_KEY = word(10)
-vi.mock("../../../src/features/registration/openRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/openRegistration")>()),
-  useNameClaimPending: () => false,
-  useRegistrationDepositOwed: () => false,
-}))
-vi.mock("../../../src/features/registration/sponsoredRailReadiness", () => ({
-  useSponsoredRailPending: () => false,
-}))
+const RAIL_READY = memoryStore({
+  status: "ready",
+  value: false,
+  refreshing: false,
+} as const).readonly
 vi.mock("../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
 }))
@@ -51,7 +48,8 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     await checkUpgradeLock(defaultConfig, ONE_KEY)
     localStorage.clear()
     rotations = testRotations()
-    openTestSession({ backupRotations: rotations })
+    await openTestSession({ backupRotations: rotations, railPending: RAIL_READY }).registrations
+      .ready
     await setIdentity({ address: TWO_KEY, handle: "taga" })
     setUpgradeStatus({ state: "none", registration: false })
     showErrorModal.mockReset()

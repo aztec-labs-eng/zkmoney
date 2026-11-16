@@ -43,11 +43,14 @@ export const railPendingOf = (s: QueryState<RegistrationPending | false>): RailP
  * Whether the account still waits to ride the sponsored rail, from the `sponsoredRail` task.
  * A `false` means the account can ride the rail, not that any given batch is paid for.
  */
+export const railWaits = (s: QueryState<RegistrationPending | false>): boolean | undefined => {
+  const waiting = railPendingOf(s)
+  return waiting === undefined ? undefined : waiting !== false
+}
+
+/** {@link railWaits}, kept current. */
 export function useSponsoredRailPending(): boolean | undefined {
-  return useStore(useSession().railPending, (s) => {
-    const waiting = railPendingOf(s)
-    return waiting === undefined ? undefined : waiting !== false
-  })
+  return useStore(useSession().railPending, railWaits)
 }
 
 /** The last read failed: pending above means unknown, not a registration on its way. */
