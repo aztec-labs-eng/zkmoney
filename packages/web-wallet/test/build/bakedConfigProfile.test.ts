@@ -360,6 +360,7 @@ describe("bakeOhttpPin", () => {
   it.each([
     [{ VITE_NODE_API_KEY: "k" }, /VITE_NODE_API_KEY must be unset/],
     [{ VITE_PREDICATE_API_KEY: "k" }, /VITE_PREDICATE_API_KEY must be unset/],
+    [{ VITE_OPTIMISM_RPC_URL: "https://opt.example/v2/k" }, /VITE_OPTIMISM_RPC_URL must be unset/],
     [
       { VITE_NODE_API_KEY: "k", VITE_PREDICATE_API_KEY: "k" },
       /VITE_NODE_API_KEY and VITE_PREDICATE_API_KEY must be unset/,

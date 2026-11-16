@@ -88,8 +88,15 @@ export function assertProfilePolicy(boot: PolicyInput, network: Network): OxideE
   return { ...oxide }
 }
 
-/** The API keys the OHTTP gateway injects, which a pinned build must not ship in its bundle. */
-export const GATEWAY_INJECTED_KEYS = ["VITE_NODE_API_KEY", "VITE_PREDICATE_API_KEY"] as const
+/**
+ * Build values that hold a key the OHTTP gateway injects, which a pinned build must not ship in its
+ * bundle. A pinned build asks Optimism at a fixed origin, so its RPC URL only ever carries a key.
+ */
+export const GATEWAY_INJECTED_KEYS = [
+  "VITE_NODE_API_KEY",
+  "VITE_PREDICATE_API_KEY",
+  "VITE_OPTIMISM_RPC_URL",
+] as const
 
 /** `env` with the gateway-injected keys unset, as a pinned build reads it. */
 export function withoutGatewayKeys(
