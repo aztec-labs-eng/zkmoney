@@ -297,9 +297,8 @@ locals {
   }])...) : {}
 }
 
-# ohttp-canary: canary.ts from the gateway's image, a one-shot task on a schedule. It reads the
-# tier's live profile and sends node, L1 and account-service reads through the relay its wallets
-# use, so it covers the relay and the targets too. It takes the gateway's image at each apply.
+# ohttp-canary: a scheduled task, from the gateway's image, that reads through the relay the
+# tier's wallets use, so it covers the relay and the targets too.
 locals {
   ohttp_canary = var.enable_ohttp_gateway && var.enable_ohttp_canary
 }

@@ -76,8 +76,8 @@ const NODE_BATCH = ["aztec_getNodeInfo", "aztec_getBlockNumber", "aztec_getChain
 const L1_BATCH = ["eth_chainId", "eth_blockNumber"]
 
 /**
- * The synthetic check: representative wallet reads, sent as a pinned build sends them, through the
- * relay to the gateway and on to each target. Every check runs, whatever the one before did.
+ * Wallet reads sent as a pinned build sends them, through the relay and gateway to each target.
+ * Every check runs, whatever the one before did.
  */
 export async function runCanary(plan: CanaryPlan, options: RunOptions = {}): Promise<CanaryReport> {
   const now = options.now ?? Date.now

@@ -669,7 +669,6 @@ export async function resolveBootConfig(
     console.warn("[bootConfig] the profile names an OHTTP gateway this build does not pin; direct")
   }
 
-  // A pinned build's gateway holds the node and Predicate keys; the build refuses to carry them.
   const keyEnv = ohttp ? withoutGatewayKeys(env) : env
   const merged = mergeProfileConfig(
     keyEnv,

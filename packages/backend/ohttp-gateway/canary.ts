@@ -1,8 +1,6 @@
 /**
- * ohttp-canary: one run of the gateway's synthetic check, for a scheduled one-shot task. It reads
- * the tier's live profile, sends representative node, L1 and account-service reads through the
- * relay the profile's wallets use, prints one `ohttp.canary` line and exits non-zero on failure.
- * It holds no secret: the gateway injects every key.
+ * ohttp-canary: one run of the gateway's synthetic check. It holds no secret: the gateway injects
+ * every key.
  */
 
 import { pathToFileURL } from "node:url"
